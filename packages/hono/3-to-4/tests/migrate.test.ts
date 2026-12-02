@@ -84,8 +84,20 @@ describe("middleware", () => {
     );
   });
 
+  test("on a sub-app with a base path the written path is \"/\" too, since use() paths are relative to the base path", async () => {
+    const api = `import { Hono } from "hono";\nconst api = new Hono().basePath("/api");\n`;
+    await migrates({ "a.ts": `${api}api.use(auth());\n` }, { "a.ts": `${api}api.use("/", auth());\n` });
+  });
+
+  test("each path written out is logged with its file and line, the path Hono 3 ran it on, and \"*\" as the likely intent", async () => {
+    const run = await runOn({ "a.ts": `import { Hono } from "hono";\nconst api = new Hono().basePath("/api");\napi.use(auth());\n` });
+    assert.deepEqual(run.logs.map((l) => l.line), [
+      `a.ts:3:1: use() had no path, so Hono 3 ran it only on "/api"; the migration writes "/" to keep that, and Hono 4 would run it on every path. If every path was meant, change it to "*"`,
+    ]);
+  });
+
   test("every route and middleware the app serves is the same after the migration, read by each major's model", async () => {
-    const before = `${HEAD}app.use(logger());\napp.get("/a", (c) => c.text("a")).head((c) => c.body(null)).use(auth).post((c) => c.text("p"));\nconst v1 = app.route("/v1");\nv1.get((c) => c.text("v1"));\nexport default app;\n`;
+    const before = `import { Hono } from "hono";\nconst app = new Hono().basePath("/api");\napp.use(logger());\napp.get("/a", (c) => c.text("a")).head((c) => c.body(null)).use(auth).post((c) => c.text("p"));\nconst v1 = app.route("/v1");\nv1.get((c) => c.text("v1"));\nexport default app;\n`;
     const table = (model: string) => `const m = ${model};\nreturn m.routeTable(m.findApps(root)[0]).map((e) => \`\${e.kind} \${e.methods} \${e.paths}\`);`;
     const run = await runOn({ "a.ts": before });
     const after = await read(table("hono4()"), { ...HONO_4, "a.ts": run.files["a.ts"] as string });

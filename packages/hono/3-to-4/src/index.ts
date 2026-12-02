@@ -1,8 +1,10 @@
 export {
   appUseProblem,
   contextUseProblem,
+  findRewriteWarnings,
   findUpgradeProblems,
   middlewareProblem,
+  middlewareWarning,
   migrateAdapter,
   migrateAppUse,
   migrateContextUse,

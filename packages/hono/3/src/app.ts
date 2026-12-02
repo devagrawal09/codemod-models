@@ -77,7 +77,7 @@ export interface Route {
 export interface Middleware {
   node: SgNode;
   appNode: SgNode | null;
-  /** The path it applies to, as written (`"*"` when none is given), null when not static. */
+  /** The path it applies to, as written, or the app's current path when none is given (`"/"` at first); null when not static. Relative to the base path. */
   path: string | null;
   pathNode: SgNode | null;
   basePath: string | null;

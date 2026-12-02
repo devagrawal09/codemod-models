@@ -124,10 +124,22 @@ export function middlewareProblem(middleware: Middleware): string | null {
 }
 
 /**
+ * What a person should check about the rewrite `migrateMiddleware` makes, or
+ * null when it makes none: Hono 4 would run a path-less `use()` on every path,
+ * which is likely what was meant.
+ */
+export function middlewareWarning(middleware: Middleware): string | null {
+  if (middleware.pathNode || !middleware.handlerNodes.length || middlewareProblem(middleware)) return null;
+  return `${where(middleware.node)}: use() had no path, so Hono 3 ran it only on ${JSON.stringify(middleware.fullPath ?? middleware.path)}; the migration writes ${JSON.stringify(middleware.path)} to keep that, and Hono 4 would run it on every path. If every path was meant, change it to "*"`;
+}
+
+/**
  * `use(handler)` with no path, given the path it registers at in Hono 3 (the
- * app's current path, `"/"` at first): `use("/", handler)`. Hono 4 runs a
- * path-less `use()` for every path instead. Throws where `middlewareProblem`
- * names a problem.
+ * app's current path, `"/"` at first): `use("/", handler)`. The path is
+ * relative to the app's base path, as in Hono 3, so `"/"` on
+ * `basePath("/api")` still means `/api`. Hono 4 runs a path-less `use()` for
+ * every path instead. `middlewareWarning` says what to check. Throws where
+ * `middlewareProblem` names a problem.
  */
 export function migrateMiddleware(middleware: Middleware): Change[] {
   if (middleware.pathNode || !middleware.handlerNodes.length) return [];
@@ -218,6 +230,16 @@ export function findUpgradeProblems(root: SgNode): { node: SgNode; message: stri
     }
   }
   return out.sort((a, b) => a.node.range().start.index - b.node.range().start.index);
+}
+
+/** The rewrites in `root`'s file a person should check, each naming the file and line. */
+export function findRewriteWarnings(root: SgNode): { node: SgNode; message: string }[] {
+  const out: { node: SgNode; message: string }[] = [];
+  for (const middleware of findMiddleware(root.getRoot().root())) {
+    const message = middlewareWarning(middleware);
+    if (message) out.push({ node: middleware.node, message });
+  }
+  return out;
 }
 
 /**

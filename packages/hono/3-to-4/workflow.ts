@@ -1,7 +1,7 @@
 // codemod run .
 import { parse } from "codemod/ast-grep";
 import { commitChanges, forEachFile, step } from "codemod/workflow";
-import { findUpgradeProblems, migrateFile } from "./src/index.ts";
+import { findRewriteWarnings, findUpgradeProblems, migrateFile } from "./src/index.ts";
 
 export default async function main() {
   await step(
@@ -12,6 +12,7 @@ export default async function main() {
       if (!root.find({ rule: { kind: "import_statement", has: { field: "source", regex: "^['\"]hono(/|['\"])" } } })) return;
       // What no helper rewrites, read before the edits.
       for (const problem of findUpgradeProblems(root)) console.warn(problem.message);
+      for (const warning of findRewriteWarnings(root)) console.warn(warning.message);
       commitChanges(migrateFile(root));
     }),
   );
