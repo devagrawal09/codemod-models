@@ -1,0 +1,24 @@
+schema_version: "1.0"
+
+name: "@codemod-models/nuqs-1-to-2"
+version: "0.1.0"
+description: "nuqs 1 to 2: imports from nuqs/parsers move to nuqs/server and queryTypes members become parseAs* parsers."
+author: "Dev Agrawal <devagrawal09@gmail.com>"
+license: "MIT"
+
+targets:
+  # Keep this aligned with the files matched in workflow.ts.
+  languages: ["typescript", "tsx", "javascript", "jsx"]
+
+keywords: ["transformation", "migration", "nuqs"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+capabilities: []
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

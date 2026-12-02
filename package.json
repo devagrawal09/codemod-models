@@ -1,7 +1,7 @@
 {
-  "name": "@jssg-models/nuqs",
+  "name": "@codemod-models/nuqs-1-to-2",
   "version": "0.1.0",
-  "description": "A nuqs model for jssg: read every URL query state, its key, parser, default, options and setter calls as static data.",
+  "description": "nuqs 1 to 2 migration for jssg: nuqs/parsers imports move to nuqs/server and queryTypes members become parseAs* parsers.",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -9,11 +9,17 @@
   },
   "files": [
     "src",
+    "workflow.ts",
+    "codemod.yaml",
     "README.md"
   ],
   "scripts": {
     "test": "node --test \"tests/**/*.test.ts\"",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "validate": "codemod workflow validate -w workflow.ts"
+  },
+  "dependencies": {
+    "@codemod-models/nuqs-1": "^0.1.0"
   },
   "peerDependencies": {
     "codemod": ">=2.1.0-0"

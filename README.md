@@ -1,79 +1,64 @@
-# @jssg-models/nuqs
+# @codemod-models/nuqs-1-to-2
 
-A [nuqs](https://nuqs.47ng.com) model for jssg codemods. It reads every URL query state an app keeps with nuqs as static data: each key, its URL name, its parser (type, literal values, array separator, custom functions), its default, its URL-update options, and every call of its setter. It supports nuqs 1 and 2, detected per file.
+A jssg codemod package that moves an app from nuqs 1 to nuqs 2, plus the migrate helpers it is built from, so other workflows can compose them. It reads nuqs 1 code with [`@codemod-models/nuqs-1`](../nuqs-1) (`apiOf`, through import bindings) and writes nuqs 2 code with `codemod/ast-edit`.
 
-It is built on jssg's public APIs (`codemod/ast-grep`, `codemod/ast-edit`, `codemod/workflow`, `codemod/deps`), knows only nuqs, and recognizes nuqs's exports through their import binding (`import { useQueryState as useParam }`, `import * as N`, `require`), never by bare name. Because it reads `codemod/deps` for the version, call it inside a workflow step.
+```sh
+codemod workflow run -w path/to/nuqs-1-to-2 --target path/to/app
+```
+
+`workflow.ts` runs both helpers over every `ts`, `tsx`, `js` and `jsx` file (skipping `node_modules`, `dist` and `build`) and commits their edits:
 
 ```ts
-import { parse } from "codemod/ast-grep";
-import { forEachFile, step } from "codemod/workflow";
-import { nuqs } from "@jssg-models/nuqs";
+// Before (nuqs 1)
+import { queryTypes } from "nuqs/parsers";
+import { useQueryState } from "nuqs";
+export const usePage = () => useQueryState("page", queryTypes.integer.withDefault(1));
 
-export default async () => {
-  await step("List search params", forEachFile("src/**/*.tsx", (file) => {
-    const root = parse(file).root();
-    const { findQueryStates, findSetterCalls } = nuqs();
-    return findQueryStates(root).map((state) => ({
-      keys: state.keys.map((k) => [k.urlKey, k.parser?.type, k.parser?.defaultValue]),
-      setters: findSetterCalls(state).length,
-    }));
-  }));
-};
+// After (nuqs 2)
+import { useQueryState, parseAsInteger } from "nuqs";
+export const usePage = () => useQueryState("page", parseAsInteger.withDefault(1));
 ```
 
-```tsx
-// In
-const tabs = ["readme", "source"] as const;
-const [tab, setTab] = useQueryState("tab", parseAsStringLiteral(tabs).withDefault("readme").withOptions({ history: "push" }));
-setTab("source", { scroll: false });
+## Helpers
 
-// Read as
-{ key: "tab", urlKey: "tab", parser: { type: "stringLiteral", literals: ["readme", "source"], defaultValue: "readme" }, options: { history: "push" } }
-// and one setter call: { valueNode: "\"source\"", updater: false, clear: false, options: { scroll: false } }
+```ts
+import { migrateParsersImport, migrateQueryTypes } from "@codemod-models/nuqs-1-to-2";
+
+commitChanges([...migrateParsersImport(root), ...migrateQueryTypes(root)]);
 ```
 
-## Shape
-
-- `nuqs({ version? })` is called inside a step. `version` forces 1 or 2; otherwise each file's major comes from the nearest package.json that declares `nuqs` (the lockfile's installed version, or the range's minimum when the manifest has moved past it). Unknown options, unknown majors and files with no nuqs declaration throw.
-- **Read helpers** return plain records `{ node, ...fields }`; node-valued fields end in `Node`.
-- **Static where written, flagged where computed.** Keys, parsers, defaults and options are read through `const`s, imports across files, `as const`, spreads of known objects and `withDefault`/`withOptions` chains. Anything computed is reported, not guessed: a state with a computed key or key map has `dynamic: true`; a key whose parser a local function builds has `parser: null`; a default that isn't a literal keeps `defaultNode` with `defaultKnown: false`; options set to a variable are listed in `computed`, and `...spread`s in `spreadNodes`.
-- **Edit helpers** return `CommitChange[]` and never commit.
-
-## Read
-
-| Helper | Returns |
-| --- | --- |
-| `findQueryStates(node)` | Every `useQueryState`/`useQueryStates` call: `kind` (`single`/`multiple`), `keys`, `dynamic`, `options` (the hook's), `urlKeys`, `valueNode`/`setterNode` (from `const [value, set] = …`) or `bindingNode`, and `keyParameterNode`/`keyParameterDefault` when a single key is a function parameter |
-| `QueryKey` | `key`, `urlKey` (after `urlKeys`), `keyNode`, `parser`, `options` (the hook's under the parser's own) |
-| `parserOf(expr)` | A `Parser`: `type` (`string`, `integer`, `float`, `boolean`, `timestamp`, `isoDateTime`, `isoDate`, `hex`, `index`, `json`, `stringLiteral`, `numberLiteral`, `stringEnum`, `array`, `nativeArray`, `custom`), `literals`, `item` and `separator`, `parseNode`/`serializeNode`/`eqNode`, `validatorNode`, `defaultNode`/`defaultKnown`/`defaultValue`, `options`; null when not readable |
-| `queryStateOf(node)` | The query state a hook call is, or a setter/value use comes from |
-| `findSetterCalls(state)` | Each setter call: `valueNode`, `updater` (a function of the previous value), `clear` (`null`), `patch` (a `useQueryStates` object's entries by key), `options` |
-| `setterValueUsesOf(state)` | Setter uses that aren't calls (passed as a prop, listed in an array, returned) |
-| `findValueReads(state)` | Uses of the value, with the key each reads (destructured keys included) |
-| `findParsers(node)` | `const`s holding parsers: `name`, `exported`, `parser` |
-| `findKeyMapUses(node)` | `createSerializer`, `createSearchParamsCache`, `createLoader` calls with their keys |
-| `findAdapters(node)` | `<NuqsAdapter>` elements (2.x) and their `nuqs/adapters/*` module |
-| `readOptions(expr)` / `staticValue(expr)` | An options object, and any literal value, read the same way |
-| `apiOf(expr)`, `versionOf(node)`, `tableOf(node)` | The nuqs export an expression is; the file's major and what it supports |
-
-## Edit (1.x → 2)
+Both return `CommitChange[]` and never commit.
 
 | Helper | Does |
 | --- | --- |
-| `migrateQueryTypes(node)` | `queryTypes.integer` → `parseAsInteger` (imported from `nuqs`), every member; throws on a member 2.x lacks |
-| `migrateParsersImport(node)` | `nuqs/parsers` imports → `nuqs/server`, dropping `queryTypes` |
+| `migrateQueryTypes(node)` | `queryTypes.integer` → `parseAsInteger` (imported from `nuqs`), for every `queryTypes` member under `node`; throws with the file and line on a member nuqs 2 has no parser for (`queryTypes.custom`) |
+| `migrateParsersImport(node)` | Imports from `nuqs/parsers` move to `nuqs/server`, dropping the `queryTypes` specifier (and the whole import when it was the only one) |
 
-[`examples/nuqs-2.ts`](examples/nuqs-2.ts) runs both; `tests/example.test.ts` runs it.
+```ts
+// migrateQueryTypes
+import { useQueryState, queryTypes } from "nuqs";
+const [t] = useQueryState("t", queryTypes.array(queryTypes.string, "|"));
+// →
+import { useQueryState, queryTypes, parseAsArrayOf, parseAsString } from "nuqs";
+const [t] = useQueryState("t", parseAsArrayOf(parseAsString, "|"));
+
+// migrateParsersImport
+import { queryTypes, parseAsInteger } from "nuqs/parsers";
+// →
+import { parseAsInteger } from "nuqs/server";
+```
+
+The helpers read with `nuqs1({ checkVersion: false })`: the app's package.json may already declare nuqs 2 when the migration runs, and files outside any nuqs package are in scope too. Only nuqs 1's own exports match, so other files are left as they are.
 
 ## Limits
 
-- A key passed in as a prop is reported with `keyParameterNode`; finding what callers pass needs a React model (the JSX attributes at each use), which this model leaves to the codemod.
-- Key maps built by a function (`Object.fromEntries`, a loop, `{ [`${prefix}Users`]: … }` with a computed prefix) are `dynamic`.
-- Adding or moving `<NuqsAdapter>` depends on the framework's root file, so there's no helper for it.
+- `migrateQueryTypes` leaves `queryTypes` in an import from `nuqs` (`import { useQueryState, queryTypes, parseAsInteger } from "nuqs"`); remove it once nothing else uses it.
+- The package.json bump and the `<NuqsAdapter>` that nuqs 2 needs are left to you: the adapter depends on the framework's root file.
 
 ## Development
 
 ```sh
 CODEMOD_BINARY=~/codemod/target/debug/codemod node --test "tests/**/*.test.ts"   # needs the engine/2.1 CLI
 tsc -p tsconfig.json
+codemod workflow validate -w workflow.ts
 ```
