@@ -1,7 +1,7 @@
 {
-  "name": "@jssg-models/nuqs",
+  "name": "@codemod-models/nuqs-1",
   "version": "0.1.0",
-  "description": "A nuqs model for jssg: read every URL query state, its key, parser, default, options and setter calls as static data.",
+  "description": "A nuqs 1 model for jssg: read every URL query state, its key, parser, default, options and setter calls as static data.",
   "license": "MIT",
   "type": "module",
   "exports": {

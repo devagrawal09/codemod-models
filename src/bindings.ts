@@ -1,8 +1,10 @@
 import { symbols, type AnalysisLanguage, type SgNode } from "codemod/ast-grep";
 
-/** A module whose exports are nuqs's: `nuqs`, `nuqs/server`, `nuqs/parsers` (1.x), `nuqs/adapters/*` (2.x), `nuqs/testing`. */
+const MODULES = ["nuqs", "nuqs/server", "nuqs/parsers"];
+
+/** A module whose exports are nuqs's: `nuqs`, `nuqs/server`, `nuqs/parsers`. */
 export function isNuqsModule(specifier: string): boolean {
-  return specifier === "nuqs" || specifier.startsWith("nuqs/");
+  return MODULES.includes(specifier);
 }
 
 /** A nuqs export a node refers to. `name` is `"*"` for the module itself (`import * as nuqs`). */

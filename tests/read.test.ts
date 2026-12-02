@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { NUQS_1, output, run } from "./harness.ts";
+import { output, run } from "./harness.ts";
 
 const keysOf = `return findQueryStates(root).map((s) => ({
   kind: s.kind,
@@ -264,9 +264,8 @@ export function A() {
   assert.deepEqual(output(r), ["a", "b"]);
 });
 
-test("1.x queryTypes members are parsers", async () => {
+test("queryTypes members are parsers", async () => {
   const r = await run(`return findQueryStates(root).map((s) => [s.keys[0].parser.type, s.keys[0].parser.separator]);`, {
-    "package.json": NUQS_1,
     "a.tsx": `import { useQueryState, queryTypes } from "nuqs";
 export function A() {
   const [p] = useQueryState("p", queryTypes.integer.withDefault(1));
@@ -276,6 +275,16 @@ export function A() {
 `,
   });
   assert.deepEqual(output(r), [["integer", null], ["array", ","]]);
+});
+
+test("parsers imported from nuqs/parsers are nuqs's", async () => {
+  const r = await run(`return findQueryStates(root).map((s) => s.keys[0].parser?.type ?? null);`, {
+    "a.tsx": `import { useQueryState } from "nuqs";
+import { parseAsInteger } from "nuqs/parsers";
+export function A() { const [p] = useQueryState("p", parseAsInteger); return null; }
+`,
+  });
+  assert.deepEqual(output(r), ["integer"]);
 });
 
 // ---- Declarations and other uses ---------------------------------------------
@@ -302,21 +311,4 @@ export const cache = createSearchParamsCache({ ...params, sort: parseAsString })
 `,
   });
   assert.deepEqual(output(r), [["serializer", ["page:integer", "q:string"]], ["cache", ["page:integer", "q:string", "sort:string"]]]);
-});
-
-test("findAdapters lists 2.x adapter elements by module", async () => {
-  const r = await run(`return findAdapters(root).map((a) => [a.module, a.name]);`, {
-    "layout.tsx": `import { NuqsAdapter } from "nuqs/adapters/next/app";\nexport default function L({ children }) { return <NuqsAdapter>{children}</NuqsAdapter>; }\n`,
-  });
-  assert.deepEqual(output(r), [["nuqs/adapters/next/app", "NuqsAdapter"]]);
-});
-
-// ---- Versions ------------------------------------------------------------------
-
-test("the major comes from the nearest package.json that declares nuqs", async () => {
-  const r = await run(`return [versionOf(root), tableOf(root).queryTypes, tableOf(root).adapterRequired];`, {
-    "package.json": NUQS_1,
-    "a.ts": `export {};\n`,
-  });
-  assert.deepEqual(output(r), [1, true, false]);
 });

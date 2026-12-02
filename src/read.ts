@@ -21,7 +21,6 @@ export type ParserType =
   | "numberLiteral"
   | "stringEnum"
   | "array"
-  | "nativeArray"
   | "custom";
 
 /** The URL-update options a parser, hook or setter call sets. */
@@ -126,21 +125,13 @@ export interface ParserDeclaration {
 }
 
 export interface KeyMapUse {
-  /** The `createSerializer` / `createSearchParamsCache` / `createLoader` call. */
+  /** The `createSerializer` / `createSearchParamsCache` call. */
   node: SgNode;
-  kind: "serializer" | "cache" | "loader";
+  kind: "serializer" | "cache";
   keys: QueryKey[];
   dynamic: boolean;
   keysNode: SgNode | null;
   urlKeys: Record<string, string> | null;
-}
-
-export interface Adapter {
-  /** The JSX element. */
-  node: SgNode;
-  /** `nuqs/adapters/next/app`, `nuqs/adapters/react-router/v7`... */
-  module: string;
-  name: string;
 }
 
 // ---- Helpers -------------------------------------------------------------------
@@ -227,7 +218,7 @@ const BASE_PARSERS: Record<string, ParserType> = {
   parseAsIndex: "index",
 };
 
-// 1.x `queryTypes.<name>`.
+// `queryTypes.<name>`.
 const QUERY_TYPES: Record<string, ParserType> = {
   string: "string",
   integer: "integer",
@@ -239,7 +230,6 @@ const QUERY_TYPES: Record<string, ParserType> = {
 
 const FACTORIES: Record<string, ParserType> = {
   parseAsArrayOf: "array",
-  parseAsNativeArrayOf: "nativeArray",
   parseAsStringLiteral: "stringLiteral",
   parseAsNumberLiteral: "numberLiteral",
   parseAsStringEnum: "stringEnum",
@@ -275,7 +265,7 @@ function blank(node: SgNode, type: ParserType, factoryNode: SgNode | null): Pars
   };
 }
 
-/** The parser type a nuqs export names, as `parseAsX` or 1.x `queryTypes.x`. */
+/** The parser type a nuqs export names, as `parseAsX` or `queryTypes.x`. */
 function baseType(node: SgNode): ParserType | null {
   const api = apiOf(node);
   if (api && BASE_PARSERS[api.name]) return BASE_PARSERS[api.name];
@@ -333,15 +323,12 @@ function readParser(node: SgNode): Parser | null {
   const parser = blank(node, type, node);
   const [first, second] = args(node);
   switch (type) {
-    case "array":
-    case "nativeArray": {
+    case "array": {
       parser.item = parserOf(first);
       if (!parser.item) return null;
-      if (type === "array") {
-        const separator = second ? staticValue(second) : { known: true as const, value: "," };
-        if (!separator.known || typeof separator.value !== "string") return null;
-        parser.separator = separator.value;
-      }
+      const separator = second ? staticValue(second) : { known: true as const, value: "," };
+      if (!separator.known || typeof separator.value !== "string") return null;
+      parser.separator = separator.value;
       return parser;
     }
     case "stringLiteral":
@@ -669,12 +656,11 @@ export function findParsers(node: SgNode): ParserDeclaration[] {
 const KEY_MAP_USERS: Record<string, KeyMapUse["kind"]> = {
   createSerializer: "serializer",
   createSearchParamsCache: "cache",
-  createLoader: "loader",
 };
 
-/** Every `createSerializer`, `createSearchParamsCache` and `createLoader` call. */
+/** Every `createSerializer` and `createSearchParamsCache` call. */
 export function findKeyMapUses(node: SgNode): KeyMapUse[] {
-  if (!/createSerializer|createSearchParamsCache|createLoader/.test(node.text())) return [];
+  if (!/createSerializer|createSearchParamsCache/.test(node.text())) return [];
   return node
     .findAll({ rule: { kind: "call_expression" } })
     .flatMap((call) => {
@@ -684,18 +670,5 @@ export function findKeyMapUses(node: SgNode): KeyMapUse[] {
       const urlKeys = readUrlKeys(second);
       const map = readKeyMap(first, emptyOptions(), urlKeys.urlKeys);
       return [{ node: call, kind, keys: map.keys, dynamic: map.dynamic || !urlKeys.known, keysNode: first ?? null, urlKeys: urlKeys.urlKeys }];
-    });
-}
-
-/** Every `<NuqsAdapter>` (2.x) element. */
-export function findAdapters(node: SgNode): Adapter[] {
-  if (!node.text().includes("Adapter")) return [];
-  return node
-    .findAll({ rule: { any: [{ kind: "jsx_element" }, { kind: "jsx_self_closing_element" }] } })
-    .flatMap((element) => {
-      const tag = element.is("jsx_element") ? element.field("open_tag")?.field("name") : element.field("name");
-      const api = apiOf(tag);
-      if (!api || !api.module.startsWith("nuqs/adapters/")) return [];
-      return [{ node: element, module: api.module, name: api.name }];
     });
 }
