@@ -1,0 +1,1 @@
+{ "name": "fake-tsr", "version": "1.0.0", "bin": { "tsr": "bin/tsr.cjs" } }

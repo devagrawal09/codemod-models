@@ -1,0 +1,24 @@
+schema_version: "1.0"
+
+name: "tanstack-start-server-apis"
+version: "0.1.0"
+description: "After bumping TanStack Start to 1.132 or later, move server routes to createFileRoute's server.handlers and rename validators to the method the installed version takes."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript"]
+
+keywords: ["tanstack-start", "upgrade", "server-functions"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+# `tsr generate` regenerates routeTree.gen.ts.
+capabilities: ["child_process"]
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
