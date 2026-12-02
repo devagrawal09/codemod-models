@@ -1,0 +1,35 @@
+{
+  "name": "@codemod-models/vue-2-to-3",
+  "version": "0.1.0",
+  "description": "Vue 2 to 3 migration for jssg: root instances to createApp, the global API, filters, lifecycle hooks, v-model and .sync, slots, .native, v-if with v-for, async components, render functions, directives, transitions and the build packages.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "vue",
+    "migration"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "validate": "codemod workflow validate -w workflow.ts"
+  },
+  "dependencies": {
+    "@codemod-models/vue-2": "^0.1.0",
+    "@codemod-models/vue-3": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

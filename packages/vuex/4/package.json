@@ -1,0 +1,28 @@
+{
+  "name": "@codemod-models/vuex-4",
+  "version": "0.1.0",
+  "description": "A Vuex 4 model for jssg: createStore, modules, state, getters, mutations, actions, map helpers, useStore and $store uses.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "vue",
+    "vuex"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

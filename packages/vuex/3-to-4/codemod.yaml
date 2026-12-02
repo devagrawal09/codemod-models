@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "@codemod-models/vuex-3-to-4"
+version: "0.1.0"
+description: "Migrate Vuex 3 code to Vuex 4: createStore, no Vue.use(Vuex), Vuex 4 builds and createLogger, the $store type for TypeScript projects, vuex ^4.1.0, and what is left for a person."
+author: "Dev Agrawal <devagrawal09@gmail.com>"
+license: "MIT"
+
+targets:
+  languages: ["typescript", "tsx", "javascript", "jsx", "html"]
+
+keywords: ["vue", "vuex", "vuex-4", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

@@ -1,0 +1,6 @@
+# jssg gaps hit by the Vuex 3 to 4 migration
+
+- **Edits on one `.vue` script from several helpers overlap** once each is lifted to the `.vue` file. Workaround: `migrateFile` runs each rewrite as a stage on the text the stage before left, reparses, and returns one edit for the whole difference (`rewriteEdits`). Needed: edits on parsed blocks that jssg lifts at commit time, so stages aren't needed.
+- **`remove()` leaves blank lines behind.** Removing `Vue.use(Vuex);` between two blank lines, or the first imports of a file, leaves a double gap or a leading blank line. Workaround: `removeLines` removes the statement's line, and one blank line when it sat between blank lines, one statement per stage round. Needed: `remove()` that keeps the surrounding blank-line layout.
+- **A function step can't commit FileChanges.** The `$store` declaration is created with `files.create()` in a plain step from the `{ op: "create" }` change the Vuex 4 model returns. Needed: `commitChanges()` in function steps.
+- **A model's import resolution doesn't see the bundler's aliases.** `@/store` resolves through tsconfig/jsconfig `paths`, else `@/` and `~/` as `src/` (the Vue CLI and Vite convention); a `vite.config` alias to anything else isn't read. Needed: the bundler's resolver in `codemod/files`.

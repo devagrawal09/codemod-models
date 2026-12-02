@@ -42,6 +42,10 @@ and `@codemod-models/react-18-to-19` is in `packages/react/18-to-19`.
 | [`@codemod-models/hono-4`](packages/hono/4) | Hono 4: the same, plus RPC clients, streaming, cookie and dev helpers |
 | [`@codemod-models/zod-3`](packages/zod/3) | Zod 3: schemas, object shapes, refinements, custom error messages, ZodError handling, inferred types |
 | [`@codemod-models/zod-4`](packages/zod/4) | Zod 4 (`zod`, `zod/mini`, `zod/v4`): schemas, shapes, refinements, errors and z.config, inferred types; root imports and deprecated-API rewrites |
+| [`@codemod-models/vue-2`](packages/vue/2) | Vue 2 (2.6 and 2.7): single-file components (template and script), the Options and Composition APIs, the global API and root instances, directives, filters, slots, v-model and `.sync`, edits back to `.vue` files |
+| [`@codemod-models/vue-3`](packages/vue/3) | Vue 3: the same, with `createApp` apps, `emits`, multiple v-models and the `<script setup>` macros |
+| [`@codemod-models/vuex-3`](packages/vuex/3) | Vuex 3: stores and modules across files, `$store` uses in scripts and templates, map helpers, dynamic modules |
+| [`@codemod-models/vuex-4`](packages/vuex/4) | Vuex 4: the same, with `createStore`, `useStore`, injection keys and the `$store` type |
 | [`@codemod-models/better-auth-1`](packages/better-auth/1) | Better Auth 1.x: instances, clients, plugins, API and client calls, hooks, endpoints, roles, plugin import moves |
 | [`@codemod-models/orpc-1`](packages/orpc/1) | oRPC 1.x: procedures, routers, middleware, contracts, clients and client calls (server to client links), handlers, links, plugins, errors, route and call-path edits |
 | [`@codemod-models/orpc-2`](packages/orpc/2) (tested on 2.0.0-beta.54) | oRPC 2: the same, with `openapi()` meta and stacked input and output schemas |
@@ -64,6 +68,8 @@ workflows can compose them.
 | [`@codemod-models/drizzle-0-to-1`](packages/drizzle/0-to-1) | Drizzle ORM 0.x to 1.x |
 | [`@codemod-models/hono-3-to-4`](packages/hono/3-to-4) | Hono 3 to 4 |
 | [`@codemod-models/zod-3-to-4`](packages/zod/3-to-4) | Zod 3 to 4 |
+| [`@codemod-models/vue-2-to-3`](packages/vue/2-to-3) | Vue 2 to 3, with its build packages |
+| [`@codemod-models/vuex-3-to-4`](packages/vuex/3-to-4) | Vuex 3 to 4 |
 | [`@codemod-models/orpc-1-to-2`](packages/orpc/1-to-2) | oRPC 1.x to 2 (2.0.0-beta.54), with its `@orpc` dependencies |
 
 Each package's README has its helpers with before and after code, and its

@@ -1,0 +1,36 @@
+{
+  "name": "@codemod-models/vuex-3-to-4",
+  "version": "0.1.0",
+  "description": "Vuex 3 to 4 migration for jssg: new Vuex.Store to createStore, plugin installs and the vuex dependency.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "vue",
+    "vuex",
+    "migration"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "validate": "codemod workflow validate -w workflow.ts"
+  },
+  "dependencies": {
+    "@codemod-models/vuex-3": "^0.1.0",
+    "@codemod-models/vuex-4": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "@codemod-models/vue-2-to-3"
+version: "0.1.0"
+description: "Migrate Vue 2 apps to Vue 3: the root instance to createApp, the global API, filters, lifecycle hooks, v-model and .sync, slot attributes, .native, key codes, v-if with v-for, async components, render functions, custom directives, transitions and the build packages."
+author: "Dev Agrawal <devagrawal09@gmail.com>"
+license: "MIT"
+
+targets:
+  languages: ["html", "typescript", "tsx", "javascript", "jsx"]
+
+keywords: ["vue", "vue-3", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
