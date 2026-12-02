@@ -112,6 +112,11 @@ function parameterCount(params: SgNode): number {
   return params.children().filter((c) => /parameter|identifier|pattern/.test(c.kind()) && c.kind() !== "comment").length;
 }
 
+/** Whether migrateUseServer turns this module's exports into server functions. */
+export function hasServerActions(root: SgNode, isRouteModule: boolean): boolean {
+  return directiveOf(root)?.value === "use server" && !isRouteModule && actionsOf(root).length > 0;
+}
+
 /**
  * A `"use server"` module's exported functions become server functions that keep their
  * positional call signature. Route modules (pages and layouts) only lose the directive.

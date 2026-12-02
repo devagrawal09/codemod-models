@@ -15,7 +15,7 @@ import { readFacts, type SourceFacts } from "./facts.ts";
 import { planRoutes, type NextRouteFile, type Plan } from "./plan.ts";
 import { migrateRoot } from "./root.ts";
 import { fontsCss, googleFontsHref, googleFontsModule, scanFonts } from "./fonts.ts";
-import { MODULE_MAP, migrateInstrumentation, migrateReactCache, migrateUseServer, migrateWorkerUrls, rewriteModules } from "./code.ts";
+import { MODULE_MAP, hasServerActions, migrateInstrumentation, migrateReactCache, migrateUseServer, migrateWorkerUrls, rewriteModules } from "./code.ts";
 import { VERSIONS, type ConfigFacts, migrateNextConfig, migratePackageJson, migrateTsconfig, migrateVitestConfig, nextAliasLines, routerText, serverEntryText, viteConfigText } from "./config.ts";
 import { supportFiles } from "./support/files.ts";
 
@@ -330,16 +330,18 @@ function relativePath(from: string, to: string): string {
 /**
  * Rewrites the app's own modules: next/* imports, "use server" modules,
  * React cache(), worker URLs, instrumentation.ts. Returns the instrumentation
- * file it rewrote, relative to the app.
+ * file it rewrote and the modules whose server actions became server functions, relative to the app.
  */
-export function rewriteAppCode(app: StartApp, plan: Plan): string | undefined {
+export function rewriteAppCode(app: StartApp, plan: Plan): AppCode {
   const routeModules = new Set(plan.routes.flatMap((route) => [route.source, route.pending, route.error, route.notFound].filter((f): f is string => Boolean(f))));
   const supportDir = inApp(app, SUPPORT_DIR);
   const paths = appSourcePaths(app);
   let instrumentation: string | undefined;
+  const actionModules: string[] = [];
   for (const path of paths) {
     const root = parse({ text: files.read(path), path, language: "tsx" }).root();
     const isInstrumentation = /^(src\/)?instrumentation\.(ts|js)$/.test(fromApp(app, path));
+    if (hasServerActions(root, routeModules.has(path))) actionModules.push(fromApp(app, path));
     const edits = [
       ...rewriteModules(root, path, supportDir),
       ...migrateUseServer(root, path, supportDir, routeModules.has(path)),
@@ -351,7 +353,12 @@ export function rewriteAppCode(app: StartApp, plan: Plan): string | undefined {
     commitChanges(edits);
     if (isInstrumentation) instrumentation = fromApp(app, path);
   }
-  return instrumentation;
+  return { instrumentation: instrumentation ?? null, actionModules };
+}
+
+export interface AppCode {
+  readonly instrumentation: string | null;
+  readonly actionModules: readonly string[];
 }
 
 /** Tools whose minor versions are interchangeable, so the repo's copy on the same major is enough. */
@@ -455,10 +462,11 @@ function tailwindPostcss(app: StartApp): string | null {
 
 /**
  * next.config to vite.config.ts + app.config.ts, the server and router
- * entries, package.json and tsconfig.json. `instrumentation` is relative to the app.
+ * entries, package.json and tsconfig.json. `code` is what rewriteAppCode returned.
  * `nextPeers` names the packages that list next as a peer (see importersOfNext).
  */
-export function rewriteAppConfig(app: StartApp, instrumentation?: string, nextPeers?: string[]) {
+export function rewriteAppConfig(app: StartApp, code: AppCode = { instrumentation: null, actionModules: [] }, nextPeers?: string[]) {
+  const { instrumentation } = code;
   // Replaces a JSON file's whole content (tsconfig.json may hold comments, which the rewrite drops).
   const rewriteJson = (path: string, text: string) => {
     const root = parse({ text: files.read(path), path }).root();
@@ -502,7 +510,10 @@ export function rewriteAppConfig(app: StartApp, instrumentation?: string, nextPe
   const proxyImport = proxyFile ? (proxyFile.startsWith("src/") ? `./${proxyFile.slice(4)}` : `../${proxyFile}`).replace(/\.ts$/, "") : "./proxy";
   changes.push(
     createFile(viteConfig, viteConfigText({ facts, buildStatements, buildImports, aliases, packageAliases, tsconfigPaths, nitroPlugins: [`${SUPPORT_DIR}/runtime-env.ts`, ...(instrumentation ? [instrumentation] : [])], inlinedReads: assets.inlined.map((read) => ({ ...read, module: fromConfig(read.module), file: fromConfig(read.file) })) })),
-    createFile(at(`${START_SRC}/server.ts`), serverEntryText(Boolean(proxyFile)).replace('"./proxy"', JSON.stringify(proxyImport))),
+    createFile(
+      at(`${START_SRC}/server.ts`),
+      serverEntryText(Boolean(proxyFile), code.actionModules.map((m) => relativePath(`${START_SRC}/server.ts`, m).replace(/\.[jt]sx?$/, ""))).replace('"./proxy"', JSON.stringify(proxyImport)),
+    ),
     createFile(at(`${START_SRC}/router.tsx`), routerText),
     rewriteJson(app.manifest, JSON.stringify(migratePackageJson(pkg, facts, REMOVED_PACKAGES, workspace.versions), null, 2)),
   );
@@ -533,7 +544,7 @@ export function migrateFromNextToStart(options: MigrateOptions = {}) {
   const app = findStartApp(options);
   const plan = planStartRoutes(app);
   const routes = writeStartRoutes(app, plan);
-  const instrumentation = rewriteAppCode(app, plan);
-  const config = rewriteAppConfig(app, instrumentation);
+  const code = rewriteAppCode(app, plan);
+  const config = rewriteAppConfig(app, code);
   return { app: app.dir, ...routes, ...config, flagged: [...routes.flagged, ...config.flagged] };
 }

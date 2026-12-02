@@ -342,3 +342,12 @@ test("a page written for Next.js 14 gets params it can read without await", asyn
   assert.match(route, /import \{ syncable \} from "\.\.\/\.\.\/\.\.\/start\/next\/syncable";/);
   assert.match(route, /params: syncable\(\{ slug: data\.params\.slug \}\)/);
 });
+
+test("server.ts imports the modules whose server actions became server functions", async () => {
+  const out = await migrate({
+    "app/actions.ts": `"use server";\n\nexport async function signOut() {}\n`,
+    "app/settings/page.tsx": `"use server";\n\nexport default async function Page() {\n  return <p>Settings</p>;\n}\n`,
+  });
+  assert.match(out["src/server.ts"]!, /\nimport "\.\.\/app\/actions";\n/);
+  assert.doesNotMatch(out["src/server.ts"]!, /settings/);
+});

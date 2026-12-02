@@ -610,12 +610,16 @@ function pathAliases(paths: Record<string, string[]>): string[] {
   return out;
 }
 
-export const serverEntryText = (hasProxy: boolean) => `// Written by the Next.js to TanStack Start codemod: next.config's redirects, rewrites and headers,
+export const serverEntryText = (hasProxy: boolean, actionModules: readonly string[] = []) => `// Written by the Next.js to TanStack Start codemod: next.config's redirects, rewrites and headers,
 // then proxy.ts, run in front of TanStack Start, as they did in front of Next.js.
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 
 import appConfig from "../app.config";
-${hasProxy ? 'import * as proxyModule from "./proxy";\n' : ""}import { runNextPipeline${hasProxy ? ", type Proxy" : ""} } from "./start/next/request";
+${actionModules.length ? `// Start's RSC build lists the server functions it may run before it builds client components, from the
+// modules the server reaches. Server actions only client components import would be missing from that
+// list, and calling one would fail with "Server function info not found".
+${actionModules.map((m) => `import ${JSON.stringify(m)};`).join("\n")}
+` : ""}${hasProxy ? 'import * as proxyModule from "./proxy";\n' : ""}import { runNextPipeline${hasProxy ? ", type Proxy" : ""} } from "./start/next/request";
 ${hasProxy ? `
 // proxy.ts exports its function as \`proxy\` or as the default; middleware.ts as \`middleware\`.
 const { default: defaultProxy, proxy: namedProxy, middleware, config: proxyConfig } = proxyModule as {
