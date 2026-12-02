@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "solid-router-1-to-2"
+version: "0.1.0"
+description: "Migrate Solid Router 1.x (<Router>, <Route>, <A>, <Navigate>, createAsync) to 2.x (createRouter, <a>, query)."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "jsx", "javascript"]
+
+keywords: ["solid", "solid-router", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

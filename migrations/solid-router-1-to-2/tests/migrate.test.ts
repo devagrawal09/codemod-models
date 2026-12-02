@@ -2,15 +2,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { failures, rewrites, ROUTER_1 } from "./harness.ts";
 
-/** Every 1.x → 2.x helper, as a codemod would run them together. */
-const all = `const m = solidRouter();
-  return { commit: [
-    ...m.migrateImports(root),
-    ...m.findRouters(root).filter(m.canMigrateRouter).flatMap(m.migrateRouter),
-    ...m.findLinks(root).filter(m.canMigrateLink).flatMap(m.migrateLink),
-    ...m.findNavigations(root).filter(m.canMigrateNavigate).flatMap(m.migrateNavigate),
-    ...m.findApiCalls(root, ["createAsync"]).map((c) => c.node).filter(m.canMigrateCreateAsync).flatMap(m.migrateCreateAsync),
-  ] };`;
+/** Every 1.x → 2.x helper, as the workflow runs them together. */
+const all = `return { commit: migration.migrateFile(root) };`;
 
 const migrates = (before: string, after: string) => rewrites(all, { ...ROUTER_1, "a.tsx": before }, { "a.tsx": after });
 
@@ -79,7 +72,7 @@ export const app = () => <Router />;
   });
 
   test("a route that uses a name from inside a function can't move to module scope", async () => {
-    const errors = await failures(`const m = solidRouter(); return { commit: m.findRouters(root).flatMap(m.migrateRouter) };`, {
+    const errors = await failures(`return { commit: router1().findRouters(root).flatMap(migration.migrateRouter) };`, {
       ...ROUTER_1,
       "a.tsx": `import { Router, Route } from "@solidjs/router";
 export function App() {
@@ -143,7 +136,7 @@ const Redirect = () => {
 
   test("a <Navigate> inside other JSX fails: it has no setup to run in", async () => {
     const errors = await failures(
-      `const m = solidRouter(); return { commit: m.findNavigations(root).flatMap(m.migrateNavigate) };`,
+      `return { commit: router1().findNavigations(root).flatMap(migration.migrateNavigate) };`,
       { ...ROUTER_1, "a.tsx": `import { Navigate } from "@solidjs/router";\nconst x = <Show when={u()} fallback={<Navigate href="/" />}><p /></Show>;\n` },
     );
     assert.match(errors[0] ?? "", /only a <Navigate> that a component returns/);
@@ -177,7 +170,7 @@ const res = () => respond({ ok: true });
   });
 
   test("a use of useSubmission fails: 2.x has no mechanical replacement", async () => {
-    const errors = await failures(`return { commit: solidRouter().migrateImports(root) };`, {
+    const errors = await failures(`return { commit: migration.migrateImports(root) };`, {
       ...ROUTER_1,
       "a.tsx": `import { useSubmission } from "@solidjs/router";\nconst s = useSubmission(save);\n`,
     });

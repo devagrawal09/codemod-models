@@ -1,7 +1,7 @@
 {
-  "name": "@jssg-models/solid-router",
+  "name": "@jssg-models/solid-router-2",
   "version": "0.1.0",
-  "description": "Solid Router model for jssg codemods: find routers, routes, links and navigation, and migrate router 1.x code to 2.x.",
+  "description": "Solid Router 2.x model for jssg codemods: find createRouter routers, routes, links, navigation, param reads and queries.",
   "type": "module",
   "license": "MIT",
   "exports": {

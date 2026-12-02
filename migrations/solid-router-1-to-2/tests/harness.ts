@@ -4,9 +4,8 @@ import { assertTree, runCallback } from "codemod/testing";
 const dir = new URL("./.callbacks/", import.meta.url);
 let count = 0;
 
-/** Router 1.x (component API) and 2.x package.json files for a target. */
+/** A package.json still on Solid Router 1.x, as a migration finds it. */
 export const ROUTER_1 = { "package.json": JSON.stringify({ dependencies: { "solid-js": "^1.9.0", "@solidjs/router": "^0.15.3" } }) };
-export const ROUTER_2 = { "package.json": JSON.stringify({ dependencies: { "solid-js": "^2.0.0", "@solidjs/router": "^2.0.0" } }) };
 
 function callbackFile(body: string): URL {
   mkdirSync(dir, { recursive: true });
@@ -15,10 +14,10 @@ function callbackFile(body: string): URL {
     file,
     `import { parse } from "codemod/ast-grep";
 import { commitChanges } from "codemod/workflow";
-import { solidRouter } from "../../src/index.ts";
+import { solidRouter as router1 } from "@jssg-models/solid-router-1";
+import * as migration from "../../src/index.ts";
 export default function (file) {
   const root = parse(file).root();
-  const model = solidRouter;
   const result = (() => {
 ${body}
   })();
@@ -30,7 +29,7 @@ ${body}
   return file;
 }
 
-/** Run `body` (with `file`, `root` and `solidRouter` in scope) on each .tsx file of `target`; returns what it returned, by file. */
+/** Run `body` (with `file`, `root`, `router1` and `migration` in scope) on each .tsx file of `target`; returns what it returned, by file. */
 export async function read(body: string, target: Record<string, string>): Promise<Record<string, unknown>> {
   const run = await runCallback(callbackFile(body), { target, language: "tsx" });
   if (run.failures.length) throw new Error(run.failures.map((f) => `${f.path}: ${f.error}`).join("\n"));

@@ -1,0 +1,27 @@
+{
+  "name": "@jssg-models/solid-router-1-to-2",
+  "version": "0.1.0",
+  "description": "Migrate Solid Router 1.x (component API) code to 2.x (createRouter), as a codemod workflow and as composable helpers.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@jssg-models/solid-router-1": "*",
+    "@jssg-models/solid-router-2": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

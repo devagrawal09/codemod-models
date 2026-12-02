@@ -2,7 +2,7 @@ import { symbols, type SgNode, type SgRoot } from "codemod/ast-grep";
 
 export type Lang = "typescript" | "tsx" | "javascript" | "jsx";
 
-/** The module this model reads as Solid Router, in either major. */
+/** The module this model reads as Solid Router. */
 export const ROUTER_MODULES = new Set(["@solidjs/router"]);
 
 /** A Solid Router export a node refers to. */
@@ -166,7 +166,6 @@ export function isApi(node: SgNode | null | undefined, ...names: string[]): bool
   return !!api && names.includes(api.name);
 }
 
-/** Calls in `node`'s subtree whose callee is one of Solid Router's `names`. */
 /**
  * Local names that may stand for one of `names` in `node`'s file: the names
  * themselves and import aliases of them. A cheap filter before `apiOf`.
@@ -178,6 +177,7 @@ function candidateNames(node: SgNode, names: readonly string[]): Set<string> {
   return out;
 }
 
+/** Calls in `node`'s subtree whose callee is one of Solid Router's `names`. */
 export function findApiCalls(node: SgNode, names: readonly string[]): { node: SgNode; api: ApiRef }[] {
   const wanted = new Set(names);
   const candidates = candidateNames(node, names);

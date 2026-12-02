@@ -1,21 +1,17 @@
 import type { Edit, SgNode, SgRoot } from "codemod/ast-grep";
 import { code, freshName, insertBefore, remove, replace, type Value } from "codemod/ast-edit";
-import {
-  apiOf,
-  args,
-  attributesOf,
-  attributeValue,
-  definitionOf,
-  findApiCalls,
-  tagNameOf,
-  unquote,
-  usesOf,
-  where,
-} from "./bindings.ts";
+import { solidRouter as router1, type Link, type Navigation, type Router } from "@jssg-models/solid-router-1";
 import { MOVED_TO_WEB, RENAMED, ROUTER, UNMIGRATABLE } from "./modules.ts";
-import { findLinks, findNavigations, findRouters, ROUTER_COMPONENTS, type Link, type Navigation, type Router } from "./read.ts";
+import { args, attributesOf, attributeValue, definitionOf, tagNameOf, unquote, usesOf, where } from "./syntax.ts";
 
 export type Change = Edit;
+
+/**
+ * Reads go through the 1.x model, which checks each file's manifest still
+ * declares the component API: the migration runs before the version bump.
+ */
+const read = () => router1();
+const apiOf = (node: SgNode | null | undefined) => read().apiOf(node);
 
 function fail(node: SgNode, why: string): never {
   throw new Error(`${where(node)}: ${why}`);
@@ -215,12 +211,13 @@ function planFor(root: SgNode): Plan {
     .children()
     .filter((s) => s.is("import_statement") && unquote(s.field("source")?.text() ?? "") === ROUTER);
 
-  const routers = findRouters(program, 1).filter((r) => !routerProblem(r));
+  const m1 = read();
+  const routers = m1.findRouters(program).filter((r) => !routerProblem(r));
   const routerKeys = new Set(routers.map((r) => r.node.key()));
-  const links = new Set(findLinks(program, 1).filter((l) => !linkProblem(l)).map((l) => l.node.key()));
-  const navigations = findNavigations(program, 1).filter((n) => n.kind === "element" && !navigateProblem(n));
+  const links = new Set(m1.findLinks(program).filter((l) => !linkProblem(l)).map((l) => l.node.key()));
+  const navigations = m1.findNavigations(program).filter((n) => n.kind === "element" && !navigateProblem(n));
   const navigationKeys = new Set(navigations.map((n) => n.node.key()));
-  const asyncs = findApiCalls(program, ["createAsync"]).filter(({ node }) => !createAsyncProblem(node));
+  const asyncs = m1.findApiCalls(program, ["createAsync"]).filter(({ node }) => !createAsyncProblem(node));
   const asyncCallees = new Set(asyncs.map(({ node }) => node.field("function")!.key()));
 
   const edits: Change[] = [];
@@ -324,6 +321,7 @@ function planFor(root: SgNode): Plan {
   }
   const others: { from: string; names: { name: string; local: string }[] }[] = [];
   if (webNames.length) others.push({ from: "@solidjs/web", names: webNames });
+  // Not ensureImport: its insertion after the last import overlaps that import's removal (GAPS.md).
   if (asyncs.length) {
     const existingMemo = importOf(program, "solid-js")?.specs.find((s) => s.imported === "createMemo")?.local;
     plan.createMemo = existingMemo ?? fresh("createMemo");
@@ -513,4 +511,3 @@ export function migrateCreateAsync(call: SgNode): Change[] {
   return [replace(call.field("function")!, planFor(call).createMemo)];
 }
 
-export { ROUTER_COMPONENTS };
