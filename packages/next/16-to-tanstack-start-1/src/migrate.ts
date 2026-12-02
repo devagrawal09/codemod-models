@@ -301,12 +301,14 @@ export function raiseCatalogEntries(text: string, raise: CatalogRaise[]): string
 
 /**
  * The app's dependencies that import next/* themselves (they list next as a
- * peer), read from installed packages: the app's node_modules, then the root's.
+ * peer): those in `nextPeers` (from the lockfile, as workflow.ts reads it), else
+ * read from installed packages, the app's node_modules then the root's.
  */
-function importersOfNext(app: StartApp, pkg: Record<string, any>): string[] {
+function importersOfNext(app: StartApp, pkg: Record<string, any>, nextPeers?: string[]): string[] {
   const deps: Record<string, string> = { ...pkg.dependencies, ...pkg.devDependencies };
   // Workspace packages are symlinks, which files doesn't follow; their source goes through Vite already.
   const names = Object.keys(deps).filter((name) => name !== "next" && !/^(workspace|link|file):/.test(deps[name]!));
+  if (nextPeers) return names.filter((name) => nextPeers.includes(name));
   return names.filter((name) => {
     try {
       const manifest = [inApp(app, `node_modules/${name}/package.json`), `node_modules/${name}/package.json`].find((f) => files.exists(f));
@@ -321,8 +323,9 @@ function importersOfNext(app: StartApp, pkg: Record<string, any>): string[] {
 /**
  * next.config to vite.config.ts + app.config.ts, the server and router
  * entries, package.json and tsconfig.json. `instrumentation` is relative to the app.
+ * `nextPeers` names the packages that list next as a peer (see importersOfNext).
  */
-export function rewriteAppConfig(app: StartApp, instrumentation?: string) {
+export function rewriteAppConfig(app: StartApp, instrumentation?: string, nextPeers?: string[]) {
   // Replaces a JSON file's whole content (tsconfig.json may hold comments, which the rewrite drops).
   const rewriteJson = (path: string, text: string) => {
     const root = parse({ text: files.read(path), path }).root();
@@ -384,7 +387,7 @@ export function rewriteAppConfig(app: StartApp, instrumentation?: string) {
   const vitestConfig = ["vitest.config.ts", "vitest.config.mts", "vitest.config.js", "vitest.config.mjs"].map(at).find((f) => files.exists(f));
   if (vitestConfig) {
     const text = files.read(vitestConfig);
-    const migrated = migrateVitestConfig(text, nextAliasLines(aliases), importersOfNext(app, pkg));
+    const migrated = migrateVitestConfig(text, nextAliasLines(aliases), importersOfNext(app, pkg, nextPeers));
     if (migrated === null) flagged.push({ file: vitestConfig, why: "tests still resolve next/* to Next.js; add vite.config.ts's next/* aliases to this config" });
     else changes.push(replace(parse({ text, path: vitestConfig }).root(), migrated));
   }
