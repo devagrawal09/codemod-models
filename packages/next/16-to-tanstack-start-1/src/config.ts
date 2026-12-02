@@ -206,7 +206,7 @@ export function viteConfigText({ facts, buildStatements, buildImports, aliases, 
   const usesBabel = babelPresets.length + babelPlugins.length > 0;
   const imports = [
     'import { fileURLToPath, pathToFileURL } from "node:url";',
-    'import { defineConfig, type Plugin } from "vite";',
+    'import { defineConfig, type Plugin, type PluginOption } from "vite";',
     'import { tanstackStart } from "@tanstack/react-start/plugin/vite";',
     `import viteReact${facts.reactCompiler ? ", { reactCompilerPreset }" : ""} from "@vitejs/plugin-react";`,
     'import rsc from "@vitejs/plugin-rsc";',
@@ -305,9 +305,11 @@ ${alias}
   // webpack only warns when a package imports a name its dependency doesn't export (peer version
   // mismatches); Rolldown fails the build. Shimmed names are undefined, as they were under Next.js.
   build: { rolldownOptions: { shimMissingExports: true } },
+  // A plugin package may resolve another installed copy of Vite (a monorepo's lockfile can keep one per
+  // minor), and its types then don't match this one's.
   plugins: [
     ${plugins.join(",\n    ")},
-  ],
+  ] as unknown as PluginOption[],
 });
 `;
 }
@@ -416,7 +418,11 @@ function majorOf(range: string): number {
   return match && !/^(catalog|workspace|link|file|npm):/.test(range) ? Number(match[1]) : NaN;
 }
 
-export function migratePackageJson(json: Record<string, any>, facts: ConfigFacts, remove: string[]): Record<string, any> {
+/**
+ * `workspace`: what other packages in the repo declare for a dependency the
+ * migration adds ("catalog:test", "^8.3.6"), so the app shares their copy.
+ */
+export function migratePackageJson(json: Record<string, any>, facts: ConfigFacts, remove: string[], workspace: Record<string, string> = {}): Record<string, any> {
   const out = JSON.parse(JSON.stringify(json));
   for (const [name, script] of Object.entries<string>(out.scripts ?? {})) {
     let next = script;
@@ -431,13 +437,13 @@ export function migratePackageJson(json: Record<string, any>, facts: ConfigFacts
     out[section] ??= {};
     for (const [name, version] of Object.entries(entries)) {
       const other = section === "dependencies" ? "devDependencies" : "dependencies";
-      const existing: string | undefined = out[section][name] ?? out[other]?.[name];
-      // A version the app already pins (or takes from a catalog) stays, so workspace packages share one copy,
-      // unless its major is older than the one Start needs.
+      const existing: string | undefined = out[section][name] ?? out[other]?.[name] ?? workspace[name];
+      // A version the app (or else another workspace package) already pins or takes from a catalog stays,
+      // so workspace packages share one copy, unless its major is older than the one Start needs.
       if (existing && !(majorOf(existing) < majorOf(version))) {
         if (!out[section][name]) {
           out[section][name] = existing;
-          delete out[other][name];
+          delete out[other]?.[name];
         }
         continue;
       }

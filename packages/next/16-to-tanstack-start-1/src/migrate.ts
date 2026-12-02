@@ -4,6 +4,7 @@
 // migrateFromNextToStart runs all of them in order, in one step.
 import { parse } from "codemod/ast-grep";
 import { createFile, deleteFile, replace } from "codemod/ast-edit";
+import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 import { commitChanges } from "codemod/workflow";
 import { next } from "@codemod-models/next-16";
@@ -13,7 +14,7 @@ import { readFacts, type SourceFacts } from "./facts.ts";
 import { planRoutes, type NextRouteFile, type Plan } from "./plan.ts";
 import { migrateRoot } from "./root.ts";
 import { MODULE_MAP, migrateInstrumentation, migrateReactCache, migrateUseServer, migrateWorkerUrls, rewriteModules } from "./code.ts";
-import { migrateNextConfig, migratePackageJson, migrateTsconfig, routerText, serverEntryText, viteConfigText } from "./config.ts";
+import { VERSIONS, migrateNextConfig, migratePackageJson, migrateTsconfig, routerText, serverEntryText, viteConfigText } from "./config.ts";
 import { supportFiles } from "./support/files.ts";
 
 /** The app being migrated. Paths are relative to the workflow's target. */
@@ -159,6 +160,75 @@ export function rewriteAppCode(app: StartApp, plan: Plan): string | undefined {
   return instrumentation;
 }
 
+/** Tools whose minor versions are interchangeable, so the repo's copy on the same major is enough. */
+const SAME_MAJOR = new Set(["@vitejs/plugin-react", "@babel/core", "babel-plugin-react-compiler", "@tanstack/react-query"]);
+
+const versionParts = (v: string) => v.split(/[.-]/).slice(0, 3).map(Number);
+function atLeast(version: string, floor: string): boolean {
+  const [a, b] = [versionParts(version), versionParts(floor)];
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! > b[i]!;
+  return true;
+}
+
+/** A pnpm catalog entry to raise to the version the migration needs. */
+export interface CatalogRaise {
+  file: string;
+  catalog: string;
+  name: string;
+  range: string;
+}
+
+/**
+ * What other packages in the target declare for the dependencies the
+ * migration adds, so the app shares their copy: a second copy of Vite breaks
+ * the plugins' types. A range new enough is reused as written ("catalog:test",
+ * "^5.90.0"); a pnpm catalog entry on the same major but too old (vite ^8.3.6
+ * when Start's build needs 8.4.1) is raised, and the app takes the catalog ref.
+ */
+export function workspaceVersions(app: StartApp): { versions: Record<string, string>; raise: CatalogRaise[] } {
+  const wanted = Object.assign({}, ...Object.values(VERSIONS)) as Record<string, string>;
+  const versions: Record<string, string> = {};
+  const raise: CatalogRaise[] = [];
+  for (const pkg of dependencies().packages({ all: true })) {
+    if (pkg.dir === app.dir) continue;
+    for (const [name, version] of Object.entries(wanted)) {
+      if (versions[name]) continue;
+      const declaration = pkg.declaration(name);
+      const min = declaration?.minVersion();
+      if (!declaration || !min) continue;
+      const sameMajor = versionParts(min)[0] === versionParts(version)[0];
+      if (atLeast(min, version) || (sameMajor && SAME_MAJOR.has(name))) {
+        versions[name] = declaration.range;
+      } else if (sameMajor && declaration.catalog) {
+        versions[name] = declaration.range;
+        raise.push({ file: declaration.catalog.file, catalog: declaration.catalog.name, name, range: `^${version}` });
+      }
+    }
+  }
+  return { versions, raise };
+}
+
+/** pnpm-workspace.yaml with each catalog entry in `raise` set to its new range. Line-based: the file keeps its comments. */
+export function raiseCatalogEntries(text: string, raise: CatalogRaise[]): string {
+  const lines = text.split("\n");
+  for (const { catalog, name, range } of raise) {
+    const header = catalog === "default" ? /^catalog:\s*$/ : new RegExp(`^\\s+["']?${catalog.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["']?:\s*$`);
+    const start = lines.findIndex((line, i) => header.test(line) && (catalog === "default" || lines.slice(0, i).some((l) => /^catalogs:\s*$/.test(l))));
+    if (start < 0) continue;
+    const indent = lines[start]!.match(/^\s*/)![0].length;
+    for (let i = start + 1; i < lines.length; i++) {
+      const line = lines[i]!;
+      if (line.trim() && line.match(/^\s*/)![0].length <= indent) break;
+      const entry = line.match(/^(\s+)(["']?)([^"':]+)\2:\s*(.*)$/);
+      if (entry?.[3] === name) {
+        lines[i] = `${entry[1]}${entry[2]}${name}${entry[2]}: ${range}`;
+        break;
+      }
+    }
+  }
+  return lines.join("\n");
+}
+
 /**
  * next.config to vite.config.ts + app.config.ts, the server and router
  * entries, package.json and tsconfig.json. `instrumentation` is relative to the app.
@@ -196,6 +266,7 @@ export function rewriteAppConfig(app: StartApp, instrumentation?: string) {
   const tsconfig = at("tsconfig.json");
   const tsconfigText = files.exists(tsconfig) ? files.read(tsconfig) : "{}";
   const tsconfigPaths: Record<string, string[]> = JSON.parse(tsconfigText.replace(/^\s*\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1")).compilerOptions?.paths ?? {};
+  const workspace = workspaceVersions(app);
   const proxyFile = ["src/proxy.ts", "proxy.ts", "src/middleware.ts", "middleware.ts"].find((f) => files.exists(at(f)));
   // src/server.ts imports the proxy relative to src/.
   const proxyImport = proxyFile ? (proxyFile.startsWith("src/") ? `./${proxyFile.slice(4)}` : `../${proxyFile}`).replace(/\.ts$/, "") : "./proxy";
@@ -203,8 +274,12 @@ export function rewriteAppConfig(app: StartApp, instrumentation?: string) {
     createFile(at("vite.config.ts"), viteConfigText({ facts, buildStatements, buildImports, aliases, packageAliases, tsconfigPaths, nitroPlugins: instrumentation ? [instrumentation] : [] })),
     createFile(at(`${START_SRC}/server.ts`), serverEntryText(Boolean(proxyFile)).replace('"./proxy"', JSON.stringify(proxyImport))),
     createFile(at(`${START_SRC}/router.tsx`), routerText),
-    rewriteJson(app.manifest, JSON.stringify(migratePackageJson(pkg, facts, REMOVED_PACKAGES), null, 2)),
+    rewriteJson(app.manifest, JSON.stringify(migratePackageJson(pkg, facts, REMOVED_PACKAGES, workspace.versions), null, 2)),
   );
+  for (const file of new Set(workspace.raise.map((r) => r.file))) {
+    const root = parse({ text: files.read(file), path: file }).root();
+    changes.push(replace(root, raiseCatalogEntries(files.read(file), workspace.raise.filter((r) => r.file === file))));
+  }
   if (files.exists(tsconfig)) changes.push(rewriteJson(tsconfig, JSON.stringify(migrateTsconfig(JSON.parse(tsconfigText.replace(/^\s*\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1")), aliases), null, 2)));
   if (files.exists(at("next-env.d.ts"))) changes.push(deleteFile(at("next-env.d.ts")));
   commitChanges(changes);

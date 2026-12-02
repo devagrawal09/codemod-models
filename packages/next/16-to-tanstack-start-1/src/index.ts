@@ -4,6 +4,9 @@
 export {
   SUPPORT_DIR,
   findStartApp,
+  raiseCatalogEntries,
+  workspaceVersions,
+  type CatalogRaise,
   inApp,
   migrateFromNextToStart,
   planStartRoutes,
