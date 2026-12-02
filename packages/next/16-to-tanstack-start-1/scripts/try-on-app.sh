@@ -12,13 +12,13 @@
 #   INSTALL   the install command, run in REPO (default: the lockfile's package manager's install)
 #   PREBUILD  a command run in APP before the build (optional)
 #   PAGES  the paths the page check loads (default /)
-# Stages, in their default order: reset install test-before migrate install tsr tsc prebuild build pages test-after
+# Stages, in their default order: reset install test-before migrate install tsr prebuild tsc build pages test-after
 # CODEMOD names the codemod CLI (default codemod); LOGS the directory for each stage's log (default /tmp/try-on-app/<repo>).
 set -u
 CONF=$1; shift
 APP=. NEXT15=0 ENV= TEST= INSTALL= PREBUILD= PAGES=/
 . "$CONF"
-STAGES=${*:-reset install test-before migrate install tsr tsc prebuild build pages test-after}
+STAGES=${*:-reset install test-before migrate install tsr prebuild tsc build pages test-after}
 HERE=$(cd "$(dirname "$0")" && pwd)
 WORKFLOW=$(dirname "$HERE")
 CODEMOD=${CODEMOD:-codemod}
