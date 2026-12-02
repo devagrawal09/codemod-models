@@ -262,7 +262,10 @@ export function viteConfigText({ facts, buildStatements, buildImports, aliases, 
     // picks raw .wasm entries that import Emscripten's "env"). fastResponse: false keeps the native Response
     // that Next.js runs with: srvx's replacement drops the status of a response copied with
     // `new Response(res.body, res)` once its headers change, as Hono does, so redirects arrive as 200.
-    `nitro({ wasm: false, features: { fastResponse: false }${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
+    // With the Workflow SDK, workspaceDir is the app: its transform names workflows from the working directory
+    // (workspace packages as `name@version`), but its Nitro builder registers them from workspaceDir, which
+    // Nitro sets to the monorepo root (`./packages/...`), so runs started by the app find no workflow.
+    `nitro({ wasm: false, features: { fastResponse: false }${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",
     ...(usesBabel ? [`babel({ ${babelPresets.length ? `presets: [${babelPresets.join(", ")}], ` : ""}${babelPlugins.length ? `plugins: [${babelPlugins.join(", ")}]` : ""} })`] : []),
     ...(facts.lingui ? ["lingui()"] : []),
