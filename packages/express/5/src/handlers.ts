@@ -43,7 +43,7 @@ export interface RequestUse {
   /** Whether the member is called (`req.get("x")`). */
   called: boolean;
   argNodes: SgNode[];
-  /** Whether it is assigned to (`req.query = {}`, `req.query.x = 1`). */
+  /** Whether it is assigned to, deleted or updated (`req.query = {}`, `req.query.x = 1`, `delete req.query.x`, `req.query.n++`). */
   written: boolean;
 }
 
@@ -206,7 +206,9 @@ export function findRequestUses(handler: Handler): RequestUse[] {
     const written =
       (!!parent?.is("assignment_expression") && parent.field("left")?.key() === whole.key()) ||
       (!!parent?.is("augmented_assignment_expression") && parent.field("left")?.key() === whole.key()) ||
-      (!!parent?.is("assignment_expression") && parent.field("left")?.key() === member.key());
+      (!!parent?.is("assignment_expression") && parent.field("left")?.key() === member.key()) ||
+      (!!parent?.is("unary_expression") && parent.field("operator")?.text() === "delete") ||
+      (!!parent?.is("update_expression"));
     out.push({ node: whole, reqNode: id, member: name, key, keyNode, called, argNodes: called ? args(outer!) : [], written });
   }
   return out;

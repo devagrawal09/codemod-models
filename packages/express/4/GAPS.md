@@ -23,6 +23,11 @@ Most Express code is CommonJS, and jssg's lookups are built around ES modules.
 
 ## Lookups
 
+- **The import graph leaves out everything under `node_modules/`**, a
+  project's own tracked packages included (Node-RED keeps its sources in
+  `packages/node_modules/`). For a relative `require()` from such a file the
+  model reads and parses the target itself with `codemod/files`.
+
 - **No reverse lookup from a function to where it is registered.** A handler
   in `controllers/users.js` doesn't know it is passed to `router.get` in
   `routes.js`. `findHandlers(node)` starts from registrations and resolves

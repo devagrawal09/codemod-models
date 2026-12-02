@@ -29,9 +29,21 @@ Through `require("express")` and imports from `express`, under any name: the
 default (`express()`), its members (`express.Router()`, `express.json()`), and
 destructured or named ones (`const { Router } = require("express")`). An app
 is an `express()` call and a router an `express.Router()` / `Router()` call. A
-name, a chain on it (`express().use(log)`), a `require()` or import of a module
-exporting it, a function returning it (`createApp()`), or a parameter typed
-`Express`, `Application`, `Router` or `IRouter` all lead back to it.
+name, a chain on it (`express().use(log)`), an assignment chain
+(`var app = module.exports = express()`), a variable declared empty and
+assigned later (`let app; before(() => { app = express(); })`), a `require()`
+or import of a module exporting it, a function returning it (`createApp()`,
+or `util.createApp()` exported from another file), or a parameter typed
+`Express`, `Application`, `Router` or `IRouter` all lead back to it. Relative
+`require()`s are followed under `node_modules/` too, for projects that keep
+their own packages there.
+
+`express({ inferApps: true })` also reads registrations on receivers it can't
+trace (an untyped `app` parameter, `args.app`, `RED.httpAdmin`) when the call
+has Express's shape: a path starting with `/` (or `*`) and a `(req, res)`
+handler for routes, a `/` path or a middleware for `use()`, a name and a
+four-parameter callback for `param()`. `cache.get("key", (err, v) => ...)` is
+not a route. Their `appNode` is null.
 
 ## Version check
 
@@ -81,6 +93,8 @@ formatPath([{ type: "text", value: "/files" }, { type: "group", tokens: [{ type:
 | `findServers(node)` | `app.listen(...)` and `http.createServer(app)`. |
 | `findHandlers(node)` | Functions Express calls with `req` and `res`: route handlers, middleware, error handlers (four parameters), `param()` callbacks, wherever they are defined (`router.get("/", users.list)` finds `exports.list` in `users.js`), and functions typed `Request`/`Response`, `RequestHandler` or `ErrorRequestHandler`. `async` marks async ones, whose rejections Express 5 passes to the error handlers. |
 | `handlerOf(fn)`, `contextOf(node)` | The handler a function is; the innermost handler around a node. |
+| `handlerFunction(arg)` | The function a handler argument evaluates to, in any workspace file. |
+| `asHandler(fn, kind)` | A function as a handler of a kind, for a registration a workflow found in an earlier step. |
 | `findRequestUses(handler)` | Uses of `req`: `member` (`params`, `query`, `body`, `get`, `hostname`...), `key` (`id`), `called`, `argNodes`, `written`. |
 | `findResponses(handler)` | Calls through `res`, chains included, with `status` (from `status()` earlier in the chain, `sendStatus`, or `redirect(status, url)`) and `bodyNode` (the body, the URL, or the file). |
 | `apiOf`, `isApi` | Any Express export by name. |

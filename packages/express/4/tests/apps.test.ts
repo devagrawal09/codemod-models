@@ -70,6 +70,29 @@ describe("apps and routers", () => {
     assert.deepEqual(out, ["router", true]);
   });
 
+  test("an app returned by a function another module exports is an app", async () => {
+    const out = await inStep(() => express().findRoutes(parseFile("admin.js").root()).map((r) => r.paths), project({
+      "admin.js": `const util = require("./util");\nconst admin = util.createApp();\nadmin.get("/flows", list);`,
+      "util.js": `const express = require("express");\nmodule.exports = {\n  createApp: function () {\n    const app = express();\n    return app;\n  },\n};`,
+    }));
+    assert.deepEqual(out, [["/flows"]]);
+  });
+
+  test("a project's own modules kept under node_modules are followed too", async () => {
+    const out = await inStep(() => express().findRoutes(parseFile("packages/node_modules/api/admin.js").root()).map((r) => r.paths), project({
+      "packages/node_modules/api/admin.js": `const util = require("./util");\nconst admin = util.createApp();\nadmin.get("/flows", list);`,
+      "packages/node_modules/api/util.js": `const express = require("express");\nmodule.exports = { createApp() { return express(); } };`,
+    }));
+    assert.deepEqual(out, [["/flows"]]);
+  });
+
+  test("a variable declared empty and assigned express() later is an app", async () => {
+    const out = await inStep(() => express().findRoutes(parseFile("app.js").root()).map((r) => r.paths), project({
+      "app.js": `const express = require("express");\nlet app;\nbefore(() => { app = express(); app.get("/a", other.handler); });\nbefore(() => { app = express(); app.get("/b", other.handler); });`,
+    }));
+    assert.deepEqual(out, [["/a"], ["/b"]]);
+  });
+
   test("appOf follows an ES import of a default-exported router", async () => {
     const out = await inStep(() => {
       const root = parseFile("app.ts").root();

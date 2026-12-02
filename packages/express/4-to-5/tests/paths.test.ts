@@ -46,6 +46,21 @@ test("a param restricted by a regex becomes the RegExp Express 4 matched, with a
     { "app.js": app(`app.get(/^\\/user(?:\\/(?<id>\\d+))\\/?$/i, (req, res) => res.send(req.params.id));`) },
   ));
 
+test("a param whose regex matches any text becomes a named wildcard", () =>
+  migrates(
+    { "app.js": app(`app.get("/tests/:file([\\\\d\\\\D]{0,})", (req, res) => res.send(req.params.file));`) },
+    { "app.js": app(`app.get("/tests/{*file}", (req, res) => res.send(req.params.file?.join("/") ?? ""));`) },
+  ));
+
+test("in TypeScript that targets before ES2018, the RegExp is built with new RegExp, which tsc doesn't check for named groups", () =>
+  migrates(
+    {
+      "tsconfig.json": JSON.stringify({ compilerOptions: { target: "es6" } }),
+      "app.ts": `import express from "express";\nconst app = express();\napp.get("/user/:id(\\\\d+)", (req, res) => res.send(req.params.id));\n`,
+    },
+    { "app.ts": `import express from "express";\nconst app = express();\napp.get(new RegExp("^/user(?:/(?<id>\\\\d+))/?$", "i"), (req, res) => res.send(req.params.id));\n` },
+  ));
+
 test("use() paths become RegExps that match a prefix", () =>
   migrates(
     { "app.js": app(`app.use("/v:n(\\\\d+)", (req, res, next) => next());`) },
@@ -56,6 +71,12 @@ test("a wildcard route whose handler reads req.params whole becomes a RegExp, ke
   migrates(
     { "app.js": app(`app.get("/files/*", (req, res) => res.json(req.params));`) },
     { "app.js": app(`app.get(/^\\/files\\/(.*)\\/?$/i, (req, res) => res.json(req.params));`) },
+  ));
+
+test("a wildcard read through req.param() becomes a RegExp, keeping req.params.file a string", () =>
+  migrates(
+    { "app.js": app(`app.get("/d/:file(*)", (req, res) => res.send(req.param("file")));`) },
+    { "app.js": app(`app.get(/^\\/d(?:\\/(?<file>(.*)))\\/?$/i, (req, res) => res.send(req.params.file ?? req.body?.file ?? req.query.file));`) },
   ));
 
 test("destructuring unchanged keys from req.params doesn't stop a string path", () =>
@@ -87,6 +108,33 @@ test("a handler in another file gets its reads rewritten", () =>
       "handlers.js": `exports.show = (req, res) => res.send(req.params.splat?.join("/") ?? "");\n`,
     },
   ));
+
+test("reads in a function the handler hands req to are rewritten", () =>
+  migrates(
+    {
+      "app.js": app(`const { serve } = require("./serve");\napp.all("/static/:file(*)", serve);`),
+      "serve.js": `const read = async (req, res) => res.send(req.params.file);\nexports.serve = (req, res, next) => read(req, res).catch(next);\n`,
+    },
+    {
+      "app.js": app(`const { serve } = require("./serve");\napp.all("/static/{*file}", serve);`),
+      "serve.js": `const read = async (req, res) => res.send(req.params.file?.join("/") ?? "");\nexports.serve = (req, res, next) => read(req, res).catch(next);\n`,
+    },
+  ));
+
+test("a wildcard route with a handler the model can't see becomes a RegExp, keeping req.params", () =>
+  migrates(
+    { "app.js": app(`app.get("/files/*", require("some-lib").serve());`) },
+    { "app.js": app(`app.get(/^\\/files\\/(.*)\\/?$/i, require("some-lib").serve());`) },
+  ));
+
+test("a wildcard route whose handler hands req to a function the model can't see becomes a RegExp", () =>
+  migrates(
+    { "app.js": app(`app.get("/files/*", (req, res) => lib.serve(req, res));`) },
+    { "app.js": app(`app.get(/^\\/files\\/(.*)\\/?$/i, (req, res) => lib.serve(req, res));`) },
+  ));
+
+test("Express's own middleware on a wildcard route doesn't stop a string path", () =>
+  migrates({ "app.js": app(`app.use("/assets/*", express.static("public"));`) }, { "app.js": app(`app.use("/assets/{*splat}", express.static("public"));`) }));
 
 test("routes on a router mounted elsewhere are rewritten", () =>
   migrates(

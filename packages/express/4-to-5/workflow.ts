@@ -9,12 +9,14 @@
 // handlers, the second rewrites each file with what the first found.
 import { parse } from "codemod/ast-grep";
 import { dependencies } from "codemod/deps";
+import { files as target } from "codemod/files";
 import { commitChanges, forEachFile, step } from "codemod/workflow";
 
 import { gatherFile, migrateFile, type Gathered, type Options } from "./src/index.ts";
 
 const EXTENSIONS = ["js", "cjs", "mjs", "jsx", "ts", "cts", "mts", "tsx"];
-const EXCLUDE = ["**/node_modules/**", "**/dist/**", "**/build/**", "**/.next/**", "**/coverage/**", "**/*.min.js"];
+// node_modules is left to .gitignore: some monorepos keep their own packages there (Node-RED tracks packages/node_modules).
+const EXCLUDE = ["**/dist/**", "**/build/**", "**/.next/**", "**/coverage/**", "**/*.min.js"];
 /** Text a file must have to hold a registration, a handler Express calls, or an Express API. */
 const MAYBE_EXPRESS = /express|\.(get|post|put|patch|delete|del|all|use|param|route|head|options)\s*\(|\b(req|res|request|response)\b/;
 
@@ -49,8 +51,23 @@ export default async function main({ params: options = {} }: { params?: Options 
   const read = await step(
     "Read routes and handlers",
     forEachFile(files, (file) => {
+      /** Whether `tsc` accepts named groups in a RegExp literal in this file: not when its tsconfig targets before ES2018 (TypeScript's default is ES5). */
+      function namedGroups(path: string): boolean {
+        if (!/\.[cm]?tsx?$/.test(path)) return true;
+        const parts = path.split("/").slice(0, -1);
+        for (let i = parts.length; i >= 0; i--) {
+          const config = [...parts.slice(0, i), "tsconfig.json"].join("/");
+          if (!target.exists(config)) continue;
+          const text = target.read(config).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+          const match = /"target"\s*:\s*"es(\d+|next)"/i.exec(text);
+          if (!match) return false;
+          return match[1].toLowerCase() === "next" || Number(match[1]) >= 2018;
+        }
+        return true;
+      }
+
       if (!packages.includes(expressOwner(file.path)) || !MAYBE_EXPRESS.test(file.text)) return undefined;
-      const found = gatherFile(parse(file, { language: languageOf(file.path) }).root());
+      const found = gatherFile(parse(file, { language: languageOf(file.path) }).root(), { namedGroups: namedGroups(file.path) });
       const empty = !found.edits.length && !found.handlers.length && !found.writableQuery.length && !found.manual.length && !found.readsQuery.length && !found.readsQueryUntraced;
       return empty ? undefined : found;
     }),

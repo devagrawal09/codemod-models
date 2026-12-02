@@ -1,7 +1,7 @@
 import type { SgNode } from "codemod/ast-grep";
-import { apiOf as apiOfIn, args, isFunction, paramsOf, paramTypeOf, unwrap, usesOf, type ApiRef } from "./bindings.ts";
+import { apiOf as apiOfIn, args, isFunction, paramsOf, paramTypeOf, requiredModule, unwrap, usesOf, type ApiRef } from "./bindings.ts";
 import { joinPath } from "./paths.ts";
-import { exportedValue, parameterOf, requiredValue, stringOf, valueOf } from "./values.ts";
+import { exportedValue, moduleOf, objectMember, parameterOf, requiredValue, stringOf, valueOf } from "./values.ts";
 
 export const isExpressModule = (module: string) => module === "express";
 export const apiOf = (node: SgNode | null | undefined): ApiRef | null => apiOfIn(node, isExpressModule);
@@ -151,11 +151,21 @@ function looksLikeRegistration(call: SgNode, method: string): boolean {
   if (method === "param") return callArgs.length === 2 && stringOf(callArgs[0]) !== null && (handlerFunctionOf(callArgs[1]) ? paramsOf(handlerFunctionOf(callArgs[1])!).length === 4 : false);
   if (method === "use") {
     const rest = isPathArgument(callArgs[0]) ? callArgs.slice(1) : callArgs;
+    // `x.use("/path", anything)`: a string path that starts with `/` is Express's shape, whatever the middleware is.
+    if (rest.length > 0 && rest.length < callArgs.length && stringOf(callArgs[0])?.startsWith("/")) return true;
     return rest.length > 0 && rest.every((a) => handlerLike(a) || !!apiOf(unwrap(a)?.is("call_expression") ? unwrap(a)!.field("function") : a) || !!appNodeOf(a));
   }
   if (!ROUTE_METHODS.has(method) || callArgs.length < 2) return false;
   const path = unwrap(callArgs[0]);
   if (!isPathArgument(path) && !path?.is("template_string")) return false;
+  // Express paths start with `/` (or are `*`); `cache.get("key", cb)` is not a route.
+  const text = stringOf(path);
+  if (text !== null && !text.startsWith("/") && text !== "*") return false;
+  if (path?.is("template_string") && !/^`(\/|\$\{)/.test(path.text())) return false;
+  // A callback whose first parameter is an error, with fewer than four parameters, is not a handler.
+  const last = handlerFunctionOf(callArgs.at(-1)!);
+  const first = last ? paramsOf(last)[0]?.text() : null;
+  if (first && /^(err|error|e)$/.test(first) && paramsOf(last!).length < 4) return false;
   return handlerLike(callArgs.at(-1)!);
 }
 
@@ -207,7 +217,10 @@ function computeReceiver(node: SgNode, depth: number): Receiver | null {
     const inner = receiverOf(callee.field("object"), depth + 1);
     if (!inner) {
       const required = requiredValue(node);
-      return required ? receiverOf(required, depth + 1) : null;
+      if (required) return receiverOf(required, depth + 1);
+      // `util.createApp()`: a function another module exports, returning an app.
+      const fn = exportedFunction(callee);
+      return fn ? returnedFrom(fn, depth) : null;
     }
     if (inner.routeNode) return ROUTE_METHODS.has(method) ? inner : null;
     if (method === "route") return { appNode: inner.appNode, routeNode: node };
@@ -233,7 +246,23 @@ function computeReceiver(node: SgNode, depth: number): Receiver | null {
 /** The app a function returns, when the call's function resolves (`createApp()`). */
 function returnedApp(callee: SgNode, depth: number): Receiver | null {
   const fn = valueOf(callee);
-  if (!fn || !isFunction(fn)) return null;
+  return fn && isFunction(fn) ? returnedFrom(fn, depth) : null;
+}
+
+/** `mod.fn` where `mod` is a `require()` of a file that exports a function named `fn`. */
+function exportedFunction(callee: SgNode): SgNode | null {
+  const object = callee.field("object");
+  const property = callee.field("property")?.text();
+  if (!object?.is("identifier") || !property) return null;
+  // valueOf follows the require() to what the module exports, often an object of functions.
+  const value = valueOf(object);
+  const module = value ? requiredModule(value) : null;
+  const target = module ? moduleOf(callee, module) : null;
+  const fn = target ? exportedValue(target, property) : value?.is("object") ? objectMember(value, property) : null;
+  return fn && isFunction(fn) ? fn : null;
+}
+
+function returnedFrom(fn: SgNode, depth: number): Receiver | null {
   const body = fn.field("body");
   if (!body) return null;
   if (!body.is("statement_block")) return receiverOf(body, depth + 1);

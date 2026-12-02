@@ -16,6 +16,8 @@ test("req.param inside a larger expression is grouped", rewrites(`res.send("id "
 test("the singular accepts methods take their plural names", rewrites(`res.send([req.acceptsCharset("utf-8"), req.acceptsEncoding("gzip"), req.acceptsLanguage("en")])`, `res.send([req.acceptsCharsets("utf-8"), req.acceptsEncodings("gzip"), req.acceptsLanguages("en")])`));
 test("req.host becomes req.hostname, which is what Express 4's req.host returned", rewrites(`res.send(req.host)`, `res.send(req.hostname)`));
 test("reads of req.body's keys allow an undefined body, which Express 5 leaves when no parser ran", rewrites(`res.send(req.body.name + req.body["last-name"])`, `res.send(req.body?.name + req.body?.["last-name"])`));
+test("reads already behind a req.body check stay as they are", same(`{ if (req.body) res.send(req.body.name); else res.send(req.body && req.body.age); }`));
+test("req.params.hasOwnProperty becomes Object.hasOwn, since Express 5's req.params has no prototype", rewrites(`res.send(req.params.hasOwnProperty("id"))`, `res.send(Object.hasOwn(req.params, "id"))`));
 test("writes to req.body's keys are left as written", same(`{ req.body.seen = true; res.end(); }`));
 test("a renamed req is kept", () =>
   migrates({ "app.js": app(`app.get("/", (request, response) => response.send(request.param("id")));`) }, { "app.js": app(`app.get("/", (request, response) => response.send(request.params.id ?? request.body?.id ?? request.query.id));`) }));
@@ -32,6 +34,11 @@ test('"back" in a handler whose req is destructured reads res.req', () =>
   migrates({ "app.js": app(`app.use(({ path }, res) => res.redirect("back"));`) }, { "app.js": app(`app.use(({ path }, res) => res.redirect(res.req.get("Referrer") || "/"));`) }));
 test("res.sendfile becomes sendFile with the path resolved, as sendfile resolved it", () =>
   migrates({ "app.js": route(`res.sendfile("public/a.txt")`) }, { "app.js": `const express = require("express");\nconst path = require("path");\nconst app = express();\napp.get("/", (req, res) => res.sendFile(path.resolve("public/a.txt")));\n` }));
+test("res.sendfile of a wildcard resolves the joined segments", () =>
+  migrates(
+    { "app.js": `const express = require("express");\nconst app = express();\napp.get("/files/*", (req, res) => res.sendfile(req.params[0], done));\n` },
+    { "app.js": `const express = require("express");\nconst path = require("path");\nconst app = express();\napp.get("/files/{*splat}", (req, res) => res.sendFile(path.resolve(req.params.splat?.join("/") ?? ""), done));\n` },
+  ));
 test("res.sendfile with a root option keeps its path", rewrites(`res.sendfile("a.txt", { root: dir })`, `res.sendFile("a.txt", { root: dir })`));
 test("an ES module imports path for sendFile", () =>
   migrates(

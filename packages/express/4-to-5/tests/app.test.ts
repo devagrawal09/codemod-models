@@ -38,6 +38,14 @@ test("an app gets the query parser for a router it mounts whose handlers read re
       "api.js": `const router = require("express").Router();\n${reads.replace("app.", "router.")}\nmodule.exports = router;\n`,
     },
   ));
+test("apps keep the query parser when a (req, res) function registered out of sight reads req.query", () => {
+  const node = `module.exports = (RED) => { RED.httpNode.get(config.url, function (req, res) { send(req.query); }); };\n`;
+  return migrates({ "app.js": app(""), "node.js": node }, { "app.js": app("", `app.set("query parser", "extended");\n`), "node.js": node });
+});
+test("app._router becomes app.router", () =>
+  migrates({ "app.js": app(`module.exports = app._router;`) }, { "app.js": app(`module.exports = app.router;`) }));
+test("a router stack read on an app the model can't trace still becomes .router.stack", () =>
+  migrates({ "app.js": app(`const layers = api.httpAdmin._router.stack;`) }, { "app.js": app(`const layers = api.httpAdmin.router.stack;`) }));
 test("an app that sets its query parser is left as written", () =>
   migrates({ "app.js": app(`app.set("query parser", "simple");\n${reads}`) }, { "app.js": app(`app.set("query parser", "simple");\n${reads}`) }));
 test('the queryParser param "simple" takes Express 5\'s parser', async () => {

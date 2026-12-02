@@ -27,6 +27,9 @@ export type PathPlan =
    */
   | { kind: "regexp"; literal: string; why: string };
 
+/** Param patterns that match any text a path can hold (paths have no newlines). */
+const ANY_TEXT = /^(?:\.|\[\^\]|\[(?:\\d\\D|\\D\\d|\\s\\S|\\S\\s|\\w\\W|\\W\\w)\])(?:\*|\{0,\})$/;
+
 /** Express 5 path tokens for an Express 4 path, with reads for the keys whose values change, or why it needs a RegExp. */
 function toTokens(path: string): { tokens: Token5[]; reads: Record<string, ParamRead> } | { why: string } {
   const tokens4 = parse4(path);
@@ -59,7 +62,8 @@ function toTokens(path: string): { tokens: Token5[]; reads: Record<string, Param
       tokens.push({ type: "group", tokens: [{ type: "wildcard", name }] });
     } else if (t.type === "param") {
       if (t.repeat) return { why: `\`:${t.name}*\` takes one segment into req.params.${t.name} and the rest into req.params[${t.restIndex}]` };
-      if (t.pattern === "*") {
+      // `(*)`, and patterns that match any text in a path (`.*`, `[\d\D]{0,}`): a wildcard.
+      if (t.pattern === "*" || ANY_TEXT.test(t.pattern ?? "")) {
         // `:file(*)`: Express 4 reads it as `(.*)`, any text, possibly empty.
         if (!/^[A-Za-z_$][\w$]*$/.test(t.name)) return { why: `\`:${t.name}\` is not a name Express 5 can read as a wildcard` };
         reads[t.name] = { name: t.name, optional: true, slash: false };
@@ -68,7 +72,7 @@ function toTokens(path: string): { tokens: Token5[]; reads: Record<string, Param
         const inner: Token5[] = t.prefix && t.optional ? [{ type: "text", value: t.prefix }, { type: "wildcard", name: t.name }] : [{ type: "wildcard", name: t.name }];
         tokens.push({ type: "group", tokens: inner });
         // The `(.*)` Express 4 builds is a second, numbered group with the same value.
-        const index = parse4Index(path, t.name);
+        const index = t.pattern === "*" ? parse4Index(path, t.name) : null;
         if (index !== null) reads[String(index)] = { name: t.name, optional: true, slash: false };
         continue;
       }

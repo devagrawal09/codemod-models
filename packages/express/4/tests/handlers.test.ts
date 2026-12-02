@@ -58,6 +58,11 @@ describe("request uses", () => {
     assert.deepEqual(out, [["param", null, true, false], ["acceptsCharset", null, true, false], ["query", null, false, true], ["query", "page", false, true]]);
   });
 
+  test("deleting or incrementing a request value is a write", async () => {
+    const out = await inStep(uses, project({ "a.js": `${HEAD}app.use((req, res, next) => { delete req.query.q; req.body.n++; next(); });` }));
+    assert.deepEqual(out, [["query", "q", false, true], ["body", "n", false, true]]);
+  });
+
   test("a nested function's own `req` parameter is not the handler's request", async () => {
     const out = await inStep(uses, project({ "a.js": `${HEAD}app.get("/", (req, res) => { req.host; others.map((req) => req.ip); });` }));
     assert.deepEqual(out, [["host", null, false, false]]);

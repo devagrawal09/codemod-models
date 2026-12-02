@@ -113,6 +113,22 @@ describe("inferApps", () => {
     assert.deepEqual(out, [["GET", ["/a"], null]]);
   });
 
+  test("use() with a path starting with / is middleware whatever it mounts", async () => {
+    const out = await inStep(
+      () => express({ inferApps: true }).findMiddleware(parseFile("a.js").root()).map((m) => m.path),
+      project({ "a.js": `const express = require("express");\nmodule.exports = (args) => {\n  args.app.use("/p/:pad", limiter);\n  args.client.use(plugin);\n};` }),
+    );
+    assert.deepEqual(out, ["/p/:pad"]);
+  });
+
+  test("calls with a key that isn't a path, or an error-first callback, are not routes", async () => {
+    const out = await inStep(
+      () => express({ inferApps: true }).findRoutes(parseFile("a.js").root()).length,
+      project({ "a.js": `const express = require("express");\nmodule.exports = (ctx) => {\n  ctx.flow.get("$parent.K", (err, value) => {});\n  ctx.cache.get("/k", (err, value) => {});\n};` }),
+    );
+    assert.equal(out, 0);
+  });
+
   test("they are not found by default", async () => {
     const out = await inStep(() => express().findRoutes(parseFile("a.js").root()).length, project({ "a.js": `const express = require("express");\n${file}` }));
     assert.equal(out, 0);

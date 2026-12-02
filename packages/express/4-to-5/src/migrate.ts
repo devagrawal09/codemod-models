@@ -98,6 +98,18 @@ function computedPieces(node: SgNode | null): SgNode[] | null {
   return null;
 }
 
+/**
+ * `/src/flags` as `new RegExp("src", "flags")`, for TypeScript that targets
+ * an ECMAScript before 2018, where `tsc` rejects named groups in a literal
+ * (Node runs them either way).
+ */
+function regexpConstructor(literal: string): string {
+  const end = literal.lastIndexOf("/");
+  const source = literal.slice(1, end).replace(/\\\//g, "/");
+  if (!source.includes("(?<")) return literal;
+  return `new RegExp(${JSON.stringify(source)}, ${JSON.stringify(literal.slice(end + 1))})`;
+}
+
 function paramCount(fn: SgNode): number {
   const params = fn.field("parameters");
   if (params) return params.children().filter((c) => c.isNamed() && !c.is("comment")).length;
@@ -111,7 +123,7 @@ type Registration = (Route | Middleware | Mount) & { handlerNodes?: SgNode[] };
  * change, in any file), `app.del`, `param(":name")`, and the handlers it
  * registers wherever they are defined.
  */
-export function gatherFile(root: SgNode): Gathered {
+export function gatherFile(root: SgNode, { namedGroups = true }: { namedGroups?: boolean } = {}): Gathered {
   const model = express4({ checkVersion: false, inferApps: true });
   const out: Gathered = { edits: [], handlers: [], writableQuery: [], readsQuery: [], readsQueryUntraced: false, manual: [] };
   const routes = model.findRoutes(root);
@@ -120,13 +132,17 @@ export function gatherFile(root: SgNode): Gathered {
   const appOfRegistration = new Map<number, SgNode | null>();
   for (const r of [...routes, ...middleware, ...mounts]) appOfRegistration.set(r.node.range().start.index, r.appNode);
 
-  const handlerFns = (reg: Registration): { fn: SgNode; kind: HandlerSite["kind"] }[] => {
+  const handlerFns = (reg: Registration): ({ fn: SgNode; kind: HandlerSite["kind"] } | null)[] => {
     const nodes = "handlerNodes" in reg && reg.handlerNodes ? reg.handlerNodes : [];
-    const kind = "method" in reg ? "route" : "middleware";
-    return nodes.flatMap((n) => {
+    const kind: HandlerSite["kind"] = "method" in reg ? "route" : "middleware";
+    const out: ({ fn: SgNode; kind: HandlerSite["kind"] } | null)[] = [];
+    for (const n of nodes) {
       const fn = model.handlerFunction(n);
-      return fn ? [{ fn, kind: paramCount(fn) === 4 ? ("error" as const) : kind }] : [];
-    });
+      if (fn) out.push({ fn, kind: paramCount(fn) === 4 ? "error" : kind });
+      // Express's own middleware (`express.static(...)`) doesn't read req.params; anything else might.
+      else if (!(n.is("call_expression") && model.apiOf(n.field("function")))) out.push(null);
+    }
+    return out;
   };
 
   for (const reg of [...routes, ...middleware, ...mounts] as Registration[]) {
@@ -171,9 +187,17 @@ export function gatherFile(root: SgNode): Gathered {
         }
       }
       if (plan.kind === "string") out.edits.push(textEdit(literal, quoteLike(literal, plan.path)));
-      else if (plan.literal) out.edits.push(textEdit(literal, plan.literal));
+      else if (plan.literal) out.edits.push(textEdit(literal, namedGroups ? plan.literal : regexpConstructor(plan.literal)));
       else out.manual.push(`${where(literal)}: ${path} can't be written for Express 5 (${plan.why}, and a param name isn't a valid RegExp group name)`);
     }
+  }
+
+  // Express 5 renamed the private app._router to app.router.
+  for (const member of root.findAll({ rule: { kind: "member_expression", has: { field: "property", regex: "^_router$" } } })) {
+    const object = member.field("object")!;
+    const parent = member.parent();
+    const stack = parent?.is("member_expression") && parent.field("property")?.text() === "stack";
+    if (stack || model.appOf(object)?.kind === "app") out.edits.push(textEdit(member.field("property")!, "router"));
   }
 
   for (const route of routes) {
@@ -210,27 +234,76 @@ export function gatherFile(root: SgNode): Gathered {
       else if (writes) out.manual.push(`${where(registration)}: a handler changes req.query, which Express 5 parses again on every read; give it a variable of its own`);
     }
   }
+  // A `(req, res)` function the model can't see registered (`RED.httpNode.get(this.url, …, this.callback)`)
+  // that reads req.query still gets Express 4's parsing from some app.
+  if (!out.readsQueryUntraced) {
+    const known = new Set(out.handlers.map((h) => h.start));
+    for (const fn of root.findAll({ rule: { any: [{ kind: "function_expression" }, { kind: "arrow_function" }, { kind: "function_declaration" }] } })) {
+      if (known.has(fn.range().start.index)) continue;
+      const [req, res] = (fn.field("parameters")?.children() ?? []).filter((c) => c.isNamed() && !c.is("comment")).map((c) => c.text());
+      if (!req || !/^(req|request)$/.test(req) || !res || !/^(res|response)$/.test(res)) continue;
+      if (fn.find({ rule: { kind: "member_expression", all: [{ has: { field: "object", regex: `^${req}$` } }, { has: { field: "property", regex: "^query$" } }] } })) {
+        out.readsQueryUntraced = true;
+        break;
+      }
+    }
+  }
   return out;
 }
 
-/** Edits turning each handler's `req.params[0]` (and friends) into their Express 5 form; null when a handler reads `req.params` whole. */
-function readEdits(model: ReturnType<typeof express4>, fns: { fn: SgNode; kind: HandlerSite["kind"] }[], reads: Record<string, ParamRead>): TextEdit[] | null {
+/**
+ * Edits turning each handler's `req.params[0]` (and friends) into their
+ * Express 5 form, following `req` into the functions a handler passes it to.
+ * Null when a value can't be followed: a handler the model can't resolve, a
+ * handler that reads `req.params` whole, or one that hands `req` to a
+ * function it can't see. The path then takes the RegExp form.
+ */
+function readEdits(model: ReturnType<typeof express4>, fns: ({ fn: SgNode; kind: HandlerSite["kind"] } | null)[], reads: Record<string, ParamRead>): TextEdit[] | null {
   const edits: TextEdit[] = [];
-  for (const { fn, kind } of fns) {
+  const seen = new Set<string>();
+  const visit = (fn: SgNode, kind: HandlerSite["kind"], depth: number): boolean => {
+    const id = `${fileOf(fn)}:${fn.range().start.index}`;
+    if (seen.has(id)) return true;
+    seen.add(id);
     const handler = model.asHandler(fn, kind === "error" ? "error" : kind);
+    const req = handler.reqNode;
+    if (!req) return true;
+    if (!req.is("identifier")) return !/\bparams\b/.test(req.text());
     for (const use of model.findRequestUses(handler)) {
+      // `req.param("file")` reads req.params.file first; its rewrite can't join a wildcard's segments.
+      if (use.member === "param" && use.called) {
+        const name = stringLiteral(use.argNodes[0]);
+        if (name === null || name in reads) return false;
+        continue;
+      }
       if (use.member !== "params") continue;
       if (use.key === null) {
         // `req.params` alone: read as a whole (passed on, spread, iterated) unless it's `const { id } = req.params` of unchanged keys.
         const parent = use.node.parent();
         const pattern = parent?.is("variable_declarator") ? parent.field("name") : null;
         if (pattern?.is("object_pattern") && !pattern.children().some((p) => (p.is("shorthand_property_identifier_pattern") ? p.text() : (p.field("key")?.text() ?? "")) in reads)) continue;
-        return null;
+        return false;
       }
       const read = reads[String(use.key)];
       if (!read || use.written) continue;
       edits.push(textEdit(use.node, grouped(use.node, readExpression(`${use.reqNode.text()}.params`, read))));
     }
+    // `req` itself, handed on: follow it into functions this file or the workspace defines.
+    const body = fn.field("body");
+    for (const ref of body?.findAll({ rule: { kind: "identifier", regex: `^${req.text().replace(/\$/g, "\\$")}$` } }) ?? []) {
+      const parent = ref.parent();
+      if (parent?.is("member_expression") && parent.field("object")?.key() === ref.key()) continue;
+      if (!parent?.is("arguments") || depth > 4) return false;
+      const call = parent.parent();
+      const index = parent.children().filter((c) => c.isNamed() && !c.is("comment")).findIndex((c) => c.key() === ref.key());
+      const callee = call?.field("function");
+      const target = callee ? model.handlerFunction(callee) : null;
+      if (!target || index > 1 || !visit(target, index === 0 ? "route" : "error", depth + 1)) return false;
+    }
+    return true;
+  };
+  for (const entry of fns) {
+    if (!entry || !visit(entry.fn, entry.kind, 0)) return null;
   }
   return edits;
 }
@@ -273,6 +346,12 @@ export function migrateHandler(handler: Handler, pathName: () => string = () => 
   const model = express4({ checkVersion: false });
   const changes: Change[] = [];
   const manual: string[] = [];
+  // Express 5's req.params has no prototype: Object.prototype methods are gone from it.
+  if (handler.reqNode?.is("identifier")) {
+    for (const call of handler.node.findAll({ rule: { pattern: `${handler.reqNode.text()}.params.hasOwnProperty($KEY)` } })) {
+      changes.push(replace(call, code("Object.hasOwn($PARAMS, $KEY)", { PARAMS: call.field("function")!.field("object")!, KEY: call.getMatch("KEY")! })));
+    }
+  }
   for (const use of model.findRequestUses(handler)) {
     const req = use.reqNode.text();
     if (use.member === "param" && use.called) {
@@ -292,6 +371,7 @@ export function migrateHandler(handler: Handler, pathName: () => string = () => 
       // Express 5's body parsers leave req.body undefined when they don't parse a request (Express 4 set {}).
       const object = use.node.field("object");
       const own = object?.is("member_expression") && object.field("property")?.text() === "body" ? object : null;
+      if (own && guarded(use.node, own.text())) continue;
       if (own && use.node.is("member_expression") && !use.node.text().slice(own.text().length).startsWith("?.")) {
         changes.push(replace(use.node, code(`$BODY?.${use.node.field("property")!.text()}`, { BODY: own })));
       } else if (own && use.node.is("subscript_expression") && !use.node.text().slice(own.text().length).startsWith("?.")) {
@@ -345,11 +425,17 @@ export function migrateHandler(handler: Handler, pathName: () => string = () => 
       continue;
     }
     if (method === "sendfile") {
-      changes.push(replace(callee.field("property")!, "sendFile"));
       const options = b?.is("object") ? b : null;
       const hasRoot = options?.children().some((p) => p.is("pair") && p.field("key")?.text().replace(/['"]/g, "") === "root");
       // sendFile needs an absolute path (or a root); sendfile resolved a relative one against the working directory.
-      if (a && !hasRoot) changes.push(replace(a, code(`${pathName()}.resolve($PATH)`, { PATH: a })));
+      if (!a || hasRoot) {
+        changes.push(replace(callee.field("property")!, "sendFile"));
+        continue;
+      }
+      // The whole call, with every argument a hole, so a rewrite of the path itself (a wildcard read) lands in the copy.
+      const holes: Record<string, SgNode> = { RES: RES, A0: a };
+      const rest = response.argNodes.slice(1).map((arg, i) => ((holes[`A${i + 1}`] = arg), `, $A${i + 1}`)).join("");
+      changes.push(replace(response.node, code(`$RES.sendFile(${pathName()}.resolve($A0)${rest})`, holes)));
     }
   }
   return { changes, manual };
@@ -450,4 +536,14 @@ export function migrateFile(root: SgNode, gathered: Gathered, options: Options =
     );
   }
   return { changes, manual };
+}
+
+/** Whether `node` only runs once `text` is truthy: the right of `text && …`, or inside `if (text)`. */
+function guarded(node: SgNode, text: string): boolean {
+  for (let child = node, parent = node.parent(); parent; child = parent, parent = parent.parent()) {
+    if (parent.is("binary_expression") && parent.field("operator")?.text() === "&&" && parent.field("left")?.text() === text && parent.field("right")?.id() === child.id()) return true;
+    if (parent.is("if_statement") && parent.field("consequence")?.id() === child.id() && parent.field("condition")?.text().replace(/^\(\s*|\s*\)$/g, "") === text) return true;
+    if (parent.is("function_declaration") || parent.is("function_expression") || parent.is("arrow_function")) return false;
+  }
+  return false;
 }

@@ -1,4 +1,5 @@
-import { symbols, type SgNode } from "codemod/ast-grep";
+import { parse, symbols, type SgNode } from "codemod/ast-grep";
+import { files } from "codemod/files";
 import { definitionOf, langOf, requiredModule, unquote, unwrap } from "./bindings.ts";
 
 /** The program node of the module `specifier` names from `node`'s file (an import or a `require()`), or null. */
@@ -6,11 +7,44 @@ export function moduleOf(node: SgNode, specifier: string): SgNode | null {
   const program = node.getRoot().root();
   try {
     const edges = symbols(langOf(program)).imports.get(program) ?? [];
-    return edges.find((e) => e.specifier === specifier)?.node ?? null;
+    const found = edges.find((e) => e.specifier === specifier)?.node;
+    if (found) return found;
   } catch {
-    return null;
+    // Semantic analysis is off for the step: fall through.
   }
+  return relativeModule(node.getRoot().filename(), specifier);
 }
+
+const parsed = new Map<string, SgNode | null>();
+
+/**
+ * A relative specifier's file, read and parsed directly. The import graph
+ * treats everything under node_modules as installed, but some projects keep
+ * their own packages there (Node-RED tracks packages/node_modules).
+ */
+function relativeModule(from: string, specifier: string): SgNode | null {
+  if (!specifier.startsWith(".") || !from.includes("node_modules/")) return null;
+  const parts = from.split("/").slice(0, -1);
+  for (const piece of specifier.split("/")) {
+    if (piece === "..") parts.pop();
+    else if (piece !== ".") parts.push(piece);
+  }
+  const base = parts.join("/");
+  for (const candidate of [base, ...EXTENSIONS.map((e) => `${base}${e}`), ...EXTENSIONS.map((e) => `${base}/index${e}`)]) {
+    if (parsed.has(candidate)) return parsed.get(candidate)!;
+    try {
+      if (!/\.[cm]?[jt]sx?$/.test(candidate) || !files.exists(candidate)) continue;
+      const root = parse({ path: candidate, text: files.read(candidate) }, { language: /\.[cm]?tsx?$/.test(candidate) ? "typescript" : "javascript" }).root();
+      parsed.set(candidate, root);
+      return root;
+    } catch {
+      parsed.set(candidate, null);
+    }
+  }
+  return null;
+}
+
+const EXTENSIONS = [".js", ".cjs", ".mjs", ".ts", ".cts", ".mts"];
 
 /**
  * What a CommonJS or ES module exports as `name` (`default` for
@@ -116,6 +150,8 @@ export function valueOf(node: SgNode): SgNode | null {
     if (candidate.is("variable_declarator")) {
       const name = candidate.field("name");
       const value = unwrap(candidate.field("value"));
+      // `let app; … app = express();`: the value it is assigned later.
+      if (name?.is("identifier") && (!value || /^(undefined|null)$/.test(value.text()))) return assignedValue(candidate, name);
       if (!value) return null;
       if (name?.is("identifier")) return requiredValue(value) ?? value;
       if (name?.is("object_pattern")) {
@@ -274,4 +310,19 @@ export function numberOf(node: SgNode | null | undefined, depth = 0): number | n
   if (value.is("number")) return Number(value.text());
   if (value.is("identifier")) return numberOf(valueOf(value), depth + 1);
   return null;
+}
+
+/** The value a declared-empty variable is assigned, when every assignment to it assigns the same expression (`app = express()` in each `before()`). */
+function assignedValue(declarator: SgNode, name: SgNode): SgNode | null {
+  const scope = declarator.ancestors().find((a) => a.is("statement_block") || a.is("program"));
+  if (!scope) return null;
+  const values: SgNode[] = [];
+  for (const assignment of scope.findAll({ rule: { kind: "assignment_expression", has: { field: "left", kind: "identifier", regex: `^${name.text().replace(/\$/g, "\\$")}$` } } })) {
+    const definition = definitionOf(assignment.field("left")!);
+    if (definition && !declarator.contains(definition) && definition.key() !== declarator.key()) continue;
+    const right = unwrap(assignment.field("right"));
+    if (right) values.push(right);
+  }
+  if (!values.length || values.some((v) => v.text() !== values[0].text())) return null;
+  return requiredValue(values[0]) ?? values[0];
 }
