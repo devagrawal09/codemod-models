@@ -17,8 +17,5 @@
   },
   "peerDependencies": {
     "codemod": ">=2.1.0-0"
-  },
-  "devDependencies": {
-    "codemod": ">=2.1.0-0"
   }
 }

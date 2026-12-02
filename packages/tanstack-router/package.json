@@ -19,10 +19,5 @@
   },
   "peerDependencies": {
     "codemod": ">=2.1.0-0"
-  },
-  "devDependencies": {
-    "codemod": "file:../../codemod/crates/cli/npm",
-    "typescript": "^5.9.0",
-    "@types/node": "^22.16.0"
   }
 }
