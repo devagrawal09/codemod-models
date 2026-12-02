@@ -17,19 +17,19 @@ export const NUQS_1 = JSON.stringify({ dependencies: { nuqs: "^1.20.0" } });
 export interface RunOptions {
   /** Run on this file only. */
   on?: string;
-  /** Options for `nuqs1()`. */
+  /** Options for `nuqs()`. */
   options?: string;
 }
 
 export async function run(body: string, files: FileTree, options: RunOptions = {}): Promise<CallbackRun> {
   const source = `
 import { parse } from "codemod/ast-grep";
-import { nuqs1 } from ${JSON.stringify(model)};
+import { nuqs } from ${JSON.stringify(model)};
 
 export default (file) => {
   ${options.on ? `if (file.path !== ${JSON.stringify(options.on)}) return;` : ""}
   const root = parse(file).root();
-  const model = nuqs1(${options.options ?? ""});
+  const model = nuqs(${options.options ?? ""});
   const { ${HELPERS.join(", ")} } = model;
   ${body}
 };

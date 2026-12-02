@@ -24,12 +24,12 @@ const OPTION_KEYS = ["checkVersion"];
  * the file it is given isn't on nuqs 1, unless `checkVersion` is `false`.
  *
  * ```ts
- * const { findQueryStates, findSetterCalls } = nuqs1();
+ * const { findQueryStates, findSetterCalls } = nuqs();
  * ```
  */
-export function nuqs1(options: Nuqs1Options = {}) {
+export function nuqs(options: Nuqs1Options = {}) {
   for (const key of Object.keys(options)) {
-    if (!OPTION_KEYS.includes(key)) throw new TypeError(`nuqs1(): unknown option "${key}"`);
+    if (!OPTION_KEYS.includes(key)) throw new TypeError(`nuqs(): unknown option "${key}"`);
   }
   const checked = new Set<string>();
   const checking = <A extends unknown[], R>(helper: (...args: A) => R) =>

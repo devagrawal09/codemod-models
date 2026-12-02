@@ -7,7 +7,7 @@ import { output, run } from "./harness.ts";
 
 // The example's step body, run through the harness so it resolves the model from src/.
 const example = readFileSync(fileURLToPath(new URL("../examples/nuqs-1.ts", import.meta.url)), "utf8");
-const body = /= nuqs1\(\);\n([\s\S]*?)\n  \}\)\);\n\};/.exec(example)![1];
+const body = /= nuqs\(\);\n([\s\S]*?)\n  \}\)\);\n\};/.exec(example)![1];
 
 test("the nuqs 1 example lists each state's URL keys, parsers, defaults and setter calls", async () => {
   const r = await run(body, {
