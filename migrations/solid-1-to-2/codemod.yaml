@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "solid-1-to-2"
+version: "0.1.0"
+description: "Migrate SolidJS 1.x code to Solid 2: modules, renames, control flow, effects, stores, props and resources."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "jsx", "javascript"]
+
+keywords: ["solid", "solid-js", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

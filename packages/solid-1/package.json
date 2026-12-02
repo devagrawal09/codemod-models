@@ -1,0 +1,21 @@
+{
+  "name": "@jssg-models/solid-1",
+  "version": "0.1.0",
+  "description": "Solid 1 model for jssg codemods: find signals, components, effects and control flow in Solid 1 code.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

@@ -2,18 +2,14 @@ import { symbols, type SgNode, type SgRoot } from "codemod/ast-grep";
 
 export type Lang = "typescript" | "tsx" | "javascript" | "jsx";
 
-/** Every module this model reads as Solid, in either major. */
-export const SOLID_MODULES = new Set([
+/** Every module this model reads as Solid. */
+export const SOLID_MODULES: ReadonlySet<string> = new Set([
   "solid-js",
   "solid-js/store",
   "solid-js/web",
   "solid-js/html",
   "solid-js/h",
   "solid-js/universal",
-  "@solidjs/web",
-  "@solidjs/h",
-  "@solidjs/html",
-  "@solidjs/universal",
 ]);
 
 /** A Solid export a node refers to. */
@@ -40,6 +36,11 @@ export function langOf(node: SgNode): Lang {
   if (/\.(mts|cts|ts)$/.test(name)) return "typescript";
   if (/\.jsx$/.test(name)) return "jsx";
   return "javascript";
+}
+
+/** Whether `node`'s grammar has JSX: the `typescript` grammar has no JSX kinds, and a rule naming one throws. */
+export function hasJsx(node: SgNode): boolean {
+  return langOf(node) !== "typescript";
 }
 
 export function fileOf(node: SgNode): string {
@@ -177,7 +178,6 @@ export function isApi(node: SgNode | null | undefined, ...names: string[]): bool
   return !!api && names.includes(api.name);
 }
 
-/** Calls in `node`'s subtree whose callee is one of Solid's `names`. */
 /**
  * Local names that may stand for one of `names` in `node`'s file: the names
  * themselves and import aliases of them. A cheap filter before `apiOf`.
@@ -189,6 +189,7 @@ function candidateNames(node: SgNode, names: readonly string[]): Set<string> {
   return out;
 }
 
+/** Calls in `node`'s subtree whose callee is one of Solid's `names`. */
 export function findApiCalls(node: SgNode, names: readonly string[]): { node: SgNode; api: ApiRef }[] {
   const wanted = new Set(names);
   const candidates = candidateNames(node, names);
@@ -201,6 +202,11 @@ export function findApiCalls(node: SgNode, names: readonly string[]): { node: Sg
     if (api && wanted.has(api.name)) out.push({ node: call, api });
   }
   return out;
+}
+
+/** Throw an error that names `node`'s file, line and column. */
+export function fail(node: SgNode, why: string): never {
+  throw new Error(`${where(node)}: ${why}`);
 }
 
 export function args(call: SgNode): SgNode[] {
@@ -216,6 +222,7 @@ export function tagNameOf(element: SgNode): SgNode | null {
 
 /** JSX elements in `node`'s subtree whose tag is one of Solid's `names`. */
 export function findApiElements(node: SgNode, names: readonly string[]): { node: SgNode; api: ApiRef }[] {
+  if (!hasJsx(node)) return [];
   const wanted = new Set(names);
   const candidates = candidateNames(node, names);
   const out: { node: SgNode; api: ApiRef }[] = [];

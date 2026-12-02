@@ -4,9 +4,8 @@ import { assertTree, runCallback } from "codemod/testing";
 const dir = new URL("./.callbacks/", import.meta.url);
 let count = 0;
 
-/** Solid 1.x and 2.0 package.json files for a target. */
+/** A package.json on Solid 1, for a target. */
 export const SOLID_1 = { "package.json": JSON.stringify({ dependencies: { "solid-js": "^1.9.0" } }) };
-export const SOLID_2 = { "package.json": JSON.stringify({ dependencies: { "solid-js": "^2.0.0" } }) };
 
 function callbackFile(body: string): URL {
   mkdirSync(dir, { recursive: true });
@@ -18,7 +17,6 @@ import { commitChanges } from "codemod/workflow";
 import { solid } from "../../src/index.ts";
 export default function (file) {
   const root = parse(file).root();
-  const model = solid;
   const result = (() => {
 ${body}
   })();

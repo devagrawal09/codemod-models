@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { failures, read, SOLID_1, SOLID_2 } from "./harness.ts";
+import { failures, read, rewrites, SOLID_2 } from "./harness.ts";
 
 describe("recognizing Solid's exports", () => {
   const cases: [string, string][] = [
@@ -103,17 +103,16 @@ function B({ title, size = "md" }) { return <p class={size}>{title}</p>; }`,
 });
 
 describe("effects and control flow", () => {
-  test("a 1.x on() effect is seen as on(), a 2.0 effect as compute and apply", async () => {
+  test("an effect's second function is its apply", async () => {
     const out = await read(
-      `return solid().findEffects(root).map((e) => [!!e.onNode, e.applyNode?.text() ?? null]);`,
+      `return solid().findEffects(root).map((e) => [e.computeNode.text(), e.applyNode?.text() ?? null]);`,
       {
-        ...SOLID_1,
-        "a.tsx": `import { createEffect, on } from "solid-js";
-createEffect(on(a, (v) => log(v)));
+        ...SOLID_2,
+        "a.tsx": `import { createEffect } from "solid-js";
 createEffect(() => a(), (v) => log(v));`,
       },
     );
-    assert.deepEqual(out["a.tsx"], [[true, null], [false, "(v) => log(v)"]]);
+    assert.deepEqual(out["a.tsx"], [["() => a()", "(v) => log(v)"]]);
   });
 
   test("a control-flow element gives its attributes and its function child", async () => {
@@ -123,33 +122,44 @@ createEffect(() => a(), (v) => log(v));`,
     );
     assert.deepEqual(out["a.tsx"], ["For", "items()", "(item) => <li>{item}</li>"]);
   });
-
-  test("a context's 1.x providers are found in other files", async () => {
-    const out = await read(
-      `const m = solid(); const [ctx] = m.findContexts(root); return ctx ? m.findProviders(ctx).map((p) => p.dotProvider) : null;`,
-      {
-        ...SOLID_1,
-        "ctx.tsx": `import { createContext } from "solid-js";\nexport const Theme = createContext("light");`,
-        "app.tsx": `import { Theme } from "./ctx";\nexport const App = () => <Theme.Provider value="dark"><div /></Theme.Provider>;`,
-      },
-    );
-    assert.deepEqual(out["ctx.tsx"], [true]);
-  });
 });
 
 describe("versions", () => {
-  test("the major comes from the nearest package.json that declares solid-js", async () => {
-    const out = await read(`return solid().majorOf(root);`, {
+  test("the nearest package.json that declares solid-js decides each file's major", async () => {
+    const errors = await failures(`return solid().findState(root).length;`, {
       ...SOLID_2,
       "legacy/package.json": JSON.stringify({ dependencies: { "solid-js": "~1.9.3" } }),
       "legacy/a.tsx": `export {};`,
       "a.tsx": `export {};`,
     });
-    assert.deepEqual(out, { "a.tsx": 2, "legacy/a.tsx": 1 });
+    assert.deepEqual(errors.map((e) => e.match(/[\w/]+\.tsx/)?.[0]), ["legacy/a.tsx"]);
   });
 
-  test("without a solid-js declaration, reading the major fails and names the version option", async () => {
-    const errors = await failures(`return solid().majorOf(root);`, { "a.tsx": `export {};` });
-    assert.match(errors[0] ?? "", /solid\(\{ version: 1 \}\)/);
+  test("a file whose package.json declares another major throws, naming the file and the range", async () => {
+    const errors = await failures(`return solid().findState(root).length;`, {
+      "package.json": JSON.stringify({ dependencies: { "solid-js": "^1.9.0" } }),
+      "a.tsx": `export {};`,
+    });
+    assert.match(errors[0] ?? "", /a\.tsx: package\.json declares solid-js \^1\.9\.0, not Solid 2/);
+  });
+});
+
+describe("props", () => {
+  test("destructured props become props reads, with defaults merged and the rest omitted", async () => {
+    await rewrites(`const m = solid(); return { commit: m.findComponents(root).flatMap(m.migrateDestructuredProps) };`, {
+      ...SOLID_2,
+      "a.tsx": `function Card({ title, size = "md", ...rest }) {
+  return <div class={size} {...rest}>{title}</div>;
+}
+`,
+    }, {
+      "a.tsx": `import { merge, omit } from "solid-js";
+function Card(_props) {
+  const props = merge({ size: "md" }, _props);
+  const rest = omit(props, "title", "size");
+  return <div class={props.size} {...rest}>{props.title}</div>;
+}
+`,
+    });
   });
 });

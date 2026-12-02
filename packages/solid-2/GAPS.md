@@ -1,4 +1,4 @@
-# jssg gaps the Solid model ran into
+# jssg gaps the Solid 2 model ran into
 
 Things the model works around, or can't do, with today's public jssg APIs.
 Each says what the model does instead.
@@ -23,10 +23,6 @@ Each says what the model does instead.
 
 ## Edits
 
-- **Merging imports from two modules.** 2.0 folds `solid-js/store` into
-  `solid-js`. `ensureImport` adds a name, but there's no way to say "move this
-  import declaration's names into that one", so a file importing from both
-  ends up with two `solid-js` imports. Valid, but untidy.
 - **Inserting statements before a node needs a node.** Destructured props
   need new lines at the top of a function body; the model anchors on the
   first statement with `insertBefore`, and a component with an expression
@@ -38,18 +34,21 @@ Each says what the model does instead.
   repeats `packageOf` → `declaration` → `installed()` → `minVersion()`.
   A `dependencies().majorOf(file, "solid-js")` would make version handling
   one line and consistent across models.
+- **No current file in a step.** `solid()` is called before the model sees a
+  node, so it can't check the file's major when it's created; each helper
+  checks the file of its first argument, once per file. A `currentFile()` in
+  callbacks would let the factory throw right away.
 
 ## Where callback rules would help
 
-The proposed community-declared callback rules (a model telling jssg "the
-second argument of `createEffect` is called with the first's value") would
-let `callGraph` and `dataflow` follow Solid's own plumbing:
+The proposed community-declared callback rules (a model telling jssg "argument
+N is called with value V") would let `callGraph` and `dataflow` follow Solid's
+own plumbing:
 
 - `createEffect(compute, apply)`: the value flows from `compute`'s return to
   `apply`'s first parameter.
 - `createMemo(fn)`: the getter returns `fn`'s return value.
 - `<For each={xs}>{(x) => ...}</For>`: `x` is an element of `xs`.
 - `<Show when={v}>{(v) => ...}</Show>`: the child gets `v`'s value.
-- `createResource(source, fetcher)`: `source`'s value reaches `fetcher`.
 
 Today the model reads these shapes syntactically and doesn't depend on rules.

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { failures, rewrites, SOLID_1, SOLID_2 } from "./harness.ts";
+import { failures, rewrites, SOLID_1 } from "./harness.ts";
 
 const each = (helper: string, find: string) =>
-  `const m = solid(); return { commit: m.${find}(root).flatMap((x) => m.${helper}(x)) };`;
+  `return { commit: solid1().${find}(root).flatMap((x) => migrate.${helper}(x)) };`;
 
 describe("migrateImports", () => {
   test("1.x subpaths move to their 2.0 modules", async () => {
-    await rewrites(`return { commit: solid().migrateImports(root) };`, {
+    await rewrites(`return { commit: migrate.migrateImports(root) };`, {
       ...SOLID_1,
       "a.tsx": `import { render } from "solid-js/web";\nimport { createStore } from "solid-js/store";\n`,
     }, {
@@ -16,7 +16,7 @@ describe("migrateImports", () => {
   });
 
   test("a renamed export takes its new name at the import and every use", async () => {
-    await rewrites(`return { commit: solid().migrateImports(root) };`, {
+    await rewrites(`return { commit: migrate.migrateImports(root) };`, {
       ...SOLID_1,
       "a.tsx": `import { Suspense } from "solid-js";\nexport const A = () => <Suspense fallback="..."><B /></Suspense>;\n`,
     }, {
@@ -25,7 +25,7 @@ describe("migrateImports", () => {
   });
 
   test("a renamed export whose new name is taken keeps its local name", async () => {
-    await rewrites(`return { commit: solid().migrateImports(root) };`, {
+    await rewrites(`return { commit: migrate.migrateImports(root) };`, {
       ...SOLID_1,
       "a.tsx": `import { mergeProps } from "solid-js";\nconst merge = 1;\nmergeProps(a, b);\n`,
     }, {
@@ -34,7 +34,7 @@ describe("migrateImports", () => {
   });
 
   test("onMount with a concise body becomes onSettled with a block, so its value isn't cleanup", async () => {
-    await rewrites(`return { commit: solid().migrateImports(root) };`, {
+    await rewrites(`return { commit: migrate.migrateImports(root) };`, {
       ...SOLID_1,
       "a.tsx": `import { onMount } from "solid-js";\nonMount(() => el.focus());\n`,
     }, {
@@ -43,7 +43,7 @@ describe("migrateImports", () => {
   });
 
   test("a renamed member of a namespace import is renamed", async () => {
-    await rewrites(`return { commit: solid().migrateImports(root) };`, {
+    await rewrites(`return { commit: migrate.migrateImports(root) };`, {
       ...SOLID_1,
       "a.tsx": `import * as S from "solid-js";\nconst x = <S.ErrorBoundary fallback="!"><B /></S.ErrorBoundary>;\n`,
     }, {
@@ -54,7 +54,7 @@ describe("migrateImports", () => {
 
 describe("control flow and JSX", () => {
   test("<Index> becomes a non-keyed <For> with the same callback", async () => {
-    await rewrites(`const m = solid(); return { commit: m.findControlFlow(root).filter((f) => f.api === "Index").flatMap(m.migrateIndex) };`, {
+    await rewrites(`return { commit: solid1().findControlFlow(root).filter((f) => f.api === "Index").flatMap(migrate.migrateIndex) };`, {
       ...SOLID_1,
       "a.tsx": `import { Index } from "solid-js";\nconst x = <Index each={rows()}>{(row, i) => <li>{row().name}</li>}</Index>;\n`,
     }, {
@@ -63,7 +63,7 @@ describe("control flow and JSX", () => {
   });
 
   test("an error boundary's error parameter is read as an accessor", async () => {
-    await rewrites(`const m = solid(); return { commit: m.findControlFlow(root).flatMap(m.migrateErrorBoundaryFallback) };`, {
+    await rewrites(`return { commit: solid1().findControlFlow(root).filter((f) => f.api === "ErrorBoundary").flatMap(migrate.migrateErrorBoundaryFallback) };`, {
       ...SOLID_1,
       "a.tsx": `import { ErrorBoundary } from "solid-js";\nconst x = <ErrorBoundary fallback={(err, reset) => <p onClick={reset}>{err.message}</p>}><B /></ErrorBoundary>;\n`,
     }, {
@@ -72,7 +72,7 @@ describe("control flow and JSX", () => {
   });
 
   test("a 1.x .Provider becomes the context itself", async () => {
-    await rewrites(`const m = solid(); return { commit: m.findContexts(root).flatMap((c) => m.findProviders(c)).flatMap(m.migrateProvider) };`, {
+    await rewrites(`const m = solid1(); return { commit: m.findContexts(root).flatMap((c) => m.findProviders(c)).flatMap(migrate.migrateProvider) };`, {
       ...SOLID_1,
       "a.tsx": `import { createContext } from "solid-js";\nconst Theme = createContext("light");\nconst x = <Theme.Provider value="dark"><B /></Theme.Provider>;\n`,
     }, {
@@ -132,7 +132,7 @@ describe("effects", () => {
 
 describe("batching and stores", () => {
   test("a batch statement inlines its body and flushes after it", async () => {
-    await rewrites(`const m = solid(); return { commit: m.findApiCalls(root, ["batch"]).flatMap((c) => m.migrateBatch(c.node)) };`, {
+    await rewrites(`return { commit: solid1().findApiCalls(root, ["batch"]).flatMap((c) => migrate.migrateBatch(c.node)) };`, {
       ...SOLID_1,
       "a.tsx": `import { batch } from "solid-js";\nfunction save() {\n  batch(() => {\n    setA(1);\n    setB(2);\n  });\n}\n`,
     }, {
@@ -141,14 +141,14 @@ describe("batching and stores", () => {
   });
 
   test("produce() unwraps to the draft function it wraps", async () => {
-    await rewrites(`const m = solid(); return { commit: m.findApiCalls(root, ["produce"]).flatMap((c) => m.migrateProduce(c.node)) };`, {
+    await rewrites(`return { commit: solid1().findApiCalls(root, ["produce"]).flatMap((c) => migrate.migrateProduce(c.node)) };`, {
       ...SOLID_1,
       "a.tsx": `import { produce } from "solid-js/store";\nsetStore(produce((s) => { s.n++; }));\n`,
     }, { "a.tsx": `import { produce } from "solid-js/store";\nsetStore((s) => { s.n++; });\n` });
   });
 
-  const setter = `const m = solid(); const [st] = m.findState(root);
-    return { commit: m.usesOfState(st).filter((u) => u.kind === "write").flatMap((u) => m.migrateStoreSetter(u.node, st)) };`;
+  const setter = `const m = solid1(); const [st] = m.findState(root);
+    return { commit: m.usesOfState(st).filter((u) => u.kind === "write").flatMap((u) => migrate.migrateStoreSetter(u.node, st)) };`;
   const store = `import { createStore } from "solid-js/store";\nconst [store, setStore] = createStore({ user: { name: "A" }, count: 0 });\n`;
   const setterCases: [string, string, string][] = [
     ["a path and a value", `setStore("user", "name", "B");`, `setStore((s) => { s.user.name = "B"; });`],
@@ -169,7 +169,7 @@ describe("batching and stores", () => {
 
 describe("props", () => {
   test("splitProps becomes omit, and the picked group reads from props", async () => {
-    await rewrites(`const m = solid(); return { commit: m.findApiCalls(root, ["splitProps"]).flatMap((c) => m.migrateSplitProps(c.node)) };`, {
+    await rewrites(`return { commit: solid1().findApiCalls(root, ["splitProps"]).flatMap((c) => migrate.migrateSplitProps(c.node)) };`, {
       ...SOLID_1,
       "a.tsx": `import { splitProps } from "solid-js";
 function Button(props) {
@@ -186,46 +186,10 @@ function Button(props) {
 `,
     });
   });
-
-  test("destructured props become props reads, with defaults merged and the rest omitted (2.0)", async () => {
-    await rewrites(`const m = solid(); return { commit: m.findComponents(root).flatMap(m.migrateDestructuredProps) };`, {
-      ...SOLID_2,
-      "a.tsx": `function Card({ title, size = "md", ...rest }) {
-  return <div class={size} {...rest}>{title}</div>;
-}
-`,
-    }, {
-      "a.tsx": `import { merge, omit } from "solid-js";
-function Card(_props) {
-  const props = merge({ size: "md" }, _props);
-  const rest = omit(props, "title", "size");
-  return <div class={props.size} {...rest}>{props.title}</div>;
-}
-`,
-    });
-  });
-
-  test("in a 1.x file, defaults use mergeProps and the rest splitProps", async () => {
-    await rewrites(`const m = solid(); return { commit: m.findComponents(root).flatMap(m.migrateDestructuredProps) };`, {
-      ...SOLID_1,
-      "a.tsx": `function Card({ size = "md", ...rest }) {
-  return <div class={size} {...rest} />;
-}
-`,
-    }, {
-      "a.tsx": `import { mergeProps, splitProps } from "solid-js";
-function Card(_props) {
-  const props = mergeProps({ size: "md" }, _props);
-  const [, rest] = splitProps(props, ["size"]);
-  return <div class={props.size} {...rest} />;
-}
-`,
-    });
-  });
 });
 
 describe("resources", () => {
-  const resource = `const m = solid(); return { commit: m.findState(root).filter((s) => s.kind === "resource").flatMap(m.migrateResource) };`;
+  const resource = `return { commit: solid1().findState(root).filter((s) => s.kind === "resource").flatMap(migrate.migrateResource) };`;
 
   test("a resource with a source becomes an async memo that skips falsy sources", async () => {
     await rewrites(resource, {

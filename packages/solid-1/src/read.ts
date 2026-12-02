@@ -7,6 +7,7 @@ import {
   childFunctionOf,
   findApiCalls,
   findApiElements,
+  hasJsx,
   paramsOf,
   tagNameOf,
   usesOf,
@@ -22,9 +23,6 @@ export type StateKind =
   | "resource"
   | "selector"
   | "deferred"
-  | "projection"
-  | "optimistic"
-  | "optimisticStore"
   | "mutable";
 
 const STATE_APIS: Record<string, StateKind> = {
@@ -34,9 +32,6 @@ const STATE_APIS: Record<string, StateKind> = {
   createResource: "resource",
   createSelector: "selector",
   createDeferred: "deferred",
-  createProjection: "projection",
-  createOptimistic: "optimistic",
-  createOptimisticStore: "optimisticStore",
   createMutable: "mutable",
 };
 
@@ -156,42 +151,31 @@ export function usesOfState(state: State): StateUse[] {
 
 // ---- Effects and lifecycle ----------------------------------------------------
 
-const EFFECT_APIS = ["createEffect", "createRenderEffect", "createComputed", "createTrackedEffect", "createReaction"];
+const EFFECT_APIS = ["createEffect", "createRenderEffect", "createComputed", "createReaction"];
 
-/** An effect: `createEffect(compute, apply?, options?)`. */
+/** An effect: `createEffect(fn, initialValue?, options?)`. */
 export interface Effect {
   node: SgNode;
   api: string;
-  /** The first argument: 1.x's single function, 2.0's compute. */
-  computeNode: SgNode | null;
-  /** 2.0's apply (second argument when it is a function), else null. */
-  applyNode: SgNode | null;
-  /** 1.x's `on(deps, fn)` wrapper as the only argument, or null. */
+  /** The first argument: the effect's function, or an `on()` call. */
+  fnNode: SgNode | null;
+  /** The `on(deps, fn)` wrapper as the first argument, or null. */
   onNode: SgNode | null;
-  /** The options or initial value argument, or null. */
+  /** The initial value argument, or null. */
   optionsNode: SgNode | null;
 }
 
 export function findEffects(node: SgNode): Effect[] {
   return findApiCalls(node, EFFECT_APIS).map(({ node: call, api }) => {
-    const [first = null, second = null, third = null] = args(call);
-    const isFn = (n: SgNode | null) => !!n && (n.is("arrow_function") || n.is("function_expression") || n.is("identifier") || n.is("member_expression"));
+    const [first = null, second = null] = args(call);
     const onNode = first?.is("call_expression") && apiOf(first.field("function"))?.name === "on" ? first : null;
-    const applyNode = second && isFn(second) && !second.is("object") ? second : null;
-    return {
-      node: call,
-      api: api.name,
-      computeNode: first,
-      applyNode,
-      onNode,
-      optionsNode: applyNode ? third : second,
-    };
+    return { node: call, api: api.name, fnNode: first, onNode, optionsNode: second };
   });
 }
 
-const LIFECYCLE_APIS = ["onMount", "onCleanup", "onSettled", "onFlush", "onError", "catchError"];
+const LIFECYCLE_APIS = ["onMount", "onCleanup", "onError", "catchError"];
 
-/** A lifecycle callback: `onMount(fn)`, `onCleanup(fn)`, `onSettled(fn)`. */
+/** A lifecycle callback: `onMount(fn)`, `onCleanup(fn)`, `onError(fn)`. */
 export interface Lifecycle {
   node: SgNode;
   api: string;
@@ -222,6 +206,7 @@ export interface Component {
 const FUNCTION_KINDS = { any: [{ kind: "function_declaration" }, { kind: "arrow_function" }, { kind: "function_expression" }] };
 
 export function findComponents(node: SgNode): Component[] {
+  if (!hasJsx(node)) return [];
   const out: Component[] = [];
   for (const fn of node.findAll({ rule: FUNCTION_KINDS })) {
     const component = asComponent(fn);
@@ -232,6 +217,7 @@ export function findComponents(node: SgNode): Component[] {
 
 /** The component `node` is inside (or is), or null. */
 export function componentOf(node: SgNode): Component | null {
+  if (!hasJsx(node)) return null;
   for (const candidate of [node, ...node.ancestors()]) {
     if (candidate.is("function_declaration") || candidate.is("arrow_function") || candidate.is("function_expression")) {
       const component = asComponent(candidate);
@@ -320,7 +306,7 @@ export function findPropReads(component: Component): PropRead[] {
   return [];
 }
 
-// ---- JSX: control flow, context, directives ---------------------------------------
+// ---- JSX: control flow and context ---------------------------------------
 
 const CONTROL_FLOW = [
   "For",
@@ -331,10 +317,6 @@ const CONTROL_FLOW = [
   "Suspense",
   "SuspenseList",
   "ErrorBoundary",
-  "Loading",
-  "Errored",
-  "Reveal",
-  "Repeat",
   "Dynamic",
   "Portal",
   "NoHydration",
@@ -373,38 +355,32 @@ export function findContexts(node: SgNode): Context[] {
   });
 }
 
-/** Where a context is provided: `<Theme.Provider value>` (1.x) or `<Theme value>` (2.0). */
+/** Where a context is provided: `<Theme.Provider value="dark">`. */
 export interface Provider {
   node: SgNode;
   context: Context;
-  /** Whether it is the 1.x `.Provider` form. */
-  dotProvider: boolean;
   valueNode: SgNode | null;
 }
 
-/** Every provider of `context`, across files when the analysis sees the workspace. */
+/** Every `<Context.Provider>` of `context`, across files when the analysis sees the workspace. */
 export function findProviders(context: Context): Provider[] {
   if (!context.nameNode) return [];
   const out: Provider[] = [];
   for (const use of usesOf(context.nameNode)) {
-    let name = use;
-    let dotProvider = false;
-    const parent = use.parent();
-    if ((parent?.is("member_expression") || parent?.is("nested_identifier")) && parent.text().endsWith(".Provider")) {
-      name = parent;
-      dotProvider = true;
-    }
+    if (!hasJsx(use)) continue;
+    const name = use.parent();
+    if (!(name?.is("member_expression") || name?.is("nested_identifier")) || !name.text().endsWith(".Provider")) continue;
     const tag = name.parent();
     if (!tag || !(tag.is("jsx_opening_element") || tag.is("jsx_self_closing_element"))) continue;
     const element = tag.is("jsx_opening_element") ? tag.parent()! : tag;
     if (tagNameOf(element)?.key() !== name.key()) continue;
     const valueAttr = attributesOf(element).get("value");
-    out.push({ node: element, context, dotProvider, valueNode: valueAttr ? attributeValue(valueAttr) : null });
+    out.push({ node: element, context, valueNode: valueAttr ? attributeValue(valueAttr) : null });
   }
   return out;
 }
 
-/** A 1.x directive use: `<input use:autofocus />`, `<div use:tooltip={opts} />`. */
+/** A directive use: `<input use:autofocus />`, `<div use:tooltip={opts} />`. */
 export interface DirectiveUse {
   /** The attribute. */
   node: SgNode;
@@ -415,9 +391,16 @@ export interface DirectiveUse {
 }
 
 export function findDirectiveUses(node: SgNode): DirectiveUse[] {
+  if (!hasJsx(node)) return [];
   return node
     .findAll({ rule: { kind: "jsx_attribute", has: { kind: "jsx_namespace_name", regex: "^use:" } } })
     .map((attr) => ({ node: attr, name: attr.child(0)!.text().slice(4), valueNode: attributeValue(attr) }));
+}
+
+/** Every `classList={...}` attribute in `node`'s subtree. */
+export function findClassLists(node: SgNode): SgNode[] {
+  if (!hasJsx(node)) return [];
+  return node.findAll({ rule: { kind: "jsx_attribute", has: { kind: "property_identifier", regex: "^classList$" } } });
 }
 
 /** Every use of Solid's `name` (an import, a call, a JSX tag) in `node`'s subtree. */

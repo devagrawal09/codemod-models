@@ -1,35 +1,36 @@
 import type { Edit, SgNode } from "codemod/ast-grep";
-import { code, ensureImport, freshName, insertBefore, remove, replace, type FileChange } from "codemod/ast-edit";
+import { code, freshName, remove, replace, type FileChange } from "codemod/ast-edit";
 import {
-  apiOf,
-  args,
-  attributesOf,
-  attributeValue,
-  importTable,
-  paramsOf,
-  SOLID_MODULES,
-  tagNameOf,
-  unquote,
-  usesOf,
-  where,
-} from "./bindings.ts";
-import { MOVED_MODULES, RENAMED, moduleFor } from "./modules.ts";
-import type { Component, ControlFlow, DirectiveUse, Effect, Provider, State } from "./read.ts";
-import type { Major } from "./version.ts";
+  MODULES,
+  solid as solid1,
+  type ControlFlow,
+  type DirectiveUse,
+  type Effect,
+  type Provider,
+  type State,
+} from "@jssg-models/solid-1";
+import { solid as solid2 } from "@jssg-models/solid-2";
+import { MOVED_MODULES, REMOVED, RENAMED } from "./modules.ts";
+import { args, attributesOf, attributeValue, fail, importTable, isFunction, paramsOf, tagNameOf, unquote, usesOf } from "./syntax.ts";
 
 export type Change = Edit | FileChange;
 
-function fail(node: SgNode, why: string): never {
-  throw new Error(`${where(node)}: ${why}`);
+/**
+ * Insert `text` at the start or end of `node`. Unlike a replace with the node's
+ * text, it leaves room for other edits inside `node`. The edit is made from
+ * one on `node`, so it keeps `node`'s file.
+ */
+function insertAt(node: SgNode, side: "start" | "end", text: string): Edit {
+  const at = node.range()[side].index;
+  return Object.assign(node.replace(node.text()), { startPos: at, endPos: at, insertedText: text });
 }
 
-const isFunction = (n: SgNode | null | undefined): boolean =>
-  !!n && (n.is("arrow_function") || n.is("function_expression"));
+// The records a helper takes were read by the caller's own solid1(), which
+// decided whether to check the file's version; these models don't check again.
+const read = solid1({ checkVersion: false });
+const write = solid2({ checkVersion: false });
 
-/** Make Solid's `name` available in `node`'s file for `major`, under a fresh local name if taken. */
-export function ensureSolidImport(node: SgNode, name: string, major: Major): { name: string; edit: Edit | null } {
-  return ensureImport(node, { from: moduleFor(name, major), name });
-}
+const SOLID_1_MODULES = new Set(MODULES);
 
 // ---- Imports and renames ------------------------------------------------------
 
@@ -55,7 +56,7 @@ export function migrateImports(root: SgNode): Change[] {
     const source = statement.field("source");
     if (!source) continue;
     const module = unquote(source.text());
-    if (!SOLID_MODULES.has(module)) continue;
+    if (!SOLID_1_MODULES.has(module)) continue;
     const moved = MOVED_MODULES[module];
     if (moved) {
       const quote = source.text()[0];
@@ -83,7 +84,7 @@ export function migrateImports(root: SgNode): Change[] {
   }
   // Members of a Solid namespace import: S.Suspense, <S.ErrorBoundary>.
   for (const [local, entry] of importTable(root)) {
-    if (entry.imported !== "*" || !SOLID_MODULES.has(entry.module)) continue;
+    if (entry.imported !== "*" || !SOLID_1_MODULES.has(entry.module)) continue;
     for (const member of root.findAll({
       rule: {
         any: [{ kind: "member_expression" }, { kind: "nested_identifier" }],
@@ -123,13 +124,13 @@ function onSettledBody(callee: SgNode): Change[] {
  */
 export function migrateIndex(flow: ControlFlow): Change[] {
   if (flow.api !== "Index") fail(flow.node, `expected <Index>, got <${flow.api}>`);
-  const { name: For, edit } = ensureImport(flow.node, { from: "solid-js", name: "For" });
+  const { name: For, edit } = write.ensureSolidImport(flow.node, "For");
   const changes: Change[] = edit ? [edit] : [];
   const openName = tagNameOf(flow.node)!;
   changes.push(openName.replace(For));
   const each = attributesOf(flow.node).get("each");
   if (!each) fail(flow.node, "<Index> without `each`");
-  if (!attributesOf(flow.node).has("keyed")) changes.push(each.replace(`${each.text()} keyed={false}`));
+  if (!attributesOf(flow.node).has("keyed")) changes.push(insertAt(each, "end", " keyed={false}"));
   if (flow.node.is("jsx_element")) {
     const close = flow.node.field("close_tag")?.field("name");
     if (close) changes.push(close.replace(For));
@@ -143,7 +144,7 @@ export function migrateIndex(flow: ControlFlow): Change[] {
  * (`migrateImports` renames the tag.)
  */
 export function migrateErrorBoundaryFallback(flow: ControlFlow): Change[] {
-  if (flow.api !== "ErrorBoundary" && flow.api !== "Errored") fail(flow.node, `expected <ErrorBoundary>, got <${flow.api}>`);
+  if (flow.api !== "ErrorBoundary") fail(flow.node, `expected <ErrorBoundary>, got <${flow.api}>`);
   const fallback = flow.attributes.get("fallback") ?? null;
   if (!fallback || !isFunction(fallback)) {
     if (fallback && (fallback.is("identifier") || fallback.is("member_expression"))) {
@@ -159,22 +160,16 @@ export function migrateErrorBoundaryFallback(flow: ControlFlow): Change[] {
 
 /** `<Ctx.Provider value={v}>...</Ctx.Provider>` → `<Ctx value={v}>...</Ctx>`: in 2.0 the context is the provider. */
 export function migrateProvider(provider: Provider): Change[] {
-  if (!provider.dotProvider) return [];
-  const contextName = provider.context.nameNode?.text();
-  const out: Change[] = [];
   const open = tagNameOf(provider.node)!;
-  const name = open.text().replace(/\.Provider$/, "") || contextName!;
+  if (!open.text().endsWith(".Provider")) return [];
+  const out: Change[] = [];
+  const name = open.text().replace(/\.Provider$/, "");
   out.push(open.replace(name));
   if (provider.node.is("jsx_element")) {
     const close = provider.node.field("close_tag")?.field("name");
     if (close) out.push(close.replace(name));
   }
   return out;
-}
-
-/** Every `classList={...}` attribute in `node`'s subtree. */
-export function findClassLists(node: SgNode): SgNode[] {
-  return node.findAll({ rule: { kind: "jsx_attribute", has: { kind: "property_identifier", regex: "^classList$" } } });
 }
 
 /**
@@ -185,11 +180,12 @@ export function migrateClassList(attr: SgNode): Change[] {
   const value = attributeValue(attr);
   if (!value) fail(attr, "classList without a value");
   const tag = attr.parent()!;
+  const rename = attr.child(0)!.replace("class");
   const classAttr = tag.children().find((n) => n.is("jsx_attribute") && n.child(0)?.text() === "class");
-  if (!classAttr) return [attr.replace(`class={${value.text()}}`)];
+  if (!classAttr) return [rename];
   const classValue = attributeValue(classAttr);
-  const first = classValue?.is("string") ? classValue.text() : classValue?.text() ?? '""';
-  return [remove(classAttr), attr.replace(`class={[${first}, ${value.text()}]}`)];
+  const first = classValue?.text() ?? '""';
+  return [remove(classAttr), rename, insertAt(value, "start", `[${first}, `), insertAt(value, "end", "]")];
 }
 
 /**
@@ -204,6 +200,9 @@ export function migrateDirectiveUse(use: DirectiveUse): Change[] {
   const call = `${use.name}(() => ${value})`;
   const tag = use.node.parent()!;
   const ref = tag.children().find((n) => n.is("jsx_attribute") && n.child(0)?.text() === "ref");
+  if (!ref && use.valueNode) {
+    return [use.node.child(0)!.replace("ref"), insertAt(use.valueNode, "start", `${use.name}(() => `), insertAt(use.valueNode, "end", ")")];
+  }
   if (!ref) return [use.node.replace(`ref={${call}}`)];
   const refValue = attributeValue(ref);
   if (!refValue) fail(ref, "ref without a value");
@@ -223,7 +222,6 @@ export function migrateDirectiveUse(use: DirectiveUse): Change[] {
  * as one callback.
  */
 export function migrateEffect(effect: Effect): Change[] {
-  if (effect.applyNode) return [];
   const on = effect.onNode;
   if (!on) fail(effect.node, "a one-function effect has no mechanical compute/apply split; split it by hand or use toTrackedEffect");
   const [deps, fn, options] = args(on);
@@ -250,11 +248,11 @@ export function migrateEffect(effect: Effect): Change[] {
  * can't split an effect.
  */
 export function toTrackedEffect(effect: Effect): Change[] {
-  if (effect.api !== "createEffect" || effect.applyNode || effect.onNode) {
+  if (effect.api !== "createEffect" || effect.onNode) {
     fail(effect.node, "only a one-function createEffect becomes createTrackedEffect");
   }
   if (effect.optionsNode) fail(effect.optionsNode, "1.x's initial value has no createTrackedEffect equivalent");
-  const { name, edit } = ensureImport(effect.node, { from: "solid-js", name: "createTrackedEffect" });
+  const { name, edit } = write.ensureSolidImport(effect.node, "createTrackedEffect");
   return [...(edit ? [edit] : []), effect.node.field("function")!.replace(name)];
 }
 
@@ -268,13 +266,13 @@ export function toTrackedEffect(effect: Effect): Change[] {
  * @throws when batch's result is used.
  */
 export function migrateBatch(call: SgNode): Change[] {
-  if (apiOf(call.field("function"))?.name !== "batch") fail(call, "not a batch() call");
+  if (read.apiOf(call.field("function"))?.name !== "batch") fail(call, "not a batch() call");
   const statement = call.parent();
   if (!statement?.is("expression_statement")) fail(call, "batch()'s return value is used; 2.0 has no batch to return it");
   const fn = args(call)[0];
   if (!isFunction(fn)) fail(call, "batch() takes a function defined elsewhere; inline it by hand");
   const body = fn.field("body")!;
-  const { name: flush, edit } = ensureImport(call, { from: "solid-js", name: "flush" });
+  const { name: flush, edit } = write.ensureSolidImport(call, "flush");
   const inner = body.is("statement_block")
     ? body.children().filter((n) => n.isNamed()).map((n) => n.text()).join("\n")
     : `${body.text()};`;
@@ -283,7 +281,7 @@ export function migrateBatch(call: SgNode): Change[] {
 
 /** `setStore(produce((s) => { ... }))` → `setStore((s) => { ... })`: 2.0 setters take a draft. */
 export function migrateProduce(call: SgNode): Change[] {
-  if (apiOf(call.field("function"))?.name !== "produce") fail(call, "not a produce() call");
+  if (read.apiOf(call.field("function"))?.name !== "produce") fail(call, "not a produce() call");
   const fn = args(call)[0];
   if (!fn) fail(call, "produce() without a function");
   return [call.replace(fn.text())];
@@ -321,7 +319,8 @@ function textReplacing(node: SgNode, uses: SgNode[], text: string): string {
 export function migrateStoreSetter(call: SgNode, state: State): Change[] {
   const parts = args(call);
   if (parts.length < 1) fail(call, "store setter without arguments");
-  if (parts.length === 1 && isFunction(parts[0])) return []; // already a draft (or produce) setter
+  // Already a draft setter, or a produce() one that migrateProduce unwraps.
+  if (parts.length === 1 && (isFunction(parts[0]) || read.isApi(parts[0]!.field("function"), "produce"))) return [];
   const value = parts[parts.length - 1]!;
   const path = parts.slice(0, -1);
   const draft = freshName(call, "s");
@@ -369,7 +368,7 @@ export function migrateStoreSetter(call: SgNode, state: State): Change[] {
  * @throws when a group is used other than by property reads (`{...local}`).
  */
 export function migrateSplitProps(call: SgNode): Change[] {
-  if (apiOf(call.field("function"))?.name !== "splitProps") fail(call, "not a splitProps() call");
+  if (read.apiOf(call.field("function"))?.name !== "splitProps") fail(call, "not a splitProps() call");
   const declarator = call.parent();
   const pattern = declarator?.is("variable_declarator") ? declarator.field("name") : null;
   if (!pattern?.is("array_pattern")) fail(call, "splitProps()'s result isn't destructured into an array");
@@ -396,103 +395,13 @@ export function migrateSplitProps(call: SgNode): Change[] {
     }
   });
   const rest = names[groups.length];
-  const { name: omit, edit } = ensureImport(call, { from: "solid-js", name: "omit" });
+  const { name: omit, edit } = write.ensureSolidImport(call, "omit");
   if (edit) changes.push(edit);
   if (rest) {
     changes.push(pattern.replace(rest.text()));
     changes.push(call.replace(`${omit}(${[source.text(), ...keys].join(", ")})`));
   } else {
     changes.push(remove(declarator!.parent()!.children().filter((n) => n.is("variable_declarator")).length === 1 ? declarator!.parent()! : declarator!));
-  }
-  return changes;
-}
-
-/**
- * `function Card({ title, size = "md", ...rest })` → `function Card(props)`
- * with `props.title`, defaults through `merge` (2.0) / `mergeProps` (1.x),
- * and the rest through `omit` (2.0) / `splitProps` (1.x). Destructured props
- * lose reactivity in Solid; this keeps every read live.
- *
- * @throws for nested patterns or computed keys.
- */
-export function migrateDestructuredProps(component: Component, major: Major): Change[] {
-  const pattern = component.propsNode;
-  if (!pattern?.is("object_pattern")) return [];
-  const body = component.node.field("body");
-  if (!body) fail(component.node, "a component without a body");
-  const propsName = freshName(component.node, "props");
-  const changes: Change[] = [];
-  const defaults: string[] = [];
-  const keys: string[] = [];
-  let restName: string | null = null;
-  for (const entry of pattern.children().filter((n) => n.isNamed())) {
-    let key: string;
-    let local: SgNode;
-    if (entry.is("shorthand_property_identifier_pattern")) {
-      key = entry.text();
-      local = entry;
-    } else if (entry.is("object_assignment_pattern")) {
-      local = entry.field("left")!;
-      key = local.text();
-      defaults.push(`${key}: ${entry.field("right")!.text()}`);
-    } else if (entry.is("pair_pattern")) {
-      const keyNode = entry.field("key")!;
-      if (keyNode.is("computed_property_name")) fail(keyNode, "a computed prop key needs a hand rewrite");
-      key = unquote(keyNode.text());
-      let value = entry.field("value")!;
-      if (value.is("assignment_pattern")) {
-        defaults.push(`${JSON.stringify(key)}: ${value.field("right")!.text()}`);
-        value = value.field("left")!;
-      }
-      if (!value.is("identifier")) fail(value, "a nested props pattern needs a hand rewrite");
-      local = value;
-    } else if (entry.is("rest_pattern")) {
-      restName = entry.children().find((n) => n.is("identifier"))!.text();
-      continue;
-    } else {
-      fail(entry, "an unsupported props pattern");
-    }
-    keys.push(key);
-    const access = /^[A-Za-z_$][\w$]*$/.test(key) ? `${propsName}.${key}` : `${propsName}[${JSON.stringify(key)}]`;
-    for (const use of usesOf(local)) {
-      const parent = use.parent();
-      if (parent?.is("shorthand_property_identifier")) changes.push(use.replace(`${key}: ${access}`));
-      else if (use.is("shorthand_property_identifier")) changes.push(use.replace(`${use.text()}: ${access}`));
-      else changes.push(use.replace(access));
-    }
-  }
-  const lines: string[] = [];
-  let paramName = propsName;
-  if (defaults.length) {
-    const api = major === 2 ? "merge" : "mergeProps";
-    const { name, edit } = ensureImport(component.node, { from: "solid-js", name: api });
-    if (edit) changes.push(edit);
-    paramName = freshName(component.node, `_${propsName}`);
-    lines.push(`const ${propsName} = ${name}({ ${defaults.join(", ")} }, ${paramName});`);
-  }
-  if (restName) {
-    const quoted = keys.map((k) => JSON.stringify(k));
-    if (major === 2) {
-      const { name, edit } = ensureImport(component.node, { from: "solid-js", name: "omit" });
-      if (edit) changes.push(edit);
-      lines.push(`const ${restName} = ${name}(${[propsName, ...quoted].join(", ")});`);
-    } else {
-      const { name, edit } = ensureImport(component.node, { from: "solid-js", name: "splitProps" });
-      if (edit) changes.push(edit);
-      lines.push(`const [, ${restName}] = ${name}(${propsName}, [${quoted.join(", ")}]);`);
-    }
-  }
-  const typeAnnotation = pattern.parent()?.is("required_parameter") ? pattern.parent()!.field("type")?.text() ?? "" : "";
-  changes.push(pattern.replace(paramName));
-  void typeAnnotation;
-  if (lines.length) {
-    if (body.is("statement_block")) {
-      const first = body.children().find((n) => n.isNamed());
-      if (first) changes.push(insertBefore(first, code(lines.join("\n"))));
-      else changes.push(body.replace(`{\n${lines.join("\n")}\n}`));
-    } else {
-      changes.push(replace(body, code(`{\n${lines.join("\n")}\nreturn ${body.text()};\n}`)));
-    }
   }
   return changes;
 }
@@ -521,7 +430,7 @@ export function migrateResource(state: State): Change[] {
     fail(fetcher, "the fetcher reads `{ value, refetching }`, which 2.0 doesn't pass");
   }
   const changes: Change[] = [];
-  const { name: createMemo, edit } = ensureImport(state.node, { from: "solid-js", name: "createMemo" });
+  const { name: createMemo, edit } = write.ensureSolidImport(state.node, "createMemo");
   if (edit) changes.push(edit);
   const getter = state.getterNode;
   if (!getter) fail(state.node, "the resource's value isn't named");
@@ -543,7 +452,7 @@ export function migrateResource(state: State): Change[] {
     if (parent?.is("member_expression") && parent.field("object")?.key() === use.key()) {
       const prop = parent.field("property")!.text();
       if (prop === "latest") {
-        const { name: latest, edit: e } = ensureImport(use, { from: "solid-js", name: "latest" });
+        const { name: latest, edit: e } = write.ensureSolidImport(use, "latest");
         if (e) changes.push(e);
         changes.push(parent.replace(`${latest}(${use.text()})`));
       } else fail(parent, `\`${parent.text()}\` has no line-for-line 2.0 form; use <Loading>/<Errored> or isPending()`);
@@ -556,7 +465,7 @@ export function migrateResource(state: State): Change[] {
       const key = entry.is("pair_pattern") ? entry.field("key")!.text() : entry.text();
       const local = entry.is("pair_pattern") ? entry.field("value")! : entry;
       if (key !== "refetch") fail(entry, `\`${key}\` has no line-for-line 2.0 form (mutate becomes an optimistic write)`);
-      const { name: refresh, edit: e } = ensureImport(state.node, { from: "solid-js", name: "refresh" });
+      const { name: refresh, edit: e } = write.ensureSolidImport(state.node, "refresh");
       if (e) changes.push(e);
       for (const use of usesOf(local)) {
         const call = use.parent();
@@ -567,6 +476,59 @@ export function migrateResource(state: State): Change[] {
         }
       }
     }
+  }
+  return changes;
+}
+
+// ---- Removed exports -------------------------------------------------------------------
+
+/** An import of a Solid export 2.0 removed: `import { batch } from "solid-js"`. */
+export interface DroppedImport {
+  /** The import specifier. */
+  node: SgNode;
+  /** The export's name: `batch`. */
+  name: string;
+  /** Whether the file still uses it. */
+  used: boolean;
+  /** What takes its place: the helper that migrates its uses, or a hint (`REMOVED`'s entry). */
+  replacement: string;
+}
+
+const SOLID_MODULES_EITHER_SIDE = new Set([...SOLID_1_MODULES, ...Object.values(MOVED_MODULES)]);
+
+/** Every import, in `root`'s file, of an export 2.0 removed, before or after `migrateImports`. */
+export function findDroppedImports(root: SgNode): DroppedImport[] {
+  const out: DroppedImport[] = [];
+  for (const statement of root.findAll({ rule: { kind: "import_statement" } })) {
+    const source = statement.field("source");
+    if (!source || !SOLID_MODULES_EITHER_SIDE.has(unquote(source.text()))) continue;
+    for (const spec of statement.findAll({ rule: { kind: "import_specifier" } })) {
+      const name = unquote(spec.field("name")?.text() ?? "");
+      if (!(name in REMOVED) || spec.text().startsWith("type ")) continue;
+      const local = spec.field("alias") ?? spec.field("name")!;
+      out.push({ node: spec, name, used: usesOf(local).length > 0, replacement: REMOVED[name]! });
+    }
+  }
+  return out;
+}
+
+/** Removes the imports of exports 2.0 removed that `root`'s file no longer uses, and statements left empty. */
+export function removeDroppedImports(root: SgNode): Change[] {
+  const unused = findDroppedImports(root).filter((d) => !d.used);
+  const byStatement = new Map<string, { statement: SgNode; specs: SgNode[] }>();
+  for (const { node } of unused) {
+    const statement = node.ancestors().find((n) => n.is("import_statement"))!;
+    const entry = byStatement.get(statement.key()) ?? { statement, specs: [] };
+    entry.specs.push(node);
+    byStatement.set(statement.key(), entry);
+  }
+  const changes: Change[] = [];
+  for (const { statement, specs } of byStatement.values()) {
+    const clause = statement.find({ rule: { kind: "import_clause" } });
+    const onlyNamed = clause?.children().filter((n) => n.isNamed()).length === 1;
+    const all = statement.findAll({ rule: { kind: "import_specifier" } }).length === specs.length;
+    if (onlyNamed && all) changes.push(remove(statement));
+    else changes.push(...specs.map((spec) => remove(spec)));
   }
   return changes;
 }
