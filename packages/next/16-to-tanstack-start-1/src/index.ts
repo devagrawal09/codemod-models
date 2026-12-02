@@ -13,6 +13,7 @@ export {
   planStartRoutes,
   rewriteAppCode,
   rewriteAppConfig,
+  rewriteRouterTests,
   slotFlags,
   writeStartRoutes,
   type MigrateOptions,
@@ -27,3 +28,4 @@ export { VERSIONS, migrateNextConfig, migratePackageJson, migrateTsconfig, viteC
 export { migrateDockerfile, migrateDockerfileAt } from "./docker.ts";
 export { findAssetReads, type Flag, type InlinedRead } from "./assets.ts";
 export { NEXT_SERVER_EXTERNALS } from "./next-externals.ts";
+export { migrateRouterTest, testRouterText } from "./router-tests.ts";

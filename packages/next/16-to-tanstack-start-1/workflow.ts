@@ -3,13 +3,14 @@
 // directory, or on a monorepo root with --param app=apps/web.
 import { dependencyGraph } from "codemod/deps";
 import { forEachFile, step } from "codemod/workflow";
-import { findStartApp, migrateDockerfileAt, planStartRoutes, rewriteAppCode, rewriteAppConfig, writeStartRoutes } from "./src/index.ts";
+import { findStartApp, migrateDockerfileAt, planStartRoutes, rewriteAppCode, rewriteAppConfig, rewriteRouterTests, writeStartRoutes } from "./src/index.ts";
 
 export default async function main({ params }: { params: { app?: string } }) {
   const app = await step("Find the Next.js app", () => findStartApp(params));
   const plan = await step("Plan routes", () => planStartRoutes(app));
   const routes = await step("Write route files", () => writeStartRoutes(app, plan));
   const code = await step("Rewrite app code", () => rewriteAppCode(app, plan));
+  const tests = await step("Rewrite router tests", () => rewriteRouterTests(app));
   // Packages that list next as a peer import next/* themselves, so tests have to load them through Vite's aliases.
   const nextPeers = await step(
     "Find packages that import Next.js",
@@ -29,6 +30,6 @@ export default async function main({ params }: { params: { app?: string } }) {
   );
   const dockerfiles = docker.outputs.filter((d) => d.rewritten).map((d) => d.file);
   // Left for a person: each with its file, and its line where there is one.
-  const flagged = [...routes.flagged, ...config.flagged, ...docker.outputs.flatMap((d) => d.flagged)];
-  return { app: app.dir, ...routes, ...config, dockerfiles, flagged };
+  const flagged = [...routes.flagged, ...tests.flagged, ...config.flagged, ...docker.outputs.flatMap((d) => d.flagged)];
+  return { app: app.dir, ...routes, ...config, routerTests: tests.routerTests, dockerfiles, flagged };
 }

@@ -18,6 +18,7 @@ import { GEIST_FONTS_PREFIX, fontsCss, geistFontsAlias, geistPackaged, googleFon
 import { MODULE_MAP, hasServerActions, migrateInstrumentation, migrateReactCache, migrateUseServer, migrateWorkerUrls, rewriteModules } from "./code.ts";
 import { VERSIONS, type ConfigFacts, migrateNextConfig, migratePackageJson, migrateTsconfig, migrateVitestConfig, nextAliasLines, routerText, serverEntryText, viteConfigText } from "./config.ts";
 import { supportFiles } from "./support/files.ts";
+import { ROUTER_CONTEXT_IMPORT, TEST_ROUTER_FILE, migrateRouterTest, testRouterText } from "./router-tests.ts";
 
 /** The app being migrated. Paths are relative to the workflow's target. */
 export interface StartApp {
@@ -357,6 +358,30 @@ export function rewriteAppCode(app: StartApp, plan: { readonly routes: readonly 
   return { instrumentation: instrumentation ?? null, actionModules };
 }
 
+/**
+ * Component tests that mount Next.js's private router contexts render under a TanStack Router
+ * instead (router-tests.ts); ones the migration can't follow are flagged and left as they are.
+ */
+export function rewriteRouterTests(app: StartApp): { routerTests: string[]; flagged: Flag[] } {
+  const helper = inApp(app, `${SUPPORT_DIR}/${TEST_ROUTER_FILE}`);
+  const changes = [];
+  const routerTests: string[] = [];
+  const flagged: Flag[] = [];
+  for (const path of appSourcePaths(app)) {
+    const text = files.read(path);
+    if (!ROUTER_CONTEXT_IMPORT.test(text)) continue;
+    const migrated = migrateRouterTest(path, text, relativeImport(path, helper));
+    if (!migrated) continue;
+    flagged.push(...migrated.flagged);
+    if (migrated.text === undefined) continue;
+    changes.push(replace(parse({ text, path, language: "tsx" }).root(), migrated.text));
+    routerTests.push(path);
+  }
+  if (routerTests.length) changes.push(createFile(helper, testRouterText));
+  if (changes.length) commitChanges(changes);
+  return { routerTests, flagged };
+}
+
 export interface AppCode {
   readonly instrumentation: string | null;
   readonly actionModules: readonly string[];
@@ -549,6 +574,7 @@ export function migrateFromNextToStart(options: MigrateOptions = {}) {
   const plan = planStartRoutes(app);
   const routes = writeStartRoutes(app, plan);
   const code = rewriteAppCode(app, plan);
+  const tests = rewriteRouterTests(app);
   const config = rewriteAppConfig(app, code);
-  return { app: app.dir, ...routes, ...config, flagged: [...routes.flagged, ...config.flagged] };
+  return { app: app.dir, ...routes, ...config, routerTests: tests.routerTests, flagged: [...routes.flagged, ...tests.flagged, ...config.flagged] };
 }
