@@ -38,6 +38,23 @@ export function relativeImport(fromFile: string, toFile: string): string {
   return up === 0 ? `./${rest}` : `${"../".repeat(up)}${rest}`;
 }
 
+/** Adds a support module's import to a route file when its text uses it. */
+interface Use {
+  syncable(): string;
+  settle(): string;
+}
+
+const using = (imports: Imports, ctx: EmitContext, route: PlannedRoute): Use => ({
+  syncable() {
+    imports.add(ctx.support(route.routeFile, "next/syncable"), "syncable");
+    return "syncable";
+  },
+  settle() {
+    imports.add(ctx.support(route.routeFile, "settle"), "settle");
+    return "settle";
+  },
+});
+
 class Imports {
   private named = new Map<string, Set<string>>();
   private defaults: string[] = [];
@@ -98,16 +115,20 @@ function handlerArgs(code: string): string {
   return /\bdata\b/.test(code) ? "{ data }" : "";
 }
 
-function nextProps(facts: SourceFacts, route: PlannedRoute, extra: string[] = []): { text: string; usesSearch: boolean } {
+/**
+ * The props a page or layout gets. params and searchParams are promises that can also be read
+ * synchronously (support/next/syncable.ts), as in Next.js 15, so pages written for Next.js 14 keep working.
+ */
+function nextProps(facts: SourceFacts, route: PlannedRoute, use: Use, extra: string[] = []): { text: string; usesSearch: boolean } {
   const wanted = facts.component.props;
   const wants = (name: string) => wanted === null || wanted.includes(name);
   const fields: string[] = [];
   let usesSearch = false;
   if (wants("params") && (route.params.length || wanted !== null)) {
-    fields.push(`params: Promise.resolve(${paramsExpression(route.params, "data.params")}) as Props["params"]`);
+    fields.push(`params: ${use.syncable()}(${paramsExpression(route.params, "data.params")}) as Props["params"]`);
   }
   if (wants("searchParams") && route.kind === "page") {
-    fields.push(`searchParams: Promise.resolve(data.search) as Props["searchParams"]`);
+    fields.push(`searchParams: ${use.syncable()}(data.search) as Props["searchParams"]`);
     usesSearch = true;
   }
   fields.push(...extra);
@@ -150,18 +171,19 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   imports.add("@tanstack/react-start", "createServerFn");
   imports.add("@tanstack/react-start/rsc", "renderServerComponent");
   imports.addDefault("Page", source);
-  const props = nextProps(facts, route);
+  const props = nextProps(facts, route, using(imports, ctx, route));
   // A synchronous page renders as an element: hooks it calls (next-intl's useTranslations, React's use)
   // need React to be rendering it. An async page is awaited here, so notFound() and redirect() reach the loader.
   // One that never returns a value (it only calls notFound()) is called here too, so its throw reaches the loader.
-  const call = mayBeAsync(facts) || facts.component.returnsNothing
-    ? facts.component.takesProps ? `Page(${props.text})` : "Page()"
+  const called = mayBeAsync(facts) || facts.component.returnsNothing;
+  const call = called
+    ? `${using(imports, ctx, route).settle()}(${facts.component.takesProps ? `Page(${props.text})` : "Page()"})`
     : facts.component.takesProps ? `<Page {...${props.text}} />` : "<Page />";
   const head = headOptions(facts, props.text, imports, source, ctx, route.routeFile);
   const options = boundaries(route, imports, ctx);
   const searchDeps = props.usesSearch || facts.metadata === "function";
   const handlerBody = `
-    const page = ${mayBeAsync(facts) ? "await " : ""}${call};
+    const page = ${called ? "await " : ""}${call};
     return { page: await renderServerComponent(page ?? null)${head.returned.map((r) => `, ${r}`).join("")} };
   `;
   return `${imports.text()}
@@ -191,7 +213,7 @@ function emitClientPage(route: PlannedRoute, ctx: EmitContext): string {
   let body = "";
   if (facts.component.takesProps) {
     imports.add("react", "useMemo");
-    const props = nextProps(facts, route);
+    const props = nextProps(facts, route, using(imports, ctx, route));
     component = "RouteComponent";
     body = `
 type Props = (Parameters<typeof Page> extends [infer P, ...unknown[]] ? P : {}) & Record<string, unknown>;
@@ -244,15 +266,17 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
   // Other props (a layout's own options) get nothing, as in Next.js.
   const slots = (facts.component.props ?? []).filter((p) => ctx.slots(route.source).includes(p));
   const slotFields = slots.map((s) => `${s}: null`);
-  const guardProps = nextProps(facts, route, ["children: null", ...slotFields]);
-  const renderProps = nextProps(facts, route, ["children: props.children", ...slotFields]);
+  const guardProps = nextProps(facts, route, using(imports, ctx, route), ["children: null", ...slotFields]);
+  const renderProps = nextProps(facts, route, using(imports, ctx, route), ["children: props.children", ...slotFields]);
   const head = headOptions(facts, guardProps.text, imports, source, ctx, route.routeFile);
   const options = boundaries(route, imports, ctx);
   const input = `.validator((data: { params: Record<string, string> }) => data)`;
-  const guardBody = `
-    ${mayBeAsync(facts) ? "await " : ""}Layout(${guardProps.text});
+  const guardBody = facts.guards
+    ? `
+    await ${using(imports, ctx, route).settle()}(Layout(${guardProps.text}));
     return null;
-  `;
+  `
+    : "";
   const guard = facts.guards
     ? `
 // Redirects and notFound() thrown while a server component renders are lost, so the layout runs
@@ -298,7 +322,7 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
   imports.add(source, ...facts.handlers.map((h) => h.method));
   const usesParams = route.params.length > 0;
   const handlers = facts.handlers.map(({ method, arity }) => {
-    const args = arity === 0 ? "" : arity === 1 || (arity === null && !usesParams) ? "toNextRequest(request)" : `toNextRequest(request), { params: Promise.resolve(${paramsExpression(route.params, "params")}) }`;
+    const args = arity === 0 ? "" : arity === 1 || (arity === null && !usesParams) ? "toNextRequest(request)" : `toNextRequest(request), { params: ${using(imports, ctx, route).syncable()}(${paramsExpression(route.params, "params")}) }`;
     const needsParams = args.includes("params");
     // A handler whose parameters the facts can't see (a variable bound elsewhere) is called with both.
     const callee = arity === null ? `(${method} as (...args: unknown[]) => Response | Promise<Response>)` : method;

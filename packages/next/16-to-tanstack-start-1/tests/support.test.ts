@@ -101,3 +101,12 @@ test("a folder's icon becomes an icon link beside the metadata's apple icon", ()
     { rel: "apple-touch-icon", href: "/apple.png" },
   ]);
 });
+
+test("a syncable keeps the status React's use() sets on the promise", async () => {
+  const { syncable } = await import("../support/next/syncable.ts");
+  const params = syncable({ slug: "intro" }) as Promise<{ slug: string }> & { slug: string; status?: string };
+  params.status = "fulfilled";
+  assert.equal(params.status, "fulfilled");
+  assert.equal(params.slug, "intro");
+  assert.deepEqual(await params, { slug: "intro" });
+});

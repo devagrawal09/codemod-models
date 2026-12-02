@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { manifest, migrate } from "./harness.ts";
+import { manifest, migrate, outputOf } from "./harness.ts";
 
 test("a module-level value the <body> attributes read moves to the root route", async () => {
   const out = await migrate({
@@ -88,7 +88,7 @@ test("an older @vitejs/plugin-react on the same major is raised to the one Start
 
 test("a route param whose name isn't an identifier is quoted in the page's params", async () => {
   const out = await migrate({ "app/sign-in/[[...sign-in]]/page.tsx": `export default async function SignIn({ params }: { params: Promise<{ "sign-in"?: string[] }> }) {\n  return <p>{(await params)["sign-in"]}</p>;\n}\n` });
-  assert.match(out["src/routes/sign-in/index.tsx"]!, /Promise\.resolve\(\{ "sign-in": undefined \}\)/);
+  assert.match(out["src/routes/sign-in/index.tsx"]!, /syncable\(\{ "sign-in": undefined \}\)/);
 });
 
 test("a root layout under [locale] stays a layout route, and the root renders the document with its lang", async () => {
@@ -123,7 +123,7 @@ test("a synchronous page renders as an element, so the hooks it calls run inside
 
 test("an async page is awaited in the loader, so its notFound() and redirect() reach TanStack", async () => {
   const out = await migrate({ "app/about/page.tsx": `export default async function About() {\n  return <h1>About</h1>;\n}\n` });
-  assert.match(out["src/routes/about/index.tsx"]!, /const page = await Page\(\);/);
+  assert.match(out["src/routes/about/index.tsx"]!, /const page = await settle\(Page\(\)\);/);
 });
 
 test("props for a page whose props type the workflow can't read are cast to that type", async () => {
@@ -245,7 +245,7 @@ test("a page that only calls notFound() is called in the loader, so the not-foun
   const out = await migrate({
     "app/[...slug]/page.tsx": `import { notFound } from "next/navigation";\n\nexport default function CatchAll() {\n  notFound();\n}\n`,
   });
-  assert.match(out["src/routes/$.tsx"]!, /const page = Page\(\);/);
+  assert.match(out["src/routes/$.tsx"]!, /const page = await settle\(Page\(\)\);/);
 });
 
 test("a vitest config's alias object becomes entries ahead of the next/* aliases", async () => {
@@ -318,4 +318,27 @@ test("a font fetched from a URL beside the module is inlined as a Response, sinc
   });
   const config = out["vite.config.ts"]!;
   assert.match(config, /"file": "\.\/app\/fonts\/Inter\.otf",\n\s*"sync": false,\n\s*"response": true/);
+});
+
+test("TypeScript 4 goes to TypeScript 5, which reads tsconfig's bundler module resolution", async () => {
+  const out = await migrate({
+    "package.json": manifest({ devDependencies: { typescript: "4.7.4" } }),
+  });
+  assert.equal(JSON.parse(out["package.json"]!).devDependencies.typescript, "^5.9.3");
+});
+
+test("a next.config plugin the migration drops is reported, with what replaces it", async () => {
+  const { dropped } = await outputOf({
+    "next.config.mjs": `import { withContentlayer } from "next-contentlayer";\n\nconst nextConfig = { reactStrictMode: true };\n\nexport default withContentlayer(nextConfig);\n`,
+  });
+  assert.match(dropped.find((d) => d.key === "withContentlayer")!.why, /contentlayer build/);
+});
+
+test("a page written for Next.js 14 gets params it can read without await", async () => {
+  const out = await migrate({
+    "app/blog/[slug]/page.tsx": `export default function Post({ params }: { params: { slug: string } }) {\n  return <p>{params.slug}</p>;\n}\n`,
+  });
+  const route = out["src/routes/blog/$slug/index.tsx"]!;
+  assert.match(route, /import \{ syncable \} from "\.\.\/\.\.\/\.\.\/start\/next\/syncable";/);
+  assert.match(route, /params: syncable\(\{ slug: data\.params\.slug \}\)/);
 });

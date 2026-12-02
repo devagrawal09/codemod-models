@@ -6,6 +6,7 @@ import {
   notFound as routerNotFound,
   redirect as routerRedirect,
   useLocation,
+  useMatch,
   useParams as useRouterParams,
   useRouter as useTanStackRouter,
 } from "@tanstack/react-router";
@@ -87,4 +88,21 @@ export function useSearchParams(): ReadonlyURLSearchParams {
 
 export function useParams<T extends Record<string, string | string[]> = Record<string, string | string[]>>(): T {
   return useRouterParams({ strict: false }) as unknown as T;
+}
+
+/**
+ * The path segments below the layout that renders the calling component: the nearest route match
+ * stands for that layout. Route groups aren't segments here, as they are in Next.js.
+ */
+export function useSelectedLayoutSegments(_parallelRoutesKey?: string): string[] {
+  const base = useMatch({ strict: false, select: (match) => match.pathname });
+  const pathname = usePathname();
+  return useMemo(() => {
+    const rest = pathname.startsWith(base) ? pathname.slice(base.length) : pathname;
+    return rest.split("/").filter(Boolean).map((segment) => decodeURIComponent(segment));
+  }, [base, pathname]);
+}
+
+export function useSelectedLayoutSegment(parallelRoutesKey?: string): string | null {
+  return useSelectedLayoutSegments(parallelRoutesKey)[0] ?? null;
 }

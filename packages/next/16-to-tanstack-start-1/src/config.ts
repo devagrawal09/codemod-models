@@ -26,10 +26,22 @@ export const VERSIONS = {
   },
   /** Only when the app already lists them: React 19's types. */
   reactTypes: { "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0" },
+  /** Only when the app already lists it: tsconfig's "bundler" module resolution needs TypeScript 5. */
+  typescript: { typescript: "^5.9.3" },
   reactCompiler: { "babel-plugin-react-compiler": "1.0.0", "@rolldown/plugin-babel": "0.3.2", "@babel/core": "7.29.16" },
   svgr: { "vite-plugin-svgr": "5.2.0" },
   lingui: { "@lingui/vite-plugin": "5.9.5", "@lingui/babel-plugin-lingui-macro": "5.9.5", "@rolldown/plugin-babel": "0.3.2", "@babel/core": "7.29.16" },
 } as const;
+
+/** What to use in place of common next.config plugins, which the migration drops. */
+const PLUGIN_NOTES: Record<string, string> = {
+  withContentlayer: "it ran Contentlayer inside next build; run `NODE_ENV=production contentlayer build` before `vite build` (otherwise MDX compiles for React's dev runtime, which server components can't run)",
+  withBundleAnalyzer: "Next.js's bundle analyzer; rollup-plugin-visualizer does the same for Vite",
+  withSentryConfig: "Sentry's Next.js build plugin; @sentry/vite-plugin uploads source maps for Vite",
+  withMDX: "@next/mdx compiled .mdx pages; @mdx-js/rollup does it for Vite",
+  withPWA: "next-pwa generated the service worker; vite-plugin-pwa does it for Vite",
+  withAxiom: "Axiom's Next.js plugin; its rewrites need routes of their own",
+};
 
 /** next.config options that only Next.js reads; they are dropped, with why. */
 const DROPPED: Record<string, string> = {
@@ -201,6 +213,12 @@ export function migrateNextConfig(root: SgNode, configObject: SgNode, wrappers: 
       }
       edits.push({ ...range(exported), text: keptPlugins.reduceRight((wrapped, plugin) => `${plugin}(${wrapped})`, inner) });
     }
+  }
+
+  // A plugin that isn't kept is gone; what it added to the build has to come from somewhere else.
+  for (const wrapper of wrappers) {
+    if (wrapper === "withWorkflow" || keptPlugins.includes(wrapper)) continue;
+    facts.dropped.push({ key: wrapper, why: PLUGIN_NOTES[wrapper] ?? "a Next.js config plugin; whatever it added to the build (a build step, generated files, aliases) needs a Vite plugin or script" });
   }
 
   // Build-time statements go to vite.config.ts.
@@ -718,7 +736,7 @@ export function migratePackageJson(json: Record<string, any>, facts: ConfigFacts
   };
   add("dependencies", VERSIONS.dependencies);
   add("devDependencies", VERSIONS.devDependencies);
-  for (const [name, version] of Object.entries(VERSIONS.reactTypes)) {
+  for (const [name, version] of Object.entries({ ...VERSIONS.reactTypes, ...VERSIONS.typescript })) {
     const section = out.dependencies?.[name] ? "dependencies" : out.devDependencies?.[name] ? "devDependencies" : null;
     if (section) add(section, { [name]: version });
   }
