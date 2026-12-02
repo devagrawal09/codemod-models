@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "hono-list-routes"
+version: "0.1.0"
+description: "List every route and middleware each served Hono 4 app answers, with full paths through route() mounts across files."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript"]
+
+keywords: ["hono", "inventory"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

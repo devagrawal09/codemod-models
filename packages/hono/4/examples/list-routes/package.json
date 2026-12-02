@@ -1,0 +1,11 @@
+{
+  "name": "hono-list-routes",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@codemod-models/hono-4": "file:../.."
+  },
+  "devDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

@@ -1,0 +1,23 @@
+/** The entry point each Hono 4 helper export is imported from. */
+export const MODULE_OF = {
+  Hono: "hono",
+  HTTPException: "hono/http-exception",
+  validator: "hono/validator",
+  createMiddleware: "hono/factory",
+  createFactory: "hono/factory",
+  hc: "hono/client",
+  stream: "hono/streaming",
+  streamText: "hono/streaming",
+  streamSSE: "hono/streaming",
+  getCookie: "hono/cookie",
+  getSignedCookie: "hono/cookie",
+  setCookie: "hono/cookie",
+  setSignedCookie: "hono/cookie",
+  deleteCookie: "hono/cookie",
+  getRuntimeKey: "hono/adapter",
+  env: "hono/adapter",
+  showRoutes: "hono/dev",
+  getRouterName: "hono/dev",
+  inspectRoutes: "hono/dev",
+  fire: "hono/service-worker",
+} as const;
