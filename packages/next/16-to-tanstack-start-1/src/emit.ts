@@ -68,7 +68,7 @@ function boundaries(route: PlannedRoute, imports: Imports, ctx: EmitContext): st
     }
     imports.addDefault(name, relativeImport(route.routeFile, file));
     // A Next.js error.tsx takes { error, reset }; TanStack passes { error, reset, info }.
-    options.push(option === "errorComponent" ? `${option}: ({ error, reset }) => <${name} error={error as Error & { digest?: string }} reset={reset} />,` : `${option}: ${name},`);
+    options.push(option === "errorComponent" ? `${option}: ({ error, reset }) => <${name} {...{ error: error as Error & { digest?: string }, reset }} />,` : `${option}: ${name},`);
   };
   add(route.pending, "Pending", "pendingComponent");
   add(route.error, "RouteError", "errorComponent");

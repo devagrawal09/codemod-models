@@ -726,6 +726,8 @@ export function migrateTsconfig(json: Record<string, any>, aliases: Record<strin
     options.plugins = options.plugins.filter((p: { name?: string }) => p.name !== "next");
     if (!options.plugins.length) delete options.plugins;
   }
+  // Start and Router publish their entry points as package exports, which "node" (node10) resolution can't read.
+  if (typeof options.moduleResolution === "string" && /^(node|node10|classic)$/i.test(options.moduleResolution)) options.moduleResolution = "bundler";
   options.paths ??= {};
   for (const [from, to] of Object.entries(aliases)) options.paths[from] = [`./${to}`];
   if (Array.isArray(out.include)) out.include = out.include.filter((p: string) => !p.includes(".next"));
