@@ -14,6 +14,7 @@ import { findAssetReads, type Flag } from "./assets.ts";
 import { readFacts, type SourceFacts } from "./facts.ts";
 import { planRoutes, type NextRouteFile, type Plan } from "./plan.ts";
 import { migrateRoot } from "./root.ts";
+import { fontsCss, googleFontsHref, googleFontsModule, scanFonts } from "./fonts.ts";
 import { MODULE_MAP, migrateInstrumentation, migrateReactCache, migrateUseServer, migrateWorkerUrls, rewriteModules } from "./code.ts";
 import { VERSIONS, migrateNextConfig, migratePackageJson, migrateTsconfig, migrateVitestConfig, nextAliasLines, routerText, serverEntryText, viteConfigText } from "./config.ts";
 import { supportFiles } from "./support/files.ts";
@@ -170,10 +171,14 @@ export function writeStartRoutes(app: StartApp, plan: Plan) {
     return [...new Set(files.list(`${dir}/@*/**`).map((f) => f.slice(dir.length + 2).split("/")[0]))];
   };
   const changes = [];
+  const fonts = scanFonts(appSourcePaths(app));
+  const fontsCssFile = inApp(app, `${SUPPORT_DIR}/next/fonts.css`);
+  const written = { ...supportFiles, "next/font-google.ts": googleFontsModule(fonts.googleExports) };
   for (const route of plan.routes) {
     if (route.kind === "root") {
       const layout = parse({ text: files.read(route.source), path: route.source }).root();
-      const root = migrateRoot(layout, route, facts(route.source), support);
+      const rootFonts = fonts.calls.length ? { css: relativePath(route.routeFile, fontsCssFile), google: googleFontsHref(fonts.calls) } : undefined;
+      const root = migrateRoot(layout, route, facts(route.source), support, rootFonts);
       changes.push(...root.edits, createFile(route.routeFile, root.routeText));
       continue;
     }
@@ -181,9 +186,10 @@ export function writeStartRoutes(app: StartApp, plan: Plan) {
   }
   const metadata = metadataRouteFiles(app, plan);
   changes.push(...metadata.changes);
-  for (const [path, text] of Object.entries(supportFiles)) changes.push(createFile(inApp(app, `${SUPPORT_DIR}/${path}`), text));
+  for (const [path, text] of Object.entries(written)) changes.push(createFile(inApp(app, `${SUPPORT_DIR}/${path}`), text));
+  if (fonts.calls.length) changes.push(createFile(fontsCssFile, fontsCss(fonts.calls, fontsCssFile)));
   commitChanges(changes);
-  return { routes: plan.routes.length + metadata.changes.length, skipped: [...plan.skipped, ...metadata.skipped], flagged: slotFlags(plan) };
+  return { routes: plan.routes.length + metadata.changes.length, skipped: [...plan.skipped, ...metadata.skipped], flagged: [...slotFlags(plan), ...fonts.flagged] };
 }
 
 /**
@@ -202,6 +208,28 @@ export function slotFlags(plan: Plan): Flag[] {
   }));
 }
 
+/** The app's own modules: JS and TS under the app (or src/ and the app's root files), outside the code the migration writes. */
+export function appSourcePaths(app: StartApp): string[] {
+  const exts = ["ts", "tsx", "js", "jsx", "mjs"];
+  const include = app.hasSrc ? exts.flatMap((e) => [`src/**/*.${e}`, `*.${e}`]) : exts.map((e) => `**/*.${e}`);
+  const skip = [`${inApp(app, SUPPORT_DIR)}/`, `${inApp(app, ROUTES_DIR)}/`];
+  return [...new Set(include.flatMap((p) => files.list(inApp(app, p))))].filter(
+    (path) =>
+      !skip.some((dir) => path.startsWith(dir)) &&
+      !/(^|\/)(node_modules|\.next|\.output)\//.test(path) &&
+      !/^next\.config\./.test(fromApp(app, path)),
+  );
+}
+
+/** `to` (relative to the target, extension kept) as seen from the file `from`. */
+function relativePath(from: string, to: string): string {
+  const fromDir = from.split("/").slice(0, -1);
+  const parts = to.split("/");
+  let i = 0;
+  while (i < fromDir.length && i < parts.length - 1 && fromDir[i] === parts[i]) i++;
+  return `${"../".repeat(fromDir.length - i) || "./"}${parts.slice(i).join("/")}`;
+}
+
 /**
  * Rewrites the app's own modules: next/* imports, "use server" modules,
  * React cache(), worker URLs, instrumentation.ts. Returns the instrumentation
@@ -209,12 +237,8 @@ export function slotFlags(plan: Plan): Flag[] {
  */
 export function rewriteAppCode(app: StartApp, plan: Plan): string | undefined {
   const routeModules = new Set(plan.routes.flatMap((route) => [route.source, route.pending, route.error, route.notFound].filter((f): f is string => Boolean(f))));
-  const include = app.hasSrc ? ["src/**/*.ts", "src/**/*.tsx", "*.ts", "*.tsx"] : ["**/*.ts", "**/*.tsx"];
   const supportDir = inApp(app, SUPPORT_DIR);
-  const skip = [`${supportDir}/`, `${inApp(app, ROUTES_DIR)}/`];
-  const paths = [...new Set(include.flatMap((p) => files.list(inApp(app, p))))].filter(
-    (path) => !skip.some((dir) => path.startsWith(dir)) && !/(^|\/)(node_modules|\.next)\//.test(path) && !/^next\.config\./.test(fromApp(app, path)),
-  );
+  const paths = appSourcePaths(app);
   let instrumentation: string | undefined;
   for (const path of paths) {
     const root = parse({ text: files.read(path), path, language: "tsx" }).root();
@@ -356,6 +380,8 @@ export function rewriteAppConfig(app: StartApp, instrumentation?: string, nextPe
     changes.push(createFile(at("app.config.ts"), `import type { NextConfig } from "./${SUPPORT_DIR}/next/request";\n\nexport default {} satisfies NextConfig;\n`));
   }
   const pkg = JSON.parse(files.read(app.manifest));
+  // Start's Vite plugin is ESM only, and Vite loads vite.config.ts as CommonJS in a package that isn't "type": "module".
+  const viteConfig = at(pkg.type === "module" ? "vite.config.ts" : "vite.config.mts");
   facts = { ...facts, lingui: Boolean(pkg.dependencies?.["@lingui/core"] && files.exists(at("lingui.config.js"))) || facts.lingui };
   // tsconfig.json may hold comments and trailing commas.
   const tsconfig = at("tsconfig.json");
@@ -364,18 +390,12 @@ export function rewriteAppConfig(app: StartApp, instrumentation?: string, nextPe
   const workspace = workspaceVersions(app);
   const assets = findAssetReads(app.dir);
   // Relative to vite.config.ts, extension kept: the build matches modules by their resolved path.
-  const fromConfig = (path: string) => {
-    const from = at("vite.config.ts").split("/").slice(0, -1);
-    const to = path.split("/");
-    let i = 0;
-    while (i < from.length && i < to.length - 1 && from[i] === to[i]) i++;
-    return `${"../".repeat(from.length - i) || "./"}${to.slice(i).join("/")}`;
-  };
+  const fromConfig = (path: string) => relativePath(viteConfig, path);
   const proxyFile = ["src/proxy.ts", "proxy.ts", "src/middleware.ts", "middleware.ts"].find((f) => files.exists(at(f)));
   // src/server.ts imports the proxy relative to src/.
   const proxyImport = proxyFile ? (proxyFile.startsWith("src/") ? `./${proxyFile.slice(4)}` : `../${proxyFile}`).replace(/\.ts$/, "") : "./proxy";
   changes.push(
-    createFile(at("vite.config.ts"), viteConfigText({ facts, buildStatements, buildImports, aliases, packageAliases, tsconfigPaths, nitroPlugins: instrumentation ? [instrumentation] : [], inlinedReads: assets.inlined.map((read) => ({ ...read, module: fromConfig(read.module), file: fromConfig(read.file) })) })),
+    createFile(viteConfig, viteConfigText({ facts, buildStatements, buildImports, aliases, packageAliases, tsconfigPaths, nitroPlugins: instrumentation ? [instrumentation] : [], inlinedReads: assets.inlined.map((read) => ({ ...read, module: fromConfig(read.module), file: fromConfig(read.file) })) })),
     createFile(at(`${START_SRC}/server.ts`), serverEntryText(Boolean(proxyFile)).replace('"./proxy"', JSON.stringify(proxyImport))),
     createFile(at(`${START_SRC}/router.tsx`), routerText),
     rewriteJson(app.manifest, JSON.stringify(migratePackageJson(pkg, facts, REMOVED_PACKAGES, workspace.versions), null, 2)),

@@ -11,6 +11,9 @@ export const VERSIONS = {
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-router-ssr-query": "1.167.3",
     "@tanstack/react-query": "5.108.4",
+    // Start's server components need React 19.
+    react: "19.2.7",
+    "react-dom": "19.2.7",
     // The version Next.js 16.4 bundles as next/og; 1.0.2 and later can't load in plain Node ESM.
     "@vercel/og": "1.0.1",
   },
@@ -21,6 +24,8 @@ export const VERSIONS = {
     nitro: "3.0.261103-rc",
     "@tanstack/router-cli": "1.168.1",
   },
+  /** Only when the app already lists them: React 19's types. */
+  reactTypes: { "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0" },
   reactCompiler: { "babel-plugin-react-compiler": "1.0.0", "@rolldown/plugin-babel": "0.3.2", "@babel/core": "7.29.16" },
   lingui: { "@lingui/vite-plugin": "5.9.5", "@lingui/babel-plugin-lingui-macro": "5.9.5", "@rolldown/plugin-babel": "0.3.2", "@babel/core": "7.29.16" },
 } as const;
@@ -332,6 +337,9 @@ const publicEnv = Object.fromEntries(
     .map(([key, value]) => [\`process.env.\${key}\`, JSON.stringify(value)]),
 );
 
+// The SSR build imports the RSC build as index.js; in a package that isn't "type": "module", Vite would name it index.mjs.
+const serverBuild = { rolldownOptions: { output: { entryFileNames: "[name].js", chunkFileNames: "assets/[name]-[hash].js" } } };
+
 export default defineConfig({
   server: { port: 3000, allowedHosts: (appConfig.allowedDevOrigins as string[] | undefined) ?? [] },
   resolve: {
@@ -343,8 +351,8 @@ ${alias}
   },
   environments: {
     client: { define: { ...publicEnv, "process.env": "{}" } },
-    ssr: { resolve: serverResolve },
-    rsc: { resolve: serverResolve },
+    ssr: { resolve: serverResolve, build: serverBuild },
+    rsc: { resolve: serverResolve, build: serverBuild },
   },
   // webpack only warns when a package imports a name its dependency doesn't export (peer version
   // mismatches); Rolldown fails the build. Shimmed names are undefined, as they were under Next.js.
@@ -442,8 +450,17 @@ export const serverEntryText = (hasProxy: boolean) => `// Written by the Next.js
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 
 import appConfig from "../app.config";
-${hasProxy ? 'import proxy, { config as proxyConfig } from "./proxy";\n' : ""}import { runNextPipeline } from "./start/next/request";
-
+${hasProxy ? 'import * as proxyModule from "./proxy";\n' : ""}import { runNextPipeline${hasProxy ? ", type Proxy" : ""} } from "./start/next/request";
+${hasProxy ? `
+// proxy.ts exports its function as \`proxy\` or as the default; middleware.ts as \`middleware\`.
+const { default: defaultProxy, proxy: namedProxy, middleware, config: proxyConfig } = proxyModule as {
+  default?: Proxy;
+  proxy?: Proxy;
+  middleware?: Proxy;
+  config?: { matcher?: string | string[] };
+};
+const proxy = defaultProxy ?? namedProxy ?? middleware;
+` : ""}
 export default createServerEntry({
   fetch(request, opts) {
     return runNextPipeline(request, { config: appConfig${hasProxy ? ", proxy, matcher: proxyConfig?.matcher" : ""} }, (next) => handler.fetch(next, opts));
@@ -489,7 +506,7 @@ const NEXT_SCRIPTS: [RegExp, string][] = [
 
 /** The major of a version range, or NaN for `catalog:`, `workspace:*` and the like (kept as they are). */
 function majorOf(range: string): number {
-  const match = /(\d+)\.\d+/.exec(range);
+  const match = /(\d+)(?:\.\d+)?/.exec(range);
   return match && !/^(catalog|workspace|link|file|npm):/.test(range) ? Number(match[1]) : NaN;
 }
 
@@ -528,6 +545,10 @@ export function migratePackageJson(json: Record<string, any>, facts: ConfigFacts
   };
   add("dependencies", VERSIONS.dependencies);
   add("devDependencies", VERSIONS.devDependencies);
+  for (const [name, version] of Object.entries(VERSIONS.reactTypes)) {
+    const section = out.dependencies?.[name] ? "dependencies" : out.devDependencies?.[name] ? "devDependencies" : null;
+    if (section) add(section, { [name]: version });
+  }
   if (facts.reactCompiler) add("devDependencies", VERSIONS.reactCompiler);
   if (facts.lingui) add("devDependencies", VERSIONS.lingui);
   for (const section of ["dependencies", "devDependencies"]) {

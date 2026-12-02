@@ -187,3 +187,10 @@ export async function runNextPipeline(
   }
   return withHeaders(await handle(current), responseHeaders);
 }
+
+declare global {
+  // Next.js's fetch options; plain fetch ignores them.
+  interface RequestInit {
+    next?: { revalidate?: number | false; tags?: string[] };
+  }
+}
