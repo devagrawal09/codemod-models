@@ -37,63 +37,40 @@ function join(base: string, ...parts: string[]): string {
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** The instructions of each build stage: from one FROM up to the next. Lines before the first FROM (global ARGs) are a stage of their own. */
+function stages(all: Instruction[]): Instruction[][] {
+  const out: Instruction[][] = [[]];
+  for (const instruction of all) {
+    if (/^FROM\s/i.test(instruction.text)) out.push([]);
+    out.at(-1)!.push(instruction);
+  }
+  return out.filter((stage) => stage.length);
+}
+
 /**
  * The Dockerfile rewritten for Start's .output, or null when it doesn't copy
  * `<app>/.next/standalone`. `appDir` is the app's directory relative to the
- * repository root, which the Dockerfile's paths are assumed to follow.
+ * repository root, which the Dockerfile's paths are assumed to follow. Only the
+ * stage that copies the standalone build is rewritten; the other stages (the
+ * build, a base image) are left as they are, and a line in them that still
+ * names Next.js's output is flagged.
  */
 export function migrateDockerfile(text: string, appDir: string): { text: string; flagged: { line: number; why: string }[] } | null {
   const lines = text.split("\n");
   const all = instructions(lines);
   const app = appDir === "." ? "" : `${appDir}/`;
-  const standalone = new RegExp(`^COPY\\s+(--\\S+\\s+)*(\\S*?)${escape(app)}\\.next/standalone/?\\s+(\\S+)$`, "i");
-  const copy = all.find((i) => standalone.test(i.text));
-  if (!copy) return null;
-  const [, flags = "", prefix] = copy.text.match(standalone)!;
-  const dest = copy.text.match(standalone)![3]!.replace(/\/$/, "");
-  // The standalone tree mirrors the repository from the copy's destination; .output sits in the app's directory.
-  const output = `${dest === "." ? "." : dest}/${app}.output`;
-  const outputPath = output.replace(/^\.\//, "");
-  // Next.js's standalone server.js changes to the app's directory, so process.cwd() reads (public/,
-  // assets/) find the files copied there. Start's server doesn't: run it from that directory instead.
-  const stageStart = all.findLastIndex((i, n) => n <= all.indexOf(copy) && /^FROM\s/i.test(i.text));
-  const workdir = all
-    .slice(stageStart, all.indexOf(copy))
-    .filter((i) => /^WORKDIR\s/i.test(i.text))
-    .at(-1)
-    ?.text.replace(/^WORKDIR\s+/i, "")
-    .replace(/\/$/, "");
-  const appWorkdir = workdir?.startsWith("/") ? join(workdir, dest, app) : null;
+  // Flags (--from, --chown, --chmod, --link) are kept as written, in order.
+  const standalone = new RegExp(`^COPY\\s+((?:--\\S+\\s+)*)(\\S*?)${escape(app)}\\.next/standalone/?\\s+(\\S+)$`, "i");
+  if (!all.some((i) => standalone.test(i.text))) return null;
   const replaced = new Map<number, string | null>();
-  const drop = (i: Instruction) => replaced.set(i.start, null);
-  for (const instruction of all) {
-    const t = instruction.text;
-    if (instruction === copy) {
-      replaced.set(instruction.start, `COPY ${flags}${prefix}${app}.output ${output}`.replace(/\s+/g, " "));
-    } else if (/^RUN\s+ln\s+-s\s+\S*node_modules\/next\s+\S*node_modules\/next\b/.test(t)) {
-      // pnpm keeps next out of the root node_modules, where the standalone trace looks for it.
-      drop(instruction);
-    } else if (new RegExp(`^COPY\\s+(--\\S+\\s+)*\\S*${escape(app)}\\.next/static/?\\s+\\S+$`, "i").test(t)) {
-      drop(instruction);
-    } else if (new RegExp(`^RUN\\s+mkdir\\s+-p\\s+\\S*${escape(app)}\\.next(/cache)?\\b`).test(t)) {
-      // The image cache directory; a chown on the same line goes with it.
-      drop(instruction);
-    } else if (/^ENV\s+NEXT_TELEMETRY_DISABLED(=\S+|\s+\S+)$/.test(t)) {
-      drop(instruction);
-    } else if (/^CMD\s+\[\s*"node"\s*,\s*"[^"]*server\.js"\s*\]$/.test(t)) {
-      replaced.set(
-        instruction.start,
-        appWorkdir && appWorkdir === join(workdir!)
-          ? `CMD ["node", ".output/server/index.mjs"]`
-          : appWorkdir
-          ? `# Next.js's server ran from the app's directory; process.cwd() reads expect it.\nWORKDIR ${appWorkdir}\nCMD ["node", ".output/server/index.mjs"]`
-          : `CMD ["node", "${outputPath}/server/index.mjs"]`,
-      );
+  const ambiguous = new Map<number, string>();
+  for (const stage of stages(all)) {
+    const copies = stage.filter((i) => standalone.test(i.text));
+    if (copies.length > 1) {
+      for (const copy of copies) ambiguous.set(copy.start, "copies Next.js's standalone build more than once in one stage, so the migration left the stage as it is");
+      continue;
     }
-  }
-  // A comment directly above the standalone copy describes Next.js's output.
-  if (/^\s*#.*standalone/i.test(lines[copy.start - 1] ?? "")) {
-    replaced.set(copy.start - 1, "# Copy Start's server build: .output holds the server and the dependencies it traced");
+    if (copies.length === 1) rewriteStage(stage, copies[0]!, standalone, app, lines, replaced);
   }
   // A comment directly above a dropped instruction is about it.
   const comments = new Set<number>();
@@ -114,11 +91,66 @@ export function migrateDockerfile(text: string, appDir: string): { text: string;
     if (!instruction.text && !out.at(-1)?.trim()) continue;
     const at = out.length + 1;
     out.push(...lines.slice(instruction.start, instruction.end + 1));
-    if (/(^|\s|\/)\.next\b|\bnext\s+(start|build|dev)\b|\bserver\.js\b/.test(instruction.text) && !/^\s*#/.test(instruction.text)) {
+    const why = ambiguous.get(instruction.start);
+    if (why) flagged.push({ line: at, why });
+    else if (/(^|\s|\/)\.next\b|\bnext\s+(start|build|dev)\b|\bserver\.js\b/.test(instruction.text) && !/^\s*#/.test(instruction.text)) {
       flagged.push({ line: at, why: "still refers to Next.js's build output or CLI" });
     }
   }
   return { text: out.join("\n"), flagged };
+}
+
+/**
+ * Rewrites the stage that copies `<app>/.next/standalone` (its instructions only): the copy
+ * becomes one of `<app>/.output`, and the rest of Next.js's recipe in that stage goes.
+ * `replaced` maps an instruction's first line to its new text, or null to drop it.
+ */
+function rewriteStage(stage: Instruction[], copy: Instruction, standalone: RegExp, app: string, lines: string[], replaced: Map<number, string | null>) {
+  const [, flags = "", prefix = "", rawDest = ""] = copy.text.match(standalone)!;
+  const dest = rawDest.replace(/\/$/, "");
+  // The standalone tree mirrors the repository from the copy's destination; .output sits in the app's directory.
+  const output = `${dest === "." ? "." : dest}/${app}.output`;
+  const outputPath = output.replace(/^\.\//, "");
+  // Next.js's standalone server.js changes to the app's directory, so process.cwd() reads (public/,
+  // assets/) find the files copied there. Start's server doesn't: run it from that directory instead.
+  const workdir = stage
+    .slice(0, stage.indexOf(copy))
+    .filter((i) => /^WORKDIR\s/i.test(i.text))
+    .at(-1)
+    ?.text.replace(/^WORKDIR\s+/i, "")
+    .replace(/\/$/, "");
+  const appWorkdir = workdir?.startsWith("/") ? join(workdir, dest, app) : null;
+  const drop = (i: Instruction) => replaced.set(i.start, null);
+  const command = appWorkdir ? ".output/server/index.mjs" : `${outputPath}/server/index.mjs`;
+  const moveTo = appWorkdir && appWorkdir !== join(workdir!) ? `# Next.js's server ran from the app's directory; process.cwd() reads expect it.\nWORKDIR ${appWorkdir}\n` : "";
+  for (const instruction of stage) {
+    const t = instruction.text;
+    if (instruction === copy) {
+      replaced.set(instruction.start, `COPY ${flags}${prefix}${app}.output ${output}`.replace(/\s+/g, " "));
+    } else if (/^RUN\s+ln\s+-s\s+\S*node_modules\/next\s+\S*node_modules\/next\b/.test(t)) {
+      // pnpm keeps next out of the root node_modules, where the standalone trace looks for it.
+      drop(instruction);
+    } else if (new RegExp(`^COPY\\s+(?:--\\S+\\s+)*\\S*${escape(app)}\\.next/static/?\\s+\\S+$`, "i").test(t)) {
+      drop(instruction);
+    } else if (new RegExp(`^RUN\\s+mkdir\\s+(-p\\s+)?\\S*${escape(app)}\\.next(/cache)?\\b`).test(t)) {
+      // The image cache directory; a chown on the same line goes with it.
+      drop(instruction);
+    } else if (new RegExp(`^RUN\\s+chown\\s+(-R\\s+)?\\S+\\s+\\S*${escape(app)}\\.next/?$`).test(t)) {
+      drop(instruction);
+    } else if (/^ENV\s+NEXT_TELEMETRY_DISABLED(=\S+|\s+\S+)$/.test(t)) {
+      drop(instruction);
+    } else if (/^(CMD|ENTRYPOINT)\s+\[\s*"node"\s*,\s*"[^"]*server\.js"\s*\]$/i.test(t)) {
+      const keyword = t.match(/^\w+/)![0];
+      replaced.set(instruction.start, `${moveTo}${keyword} ["node", "${command}"]`);
+    } else if (/^(CMD|ENTRYPOINT)\s+node\s+\S*server\.js$/i.test(t)) {
+      const keyword = t.match(/^\w+/)![0];
+      replaced.set(instruction.start, `${moveTo}${keyword} node ${command}`);
+    }
+  }
+  // A comment directly above the standalone copy describes Next.js's output.
+  if (/^\s*#.*standalone/i.test(lines[copy.start - 1] ?? "")) {
+    replaced.set(copy.start - 1, "# Copy Start's server build: .output holds the server and the dependencies it traced");
+  }
 }
 
 /**
