@@ -147,9 +147,31 @@ function images(prefix: "og" | "twitter", value: Images | undefined, base: URL |
   return out;
 }
 
-export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport | null): { meta: Meta[]; links: Link[] } {
+/** The routes the codemod wrote for a folder's opengraph-image, twitter-image, icon and apple-icon files. */
+export interface FileImages {
+  openGraph?: string;
+  twitter?: string;
+  icon?: string;
+  apple?: string;
+}
+
+/** Like Next.js, a folder's image files win over the images its metadata names. */
+function withFileImages(metadata: Metadata | null | undefined, images: FileImages): Metadata {
+  const out: Metadata = { ...metadata };
+  if (images.openGraph) out.openGraph = { ...out.openGraph, images: images.openGraph };
+  if (images.twitter) out.twitter = { card: "summary_large_image", ...out.twitter, images: images.twitter };
+  if (images.icon || images.apple) {
+    const icons = out.icons;
+    const named = icons && typeof icons === "object" && !(icons instanceof URL) && !Array.isArray(icons) && !("url" in icons) ? icons : { icon: icons ?? undefined };
+    out.icons = { ...named, ...(images.icon ? { icon: images.icon } : {}), ...(images.apple ? { apple: images.apple } : {}) };
+  }
+  return out;
+}
+
+export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport | null, fileImages?: FileImages): { meta: Meta[]; links: Link[] } {
   const meta: Meta[] = [];
   const links: Link[] = [];
+  if (fileImages) metadata = withFileImages(metadata, fileImages);
   if (metadata) {
     const base = metadata.metadataBase;
     const title = titleOf(metadata.title);

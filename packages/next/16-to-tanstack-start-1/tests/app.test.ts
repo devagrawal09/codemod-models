@@ -143,6 +143,16 @@ test("an error page that takes only reset still gets the error, without a type e
   assert.match(out["src/routes/index.tsx"]!, /errorComponent: \(\{ error, reset \}\) => <RouteError \{\.\.\.\{ error: error as Error & \{ digest\?: string \}, reset \}\} \/>/);
 });
 
+test("tsconfig's ES5 target becomes ES2017, which the support modules' syntax needs", async () => {
+  const out = await migrate({ "tsconfig.json": `{ "compilerOptions": { "target": "es5" } }\n` });
+  assert.equal(JSON.parse(out["tsconfig.json"]!).compilerOptions.target, "ES2017");
+});
+
+test("a CommonJS next.config becomes an app.config module with a default export", async () => {
+  const out = await migrate({ "next.config.ts": null as never, "next.config.js": `const nextConfig = { reactStrictMode: true, swcMinify: true };\nmodule.exports = nextConfig;\n` });
+  assert.match(out["app.config.ts"]!, /\nexport default nextConfig;\n$/);
+});
+
 test("a tsconfig path with a longer prefix comes before a shorter one in Vite's aliases", async () => {
   const out = await migrate({
     "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"], "@/public/*": ["./public/*"] } } }),
@@ -154,7 +164,7 @@ test("a tsconfig path with a longer prefix comes before a shorter one in Vite's 
 test("the built server loads the .env files when it starts, before the app's modules", async () => {
   const out = await migrate({});
   assert.match(out["vite.config.ts"]!, /plugins: \["\.\/src\/start\/runtime-env\.ts"/);
-  assert.match(out["src/start/runtime-env.ts"]!, /process\.loadEnvFile/);
+  assert.match(out["src/start/runtime-env.ts"]!, /\.loadEnvFile\(file\)/);
 });
 
 test("next.config's turbopack.resolveAlias entries are Vite aliases", async () => {
@@ -271,4 +281,41 @@ test("an app whose PostCSS config runs Tailwind gets Tailwind's Vite plugin at t
   });
   assert.match(out["vite.config.ts"]!, /plugins: \[\n {4}tailwindcss\(\),/);
   assert.equal(JSON.parse(out["package.json"]!).devDependencies["@tailwindcss/vite"], "^4.1.18");
+});
+
+const OG_IMAGE = `import { ImageResponse } from "next/og";\n\nexport default async function Image({ params }: { params: Promise<{ slug: string }> }) {\n  const { slug } = await params;\n  return new ImageResponse(<div>{slug}</div>);\n}\n`;
+
+test("an opengraph-image file is a server route at the URL Next.js served it from", async () => {
+  const out = await migrate({
+    "app/blog/[slug]/page.tsx": `export default function Post() {\n  return <p>post</p>;\n}\n`,
+    "app/blog/[slug]/opengraph-image.tsx": OG_IMAGE,
+  });
+  const route = out["src/routes/blog/$slug/opengraph-image.ts"]!;
+  assert.match(route, /createFileRoute\("\/blog\/\$slug\/opengraph-image"\)/);
+  assert.match(route, /\(\{ params: Promise\.resolve\(params\) \}\)/);
+});
+
+test("the page in an opengraph-image's folder names the image in its head", async () => {
+  const out = await migrate({
+    "app/blog/[slug]/page.tsx": `export default function Post() {\n  return <p>post</p>;\n}\n`,
+    "app/blog/[slug]/opengraph-image.tsx": OG_IMAGE,
+  });
+  assert.match(out["src/routes/blog/$slug/index.tsx"]!, /metadataToHead\(undefined, undefined, \{ openGraph: `\/blog\/\$\{data\.params\.slug\}\/opengraph-image` \}\)/);
+});
+
+test("an image file under a catch-all is skipped, since Next.js served one per path", async () => {
+  const out = await migrate({
+    "app/docs/[...path]/page.tsx": `export default function Doc() {\n  return <p>doc</p>;\n}\n`,
+    "app/docs/[...path]/opengraph-image.tsx": OG_IMAGE,
+  });
+  assert.equal(Object.keys(out).some((f) => f.endsWith("opengraph-image.ts")), false);
+});
+
+test("a font fetched from a URL beside the module is inlined as a Response, since Node's fetch can't load file: URLs", async () => {
+  const out = await migrate({
+    "app/opengraph-image.tsx": `import { ImageResponse } from "next/og";\n\nexport default async function Image() {\n  const font = await fetch(new URL("./fonts/Inter.otf", import.meta.url)).then((res) => res.arrayBuffer());\n  return new ImageResponse(<div>hi</div>, { fonts: [{ name: "Inter", data: font }] });\n}\n`,
+    "app/fonts/Inter.otf": "font bytes",
+  });
+  const config = out["vite.config.ts"]!;
+  assert.match(config, /"file": "\.\/app\/fonts\/Inter\.otf",\n\s*"sync": false,\n\s*"response": true/);
 });

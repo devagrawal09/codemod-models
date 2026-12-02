@@ -17,6 +17,8 @@ export interface InlinedRead {
   file: string;
   /** readFileSync: the bytes; readFile: a promise of them. */
   sync: boolean;
+  /** `fetch(new URL("./font.otf", import.meta.url))`: a promise of a Response with them. */
+  response?: boolean;
 }
 
 export interface Flag {
@@ -107,11 +109,17 @@ export function findAssetReads(appDir: string): { inlined: InlinedRead[]; flagge
   for (const module of files.list(glob)) {
     if (!SOURCE.test(module) || SKIP.test(module) || /\.d\.[cm]?ts$/.test(module)) continue;
     const text = files.read(module);
-    if (!/readFile(Sync)?\b/.test(text) || !new RegExp(`\\.(${ASSET})\\b`, "i").test(text)) continue;
+    if (!/readFile(Sync)?\b|\bfetch\(\s*new URL\(/.test(text) || !new RegExp(`\\.(${ASSET})\\b`, "i").test(text)) continue;
     const root = parse({ text, path: module, language: module.endsWith(".ts") || module.endsWith(".mts") || module.endsWith(".cts") ? "typescript" : "tsx" }).root();
     const moduleDirs = moduleDirNames(root);
     for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
       const callee = call.field("function")?.text() ?? "";
+      if (callee === "fetch") {
+        const asset = fetchedAsset(call, module);
+        if (asset && files.exists(asset)) inlined.push({ module, text: call.text(), file: asset, sync: false, response: true });
+        else if (asset) flagged.push({ file: module, line: call.range().start.line + 1, why: `fetches ${asset}, which doesn't exist` });
+        continue;
+      }
       const sync = /(^|\.)readFileSync$/.test(callee);
       if (!sync && !/(^|\.)readFile$/.test(callee)) continue;
       const asset = assetPath(call, module, appDir, moduleDirs);
@@ -126,6 +134,19 @@ export function findAssetReads(appDir: string): { inlined: InlinedRead[]; flagge
     }
   }
   return { inlined, flagged };
+}
+
+/**
+ * The font or image `fetch(new URL("./font.otf", import.meta.url))` loads (the edge runtime's way, in
+ * Next.js's OG examples), relative to the target; null for any other fetch. Node's fetch can't load file: URLs.
+ */
+function fetchedAsset(call: SgNode, module: string): string | null {
+  const [arg, ...rest] = call.field("arguments")?.children().filter((c) => c.isNamed() && c.kind() !== "comment") ?? [];
+  if (!arg || rest.length || arg.kind() !== "new_expression" || arg.field("constructor")?.text() !== "URL") return null;
+  const [path, base] = arg.field("arguments")?.children().filter((c) => c.isNamed() && c.kind() !== "comment") ?? [];
+  const relative = path ? stringValue(path) : null;
+  if (!relative || base?.text().replace(/\s+/g, "") !== "import.meta.url" || !ASSET_FILE.test(relative)) return null;
+  return join(module.split("/").slice(0, -1).join("/"), relative);
 }
 
 /** A read whose path is a variable the module sets to a font or image file name (`const font = "x.ttf"`). */

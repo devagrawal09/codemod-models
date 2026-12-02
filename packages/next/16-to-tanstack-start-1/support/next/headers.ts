@@ -4,24 +4,25 @@
 // a call from the browser throws.
 import { createServerOnlyFn } from "@tanstack/react-start";
 import { deleteCookie, getCookies, getRequestHeaders, setCookie } from "@tanstack/react-start/server";
+import { syncable } from "./syncable";
 
 export type ReadonlyHeaders = Headers;
 
-export const headers = createServerOnlyFn(async (): Promise<ReadonlyHeaders> => new Headers(getRequestHeaders() as HeadersInit));
+export const headers = createServerOnlyFn(() => syncable<ReadonlyHeaders>(new Headers(getRequestHeaders() as HeadersInit)));
 
 export interface RequestCookie {
   name: string;
   value: string;
 }
 
-export const cookies = createServerOnlyFn(async () => {
+export const cookies = createServerOnlyFn(() => {
   const all = (): RequestCookie[] => Object.entries(getCookies()).map(([name, value]) => ({ name, value: String(value) }));
-  return {
+  return syncable({
     get: (name: string): RequestCookie | undefined => all().find((c) => c.name === name),
     getAll: (name?: string): RequestCookie[] => all().filter((c) => name === undefined || c.name === name),
     has: (name: string): boolean => all().some((c) => c.name === name),
     set: (name: string, value: string, options?: Parameters<typeof setCookie>[2]) => setCookie(name, value, options),
     delete: (name: string) => deleteCookie(name),
     toString: () => all().map((c) => `${c.name}=${encodeURIComponent(c.value)}`).join("; "),
-  };
+  });
 });

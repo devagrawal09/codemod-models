@@ -143,6 +143,67 @@ export const Route = createFileRoute(${JSON.stringify(route.path)})({
   return { changes, skipped };
 }
 
+/** Next.js's image metadata files, the metadata key each fills and the URL segment each serves. */
+const IMAGE_FILES = [
+  { name: "opengraph-image", key: "openGraph" },
+  { name: "twitter-image", key: "twitter" },
+  { name: "icon", key: "icon" },
+  { name: "apple-icon", key: "apple" },
+] as const;
+
+/**
+ * opengraph-image.tsx, twitter-image.tsx, icon.tsx and apple-icon.tsx become server routes that
+ * call the default export (an ImageResponse) at the URL Next.js served it from, and `heads` gives
+ * the route at the same folder the metadataToHead() argument that adds their head tags, keyed by
+ * route file. Ones under a catch-all, or that take generateImageMetadata ids, are skipped.
+ */
+export function imageRouteFiles(app: StartApp, plan: Plan): { changes: ReturnType<typeof createFile>[]; skipped: { file: string; why: string }[]; heads: Map<string, string> } {
+  const appDir = inApp(app, app.hasSrc ? "src/app" : "app");
+  const changes: ReturnType<typeof createFile>[] = [];
+  const skipped: { file: string; why: string }[] = [];
+  const byDir = new Map<string, Record<string, string>>();
+  for (const source of files.list(`${appDir}/**/{${IMAGE_FILES.map((f) => f.name).join(",")}}.{tsx,ts,jsx,js}`).sort()) {
+    const dirs = source.slice(appDir.length + 1).split("/").slice(0, -1);
+    const name = source.split("/").at(-1)!.replace(/\.[jt]sx?$/, "");
+    if (dirs.some((d) => d.startsWith("_") || d.startsWith("@"))) continue;
+    if (dirs.some((d) => d.startsWith("[..") || d.startsWith("[[..")) || /export\s+(async\s+)?function\s+generateImageMetadata\b/.test(files.read(source))) {
+      skipped.push({ file: source, why: `${name}: Next.js served one image per id or path; write its route by hand` });
+      continue;
+    }
+    const segments = dirs.filter((d) => !/^\(.*\)$/.test(d)).map((d) => d.replace(/^\[(.+)\]$/, "$$$1"));
+    const id = `/${[...segments, name].join("/")}`;
+    const routeFile = inApp(app, `${ROUTES_DIR}/${[...segments, `${name}.ts`].join("/")}`);
+    const params = segments.filter((s) => s.startsWith("$"));
+    changes.push(
+      createFile(
+        routeFile,
+        `// Next.js served ${source.slice(appDir.length + 1)} as ${id}. Written by the Next.js to TanStack Start codemod.
+import { createFileRoute } from "@tanstack/react-router";
+import Image from ${JSON.stringify(relativeImport(routeFile, source))};
+
+export const Route = createFileRoute(${JSON.stringify(id)})({
+  server: {
+    handlers: {
+      GET: async (${params.length ? "{ params }" : ""}) => (Image as (props: { params: Promise<Record<string, string>> }) => Response | Promise<Response>)({ params: Promise.resolve(${params.length ? "params" : "{}"}) }),
+    },
+  },
+});
+`,
+      ),
+    );
+    const url = `/${[...segments.map((s) => (s.startsWith("$") ? `\${data.params.${s.slice(1)}}` : s)), name].join("/")}`;
+    const key = IMAGE_FILES.find((f) => f.name === name)!.key;
+    byDir.set(dirs.join("/"), { ...byDir.get(dirs.join("/")), [key]: params.length ? `\`${url}\`` : JSON.stringify(url) });
+  }
+  const heads = new Map<string, string>();
+  for (const [dir, images] of byDir) {
+    const at = plan.routes.filter((r) => r.kind !== "handler" && r.source.slice(appDir.length + 1).split("/").slice(0, -1).join("/") === dir);
+    const route = at.find((r) => r.kind === "layout") ?? at.find((r) => r.kind === "root") ?? at.find((r) => r.kind === "page");
+    if (route) heads.set(route.routeFile, `{ ${Object.entries(images).map(([k, v]) => `${k}: ${v}`).join(", ")} }`);
+  }
+  return { changes, skipped, heads };
+}
+
 /** Writes src/routes/** and the Next.js stand-in modules under src/start/. */
 export function writeStartRoutes(app: StartApp, plan: Plan) {
   function resolveRelative(from: string, specifier: string): string | null {
@@ -178,6 +239,7 @@ export function writeStartRoutes(app: StartApp, plan: Plan) {
     const dir = layoutFile.split("/").slice(0, -1).join("/");
     return [...new Set(files.list(`${dir}/@*/**`).map((f) => f.slice(dir.length + 2).split("/")[0]))];
   };
+  const images = imageRouteFiles(app, plan);
   const changes = [];
   const fonts = scanFonts(appSourcePaths(app));
   const fontsCssFile = inApp(app, `${SUPPORT_DIR}/next/fonts.css`);
@@ -186,18 +248,18 @@ export function writeStartRoutes(app: StartApp, plan: Plan) {
     if (route.kind === "root") {
       const layout = parse({ text: files.read(route.source), path: route.source }).root();
       const rootFonts = fonts.calls.length ? { css: relativePath(route.routeFile, fontsCssFile), google: googleFontsHref(fonts.calls) } : undefined;
-      const root = migrateRoot(layout, route, facts(route.source), support, rootFonts);
+      const root = migrateRoot(layout, route, facts(route.source), support, rootFonts, images.heads.get(route.routeFile));
       changes.push(...root.edits, createFile(route.routeFile, root.routeText));
       continue;
     }
-    changes.push(createFile(route.routeFile, emitRoute(route, { facts, support, slots })));
+    changes.push(createFile(route.routeFile, emitRoute(route, { facts, support, slots, fileImages: images.heads.get(route.routeFile) })));
   }
   const metadata = metadataRouteFiles(app, plan);
-  changes.push(...metadata.changes);
+  changes.push(...metadata.changes, ...images.changes);
   for (const [path, text] of Object.entries(written)) changes.push(createFile(inApp(app, `${SUPPORT_DIR}/${path}`), text));
   if (fonts.calls.length) changes.push(createFile(fontsCssFile, fontsCss(fonts.calls, fontsCssFile)));
   commitChanges(changes);
-  return { routes: plan.routes.length + metadata.changes.length, skipped: [...plan.skipped, ...metadata.skipped], flagged: [...slotFlags(plan), ...fonts.flagged] };
+  return { routes: plan.routes.length + metadata.changes.length + images.changes.length, skipped: [...plan.skipped, ...metadata.skipped, ...images.skipped], flagged: [...slotFlags(plan), ...fonts.flagged] };
 }
 
 /**

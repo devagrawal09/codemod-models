@@ -10,6 +10,8 @@ export interface EmitContext {
   support: (fromFile: string, module: string) => string;
   /** Parallel-route slots next to a layout (`@modal` folders), by name. */
   slots: (layoutFile: string) => string[];
+  /** The route's image metadata files (opengraph-image.tsx), as metadataToHead()'s third argument. */
+  fileImages?: string;
 }
 
 export function emitRoute(route: PlannedRoute, ctx: EmitContext): string {
@@ -131,11 +133,11 @@ function headOptions(facts: SourceFacts, propsText: string, imports: Imports, so
     imports.add(sourceImport, "generateViewport");
     viewport = `await (generateViewport as (...args: unknown[]) => ReturnType<typeof generateViewport>)(${propsText})`;
   }
-  if (metadata === "undefined" && viewport === "undefined") return { returned: [], option: null };
+  if (metadata === "undefined" && viewport === "undefined" && !ctx.fileImages) return { returned: [], option: null };
   imports.add(ctx.support(routeFile, "metadata"), "metadataToHead");
   // Metadata holds URLs and functions, which a server function can't return; its head tags can.
   return {
-    returned: [`head: metadataToHead(${metadata}, ${viewport})`],
+    returned: [`head: metadataToHead(${metadata}, ${viewport}${ctx.fileImages ? `, ${ctx.fileImages}` : ""})`],
     option: `head: ({ loaderData }) => loaderData?.head ?? {},`,
   };
 }

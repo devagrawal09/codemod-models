@@ -179,8 +179,17 @@ export function migrateNextConfig(root: SgNode, configObject: SgNode, wrappers: 
     return node;
   };
   for (const child of root.children()) {
-    if (child.kind() !== "export_statement" || !child.children().some((c) => c.kind() === "default")) continue;
-    const exported = child.field("value") ?? child.field("declaration");
+    let exported: SgNode | null = null;
+    if (child.kind() === "export_statement" && child.children().some((c) => c.kind() === "default")) {
+      exported = child.field("value") ?? child.field("declaration");
+    } else {
+      // app.config.ts is a module: `module.exports = config` → `export default config`.
+      const assignment = child.kind() === "expression_statement" ? child.child(0) : null;
+      if (assignment?.kind() !== "assignment_expression" || assignment.field("left")?.text() !== "module.exports") continue;
+      exported = assignment.field("right");
+      const left = range(assignment.field("left")!);
+      edits.push({ start: left.start, end: range(exported!).start, text: "export default " });
+    }
     const value = unwrap(exported);
     if (value && exported && value.text() !== exported.text()) {
       // `export default plugin()({ ... })`: the config object's edit goes inside this one.
@@ -287,7 +296,7 @@ export interface ViteConfigInput {
   /** Nitro runtime plugins (the migrated instrumentation file). */
   nitroPlugins: string[];
   /** Reads of fonts and images the build inlines, with paths relative to the app. */
-  inlinedReads?: { module: string; text: string; file: string; sync: boolean }[];
+  inlinedReads?: { module: string; text: string; file: string; sync: boolean; response?: boolean }[];
 }
 
 /** resolve.alias entries that point next/* (and next/*.js, which packages built as Node ESM import) at the support modules. */
@@ -419,12 +428,17 @@ function packageAliases(): Plugin {
     resolveId: {
       order: "pre",
       handler(source, importer, options) {
+        // Next.js renders client components on the server too, so "client-only" only rejects server components.
+        if (source === "client-only" && this.environment.name === "ssr") return EMPTY_MODULE;
         const target = replacedModules[source] ?? replacedModules[source.replace(/\.js$/, "")];
         return target ? this.resolve(target, importer, { ...options, skipSelf: true }) : null;
       },
     },
+    load: (id) => (id === EMPTY_MODULE ? "export {};" : null),
   };
 }
+
+const EMPTY_MODULE = "\\0next-to-start:empty";
 
 ${facts.workflow ? WORKFLOW_ONCE : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
 // their source (fonts, images, with outputFileTracingIncludes) keep working. Vite gives the chunk's URL.
@@ -517,7 +531,7 @@ function inlineAssetReads(): Plugin {
         if (!out.includes(read.text)) this.error(\`\${read.module} no longer has \${read.text}; update inlinedReads in vite.config.ts\`);
         this.addWatchFile(read.file);
         const bytes = \`Buffer.from(\${JSON.stringify(readFileSync(read.file).toString("base64"))}, "base64")\`;
-        out = out.replaceAll(read.text, read.sync ? bytes : \`Promise.resolve(\${bytes})\`);
+        out = out.replaceAll(read.text, read.sync ? bytes : \`Promise.resolve(\${read.response ? \`new Response(\${bytes})\` : bytes})\`);
       }
       return out;
     },
@@ -726,6 +740,8 @@ export function migrateTsconfig(json: Record<string, any>, aliases: Record<strin
     options.plugins = options.plugins.filter((p: { name?: string }) => p.name !== "next");
     if (!options.plugins.length) delete options.plugins;
   }
+  // The support modules use ES2015+ syntax (private fields, iterating Maps); Next.js compiled with SWC whatever the target said.
+  if (typeof options.target === "string" && /^es(3|5)$/i.test(options.target)) options.target = "ES2017";
   // Start and Router publish their entry points as package exports, which "node" (node10) resolution can't read.
   if (typeof options.moduleResolution === "string" && /^(node|node10|classic)$/i.test(options.moduleResolution)) options.moduleResolution = "bundler";
   options.paths ??= {};

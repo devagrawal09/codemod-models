@@ -27,7 +27,7 @@ export interface RootFonts {
   google: string | null;
 }
 
-export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFacts, support: (from: string, module: string) => string, fonts?: RootFonts): RootParts {
+export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFacts, support: (from: string, module: string) => string, fonts?: RootFonts, fileImages?: string): RootParts {
   const edits: CommitChange[] = [];
   // Names the layout declares as it renders (`const styles = { ... }`), except the route params the
   // document reads from the matched route.
@@ -107,7 +107,7 @@ export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFa
   if (facts.viewport === "value") { named.push("viewport"); viewport = "viewport"; }
   if (facts.viewport === "function") { named.push("generateViewport"); viewport = "await (generateViewport as (...args: unknown[]) => ReturnType<typeof generateViewport>)({})"; }
   if (route.nestedRoot) return { edits, routeText: nestedRootText(route, html, body, { css, fonts, copied, declarationOrder }) };
-  const returned = [`head: metadataToHead(${metadata}, ${viewport})`];
+  const returned = [`head: metadataToHead(${metadata}, ${viewport}${fileImages ? `, ${fileImages}` : ""})`];
   const notFound = route.notFound ? `import NotFound from ${JSON.stringify(relativeImport(route.routeFile, route.notFound))};\n` : "";
   const routeText = `import type { ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";

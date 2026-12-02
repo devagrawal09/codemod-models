@@ -80,3 +80,24 @@ test("server function calls skip the proxy", async () => {
   });
   assert.equal(new URL(routed!.url).pathname, "/_serverFn/abc");
 });
+
+test("headers() and cookies() can be read without await, as libraries written for Next.js 14 do", async () => {
+  const { syncable } = await import("../support/next/syncable.ts");
+  const headers = syncable(new Headers({ "x-id": "1" }));
+  assert.equal(headers.get("x-id"), "1");
+  assert.equal(new Request("https://example.com", { headers }).headers.get("x-id"), "1");
+  assert.equal((await headers).get("x-id"), "1");
+});
+
+test("a folder's opengraph-image wins over the image its metadata names", () => {
+  const { meta } = metadataToHead({ openGraph: { images: "/old.png" } }, undefined, { openGraph: "/opengraph-image" });
+  assert.deepEqual(meta.filter((m) => m.property === "og:image"), [{ property: "og:image", content: "/opengraph-image" }]);
+});
+
+test("a folder's icon becomes an icon link beside the metadata's apple icon", () => {
+  const { links } = metadataToHead({ icons: { apple: "/apple.png" } }, undefined, { icon: "/icon" });
+  assert.deepEqual(links, [
+    { rel: "icon", href: "/icon" },
+    { rel: "apple-touch-icon", href: "/apple.png" },
+  ]);
+});
