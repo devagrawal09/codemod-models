@@ -26,6 +26,15 @@ describe("apps and routers", () => {
     assert.deepEqual(out, ["app", "router,router", "app", "app", "router", "app"]);
   });
 
+  test("an app assigned to module.exports and a name at once has that name, and routes on the name are its", async () => {
+    const out = await inStep(() => {
+      const root = parseFile("a.js").root();
+      const [app] = express().findApps(root);
+      return [app.nameNode?.text(), app.exportName, express().findRoutes(root).map((r) => r.appNode?.key() === app.node.key())];
+    }, project({ "a.js": `const express = require("express");\nvar app = module.exports = express();\napp.get("/", (req, res) => res.end());` }));
+    assert.deepEqual(out, ["app", "default", [true]]);
+  });
+
   test("a local function named express or Router is not Express's", async () => {
     const out = await inStep(
       () => express().findApps(parseFile("a.js").root()).length,

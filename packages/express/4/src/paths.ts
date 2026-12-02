@@ -3,18 +3,21 @@
  * `*`, and regular-expression syntax written straight into the string.
  */
 
+import { pathRegExp } from "./regexp.ts";
+
 /** A piece of an Express 4 path. */
 export type PathToken =
   /** Literal text, unescaped. */
   | { type: "text"; value: string }
-  /** Text that may be absent: `b` in `/ab?cd`, `cd` in `/ab(cd)?e`. */
-  | { type: "optionalText"; value: string }
+  /** Text that may be absent: `b` in `/ab?cd`, `cd` in `/ab(cd)?e`. A group (`(cd)?`) also captures, as `req.params[index]`. */
+  | { type: "optionalText"; value: string; index: number | null }
   /**
    * `:name`, with the `/` or `.` written right before it (`prefix`), its
    * `(regex)` (`pattern`, without the parentheses), `?` (`optional`) and
-   * `*` (`repeat`: more segments, captured with it).
+   * `*` (`repeat`: the param still takes one segment, and the segments
+   * after it, `/b/c`, go to `req.params[restIndex]`).
    */
-  | { type: "param"; name: string; prefix: "/" | "." | ""; pattern: string | null; optional: boolean; repeat: boolean }
+  | { type: "param"; name: string; prefix: "/" | "." | ""; pattern: string | null; optional: boolean; repeat: boolean; restIndex: number | null }
   /** `*`: any text, captured as `req.params[index]`. */
   | { type: "wildcard"; index: number }
   /** Other regular-expression syntax in the string (`+`, groups, classes), as written. */
@@ -37,6 +40,7 @@ export function parsePath(path: string): PathToken[] {
   const literal = (text: string) => {
     for (const piece of splitLiteral(text)) {
       if (piece.type === "text") pushText(piece.value);
+      else if (piece.type === "optionalText") tokens.push(piece.index === null ? piece : { ...piece, index: unnamed++ });
       else {
         if (piece.type === "regex") unnamed += countGroups(piece.source);
         tokens.push(piece);
@@ -64,6 +68,8 @@ export function parsePath(path: string): PathToken[] {
       tokens.push({ type: "wildcard", index: unnamed++ });
     } else {
       const prefix = (slash ?? "") + (format ?? "");
+      // Express 4 turns the first `*` of a pattern into a group of its own (`:file(*)` is `((.*))`).
+      if (capture) unnamed += countGroups(capture.slice(1, -1)) + (/\\.|\*/.exec(capture)?.[0] === "*" ? 1 : 0);
       tokens.push({
         type: "param",
         name,
@@ -71,9 +77,9 @@ export function parsePath(path: string): PathToken[] {
         pattern: capture ? capture.slice(1, -1) : null,
         optional: !!optional,
         repeat: !!star,
+        restIndex: star ? unnamed++ : null,
       });
       if (prefix === "/.") pushText(".");
-      if (capture) unnamed += countGroups(capture.slice(1, -1));
     }
   }
   literal(path.slice(last));
@@ -95,7 +101,7 @@ function splitLiteral(text: string): PathToken[] {
       // `x?`: the char before `?` is optional.
       if (text[i + 1] === "?" ) {
         flush();
-        out.push({ type: "optionalText", value: ch });
+        out.push({ type: "optionalText", value: ch, index: null });
         i += 2;
         continue;
       }
@@ -108,7 +114,7 @@ function splitLiteral(text: string): PathToken[] {
       const inner = close > i ? text.slice(i + 1, close) : null;
       if (inner !== null && !REGEX_CHARS.test(inner) && text[close + 1] === "?") {
         flush();
-        out.push({ type: "optionalText", value: inner });
+        out.push({ type: "optionalText", value: inner, index: 0 });
         i = close + 2;
         continue;
       }
@@ -167,16 +173,9 @@ export function isPlainPath(path: string): boolean {
   return parsePath(path).every((t) => t.type === "text" || (t.type === "param" && !t.optional && !t.pattern && !t.repeat));
 }
 
-/** The names `req.params` gets from a path: param names, then the numbers of `*` and unnamed groups. */
+/** The keys `req.params` gets from a path, in order: param names, and numbers for `*` and unnamed groups. */
 export function pathParams(path: string): (string | number)[] {
-  const names: (string | number)[] = [];
-  let n = 0;
-  for (const t of parsePath(path)) {
-    if (t.type === "param") names.push(t.name);
-    else if (t.type === "wildcard") names.push(n++);
-    else if (t.type === "regex") for (let i = countGroups(t.source); i > 0; i--) names.push(n++);
-  }
-  return names;
+  return pathRegExp(path).keys.map((k) => k.name);
 }
 
 /** The path a mounted route answers on: a mount path and the route's own path, the way Express joins them. */

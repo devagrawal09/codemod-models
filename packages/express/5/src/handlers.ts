@@ -138,6 +138,14 @@ function typedKind(fn: SgNode): "route" | "error" | null {
   return null;
 }
 
+/**
+ * A function as a handler of `kind`, without looking for where it is
+ * registered: for a workflow that found the registration in an earlier step.
+ */
+export function asHandler(fn: SgNode, kind: "route" | "middleware" | "error" | "param"): Handler {
+  return { node: fn, kind, registrationNodes: [], async: isAsync(fn), ...handlerParams(fn, kind) };
+}
+
 /** The handler a function is (registered in `scope`, default the function's own file), or null. */
 export function handlerOf(fn: SgNode, scope: SgNode = fn.getRoot().root()): Handler | null {
   return findHandlers(scope).find((h) => fnKey(h.node) === fnKey(fn)) ?? null;

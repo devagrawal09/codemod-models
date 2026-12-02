@@ -17,9 +17,17 @@ export type { Server } from "./servers.ts";
 export interface ExpressOptions {
   /** Check that each file's package.json declares Express 5 before reading it. Default true. */
   checkVersion?: boolean;
+  /**
+   * Also read registrations on receivers the model can't trace to `express()`
+   * or `Router()`, such as an untyped parameter (`module.exports = (app) =>
+   * { app.get("/", (req, res) => ...) }`, `args.app.get(...)`), when the call
+   * has a registration's shape: a path and a `(req, res)` handler, a
+   * middleware for `use()`. Their `appNode` is null. Default false.
+   */
+  inferApps?: boolean;
 }
 
-const OPTIONS = new Set(["checkVersion"]);
+const OPTIONS = new Set(["checkVersion", "inferApps"]);
 
 /**
  * The Express 5 model. Call it inside a step and take what you need:
@@ -46,6 +54,7 @@ export function express(options: ExpressOptions = {}) {
     (...args: A): R => {
       const first = args[0] as SgNode | { node: SgNode } | null | undefined;
       if (check && first) checkMajor("getRoot" in first ? first : first.node);
+      app.setInferApps(options.inferApps === true);
       return fn(...args);
     };
 
@@ -76,6 +85,8 @@ export function express(options: ExpressOptions = {}) {
 
     /** Functions Express calls with req and res: route handlers, middleware, error handlers, param callbacks, functions typed with its Request and Response. */
     findHandlers: checked(handlers.findHandlers),
+    /** A function as a handler of a kind, for a registration found in an earlier step. */
+    asHandler: checked(handlers.asHandler),
     /** The handler a function is, or null. */
     handlerOf: checked(handlers.handlerOf),
     /** The innermost handler around a node, or null. */

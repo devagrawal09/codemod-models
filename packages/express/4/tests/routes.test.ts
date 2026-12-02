@@ -101,3 +101,20 @@ describe("middleware and mounts", () => {
     assert.deepEqual(out, [["listen", "3000"], ["createServer", null]]);
   });
 });
+
+describe("inferApps", () => {
+  const file = `module.exports = (args) => {\n  args.app.get("/a", (req, res) => res.end());\n  args.app.use(express.json());\n  args.client.get("/b", { timeout: 1 });\n};`;
+
+  test("registrations on an app passed in untyped are found when inferApps is on, by their shape", async () => {
+    const out = await inStep(
+      () => express({ inferApps: true }).findRoutes(parseFile("a.js").root()).map((r) => [r.method, r.paths, r.appNode]),
+      project({ "a.js": `const express = require("express");\n${file}` }),
+    );
+    assert.deepEqual(out, [["GET", ["/a"], null]]);
+  });
+
+  test("they are not found by default", async () => {
+    const out = await inStep(() => express().findRoutes(parseFile("a.js").root()).length, project({ "a.js": `const express = require("express");\n${file}` }));
+    assert.equal(out, 0);
+  });
+});

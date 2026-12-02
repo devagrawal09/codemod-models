@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "express-4-to-5"
+version: "0.1.0"
+description: "Migrate Express 4 apps to Express 5: path syntax, req.params reads, removed request and response methods, query parsing and urlencoded defaults."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["javascript", "typescript"]
+
+keywords: ["express", "migration", "upgrade"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

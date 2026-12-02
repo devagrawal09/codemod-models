@@ -21,23 +21,34 @@ export function exportedValue(program: SgNode, name: string, depth = 0): SgNode 
   if (depth > 6) return null;
   let found: SgNode | null = null;
   for (const statement of program.children()) {
-    if (statement.is("expression_statement")) {
-      const assignment = statement.children().find((c) => c.is("assignment_expression"));
-      const left = assignment?.field("left");
-      const right = unwrap(assignment?.field("right"));
-      if (!left || !right) continue;
-      const target = left.text().replace(/\s+/g, "");
-      if (target === "module.exports") {
-        if (name === "default") found = right;
-        else if (right.is("object")) {
-          const value = objectMember(right, name);
-          if (value) found = value;
-        }
-      } else if (target === `module.exports.${name}` || target === `exports.${name}`) {
-        found = right;
+    // `module.exports = x`, and assignment chains: `var app = module.exports = express()`, `module.exports = app = x`.
+    const chains = statement.is("expression_statement")
+      ? statement.children().filter((c) => c.is("assignment_expression"))
+      : statement.is("variable_declaration") || statement.is("lexical_declaration")
+        ? statement.findAll({ rule: { kind: "variable_declarator" } }).flatMap((d) => (d.field("value")?.is("assignment_expression") ? [d.field("value")!] : []))
+        : [];
+    for (let assignment of chains) {
+      const targets: string[] = [];
+      while (assignment.is("assignment_expression")) {
+        targets.push(assignment.field("left")?.text().replace(/\s+/g, "") ?? "");
+        const next = assignment.field("right");
+        if (!next) break;
+        assignment = unwrap(next) ?? next;
       }
-      continue;
+      const right = assignment;
+      for (const target of targets) {
+        if (target === "module.exports") {
+          if (name === "default") found = right;
+          else if (right.is("object")) {
+            const value = objectMember(right, name);
+            if (value) found = value;
+          }
+        } else if (target === `module.exports.${name}` || target === `exports.${name}`) {
+          found = right;
+        }
+      }
     }
+    if (statement.is("expression_statement")) continue;
     if (!statement.is("export_statement")) continue;
     const declaration = statement.field("declaration");
     const value = statement.field("value");

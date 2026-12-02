@@ -1,5 +1,5 @@
 import type { SgNode } from "codemod/ast-grep";
-import { apiOf as apiOfIn, args, isFunction, paramTypeOf, unwrap, usesOf, type ApiRef } from "./bindings.ts";
+import { apiOf as apiOfIn, args, isFunction, paramsOf, paramTypeOf, unwrap, usesOf, type ApiRef } from "./bindings.ts";
 import { joinPath } from "./paths.ts";
 import { exportedValue, parameterOf, requiredValue, stringOf, valueOf } from "./values.ts";
 
@@ -133,6 +133,43 @@ export interface TableEntry {
 
 const receivers = new Map<string, Receiver | null>();
 
+let inferring = false;
+/** Set by the factory's `inferApps` option for the helper call that follows. */
+export function setInferApps(on: boolean): void {
+  inferring = on;
+}
+
+/**
+ * Whether a call on a receiver the model can't trace looks like an Express
+ * registration: a path and a handler taking `(req, res)` for routes, a
+ * handler, an Express API or a router for `use()`, a name and a four-parameter
+ * callback for `param()`.
+ */
+function looksLikeRegistration(call: SgNode, method: string): boolean {
+  const callArgs = args(call);
+  const handlerLike = (arg: SgNode) => {
+    const fn = handlerFunctionOf(arg);
+    const n = fn ? paramsOf(fn).length : 0;
+    return n >= 2 && n <= 4;
+  };
+  if (method === "param") return callArgs.length === 2 && stringOf(callArgs[0]) !== null && (handlerFunctionOf(callArgs[1]) ? paramsOf(handlerFunctionOf(callArgs[1])!).length === 4 : false);
+  if (method === "use") {
+    const rest = isPathArgument(callArgs[0]) ? callArgs.slice(1) : callArgs;
+    return rest.length > 0 && rest.every((a) => handlerLike(a) || !!apiOf(unwrap(a)?.is("call_expression") ? unwrap(a)!.field("function") : a) || !!appNodeOf(a));
+  }
+  if (!ROUTE_METHODS.has(method) || callArgs.length < 2) return false;
+  const path = unwrap(callArgs[0]);
+  if (!isPathArgument(path) && !path?.is("template_string")) return false;
+  return handlerLike(callArgs.at(-1)!);
+}
+
+function handlerFunctionOf(arg: SgNode): SgNode | null {
+  const value = unwrap(arg);
+  if (isFunction(value)) return value;
+  const resolved = value?.is("identifier") ? valueOf(value) : null;
+  return isFunction(resolved) ? resolved : null;
+}
+
 function keyOf(node: SgNode): string {
   return `${node.getRoot().filename()}:${node.key()}`;
 }
@@ -161,6 +198,7 @@ export function creationKind(node: SgNode): "app" | "router" | null {
 
 function computeReceiver(node: SgNode, depth: number): Receiver | null {
   if (creationKind(node)) return { appNode: node, routeNode: null };
+  if (node.is("assignment_expression")) return receiverOf(node.field("right"), depth + 1);
   if (node.is("call_expression")) {
     const callee = node.field("function");
     if (callee?.is("identifier") && callee.text() === "require") {
@@ -229,7 +267,12 @@ function declaredName(call: SgNode): SgNode | null {
     }
     break;
   }
-  const parent = unwrapParent(current);
+  let parent = unwrapParent(current);
+  // `var app = module.exports = express()`: the name at the end of an assignment chain.
+  while (parent?.is("assignment_expression") && parent.field("right")?.key() === current.key() && !parent.field("left")?.is("identifier")) {
+    current = parent;
+    parent = unwrapParent(current);
+  }
   if (parent?.is("variable_declarator") && parent.field("name")?.is("identifier")) return parent.field("name");
   if (parent?.is("assignment_expression") && parent.field("left")?.is("identifier")) return parent.field("left");
   return null;
@@ -312,7 +355,7 @@ function appCalls(node: SgNode, methods: Set<string>): { call: SgNode; method: s
     else if (callee?.is("subscript_expression")) method = stringOf(callee.field("index"));
     else continue;
     if (!method || !methods.has(method)) continue;
-    const receiver = receiverOf(callee!.field("object"));
+    const receiver = receiverOf(callee!.field("object")) ?? (inferring && looksLikeRegistration(call, method) ? { appNode: null, routeNode: null } : null);
     if (receiver) out.push({ call, method, receiver });
   }
   // A chain's outer call is found first; order by where each method is named (source order).
