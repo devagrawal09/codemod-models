@@ -1,0 +1,23 @@
+{
+  "name": "@codemod-models/zod-4",
+  "version": "0.1.0",
+  "description": "A Zod 4 model for jssg (classic and Mini): read schemas, object shapes, refinements, custom errors, inferred types and ZodError handling as static data, and move code to Zod 4's root imports and off its deprecated APIs.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": ["codemod", "jssg", "zod"],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}
