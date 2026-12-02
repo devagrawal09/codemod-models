@@ -1,0 +1,22 @@
+{
+  "name": "@codemod-models/orpc-1",
+  "version": "0.1.0",
+  "description": "A JSSG model of oRPC 1: builders, procedures, routers (lazy ones too), clients and their calls linked back to procedures, links, handlers, plugins and errors, plus edits that rename procedures across server and client, set routes, add middleware and rename error codes.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "GAPS.md"
+  ],
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tests/tsconfig.json"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}
