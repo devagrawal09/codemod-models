@@ -5,8 +5,8 @@ Found while building on codemod engine/2.1 (Dec 2). Each item says what the mode
 - **`code("key: value")` parses as a labeled statement.** Renaming a shorthand router key
   (`{ find }` → `{ lookup: find }`) can't use `code()`; the model passes plain text. jssg would
   need `code()` to parse in the place it replaces (an object property here).
-- **Return types aren't followed.** A client typed by inference (`const client = createORPCClient<RouterClient<AppRouter>>(link)`
-  works, `const client = makeClient()` doesn't) has no router unless the model can see a type
+- **Return types aren't followed.** A client typed by a type argument (`createORPCClient<RouterClient<AppRouter>>(link)`)
+  works, one from a helper (`const client = makeClient()`) doesn't: it has no router unless the model can see a type
   annotation, a type argument or the router argument. Types (`types()`) on 2.1 would give
   `RouterClient<…>` for any expression; the model reads the syntax only.
 - **Type aliases are resolved by hand.** `RouterClient<AppRouter>` → `type AppRouter = typeof appRouter`

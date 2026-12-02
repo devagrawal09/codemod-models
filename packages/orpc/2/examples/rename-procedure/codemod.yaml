@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "orpc-rename-procedure"
+version: "0.1.0"
+description: "Rename an oRPC 2 procedure in its router and in every client call that reaches it, across server and client files."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript"]
+
+keywords: ["orpc", "rpc", "refactor"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

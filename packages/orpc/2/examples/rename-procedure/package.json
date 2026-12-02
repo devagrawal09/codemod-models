@@ -1,0 +1,11 @@
+{
+  "name": "orpc-rename-procedure",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@codemod-models/orpc-2": "file:../.."
+  },
+  "devDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}
