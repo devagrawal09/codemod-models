@@ -1,16 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { failures, read, rewrites, ZUSTAND_4 } from "./harness.ts";
-
-/** Every 4 → 5 helper, as a codemod would run them together. */
-const all = `const m = zustand();
-  return { commit: [
-    ...m.migrateImports(root),
-    ...m.findStores(root).flatMap(m.migrateStore),
-    ...m.findSelectors(root).filter(m.canMigrateSelector).flatMap(m.migrateSelector),
-  ] };`;
-
-const migrates = (before: Record<string, string>, after: Record<string, string>) => rewrites(all, { ...ZUSTAND_4, ...before }, after);
+import { failures, migrates, read } from "./harness.ts";
 
 describe("imports", () => {
   test("default imports become named, and selectors that already work stay as they are", async () => {
@@ -35,8 +25,7 @@ export const B = () => useBear((s) => s.bears);
   });
 
   test("zustand/context fails: 5 removed it", async () => {
-    const errors = await failures(`return { commit: zustand().migrateImports(root) };`, {
-      ...ZUSTAND_4,
+    const errors = await failures(`return { commit: migration.migrateImports(root) };`, {
       "a.tsx": `import createContext from "zustand/context";\nconst { Provider } = createContext();\n`,
     });
     assert.match(errors[0] ?? "", /a\.tsx:1:1: zustand\/context is gone in 5/);
@@ -96,8 +85,7 @@ import { useBear } from "./store";\nexport const B = () => { const { a, b } = us
   });
 
   test("a selector returning new values every call fails: useShallow can't make it stable", async () => {
-    const errors = await failures(`const m = zustand(); return { commit: m.findSelectors(root).flatMap(m.migrateSelector) };`, {
-      ...ZUSTAND_4,
+    const errors = await failures(`return { commit: zustand4().findSelectors(root).flatMap(migration.migrateSelector) };`, {
       "a.tsx": `import { create } from "zustand";\nconst useBear = create(() => ({ xs: [] }));\nconst ys = useBear((s) => s.xs.map((x) => ({ x })));\n`,
     });
     assert.match(errors[0] ?? "", /a\.tsx:3:20: the selector returns new values on every call/);
@@ -137,8 +125,7 @@ export const B = () => useStoreWithEqualityFn(store, (s) => s.bears, (a, b) => a
 
 describe("upgrade problems", () => {
   test("destroy() is listed: 5 removed it and no helper rewrites it", async () => {
-    const out = await read(`return zustand().findUpgradeProblems(root).map((p) => p.message);`, {
-      ...ZUSTAND_4,
+    const out = await read(`return migration.findUpgradeProblems(root).map((p) => p.message);`, {
       "a.tsx": `import { create } from "zustand";\nconst useBear = create(() => ({ bears: 0 }));\nuseBear.destroy();\n`,
     });
     assert.deepEqual(out["a.tsx"], ["a.tsx:3:1: destroy() is gone in 5; call the unsubscribe functions subscribe() returns"]);

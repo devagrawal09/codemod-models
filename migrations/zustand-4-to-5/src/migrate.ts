@@ -1,9 +1,13 @@
 import type { Edit, SgNode, SgRoot } from "codemod/ast-grep";
 import { code, freshName, insertBefore, remove, replace } from "codemod/ast-edit";
-import { args, DEFAULT_EXPORTS, isApi, isZustandModule, unquote, usesOf, where } from "./bindings.ts";
-import { findSelectors, findStoreAccess, findStores, type Selector, type Store } from "./read.ts";
+import { DEFAULT_EXPORTS, zustand as zustand4, type Selector, type Store } from "@jssg-models/zustand-4";
+import { MODULE_OF } from "@jssg-models/zustand-5";
+import { args, isZustandModule, unquote, usesOf, where } from "./util.ts";
 
 export type Change = Edit;
+
+// Reads see the 4 code; names and modules the edits add come from the 5 model.
+const { findSelectors, findStoreAccess, findStores, isApi } = zustand4();
 
 // ---- What can migrate -----------------------------------------------------------------
 
@@ -23,6 +27,7 @@ function keepsWorking(selector: Selector): boolean {
   return selector.api === "useStoreWithEqualityFn" || selector.store?.api === "createWithEqualityFn";
 }
 
+/** Why a selector can't be rewritten for Zustand 5, naming the file and line, or null when it can. */
 export function selectorProblem(selector: Selector): string | null {
   if (keepsWorking(selector)) return null;
   if (selector.equality === "shallow" && !selector.selectorNode) return `${where(selector.node)}: shallow with no selector`;
@@ -52,6 +57,11 @@ export function findUpgradeProblems(root: SgNode): { node: SgNode; message: stri
     if (problem) out.push({ node: selector.node, message: problem });
   }
   return out.sort((a, b) => a.node.range().start.index - b.node.range().start.index);
+}
+
+/** Whether `migrateSelector` can rewrite `selector`; `selectorProblem` says why not. */
+export function canMigrateSelector(selector: Selector): boolean {
+  return !selectorProblem(selector);
 }
 
 function fail(problem: string): never {
@@ -189,9 +199,9 @@ function planFor(node: SgNode): Plan {
   };
   const plan: Plan = {
     edits: [],
-    useShallow: need("zustand/shallow", "useShallow", wraps.length > 0, ["zustand/react/shallow"]),
-    createWithEqualityFn: need("zustand/traditional", "createWithEqualityFn", storeCallees.size > 0),
-    useStoreWithEqualityFn: need("zustand/traditional", "useStoreWithEqualityFn", useStoreCallees.size > 0),
+    useShallow: need(MODULE_OF.useShallow, "useShallow", wraps.length > 0, ["zustand/react/shallow"]),
+    createWithEqualityFn: need(MODULE_OF.createWithEqualityFn, "createWithEqualityFn", storeCallees.size > 0),
+    useStoreWithEqualityFn: need(MODULE_OF.useStoreWithEqualityFn, "useStoreWithEqualityFn", useStoreCallees.size > 0),
   };
 
   // Every changed statement is rewritten whole, and new modules go into the first one's text,

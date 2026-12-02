@@ -1,9 +1,9 @@
-# jssg gaps the Zustand model ran into
+# jssg gaps the model ran into
 
 Things the model works around, or can't do, with today's public jssg APIs.
-Each says what the model does instead. The Solid model's GAPS.md has the gaps
-all models share (no custom crawlable lookup, no reference kind, no `majorOf`
-helper).
+Each says what the model does instead. The Solid models' GAPS.md has the gaps
+all models share (no custom crawlable lookup, no reference kind, no helper for
+a file's declared major).
 
 ## Lookups
 
@@ -13,22 +13,13 @@ helper).
   file. A store reached through an object (`stores.bear(...)`) or a re-assigned
   variable is missed. A `uses of this store` lookup that jssg could crawl
   (store → hook → calls, across files) would replace the guess.
-- **No value-shape analysis.** Whether a selector returns a fresh object every
-  call decides whether Zustand 5 loops. The model reads the selector's own
-  return expression syntactically; a selector that calls a helper is
-  `unknown`. `dataflow` answering "can this expression return a new
-  reference" would settle those.
-
-## Edits
-
-- **`code()` can't stand for an argument list.** Wrapping an argument in
-  `useShallow(...)` while dropping the next argument wanted a replacement for
-  the `arguments` node, but `code("($A)")` parses as a parenthesized
-  expression and is refused. The model replaces the whole call instead.
-- **Import rewrites collide.** Default-to-named rewrites, dropped names and
-  added names all touch the same statements, and separate edits overlap. The
-  model builds one plan per file and rewrites each changed statement whole
-  (the Solid Router model does the same).
+- **No value-shape analysis.** A selector's `result` (whether it returns a
+  fresh object every call) is read from its own return expression
+  syntactically; a selector that calls a helper is `unknown`. `dataflow`
+  answering "can this expression return a new reference" would settle those.
+- **No current file in a step.** The factory can't check the file's version
+  when it is called, so each helper checks the file of the node it is given
+  (once per file).
 
 ## Where callback rules would help
 

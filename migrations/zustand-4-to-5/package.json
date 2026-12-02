@@ -1,0 +1,27 @@
+{
+  "name": "@jssg-models/zustand-4-to-5",
+  "version": "0.1.0",
+  "description": "Zustand 4 to 5 migration for jssg codemods: a workflow that runs it, and its helpers for other workflows to compose.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@jssg-models/zustand-4": "*",
+    "@jssg-models/zustand-5": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

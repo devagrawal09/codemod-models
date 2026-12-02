@@ -7,7 +7,7 @@ export function isZustandModule(module: string): boolean {
   return module === "zustand" || module.startsWith("zustand/");
 }
 
-/** What a default import of each Zustand 4 entry point is (5 has no default exports). */
+/** What a default import of each Zustand entry point is. */
 export const DEFAULT_EXPORTS: Record<string, string> = {
   zustand: "create",
   "zustand/vanilla": "createStore",
@@ -19,12 +19,12 @@ export const DEFAULT_EXPORTS: Record<string, string> = {
 export interface ApiRef {
   /** The identifier or member expression that names it. */
   node: SgNode;
-  /** The export's name: `create`, `persist` (a v4 default import reads as its named export). */
+  /** The export's name: `create`, `persist` (a default import reads as its named export). */
   name: string;
   /** The module it is imported from: `zustand`, `zustand/middleware`. */
-  /** Whether it was imported as the module's default export (Zustand 4 only). */
-  isDefault: boolean;
   module: string;
+  /** Whether it was imported as the module's default export. */
+  isDefault: boolean;
 }
 
 interface ImportEntry {
@@ -150,7 +150,7 @@ const IDENTIFIER_KINDS = new Set(["identifier", "jsx_identifier", "type_identifi
 
 /**
  * The Zustand export `node` names: an identifier bound to its import (`create`,
- * an alias of it, a v4 default import), or a member of a namespace import of
+ * an alias of it, a default import), or a member of a namespace import of
  * it (`Z.create`). Null for anything else, including a local function that
  * happens to share a Zustand export's name.
  */

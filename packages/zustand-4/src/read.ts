@@ -209,7 +209,7 @@ export function stateOf(store: Store): State {
   return state;
 }
 
-/** How a selector's result compares between renders, which decides how Zustand 5 treats it. */
+/** How a selector's result compares between renders. */
 export type SelectorResult =
   /** A value from the state (`s.bears`, `s.a + s.b`): stable while the state is. */
   | "value"

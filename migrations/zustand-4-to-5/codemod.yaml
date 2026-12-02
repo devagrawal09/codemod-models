@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "zustand-4-to-5"
+version: "0.1.0"
+description: "Migrate Zustand 4 code to Zustand 5: named imports, useShallow, createWithEqualityFn and useStoreWithEqualityFn."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript"]
+
+keywords: ["zustand", "migration", "upgrade"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { failures, read, ZUSTAND_4, ZUSTAND_5 } from "./harness.ts";
+import { failures, read, ZUSTAND_5 } from "./harness.ts";
 
 const state = `const m = zustand(); return m.findStores(root).map((s) => { const st = m.stateOf(s); return [[...st.fields.keys()], [...st.actions.keys()]]; });`;
 
@@ -51,14 +51,6 @@ export const useBound = create((...a) => ({ fish: 0, ...createBearSlice(...a) })
     assert.deepEqual(out["a.tsx"], [[["fish", "bears"], ["addBear"]]]);
   });
 
-  test("a Zustand 4 default import is create, and a local create is not Zustand's", async () => {
-    const out = await read(`return zustand().findStores(root).map((s) => s.nameNode.text());`, {
-      ...ZUSTAND_4,
-      "a.tsx": `import create from "zustand";\nexport const useA = create(() => ({ a: 1 }));\nfunction f() { const create = (x) => x; return create(() => ({})); }`,
-    });
-    assert.deepEqual(out["a.tsx"], ["useA"]);
-  });
-
   test("a createStore store is not a hook", async () => {
     const out = await read(`return zustand().findStores(root).map((s) => [s.api, s.bound]);`, {
       ...ZUSTAND_5,
@@ -88,16 +80,16 @@ describe("selectors", () => {
     });
   }
 
-  test("shallow as the equality argument, and useShallow around the selector, are both recognized", async () => {
-    const out = await read(`return zustand().findSelectors(root).map((s) => [s.equality, !!s.useShallowNode, s.selectorNode.text()]);`, {
-      ...ZUSTAND_4,
-      "a.tsx": `import { create } from "zustand";\nimport { shallow } from "zustand/shallow";\nimport { useShallow } from "zustand/react/shallow";
-const useBear = create(() => ({ a: 1, b: 2 }));
-const x = useBear((s) => [s.a], shallow);
-const y = useBear(useShallow((s) => [s.b]));
-const z = useBear((s) => s.a, (a, b) => a === b);`,
+  test("only a createWithEqualityFn hook takes an equality function after the selector", async () => {
+    const out = await read(`return zustand().findSelectors(root).map((s) => s.equality);`, {
+      ...ZUSTAND_5,
+      "a.tsx": `import { create } from "zustand";\nimport { createWithEqualityFn } from "zustand/traditional";
+const useA = create(() => ({ a: 1 }));
+const useB = createWithEqualityFn(() => ({ b: 1 }));
+const x = useA((s) => s.a, (p, q) => p === q);
+const y = useB((s) => s.b, (p, q) => p === q);`,
     });
-    assert.deepEqual(out["a.tsx"], [["shallow", false, "(s) => [s.a]"], [null, true, "(s) => [s.b]"], ["custom", false, "(s) => s.a"]]);
+    assert.deepEqual(out["a.tsx"], [null, "custom"]);
   });
 
   test("a hook imported from the store's file is found, with its store", async () => {
@@ -147,25 +139,18 @@ const useBear = create(immer((set) => ({
 });
 
 describe("versions", () => {
-  const cases: [string, number][] = [
-    ["^4.5.7", 4],
-    ["^5.0.0", 5],
-  ];
-  for (const [range, major] of cases) {
-    test(`zustand ${range} reads as ${major}`, async () => {
-      const out = await read(`return zustand().majorOf(root);`, {
+  test("a file declaring zustand ^5.0.0 is read", async () => {
+    const out = await read(`return zustand().findStores(root).length;`, { ...ZUSTAND_5, "a.tsx": `export {};` });
+    assert.equal(out["a.tsx"], 0);
+  });
+
+  for (const range of ["^3.7.0", "^4.5.7"]) {
+    test(`a file declaring zustand ${range} fails, naming the file, its range and checkVersion`, async () => {
+      const errors = await failures(`return zustand().findStores(root);`, {
         "package.json": JSON.stringify({ dependencies: { zustand: range } }),
         "a.tsx": `export {};`,
       });
-      assert.equal(out["a.tsx"], major);
+      assert.match(errors[0] ?? "", new RegExp(`a\\.tsx: .*declares zustand \\${range}; pass zustand\\(\\{ checkVersion: false \\}\\)`));
     });
   }
-
-  test("zustand 3 fails and names the version option", async () => {
-    const errors = await failures(`return zustand().majorOf(root);`, {
-      "package.json": JSON.stringify({ dependencies: { zustand: "^3.7.0" } }),
-      "a.tsx": `export {};`,
-    });
-    assert.match(errors[0] ?? "", /zustand\(\{ version \}\)/);
-  });
 });
