@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { migrate, outputOf } from "./harness.ts";
+import { manifest, migrate, outputOf } from "./harness.ts";
+
+const withGeist = (range: string) => manifest({ dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7", geist: range } });
 
 const layoutWith = (fonts: string, body: string) => `${fonts}
 
@@ -53,6 +55,39 @@ test("a font call whose options aren't literals is flagged", async () => {
     "app/fonts.ts": `import { Inter } from "next/font/google";\nconst subsets = ["latin"];\nexport const inter = Inter({ subsets });\n`,
   });
   assert.deepEqual(flagged, [{ file: "app/fonts.ts", line: 3, why: "font options aren't literals, so fonts.css has no rule for this font's classes" }]);
+});
+
+test("geist/font serves Geist from the geist package's own files, with its CSS variable, not from Google Fonts", async () => {
+  const out = await migrate({
+    "package.json": withGeist("^1.3.1"),
+    "app/layout.tsx": layoutWith(`import { GeistMono } from "geist/font/mono";`, "className={GeistMono.variable}"),
+  });
+  assert.ok(out["src/start/next/fonts.css"]!.includes(`@font-face {
+  font-family: "Geist Mono";
+  src: url("next-to-start-geist-fonts/geist-mono/GeistMono-Variable.woff2") format("woff2");
+  font-display: swap;
+  font-weight: 100 900;
+  font-style: normal;
+}`));
+  assert.match(out["src/start/next/fonts.css"]!, /\.__nfv_font_geist_mono_geist_mono \{\n  --font-geist-mono: "Geist Mono", ui-monospace, monospace;\n\}/);
+  assert.doesNotMatch(out["src/routes/__root.tsx"]!, /fonts\.(googleapis|gstatic)\.com/);
+  assert.ok(out["vite.config.ts"]!.includes(`{ find: /^next-to-start-geist-fonts\\//, replacement: \`\${nodePath.join(nodePath.dirname(createRequire(import.meta.url).resolve("geist/font/sans")), "fonts")}/\` },`));
+  assert.match(out["vite.config.ts"]!, /^import \{ createRequire \} from "node:module";$/m);
+});
+
+test("geist/font on a geist range the migration can't vouch for loads from Google Fonts and is flagged", async () => {
+  const files = {
+    "package.json": withGeist("latest"),
+    "app/layout.tsx": layoutWith(`import { GeistSans } from "geist/font/sans";`, "className={GeistSans.className}"),
+  };
+  const out = await migrate(files);
+  assert.ok(out["src/routes/__root.tsx"]!.includes("https://fonts.googleapis.com/css2?family=Geist:wght@100..900&display=swap"));
+  assert.doesNotMatch(out["vite.config.ts"]!, /next-to-start-geist-fonts/);
+  const { flagged } = await outputOf(files);
+  assert.deepEqual(
+    flagged.map((f) => [f.file, f.line]),
+    [["app/layout.tsx", 1]],
+  );
 });
 
 test("next/font/google's stand-in imports nothing when the app uses no Google font", async () => {

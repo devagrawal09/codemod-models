@@ -11,7 +11,37 @@ export interface FontCall {
   file: string;
   family: string;
   options: FontOptions;
-  kind: "google" | "local";
+  /** "geist": the geist package's own font files, which fonts.css serves from the package. */
+  kind: "google" | "local" | "geist";
+}
+
+/** Where the geist package keeps its variable fonts, under dist/fonts: every version that has geist/font/sans (1.1 on) ships them. */
+const GEIST_FILES: Record<string, string> = { Geist: "geist-sans/Geist-Variable.woff2", "Geist Mono": "geist-mono/GeistMono-Variable.woff2" };
+
+/**
+ * The prefix fonts.css gives the geist package's font files. The package's exports don't include
+ * them, so vite.config.ts aliases the prefix to the package's dist/fonts (geistFontsAlias).
+ */
+export const GEIST_FONTS_PREFIX = "next-to-start-geist-fonts/";
+
+/** The vite.config.ts import and resolve.alias entry that point GEIST_FONTS_PREFIX at the installed geist package's fonts. */
+export const geistFontsAlias = {
+  imports: ['import { createRequire } from "node:module";'],
+  // geist/font/sans is dist/sans.js in every version; its fonts sit beside it in dist/fonts.
+  lines: [
+    `      { find: /^${GEIST_FONTS_PREFIX.replace(/\//g, "\\/")}/, replacement: \`\${nodePath.join(nodePath.dirname(createRequire(import.meta.url).resolve("geist/font/sans")), "fonts")}/\` },`,
+  ],
+};
+
+/**
+ * Whether fonts.css can serve Geist from the geist package the app declares: its range has to
+ * stay on 1.x from 1.1 on, where the variable fonts sit at the same paths. `declared` is the
+ * declaration's lowest version and whether it accepts 2.0.0 (null when it can't tell).
+ */
+export function geistPackaged(declared: { minVersion: string | null; acceptsNextMajor: boolean | null } | undefined): boolean {
+  if (!declared?.minVersion || declared.acceptsNextMajor !== false) return false;
+  const [major, minor] = declared.minVersion.split(".").map(Number);
+  return major === 1 && minor! >= 1;
 }
 
 export interface FontScan {
@@ -69,8 +99,12 @@ function literal(node: SgNode): unknown {
   }
 }
 
-/** The font calls in `paths`. A call whose options aren't literals is flagged: its classes have no CSS. */
-export function scanFonts(paths: string[]): FontScan {
+/**
+ * The font calls in `paths`. A call whose options aren't literals is flagged: its classes have no CSS.
+ * geist/font calls are "geist" when `geistFiles` (the app's geist package has its fonts, see
+ * geistPackaged), else Google fonts.
+ */
+export function scanFonts(paths: string[], { geistFiles = false }: { geistFiles?: boolean } = {}): FontScan {
   const calls: FontCall[] = [];
   const googleExports = new Set<string>();
   const flagged: Flag[] = [];
@@ -92,7 +126,10 @@ export function scanFonts(paths: string[]): FontScan {
         }
       } else if (source === "geist/font/sans" || source === "geist/font/mono") {
         const mono = source.endsWith("mono");
-        calls.push({ file, family: mono ? "Geist Mono" : "Geist", options: { variable: mono ? "--font-geist-mono" : "--font-geist-sans" }, kind: "google" });
+        if (!geistFiles) {
+          flagged.push({ file, line: statement.range().start.line + 1, why: "Geist loads from Google Fonts: the app's geist range isn't one whose font files the migration knows (1.x from 1.1), so a Content-Security-Policy has to allow fonts.googleapis.com and fonts.gstatic.com" });
+        }
+        calls.push({ file, family: mono ? "Geist Mono" : "Geist", options: { variable: mono ? "--font-geist-mono" : "--font-geist-sans" }, kind: geistFiles ? "geist" : "google" });
       }
     }
     if (!loaders.size) continue;
@@ -169,6 +206,17 @@ export function fontsCss(calls: FontCall[], cssFile: string): string {
   const rules = new Map<string, string>();
   for (const call of calls) {
     const parts = fontParts(call.family, call.options);
+    if (call.kind === "geist") {
+      // The geist package's own declaration: one variable face over the whole weight range.
+      const face = [
+        `  font-family: "${call.family}";`,
+        `  src: url(${JSON.stringify(`${GEIST_FONTS_PREFIX}${GEIST_FILES[call.family]}`)}) format("woff2");`,
+        `  font-display: ${call.options.display ?? "swap"};`,
+        "  font-weight: 100 900;",
+        "  font-style: normal;",
+      ];
+      rules.set(`face ${call.family} geist`, `@font-face {\n${face.join("\n")}\n}`);
+    }
     if (call.kind === "local") {
       const sources: { path: string; weight?: string; style?: string }[] =
         typeof call.options.src === "string" ? [{ path: call.options.src, weight: [call.options.weight ?? []].flat()[0], style: [call.options.style ?? []].flat()[0] }] : ((call.options.src ?? []) as Exclude<FontSource, string>);

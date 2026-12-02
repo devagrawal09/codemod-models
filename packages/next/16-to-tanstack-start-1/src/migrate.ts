@@ -14,7 +14,7 @@ import { findAssetReads, type Flag } from "./assets.ts";
 import { readFacts, type SourceFacts } from "./facts.ts";
 import { planRoutes, type NextRouteFile, type Plan, type PlannedRoute } from "./plan.ts";
 import { migrateRoot } from "./root.ts";
-import { fontsCss, googleFontsHref, googleFontsModule, scanFonts } from "./fonts.ts";
+import { GEIST_FONTS_PREFIX, fontsCss, geistFontsAlias, geistPackaged, googleFontsHref, googleFontsModule, scanFonts } from "./fonts.ts";
 import { MODULE_MAP, hasServerActions, migrateInstrumentation, migrateReactCache, migrateUseServer, migrateWorkerUrls, rewriteModules } from "./code.ts";
 import { VERSIONS, type ConfigFacts, migrateNextConfig, migratePackageJson, migrateTsconfig, migrateVitestConfig, nextAliasLines, routerText, serverEntryText, viteConfigText } from "./config.ts";
 import { supportFiles } from "./support/files.ts";
@@ -245,7 +245,8 @@ export function writeStartRoutes(app: StartApp, plan: Plan) {
   };
   const images = imageRouteFiles(app, plan);
   const changes = [];
-  const fonts = scanFonts(appSourcePaths(app));
+  const geist = dependencies().packages({ all: true }).find((p) => p.dir === app.dir)?.declaration("geist");
+  const fonts = scanFonts(appSourcePaths(app), { geistFiles: geistPackaged(geist && { minVersion: geist.minVersion(), acceptsNextMajor: geist.accepts("2.0.0") }) });
   const fontsCssFile = inApp(app, `${SUPPORT_DIR}/next/fonts.css`);
   const written = { ...supportFiles, "next/font-google.ts": googleFontsModule(fonts.googleExports) };
   for (const route of plan.routes) {
@@ -505,11 +506,14 @@ export function rewriteAppConfig(app: StartApp, code: AppCode = { instrumentatio
   const assets = findAssetReads(app.dir);
   // Relative to vite.config.ts, extension kept: the build matches modules by their resolved path.
   const fromConfig = (path: string) => relativePath(viteConfig, path);
+  // fonts.css (writeStartRoutes) serves Geist from the geist package's files, which its exports don't include.
+  const fontsCssFile = at(`${SUPPORT_DIR}/next/fonts.css`);
+  const geistFonts = files.exists(fontsCssFile) && files.read(fontsCssFile).includes(GEIST_FONTS_PREFIX);
   const proxyFile = ["src/proxy.ts", "proxy.ts", "src/middleware.ts", "middleware.ts"].find((f) => files.exists(at(f)));
   // src/server.ts imports the proxy relative to src/.
   const proxyImport = proxyFile ? (proxyFile.startsWith("src/") ? `./${proxyFile.slice(4)}` : `../${proxyFile}`).replace(/\.ts$/, "") : "./proxy";
   changes.push(
-    createFile(viteConfig, viteConfigText({ facts, buildStatements, buildImports, aliases, packageAliases, tsconfigPaths, nitroPlugins: [`${SUPPORT_DIR}/runtime-env.ts`, ...(instrumentation ? [instrumentation] : [])], inlinedReads: assets.inlined.map((read) => ({ ...read, module: fromConfig(read.module), file: fromConfig(read.file) })) })),
+    createFile(viteConfig, viteConfigText({ facts, buildStatements, buildImports, aliases, packageAliases, tsconfigPaths, nitroPlugins: [`${SUPPORT_DIR}/runtime-env.ts`, ...(instrumentation ? [instrumentation] : [])], inlinedReads: assets.inlined.map((read) => ({ ...read, module: fromConfig(read.module), file: fromConfig(read.file) })), extraAliases: geistFonts ? [geistFontsAlias] : [] })),
     createFile(
       at(`${START_SRC}/server.ts`),
       serverEntryText(Boolean(proxyFile), code.actionModules.map((m) => relativePath(`${START_SRC}/server.ts`, m).replace(/\.[jt]sx?$/, ""))).replace('"./proxy"', JSON.stringify(proxyImport)),

@@ -315,6 +315,8 @@ export interface ViteConfigInput {
   nitroPlugins: string[];
   /** Reads of fonts and images the build inlines, with paths relative to the app. */
   inlinedReads?: { module: string; text: string; file: string; sync: boolean; response?: boolean }[];
+  /** More resolve.alias entries (fonts.css's geist font files) and the imports they need. */
+  extraAliases?: { imports: string[]; lines: string[] }[];
 }
 
 /** resolve.alias entries that point next/* (and next/*.js, which packages built as Node ESM import) at the support modules. */
@@ -369,7 +371,7 @@ export function migrateVitestConfig(text: string, aliasLines: string[], inline: 
   return out;
 }
 
-export function viteConfigText({ facts, buildStatements, buildImports, aliases, packageAliases, tsconfigPaths, nitroPlugins, inlinedReads = [] }: ViteConfigInput): string {
+export function viteConfigText({ facts, buildStatements, buildImports, aliases, packageAliases, tsconfigPaths, nitroPlugins, inlinedReads = [], extraAliases = [] }: ViteConfigInput): string {
   const babelPresets = facts.reactCompiler ? ["reactCompilerPreset((appConfig.reactCompiler === true ? {} : appConfig.reactCompiler) as Parameters<typeof reactCompilerPreset>[0])"] : [];
   const babelPlugins = facts.lingui ? ['"@lingui/babel-plugin-lingui-macro"'] : [];
   const usesBabel = babelPresets.length + babelPlugins.length > 0;
@@ -389,6 +391,7 @@ export function viteConfigText({ facts, buildStatements, buildImports, aliases, 
     ...(facts.workflow ? ['import { workflow } from "workflow/vite";'] : []),
     // fileURLToPath is imported above already.
     ...buildImports.filter((i) => !/^import\s*\{\s*fileURLToPath\s*\}\s*from\s*["'](node:)?url["']/.test(i)),
+    ...extraAliases.flatMap((a) => a.imports),
     'import appConfig from "./app.config";',
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
   ];
@@ -416,7 +419,7 @@ export function viteConfigText({ facts, buildStatements, buildImports, aliases, 
     ...(facts.lingui ? ["lingui()"] : []),
   ];
   const alias = nextAliasLines(aliases)
-    .concat(pathAliases(tsconfigPaths))
+    .concat(pathAliases(tsconfigPaths), extraAliases.flatMap((a) => a.lines))
     .join("\n");
   return `// Written by the Next.js to TanStack Start codemod from next.config.
 // First: next.config's own imports (now app.config.ts's) read the .env files' values, as they did under Next.js.
