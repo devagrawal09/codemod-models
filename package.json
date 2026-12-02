@@ -1,0 +1,28 @@
+{
+  "name": "@jssg-models/tanstack-router",
+  "version": "0.1.0",
+  "description": "A JSSG model of TanStack Router: file routes, the route tree, loaders, search params and navigation, plus edits that add, move and remove routes.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tree": "./src/tree.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "GAPS.md"
+  ],
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tests/tsconfig.json"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "devDependencies": {
+    "codemod": "file:../../codemod/crates/cli/npm",
+    "typescript": "^5.9.0",
+    "@types/node": "^22.16.0"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "tanstack-router-rename-route",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@jssg-models/tanstack-router": "file:../.."
+  },
+  "devDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}
