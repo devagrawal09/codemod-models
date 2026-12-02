@@ -8,8 +8,8 @@ const file = `import { useQueryState } from "nuqs";\nexport const useQ = () => u
 const OTHER_MAJOR = JSON.stringify({ dependencies: { nuqs: "^3.0.0" } });
 
 const refused: [string, string, RegExp][] = [
-  ["a file whose package declares another major", OTHER_MAJOR, /a\.ts: package\.json declares nuqs \^3\.0\.0; nuqs2\(\) reads nuqs 2 \(pass nuqs2\(\{ checkVersion: false \}\)/],
-  ["a file with no nuqs declaration above it", "{}", /a\.ts: no package\.json at or above it declares nuqs; .*nuqs2\(\{ checkVersion: false \}\)/],
+  ["a file whose package declares another major", OTHER_MAJOR, /a\.ts: package\.json declares nuqs \^3\.0\.0; nuqs\(\) reads nuqs 2 \(pass nuqs\(\{ checkVersion: false \}\)/],
+  ["a file with no nuqs declaration above it", "{}", /a\.ts: no package\.json at or above it declares nuqs; .*nuqs\(\{ checkVersion: false \}\)/],
 ];
 
 for (const [name, manifest, message] of refused) {
@@ -35,5 +35,5 @@ test("the nearest package.json that declares nuqs decides the major", async () =
 
 test("an unknown option throws", async () => {
   const r = await run(countStates, { "a.ts": file }, { options: "{ major: 2 }" });
-  assert.match(failure(r), /nuqs2\(\): unknown option "major"/);
+  assert.match(failure(r), /nuqs\(\): unknown option "major"/);
 });

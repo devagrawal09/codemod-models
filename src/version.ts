@@ -2,7 +2,7 @@ import type { SgNode } from "codemod/ast-grep";
 import { dependencies } from "codemod/deps";
 
 const MAJOR = 2;
-const SKIP = "pass nuqs2({ checkVersion: false }) to read it anyway";
+const SKIP = "pass nuqs({ checkVersion: false }) to read it anyway";
 
 /**
  * Throws unless `node`'s file is on nuqs 2: the nearest package.json at or
@@ -20,7 +20,7 @@ export function checkMajor(node: SgNode, checked: Set<string>): void {
     .sort((a, b) => b.dir.length - a.dir.length);
   const declaration = owners[0]?.declaration("nuqs");
   if (!declaration) {
-    throw new Error(`${path}: no package.json at or above it declares nuqs; nuqs2() reads nuqs ${MAJOR} (${SKIP})`);
+    throw new Error(`${path}: no package.json at or above it declares nuqs; nuqs() reads nuqs ${MAJOR} (${SKIP})`);
   }
   let installed: string | null = null;
   try {
@@ -34,7 +34,7 @@ export function checkMajor(node: SgNode, checked: Set<string>): void {
   if (major !== MAJOR) {
     const found = installed ? `${declaration.range} (installed ${installed})` : declaration.range;
     throw new Error(
-      `${path}: ${declaration.package.manifest} declares nuqs ${found}; nuqs2() reads nuqs ${MAJOR} (${SKIP})`,
+      `${path}: ${declaration.package.manifest} declares nuqs ${found}; nuqs() reads nuqs ${MAJOR} (${SKIP})`,
     );
   }
   checked.add(path);

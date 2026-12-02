@@ -7,12 +7,12 @@ It is built on jssg's public APIs (`codemod/ast-grep`, `codemod/workflow`, `code
 ```ts
 import { parse } from "codemod/ast-grep";
 import { forEachFile, step } from "codemod/workflow";
-import { nuqs2 } from "@codemod-models/nuqs-2";
+import { nuqs } from "@codemod-models/nuqs-2";
 
 export default async () => {
   await step("List search params", forEachFile("src/**/*.tsx", (file) => {
     const root = parse(file).root();
-    const { findQueryStates, findSetterCalls } = nuqs2();
+    const { findQueryStates, findSetterCalls } = nuqs();
     return findQueryStates(root).map((state) => ({
       keys: state.keys.map((k) => [k.urlKey, k.parser?.type ?? null, k.parser?.defaultValue ?? null]),
       setters: findSetterCalls(state).length,
@@ -48,7 +48,7 @@ setTab("source", { scroll: false });
 
 ## Shape
 
-- `nuqs2({ checkVersion? })` is called inside a step. Each helper checks the file it is given: the nearest package.json at or above it that declares `nuqs` must be on nuqs 2 (the lockfile's installed version, or the range's minimum when the manifest has moved past it). A file on another major, or with no nuqs declaration, throws with the file's path. `checkVersion: false` skips the check. Unknown options throw.
+- `nuqs({ checkVersion? })` is called inside a step. Each helper checks the file it is given: the nearest package.json at or above it that declares `nuqs` must be on nuqs 2 (the lockfile's installed version, or the range's minimum when the manifest has moved past it). A file on another major, or with no nuqs declaration, throws with the file's path. `checkVersion: false` skips the check. Unknown options throw.
 - **Read helpers** return plain records `{ node, ...fields }`; node-valued fields end in `Node`.
 - **Static where written, flagged where computed.** Keys, parsers, defaults and options are read through `const`s, imports across files, `as const`, spreads of known objects and `withDefault`/`withOptions` chains. Anything computed is reported, not guessed: a state with a computed key or key map has `dynamic: true`; a key whose parser a local function builds has `parser: null`; a default that isn't a literal keeps `defaultNode` with `defaultKnown: false`; options set to a variable are listed in `computed`, and `...spread`s in `spreadNodes`.
 
