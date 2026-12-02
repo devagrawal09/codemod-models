@@ -1,0 +1,22 @@
+{
+  "name": "@codemod-models/tanstack-query-4",
+  "version": "0.1.0",
+  "description": "A JSSG model of TanStack Query 4: queries, mutations, query clients and query keys (with key factories), in the options and positional forms, plus edits that set options, rename keys and rewrite positional calls as one options object.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "GAPS.md"
+  ],
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tests/tsconfig.json"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}
