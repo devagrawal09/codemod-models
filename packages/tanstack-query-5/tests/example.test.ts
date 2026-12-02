@@ -1,17 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, symlinkSync, existsSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, symlinkSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runWorkflow } from "codemod/testing";
 import { app } from "./helpers.ts";
 
 const EXAMPLE = fileURLToPath(new URL("../examples/rename-query-key/", import.meta.url));
-for (const [name, target] of [["@codemod-models/tanstack-query-5", ".."], ["codemod", "../node_modules/codemod"]] as const) {
+/** The nearest node_modules/codemod above the package: its own, or the workspace root's. */
+let codemod = fileURLToPath(new URL("..", import.meta.url));
+while (!existsSync(`${codemod}/node_modules/codemod`) && dirname(codemod) !== codemod) codemod = dirname(codemod);
+for (const [name, target] of [["@codemod-models/tanstack-query-5", fileURLToPath(new URL("..", import.meta.url))], ["codemod", `${codemod}/node_modules/codemod`]] as const) {
   const link = `${EXAMPLE}node_modules/${name}`;
-  if (existsSync(link)) continue;
+  if (lstatSync(link, { throwIfNoEntry: false })) continue;
   mkdirSync(dirname(link), { recursive: true });
-  symlinkSync(fileURLToPath(new URL(target, import.meta.url)), link, "dir");
+  symlinkSync(target, link, "dir");
 }
 
 test("the rename-query-key example renames ['todos'] to ['tasks'] in a query and an invalidation", async () => {

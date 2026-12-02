@@ -26,6 +26,10 @@ in time, so each one is self-contained and versioned on its own.
 | [`@codemod-models/remix-2`](packages/remix-2) | Remix 2: file routes, loaders, actions, links, params, route edits |
 | [`@codemod-models/tanstack-router-1`](packages/tanstack-router-1) | TanStack Router 1 (React, Solid, Vue): file routes, route tree, loaders, search params, route moves |
 | [`@codemod-models/tanstack-start-1`](packages/tanstack-start-1) | TanStack Start 1: server functions, middleware, server routes, config and entries |
+| [`@codemod-models/tanstack-query-4`](packages/tanstack-query-4) | TanStack Query 4: queries and mutations in both call forms, clients, query keys and key edits |
+| [`@codemod-models/tanstack-query-5`](packages/tanstack-query-5) | TanStack Query 5: queries, mutations, clients, query keys and key edits |
+| [`@codemod-models/nuqs-1`](packages/nuqs-1) | nuqs 1: URL query state hooks, parsers, keys and key edits |
+| [`@codemod-models/nuqs-2`](packages/nuqs-2) | nuqs 2: URL query state hooks, parsers, adapters, keys and key edits |
 | [`@codemod-models/zustand-4`](packages/zustand-4) | Zustand 4: stores, state and actions, middlewares, selectors with equality functions, writes |
 | [`@codemod-models/zustand-5`](packages/zustand-5) | Zustand 5: stores, state and actions, middlewares, selectors with `useShallow`, writes |
 
@@ -42,6 +46,7 @@ workflows can compose them.
 | [`@codemod-models/react-18-to-19`](migrations/react-18-to-19) | React 18 to 19 |
 | [`@codemod-models/next-15-to-16`](migrations/next-15-to-16) | Next.js 15 to 16 |
 | [`@codemod-models/zustand-4-to-5`](migrations/zustand-4-to-5) | Zustand 4 to 5 |
+| [`@codemod-models/nuqs-1-to-2`](migrations/nuqs-1-to-2) | nuqs 1 to 2 |
 
 Each package's README has its helpers with before and after code, and its
 GAPS.md lists the jssg gaps it works around.
