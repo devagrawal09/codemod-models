@@ -10,8 +10,8 @@ export const ADAPTERS = {
 } as const;
 export type Adapter = keyof typeof ADAPTERS;
 
-/** This model is TanStack Router 1; another major is another model. */
-const MAJORS: Record<Adapter, readonly number[]> = { react: [1], solid: [1], vue: [1] };
+/** This model is TanStack Router 1. */
+const MAJOR = 1;
 
 /** Packages whose `tanstackRouter()` / `TanStackRouterVite()` take the generator's options. */
 const PLUGIN_MODULES = [
@@ -58,7 +58,8 @@ export interface Project {
 }
 
 export interface ProjectOptions {
-  version?: number;
+  /** `false` reads a package whatever major its manifest declares (a migration writing into files whose manifest still names another major). */
+  checkVersion?: boolean;
   /** Generator options to use instead of tsr.config.json or the bundler's (TanStack Start passes its own). */
   config?: Partial<Omit<RouterConfig, "virtualRouteConfig">>;
 }
@@ -85,19 +86,19 @@ export function joinPath(dir: string, path: string): string {
   return out.join("/");
 }
 
-function detectAdapter(pkg: ReturnType<ReturnType<typeof dependencies>["packageOf"]>, version?: number) {
+function detectAdapter(pkg: ReturnType<ReturnType<typeof dependencies>["packageOf"]>, checkVersion: boolean) {
   if (!pkg) return null;
   for (const [adapter, name] of Object.entries(ADAPTERS) as [Adapter, string][]) {
     const decl = pkg.declaration(name);
     if (!decl) continue;
     const found = decl.installed()?.version ?? decl.minVersion() ?? "";
-    const major = version ?? Number(found.split(".")[0]);
-    if (!MAJORS[adapter].includes(major)) {
+    const declared = Number(found.split(".")[0]);
+    if (checkVersion && declared !== MAJOR) {
       throw new Error(
-        `${pkg.manifest}: ${name} ${found || "(no version)"} is major ${Number.isNaN(major) ? "unknown" : major}; tanstackRouter() covers ${MAJORS[adapter].join(", ")} for ${name}. Pass { version } to force one.`,
+        `${pkg.manifest}: ${name} ${found || "(no version)"} is major ${Number.isNaN(declared) ? "unknown" : declared}; tanstackRouter() reads TanStack Router ${MAJOR}. Pass { checkVersion: false } to read it anyway.`,
       );
     }
-    return { adapter, packageName: name, major, hasCli: !!pkg.declaration("@tanstack/router-cli") };
+    return { adapter, packageName: name, major: MAJOR, hasCli: !!pkg.declaration("@tanstack/router-cli") };
   }
   return null;
 }
@@ -236,7 +237,7 @@ function configFor(dir: string, override: ProjectOptions["config"]) {
 export function findProjectsIn(options: ProjectOptions): Project[] {
   const out: Project[] = [];
   for (const pkg of dependencies().packages({ all: true })) {
-    const found = detectAdapter(pkg, options.version);
+    const found = detectAdapter(pkg, options.checkVersion !== false);
     if (!found) continue;
     const { config, source, bundler, unreadable } = configFor(pkg.dir, options.config);
     out.push({ dir: pkg.dir, ...found, config, configSource: source, bundlerOptions: bundler, unreadableOptions: unreadable });

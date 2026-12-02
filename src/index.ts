@@ -30,7 +30,7 @@ export interface TanstackRouterOptions extends ProjectOptions {
   project?: string;
 }
 
-const KNOWN = new Set(["version", "config", "project"]);
+const KNOWN = new Set(["checkVersion", "config", "project"]);
 
 /**
  * The TanStack Router model. Call it inside a step (a `forEachFile`

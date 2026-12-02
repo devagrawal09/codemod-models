@@ -6,9 +6,8 @@ move and remove routes. Built only on public jssg APIs (`codemod/ast-grep`, `cod
 `codemod/files`, `codemod/deps`, `codemod/workflow`).
 
 It covers TanStack Router **1.x** on all three adapters (`@tanstack/react-router`,
-`@tanstack/solid-router`, `@tanstack/vue-router`). Another major, such as `@tanstack/solid-router`
-2.x, is another model; the major is read from each package's manifest, and one this model doesn't
-cover throws unless you pass `{ version }`.
+`@tanstack/solid-router`, `@tanstack/vue-router`). The major is read from each package's manifest;
+another major throws unless you pass `{ checkVersion: false }`.
 
 ## A codemod that uses it
 
@@ -75,7 +74,7 @@ on their own, for models that build on this one, such as TanStack Start.
 
 | Option | Meaning |
 | --- | --- |
-| `version` | Force a major instead of reading the manifest. |
+| `checkVersion` | `false` reads a package whose manifest declares another major. |
 | `config` | Generator options to use instead of `tsr.config.json` or the bundler plugin's (TanStack Start passes its own). |
 | `project` | The package directory to work in when the target has several router projects. |
 
