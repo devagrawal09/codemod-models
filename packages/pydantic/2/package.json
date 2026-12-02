@@ -1,0 +1,28 @@
+{
+  "name": "@codemod-models/pydantic-2",
+  "version": "0.1.0",
+  "description": "A Pydantic 2 model for jssg: read models, fields, model_config, validators, serializers, the model API, TypeAdapters, constrained and special types and validation errors in Python code as static data, and move code off the Pydantic 1 APIs Pydantic 2 deprecates.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "pydantic",
+    "python"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

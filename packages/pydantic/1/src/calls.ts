@@ -144,7 +144,16 @@ export function receiverModel(receiver: SgNode | null | undefined, depth = 0): {
       if (inner) return { model: inner.model, receiver: "instance" };
     }
   }
-  return byType(r);
+  return byType(r) ?? byAssignment(r, depth);
+}
+
+/** A name assigned once from something that resolves (`u = User.parse_obj(d)`). */
+function byAssignment(r: SgNode, depth: number): { model: Model; receiver: "class" | "instance" } | null {
+  if (!r.is("identifier")) return null;
+  const defined = symbols("python").definition.get(r)?.[0]?.node;
+  const assignment = defined?.parent();
+  if (!assignment?.is("assignment") || assignment.field("left")?.range().start.index !== defined?.range().start.index) return null;
+  return receiverModel(assignment.field("right"), depth + 1);
 }
 
 function isClassMethod(fn: SgNode): boolean {
