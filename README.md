@@ -58,7 +58,7 @@ setTab("source", { scroll: false });
 | --- | --- |
 | `findQueryStates(node)` | Every `useQueryState`/`useQueryStates` call: `kind` (`single`/`multiple`), `keys`, `dynamic`, `options` (the hook's), `urlKeys`, `valueNode`/`setterNode` (from `const [value, set] = …`) or `bindingNode`, and `keyParameterNode`/`keyParameterDefault` when a single key is a function parameter |
 | `QueryKey` | `key`, `urlKey` (after `urlKeys`), `keyNode`, `parser`, `options` (the hook's under the parser's own) |
-| `parserOf(expr)` | A `Parser`, from `parseAs*`, `createParser` or `queryTypes.*`: `type` (`string`, `integer`, `float`, `boolean`, `timestamp`, `isoDateTime`, `isoDate`, `hex`, `index`, `json`, `stringLiteral`, `numberLiteral`, `stringEnum`, `array`, `custom`), `literals`, `item` and `separator`, `parseNode`/`serializeNode`/`eqNode`, `validatorNode`, `defaultNode`/`defaultKnown`/`defaultValue`, `options`; null when not readable |
+| `parserOf(expr)` | A `Parser`, from `parseAs*`, `createParser` or `queryTypes.*`: `type` (`string`, `integer`, `float`, `boolean`, `timestamp`, `isoDateTime`, `hex`, `json`, `stringLiteral`, `numberLiteral`, `stringEnum`, `array`, `custom`), `literals`, `item` and `separator`, `parseNode`/`serializeNode`/`eqNode`, `validatorNode`, `defaultNode`/`defaultKnown`/`defaultValue`, `options`; null when not readable |
 | `queryStateOf(node)` | The query state a hook call is, or a setter/value use comes from |
 | `findSetterCalls(state)` | Each setter call: `valueNode`, `updater` (a function of the previous value), `clear` (`null`), `patch` (a `useQueryStates` object's entries by key), `options` |
 | `setterValueUsesOf(state)` | Setter uses that aren't calls (passed as a prop, listed in an array, returned) |
