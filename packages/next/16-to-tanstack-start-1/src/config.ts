@@ -259,8 +259,10 @@ export function viteConfigText({ facts, buildStatements, buildImports, aliases, 
     "rsc()",
     ...(facts.workflow ? ["...workflowOnce()"] : []),
     // wasm: false keeps packages' plain JS entries, as Next.js resolves them (Nitro's "unwasm" condition
-    // picks raw .wasm entries that import Emscripten's "env").
-    `nitro({ wasm: false${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
+    // picks raw .wasm entries that import Emscripten's "env"). fastResponse: false keeps the native Response
+    // that Next.js runs with: srvx's replacement drops the status of a response copied with
+    // `new Response(res.body, res)` once its headers change, as Hono does, so redirects arrive as 200.
+    `nitro({ wasm: false, features: { fastResponse: false }${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",
     ...(usesBabel ? [`babel({ ${babelPresets.length ? `presets: [${babelPresets.join(", ")}], ` : ""}${babelPlugins.length ? `plugins: [${babelPlugins.join(", ")}]` : ""} })`] : []),
     ...(facts.lingui ? ["lingui()"] : []),
