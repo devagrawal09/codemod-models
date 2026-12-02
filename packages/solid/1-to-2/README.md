@@ -6,7 +6,7 @@ other workflows can compose them. Helpers read with `@codemod-models/solid-1` an
 write with `@codemod-models/solid-2`; the two models don't know about each other.
 
 ```bash
-codemod run @codemod-models/solid-1-to-2   # or, from a checkout: codemod run migrations/solid-1-to-2
+codemod run @codemod-models/solid-1-to-2   # or, from a checkout: codemod run packages/solid/1-to-2
 ```
 
 ## The workflow

@@ -1,6 +1,6 @@
 # @codemod-models/react-18-to-19
 
-A React 18 → 19 migration for jssg: a codemod package whose default workflow migrates a whole codebase, and the migrate helpers it is built from, for other workflows to compose. It reads code with [`@codemod-models/react-18`](../../packages/react-18) and writes React 19 code, pruning imports with [`@codemod-models/react-19`](../../packages/react-19) (created with `{ checkVersion: false }`, since the manifest still declares 18 while it runs).
+A React 18 → 19 migration for jssg: a codemod package whose default workflow migrates a whole codebase, and the migrate helpers it is built from, for other workflows to compose. It reads code with [`@codemod-models/react-18`](../18) and writes React 19 code, pruning imports with [`@codemod-models/react-19`](../19) (created with `{ checkVersion: false }`, since the manifest still declares 18 while it runs).
 
 ## Run it
 

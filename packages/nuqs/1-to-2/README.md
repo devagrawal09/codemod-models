@@ -1,6 +1,6 @@
 # @codemod-models/nuqs-1-to-2
 
-A jssg codemod package that moves an app from nuqs 1 to nuqs 2, plus the migrate helpers it is built from, so other workflows can compose them. It reads nuqs 1 code with [`@codemod-models/nuqs-1`](../nuqs-1) (`apiOf`, through import bindings) and writes nuqs 2 code with `codemod/ast-edit`.
+A jssg codemod package that moves an app from nuqs 1 to nuqs 2, plus the migrate helpers it is built from, so other workflows can compose them. It reads nuqs 1 code with [`@codemod-models/nuqs-1`](../1) (`apiOf`, through import bindings) and writes nuqs 2 code with `codemod/ast-edit`.
 
 ```sh
 codemod workflow run -w path/to/nuqs-1-to-2 --target path/to/app

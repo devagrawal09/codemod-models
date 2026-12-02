@@ -3,7 +3,7 @@
 A JSSG model of [TanStack Start](https://tanstack.com/start): server functions, middleware,
 server routes, functions that run on one side only, and Start's config and entries, plus edits
 that move code across Start's API changes. It builds on
-[`@codemod-models/tanstack-router-1`](../tanstack-router-1) for routes, links and the route tree, and
+[`@codemod-models/tanstack-router-1`](../../tanstack-router/1) for routes, links and the route tree, and
 uses only public jssg APIs (`codemod/ast-grep`, `codemod/ast-edit`, `codemod/files`,
 `codemod/deps`, `codemod/workflow`).
 

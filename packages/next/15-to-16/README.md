@@ -5,7 +5,7 @@ Moves a Next.js 15 app to Next.js 16. It is a codemod package: `workflow.ts` run
 ## Run it
 
 ```bash
-codemod workflow run -w migrations/next-15-to-16 -t path/to/app --dry-run   # drop --dry-run to write
+codemod workflow run -w packages/next/15-to-16 -t path/to/app --dry-run   # drop --dry-run to write
 ```
 
 The workflow, in order:
