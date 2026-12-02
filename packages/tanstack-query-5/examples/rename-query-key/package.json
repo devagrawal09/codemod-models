@@ -1,0 +1,11 @@
+{
+  "name": "tanstack-query-rename-key",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@codemod-models/tanstack-query-5": "file:../.."
+  },
+  "devDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}
