@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "tanstack-query-rename-key"
+version: "0.1.0"
+description: "Rename a TanStack Query 5 query key prefix in queries, client calls and the key factories they are built from."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript"]
+
+keywords: ["tanstack-query", "react-query", "refactor"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
