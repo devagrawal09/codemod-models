@@ -1,0 +1,124 @@
+import type { SgNode } from "codemod/ast-grep";
+import type { CommitChange } from "codemod/workflow";
+import { contains, findProjectsIn, type Project, type ProjectOptions } from "./project.ts";
+import { discoverRoutes, type FileRoute } from "./routes.ts";
+import { languageOf } from "./bindings.ts";
+import {
+  findLoaders,
+  findNavigations,
+  findRouteDefinitions,
+  findRouteReads,
+  findSearchValidators,
+  routeOptionOf,
+  type RouteHook,
+} from "./read.ts";
+import { addRoute, canAddRoute, canRemoveRoute, moveRoute, removeRoute, setRouteOption, type AddRouteOptions, type MoveRouteOptions } from "./write.ts";
+import { symbols } from "codemod/ast-grep";
+import { routerApiOf, firstArgument, stringValue } from "./bindings.ts";
+
+export { fullPathOfId, toOfId, paramsOfId, routeIdOfFile, fileForRoutePath } from "./paths.ts";
+export type { Project, RouterConfig, Adapter } from "./project.ts";
+export type { FileRoute } from "./routes.ts";
+export type { RouteDefinition, Loader, SearchValidator, Navigation, NavigationKind, RouteRead, RouteHook } from "./read.ts";
+export type { AddRouteOptions, MoveRouteOptions } from "./write.ts";
+
+export interface TanstackRouterOptions extends ProjectOptions {
+  /** The package directory to work in when the target has several router projects. */
+  project?: string;
+}
+
+const KNOWN = new Set(["version", "config", "project"]);
+
+/**
+ * The TanStack Router model. Call it inside a step (a `forEachFile`
+ * callback or a function step); it finds every package that declares a
+ * router adapter (`@tanstack/react-router`, `solid-router`, `vue-router`),
+ * its major and its generator options.
+ */
+export function tanstackRouter(options: TanstackRouterOptions = {}) {
+  for (const key of Object.keys(options)) {
+    if (!KNOWN.has(key)) throw new Error(`tanstackRouter(): unknown option '${key}' (known: ${[...KNOWN].join(", ")})`);
+  }
+  const all = findProjectsIn(options);
+  const projects = options.project !== undefined ? all.filter((p) => p.dir === options.project) : all;
+  if (options.project !== undefined && projects.length === 0) {
+    throw new Error(`tanstackRouter({ project: '${options.project}' }): no package there declares a TanStack Router adapter`);
+  }
+  const routeCache = new Map<string, FileRoute[]>();
+  const routesOf = (project: Project) => {
+    let routes = routeCache.get(project.dir);
+    if (!routes) routeCache.set(project.dir, (routes = discoverRoutes(project)));
+    return routes;
+  };
+
+  /** The one project to edit: the only one, the one named by `{ project }`, or the one a path is in. */
+  const target = (path?: string): Project => {
+    if (path) {
+      const found = projects.find((p) => contains(p.dir, path));
+      if (found) return found;
+    }
+    if (projects.length === 1) return projects[0]!;
+    if (projects.length === 0) throw new Error("tanstackRouter(): no package in the target declares @tanstack/react-router, solid-router or vue-router");
+    throw new Error(`tanstackRouter(): ${projects.length} router projects (${projects.map((p) => p.dir).join(", ")}); pass { project } to pick one`);
+  };
+
+  const projectOfFile = (file: string) => projects.find((p) => contains(p.dir, file)) ?? null;
+
+  /** Every file route of every project (or of the project a path is in). */
+  function findRoutes(path?: string): FileRoute[] {
+    return (path ? [target(path)] : projects).flatMap(routesOf);
+  }
+
+  /**
+   * The file route `node` belongs to or names: a node in a route file, a
+   * `Route` imported from one, or `getRouteApi('<id>')`.
+   */
+  function routeOf(node: SgNode): FileRoute | null {
+    const file = node.getRoot().relativeFilename();
+    const project = projectOfFile(file);
+    if (node.kind() === "call_expression" && routerApiOf(node.field("function")) === "getRouteApi") {
+      const id = stringValue(firstArgument(node));
+      return id && project ? (routesOf(project).find((r) => r.id === id) ?? null) : null;
+    }
+    if (node.kind() === "identifier") {
+      try {
+        const def = symbols(languageOf(file)).definition.get(node)?.[0]?.node;
+        const defFile = def?.getRoot().relativeFilename();
+        if (def && defFile && defFile !== file) {
+          const rel = defFile;
+          const p = projectOfFile(rel);
+          const hit = p && routesOf(p).find((r) => r.file === rel || r.lazyFile === rel);
+          if (hit) return hit;
+        }
+      } catch {
+        // No semantic analysis: fall back to the file the node is in.
+      }
+    }
+    if (!project) return null;
+    const rel = file;
+    return routesOf(project).find((r) => r.file === rel || r.lazyFile === rel) ?? null;
+  }
+
+  return {
+    /** The router packages in the target, with major, adapter and generator options. JSON, so a step can return it for `generateRouteTrees()`. */
+    projects,
+    findRoutes,
+    routeOf,
+    findRouteDefinitions,
+    routeOptionOf,
+    findLoaders,
+    findSearchValidators,
+    findNavigations,
+    /** Reads of route data through hooks (`useSearch`, `useParams`, `useLoaderData`...). */
+    findRouteReads: (node: SgNode, hooks?: readonly RouteHook[]) => findRouteReads(node, hooks),
+    /** Reads of search params: `useSearch()`, `Route.useSearch()`, `getRouteApi(id).useSearch()`. */
+    findSearchReads: (node: SgNode) => findRouteReads(node, ["useSearch"]),
+    findParamReads: (node: SgNode) => findRouteReads(node, ["useParams"]),
+    canAddRoute: (routePath: string, opts: AddRouteOptions & { project?: string } = {}) => canAddRoute(target(opts.project), routePath, opts),
+    addRoute: (routePath: string, opts: AddRouteOptions & { project?: string } = {}): CommitChange[] => addRoute(target(opts.project), routePath, opts),
+    moveRoute: (from: string, toPath: string, opts: MoveRouteOptions & { project?: string } = {}): CommitChange[] => moveRoute(target(opts.project), from, toPath, opts),
+    canRemoveRoute: (id: string, opts: { project?: string } = {}) => canRemoveRoute(target(opts.project), id),
+    removeRoute: (id: string, opts: { project?: string } = {}): CommitChange[] => removeRoute(target(opts.project), id),
+    setRouteOption,
+  };
+}

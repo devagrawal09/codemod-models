@@ -1,0 +1,24 @@
+schema_version: "1.0"
+
+name: "tanstack-router-rename-route"
+version: "0.1.0"
+description: "Rename a TanStack Router route: its files, ids, links, params and route tree."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript"]
+
+keywords: ["tanstack-router", "routing", "refactor"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+# `tsr generate` regenerates routeTree.gen.ts.
+capabilities: ["child_process"]
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
