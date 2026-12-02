@@ -1,0 +1,22 @@
+{
+  "name": "@codemod-models/better-auth-1",
+  "version": "0.1.0",
+  "description": "A JSSG model of Better Auth 1: auth instances, clients, plugins, social providers, server API and client calls, sessions, hooks, endpoints and access control, plus edits that add plugins, set options, grant permissions and keep code current across 1.x minors.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "GAPS.md"
+  ],
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tests/tsconfig.json"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

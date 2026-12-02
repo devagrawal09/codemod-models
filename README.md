@@ -42,6 +42,7 @@ and `@codemod-models/react-18-to-19` is in `packages/react/18-to-19`.
 | [`@codemod-models/hono-4`](packages/hono/4) | Hono 4: the same, plus RPC clients, streaming, cookie and dev helpers |
 | [`@codemod-models/zod-3`](packages/zod/3) | Zod 3: schemas, object shapes, refinements, custom error messages, ZodError handling, inferred types |
 | [`@codemod-models/zod-4`](packages/zod/4) | Zod 4 (`zod`, `zod/mini`, `zod/v4`): schemas, shapes, refinements, errors and z.config, inferred types; root imports and deprecated-API rewrites |
+| [`@codemod-models/better-auth-1`](packages/better-auth/1) | Better Auth 1.x: instances, clients, plugins, API and client calls, hooks, endpoints, roles, plugin import moves |
 
 ## Migrations
 

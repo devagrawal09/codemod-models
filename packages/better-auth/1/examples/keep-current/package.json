@@ -1,0 +1,11 @@
+{
+  "name": "better-auth-1-keep-current",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@codemod-models/better-auth-1": "file:../.."
+  },
+  "devDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

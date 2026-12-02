@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "better-auth-1-keep-current"
+version: "0.1.0"
+description: "Keep a Better Auth 1 app's code current with its 1.x minor: plugin imports move to their own packages (declared in package.json), and renamed endpoints get their new names."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript"]
+
+keywords: ["better-auth", "auth", "upgrade"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
