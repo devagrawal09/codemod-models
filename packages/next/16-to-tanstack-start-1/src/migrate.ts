@@ -15,7 +15,7 @@ import { readFacts, type SourceFacts } from "./facts.ts";
 import { planRoutes, type NextRouteFile, type Plan } from "./plan.ts";
 import { migrateRoot } from "./root.ts";
 import { MODULE_MAP, migrateInstrumentation, migrateReactCache, migrateUseServer, migrateWorkerUrls, rewriteModules } from "./code.ts";
-import { VERSIONS, migrateNextConfig, migratePackageJson, migrateTsconfig, routerText, serverEntryText, viteConfigText } from "./config.ts";
+import { VERSIONS, migrateNextConfig, migratePackageJson, migrateTsconfig, migrateVitestConfig, nextAliasLines, routerText, serverEntryText, viteConfigText } from "./config.ts";
 import { supportFiles } from "./support/files.ts";
 
 /** The app being migrated. Paths are relative to the workflow's target. */
@@ -94,7 +94,7 @@ const METADATA_ROUTES = [
  */
 export function metadataRouteFiles(app: StartApp, plan: Plan): { changes: ReturnType<typeof createFile>[]; skipped: { file: string; why: string }[] } {
   const appDir = inApp(app, app.hasSrc ? "src/app" : "app");
-  const taken = new Set(plan.routes.map((route) => route.id.replace(/\/$/, "")));
+  const taken = new Set(plan.routes.map((route) => route.id.replace(/\/\([^/]*\)/g, "").replace(/\/$/, "")));
   const changes: ReturnType<typeof createFile>[] = [];
   const skipped: { file: string; why: string }[] = [];
   for (const route of METADATA_ROUTES) {
@@ -300,6 +300,25 @@ export function raiseCatalogEntries(text: string, raise: CatalogRaise[]): string
 }
 
 /**
+ * The app's dependencies that import next/* themselves (they list next as a
+ * peer), read from installed packages: the app's node_modules, then the root's.
+ */
+function importersOfNext(app: StartApp, pkg: Record<string, any>): string[] {
+  const deps: Record<string, string> = { ...pkg.dependencies, ...pkg.devDependencies };
+  // Workspace packages are symlinks, which files doesn't follow; their source goes through Vite already.
+  const names = Object.keys(deps).filter((name) => name !== "next" && !/^(workspace|link|file):/.test(deps[name]!));
+  return names.filter((name) => {
+    try {
+      const manifest = [inApp(app, `node_modules/${name}/package.json`), `node_modules/${name}/package.json`].find((f) => files.exists(f));
+      return Boolean(manifest && JSON.parse(files.read(manifest)).peerDependencies?.next);
+    } catch {
+      // A package linked in from outside the target.
+      return false;
+    }
+  });
+}
+
+/**
  * next.config to vite.config.ts + app.config.ts, the server and router
  * entries, package.json and tsconfig.json. `instrumentation` is relative to the app.
  */
@@ -361,8 +380,16 @@ export function rewriteAppConfig(app: StartApp, instrumentation?: string) {
   }
   if (files.exists(tsconfig)) changes.push(rewriteJson(tsconfig, JSON.stringify(migrateTsconfig(JSON.parse(tsconfigText.replace(/^\s*\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1")), aliases), null, 2)));
   if (files.exists(at("next-env.d.ts"))) changes.push(deleteFile(at("next-env.d.ts")));
+  const flagged = [...assets.flagged];
+  const vitestConfig = ["vitest.config.ts", "vitest.config.mts", "vitest.config.js", "vitest.config.mjs"].map(at).find((f) => files.exists(f));
+  if (vitestConfig) {
+    const text = files.read(vitestConfig);
+    const migrated = migrateVitestConfig(text, nextAliasLines(aliases), importersOfNext(app, pkg));
+    if (migrated === null) flagged.push({ file: vitestConfig, why: "tests still resolve next/* to Next.js; add vite.config.ts's next/* aliases to this config" });
+    else changes.push(replace(parse({ text, path: vitestConfig }).root(), migrated));
+  }
   commitChanges(changes);
-  return { dropped: facts.dropped, unknown: facts.unknown, inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`), flagged: assets.flagged };
+  return { dropped: facts.dropped, unknown: facts.unknown, inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`), flagged };
 }
 
 /**

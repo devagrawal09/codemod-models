@@ -83,7 +83,7 @@ export function planRoutes(files: NextRouteFile[], routesRoot = "src/routes"): P
       const dirs = segments.map((s) => dirName(s, segmentDir(file, s), layoutDirs));
       const params = paramSources(file.segments, segments);
       if (file.kind === "page") {
-        // A group without a layout is a TanStack `(group)` folder, which adds nothing to the id.
+        // A group without a layout is a TanStack `(group)` folder.
         const idDirs = idSegments(dirs);
         routes.push({
           kind: "page",
@@ -115,9 +115,9 @@ export function planRoutes(files: NextRouteFile[], routesRoot = "src/routes"): P
   return { routes: routes.sort((a, b) => a.routeFile.localeCompare(b.routeFile)), skipped };
 }
 
-/** Route id segments: `(group)` folders add nothing, `[.]` escapes become dots. */
+/** Route id segments: `[.]` escapes become dots. A `(group)` folder stays in the id, as TanStack Router's generator writes it, though not in the URL. */
 function idSegments(dirs: string[]): string[] {
-  return dirs.filter((d) => !/^\(.*\)$/.test(d)).map((d) => d.replace(/\[\.\]/g, "."));
+  return dirs.map((d) => d.replace(/\[\.\]/g, "."));
 }
 
 function dirOf(file: NextRouteFile): string {

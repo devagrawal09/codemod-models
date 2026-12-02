@@ -202,6 +202,36 @@ export interface ViteConfigInput {
   inlinedReads?: { module: string; text: string; file: string; sync: boolean }[];
 }
 
+/** resolve.alias entries that point next/* (and next/*.js, which packages built as Node ESM import) at the support modules. */
+export function nextAliasLines(aliases: Record<string, string>): string[] {
+  return Object.entries(aliases).map(
+    ([from, to]) => `      { find: /^${from.replace(/[/.]/g, "\\$&")}(\\.js)?$/, replacement: fileURLToPath(new URL(${JSON.stringify(`./${to}`)}, import.meta.url)) },`,
+  );
+}
+
+/**
+ * An existing vitest config with the same next/* aliases as vite.config.ts, and
+ * `inline` (packages that import next/* themselves) run through Vite so the
+ * aliases reach them. Null when the config isn't a `defineConfig({ ... })` call
+ * this can edit as text.
+ */
+export function migrateVitestConfig(text: string, aliasLines: string[], inline: string[]): string | null {
+  if (!/defineConfig\(\s*\{/.test(text) || (inline.length && /\bserver\s*:/.test(text))) return null;
+  let out = text;
+  const entries = aliasLines.join("\n");
+  if (/\balias\s*:\s*\[/.test(out)) out = out.replace(/(\balias\s*:\s*\[)[ \t]*\n?/, `$1\n${entries}\n`);
+  else if (/\bresolve\s*:\s*\{/.test(out)) out = out.replace(/(\bresolve\s*:\s*\{)[ \t]*\n?/, `$1\n    alias: [\n${entries}\n    ],\n`);
+  else if (/\balias\s*:/.test(out)) return null;
+  else out = out.replace(/(defineConfig\(\s*\{)[ \t]*\n?/, `$1\n  resolve: {\n    alias: [\n${entries}\n    ],\n  },\n`);
+  if (inline.length) {
+    const server = `server: { deps: { inline: [${inline.map((name) => JSON.stringify(name)).join(", ")}] } },`;
+    if (/\btest\s*:\s*\{/.test(out)) out = out.replace(/(\btest\s*:\s*\{)[ \t]*\n?/, `$1\n    // Packages that import next/* themselves: Vitest loads dependencies outside Vite, past the aliases.\n    ${server}\n`);
+    else out = out.replace(/(defineConfig\(\s*\{)[ \t]*\n?/, `$1\n  test: { ${server} },\n`);
+  }
+  if (!/\bfileURLToPath\b[^\n]*from\s*["'](node:)?url["']/.test(out)) out = `import { fileURLToPath } from "node:url";\n${out}`;
+  return out;
+}
+
 export function viteConfigText({ facts, buildStatements, buildImports, aliases, packageAliases, tsconfigPaths, nitroPlugins, inlinedReads = [] }: ViteConfigInput): string {
   const babelPresets = facts.reactCompiler ? ["reactCompilerPreset((appConfig.reactCompiler === true ? {} : appConfig.reactCompiler) as Parameters<typeof reactCompilerPreset>[0])"] : [];
   const babelPlugins = facts.lingui ? ['"@lingui/babel-plugin-lingui-macro"'] : [];
@@ -235,9 +265,7 @@ export function viteConfigText({ facts, buildStatements, buildImports, aliases, 
     ...(usesBabel ? [`babel({ ${babelPresets.length ? `presets: [${babelPresets.join(", ")}], ` : ""}${babelPlugins.length ? `plugins: [${babelPlugins.join(", ")}]` : ""} })`] : []),
     ...(facts.lingui ? ["lingui()"] : []),
   ];
-  const alias = Object.entries(aliases)
-    // Packages built as Node ESM import "next/navigation.js".
-    .map(([from, to]) => `      { find: /^${from.replace(/[/.]/g, "\\$&")}(\\.js)?$/, replacement: fileURLToPath(new URL(${JSON.stringify(`./${to}`)}, import.meta.url)) },`)
+  const alias = nextAliasLines(aliases)
     .concat(pathAliases(tsconfigPaths))
     .join("\n");
   return `// Written by the Next.js to TanStack Start codemod from next.config.
