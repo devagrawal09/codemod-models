@@ -18,6 +18,7 @@ registerHooks({
 const { metadataToHead } = await import("../support/metadata.ts");
 const { NextResponse, NextRequest } = await import("../support/next/server.ts");
 const { runNextPipeline } = await import("../support/next/request.ts");
+const { clientStylesheetNames } = await import("../support/client-stylesheets.ts");
 
 test("an icons list in metadata becomes link tags with their own rel", () => {
   const { links } = metadataToHead({ icons: [{ rel: "apple-touch-icon", url: "/apple.png" }, { rel: "icon", type: "image/png", sizes: "32x32", url: "/32.png" }] });
@@ -109,4 +110,14 @@ test("a syncable keeps the status React's use() sets on the promise", async () =
   assert.equal(params.status, "fulfilled");
   assert.equal(params.slug, "intro");
   assert.deepEqual(await params, { slug: "intro" });
+});
+
+test("the server links a stylesheet under the name the client build wrote", () => {
+  const plugin = clientStylesheetNames();
+  const generateBundle = (environment: string, bundle: Record<string, unknown>) =>
+    (plugin.generateBundle as { handler: Function }).handler.call({ environment: { name: environment } }, {}, bundle);
+  generateBundle("client", { "assets/globals-client.css": { type: "asset", fileName: "assets/globals-client.css", originalFileNames: ["/app/globals.css"] } });
+  const router = { type: "chunk", fileName: "assets/router.js", code: 'const css = "/assets/globals-server.css";' };
+  generateBundle("ssr", { "assets/globals-server.css": { type: "asset", fileName: "assets/globals-server.css", originalFileNames: ["/app/globals.css"] }, "assets/router.js": router });
+  assert.equal(router.code, 'const css = "/assets/globals-client.css";');
 });

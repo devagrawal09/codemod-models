@@ -390,6 +390,7 @@ export function viteConfigText({ facts, buildStatements, buildImports, aliases, 
     // fileURLToPath is imported above already.
     ...buildImports.filter((i) => !/^import\s*\{\s*fileURLToPath\s*\}\s*from\s*["'](node:)?url["']/.test(i)),
     'import appConfig from "./app.config";',
+    'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
   ];
   const plugins = [
     ...(facts.tailwind ? ["tailwindcss()"] : []),
@@ -397,6 +398,7 @@ export function viteConfigText({ facts, buildStatements, buildImports, aliases, 
     // @svgr/webpack made every `.svg` import a component; the plugin's default is `.svg?react` only.
     ...(facts.svgr ? ['svgr({ include: "**/*.svg" })'] : []),
     "sourceModuleUrls()",
+    "clientStylesheetNames()",
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
     "tanstackStart({ rsc: { enabled: true } })",
     "rsc()",
