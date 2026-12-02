@@ -1,7 +1,7 @@
 import type { SgNode } from "codemod/ast-grep";
 import { ensureImport, remove, replace } from "codemod/ast-edit";
 import type { CommitChange } from "codemod/workflow";
-import { nuqs1 } from "@codemod-models/nuqs-1";
+import { nuqs as nuqs1 } from "@codemod-models/nuqs-1";
 
 const QUERY_TYPE_NAMES: Record<string, string> = {
   string: "parseAsString",

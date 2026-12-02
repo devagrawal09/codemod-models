@@ -48,7 +48,7 @@ import { queryTypes, parseAsInteger } from "nuqs/parsers";
 import { parseAsInteger } from "nuqs/server";
 ```
 
-The helpers read with `nuqs1({ checkVersion: false })`: the app's package.json may already declare nuqs 2 when the migration runs, and files outside any nuqs package are in scope too. Only nuqs 1's own exports match, so other files are left as they are.
+The helpers read with `nuqs({ checkVersion: false })` from `@codemod-models/nuqs-1`: the app's package.json may already declare nuqs 2 when the migration runs, and files outside any nuqs package are in scope too. Only nuqs 1's own exports match, so other files are left as they are.
 
 ## Limits
 
