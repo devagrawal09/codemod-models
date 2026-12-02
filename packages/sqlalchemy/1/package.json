@@ -1,0 +1,21 @@
+{
+  "name": "@codemod-models/sqlalchemy-1",
+  "version": "0.1.0",
+  "description": "SQLAlchemy 1.x (1.4) model for jssg codemods: declarative classes, columns and relationships, Core tables and statements, engines and sessions, legacy queries, executions, loader options, events.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

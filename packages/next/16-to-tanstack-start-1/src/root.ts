@@ -3,6 +3,7 @@ import type { SgNode } from "codemod/ast-grep";
 import { remove, replace } from "codemod/ast-edit";
 import type { CommitChange } from "codemod/workflow";
 
+import { MODULE_MAP, mappedSpecifier } from "./code.ts";
 import { relativeImport } from "./emit.ts";
 import type { SourceFacts } from "./facts.ts";
 import type { PlannedRoute } from "./plan.ts";
@@ -18,7 +19,13 @@ interface Shell {
   attributes: string;
 }
 
-export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFacts, support: (from: string, module: string) => string): RootParts {
+/** next/font's stylesheet for the root route: fonts.css relative to the route file, and the Google Fonts URL. */
+export interface RootFonts {
+  css: string;
+  google: string | null;
+}
+
+export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFacts, support: (from: string, module: string) => string, fonts?: RootFonts): RootParts {
   const edits: CommitChange[] = [];
   const html = shellElement(layout, "html");
   const body = shellElement(layout, "body");
@@ -34,10 +41,32 @@ export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFa
   edits.push(replace(html.element, `<>${content}</>`));
 
   const used = new Set([...identifiersIn(html.attributes), ...identifiersIn(body.attributes)]);
-  // The layout's code once <html> and <body> are unwrapped, without its imports.
-  const remaining = layout
-    .findAll({ rule: { kind: "import_statement" } })
-    .reduce((text, statement) => text.replace(statement.text(), ""), layout.text().replace(html.element.text(), content));
+  // Module-level declarations the attributes read (`const geist = Geist({ ... })`) go with them,
+  // and so does whatever those read in turn.
+  const declarations = topLevelDeclarations(layout);
+  const copiedDeclarations: string[] = [];
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const declaration of declarations) {
+      if (copiedDeclarations.includes(declaration.text) || !declaration.names.some((n) => used.has(n))) continue;
+      copiedDeclarations.push(declaration.text);
+      for (const name of identifiersIn(declaration.text)) used.add(name);
+      grew = true;
+    }
+  }
+  const declarationOrder = declarations.map((d) => d.text).filter((t) => copiedDeclarations.includes(t));
+  // The layout's code once <html> and <body> are unwrapped. A copied declaration nothing else in the
+  // layout reads now belongs to the root route alone.
+  let rest = layout.text().replace(html.element.text(), content);
+  const movable = declarations.filter((d) => copiedDeclarations.includes(d.text) && !d.exported);
+  const without = movable.reduce((text, d) => text.replace(d.text, ""), rest);
+  for (const declaration of movable) {
+    if (declaration.names.some((n) => new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`).test(without))) continue;
+    edits.push(remove(declaration.node));
+    rest = rest.replace(declaration.text, "");
+  }
+  // ... without its imports.
+  const remaining = layout.findAll({ rule: { kind: "import_statement" } }).reduce((text, statement) => text.replace(statement.text(), ""), rest);
   const copied: string[] = [];
   const css: { name: string; from: string }[] = [];
   for (const statement of layout.findAll({ rule: { kind: "import_statement" } })) {
@@ -48,14 +77,14 @@ export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFa
       edits.push(remove(statement));
       continue;
     }
-    const names = statement.findAll({ rule: { kind: "identifier" } }).map((i) => i.text());
+    const names = localNames(statement);
     const wanted = names.filter((n) => used.has(n));
     if (!wanted.length || statement.text().startsWith("import type")) continue;
     copied.push(namedOrDefault(statement, wanted, rebase(source, route)));
     // An import only the <html> and <body> attributes read now belongs to the root route alone.
     const kept = names.filter((n) => !wanted.includes(n) || new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`).test(remaining));
     if (!kept.length) edits.push(remove(statement));
-    else if (kept.length < names.length && !/\sas\s/.test(statement.text())) edits.push(replace(statement, namedOrDefault(statement, kept, source)));
+    else if (kept.length < names.length) edits.push(replace(statement, namedOrDefault(statement, kept, source)));
   }
 
   const layoutImport = relativeImport(route.routeFile, route.source);
@@ -66,6 +95,7 @@ export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFa
   if (facts.metadata === "function") { named.push("generateMetadata"); metadata = "await (generateMetadata as (...args: unknown[]) => ReturnType<typeof generateMetadata>)({}, undefined)"; }
   if (facts.viewport === "value") { named.push("viewport"); viewport = "viewport"; }
   if (facts.viewport === "function") { named.push("generateViewport"); viewport = "await (generateViewport as (...args: unknown[]) => ReturnType<typeof generateViewport>)({})"; }
+  if (route.nestedRoot) return { edits, routeText: nestedRootText(route, html, body, { css, fonts, copied, declarationOrder }) };
   const returned = [`head: metadataToHead(${metadata}, ${viewport})`];
   const notFound = route.notFound ? `import NotFound from ${JSON.stringify(relativeImport(route.routeFile, route.notFound))};\n` : "";
   const routeText = `import type { ReactNode } from "react";
@@ -76,8 +106,8 @@ import { CompositeComponent, createCompositeComponent } from "@tanstack/react-st
 import RootLayout${named.length ? `, { ${named.join(", ")} }` : ""} from ${JSON.stringify(layoutImport)};
 ${notFound}import { metadataToHead } from ${JSON.stringify(support(route.routeFile, "metadata"))};
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
-${copied.join("\n")}
-
+${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
+${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
 const loadRoot = createServerFn({ method: "GET" }).handler(async () => ({
   layout: await createCompositeComponent((props: { children?: ReactNode }) => RootLayout({ children: props.children })),${returned.map((r) => `\n  ${r},`).join("")}
 }));
@@ -90,7 +120,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     return {
       ...head,
       meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }, ...(head.meta ?? [])],
-      links: [${css.map((c) => `{ rel: "stylesheet", href: ${c.name} }`).join(", ")}${css.length ? ", " : ""}...(head.links ?? [])],
+      links: [${[...css.map((c) => `{ rel: "stylesheet", href: ${c.name} }`), ...fontLinks(fonts)].map((l) => `${l}, `).join("")}...(head.links ?? [])],
     };
   },
   shellComponent: RootDocument,
@@ -122,6 +152,95 @@ function RootComponent() {
   return { edits, routeText };
 }
 
+/**
+ * The root route when Next.js's root layout sits under a segment (`app/[locale]/layout.tsx`): the
+ * layout stays a layout route, and the root renders the document with its <html> and <body>
+ * attributes. Route params they read (`lang={locale}`) come from the matched route's params.
+ */
+function nestedRootText(
+  route: PlannedRoute,
+  html: Shell,
+  body: Shell,
+  { css, fonts, copied, declarationOrder }: { css: { name: string; from: string }[]; fonts?: RootFonts; copied: string[]; declarationOrder: string[] },
+): string {
+  const read = new Set([...identifiersIn(html.attributes), ...identifiersIn(body.attributes)]);
+  const params = route.params.map((p) => p.name).filter((name) => read.has(name) && /^[A-Za-z_$][\w$]*$/.test(name));
+  const links = [...css.map((c) => `{ rel: "stylesheet", href: ${c.name} }`), ...fontLinks(fonts)];
+  return `import type { ReactNode } from "react";
+import type { QueryClient } from "@tanstack/react-query";
+import { createRootRouteWithContext, HeadContent, Outlet, Scripts${params.length ? ", useParams" : ""} } from "@tanstack/react-router";
+${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
+${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
+${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
+// Next.js's root layout is ${route.source}; it renders under this route, without <html> and <body>.
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  head: () => ({
+    meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }],
+    links: [${links.join(", ")}],
+  }),
+  shellComponent: RootDocument,
+  component: () => <Outlet />,
+});
+
+function RootDocument({ children }: { children: ReactNode }) {
+${params.length ? `  const { ${params.join(", ")} } = useParams({ strict: false }) as Record<string, string>;\n` : ""}  return (
+    <html${html.attributes}>
+      <head>
+        <HeadContent />
+      </head>
+      <body${body.attributes}>
+        {children}
+        <Scripts />
+      </body>
+    </html>
+  );
+}
+`;
+}
+
+function fontLinks(fonts: RootFonts | undefined): string[] {
+  if (!fonts) return [];
+  const google = fonts.google
+    ? [`{ rel: "preconnect", href: "https://fonts.googleapis.com" }`, `{ rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" }`, `{ rel: "stylesheet", href: ${JSON.stringify(fonts.google)} }`]
+    : [];
+  return [...google, `{ rel: "stylesheet", href: nextFonts }`];
+}
+
+interface Declaration {
+  node: SgNode;
+  names: string[];
+  text: string;
+  exported: boolean;
+}
+
+/** The module's own variable, function and class declarations (exported or not), with the names each declares. */
+function topLevelDeclarations(root: SgNode): Declaration[] {
+  const out: Declaration[] = [];
+  for (const child of root.children()) {
+    const exported = child.kind() === "export_statement";
+    const node = exported ? child.field("declaration") : child;
+    if (!node || child.text().startsWith("export default")) continue;
+    if (node.kind() === "lexical_declaration" || node.kind() === "variable_declaration") {
+      const names = node.findAll({ rule: { kind: "variable_declarator" } }).map((d) => d.field("name")?.text() ?? "");
+      out.push({ node: child, names, text: node.text(), exported });
+    } else if (node.kind() === "function_declaration" || node.kind() === "class_declaration") {
+      out.push({ node: child, names: [node.field("name")?.text() ?? ""], text: node.text(), exported });
+    }
+  }
+  return out;
+}
+
+/** The names an import statement binds in the module. */
+function localNames(statement: SgNode): string[] {
+  const clause = statement.children().find((c) => c.kind() === "import_clause");
+  if (!clause) return [];
+  const names = clause.children().filter((c) => c.kind() === "identifier").map((c) => c.text());
+  const namespace = clause.find({ rule: { kind: "namespace_import" } })?.find({ rule: { kind: "identifier" } })?.text();
+  if (namespace) names.push(namespace);
+  for (const specifier of clause.findAll({ rule: { kind: "import_specifier" } })) names.push((specifier.field("alias") ?? specifier.field("name"))!.text());
+  return names;
+}
+
 function shellElement(root: SgNode, tag: string): Shell | null {
   const element = root.find({ rule: { kind: "jsx_element", has: { kind: "jsx_opening_element", has: { field: "name", regex: `^${tag}$` } } } });
   if (!element) return null;
@@ -134,8 +253,9 @@ function identifiersIn(text: string): string[] {
   return text.match(/[A-Za-z_$][\w$]*/g) ?? [];
 }
 
-/** An import path from the root layout, seen from the root route file. */
+/** An import path from the root layout, seen from the root route file; Next.js modules go to their stand-ins. */
 function rebase(source: string, route: PlannedRoute): string {
+  if (MODULE_MAP[source]) return mappedSpecifier(route.routeFile, source, route.routeFile.replace(/\/routes\/.*$/, "/start"))!;
   if (!source.startsWith(".")) return source;
   const dir = route.source.split("/").slice(0, -1);
   for (const part of source.split("/")) {
@@ -149,9 +269,15 @@ function rebase(source: string, route: PlannedRoute): string {
 function namedOrDefault(statement: SgNode, wanted: string[], from: string): string {
   const clause = statement.children().find((c) => c.kind() === "import_clause");
   const defaultName = clause?.children().find((c) => c.kind() === "identifier")?.text();
+  const namespace = clause?.find({ rule: { kind: "namespace_import" } })?.find({ rule: { kind: "identifier" } })?.text();
   const parts: string[] = [];
   if (defaultName && wanted.includes(defaultName)) parts.push(defaultName);
-  const named = wanted.filter((w) => w !== defaultName);
-  const head = [parts.join(""), named.length ? `{ ${named.join(", ")} }` : ""].filter(Boolean).join(", ");
-  return `import ${head} from ${JSON.stringify(from)};`;
+  if (namespace && wanted.includes(namespace)) parts.push(`* as ${namespace}`);
+  const named = (clause?.findAll({ rule: { kind: "import_specifier" } }) ?? []).flatMap((specifier) => {
+    const name = specifier.field("name")!.text();
+    const alias = specifier.field("alias")?.text();
+    return wanted.includes(alias ?? name) ? [alias ? `${name} as ${alias}` : name] : [];
+  });
+  if (named.length) parts.push(`{ ${named.join(", ")} }`);
+  return `import ${parts.join(", ")} from ${JSON.stringify(from)};`;
 }

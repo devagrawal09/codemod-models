@@ -1,6 +1,6 @@
 // Next.js's request pipeline (next.config redirects, rewrites and headers, then proxy.ts) in front of
 // TanStack Start's handler. Written by the Next.js to TanStack Start codemod; src/server.ts calls it.
-import { isNextResponseNext, nextRequestHeaders, rewriteOf, toNextRequest, type NextRequest } from "./server";
+import { isNextResponseNext, NextFetchEvent, nextRequestHeaders, rewriteOf, toNextRequest, type NextRequest } from "./server";
 
 export interface Header {
   key: string;
@@ -41,7 +41,7 @@ export interface NextConfig {
   [option: string]: unknown;
 }
 
-export type Proxy = (request: NextRequest) => Response | undefined | void | Promise<Response | undefined | void>;
+export type Proxy = (request: NextRequest, event: NextFetchEvent) => Response | undefined | void | Promise<Response | undefined | void>;
 
 /** A Next.js `source` pattern (`/blog/:slug`, `/:path*`, `/(.*)`) as a RegExp with named groups. */
 export function compileSource(source: string): { regex: RegExp; names: string[] } {
@@ -127,7 +127,10 @@ function rewriteList(rewrites: Rewrites | undefined, phase: "beforeFiles" | "aft
 function withHeaders(response: Response, headers: Headers): Response {
   if (![...headers.keys()].length) return response;
   const merged = new Headers(response.headers);
-  for (const [key, value] of headers) merged.set(key, value);
+  for (const [key, value] of headers) {
+    if (key === "set-cookie") merged.append(key, value);
+    else merged.set(key, value);
+  }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers: merged });
 }
 
@@ -161,14 +164,24 @@ export async function runNextPipeline(
   let current = request;
   const proxyMatchers = matcherRegexes(matcher);
   if (proxy && (!proxyMatchers || proxyMatchers.some((r) => r.test(url.pathname)))) {
-    const result = await proxy(toNextRequest(request));
+    const result = await proxy(toNextRequest(request), new NextFetchEvent(request));
     if (result) {
       const rewrite = rewriteOf(result);
       if (isNextResponseNext(result) || rewrite) {
-        const passed = nextRequestHeaders.get(result);
+        const passed = new Headers(nextRequestHeaders.get(result) ?? request.headers);
+        // Cookies the proxy set are the route's to read in the same request, as under Next.js.
+        const set = result.headers.getSetCookie().map((line) => line.split(";")[0]!).filter((pair) => pair.includes("="));
+        if (set.length) {
+          const cookies = new Map((passed.get("cookie") ?? "").split(";").map((p) => p.trim()).filter(Boolean).map((p) => [p.slice(0, p.indexOf("=")), p] as const));
+          for (const pair of set) cookies.set(pair.slice(0, pair.indexOf("=")), pair);
+          passed.set("cookie", [...cookies.values()].join("; "));
+        }
         const target = rewrite ? new URL(rewrite, url) : url;
-        current = new Request(target, { method: request.method, headers: passed ?? request.headers, body: request.body, duplex: "half" } as RequestInit);
-        for (const [key, value] of result.headers) if (!key.startsWith("x-start-")) responseHeaders.set(key, value);
+        current = new Request(target, { method: request.method, headers: passed, body: request.body, duplex: "half" } as RequestInit);
+        for (const [key, value] of result.headers) {
+          if (key === "set-cookie") responseHeaders.append(key, value);
+          else if (!key.startsWith("x-start-")) responseHeaders.set(key, value);
+        }
       } else {
         return withHeaders(result, responseHeaders);
       }
@@ -186,4 +199,11 @@ export async function runNextPipeline(
     }
   }
   return withHeaders(await handle(current), responseHeaders);
+}
+
+declare global {
+  // Next.js's fetch options; plain fetch ignores them.
+  interface RequestInit {
+    next?: { revalidate?: number | false; tags?: string[] };
+  }
 }

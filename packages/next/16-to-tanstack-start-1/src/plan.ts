@@ -37,6 +37,8 @@ export interface PlannedRoute {
   error: string | null;
   notFound: string | null;
   params: ParamSource[];
+  /** The root route when Next.js's root layout (`source`) sits under a segment and stays a layout route of its own. */
+  nestedRoot?: boolean;
 }
 
 export interface Plan {
@@ -167,15 +169,17 @@ function paramSources(all: NextSegment[], used: NextSegment[]): ParamSource[] {
 export function paramsExpression(params: ParamSource[], from = "params"): string {
   if (!params.length) return "{}";
   const fields = params.map((p) => {
+    // `[[...sign-in]]`: a name that isn't an identifier is quoted.
+    const key = /^[A-Za-z_$][\w$]*$/.test(p.name) ? p.name : JSON.stringify(p.name);
     switch (p.from) {
       case "param":
-        return `${p.name}: ${from}.${p.name}`;
+        return `${key}: ${from}${key === p.name ? `.${p.name}` : `[${key}]`}`;
       case "splat":
-        return `${p.name}: (${from}._splat ?? "").split("/")`;
+        return `${key}: (${from}._splat ?? "").split("/")`;
       case "optionalSplat":
-        return `${p.name}: ${from}._splat ? ${from}._splat.split("/") : undefined`;
+        return `${key}: ${from}._splat ? ${from}._splat.split("/") : undefined`;
       case "none":
-        return `${p.name}: undefined`;
+        return `${key}: undefined`;
     }
   });
   return `{ ${fields.join(", ")} }`;

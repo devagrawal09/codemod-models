@@ -1,0 +1,21 @@
+{
+  "name": "@codemod-models/express-4",
+  "version": "0.1.0",
+  "description": "Express 4 model for jssg codemods: apps and routers (CommonJS and ESM), routes, middleware, mounts and the full route table across files, path syntax, params, settings, handlers and what they do with req and res, servers, and route edits.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

@@ -16,6 +16,8 @@ export const MODULE_MAP: Record<string, { support: string } | { module: string }
   "next/script": { support: "next/script" },
   "next/error": { support: "next/error" },
   "next/font/local": { support: "next/font" },
+  "next/font/google": { support: "next/font-google" },
+  "next/form": { support: "next/form" },
   "geist/font/mono": { support: "geist/font" },
   "geist/font/sans": { support: "geist/font" },
   "next/og": { module: "@vercel/og" },

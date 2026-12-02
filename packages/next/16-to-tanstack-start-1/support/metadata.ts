@@ -3,6 +3,8 @@
 // `metadata` / `generateMetadata()` result through metadataToHead().
 
 type Url = string | URL;
+type IconDescriptor = { url: Url; type?: string; sizes?: string; color?: string; rel?: string; media?: string; fetchPriority?: "high" | "low" | "auto" };
+type Icon = Url | IconDescriptor;
 type Image = Url | { url: Url; width?: number | string; height?: number | string; alt?: string; type?: string };
 type Images = Image | Image[];
 type Robots = string | {
@@ -27,7 +29,7 @@ export interface Metadata {
   publisher?: string | null;
   robots?: Robots | null;
   alternates?: { canonical?: Url | null; languages?: Record<string, Url>; types?: Record<string, Url> } | null;
-  icons?: Url | { icon?: Url | { url: Url; type?: string; sizes?: string }[]; apple?: Url; shortcut?: Url } | null;
+  icons?: Icon | Icon[] | { icon?: Icon | Icon[]; shortcut?: Icon | Icon[]; apple?: Icon | Icon[]; other?: IconDescriptor | IconDescriptor[] } | null;
   manifest?: Url | null;
   openGraph?: {
     title?: string;
@@ -96,6 +98,23 @@ function list<T>(value: T | T[] | undefined | null): T[] {
   return Array.isArray(value) ? value : [value];
 }
 
+function iconLinks(icons: Metadata["icons"], base: URL | null | undefined): Link[] {
+  if (!icons) return [];
+  const link = (icon: Icon, rel: string): Link => {
+    if (typeof icon === "string" || icon instanceof URL) return { rel, href: absolute(icon, base)! };
+    const { url, rel: own, fetchPriority, ...rest } = icon;
+    const attributes = Object.fromEntries(Object.entries(rest).filter((entry): entry is [string, string] => entry[1] !== undefined));
+    return { rel: own ?? rel, href: absolute(url, base)!, ...attributes, ...(fetchPriority ? { fetchpriority: fetchPriority } : {}) };
+  };
+  if (typeof icons === "string" || icons instanceof URL || Array.isArray(icons) || "url" in icons) return list(icons as Icon | Icon[]).map((icon) => link(icon, "icon"));
+  return [
+    ...list(icons.shortcut).map((icon) => link(icon, "shortcut icon")),
+    ...list(icons.icon).map((icon) => link(icon, "icon")),
+    ...list(icons.apple).map((icon) => link(icon, "apple-touch-icon")),
+    ...list(icons.other).map((icon) => link(icon, "icon")),
+  ];
+}
+
 function titleOf(title: Metadata["title"]): string | undefined {
   if (!title) return undefined;
   if (typeof title === "string") return title;
@@ -144,6 +163,7 @@ export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport |
     if (metadata.robots) meta.push({ name: "robots", content: robotsContent(metadata.robots) });
     const canonical = absolute(metadata.alternates?.canonical, base);
     if (canonical) links.push({ rel: "canonical", href: canonical });
+    links.push(...iconLinks(metadata.icons, base));
     const manifest = absolute(metadata.manifest, base);
     if (manifest) links.push({ rel: "manifest", href: manifest });
     const og = metadata.openGraph;

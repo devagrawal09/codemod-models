@@ -11,6 +11,9 @@ export const VERSIONS = {
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-router-ssr-query": "1.167.3",
     "@tanstack/react-query": "5.108.4",
+    // Start's server components need React 19.
+    react: "19.2.7",
+    "react-dom": "19.2.7",
     // The version Next.js 16.4 bundles as next/og; 1.0.2 and later can't load in plain Node ESM.
     "@vercel/og": "1.0.1",
   },
@@ -21,6 +24,8 @@ export const VERSIONS = {
     nitro: "3.0.261103-rc",
     "@tanstack/router-cli": "1.168.1",
   },
+  /** Only when the app already lists them: React 19's types. */
+  reactTypes: { "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0" },
   reactCompiler: { "babel-plugin-react-compiler": "1.0.0", "@rolldown/plugin-babel": "0.3.2", "@babel/core": "7.29.16" },
   lingui: { "@lingui/vite-plugin": "5.9.5", "@lingui/babel-plugin-lingui-macro": "5.9.5", "@rolldown/plugin-babel": "0.3.2", "@babel/core": "7.29.16" },
 } as const;
@@ -239,7 +244,7 @@ export function viteConfigText({ facts, buildStatements, buildImports, aliases, 
   const imports = [
     ...(inlinedReads.length ? ['import { readFileSync } from "node:fs";'] : []),
     'import { fileURLToPath, pathToFileURL } from "node:url";',
-    'import { defineConfig, loadEnv, type Plugin, type PluginOption } from "vite";',
+    'import { defineConfig, type Plugin, type PluginOption } from "vite";',
     'import { tanstackStart } from "@tanstack/react-start/plugin/vite";',
     `import viteReact${facts.reactCompiler ? ", { reactCompilerPreset }" : ""} from "@vitejs/plugin-react";`,
     'import rsc from "@vitejs/plugin-rsc";',
@@ -274,14 +279,23 @@ export function viteConfigText({ facts, buildStatements, buildImports, aliases, 
     .concat(pathAliases(tsconfigPaths))
     .join("\n");
   return `// Written by the Next.js to TanStack Start codemod from next.config.
+// First: next.config's own imports (now app.config.ts's) read the .env files' values, as they did under Next.js.
+import "./src/start/load-env";
 ${imports.join("\n")}
 
-// Next.js loads the app's .env files into process.env for its build and server; Vite exposes only VITE_ ones.
-// Vite sets NODE_ENV (production for vite build) before it loads this file.
-const envMode = process.env.NODE_ENV === "production" ? "production" : "development";
-for (const [key, value] of Object.entries(loadEnv(envMode, fileURLToPath(new URL(".", import.meta.url)), ""))) process.env[key] ??= value;
-
 ${buildStatements.join("\n")}
+
+// next.config's turbopack.resolveAlias: plugins such as next-intl's put their module aliases there.
+// Relative targets are the app's files.
+function turbopackAliases(): { find: RegExp; replacement: string }[] {
+  const config = appConfig as { turbopack?: { resolveAlias?: Record<string, unknown> }; experimental?: { turbo?: { resolveAlias?: Record<string, unknown> } } };
+  return Object.entries({ ...config.experimental?.turbo?.resolveAlias, ...config.turbopack?.resolveAlias }).flatMap(([find, target]) => {
+    const value = typeof target === "string" ? target : Array.isArray(target) ? target[0] : (target as { default?: unknown } | null)?.default;
+    if (typeof value !== "string" || find.includes("*")) return [];
+    const replacement = value.startsWith(".") ? fileURLToPath(new URL(value, import.meta.url)) : value;
+    return [{ find: new RegExp(\`^\${find.replace(/[.+?^\${}()|[\\]\\\\/]/g, "\\\\$&")}$\`), replacement }];
+  });
+}
 
 // Modules Next.js provided that another package replaces. A plugin, not resolve.alias, so it runs before
 // @vitejs/plugin-rsc, which would otherwise reject server-only in server functions and server routes.
@@ -332,19 +346,23 @@ const publicEnv = Object.fromEntries(
     .map(([key, value]) => [\`process.env.\${key}\`, JSON.stringify(value)]),
 );
 
+// The SSR build imports the RSC build as index.js; in a package that isn't "type": "module", Vite would name it index.mjs.
+const serverBuild = { rolldownOptions: { output: { entryFileNames: "[name].js", chunkFileNames: "assets/[name]-[hash].js" } } };
+
 export default defineConfig({
   server: { port: 3000, allowedHosts: (appConfig.allowedDevOrigins as string[] | undefined) ?? [] },
   resolve: {
     tsconfigPaths: true,
     // Workspace packages still import Next.js modules; these resolve to the app's support modules.
     alias: [
+      ...turbopackAliases(),
 ${alias}
     ],
   },
   environments: {
     client: { define: { ...publicEnv, "process.env": "{}" } },
-    ssr: { resolve: serverResolve },
-    rsc: { resolve: serverResolve },
+    ssr: { resolve: serverResolve, build: serverBuild },
+    rsc: { resolve: serverResolve, build: serverBuild },
   },
   // webpack only warns when a package imports a name its dependency doesn't export (peer version
   // mismatches); Rolldown fails the build. Shimmed names are undefined, as they were under Next.js.
@@ -424,7 +442,9 @@ function workflowOnce(): Plugin[] {
 function pathAliases(paths: Record<string, string[]>): string[] {
   const escape = (text: string) => text.replace(/[/.$^+?()[\]{}|\\]/g, "\\$&");
   const out: string[] = [];
-  for (const [pattern, targets] of Object.entries(paths)) {
+  // TypeScript takes the longest matching prefix; Vite takes the first alias that matches.
+  const prefix = (pattern: string) => (pattern.includes("*") ? pattern.indexOf("*") : 1e9);
+  for (const [pattern, targets] of Object.entries(paths).sort(([a], [b]) => prefix(b) - prefix(a))) {
     const target = targets[0];
     if (!target) continue;
     if (pattern.endsWith("/*") && target.endsWith("/*")) {
@@ -442,8 +462,17 @@ export const serverEntryText = (hasProxy: boolean) => `// Written by the Next.js
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 
 import appConfig from "../app.config";
-${hasProxy ? 'import proxy, { config as proxyConfig } from "./proxy";\n' : ""}import { runNextPipeline } from "./start/next/request";
-
+${hasProxy ? 'import * as proxyModule from "./proxy";\n' : ""}import { runNextPipeline${hasProxy ? ", type Proxy" : ""} } from "./start/next/request";
+${hasProxy ? `
+// proxy.ts exports its function as \`proxy\` or as the default; middleware.ts as \`middleware\`.
+const { default: defaultProxy, proxy: namedProxy, middleware, config: proxyConfig } = proxyModule as {
+  default?: Proxy;
+  proxy?: Proxy;
+  middleware?: Proxy;
+  config?: { matcher?: string | string[] };
+};
+const proxy = defaultProxy ?? namedProxy ?? middleware;
+` : ""}
 export default createServerEntry({
   fetch(request, opts) {
     return runNextPipeline(request, { config: appConfig${hasProxy ? ", proxy, matcher: proxyConfig?.matcher" : ""} }, (next) => handler.fetch(next, opts));
@@ -488,8 +517,20 @@ const NEXT_SCRIPTS: [RegExp, string][] = [
 ];
 
 /** The major of a version range, or NaN for `catalog:`, `workspace:*` and the like (kept as they are). */
+/** Packages whose exact version Start's other packages depend on: plugin-react 6.0 takes @rolldown/plugin-babel 0.2, not 0.3. */
+const FLOORED = new Set(["@vitejs/plugin-react", "@vitejs/plugin-rsc", "vite", "nitro", "react", "react-dom"]);
+
+/** True when the lowest version `range` allows is older than `version`; false when either can't be read. */
+function olderThan(range: string, version: string): boolean {
+  const parts = (text: string) => /(\d+)\.(\d+)(?:\.(\d+))?/.exec(text)?.slice(1).map((n) => Number(n ?? 0));
+  const [a, b] = [parts(range), parts(version)];
+  if (!a || !b || /^(catalog|workspace|link|file|npm):/.test(range)) return false;
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! < b[i]!;
+  return false;
+}
+
 function majorOf(range: string): number {
-  const match = /(\d+)\.\d+/.exec(range);
+  const match = /(\d+)(?:\.\d+)?/.exec(range);
   return match && !/^(catalog|workspace|link|file|npm):/.test(range) ? Number(match[1]) : NaN;
 }
 
@@ -514,8 +555,9 @@ export function migratePackageJson(json: Record<string, any>, facts: ConfigFacts
       const other = section === "dependencies" ? "devDependencies" : "dependencies";
       const existing: string | undefined = out[section][name] ?? out[other]?.[name] ?? workspace[name];
       // A version the app (or else another workspace package) already pins or takes from a catalog stays,
-      // so workspace packages share one copy, unless its major is older than the one Start needs.
-      if (existing && !(majorOf(existing) < majorOf(version))) {
+      // so workspace packages share one copy, unless its major is older than the one Start needs, or
+      // (for the packages whose peers Start's other packages pin) its minor.
+      if (existing && !(majorOf(existing) < majorOf(version)) && !(FLOORED.has(name) && olderThan(existing, version))) {
         if (!out[section][name]) {
           out[section][name] = existing;
           delete out[other]?.[name];
@@ -528,6 +570,10 @@ export function migratePackageJson(json: Record<string, any>, facts: ConfigFacts
   };
   add("dependencies", VERSIONS.dependencies);
   add("devDependencies", VERSIONS.devDependencies);
+  for (const [name, version] of Object.entries(VERSIONS.reactTypes)) {
+    const section = out.dependencies?.[name] ? "dependencies" : out.devDependencies?.[name] ? "devDependencies" : null;
+    if (section) add(section, { [name]: version });
+  }
   if (facts.reactCompiler) add("devDependencies", VERSIONS.reactCompiler);
   if (facts.lingui) add("devDependencies", VERSIONS.lingui);
   for (const section of ["dependencies", "devDependencies"]) {
