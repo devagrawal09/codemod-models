@@ -1,0 +1,23 @@
+{
+  "name": "@jssg-models/zustand",
+  "version": "0.1.0",
+  "description": "Zustand model for jssg codemods: find stores, their state and actions, selectors and writes, and migrate Zustand 4 code to 5.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": ["src", "README.md"],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "devDependencies": {
+    "codemod": "file:../../e21ref/crates/cli/npm",
+    "typescript": "^5.9.0",
+    "@types/node": "^24.0.0"
+  }
+}
