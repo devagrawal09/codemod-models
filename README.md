@@ -40,6 +40,8 @@ and `@codemod-models/react-18-to-19` is in `packages/react/18-to-19`.
 | [`@codemod-models/drizzle-1`](packages/drizzle/1) | Drizzle ORM 1.x and its prereleases: the same, with `defineRelations`, object filters and casing tables |
 | [`@codemod-models/hono-3`](packages/hono/3) | Hono 3: apps, routes, middleware, the route table across mounts, handlers and context, responses, adapters |
 | [`@codemod-models/hono-4`](packages/hono/4) | Hono 4: the same, plus RPC clients, streaming, cookie and dev helpers |
+| [`@codemod-models/zod-3`](packages/zod/3) | Zod 3: schemas, object shapes, refinements, custom error messages, ZodError handling, inferred types |
+| [`@codemod-models/zod-4`](packages/zod/4) | Zod 4 (`zod`, `zod/mini`, `zod/v4`): schemas, shapes, refinements, errors and z.config, inferred types; root imports and deprecated-API rewrites |
 
 ## Migrations
 
@@ -58,6 +60,7 @@ workflows can compose them.
 | [`@codemod-models/next-16-to-tanstack-start-1`](packages/next/16-to-tanstack-start-1) | A Next.js 16 app router app to TanStack Start 1 |
 | [`@codemod-models/drizzle-0-to-1`](packages/drizzle/0-to-1) | Drizzle ORM 0.x to 1.x |
 | [`@codemod-models/hono-3-to-4`](packages/hono/3-to-4) | Hono 3 to 4 |
+| [`@codemod-models/zod-3-to-4`](packages/zod/3-to-4) | Zod 3 to 4 |
 
 Each package's README has its helpers with before and after code, and its
 GAPS.md lists the jssg gaps it works around.

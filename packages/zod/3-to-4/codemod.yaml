@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "@codemod-models/zod-3-to-4"
+version: "0.1.0"
+description: "Migrate Zod 3 code to Zod 4: error params, error maps, ZodError members, issue codes, removed schema APIs and types, then Zod 4's deprecations, keeping Zod 3's behaviour where Zod 4 changed it."
+author: "Dev Agrawal <devagrawal09@gmail.com>"
+license: "MIT"
+
+targets:
+  languages: ["typescript", "tsx", "javascript", "jsx"]
+
+keywords: ["zod", "zod-4", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/zod-3-to-4",
+  "version": "0.1.0",
+  "description": "Zod 3 to 4 migration for jssg: error params, ZodError members, issue codes, removed and changed schema APIs and types, then Zod 4's own deprecations, keeping Zod 3's behaviour where Zod 4 changed it.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": ["codemod", "jssg", "zod", "migration"],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "validate": "codemod workflow validate -w workflow.ts"
+  },
+  "dependencies": {
+    "@codemod-models/zod-3": "^0.1.0",
+    "@codemod-models/zod-4": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}
