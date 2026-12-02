@@ -1,5 +1,5 @@
 {
-  "name": "@jssg-models/react-router-7",
+  "name": "@codemod-models/react-router-7",
   "version": "0.0.0",
   "description": "React Router 7 model for JSSG: framework, file, data and declarative routes, loaders, actions, links and params, and edits that keep them in step",
   "type": "module",

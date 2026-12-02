@@ -1,7 +1,7 @@
 // codemod run .
 import { parse } from "codemod/ast-grep";
 import { commitChanges, forEachFile, step } from "codemod/workflow";
-import { zustand as zustand4 } from "@jssg-models/zustand-4";
+import { zustand as zustand4 } from "@codemod-models/zustand-4";
 import { canMigrateSelector, findUpgradeProblems, migrateImports, migrateSelector, migrateStore } from "./src/index.ts";
 
 export default async function main() {

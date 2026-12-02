@@ -1,4 +1,4 @@
-# @jssg-models/tanstack-router-1
+# @codemod-models/tanstack-router-1
 
 A JSSG model of [TanStack Router](https://tanstack.com/router): file routes and the route tree,
 route definitions, loaders, search params, links and navigation, plus edit helpers that add,
@@ -15,8 +15,8 @@ another major throws unless you pass `{ checkVersion: false }`.
 
 ```ts
 import { commitChanges, step } from "codemod/workflow";
-import { tanstackRouter } from "@jssg-models/tanstack-router-1";
-import { generateRouteTrees } from "@jssg-models/tanstack-router-1/tree";
+import { tanstackRouter } from "@codemod-models/tanstack-router-1";
+import { generateRouteTrees } from "@codemod-models/tanstack-router-1/tree";
 
 export default async function main({ params }) {
   const projects = await step("Move the route", () => {
@@ -136,7 +136,7 @@ commitChanges(setRouteOption(def, "pendingMs", "500"));
 ### Regenerating the route tree
 
 `routeTree.gen.ts` is generated, so the model doesn't edit it. `generateRouteTrees(projects)`,
-from `@jssg-models/tanstack-router-1/tree`, is a shell task that runs TanStack's own CLI
+from `@codemod-models/tanstack-router-1/tree`, is a shell task that runs TanStack's own CLI
 (`tsr generate`) in each project, after the steps that change routes. It comes from a separate
 entry because the workflow body can't import the main one (it reads files, so it needs a step).
 

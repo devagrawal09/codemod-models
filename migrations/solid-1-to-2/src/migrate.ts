@@ -8,8 +8,8 @@ import {
   type Effect,
   type Provider,
   type State,
-} from "@jssg-models/solid-1";
-import { solid as solid2 } from "@jssg-models/solid-2";
+} from "@codemod-models/solid-1";
+import { solid as solid2 } from "@codemod-models/solid-2";
 import { MOVED_MODULES, REMOVED, RENAMED } from "./modules.ts";
 import { args, attributesOf, attributeValue, fail, importTable, isFunction, paramsOf, tagNameOf, unquote, usesOf } from "./syntax.ts";
 

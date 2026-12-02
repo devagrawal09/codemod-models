@@ -1,5 +1,5 @@
 {
-  "name": "@jssg-models/zustand-5",
+  "name": "@codemod-models/zustand-5",
   "version": "0.1.0",
   "description": "Zustand 5 model for jssg codemods: find stores, their state and actions, selectors with useShallow, store access and writes.",
   "type": "module",

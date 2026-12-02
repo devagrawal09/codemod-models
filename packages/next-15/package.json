@@ -1,5 +1,5 @@
 {
-  "name": "@jssg-models/next-15",
+  "name": "@codemod-models/next-15",
   "version": "0.1.0",
   "description": "Next.js 15 model for jssg codemods: routes, layouts, server actions, route handlers, middleware, config, and edits that move them.",
   "type": "module",

@@ -1,6 +1,6 @@
-# @jssg-models/next-15-to-16
+# @codemod-models/next-15-to-16
 
-Moves a Next.js 15 app to Next.js 16. It is a codemod package: `workflow.ts` runs the whole migration, and `src/index.ts` exports each step's helper so other workflows can compose them. Every helper reads with `@jssg-models/next-15` and writes with `@jssg-models/next-16`; the 16 model is created with `{ checkVersion: false }`, because the app's package.json still declares 15 until the last step bumps it.
+Moves a Next.js 15 app to Next.js 16. It is a codemod package: `workflow.ts` runs the whole migration, and `src/index.ts` exports each step's helper so other workflows can compose them. Every helper reads with `@codemod-models/next-15` and writes with `@codemod-models/next-16`; the 16 model is created with `{ checkVersion: false }`, because the app's package.json still declares 15 until the last step bumps it.
 
 ## Run it
 
@@ -37,7 +37,7 @@ It returns `{ apps, leftForYou }`: `leftForYou` lists, with `file:line` and why,
 ## Helpers
 
 ```ts
-import { migrateCacheApis, migrateMiddlewareToProxy, migrateRequestApis } from "@jssg-models/next-15-to-16";
+import { migrateCacheApis, migrateMiddlewareToProxy, migrateRequestApis } from "@codemod-models/next-15-to-16";
 ```
 
 | Helper | Does |
@@ -52,7 +52,7 @@ Each returns changes for `commitChanges()` and commits nothing. Run them before 
 ```ts
 import { commitChanges, forEachFile, step } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
-import { migrateRequestApis } from "@jssg-models/next-15-to-16";
+import { migrateRequestApis } from "@codemod-models/next-15-to-16";
 
 export default async () => {
   await step("Await request APIs", forEachFile({ include: "app/**/*.tsx" }, (file) => {

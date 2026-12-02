@@ -8,8 +8,8 @@ import { fileURLToPath } from "node:url";
 import { runWorkflow, type FileTree, type JsonValue, type WorkflowRun } from "codemod/testing";
 
 const MIGRATION = fileURLToPath(new URL("../src/index.ts", import.meta.url));
-const NEXT_15 = fileURLToPath(import.meta.resolve("@jssg-models/next-15"));
-const NEXT_16 = fileURLToPath(import.meta.resolve("@jssg-models/next-16"));
+const NEXT_15 = fileURLToPath(import.meta.resolve("@codemod-models/next-15"));
+const NEXT_16 = fileURLToPath(import.meta.resolve("@codemod-models/next-16"));
 
 const PRELUDE = `
 import { step, commitChanges } from "codemod/workflow";

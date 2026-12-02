@@ -1,4 +1,4 @@
-# @jssg-models/remix-2
+# @codemod-models/remix-2
 
 Remix 2 for jssg codemods: the file route tree under `app/routes`, the loaders, actions and
 components of each route module, every link that reaches it, every read of its params, and edits that
@@ -10,7 +10,7 @@ and the declared range.
 
 ```ts
 import { commitChanges, forEachFile, step } from "codemod/workflow";
-import { remix } from "@jssg-models/remix-2";
+import { remix } from "@codemod-models/remix-2";
 
 // Move /users and everything under it to /members: files, links and route ids follow.
 export default async function main() {

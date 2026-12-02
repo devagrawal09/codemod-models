@@ -1,12 +1,12 @@
-// @jssg-models/next-15-to-16: helpers that rewrite Next.js 15 code into Next.js 16 code.
+// @codemod-models/next-15-to-16: helpers that rewrite Next.js 15 code into Next.js 16 code.
 // Each reads with the Next.js 15 model and writes with the Next.js 16 one,
 // which is created with { checkVersion: false } because the app's
 // package.json still declares 15 until the migration bumps it.
 import type { Edit, SgNode } from "codemod/ast-grep";
 import { symbols } from "codemod/ast-grep";
 import { moveFile, type FileChange } from "codemod/ast-edit";
-import { next as next15 } from "@jssg-models/next-15";
-import { next as next16 } from "@jssg-models/next-16";
+import { next as next15 } from "@codemod-models/next-15";
+import { next as next16 } from "@codemod-models/next-16";
 
 export type Change = Edit | FileChange;
 

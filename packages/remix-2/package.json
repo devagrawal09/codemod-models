@@ -1,5 +1,5 @@
 {
-  "name": "@jssg-models/remix-2",
+  "name": "@codemod-models/remix-2",
   "version": "0.0.0",
   "description": "Remix 2 model for JSSG: file routes, loaders, actions, links and params, and edits that keep them in step",
   "type": "module",

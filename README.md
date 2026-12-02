@@ -1,20 +1,47 @@
 # codemod-models
 
 Framework models for [jssg](https://docs.codemod.com) codemods. Each model is a
-plain npm package that knows one framework: it finds that framework's routes,
-components, state or stores in a file, and offers edit helpers that return
-changes for `commitChanges()`. Models use only public jssg APIs and know
-nothing about each other.
+plain npm package that knows one major version of one framework: it finds that
+framework's routes, components, state or stores in a file, and offers edit
+helpers that return changes for `commitChanges()`. Models use only public jssg
+APIs, and models of different majors know nothing about each other.
+
+These packages are meant to move to their frameworks' authors or communities
+in time, so each one is self-contained and versioned on its own.
+
+## Models
 
 | Package | Covers |
 | --- | --- |
-| [`@jssg-models/solid`](packages/solid) | Solid 1.x and 2.0: state, effects, components, control flow; 1.x → 2.0 migration |
-| [`@jssg-models/solid-router`](packages/solid-router) | Solid Router 1.x and 2.x: routers, routes, links, navigation; 1.x → 2.x migration |
-| [`@jssg-models/react`](packages/react) | React 18 and 19: components, hooks, props, state, effects, context; React 19 migrations |
-| [`@jssg-models/next`](packages/next) | Next.js 15 and 16, both routers: routes, actions, handlers, request APIs, config, route moves |
-| [`@jssg-models/react-router`](packages/react-router) | React Router v7, v6 and Remix 2: routes, links, params, data sources, route edits |
-| [`@jssg-models/tanstack-router`](packages/tanstack-router) | TanStack Router: file and code routes, links, params, route renames |
-| [`@jssg-models/zustand`](packages/zustand) | Zustand 4 and 5: stores, state and actions, middlewares, selectors, writes; 4 → 5 migration |
+| [`@codemod-models/solid-1`](packages/solid-1) | Solid 1.x: state, effects, lifecycle, components, control flow, contexts, directives |
+| [`@codemod-models/solid-2`](packages/solid-2) | Solid 2.0: state, effects, lifecycle, components, control flow, contexts |
+| [`@codemod-models/solid-router-1`](packages/solid-router-1) | Solid Router 0.10 to 1.x (component API): routers, routes, links, navigation, params, queries |
+| [`@codemod-models/solid-router-2`](packages/solid-router-2) | Solid Router 2.x (`createRouter`): routers, routes, links, navigation, params, queries |
+| [`@codemod-models/react-18`](packages/react-18) | React 18: components, hooks, props, state, effects, context, prop and component edits |
+| [`@codemod-models/react-19`](packages/react-19) | React 19: the same, plus `use`, actions and `<Context value>` |
+| [`@codemod-models/next-15`](packages/next-15) | Next.js 15, both routers: routes, actions, handlers, request APIs, config, route moves |
+| [`@codemod-models/next-16`](packages/next-16) | Next.js 16, both routers: the same, with `proxy.ts` |
+| [`@codemod-models/react-router-6`](packages/react-router-6) | React Router 6: data and declarative routes, links, params, route edits |
+| [`@codemod-models/react-router-7`](packages/react-router-7) | React Router 7: framework, file, data and declarative routes, links, params, route edits |
+| [`@codemod-models/remix-2`](packages/remix-2) | Remix 2: file routes, loaders, actions, links, params, route edits |
+| [`@codemod-models/tanstack-router-1`](packages/tanstack-router-1) | TanStack Router 1 (React, Solid, Vue): file routes, route tree, loaders, search params, route moves |
+| [`@codemod-models/tanstack-start-1`](packages/tanstack-start-1) | TanStack Start 1: server functions, middleware, server routes, config and entries |
+| [`@codemod-models/zustand-4`](packages/zustand-4) | Zustand 4: stores, state and actions, middlewares, selectors with equality functions, writes |
+| [`@codemod-models/zustand-5`](packages/zustand-5) | Zustand 5: stores, state and actions, middlewares, selectors with `useShallow`, writes |
+
+## Migrations
+
+A migration between majors is its own codemod workflow. It reads with the old
+major's model and writes with the new one's, and exports its helpers so other
+workflows can compose them.
+
+| Package | Moves |
+| --- | --- |
+| [`@codemod-models/solid-1-to-2`](migrations/solid-1-to-2) | Solid 1.x to 2.0 |
+| [`@codemod-models/solid-router-1-to-2`](migrations/solid-router-1-to-2) | Solid Router 1.x to 2.x |
+| [`@codemod-models/react-18-to-19`](migrations/react-18-to-19) | React 18 to 19 |
+| [`@codemod-models/next-15-to-16`](migrations/next-15-to-16) | Next.js 15 to 16 |
+| [`@codemod-models/zustand-4-to-5`](migrations/zustand-4-to-5) | Zustand 4 to 5 |
 
 Each package's README has its helpers with before and after code, and its
 GAPS.md lists the jssg gaps it works around.
@@ -22,15 +49,22 @@ GAPS.md lists the jssg gaps it works around.
 ```ts
 import { commitChanges, forEachFile, step } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
-import { solid } from "@jssg-models/solid";
+import { solid } from "@codemod-models/solid-2";
 
 export default async function workflow() {
   await step(forEachFile({ language: "tsx", include: ["src/**/*.tsx"] }, (file) => {
     const root = parse(file).root();
-    const m = solid(); // the major is read from package.json, per file
-    commitChanges([...m.migrateImports(root), ...m.findEffects(root).flatMap(m.migrateEffect)]);
+    const m = solid(); // throws if this file's package.json isn't on Solid 2
+    for (const effect of m.findEffects(root)) console.log(effect.api, effect.applyNode?.text());
   }));
 }
+```
+
+A migration imports both majors under their own names:
+
+```ts
+import { solid as solid1 } from "@codemod-models/solid-1";
+import { solid as solid2 } from "@codemod-models/solid-2";
 ```
 
 ## Developing
@@ -49,4 +83,4 @@ CODEMOD_BINARY=../codemod/target/release/codemod npm test
 ```
 
 `npm test` runs every package's specs through that CLI; add
-`--workspace packages/solid` to run one.
+`--workspace packages/solid-2` to run one.

@@ -1,4 +1,4 @@
-# @jssg-models/react-router-6
+# @codemod-models/react-router-6
 
 React Router 6 for jssg codemods: the route tree of data routers and declarative `<Routes>`, the
 loaders, actions and components behind each route, every link that reaches it, every read of its
@@ -10,7 +10,7 @@ otherwise, naming the file and the declared range.
 
 ```ts
 import { commitChanges, forEachFile, step } from "codemod/workflow";
-import { reactRouter } from "@jssg-models/react-router-6";
+import { reactRouter } from "@codemod-models/react-router-6";
 
 // Rename `/users/:id` to `/people/:id` and every absolute link into it.
 export default async function main() {

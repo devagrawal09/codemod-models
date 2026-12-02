@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@jssg-models/tanstack-start-1": "file:../.."
+    "@codemod-models/tanstack-start-1": "file:../.."
   },
   "devDependencies": {
     "codemod": ">=2.1.0-0"

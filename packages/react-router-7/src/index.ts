@@ -1,4 +1,4 @@
-// @jssg-models/react-router-7: React Router 7 for jssg codemods.
+// @codemod-models/react-router-7: React Router 7 for jssg codemods.
 
 import type { EntryPointRule, Lookup, SgNode } from "codemod/ast-grep";
 import type { CommitChange } from "codemod/workflow";

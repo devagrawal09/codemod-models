@@ -1,4 +1,4 @@
-# @jssg-models/react-router-7
+# @codemod-models/react-router-7
 
 React Router 7 for jssg codemods: the route tree wherever an app declares it, the loaders, actions and
 components behind each route, every link that reaches it, every read of its params, and edits that
@@ -12,7 +12,7 @@ declared range. Imports from `react-router-dom` 7 read as React Router APIs, lik
 
 ```ts
 import { commitChanges, forEachFile, step } from "codemod/workflow";
-import { reactRouter } from "@jssg-models/react-router-7";
+import { reactRouter } from "@codemod-models/react-router-7";
 
 // Rename every `:id` param to say what it identifies: /users/:id gets :userId.
 export default async function main() {

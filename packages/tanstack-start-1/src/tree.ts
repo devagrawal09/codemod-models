@@ -1,11 +1,11 @@
 import type { ShellTask } from "codemod/workflow";
-import { generateRouteTrees as generateRouterTrees, type GenerateRouteTreesOptions } from "@jssg-models/tanstack-router-1/tree";
+import { generateRouteTrees as generateRouterTrees, type GenerateRouteTreesOptions } from "@codemod-models/tanstack-router-1/tree";
 import type { StartProject } from "./project.ts";
 
 // Imported by the workflow body: only codemod/workflow, the Router's tree entry and types here.
 
 /**
- * From `@jssg-models/tanstack-start-1/tree`. A task that regenerates each Start
+ * From `@codemod-models/tanstack-start-1/tree`. A task that regenerates each Start
  * app's `routeTree.gen.ts` with TanStack's CLI after the steps that change
  * routes, with the options, target and footer Start's own plugin would use
  * (the footer is kept from the current tree). Needs `child_process`; a dry

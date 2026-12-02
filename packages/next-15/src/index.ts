@@ -1,4 +1,4 @@
-// @jssg-models/next-15: what a Next.js 15 app is made of, for jssg codemods.
+// @codemod-models/next-15: what a Next.js 15 app is made of, for jssg codemods.
 import type { SgNode } from "codemod/ast-grep";
 import * as config from "./config.ts";
 import * as edits from "./edits.ts";
@@ -40,7 +40,7 @@ const OPTION_KEYS = new Set(["checkVersion"]);
  * the declared range; `next({ checkVersion: false })` skips that check.
  *
  * ```ts
- * import { next } from "@jssg-models/next-15";
+ * import { next } from "@codemod-models/next-15";
  *
  * const { routeOf, awaitRequestApis } = next();
  * const route = routeOf(root);

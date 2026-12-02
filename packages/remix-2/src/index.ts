@@ -1,4 +1,4 @@
-// @jssg-models/remix-2: Remix 2 for jssg codemods.
+// @codemod-models/remix-2: Remix 2 for jssg codemods.
 
 import type { EntryPointRule, Lookup, SgNode } from "codemod/ast-grep";
 import type { CommitChange } from "codemod/workflow";

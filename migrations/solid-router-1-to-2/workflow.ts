@@ -1,7 +1,7 @@
 // codemod run .
 import { parse } from "codemod/ast-grep";
 import { commitChanges, forEachFile, step } from "codemod/workflow";
-import { solidRouter as router1 } from "@jssg-models/solid-router-1";
+import { solidRouter as router1 } from "@codemod-models/solid-router-1";
 import { migrateFile } from "./src/index.ts";
 
 export default async function main() {

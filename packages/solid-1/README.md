@@ -1,4 +1,4 @@
-# @jssg-models/solid-1
+# @codemod-models/solid-1
 
 A Solid 1 model for jssg codemods: find Solid's state, effects, components,
 control flow, contexts, directives and `classList` in a file, and refactor
@@ -7,7 +7,7 @@ Solid 1 code. It knows Solid 1 and nothing else, and uses only public jssg APIs.
 ```ts
 import { commitChanges, forEachFile, step } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
-import { solid } from "@jssg-models/solid-1";
+import { solid } from "@codemod-models/solid-1";
 
 export default async function workflow() {
   await step(forEachFile("src/**/*.tsx", (file) => {

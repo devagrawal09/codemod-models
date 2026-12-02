@@ -1,12 +1,12 @@
-# @jssg-models/solid-1-to-2
+# @codemod-models/solid-1-to-2
 
 Migrates SolidJS 1 code to Solid 2. It is a codemod package: `workflow.ts`
 runs the whole migration, and `src/` exports the helpers it is built from, so
-other workflows can compose them. Helpers read with `@jssg-models/solid-1` and
-write with `@jssg-models/solid-2`; the two models don't know about each other.
+other workflows can compose them. Helpers read with `@codemod-models/solid-1` and
+write with `@codemod-models/solid-2`; the two models don't know about each other.
 
 ```bash
-codemod run @jssg-models/solid-1-to-2   # or, from a checkout: codemod run migrations/solid-1-to-2
+codemod run @codemod-models/solid-1-to-2   # or, from a checkout: codemod run migrations/solid-1-to-2
 ```
 
 ## The workflow
@@ -36,11 +36,11 @@ bump `solid-js` and add `@solidjs/web` yourself.
 
 Each returns changes for `commitChanges()` and never commits. Each throws,
 naming `file:line:col`, when it can't rewrite safely. The records they take
-come from `@jssg-models/solid-1`:
+come from `@codemod-models/solid-1`:
 
 ```ts
-import { solid as solid1 } from "@jssg-models/solid-1";
-import { migrateIndex } from "@jssg-models/solid-1-to-2";
+import { solid as solid1 } from "@codemod-models/solid-1";
+import { migrateIndex } from "@codemod-models/solid-1-to-2";
 
 const changes = solid1().findControlFlow(root).filter((f) => f.api === "Index").flatMap(migrateIndex);
 ```

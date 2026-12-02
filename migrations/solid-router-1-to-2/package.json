@@ -1,5 +1,5 @@
 {
-  "name": "@jssg-models/solid-router-1-to-2",
+  "name": "@codemod-models/solid-router-1-to-2",
   "version": "0.1.0",
   "description": "Migrate Solid Router 1.x (component API) code to 2.x (createRouter), as a codemod workflow and as composable helpers.",
   "type": "module",
@@ -18,8 +18,8 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@jssg-models/solid-router-1": "*",
-    "@jssg-models/solid-router-2": "*"
+    "@codemod-models/solid-router-1": "*",
+    "@codemod-models/solid-router-2": "*"
   },
   "peerDependencies": {
     "codemod": ">=2.1.0-0"

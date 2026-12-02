@@ -1,4 +1,4 @@
-# @jssg-models/next-15
+# @codemod-models/next-15
 
 What a Next.js 15 app is made of, for jssg codemods. It covers the routes of both routers, layouts, server actions, route handlers, data fetching, metadata, request APIs, links, middleware.ts and next.config. Edit helpers move routes, move pages router pages to the app router, await request APIs, and edit imports, route config and next.config.
 
@@ -12,7 +12,7 @@ This one moves the blog to `/posts`. It moves `app/blog/[slug]/*`, fixes imports
 
 ```ts
 import { commitChanges, step } from "codemod/workflow";
-import { next } from "@jssg-models/next-15";
+import { next } from "@codemod-models/next-15";
 
 export default async () => {
   await step("Move the blog to /posts", () => {
@@ -38,7 +38,7 @@ export default async () => {
 pnpm add -D codemod   # the peer: codemod >= 2.1 (engine/2.1)
 ```
 
-Import it as `@jssg-models/next-15`. `src/index.ts` is the entry; the package ships TypeScript.
+Import it as `@codemod-models/next-15`. `src/index.ts` is the entry; the package ships TypeScript.
 
 ## Reading
 

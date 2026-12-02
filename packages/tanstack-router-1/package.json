@@ -1,5 +1,5 @@
 {
-  "name": "@jssg-models/tanstack-router-1",
+  "name": "@codemod-models/tanstack-router-1",
   "version": "0.1.0",
   "description": "A JSSG model of TanStack Router: file routes, the route tree, loaders, search params and navigation, plus edits that add, move and remove routes.",
   "license": "MIT",

@@ -1,4 +1,4 @@
-# @jssg-models/solid-2
+# @codemod-models/solid-2
 
 A Solid 2 model for jssg codemods: find Solid's state, effects, components,
 control flow and contexts in a file, and refactor Solid 2 code. It knows
@@ -7,7 +7,7 @@ Solid 2 and nothing else, and uses only public jssg APIs.
 ```ts
 import { commitChanges, forEachFile, step } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
-import { solid } from "@jssg-models/solid-2";
+import { solid } from "@codemod-models/solid-2";
 
 export default async function workflow() {
   await step(forEachFile("src/**/*.tsx", (file) => {

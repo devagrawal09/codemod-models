@@ -1,5 +1,5 @@
 {
-  "name": "@jssg-models/next-15-to-16",
+  "name": "@codemod-models/next-15-to-16",
   "version": "0.1.0",
   "description": "Moves a Next.js 15 app to Next.js 16: middleware.ts to proxy.ts, request APIs awaited, cache APIs renamed, next bumped.",
   "type": "module",
@@ -21,8 +21,8 @@
     "migration"
   ],
   "dependencies": {
-    "@jssg-models/next-15": "*",
-    "@jssg-models/next-16": "*"
+    "@codemod-models/next-15": "*",
+    "@codemod-models/next-16": "*"
   },
   "peerDependencies": {
     "codemod": ">=2.1.0-0"

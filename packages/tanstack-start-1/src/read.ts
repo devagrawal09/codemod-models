@@ -1,5 +1,5 @@
 import type { SgNode } from "codemod/ast-grep";
-import { findRouteDefinitions, routeOptionOf } from "@jssg-models/tanstack-router-1";
+import { findRouteDefinitions, routeOptionOf } from "@codemod-models/tanstack-router-1";
 import { chainOf, declaratorOf, firstArgument, outermostOfChain, propertiesOf, propertyOf, propertyValue, startApiOf, stringValue, type ChainLink } from "./bindings.ts";
 import type { StartApis } from "./project.ts";
 

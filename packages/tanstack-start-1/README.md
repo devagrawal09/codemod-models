@@ -1,9 +1,9 @@
-# @jssg-models/tanstack-start-1
+# @codemod-models/tanstack-start-1
 
 A JSSG model of [TanStack Start](https://tanstack.com/start): server functions, middleware,
 server routes, functions that run on one side only, and Start's config and entries, plus edits
 that move code across Start's API changes. It builds on
-[`@jssg-models/tanstack-router-1`](../tanstack-router-1) for routes, links and the route tree, and
+[`@codemod-models/tanstack-router-1`](../tanstack-router-1) for routes, links and the route tree, and
 uses only public jssg APIs (`codemod/ast-grep`, `codemod/ast-edit`, `codemod/files`,
 `codemod/deps`, `codemod/workflow`).
 
@@ -29,8 +29,8 @@ bumped to 1.132 or later, and moves its code to the APIs that version takes:
 ```ts
 import { commitChanges, forEachFile, step } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
-import { tanstackStart } from "@jssg-models/tanstack-start-1";
-import { generateRouteTrees } from "@jssg-models/tanstack-start-1/tree";
+import { tanstackStart } from "@codemod-models/tanstack-start-1";
+import { generateRouteTrees } from "@codemod-models/tanstack-start-1/tree";
 
 export default async function main() {
   await step("Move server APIs", forEachFile({ containing: "@tanstack/" }, (file) => {
@@ -111,7 +111,7 @@ config file.
 | `addServerRoute(path, handlers, opts?)` | A new route file that answers HTTP methods, in the app's era's shape. |
 | `addServerFn(root, name, opts)` | A new server function at the end of a file, with the version's validator method. |
 
-`@jssg-models/tanstack-start-1/tree` exports `generateRouteTrees(projects)`, a shell task for the
+`@codemod-models/tanstack-start-1/tree` exports `generateRouteTrees(projects)`, a shell task for the
 workflow body. It runs `tsr generate` with Start's directories, `target` and footer: the footer
 of the current tree when there is one, so the regenerated tree keeps it, or the one current Start
 writes.

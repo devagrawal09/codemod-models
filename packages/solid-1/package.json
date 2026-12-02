@@ -1,5 +1,5 @@
 {
-  "name": "@jssg-models/solid-1",
+  "name": "@codemod-models/solid-1",
   "version": "0.1.0",
   "description": "Solid 1 model for jssg codemods: find signals, components, effects and control flow in Solid 1 code.",
   "type": "module",

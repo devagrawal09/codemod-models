@@ -1,4 +1,4 @@
-# @jssg-models/zustand-4
+# @codemod-models/zustand-4
 
 A Zustand 4 model for jssg codemods: find stores, their state and actions,
 middlewares, selectors with their equality functions, store access and writes.
@@ -7,7 +7,7 @@ It knows Zustand 4 and nothing else, and uses only public jssg APIs.
 ```ts
 import { forEachFile, step } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
-import { zustand } from "@jssg-models/zustand-4";
+import { zustand } from "@codemod-models/zustand-4";
 
 export default async function workflow() {
   await step(forEachFile({ language: "tsx", include: ["src/**/*.{ts,tsx}"] }, (file) => {

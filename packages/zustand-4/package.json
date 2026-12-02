@@ -1,5 +1,5 @@
 {
-  "name": "@jssg-models/zustand-4",
+  "name": "@codemod-models/zustand-4",
   "version": "0.1.0",
   "description": "Zustand 4 model for jssg codemods: find stores, their state and actions, selectors with their equality functions, store access and writes.",
   "type": "module",

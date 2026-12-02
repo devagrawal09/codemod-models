@@ -3,7 +3,7 @@
 // declaration, params reads, useParams() types and href() calls all follow.
 
 import { commitChanges, forEachFile, step } from "codemod/workflow";
-import { reactRouter } from "../../src/index.ts"; // "@jssg-models/react-router-7" in a codemod of your own
+import { reactRouter } from "../../src/index.ts"; // "@codemod-models/react-router-7" in a codemod of your own
 
 export default async function main() {
   await step(

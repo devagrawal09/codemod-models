@@ -1,5 +1,5 @@
 import type { SgNode } from "codemod/ast-grep";
-import { solidRouter as router1, type Link, type Navigation, type Router } from "@jssg-models/solid-router-1";
+import { solidRouter as router1, type Link, type Navigation, type Router } from "@codemod-models/solid-router-1";
 import * as migrate from "./migrate.ts";
 
 export type { Change } from "./migrate.ts";

@@ -1,7 +1,7 @@
 import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 import { parse, type SgNode } from "codemod/ast-grep";
-import type { Project as RouterProject, RouterConfig } from "@jssg-models/tanstack-router-1";
+import type { Project as RouterProject, RouterConfig } from "@codemod-models/tanstack-router-1";
 import { stringValue } from "./bindings.ts";
 
 /** The Start packages, one per UI library. `@tanstack/start` is the React package of the vinxi era (to 1.120). */

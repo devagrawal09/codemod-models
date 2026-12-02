@@ -2,7 +2,7 @@
 // (with `--param fix=true`) every request API awaited where it can be.
 import { commitChanges, forEachFile, step } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
-import { next } from "@jssg-models/next-15";
+import { next } from "@codemod-models/next-15";
 
 export default async function main({ params }: { params: { fix?: boolean } }) {
   const found = await step(

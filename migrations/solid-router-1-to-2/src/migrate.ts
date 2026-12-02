@@ -1,6 +1,6 @@
 import type { Edit, SgNode, SgRoot } from "codemod/ast-grep";
 import { code, freshName, insertBefore, remove, replace, type Value } from "codemod/ast-edit";
-import { solidRouter as router1, type Link, type Navigation, type Router } from "@jssg-models/solid-router-1";
+import { solidRouter as router1, type Link, type Navigation, type Router } from "@codemod-models/solid-router-1";
 import { MOVED_TO_WEB, RENAMED, ROUTER, UNMIGRATABLE } from "./modules.ts";
 import { args, attributesOf, attributeValue, definitionOf, tagNameOf, unquote, usesOf, where } from "./syntax.ts";
 

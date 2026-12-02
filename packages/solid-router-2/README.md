@@ -1,4 +1,4 @@
-# @jssg-models/solid-router-2
+# @codemod-models/solid-router-2
 
 A Solid Router model for jssg codemods, for `@solidjs/router` 2.x: find
 `createRouter` routers, route config objects, links, navigation, param reads
@@ -8,7 +8,7 @@ APIs.
 ```ts
 import { forEachFile, step } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
-import { solidRouter } from "@jssg-models/solid-router-2";
+import { solidRouter } from "@codemod-models/solid-router-2";
 
 export default async function workflow() {
   const paths = await step(forEachFile({ language: "tsx", include: ["src/**/*.tsx"] }, (file) => {

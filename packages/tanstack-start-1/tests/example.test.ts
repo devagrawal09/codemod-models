@@ -20,8 +20,8 @@ const link = (name: string, to: string) => {
   mkdirSync(dirname(`${MODULES}/${name}`), { recursive: true });
   symlinkSync(to, `${MODULES}/${name}`, "dir");
 };
-link("@jssg-models/tanstack-start-1", fileURLToPath(new URL("..", import.meta.url)));
-link("@jssg-models/tanstack-router-1", installed("@jssg-models/tanstack-router-1"));
+link("@codemod-models/tanstack-start-1", fileURLToPath(new URL("..", import.meta.url)));
+link("@codemod-models/tanstack-router-1", installed("@codemod-models/tanstack-router-1"));
 link("codemod", installed("codemod"));
 
 test("the upgrade example moves a 1.131 server route and validator to the v1 APIs", async () => {

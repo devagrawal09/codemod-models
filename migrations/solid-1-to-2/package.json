@@ -1,5 +1,5 @@
 {
-  "name": "@jssg-models/solid-1-to-2",
+  "name": "@codemod-models/solid-1-to-2",
   "version": "0.1.0",
   "description": "Solid 1 to 2 migration: a codemod workflow, and the migrate helpers it is built from for other workflows to compose.",
   "type": "module",
@@ -18,8 +18,8 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@jssg-models/solid-1": "*",
-    "@jssg-models/solid-2": "*"
+    "@codemod-models/solid-1": "*",
+    "@codemod-models/solid-2": "*"
   },
   "peerDependencies": {
     "codemod": ">=2.1.0-0"

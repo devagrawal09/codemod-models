@@ -1,5 +1,5 @@
 {
-  "name": "@jssg-models/solid-router-1",
+  "name": "@codemod-models/solid-router-1",
   "version": "0.1.0",
   "description": "Solid Router 0.10 to 1.x (component API) model for jssg codemods: find routers, routes, links, navigation, param reads and queries.",
   "type": "module",

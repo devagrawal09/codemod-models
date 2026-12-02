@@ -1,4 +1,4 @@
-# @jssg-models/react-18
+# @codemod-models/react-18
 
 A React 18 model for jssg codemods. It finds components, hooks, props, state, effects and context in React 18 code, and edits them safely.
 
@@ -7,7 +7,7 @@ Everything here is built on jssg's public APIs (`codemod/ast-grep`, `codemod/ast
 ```ts
 import { parse } from "codemod/ast-grep";
 import { commitChanges, forEachFile, step } from "codemod/workflow";
-import { react } from "@jssg-models/react-18";
+import { react } from "@codemod-models/react-18";
 
 export default async () => {
   await step("Rename Button's color prop", forEachFile("src/**/*.tsx", (file) => {

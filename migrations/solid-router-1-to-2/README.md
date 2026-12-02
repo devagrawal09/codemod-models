@@ -1,10 +1,10 @@
-# @jssg-models/solid-router-1-to-2
+# @codemod-models/solid-router-1-to-2
 
 Migrates Solid Router 1.x code (the component API of `@solidjs/router` 0.10
 to 1.x) to 2.x: `<Router>` and `<Route>`s become a module-level
 `createRouter({ routes })`, `<A>` becomes `<a>`, a returned `<Navigate>`
 becomes a `useNavigate()` call, `createAsync` becomes `createMemo`, and
-imports follow. It reads with `@jssg-models/solid-router-1`, and writes 2.x
+imports follow. It reads with `@codemod-models/solid-router-1`, and writes 2.x
 code with `codemod/ast-edit`.
 
 ## Run it
@@ -25,8 +25,8 @@ package.json.
 ```ts
 import { parse } from "codemod/ast-grep";
 import { commitChanges, forEachFile, step } from "codemod/workflow";
-import { solidRouter as router1 } from "@jssg-models/solid-router-1";
-import { canMigrateLink, migrateImports, migrateLink } from "@jssg-models/solid-router-1-to-2";
+import { solidRouter as router1 } from "@codemod-models/solid-router-1";
+import { canMigrateLink, migrateImports, migrateLink } from "@codemod-models/solid-router-1-to-2";
 
 export default async function workflow() {
   await step(forEachFile({ language: "tsx", include: ["src/**/*.tsx"] }, (file) => {

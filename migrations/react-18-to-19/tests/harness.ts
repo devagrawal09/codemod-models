@@ -28,8 +28,8 @@ export async function run(body: string, files: Record<string, string>): Promise<
   const source = `
 import { parse } from "codemod/ast-grep";
 import { commitChanges } from "codemod/workflow";
-import { react as react18 } from "@jssg-models/react-18";
-import { react as react19 } from "@jssg-models/react-19";
+import { react as react18 } from "@codemod-models/react-18";
+import { react as react19 } from "@codemod-models/react-19";
 import { ${MIGRATE.join(", ")} } from ${JSON.stringify(migration)};
 
 export default (file) => {

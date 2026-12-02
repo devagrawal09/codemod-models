@@ -1,7 +1,7 @@
 import type { Edit, SgNode, SgRoot } from "codemod/ast-grep";
 import { code, freshName, insertBefore, remove, replace } from "codemod/ast-edit";
-import { DEFAULT_EXPORTS, zustand as zustand4, type Selector, type Store } from "@jssg-models/zustand-4";
-import { MODULE_OF } from "@jssg-models/zustand-5";
+import { DEFAULT_EXPORTS, zustand as zustand4, type Selector, type Store } from "@codemod-models/zustand-4";
+import { MODULE_OF } from "@codemod-models/zustand-5";
 import { args, isZustandModule, unquote, usesOf, where } from "./util.ts";
 
 export type Change = Edit;

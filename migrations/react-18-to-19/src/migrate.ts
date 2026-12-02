@@ -1,8 +1,8 @@
 import type { Edit, SgNode } from "codemod/ast-grep";
 import { code, ensureImport, insertAfter, insertBefore, remove, replace } from "codemod/ast-edit";
 import type { CommitChange } from "codemod/workflow";
-import { react as react18, type Component, type ContextUse } from "@jssg-models/react-18";
-import { react as react19 } from "@jssg-models/react-19";
+import { react as react18, type Component, type ContextUse } from "@codemod-models/react-18";
+import { react as react19 } from "@codemod-models/react-19";
 
 import { args, at, isFree, localUses, namedChildren, staticAssignments, unquote } from "./syntax.ts";
 

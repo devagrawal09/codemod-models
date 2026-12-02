@@ -1,8 +1,8 @@
-# @jssg-models/zustand-4-to-5
+# @codemod-models/zustand-4-to-5
 
 Migrates Zustand 4 code to Zustand 5. It reads the code with
-`@jssg-models/zustand-4` and writes Zustand 5 APIs, taking where each lives
-from `@jssg-models/zustand-5`.
+`@codemod-models/zustand-4` and writes Zustand 5 APIs, taking where each lives
+from `@codemod-models/zustand-5`.
 
 ```sh
 codemod run .   # in this directory, against a project on Zustand 4
@@ -15,13 +15,13 @@ what Zustand 5 breaks that no helper rewrites (file and line for each).
 
 `src/index.ts` exports the helpers so other workflows can compose them. Each
 returns changes for `commitChanges()` and never commits; read the records
-they take with `zustand()` from `@jssg-models/zustand-4`. They throw, naming
+they take with `zustand()` from `@codemod-models/zustand-4`. They throw, naming
 the file and line, when a rewrite can't be done safely; `canMigrateSelector`
 says so first.
 
 ```ts
-import { zustand as zustand4 } from "@jssg-models/zustand-4";
-import { canMigrateSelector, migrateImports, migrateSelector, migrateStore } from "@jssg-models/zustand-4-to-5";
+import { zustand as zustand4 } from "@codemod-models/zustand-4";
+import { canMigrateSelector, migrateImports, migrateSelector, migrateStore } from "@codemod-models/zustand-4-to-5";
 
 const { findStores, findSelectors } = zustand4();
 commitChanges([

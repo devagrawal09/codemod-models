@@ -1,5 +1,5 @@
 {
-  "name": "@jssg-models/react-18-to-19",
+  "name": "@codemod-models/react-18-to-19",
   "version": "0.1.0",
   "description": "React 18 to 19 migration for jssg: a codemod workflow, and the migrate helpers it is built from for other workflows to compose.",
   "license": "MIT",
@@ -18,8 +18,8 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@jssg-models/react-18": "*",
-    "@jssg-models/react-19": "*"
+    "@codemod-models/react-18": "*",
+    "@codemod-models/react-19": "*"
   },
   "peerDependencies": {
     "codemod": ">=2.1.0-0"

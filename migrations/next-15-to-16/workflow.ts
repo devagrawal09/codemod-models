@@ -4,7 +4,7 @@
 import { commitChanges, forEachFile, step } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
 import { dependencies } from "codemod/deps";
-import { next as next15 } from "@jssg-models/next-15";
+import { next as next15 } from "@codemod-models/next-15";
 import { migrateCacheApis, migrateMiddlewareToProxy, migrateRequestApis } from "./src/index.ts";
 
 const EXTENSIONS = ["ts", "tsx", "js", "jsx", "mts", "mjs"];

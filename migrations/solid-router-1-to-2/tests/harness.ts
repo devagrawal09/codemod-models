@@ -14,7 +14,7 @@ function callbackFile(body: string): URL {
     file,
     `import { parse } from "codemod/ast-grep";
 import { commitChanges } from "codemod/workflow";
-import { solidRouter as router1 } from "@jssg-models/solid-router-1";
+import { solidRouter as router1 } from "@codemod-models/solid-router-1";
 import * as migration from "../../src/index.ts";
 export default function (file) {
   const root = parse(file).root();

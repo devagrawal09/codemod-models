@@ -1,5 +1,5 @@
 schema_version: "1.0"
 name: next-15-inventory
 version: 0.1.0
-description: What a Next.js 15 app is made of, from @jssg-models/next-15.
+description: What a Next.js 15 app is made of, from @codemod-models/next-15.
 workflow: workflow.ts

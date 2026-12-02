@@ -4,7 +4,7 @@
 // steps' outputs list each one by file:line:col with the reason.
 import { parse } from "codemod/ast-grep";
 import { commitChanges, forEachFile, step } from "codemod/workflow";
-import { declarationOf, solid as solid1 } from "@jssg-models/solid-1";
+import { declarationOf, solid as solid1 } from "@codemod-models/solid-1";
 import { applyEach } from "./src/apply.ts";
 import {
   findDroppedImports,
