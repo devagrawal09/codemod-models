@@ -29,7 +29,7 @@ export interface FontOptions {
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 const list = (value: string | string[] | undefined) => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
 const GENERIC = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-\w+|emoji|math|fangsong|inherit)$/;
-const quote = (family: string) => (GENERIC.test(family) || /^[A-Za-z][\w-]*$/.test(family) ? family : `'${family}'`);
+const quote = (family: string) => (GENERIC.test(family) || /^[A-Za-z][\w-]*$/.test(family) ? family : `"${family}"`);
 
 /** The family a next/font/local call declares: its first file's name (Next.js derives one too). */
 export function localFamily(options: Pick<FontOptions, "src" | "family">): string {

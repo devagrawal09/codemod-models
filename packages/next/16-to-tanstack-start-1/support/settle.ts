@@ -3,7 +3,7 @@ import { Children, createElement, Fragment, isValidElement, type ReactElement, t
 
 /**
  * What a page or layout called as a function hands back, with an async component at its top run now.
- * @vitejs/plugin-rsc wraps a server component whose module imports CSS in one that renders the CSS
+ * Vite's RSC plugin (@vitejs/plugin-rsc) wraps a server component whose module imports CSS in one that renders the CSS
  * links and then the component, so calling the page runs only the wrapper; the page itself would run
  * while the route renders, where the notFound() and redirect() it throws no longer reach the loader.
  */

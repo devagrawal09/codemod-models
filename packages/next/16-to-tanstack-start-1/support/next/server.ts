@@ -20,7 +20,9 @@ export interface ResponseCookie extends RequestCookie {
 
 type CookieInput = [name: string, value: string, options?: Partial<ResponseCookie>] | [cookie: ResponseCookie];
 
-const cookieOf = (args: CookieInput): ResponseCookie => (typeof args[0] === "string" ? { ...args[2], name: args[0], value: args[1]! } : args[0]);
+const capitalized = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+
+const cookieOf = (args: CookieInput): ResponseCookie => (typeof args[0] === "string" ? { ...args[2], name: args[0], value: args[1] ?? "" } : args[0]);
 
 function parseCookieHeader(header: string): Map<string, string> {
   const map = new Map<string, string>();
@@ -45,9 +47,9 @@ export function serializeCookie(cookie: ResponseCookie): string {
   if (cookie.domain) parts.push(`Domain=${cookie.domain}`);
   if (cookie.secure) parts.push("Secure");
   if (cookie.httpOnly) parts.push("HttpOnly");
-  if (cookie.sameSite) parts.push(`SameSite=${cookie.sameSite === true ? "Strict" : cookie.sameSite[0]!.toUpperCase() + cookie.sameSite.slice(1)}`);
+  if (cookie.sameSite) parts.push(`SameSite=${cookie.sameSite === true ? "Strict" : capitalized(cookie.sameSite)}`);
   if (cookie.partitioned) parts.push("Partitioned");
-  if (cookie.priority) parts.push(`Priority=${cookie.priority[0]!.toUpperCase() + cookie.priority.slice(1)}`);
+  if (cookie.priority) parts.push(`Priority=${capitalized(cookie.priority)}`);
   return parts.join("; ");
 }
 
@@ -75,7 +77,7 @@ export class RequestCookies {
     return this.#map.has(name);
   }
   set(...args: [name: string, value: string] | [cookie: RequestCookie]): this {
-    const cookie = typeof args[0] === "string" ? { name: args[0], value: args[1]! } : args[0];
+    const cookie = typeof args[0] === "string" ? { name: args[0], value: args[1] ?? "" } : args[0];
     this.#map.set(cookie.name, cookie.value);
     this.#write();
     return this;
@@ -83,7 +85,7 @@ export class RequestCookies {
   delete(names: string | string[]): boolean | boolean[] {
     const results = [names].flat().map((name) => this.#map.delete(name));
     this.#write();
-    return Array.isArray(names) ? results : results[0]!;
+    return Array.isArray(names) ? results : (results[0] ?? false);
   }
   clear(): this {
     this.#map.clear();

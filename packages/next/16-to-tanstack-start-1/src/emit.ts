@@ -46,11 +46,11 @@ interface Use {
 
 const using = (imports: Imports, ctx: EmitContext, route: PlannedRoute): Use => ({
   syncable() {
-    imports.add(ctx.support(route.routeFile, "next/syncable"), "syncable");
+    imports.addWhenUsed(ctx.support(route.routeFile, "next/syncable"), "syncable");
     return "syncable";
   },
   settle() {
-    imports.add(ctx.support(route.routeFile, "settle"), "settle");
+    imports.addWhenUsed(ctx.support(route.routeFile, "settle"), "settle");
     return "settle";
   },
 });
@@ -58,10 +58,15 @@ const using = (imports: Imports, ctx: EmitContext, route: PlannedRoute): Use => 
 class Imports {
   private named = new Map<string, Set<string>>();
   private defaults: string[] = [];
+  // Helpers a draft of the text asked for, imported only if the final text still calls them.
+  private optional = new Map<string, string>();
   add(from: string, ...names: string[]) {
     const set = this.named.get(from) ?? new Set<string>();
     for (const n of names) set.add(n);
     this.named.set(from, set);
+  }
+  addWhenUsed(from: string, name: string) {
+    this.optional.set(name, from);
   }
   addDefault(name: string, from: string) {
     this.defaults.push(`import ${name} from ${JSON.stringify(from)};`);
@@ -69,7 +74,9 @@ class Imports {
   addNamespace(name: string, from: string) {
     this.defaults.push(`import * as ${name} from ${JSON.stringify(from)};`);
   }
-  text(): string {
+  /** The import lines for a file whose remaining text is `body`. */
+  text(body = ""): string {
+    for (const [name, from] of this.optional) if (new RegExp(`\\b${name}\\(`).test(body)) this.add(from, name);
     const named = [...this.named].map(([from, names]) => `import { ${[...names].sort().join(", ")} } from ${JSON.stringify(from)};`);
     return [...named, ...this.defaults].join("\n");
   }
@@ -186,7 +193,7 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
     const page = ${called ? "await " : ""}${call};
     return { page: await renderServerComponent(page ?? null)${head.returned.map((r) => `, ${r}`).join("")} };
   `;
-  return `${imports.text()}
+  const body = `
 ${propsAlias(source, handlerBody)}
 const loadPage = createServerFn({ method: "GET" })
   .validator((data: { params: Record<string, string>; search: Record<string, unknown> }) => data)
@@ -201,6 +208,7 @@ function RouteComponent() {
   return Route.useLoaderData().page;
 }
 `;
+  return imports.text(body) + body;
 }
 
 function emitClientPage(route: PlannedRoute, ctx: EmitContext): string {
@@ -229,12 +237,13 @@ function RouteComponent() {
 }
 `;
   }
-  return `${imports.text()}
+  const text = `
 
 export const Route = createFileRoute(${JSON.stringify(route.id)})({
 ${options.map((o) => `  ${o}\n`).join("")}  component: ${component},
 });
 ${body}`;
+  return imports.text(text) + text;
 }
 
 function emitClientLayout(route: PlannedRoute, ctx: EmitContext): string {
@@ -289,8 +298,7 @@ const guardLayout = createServerFn({ method: "GET" })
   const loadBody = `({
     layout: await createCompositeComponent((props: { children?: ReactNode }) => Layout(${renderProps.text})),${head.returned.map((r) => `\n    ${r},`).join("")}
   })`;
-  return `import type { ReactNode } from "react";
-${imports.text()}
+  const body = `
 ${propsAlias(source, guard + loadBody)}${guard}
 const loadLayout = createServerFn({ method: "GET" })
   ${input}
@@ -311,6 +319,8 @@ function RouteComponent() {
   );
 }
 `;
+  return `import type { ReactNode } from "react";
+${imports.text(body)}${body}`;
 }
 
 function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
@@ -330,7 +340,7 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
     return `      ${method}: (${fields.length ? `{ ${fields.join(", ")} }` : ""}) => ${callee}(${args}),`;
   });
   if (handlers.some((h) => h.includes("toNextRequest("))) imports.add(ctx.support(route.routeFile, "next/server"), "toNextRequest");
-  return `${imports.text()}
+  const body = `
 
 export const Route = createFileRoute(${JSON.stringify(route.id)})({
   server: {
@@ -340,4 +350,5 @@ ${handlers.join("\n")}
   },
 });
 `;
+  return imports.text(body) + body;
 }

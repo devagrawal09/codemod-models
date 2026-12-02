@@ -42,7 +42,7 @@ test("a next/font/local font's face points at its file from fonts.css", async ()
     "app/fonts.ts": `import localFont from "next/font/local";\nexport const heading = localFont({ src: "../assets/CalSans.woff2", variable: "--font-heading" });\n`,
   });
   assert.ok(out["src/start/next/fonts.css"]!.includes(`@font-face {
-  font-family: 'nf CalSans';
+  font-family: "nf CalSans";
   src: url("../../../assets/CalSans.woff2") format("woff2");
   font-display: swap;
 }`));

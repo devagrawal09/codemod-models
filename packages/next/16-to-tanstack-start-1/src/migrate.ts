@@ -12,7 +12,7 @@ import { next } from "@codemod-models/next-16";
 import { emitRoute, relativeImport } from "./emit.ts";
 import { findAssetReads, type Flag } from "./assets.ts";
 import { readFacts, type SourceFacts } from "./facts.ts";
-import { planRoutes, type NextRouteFile, type Plan } from "./plan.ts";
+import { planRoutes, type NextRouteFile, type Plan, type PlannedRoute } from "./plan.ts";
 import { migrateRoot } from "./root.ts";
 import { fontsCss, googleFontsHref, googleFontsModule, scanFonts } from "./fonts.ts";
 import { MODULE_MAP, hasServerActions, migrateInstrumentation, migrateReactCache, migrateUseServer, migrateWorkerUrls, rewriteModules } from "./code.ts";
@@ -332,7 +332,7 @@ function relativePath(from: string, to: string): string {
  * React cache(), worker URLs, instrumentation.ts. Returns the instrumentation
  * file it rewrote and the modules whose server actions became server functions, relative to the app.
  */
-export function rewriteAppCode(app: StartApp, plan: Plan): AppCode {
+export function rewriteAppCode(app: StartApp, plan: { readonly routes: readonly Pick<PlannedRoute, "source" | "pending" | "error" | "notFound">[] }): AppCode {
   const routeModules = new Set(plan.routes.flatMap((route) => [route.source, route.pending, route.error, route.notFound].filter((f): f is string => Boolean(f))));
   const supportDir = inApp(app, SUPPORT_DIR);
   const paths = appSourcePaths(app);
@@ -435,7 +435,7 @@ export function raiseCatalogEntries(text: string, raise: CatalogRaise[]): string
  * peer): those in `nextPeers` (from the lockfile, as workflow.ts reads it), else
  * read from installed packages, the app's node_modules then the root's.
  */
-function importersOfNext(app: StartApp, pkg: Record<string, any>, nextPeers?: string[]): string[] {
+function importersOfNext(app: StartApp, pkg: Record<string, any>, nextPeers?: readonly string[]): string[] {
   const deps: Record<string, string> = { ...pkg.dependencies, ...pkg.devDependencies };
   // Workspace packages are symlinks, which files doesn't follow; their source goes through Vite already.
   const names = Object.keys(deps).filter((name) => name !== "next" && !/^(workspace|link|file):/.test(deps[name]!));
@@ -465,7 +465,7 @@ function tailwindPostcss(app: StartApp): string | null {
  * entries, package.json and tsconfig.json. `code` is what rewriteAppCode returned.
  * `nextPeers` names the packages that list next as a peer (see importersOfNext).
  */
-export function rewriteAppConfig(app: StartApp, code: AppCode = { instrumentation: null, actionModules: [] }, nextPeers?: string[]) {
+export function rewriteAppConfig(app: StartApp, code: AppCode = { instrumentation: null, actionModules: [] }, nextPeers?: readonly string[]) {
   const { instrumentation } = code;
   // Replaces a JSON file's whole content (tsconfig.json may hold comments, which the rewrite drops).
   const rewriteJson = (path: string, text: string) => {

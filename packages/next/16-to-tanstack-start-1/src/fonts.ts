@@ -176,7 +176,7 @@ export function fontsCss(calls: FontCall[], cssFile: string): string {
         const url = relativePath(cssFile, resolveFrom(call.file, source.path));
         const format = FORMATS[source.path.split(".").at(-1)!.toLowerCase()];
         const face = [
-          `  font-family: '${call.family}';`,
+          `  font-family: "${call.family}";`,
           `  src: url(${JSON.stringify(url)})${format ? ` format("${format}")` : ""};`,
           `  font-display: ${call.options.display ?? "swap"};`,
           ...(source.weight ? [`  font-weight: ${source.weight};`] : []),

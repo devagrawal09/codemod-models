@@ -343,6 +343,11 @@ test("a page written for Next.js 14 gets params it can read without await", asyn
   assert.match(route, /params: syncable\(\{ slug: data\.params\.slug \}\)/);
 });
 
+test("a page that takes no props doesn't import the params helper", async () => {
+  const out = await migrate({ "app/blog/[slug]/page.tsx": `export default function Post() {\n  return <p>Post</p>;\n}\n` });
+  assert.doesNotMatch(out["src/routes/blog/$slug/index.tsx"]!, /syncable/);
+});
+
 test("server.ts imports the modules whose server actions became server functions", async () => {
   const out = await migrate({
     "app/actions.ts": `"use server";\n\nexport async function signOut() {}\n`,

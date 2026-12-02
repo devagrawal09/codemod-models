@@ -101,10 +101,10 @@ function list<T>(value: T | T[] | undefined | null): T[] {
 function iconLinks(icons: Metadata["icons"], base: URL | null | undefined): Link[] {
   if (!icons) return [];
   const link = (icon: Icon, rel: string): Link => {
-    if (typeof icon === "string" || icon instanceof URL) return { rel, href: absolute(icon, base)! };
+    if (typeof icon === "string" || icon instanceof URL) return { rel, href: absolute(icon, base) ?? "" };
     const { url, rel: own, fetchPriority, ...rest } = icon;
     const attributes = Object.fromEntries(Object.entries(rest).filter((entry): entry is [string, string] => entry[1] !== undefined));
-    return { rel: own ?? rel, href: absolute(url, base)!, ...attributes, ...(fetchPriority ? { fetchpriority: fetchPriority } : {}) };
+    return { rel: own ?? rel, href: absolute(url, base) ?? "", ...attributes, ...(fetchPriority ? { fetchpriority: fetchPriority } : {}) };
   };
   if (typeof icons === "string" || icons instanceof URL || Array.isArray(icons) || "url" in icons) return list(icons as Icon | Icon[]).map((icon) => link(icon, "icon"));
   return [
