@@ -15,7 +15,7 @@ export interface TanstackStartOptions extends ProjectOptions {
   project?: string;
 }
 
-const KNOWN = new Set(["version", "project"]);
+const KNOWN = new Set(["checkVersion", "project"]);
 /** What a node outside any Start app is read as: the current Start. */
 const CURRENT: StartApis = { serverRoutes: "server.handlers", validator: "validator", middlewareDefault: "request" };
 
@@ -63,7 +63,7 @@ export function tanstackStart(options: TanstackStartOptions = {}) {
     /** The TanStack Router model with this app's router options (routes, links, add/move/remove routes). */
     router: (opts: { project?: string } = {}) => {
       const p = target(opts.project);
-      return tanstackRouter({ config: p.routerConfig, project: p.dir });
+      return tanstackRouter({ config: p.routerConfig, project: p.dir, checkVersion: options.checkVersion });
     },
     findServerFns,
     serverFnOf,

@@ -12,8 +12,8 @@ export const ADAPTERS = {
 } as const;
 export type Adapter = keyof typeof ADAPTERS;
 const LEGACY = "@tanstack/start";
-/** This model is TanStack Start 1; another major is another model. */
-const MAJORS: Record<Adapter, number[]> = { react: [1], solid: [1], vue: [1] };
+/** This model is TanStack Start 1. */
+const MAJOR = 1;
 const ROUTER_PACKAGES: Record<Adapter, string> = {
   react: "@tanstack/react-router",
   solid: "@tanstack/solid-router",
@@ -68,8 +68,8 @@ export interface StartProject {
 }
 
 export interface ProjectOptions {
-  /** Force a major instead of reading the manifest. */
-  version?: number;
+  /** `false` reads an app whatever major its manifest declares, as the latest Start 1 (a migration writing into files whose manifest still names another major). */
+  checkVersion?: boolean;
 }
 
 export function joinPath(dir: string, path: string): string {
@@ -279,13 +279,13 @@ function projectAt(pkg: NonNullable<ReturnType<ReturnType<typeof dependencies>["
     const decl = pkg.declaration(packageName);
     if (!decl) continue;
     const version = decl.installed()?.version ?? decl.minVersion() ?? "";
-    const major = options.version ?? parseVersion(version)[0];
-    if (!MAJORS[adapter].includes(major)) {
+    const declared = parseVersion(version)[0];
+    if (options.checkVersion !== false && declared !== MAJOR) {
       throw new Error(
-        `${pkg.manifest}: ${packageName} ${version || "(no version)"} is major ${Number.isNaN(major) ? "unknown" : major}; tanstackStart() covers ${MAJORS[adapter].join(", ")} for ${packageName}. Pass { version } to force one.`,
+        `${pkg.manifest}: ${packageName} ${version || "(no version)"} is major ${Number.isNaN(declared) ? "unknown" : declared}; tanstackStart() reads TanStack Start ${MAJOR}. Pass { checkVersion: false } to read it anyway.`,
       );
     }
-    const effective = options.version !== undefined && parseVersion(version)[0] !== options.version ? `${options.version}.999.0` : version;
+    const effective = declared === MAJOR ? version : `${MAJOR}.999.0`;
     const era = eraOf(packageName, effective);
     const dir = pkg.dir;
     const found = startOptions(dir, era);
@@ -353,7 +353,7 @@ function projectAt(pkg: NonNullable<ReturnType<ReturnType<typeof dependencies>["
     const routerVersion = routerDecl?.installed()?.version ?? routerDecl?.minVersion() ?? "1";
     const prefix = era === "v1" ? "router." : "tsr.";
     return {
-      dir, adapter, packageName, version, major, era, apis: apisOf(era, effective), srcDirectory, configSource, entries, routerConfig,
+      dir, adapter, packageName, version, major: MAJOR, era, apis: apisOf(era, effective), srcDirectory, configSource, entries, routerConfig,
       router: {
         dir,
         adapter,

@@ -19,7 +19,7 @@ This model is TanStack Start 1. Start's APIs moved inside 1.x. The model reads t
 | `v1` | 1.132 on | vite plugin `srcDirectory`, `router: { routesDirectory, ... }` | `createFileRoute()({ server: { handlers } })` | `.inputValidator()` until 1.170.14, then `.validator()` |
 
 It covers `@tanstack/react-start`, `@tanstack/solid-start` and `@tanstack/vue-start` 1.x. Another
-major, such as `@tanstack/solid-start` 2.x, is another model and throws unless you pass `{ version }`.
+major throws unless you pass `{ checkVersion: false }`, which reads the app as the latest Start 1.
 
 ## A codemod that uses it
 
@@ -88,7 +88,7 @@ Call `tanstackStart()` inside a step (a function step or a `forEachFile` callbac
 
 | Option | Meaning |
 | --- | --- |
-| `version` | Force a Start version instead of reading the manifest. |
+| `checkVersion` | `false` reads an app whose manifest declares another major, as the latest Start 1. |
 | `project` | The package directory to work in when the target has several Start apps. |
 
 Start's directories come from the Start plugin in `vite.config.*` or `rsbuild.config.*`, or from
