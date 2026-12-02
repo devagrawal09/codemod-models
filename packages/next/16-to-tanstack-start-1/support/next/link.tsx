@@ -2,7 +2,7 @@
 
 // next/link on TanStack Router's <Link>. Written by the Next.js to TanStack Start codemod.
 import type { AnchorHTMLAttributes, MouseEvent, Ref } from "react";
-import { Link as RouterLink } from "@tanstack/react-router";
+import { Link as RouterLink, useRouter } from "@tanstack/react-router";
 
 import { parseSearch } from "../search";
 
@@ -54,7 +54,9 @@ function isExternal(href: string): boolean {
 
 export default function Link({ href, replace, scroll, prefetch, shallow: _shallow, passHref: _passHref, legacyBehavior: _legacy, locale: _locale, ref, onNavigate, onClick, ...rest }: LinkProps) {
   const target = formatUrl(href);
-  if (isExternal(target) || target.startsWith("#")) return <a ref={ref} href={target} onClick={onClick} {...rest} />;
+  // Outside a router (a component rendered on its own, as in a test), next/link renders a plain anchor.
+  const router = useRouter({ warn: false });
+  if (!router || isExternal(target) || target.startsWith("#")) return <a ref={ref} href={target} onClick={onClick} {...rest} />;
   const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event);
     // Next.js calls onNavigate only for a plain left click that the app navigates itself.

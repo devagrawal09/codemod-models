@@ -18,7 +18,7 @@ git clone https://github.com/devagrawal09/codemod-models
 alias codemod=~/src/codemod/target/release/codemod
 ```
 
-Then, on a clean checkout of your app:
+Then, on a clean checkout of your app (build output that git ignores, such as Workflow SDK's generated `app/.well-known/workflow`, would be read as routes):
 
 ```bash
 # An app at the repo root, or one app's directory:
@@ -34,19 +34,20 @@ time npx vite build
 node .output/server/index.mjs  # http://localhost:3000
 ```
 
-On an 81-route app on a Linux VM: the codemod takes about 6 seconds on the app's directory, `pnpm install` 5 seconds warm, `vite build` about 2 minutes.
+On codemod-app (82 routes, a pnpm monorepo) on a Linux VM: the codemod takes about 20 seconds at the monorepo root, `pnpm install` 6 seconds warm, `tsc` 20 seconds, `vite build` about 2 minutes, and the server boots in about 3 seconds.
 
 ## What it does
 
 1. **Find the Next.js app:** `--param app=<dir>`, else the target's only Next.js 16 app router app.
-2. **Plan routes:** maps each `app/` file to a TanStack Start file route under `src/routes/` (route groups become pathless layouts, `[id]` becomes `$id`, `[...slug]` becomes `$`). Parallel route slots are skipped and listed in the output.
-3. **Write route files:** pages and layouts become `createFileRoute` routes; async server components keep rendering on the server through Start's RSC support; `loading`, `error` and `not-found` become the route's boundaries; route handlers become `server.handlers`; the root layout becomes `__root.tsx` with a QueryClient context. Stand-ins for `next/link`, `next/image`, `next/navigation`, `next/headers`, `next/server`, `next/dynamic` and friends are written to `src/start/`; `next/og` becomes `@vercel/og`.
+2. **Plan routes:** maps each `app/` file to a TanStack Start file route under `src/routes/` (route groups become pathless layouts, `[id]` becomes `$id`, `[...slug]` becomes `$`). Parallel route slots are skipped, and each `@slot` folder is flagged in the output.
+3. **Write route files:** pages and layouts become `createFileRoute` routes; async server components keep rendering on the server through Start's RSC support; `loading`, `error` and `not-found` become the route's boundaries; route handlers become `server.handlers`; the root layout becomes `__root.tsx` with a QueryClient context. Stand-ins for `next/link`, `next/image`, `next/navigation`, `next/headers`, `next/server`, `next/dynamic` and friends are written to `src/start/`; `next/og` becomes `@vercel/og`. A link rendered outside a router (a component test) is a plain `<a>`.
 4. **Rewrite app code:** `next/*` imports point at the stand-ins, `"use server"` modules become `createServerFn` server functions, `React.cache` becomes a per-request cache, `instrumentation.ts` becomes a Nitro plugin.
-5. **Rewrite app config:** `next.config` becomes `vite.config.ts` (Start, Nitro, React, server externals, `transpilePackages`, public env, rewrites/redirects/headers in `src/server.ts`) and `app.config.ts`; package.json and tsconfig.json move to Vite and Start; `next` and its ESLint config are removed.
+5. **Rewrite app config:** `next.config` becomes `vite.config.ts` (Start, Nitro, React, server externals, `transpilePackages`, public env, `.env` files loaded the way Next.js loads them, aliases for `next/*` with or without `.js`, rewrites/redirects/headers in `src/server.ts`) and `app.config.ts`; package.json and tsconfig.json move to Vite and Start; `next` and its ESLint config are removed. Fonts and images a server module reads with `readFile(join(process.cwd(), "..."))` or from its own directory (`dirname(fileURLToPath(import.meta.url))`), in the app or a workspace package it uses, are inlined into the server build, since Vite bakes source paths in and a deploy has no source tree. Other asset reads are flagged with their line.
+6. **Rewrite Dockerfiles:** a Dockerfile that copies `<app>/.next/standalone` (Next.js's documented recipe) copies `<app>/.output` instead, drops the `.next/static` copy, the `next` symlink, the image cache directory and `NEXT_TELEMETRY_DISABLED`, and runs `.output/server/index.mjs` from the app's directory, as Next.js's `server.js` did. There's no Dockerfile parser, so it works on whole instructions; any line still naming `.next`, `next start` or `server.js`, and Dockerfiles that use another recipe, are flagged with their line.
 
 ## Compose it
 
-The helpers are plain functions: call them inside your workflow's `step(() => ...)`. `migrateFromNextToStart` runs all five steps in one:
+The helpers are plain functions: call them inside your workflow's `step(() => ...)`. `migrateFromNextToStart` runs steps 1 to 5 in one; Dockerfiles are a separate `migrateDockerfileAt(path, text, appDir)`, which `workflow.ts` runs in a `forEachFile` step:
 
 ```ts
 import { step } from "codemod/workflow";
@@ -59,14 +60,15 @@ export default async function main() {
 }
 ```
 
-For finer control: `findStartApp`, `planStartRoutes`, `writeStartRoutes`, `rewriteAppCode`, `rewriteAppConfig` (see `workflow.ts`), and the transforms they use (`planRoutes`, `emitRoute`, `migrateRoot`, `migrateUseServer`, `migrateNextConfig`, ...).
+For finer control: `findStartApp`, `planStartRoutes`, `writeStartRoutes`, `rewriteAppCode`, `rewriteAppConfig`, `migrateDockerfileAt` (see `workflow.ts`), and the transforms they use (`planRoutes`, `emitRoute`, `migrateRoot`, `migrateUseServer`, `migrateNextConfig`, ...).
 
 ## What it leaves
 
 - `next/font/local` and `geist/font`: imports go to a stand-in that returns the font family only, so each font needs a CSS `@font-face` by hand.
 - `robots.ts`, `sitemap.ts` and `manifest.ts` at the app root become server routes; one with `generateSitemaps`, image metadata files (`opengraph-image`, `icon`) and metadata files in nested folders aren't converted.
-- Files a server module reads at runtime next to its source (Next's `outputFileTracingIncludes`): the build reads them from the source tree, but a deploy has to copy them.
+- Files a server module reads at runtime other than the two inlined shapes (Next's `outputFileTracingIncludes`): flagged, and a deploy has to ship them.
 - `nuqs` stays on its compat adapter; typed links (`<Link to>`) aren't generated yet, so hrefs stay strings.
-- Parallel route slots (`@modal`) and intercepting routes.
+- Parallel route slots (`@modal`, flagged) and intercepting routes.
+- Tests that mount Next.js internals such as `next/dist/shared/lib/app-router-context.shared-runtime` keep failing.
 
 [GAPS.md](GAPS.md) lists the jssg gaps it works around.

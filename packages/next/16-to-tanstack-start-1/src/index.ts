@@ -13,6 +13,7 @@ export {
   planStartRoutes,
   rewriteAppCode,
   rewriteAppConfig,
+  slotFlags,
   writeStartRoutes,
   type MigrateOptions,
   type StartApp,
@@ -23,4 +24,6 @@ export { readFacts, type SourceFacts } from "./facts.ts";
 export { migrateRoot } from "./root.ts";
 export { MODULE_MAP, mappedSpecifier, migrateInstrumentation, migrateReactCache, migrateUseServer, migrateWorkerUrls, rewriteModules } from "./code.ts";
 export { VERSIONS, migrateNextConfig, migratePackageJson, migrateTsconfig, viteConfigText } from "./config.ts";
+export { migrateDockerfile, migrateDockerfileAt } from "./docker.ts";
+export { findAssetReads, type Flag, type InlinedRead } from "./assets.ts";
 export { NEXT_SERVER_EXTERNALS } from "./next-externals.ts";

@@ -10,6 +10,7 @@ import { commitChanges } from "codemod/workflow";
 import { next } from "@codemod-models/next-16";
 
 import { emitRoute, relativeImport } from "./emit.ts";
+import { findAssetReads, type Flag } from "./assets.ts";
 import { readFacts, type SourceFacts } from "./facts.ts";
 import { planRoutes, type NextRouteFile, type Plan } from "./plan.ts";
 import { migrateRoot } from "./root.ts";
@@ -179,7 +180,23 @@ export function writeStartRoutes(app: StartApp, plan: Plan) {
   changes.push(...metadata.changes);
   for (const [path, text] of Object.entries(supportFiles)) changes.push(createFile(inApp(app, `${SUPPORT_DIR}/${path}`), text));
   commitChanges(changes);
-  return { routes: plan.routes.length + metadata.changes.length, skipped: [...plan.skipped, ...metadata.skipped] };
+  return { routes: plan.routes.length + metadata.changes.length, skipped: [...plan.skipped, ...metadata.skipped], flagged: slotFlags(plan) };
+}
+
+/**
+ * One flag per parallel route slot folder (`@modal`) the plan left out: Start
+ * has no slots, so what the slot rendered needs a page or layout of its own.
+ */
+export function slotFlags(plan: Plan): Flag[] {
+  const folders = new Map<string, string[]>();
+  for (const { file } of plan.skipped) {
+    const folder = file.match(/^(.*?\/@[^/]+)\//)?.[1];
+    if (folder) folders.set(folder, [...(folders.get(folder) ?? []), file]);
+  }
+  return [...folders].map(([folder, inside]) => ({
+    file: inside.find((f) => /\/page\.[jt]sx?$/.test(f)) ?? inside[0]!,
+    why: `parallel route slot ${folder.split("/").at(-1)} isn't migrated (${inside.length} file${inside.length === 1 ? "" : "s"}); Start has no slots, so render it from a page or layout`,
+  }));
 }
 
 /**
@@ -320,11 +337,20 @@ export function rewriteAppConfig(app: StartApp, instrumentation?: string) {
   const tsconfigText = files.exists(tsconfig) ? files.read(tsconfig) : "{}";
   const tsconfigPaths: Record<string, string[]> = JSON.parse(tsconfigText.replace(/^\s*\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1")).compilerOptions?.paths ?? {};
   const workspace = workspaceVersions(app);
+  const assets = findAssetReads(app.dir);
+  // Relative to vite.config.ts, extension kept: the build matches modules by their resolved path.
+  const fromConfig = (path: string) => {
+    const from = at("vite.config.ts").split("/").slice(0, -1);
+    const to = path.split("/");
+    let i = 0;
+    while (i < from.length && i < to.length - 1 && from[i] === to[i]) i++;
+    return `${"../".repeat(from.length - i) || "./"}${to.slice(i).join("/")}`;
+  };
   const proxyFile = ["src/proxy.ts", "proxy.ts", "src/middleware.ts", "middleware.ts"].find((f) => files.exists(at(f)));
   // src/server.ts imports the proxy relative to src/.
   const proxyImport = proxyFile ? (proxyFile.startsWith("src/") ? `./${proxyFile.slice(4)}` : `../${proxyFile}`).replace(/\.ts$/, "") : "./proxy";
   changes.push(
-    createFile(at("vite.config.ts"), viteConfigText({ facts, buildStatements, buildImports, aliases, packageAliases, tsconfigPaths, nitroPlugins: instrumentation ? [instrumentation] : [] })),
+    createFile(at("vite.config.ts"), viteConfigText({ facts, buildStatements, buildImports, aliases, packageAliases, tsconfigPaths, nitroPlugins: instrumentation ? [instrumentation] : [], inlinedReads: assets.inlined.map((read) => ({ ...read, module: fromConfig(read.module), file: fromConfig(read.file) })) })),
     createFile(at(`${START_SRC}/server.ts`), serverEntryText(Boolean(proxyFile)).replace('"./proxy"', JSON.stringify(proxyImport))),
     createFile(at(`${START_SRC}/router.tsx`), routerText),
     rewriteJson(app.manifest, JSON.stringify(migratePackageJson(pkg, facts, REMOVED_PACKAGES, workspace.versions), null, 2)),
@@ -336,12 +362,12 @@ export function rewriteAppConfig(app: StartApp, instrumentation?: string) {
   if (files.exists(tsconfig)) changes.push(rewriteJson(tsconfig, JSON.stringify(migrateTsconfig(JSON.parse(tsconfigText.replace(/^\s*\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1")), aliases), null, 2)));
   if (files.exists(at("next-env.d.ts"))) changes.push(deleteFile(at("next-env.d.ts")));
   commitChanges(changes);
-  return { dropped: facts.dropped, unknown: facts.unknown };
+  return { dropped: facts.dropped, unknown: facts.unknown, inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`), flagged: assets.flagged };
 }
 
 /**
  * Moves one Next.js 16 app router app to TanStack Start (Router + Query), in
- * one step: `await step("Next.js to TanStack Start", () => migrateFromNextToStart(params))`.
+ * one step (Dockerfiles aside: they need a forEachFile step, as workflow.ts runs): `await step("Next.js to TanStack Start", () => migrateFromNextToStart(params))`.
  * The app is `options.app`, else the target's only Next.js 16 app.
  */
 export function migrateFromNextToStart(options: MigrateOptions = {}) {
@@ -349,5 +375,6 @@ export function migrateFromNextToStart(options: MigrateOptions = {}) {
   const plan = planStartRoutes(app);
   const routes = writeStartRoutes(app, plan);
   const instrumentation = rewriteAppCode(app, plan);
-  return { app: app.dir, ...routes, ...rewriteAppConfig(app, instrumentation) };
+  const config = rewriteAppConfig(app, instrumentation);
+  return { app: app.dir, ...routes, ...config, flagged: [...routes.flagged, ...config.flagged] };
 }

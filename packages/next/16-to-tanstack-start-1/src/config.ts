@@ -198,15 +198,18 @@ export interface ViteConfigInput {
   tsconfigPaths: Record<string, string[]>;
   /** Nitro runtime plugins (the migrated instrumentation file). */
   nitroPlugins: string[];
+  /** Reads of fonts and images the build inlines, with paths relative to the app. */
+  inlinedReads?: { module: string; text: string; file: string; sync: boolean }[];
 }
 
-export function viteConfigText({ facts, buildStatements, buildImports, aliases, packageAliases, tsconfigPaths, nitroPlugins }: ViteConfigInput): string {
+export function viteConfigText({ facts, buildStatements, buildImports, aliases, packageAliases, tsconfigPaths, nitroPlugins, inlinedReads = [] }: ViteConfigInput): string {
   const babelPresets = facts.reactCompiler ? ["reactCompilerPreset((appConfig.reactCompiler === true ? {} : appConfig.reactCompiler) as Parameters<typeof reactCompilerPreset>[0])"] : [];
   const babelPlugins = facts.lingui ? ['"@lingui/babel-plugin-lingui-macro"'] : [];
   const usesBabel = babelPresets.length + babelPlugins.length > 0;
   const imports = [
+    ...(inlinedReads.length ? ['import { readFileSync } from "node:fs";'] : []),
     'import { fileURLToPath, pathToFileURL } from "node:url";',
-    'import { defineConfig, type Plugin, type PluginOption } from "vite";',
+    'import { defineConfig, loadEnv, type Plugin, type PluginOption } from "vite";',
     'import { tanstackStart } from "@tanstack/react-start/plugin/vite";',
     `import viteReact${facts.reactCompiler ? ", { reactCompilerPreset }" : ""} from "@vitejs/plugin-react";`,
     'import rsc from "@vitejs/plugin-rsc";',
@@ -221,6 +224,7 @@ export function viteConfigText({ facts, buildStatements, buildImports, aliases, 
   const plugins = [
     "packageAliases()",
     "sourceModuleUrls()",
+    ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
     "tanstackStart({ rsc: { enabled: true } })",
     "rsc()",
     ...(facts.workflow ? ["...workflowOnce()"] : []),
@@ -232,11 +236,17 @@ export function viteConfigText({ facts, buildStatements, buildImports, aliases, 
     ...(facts.lingui ? ["lingui()"] : []),
   ];
   const alias = Object.entries(aliases)
-    .map(([from, to]) => `      { find: /^${from.replace(/[/.]/g, "\\$&")}$/, replacement: fileURLToPath(new URL(${JSON.stringify(`./${to}`)}, import.meta.url)) },`)
+    // Packages built as Node ESM import "next/navigation.js".
+    .map(([from, to]) => `      { find: /^${from.replace(/[/.]/g, "\\$&")}(\\.js)?$/, replacement: fileURLToPath(new URL(${JSON.stringify(`./${to}`)}, import.meta.url)) },`)
     .concat(pathAliases(tsconfigPaths))
     .join("\n");
   return `// Written by the Next.js to TanStack Start codemod from next.config.
 ${imports.join("\n")}
+
+// Next.js loads the app's .env files into process.env for its build and server; Vite exposes only VITE_ ones.
+// Vite sets NODE_ENV (production for vite build) before it loads this file.
+const envMode = process.env.NODE_ENV === "production" ? "production" : "development";
+for (const [key, value] of Object.entries(loadEnv(envMode, fileURLToPath(new URL(".", import.meta.url)), ""))) process.env[key] ??= value;
 
 ${buildStatements.join("\n")}
 
@@ -251,14 +261,14 @@ function packageAliases(): Plugin {
     resolveId: {
       order: "pre",
       handler(source, importer, options) {
-        const target = replacedModules[source];
+        const target = replacedModules[source] ?? replacedModules[source.replace(/\.js$/, "")];
         return target ? this.resolve(target, importer, { ...options, skipSelf: true }) : null;
       },
     },
   };
 }
 
-${facts.workflow ? WORKFLOW_ONCE : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
+${facts.workflow ? WORKFLOW_ONCE : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
 // their source (fonts, images, with outputFileTracingIncludes) keep working. Vite gives the chunk's URL.
 function sourceModuleUrls(): Plugin {
   return {
@@ -313,6 +323,37 @@ ${alias}
 });
 `;
 }
+
+const inlineAssetReadsText = (reads: NonNullable<ViteConfigInput["inlinedReads"]>) => `// Next.js traced the fonts and images these modules read and shipped them with the server; Vite bundles the
+// modules and leaves the files behind. The build puts each file's bytes where it was read; the source
+// is unchanged, so a package other Next.js apps share keeps working there.
+const inlinedReads = ${JSON.stringify(reads.map((r) => ({ ...r, module: r.module.replace(/^(?!\.)/, "./"), file: r.file.replace(/^(?!\.)/, "./") })), null, 2)}.map((read) => ({
+  ...read,
+  module: fileURLToPath(new URL(read.module, import.meta.url)),
+  file: fileURLToPath(new URL(read.file, import.meta.url)),
+}));
+
+function inlineAssetReads(): Plugin {
+  return {
+    name: "next-to-start:inline-asset-reads",
+    enforce: "pre",
+    applyToEnvironment: (environment) => environment.config.consumer === "server",
+    transform(code, id) {
+      const reads = inlinedReads.filter((read) => read.module === id.split("?")[0]);
+      if (!reads.length) return null;
+      let out = code;
+      for (const read of reads) {
+        if (!out.includes(read.text)) this.error(\`\${read.module} no longer has \${read.text}; update inlinedReads in vite.config.ts\`);
+        this.addWatchFile(read.file);
+        const bytes = \`Buffer.from(\${JSON.stringify(readFileSync(read.file).toString("base64"))}, "base64")\`;
+        out = out.replaceAll(read.text, read.sync ? bytes : \`Promise.resolve(\${bytes})\`);
+      }
+      return out;
+    },
+  };
+}
+
+`;
 
 const WORKFLOW_ONCE = `// The Workflow SDK transform registers classes and isn't idempotent. Its Nitro module re-runs it on
 // Vite's server output, so modules already transformed get a second registration, which throws at boot.
