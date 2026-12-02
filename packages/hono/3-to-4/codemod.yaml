@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "hono-3-to-4"
+version: "0.1.0"
+description: "Migrate Hono 3 code to Hono 4: removed context and app methods, cookie and streaming helpers, adapters, and use() without a path."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["typescript", "tsx"]
+
+keywords: ["hono", "migration", "upgrade"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
