@@ -48,6 +48,8 @@ and `@codemod-models/react-18-to-19` is in `packages/react/18-to-19`.
 | [`@codemod-models/vue-router-4`](packages/vue-router/4) | Vue Router 4: the same, with histories and the composables, plus router, link and view edits |
 | [`@codemod-models/vuex-3`](packages/vuex/3) | Vuex 3: stores and modules across files, `$store` uses in scripts and templates, map helpers, dynamic modules |
 | [`@codemod-models/vuex-4`](packages/vuex/4) | Vuex 4: the same, with `createStore`, `useStore`, injection keys and the `$store` type |
+| [`@codemod-models/express-4`](packages/express/4) | Express 4: apps and routers across files, routes, middleware, mounts, the route table, path syntax and its exact RegExp, handlers and what they do with `req` and `res`, settings, servers, route edits |
+| [`@codemod-models/express-5`](packages/express/5) | Express 5: the same, with path-to-regexp 8 paths (`{*splat}`, `{/:id}`) and `formatPath` |
 | [`@codemod-models/better-auth-1`](packages/better-auth/1) | Better Auth 1.x: instances, clients, plugins, API and client calls, hooks, endpoints, roles, plugin import moves |
 | [`@codemod-models/orpc-1`](packages/orpc/1) | oRPC 1.x: procedures, routers, middleware, contracts, clients and client calls (server to client links), handlers, links, plugins, errors, route and call-path edits |
 | [`@codemod-models/orpc-2`](packages/orpc/2) (tested on 2.0.0-beta.54) | oRPC 2: the same, with `openapi()` meta and stacked input and output schemas |
@@ -77,6 +79,7 @@ workflows can compose them.
 | [`@codemod-models/vue-2-to-3`](packages/vue/2-to-3) | Vue 2 to 3, with its build packages |
 | [`@codemod-models/vue-router-3-to-4`](packages/vue-router/3-to-4) | Vue Router 3 to 4 |
 | [`@codemod-models/vuex-3-to-4`](packages/vuex/3-to-4) | Vuex 3 to 4 |
+| [`@codemod-models/express-4-to-5`](packages/express/4-to-5) | Express 4 to 5, with its `express` and `@types/express` bumps |
 | [`@codemod-models/orpc-1-to-2`](packages/orpc/1-to-2) | oRPC 1.x to 2 (2.0.0-beta.54), with its `@orpc` dependencies |
 | [`@codemod-models/axum-0.7-to-0.8`](packages/axum/0.7-to-0.8) | Axum 0.7 to 0.8, with its Cargo.toml bumps |
 | [`@codemod-models/pydantic-1-to-2`](packages/pydantic/1-to-2) | Pydantic 1 to 2, with its requirements and pyproject bumps |
