@@ -32,12 +32,12 @@ test("each built-in parser has its type, and withDefault gives the default's val
   const r = await run(
     `return findQueryStates(root).map((s) => [s.keys[0].key, s.keys[0].parser.type, s.keys[0].parser.defaultValue ?? null]);`,
     {
-      "a.tsx": `import { useQueryState, parseAsInteger, parseAsBoolean, parseAsFloat, parseAsIsoDate } from "nuqs";
+      "a.tsx": `import { useQueryState, parseAsInteger, parseAsBoolean, parseAsFloat, parseAsIsoDateTime } from "nuqs";
 export function A() {
   const [page] = useQueryState("page", parseAsInteger.withDefault(1));
   const [open] = useQueryState("open", parseAsBoolean.withDefault(false));
   const [ratio] = useQueryState("ratio", parseAsFloat);
-  const [day] = useQueryState("day", parseAsIsoDate);
+  const [day] = useQueryState("day", parseAsIsoDateTime);
   return null;
 }
 `,
@@ -47,7 +47,7 @@ export function A() {
     ["page", "integer", 1],
     ["open", "boolean", false],
     ["ratio", "float", null],
-    ["day", "isoDate", null],
+    ["day", "isoDateTime", null],
   ]);
 });
 

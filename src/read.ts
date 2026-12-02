@@ -13,9 +13,7 @@ export type ParserType =
   | "boolean"
   | "timestamp"
   | "isoDateTime"
-  | "isoDate"
   | "hex"
-  | "index"
   | "json"
   | "stringLiteral"
   | "numberLiteral"
@@ -213,9 +211,7 @@ const BASE_PARSERS: Record<string, ParserType> = {
   parseAsBoolean: "boolean",
   parseAsTimestamp: "timestamp",
   parseAsIsoDateTime: "isoDateTime",
-  parseAsIsoDate: "isoDate",
   parseAsHex: "hex",
-  parseAsIndex: "index",
 };
 
 // `queryTypes.<name>`.
