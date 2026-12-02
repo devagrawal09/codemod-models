@@ -66,12 +66,23 @@ process.on("unhandledRejection", (reason) => note("error", `unhandled rejection:
 process.on("uncaughtException", (error) => note("error", `uncaught: ${describe(error)}`));
 
 async function checkPage(path) {
-  const url = new URL(path, base).href;
   messages = [];
   const result = { path, status: 0, hydrated: false, errors: [], hydrationErrors: [], failedRequests: [], nav: null };
-  const response = await browserFetch(new Request(url, { headers: { ...BROWSER_HEADERS, accept: "text/html" } }));
+  // Same-origin redirects are followed, as a browser does; one to another origin ends the check there.
+  let url = new URL(path, base).href;
+  let response;
+  const redirects = [];
+  for (;;) {
+    response = await browserFetch(new Request(url, { headers: { ...BROWSER_HEADERS, accept: "text/html" } }));
+    const location = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
+    if (!location) break;
+    url = new URL(location, url).href;
+    redirects.push(sameOrigin(url) ? new URL(url).pathname + new URL(url).search : url);
+    if (!sameOrigin(url)) return { ...result, status: response.status, redirect: redirects.join(" -> "), offSite: true };
+    if (redirects.length > 5) return { ...result, status: response.status, redirect: redirects.join(" -> "), loop: true };
+  }
   result.status = response.status;
-  if (response.status >= 300 && response.status < 400) return { ...result, redirect: response.headers.get("location") };
+  if (redirects.length) result.redirectedTo = redirects.join(" -> ");
 
   const virtualConsole = new VirtualConsole();
   virtualConsole.on("error", (...a) => note("error", a.map(describe).join(" ")));
@@ -192,8 +203,10 @@ for (const path of paths) results.push(await checkPage(path));
 if (jsonFile) writeFileSync(jsonFile, `${JSON.stringify(results, null, 2)}\n`);
 for (const r of results) {
   const nav = r.nav ? `nav ${r.nav.to} ${r.nav.client ? "client" : "FULL LOAD"}${r.nav.landed !== r.nav.to ? ` (landed on ${r.nav.landed})` : ""}` : "no link";
-  const state = r.redirect ? `-> ${r.redirect}` : `${r.hydrated ? "hydrated" : "NOT HYDRATED"}, ${nav}`;
-  console.log(`${r.path} ${r.status} ${state}, ${r.errors.length} errors, ${r.hydrationErrors.length} hydration errors, ${r.failedRequests.length} failed requests`);
-  for (const text of [...r.hydrationErrors, ...r.errors, ...r.failedRequests]) console.log(`  ${text}`);
+  const state = r.redirect ? `-> ${r.redirect} (${r.loop ? "REDIRECT LOOP" : "another site, not followed"})` : `${r.hydrated ? "hydrated" : "NOT HYDRATED"}, ${nav}`;
+  console.log(`${r.path}${r.redirectedTo ? ` -> ${r.redirectedTo}` : ""} ${r.status} ${state}, ${r.errors.length} errors, ${r.hydrationErrors.length} hydration errors, ${r.failedRequests.length} failed requests`);
+  const counts = new Map();
+  for (const text of [...r.hydrationErrors, ...r.errors, ...r.failedRequests]) counts.set(text, (counts.get(text) ?? 0) + 1);
+  for (const [text, count] of counts) console.log(`  ${count > 1 ? `${count}x ` : ""}${text}`);
 }
 process.exit(0);

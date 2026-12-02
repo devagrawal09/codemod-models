@@ -66,7 +66,10 @@ for stage in $STAGES; do
       for _ in $(seq 1 30); do curl -s -o /dev/null "localhost:$PORT/" && break; sleep 1; done
       echo "pages:"
       node --experimental-vm-modules --no-warnings "$HERE/check-pages.mjs" "http://localhost:$PORT" $PAGES --json "$LOGS/pages.json" | sed 's/^/  /'
-      pkill -f "$(cd "$APP" && pwd)/.output/server/index.mjs" 2>/dev/null; pkill -f "node .output/server/index.mjs" 2>/dev/null; sleep 1 ;;
+      # The server may hold open connections past its graceful stop.
+      pkill -f "node .output/server/index.mjs" 2>/dev/null
+      for _ in $(seq 1 10); do pgrep -f "node .output/server/index.mjs" >/dev/null || break; sleep 1; done
+      pkill -9 -f "node .output/server/index.mjs" 2>/dev/null; true ;;
     *) echo "unknown stage $stage"; exit 2 ;;
   esac
 done
