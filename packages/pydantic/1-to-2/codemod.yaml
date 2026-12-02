@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "@codemod-models/pydantic-1-to-2"
+version: "0.1.0"
+description: "Migrate Pydantic 1 code to Pydantic 2: moved and removed imports, ErrorWrapper, implicit None defaults, un-annotated fields, always= and post root validators, constrained types, BaseSettings, then Pydantic 2's deprecations and the version bump, keeping Pydantic 1's behaviour where Pydantic 2 changed it."
+author: "Dev Agrawal <devagrawal09@gmail.com>"
+license: "MIT"
+
+targets:
+  languages: ["python"]
+
+keywords: ["pydantic", "pydantic-2", "python", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

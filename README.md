@@ -53,6 +53,8 @@ and `@codemod-models/react-18-to-19` is in `packages/react/18-to-19`.
 | [`@codemod-models/orpc-2`](packages/orpc/2) (tested on 2.0.0-beta.54) | oRPC 2: the same, with `openapi()` meta and stacked input and output schemas |
 | [`@codemod-models/axum-0.7`](packages/axum/0.7) | Axum 0.7 (Rust): routers, paths and the route table across `nest` and `merge`, handlers and extractors, the crate's own extractors, state, middleware and layers, `axum::serve`, WebSockets, route edits |
 | [`@codemod-models/axum-0.8`](packages/axum/0.8) | Axum 0.8 (Rust): the same, with `{param}` paths, optional extractors, `tap_io` and `method_not_allowed_fallback` |
+| [`@codemod-models/pydantic-1`](packages/pydantic/1) | Pydantic 1 (Python, also `pydantic.v1` on 2.x): models and fields, Field options, validators, Config, model method calls, settings, constrained types, `create_model`, manifest versions |
+| [`@codemod-models/pydantic-2`](packages/pydantic/2) | Pydantic 2 (Python, with `pydantic_core` and `pydantic_settings`): the same, with `model_config`, field and model validators, serializers, `RootModel`, `TypeAdapter`; rewrites of the deprecated 1.x-style APIs |
 
 ## Migrations
 
@@ -77,6 +79,7 @@ workflows can compose them.
 | [`@codemod-models/vuex-3-to-4`](packages/vuex/3-to-4) | Vuex 3 to 4 |
 | [`@codemod-models/orpc-1-to-2`](packages/orpc/1-to-2) | oRPC 1.x to 2 (2.0.0-beta.54), with its `@orpc` dependencies |
 | [`@codemod-models/axum-0.7-to-0.8`](packages/axum/0.7-to-0.8) | Axum 0.7 to 0.8, with its Cargo.toml bumps |
+| [`@codemod-models/pydantic-1-to-2`](packages/pydantic/1-to-2) | Pydantic 1 to 2, with its requirements and pyproject bumps |
 
 Each package's README has its helpers with before and after code, and its
 GAPS.md lists the jssg gaps it works around.

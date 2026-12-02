@@ -179,3 +179,15 @@ test("pydantic.v1 code is not Pydantic 2's and is left alone", async () => {
   const r = await run(`return findDeprecated(root).length;`, { "app/m.py": `from pydantic.v1 import BaseModel, validator\n\nclass M(BaseModel):\n    a: int\n\n    @validator("a")\n    def check(cls, v):\n        return v\n\nM(a=1).dict()\n` });
   assert.equal(output(r), 0);
 });
+
+test("validator and root_validator both give way to their replacements in the import", async () => {
+  const before = `from pydantic import BaseModel, root_validator, validator\n\nclass User(BaseModel):\n    name: str\n\n    @validator("name")\n    def strip(cls, v):\n        return v.strip()\n\n    @root_validator(pre=True)\n    def fill(cls, values):\n        return values\n`;
+  const r = await run(rewrite, { "app/m.py": before });
+  assert.equal(output(r), `from pydantic import BaseModel, field_validator, model_validator\n\nclass User(BaseModel):\n    name: str\n\n    @field_validator("name")\n    @classmethod\n    def strip(cls, v):\n        return v.strip()\n\n    @model_validator(mode="before")\n    @classmethod\n    def fill(cls, values):\n        return values\n`);
+});
+
+test("finding before replacing in the same file keeps the replacements' own names", async () => {
+  const before = `from pydantic import BaseModel, validator\n\nclass User(BaseModel):\n    name: str\n\n    @validator("name")\n    def strip(cls, v):\n        return v.strip()\n`;
+  const r = await run(`findDeprecated(root);\n  return root.commitEdits(replaceDeprecated(root));`, { "app/m.py": before });
+  assert.match(output(r) as string, /^from pydantic import BaseModel, field_validator\n[\s\S]*@field_validator\("name"\)/);
+});

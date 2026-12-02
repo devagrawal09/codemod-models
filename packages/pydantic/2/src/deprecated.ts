@@ -29,7 +29,9 @@ export interface Deprecation {
 
 /** Every deprecated Pydantic 1 API used under `node`, in source order. */
 export function findDeprecated(node: SgNode): Deprecation[] {
-  return collect(node).map(({ edits: _edits, ...record }) => record);
+  // No imports are asked for: ensureImport remembers each request for the
+  // file, so a later replaceDeprecated would get fresh names.
+  return collect(node, newContext(node, false)).map(({ edits: _edits, ...record }) => record);
 }
 
 /**
@@ -68,15 +70,18 @@ interface Context {
   imports: Map<string, PendingImport>;
   /** Start offsets of the uses of each old API name that the edits replace. */
   replaced: Set<number>;
+  /** Whether `need` asks ensureImport for imports (not when only finding). */
+  importing: boolean;
 }
 
-function newContext(node: SgNode): Context {
-  return { root: node.getRoot().root(), imports: new Map(), replaced: new Set() };
+function newContext(node: SgNode, importing = true): Context {
+  return { root: node.getRoot().root(), imports: new Map(), replaced: new Set(), importing };
 }
 
 function need(context: Context, from: string, name: string): string {
   const key = `${from}:${name}`;
   let hit = context.imports.get(key);
+  if (!hit && !context.importing) return name === "*" ? from : name;
   if (!hit) {
     const made = name === "*" ? ensureImport(context.root, { from, namespace: from }) : ensureImport(context.root, { from, name });
     hit = { from, name, local: made.name, edit: made.edit, consumed: false };
@@ -590,24 +595,27 @@ function retireImports(root: SgNode, context: Context): Edit[] {
       return uses.every((u) => context.replaced.has(u.range().start.index));
     });
     if (!retired.length) continue;
-    // A new import goes where an old one from the same module was, so the
-    // statement's edits don't meet ensureImport's insertion after it.
-    const rest: typeof retired = [];
-    for (const name of retired) {
-      const pending = [...context.imports.values()].find((p) => p.edit && !p.consumed && p.from === statement.module && p.name !== "*");
-      if (!pending) {
-        rest.push(name);
-        continue;
-      }
-      pending.consumed = true;
-      edits.push(replace(name.node, pending.local === pending.name ? pending.name : `${pending.name} as ${pending.local}`));
+    // New imports go where an old one from the same module was, so the
+    // statement's edits don't meet ensureImport's insertion after it. A
+    // module's later requests share its first request's edit (ensureImport
+    // merges them), so they all go in together.
+    const imported = new Set(findImports(root).flatMap((s) => s.names.map((n) => `${s.module}:${n.name}`)));
+    const pendingFrom = (module: string) =>
+      [...context.imports.values()].filter((p) => !p.consumed && p.from === module && p.name !== "*" && (p.edit || !imported.has(`${p.from}:${p.name}`)));
+    let rest = retired;
+    const here = pendingFrom(statement.module);
+    if (here.length && here.some((p) => p.edit)) {
+      for (const p of here) p.consumed = true;
+      edits.push(replace(retired[0].node, here.map(entryText).join(", ")));
+      rest = retired.slice(1);
     }
     if (!rest.length) continue;
     if (rest.length === statement.names.length) {
-      const pending = [...context.imports.values()].find((p) => p.edit && !p.consumed);
-      if (pending) {
-        pending.consumed = true;
-        edits.push(replace(statement.node, importText(pending)));
+      const first = [...context.imports.values()].find((p) => p.edit && !p.consumed);
+      const group = first ? (first.name === "*" ? [first] : pendingFrom(first.from)) : [];
+      if (first) {
+        for (const p of group) p.consumed = true;
+        edits.push(replace(statement.node, first.name === "*" ? importText(first) : `from ${first.from} import ${group.map(entryText).join(", ")}`));
       } else {
         edits.push(remove(statement.node));
       }
@@ -616,6 +624,10 @@ function retireImports(root: SgNode, context: Context): Edit[] {
     }
   }
   return edits;
+}
+
+function entryText(p: PendingImport): string {
+  return p.local === p.name ? p.name : `${p.name} as ${p.local}`;
 }
 
 function importText(p: PendingImport): string {

@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/pydantic-1-to-2",
+  "version": "0.1.0",
+  "description": "Pydantic 1 to 2 migration for jssg: imports that moved or went, ErrorWrapper, Optional fields' implicit None, un-annotated fields, always= and post root validators, constrained-type keywords and BaseSettings, then Pydantic 2's own deprecations, and the version bump in requirements, pyproject, setup and Pipfile.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": ["codemod", "jssg", "pydantic", "python", "migration"],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "validate": "codemod workflow validate -w workflow.ts"
+  },
+  "dependencies": {
+    "@codemod-models/pydantic-1": "^0.1.0",
+    "@codemod-models/pydantic-2": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}
