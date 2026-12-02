@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "@codemod-models/vue-router-3-to-4"
+version: "0.1.0"
+description: "Migrate Vue Router 3 code to Vue Router 4: createRouter and histories, catch-all routes, scrollBehavior, onReady, addRoutes, match, getMatchedComponents, currentRoute, router-link tag/event/exact/append and router-view with transition or keep-alive, type names, and what is left for a person, file by file."
+author: "Dev Agrawal <devagrawal09@gmail.com>"
+license: "MIT"
+
+targets:
+  languages: ["typescript", "tsx", "javascript", "jsx", "html"]
+
+keywords: ["vue", "vue-router", "vue-router-4", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
