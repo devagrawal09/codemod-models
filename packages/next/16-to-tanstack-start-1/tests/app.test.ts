@@ -292,7 +292,7 @@ test("an opengraph-image file is a server route at the URL Next.js served it fro
   });
   const route = out["src/routes/blog/$slug/opengraph-image.ts"]!;
   assert.match(route, /createFileRoute\("\/blog\/\$slug\/opengraph-image"\)/);
-  assert.match(route, /\(\{ params: Promise\.resolve\(params\) \}\)/);
+  assert.match(route, /render\(\{ params: syncable\(params\) \}\)/);
 });
 
 test("the page in an opengraph-image's folder names the image in its head", async () => {

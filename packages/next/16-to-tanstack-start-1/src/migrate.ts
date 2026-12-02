@@ -180,11 +180,15 @@ export function imageRouteFiles(app: StartApp, plan: Plan): { changes: ReturnTyp
         `// Next.js served ${source.slice(appDir.length + 1)} as ${id}. Written by the Next.js to TanStack Start codemod.
 import { createFileRoute } from "@tanstack/react-router";
 import Image from ${JSON.stringify(relativeImport(routeFile, source))};
+import { syncable } from ${JSON.stringify(relativeImport(routeFile, inApp(app, `${SUPPORT_DIR}/next/syncable.ts`)))};
+
+// Image functions written for Next.js 14 take params as a plain object, later ones as a promise.
+const render = Image as unknown as (props: { params: unknown }) => Response | Promise<Response>;
 
 export const Route = createFileRoute(${JSON.stringify(id)})({
   server: {
     handlers: {
-      GET: async (${params.length ? "{ params }" : ""}) => (Image as (props: { params: Promise<Record<string, string>> }) => Response | Promise<Response>)({ params: Promise.resolve(${params.length ? "params" : "{}"}) }),
+      GET: async (${params.length ? "{ params }" : ""}) => render({ params: syncable(${params.length ? "params" : "{}"}) }),
     },
   },
 });
