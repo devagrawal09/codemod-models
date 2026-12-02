@@ -1,0 +1,21 @@
+{
+  "name": "@jssg-models/react-router-7",
+  "version": "0.0.0",
+  "description": "React Router 7 model for JSSG: framework, file, data and declarative routes, loaders, actions, links and params, and edits that keep them in step",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}
