@@ -31,6 +31,7 @@ Dev's design rules:
 | Old per-model bundles | `/mnt/project-files/framework-models/<name>/*.bundle`. These are **stale**, because everything was imported into the monorepo with its history, and the monorepo is newer. Don't import them again. |
 | Express run diffs (Express thread) | `/mnt/project-files/framework-models/express-runs/` |
 | Each package's jssg gaps | `packages/<fw>/<major>/GAPS.md` in the repo |
+| Other threads' handoff docs (per library) | `docs/handoff/` in the repo, and `/mnt/project-files/handoff/` |
 
 ## What's done
 
