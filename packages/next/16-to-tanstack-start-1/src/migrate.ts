@@ -82,9 +82,9 @@ export function planStartRoutes(app: StartApp): Plan {
 
 /** Next.js's metadata route files at the app directory's root: the URL each serves and how its result is sent. */
 const METADATA_ROUTES = [
-  { name: "robots", path: "/robots.txt", file: "robots[.]txt.ts", body: "robotsToText(await robots())", type: "text/plain" },
-  { name: "sitemap", path: "/sitemap.xml", file: "sitemap[.]xml.ts", body: "sitemapToXml(await sitemap())", type: "application/xml" },
-  { name: "manifest", path: "/manifest.webmanifest", file: "manifest[.]webmanifest.ts", body: "JSON.stringify(await manifest())", type: "application/manifest+json" },
+  { name: "robots", path: "/robots.txt", file: "robots[.]txt.ts", body: (value: string) => `robotsToText(${value})`, type: "text/plain" },
+  { name: "sitemap", path: "/sitemap.xml", file: "sitemap[.]xml.ts", body: (value: string) => `sitemapToXml(${value})`, type: "application/xml" },
+  { name: "manifest", path: "/manifest.webmanifest", file: "manifest[.]webmanifest.ts", body: (value: string) => `JSON.stringify(${value})`, type: "application/manifest+json" },
 ] as const;
 
 /**
@@ -104,11 +104,14 @@ export function metadataRouteFiles(app: StartApp, plan: Plan): { changes: Return
       skipped.push({ file: source, why: `${route.path} is already a route` });
       continue;
     }
-    if (/export\s+(async\s+)?function\s+generateSitemaps\b/.test(files.read(source))) {
+    const text = files.read(source);
+    if (/export\s+(async\s+)?function\s+generateSitemaps\b/.test(text)) {
       skipped.push({ file: source, why: "generateSitemaps: one sitemap per id" });
       continue;
     }
     const routeFile = inApp(app, `${ROUTES_DIR}/${route.file}`);
+    // Awaiting a function that isn't async fails lint; one that only returns a promise is still awaited.
+    const awaited = !/export\s+default\s+function\b/.test(text) || /\bPromise\s*</.test(text);
     const serialize = route.name === "manifest" ? [] : [`import { ${route.name === "robots" ? "robotsToText" : "sitemapToXml"} } from ${JSON.stringify(relativeImport(routeFile, inApp(app, `${SUPPORT_DIR}/metadata.ts`)))};`];
     changes.push(
       createFile(
@@ -120,7 +123,7 @@ ${serialize.join("\n")}${serialize.length ? "\n" : ""}
 export const Route = createFileRoute(${JSON.stringify(route.path)})({
   server: {
     handlers: {
-      GET: async () => new Response(${route.body}, { headers: { "Content-Type": ${JSON.stringify(route.type)} } }),
+      GET: ${awaited ? "async " : ""}() => new Response(${route.body(`${awaited ? "await " : ""}${route.name}()`)}, { headers: { "Content-Type": ${JSON.stringify(route.type)} } }),
     },
   },
 });

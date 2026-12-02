@@ -34,6 +34,10 @@ export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFa
   edits.push(replace(html.element, `<>${content}</>`));
 
   const used = new Set([...identifiersIn(html.attributes), ...identifiersIn(body.attributes)]);
+  // The layout's code once <html> and <body> are unwrapped, without its imports.
+  const remaining = layout
+    .findAll({ rule: { kind: "import_statement" } })
+    .reduce((text, statement) => text.replace(statement.text(), ""), layout.text().replace(html.element.text(), content));
   const copied: string[] = [];
   const css: { name: string; from: string }[] = [];
   for (const statement of layout.findAll({ rule: { kind: "import_statement" } })) {
@@ -48,6 +52,10 @@ export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFa
     const wanted = names.filter((n) => used.has(n));
     if (!wanted.length || statement.text().startsWith("import type")) continue;
     copied.push(namedOrDefault(statement, wanted, rebase(source, route)));
+    // An import only the <html> and <body> attributes read now belongs to the root route alone.
+    const kept = names.filter((n) => !wanted.includes(n) || new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`).test(remaining));
+    if (!kept.length) edits.push(remove(statement));
+    else if (kept.length < names.length && !/\sas\s/.test(statement.text())) edits.push(replace(statement, namedOrDefault(statement, kept, source)));
   }
 
   const layoutImport = relativeImport(route.routeFile, route.source);

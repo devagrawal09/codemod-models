@@ -65,20 +65,20 @@ export interface Viewport {
 }
 
 export declare namespace MetadataRoute {
-  type Robots = {
+  export type Robots = {
     rules:
       | { userAgent?: string | string[]; allow?: string | string[]; disallow?: string | string[]; crawlDelay?: number }
       | { userAgent: string | string[]; allow?: string | string[]; disallow?: string | string[]; crawlDelay?: number }[];
     sitemap?: string | string[];
     host?: string;
   };
-  type Sitemap = {
+  export type Sitemap = {
     url: string;
     lastModified?: string | Date;
     changeFrequency?: "always" | "hourly" | "daily" | "weekly" | "monthly" | "yearly" | "never";
     priority?: number;
   }[];
-  type Manifest = Record<string, unknown>;
+  export type Manifest = Record<string, unknown>;
 }
 
 type Meta = Record<string, string>;
@@ -144,7 +144,8 @@ export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport |
     if (metadata.robots) meta.push({ name: "robots", content: robotsContent(metadata.robots) });
     const canonical = absolute(metadata.alternates?.canonical, base);
     if (canonical) links.push({ rel: "canonical", href: canonical });
-    if (metadata.manifest) links.push({ rel: "manifest", href: absolute(metadata.manifest, base)! });
+    const manifest = absolute(metadata.manifest, base);
+    if (manifest) links.push({ rel: "manifest", href: manifest });
     const og = metadata.openGraph;
     if (og) {
       const fields: [string, string | undefined][] = [
@@ -216,7 +217,7 @@ export function sitemapToXml(entries: MetadataRoute.Sitemap): string {
 }
 
 export declare namespace Instrumentation {
-  type onRequestError = (
+  export type onRequestError = (
     error: unknown,
     request: { path: string; method: string; headers: Record<string, string | string[] | undefined> },
     context: { routerKind: "App Router" | "Pages Router"; routePath: string; routeType: "render" | "route" | "action" | "middleware" },

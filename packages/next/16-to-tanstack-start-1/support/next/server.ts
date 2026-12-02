@@ -20,7 +20,10 @@ export class NextRequest extends Request {
         }),
     );
     return {
-      get: (name: string) => (map.has(name) ? { name, value: map.get(name)! } : undefined),
+      get: (name: string) => {
+        const value = map.get(name);
+        return value === undefined ? undefined : { name, value };
+      },
       getAll: () => [...map].map(([name, value]) => ({ name, value })),
       has: (name: string) => map.has(name),
     };

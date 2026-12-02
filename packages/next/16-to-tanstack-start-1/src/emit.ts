@@ -77,6 +77,21 @@ function boundaries(route: PlannedRoute, imports: Imports, ctx: EmitContext): st
 }
 
 /** The props object a Next page or layout function receives, built from route data. */
+/** Emitted code awaits a component only when it may return a promise; awaiting a plain value fails lint. */
+function mayBeAsync(facts: SourceFacts): boolean {
+  return facts.component.async || facts.component.kind === "reexport";
+}
+
+/** The `Props` alias, for code that refers to it. */
+function propsAlias(name: string, code: string): string {
+  return /\bProps\b/.test(code) ? `\ntype Props = (Parameters<typeof ${name}> extends [infer P, ...unknown[]] ? P : {}) & Record<string, unknown>;\n` : "";
+}
+
+/** A server function handler's parameter list, naming `data` only when the body reads it. */
+function handlerArgs(code: string): string {
+  return /\bdata\b/.test(code) ? "{ data }" : "";
+}
+
 function nextProps(facts: SourceFacts, route: PlannedRoute, extra: string[] = []): { text: string; usesSearch: boolean } {
   const wanted = facts.component.props;
   const wants = (name: string) => wanted === null || wanted.includes(name);
@@ -132,16 +147,15 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   const head = headOptions(facts, props.text, imports, source, ctx, route.routeFile);
   const options = boundaries(route, imports, ctx);
   const searchDeps = props.usesSearch || facts.metadata === "function";
+  const handlerBody = `
+    const page = ${mayBeAsync(facts) ? "await " : ""}${call};
+    return { page: await renderServerComponent(page ?? null)${head.returned.map((r) => `, ${r}`).join("")} };
+  `;
   return `${imports.text()}
-
-type Props = (Parameters<typeof Page> extends [infer P, ...unknown[]] ? P : {}) & Record<string, unknown>;
-
+${propsAlias("Page", handlerBody)}
 const loadPage = createServerFn({ method: "GET" })
   .validator((data: { params: Record<string, string>; search: Record<string, unknown> }) => data)
-  .handler(async ({ data }) => {
-    const page = await ${call};
-    return { page: await renderServerComponent(page ?? null)${head.returned.map((r) => `, ${r}`).join("")} };
-  });
+  .handler(async (${handlerArgs(handlerBody)}) => {${handlerBody}});
 
 export const Route = createFileRoute(${JSON.stringify(route.id)})({
 ${searchDeps ? "  loaderDeps: ({ search }) => ({ search }),\n" : ""}  loader: ({ params${searchDeps ? ", deps" : ""} }) => loadPage({ data: { params: params as Record<string, string>, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } }),
@@ -222,28 +236,28 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
   const head = headOptions(facts, guardProps.text, imports, source, ctx, route.routeFile);
   const options = boundaries(route, imports, ctx);
   const input = `.validator((data: { params: Record<string, string> }) => data)`;
+  const guardBody = `
+    ${mayBeAsync(facts) ? "await " : ""}Layout(${guardProps.text});
+    return null;
+  `;
   const guard = facts.guards
     ? `
 // Redirects and notFound() thrown while a server component renders are lost, so the layout runs
 // once before its children load, where they become real redirects.
 const guardLayout = createServerFn({ method: "GET" })
   ${input}
-  .handler(async ({ data }) => {
-    await Layout(${guardProps.text});
-    return null;
-  });
+  .handler(async (${handlerArgs(guardBody)}) => {${guardBody}});
 `
     : "";
+  const loadBody = `({
+    layout: await createCompositeComponent((props: { children?: ReactNode }) => Layout(${renderProps.text})),${head.returned.map((r) => `\n    ${r},`).join("")}
+  })`;
   return `import type { ReactNode } from "react";
 ${imports.text()}
-
-type Props = (Parameters<typeof Layout> extends [infer P, ...unknown[]] ? P : {}) & Record<string, unknown>;
-${guard}
+${propsAlias("Layout", guard + loadBody)}${guard}
 const loadLayout = createServerFn({ method: "GET" })
   ${input}
-  .handler(async ({ data }) => ({
-    layout: await createCompositeComponent((props: { children?: ReactNode }) => Layout(${renderProps.text})),${head.returned.map((r) => `\n    ${r},`).join("")}
-  }));
+  .handler(async (${handlerArgs(loadBody)}) => ${loadBody});
 
 export const Route = createFileRoute(${JSON.stringify(route.id)})({
 ${facts.guards ? `  beforeLoad: ({ params }) => guardLayout({ data: { params: params as Record<string, string> } }),\n` : ""}  loader: ({ params }) => loadLayout({ data: { params: params as Record<string, string> } }),
@@ -269,15 +283,16 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
   imports.add("@tanstack/react-router", "createFileRoute");
   const source = relativeImport(route.routeFile, route.source);
   imports.add(source, ...facts.handlers.map((h) => h.method));
-  imports.add(ctx.support(route.routeFile, "next/server"), "toNextRequest");
   const usesParams = route.params.length > 0;
   const handlers = facts.handlers.map(({ method, arity }) => {
     const args = arity === 0 ? "" : arity === 1 || (arity === null && !usesParams) ? "toNextRequest(request)" : `toNextRequest(request), { params: Promise.resolve(${paramsExpression(route.params, "params")}) }`;
     const needsParams = args.includes("params");
     // A handler whose parameters the facts can't see (a variable bound elsewhere) is called with both.
     const callee = arity === null ? `(${method} as (...args: unknown[]) => Response | Promise<Response>)` : method;
-    return `      ${method}: ({ request${needsParams ? ", params" : ""} }) => ${callee}(${args}),`;
+    const fields = [args.includes("request") ? "request" : "", needsParams ? "params" : ""].filter(Boolean);
+    return `      ${method}: (${fields.length ? `{ ${fields.join(", ")} }` : ""}) => ${callee}(${args}),`;
   });
+  if (handlers.some((h) => h.includes("toNextRequest("))) imports.add(ctx.support(route.routeFile, "next/server"), "toNextRequest");
   return `${imports.text()}
 
 export const Route = createFileRoute(${JSON.stringify(route.id)})({

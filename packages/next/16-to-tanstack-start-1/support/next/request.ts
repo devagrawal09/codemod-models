@@ -49,11 +49,14 @@ export function compileSource(source: string): { regex: RegExp; names: string[] 
   let pattern = "";
   let i = 0;
   while (i < source.length) {
-    const char = source[i]!;
-    if (char === ":") {
-      const match = /^:([A-Za-z_][\w]*)(\([^)]*\))?([*+?])?/.exec(source.slice(i))!;
-      const [all, name, custom, modifier] = match;
-      names.push(name!);
+    const char = source.charAt(i);
+    const match = char === ":" ? /^:([A-Za-z_][\w]*)(\([^)]*\))?([*+?])?/.exec(source.slice(i)) : null;
+    if (match) {
+      const all = match[0];
+      const name = match[1] ?? "";
+      const custom = match[2];
+      const modifier = match[3];
+      names.push(name);
       const body = custom ? custom.slice(1, -1) : "[^/]+?";
       if (modifier === "*" || modifier === "+") {
         // `/:path*` also matches nothing after the slash before it.
@@ -77,7 +80,8 @@ export function compileSource(source: string): { regex: RegExp; names: string[] 
         else if (source[j] === ")" && --depth === 0) break;
       }
       const group = source.slice(i, j + 1);
-      const modifier = /[*+?]/.test(source[j + 1] ?? "") ? source[j + 1]! : "";
+      const next = source.charAt(j + 1);
+      const modifier = /[*+?]/.test(next) ? next : "";
       pattern += group.startsWith("(?") ? `${group}${modifier}` : `(?:${group.slice(1, -1)})${modifier}`;
       i = j + 1 + modifier.length;
     } else {
@@ -90,8 +94,8 @@ export function compileSource(source: string): { regex: RegExp; names: string[] 
 
 function hasMatches(request: Request, url: URL, has: Has): boolean {
   let value: string | null | undefined;
-  if (has.type === "header") value = request.headers.get(has.key!);
-  else if (has.type === "query") value = url.searchParams.get(has.key!);
+  if (has.type === "header") value = request.headers.get(has.key ?? "");
+  else if (has.type === "query") value = url.searchParams.get(has.key ?? "");
   else if (has.type === "host") value = url.hostname;
   else {
     const cookie = (request.headers.get("cookie") ?? "").split(";").map((c) => c.trim().split("="));

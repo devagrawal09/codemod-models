@@ -303,8 +303,9 @@ function sourceModuleUrls(): Plugin {
     name: "next-to-start:source-module-urls",
     applyToEnvironment: (environment) => environment.config.consumer === "server",
     transform(code, id) {
-      if (id.includes("/node_modules/") || !code.includes("import.meta.url") || !/\\.[cm]?[jt]sx?$/.test(id.split("?")[0]!)) return null;
-      return code.replaceAll("import.meta.url", JSON.stringify(pathToFileURL(id.split("?")[0]!).href));
+      const file = id.split("?")[0] ?? id;
+      if (id.includes("/node_modules/") || !code.includes("import.meta.url") || !/\\.[cm]?[jt]sx?$/.test(file)) return null;
+      return code.replaceAll("import.meta.url", JSON.stringify(pathToFileURL(file).href));
     },
   };
 }

@@ -25,7 +25,7 @@ export default function Script({ src, id, strategy = "afterInteractive", onLoad,
       if (id) script.id = id;
       if (src) script.src = src;
       const inline = dangerouslySetInnerHTML?.__html ?? (typeof children === "string" ? children : undefined);
-      if (inline) script.textContent = String(inline);
+      if (inline) script.textContent = htmlText(inline);
       script.addEventListener("load", (event) => {
         if (key) loaded.add(key);
         onLoad?.(event);
@@ -44,4 +44,9 @@ export default function Script({ src, id, strategy = "afterInteractive", onLoad,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return null;
+}
+
+/** Trusted Types' TrustedHTML stringifies to its HTML; React types it as an empty interface. */
+function htmlText(html: string | TrustedHTML): string {
+  return typeof html === "string" ? html : (html as { toString(): string }).toString();
 }
