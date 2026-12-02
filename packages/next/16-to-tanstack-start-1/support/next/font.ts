@@ -35,7 +35,7 @@ const quote = (family: string) => (GENERIC.test(family) || /^[A-Za-z][\w-]*$/.te
 export function localFamily(options: Pick<FontOptions, "src" | "family">): string {
   if (options.family) return options.family;
   const first = typeof options.src === "string" ? options.src : options.src?.[0]?.path ?? "local";
-  return `nf ${first.split("/").at(-1)!.replace(/\.[^.]+$/, "")}`;
+  return `nf ${(first.split("/").at(-1) ?? first).replace(/\.[^.]+$/, "")}`;
 }
 
 function genericFallback(family: string): string[] {
