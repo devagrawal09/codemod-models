@@ -1,0 +1,21 @@
+{
+  "name": "@codemod-models/drizzle-1",
+  "version": "0.1.0",
+  "description": "Drizzle ORM 1.x model for jssg codemods: tables and columns, enums, defineRelations, clients, relational (v2) and builder queries, validator schemas.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "drizzle-0-extra-config-to-array"
+version: "0.1.0"
+description: "Move Drizzle ORM 0.x tables off the deprecated object form of their indexes and constraints, to the array form."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["typescript", "tsx"]
+
+keywords: ["drizzle", "drizzle-orm", "refactor"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

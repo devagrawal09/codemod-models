@@ -1,0 +1,11 @@
+{
+  "name": "drizzle-0-extra-config-to-array",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@codemod-models/drizzle-0": "file:../.."
+  },
+  "devDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

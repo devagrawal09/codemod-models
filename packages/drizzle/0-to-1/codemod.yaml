@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "drizzle-0-to-1"
+version: "0.1.0"
+description: "Migrate Drizzle ORM 0.x code to 1.x: relations to defineRelationsPart, clients to relations, relational query filters to objects, casing to tables, validator imports into drizzle-orm."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["typescript", "tsx"]
+
+keywords: ["drizzle", "drizzle-orm", "migration", "upgrade"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

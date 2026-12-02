@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "drizzle-1-check-relations"
+version: "0.1.0"
+description: "List Drizzle ORM 1.x relations that give no from and to and have no relation back to take them from."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["typescript", "tsx"]
+
+keywords: ["drizzle", "drizzle-orm", "lint"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

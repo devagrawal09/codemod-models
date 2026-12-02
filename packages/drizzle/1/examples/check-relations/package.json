@@ -1,0 +1,11 @@
+{
+  "name": "drizzle-1-check-relations",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@codemod-models/drizzle-1": "file:../.."
+  },
+  "devDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

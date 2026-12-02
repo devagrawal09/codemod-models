@@ -1,0 +1,27 @@
+{
+  "name": "@codemod-models/drizzle-0-to-1",
+  "version": "0.1.0",
+  "description": "Drizzle ORM 0.x to 1.x migration for jssg codemods: a workflow that runs it, and its helpers for other workflows to compose.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@codemod-models/drizzle-0": "*",
+    "@codemod-models/drizzle-1": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}
