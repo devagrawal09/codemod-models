@@ -1,5 +1,5 @@
 {
-  "name": "jssg-models",
+  "name": "codemod-models",
   "private": true,
   "type": "module",
   "workspaces": ["packages/*"],

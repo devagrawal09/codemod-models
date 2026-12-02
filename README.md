@@ -1,4 +1,4 @@
-# jssg-models
+# codemod-models
 
 Framework models for [jssg](https://docs.codemod.com) codemods. Each model is a
 plain npm package that knows one framework: it finds that framework's routes,
