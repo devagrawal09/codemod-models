@@ -532,7 +532,7 @@ ${alias}
 const inlineAssetReadsText = (reads: NonNullable<ViteConfigInput["inlinedReads"]>) => `// Next.js traced the fonts and images these modules read and shipped them with the server; Vite bundles the
 // modules and leaves the files behind. The build puts each file's bytes where it was read; the source
 // is unchanged, so a package other Next.js apps share keeps working there.
-const inlinedReads = ${JSON.stringify(reads.map((r) => ({ ...r, module: r.module.replace(/^(?!\.)/, "./"), file: r.file.replace(/^(?!\.)/, "./") })), null, 2)}.map((read) => ({
+const inlinedReads = ${JSON.stringify(reads.map((r) => ({ ...r, response: r.response ?? false, module: r.module.replace(/^(?!\.)/, "./"), file: r.file.replace(/^(?!\.)/, "./") })), null, 2)}.map((read) => ({
   ...read,
   module: fileURLToPath(new URL(read.module, import.meta.url)),
   file: fileURLToPath(new URL(read.file, import.meta.url)),
