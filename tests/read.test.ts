@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { NUQS_1, output, run } from "./harness.ts";
+import { output, run } from "./harness.ts";
 
 const keysOf = `return findQueryStates(root).map((s) => ({
   kind: s.kind,
@@ -77,6 +77,20 @@ export function A() {
 `,
   });
   assert.deepEqual(output(r), { computed: [], spreadNodes: [], history: "push", shallow: false, throttleMs: 300 });
+});
+
+test("limitUrlUpdates gives its throttle or debounce method and time", async () => {
+  const r = await run(`return findQueryStates(root).map((s) => s.keys[0].options.limitUrlUpdates ?? s.keys[0].options.computed);`, {
+    "a.tsx": `import { useQueryState, parseAsString, debounce, throttle } from "nuqs";
+export function A({ wait }) {
+  const [q] = useQueryState("q", parseAsString.withOptions({ limitUrlUpdates: debounce(250) }));
+  const [r] = useQueryState("r", parseAsString.withOptions({ limitUrlUpdates: throttle(100) }));
+  const [s] = useQueryState("s", parseAsString.withOptions({ limitUrlUpdates: debounce(wait) }));
+  return null;
+}
+`,
+  });
+  assert.deepEqual(output(r), [{ method: "debounce", timeMs: 250 }, { method: "throttle", timeMs: 100 }, ["limitUrlUpdates"]]);
 });
 
 test("the options-object form gives a default and options for a string key", async () => {
@@ -264,20 +278,6 @@ export function A() {
   assert.deepEqual(output(r), ["a", "b"]);
 });
 
-test("1.x queryTypes members are parsers", async () => {
-  const r = await run(`return findQueryStates(root).map((s) => [s.keys[0].parser.type, s.keys[0].parser.separator]);`, {
-    "package.json": NUQS_1,
-    "a.tsx": `import { useQueryState, queryTypes } from "nuqs";
-export function A() {
-  const [p] = useQueryState("p", queryTypes.integer.withDefault(1));
-  const [tags] = useQueryState("tags", queryTypes.array(queryTypes.string));
-  return null;
-}
-`,
-  });
-  assert.deepEqual(output(r), [["integer", null], ["array", ","]]);
-});
-
 // ---- Declarations and other uses ---------------------------------------------
 
 test("findParsers lists consts holding parsers, custom ones with their functions", async () => {
@@ -304,19 +304,18 @@ export const cache = createSearchParamsCache({ ...params, sort: parseAsString })
   assert.deepEqual(output(r), [["serializer", ["page:integer", "q:string"]], ["cache", ["page:integer", "q:string", "sort:string"]]]);
 });
 
-test("findAdapters lists 2.x adapter elements by module", async () => {
+test("loaders give their keys", async () => {
+  const r = await run(`return findKeyMapUses(root).map((u) => [u.kind, u.keys.map((k) => k.key + ":" + k.parser.type)]);`, {
+    "a.ts": `import { createLoader, parseAsInteger } from "nuqs/server";
+export const loadSearchParams = createLoader({ page: parseAsInteger.withDefault(1) });
+`,
+  });
+  assert.deepEqual(output(r), [["loader", ["page:integer"]]]);
+});
+
+test("findAdapters lists adapter elements by module", async () => {
   const r = await run(`return findAdapters(root).map((a) => [a.module, a.name]);`, {
     "layout.tsx": `import { NuqsAdapter } from "nuqs/adapters/next/app";\nexport default function L({ children }) { return <NuqsAdapter>{children}</NuqsAdapter>; }\n`,
   });
   assert.deepEqual(output(r), [["nuqs/adapters/next/app", "NuqsAdapter"]]);
-});
-
-// ---- Versions ------------------------------------------------------------------
-
-test("the major comes from the nearest package.json that declares nuqs", async () => {
-  const r = await run(`return [versionOf(root), tableOf(root).queryTypes, tableOf(root).adapterRequired];`, {
-    "package.json": NUQS_1,
-    "a.ts": `export {};\n`,
-  });
-  assert.deepEqual(output(r), [1, true, false]);
 });

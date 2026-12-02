@@ -1,13 +1,16 @@
-// nuqs 1.x → 2: parser imports and queryTypes. Adding the <NuqsAdapter> for
-// your framework is left to you (it depends on the framework's root file).
+// Lists every URL query state with its URL key, parser type and default, and
+// how many times its setter is called.
 import { parse } from "codemod/ast-grep";
-import { commitChanges, forEachFile, step } from "codemod/workflow";
-import { nuqs } from "@jssg-models/nuqs";
+import { forEachFile, step } from "codemod/workflow";
+import { nuqs2 } from "@codemod-models/nuqs-2";
 
 export default async () => {
-  await step("Move off nuqs 1.x parser APIs", forEachFile("**/*.{ts,tsx}", (file) => {
+  await step("List search params", forEachFile("src/**/*.tsx", (file) => {
     const root = parse(file).root();
-    const { migrateQueryTypes, migrateParsersImport } = nuqs();
-    commitChanges([...migrateParsersImport(root), ...migrateQueryTypes(root)]);
+    const { findQueryStates, findSetterCalls } = nuqs2();
+    return findQueryStates(root).map((state) => ({
+      keys: state.keys.map((k) => [k.urlKey, k.parser?.type ?? null, k.parser?.defaultValue ?? null]),
+      setters: findSetterCalls(state).length,
+    }));
   }));
 };

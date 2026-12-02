@@ -1,7 +1,7 @@
 import { symbols, type SgNode } from "codemod/ast-grep";
 
-import { apiOf, isApi, languageOf, namedChildren, strip } from "./bindings.ts";
-import { propertyKey, resolve, staticValue } from "./values.ts";
+import { apiOf, languageOf, namedChildren, strip } from "./bindings.ts";
+import { propertyKey, resolve, staticValue, type Known } from "./values.ts";
 
 // ---- Records ----------------------------------------------------------------
 
@@ -33,10 +33,17 @@ export interface Options {
   scroll?: boolean;
   throttleMs?: number;
   clearOnDefault?: boolean;
+  /** `limitUrlUpdates: throttle(ms)` or `debounce(ms)`. */
+  limitUrlUpdates?: RateLimit;
   /** Options set to something that isn't a literal, by name (`startTransition` is always one). */
   computed: string[];
   /** `...rest` spreads in an options object: they may set any option. */
   spreadNodes: SgNode[];
+}
+
+export interface RateLimit {
+  method: "throttle" | "debounce";
+  timeMs: number;
 }
 
 export interface Parser {
@@ -159,7 +166,21 @@ const OPTION_TYPES: Record<string, (value: unknown) => boolean> = {
   scroll: (v) => typeof v === "boolean",
   throttleMs: (v) => typeof v === "number",
   clearOnDefault: (v) => typeof v === "boolean",
+  limitUrlUpdates: (v) => typeof v === "object" && v !== null,
 };
+
+/** `throttle(300)` / `debounce(300)` from nuqs, with a literal time. */
+function rateLimitOf(expr: SgNode | null | undefined): Known {
+  const call = resolve(expr);
+  if (!call) return { known: true, value: undefined };
+  const unknown: Known = { known: false, node: call };
+  if (!call.is("call_expression")) return unknown;
+  const method = apiOf(call.field("function"))?.name;
+  if (method !== "throttle" && method !== "debounce") return unknown;
+  const timeMs = staticValue(args(call)[0]);
+  if (!timeMs.known || typeof timeMs.value !== "number") return unknown;
+  return { known: true, value: { method, timeMs: timeMs.value } satisfies RateLimit };
+}
 
 /** Reads an options object onto `base` (a copy): its literal options, computed ones and spreads. */
 export function readOptions(expr: SgNode | null | undefined, base: Options = emptyOptions()): Options {
@@ -180,7 +201,8 @@ export function readOptions(expr: SgNode | null | undefined, base: Options = emp
     }
     const key = entry.is("pair") ? propertyKey(entry.field("key")) : entry.is("shorthand_property_identifier") ? entry.text() : null;
     if (key === null || key === "urlKeys" || key === "defaultValue" || key === "parse" || key === "serialize" || key === "eq") continue;
-    const value = staticValue(entry.is("pair") ? entry.field("value") : entry);
+    const valueNode = entry.is("pair") ? entry.field("value") : entry;
+    const value: Known = key === "limitUrlUpdates" ? rateLimitOf(valueNode) : staticValue(valueNode);
     const check = OPTION_TYPES[key];
     if (check && value.known && check(value.value)) {
       (out as unknown as Record<string, unknown>)[key] = value.value;
@@ -227,16 +249,6 @@ const BASE_PARSERS: Record<string, ParserType> = {
   parseAsIndex: "index",
 };
 
-// 1.x `queryTypes.<name>`.
-const QUERY_TYPES: Record<string, ParserType> = {
-  string: "string",
-  integer: "integer",
-  float: "float",
-  boolean: "boolean",
-  timestamp: "timestamp",
-  isoDateTime: "isoDateTime",
-};
-
 const FACTORIES: Record<string, ParserType> = {
   parseAsArrayOf: "array",
   parseAsNativeArrayOf: "nativeArray",
@@ -245,14 +257,6 @@ const FACTORIES: Record<string, ParserType> = {
   parseAsStringEnum: "stringEnum",
   parseAsJson: "json",
   createParser: "custom",
-};
-
-const QUERY_TYPE_FACTORIES: Record<string, ParserType> = {
-  array: "array",
-  stringLiteral: "stringLiteral",
-  numberLiteral: "numberLiteral",
-  stringEnum: "stringEnum",
-  json: "json",
 };
 
 function blank(node: SgNode, type: ParserType, factoryNode: SgNode | null): Parser {
@@ -275,23 +279,15 @@ function blank(node: SgNode, type: ParserType, factoryNode: SgNode | null): Pars
   };
 }
 
-/** The parser type a nuqs export names, as `parseAsX` or 1.x `queryTypes.x`. */
+/** The parser type a `parseAsX` export names. */
 function baseType(node: SgNode): ParserType | null {
   const api = apiOf(node);
-  if (api && BASE_PARSERS[api.name]) return BASE_PARSERS[api.name];
-  if (node.is("member_expression") && isApi(node.field("object"), "queryTypes")) {
-    return QUERY_TYPES[node.field("property")?.text() ?? ""] ?? null;
-  }
-  return null;
+  return (api && BASE_PARSERS[api.name]) || null;
 }
 
 function factoryType(callee: SgNode): ParserType | null {
   const api = apiOf(callee);
-  if (api && FACTORIES[api.name]) return FACTORIES[api.name];
-  if (callee.is("member_expression") && isApi(callee.field("object"), "queryTypes")) {
-    return QUERY_TYPE_FACTORIES[callee.field("property")?.text() ?? ""] ?? null;
-  }
-  return null;
+  return (api && FACTORIES[api.name]) || null;
 }
 
 /**
@@ -646,7 +642,7 @@ export function findValueReads(state: QueryState): { key: string | null; node: S
 
 /** Every `const` whose value is a parser built from nuqs's exports. */
 export function findParsers(node: SgNode): ParserDeclaration[] {
-  if (!/parseAs|createParser|queryTypes/.test(node.text())) return [];
+  if (!/parseAs|createParser/.test(node.text())) return [];
   const out: ParserDeclaration[] = [];
   for (const declarator of node.findAll({ rule: { kind: "variable_declarator" } })) {
     const nameNode = declarator.field("name");
@@ -687,7 +683,7 @@ export function findKeyMapUses(node: SgNode): KeyMapUse[] {
     });
 }
 
-/** Every `<NuqsAdapter>` (2.x) element. */
+/** Every `<NuqsAdapter>` element. */
 export function findAdapters(node: SgNode): Adapter[] {
   if (!node.text().includes("Adapter")) return [];
   return node
