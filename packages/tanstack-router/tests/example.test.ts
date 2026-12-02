@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, symlinkSync, existsSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, symlinkSync } from "node:fs";
+
+const lstatOrNull = (path: string) => lstatSync(path, { throwIfNoEntry: false }) ?? null;
 import { fileURLToPath } from "node:url";
 import { runWorkflow } from "codemod/testing";
 import { app } from "./helpers.ts";
@@ -11,7 +13,10 @@ if (!existsSync(link)) {
   mkdirSync(`${EXAMPLE}node_modules/@jssg-models`, { recursive: true });
   symlinkSync(fileURLToPath(new URL("..", import.meta.url)), link, "dir");
 }
-if (!existsSync(`${EXAMPLE}node_modules/codemod`)) symlinkSync(fileURLToPath(new URL("../node_modules/codemod", import.meta.url)), `${EXAMPLE}node_modules/codemod`, "dir");
+// The nearest node_modules/codemod above the package: its own, or the workspace root's.
+let codemod = new URL("../node_modules/codemod", import.meta.url);
+while (!existsSync(codemod) && new URL("../../node_modules/codemod", codemod).pathname !== codemod.pathname) codemod = new URL("../../node_modules/codemod", codemod);
+if (!lstatOrNull(`${EXAMPLE}node_modules/codemod`)) symlinkSync(fileURLToPath(codemod), `${EXAMPLE}node_modules/codemod`, "dir");
 
 test("the rename-route example moves /posts to /blog with its links", async () => {
   const run = await runWorkflow(`${EXAMPLE}workflow.ts`, {

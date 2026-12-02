@@ -14,6 +14,7 @@ nothing about each other.
 | [`@jssg-models/next`](packages/next) | Next.js 15 and 16, both routers: routes, actions, handlers, request APIs, config, route moves |
 | [`@jssg-models/react-router`](packages/react-router) | React Router v7, v6 and Remix 2: routes, links, params, data sources, route edits |
 | [`@jssg-models/tanstack-router`](packages/tanstack-router) | TanStack Router: file and code routes, links, params, route renames |
+| [`@jssg-models/zustand`](packages/zustand) | Zustand 4 and 5: stores, state and actions, middlewares, selectors, writes; 4 → 5 migration |
 
 Each package's README has its helpers with before and after code, and its
 GAPS.md lists the jssg gaps it works around.
