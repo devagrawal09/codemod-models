@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "next-15-to-16"
+version: "0.1.0"
+description: "Move a Next.js 15 app to Next.js 16: middleware.ts to proxy.ts, request APIs awaited, cache APIs renamed, next bumped."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["nextjs", "migration", "upgrade"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

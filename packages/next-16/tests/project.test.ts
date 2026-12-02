@@ -1,0 +1,30 @@
+// Which app a file is in, and which Next.js major it runs.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { app, errorOf, inStep } from "./harness.ts";
+
+const page = { "app/page.tsx": "export default function Page() { return null }" };
+
+test("without a lockfile, the major is the lowest the range allows", async () => {
+  assert.equal(await inStep(() => next().appOf("app/page.tsx").major, app(page, "^16.1.0")), 16);
+});
+
+test("a file on another major throws, naming the file, the declared range and checkVersion", async () => {
+  assert.match(await errorOf(() => next().appOf("app/page.tsx"), app(page, "^15.0.0")), /app\/page\.tsx: package\.json declares next \^15\.0\.0 .*next\(\{ checkVersion: false \}\)/);
+});
+
+test("next() rejects options it doesn't take", async () => {
+  assert.match(await errorOf(() => next({ verison: false } as any), app(page)), /unknown option verison/);
+});
+
+test("a file belongs to the nearest package that declares next", async () => {
+  const target = {
+    "package.json": JSON.stringify({ name: "root", private: true, workspaces: ["apps/*"] }),
+    "apps/web/package.json": JSON.stringify({ name: "web", dependencies: { next: "^16.0.0" } }),
+    "apps/web/src/app/page.tsx": "export default function Page() {}",
+  };
+  assert.deepEqual(await inStep(() => {
+    const { dir, appDir } = next().appOf("apps/web/src/app/page.tsx");
+    return { dir, appDir };
+  }, target), { dir: "apps/web", appDir: "apps/web/src/app" });
+});

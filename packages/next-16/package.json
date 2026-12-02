@@ -1,0 +1,27 @@
+{
+  "name": "@jssg-models/next-16",
+  "version": "0.1.0",
+  "description": "Next.js 16 model for jssg codemods: routes, layouts, server actions, route handlers, middleware, config, and edits that move them.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "nextjs"
+  ],
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tests/tsconfig.json"
+  }
+}
