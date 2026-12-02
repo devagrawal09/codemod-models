@@ -105,7 +105,9 @@ function nextProps(facts: SourceFacts, route: PlannedRoute, extra: string[] = []
     usesSearch = true;
   }
   fields.push(...extra);
-  return { text: `{ ${fields.join(", ")} }`, usesSearch };
+  // Props the component's type doesn't declare fail TypeScript's excess-property check unless cast.
+  const text = `{ ${fields.join(", ")} }`;
+  return { text: wanted === null && fields.length ? `(${text} as Props)` : text, usesSearch };
 }
 
 function headOptions(facts: SourceFacts, propsText: string, imports: Imports, sourceImport: string, ctx: EmitContext, routeFile: string): { returned: string[]; option: string | null } {
@@ -143,7 +145,11 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   imports.add("@tanstack/react-start/rsc", "renderServerComponent");
   imports.addDefault("Page", source);
   const props = nextProps(facts, route);
-  const call = facts.component.takesProps ? `Page(${props.text})` : "Page()";
+  // A synchronous page renders as an element: hooks it calls (next-intl's useTranslations, React's use)
+  // need React to be rendering it. An async page is awaited here, so notFound() and redirect() reach the loader.
+  const call = mayBeAsync(facts)
+    ? facts.component.takesProps ? `Page(${props.text})` : "Page()"
+    : facts.component.takesProps ? `<Page {...${props.text}} />` : "<Page />";
   const head = headOptions(facts, props.text, imports, source, ctx, route.routeFile);
   const options = boundaries(route, imports, ctx);
   const searchDeps = props.usesSearch || facts.metadata === "function";

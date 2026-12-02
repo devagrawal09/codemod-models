@@ -78,7 +78,15 @@ export function planStartRoutes(app: StartApp): Plan {
     .findRoutes()
     .filter((route) => route.app === app.dir && route.router === "app")
     .map(({ node: _node, app: _app, ...route }: { node?: unknown; app: string } & NextRouteFile & { router: string }) => route);
-  return planRoutes(routes as NextRouteFile[], inApp(app, ROUTES_DIR));
+  const plan = planRoutes(routes as NextRouteFile[], inApp(app, ROUTES_DIR));
+  if (plan.routes.some((route) => route.kind === "root")) return plan;
+  // Root layouts under a segment (`app/[locale]/layout.tsx`): the shallowest one that renders <html> gives the document.
+  const nested = plan.routes
+    .filter((route) => route.kind === "layout" && /<html[\s>]/.test(files.read(route.source)))
+    .sort((a, b) => a.source.split("/").length - b.source.split("/").length)[0];
+  if (!nested) return plan;
+  const root = { ...nested, kind: "root" as const, routeFile: inApp(app, `${ROUTES_DIR}/__root.tsx`), id: "__root__", pending: null, error: null, notFound: null, nestedRoot: true };
+  return { ...plan, routes: [...plan.routes, root].sort((a, b) => a.routeFile.localeCompare(b.routeFile)) };
 }
 
 /** Next.js's metadata route files at the app directory's root: the URL each serves and how its result is sent. */
@@ -221,6 +229,29 @@ export function appSourcePaths(app: StartApp): string[] {
   );
 }
 
+/** JSON with comments and trailing commas, as tsconfig.json allows. */
+export function parseJsonc(text: string): any {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === '"') {
+      const end = /"(?:[^"\\]|\\.)*"/y;
+      end.lastIndex = i;
+      const string = end.exec(text)?.[0] ?? c;
+      out += string;
+      i += string.length - 1;
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += "\n";
+    } else if (c === "/" && text[i + 1] === "*") {
+      i = text.indexOf("*/", i + 2);
+      if (i < 0) break;
+      i++;
+    } else out += c;
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+}
+
 /** `to` (relative to the target, extension kept) as seen from the file `from`. */
 function relativePath(from: string, to: string): string {
   const fromDir = from.split("/").slice(0, -1);
@@ -258,7 +289,7 @@ export function rewriteAppCode(app: StartApp, plan: Plan): string | undefined {
 }
 
 /** Tools whose minor versions are interchangeable, so the repo's copy on the same major is enough. */
-const SAME_MAJOR = new Set(["@vitejs/plugin-react", "@babel/core", "babel-plugin-react-compiler", "@tanstack/react-query"]);
+const SAME_MAJOR = new Set(["@babel/core", "babel-plugin-react-compiler", "@tanstack/react-query"]);
 
 const versionParts = (v: string) => v.split(/[.-]/).slice(0, 3).map(Number);
 function atLeast(version: string, floor: string): boolean {
@@ -386,7 +417,7 @@ export function rewriteAppConfig(app: StartApp, instrumentation?: string, nextPe
   // tsconfig.json may hold comments and trailing commas.
   const tsconfig = at("tsconfig.json");
   const tsconfigText = files.exists(tsconfig) ? files.read(tsconfig) : "{}";
-  const tsconfigPaths: Record<string, string[]> = JSON.parse(tsconfigText.replace(/^\s*\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1")).compilerOptions?.paths ?? {};
+  const tsconfigPaths: Record<string, string[]> = parseJsonc(tsconfigText).compilerOptions?.paths ?? {};
   const workspace = workspaceVersions(app);
   const assets = findAssetReads(app.dir);
   // Relative to vite.config.ts, extension kept: the build matches modules by their resolved path.
@@ -395,7 +426,7 @@ export function rewriteAppConfig(app: StartApp, instrumentation?: string, nextPe
   // src/server.ts imports the proxy relative to src/.
   const proxyImport = proxyFile ? (proxyFile.startsWith("src/") ? `./${proxyFile.slice(4)}` : `../${proxyFile}`).replace(/\.ts$/, "") : "./proxy";
   changes.push(
-    createFile(viteConfig, viteConfigText({ facts, buildStatements, buildImports, aliases, packageAliases, tsconfigPaths, nitroPlugins: instrumentation ? [instrumentation] : [], inlinedReads: assets.inlined.map((read) => ({ ...read, module: fromConfig(read.module), file: fromConfig(read.file) })) })),
+    createFile(viteConfig, viteConfigText({ facts, buildStatements, buildImports, aliases, packageAliases, tsconfigPaths, nitroPlugins: [`${SUPPORT_DIR}/runtime-env.ts`, ...(instrumentation ? [instrumentation] : [])], inlinedReads: assets.inlined.map((read) => ({ ...read, module: fromConfig(read.module), file: fromConfig(read.file) })) })),
     createFile(at(`${START_SRC}/server.ts`), serverEntryText(Boolean(proxyFile)).replace('"./proxy"', JSON.stringify(proxyImport))),
     createFile(at(`${START_SRC}/router.tsx`), routerText),
     rewriteJson(app.manifest, JSON.stringify(migratePackageJson(pkg, facts, REMOVED_PACKAGES, workspace.versions), null, 2)),
@@ -404,7 +435,7 @@ export function rewriteAppConfig(app: StartApp, instrumentation?: string, nextPe
     const root = parse({ text: files.read(file), path: file }).root();
     changes.push(replace(root, raiseCatalogEntries(files.read(file), workspace.raise.filter((r) => r.file === file))));
   }
-  if (files.exists(tsconfig)) changes.push(rewriteJson(tsconfig, JSON.stringify(migrateTsconfig(JSON.parse(tsconfigText.replace(/^\s*\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1")), aliases), null, 2)));
+  if (files.exists(tsconfig)) changes.push(rewriteJson(tsconfig, JSON.stringify(migrateTsconfig(parseJsonc(tsconfigText), aliases), null, 2)));
   if (files.exists(at("next-env.d.ts"))) changes.push(deleteFile(at("next-env.d.ts")));
   const flagged = [...assets.flagged];
   const vitestConfig = ["vitest.config.ts", "vitest.config.mts", "vitest.config.js", "vitest.config.mjs"].map(at).find((f) => files.exists(f));

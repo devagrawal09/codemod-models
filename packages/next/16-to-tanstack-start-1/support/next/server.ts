@@ -1,32 +1,168 @@
 // next/server for route handlers and the request boundary, on web Request and Response.
 // Written by the Next.js to TanStack Start codemod.
 
+export interface RequestCookie {
+  name: string;
+  value: string;
+}
+
+export interface ResponseCookie extends RequestCookie {
+  path?: string;
+  domain?: string;
+  expires?: number | Date;
+  maxAge?: number;
+  httpOnly?: boolean;
+  secure?: boolean;
+  sameSite?: "strict" | "lax" | "none" | boolean;
+  partitioned?: boolean;
+  priority?: "low" | "medium" | "high";
+}
+
+type CookieInput = [name: string, value: string, options?: Partial<ResponseCookie>] | [cookie: ResponseCookie];
+
+const cookieOf = (args: CookieInput): ResponseCookie => (typeof args[0] === "string" ? { ...args[2], name: args[0], value: args[1]! } : args[0]);
+
+function parseCookieHeader(header: string): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const part of header.split(";")) {
+    const index = part.indexOf("=");
+    if (index < 1) continue;
+    try {
+      map.set(part.slice(0, index).trim(), decodeURIComponent(part.slice(index + 1).trim()));
+    } catch {
+      map.set(part.slice(0, index).trim(), part.slice(index + 1).trim());
+    }
+  }
+  return map;
+}
+
+/** A Set-Cookie header value, as Next.js's ResponseCookies writes it. */
+export function serializeCookie(cookie: ResponseCookie): string {
+  const parts = [`${cookie.name}=${encodeURIComponent(cookie.value)}`];
+  if (cookie.path) parts.push(`Path=${cookie.path}`);
+  if (cookie.expires !== undefined) parts.push(`Expires=${(typeof cookie.expires === "number" ? new Date(cookie.expires) : cookie.expires).toUTCString()}`);
+  if (cookie.maxAge !== undefined) parts.push(`Max-Age=${cookie.maxAge}`);
+  if (cookie.domain) parts.push(`Domain=${cookie.domain}`);
+  if (cookie.secure) parts.push("Secure");
+  if (cookie.httpOnly) parts.push("HttpOnly");
+  if (cookie.sameSite) parts.push(`SameSite=${cookie.sameSite === true ? "Strict" : cookie.sameSite[0]!.toUpperCase() + cookie.sameSite.slice(1)}`);
+  if (cookie.partitioned) parts.push("Partitioned");
+  if (cookie.priority) parts.push(`Priority=${cookie.priority[0]!.toUpperCase() + cookie.priority.slice(1)}`);
+  return parts.join("; ");
+}
+
+/** A request's cookies, read from and written back to its Cookie header. */
+export class RequestCookies {
+  readonly #headers: Headers;
+  readonly #map: Map<string, string>;
+  constructor(headers: Headers) {
+    this.#headers = headers;
+    this.#map = parseCookieHeader(headers.get("cookie") ?? "");
+  }
+  get size() {
+    return this.#map.size;
+  }
+  get(name: string | RequestCookie): RequestCookie | undefined {
+    const key = typeof name === "string" ? name : name.name;
+    const value = this.#map.get(key);
+    return value === undefined ? undefined : { name: key, value };
+  }
+  getAll(name?: string | RequestCookie): RequestCookie[] {
+    const key = typeof name === "object" ? name.name : name;
+    return [...this.#map].filter(([n]) => key === undefined || n === key).map(([n, value]) => ({ name: n, value }));
+  }
+  has(name: string): boolean {
+    return this.#map.has(name);
+  }
+  set(...args: [name: string, value: string] | [cookie: RequestCookie]): this {
+    const cookie = typeof args[0] === "string" ? { name: args[0], value: args[1]! } : args[0];
+    this.#map.set(cookie.name, cookie.value);
+    this.#write();
+    return this;
+  }
+  delete(names: string | string[]): boolean | boolean[] {
+    const results = [names].flat().map((name) => this.#map.delete(name));
+    this.#write();
+    return Array.isArray(names) ? results : results[0]!;
+  }
+  clear(): this {
+    this.#map.clear();
+    this.#write();
+    return this;
+  }
+  [Symbol.iterator](): IterableIterator<[string, RequestCookie]> {
+    return [...this.#map].map(([name, value]): [string, RequestCookie] => [name, { name, value }])[Symbol.iterator]();
+  }
+  toString(): string {
+    return [...this.#map].map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join("; ");
+  }
+  #write() {
+    if (this.#map.size) this.#headers.set("cookie", this.toString());
+    else this.#headers.delete("cookie");
+  }
+}
+
+/** A response's cookies, written as its Set-Cookie headers. */
+export class ResponseCookies {
+  readonly #headers: Headers;
+  readonly #map = new Map<string, ResponseCookie>();
+  constructor(headers: Headers) {
+    this.#headers = headers;
+  }
+  get(...args: [name: string] | [cookie: ResponseCookie]): ResponseCookie | undefined {
+    return this.#map.get(typeof args[0] === "string" ? args[0] : args[0].name);
+  }
+  getAll(...args: [name?: string] | [cookie: ResponseCookie]): ResponseCookie[] {
+    const key = typeof args[0] === "object" ? args[0].name : args[0];
+    return [...this.#map.values()].filter((c) => key === undefined || c.name === key);
+  }
+  has(name: string): boolean {
+    return this.#map.has(name);
+  }
+  set(...args: CookieInput): this {
+    const cookie = cookieOf(args);
+    this.#map.set(cookie.name, { path: "/", ...cookie });
+    this.#write();
+    return this;
+  }
+  delete(...args: [name: string] | [cookie: Omit<ResponseCookie, "value" | "expires">]): this {
+    const cookie = typeof args[0] === "string" ? { name: args[0] } : args[0];
+    return this.set({ path: "/", ...cookie, value: "", expires: new Date(0) });
+  }
+  [Symbol.iterator](): IterableIterator<[string, ResponseCookie]> {
+    return this.#map[Symbol.iterator]();
+  }
+  toString(): string {
+    return [...this.#map.values()].map(serializeCookie).join("; ");
+  }
+  #write() {
+    // Keep Set-Cookie headers written directly, for cookies this store doesn't hold.
+    const others = this.#headers.getSetCookie().filter((line) => !this.#map.has(line.slice(0, line.indexOf("="))));
+    this.#headers.delete("set-cookie");
+    for (const line of others) this.#headers.append("set-cookie", line);
+    for (const cookie of this.#map.values()) this.#headers.append("set-cookie", serializeCookie(cookie));
+  }
+}
+
+/** Next.js's URL: a URL with clone() and the basePath, locale and buildId Next.js's routing adds (none here). */
+export class NextURL extends URL {
+  basePath = "";
+  buildId: string | undefined;
+  locale = "";
+  defaultLocale: string | undefined;
+  domainLocale: undefined;
+  clone(): NextURL {
+    return new NextURL(this.href);
+  }
+}
+
 export class NextRequest extends Request {
-  readonly nextUrl: URL;
+  readonly nextUrl: NextURL;
+  readonly cookies: RequestCookies;
   constructor(input: RequestInfo | URL, init?: RequestInit) {
     super(input, init);
-    this.nextUrl = new URL(this.url);
-  }
-  get cookies() {
-    const header = this.headers.get("cookie") ?? "";
-    const map = new Map(
-      header
-        .split(";")
-        .map((part) => part.trim())
-        .filter(Boolean)
-        .map((part) => {
-          const index = part.indexOf("=");
-          return [decodeURIComponent(part.slice(0, index)), decodeURIComponent(part.slice(index + 1))] as const;
-        }),
-    );
-    return {
-      get: (name: string) => {
-        const value = map.get(name);
-        return value === undefined ? undefined : { name, value };
-      },
-      getAll: () => [...map].map(([name, value]) => ({ name, value })),
-      has: (name: string) => map.has(name),
-    };
+    this.nextUrl = new NextURL(this.url);
+    this.cookies = new RequestCookies(this.headers);
   }
 }
 
@@ -49,6 +185,11 @@ const NEXT = "x-start-next";
 
 export class NextResponse<Body = unknown> extends Response {
   declare readonly __body?: Body;
+  #cookies?: ResponseCookies;
+
+  get cookies(): ResponseCookies {
+    return (this.#cookies ??= new ResponseCookies(this.headers));
+  }
 
   static override json<JsonBody>(body: JsonBody, init?: ResponseInit): NextResponse<JsonBody> {
     const headers = new Headers(init?.headers);
@@ -94,6 +235,17 @@ export function rewriteOf(response: Response): string | null {
 export function after(task: Promise<unknown> | (() => unknown)): void {
   const run = typeof task === "function" ? Promise.resolve().then(task) : task;
   void Promise.resolve(run).catch((error: unknown) => console.error("after() task failed", error));
+}
+
+/** The event proxy.ts gets beside the request: waitUntil runs a task after the response, like after(). */
+export class NextFetchEvent {
+  readonly sourcePage: string;
+  constructor(request: Request) {
+    this.sourcePage = new URL(request.url).pathname;
+  }
+  waitUntil(task: Promise<unknown>): void {
+    after(task);
+  }
 }
 
 export function userAgent(request: { headers: Headers }) {

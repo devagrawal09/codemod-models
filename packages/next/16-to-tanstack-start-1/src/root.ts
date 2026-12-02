@@ -95,6 +95,7 @@ export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFa
   if (facts.metadata === "function") { named.push("generateMetadata"); metadata = "await (generateMetadata as (...args: unknown[]) => ReturnType<typeof generateMetadata>)({}, undefined)"; }
   if (facts.viewport === "value") { named.push("viewport"); viewport = "viewport"; }
   if (facts.viewport === "function") { named.push("generateViewport"); viewport = "await (generateViewport as (...args: unknown[]) => ReturnType<typeof generateViewport>)({})"; }
+  if (route.nestedRoot) return { edits, routeText: nestedRootText(route, html, body, { css, fonts, copied, declarationOrder }) };
   const returned = [`head: metadataToHead(${metadata}, ${viewport})`];
   const notFound = route.notFound ? `import NotFound from ${JSON.stringify(relativeImport(route.routeFile, route.notFound))};\n` : "";
   const routeText = `import type { ReactNode } from "react";
@@ -149,6 +150,52 @@ function RootComponent() {
 }
 `;
   return { edits, routeText };
+}
+
+/**
+ * The root route when Next.js's root layout sits under a segment (`app/[locale]/layout.tsx`): the
+ * layout stays a layout route, and the root renders the document with its <html> and <body>
+ * attributes. Route params they read (`lang={locale}`) come from the matched route's params.
+ */
+function nestedRootText(
+  route: PlannedRoute,
+  html: Shell,
+  body: Shell,
+  { css, fonts, copied, declarationOrder }: { css: { name: string; from: string }[]; fonts?: RootFonts; copied: string[]; declarationOrder: string[] },
+): string {
+  const read = new Set([...identifiersIn(html.attributes), ...identifiersIn(body.attributes)]);
+  const params = route.params.map((p) => p.name).filter((name) => read.has(name) && /^[A-Za-z_$][\w$]*$/.test(name));
+  const links = [...css.map((c) => `{ rel: "stylesheet", href: ${c.name} }`), ...fontLinks(fonts)];
+  return `import type { ReactNode } from "react";
+import type { QueryClient } from "@tanstack/react-query";
+import { createRootRouteWithContext, HeadContent, Outlet, Scripts${params.length ? ", useParams" : ""} } from "@tanstack/react-router";
+${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
+${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
+${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
+// Next.js's root layout is ${route.source}; it renders under this route, without <html> and <body>.
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  head: () => ({
+    meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }],
+    links: [${links.join(", ")}],
+  }),
+  shellComponent: RootDocument,
+  component: () => <Outlet />,
+});
+
+function RootDocument({ children }: { children: ReactNode }) {
+${params.length ? `  const { ${params.join(", ")} } = useParams({ strict: false }) as Record<string, string>;\n` : ""}  return (
+    <html${html.attributes}>
+      <head>
+        <HeadContent />
+      </head>
+      <body${body.attributes}>
+        {children}
+        <Scripts />
+      </body>
+    </html>
+  );
+}
+`;
 }
 
 function fontLinks(fonts: RootFonts | undefined): string[] {

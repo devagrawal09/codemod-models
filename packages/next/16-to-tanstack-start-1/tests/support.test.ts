@@ -1,0 +1,56 @@
+// The support modules the workflow writes into the app, run as the app runs them.
+import { registerHooks } from "node:module";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+// The support modules import each other without extensions, as the app's bundler allows.
+registerHooks({
+  resolve(specifier, context, next) {
+    try {
+      return next(specifier, context);
+    } catch (error) {
+      if (specifier.startsWith(".") && !/\.tsx?$/.test(specifier)) return next(`${specifier}.ts`, context);
+      throw error;
+    }
+  },
+});
+
+const { metadataToHead } = await import("../support/metadata.ts");
+const { NextResponse, NextRequest } = await import("../support/next/server.ts");
+const { runNextPipeline } = await import("../support/next/request.ts");
+
+test("an icons list in metadata becomes link tags with their own rel", () => {
+  const { links } = metadataToHead({ icons: [{ rel: "apple-touch-icon", url: "/apple.png" }, { rel: "icon", type: "image/png", sizes: "32x32", url: "/32.png" }] });
+  assert.deepEqual(links, [
+    { rel: "apple-touch-icon", href: "/apple.png" },
+    { rel: "icon", href: "/32.png", type: "image/png", sizes: "32x32" },
+  ]);
+});
+
+test("a cookie set on a NextResponse is a Set-Cookie header", () => {
+  const response = NextResponse.next();
+  response.cookies.set("NEXT_LOCALE", "fr", { sameSite: "lax", maxAge: 60 });
+  assert.deepEqual(response.headers.getSetCookie(), ["NEXT_LOCALE=fr; Path=/; Max-Age=60; SameSite=Lax"]);
+});
+
+test("nextUrl.clone() is a copy the proxy can change", () => {
+  const request = new NextRequest("https://example.com/en/about");
+  const url = request.nextUrl.clone();
+  url.pathname = "/fr/about";
+  assert.equal(request.nextUrl.pathname, "/en/about");
+});
+
+test("a cookie the proxy sets reaches the route's request and the response", async () => {
+  const proxy = () => {
+    const response = NextResponse.next();
+    response.cookies.set("NEXT_LOCALE", "fr");
+    return response;
+  };
+  let seen: string | null = null;
+  const response = await runNextPipeline(new Request("https://example.com/", { headers: { cookie: "a=1" } }), { config: {}, proxy }, (request) => {
+    seen = request.headers.get("cookie");
+    return new Response("ok", { headers: { "set-cookie": "b=2" } });
+  });
+  assert.equal(seen, "a=1; NEXT_LOCALE=fr");
+  assert.deepEqual(response.headers.getSetCookie().sort(), ["NEXT_LOCALE=fr; Path=/", "b=2"]);
+});

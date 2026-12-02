@@ -54,3 +54,8 @@ test("a font call whose options aren't literals is flagged", async () => {
   });
   assert.deepEqual(flagged, [{ file: "app/fonts.ts", line: 3, why: "font options aren't literals, so fonts.css has no rule for this font's classes" }]);
 });
+
+test("next/font/google's stand-in imports nothing when the app uses no Google font", async () => {
+  const out = await migrate({});
+  assert.doesNotMatch(out["src/start/next/font-google.ts"]!, /^import /m);
+});

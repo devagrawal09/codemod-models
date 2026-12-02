@@ -116,8 +116,7 @@ export function scanFonts(paths: string[]): FontScan {
 export function googleFontsModule(exportNames: string[]): string {
   return `// next/font/google without Next.js's font loader. Written by the Next.js to TanStack Start codemod:
 // one loader per font the app imports; fonts.css declares the classes they hand back.
-import { nextFont, type FontOptions } from "./font";
-${exportNames.map((name) => `\nexport const ${name} = (options: FontOptions = {}) => nextFont(${JSON.stringify(familyOf(name))}, options);`).join("")}
+${exportNames.length ? 'import { nextFont, type FontOptions } from "./font";\n' : "export {};\n"}${exportNames.map((name) => `\nexport const ${name} = (options: FontOptions = {}) => nextFont(${JSON.stringify(familyOf(name))}, options);`).join("")}
 `;
 }
 
