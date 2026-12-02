@@ -1,0 +1,21 @@
+{
+  "name": "@codemod-models/axum-0.7",
+  "version": "0.1.0",
+  "description": "Axum 0.7 model for jssg codemods: routers, routes and their path syntax, the route table across modules, handlers and their extractors, custom extractors, middleware, state, serve and WebSockets, with route edits.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

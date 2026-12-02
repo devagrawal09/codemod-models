@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "axum-0.7-to-0.8"
+version: "0.1.0"
+description: "Migrate Axum 0.7 code to 0.8: {param} path syntax, async fn extractors without #[async_trait], Option extractors, Host, WebSocket payloads, tcp_nodelay and root nests, plus the Cargo.toml bumps."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["rust"]
+
+keywords: ["axum", "rust", "migration", "upgrade"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
