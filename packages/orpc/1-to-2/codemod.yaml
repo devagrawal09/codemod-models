@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "orpc-1-to-2"
+version: "0.1.0"
+description: "oRPC 1 to 2: moved packages and renamed exports, routes as openapi() meta, middleware done(), error statuses on the handler, link origins, plugin and generator options, and the @orpc dependencies."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["typescript", "tsx", "javascript", "jsx"]
+
+keywords: ["transformation", "migration", "orpc"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

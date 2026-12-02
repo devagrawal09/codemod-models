@@ -43,6 +43,8 @@ and `@codemod-models/react-18-to-19` is in `packages/react/18-to-19`.
 | [`@codemod-models/zod-3`](packages/zod/3) | Zod 3: schemas, object shapes, refinements, custom error messages, ZodError handling, inferred types |
 | [`@codemod-models/zod-4`](packages/zod/4) | Zod 4 (`zod`, `zod/mini`, `zod/v4`): schemas, shapes, refinements, errors and z.config, inferred types; root imports and deprecated-API rewrites |
 | [`@codemod-models/better-auth-1`](packages/better-auth/1) | Better Auth 1.x: instances, clients, plugins, API and client calls, hooks, endpoints, roles, plugin import moves |
+| [`@codemod-models/orpc-1`](packages/orpc/1) | oRPC 1.x: procedures, routers, middleware, contracts, clients and client calls (server to client links), handlers, links, plugins, errors, route and call-path edits |
+| [`@codemod-models/orpc-2`](packages/orpc/2) (tested on 2.0.0-beta.54) | oRPC 2: the same, with `openapi()` meta and stacked input and output schemas |
 
 ## Migrations
 
@@ -62,6 +64,7 @@ workflows can compose them.
 | [`@codemod-models/drizzle-0-to-1`](packages/drizzle/0-to-1) | Drizzle ORM 0.x to 1.x |
 | [`@codemod-models/hono-3-to-4`](packages/hono/3-to-4) | Hono 3 to 4 |
 | [`@codemod-models/zod-3-to-4`](packages/zod/3-to-4) | Zod 3 to 4 |
+| [`@codemod-models/orpc-1-to-2`](packages/orpc/1-to-2) | oRPC 1.x to 2 (2.0.0-beta.54), with its `@orpc` dependencies |
 
 Each package's README has its helpers with before and after code, and its
 GAPS.md lists the jssg gaps it works around.

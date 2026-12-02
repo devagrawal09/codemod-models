@@ -1,0 +1,29 @@
+{
+  "name": "@codemod-models/orpc-1-to-2",
+  "version": "0.1.0",
+  "description": "oRPC 1 to 2 migration for jssg: reads with the oRPC 1 model, writes oRPC 2 code (routes as openapi() meta, middleware done(), error statuses, link origins, renamed exports and packages) and reports what it can't move.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tests/tsconfig.json",
+    "validate": "codemod workflow validate -w workflow.ts"
+  },
+  "dependencies": {
+    "@codemod-models/orpc-1": "^0.1.0",
+    "@codemod-models/orpc-2": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}
