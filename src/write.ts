@@ -1,7 +1,7 @@
 import { code, createFile, ensureImport, insertAfter, remove, replace } from "codemod/ast-edit";
 import type { CommitChange } from "codemod/workflow";
 import type { SgNode } from "codemod/ast-grep";
-import { fileForRoutePath, findRouteDefinitions, setRouteOption, tanstackRouter } from "@jssg-models/tanstack-router";
+import { fileForRoutePath, findRouteDefinitions, setRouteOption, tanstackRouter } from "@jssg-models/tanstack-router-1";
 import { startApiOf } from "./bindings.ts";
 import { joinPath, type StartApis, type StartProject } from "./project.ts";
 import type { Middleware, ServerFn, ServerRoute } from "./read.ts";

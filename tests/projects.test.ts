@@ -50,6 +50,11 @@ test("the version picks the era and the API shapes it expects", async () => {
   });
 });
 
+test("Start 2 is another model: its major throws, naming the manifest and the version option", async () => {
+  const error = await stepError(app({}, { "@tanstack/solid-start": "2.0.0-rc.3", "@tanstack/solid-router": "^1.170.0" }), "tanstackStart();");
+  assert.match(error, /package\.json: @tanstack\/solid-start 2\.0\.0-rc\.3 is major 2; tanstackStart\(\) covers 1 .* Pass \{ version \}/);
+});
+
 test("a vinxi-era app reads its directories from app.config.ts", async () => {
   const run = await inStep(
     app(

@@ -1,16 +1,15 @@
-# @jssg-models/tanstack-start
+# @jssg-models/tanstack-start-1
 
 A JSSG model of [TanStack Start](https://tanstack.com/start): server functions, middleware,
 server routes, functions that run on one side only, and Start's config and entries, plus edits
 that move code across Start's API changes. It builds on
-[`@jssg-models/tanstack-router`](../tanstack-router) for routes, links and the route tree, and
+[`@jssg-models/tanstack-router-1`](../tanstack-router-1) for routes, links and the route tree, and
 uses only public jssg APIs (`codemod/ast-grep`, `codemod/ast-edit`, `codemod/files`,
 `codemod/deps`, `codemod/workflow`).
 
 ## Versions
 
-Start has no stable previous major: everything since its first release is 1.x, and the APIs moved
-inside 1.x. The model reads the installed version from each package's manifest and works out the
+This model is TanStack Start 1. Start's APIs moved inside 1.x. The model reads the installed version from each package's manifest and works out the
 **era**, which decides where it reads config from and which API shapes it expects and writes:
 
 | Era | Versions | Config | Server routes | Validator method |
@@ -19,9 +18,8 @@ inside 1.x. The model reads the installed version from each package's manifest a
 | `vite-beta` | 1.121 to 1.131 | vite plugin `tsr: { srcDirectory, routesDirectory }` | `createServerFileRoute().methods()` | `.validator()` |
 | `v1` | 1.132 on | vite plugin `srcDirectory`, `router: { routesDirectory, ... }` | `createFileRoute()({ server: { handlers } })` | `.inputValidator()` until 1.170.14, then `.validator()` |
 
-It covers `@tanstack/react-start`, `@tanstack/solid-start` and `@tanstack/vue-start` 1.x, and
-`@tanstack/solid-start` 2.x, read as the `v1` era. Another major throws unless you pass
-`{ version }`.
+It covers `@tanstack/react-start`, `@tanstack/solid-start` and `@tanstack/vue-start` 1.x. Another
+major, such as `@tanstack/solid-start` 2.x, is another model and throws unless you pass `{ version }`.
 
 ## A codemod that uses it
 
@@ -31,8 +29,8 @@ bumped to 1.132 or later, and moves its code to the APIs that version takes:
 ```ts
 import { commitChanges, forEachFile, step } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
-import { tanstackStart } from "@jssg-models/tanstack-start";
-import { generateRouteTrees } from "@jssg-models/tanstack-start/tree";
+import { tanstackStart } from "@jssg-models/tanstack-start-1";
+import { generateRouteTrees } from "@jssg-models/tanstack-start-1/tree";
 
 export default async function main() {
   await step("Move server APIs", forEachFile({ containing: "@tanstack/" }, (file) => {
@@ -113,7 +111,7 @@ config file.
 | `addServerRoute(path, handlers, opts?)` | A new route file that answers HTTP methods, in the app's era's shape. |
 | `addServerFn(root, name, opts)` | A new server function at the end of a file, with the version's validator method. |
 
-`@jssg-models/tanstack-start/tree` exports `generateRouteTrees(projects)`, a shell task for the
+`@jssg-models/tanstack-start-1/tree` exports `generateRouteTrees(projects)`, a shell task for the
 workflow body. It runs `tsr generate` with Start's directories, `target` and footer: the footer
 of the current tree when there is one, so the regenerated tree keeps it, or the one current Start
 writes.

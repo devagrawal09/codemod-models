@@ -1,6 +1,6 @@
 import type { SgNode } from "codemod/ast-grep";
 import type { CommitChange } from "codemod/workflow";
-import { tanstackRouter } from "@jssg-models/tanstack-router";
+import { tanstackRouter } from "@jssg-models/tanstack-router-1";
 import { contains, findStartProjects, type ProjectOptions, type StartApis, type StartProject } from "./project.ts";
 import { findEnvironmentFns, findMiddlewares, findServerFnCalls, findServerFns, findServerRoutes, serverFnOf, type Middleware, type ServerFn, type ServerRoute } from "./read.ts";
 import { addServerFn, addServerRoute, migrateServerRoute, migrateValidator, type AddServerFnOptions, type AddServerRouteOptions } from "./write.ts";

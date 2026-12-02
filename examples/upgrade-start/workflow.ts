@@ -1,8 +1,8 @@
 // Run after the Start version in package.json is 1.132 or later: codemod run .
 import { commitChanges, forEachFile, step } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
-import { tanstackStart } from "@jssg-models/tanstack-start";
-import { generateRouteTrees } from "@jssg-models/tanstack-start/tree";
+import { tanstackStart } from "@jssg-models/tanstack-start-1";
+import { generateRouteTrees } from "@jssg-models/tanstack-start-1/tree";
 
 export default async function main() {
   await step(

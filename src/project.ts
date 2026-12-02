@@ -1,7 +1,7 @@
 import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 import { parse, type SgNode } from "codemod/ast-grep";
-import type { Project as RouterProject, RouterConfig } from "@jssg-models/tanstack-router";
+import type { Project as RouterProject, RouterConfig } from "@jssg-models/tanstack-router-1";
 import { stringValue } from "./bindings.ts";
 
 /** The Start packages, one per UI library. `@tanstack/start` is the React package of the vinxi era (to 1.120). */
@@ -12,7 +12,8 @@ export const ADAPTERS = {
 } as const;
 export type Adapter = keyof typeof ADAPTERS;
 const LEGACY = "@tanstack/start";
-const MAJORS: Record<Adapter, number[]> = { react: [1], solid: [1, 2], vue: [1] };
+/** This model is TanStack Start 1; another major is another model. */
+const MAJORS: Record<Adapter, number[]> = { react: [1], solid: [1], vue: [1] };
 const ROUTER_PACKAGES: Record<Adapter, string> = {
   react: "@tanstack/react-router",
   solid: "@tanstack/solid-router",
@@ -23,7 +24,7 @@ const ROUTER_PACKAGES: Record<Adapter, string> = {
  * Start 1.x changed its app structure twice inside the major:
  * - `vinxi` (to 1.120): `app.config.ts`, an `app/` directory, `createAPIFileRoute`.
  * - `vite-beta` (1.121 to 1.131): the Vite plugin, `src/`, `createServerFileRoute`.
- * - `v1` (1.132 on, and solid-start 2.x): server handlers in `createFileRoute`, `getRouter`, `start.ts`.
+ * - `v1` (1.132 on): server handlers in `createFileRoute`, `getRouter`, `start.ts`.
  */
 export type Era = "vinxi" | "vite-beta" | "v1";
 
@@ -99,8 +100,7 @@ function parseVersion(version: string): [number, number, number] {
 
 export function eraOf(packageName: string, version: string): Era {
   if (packageName === LEGACY) return "vinxi";
-  const [major, minor] = parseVersion(version);
-  if (major >= 2) return "v1";
+  const [, minor] = parseVersion(version);
   if (minor < 121) return "vinxi";
   if (minor < 132) return "vite-beta";
   return "v1";
@@ -108,9 +108,9 @@ export function eraOf(packageName: string, version: string): Era {
 
 /** `.inputValidator()` from 1.132; `.validator()` again from 1.170.15 (and `inputValidator` gone at 1.170.37). */
 export function apisOf(era: Era, version: string): StartApis {
-  const [major, minor, patch] = parseVersion(version);
+  const [, minor, patch] = parseVersion(version);
   const serverRoutes = era === "vinxi" ? "createAPIFileRoute" : era === "vite-beta" ? "createServerFileRoute" : "server.handlers";
-  const renamedBack = major >= 2 || minor > 170 || (minor === 170 && patch >= 15);
+  const renamedBack = minor > 170 || (minor === 170 && patch >= 15);
   return {
     serverRoutes,
     validator: era === "v1" && !renamedBack ? "inputValidator" : "validator",

@@ -1,7 +1,7 @@
 {
-  "name": "@jssg-models/tanstack-start",
+  "name": "@jssg-models/tanstack-start-1",
   "version": "0.1.0",
-  "description": "A JSSG model of TanStack Start: server functions, middleware, server routes and Start's config and entries, plus edits that migrate them across Start's API changes. Builds on @jssg-models/tanstack-router.",
+  "description": "A JSSG model of TanStack Start: server functions, middleware, server routes and Start's config and entries, plus edits that migrate them across Start's API changes. Builds on @jssg-models/tanstack-router-1.",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -18,7 +18,7 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tests/tsconfig.json"
   },
   "dependencies": {
-    "@jssg-models/tanstack-router": "^0.1.0"
+    "@jssg-models/tanstack-router-1": "^0.1.0"
   },
   "peerDependencies": {
     "codemod": ">=2.1.0-0"
