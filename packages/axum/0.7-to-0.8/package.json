@@ -1,0 +1,27 @@
+{
+  "name": "@codemod-models/axum-0.7-to-0.8",
+  "version": "0.1.0",
+  "description": "Axum 0.7 to 0.8 migration for jssg codemods: a workflow that runs it, and its helpers for other workflows to compose.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@codemod-models/axum-0.7": "*",
+    "@codemod-models/axum-0.8": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

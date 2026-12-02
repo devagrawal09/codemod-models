@@ -49,6 +49,8 @@ and `@codemod-models/react-18-to-19` is in `packages/react/18-to-19`.
 | [`@codemod-models/better-auth-1`](packages/better-auth/1) | Better Auth 1.x: instances, clients, plugins, API and client calls, hooks, endpoints, roles, plugin import moves |
 | [`@codemod-models/orpc-1`](packages/orpc/1) | oRPC 1.x: procedures, routers, middleware, contracts, clients and client calls (server to client links), handlers, links, plugins, errors, route and call-path edits |
 | [`@codemod-models/orpc-2`](packages/orpc/2) (tested on 2.0.0-beta.54) | oRPC 2: the same, with `openapi()` meta and stacked input and output schemas |
+| [`@codemod-models/axum-0.7`](packages/axum/0.7) | Axum 0.7 (Rust): routers, paths and the route table across `nest` and `merge`, handlers and extractors, the crate's own extractors, state, middleware and layers, `axum::serve`, WebSockets, route edits |
+| [`@codemod-models/axum-0.8`](packages/axum/0.8) | Axum 0.8 (Rust): the same, with `{param}` paths, optional extractors, `tap_io` and `method_not_allowed_fallback` |
 
 ## Migrations
 
@@ -71,6 +73,7 @@ workflows can compose them.
 | [`@codemod-models/vue-2-to-3`](packages/vue/2-to-3) | Vue 2 to 3, with its build packages |
 | [`@codemod-models/vuex-3-to-4`](packages/vuex/3-to-4) | Vuex 3 to 4 |
 | [`@codemod-models/orpc-1-to-2`](packages/orpc/1-to-2) | oRPC 1.x to 2 (2.0.0-beta.54), with its `@orpc` dependencies |
+| [`@codemod-models/axum-0.7-to-0.8`](packages/axum/0.7-to-0.8) | Axum 0.7 to 0.8, with its Cargo.toml bumps |
 
 Each package's README has its helpers with before and after code, and its
 GAPS.md lists the jssg gaps it works around.
