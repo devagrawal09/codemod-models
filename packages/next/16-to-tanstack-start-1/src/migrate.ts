@@ -79,6 +79,57 @@ export function planStartRoutes(app: StartApp): Plan {
   return planRoutes(routes as NextRouteFile[], inApp(app, ROUTES_DIR));
 }
 
+/** Next.js's metadata route files at the app directory's root: the URL each serves and how its result is sent. */
+const METADATA_ROUTES = [
+  { name: "robots", path: "/robots.txt", file: "robots[.]txt.ts", body: "robotsToText(await robots())", type: "text/plain" },
+  { name: "sitemap", path: "/sitemap.xml", file: "sitemap[.]xml.ts", body: "sitemapToXml(await sitemap())", type: "application/xml" },
+  { name: "manifest", path: "/manifest.webmanifest", file: "manifest[.]webmanifest.ts", body: "JSON.stringify(await manifest())", type: "application/manifest+json" },
+] as const;
+
+/**
+ * robots.ts, sitemap.ts and manifest.ts become server routes that serialize
+ * what their default export returns. One that takes arguments (generateSitemaps)
+ * or whose URL another route already serves is skipped.
+ */
+export function metadataRouteFiles(app: StartApp, plan: Plan): { changes: ReturnType<typeof createFile>[]; skipped: { file: string; why: string }[] } {
+  const appDir = inApp(app, app.hasSrc ? "src/app" : "app");
+  const taken = new Set(plan.routes.map((route) => route.id.replace(/\/$/, "")));
+  const changes: ReturnType<typeof createFile>[] = [];
+  const skipped: { file: string; why: string }[] = [];
+  for (const route of METADATA_ROUTES) {
+    const source = ["ts", "js"].map((ext) => `${appDir}/${route.name}.${ext}`).find((f) => files.exists(f));
+    if (!source) continue;
+    if (taken.has(route.path)) {
+      skipped.push({ file: source, why: `${route.path} is already a route` });
+      continue;
+    }
+    if (/export\s+(async\s+)?function\s+generateSitemaps\b/.test(files.read(source))) {
+      skipped.push({ file: source, why: "generateSitemaps: one sitemap per id" });
+      continue;
+    }
+    const routeFile = inApp(app, `${ROUTES_DIR}/${route.file}`);
+    const serialize = route.name === "manifest" ? [] : [`import { ${route.name === "robots" ? "robotsToText" : "sitemapToXml"} } from ${JSON.stringify(relativeImport(routeFile, inApp(app, `${SUPPORT_DIR}/metadata.ts`)))};`];
+    changes.push(
+      createFile(
+        routeFile,
+        `// Next.js served ${source.slice(appDir.length + 1)} as ${route.path}. Written by the Next.js to TanStack Start codemod.
+import { createFileRoute } from "@tanstack/react-router";
+import ${route.name} from ${JSON.stringify(relativeImport(routeFile, source))};
+${serialize.join("\n")}${serialize.length ? "\n" : ""}
+export const Route = createFileRoute(${JSON.stringify(route.path)})({
+  server: {
+    handlers: {
+      GET: async () => new Response(${route.body}, { headers: { "Content-Type": ${JSON.stringify(route.type)} } }),
+    },
+  },
+});
+`,
+      ),
+    );
+  }
+  return { changes, skipped };
+}
+
 /** Writes src/routes/** and the Next.js stand-in modules under src/start/. */
 export function writeStartRoutes(app: StartApp, plan: Plan) {
   function resolveRelative(from: string, specifier: string): string | null {
@@ -124,9 +175,11 @@ export function writeStartRoutes(app: StartApp, plan: Plan) {
     }
     changes.push(createFile(route.routeFile, emitRoute(route, { facts, support, slots })));
   }
+  const metadata = metadataRouteFiles(app, plan);
+  changes.push(...metadata.changes);
   for (const [path, text] of Object.entries(supportFiles)) changes.push(createFile(inApp(app, `${SUPPORT_DIR}/${path}`), text));
   commitChanges(changes);
-  return { routes: plan.routes.length, skipped: plan.skipped };
+  return { routes: plan.routes.length + metadata.changes.length, skipped: [...plan.skipped, ...metadata.skipped] };
 }
 
 /**

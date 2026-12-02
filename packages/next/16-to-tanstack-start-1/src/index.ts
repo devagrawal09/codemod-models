@@ -8,6 +8,7 @@ export {
   workspaceVersions,
   type CatalogRaise,
   inApp,
+  metadataRouteFiles,
   migrateFromNextToStart,
   planStartRoutes,
   rewriteAppCode,

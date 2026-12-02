@@ -64,10 +64,9 @@ For finer control: `findStartApp`, `planStartRoutes`, `writeStartRoutes`, `rewri
 ## What it leaves
 
 - `next/font/local` and `geist/font`: imports go to a stand-in that returns the font family only, so each font needs a CSS `@font-face` by hand.
-- Metadata route files (`robots.ts`, `sitemap.ts`, `manifest.ts`) aren't converted yet; route handlers that serve them are.
+- `robots.ts`, `sitemap.ts` and `manifest.ts` at the app root become server routes; one with `generateSitemaps`, image metadata files (`opengraph-image`, `icon`) and metadata files in nested folders aren't converted.
 - Files a server module reads at runtime next to its source (Next's `outputFileTracingIncludes`): the build reads them from the source tree, but a deploy has to copy them.
 - `nuqs` stays on its compat adapter; typed links (`<Link to>`) aren't generated yet, so hrefs stay strings.
 - Parallel route slots (`@modal`) and intercepting routes.
-- The generated `vite.config.ts` can show two type errors when a monorepo has two Vite versions installed.
 
 [GAPS.md](GAPS.md) lists the jssg gaps it works around.

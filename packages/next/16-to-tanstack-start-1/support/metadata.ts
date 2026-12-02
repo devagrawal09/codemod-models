@@ -78,6 +78,7 @@ export declare namespace MetadataRoute {
     changeFrequency?: "always" | "hourly" | "daily" | "weekly" | "monthly" | "yearly" | "never";
     priority?: number;
   }[];
+  type Manifest = Record<string, unknown>;
 }
 
 type Meta = Record<string, string>;
@@ -198,6 +199,20 @@ export function robotsToText(robots: MetadataRoute.Robots): string {
   if (robots.host) lines.push(`Host: ${robots.host}`);
   for (const sitemap of list(robots.sitemap)) lines.push(`Sitemap: ${sitemap}`);
   return lines.join("\n") + "\n";
+}
+
+const xmlEscape = (text: string) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+
+export function sitemapToXml(entries: MetadataRoute.Sitemap): string {
+  const urls = entries.map((entry) => {
+    const lines = [`<loc>${xmlEscape(entry.url)}</loc>`];
+    if (entry.lastModified) lines.push(`<lastmod>${entry.lastModified instanceof Date ? entry.lastModified.toISOString() : entry.lastModified}</lastmod>`);
+    if (entry.changeFrequency) lines.push(`<changefreq>${entry.changeFrequency}</changefreq>`);
+    if (entry.priority !== undefined) lines.push(`<priority>${entry.priority}</priority>`);
+    return `<url>\n${lines.join("\n")}\n</url>`;
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`;
 }
 
 export declare namespace Instrumentation {
