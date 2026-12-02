@@ -1,0 +1,15 @@
+{
+  "name": "jssg-models",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "test": "npm test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "codemod": "file:../codemod/crates/cli/npm",
+    "typescript": "^5.9.0",
+    "@types/node": "^24.0.0"
+  }
+}
