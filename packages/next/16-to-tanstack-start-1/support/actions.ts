@@ -25,9 +25,14 @@ export async function runAction<Value>(body: () => Value): Promise<ActionResult<
   return { value, revalidated: wasRevalidated() };
 }
 
+/**
+ * The action as the app calls it. Called outside a Start request (a unit test, a script), it runs its body
+ * directly, as a Next.js action called from server code does: the server function can't run there.
+ */
 export function serverAction<Action extends (...args: never[]) => unknown>(
   fn: (options: { data: unknown[] }) => Promise<ActionResult>,
   arity: number,
+  body?: Action,
 ): (...args: Parameters<Action>) => Promise<Awaited<ReturnType<Action>>> {
   return async (...args: Parameters<Action>): Promise<Awaited<ReturnType<Action>>> => {
     try {
@@ -35,6 +40,8 @@ export function serverAction<Action extends (...args: never[]) => unknown>(
       if (revalidated) await actionRouter?.invalidate();
       return value as Awaited<ReturnType<Action>>;
     } catch (error) {
+      // Start throws this before running any of the function, when there's no request around the call.
+      if (body && error instanceof Error && error.message.startsWith("No Start context found")) return (await body(...args)) as Awaited<ReturnType<Action>>;
       // Next.js follows a redirect() from an action; a server function call outside a loader doesn't.
       if (isRedirect(error) && typeof window !== "undefined") {
         const options = error.options as { href?: string; to?: string };

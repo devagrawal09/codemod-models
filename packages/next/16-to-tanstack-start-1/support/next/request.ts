@@ -213,7 +213,7 @@ export async function runNextPipeline(
         current = new Request(target, { method: request.method, headers: passed, body: request.body, duplex: "half" } as RequestInit);
         for (const [key, value] of result.headers) {
           if (key === "set-cookie") responseHeaders.append(key, value);
-          else if (!key.startsWith("x-start-")) responseHeaders.set(key, value);
+          else if (!key.startsWith("x-middleware-")) responseHeaders.set(key, value);
         }
       } else {
         return withHeaders(result, responseHeaders);

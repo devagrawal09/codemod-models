@@ -9,13 +9,14 @@
 #   NEXT15 1 when the app is on Next 13 to 15: it's declared Next 15 and runs the 15-to-16 codemod first
 #   ENV    a file of KEY=value lines the server and the tests read (optional)
 #   TEST   the app's test command, run in APP (optional)
+#   INSTALL   the install command, run in REPO (default: the lockfile's package manager's install)
 #   PREBUILD  a command run in APP before the build (optional)
 #   PAGES  the paths the page check loads (default /)
 # Stages, in their default order: reset install test-before migrate install tsr tsc prebuild build pages test-after
 # CODEMOD names the codemod CLI (default codemod); LOGS the directory for each stage's log (default /tmp/try-on-app/<repo>).
 set -u
 CONF=$1; shift
-APP=. NEXT15=0 ENV= TEST= PREBUILD= PAGES=/
+APP=. NEXT15=0 ENV= TEST= INSTALL= PREBUILD= PAGES=/
 . "$CONF"
 STAGES=${*:-reset install test-before migrate install tsr tsc prebuild build pages test-after}
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -41,18 +42,18 @@ pm=npm; [ -f pnpm-lock.yaml ] && pm=pnpm; [ -f yarn.lock ] && pm=yarn; { [ -f bu
 for stage in $STAGES; do
   case $stage in
     reset) (git reset -q --hard "@{u}" 2>/dev/null || git reset -q --hard) && git clean -qfdx -e /node_modules; rm -rf "$APP/.output" ;;
-    install) echo -n "install ($pm): "; timed "$LOGS/install.log" $pm install ;;
+    install) echo -n "install: "; timed "$LOGS/install.log" bash -c "${INSTALL:-$pm install}" ;;
     test-before | test-after)
       [ -z "$TEST" ] && { echo "$stage: no test command"; continue; }
       echo -n "$stage: "; (cd "$APP" && timed "$LOGS/$stage.log" bash -c "$TEST"); echo "  $(summary "$LOGS/$stage.log")" ;;
     migrate)
       if [ "$NEXT15" = 1 ]; then
         node -e 'const f="package.json",p=require("./"+f);for(const s of ["dependencies","devDependencies"])if(p[s]?.next)p[s].next="^15.0.0";require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")'
-        git add -A && git -c user.name=try -c user.email=try@localhost commit -qm "declare Next.js 15"
+        git add -A && git -c user.name=try -c user.email=try@localhost commit -q --no-verify -m "declare Next.js 15"
         echo -n "15-to-16: "; timed "$LOGS/15-to-16.log" $CODEMOD workflow run -w "$WORKFLOW/../15-to-16" -t . --no-interactive
       fi
       # The workflows refuse to write over uncommitted changes; the install may have touched the lockfile.
-      git add -A && git -c user.name=try -c user.email=try@localhost commit -qm "before the migration" >/dev/null
+      git add -A && git -c user.name=try -c user.email=try@localhost commit -q --no-verify -m "before the migration" >/dev/null
       echo -n "migrate: "
       if [ "$APP" = . ]; then timed "$LOGS/migrate.log" $CODEMOD workflow run -w "$WORKFLOW" -t . --no-interactive
       else timed "$LOGS/migrate.log" $CODEMOD workflow run -w "$WORKFLOW" -t . --param "app=$APP" --no-interactive; fi ;;

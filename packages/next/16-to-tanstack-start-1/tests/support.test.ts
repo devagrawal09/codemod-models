@@ -121,3 +121,15 @@ test("the server links a stylesheet under the name the client build wrote", () =
   generateBundle("ssr", { "assets/globals-server.css": { type: "asset", fileName: "assets/globals-server.css", originalFileNames: ["/app/globals.css"] }, "assets/router.js": router });
   assert.equal(router.code, 'const css = "/assets/globals-client.css";');
 });
+
+test("NextResponse.rewrite and next mark the response with Next.js's own headers, which a proxy's tests read", () => {
+  assert.equal(NextResponse.rewrite(new URL("https://example.com/invite/abc")).headers.get("x-middleware-rewrite"), "https://example.com/invite/abc");
+  assert.equal(NextResponse.next().headers.get("x-middleware-next"), "1");
+});
+
+test("the response to the browser carries none of the proxy's x-middleware headers", async () => {
+  const proxy = () => NextResponse.rewrite(new URL("https://example.com/b"));
+  const response = await runNextPipeline(new Request("https://example.com/a"), { config: {}, proxy }, (request) => new Response(new URL(request.url).pathname));
+  assert.equal(await response.text(), "/b");
+  assert.deepEqual([...response.headers.keys()].filter((key) => key.startsWith("x-middleware-")), []);
+});

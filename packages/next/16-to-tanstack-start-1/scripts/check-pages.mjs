@@ -10,7 +10,7 @@ import { writeFileSync } from "node:fs";
 import vm from "node:vm";
 import jsdom from "jsdom";
 
-const { JSDOM, VirtualConsole, requestInterceptor } = jsdom;
+const { JSDOM, VirtualConsole, CookieJar, requestInterceptor } = jsdom;
 const args = process.argv.slice(2);
 const jsonAt = args.indexOf("--json");
 const jsonFile = jsonAt === -1 ? null : args.splice(jsonAt, 2)[1];
@@ -36,6 +36,17 @@ const NODE_GLOBALS = [
 ];
 
 const sameOrigin = (url) => new URL(url).origin === origin;
+// What a browser sends with every request; servers pick a page's language and markup from them.
+// Cookies the server sets stay for the next requests and for the page's scripts, as in a browser.
+const cookieJar = new CookieJar();
+async function browserFetch(request) {
+  const cookie = cookieJar.getCookieStringSync(request.url);
+  if (cookie && !request.headers.has("cookie")) request.headers.set("cookie", cookie);
+  const response = await fetch(request, { redirect: "manual" });
+  for (const line of response.headers.getSetCookie()) cookieJar.setCookieSync(line, request.url, { ignoreError: true });
+  return response;
+}
+const BROWSER_HEADERS = { "accept-language": "en-US,en;q=0.9", "user-agent": new JSDOM("").window.navigator.userAgent };
 // Stylesheets load, so their load events fire: React 19 holds a commit until the page's stylesheets load.
 // Other origins (Google Fonts and the like) get an empty response.
 const resources = { interceptors: [requestInterceptor((request) => (sameOrigin(request.url) ? undefined : new Response("", { status: 200 })))] };
@@ -58,14 +69,14 @@ async function checkPage(path) {
   const url = new URL(path, base).href;
   messages = [];
   const result = { path, status: 0, hydrated: false, errors: [], hydrationErrors: [], failedRequests: [], nav: null };
-  const response = await fetch(url, { redirect: "manual" });
+  const response = await browserFetch(new Request(url, { headers: { ...BROWSER_HEADERS, accept: "text/html" } }));
   result.status = response.status;
   if (response.status >= 300 && response.status < 400) return { ...result, redirect: response.headers.get("location") };
 
   const virtualConsole = new VirtualConsole();
   virtualConsole.on("error", (...a) => note("error", a.map(describe).join(" ")));
   virtualConsole.on("jsdomError", (e) => note(/not implemented: navigation/i.test(e.message) ? "full-load" : "error", `${e.message}${e.cause ? `: ${describe(e.cause)}` : ""}`));
-  const dom = new JSDOM(await response.text(), { url, runScripts: "outside-only", pretendToBeVisual: true, virtualConsole, resources });
+  const dom = new JSDOM(await response.text(), { url, cookieJar, runScripts: "outside-only", pretendToBeVisual: true, virtualConsole, resources });
   const { window } = dom;
   const context = dom.getInternalVMContext();
   for (const name of NODE_GLOBALS) if (window[name] === undefined) window[name] = globalThis[name];
@@ -76,7 +87,8 @@ async function checkPage(path) {
     // What a browser adds to a same-origin request; servers check them to refuse cross-site requests.
     if (request.method !== "GET" && request.method !== "HEAD" && !request.headers.has("origin")) request.headers.set("origin", origin);
     request.headers.set("sec-fetch-site", "same-origin");
-    return fetch(request).then((res) => {
+    for (const [key, value] of Object.entries(BROWSER_HEADERS)) if (!request.headers.has(key)) request.headers.set(key, value);
+    return browserFetch(request).then((res) => {
       if (!res.ok) note("request", `${request.method} ${target.pathname} ${res.status}`);
       return res;
     });
@@ -103,9 +115,16 @@ async function checkPage(path) {
     return modules.get(target);
   };
   const linker = (specifier, referencing) => load(specifier, referencing.identifier);
+  // Imports can overlap (a dynamic import while another module graph links), and two graphs linking at once
+  // may both reach one module: modules link one graph at a time, and each evaluates once.
+  const evaluated = new WeakMap();
+  let linking = Promise.resolve();
   const ready = async (module) => {
-    if (module.status === "unlinked") await module.link(linker);
-    if (module.status === "linked") await module.evaluate();
+    const linked = linking.then(() => (module.status === "unlinked" ? module.link(linker) : undefined));
+    linking = linked.catch(() => undefined);
+    await linked;
+    if (!evaluated.has(module)) evaluated.set(module, module.evaluate());
+    await evaluated.get(module);
     return module;
   };
   async function importModuleDynamically(specifier, referencing) {
@@ -155,7 +174,8 @@ async function checkPage(path) {
     link.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
     await new Promise((r) => setTimeout(r, QUIET));
     const fullLoad = messages.slice(before).some((m) => m.level === "full-load");
-    result.nav = { to, client: !fullLoad && window.location.pathname === to };
+    // A redirect on the way (a guest sent to /login) still counts as client navigation: the page didn't reload.
+    result.nav = { to, client: !fullLoad, landed: window.location.pathname };
   }
   for (const m of messages) {
     // Production React names hydration errors by number: 418 (mismatch), 419 and 423 (fell back to client rendering), 425 (text).
@@ -171,7 +191,7 @@ const results = [];
 for (const path of paths) results.push(await checkPage(path));
 if (jsonFile) writeFileSync(jsonFile, `${JSON.stringify(results, null, 2)}\n`);
 for (const r of results) {
-  const nav = r.nav ? `nav ${r.nav.to} ${r.nav.client ? "client" : "FULL LOAD"}` : "no link";
+  const nav = r.nav ? `nav ${r.nav.to} ${r.nav.client ? "client" : "FULL LOAD"}${r.nav.landed !== r.nav.to ? ` (landed on ${r.nav.landed})` : ""}` : "no link";
   const state = r.redirect ? `-> ${r.redirect}` : `${r.hydrated ? "hydrated" : "NOT HYDRATED"}, ${nav}`;
   console.log(`${r.path} ${r.status} ${state}, ${r.errors.length} errors, ${r.hydrationErrors.length} hydration errors, ${r.failedRequests.length} failed requests`);
   for (const text of [...r.hydrationErrors, ...r.errors, ...r.failedRequests]) console.log(`  ${text}`);

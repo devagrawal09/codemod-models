@@ -228,7 +228,7 @@ test("an action built by a library call is a server action that passes on every 
     "app/actions.ts": `"use server";\nimport { client } from "./client";\n\nexport const upgrade = client.action(async ({ input }) => {\n  const session = (id: string) => input + id;\n  return session("a");\n});\n`,
   });
   const actions = out["app/actions.ts"]!;
-  assert.match(actions, /export const upgrade = serverAction<typeof upgrade\$action>\(upgrade\$fn, Infinity\);/);
+  assert.match(actions, /export const upgrade = serverAction<typeof upgrade\$action>\(upgrade\$fn, Infinity, upgrade\$action\);/);
   assert.doesNotMatch(actions, /session\$action/);
 });
 

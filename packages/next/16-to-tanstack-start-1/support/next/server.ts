@@ -180,8 +180,9 @@ export function toNextRequest(request: Request): NextRequest {
   } as RequestInit);
 }
 
-const REWRITE = "x-start-rewrite";
-const NEXT = "x-start-next";
+// Next.js's own header names, which tests of a proxy read.
+const REWRITE = "x-middleware-rewrite";
+const NEXT = "x-middleware-next";
 
 export class NextResponse<Body = unknown> extends Response {
   declare readonly __body?: Body;

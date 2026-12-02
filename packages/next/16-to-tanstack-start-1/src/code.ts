@@ -145,7 +145,7 @@ export function migrateUseServer(root: SgNode, file: string, supportDir: string,
       replace(
         action.node,
         // Start's compiler only splits out a createServerFn that is assigned to a variable.
-        `${action.innerText.replace("SERVER_ONLY", createServerOnlyFn.name)}\n\nconst ${action.name}$fn = ${createServerFn.name}({ method: "POST" })\n  .validator((data: unknown[]) => data)\n  .handler(({ data }) => ${runAction.name}(() => ${inner}(...(data as Parameters<typeof ${inner}>))));\n\nexport const ${action.name} = ${serverAction.name}<typeof ${inner}>(${action.name}$fn, ${Number.isFinite(action.arity) ? action.arity : "Infinity"});`,
+        `${action.innerText.replace("SERVER_ONLY", createServerOnlyFn.name)}\n\nconst ${action.name}$fn = ${createServerFn.name}({ method: "POST" })\n  .validator((data: unknown[]) => data)\n  .handler(({ data }) => ${runAction.name}(() => ${inner}(...(data as Parameters<typeof ${inner}>))));\n\nexport const ${action.name} = ${serverAction.name}<typeof ${inner}>(${action.name}$fn, ${Number.isFinite(action.arity) ? action.arity : "Infinity"}, ${inner});`,
       ),
     );
   }
