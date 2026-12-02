@@ -51,6 +51,7 @@ workflows can compose them.
 | [`@codemod-models/next-15-to-16`](packages/next/15-to-16) | Next.js 15 to 16 |
 | [`@codemod-models/zustand-4-to-5`](packages/zustand/4-to-5) | Zustand 4 to 5 |
 | [`@codemod-models/nuqs-1-to-2`](packages/nuqs/1-to-2) | nuqs 1 to 2 |
+| [`@codemod-models/next-16-to-tanstack-start-1`](packages/next/16-to-tanstack-start-1) | A Next.js 16 app router app to TanStack Start 1 |
 
 Each package's README has its helpers with before and after code, and its
 GAPS.md lists the jssg gaps it works around.

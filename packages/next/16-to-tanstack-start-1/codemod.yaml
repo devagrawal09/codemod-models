@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "next-16-to-tanstack-start-1"
+version: "0.1.0"
+description: "Move a Next.js 16 app router app to TanStack Start (Router + Query) with no AI step."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["nextjs", "tanstack-start", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

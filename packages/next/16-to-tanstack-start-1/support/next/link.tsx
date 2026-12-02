@@ -1,0 +1,79 @@
+"use client";
+
+// next/link on TanStack Router's <Link>. Written by the Next.js to TanStack Start codemod.
+import type { AnchorHTMLAttributes, MouseEvent, Ref } from "react";
+import { Link as RouterLink } from "@tanstack/react-router";
+
+import { parseSearch } from "../search";
+
+type Query = string | Record<string, string | number | boolean | readonly (string | number | boolean)[] | null | undefined>;
+export interface UrlObject {
+  pathname?: string | null;
+  query?: Query | null;
+  search?: string | null;
+  hash?: string | null;
+}
+export type Url = string | UrlObject;
+
+export interface LinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> {
+  href: Url;
+  replace?: boolean;
+  scroll?: boolean;
+  prefetch?: boolean | "auto" | null;
+  shallow?: boolean;
+  passHref?: boolean;
+  legacyBehavior?: boolean;
+  locale?: string | false;
+  ref?: Ref<HTMLAnchorElement>;
+  /** Called before a client-side navigation; `event.preventDefault()` cancels it. */
+  onNavigate?: (event: { preventDefault(): void }) => void;
+}
+
+export function formatUrl(url: Url): string {
+  if (typeof url === "string") return url;
+  let search = url.search ?? "";
+  if (!search && url.query) {
+    if (typeof url.query === "string") search = url.query;
+    else {
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(url.query)) {
+        if (value === null || value === undefined) continue;
+        for (const item of Array.isArray(value) ? value : [value]) params.append(key, String(item));
+      }
+      search = params.toString();
+    }
+  }
+  if (search && !search.startsWith("?")) search = `?${search}`;
+  const hash = url.hash ? (url.hash.startsWith("#") ? url.hash : `#${url.hash}`) : "";
+  return `${url.pathname ?? ""}${search}${hash}`;
+}
+
+function isExternal(href: string): boolean {
+  return /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("//");
+}
+
+export default function Link({ href, replace, scroll, prefetch, shallow: _shallow, passHref: _passHref, legacyBehavior: _legacy, locale: _locale, ref, onNavigate, onClick, ...rest }: LinkProps) {
+  const target = formatUrl(href);
+  if (isExternal(target) || target.startsWith("#")) return <a ref={ref} href={target} onClick={onClick} {...rest} />;
+  const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    onClick?.(event);
+    // Next.js calls onNavigate only for a plain left click that the app navigates itself.
+    if (!onNavigate || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    onNavigate({ preventDefault: () => event.preventDefault() });
+  };
+  const [beforeHash, hash] = target.split("#", 2) as [string, string | undefined];
+  const [pathname, searchStr = ""] = beforeHash.split("?", 2) as [string, string | undefined];
+  return (
+    <RouterLink
+      ref={ref}
+      to={(pathname || ".") as never}
+      search={parseSearch(searchStr) as never}
+      hash={hash}
+      replace={replace}
+      resetScroll={scroll}
+      preload={prefetch === false ? false : undefined}
+      onClick={handleClick}
+      {...(rest as object)}
+    />
+  );
+}

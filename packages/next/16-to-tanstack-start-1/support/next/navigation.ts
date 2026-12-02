@@ -1,0 +1,76 @@
+// Next.js's next/navigation API on TanStack Router. Written by the Next.js to TanStack Start
+// codemod: same names and behavior, so call sites keep working unchanged.
+import { useMemo } from "react";
+import {
+  isRedirect,
+  notFound as routerNotFound,
+  redirect as routerRedirect,
+  useLocation,
+  useParams as useRouterParams,
+  useRouter as useTanStackRouter,
+} from "@tanstack/react-router";
+
+export enum RedirectType {
+  push = "push",
+  replace = "replace",
+}
+
+/** Throws a redirect, like Next.js (`never` returns). */
+export function redirect(url: string, _type?: RedirectType): never {
+  throw routerRedirect({ href: url });
+}
+
+export function permanentRedirect(url: string, _type?: RedirectType): never {
+  throw routerRedirect({ href: url, statusCode: 308 });
+}
+
+export function notFound(): never {
+  throw routerNotFound();
+}
+
+export function unstable_rethrow(error: unknown): void {
+  if (isRedirect(error) || (typeof error === "object" && error !== null && "isNotFound" in error)) throw error;
+}
+
+export interface NavigateOptions {
+  scroll?: boolean;
+}
+
+export interface AppRouterInstance {
+  push(href: string, options?: NavigateOptions): void;
+  replace(href: string, options?: NavigateOptions): void;
+  back(): void;
+  forward(): void;
+  refresh(): void;
+  prefetch(href: string): void;
+}
+
+export function useRouter(): AppRouterInstance {
+  const router = useTanStackRouter();
+  return useMemo<AppRouterInstance>(
+    () => ({
+      push: (href, options) => void router.navigate({ href, resetScroll: options?.scroll }),
+      replace: (href, options) => void router.navigate({ href, replace: true, resetScroll: options?.scroll }),
+      back: () => router.history.back(),
+      forward: () => router.history.forward(),
+      refresh: () => void router.invalidate(),
+      prefetch: (href) => void router.preloadRoute({ href } as never).catch(() => undefined),
+    }),
+    [router],
+  );
+}
+
+export function usePathname(): string {
+  return useLocation({ select: (location) => location.pathname });
+}
+
+export type ReadonlyURLSearchParams = Omit<URLSearchParams, "append" | "delete" | "set" | "sort">;
+
+export function useSearchParams(): ReadonlyURLSearchParams {
+  const searchStr = useLocation({ select: (location) => location.searchStr });
+  return useMemo(() => new URLSearchParams(searchStr), [searchStr]);
+}
+
+export function useParams<T extends Record<string, string | string[]> = Record<string, string | string[]>>(): T {
+  return useRouterParams({ strict: false }) as unknown as T;
+}

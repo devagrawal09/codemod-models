@@ -1,0 +1,471 @@
+// The app's build setup: next.config becomes app.config (what still runs per request) plus
+// vite.config.ts; package.json, tsconfig.json, src/router.tsx and src/server.ts follow.
+import type { SgNode } from "codemod/ast-grep";
+
+import { NEXT_SERVER_EXTERNALS } from "./next-externals.ts";
+
+/** Pinned target versions (TanStack Start 1.170.0 still names the validator `.validator()`). */
+export const VERSIONS = {
+  dependencies: {
+    "@tanstack/react-start": "1.170.0",
+    "@tanstack/react-router": "1.170.46",
+    "@tanstack/react-router-ssr-query": "1.167.3",
+    "@tanstack/react-query": "5.108.4",
+    // The version Next.js 16.4 bundles as next/og; 1.0.2 and later can't load in plain Node ESM.
+    "@vercel/og": "1.0.1",
+  },
+  devDependencies: {
+    vite: "8.4.1",
+    "@vitejs/plugin-rsc": "0.5.41",
+    "@vitejs/plugin-react": "6.3.0",
+    nitro: "3.0.261103-rc",
+    "@tanstack/router-cli": "1.168.1",
+  },
+  reactCompiler: { "babel-plugin-react-compiler": "1.0.0", "@rolldown/plugin-babel": "0.3.2", "@babel/core": "7.29.16" },
+  lingui: { "@lingui/vite-plugin": "5.9.5", "@lingui/babel-plugin-lingui-macro": "5.9.5", "@rolldown/plugin-babel": "0.3.2", "@babel/core": "7.29.16" },
+} as const;
+
+/** next.config options that only Next.js reads; they are dropped, with why. */
+const DROPPED: Record<string, string> = {
+  output: "nitro builds the server (.output/)",
+  turbopack: "Vite resolves modules; browser stubs for Node built-ins are Vite's default",
+  webpack: "Vite builds the app",
+  images: "next/image becomes a plain <img>; there is no image optimizer",
+  experimental: "Next.js experiments",
+  typescript: "type checking runs as its own script",
+  eslint: "lint runs as its own script",
+  outputFileTracingIncludes: "nitro bundles the server; files read at runtime must be server assets",
+  outputFileTracingRoot: "nitro bundles the server",
+  agentRules: "Next.js dev scaffolding",
+  poweredByHeader: "TanStack Start sends no x-powered-by header",
+  productionBrowserSourceMaps: "Vite's build.sourcemap defaults to off",
+  compress: "the host compresses responses",
+  generateEtags: "Next.js only",
+  devIndicators: "Next.js only",
+  logging: "Next.js only",
+  cacheComponents: "Next.js caching",
+  cacheLife: "Next.js caching",
+  staticPageGenerationTimeout: "Next.js only",
+};
+
+/** Options src/server.ts and vite.config.ts read from app.config at runtime and build time. */
+const KEPT = new Set([
+  "headers", "redirects", "rewrites", "basePath", "trailingSlash", "env",
+  "transpilePackages", "serverExternalPackages", "allowedDevOrigins", "reactCompiler", "reactStrictMode",
+]);
+
+export interface ConfigFacts {
+  lingui: boolean;
+  reactCompiler: boolean;
+  workflow: boolean;
+  dropped: { key: string; why: string }[];
+  unknown: string[];
+}
+
+interface TextEdit {
+  start: number;
+  end: number;
+  text: string;
+}
+
+function applyText(text: string, edits: TextEdit[]): string {
+  let out = text;
+  for (const edit of [...edits].sort((a, b) => b.start - a.start)) out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+  return out;
+}
+
+const range = (node: SgNode) => ({ start: node.range().start.index, end: node.range().end.index });
+
+function keyOf(pair: SgNode): string {
+  const key = pair.kind() === "shorthand_property_identifier" ? pair : (pair.field("key") ?? pair.field("name"));
+  return key?.text().replace(/^["']|["']$/g, "") ?? "";
+}
+
+export interface MigratedConfig {
+  appConfig: string;
+  /** Top-level statements that only make sense at build time (they read import.meta.url), with the imports they use. */
+  buildStatements: string[];
+  buildImports: string[];
+  facts: ConfigFacts;
+}
+
+/**
+ * next.config's text, given the config object (from the Next.js model's configOf), as app.config.ts:
+ * Next-only options dropped, wrappers unwrapped, build-time statements moved out.
+ */
+export function migrateNextConfig(root: SgNode, configObject: SgNode, wrappers: string[], supportImport: string): MigratedConfig {
+  const text = root.text();
+  const edits: TextEdit[] = [];
+  const facts: ConfigFacts = { lingui: false, reactCompiler: false, workflow: wrappers.includes("withWorkflow"), dropped: [], unknown: [] };
+
+  const pairs = configObject.children().filter((c) => ["pair", "method_definition", "shorthand_property_identifier"].includes(c.kind()));
+  const kept: string[] = [];
+  for (const pair of pairs) {
+    const key = keyOf(pair);
+    if (key === "reactCompiler") facts.reactCompiler = true;
+    if (key === "experimental" && /@lingui\/swc-plugin/.test(pair.text())) facts.lingui = true;
+    if (key === "turbopack" && /@lingui\/loader/.test(pair.text())) facts.lingui = true;
+    if (KEPT.has(key)) kept.push(pair.text());
+    else if (DROPPED[key]) facts.dropped.push({ key, why: DROPPED[key] });
+    else facts.unknown.push(key);
+  }
+  edits.push({ ...range(configObject), text: `{\n  ${kept.join(",\n  ")},\n}` });
+
+  // `export default withWorkflow(config)` → `export default config`.
+  for (const child of root.children()) {
+    if (child.kind() !== "export_statement" || !child.children().some((c) => c.kind() === "default")) continue;
+    let value = child.field("value") ?? child.field("declaration");
+    while (value?.kind() === "call_expression" && wrappers.includes(value.field("function")!.text())) {
+      value = value.field("arguments")?.children().find((c) => c.isNamed()) ?? null;
+    }
+    if (value && value !== (child.field("value") ?? child.field("declaration"))) edits.push({ ...range(child.field("value") ?? child.field("declaration")!), text: value.text() });
+  }
+
+  // Build-time statements go to vite.config.ts.
+  const buildStatements: string[] = [];
+  for (const child of root.children()) {
+    if (child.kind() === "expression_statement" && /import\.meta\.url/.test(child.text())) {
+      const comment = child.prev();
+      const withComment = comment?.kind() === "comment" && comment.range().end.line === child.range().start.line - 1 ? comment : null;
+      buildStatements.push(withComment ? `${withComment.text()}\n${child.text()}` : child.text());
+      edits.push({ start: (withComment ?? child).range().start.index, end: child.range().end.index, text: "" });
+    }
+  }
+
+  // The NextConfig type comes from the pipeline module.
+  for (const statement of root.findAll({ rule: { kind: "import_statement" } })) {
+    const source = statement.field("source")?.text().slice(1, -1);
+    if (source === "next") edits.push({ ...range(statement), text: `import type { NextConfig } from ${JSON.stringify(supportImport)};` });
+    if (source?.startsWith("next/") || wrappers.some((w) => statement.text().includes(w))) {
+      if (source !== "next") edits.push({ ...range(statement), text: "" });
+    }
+  }
+
+  let appConfig = applyText(text, edits);
+  const buildImports = importsUsedBy(root, buildStatements.join("\n"));
+  appConfig = dropUnused(appConfig);
+  return { appConfig: appConfig.replace(/\n{3,}/g, "\n\n"), buildStatements, buildImports, facts };
+}
+
+/** Import statements of `root` whose bindings `code` uses, rebuilt with only those names. */
+function importsUsedBy(root: SgNode, code: string): string[] {
+  const out: string[] = [];
+  for (const statement of root.findAll({ rule: { kind: "import_statement" } })) {
+    const names = statement.findAll({ rule: { kind: "identifier" } }).map((i) => i.text());
+    if (names.some((n) => new RegExp(`\\b${n}\\b`).test(code))) out.push(statement.text());
+  }
+  return out;
+}
+
+/** Removes imports and top-level `const`s that nothing references any more, until none is left. */
+function dropUnused(text: string): string {
+  for (let pass = 0; pass < 10; pass++) {
+    const uses = (name: string) => (text.match(new RegExp(`(?<![\\w$.])${name.replace(/\$/g, "\\$")}(?![\\w$])`, "g")) ?? []).length;
+    let changed = false;
+    const lines = text.split("\n");
+    // Single-line named imports and single-line consts are what next.config files hold.
+    text = text.replace(/^import\s+(type\s+)?\{([^}]*)\}\s+from\s+(["'][^"']+["']);?\n/gm, (all, type: string | undefined, names: string, from: string) => {
+      const keep = names.split(",").map((n) => n.trim()).filter(Boolean).filter((n) => uses(n.split(/\s+as\s+/).pop()!) > 1);
+      if (keep.length === names.split(",").map((n) => n.trim()).filter(Boolean).length) return all;
+      changed = true;
+      return keep.length ? `import ${type ?? ""}{ ${keep.join(", ")} } from ${from};\n` : "";
+    });
+    text = text.replace(/^import\s+([A-Za-z_$][\w$]*)\s+from\s+(["'][^"']+["']);?\n/gm, (all, name: string) => {
+      if (uses(name) > 1) return all;
+      changed = true;
+      return "";
+    });
+    text = text.replace(/^const\s+([A-Za-z_$][\w$]*)\s*=[^;]*;\n/gm, (all, name: string) => {
+      if (name === "config" || uses(name) > 1) return all;
+      changed = true;
+      return "";
+    });
+    void lines;
+    if (!changed) break;
+  }
+  return text;
+}
+
+export interface ViteConfigInput {
+  facts: ConfigFacts;
+  buildStatements: string[];
+  buildImports: string[];
+  /** Specifier → support file (relative to the app), for workspace packages that import next/*. */
+  aliases: Record<string, string>;
+  /** Specifier → package, for modules Next.js provided that another package replaces (server-only, next/og). */
+  packageAliases: Record<string, string>;
+  /** tsconfig.json `paths`, which Next.js applies to every file it compiles, workspace packages included. */
+  tsconfigPaths: Record<string, string[]>;
+  /** Nitro runtime plugins (the migrated instrumentation file). */
+  nitroPlugins: string[];
+}
+
+export function viteConfigText({ facts, buildStatements, buildImports, aliases, packageAliases, tsconfigPaths, nitroPlugins }: ViteConfigInput): string {
+  const babelPresets = facts.reactCompiler ? ["reactCompilerPreset((appConfig.reactCompiler === true ? {} : appConfig.reactCompiler) as Parameters<typeof reactCompilerPreset>[0])"] : [];
+  const babelPlugins = facts.lingui ? ['"@lingui/babel-plugin-lingui-macro"'] : [];
+  const usesBabel = babelPresets.length + babelPlugins.length > 0;
+  const imports = [
+    'import { fileURLToPath, pathToFileURL } from "node:url";',
+    'import { defineConfig, type Plugin } from "vite";',
+    'import { tanstackStart } from "@tanstack/react-start/plugin/vite";',
+    `import viteReact${facts.reactCompiler ? ", { reactCompilerPreset }" : ""} from "@vitejs/plugin-react";`,
+    'import rsc from "@vitejs/plugin-rsc";',
+    'import { nitro } from "nitro/vite";',
+    ...(usesBabel ? ['import babel from "@rolldown/plugin-babel";'] : []),
+    ...(facts.lingui ? ['import { lingui } from "@lingui/vite-plugin";'] : []),
+    ...(facts.workflow ? ['import { workflow } from "workflow/vite";'] : []),
+    // fileURLToPath is imported above already.
+    ...buildImports.filter((i) => !/^import\s*\{\s*fileURLToPath\s*\}\s*from\s*["'](node:)?url["']/.test(i)),
+    'import appConfig from "./app.config";',
+  ];
+  const plugins = [
+    "packageAliases()",
+    "sourceModuleUrls()",
+    "tanstackStart({ rsc: { enabled: true } })",
+    "rsc()",
+    ...(facts.workflow ? ["...workflowOnce()"] : []),
+    // wasm: false keeps packages' plain JS entries, as Next.js resolves them (Nitro's "unwasm" condition
+    // picks raw .wasm entries that import Emscripten's "env").
+    `nitro({ wasm: false${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
+    "viteReact()",
+    ...(usesBabel ? [`babel({ ${babelPresets.length ? `presets: [${babelPresets.join(", ")}], ` : ""}${babelPlugins.length ? `plugins: [${babelPlugins.join(", ")}]` : ""} })`] : []),
+    ...(facts.lingui ? ["lingui()"] : []),
+  ];
+  const alias = Object.entries(aliases)
+    .map(([from, to]) => `      { find: /^${from.replace(/[/.]/g, "\\$&")}$/, replacement: fileURLToPath(new URL(${JSON.stringify(`./${to}`)}, import.meta.url)) },`)
+    .concat(pathAliases(tsconfigPaths))
+    .join("\n");
+  return `// Written by the Next.js to TanStack Start codemod from next.config.
+${imports.join("\n")}
+
+${buildStatements.join("\n")}
+
+// Modules Next.js provided that another package replaces. A plugin, not resolve.alias, so it runs before
+// @vitejs/plugin-rsc, which would otherwise reject server-only in server functions and server routes.
+const replacedModules: Record<string, string> = ${JSON.stringify(packageAliases, null, 2).replace(/\n/g, "\n")};
+
+function packageAliases(): Plugin {
+  return {
+    name: "next-to-start:replaced-modules",
+    enforce: "pre",
+    resolveId: {
+      order: "pre",
+      handler(source, importer, options) {
+        const target = replacedModules[source];
+        return target ? this.resolve(target, importer, { ...options, skipSelf: true }) : null;
+      },
+    },
+  };
+}
+
+${facts.workflow ? WORKFLOW_ONCE : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
+// their source (fonts, images, with outputFileTracingIncludes) keep working. Vite gives the chunk's URL.
+function sourceModuleUrls(): Plugin {
+  return {
+    name: "next-to-start:source-module-urls",
+    applyToEnvironment: (environment) => environment.config.consumer === "server",
+    transform(code, id) {
+      if (id.includes("/node_modules/") || !code.includes("import.meta.url") || !/\\.[cm]?[jt]sx?$/.test(id.split("?")[0]!)) return null;
+      return code.replaceAll("import.meta.url", JSON.stringify(pathToFileURL(id.split("?")[0]!).href));
+    },
+  };
+}
+
+// Next.js keeps these packages external on the server by default (native addons, packages that read
+// their own files at runtime), plus the app's serverExternalPackages; transpilePackages are bundled.
+// @vercel/og (next/og's replacement) reads its font and wasm from next to its own files.
+const nextServerExternals = ${JSON.stringify([...NEXT_SERVER_EXTERNALS, "@vercel/og"]).replace(/","/g, '", "')};
+const transpilePackages = (appConfig.transpilePackages as string[] | undefined) ?? [];
+const serverResolve = {
+  external: [...nextServerExternals, ...((appConfig.serverExternalPackages as string[] | undefined) ?? [])].filter((p) => !transpilePackages.includes(p)),
+  noExternal: transpilePackages,
+};
+
+// Next.js inlines NEXT_PUBLIC_ variables into browser code at build time.
+const publicEnv = Object.fromEntries(
+  Object.entries(process.env)
+    .filter(([key]) => key.startsWith("NEXT_PUBLIC_"))
+    .map(([key, value]) => [\`process.env.\${key}\`, JSON.stringify(value)]),
+);
+
+export default defineConfig({
+  server: { port: 3000, allowedHosts: (appConfig.allowedDevOrigins as string[] | undefined) ?? [] },
+  resolve: {
+    tsconfigPaths: true,
+    // Workspace packages still import Next.js modules; these resolve to the app's support modules.
+    alias: [
+${alias}
+    ],
+  },
+  environments: {
+    client: { define: { ...publicEnv, "process.env": "{}" } },
+    ssr: { resolve: serverResolve },
+    rsc: { resolve: serverResolve },
+  },
+  // webpack only warns when a package imports a name its dependency doesn't export (peer version
+  // mismatches); Rolldown fails the build. Shimmed names are undefined, as they were under Next.js.
+  build: { rolldownOptions: { shimMissingExports: true } },
+  plugins: [
+    ${plugins.join(",\n    ")},
+  ],
+});
+`;
+}
+
+const WORKFLOW_ONCE = `// The Workflow SDK transform registers classes and isn't idempotent. Its Nitro module re-runs it on
+// Vite's server output, so modules already transformed get a second registration, which throws at boot.
+type TransformHook = (this: unknown, code: string, id: string) => unknown;
+function transformOnce<P extends { name?: string; transform?: unknown }>(plugin: P): P {
+  const transform = plugin.transform as TransformHook | undefined;
+  if (plugin.name !== "workflow:transform" || typeof transform !== "function") return plugin;
+  return { ...plugin, transform(this: unknown, code: string, id: string) { return code.includes("__wf_cls") ? null : transform.call(this, code, id); } };
+}
+
+function workflowOnce(): Plugin[] {
+  return (workflow() as Plugin[]).map((plugin) => {
+    const nitroHooks = (plugin as { nitro?: { setup?: (nitro: { hooks: { hook: (name: string, fn: (...args: never[]) => void) => void } }) => unknown } }).nitro;
+    if (!nitroHooks?.setup) return transformOnce(plugin);
+    const setup = nitroHooks.setup;
+    return {
+      ...plugin,
+      nitro: {
+        ...nitroHooks,
+        async setup(nitro: Parameters<typeof setup>[0]) {
+          await setup(nitro);
+          nitro.hooks.hook("rollup:before", (_nitro: unknown, config: { plugins: { name?: string }[] }) => {
+            config.plugins = config.plugins.map(transformOnce);
+          });
+        },
+      },
+    } as Plugin;
+  });
+}
+
+`;
+
+/** resolve.alias entries for tsconfig paths (the first target of each), wildcard or exact. */
+function pathAliases(paths: Record<string, string[]>): string[] {
+  const escape = (text: string) => text.replace(/[/.$^+?()[\]{}|\\]/g, "\\$&");
+  const out: string[] = [];
+  for (const [pattern, targets] of Object.entries(paths)) {
+    const target = targets[0];
+    if (!target) continue;
+    if (pattern.endsWith("/*") && target.endsWith("/*")) {
+      const url = JSON.stringify(target.slice(0, -1).replace(/^(?!\.)/, "./"));
+      out.push(`      { find: /^${escape(pattern.slice(0, -1))}(.*)$/, replacement: \`\${fileURLToPath(new URL(${url}, import.meta.url))}$1\` },`);
+    } else if (!pattern.includes("*")) {
+      out.push(`      { find: /^${escape(pattern)}$/, replacement: fileURLToPath(new URL(${JSON.stringify(target.replace(/^(?!\.)/, "./"))}, import.meta.url)) },`);
+    }
+  }
+  return out;
+}
+
+export const serverEntryText = (hasProxy: boolean) => `// Written by the Next.js to TanStack Start codemod: next.config's redirects, rewrites and headers,
+// then proxy.ts, run in front of TanStack Start, as they did in front of Next.js.
+import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
+
+import appConfig from "../app.config";
+${hasProxy ? 'import proxy, { config as proxyConfig } from "./proxy";\n' : ""}import { runNextPipeline } from "./start/next/request";
+
+export default createServerEntry({
+  fetch(request, opts) {
+    return runNextPipeline(request, { config: appConfig${hasProxy ? ", proxy, matcher: proxyConfig?.matcher" : ""} }, (next) => handler.fetch(next, opts));
+  },
+});
+`;
+
+export const routerText = `// Written by the Next.js to TanStack Start codemod.
+import { QueryClient } from "@tanstack/react-query";
+import { createRouter } from "@tanstack/react-router";
+import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
+
+import { routeTree } from "./routeTree.gen";
+import { parseSearch, stringifySearch } from "./start/search";
+
+export function getRouter() {
+  const queryClient = new QueryClient();
+  const router = createRouter({
+    routeTree,
+    context: { queryClient },
+    // Search params stay strings, as Next.js pages read them.
+    parseSearch,
+    stringifySearch,
+    scrollRestoration: true,
+    defaultPreload: "intent",
+  });
+  setupRouterSsrQueryIntegration({ router, queryClient });
+  return router;
+}
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: ReturnType<typeof getRouter>;
+  }
+}
+`;
+
+const NEXT_SCRIPTS: [RegExp, string][] = [
+  [/\bnext dev\b(\s+--turbo(pack)?)?/, "vite dev"],
+  [/\bnext build\b(\s+--turbo(pack)?)?/, "vite build"],
+  [/\bnext start\b/, "node .output/server/index.mjs"],
+];
+
+/** The major of a version range, or NaN for `catalog:`, `workspace:*` and the like (kept as they are). */
+function majorOf(range: string): number {
+  const match = /(\d+)\.\d+/.exec(range);
+  return match && !/^(catalog|workspace|link|file|npm):/.test(range) ? Number(match[1]) : NaN;
+}
+
+export function migratePackageJson(json: Record<string, any>, facts: ConfigFacts, remove: string[]): Record<string, any> {
+  const out = JSON.parse(JSON.stringify(json));
+  for (const [name, script] of Object.entries<string>(out.scripts ?? {})) {
+    let next = script;
+    for (const [pattern, replacement] of NEXT_SCRIPTS) next = next.replace(pattern, replacement);
+    if (/^tsc\b/.test(next) || / tsc\b/.test(next)) next = `tsr generate && ${next}`;
+    out.scripts[name] = next;
+  }
+  for (const section of ["dependencies", "devDependencies"]) {
+    for (const name of remove) if (out[section]) delete out[section][name];
+  }
+  const add = (section: "dependencies" | "devDependencies", entries: Record<string, string>) => {
+    out[section] ??= {};
+    for (const [name, version] of Object.entries(entries)) {
+      const other = section === "dependencies" ? "devDependencies" : "dependencies";
+      const existing: string | undefined = out[section][name] ?? out[other]?.[name];
+      // A version the app already pins (or takes from a catalog) stays, so workspace packages share one copy,
+      // unless its major is older than the one Start needs.
+      if (existing && !(majorOf(existing) < majorOf(version))) {
+        if (!out[section][name]) {
+          out[section][name] = existing;
+          delete out[other][name];
+        }
+        continue;
+      }
+      delete out[other]?.[name];
+      out[section][name] = version;
+    }
+  };
+  add("dependencies", VERSIONS.dependencies);
+  add("devDependencies", VERSIONS.devDependencies);
+  if (facts.reactCompiler) add("devDependencies", VERSIONS.reactCompiler);
+  if (facts.lingui) add("devDependencies", VERSIONS.lingui);
+  for (const section of ["dependencies", "devDependencies"]) {
+    if (out[section]) out[section] = Object.fromEntries(Object.entries(out[section]).sort(([a], [b]) => a.localeCompare(b)));
+  }
+  return out;
+}
+
+/** tsconfig.json without Next.js's plugin and generated types, with the workspace aliases as paths. */
+export function migrateTsconfig(json: Record<string, any>, aliases: Record<string, string>): Record<string, any> {
+  const out = JSON.parse(JSON.stringify(json));
+  const options = (out.compilerOptions ??= {});
+  if (Array.isArray(options.plugins)) {
+    options.plugins = options.plugins.filter((p: { name?: string }) => p.name !== "next");
+    if (!options.plugins.length) delete options.plugins;
+  }
+  options.paths ??= {};
+  for (const [from, to] of Object.entries(aliases)) options.paths[from] = [`./${to}`];
+  if (Array.isArray(out.include)) out.include = out.include.filter((p: string) => !p.includes(".next"));
+  if (Array.isArray(out.exclude)) out.exclude = out.exclude.filter((p: string) => p !== ".next");
+  return out;
+}

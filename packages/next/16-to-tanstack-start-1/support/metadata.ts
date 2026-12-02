@@ -1,0 +1,209 @@
+// Next.js-style metadata objects, rendered as TanStack Router head() entries.
+// Written by the Next.js to TanStack Start codemod: route files pass each page's and layout's
+// `metadata` / `generateMetadata()` result through metadataToHead().
+
+type Url = string | URL;
+type Image = Url | { url: Url; width?: number | string; height?: number | string; alt?: string; type?: string };
+type Images = Image | Image[];
+type Robots = string | {
+  index?: boolean;
+  follow?: boolean;
+  noarchive?: boolean;
+  nosnippet?: boolean;
+  noimageindex?: boolean;
+  nocache?: boolean;
+  googleBot?: string | Record<string, unknown>;
+  [key: string]: unknown;
+};
+
+export interface Metadata {
+  metadataBase?: URL | null;
+  title?: string | null | { default?: string; template?: string; absolute?: string };
+  description?: string | null;
+  applicationName?: string | null;
+  keywords?: string | string[] | null;
+  authors?: { name?: string; url?: Url } | { name?: string; url?: Url }[] | null;
+  creator?: string | null;
+  publisher?: string | null;
+  robots?: Robots | null;
+  alternates?: { canonical?: Url | null; languages?: Record<string, Url>; types?: Record<string, Url> } | null;
+  icons?: Url | { icon?: Url | { url: Url; type?: string; sizes?: string }[]; apple?: Url; shortcut?: Url } | null;
+  manifest?: Url | null;
+  openGraph?: {
+    title?: string;
+    description?: string;
+    url?: Url;
+    siteName?: string;
+    images?: Images;
+    type?: string;
+    locale?: string;
+    [key: string]: unknown;
+  } | null;
+  twitter?: {
+    card?: string;
+    title?: string;
+    description?: string;
+    images?: Images;
+    site?: string;
+    creator?: string;
+    [key: string]: unknown;
+  } | null;
+  verification?: Record<string, string | string[]> | null;
+  other?: Record<string, string | number | (string | number)[]>;
+  [key: string]: unknown;
+}
+
+export interface ResolvingMetadata extends Promise<Metadata> {}
+
+export interface Viewport {
+  width?: string | number;
+  initialScale?: number;
+  maximumScale?: number;
+  userScalable?: boolean;
+  themeColor?: string | { media?: string; color: string } | { media?: string; color: string }[];
+  colorScheme?: string;
+}
+
+export declare namespace MetadataRoute {
+  type Robots = {
+    rules:
+      | { userAgent?: string | string[]; allow?: string | string[]; disallow?: string | string[]; crawlDelay?: number }
+      | { userAgent: string | string[]; allow?: string | string[]; disallow?: string | string[]; crawlDelay?: number }[];
+    sitemap?: string | string[];
+    host?: string;
+  };
+  type Sitemap = {
+    url: string;
+    lastModified?: string | Date;
+    changeFrequency?: "always" | "hourly" | "daily" | "weekly" | "monthly" | "yearly" | "never";
+    priority?: number;
+  }[];
+}
+
+type Meta = Record<string, string>;
+type Link = Record<string, string>;
+
+function absolute(url: Url | undefined | null, base: URL | null | undefined): string | undefined {
+  if (url === undefined || url === null) return undefined;
+  if (url instanceof URL) return url.toString();
+  if (!base || /^[a-z]+:/i.test(url) || url.startsWith("//")) return url;
+  return new URL(url, base).toString();
+}
+
+function list<T>(value: T | T[] | undefined | null): T[] {
+  if (value === undefined || value === null) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+function titleOf(title: Metadata["title"]): string | undefined {
+  if (!title) return undefined;
+  if (typeof title === "string") return title;
+  return title.absolute ?? title.default;
+}
+
+function robotsContent(robots: Robots): string {
+  if (typeof robots === "string") return robots;
+  const parts: string[] = [];
+  if (robots.index !== undefined) parts.push(robots.index ? "index" : "noindex");
+  if (robots.follow !== undefined) parts.push(robots.follow ? "follow" : "nofollow");
+  for (const key of ["noarchive", "nosnippet", "noimageindex", "nocache"] as const) {
+    if (robots[key]) parts.push(key);
+  }
+  return parts.join(", ");
+}
+
+function images(prefix: "og" | "twitter", value: Images | undefined, base: URL | null | undefined): Meta[] {
+  const key = prefix === "og" ? "property" : "name";
+  const out: Meta[] = [];
+  for (const image of list(value)) {
+    const url = typeof image === "string" || image instanceof URL ? image : image.url;
+    out.push({ [key]: `${prefix}:image`, content: absolute(url, base) ?? "" });
+    if (typeof image === "object" && !(image instanceof URL)) {
+      if (image.width) out.push({ [key]: `${prefix}:image:width`, content: String(image.width) });
+      if (image.height) out.push({ [key]: `${prefix}:image:height`, content: String(image.height) });
+      if (image.alt) out.push({ [key]: `${prefix}:image:alt`, content: image.alt });
+    }
+  }
+  return out;
+}
+
+export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport | null): { meta: Meta[]; links: Link[] } {
+  const meta: Meta[] = [];
+  const links: Link[] = [];
+  if (metadata) {
+    const base = metadata.metadataBase;
+    const title = titleOf(metadata.title);
+    if (title) meta.push({ title });
+    if (metadata.description) meta.push({ name: "description", content: metadata.description });
+    if (metadata.applicationName) meta.push({ name: "application-name", content: metadata.applicationName });
+    if (metadata.keywords) meta.push({ name: "keywords", content: list(metadata.keywords).join(", ") });
+    for (const author of list(metadata.authors)) if (author.name) meta.push({ name: "author", content: author.name });
+    if (metadata.creator) meta.push({ name: "creator", content: metadata.creator });
+    if (metadata.publisher) meta.push({ name: "publisher", content: metadata.publisher });
+    if (metadata.robots) meta.push({ name: "robots", content: robotsContent(metadata.robots) });
+    const canonical = absolute(metadata.alternates?.canonical, base);
+    if (canonical) links.push({ rel: "canonical", href: canonical });
+    if (metadata.manifest) links.push({ rel: "manifest", href: absolute(metadata.manifest, base)! });
+    const og = metadata.openGraph;
+    if (og) {
+      const fields: [string, string | undefined][] = [
+        ["og:title", og.title ?? title],
+        ["og:description", og.description ?? metadata.description ?? undefined],
+        ["og:url", absolute(og.url, base)],
+        ["og:site_name", og.siteName],
+        ["og:locale", og.locale],
+        ["og:type", og.type ?? "website"],
+      ];
+      for (const [property, content] of fields) if (content) meta.push({ property, content });
+      meta.push(...images("og", og.images, base));
+    }
+    const twitter = metadata.twitter;
+    if (twitter) {
+      const fields: [string, string | undefined][] = [
+        ["twitter:card", twitter.card ?? "summary"],
+        ["twitter:title", twitter.title ?? og?.title ?? title],
+        ["twitter:description", twitter.description ?? og?.description ?? metadata.description ?? undefined],
+        ["twitter:site", twitter.site],
+        ["twitter:creator", twitter.creator],
+      ];
+      for (const [name, content] of fields) if (content) meta.push({ name, content });
+      meta.push(...images("twitter", twitter.images, base));
+    }
+    for (const [name, value] of Object.entries(metadata.verification ?? {})) {
+      for (const content of list(value)) meta.push({ name: name === "google" ? "google-site-verification" : name, content });
+    }
+    for (const [name, value] of Object.entries(metadata.other ?? {})) {
+      for (const content of list(value)) meta.push({ name, content: String(content) });
+    }
+  }
+  if (viewport) {
+    for (const color of list(viewport.themeColor)) {
+      if (typeof color === "string") meta.push({ name: "theme-color", content: color });
+      else meta.push({ name: "theme-color", content: color.color, ...(color.media ? { media: color.media } : {}) });
+    }
+    if (viewport.colorScheme) meta.push({ name: "color-scheme", content: viewport.colorScheme });
+  }
+  return { meta, links };
+}
+
+export function robotsToText(robots: MetadataRoute.Robots): string {
+  const lines: string[] = [];
+  for (const rule of list(robots.rules)) {
+    for (const agent of list(rule.userAgent ?? "*")) lines.push(`User-Agent: ${agent}`);
+    for (const allow of list(rule.allow)) lines.push(`Allow: ${allow}`);
+    for (const disallow of list(rule.disallow)) lines.push(`Disallow: ${disallow}`);
+    if (rule.crawlDelay !== undefined) lines.push(`Crawl-delay: ${rule.crawlDelay}`);
+    lines.push("");
+  }
+  if (robots.host) lines.push(`Host: ${robots.host}`);
+  for (const sitemap of list(robots.sitemap)) lines.push(`Sitemap: ${sitemap}`);
+  return lines.join("\n") + "\n";
+}
+
+export declare namespace Instrumentation {
+  type onRequestError = (
+    error: unknown,
+    request: { path: string; method: string; headers: Record<string, string | string[] | undefined> },
+    context: { routerKind: "App Router" | "Pages Router"; routePath: string; routeType: "render" | "route" | "action" | "middleware" },
+  ) => void | Promise<void>;
+}

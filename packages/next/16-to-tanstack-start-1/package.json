@@ -1,0 +1,36 @@
+{
+  "name": "@codemod-models/next-16-to-tanstack-start-1",
+  "version": "0.1.0",
+  "description": "Moves a Next.js 16 app router app to TanStack Start (Router + Query), with no AI step: routes, layouts, server actions, next/* modules, next.config, package.json.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "support",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "nextjs",
+    "tanstack-start",
+    "migration"
+  ],
+  "dependencies": {
+    "@codemod-models/next-16": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "embed": "node scripts/embed.mjs",
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}
