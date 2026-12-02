@@ -65,3 +65,19 @@ test("self.session holds what the class assigns to it", async () => {
   }, file(`from sqlalchemy.orm import Session\nclass Repo:\n    def __init__(self, session: Session):\n        self.session: Session = session\n    def all(self):\n        return self.session\n`));
   assert.equal(out, "session");
 });
+
+test("calling a session factory the class keeps gives a session", async () => {
+  const out = await inStep(() => {
+    const root = parseFile("app/db.py");
+    return sqlalchemy().holdsOf(root.findAll({ rule: { kind: "identifier", regex: "^session$" } }).at(-1)!);
+  }, file(`from sqlalchemy.orm import sessionmaker\nclass Store:\n    def __init__(self, engine):\n        self.session_maker = sessionmaker(bind=engine)\n    def clear(self):\n        with self.session_maker() as session:\n            return session\n`));
+  assert.equal(out, "session");
+});
+
+test("iterating a result, or its fetchall(), in a comprehension gives rows", async () => {
+  const out = await inStep(() => {
+    const root = parseFile("app/db.py");
+    return root.findAll({ rule: { kind: "call", regex: "^dict\\(" } }).map((call) => sqlalchemy().holdsOf(call.field("arguments")!.child(1)!));
+  }, file(`from sqlalchemy import create_engine\nengine = create_engine("sqlite://")\nwith engine.connect() as conn:\n    a = [dict(row) for row in conn.execute(q)]\n    b = [dict(r) for r in conn.execute(q).fetchall()]\n`));
+  assert.deepEqual(out, ["row", "row"]);
+});

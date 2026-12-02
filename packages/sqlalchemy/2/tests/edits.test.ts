@@ -117,6 +117,7 @@ for (const [before, after] of [
   ["session.query(User.id, User.name).all()", "session.execute(select(User.id, User.name)).all()"],
   ["session.query(User).filter_by(name='a').first()", "session.scalars(select(User).filter_by(name='a').limit(1)).first()"],
   ["session.query(User).filter(User.id == 1).one()", "session.scalars(select(User).where(User.id == 1)).one()"],
+  ["session.query(User.name).filter(User.id == 1).first()", "session.execute(select(User.name).where(User.id == 1).limit(1)).first()"],
   ["session.query(User.name).filter(User.id == 1).scalar()", "session.execute(select(User.name).where(User.id == 1)).scalar_one_or_none()"],
   ["session.query(User).filter(User.id > 1).count()", "session.scalar(select(func.count()).select_from(select(User).where(User.id > 1).subquery()))"],
   ["session.query(User).get(5)", "session.get(User, 5)"],
@@ -124,6 +125,8 @@ for (const [before, after] of [
   ["session.query(User).filter(User.id > 1).delete()", "session.execute(delete2(User).where(User.id > 1)).rowcount"],
   ["session.query(User).filter(User.id == 1).update({'name': 'b'}, synchronize_session=False)", "session.execute(update2(User).where(User.id == 1).values({'name': 'b'}).execution_options(synchronize_session=False)).rowcount"],
   ["session.query(User).options(joinedload(User.addresses)).all()", "session.scalars(select(User).options(joinedload(User.addresses))).unique().all()"],
+  ["session.query(User).join(User.addresses).filter(Address.id > 1).all()", "session.scalars(select(User).join(User.addresses).where(Address.id > 1)).unique().all()"],
+  ["session.query(User.id).join(User.addresses).all()", "session.execute(select(User.id).join(User.addresses)).all()"],
   ["session.query(User).yield_per(100).all()", "session.scalars(select(User).execution_options(yield_per=100)).all()"],
 ] as const) {
   test(`queryToSelect: ${before}`, async () => {
@@ -164,4 +167,12 @@ test("queryToSelect throws for a method select() has no form of", async () => {
     return m.findQueries(parseFile("app/q.py")).flatMap((q) => m.queryToSelect(q));
   }, rewrite("session.query(User).with_parent(u).all()"));
   assert.match(error, /`\.with_parent\(\)` has no select\(\) form/);
+});
+
+test("queryToSelect throws for one entity that may be a class or a column", async () => {
+  const error = await errorOf(() => {
+    const m = sqlalchemy();
+    return m.findQueries(parseFile("app/q.py")).flatMap((q) => m.queryToSelect(q));
+  }, project({ "app/q.py": `${QUERIES}def f(session: Session, cls):\n    return session.query(cls).filter_by(id=1).one_or_none()\n` }));
+  assert.match(error, /app\/q\.py:\d+:\d+: can't tell whether `cls` is a mapped class or a column/);
 });

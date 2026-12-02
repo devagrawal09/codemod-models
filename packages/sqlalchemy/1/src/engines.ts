@@ -175,13 +175,12 @@ function holdsOfCall(call: SgNode, depth: number): Holds | null {
     }
     return null;
   }
+  // A session factory called: SessionLocal(), self.session_maker()
+  const fn = call.field("function");
+  if (fn && holdsOf(fn, depth + 1) === "sessionFactory") return "session";
   const method = methodName(call);
   const receiver = receiverOf(call);
-  if (!receiver) {
-    // A session factory called: SessionLocal()
-    const fn = call.field("function");
-    return fn && holdsOf(fn, depth + 1) === "sessionFactory" ? "session" : null;
-  }
+  if (!receiver) return null;
   const of = holdsOf(receiver, depth + 1);
   if (of === "engine" && (method === "connect" || method === "begin")) return "connection";
   if (of === "sessionFactory" && method === "begin") return "session";
@@ -228,22 +227,40 @@ function holdsOfName(name: SgNode, depth: number): Holds | null {
     const type = parent.field("type");
     return type ? holdsByAnnotation(type) : null;
   }
-  // for row in result
-  if (parent.is("for_statement") && parent.field("left")?.id() === declared.id()) {
+  // for row in result, [... for row in result], for row in result.fetchall()
+  if ((parent.is("for_statement") || parent.is("for_in_clause")) && parent.field("left")?.id() === declared.id()) {
     const right = parent.field("right");
-    return right && holdsOf(right, depth + 1) === "result" ? "row" : null;
+    return right && yieldsRows(right, depth) ? "row" : null;
   }
   return null;
 }
 
+/** Whether iterating `expr` gives rows: a result, or its `fetchall()`, `fetchmany()` or `all()`. */
+function yieldsRows(expr: SgNode, depth: number): boolean {
+  const n = unwrap(expr);
+  if (holdsOf(n, depth + 1) === "result") return true;
+  if (!n.is("call")) return false;
+  const method = methodName(n);
+  const receiver = receiverOf(n);
+  return !!receiver && (method === "fetchall" || method === "fetchmany" || method === "all") && holdsOf(receiver, depth + 1) === "result";
+}
+
 /** Without a definition (no semantic answer): the nearest assignment to the name earlier in its function or module. */
 function localBinding(name: SgNode): SgNode | null {
+  // A comprehension's variable comes after its first use: `[dict(row) for row in result]`.
+  for (let a = name.parent(); a && !a.is("function_definition"); a = a.parent()) {
+    if (!a.is("list_comprehension") && !a.is("set_comprehension") && !a.is("dictionary_comprehension") && !a.is("generator_expression")) continue;
+    for (const clause of a.children().filter((c) => c.is("for_in_clause"))) {
+      const left = clause.field("left");
+      if (left?.is("identifier") && left.text() === name.text()) return left;
+    }
+  }
   const scope = enclosingFunction(name) ?? name.getRoot().root();
   let best: SgNode | null = null;
   for (const id of scope.findAll({ rule: { kind: "identifier", regex: `^${name.text()}$` } })) {
     if (id.range().start.index >= name.range().start.index) break;
     const p = id.parent();
-    if ((p?.is("assignment") && p.field("left")?.id() === id.id()) || p?.is("as_pattern_target") || p?.is("typed_parameter") || p?.is("typed_default_parameter")) best = id;
+    if ((p?.is("assignment") && p.field("left")?.id() === id.id()) || p?.is("as_pattern_target") || ((p?.is("for_statement") || p?.is("for_in_clause")) && p.field("left")?.id() === id.id()) || p?.is("typed_parameter") || p?.is("typed_default_parameter")) best = id;
   }
   return best;
 }

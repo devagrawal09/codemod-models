@@ -2,6 +2,7 @@
 // place, when the change can't be made safely.
 import type { Edit, SgNode } from "codemod/ast-grep";
 import { code, ensureImport, insertAfter, remove, replace } from "codemod/ast-edit";
+import { calleeOf } from "./bindings.ts";
 import { columnsOf, mappedOf, modelOf, relationshipsOf, type Column, type Model, type Relationship } from "./models.ts";
 import type { Query } from "./queries.ts";
 import { annotationCore, argsOf, classStatements, perFile, stringValue, unwrap, where } from "./syntax.ts";
@@ -249,11 +250,31 @@ const EXECUTION_OPTIONS: Record<string, string> = { yield_per: "yield_per", popu
  * - `.get(id)` on a bare query → `session.get(User, id)`
  * - `.delete()`, `.update(values)` → `session.execute(delete(User).where(...)).rowcount`
  * - `.yield_per(n)`, `.populate_existing()` → `.execution_options(...)`
- * - with `joinedload(...)` in `.options()`, results are made unique, as `Query` did
+ * - with `joinedload(...)` in `.options()`, or a join on a query of one class,
+ *   results are made unique, as `Query` did
  *
  * Throws, naming the method, for a query kept or iterated without a method
- * that runs it, and for methods `select()` has no form of.
+ * that runs it, for methods `select()` has no form of, and for one entity
+ * that may be a class or a column (`session.query(cls)`), since that decides
+ * between `scalars()` and `execute()`.
  */
+/** What one query entity gives back: objects of a mapped class, or column values; null when the code doesn't say. */
+function entityRows(node: SgNode): "objects" | "columns" | null {
+  const n = unwrap(node);
+  if (modelOf(n)) return "objects";
+  if (n.is("call")) {
+    const api = calleeOf(n);
+    if (!api) return null;
+    return api.name === "aliased" || api.name === "with_polymorphic" ? "objects" : "columns";
+  }
+  if (n.is("attribute")) {
+    const object = n.field("object")!;
+    // `User.name`, `users.c.name`
+    if (modelOf(object) || (object.is("attribute") && object.field("attribute")?.text() === "c")) return "columns";
+  }
+  return null;
+}
+
 export function queryToSelect(query: Query): Edit[] {
   if (!query.terminal) throw new Error(`${where(query.queryNode)}: the query is kept or iterated, not run here, so it can't become a select() in place`);
   const session = query.sessionNode;
@@ -292,7 +313,9 @@ export function queryToSelect(query: Query): Edit[] {
       continue;
     }
     if (!SELECT_METHODS.has(link.method)) throw new Error(`${where(link.node)}: \`.${link.method}()\` has no select() form`);
+    // Query gave each object once; a join can give one object on several rows, and so can joinedload().
     if (link.method === "options" && link.args.some((a) => /\bjoinedload\b/.test(a.text()))) unique = true;
+    if (link.method === "join" || link.method === "outerjoin") unique = true;
     methods += `.${link.method === "filter" ? "where" : link.method}(${argText(link.node)})`;
   }
   if (execOptions.length) methods += `.execution_options(${execOptions.join(", ")})`;
@@ -303,9 +326,15 @@ export function queryToSelect(query: Query): Edit[] {
     case "first":
     case "one":
     case "one_or_none": {
+      const rows = query.entityNodes.length === 1 ? entityRows(query.entityNodes[0]!) : "columns";
+      if (rows === null) {
+        throw new Error(`${where(query.entityNodes[0]!)}: can't tell whether \`${query.entityNodes[0]!.text()}\` is a mapped class or a column, which decides between session.scalars() and session.execute()`);
+      }
       const limit = terminal.method === "first" ? ".limit(1)" : "";
-      const run = singleEntity ? `$SESSION.scalars(${select()}${limit})` : `$SESSION.execute(${select()}${limit})`;
-      text = `${run}${unique ? ".unique()" : ""}${TERMINALS[terminal.method]}`;
+      const run = rows === "objects" ? `$SESSION.scalars(${select()}${limit})` : `$SESSION.execute(${select()}${limit})`;
+      // Rows of columns were never made unique; only joinedload() needs it there.
+      const uniqueRows = rows === "objects" ? unique : chain.some((l) => l.method === "options" && l.args.some((a) => /\bjoinedload\b/.test(a.text())));
+      text = `${run}${uniqueRows ? ".unique()" : ""}${TERMINALS[terminal.method]}`;
       break;
     }
     case "scalar":

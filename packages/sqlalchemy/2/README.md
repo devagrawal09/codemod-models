@@ -60,10 +60,11 @@ export default async function workflow() {
 | `.get(id)` | `session.get(User, id)` |
 | `.delete()`, `.update(values)` | `session.execute(delete(User).where(...)).rowcount` |
 | `.yield_per(n)`, `.populate_existing()` | `.execution_options(...)` |
-| `joinedload(...)` in `.options()` | `.unique()` before the method, as `Query` did |
+| `joinedload(...)` in `.options()`, or `.join()` on one class | `.unique()` before the method, as `Query` gave each object once |
 
 It throws for a query kept in a variable or iterated (no method runs it
-there), and for a method `select()` has no form of (`.with_parent()`,
+there), for one entity that may be a class or a column (`session.query(cls)`:
+`scalars()` or `execute()` depends on which), and for a method `select()` has no form of (`.with_parent()`,
 `.params()`).
 
 ## Version check

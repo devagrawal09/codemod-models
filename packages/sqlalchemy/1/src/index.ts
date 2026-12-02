@@ -1,5 +1,5 @@
 import type { SgNode } from "codemod/ast-grep";
-import { apiOf, findApiCalls, isApi } from "./bindings.ts";
+import { apiOf, findApiCalls, isApi, localNameFor } from "./bindings.ts";
 import { findCases, findMetadata, findMethodCalls, findStatements, findTables } from "./core.ts";
 import { addColumn, addRelationship, removeColumn, setTableName } from "./edits.ts";
 import { findEngines, findSessionFactories, holdsOf } from "./engines.ts";
@@ -14,6 +14,8 @@ export type { Column, Model, ModelKind, Relationship } from "./models.ts";
 export type { EventListener, ExecutedKind, Execution, LoaderOption, Query } from "./queries.ts";
 export { LOADER_OPTIONS, QUERY_CHAIN, QUERY_TERMINALS } from "./queries.ts";
 export { MODULES } from "./modules.ts";
+/** Where a file's SQLAlchemy requirement is declared, and the version it is taken to be written for. */
+export { acceptsMajor, declarationFor, minVersion, type Declaration } from "./version.ts";
 
 export interface SqlAlchemyOptions {
   /** Check that each file's project declares SQLAlchemy 1.x before reading it. Default true. */
@@ -55,6 +57,8 @@ export function sqlalchemy(options: SqlAlchemyOptions = {}) {
     apiOf: checked(apiOf),
     isApi: checked(isApi),
     findApiCalls: checked(findApiCalls),
+    /** The name a file already uses for an API (`sa.select`, `select`), or null when it doesn't import it. */
+    localNameFor: checked(localNameFor),
 
     /** Declarative classes: bases, mapped classes, abstract classes and mixins. */
     findModels: checked(findModels),

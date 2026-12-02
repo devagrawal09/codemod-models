@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "sqlalchemy-1-to-2"
+version: "0.1.0"
+description: "Migrate SQLAlchemy 1.4 code to 2.0: moved and removed names, select() and case() forms, string SQL to text(), engine execution to connections, connect() blocks that relied on autocommit, bound metadata, string loader paths, Query.get, rows by name; optionally typed Mapped columns and select() queries."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["python"]
+
+keywords: ["sqlalchemy", "python", "orm", "migration", "upgrade"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
