@@ -71,5 +71,6 @@ For finer control: `findStartApp`, `planStartRoutes`, `writeStartRoutes`, `rewri
 - Parallel route slots (`@modal`, flagged) and intercepting routes.
 - Tests that mount Next.js internals such as `next/dist/shared/lib/app-router-context.shared-runtime` keep failing: render them under a TanStack `RouterProvider` instead.
 - pnpm still installs `next` as an auto-installed peer of packages that declare it (nuqs, workflow); nothing imports it.
+- Its output isn't run through your formatter: run it (`oxfmt`, `prettier --write`, `biome format`) before committing. On codemod-app that reformatted 255 of the 302 files.
 
 [GAPS.md](GAPS.md) lists the jssg gaps it works around.
