@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "react-18-to-19"
+version: "0.1.0"
+description: "Migrate React 18 code to React 19: forwardRef, defaultProps, propTypes, context providers, use(), createRoot, useActionState and act."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "jsx", "javascript"]
+
+keywords: ["react", "react-19", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

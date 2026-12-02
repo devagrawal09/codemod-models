@@ -1,4 +1,4 @@
-# jssg gaps hit by the React model
+# jssg gaps hit by the React 19 model
 
 Each line covers what the model needed, the workaround, and what jssg would need.
 
@@ -7,11 +7,12 @@ Each line covers what the model needed, the workaround, and what jssg would need
 - **JSX attributes aren't a list for ast-edit.** `insertAfter(attr, …)` puts the new attribute on its own line, and `remove(attr)` leaves a double space. Workaround: a span edit starting from `node.replace()`, widened over the whitespace (`span()` in `src/write.ts`). Needed: list-aware insert and remove for `jsx_attribute`.
 - **A lone call argument isn't a list.** `insertAfter(callback, "[id]")` on `useEffect(fn)` gives `useEffect(fn\n[id])` with no comma, and `replace(fn, code("$CB, $DEPS"))` is refused as a `sequence_expression`. Workaround: the same span edit. Needed: arguments treated as a list even with one item.
 - **No range edit in ast-edit.** The span workaround mutates `startPos`/`endPos` on an Edit from `node.replace()`, because that's the only way to keep the hidden file tag `commitChanges` needs. Needed: `replaceRange(node, start, end, text)`, or Edits that keep their file when spread.
-- **`ensureImport` has no type-only form.** `migrateForwardRef` adds `import { Ref } from "react"`, which breaks under `verbatimModuleSyntax`. Workaround: none; `React.Ref` is used when the file already has a React namespace. Needed: `ensureImport(node, { from, name, type: true })`.
-- **`ensureImport` edits overlap removals of the same import.** Merging `Ref` into `{ forwardRef }` (an insertion inside the statement), or adding a new import at the end of one being removed, collides with removing the old one. Workaround: `pruneImports` returns the whole edit list and rewrites any React import another edit touched, from `root.edited(...)`. Needed: an import-aware pass in ast-edit (`pruneImports(root, edits)` as a jssg helper), or `ensureImport` and `remove` that merge.
-- **Unused imports are only visible after the edits.** Removing a `forwardRef` import needs the file as it will be. Workaround: `root.edited(edits)`, then a scan for names. Needed: `pruneImports` (above), or `symbols()` on an edited root.
+- **`ensureImport` edits overlap removals of the same import.** A caller's edit that adds a name to an import (an insertion inside the statement), or adds a new import at the end of one being removed, collides with removing the old one. Workaround: `pruneImports` returns the whole edit list and rewrites any React import another edit touched, from `root.edited(...)`. Needed: an import-aware pass in ast-edit (`pruneImports(root, edits)` as a jssg helper), or `ensureImport` and `remove` that merge.
+- **Unused imports are only visible after the edits.** Removing an import whose last use an edit removes needs the file as it will be. Workaround: `root.edited(edits)`, then a scan for names. Needed: `pruneImports` (above), or `symbols()` on an edited root.
 
 ## Reading
+
+- **No current file in a step.** `react()` is called inside a step but can't see which file the step is on, so it can't check the file's major when called. Workaround: every helper checks the file of its first argument (a node, or a record's `node`) the first time it sees that file (`checked()` in `src/version.ts`). Needed: the current file from `codemod/workflow` (or `forEachFile` passing it to models), so a model could check once, up front.
 
 - **SgRoot has no language.** `symbols(lang)` needs the language, so `languageOf()` guesses it from the extension. Needed: `root.language()`.
 - **`findAll` with a kind the grammar lacks throws** ("`rule` is not configured correctly"). The kinds vary: `jsx_fragment` and `function` exist in no grammar tested, `field_definition` is JS-only, `public_field_definition`/`type_identifier` are TS-only, and the `typescript` grammar has no JSX. Workaround: `findKinds()` tries each kind and skips the ones that throw. Needed: `kinds(lang)` or `hasKind()`, or a quiet empty result.

@@ -1,7 +1,7 @@
 import { symbols, type SgNode } from "codemod/ast-grep";
 
-import { apiOf, isApi, languageOf } from "./bindings.ts";
-import type { MajorTable } from "./versions.ts";
+import { apiOf, languageOf } from "./bindings.ts";
+import { HOOKS } from "./version.ts";
 
 // ---- Records ----------------------------------------------------------------
 
@@ -88,7 +88,7 @@ export interface Context {
 
 export interface ContextUse {
   node: SgNode;
-  /** `provider`: `<Ctx.Provider>` (and `<Ctx>` on 19); `consumer`: `<Ctx.Consumer>`. */
+  /** `provider`: `<Ctx>` or `<Ctx.Provider>`; `consumer`: `<Ctx.Consumer>`. */
   kind: "useContext" | "use" | "provider" | "consumer";
   /** The expression naming the context: `Ctx`. */
   contextNode: SgNode;
@@ -172,7 +172,7 @@ export function args(call: SgNode): SgNode[] {
   );
 }
 
-function namedChildren(node: SgNode | null | undefined): SgNode[] {
+export function namedChildren(node: SgNode | null | undefined): SgNode[] {
   return (node?.children() ?? []).filter((child) => child.isNamed() && !child.is("comment"));
 }
 
@@ -353,7 +353,8 @@ function ownerOf(node: SgNode): SgNode | null {
   return null;
 }
 
-export function findHookCalls(node: SgNode, table: MajorTable): HookCall[] {
+/** Hook calls in `node`: React's own and custom ones. */
+export function findHookCalls(node: SgNode): HookCall[] {
   const found: HookCall[] = [];
   for (const call of node.findAll({ rule: { kind: "call_expression" } })) {
     const name = calleeName(call);
@@ -361,15 +362,15 @@ export function findHookCalls(node: SgNode, table: MajorTable): HookCall[] {
     const ref = apiOf(call.field("function"));
     const builtin =
       !!ref &&
-      ((ref.module === "react" && table.hooks.includes(ref.name)) ||
-        (ref.module === "react-dom" && table.domHooks.includes(ref.name)));
-    if (ref && !builtin) continue; // A React module export that isn't a hook on this major.
+      ((ref.module === "react" && (HOOKS.react as readonly string[]).includes(ref.name)) ||
+        (ref.module === "react-dom" && (HOOKS["react-dom"] as readonly string[]).includes(ref.name)));
+    if (ref && !builtin) continue; // A React module export that isn't a hook.
     found.push({ node: call, name: ref?.name ?? name, builtin, ownerNode: ownerOf(call) });
   }
   return found;
 }
 
-function hookCalls(node: SgNode, names: string[], module = "react"): { call: SgNode; name: string }[] {
+function hookCalls(node: SgNode, names: readonly string[], module = "react"): { call: SgNode; name: string }[] {
   const found: { call: SgNode; name: string }[] = [];
   for (const call of node.findAll({ rule: { kind: "call_expression" } })) {
     const name = calleeName(call);
@@ -467,10 +468,9 @@ export function contextOf(expr: SgNode): Context | null {
   return declarator ? (findContexts(declarator)[0] ?? null) : null;
 }
 
-export function findContextUses(node: SgNode, table: MajorTable): ContextUse[] {
+export function findContextUses(node: SgNode): ContextUse[] {
   const uses: ContextUse[] = [];
-  const reads = table.useReadsContext ? ["useContext", "use"] : ["useContext"];
-  for (const { call, name } of hookCalls(node, reads)) {
+  for (const { call, name } of hookCalls(node, ["useContext", "use"])) {
     const context = args(call)[0];
     if (!context) continue;
     if (name === "use" && !contextOf(context)) continue; // use(promise)
@@ -489,7 +489,7 @@ export function findContextUses(node: SgNode, table: MajorTable): ContextUse[] {
           valueNode: property === "Provider" ? attributeValue(element, "value") : null,
         });
       }
-    } else if (table.contextAsProvider && contextOf(tag)) {
+    } else if (contextOf(tag)) {
       uses.push({ node: element.node, kind: "provider", contextNode: tag, valueNode: attributeValue(element, "value") });
     }
   }
@@ -666,4 +666,3 @@ export function valueUsesOf(component: Component): SgNode[] {
     });
 }
 
-export { isApi };

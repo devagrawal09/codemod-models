@@ -5,9 +5,9 @@ import { assertTree, runWorkflow } from "codemod/testing";
 
 import { REACT_18 } from "./harness.ts";
 
-const workflow = fileURLToPath(new URL("../examples/react-19.ts", import.meta.url));
+const workflow = fileURLToPath(new URL("../workflow.ts", import.meta.url));
 
-test("the React 19 example migrates a small app in one run", async () => {
+test("the workflow migrates a small app to React 19 in one run", async () => {
   const run = await runWorkflow(workflow, {
     host: "quickjs",
     target: {

@@ -1,7 +1,7 @@
 // Runs a few lines of a codemod, written in the test, through the real engine:
 // `body` becomes a forEachFile callback with `root`, `file` and every model
 // helper in scope, and the target is the files given (plus a package.json on
-// React 19 unless one is given).
+// React 18 unless one is given).
 
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -12,8 +12,7 @@ import { runCallback, runWorkflow, type CallbackRun, type FileTree, type Workflo
 const dir = fileURLToPath(new URL("./.callbacks/", import.meta.url));
 const model = fileURLToPath(new URL("../src/index.ts", import.meta.url));
 
-export const REACT_19 = JSON.stringify({ dependencies: { react: "^19.1.0" } });
-export const REACT_18 = JSON.stringify({ dependencies: { react: "^18.3.1" } });
+export const REACT = JSON.stringify({ dependencies: { react: "^18.3.1" } });
 
 export interface RunOptions {
   /** Run on this file only. */
@@ -51,7 +50,7 @@ ${options.workflow
   mkdirSync(dir, { recursive: true });
   const path = `${dir}${createHash("sha1").update(source).digest("hex").slice(0, 12)}.ts`;
   writeFileSync(path, source);
-  const target = { "package.json": REACT_19, ...files };
+  const target = { "package.json": REACT, ...files };
   if (options.workflow) return runWorkflow(path, { target, host: "quickjs" });
   const language = Object.keys(files).some((f) => f.endsWith(".tsx")) ? "tsx" : "typescript";
   return runCallback(path, { target, language });
@@ -76,7 +75,6 @@ export function failure(run: Run, path?: string): string {
 }
 
 const HELPERS = [
-  "versionOf",
   "apiOf",
   "findComponents",
   "componentOf",
@@ -100,14 +98,7 @@ const HELPERS = [
   "addAttribute",
   "renameComponent",
   "setDependencies",
-  "migrateForwardRef",
-  "migrateContextProvider",
-  "migrateUseContext",
-  "migrateUseFormState",
-  "migrateRender",
-  "migrateDefaultProps",
   "removePropTypes",
-  "migrateTestUtilsAct",
   "pruneImports",
 ];
 

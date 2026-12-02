@@ -1,7 +1,7 @@
 {
-  "name": "@jssg-models/react",
+  "name": "@jssg-models/react-18",
   "version": "0.1.0",
-  "description": "A React model for jssg: find components, hooks, props, state, effects and context, and edit them safely.",
+  "description": "A React 18 model for jssg: find components, hooks, props, state, effects and context, and edit them safely.",
   "license": "MIT",
   "type": "module",
   "exports": {

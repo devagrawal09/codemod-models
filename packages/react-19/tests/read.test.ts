@@ -70,14 +70,11 @@ export function Page() { useState(0); useUser(); return <div />; }
   assert.deepEqual(output(r), [["useState", true], ["useUser", false]]);
 });
 
-test("use() is a hook on React 19 and not on React 18", async () => {
-  const body = `return findHookCalls(root).map((h) => h.name);`;
-  const files = { "a.tsx": `import { use } from "react";\nexport function A({ p }) { use(p); return <div />; }\n` };
-  const [on19, on18] = await Promise.all([
-    run(body, files),
-    run(body, files, { options: "{ version: 18 }" }),
-  ]);
-  assert.deepEqual([output(on19), output(on18)], [["use"], []]);
+test("use() is a hook", async () => {
+  const r = await run(`return findHookCalls(root).map((h) => [h.name, h.builtin]);`, {
+    "a.tsx": `import { use } from "react";\nexport function A({ p }) { use(p); return <div />; }\n`,
+  });
+  assert.deepEqual(output(r), [["use", true]]);
 });
 
 test("custom hooks are functions named use*", async () => {
@@ -163,16 +160,14 @@ export function App() {
   ]);
 });
 
-test("<Ctx value> provides a context on React 19 only", async () => {
-  const body = `return findContextUses(root).map((u) => u.kind);`;
-  const files = {
+test("<Ctx value> provides a context", async () => {
+  const r = await run(`return findContextUses(root).map((u) => [u.kind, u.valueNode?.text()]);`, {
     "app.tsx": `import { createContext } from "react";
 const Theme = createContext("light");
 export const App = () => <Theme value="dark"><main /></Theme>;
 `,
-  };
-  const [on19, on18] = await Promise.all([run(body, files), run(body, files, { options: "{ version: 18 }" })]);
-  assert.deepEqual([output(on19), output(on18)], [["provider"], []]);
+  });
+  assert.deepEqual(output(r), [["provider", '"dark"']]);
 });
 
 test("use(promise) is not a context read", async () => {
@@ -229,21 +224,29 @@ return [card?.name, card?.node.getRoot().relativeFilename(), usagesOf(card).map(
 
 // ---- Versions ---------------------------------------------------------------------
 
-test("the major comes from the nearest package.json that declares react", async () => {
-  const r = await run(`return versionOf(root);`, {
-    "package.json": JSON.stringify({ dependencies: { react: "^19.0.0" } }),
-    "legacy/package.json": JSON.stringify({ dependencies: { react: "~18.2.0" } }),
-    "legacy/src/app.tsx": `export const App = () => <div />;\n`,
+test("the nearest package.json that declares react decides the file's major", async () => {
+  const r = await run(`return findComponents(root).length;`, {
+    "package.json": JSON.stringify({ dependencies: { react: "^17.0.2" } }),
+    "web/package.json": JSON.stringify({ dependencies: { react: "~19.2.0" } }),
+    "web/src/app.tsx": `export const App = () => <div />;\n`,
   });
-  assert.equal(output(r), 18);
+  assert.equal(output(r), 1);
 });
 
-test("a major the model doesn't know throws, naming the file and the version option", async () => {
-  const r = await run(`return versionOf(root);`, {
-    "package.json": JSON.stringify({ dependencies: { react: "^17.0.2" } }),
+test("a file on another major throws, naming the file, the declared range and the checkVersion option", async () => {
+  const r = await run(`return findComponents(root).length;`, {
+    "package.json": JSON.stringify({ dependencies: { react: "^18.3.1" } }),
     "app.tsx": `export const App = () => <div />;\n`,
   });
-  assert.match(r.failures[0]?.error ?? "", /app\.tsx: package\.json has react \^17\.0\.2;.*react\(\{ version \}\)/);
+  assert.match(r.failures[0]?.error ?? "", /app\.tsx: package\.json has react \^18\.3\.1, and this model reads React 19 code; pass react\(\{ checkVersion: false \}\)/);
+});
+
+test("checkVersion: false reads a file whatever its package.json declares", async () => {
+  const r = await run(`return findComponents(root).length;`, {
+    "package.json": JSON.stringify({ dependencies: { react: "^17.0.2" } }),
+    "app.tsx": `export const App = () => <div />;\n`,
+  }, { options: "{ checkVersion: false }" });
+  assert.equal(output(r), 1);
 });
 
 test("an unknown option throws", async () => {
