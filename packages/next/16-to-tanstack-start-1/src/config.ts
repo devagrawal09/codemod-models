@@ -55,6 +55,12 @@ const DROPPED: Record<string, string> = {
 };
 
 /** Options src/server.ts and vite.config.ts read from app.config at runtime and build time. */
+/**
+ * next.config plugins kept around the exported config, by the package they come from: what they add
+ * is read from app.config. next-intl's adds the `next-intl/config` alias to the app's request config.
+ */
+const KEPT_PLUGINS = new Set(["next-intl/plugin"]);
+
 const KEPT = new Set([
   "headers", "redirects", "rewrites", "basePath", "trailingSlash", "env",
   "transpilePackages", "serverExternalPackages", "allowedDevOrigins", "reactCompiler", "reactStrictMode",
@@ -139,13 +145,27 @@ export function migrateNextConfig(root: SgNode, configObject: SgNode, wrappers: 
     else if (DROPPED[key]) facts.dropped.push({ key, why: DROPPED[key] });
     else facts.unknown.push(key);
   }
-  edits.push({ ...range(configObject), text: `{\n  ${kept.join(",\n  ")},\n}` });
+  const objectEdit = { ...range(configObject), text: kept.length ? `{\n  ${kept.join(",\n  ")},\n}` : "{}" };
+  edits.push(objectEdit);
 
   // `export default withWorkflow(config)` → `export default config`; also through a variable holding the
-  // wrapped config, and a conditional whose branches wrap the same config differently.
+  // wrapped config, and a conditional whose branches wrap the same config differently. A kept plugin
+  // (KEPT_PLUGINS) is applied again around the unwrapped config.
+  const keptNames = new Set(
+    root.findAll({ rule: { kind: "import_statement" } })
+      .filter((statement) => KEPT_PLUGINS.has(statement.field("source")?.text().slice(1, -1) ?? ""))
+      .flatMap((statement) => statement.findAll({ rule: { kind: "identifier", inside: { kind: "import_clause", stopBy: "end" } } }).map((id) => id.text())),
+  );
+  // `const withNextIntl = createNextIntlPlugin();`
+  for (const declarator of root.findAll({ rule: { kind: "variable_declarator", has: { field: "value", kind: "call_expression" } } })) {
+    if (keptNames.has(/^[\w$]+/.exec(declarator.field("value")!.text())?.[0] ?? "")) keptNames.add(declarator.field("name")!.text());
+  }
+  const keptPlugins: string[] = [];
   const unwrap = (node: SgNode | null): SgNode | null => {
     for (let guard = 0; node && guard < 20; guard++) {
       if (node.kind() === "call_expression" && wrappers.includes(node.field("function")!.text())) {
+        const callee = node.field("function")!.text();
+        if (keptNames.has(/^[\w$]+/.exec(callee)?.[0] ?? "") && !keptPlugins.includes(callee)) keptPlugins.push(callee);
         node = node.field("arguments")?.children().find((c) => c.isNamed()) ?? null;
       } else if (node.kind() === "ternary_expression") {
         const [a, b] = [unwrap(node.field("consequence")), unwrap(node.field("alternative"))];
@@ -162,7 +182,16 @@ export function migrateNextConfig(root: SgNode, configObject: SgNode, wrappers: 
     if (child.kind() !== "export_statement" || !child.children().some((c) => c.kind() === "default")) continue;
     const exported = child.field("value") ?? child.field("declaration");
     const value = unwrap(exported);
-    if (value && exported && value.text() !== exported.text()) edits.push({ ...range(exported), text: value.text() });
+    if (value && exported && value.text() !== exported.text()) {
+      // `export default plugin()({ ... })`: the config object's edit goes inside this one.
+      const at = range(value);
+      let inner = value.text();
+      if (objectEdit.start >= at.start && objectEdit.end <= at.end) {
+        inner = inner.slice(0, objectEdit.start - at.start) + objectEdit.text + inner.slice(objectEdit.end - at.start);
+        edits.splice(edits.indexOf(objectEdit), 1);
+      }
+      edits.push({ ...range(exported), text: keptPlugins.reduceRight((wrapped, plugin) => `${plugin}(${wrapped})`, inner) });
+    }
   }
 
   // Build-time statements go to vite.config.ts.
@@ -180,6 +209,7 @@ export function migrateNextConfig(root: SgNode, configObject: SgNode, wrappers: 
   for (const statement of root.findAll({ rule: { kind: "import_statement" } })) {
     const source = statement.field("source")?.text().slice(1, -1);
     if (source === "next") edits.push({ ...range(statement), text: `import type { NextConfig } from ${JSON.stringify(supportImport)};` });
+    if (KEPT_PLUGINS.has(source ?? "")) continue;
     if (source?.startsWith("next/") || wrappers.some((w) => statement.text().includes(w))) {
       if (source !== "next") edits.push({ ...range(statement), text: "" });
     }
@@ -188,6 +218,9 @@ export function migrateNextConfig(root: SgNode, configObject: SgNode, wrappers: 
   let appConfig = applyText(text, edits);
   const buildImports = importsUsedBy(root, buildStatements.join("\n"));
   appConfig = dropUnused(appConfig);
+  // A package's plugin may look for Turbopack before it adds its aliases; see support/next/turbopack-env.ts.
+  const plugins = [...appConfig.matchAll(/^import\s+(?!type\b)[^;]*?from\s*["']([^"'./][^"']*)["']/gm)].some(([, source]) => !source!.startsWith("node:"));
+  if (plugins) appConfig = `import ${JSON.stringify(supportImport.replace(/\/request$/, "/turbopack-env"))};\n${appConfig}`;
   return { appConfig: appConfig.replace(/\n{3,}/g, "\n\n"), buildStatements, buildImports, facts };
 }
 

@@ -164,6 +164,22 @@ test("next.config's @svgr/webpack rule makes every .svg import a component throu
   assert.equal(JSON.parse(out["package.json"]!).devDependencies["vite-plugin-svgr"], "5.2.0");
 });
 
+test("next-intl's plugin stays around the exported config, after turbopack-env, so it adds its Turbopack aliases", async () => {
+  const out = await migrate({ "next.config.ts": `import createNextIntlPlugin from "next-intl/plugin";\nimport { withSentryConfig } from "@sentry/nextjs";\nconst config = { reactStrictMode: true };\nexport default withSentryConfig(createNextIntlPlugin("./i18n.ts")(config), {});\n` });
+  assert.match(out["app.config.ts"]!, /^import "\.\/src\/start\/next\/turbopack-env";\n/);
+  assert.match(out["app.config.ts"]!, /export default createNextIntlPlugin\("\.\/i18n\.ts"\)\(config\);/);
+});
+
+test("a plugin call wrapping an inline config object leaves a valid config", async () => {
+  const out = await migrate({ "next.config.ts": `import createNextIntlPlugin from "next-intl/plugin";\nexport default createNextIntlPlugin()({ poweredByHeader: false, reactStrictMode: true });\n` });
+  assert.match(out["app.config.ts"]!, /export default createNextIntlPlugin\(\)\(\{\n  reactStrictMode: true,\n\}\);/);
+});
+
+test("app.config without a plugin doesn't import turbopack-env", async () => {
+  const out = await migrate({ "next.config.ts": `export default { reactStrictMode: true };\n` });
+  assert.doesNotMatch(out["app.config.ts"]!, /turbopack-env/);
+});
+
 test("next.config text after a non-ASCII character is edited in place", async () => {
   const out = await migrate({ "next.config.ts": `// routes — redirects\nconst config = { reactStrictMode: true, poweredByHeader: false };\nexport default config;\n` });
   assert.match(out["app.config.ts"]!, /^const config = \{\n {2}reactStrictMode: true,\n\};\nexport default config;$/m);
