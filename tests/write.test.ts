@@ -123,6 +123,17 @@ test("removeRoute throws while something links to the route", async () => {
   assert.match(error, /removeRoute\('\/about'\): src\/Nav\.tsx:2 links to it/);
 });
 
+test("setRouteOption adds an option on its own line in a multiline object", async () => {
+  const run = await inStep(
+    app({ "src/routes/posts.tsx": route("/posts", "{\n  component: Posts,\n}") }),
+    `const r = tanstackRouter();
+     const root = parse({ text: files.read("src/routes/posts.tsx"), path: "src/routes/posts.tsx" }).root();
+     const [def] = r.findRouteDefinitions(root);
+     commitChanges(r.setRouteOption(def, "loader", "async () => {\\n  return fetchPosts()\\n}"));`,
+  );
+  assert.equal(run.changes["src/routes/posts.tsx"], route("/posts", "{\n  component: Posts,\n  loader: async () => {\n    return fetchPosts()\n  },\n}"));
+});
+
 test("setRouteOption replaces an option or adds it", async () => {
   const run = await inStep(
     app({ "src/routes/posts.tsx": route("/posts", "{ component: Posts }") }),

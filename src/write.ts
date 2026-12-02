@@ -302,8 +302,14 @@ export function setRouteOption(definition: RouteDefinition, name: string, value:
   if (existing?.kind() === "pair") return [replace(existing.field("value")!, code(value))];
   if (existing) return [replace(existing, code(`${name}: ${value}`))];
   const last = options.children().filter((c) => c.isNamed() && c.kind() !== "comment").at(-1);
-  if (last) return [insertAt(last, last.range().end.index, `, ${name}: ${value}`)];
-  return [replace(options, code(`{ ${name}: ${value} }`))];
+  if (!last) return [replace(options, code(`{ ${name}: ${value} }`))];
+  if (!options.text().includes("\n")) return [insertAt(last, last.range().end.index, `, ${name}: ${value}`)];
+  // One property per line: add it on its own line, at the last property's indent.
+  const indent = " ".repeat(last.range().start.column);
+  const property = `${name}: ${value.replaceAll("\n", `\n${indent}`)}`;
+  const comma = last.next();
+  if (comma?.text() === ",") return [insertAt(comma, comma.range().end.index, `\n${indent}${property},`)];
+  return [insertAt(last, last.range().end.index, `,\n${indent}${property}`)];
 }
 
 /**

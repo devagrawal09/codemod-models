@@ -9,17 +9,17 @@ test("each package that declares a router adapter is a project, with its major",
     {
       "package.json": JSON.stringify({ name: "root", private: true }),
       "apps/web/package.json": JSON.stringify({ name: "web", dependencies: { "@tanstack/react-router": "^1.120.0" } }),
-      "apps/admin/package.json": JSON.stringify({ name: "admin", dependencies: { "@tanstack/solid-router": "2.0.0-rc.12" } }),
+      "apps/admin/package.json": JSON.stringify({ name: "admin", dependencies: { "@tanstack/solid-router": "^1.130.0" } }),
       "apps/docs/package.json": JSON.stringify({ name: "docs", dependencies: { react: "^19.0.0" } }),
     },
     PICK,
   );
-  assert.deepEqual(run.output, [["apps/admin", "solid", 2], ["apps/web", "react", 1]]);
+  assert.deepEqual(run.output, [["apps/admin", "solid", 1], ["apps/web", "react", 1]]);
 });
 
 test("a major the model doesn't cover throws, naming the manifest and the version option", async () => {
-  const error = await stepError(app({}, { "@tanstack/react-router": "^0.0.1-beta.200" }), PICK);
-  assert.match(error, /package\.json: @tanstack\/react-router 0\.0\.1-beta\.200 is major 0; .* Pass \{ version \}/);
+  const error = await stepError(app({}, { "@tanstack/solid-router": "2.0.0-rc.12" }), PICK);
+  assert.match(error, /package\.json: @tanstack\/solid-router 2\.0\.0-rc\.12 is major 2; tanstackRouter\(\) covers 1 .* Pass \{ version \}/);
 });
 
 test("{ version } forces the major", async () => {

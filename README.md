@@ -1,4 +1,4 @@
-# @jssg-models/tanstack-router
+# @jssg-models/tanstack-router-1
 
 A JSSG model of [TanStack Router](https://tanstack.com/router): file routes and the route tree,
 route definitions, loaders, search params, links and navigation, plus edit helpers that add,
@@ -6,9 +6,9 @@ move and remove routes. Built only on public jssg APIs (`codemod/ast-grep`, `cod
 `codemod/files`, `codemod/deps`, `codemod/workflow`).
 
 It covers TanStack Router **1.x** on all three adapters (`@tanstack/react-router`,
-`@tanstack/solid-router`, `@tanstack/vue-router`), and `@tanstack/solid-router` **2.x**, which
-keeps the 1.x route model. The major is read from each package's manifest; another major throws
-unless you pass `{ version }`.
+`@tanstack/solid-router`, `@tanstack/vue-router`). Another major, such as `@tanstack/solid-router`
+2.x, is another model; the major is read from each package's manifest, and one this model doesn't
+cover throws unless you pass `{ version }`.
 
 ## A codemod that uses it
 
@@ -16,8 +16,8 @@ unless you pass `{ version }`.
 
 ```ts
 import { commitChanges, step } from "codemod/workflow";
-import { tanstackRouter } from "@jssg-models/tanstack-router";
-import { generateRouteTrees } from "@jssg-models/tanstack-router/tree";
+import { tanstackRouter } from "@jssg-models/tanstack-router-1";
+import { generateRouteTrees } from "@jssg-models/tanstack-router-1/tree";
 
 export default async function main({ params }) {
   const projects = await step("Move the route", () => {
@@ -68,6 +68,10 @@ with its major and generator options.
 ```ts
 const { findRoutes, findNavigations, addRoute } = tanstackRouter();
 ```
+
+Helpers that work on a node alone (`findRouteDefinitions`, `routeOptionOf`, `findLoaders`,
+`findSearchValidators`, `findNavigations`, `findRouteReads`, `setRouteOption`) are also exported
+on their own, for models that build on this one, such as TanStack Start.
 
 | Option | Meaning |
 | --- | --- |
@@ -133,7 +137,7 @@ commitChanges(setRouteOption(def, "pendingMs", "500"));
 ### Regenerating the route tree
 
 `routeTree.gen.ts` is generated, so the model doesn't edit it. `generateRouteTrees(projects)`,
-from `@jssg-models/tanstack-router/tree`, is a shell task that runs TanStack's own CLI
+from `@jssg-models/tanstack-router-1/tree`, is a shell task that runs TanStack's own CLI
 (`tsr generate`) in each project, after the steps that change routes. It comes from a separate
 entry because the workflow body can't import the main one (it reads files, so it needs a step).
 

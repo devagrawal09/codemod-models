@@ -10,8 +10,8 @@ export const ADAPTERS = {
 } as const;
 export type Adapter = keyof typeof ADAPTERS;
 
-/** Majors this model covers. 1.x is current; Solid's 2.x is the next major, at rc. */
-const MAJORS: Record<Adapter, readonly number[]> = { react: [1], solid: [1, 2], vue: [1] };
+/** This model is TanStack Router 1; another major is another model. */
+const MAJORS: Record<Adapter, readonly number[]> = { react: [1], solid: [1], vue: [1] };
 
 /** Packages whose `tanstackRouter()` / `TanStackRouterVite()` take the generator's options. */
 const PLUGIN_MODULES = [
