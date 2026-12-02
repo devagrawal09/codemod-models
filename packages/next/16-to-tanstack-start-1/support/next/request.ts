@@ -134,6 +134,29 @@ function withHeaders(response: Response, headers: Headers): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers: merged });
 }
 
+// support/path-prefix.ts reads these; it runs in the browser too, so it can't import this module.
+const PATH_PREFIX_HEADER = "x-next-path-prefix";
+const PATH_PREFIX_COOKIE = "__next_path_prefix";
+
+/** The prefix a rewrite puts in front of the whole path (`/polls` -> `/en/polls`), or null. */
+function prefixOf(url: URL, target: URL): string | null {
+  if (target.origin !== url.origin) return null;
+  const rest = url.pathname === "/" ? "" : url.pathname;
+  // "/" may become "/en/".
+  const pathname = rest === "" ? target.pathname.replace(/\/$/, "") : target.pathname;
+  if (target.search !== url.search || !pathname.endsWith(rest)) return null;
+  const prefix = pathname.slice(0, pathname.length - rest.length);
+  return /^\/[^/]/.test(prefix) && !prefix.endsWith("/") ? prefix : null;
+}
+
+/** Hands a page request's prefix to the browser's router (support/path-prefix.ts), or clears an old one. */
+function rememberPrefix(request: Request, prefix: string | null, headers: Headers): void {
+  if (request.method !== "GET" || !request.headers.get("accept")?.includes("text/html")) return;
+  const old = new RegExp(`(?:^|; )${PATH_PREFIX_COOKIE}=`).test(request.headers.get("cookie") ?? "");
+  if (prefix) headers.append("set-cookie", `${PATH_PREFIX_COOKIE}=${encodeURIComponent(prefix)}; Path=/; SameSite=Lax`);
+  else if (old) headers.append("set-cookie", `${PATH_PREFIX_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`);
+}
+
 function matcherRegexes(matcher: string | string[] | undefined): RegExp[] | null {
   if (!matcher) return null;
   return (Array.isArray(matcher) ? matcher : [matcher]).map((m) => compileSource(m).regex);
@@ -145,6 +168,8 @@ export async function runNextPipeline(
   handle: (request: Request) => Promise<Response> | Response,
 ): Promise<Response> {
   const url = new URL(request.url);
+  // Start's server function calls aren't Next.js requests: the browser makes them to this fixed path.
+  if (url.pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/")) return handle(request);
   const responseHeaders = new Headers();
   for (const rule of (await config.headers?.()) ?? []) {
     const params = matchRule(rule, request, url);
@@ -176,7 +201,15 @@ export async function runNextPipeline(
           for (const pair of set) cookies.set(pair.slice(0, pair.indexOf("=")), pair);
           passed.set("cookie", [...cookies.values()].join("; "));
         }
-        const target = rewrite ? new URL(rewrite, url) : url;
+        let target = rewrite ? new URL(rewrite, url) : url;
+        const prefix = rewrite ? prefixOf(url, target) : null;
+        // A rewrite under a prefix keeps the request's URL: the router adds the prefix itself
+        // (support/path-prefix.ts), so the page it renders and the browser agree on the URL.
+        if (prefix) {
+          passed.set(PATH_PREFIX_HEADER, prefix);
+          target = url;
+        }
+        rememberPrefix(request, prefix, responseHeaders);
         current = new Request(target, { method: request.method, headers: passed, body: request.body, duplex: "half" } as RequestInit);
         for (const [key, value] of result.headers) {
           if (key === "set-cookie") responseHeaders.append(key, value);

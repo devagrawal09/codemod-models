@@ -48,6 +48,17 @@ function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[]): {
       case "parenthesized_expression":
         current = current.child(1);
         break;
+      case "ternary_expression": {
+        // `cond ? withA(config) : withB(withA(config))`: one config, wrapped differently per branch.
+        const branches = [current.field("consequence"), current.field("alternative")].map((branch) => {
+          const own: string[] = [];
+          return { found: resolveConfig(branch, root, own), wrappers: own };
+        });
+        const [a, b] = branches;
+        if (!a!.found || !b!.found || a!.found.node.range().start.index !== b!.found.node.range().start.index) return null;
+        for (const name of [...a!.wrappers, ...b!.wrappers]) if (!wrappers.includes(name)) wrappers.push(name);
+        return a!.found;
+      }
       case "call_expression": {
         wrappers.push(current.field("function")!.text());
         current = current.field("arguments")?.children().find((c) => c.isNamed()) ?? null;

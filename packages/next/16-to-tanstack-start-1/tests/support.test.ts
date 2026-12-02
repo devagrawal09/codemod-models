@@ -54,3 +54,29 @@ test("a cookie the proxy sets reaches the route's request and the response", asy
   assert.equal(seen, "a=1; NEXT_LOCALE=fr");
   assert.deepEqual(response.headers.getSetCookie().sort(), ["NEXT_LOCALE=fr; Path=/", "b=2"]);
 });
+
+test("a proxy rewrite that prefixes the whole path keeps the URL and tells the router the prefix", async () => {
+  let routed: Request | undefined;
+  const proxy = (request: InstanceType<typeof NextRequest>) => {
+    const url = request.nextUrl.clone();
+    url.pathname = `/en${url.pathname}`;
+    return NextResponse.rewrite(url);
+  };
+  const response = await runNextPipeline(new Request("https://example.com/", { headers: { accept: "text/html" } }), { config: {}, proxy }, (request) => {
+    routed = request;
+    return new Response("ok");
+  });
+  assert.equal(new URL(routed!.url).pathname, "/");
+  assert.equal(routed!.headers.get("x-next-path-prefix"), "/en");
+  assert.deepEqual(response.headers.getSetCookie(), ["__next_path_prefix=%2Fen; Path=/; SameSite=Lax"]);
+});
+
+test("server function calls skip the proxy", async () => {
+  let routed: Request | undefined;
+  const proxy = () => NextResponse.rewrite(new URL("https://example.com/en/_serverFn/abc"));
+  await runNextPipeline(new Request("https://example.com/_serverFn/abc", { method: "POST" }), { config: {}, proxy }, (request) => {
+    routed = request;
+    return new Response("ok");
+  });
+  assert.equal(new URL(routed!.url).pathname, "/_serverFn/abc");
+});

@@ -87,10 +87,13 @@ export function planRoutes(files: NextRouteFile[], routesRoot = "src/routes"): P
       if (file.kind === "page") {
         // A group without a layout is a TanStack `(group)` folder.
         const idDirs = idSegments(dirs);
+        // A catch-all page is the splat route itself: `$/index.tsx` would outrank an index route
+        // in a sibling group (`/en/` matched `[...notFound]` before `(dashboard)/page.tsx`).
+        const splat = dirs.at(-1) === "$" && !decorate(dir, "layout");
         routes.push({
           kind: "page",
-          routeFile: [routesRoot, ...dirs, "index.tsx"].join("/"),
-          id: `/${idDirs.join("/")}${idDirs.length ? "/" : ""}`,
+          routeFile: splat ? [routesRoot, ...dirs.slice(0, -1), "$.tsx"].join("/") : [routesRoot, ...dirs, "index.tsx"].join("/"),
+          id: splat ? `/${idDirs.join("/")}` : `/${idDirs.join("/")}${idDirs.length ? "/" : ""}`,
           source: file.file,
           pending: decorate(dir, "loading"),
           error: decorate(dir, "error"),

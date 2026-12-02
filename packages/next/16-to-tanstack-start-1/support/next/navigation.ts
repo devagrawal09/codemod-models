@@ -64,11 +64,25 @@ export function usePathname(): string {
   return useLocation({ select: (location) => location.pathname });
 }
 
-export type ReadonlyURLSearchParams = Omit<URLSearchParams, "append" | "delete" | "set" | "sort">;
+/** URLSearchParams whose mutating methods throw, as Next.js's useSearchParams() hands back. */
+export class ReadonlyURLSearchParams extends URLSearchParams {
+  override append(): never {
+    throw new Error("ReadonlyURLSearchParams can't be changed; copy it with new URLSearchParams(params) first");
+  }
+  override delete(): never {
+    return this.append();
+  }
+  override set(): never {
+    return this.append();
+  }
+  override sort(): never {
+    return this.append();
+  }
+}
 
 export function useSearchParams(): ReadonlyURLSearchParams {
   const searchStr = useLocation({ select: (location) => location.searchStr });
-  return useMemo(() => new URLSearchParams(searchStr), [searchStr]);
+  return useMemo(() => new ReadonlyURLSearchParams(searchStr), [searchStr]);
 }
 
 export function useParams<T extends Record<string, string | string[]> = Record<string, string | string[]>>(): T {

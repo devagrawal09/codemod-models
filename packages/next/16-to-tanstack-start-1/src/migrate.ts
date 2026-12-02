@@ -16,7 +16,7 @@ import { planRoutes, type NextRouteFile, type Plan } from "./plan.ts";
 import { migrateRoot } from "./root.ts";
 import { fontsCss, googleFontsHref, googleFontsModule, scanFonts } from "./fonts.ts";
 import { MODULE_MAP, migrateInstrumentation, migrateReactCache, migrateUseServer, migrateWorkerUrls, rewriteModules } from "./code.ts";
-import { VERSIONS, migrateNextConfig, migratePackageJson, migrateTsconfig, migrateVitestConfig, nextAliasLines, routerText, serverEntryText, viteConfigText } from "./config.ts";
+import { VERSIONS, type ConfigFacts, migrateNextConfig, migratePackageJson, migrateTsconfig, migrateVitestConfig, nextAliasLines, routerText, serverEntryText, viteConfigText } from "./config.ts";
 import { supportFiles } from "./support/files.ts";
 
 /** The app being migrated. Paths are relative to the workflow's target. */
@@ -378,6 +378,15 @@ function importersOfNext(app: StartApp, pkg: Record<string, any>, nextPeers?: st
   });
 }
 
+/** The @tailwindcss/postcss range the app or a package of its workspace declares, when the app has a PostCSS config. */
+function tailwindPostcss(app: StartApp): string | null {
+  if (!["postcss.config.mjs", "postcss.config.js", "postcss.config.cjs", "postcss.config.ts", ".postcssrc.json"].some((f) => files.exists(inApp(app, f)))) return null;
+  const packages = dependencies().packages({ all: true });
+  const own = packages.find((p) => p.dir === app.dir)?.declaration("@tailwindcss/postcss");
+  const declaration = own ?? packages.map((p) => p.declaration("@tailwindcss/postcss")).find(Boolean);
+  return declaration?.range ?? null;
+}
+
 /**
  * next.config to vite.config.ts + app.config.ts, the server and router
  * entries, package.json and tsconfig.json. `instrumentation` is relative to the app.
@@ -396,7 +405,7 @@ export function rewriteAppConfig(app: StartApp, instrumentation?: string, nextPe
   }
   const packageAliases = Object.fromEntries(Object.entries(MODULE_MAP).flatMap(([specifier, target]) => ("module" in target ? [[specifier, target.module]] : [])));
   const changes = [];
-  let facts = { lingui: false, reactCompiler: false, workflow: false, dropped: [] as { key: string; why: string }[], unknown: [] as string[] };
+  let facts: ConfigFacts = { lingui: false, reactCompiler: false, workflow: false, dropped: [], unknown: [] };
   let buildStatements: string[] = [];
   let buildImports: string[] = [];
   if (app.configFile) {
@@ -413,7 +422,7 @@ export function rewriteAppConfig(app: StartApp, instrumentation?: string, nextPe
   const pkg = JSON.parse(files.read(app.manifest));
   // Start's Vite plugin is ESM only, and Vite loads vite.config.ts as CommonJS in a package that isn't "type": "module".
   const viteConfig = at(pkg.type === "module" ? "vite.config.ts" : "vite.config.mts");
-  facts = { ...facts, lingui: Boolean(pkg.dependencies?.["@lingui/core"] && files.exists(at("lingui.config.js"))) || facts.lingui };
+  facts = { ...facts, lingui: Boolean(pkg.dependencies?.["@lingui/core"] && files.exists(at("lingui.config.js"))) || facts.lingui, tailwind: tailwindPostcss(app) };
   // tsconfig.json may hold comments and trailing commas.
   const tsconfig = at("tsconfig.json");
   const tsconfigText = files.exists(tsconfig) ? files.read(tsconfig) : "{}";

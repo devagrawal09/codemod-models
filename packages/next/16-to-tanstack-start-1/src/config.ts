@@ -27,6 +27,7 @@ export const VERSIONS = {
   /** Only when the app already lists them: React 19's types. */
   reactTypes: { "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0" },
   reactCompiler: { "babel-plugin-react-compiler": "1.0.0", "@rolldown/plugin-babel": "0.3.2", "@babel/core": "7.29.16" },
+  svgr: { "vite-plugin-svgr": "5.2.0" },
   lingui: { "@lingui/vite-plugin": "5.9.5", "@lingui/babel-plugin-lingui-macro": "5.9.5", "@rolldown/plugin-babel": "0.3.2", "@babel/core": "7.29.16" },
 } as const;
 
@@ -61,7 +62,14 @@ const KEPT = new Set([
 
 export interface ConfigFacts {
   lingui: boolean;
+  /**
+   * The @tailwindcss/postcss range the app's PostCSS config runs, or null. Its Vite plugin compiles the
+   * CSS before Vite inlines @imports, so `@plugin` in a shared package's stylesheet resolves from there.
+   */
+  tailwind?: string | null;
   reactCompiler: boolean;
+  /** next.config runs @svgr/webpack: an `.svg` import is a React component. */
+  svgr?: boolean;
   workflow: boolean;
   dropped: { key: string; why: string }[];
   unknown: string[];
@@ -79,7 +87,23 @@ function applyText(text: string, edits: TextEdit[]): string {
   return out;
 }
 
-const range = (node: SgNode) => ({ start: node.range().start.index, end: node.range().end.index });
+/** A node's range as indexes into its file's text: jssg counts UTF-8 bytes, JavaScript strings count UTF-16 units. */
+function range(node: SgNode): { start: number; end: number } {
+  const text = node.getRoot().root().text();
+  return { start: stringIndex(text, node.range().start.index), end: stringIndex(text, node.range().end.index) };
+}
+
+function stringIndex(text: string, byteIndex: number): number {
+  if (!/[^\x00-\x7f]/.test(text)) return byteIndex;
+  let bytes = 0;
+  let i = 0;
+  while (i < text.length && bytes < byteIndex) {
+    const code = text.codePointAt(i)!;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+    i += code >= 0x10000 ? 2 : 1;
+  }
+  return i;
+}
 
 function keyOf(pair: SgNode): string {
   const key = pair.kind() === "shorthand_property_identifier" ? pair : (pair.field("key") ?? pair.field("name"));
@@ -110,20 +134,35 @@ export function migrateNextConfig(root: SgNode, configObject: SgNode, wrappers: 
     if (key === "reactCompiler") facts.reactCompiler = true;
     if (key === "experimental" && /@lingui\/swc-plugin/.test(pair.text())) facts.lingui = true;
     if (key === "turbopack" && /@lingui\/loader/.test(pair.text())) facts.lingui = true;
+    if ((key === "turbopack" || key === "webpack") && /@svgr\/webpack/.test(pair.text())) facts.svgr = true;
     if (KEPT.has(key)) kept.push(pair.text());
     else if (DROPPED[key]) facts.dropped.push({ key, why: DROPPED[key] });
     else facts.unknown.push(key);
   }
   edits.push({ ...range(configObject), text: `{\n  ${kept.join(",\n  ")},\n}` });
 
-  // `export default withWorkflow(config)` → `export default config`.
+  // `export default withWorkflow(config)` → `export default config`; also through a variable holding the
+  // wrapped config, and a conditional whose branches wrap the same config differently.
+  const unwrap = (node: SgNode | null): SgNode | null => {
+    for (let guard = 0; node && guard < 20; guard++) {
+      if (node.kind() === "call_expression" && wrappers.includes(node.field("function")!.text())) {
+        node = node.field("arguments")?.children().find((c) => c.isNamed()) ?? null;
+      } else if (node.kind() === "ternary_expression") {
+        const [a, b] = [unwrap(node.field("consequence")), unwrap(node.field("alternative"))];
+        return a && b && a.text() === b.text() ? a : node;
+      } else if (node.kind() === "identifier") {
+        const value = topLevelValue(root, node.text());
+        if (!value || value.kind() === "object" || unwrap(value)?.text() === value.text()) return node;
+        node = value;
+      } else return node;
+    }
+    return node;
+  };
   for (const child of root.children()) {
     if (child.kind() !== "export_statement" || !child.children().some((c) => c.kind() === "default")) continue;
-    let value = child.field("value") ?? child.field("declaration");
-    while (value?.kind() === "call_expression" && wrappers.includes(value.field("function")!.text())) {
-      value = value.field("arguments")?.children().find((c) => c.isNamed()) ?? null;
-    }
-    if (value && value !== (child.field("value") ?? child.field("declaration"))) edits.push({ ...range(child.field("value") ?? child.field("declaration")!), text: value.text() });
+    const exported = child.field("value") ?? child.field("declaration");
+    const value = unwrap(exported);
+    if (value && exported && value.text() !== exported.text()) edits.push({ ...range(exported), text: value.text() });
   }
 
   // Build-time statements go to vite.config.ts.
@@ -133,7 +172,7 @@ export function migrateNextConfig(root: SgNode, configObject: SgNode, wrappers: 
       const comment = child.prev();
       const withComment = comment?.kind() === "comment" && comment.range().end.line === child.range().start.line - 1 ? comment : null;
       buildStatements.push(withComment ? `${withComment.text()}\n${child.text()}` : child.text());
-      edits.push({ start: (withComment ?? child).range().start.index, end: child.range().end.index, text: "" });
+      edits.push({ start: range(withComment ?? child).start, end: range(child).end, text: "" });
     }
   }
 
@@ -150,6 +189,17 @@ export function migrateNextConfig(root: SgNode, configObject: SgNode, wrappers: 
   const buildImports = importsUsedBy(root, buildStatements.join("\n"));
   appConfig = dropUnused(appConfig);
   return { appConfig: appConfig.replace(/\n{3,}/g, "\n\n"), buildStatements, buildImports, facts };
+}
+
+/** The value of the top-level `const name = value`, or null. */
+function topLevelValue(root: SgNode, name: string): SgNode | null {
+  for (const child of root.children()) {
+    if (child.kind() !== "lexical_declaration" && child.kind() !== "variable_declaration") continue;
+    for (const declarator of child.children().filter((c) => c.kind() === "variable_declarator")) {
+      if (declarator.field("name")?.text() === name) return declarator.field("value");
+    }
+  }
+  return null;
 }
 
 /** Import statements of `root` whose bindings `code` uses, rebuilt with only those names. */
@@ -220,12 +270,34 @@ export function nextAliasLines(aliases: Record<string, string>): string[] {
  * aliases reach them. Null when the config isn't a `defineConfig({ ... })` call
  * this can edit as text.
  */
+/** The index of the brace closing the one at `open`, skipping strings and comments; -1 when there is none. */
+function matchingBrace(text: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    const char = text[i]!;
+    if (char === '"' || char === "'" || char === "`") {
+      for (i++; i < text.length && text[i] !== char; i++) if (text[i] === "\\") i++;
+    } else if (char === "/" && text[i + 1] === "/") i = text.indexOf("\n", i) === -1 ? text.length : text.indexOf("\n", i);
+    else if (char === "/" && text[i + 1] === "*") i = text.indexOf("*/", i) === -1 ? text.length : text.indexOf("*/", i) + 1;
+    else if (char === "{") depth++;
+    else if (char === "}" && --depth === 0) return i;
+  }
+  return -1;
+}
+
 export function migrateVitestConfig(text: string, aliasLines: string[], inline: string[]): string | null {
   if (!/defineConfig\(\s*\{/.test(text) || (inline.length && /\bserver\s*:/.test(text))) return null;
   let out = text;
   const entries = aliasLines.join("\n");
+  const objectAlias = /\balias\s*:\s*\{/.exec(out);
   if (/\balias\s*:\s*\[/.test(out)) out = out.replace(/(\balias\s*:\s*\[)[ \t]*\n?/, `$1\n${entries}\n`);
-  else if (/\bresolve\s*:\s*\{/.test(out)) out = out.replace(/(\bresolve\s*:\s*\{)[ \t]*\n?/, `$1\n    alias: [\n${entries}\n    ],\n`);
+  else if (objectAlias) {
+    // An alias object becomes find/replacement entries, first so the app's own aliases still win.
+    const open = objectAlias.index + objectAlias[0].length - 1;
+    const close = matchingBrace(out, open);
+    if (close === -1) return null;
+    out = `${out.slice(0, objectAlias.index)}alias: [\n      ...Object.entries(${out.slice(open, close + 1)}).map(([find, replacement]) => ({ find, replacement })),\n${entries}\n    ]${out.slice(close + 1)}`;
+  } else if (/\bresolve\s*:\s*\{/.test(out)) out = out.replace(/(\bresolve\s*:\s*\{)[ \t]*\n?/, `$1\n    alias: [\n${entries}\n    ],\n`);
   else if (/\balias\s*:/.test(out)) return null;
   else out = out.replace(/(defineConfig\(\s*\{)[ \t]*\n?/, `$1\n  resolve: {\n    alias: [\n${entries}\n    ],\n  },\n`);
   if (inline.length) {
@@ -242,7 +314,8 @@ export function viteConfigText({ facts, buildStatements, buildImports, aliases, 
   const babelPlugins = facts.lingui ? ['"@lingui/babel-plugin-lingui-macro"'] : [];
   const usesBabel = babelPresets.length + babelPlugins.length > 0;
   const imports = [
-    ...(inlinedReads.length ? ['import { readFileSync } from "node:fs";'] : []),
+    `import { existsSync${inlinedReads.length ? ", readFileSync" : ""} } from "node:fs";`,
+    'import * as nodePath from "node:path";',
     'import { fileURLToPath, pathToFileURL } from "node:url";',
     'import { defineConfig, type Plugin, type PluginOption } from "vite";',
     'import { tanstackStart } from "@tanstack/react-start/plugin/vite";',
@@ -251,13 +324,18 @@ export function viteConfigText({ facts, buildStatements, buildImports, aliases, 
     'import { nitro } from "nitro/vite";',
     ...(usesBabel ? ['import babel from "@rolldown/plugin-babel";'] : []),
     ...(facts.lingui ? ['import { lingui } from "@lingui/vite-plugin";'] : []),
+    ...(facts.tailwind ? ['import tailwindcss from "@tailwindcss/vite";'] : []),
+    ...(facts.svgr ? ['import svgr from "vite-plugin-svgr";'] : []),
     ...(facts.workflow ? ['import { workflow } from "workflow/vite";'] : []),
     // fileURLToPath is imported above already.
     ...buildImports.filter((i) => !/^import\s*\{\s*fileURLToPath\s*\}\s*from\s*["'](node:)?url["']/.test(i)),
     'import appConfig from "./app.config";',
   ];
   const plugins = [
+    ...(facts.tailwind ? ["tailwindcss()"] : []),
     "packageAliases()",
+    // @svgr/webpack made every `.svg` import a component; the plugin's default is `.svg?react` only.
+    ...(facts.svgr ? ['svgr({ include: "**/*.svg" })'] : []),
     "sourceModuleUrls()",
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
     "tanstackStart({ rsc: { enabled: true } })",
@@ -334,8 +412,16 @@ function sourceModuleUrls(): Plugin {
 // @vercel/og (next/og's replacement) reads its font and wasm from next to its own files.
 const nextServerExternals = ${JSON.stringify([...NEXT_SERVER_EXTERNALS, "@vercel/og"]).replace(/","/g, '", "')};
 const transpilePackages = (appConfig.transpilePackages as string[] | undefined) ?? [];
+// An external import keeps its bare name, which the server resolves from the app's directory; a package
+// only a workspace package depends on (pnpm doesn't hoist it) is bundled instead.
+const resolvableFromApp = (name: string) => {
+  for (let dir = fileURLToPath(new URL(".", import.meta.url)); ; dir = nodePath.dirname(dir)) {
+    if (existsSync(nodePath.join(dir, "node_modules", name, "package.json"))) return true;
+    if (nodePath.dirname(dir) === dir) return false;
+  }
+};
 const serverResolve = {
-  external: [...nextServerExternals, ...((appConfig.serverExternalPackages as string[] | undefined) ?? [])].filter((p) => !transpilePackages.includes(p)),
+  external: [...nextServerExternals, ...((appConfig.serverExternalPackages as string[] | undefined) ?? [])].filter((p) => !transpilePackages.includes(p) && resolvableFromApp(p)),
   noExternal: transpilePackages,
 };
 
@@ -486,6 +572,8 @@ import { createRouter } from "@tanstack/react-router";
 import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
 
 import { routeTree } from "./routeTree.gen";
+import { setActionRouter } from "./start/actions";
+import { pathPrefixRewrite } from "./start/path-prefix";
 import { parseSearch, stringifySearch } from "./start/search";
 
 export function getRouter() {
@@ -496,10 +584,13 @@ export function getRouter() {
     // Search params stay strings, as Next.js pages read them.
     parseSearch,
     stringifySearch,
+    // Paths proxy.ts rewrites under a prefix (a locale) keep their URL in the browser, as in Next.js.
+    rewrite: pathPrefixRewrite(),
     scrollRestoration: true,
     defaultPreload: "intent",
   });
   setupRouterSsrQueryIntegration({ router, queryClient });
+  setActionRouter(router);
   return router;
 }
 
@@ -516,9 +607,17 @@ const NEXT_SCRIPTS: [RegExp, string][] = [
   [/\bnext start\b/, "node .output/server/index.mjs"],
 ];
 
-/** The major of a version range, or NaN for `catalog:`, `workspace:*` and the like (kept as they are). */
-/** Packages whose exact version Start's other packages depend on: plugin-react 6.0 takes @rolldown/plugin-babel 0.2, not 0.3. */
-const FLOORED = new Set(["@vitejs/plugin-react", "@vitejs/plugin-rsc", "vite", "nitro", "react", "react-dom"]);
+/**
+ * The lowest version of a package the app already lists that Start's packages work with: plugin-react 6.0
+ * takes @rolldown/plugin-babel 0.2, not 0.3; react-router-ssr-query's peers want react-query 5.102.
+ */
+const FLOORS: Record<string, string> = {
+  "@vitejs/plugin-react": VERSIONS.devDependencies["@vitejs/plugin-react"],
+  "@vitejs/plugin-rsc": VERSIONS.devDependencies["@vitejs/plugin-rsc"],
+  vite: VERSIONS.devDependencies.vite,
+  nitro: VERSIONS.devDependencies.nitro,
+  "@tanstack/react-query": "^5.102.0",
+};
 
 /** True when the lowest version `range` allows is older than `version`; false when either can't be read. */
 function olderThan(range: string, version: string): boolean {
@@ -529,6 +628,7 @@ function olderThan(range: string, version: string): boolean {
   return false;
 }
 
+/** The major of a version range, or NaN for `catalog:`, `workspace:*` and the like (kept as they are). */
 function majorOf(range: string): number {
   const match = /(\d+)(?:\.\d+)?/.exec(range);
   return match && !/^(catalog|workspace|link|file|npm):/.test(range) ? Number(match[1]) : NaN;
@@ -557,7 +657,8 @@ export function migratePackageJson(json: Record<string, any>, facts: ConfigFacts
       // A version the app (or else another workspace package) already pins or takes from a catalog stays,
       // so workspace packages share one copy, unless its major is older than the one Start needs, or
       // (for the packages whose peers Start's other packages pin) its minor.
-      if (existing && !(majorOf(existing) < majorOf(version)) && !(FLOORED.has(name) && olderThan(existing, version))) {
+      const floor = FLOORS[name];
+      if (existing && !(majorOf(existing) < majorOf(version)) && !(floor && olderThan(existing, floor))) {
         if (!out[section][name]) {
           out[section][name] = existing;
           delete out[other]?.[name];
@@ -565,7 +666,7 @@ export function migratePackageJson(json: Record<string, any>, facts: ConfigFacts
         continue;
       }
       delete out[other]?.[name];
-      out[section][name] = version;
+      out[section][name] = existing && floor && majorOf(existing) === majorOf(version) ? floor : version;
     }
   };
   add("dependencies", VERSIONS.dependencies);
@@ -576,6 +677,8 @@ export function migratePackageJson(json: Record<string, any>, facts: ConfigFacts
   }
   if (facts.reactCompiler) add("devDependencies", VERSIONS.reactCompiler);
   if (facts.lingui) add("devDependencies", VERSIONS.lingui);
+  if (facts.svgr) add("devDependencies", VERSIONS.svgr);
+  if (facts.tailwind) add("devDependencies", { "@tailwindcss/vite": facts.tailwind });
   for (const section of ["dependencies", "devDependencies"]) {
     if (out[section]) out[section] = Object.fromEntries(Object.entries(out[section]).sort(([a], [b]) => a.localeCompare(b)));
   }

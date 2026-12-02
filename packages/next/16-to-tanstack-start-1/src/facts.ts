@@ -14,6 +14,8 @@ export interface SourceFacts {
     reexportFrom: string | null;
     /** An async function: a server component, which can't render on the client. */
     async: boolean;
+    /** A function that never returns a value, such as a page that only calls notFound(). */
+    returnsNothing: boolean;
   };
   metadata: "none" | "value" | "function";
   viewport: "none" | "value" | "function";
@@ -28,11 +30,19 @@ export interface SourceFacts {
 const METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 const FUNCTION_KINDS = ["function_declaration", "function_expression", "arrow_function", "generator_function_declaration"];
 
+/** A function whose block body has no `return <value>` of its own (nested functions don't count). */
+function returnsNothing(fn: SgNode): boolean {
+  const body = fn.field("body");
+  if (body?.kind() !== "statement_block") return false;
+  const own = (node: SgNode) => node.ancestors().find((a) => [...FUNCTION_KINDS, "method_definition"].includes(String(a.kind())))?.id() === fn.id();
+  return !body.findAll({ rule: { kind: "return_statement" } }).some((r) => own(r) && r.children().some((c) => c.isNamed() && c.kind() !== "comment"));
+}
+
 export function readFacts(root: SgNode, file: string): SourceFacts {
   const facts: SourceFacts = {
     file,
     client: hasDirective(root, "use client"),
-    component: { kind: "none", props: null, takesProps: false, reexportFrom: null, async: false },
+    component: { kind: "none", props: null, takesProps: false, reexportFrom: null, async: false, returnsNothing: false },
     metadata: "none",
     viewport: "none",
     guards: false,
@@ -56,7 +66,7 @@ export function readFacts(root: SgNode, file: string): SourceFacts {
         const exported = (spec.field("alias") ?? spec.field("name"))?.text();
         if (exported === "default") {
           facts.hasDefault = true;
-          facts.component = { kind: "reexport", props: null, takesProps: true, reexportFrom: unquote(source.text()), async: false };
+          facts.component = { kind: "reexport", props: null, takesProps: true, reexportFrom: unquote(source.text()), async: false, returnsNothing: false };
         }
         if (exported && METHODS.includes(exported)) facts.handlers.push({ method: exported, arity: null });
       }
@@ -66,7 +76,7 @@ export function readFacts(root: SgNode, file: string): SourceFacts {
       facts.hasDefault = true;
       const target = statement.field("declaration") ?? statement.field("value");
       const fn = target && functionOf(root, target);
-      if (fn) facts.component = { kind: "function", ...propsOf(fn), reexportFrom: null, async: /^async\b/.test(fn.text()) };
+      if (fn) facts.component = { kind: "function", ...propsOf(fn), reexportFrom: null, async: /^async\b/.test(fn.text()), returnsNothing: returnsNothing(fn) };
       continue;
     }
     for (const [name, value, local] of declaredNames(statement)) {

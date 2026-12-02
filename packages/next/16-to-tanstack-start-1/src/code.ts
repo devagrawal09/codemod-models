@@ -18,6 +18,7 @@ export const MODULE_MAP: Record<string, { support: string } | { module: string }
   "next/font/local": { support: "next/font" },
   "next/font/google": { support: "next/font-google" },
   "next/form": { support: "next/form" },
+  "next/cache": { support: "next/cache" },
   "geist/font/mono": { support: "geist/font" },
   "geist/font/sans": { support: "geist/font" },
   "next/og": { module: "@vercel/og" },
@@ -90,12 +91,16 @@ function actionsOf(root: SgNode): Action[] {
       const params = declaration.field("parameters")!;
       actions.push({ name, node: statement, innerText: `const ${name}$action = SERVER_ONLY(${declaration.text()});`, arity: parameterCount(params) });
     } else if (declaration.kind() === "lexical_declaration") {
-      for (const declarator of declaration.findAll({ rule: { kind: "variable_declarator" } })) {
+      // Next.js only lets a "use server" module export async functions, so a value the workflow can't
+      // read (`authActionClient.action(...)`) is one too; it gets every argument it's called with.
+      for (const declarator of declaration.children().filter((c) => c.kind() === "variable_declarator")) {
         const value = declarator.field("value");
-        if (!value || !/^(arrow_function|function_expression|function)$/.test(value.kind())) continue;
-        const name = declarator.field("name")!.text();
-        const params = value.field("parameters") ?? value.field("parameter");
-        actions.push({ name, node: statement, innerText: `const ${name}$action = SERVER_ONLY(${value.text()});`, arity: params ? parameterCount(params) : 0 });
+        const name = declarator.field("name")!;
+        if (!value || name.kind() !== "identifier") continue;
+        const isFunction = /^(arrow_function|function_expression|function)$/.test(value.kind());
+        const params = isFunction ? (value.field("parameters") ?? value.field("parameter")) : null;
+        const arity = isFunction ? (params ? parameterCount(params) : 0) : Number.POSITIVE_INFINITY;
+        actions.push({ name: name.text(), node: statement, innerText: `const ${name.text()}$action = SERVER_ONLY(${value.text()});`, arity });
       }
     }
   }
@@ -122,8 +127,10 @@ export function migrateUseServer(root: SgNode, file: string, supportDir: string,
   // The body stays outside the handler, so createServerOnlyFn is what lets Start's compiler drop it (and
   // the server-only imports it uses) from client bundles.
   const createServerOnlyFn = ensureImport(root, { from: "@tanstack/react-start", name: "createServerOnlyFn" });
-  const serverAction = ensureImport(root, { from: relativeImport(file, `${supportDir}/actions.ts`), name: "serverAction" });
-  for (const edit of [createServerFn.edit, createServerOnlyFn.edit, serverAction.edit]) if (edit) edits.push(edit);
+  const actionsModule = relativeImport(file, `${supportDir}/actions.ts`);
+  const serverAction = ensureImport(root, { from: actionsModule, name: "serverAction" });
+  const runAction = ensureImport(root, { from: actionsModule, name: "runAction" });
+  for (const edit of [createServerFn.edit, createServerOnlyFn.edit, serverAction.edit, runAction.edit]) if (edit) edits.push(edit);
   const replaced = new Set<SgNode>();
   for (const action of actions) {
     if (replaced.has(action.node)) throw new Error(`${file}: export with several server actions in one declaration`);
@@ -133,7 +140,7 @@ export function migrateUseServer(root: SgNode, file: string, supportDir: string,
       replace(
         action.node,
         // Start's compiler only splits out a createServerFn that is assigned to a variable.
-        `${action.innerText.replace("SERVER_ONLY", createServerOnlyFn.name)}\n\nconst ${action.name}$fn = ${createServerFn.name}({ method: "POST" })\n  .validator((data: unknown[]) => data)\n  .handler(({ data }) => ${inner}(...(data as Parameters<typeof ${inner}>)));\n\nexport const ${action.name} = ${serverAction.name}<typeof ${inner}>(${action.name}$fn, ${action.arity});`,
+        `${action.innerText.replace("SERVER_ONLY", createServerOnlyFn.name)}\n\nconst ${action.name}$fn = ${createServerFn.name}({ method: "POST" })\n  .validator((data: unknown[]) => data)\n  .handler(({ data }) => ${runAction.name}(() => ${inner}(...(data as Parameters<typeof ${inner}>))));\n\nexport const ${action.name} = ${serverAction.name}<typeof ${inner}>(${action.name}$fn, ${Number.isFinite(action.arity) ? action.arity : "Infinity"});`,
       ),
     );
   }

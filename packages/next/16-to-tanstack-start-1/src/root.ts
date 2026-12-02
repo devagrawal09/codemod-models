@@ -17,6 +17,8 @@ export interface RootParts {
 interface Shell {
   element: SgNode;
   attributes: string;
+  /** Attributes that read values the layout computes as it renders, which the document can't read. */
+  dropped: string[];
 }
 
 /** next/font's stylesheet for the root route: fonts.css relative to the route file, and the Google Fonts URL. */
@@ -27,8 +29,17 @@ export interface RootFonts {
 
 export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFacts, support: (from: string, module: string) => string, fonts?: RootFonts): RootParts {
   const edits: CommitChange[] = [];
-  const html = shellElement(layout, "html");
-  const body = shellElement(layout, "body");
+  // Names the layout declares as it renders (`const styles = { ... }`), except the route params the
+  // document reads from the matched route.
+  const params = new Set(route.params.map((p) => p.name));
+  const renderLocals = new Set(
+    layout
+      .findAll({ rule: { kind: "variable_declarator", inside: { kind: "statement_block", stopBy: "end" } } })
+      .flatMap((d) => identifiersIn(d.field("name")?.text() ?? ""))
+      .filter((name) => !params.has(name)),
+  );
+  const html = shellElement(layout, "html", renderLocals);
+  const body = shellElement(layout, "body", renderLocals);
   if (!html || !body) throw new Error(`${route.source}: the root layout renders no <html> and <body>`);
   // One edit: <html> becomes a fragment of its children, with <body> unwrapped the same way and any
   // <head> dropped (TanStack's head option and <HeadContent /> render it).
@@ -127,7 +138,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   component: RootComponent,
 ${route.notFound ? "  notFoundComponent: NotFound,\n" : ""}});
 
-function RootDocument({ children }: { children: ReactNode }) {
+${droppedNote(html, body)}function RootDocument({ children }: { children: ReactNode }) {
   return (
     <html${html.attributes}>
       <head>
@@ -182,7 +193,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   component: () => <Outlet />,
 });
 
-function RootDocument({ children }: { children: ReactNode }) {
+${droppedNote(html, body)}function RootDocument({ children }: { children: ReactNode }) {
 ${params.length ? `  const { ${params.join(", ")} } = useParams({ strict: false }) as Record<string, string>;\n` : ""}  return (
     <html${html.attributes}>
       <head>
@@ -241,12 +252,23 @@ function localNames(statement: SgNode): string[] {
   return names;
 }
 
-function shellElement(root: SgNode, tag: string): Shell | null {
+function shellElement(root: SgNode, tag: string, renderLocals: Set<string>): Shell | null {
   const element = root.find({ rule: { kind: "jsx_element", has: { kind: "jsx_opening_element", has: { field: "name", regex: `^${tag}$` } } } });
   if (!element) return null;
   const opening = element.children().find((c) => c.kind() === "jsx_opening_element")!;
-  const attributes = opening.children().filter((c) => c.kind() === "jsx_attribute" || c.kind() === "jsx_expression").map((a) => ` ${a.text()}`).join("");
-  return { element, attributes };
+  const kept: string[] = [];
+  const dropped: string[] = [];
+  for (const attribute of opening.children().filter((c) => c.kind() === "jsx_attribute" || c.kind() === "jsx_expression")) {
+    const value = attribute.kind() === "jsx_attribute" ? attribute.children().find((c) => c.kind() === "jsx_expression")?.text() ?? "" : attribute.text();
+    (identifiersIn(value).some((name) => renderLocals.has(name)) ? dropped : kept).push(attribute.text());
+  }
+  return { element, attributes: kept.map((a) => ` ${a}`).join(""), dropped };
+}
+
+/** A comment over the document naming the <html>/<body> attributes left with the layout. */
+function droppedNote(html: Shell, body: Shell): string {
+  const dropped = [...html.dropped.map((a) => `<html ${a}>`), ...body.dropped.map((a) => `<body ${a}>`)];
+  return dropped.length ? `// Not carried over: ${dropped.join(", ")}. The layout computes these as it renders, so the document can't read them.\n` : "";
 }
 
 function identifiersIn(text: string): string[] {

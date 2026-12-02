@@ -82,9 +82,13 @@ function mayBeAsync(facts: SourceFacts): boolean {
   return facts.component.async || facts.component.kind === "reexport";
 }
 
-/** The `Props` alias, for code that refers to it. */
-function propsAlias(name: string, code: string): string {
-  return /\bProps\b/.test(code) ? `\ntype Props = (Parameters<typeof ${name}> extends [infer P, ...unknown[]] ? P : {}) & Record<string, unknown>;\n` : "";
+/**
+ * The `Props` alias, for code that refers to it. It names the module's type, not the imported
+ * component: a type that reads the import keeps it in the client bundle once the server function
+ * handlers are gone, and with it the server code the component imports.
+ */
+function propsAlias(source: string, code: string): string {
+  return /\bProps\b/.test(code) ? `\ntype Props = (Parameters<typeof import(${JSON.stringify(source)})["default"]> extends [infer P, ...unknown[]] ? P : {}) & Record<string, unknown>;\n` : "";
 }
 
 /** A server function handler's parameter list, naming `data` only when the body reads it. */
@@ -147,7 +151,8 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   const props = nextProps(facts, route);
   // A synchronous page renders as an element: hooks it calls (next-intl's useTranslations, React's use)
   // need React to be rendering it. An async page is awaited here, so notFound() and redirect() reach the loader.
-  const call = mayBeAsync(facts)
+  // One that never returns a value (it only calls notFound()) is called here too, so its throw reaches the loader.
+  const call = mayBeAsync(facts) || facts.component.returnsNothing
     ? facts.component.takesProps ? `Page(${props.text})` : "Page()"
     : facts.component.takesProps ? `<Page {...${props.text}} />` : "<Page />";
   const head = headOptions(facts, props.text, imports, source, ctx, route.routeFile);
@@ -158,7 +163,7 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
     return { page: await renderServerComponent(page ?? null)${head.returned.map((r) => `, ${r}`).join("")} };
   `;
   return `${imports.text()}
-${propsAlias("Page", handlerBody)}
+${propsAlias(source, handlerBody)}
 const loadPage = createServerFn({ method: "GET" })
   .validator((data: { params: Record<string, string>; search: Record<string, unknown> }) => data)
   .handler(async (${handlerArgs(handlerBody)}) => {${handlerBody}});
@@ -260,7 +265,7 @@ const guardLayout = createServerFn({ method: "GET" })
   })`;
   return `import type { ReactNode } from "react";
 ${imports.text()}
-${propsAlias("Layout", guard + loadBody)}${guard}
+${propsAlias(source, guard + loadBody)}${guard}
 const loadLayout = createServerFn({ method: "GET" })
   ${input}
   .handler(async (${handlerArgs(loadBody)}) => ${loadBody});

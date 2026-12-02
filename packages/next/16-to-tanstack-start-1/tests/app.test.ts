@@ -151,3 +151,98 @@ test("next.config's turbopack.resolveAlias entries are Vite aliases", async () =
   const out = await migrate({});
   assert.match(out["vite.config.ts"]!, /alias: \[\n\s*\.\.\.turbopackAliases\(\),/);
 });
+
+test("React 19 stays at the app's own version, so a workspace keeps one copy", async () => {
+  const out = await migrate({ "package.json": manifest({ dependencies: { next: "16.2.0", react: "19.2.1", "react-dom": "19.2.1" } }) });
+  const pkg = JSON.parse(out["package.json"]!);
+  assert.deepEqual([pkg.dependencies.react, pkg.dependencies["react-dom"]], ["19.2.1", "19.2.1"]);
+});
+
+test("next.config's @svgr/webpack rule makes every .svg import a component through vite-plugin-svgr", async () => {
+  const out = await migrate({ "next.config.ts": `export default { turbopack: { rules: { "*.svg": { loaders: ["@svgr/webpack"], as: "*.js" } } } };\n` });
+  assert.match(out["vite.config.ts"]!, /svgr\(\{ include: "\*\*\/\*\.svg" \}\)/);
+  assert.equal(JSON.parse(out["package.json"]!).devDependencies["vite-plugin-svgr"], "5.2.0");
+});
+
+test("next.config text after a non-ASCII character is edited in place", async () => {
+  const out = await migrate({ "next.config.ts": `// routes — redirects\nconst config = { reactStrictMode: true, poweredByHeader: false };\nexport default config;\n` });
+  assert.match(out["app.config.ts"]!, /^const config = \{\n {2}reactStrictMode: true,\n\};\nexport default config;$/m);
+});
+
+test("a config exported through a conditional of differently wrapped copies exports the config", async () => {
+  const out = await migrate({
+    "next.config.ts": `import { withSentryConfig } from "@sentry/nextjs/config";\nimport createBundleAnalyzer from "@next/bundle-analyzer";\nconst withBundleAnalyzer = createBundleAnalyzer({ enabled: false });\nconst config = { reactStrictMode: true };\nconst analyzed = withBundleAnalyzer(config);\nexport default process.env.SELF_HOSTED ? analyzed : withSentryConfig(analyzed, {});\n`,
+  });
+  assert.match(out["app.config.ts"]!, /export default config;/);
+  assert.doesNotMatch(out["app.config.ts"]!, /withSentryConfig|withBundleAnalyzer/);
+});
+
+test("a server action runs through runAction, so a revalidatePath() in it re-runs the page's loaders", async () => {
+  const out = await migrate({
+    "app/actions.ts": `"use server";\nimport { revalidatePath } from "next/cache";\n\nexport async function save(name: string) {\n  revalidatePath("/");\n  return name;\n}\n`,
+  });
+  const actions = out["app/actions.ts"]!;
+  assert.match(actions, /import \{ revalidatePath \} from "\.\.\/src\/start\/next\/cache";/);
+  assert.match(actions, /\.handler\(\(\{ data \}\) => runAction\(\(\) => save\$action\(/);
+  assert.match(out["src/router.tsx"]!, /setActionRouter\(router\);/);
+});
+
+test("an action built by a library call is a server action that passes on every argument", async () => {
+  const out = await migrate({
+    "app/actions.ts": `"use server";\nimport { client } from "./client";\n\nexport const upgrade = client.action(async ({ input }) => {\n  const session = (id: string) => input + id;\n  return session("a");\n});\n`,
+  });
+  const actions = out["app/actions.ts"]!;
+  assert.match(actions, /export const upgrade = serverAction<typeof upgrade\$action>\(upgrade\$fn, Infinity\);/);
+  assert.doesNotMatch(actions, /session\$action/);
+});
+
+test("a catch-all page is the splat route itself, so a sibling group's index page still serves its path", async () => {
+  const out = await migrate({
+    "app/[locale]/[...notFound]/page.tsx": `export default function NotFound() {\n  return <p>missing</p>;\n}\n`,
+    "app/[locale]/(dashboard)/page.tsx": `export default function Home() {\n  return <p>home</p>;\n}\n`,
+  });
+  assert.match(out["src/routes/$locale/$.tsx"]!, /createFileRoute\("\/\$locale\/\$"\)/);
+  assert.equal(out["src/routes/$locale/$/index.tsx"], undefined);
+});
+
+test("a page that only calls notFound() is called in the loader, so the not-found reaches TanStack", async () => {
+  const out = await migrate({
+    "app/[...slug]/page.tsx": `import { notFound } from "next/navigation";\n\nexport default function CatchAll() {\n  notFound();\n}\n`,
+  });
+  assert.match(out["src/routes/$.tsx"]!, /const page = Page\(\);/);
+});
+
+test("a vitest config's alias object becomes entries ahead of the next/* aliases", async () => {
+  const out = await migrate({
+    "vitest.config.mts": `import { defineConfig } from "vitest/config";\n\nexport default defineConfig({\n  resolve: {\n    alias: {\n      "@": "./src",\n    },\n  },\n});\n`,
+  });
+  const config = out["vitest.config.mts"]!;
+  assert.match(config, /alias: \[\n {6}\.\.\.Object\.entries\(\{\n {6}"@": "\.\/src",\n {4}\}\)\.map\(\(\[find, replacement\]\) => \(\{ find, replacement \}\)\),\n {6}\{ find: \/\^next/);
+  assert.equal(config.match(/\balias\s*:/g)!.length, 1);
+});
+
+test("an <html> attribute that reads a value the layout computes as it renders stays out of the document", async () => {
+  const out = await migrate({
+    "app/layout.tsx": `export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const styles = { color: "red" };
+  return (
+    <html lang="en" style={styles}>
+      <body>{children}</body>
+    </html>
+  );
+}
+`,
+  });
+  const root = out["src/routes/__root.tsx"]!;
+  assert.match(root, /<html lang="en">/);
+  assert.match(root, /\/\/ Not carried over: <html style=\{styles\}>/);
+});
+
+test("an app whose PostCSS config runs Tailwind gets Tailwind's Vite plugin at the same version", async () => {
+  const out = await migrate({
+    "package.json": manifest({ devDependencies: { "@tailwindcss/postcss": "^4.1.18" } }),
+    "postcss.config.mjs": `export default { plugins: { "@tailwindcss/postcss": {} } };\n`,
+  });
+  assert.match(out["vite.config.ts"]!, /plugins: \[\n {4}tailwindcss\(\),/);
+  assert.equal(JSON.parse(out["package.json"]!).devDependencies["@tailwindcss/vite"], "^4.1.18");
+});
