@@ -1,7 +1,7 @@
 // codemod run . --param from=/posts --param to=/blog
 import { commitChanges, step } from "codemod/workflow";
-import { tanstackRouter } from "@jssg-models/tanstack-router";
-import { generateRouteTrees } from "@jssg-models/tanstack-router/tree";
+import { tanstackRouter } from "@jssg-models/tanstack-router-1";
+import { generateRouteTrees } from "@jssg-models/tanstack-router-1/tree";
 
 export default async function main({ params }: { params: { from: string; to: string; project?: string } }) {
   const projects = await step("Move the route", () => {

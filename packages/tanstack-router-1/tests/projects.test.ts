@@ -9,26 +9,26 @@ test("each package that declares a router adapter is a project, with its major",
     {
       "package.json": JSON.stringify({ name: "root", private: true }),
       "apps/web/package.json": JSON.stringify({ name: "web", dependencies: { "@tanstack/react-router": "^1.120.0" } }),
-      "apps/admin/package.json": JSON.stringify({ name: "admin", dependencies: { "@tanstack/solid-router": "2.0.0-rc.12" } }),
+      "apps/admin/package.json": JSON.stringify({ name: "admin", dependencies: { "@tanstack/solid-router": "^1.130.0" } }),
       "apps/docs/package.json": JSON.stringify({ name: "docs", dependencies: { react: "^19.0.0" } }),
     },
     PICK,
   );
-  assert.deepEqual(run.output, [["apps/admin", "solid", 2], ["apps/web", "react", 1]]);
+  assert.deepEqual(run.output, [["apps/admin", "solid", 1], ["apps/web", "react", 1]]);
 });
 
 test("a major the model doesn't cover throws, naming the manifest and the version option", async () => {
-  const error = await stepError(app({}, { "@tanstack/react-router": "^0.0.1-beta.200" }), PICK);
-  assert.match(error, /package\.json: @tanstack\/react-router 0\.0\.1-beta\.200 is major 0; .* Pass \{ version \}/);
+  const error = await stepError(app({}, { "@tanstack/solid-router": "2.0.0-rc.12" }), PICK);
+  assert.match(error, /package\.json: @tanstack\/solid-router 2\.0\.0-rc\.12 is major 2; tanstackRouter\(\) reads TanStack Router 1\. Pass \{ checkVersion: false \}/);
 });
 
-test("{ version } forces the major", async () => {
-  const run = await inStep(app({}, { "@tanstack/react-router": "latest" }), "return tanstackRouter({ version: 1 }).projects.map((p) => p.major);");
+test("{ checkVersion: false } reads a package whose declared major isn't 1", async () => {
+  const run = await inStep(app({}, { "@tanstack/react-router": "latest" }), "return tanstackRouter({ checkVersion: false }).projects.map((p) => p.major);");
   assert.deepEqual(run.output, [1]);
 });
 
 test("an unknown option throws", async () => {
-  assert.match(await stepError(app({}), "tanstackRouter({ verison: 1 } as any);"), /unknown option 'verison'/);
+  assert.match(await stepError(app({}), "tanstackRouter({ checkVersoin: false } as any);"), /unknown option 'checkVersoin'/);
 });
 
 test("tsr.config.json sets the generator options, relative to its package", async () => {

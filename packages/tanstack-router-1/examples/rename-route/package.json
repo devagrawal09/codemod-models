@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@jssg-models/tanstack-router": "file:../.."
+    "@jssg-models/tanstack-router-1": "file:../.."
   },
   "devDependencies": {
     "codemod": ">=2.1.0-0"

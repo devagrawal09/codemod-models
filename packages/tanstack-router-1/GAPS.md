@@ -53,7 +53,7 @@ proposal) would replace hand-written resolution:
 
 - **The workflow body can't import a module that imports `codemod/files`.** A model that reads
   files can't also export a shell task for the body. The model ships a second, body-safe entry
-  (`@jssg-models/tanstack-router/tree`) that imports only `codemod/workflow`. Other models with
+  (`@jssg-models/tanstack-router-1/tree`) that imports only `codemod/workflow`. Other models with
   setup or generator steps will need the same split; worth a line in CONVENTIONS.md, or a
   bundler that only rejects the step-only module when the body actually calls it.
 - **`dependencies()` is not available on the Node host.** Version detection uses

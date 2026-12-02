@@ -17,6 +17,9 @@ import { symbols } from "codemod/ast-grep";
 import { routerApiOf, firstArgument, stringValue } from "./bindings.ts";
 
 export { fullPathOfId, toOfId, paramsOfId, routeIdOfFile, fileForRoutePath } from "./paths.ts";
+// The node-based read helpers need no project, so other models (TanStack Start) can use them directly.
+export { findRouteDefinitions, routeOptionOf, findLoaders, findSearchValidators, findNavigations, findRouteReads } from "./read.ts";
+export { setRouteOption } from "./write.ts";
 export type { Project, RouterConfig, Adapter } from "./project.ts";
 export type { FileRoute } from "./routes.ts";
 export type { RouteDefinition, Loader, SearchValidator, Navigation, NavigationKind, RouteRead, RouteHook } from "./read.ts";
@@ -27,7 +30,7 @@ export interface TanstackRouterOptions extends ProjectOptions {
   project?: string;
 }
 
-const KNOWN = new Set(["version", "config", "project"]);
+const KNOWN = new Set(["checkVersion", "config", "project"]);
 
 /**
  * The TanStack Router model. Call it inside a step (a `forEachFile`

@@ -8,7 +8,7 @@ import { runWorkflow } from "codemod/testing";
 import { app } from "./helpers.ts";
 
 const EXAMPLE = fileURLToPath(new URL("../examples/rename-route/", import.meta.url));
-const link = `${EXAMPLE}node_modules/@jssg-models/tanstack-router`;
+const link = `${EXAMPLE}node_modules/@jssg-models/tanstack-router-1`;
 if (!existsSync(link)) {
   mkdirSync(`${EXAMPLE}node_modules/@jssg-models`, { recursive: true });
   symlinkSync(fileURLToPath(new URL("..", import.meta.url)), link, "dir");

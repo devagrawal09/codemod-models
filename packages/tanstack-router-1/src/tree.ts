@@ -24,7 +24,7 @@ const JSON_OPTIONS = new Set([
 ]);
 
 /**
- * From `@jssg-models/tanstack-router/tree`, which the workflow body can
+ * From `@jssg-models/tanstack-router-1/tree`, which the workflow body can
  * import (the main entry needs a step). A task that regenerates each project's `routeTree.gen.ts` with TanStack's
  * CLI (`tsr generate`), after the steps that add, move or remove routes.
  * Needs the `child_process` capability, and Node with npx on the machine.
