@@ -1,0 +1,516 @@
+import type { SgNode } from "codemod/ast-grep";
+import { apiOf as apiOfIn, args, isFunction, paramTypeOf, unwrap, usesOf, type ApiRef } from "./bindings.ts";
+import { joinPath } from "./paths.ts";
+import { exportedValue, parameterOf, requiredValue, stringOf, valueOf } from "./values.ts";
+
+export const isExpressModule = (module: string) => module === "express";
+export const apiOf = (node: SgNode | null | undefined): ApiRef | null => apiOfIn(node, isExpressModule);
+export const isApi = (node: SgNode | null | undefined, ...names: string[]) => {
+  const api = apiOf(node);
+  return !!api && names.includes(api.name);
+};
+
+/** The HTTP methods Express 5 gives apps, routers and routes a method for (Node's `http.METHODS`), besides `all`. */
+export const METHODS = [
+  "get", "post", "put", "delete", "patch", "options", "head",
+  "acl", "bind", "checkout", "connect", "copy", "link", "lock", "m-search", "merge", "mkactivity", "mkcalendar",
+  "mkcol", "move", "notify", "propfind", "proppatch", "purge", "query", "rebind", "report", "search", "source",
+  "subscribe", "trace", "unbind", "unlink", "unlock", "unsubscribe",
+] as const;
+const ROUTE_METHODS = new Set<string>([...METHODS, "all"]);
+/** App and router methods that return the app or router itself, so a chain keeps registering on it. */
+const SAME_APP = new Set<string>([...ROUTE_METHODS, "use", "param", "set", "enable", "disable", "engine"]);
+const SETTINGS = new Set(["set", "get", "enable", "disable", "enabled", "disabled", "engine"]);
+
+/** An `express()` app or a `Router()`. */
+export interface App {
+  /** The `express()` or `Router()` call: the app's identity in every other record. */
+  node: SgNode;
+  kind: "app" | "router";
+  /** The name it is declared with (`const app = express()`), or null. */
+  nameNode: SgNode | null;
+  /** How its module exports it: `"default"` (`module.exports = app`, `export default app`), the export name, or null. */
+  exportName: string | null;
+  /** A router's options object (`{ mergeParams: true }`), or null. */
+  optionsNode: SgNode | null;
+}
+
+/** Where a call on an app lands. */
+interface Receiver {
+  /** The app's `express()`/`Router()` call, or null when it is a parameter typed as one. */
+  appNode: SgNode | null;
+  /** Set when the receiver is `app.route(path)`: that call. */
+  routeNode: SgNode | null;
+}
+
+/** A route: `app.get(path, ...handlers)`, `router.all(...)`, `app.route(path).get(...handlers)`. */
+export interface Route {
+  node: SgNode;
+  /** The app's or router's call, or null when the receiver is a parameter typed as one. */
+  appNode: SgNode | null;
+  /** Upper-case method: `"GET"`, `"ALL"`, `"M-SEARCH"`. */
+  method: string;
+  /** The method as written (`get`, `m-search`). */
+  methodName: string;
+  /** The paths it registers, as written (an array path gives several); null when one is not static or a RegExp. */
+  paths: string[] | null;
+  /** The path argument (on the `route()` call for `app.route(path).get()`). */
+  pathNode: SgNode | null;
+  /** The `app.route(path)` call the method is chained on, or null. */
+  routeNode: SgNode | null;
+  /** Every handler argument, flattened from arrays, in order. */
+  handlerNodes: SgNode[];
+  /** The last handler, or null. */
+  handlerNode: SgNode | null;
+  /** The handlers before the last: route-level middleware. */
+  middlewareNodes: SgNode[];
+}
+
+/** `app.use([path], ...fns)`, for the functions it adds (mounted apps and routers are `Mount`s). */
+export interface Middleware {
+  node: SgNode;
+  appNode: SgNode | null;
+  /** The path it applies to (`"/"` when none), null when not static. */
+  path: string | null;
+  pathNode: SgNode | null;
+  /** The middleware functions, flattened from arrays, without mounted apps and routers. */
+  handlerNodes: SgNode[];
+}
+
+/** `app.use(path, router)`: an app or router mounted on another. */
+export interface Mount {
+  /** The `use()` call. */
+  node: SgNode;
+  appNode: SgNode | null;
+  path: string | null;
+  pathNode: SgNode | null;
+  /** The mounted argument. */
+  targetNode: SgNode;
+  /** The mounted app's or router's call, in any workspace file. */
+  subAppNode: SgNode;
+}
+
+/** `app.param(name, fn)`. */
+export interface Param {
+  node: SgNode;
+  appNode: SgNode | null;
+  /** The names it handles, as written (Express 5 matches them against `req.params` names exactly); null when not static. */
+  names: string[] | null;
+  nameNode: SgNode | null;
+  /** The callback. */
+  handlerNode: SgNode | null;
+}
+
+/** A settings call: `app.set(name, value)`, `app.get(name)`, `enable`, `disable`, `enabled`, `disabled`, `engine(ext, fn)`. */
+export interface Setting {
+  node: SgNode;
+  appNode: SgNode | null;
+  method: "set" | "get" | "enable" | "disable" | "enabled" | "disabled" | "engine";
+  /** The setting name (or engine extension), null when not static. */
+  name: string | null;
+  nameNode: SgNode | null;
+  /** The value set (`set`) or engine function (`engine`), else null. */
+  valueNode: SgNode | null;
+}
+
+/** One line of an app's route table: a route or middleware with its full path through every mount. */
+export interface TableEntry {
+  node: SgNode;
+  kind: "route" | "middleware";
+  /** `["GET"]` for a route, `[]` for middleware. */
+  methods: string[];
+  /** Full paths as the top app routes them; null when one piece is not static. Middleware paths are prefixes. */
+  paths: string[] | null;
+  handlerNodes: SgNode[];
+  appNode: SgNode | null;
+  /** The `use()` calls that bring it into the top app, outermost first. */
+  mountNodes: SgNode[];
+}
+
+const receivers = new Map<string, Receiver | null>();
+
+function keyOf(node: SgNode): string {
+  return `${node.getRoot().filename()}:${node.key()}`;
+}
+
+/** The app, router or `app.route()` an expression evaluates to, through chains, names and modules. */
+export function receiverOf(expression: SgNode | null | undefined, depth = 0): Receiver | null {
+  const node = unwrap(expression);
+  if (!node || depth > 12) return null;
+  const key = keyOf(node);
+  if (receivers.has(key)) return receivers.get(key)!;
+  receivers.set(key, null); // cycles
+  const result = computeReceiver(node, depth);
+  receivers.set(key, result);
+  return result;
+}
+
+/** Whether a call (or `new`) creates an app or a router, and which. */
+export function creationKind(node: SgNode): "app" | "router" | null {
+  if (!node.is("call_expression") && !node.is("new_expression")) return null;
+  const callee = node.field("function") ?? node.field("constructor");
+  const api = apiOf(callee);
+  if (api?.name === "express" && node.is("call_expression")) return "app";
+  if (api?.name === "Router") return "router";
+  return null;
+}
+
+function computeReceiver(node: SgNode, depth: number): Receiver | null {
+  if (creationKind(node)) return { appNode: node, routeNode: null };
+  if (node.is("call_expression")) {
+    const callee = node.field("function");
+    if (callee?.is("identifier") && callee.text() === "require") {
+      const required = requiredValue(node);
+      return required ? receiverOf(required, depth + 1) : null;
+    }
+    if (callee?.is("identifier")) return returnedApp(callee, depth);
+    if (!callee?.is("member_expression")) return null;
+    const method = callee.field("property")?.text() ?? "";
+    const inner = receiverOf(callee.field("object"), depth + 1);
+    if (!inner) {
+      const required = requiredValue(node);
+      return required ? receiverOf(required, depth + 1) : null;
+    }
+    if (inner.routeNode) return ROUTE_METHODS.has(method) ? inner : null;
+    if (method === "route") return { appNode: inner.appNode, routeNode: node };
+    if (method === "get" && args(node).length === 1) return null; // app.get(setting)
+    return SAME_APP.has(method) ? inner : null;
+  }
+  if (node.is("identifier")) {
+    const value = valueOf(node);
+    if (value) return receiverOf(value, depth + 1);
+    const param = parameterOf(node);
+    const type = param && paramTypeOf(param);
+    const named = type?.is("generic_type") ? type.field("name") : type;
+    if (named && isApi(named, "Express", "Application", "Router", "IRouter")) return { appNode: null, routeNode: null };
+    return null;
+  }
+  if (node.is("member_expression")) {
+    const required = requiredValue(node);
+    return required ? receiverOf(required, depth + 1) : null;
+  }
+  return null;
+}
+
+/** The app a function returns, when the call's function resolves (`createApp()`). */
+function returnedApp(callee: SgNode, depth: number): Receiver | null {
+  const fn = valueOf(callee);
+  if (!fn || !isFunction(fn)) return null;
+  const body = fn.field("body");
+  if (!body) return null;
+  if (!body.is("statement_block")) return receiverOf(body, depth + 1);
+  for (const statement of body.findAll({ rule: { kind: "return_statement" } })) {
+    if (statement.ancestors().find((a) => isFunction(a))?.key() !== fn.key()) continue;
+    const found = receiverOf(statement.children().find((c) => c.isNamed() && !c.is("comment")), depth + 1);
+    if (found && !found.routeNode) return found;
+  }
+  return null;
+}
+
+/** The app or router call an expression evaluates to (a name, a chain on it, a required module), or null. */
+export function appNodeOf(node: SgNode | null | undefined): SgNode | null {
+  const found = receiverOf(node);
+  return found && !found.routeNode ? found.appNode : null;
+}
+
+function declaredName(call: SgNode): SgNode | null {
+  let current = call;
+  // `const app = express().use(...)`: the chain's head is the app.
+  for (let parent = current.parent(); parent; parent = current.parent()) {
+    if (parent.is("member_expression") && parent.field("object")?.key() === current.key() && parent.parent()?.is("call_expression")) {
+      const method = parent.field("property")?.text() ?? "";
+      if (!SAME_APP.has(method)) return null;
+      current = parent.parent()!;
+      continue;
+    }
+    break;
+  }
+  const parent = unwrapParent(current);
+  if (parent?.is("variable_declarator") && parent.field("name")?.is("identifier")) return parent.field("name");
+  if (parent?.is("assignment_expression") && parent.field("left")?.is("identifier")) return parent.field("left");
+  return null;
+}
+
+function unwrapParent(node: SgNode): SgNode | null {
+  let parent = node.parent();
+  while (parent && (parent.is("parenthesized_expression") || parent.is("as_expression") || parent.is("satisfies_expression"))) parent = parent.parent();
+  return parent;
+}
+
+/** How `call`'s module exports the app it creates, or null. */
+function exportNameOf(call: SgNode, nameNode: SgNode | null): string | null {
+  const program = call.getRoot().root();
+  for (const name of ["default", ...exportNames(program)]) {
+    const value = exportedValue(program, name);
+    if (!value) continue;
+    if (value.key() === call.key() || appNodeOf(value)?.key() === call.key()) return name;
+    if (nameNode && value.is("identifier") && value.text() === nameNode.text()) return name;
+  }
+  return null;
+}
+
+/** Names a module exports, as written (`exports.x`, `module.exports = { x }`, `export const x`, `export { x }`). */
+function exportNames(program: SgNode): string[] {
+  const names = new Set<string>();
+  for (const assignment of program.findAll({ rule: { kind: "assignment_expression" } })) {
+    const left = assignment.field("left")?.text().replace(/\s+/g, "") ?? "";
+    const match = /^(?:module\.)?exports\.([\w$]+)$/.exec(left);
+    if (match) names.add(match[1]);
+    if (left === "module.exports" && assignment.field("right")?.is("object")) {
+      for (const prop of assignment.field("right")!.children()) {
+        const key = prop.is("pair") ? prop.field("key")?.text() : prop.is("shorthand_property_identifier") ? prop.text() : null;
+        if (key) names.add(key.replace(/^['"]|['"]$/g, ""));
+      }
+    }
+  }
+  for (const statement of program.children().filter((c) => c.is("export_statement"))) {
+    for (const declarator of statement.findAll({ rule: { kind: "variable_declarator" } })) {
+      const name = declarator.field("name");
+      if (name?.is("identifier")) names.add(name.text());
+    }
+    for (const spec of statement.findAll({ rule: { kind: "export_specifier" } })) names.add((spec.field("alias") ?? spec.field("name"))!.text());
+  }
+  return [...names];
+}
+
+/** `express()` apps and `Router()`s, with their name, export and options. */
+export function findApps(node: SgNode): App[] {
+  const out: App[] = [];
+  for (const call of node.findAll({ rule: { any: [{ kind: "call_expression" }, { kind: "new_expression" }] } })) {
+    const kind = creationKind(call);
+    if (!kind) continue;
+    const nameNode = declaredName(call);
+    out.push({
+      node: call,
+      kind,
+      nameNode,
+      exportName: exportNameOf(call, nameNode),
+      optionsNode: kind === "router" ? (args(call)[0] ?? null) : null,
+    });
+  }
+  return out;
+}
+
+/** The app or router an expression evaluates to (a name, a chain on it, a required or imported app), across files, or null. */
+export function appOf(node: SgNode | null | undefined): App | null {
+  const call = appNodeOf(node);
+  if (!call) return null;
+  return findApps(call).find((a) => a.node.key() === call.key()) ?? null;
+}
+
+/** Calls `receiver.method(...)` in `node`'s subtree whose receiver is an app, router or route. */
+function appCalls(node: SgNode, methods: Set<string>): { call: SgNode; method: string; receiver: Receiver }[] {
+  const out: { call: SgNode; method: string; receiver: Receiver }[] = [];
+  for (const call of node.findAll({ rule: { kind: "call_expression" } })) {
+    const callee = call.field("function");
+    let method: string | null = null;
+    if (callee?.is("member_expression")) method = callee.field("property")?.text() ?? null;
+    else if (callee?.is("subscript_expression")) method = stringOf(callee.field("index"));
+    else continue;
+    if (!method || !methods.has(method)) continue;
+    const receiver = receiverOf(callee!.field("object"));
+    if (receiver) out.push({ call, method, receiver });
+  }
+  // A chain's outer call is found first; order by where each method is named (source order).
+  const at = (c: SgNode) => {
+    const callee = c.field("function")!;
+    return (callee.field("property") ?? callee.field("index") ?? callee).range().start.index;
+  };
+  return out.sort((a, b) => at(a.call) - at(b.call));
+}
+
+/** Arguments, with arrays flattened (Express flattens handler and path arrays). */
+export function flatArgs(nodes: SgNode[]): SgNode[] {
+  return nodes.flatMap((n) => {
+    const value = unwrap(n);
+    return value?.is("array") ? flatArgs(value.children().filter((c) => c.isNamed() && !c.is("comment"))) : [n];
+  });
+}
+
+/** The paths a path argument registers, as written; null when one is not a static string. */
+export function pathsOf(node: SgNode | null | undefined): string[] | null {
+  const value = unwrap(node);
+  if (!value) return null;
+  if (value.is("array")) {
+    const out: string[] = [];
+    for (const item of value.children().filter((c) => c.isNamed() && !c.is("comment"))) {
+      const paths = pathsOf(item);
+      if (!paths) return null;
+      out.push(...paths);
+    }
+    return out;
+  }
+  const text = stringOf(value);
+  return text === null ? null : [text];
+}
+
+/** Whether an argument is a path (a string, a RegExp, an array of them) rather than a handler. */
+export function isPathArgument(node: SgNode | null | undefined): boolean {
+  const value = unwrap(node);
+  if (!value) return false;
+  if (value.is("string") || value.is("template_string") || value.is("regex")) return true;
+  if (value.is("array")) return value.children().some((c) => isPathArgument(c));
+  if (value.is("identifier")) {
+    const v = valueOf(value);
+    return !!v && (v.is("string") || v.is("template_string") || v.is("regex") || (v.is("array") && isPathArgument(v)));
+  }
+  if (value.is("binary_expression")) return value.children().some((c) => c.is("string") || c.is("template_string"));
+  return false;
+}
+
+/** Routes: `get`...`unsubscribe` and `all` on apps, routers and `route(path)`, with their method, paths and handlers. */
+export function findRoutes(node: SgNode): Route[] {
+  const out: Route[] = [];
+  for (const { call, method, receiver } of appCalls(node, ROUTE_METHODS)) {
+    const callArgs = args(call);
+    let pathNode: SgNode | null;
+    let handlers: SgNode[];
+    if (receiver.routeNode) {
+      pathNode = args(receiver.routeNode)[0] ?? null;
+      handlers = flatArgs(callArgs);
+    } else {
+      // app.get(name) with one argument reads a setting.
+      if (method === "get" && callArgs.length === 1 && receiver.appNode && creationKind(receiver.appNode) === "app") continue;
+      pathNode = callArgs[0] ?? null;
+      handlers = flatArgs(callArgs.slice(1));
+    }
+    out.push({
+      node: call,
+      appNode: receiver.appNode,
+      method: method.toUpperCase(),
+      methodName: method,
+      paths: pathsOf(pathNode),
+      pathNode,
+      routeNode: receiver.routeNode,
+      handlerNodes: handlers,
+      handlerNode: handlers.at(-1) ?? null,
+      middlewareNodes: handlers.slice(0, -1),
+    });
+  }
+  return out;
+}
+
+/** Splits a `use()` call's arguments into its path and the rest. */
+function useArgs(call: SgNode): { pathNode: SgNode | null; rest: SgNode[] } {
+  const callArgs = args(call);
+  if (callArgs.length > 1 && isPathArgument(callArgs[0])) return { pathNode: callArgs[0], rest: flatArgs(callArgs.slice(1)) };
+  const flat = flatArgs(callArgs);
+  if (flat.length > 1 && isPathArgument(flat[0])) return { pathNode: flat[0], rest: flat.slice(1) };
+  // `app.use(config.prefix, router)`: a first value we can't read, before a router, is taken as its path.
+  const first = unwrap(callArgs[0]);
+  const unknown = first && (first.is("identifier") || first.is("member_expression")) && !valueOf(first) && !requiredValue(first) && !appNodeOf(first);
+  if (callArgs.length > 1 && unknown && callArgs.slice(1).some((a) => appNodeOf(a))) return { pathNode: callArgs[0], rest: flatArgs(callArgs.slice(1)) };
+  return { pathNode: null, rest: flat };
+}
+
+function usePath(pathNode: SgNode | null): string | null {
+  if (!pathNode) return "/";
+  const paths = pathsOf(pathNode);
+  return paths?.length === 1 ? paths[0] : null;
+}
+
+/** `use()` calls, with their path (`"/"` when none) and the middleware functions they add. */
+export function findMiddleware(node: SgNode): Middleware[] {
+  const out: Middleware[] = [];
+  for (const { call, receiver } of appCalls(node, new Set(["use"]))) {
+    if (receiver.routeNode) continue;
+    const { pathNode, rest } = useArgs(call);
+    const handlers = rest.filter((arg) => !appNodeOf(arg));
+    if (!handlers.length) continue;
+    out.push({ node: call, appNode: receiver.appNode, path: usePath(pathNode), pathNode, handlerNodes: handlers });
+  }
+  return out;
+}
+
+/** Apps and routers mounted with `use()`, resolved across files. */
+export function findMounts(node: SgNode): Mount[] {
+  const out: Mount[] = [];
+  for (const { call, receiver } of appCalls(node, new Set(["use"]))) {
+    if (receiver.routeNode) continue;
+    const { pathNode, rest } = useArgs(call);
+    for (const arg of rest) {
+      const sub = appNodeOf(arg);
+      if (sub) out.push({ node: call, appNode: receiver.appNode, path: usePath(pathNode), pathNode, targetNode: arg, subAppNode: sub });
+    }
+  }
+  return out;
+}
+
+/** `param()` calls. */
+export function findParams(node: SgNode): Param[] {
+  const out: Param[] = [];
+  for (const { call, receiver } of appCalls(node, new Set(["param"]))) {
+    if (receiver.routeNode) continue;
+    const [first, second] = args(call);
+    out.push({ node: call, appNode: receiver.appNode, names: pathsOf(first), nameNode: first ?? null, handlerNode: second ?? null });
+  }
+  return out;
+}
+
+/** Settings calls on apps: `set`, `get(name)`, `enable`, `disable`, `enabled`, `disabled`, `engine`. */
+export function findSettings(node: SgNode): Setting[] {
+  const out: Setting[] = [];
+  for (const { call, method, receiver } of appCalls(node, SETTINGS)) {
+    if (receiver.routeNode) continue;
+    const callArgs = args(call);
+    if (method === "get" && callArgs.length !== 1) continue;
+    if (receiver.appNode && creationKind(receiver.appNode) !== "app") continue;
+    out.push({
+      node: call,
+      appNode: receiver.appNode,
+      method: method as Setting["method"],
+      name: stringOf(callArgs[0]),
+      nameNode: callArgs[0] ?? null,
+      valueNode: method === "set" || method === "engine" ? (callArgs[1] ?? null) : null,
+    });
+  }
+  return out;
+}
+
+/** Nodes where `app` may be registered on: its own file and the files that use its name (it may be passed or required elsewhere). */
+function filesOf(app: SgNode): SgNode[] {
+  const programs = new Map<string, SgNode>();
+  const own = app.getRoot().root();
+  programs.set(own.getRoot().filename(), own);
+  const nameNode = declaredName(app);
+  for (const use of nameNode ? usesOf(nameNode) : []) {
+    const program = use.getRoot().root();
+    programs.set(program.getRoot().filename(), program);
+  }
+  return [...programs.values()];
+}
+
+/** Every route and middleware an app or router serves, through its mounted routers in any file, with full paths. */
+export function routeTable(app: App | SgNode): TableEntry[] {
+  const appNode = "nameNode" in app ? app.node : app;
+  return tableOf(appNode, [], ["/"], new Set());
+}
+
+function tableOf(appNode: SgNode, mounts: SgNode[], prefixes: (string | null)[], seen: Set<string>): TableEntry[] {
+  // `seen` holds the mounts above this one, so a cycle stops but a router mounted twice is listed twice.
+  const key = keyOf(appNode);
+  if (seen.has(key)) return [];
+  seen = new Set([...seen, key]);
+  const mine = (n: { appNode: SgNode | null }) => n.appNode?.key() === appNode.key() && n.appNode.getRoot().filename() === appNode.getRoot().filename();
+  const join = (paths: string[] | null) => (paths && prefixes.every((p) => p !== null) ? paths.map((p) => joinPath(...(prefixes as string[]), p)) : null);
+  const rows: { at: SgNode; entries: TableEntry[] }[] = [];
+  for (const program of filesOf(appNode)) {
+    for (const route of findRoutes(program).filter(mine)) {
+      rows.push({ at: route.node, entries: [{ node: route.node, kind: "route", methods: [route.method], paths: join(route.paths), handlerNodes: route.handlerNodes, appNode, mountNodes: mounts }] });
+    }
+    for (const mw of findMiddleware(program).filter(mine)) {
+      rows.push({ at: mw.node, entries: [{ node: mw.node, kind: "middleware", methods: [], paths: join(mw.path === null ? null : [mw.path]), handlerNodes: mw.handlerNodes, appNode, mountNodes: mounts }] });
+    }
+    for (const mount of findMounts(program).filter(mine)) {
+      rows.push({ at: mount.node, entries: tableOf(mount.subAppNode, [...mounts, mount.node], [...prefixes, mount.path], seen) });
+    }
+  }
+  // Registration order: Express matches in the order calls run (source order within a file).
+  rows.sort((a, b) => {
+    const fa = a.at.getRoot().filename();
+    const fb = b.at.getRoot().filename();
+    if (fa !== fb) return fa < fb ? -1 : 1;
+    return a.at.range().start.index - b.at.range().start.index;
+  });
+  return rows.flatMap((r) => r.entries);
+}
