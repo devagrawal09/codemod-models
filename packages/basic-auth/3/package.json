@@ -1,7 +1,7 @@
 {
   "name": "@codemod-models/basic-auth-3",
   "version": "0.1.0",
-  "description": "basic-auth: parses the Basic credentials of a request; the caller's code must compare them.",
+  "description": "basic-auth 3: parses the Basic credentials of a header; the caller's code must compare them.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {

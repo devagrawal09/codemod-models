@@ -12,6 +12,9 @@ const SECURITY: LibrarySecurity = {
   types: {
     "createClient()": [
       "SupabaseClient"
+    ],
+    "SupabaseClient()": [
+      "SupabaseClient"
     ]
   },
   guards: [
@@ -77,10 +80,39 @@ const SECURITY: LibrarySecurity = {
     {
       api: "createClient().auth.admin.updateUserById",
       kind: "admin"
+    },
+    {
+      api: "createClient().storage.from().update",
+      kind: "fs-write"
+    },
+    {
+      api: "createClient().storage.from().move",
+      kind: "fs-write"
+    },
+    {
+      api: "createClient().storage.from().copy",
+      kind: "fs-write"
+    },
+    {
+      api: "createClient().storage.deleteBucket",
+      kind: "fs-delete"
+    },
+    {
+      api: "createClient().storage.emptyBucket",
+      kind: "fs-delete"
+    },
+    {
+      api: "createClient().auth.admin.inviteUserByEmail",
+      kind: "admin"
+    },
+    {
+      api: "createClient().auth.admin.generateLink",
+      kind: "admin"
     }
   ],
   inert: [
-    "createClient"
+    "createClient",
+    "SupabaseClient"
   ]
 };
 

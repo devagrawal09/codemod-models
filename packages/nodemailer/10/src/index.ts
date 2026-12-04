@@ -11,16 +11,13 @@ const SECURITY: LibrarySecurity = {
   },
   types: {
     "createTransport()": [
+      "Mail",
       "Transporter"
     ]
   },
   actions: [
     {
       api: "createTransport().sendMail",
-      kind: "email"
-    },
-    {
-      api: "default.createTransport().sendMail",
       kind: "email"
     }
   ],

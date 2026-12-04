@@ -11,21 +11,21 @@ const SECURITY: LibrarySecurity = {
   },
   guards: [
     {
-      api: "default",
-      as: "identity",
-      proves: "authentication"
-    },
-    {
       api: "parse",
       as: "identity",
-      proves: "authentication"
+      proves: "authentication",
+      note: "returns { name, pass } or undefined; compares nothing"
     }
+  ],
+  inert: [
+    "format"
   ]
 };
 
 /**
- * basic-auth. `auth(req)` returns the name and password of a request's `Authorization: Basic` header, or
- * `undefined`. It checks nothing: the code that calls it compares the credentials and rejects.
+ * basic-auth 3. `parse(header)` returns the name and password of an `Authorization: Basic` header value, or
+ * `undefined`. It checks nothing: the code that calls it compares the credentials and rejects. Version 3 has no
+ * default export (2.x had `auth(req)`).
  */
 export function basicAuth() {
   return {

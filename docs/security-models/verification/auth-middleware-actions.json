@@ -1,0 +1,329 @@
+{
+  "group": "auth-middleware-actions",
+  "verified": "2026-12-04",
+  "by": "goblin (M) for T-188, against E/vendor/npm at the versions in E/vendor/versions.json",
+  "countsNote": "One fact is one entry of types, callbacks, sinks, actions, guards or switches; for the framework pieces, one entry of REQUEST_MEMBERS / CONTEXT_MEMBERS / IDENTITY_PROPERTIES or of the own-library facts. Inert lists are not counted. A fact whose only change is an added note counts as verified. Wildcard and per-root facts are counted once per emitted entry.",
+  "models": [
+    {
+      "package": "@codemod-models/passport-0.7", "library": "passport", "pinned": "0.7.0",
+      "sources": ["vendor/npm/passport/package/lib/index.js:11-25 (singleton export, Passport, Authenticator, Strategy)", "vendor/npm/passport/package/lib/middleware/authenticate.js:70-177 (allFailed: callback, failureRedirect, 401)", "vendor/npm/passport/package/lib/authenticator.js:203-207 (authorize = authenticate with assignProperty 'account')", "vendor/npm/passport/package/lib/strategies/session.js:120-126 (pass() without a user)", "vendor/npm/@types/passport/passport/index.d.ts:254-617"],
+      "status": "corrected",
+      "facts": { "verified": 6, "corrected": 0, "added": 2, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "guards: authenticate, authorize, Passport().*, Authenticator().authenticate", "was": "middleware, no note", "now": "middleware (kept), with a note: with a custom callback `authenticate(name, opts, cb)` the callback decides and the middleware rejects nothing", "source": "lib/middleware/authenticate.js:107-115" },
+        { "fact": "guards: Authenticator().authorize", "was": "absent", "now": "middleware, authentication", "source": "lib/authenticator.js:203" },
+        { "fact": "types: Authenticator()", "was": "absent", "now": "[\"Authenticator\"]", "source": "@types/passport index.d.ts:617" },
+        { "fact": "inert", "was": "no transformAuthInfo, framework, Strategy", "now": "added transformAuthInfo, framework, Strategy, strategies.SessionStrategy", "source": "lib/index.js:17-25" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Kept as `middleware`: the default form answers 401 (or redirects to failureRedirect). The custom-callback form is a vocabulary gap: GuardApi has no `unless` to say \"not a guard when argument 1 or 2 is a function\"."
+    },
+    {
+      "package": "@codemod-models/express-rate-limit-8", "library": "express-rate-limit", "pinned": "8.7.5",
+      "sources": ["vendor/npm/express-rate-limit/package/dist/index.d.ts:677,695-697 (rateLimit, default)", "vendor/npm/express-rate-limit/package/dist/index.d.ts:464-476 (handler, skip)"],
+      "status": "verified",
+      "facts": { "verified": 2, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Both guards prove rate-limit only. README now mentions the `skip` option."
+    },
+    {
+      "package": "@codemod-models/basic-auth-3", "library": "basic-auth", "pinned": "3.1.0",
+      "sources": ["vendor/npm/basic-auth/package/dist/index.d.ts:11-30", "vendor/npm/basic-auth/package/package.json (type: module, exports ./dist/index.js)", "vendor/npm/basic-auth/package/README.md (API: parse, format)"],
+      "status": "corrected",
+      "facts": { "verified": 1, "corrected": 0, "added": 0, "removed": 1, "unverifiable": 0 },
+      "changes": [
+        { "fact": "guards: default (auth(req))", "was": "identity", "now": "removed: basic-auth 3 has no default export (that was 2.x); only `parse` and `format`", "source": "dist/index.d.ts:22,30" },
+        { "fact": "inert", "was": "none", "now": "[\"format\"]", "source": "dist/index.d.ts:30" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "`parse(header)` is identity: it returns { name, pass } or undefined and compares nothing. @types/basic-auth 1.1.8 still describes the 2.x default export; the package's own types win."
+    },
+    {
+      "package": "@codemod-models/supabase-supabase-js-2", "library": "@supabase/supabase-js", "pinned": "2.120.0",
+      "sources": ["vendor/npm/@supabase/supabase-js/package/dist/index.d.mts:476-481 (auth, storage), 714-775 (from, schema, rpc)", "vendor/npm/@supabase/supabase-js/package/dist/umd/supabase.js (bundled auth-js: getUser, getClaims, getSession, admin.*; postgrest-js: insert, update, upsert, delete, select; storage-js: upload, update, move, copy, remove, deleteBucket, emptyBucket)"],
+      "status": "corrected",
+      "facts": { "verified": 15, "corrected": 0, "added": 8, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "actions: storage.from().update, move, copy", "was": "absent", "now": "fs-write", "source": "dist/umd/supabase.js (storage-js FileApi.update/move/copy)" },
+        { "fact": "actions: storage.deleteBucket, storage.emptyBucket", "was": "absent", "now": "fs-delete", "source": "dist/umd/supabase.js (StorageBucketApi)" },
+        { "fact": "actions: auth.admin.inviteUserByEmail, auth.admin.generateLink", "was": "absent", "now": "admin", "source": "dist/umd/supabase.js (GoTrueAdminApi)" },
+        { "fact": "types: SupabaseClient()", "was": "absent", "now": "[\"SupabaseClient\"] (the class is exported)", "source": "dist/index.d.mts:847" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "getUser, getClaims and getSession all resolve to { data, error } and do not throw on a bad token, so `identity` is right for each. The auth-js, postgrest-js and storage-js packages are not vendored on their own; their code was read from the UMD bundle shipped in supabase-js. The @supabase/ssr model shares the generator helper and was left unchanged (it left the list)."
+    },
+    {
+      "package": "@codemod-models/aws-sdk-client-s3-3", "library": "@aws-sdk/client-s3", "pinned": "3.1185.0",
+      "sources": ["vendor/npm/@aws-sdk/client-s3/package/dist-types/commands/*.d.ts", "vendor/npm/@aws-sdk/client-s3/package/dist-types/S3.d.ts:899 (aggregated client methods)", "vendor/npm/@aws-sdk/client-s3/package/dist-types/S3Client.d.ts:351"],
+      "status": "corrected",
+      "facts": { "verified": 16, "corrected": 0, "added": 15, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "actions: UploadPartCopyCommand", "was": "absent", "now": "fs-write", "source": "dist-types/commands/UploadPartCopyCommand.d.ts" },
+        { "fact": "actions: PutBucketOwnershipControlsCommand", "was": "absent", "now": "admin (ownership controls decide whether ACLs apply)", "source": "dist-types/commands/PutBucketOwnershipControlsCommand.d.ts" },
+        { "fact": "actions: S3().putObject, copyObject, createBucket / deleteObject, deleteObjects, deleteBucket / putObjectAcl, putBucketAcl, putBucketPolicy, putPublicAccessBlock, deletePublicAccessBlock", "was": "absent (only the command classes)", "now": "fs-write / fs-delete / admin on the aggregated `new S3()` client", "source": "dist-types/S3.d.ts" },
+        { "fact": "types: S3(), S3Client()", "was": "absent", "now": "[\"S3\"], [\"S3Client\"]", "source": "dist-types/S3.d.ts:899; S3Client.d.ts:351" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "All 16 command classes exist at 3.1185.0. The generator now pins 3.1185.0 (gen/versions.json had 3.1184.0)."
+    },
+    {
+      "package": "@codemod-models/anthropic-ai-sdk-1", "library": "@anthropic-ai/sdk", "pinned": "1.17.0",
+      "sources": ["vendor/npm/@anthropic-ai/sdk/package/index.d.ts:1-4 (default and named Anthropic)", "vendor/npm/@anthropic-ai/sdk/package/client.d.ts:446-455 (resources: messages, models, files, skills, userProfiles, organization, beta)", "vendor/npm/@anthropic-ai/sdk/package/resources/messages/messages.d.ts:159-298", "vendor/npm/@anthropic-ai/sdk/package/resources/messages/batches.d.ts:43", "vendor/npm/@anthropic-ai/sdk/package/resources/beta/messages/messages.d.ts:75-142"],
+      "status": "corrected",
+      "facts": { "verified": 14, "corrected": 0, "added": 8, "removed": 2, "unverifiable": 0 },
+      "changes": [
+        { "fact": "actions: default().completions.create, Anthropic().completions.create", "was": "outbound-request", "now": "removed: the client has no `completions` resource at 1.x", "source": "client.d.ts:446-455" },
+        { "fact": "actions: messages.parse, beta.messages.parse, beta.messages.countTokens, beta.messages.toolRunner (x2 roots)", "was": "absent", "now": "outbound-request", "source": "resources/messages/messages.d.ts:239; resources/beta/messages/messages.d.ts:94,135,136" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": ""
+    },
+    {
+      "package": "@codemod-models/openai-7", "library": "openai", "pinned": "7.69.0",
+      "sources": ["vendor/npm/openai/package/index.d.ts:1-9 (default OpenAI, AzureOpenAI, BedrockOpenAI)", "vendor/npm/openai/package/client.d.ts:329-393 (resources; `fineTuning`)", "vendor/npm/openai/package/resources/**/*.d.ts", "vendor/npm/openai/package/resources/webhooks/webhooks.d.ts:97-111", "vendor/npm/openai/package/resources/webhooks/webhooks.js:188-229"],
+      "status": "corrected",
+      "facts": { "verified": 41, "corrected": 3, "added": 56, "removed": 3, "unverifiable": 0 },
+      "changes": [
+        { "fact": "actions: <root>.fine_tuning.jobs.create (x3 roots)", "was": "fine_tuning.jobs.create", "now": "fineTuning.jobs.create", "source": "client.d.ts:357" },
+        { "fact": "actions: <root>.files.del (x3 roots)", "was": "fs-delete", "now": "removed: openai 7 has only files.delete", "source": "resources/files.d.ts:58" },
+        { "fact": "actions: responses.parse, chat.completions.parse, chat.completions.runTools, images.createVariation, audio.translations.create, uploads.create, batches.create, videos.create (x3 roots)", "was": "absent", "now": "outbound-request", "source": "resources/responses/responses.d.ts:109; chat/completions/completions.d.ts:120,130; images.d.ts:18; audio/translations.d.ts:22; uploads/uploads.d.ts:35; batches.d.ts:14; videos.d.ts:15" },
+        { "fact": "actions and types: BedrockOpenAI() root", "was": "absent", "now": "the same 22 actions; types BedrockOpenAI(), AzureOpenAI()", "source": "bedrock.d.ts:49; azure.d.ts:44" },
+        { "fact": "guards: <root>.webhooks.unwrap, <root>.webhooks.verifySignature (x4 roots)", "was": "absent", "now": "check, authentication: the promise rejects when the signature does not match", "source": "resources/webhooks/webhooks.d.ts:100-111; webhooks.js:188,201-229" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "responses.stream and chat.completions.stream exist (responses.d.ts:111; completions.d.ts:143)."
+    },
+    {
+      "package": "@codemod-models/nodemailer-10", "library": "nodemailer", "pinned": "10.6.3",
+      "sources": ["vendor/npm/nodemailer/package/dist/esm/nodemailer.d.ts:52-120 (createTransport overloads, default export, Transporter type)", "vendor/npm/nodemailer/package/dist/esm/mailer/index.d.ts:169-215 (Transporter = Mail, sendMail)", "vendor/npm/nodemailer/package/dist/esm/smtp-connection/index.d.ts:29-60 (ignoreTLS, requireTLS, tls: tls.ConnectionOptions)"],
+      "status": "corrected",
+      "facts": { "verified": 2, "corrected": 1, "added": 0, "removed": 1, "unverifiable": 0 },
+      "changes": [
+        { "fact": "types: createTransport()", "was": "[\"Transporter\"]", "now": "[\"Mail\", \"Transporter\"] (Transporter is a type alias of the Mail class)", "source": "dist/esm/mailer/index.d.ts:169,176" },
+        { "fact": "actions: default.createTransport().sendMail", "was": "email", "now": "removed: a default import's members resolve to `createTransport().sendMail` already (security-facts joinPath drops `default`), so this path never matches", "source": "packages/security-facts/1/src/resolve.ts:88" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "nodemailer 10 ships its own types. `tls.rejectUnauthorized: false` is Node's TLS option passed through `tls`. `ignoreTLS: true` (no STARTTLS) is a possible further switch but `tls-version` does not fit it; left out."
+    },
+    {
+      "package": "@codemod-models/stripe-23", "library": "stripe", "pinned": "23.2.0",
+      "sources": ["vendor/npm/stripe/package/esm/stripe.esm.node.d.ts:120-154,240,330-348,524 (class Stripe, static and instance webhooks, v2, parseEventNotification*, default export)", "vendor/npm/stripe/package/esm/Webhooks.d.ts:20-75", "vendor/npm/stripe/package/esm/Webhooks.js:20,66-138 (verifyHeader throws StripeSignatureVerificationError)", "vendor/npm/stripe/package/esm/stripe.core.js:578-590", "vendor/npm/stripe/package/esm/resources/**/*.d.ts (method names)"],
+      "status": "corrected",
+      "facts": { "verified": 54, "corrected": 0, "added": 100, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "actions: wildcard method names", "was": "create, update, del, cancel, capture, confirm, pay, refund, voidInvoice, finalizeInvoice, sendInvoice, expire at *.m and *.*.m", "now": "all 12 kept (each exists on at least one resource), plus markUncollectible, incrementAuthorization, reverse, close, attach, detach, approve, decline, reject, resume; and a third nesting level *.*.*.m for v2 resources (v2.core.accounts.create)", "source": "esm/resources/Invoices.d.ts, PaymentIntents.d.ts, Payouts.d.ts, PaymentMethods.d.ts, Subscriptions.d.ts, Issuing/Authorizations.d.ts, V2/Core/*" },
+        { "fact": "guards: webhooks.constructEvent, constructEventAsync on default(), Stripe()", "was": "check", "now": "check (kept): constructEvent calls signature.verifyHeader, which throws StripeSignatureVerificationError on a mismatch", "source": "Webhooks.js:20,66-98" },
+        { "fact": "guards: Stripe.webhooks.* and default-import webhooks.* (the static `Stripe.webhooks`)", "was": "absent", "now": "check for constructEvent, constructEventAsync, signature.verifyHeader, signature.verifyHeaderAsync", "source": "stripe.esm.node.d.ts:144" },
+        { "fact": "guards: <root>.webhooks.signature.verifyHeader(Async)", "was": "absent", "now": "check", "source": "Webhooks.d.ts:26-35" },
+        { "fact": "guards: <root>.parseEventNotification(Async)", "was": "absent", "now": "check: verifies the signature before parsing", "source": "stripe.esm.node.d.ts:340-341; stripe.core.js:578-590" },
+        { "fact": "inert: constructEventWithoutVerification, parseEventNotificationWithoutVerification, generateTestHeaderString", "was": "absent", "now": "listed inert so they are never read as guards", "source": "Webhooks.d.ts:62,74; stripe.esm.node.d.ts:348" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "`refund` exists only on test-helper/treasury transactions (refunds are made with refunds.create); kept, harmless."
+    },
+    {
+      "package": "@codemod-models/better-auth-1", "library": "better-auth", "pinned": "1.7.29",
+      "sources": ["vendor/npm/better-auth/package/dist/api/index.d.mts:17,237 (getSession)", "vendor/npm/better-auth/package/dist/plugins/admin/admin.d.mts (createUser, setRole, banUser, unbanUser, impersonateUser, revokeUserSessions, removeUser, setUserPassword, userHasPermission)", "vendor/npm/better-auth/package/dist/plugins/admin/routes.mjs:855-897 (has-permission returns { success })", "vendor/npm/better-auth/package/dist/plugins/admin/admin.mjs:6 (adminUpdateUser)", "vendor/npm/better-auth/package/dist/cookies/index.d.mts:102 (getSessionCookie)", "vendor/npm/better-auth/package/dist/integrations/next-js.d.mts, node.d.mts, dist/client/vanilla.d.mts"],
+      "status": "corrected",
+      "facts": { "verified": 7, "corrected": 0, "added": 5, "removed": 0, "unverifiable": 1 },
+      "changes": [
+        { "fact": "actions: api.unbanUser, setUserPassword, impersonateUser, revokeUserSessions, adminUpdateUser", "was": "absent", "now": "admin", "source": "dist/plugins/admin/admin.mjs:6; admin.d.mts" }
+      ],
+      "unverifiable": [{ "fact": "guards: betterAuth().api.verifyApiKey", "why": "the API-key plugin is not in better-auth 1.7.29 (plugins/ has no api-key); it ships as @better-auth/api-key, which is not vendored. Kept as identity (the weakest kind) with a note." }],
+      "probes": [],
+      "notes": "Hand-written (src/security.ts). getSession, userHasPermission and getSessionCookie only return a value: identity is right for each."
+    },
+    {
+      "package": "@codemod-models/express-5 (src/security.ts)", "library": "express", "pinned": "5.3.0",
+      "sources": ["vendor/npm/express/package/lib/request.js:63-508 (get/header, query, protocol, ip, ips, subdomains, path, host, hostname; no req.param)", "vendor/npm/express/package/lib/express.js:62-81 (application, request, response, Route, Router, json, raw, static, text, urlencoded)", "vendor/npm/express/package/lib/response.js:375-397 (sendFile: root or absolute path), 437-480 (download: root), 815-822 (redirect([status,] url))", "vendor/npm/@types/express/express/index.d.ts", "vendor/npm/@types/passport/passport/index.d.ts:11-76 (req.user, isAuthenticated, isUnauthenticated)", "vendor/npm/@types/express-session/express-session/index.d.ts:18-24 (req.session, req.sessionID)", "vendor/npm/passport/package/lib/authenticator.js:205 (req.account via authorize)"],
+      "status": "corrected",
+      "facts": { "verified": 27, "corrected": 0, "added": 1, "removed": 1, "unverifiable": 4 },
+      "changes": [
+        { "fact": "REQUEST_MEMBERS: param", "was": "params", "now": "removed: Express 5 removed req.param(name)", "source": "lib/request.js (no req.param)" },
+        { "fact": "IDENTITY_PROPERTIES: sessionID", "was": "absent", "now": "session (express-session sets it)", "source": "@types/express-session index.d.ts:24" },
+        { "fact": "OWN.inert: Route", "was": "absent", "now": "listed", "source": "lib/express.js:70" }
+      ],
+      "unverifiable": [
+        { "fact": "IDENTITY_PROPERTIES: auth, userId, token, apiKey", "why": "conventions of other middleware (express-jwt sets req.auth) that are not vendored; no library in the set defines them" }
+      ],
+      "probes": [],
+      "notes": "REQUEST_MEMBERS (21 kept) all exist on Express 5's req or Node's IncomingMessage (rawHeaders); body, cookies, signedCookies, file, files are set by body-parser, cookie-parser and multer. The sinks logic matches 5.x: sendFile/download are safe with `root`, and redirect reads its last argument (redirect(status, url)). `express.static(root)` is serve-static. Not modeled (logic, not edited): `res.location(url)` sets Location from a URL too."
+    },
+    {
+      "package": "@codemod-models/express-4 (src/security.ts)", "library": "express", "pinned": "none vendored (5.3.0 only)",
+      "sources": ["vendor/npm/express/package/lib/express.js:62-81 (exports unchanged from 4.x)", "vendor/npm/@types/passport/passport/index.d.ts", "vendor/npm/@types/express-session/express-session/index.d.ts"],
+      "status": "unverifiable",
+      "facts": { "verified": 5, "corrected": 0, "added": 1, "removed": 0, "unverifiable": 27 },
+      "changes": [
+        { "fact": "IDENTITY_PROPERTIES: sessionID", "was": "absent", "now": "session", "source": "@types/express-session index.d.ts:24" },
+        { "fact": "OWN.inert: Route", "was": "absent", "now": "listed", "source": "lib/express.js:70 (also in 4.x)" }
+      ],
+      "unverifiable": [
+        { "fact": "REQUEST_MEMBERS (22, including param) and the static sink", "why": "only express 5.3.0 is vendored; the 4.x request.js is not in E/vendor. The table matches the 5.x one plus `req.param`, which 4.x still has." },
+        { "fact": "IDENTITY_PROPERTIES: auth, userId, token, apiKey", "why": "middleware conventions with no vendored library" }
+      ],
+      "probes": [],
+      "notes": "The identity table is shared with 5.x and was checked against the middleware types (session, sessionID, user, isAuthenticated, isUnauthenticated, account)."
+    },
+    {
+      "package": "@codemod-models/hono-4 (src/security.ts)", "library": "hono", "pinned": "4.13.23",
+      "sources": ["vendor/npm/hono/package/dist/types/request.d.ts:9-291 (HonoRequest)", "vendor/npm/hono/package/dist/types/middleware/jwt/index.d.ts, jwt.d.ts:43-66", "vendor/npm/hono/package/dist/middleware/jwt/jwt.js:50-109, jwk/jwk.js:48-115, basic-auth/index.js:97, bearer-auth/index.js:58-97, csrf/index.js:98-99 (HTTPException 401/403)", "vendor/npm/hono/package/dist/types/middleware/jwk/jwk.d.ts:16,42 (allow_anon)", "vendor/npm/hono/package/dist/utils/jwt/jwt.js:43-67 (verify throws)", "vendor/npm/hono/package/dist/types/helper/cookie/index.d.ts:14-20", "vendor/npm/hono/package/dist/types/context.d.ts:429-435 (redirect)"],
+      "status": "corrected",
+      "facts": { "verified": 21, "corrected": 0, "added": 3, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "CONTEXT_MEMBERS: req.bytes", "was": "absent", "now": "body", "source": "types/request.d.ts:180" },
+        { "fact": "guards: verifyWithJwks", "was": "absent", "now": "check (hono/jwt; throws like verify)", "source": "types/middleware/jwt/jwt.d.ts:55" },
+        { "fact": "switches: jwk { allow_anon: true }", "was": "absent", "now": "jwt-verify switch: with allow_anon the jwk middleware lets a request without a token through, so the guard does not hold", "source": "types/middleware/jwk/jwk.d.ts:16,42" },
+        { "fact": "inert: setSignedCookie, generateCookie, generateSignedCookie", "was": "absent", "now": "listed", "source": "types/helper/cookie/index.d.ts:16-19" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "jwt, jwk, basicAuth, bearerAuth throw HTTPException(401) (bearerAuth 400 on a malformed header) and csrf throws HTTPException(403): `middleware` is right for each. verify() throws: `check` is right. getCookie/getSignedCookie are sources; c.redirect(location) takes the URL first. Hono has no `c.req.cookie()` in 4.x."
+    },
+    {
+      "package": "@codemod-models/next-16 (src/security.ts)", "library": "next", "pinned": "16.5.0",
+      "sources": ["vendor/npm/next/package/dist/server/web/spec-extension/request.d.ts (NextRequest: cookies, nextUrl, url)", "vendor/npm/next/package/dist/server/web/next-url.d.ts:29-45", "vendor/npm/next/package/dist/shared/lib/utils.d.ts:160-180 (NextApiRequest: query, cookies, body)", "vendor/npm/next/package/headers.d.ts; dist/server/request/cookies.d.ts:2, headers.d.ts:11 (async cookies(), headers())", "vendor/npm/next/package/dist/client/components/navigation.react-server.d.ts:3-6; redirect.d.ts:17-34; forbidden.d.ts; unauthorized.d.ts; not-found.d.ts", "vendor/npm/next/package/dist/server/web/spec-extension/response.d.ts:18-21"],
+      "status": "corrected",
+      "facts": { "verified": 13, "corrected": 0, "added": 6, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "REQUEST_MEMBERS: nextUrl.host, nextUrl.hostname, nextUrl.origin", "was": "absent", "now": "headers (from the Host header)", "source": "dist/server/web/next-url.d.ts:30,32,40" },
+        { "fact": "REQUEST_MEMBERS: bytes", "was": "absent", "now": "body (Fetch Request.bytes())", "source": "NextRequest extends Request" },
+        { "fact": "library (own facts): sinks redirect, permanentRedirect", "was": "absent (FrameworkSecurity had no `library`)", "now": "redirect sinks at argument 0, with inert cookies, headers, draftMode, notFound, unauthorized, forbidden, NextResponse.*", "source": "dist/client/components/redirect.d.ts:17-34" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "cookies() and headers() from next/headers return promises in 16; the guardShape reads are right. redirect/permanentRedirect/unauthorized/forbidden/notFound all throw (return `never`); unauthorized and forbidden need `experimental.authInterrupts`. NextResponse.redirect is not listed as a sink: it is nearly always given `new URL(path, request.url)`, which the web-platform propagators would carry as tainted. The `library` field is the one addition outside the existing tables."
+    },
+    {
+      "package": "@codemod-models/express-session-1", "library": "express-session", "pinned": "1.19.0",
+      "sources": ["vendor/npm/@types/express-session/express-session/index.d.ts:36-91 (session(), SessionOptions.cookie), 216-334 (CookieOptions: httpOnly default on, secure default off, sameSite)", "vendor/npm/express-session/package/README.md"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 4, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "session() inert; switches cookie.secure [false] and \"absent\", cookie.httpOnly [false], cookie.sameSite [\"none\"]", "source": "index.d.ts:216-320" }],
+      "unverifiable": [], "probes": [], "notes": "`secure` absent is flagged because the docs say it is off by default and `secure: true` is the recommended option."
+    },
+    {
+      "package": "@codemod-models/cookie-session-2", "library": "cookie-session", "pinned": "2.1.1",
+      "sources": ["vendor/npm/@types/cookie-session/cookie-session/index.d.ts:9-70", "vendor/npm/cookie-session/package/README.md:86-111"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 4, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "cookieSession() inert; switches secure [false], httpOnly [false], sameSite [\"none\"], signed [false]", "source": "index.d.ts:48-69" }],
+      "unverifiable": [], "probes": [], "notes": "Options are top level (no `cookie` object). `secure` defaults to the connection's protocol, so its absence is not flagged."
+    },
+    {
+      "package": "@codemod-models/cookie-parser-1", "library": "cookie-parser", "pinned": "1.4.7",
+      "sources": ["vendor/npm/@types/cookie-parser/cookie-parser/index.d.ts:19-41"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "inert: default, signedCookie, signedCookies, JSONCookie, JSONCookies", "source": "index.d.ts" }],
+      "unverifiable": [], "probes": [], "notes": "Inert only."
+    },
+    {
+      "package": "@codemod-models/cookie-2", "library": "cookie", "pinned": "2.0.2",
+      "sources": ["vendor/npm/cookie/package/dist/index.d.ts:4-144", "vendor/npm/cookie/package/dist/index.js:80-230"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 3, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "parseCookie, stringifyCookie, parseSetCookie, stringifySetCookie inert; switches on stringifySetCookie's argument 0: httpOnly [false], secure [false], sameSite [\"none\"]", "source": "dist/index.d.ts:46-137" }],
+      "unverifiable": [], "probes": [],
+      "notes": "The brief asked for `parse`/`serialize`; cookie 2 has neither (they are 1.x). The flags sit on the SetCookie object (argument 0) now. 1.x code needs a cookie/1 model."
+    },
+    {
+      "package": "@codemod-models/js-cookie-3", "library": "js-cookie", "pinned": "3.0.8",
+      "sources": ["vendor/npm/@types/js-cookie/js-cookie/index.d.ts:20-104"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 4, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "inert; switches secure [false] and sameSite [\"none\", \"None\"] on set (argument 2) and withAttributes (argument 0)", "source": "index.d.ts:25,32,47,70" }],
+      "unverifiable": [], "probes": [], "notes": "A browser-written cookie cannot be HttpOnly, so there is no httpOnly switch. Absent `secure` is not flagged (too common client-side)."
+    },
+    {
+      "package": "@codemod-models/cors-2", "library": "cors", "pinned": "2.8.6",
+      "sources": ["vendor/npm/@types/cors/cors/index.d.ts", "vendor/npm/cors/package/README.md (Configuration Options; default origin \"*\")"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 1, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "cors() inert; switch origin [true, \"*\"] (concern cors)", "source": "index.d.ts CorsOptions.origin, credentials" }],
+      "unverifiable": [], "probes": [],
+      "notes": "Vocabulary gap: ConfigSwitch cannot say \"origin true AND credentials true\". Browsers refuse \"*\" with credentials, so `true` is the dangerous value; both are flagged as the brief asked."
+    },
+    {
+      "package": "@codemod-models/helmet-8", "library": "helmet", "pinned": "8.3.0",
+      "sources": ["vendor/npm/helmet/package/index.d.cts:23-134"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 5, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "helmet() and every per-header export inert; switches (concern headers) contentSecurityPolicy, strictTransportSecurity, hsts, xFrameOptions, frameguard set to false", "source": "index.d.cts:79-134 (HelmetOptions)" }],
+      "unverifiable": [], "probes": [], "notes": "Nothing is unsafe by default; only an explicit `false` turns a header off."
+    },
+    {
+      "package": "@codemod-models/https-proxy-agent-9", "library": "https-proxy-agent", "pinned": "9.1.0",
+      "sources": ["vendor/npm/https-proxy-agent/package/dist/index.d.ts:10-40 (options include tls.ConnectionOptions for an https proxy)", "vendor/npm/https-proxy-agent/package/dist/index.js:34-80 (connectOpts passed to tls.connect)"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 1, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "switch HttpsProxyAgent argument 1 rejectUnauthorized [false] (tls-verify)", "source": "dist/index.d.ts:12,17; index.js:53-76" }],
+      "unverifiable": [], "probes": [], "notes": "The switch covers TLS to the proxy; TLS to the target uses the request's own options."
+    },
+    {
+      "package": "@codemod-models/socks-proxy-agent-10", "library": "socks-proxy-agent", "pinned": "10.1.0",
+      "sources": ["vendor/npm/socks-proxy-agent/package/dist/index.d.ts:6-17", "vendor/npm/socks-proxy-agent/package/dist/index.js:72-147"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "`none` (options take no TLS setting) and SocksProxyAgent inert", "source": "dist/index.d.ts:7-9; index.js:135-140 (tls.connect from the request's opts)" }],
+      "unverifiable": [], "probes": [], "notes": ""
+    },
+    {
+      "package": "@codemod-models/debug-4", "library": "debug", "pinned": "4.4.3",
+      "sources": ["vendor/npm/@types/debug/debug/index.d.ts:1-48", "vendor/npm/debug/package/src/common.js:8-26"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 2, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "log sinks default()() and default().extend()() at arguments 0-2", "source": "index.d.ts:8,40,48" }],
+      "unverifiable": [], "probes": [], "notes": "A logger is the value `debug(ns)` returns, called; its arguments are a format string and values."
+    },
+    {
+      "package": "@codemod-models/pino-10", "library": "pino", "pinned": "10.4.0",
+      "sources": ["vendor/npm/pino/package/pino.d.ts:85,160-214 (child, level methods), 343-350 (LogFn), 861-881 (default and named pino)"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 26, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "log sinks fatal, error, warn, info, debug, trace on default(), pino(), default().child(), pino().child() at arguments 0-2; types default(), pino() → Logger", "source": "pino.d.ts:343-350" }],
+      "unverifiable": [], "probes": [], "notes": "`silent` is a no-op and is left out."
+    },
+    {
+      "package": "@codemod-models/winston-3", "library": "winston", "pinned": "3.19.0",
+      "sources": ["vendor/npm/winston/package/index.d.ts:72-208 (LogMethod, LeveledLogMethod, Logger, module-level logger)"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 25, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "log sinks log, error, warn, info, http, verbose, debug, silly on createLogger(), createLogger().child() and the default logger, at arguments 0-2; types createLogger() → Logger", "source": "index.d.ts:72-81,112-149,176-200" }],
+      "unverifiable": [], "probes": [], "notes": "`log(level, message, ...meta)` puts the message at argument 1; arguments 0-2 cover both forms."
+    },
+    {
+      "package": "@codemod-models/opentelemetry-api-1", "library": "@opentelemetry/api", "pinned": "1.10.0",
+      "sources": ["vendor/npm/@opentelemetry/api/package/dist/diag/types.d.cts:5-44 (DiagLogFunction)", "vendor/npm/@opentelemetry/api/package/dist/diag-api.d.cts:11", "vendor/npm/@opentelemetry/api/package/dist/logs-api.d.cts:8; dist/api/logs.d.cts:37; dist/logs/Logger.d.cts:10; dist/logs/LogRecord.d.cts:57"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 11, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "log sinks diag.error/warn/info/debug/verbose and the same on diag.createComponentLogger(), at arguments 0-2; logs.getLogger().emit at { arg: 0, option: \"body\" }", "source": "diag/types.d.cts:5-44; logs/Logger.d.cts:10" }],
+      "unverifiable": [], "probes": [], "notes": "Span attributes and events are not log sinks and are left out."
+    },
+    {
+      "package": "@codemod-models/morgan-1", "library": "morgan", "pinned": "1.12.1",
+      "sources": ["vendor/npm/@types/morgan/morgan/index.d.ts:102-304"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "inert: default, token, format, compile", "source": "index.d.ts" }],
+      "unverifiable": [], "probes": [], "notes": "Inert only: the line morgan writes is built by its format from the request, not from an argument in code."
+    }
+  ],
+  "skipped": ["jsonwebtoken-9, jose-6 and firebase-admin-14 guards (verified by another pass)", "supabase-ssr, next-auth (left the list; unchanged)"],
+  "gaps": [
+    "GuardApi has no `unless`: passport.authenticate with a custom callback is listed as rejecting middleware though the callback decides.",
+    "ConfigSwitch cannot combine two options: cors origin true is flagged with or without credentials: true.",
+    "The new models are not imported by any workflow (auth-reach, taint-injection); a workflow owner must add them.",
+    "Framework package tests (express 4/5, hono 4, next 16) cannot run here: their harness imports the `codemod` package, which is not installed in E or W. The edited security.ts files parse (they load up to that import)."
+  ]
+}

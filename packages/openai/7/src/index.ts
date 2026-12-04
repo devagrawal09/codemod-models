@@ -15,11 +15,21 @@ const SECURITY: LibrarySecurity = {
     ],
     "OpenAI()": [
       "OpenAI"
+    ],
+    "AzureOpenAI()": [
+      "AzureOpenAI"
+    ],
+    "BedrockOpenAI()": [
+      "BedrockOpenAI"
     ]
   },
   actions: [
     {
       api: "default().responses.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "default().responses.parse",
       kind: "outbound-request"
     },
     {
@@ -31,7 +41,15 @@ const SECURITY: LibrarySecurity = {
       kind: "outbound-request"
     },
     {
+      api: "default().chat.completions.parse",
+      kind: "outbound-request"
+    },
+    {
       api: "default().chat.completions.stream",
+      kind: "outbound-request"
+    },
+    {
+      api: "default().chat.completions.runTools",
       kind: "outbound-request"
     },
     {
@@ -51,6 +69,10 @@ const SECURITY: LibrarySecurity = {
       kind: "outbound-request"
     },
     {
+      api: "default().images.createVariation",
+      kind: "outbound-request"
+    },
+    {
       api: "default().audio.speech.create",
       kind: "outbound-request"
     },
@@ -59,11 +81,27 @@ const SECURITY: LibrarySecurity = {
       kind: "outbound-request"
     },
     {
+      api: "default().audio.translations.create",
+      kind: "outbound-request"
+    },
+    {
       api: "default().files.create",
       kind: "outbound-request"
     },
     {
-      api: "default().fine_tuning.jobs.create",
+      api: "default().uploads.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "default().batches.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "default().videos.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "default().fineTuning.jobs.create",
       kind: "outbound-request"
     },
     {
@@ -75,11 +113,11 @@ const SECURITY: LibrarySecurity = {
       kind: "fs-delete"
     },
     {
-      api: "default().files.del",
-      kind: "fs-delete"
+      api: "OpenAI().responses.create",
+      kind: "outbound-request"
     },
     {
-      api: "OpenAI().responses.create",
+      api: "OpenAI().responses.parse",
       kind: "outbound-request"
     },
     {
@@ -91,7 +129,15 @@ const SECURITY: LibrarySecurity = {
       kind: "outbound-request"
     },
     {
+      api: "OpenAI().chat.completions.parse",
+      kind: "outbound-request"
+    },
+    {
       api: "OpenAI().chat.completions.stream",
+      kind: "outbound-request"
+    },
+    {
+      api: "OpenAI().chat.completions.runTools",
       kind: "outbound-request"
     },
     {
@@ -111,6 +157,10 @@ const SECURITY: LibrarySecurity = {
       kind: "outbound-request"
     },
     {
+      api: "OpenAI().images.createVariation",
+      kind: "outbound-request"
+    },
+    {
       api: "OpenAI().audio.speech.create",
       kind: "outbound-request"
     },
@@ -119,11 +169,27 @@ const SECURITY: LibrarySecurity = {
       kind: "outbound-request"
     },
     {
+      api: "OpenAI().audio.translations.create",
+      kind: "outbound-request"
+    },
+    {
       api: "OpenAI().files.create",
       kind: "outbound-request"
     },
     {
-      api: "OpenAI().fine_tuning.jobs.create",
+      api: "OpenAI().uploads.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "OpenAI().batches.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "OpenAI().videos.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "OpenAI().fineTuning.jobs.create",
       kind: "outbound-request"
     },
     {
@@ -135,11 +201,11 @@ const SECURITY: LibrarySecurity = {
       kind: "fs-delete"
     },
     {
-      api: "OpenAI().files.del",
-      kind: "fs-delete"
+      api: "AzureOpenAI().responses.create",
+      kind: "outbound-request"
     },
     {
-      api: "AzureOpenAI().responses.create",
+      api: "AzureOpenAI().responses.parse",
       kind: "outbound-request"
     },
     {
@@ -151,7 +217,15 @@ const SECURITY: LibrarySecurity = {
       kind: "outbound-request"
     },
     {
+      api: "AzureOpenAI().chat.completions.parse",
+      kind: "outbound-request"
+    },
+    {
       api: "AzureOpenAI().chat.completions.stream",
+      kind: "outbound-request"
+    },
+    {
+      api: "AzureOpenAI().chat.completions.runTools",
       kind: "outbound-request"
     },
     {
@@ -171,6 +245,10 @@ const SECURITY: LibrarySecurity = {
       kind: "outbound-request"
     },
     {
+      api: "AzureOpenAI().images.createVariation",
+      kind: "outbound-request"
+    },
+    {
       api: "AzureOpenAI().audio.speech.create",
       kind: "outbound-request"
     },
@@ -179,11 +257,27 @@ const SECURITY: LibrarySecurity = {
       kind: "outbound-request"
     },
     {
+      api: "AzureOpenAI().audio.translations.create",
+      kind: "outbound-request"
+    },
+    {
       api: "AzureOpenAI().files.create",
       kind: "outbound-request"
     },
     {
-      api: "AzureOpenAI().fine_tuning.jobs.create",
+      api: "AzureOpenAI().uploads.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "AzureOpenAI().batches.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "AzureOpenAI().videos.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "AzureOpenAI().fineTuning.jobs.create",
       kind: "outbound-request"
     },
     {
@@ -195,14 +289,149 @@ const SECURITY: LibrarySecurity = {
       kind: "fs-delete"
     },
     {
-      api: "AzureOpenAI().files.del",
+      api: "BedrockOpenAI().responses.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().responses.parse",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().responses.stream",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().chat.completions.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().chat.completions.parse",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().chat.completions.stream",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().chat.completions.runTools",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().completions.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().embeddings.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().images.generate",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().images.edit",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().images.createVariation",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().audio.speech.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().audio.transcriptions.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().audio.translations.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().files.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().uploads.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().batches.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().videos.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().fineTuning.jobs.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().moderations.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "BedrockOpenAI().files.delete",
       kind: "fs-delete"
+    }
+  ],
+  guards: [
+    {
+      api: "default().webhooks.unwrap",
+      as: "check",
+      proves: "authentication",
+      note: "the promise rejects when the webhook signature does not match"
+    },
+    {
+      api: "default().webhooks.verifySignature",
+      as: "check",
+      proves: "authentication",
+      note: "the promise rejects when the webhook signature does not match"
+    },
+    {
+      api: "OpenAI().webhooks.unwrap",
+      as: "check",
+      proves: "authentication",
+      note: "the promise rejects when the webhook signature does not match"
+    },
+    {
+      api: "OpenAI().webhooks.verifySignature",
+      as: "check",
+      proves: "authentication",
+      note: "the promise rejects when the webhook signature does not match"
+    },
+    {
+      api: "AzureOpenAI().webhooks.unwrap",
+      as: "check",
+      proves: "authentication",
+      note: "the promise rejects when the webhook signature does not match"
+    },
+    {
+      api: "AzureOpenAI().webhooks.verifySignature",
+      as: "check",
+      proves: "authentication",
+      note: "the promise rejects when the webhook signature does not match"
+    },
+    {
+      api: "BedrockOpenAI().webhooks.unwrap",
+      as: "check",
+      proves: "authentication",
+      note: "the promise rejects when the webhook signature does not match"
+    },
+    {
+      api: "BedrockOpenAI().webhooks.verifySignature",
+      as: "check",
+      proves: "authentication",
+      note: "the promise rejects when the webhook signature does not match"
     }
   ],
   inert: [
     "default",
     "OpenAI",
     "AzureOpenAI",
+    "BedrockOpenAI",
     "toFile"
   ]
 };

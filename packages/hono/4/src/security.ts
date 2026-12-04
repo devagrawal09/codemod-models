@@ -16,6 +16,7 @@ const CONTEXT_MEMBERS: Record<string, SourceKind> = {
   "req.parseBody": "form",
   "req.arrayBuffer": "body",
   "req.blob": "body",
+  "req.bytes": "body",
   "req.valid": "body",
   "req.url": "url",
   "req.path": "url",
@@ -33,8 +34,10 @@ const OWN: LibrarySecurity = {
     { api: "bearerAuth", as: "middleware", proves: "authentication", note: "hono/bearer-auth" },
     { api: "csrf", as: "middleware", proves: "csrf", note: "hono/csrf" },
     { api: "verify", as: "check", proves: "authentication", note: "hono/jwt verify() throws on an invalid token" },
+    { api: "verifyWithJwks", as: "check", proves: "authentication", note: "hono/jwt verifyWithJwks() throws on an invalid token" },
   ],
-  inert: ["Hono", "cors", "logger", "prettyJSON", "secureHeaders", "decode", "sign", "createMiddleware", "createFactory", "HTTPException", "setCookie", "deleteCookie", "serveStatic", "validator"],
+  switches: [{ api: "jwk", arg: { arg: 0, option: "allow_anon" }, concern: "jwt-verify", unsafe: [true], note: "hono/jwk lets a request without a token through" }],
+  inert: ["Hono", "cors", "logger", "prettyJSON", "secureHeaders", "decode", "sign", "createMiddleware", "createFactory", "HTTPException", "setCookie", "setSignedCookie", "generateCookie", "generateSignedCookie", "deleteCookie", "serveStatic", "validator"],
 };
 
 /** A short name for what runs before a handler: the name as written, `name()` for a call, else the node kind. */

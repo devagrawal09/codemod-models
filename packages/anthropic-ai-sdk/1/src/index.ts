@@ -23,6 +23,10 @@ const SECURITY: LibrarySecurity = {
       kind: "outbound-request"
     },
     {
+      api: "default().messages.parse",
+      kind: "outbound-request"
+    },
+    {
       api: "default().messages.stream",
       kind: "outbound-request"
     },
@@ -39,15 +43,27 @@ const SECURITY: LibrarySecurity = {
       kind: "outbound-request"
     },
     {
+      api: "default().beta.messages.parse",
+      kind: "outbound-request"
+    },
+    {
       api: "default().beta.messages.stream",
       kind: "outbound-request"
     },
     {
-      api: "default().completions.create",
+      api: "default().beta.messages.countTokens",
+      kind: "outbound-request"
+    },
+    {
+      api: "default().beta.messages.toolRunner",
       kind: "outbound-request"
     },
     {
       api: "Anthropic().messages.create",
+      kind: "outbound-request"
+    },
+    {
+      api: "Anthropic().messages.parse",
       kind: "outbound-request"
     },
     {
@@ -67,17 +83,26 @@ const SECURITY: LibrarySecurity = {
       kind: "outbound-request"
     },
     {
+      api: "Anthropic().beta.messages.parse",
+      kind: "outbound-request"
+    },
+    {
       api: "Anthropic().beta.messages.stream",
       kind: "outbound-request"
     },
     {
-      api: "Anthropic().completions.create",
+      api: "Anthropic().beta.messages.countTokens",
+      kind: "outbound-request"
+    },
+    {
+      api: "Anthropic().beta.messages.toolRunner",
       kind: "outbound-request"
     }
   ],
   inert: [
     "default",
-    "Anthropic"
+    "Anthropic",
+    "toFile"
   ]
 };
 

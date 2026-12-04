@@ -1,6 +1,8 @@
 [
   "src/use.ts:10 Authenticator => inert",
   "src/use.ts:11 Authenticator().authenticate => guard:middleware/authentication",
+  "src/use.ts:12 Authenticator => inert",
+  "src/use.ts:13 Authenticator().authorize => guard:middleware/authentication",
   "src/use.ts:4 authenticate => guard:middleware/authentication",
   "src/use.ts:5 authorize => guard:middleware/authentication",
   "src/use.ts:6 Passport => inert",

@@ -9,6 +9,14 @@ const SECURITY: LibrarySecurity = {
     ],
     modeledFor: "3.x"
   },
+  types: {
+    "S3()": [
+      "S3"
+    ],
+    "S3Client()": [
+      "S3Client"
+    ]
+  },
   actions: [
     {
       api: "PutObjectCommand",
@@ -28,6 +36,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "UploadPartCommand",
+      kind: "fs-write"
+    },
+    {
+      api: "UploadPartCopyCommand",
       kind: "fs-write"
     },
     {
@@ -55,6 +67,10 @@ const SECURITY: LibrarySecurity = {
       kind: "admin"
     },
     {
+      api: "PutBucketOwnershipControlsCommand",
+      kind: "admin"
+    },
+    {
       api: "PutBucketPolicyCommand",
       kind: "admin"
     },
@@ -72,6 +88,50 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "PutBucketCorsCommand",
+      kind: "admin"
+    },
+    {
+      api: "S3().putObject",
+      kind: "fs-write"
+    },
+    {
+      api: "S3().copyObject",
+      kind: "fs-write"
+    },
+    {
+      api: "S3().createBucket",
+      kind: "fs-write"
+    },
+    {
+      api: "S3().deleteObject",
+      kind: "fs-delete"
+    },
+    {
+      api: "S3().deleteObjects",
+      kind: "fs-delete"
+    },
+    {
+      api: "S3().deleteBucket",
+      kind: "fs-delete"
+    },
+    {
+      api: "S3().putObjectAcl",
+      kind: "admin"
+    },
+    {
+      api: "S3().putBucketAcl",
+      kind: "admin"
+    },
+    {
+      api: "S3().putBucketPolicy",
+      kind: "admin"
+    },
+    {
+      api: "S3().putPublicAccessBlock",
+      kind: "admin"
+    },
+    {
+      api: "S3().deletePublicAccessBlock",
       kind: "admin"
     }
   ],

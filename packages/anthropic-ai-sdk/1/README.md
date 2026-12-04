@@ -4,7 +4,8 @@ The Anthropic SDK: calls that send a request to the API on the account's key.
 
 `anthropicAiSdk().security()` returns the library's facts for the security models (`@codemod-models/security-facts-1`):
 
-- **Sensitive actions**: `messages.create`, `messages.stream`, `messages.batches.create`, `messages.countTokens` and the beta equivalents are outbound requests.
+- **Sensitive actions**: `messages.create`, `messages.parse`, `messages.stream`, `messages.batches.create`, `messages.countTokens` and the beta equivalents (with `beta.messages.toolRunner`) are outbound requests. The SDK has no `completions` resource at 1.x.
+- Verified against @anthropic-ai/sdk 1.17.0 (`client.d.ts`, `resources/messages/*.d.ts`, `resources/beta/messages/messages.d.ts`); see `docs/security-models/verification/auth-middleware-actions.json`.
 
 It knows only `@anthropic-ai/sdk`. Where a value comes from, and what runs before a call, is for a workflow to combine.
 The facts follow the library's documented API. The latest release when this was written was 1.17.0; each fact still

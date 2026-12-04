@@ -1,5 +1,5 @@
 import type { SgNode } from "codemod/ast-grep";
-import type { BeforeHit, CredentialRead, EntryPointHit, FrameworkSecurity, Rejection, SinkHit, SourceHit, SourceKind } from "@codemod-models/security-facts-1";
+import type { BeforeHit, CredentialRead, EntryPointHit, FrameworkSecurity, LibrarySecurity, Rejection, SinkHit, SourceHit, SourceKind } from "@codemod-models/security-facts-1";
 import { findRouteHandlers, findServerActions, isServerActionModule, middlewareOf, routeOf, type Route } from "./read.ts";
 import { fileOf, findExports, isFunction, isNextApi, localDeclaration, nextImportOf } from "./syntax.ts";
 
@@ -12,14 +12,32 @@ const REQUEST_MEMBERS: Record<string, SourceKind> = {
   "nextUrl.pathname": "url",
   "nextUrl.search": "search-params",
   "nextUrl.href": "url",
+  "nextUrl.host": "headers",
+  "nextUrl.hostname": "headers",
+  "nextUrl.origin": "headers",
   json: "body",
   text: "body",
   formData: "form",
   arrayBuffer: "body",
   blob: "body",
+  bytes: "body",
   body: "body",
   headers: "headers",
   cookies: "cookies",
+};
+
+/**
+ * What Next.js's own modules do, as a library's facts: `redirect` and `permanentRedirect` take a URL, and `cookies()`
+ * and `headers()` only read. `NextResponse.redirect` is left out: it is nearly always given `new URL(path, request.url)`,
+ * whose origin is the request's own.
+ */
+const OWN: LibrarySecurity = {
+  library: { name: "next", ecosystem: "npm", modules: ["next"], modeledFor: "16.x" },
+  sinks: [
+    { api: "redirect", kind: "redirect", args: [0], note: "next/navigation" },
+    { api: "permanentRedirect", kind: "redirect", args: [0], note: "next/navigation" },
+  ],
+  inert: ["cookies", "headers", "draftMode", "notFound", "unauthorized", "forbidden", "NextResponse", "NextResponse.json", "NextResponse.next", "NextRequest", "useRouter", "usePathname"],
 };
 
 const parametersOf = (fn: SgNode): SgNode[] => {
@@ -209,7 +227,8 @@ function guardShape(fn: SgNode): { reads: CredentialRead[]; rejects: Rejection[]
 /** Next.js as the security models see it: route handlers, server actions and pages, what they receive, and the proxy before them. */
 export function security(): FrameworkSecurity {
   return {
-    framework: { name: "next", ecosystem: "npm", modules: ["next"], modeledFor: "16.x" },
+    framework: OWN.library,
+    library: OWN,
     sources,
     entryPoints,
     sinks,

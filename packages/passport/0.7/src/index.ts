@@ -14,33 +14,47 @@ const SECURITY: LibrarySecurity = {
       "Passport",
       "Authenticator",
       "PassportStatic"
+    ],
+    "Authenticator()": [
+      "Authenticator"
     ]
   },
   guards: [
     {
       api: "authenticate",
       as: "middleware",
-      proves: "authentication"
+      proves: "authentication",
+      note: "answers 401 or redirects to failureRedirect when no strategy succeeds; with a custom callback the callback decides"
     },
     {
       api: "authorize",
       as: "middleware",
-      proves: "authentication"
+      proves: "authentication",
+      note: "answers 401 or redirects to failureRedirect when no strategy succeeds; with a custom callback the callback decides"
     },
     {
       api: "Passport().authenticate",
       as: "middleware",
-      proves: "authentication"
+      proves: "authentication",
+      note: "answers 401 or redirects to failureRedirect when no strategy succeeds; with a custom callback the callback decides"
     },
     {
       api: "Passport().authorize",
       as: "middleware",
-      proves: "authentication"
+      proves: "authentication",
+      note: "answers 401 or redirects to failureRedirect when no strategy succeeds; with a custom callback the callback decides"
     },
     {
       api: "Authenticator().authenticate",
       as: "middleware",
-      proves: "authentication"
+      proves: "authentication",
+      note: "answers 401 or redirects to failureRedirect when no strategy succeeds; with a custom callback the callback decides"
+    },
+    {
+      api: "Authenticator().authorize",
+      as: "middleware",
+      proves: "authentication",
+      note: "answers 401 or redirects to failureRedirect when no strategy succeeds; with a custom callback the callback decides"
     }
   ],
   inert: [
@@ -49,9 +63,13 @@ const SECURITY: LibrarySecurity = {
     "use",
     "serializeUser",
     "deserializeUser",
+    "transformAuthInfo",
+    "framework",
     "unuse",
     "Passport",
-    "Authenticator"
+    "Authenticator",
+    "Strategy",
+    "strategies.SessionStrategy"
   ]
 };
 

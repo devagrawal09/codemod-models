@@ -9,7 +9,6 @@ import { resolveValue, stringOf } from "./values.ts";
 const REQUEST_MEMBERS: Record<string, SourceKind> = {
   query: "query",
   params: "params",
-  param: "params",
   body: "body",
   headers: "headers",
   rawHeaders: "headers",
@@ -35,12 +34,13 @@ const REQUEST_MEMBERS: Record<string, SourceKind> = {
 const OWN: LibrarySecurity = {
   library: { name: "express", ecosystem: "npm", modules: ["express"], modeledFor: "5.x" },
   sinks: [{ api: "static", kind: "path", args: [0], note: "the root directory decides what is served" }],
-  inert: ["default", "Router", "json", "urlencoded", "raw", "text", "static", "application", "request", "response"],
+  inert: ["default", "Router", "Route", "json", "urlencoded", "raw", "text", "static", "application", "request", "response"],
 };
 
 /** Properties other middleware conventionally puts on `req` to say who is calling. Express defines none of them. */
 const IDENTITY_PROPERTIES: Record<string, CredentialRead["what"]> = {
   session: "session",
+  sessionID: "session",
   user: "user",
   auth: "user",
   userId: "user",

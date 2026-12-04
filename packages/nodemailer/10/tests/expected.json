@@ -1,7 +1,5 @@
 [
-  "src/use.ts:5 createTransport => inert switch:tls-verify",
-  "src/use.ts:6 createTransport().sendMail => action:email",
-  "src/use.ts:7 createTransport => inert switch:tls-verify",
-  "src/use.ts:8 createTransport().sendMail => action:email",
-  "src/use.ts:9 createTransport => inert switch:tls-verify"
+  "src/use.ts:4 createTransport => inert switch:tls-verify",
+  "src/use.ts:5 createTransport().sendMail => action:email",
+  "src/use.ts:6 createTransport => inert switch:tls-verify"
 ]
