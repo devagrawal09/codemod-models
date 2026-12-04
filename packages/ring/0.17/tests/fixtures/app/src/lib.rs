@@ -19,3 +19,7 @@ pub fn hash(data: &[u8]) -> Vec<u8> {
     let _rng = rand::SystemRandom::new();
     digest::digest(&digest::SHA256, data).as_ref().to_vec()
 }
+
+pub fn same(a: &[u8], b: &[u8]) -> bool {
+    ring::deprecated_constant_time::verify_slices_are_equal(a, b).is_ok()
+}

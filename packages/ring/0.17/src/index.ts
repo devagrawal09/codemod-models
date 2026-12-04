@@ -5,7 +5,7 @@ const RUST: RustCrate = {
   "crate": "ring",
   "kind": "multi",
   "note": "ring: the algorithm constant passed to the call decides",
-  "notPublicKey": "(^|::)(digest|hmac|aead|rand|pbkdf2|hkdf|constant_time|error|test|io)(::|$)",
+  "notPublicKey": "(^|::)(digest|hmac|aead|rand|pbkdf2|hkdf|constant_time|deprecated_constant_time|error|test|deprecated_test|io)(::|$)",
   "constants": [
     {
       "pattern": "ED25519|Ed25519",

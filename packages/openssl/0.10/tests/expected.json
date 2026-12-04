@@ -1,0 +1,22 @@
+[
+  "src/lib.rs:1 import openssl",
+  "src/lib.rs:10 openssl::rsa::Rsa::generate keygen confirmable RSA/RSA/2048",
+  "src/lib.rs:11 openssl::pkey::PKey::from_rsa key-import needs_validation RSA/RSA/null",
+  "src/lib.rs:15 openssl::ec::EcGroup::from_curve_name key-import confirmable EC/EC P-256/256",
+  "src/lib.rs:16 openssl::ec::EcKey::generate keygen needs_validation unknown/null/null",
+  "src/lib.rs:2 import openssl",
+  "src/lib.rs:20 openssl::pkey::PKey::generate_ed25519 keygen confirmable EdDSA/Ed25519/256",
+  "src/lib.rs:24 openssl::sign::Signer::new other needs_validation unknown/null/null",
+  "src/lib.rs:25 openssl::sign::Signer::sign_oneshot_to_vec sign needs_validation unknown/null/null",
+  "src/lib.rs:29 openssl::sign::Verifier::new other needs_validation unknown/null/null",
+  "src/lib.rs:3 import openssl",
+  "src/lib.rs:30 openssl::sign::Verifier::verify_oneshot verify needs_validation unknown/null/null",
+  "src/lib.rs:34 openssl::ssl::SslConnector::builder tls-config needs_validation unknown/null/null",
+  "src/lib.rs:35 openssl::<builder>::set_verify tls-config needs_validation unknown/null/null",
+  "src/lib.rs:36 openssl::<builder>::set_min_proto_version tls-config needs_validation unknown/null/null",
+  "src/lib.rs:37 openssl::<builder>::set_groups_list tls-config needs_validation unknown/null/null",
+  "src/lib.rs:4 import openssl",
+  "src/lib.rs:5 import openssl",
+  "src/lib.rs:6 import openssl",
+  "src/lib.rs:7 import openssl"
+]

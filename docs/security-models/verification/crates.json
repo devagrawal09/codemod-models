@@ -1,0 +1,393 @@
+{
+  "group": "crates",
+  "verified": "2026-12-04",
+  "by": "goblin (M) for T-188, against the published crate sources unpacked at E/vendor/crates/<name>-<version> (src/**, Cargo.toml features, README, CHANGELOG); nothing compiled",
+  "countsNote": "One fact is: the crate's kind with its asset and note (1), its notPublicKey (1), each constants entry, each tlsMethods entry, each trait; and for the new models each crypto, switches entry and `none`. A fact whose only change is its note counts as verified. The AssetTables of the new models are not counted separately (each constant that uses them is). For a new model, `added` excludes the facts counted as `unverifiable` (older-major names taken from a changelog or migration guide).",
+  "models": [
+    {
+      "package": "@codemod-models/rustls-0.23",
+      "library": "rustls",
+      "pinned": "0.23.48",
+      "sources": [
+        "vendor/crates/rustls-0.23.48/Cargo.toml [features] (default = aws_lc_rs, logging, prefer-post-quantum, std, tls12)",
+        "vendor/crates/rustls-0.23.48/src/lib.rs:280-310 (feature docs; prefer-post-quantum obsolete), 543-690 (re-exports)",
+        "vendor/crates/rustls-0.23.48/src/builder.rs:198-210",
+        "vendor/crates/rustls-0.23.48/src/client/builder.rs:27-165",
+        "vendor/crates/rustls-0.23.48/src/server/builder.rs:16-102",
+        "vendor/crates/rustls-0.23.48/src/client/client_conn.rs:315-418,586",
+        "vendor/crates/rustls-0.23.48/src/webpki/anchors.rs:32",
+        "vendor/crates/rustls-0.23.48/src/webpki/server_verifier.rs:52-95",
+        "vendor/crates/rustls-0.23.48/src/webpki/client_verifier.rs:99-151",
+        "vendor/crates/rustls-0.23.48/src/crypto/mod.rs:245-289 (provider from crate features)",
+        "vendor/crates/rustls-0.23.48/src/crypto/aws_lc_rs/mod.rs:43-66,243-272 (DEFAULT_KX_GROUPS)",
+        "vendor/crates/rustls-0.23.48/src/crypto/ring/mod.rs:29-37,171-182 (deprecated default_provider, no PQ group)",
+        "vendor/crates/rustls-0.23.48/src/manual/defaults.rs:24-51"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 15,
+        "corrected": 0,
+        "added": 13,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "rust.note",
+          "was": "negotiated with the peer",
+          "now": "adds the default-provider story: aws-lc-rs by default, groups X25519MLKEM768, SECP384R1, X25519, SECP256R1; ring-only has no PQ group and ring::default_provider is deprecated since 0.23.48",
+          "source": "vendor/crates/rustls-0.23.48/src/crypto/aws_lc_rs/mod.rs:254-259; src/crypto/ring/mod.rs:29,178-182"
+        },
+        {
+          "fact": "rust.tlsMethods (added)",
+          "was": "absent",
+          "now": "dangerous, with_ech, allow_unauthenticated, allow_unknown_revocation_status, with_crls, install_default",
+          "source": "vendor/crates/rustls-0.23.48/src/client/builder.rs:27,85; src/client/client_conn.rs:418; src/webpki/client_verifier.rs:99,125,138; src/webpki/server_verifier.rs:52,82; src/crypto/mod.rs (install_default)"
+        },
+        {
+          "fact": "rust.constants (added)",
+          "was": "absent",
+          "now": "kx groups X25519MLKEM768, SECP256R1MLKEM768, MLKEM1024, MLKEM768, SECP384R1, SECP256R1, X25519 (a kind-tls crate's constants are matched before the negotiated fallback)",
+          "source": "vendor/crates/rustls-0.23.48/src/crypto/aws_lc_rs/mod.rs:246-248; src/crypto/ring/mod.rs:174-176"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "All 14 existing tlsMethods exist at 0.23.48 (with_protocol_versions / with_safe_default_protocol_versions on ConfigBuilder<_, WantsVersions>, reached after builder_with_provider). The audit's TLS statements should say: default features give aws-lc-rs with X25519MLKEM768 offered first; a ring-only build offers only classical groups; with both features or custom-provider the code must install a provider."
+    },
+    {
+      "package": "@codemod-models/tokio-rustls-0.26",
+      "library": "tokio-rustls",
+      "pinned": "0.26.6",
+      "sources": [
+        "vendor/crates/tokio-rustls-0.26.6/src/lib.rs:49 (pub use rustls), 62-66",
+        "vendor/crates/tokio-rustls-0.26.6/src/client.rs:131 (From<Arc<ClientConfig>>)",
+        "vendor/crates/tokio-rustls-0.26.6/src/server.rs:23",
+        "vendor/crates/tokio-rustls-0.26.6/Cargo.toml [features] (default = logging, tls12, aws_lc_rs)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 1,
+        "corrected": 0,
+        "added": 27,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "rust.tlsMethods (added)",
+          "was": "absent",
+          "now": "rustls 0.23's 20 builder methods",
+          "source": "vendor/crates/tokio-rustls-0.26.6/src/lib.rs:49"
+        },
+        {
+          "fact": "rust.constants (added)",
+          "was": "absent",
+          "now": "rustls' 7 kx-group constants",
+          "source": "vendor/crates/tokio-rustls-0.26.6/src/lib.rs:49"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "The crate re-exports rustls, so `tokio_rustls::rustls::ClientConfig::builder().with_root_certificates(..)` in a file that never imports `rustls` reached the builder path call but not its method calls; the rustls methods and constants are now on this model too (fixture line 9)."
+    },
+    {
+      "package": "@codemod-models/hyper-rustls-0.27",
+      "library": "hyper-rustls",
+      "pinned": "0.27.10",
+      "sources": [
+        "vendor/crates/hyper-rustls-0.27.10/src/lib.rs:62-75",
+        "vendor/crates/hyper-rustls-0.27.10/src/connector/builder.rs:48-210",
+        "vendor/crates/hyper-rustls-0.27.10/src/config.rs:1-120 (ConfigBuilderExt, feature gates)",
+        "vendor/crates/hyper-rustls-0.27.10/Cargo.toml [features] (default = native-tokio, http1, tls12, logging, aws-lc-rs)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 8,
+        "corrected": 0,
+        "added": 2,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "rust.tlsMethods (added)",
+          "was": "absent",
+          "now": "try_with_platform_verifier, https_or_http (allows plain http as well as https)",
+          "source": "vendor/crates/hyper-rustls-0.27.10/src/connector/builder.rs:86-95,208"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "The 7 existing methods exist; with_native_roots needs rustls-native-certs (default), with_webpki_roots needs webpki-roots, the platform-verifier ones need rustls-platform-verifier. hyper-rustls does not re-export rustls."
+    },
+    {
+      "package": "@codemod-models/ring-0.17",
+      "library": "ring",
+      "pinned": "0.17.14",
+      "sources": [
+        "vendor/crates/ring-0.17.14/src/lib.rs:113-177 (modules and deprecated aliases)",
+        "vendor/crates/ring-0.17.14/src/signature.rs (pub use of ED25519, ECDSA_*, RSA_*)",
+        "vendor/crates/ring-0.17.14/src/agreement.rs:65-68 (X25519, ECDH_P256, ECDH_P384)",
+        "vendor/crates/ring-0.17.14/src/rsa.rs:73-75",
+        "vendor/crates/ring-0.17.14/src/deprecated_constant_time.rs:20"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 26,
+        "corrected": 1,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "rust.notPublicKey",
+          "was": "(digest|hmac|aead|rand|pbkdf2|hkdf|constant_time|error|test|io)",
+          "now": "adds deprecated_constant_time and deprecated_test: the real module names (constant_time and test are `pub use` aliases), so `ring::deprecated_constant_time::verify_slices_are_equal` was read as a signature verify",
+          "source": "vendor/crates/ring-0.17.14/src/lib.rs:126-133,173-177"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "All 25 constant patterns match a public constant (the RSA_PKCS1_1024_8192_* and RSA_PKCS1_2048_8192_SHA1 names carry a _FOR_LEGACY_USE_ONLY suffix; the patterns match by substring). The RSA_PKCS1_SHA* / RSA_PSS_SHA* patterns are the signing paddings (RsaEncoding)."
+    },
+    {
+      "package": "@codemod-models/ed25519-dalek-3",
+      "library": "ed25519-dalek",
+      "pinned": "3.0.0",
+      "sources": [
+        "vendor/crates/ed25519-dalek-3.0.0/src/lib.rs:256-297 (re-exports: Signer, Verifier, DigestSigner, DigestVerifier, Sha512, Digest, rand_core, pkcs8)",
+        "vendor/crates/ed25519-dalek-3.0.0/src/signing.rs:115-213,321-337,598-791",
+        "vendor/crates/ed25519-dalek-3.0.0/src/verifying.rs:175,292,367,432,567-691",
+        "vendor/crates/ed25519-dalek-3.0.0/src/batch.rs:146",
+        "vendor/crates/ed25519-dalek-3.0.0/Cargo.toml [features]",
+        "vendor/crates/ed25519-dalek-3.0.0/CHANGELOG.md:9-65"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 22,
+        "removed": 0,
+        "unverifiable": 7
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "rust kind fixed (Ed25519), traits Signer/Verifier/Digest*/Multipart*, notPublicKey Sha512|Digest|rand_core|SignatureError; crypto: SigningKey::generate/from_bytes/from_keypair_bytes/from_pkcs8_*, sign, sign_prehashed, verifying_key, VerifyingKey::from_bytes/from_public_key_der, verify, verify_strict, verify_prehashed, verify_batch; plus 1.x names",
+          "source": "vendor/crates/ed25519-dalek-3.0.0/src/lib.rs:256-297"
+        }
+      ],
+      "unverifiable": [
+        {
+          "fact": "crypto: Keypair::generate, Keypair::from_bytes, Keypair().sign, PublicKey::from_bytes, PublicKey().verify, PublicKey().verify_strict, ExpandedSecretKey().sign",
+          "why": "1.x names: CHANGELOG.md 2.0.0 says `Keypair` → `SigningKey`, `PublicKey` → `VerifyingKey` and ExpandedSecretKey moved behind `hazmat`; 1.x source is not vendored"
+        }
+      ],
+      "probes": [],
+      "notes": "SigningKey::generate needs the rand_core feature (not default). The `fixed` kind makes every path of the crate Ed25519, so 1.x calls are reached too (fixture legacy.rs)."
+    },
+    {
+      "package": "@codemod-models/p256-0.14",
+      "library": "p256",
+      "pinned": "0.14.0",
+      "sources": [
+        "vendor/crates/p256-0.14.0/src/lib.rs:21-143",
+        "vendor/crates/p256-0.14.0/src/ecdsa.rs:1-75 (module docs: SigningKey::generate, verifying_key, sign, VerifyingKey::from_sec1_bytes, verify)",
+        "vendor/crates/p256-0.14.0/src/ecdh.rs:1-54 (EphemeralSecret::generate, diffie_hellman, PublicKey::from_sec1_bytes)",
+        "vendor/crates/p256-0.14.0/Cargo.toml [features] (default = arithmetic, ecdsa, pem, precomputed-tables, std; ecdh off)",
+        "vendor/crates/p256-0.14.0/CHANGELOG.md:7-30"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 19,
+        "removed": 0,
+        "unverifiable": 5
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "rust kind curve (P-256; ecdsa::* ECDSA, ecdh::* ECDH), signature traits, notPublicKey for arithmetic types; crypto: ecdsa SigningKey::generate/from_bytes/sign/verifying_key, VerifyingKey::from_sec1_bytes/verify, ecdh EphemeralSecret::generate/diffie_hellman, ecdh::diffie_hellman, PublicKey::from_sec1_bytes",
+          "source": "vendor/crates/p256-0.14.0/src/ecdsa.rs:17-69; src/ecdh.rs:10-54"
+        }
+      ],
+      "unverifiable": [
+        {
+          "fact": "crypto: ecdsa::SigningKey::from_pkcs8_der, SecretKey::generate",
+          "why": "methods of the generic ecdsa / elliptic-curve types the p256 aliases point to; those crates are not vendored (p256 only shows the pkcs8 feature and the Generate trait)"
+        },
+        {
+          "fact": "crypto: ecdsa::SigningKey::random, ecdh::EphemeralSecret::random, SecretKey::random (0.13)",
+          "why": "0.13 names; the 0.14 CHANGELOG lists the Generate trait but not the removal of random, and 0.13 source is not vendored"
+        }
+      ],
+      "probes": [],
+      "notes": "ECDSA signs with SHA-256 (DigestAlgorithm for NistP256). PublicKey / SecretKey are either ECDSA or ECDH, so the Rust pass leaves them needs_validation (fixture line 17)."
+    },
+    {
+      "package": "@codemod-models/rcgen-0.14",
+      "library": "rcgen",
+      "pinned": "0.14.11",
+      "sources": [
+        "vendor/crates/rcgen-0.14.11/src/lib.rs:40-134 (re-exports, generate_simple_self_signed)",
+        "vendor/crates/rcgen-0.14.11/src/key_pair.rs:83-183 (generate = PKCS_ECDSA_P384_SHA384, generate_for, generate_rsa_for), 195-336, 496-527",
+        "vendor/crates/rcgen-0.14.11/src/sign_algo.rs:125-260 (PKCS_* constants, aws_lc_rs gates)",
+        "vendor/crates/rcgen-0.14.11/src/certificate.rs:111,135-160,330-340",
+        "vendor/crates/rcgen-0.14.11/src/csr.rs:206",
+        "vendor/crates/rcgen-0.14.11/src/crl.rs:187",
+        "vendor/crates/rcgen-0.14.11/Cargo.toml [features] (default = crypto, pem, ring)",
+        "vendor/crates/rcgen-0.14.11/docs/0.12-to-0.13.md",
+        "vendor/crates/rcgen-0.14.11/CHANGELOG.md"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 33,
+        "removed": 0,
+        "unverifiable": 7
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "rust kind multi with 16 constants (PKCS_ED25519, PKCS_ECDSA_P256/P384/P521_*, PKCS_RSA_SHA*, PKCS_ML_DSA_*, RsaKeySize::_*, and the default KeyPair::generate() / generate_simple_self_signed = ECDSA P-384); crypto: KeyPair::generate/generate_for/generate_rsa_for, key imports, generate_simple_self_signed, CertificateParams().self_signed/signed_by/serialize_request, CSR and CRL signed_by",
+          "source": "vendor/crates/rcgen-0.14.11/src/key_pair.rs:83-87"
+        }
+      ],
+      "unverifiable": [
+        {
+          "fact": "crypto: Certificate::from_params, Certificate().serialize_der/serialize_pem/serialize_der_with_signer/serialize_pem_with_signer/serialize_private_key_pem/serialize_request_pem (0.12 and older)",
+          "why": "taken from docs/0.12-to-0.13.md; 0.12 source is not vendored, and neither is the 0.12 default algorithm (CertificateParams.alg)"
+        }
+      ],
+      "probes": [],
+      "notes": "The default when no algorithm is given is ECDSA P-384 with SHA-384 (key_pair.rs:83-87). P-521, ML-DSA and RSA key generation need the aws_lc_rs feature; with the default ring backend an RSA generate_for returns KeyGenerationUnavailable. KeyPair has no from_der (it is TryFrom<&[u8]>), written as KeyPair::try_from."
+    },
+    {
+      "package": "@codemod-models/jsonwebtoken-crate-12",
+      "library": "jsonwebtoken",
+      "pinned": "12.0.0",
+      "sources": [
+        "vendor/crates/jsonwebtoken-12.0.0/src/lib.rs:8-30",
+        "vendor/crates/jsonwebtoken-12.0.0/src/algorithms.rs:9-73 (Algorithm, #[default] HS256)",
+        "vendor/crates/jsonwebtoken-12.0.0/src/encoding.rs:29-160",
+        "vendor/crates/jsonwebtoken-12.0.0/src/decoding.rs:85-343 (decode checks validation.algorithms; insecure_decode)",
+        "vendor/crates/jsonwebtoken-12.0.0/src/validation.rs:105-165",
+        "vendor/crates/jsonwebtoken-12.0.0/src/header.rs:151-240",
+        "vendor/crates/jsonwebtoken-12.0.0/src/crypto/mod.rs:30-160 (sign, verify, CryptoProvider)",
+        "vendor/crates/jsonwebtoken-12.0.0/src/crypto/aws_lc/eddsa.rs, ecdsa.rs (EdDSA = Ed25519; ES256/ES384)",
+        "vendor/crates/jsonwebtoken-12.0.0/Cargo.toml [features] (default = use_pem; aws_lc_rs or rust_crypto)",
+        "vendor/crates/jsonwebtoken-12.0.0/CHANGELOG.md:3-133"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 52,
+        "removed": 0,
+        "unverifiable": 3
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "packages/jsonwebtoken-crate/12; rust kind jwt with Algorithm::* constants (HS* as HMAC), key-constructor constants and the HS256 default; ALGORITHM table (HS* symmetric); crypto: encode, decode, Header::new, Validation::new/new_for_family, crypto::sign/verify, EncodingKey/DecodingKey constructors, from_jwk, dangerous::insecure_decode(_claims), decode_header; switches for the decode-without-verification calls",
+          "source": "vendor/crates/jsonwebtoken-12.0.0/src/lib.rs:8-30"
+        }
+      ],
+      "unverifiable": [
+        {
+          "fact": "switches: Validation().insecure_disable_signature_validation (8.x-10.x), dangerous_insecure_decode and dangerous_insecure_decode_with_validation (7.x)",
+          "why": "taken from CHANGELOG.md (removed in 11.0.0 and 8.0.0); those versions' source is not vendored"
+        }
+      ],
+      "probes": [],
+      "notes": "Since 10.0.0 a backend feature (aws_lc_rs or rust_crypto) or CryptoProvider::install_default is required. The 9.x encode/decode/Header/Validation/key-constructor names are the same per the changelog."
+    },
+    {
+      "package": "@codemod-models/openssl-0.10",
+      "library": "openssl",
+      "pinned": "0.10.82",
+      "sources": [
+        "vendor/crates/openssl-0.10.82/src/lib.rs:135-200",
+        "vendor/crates/openssl-0.10.82/src/rsa.rs:126-560",
+        "vendor/crates/openssl-0.10.82/src/ec.rs:141,967,1060-1174",
+        "vendor/crates/openssl-0.10.82/src/ecdsa.rs:30,84",
+        "vendor/crates/openssl-0.10.82/src/dsa.rs:250-339",
+        "vendor/crates/openssl-0.10.82/src/dh.rs:113-246",
+        "vendor/crates/openssl-0.10.82/src/pkey.rs:82-149 (Id, KeyType incl. ML_DSA_*, ML_KEM_*), 515-998",
+        "vendor/crates/openssl-0.10.82/src/sign.rs:140-530",
+        "vendor/crates/openssl-0.10.82/src/derive.rs:71-171",
+        "vendor/crates/openssl-0.10.82/src/encrypt.rs:72-398",
+        "vendor/crates/openssl-0.10.82/src/x509/mod.rs:374,729,860,1532,1652",
+        "vendor/crates/openssl-0.10.82/src/ssl/mod.rs:402-414 (SslVerifyMode), 741-766 (SslVersion), 845-1883, 2472-3445",
+        "vendor/crates/openssl-0.10.82/src/ssl/connector.rs:71-303",
+        "vendor/crates/openssl-0.10.82/src/nid.rs:172-198"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 137,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "rust kind multi: 36 constants naming a key where it is made (Rsa::generate(bits), Nid curves, ec_gen strings, PKey::generate_*, KeyType::ML_*, Dsa/Dh sizes), notPublicKey for symmetric/hash/utility modules, 12 TLS tlsMethods; crypto: 73 calls of rsa, ec, ecdsa, dsa, dh, pkey, sign, derive, encrypt, x509, ssl (fromKey where the key decides) plus 2 symmetric; switches: set_verify / set_verify_callback(SslVerifyMode::NONE) on 4 receivers, verify_hostname(false), set_verify_hostname(false), set_min_proto_version(None | SSL3 | TLS1 | TLS1_1) on 4 receivers",
+          "source": "vendor/crates/openssl-0.10.82/src/ssl/mod.rs:409,845,1234"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "The key decides for sign::Signer/Verifier, derive::Deriver, encrypt::Encrypter/Decrypter, ecdsa::EcdsaSig and x509 signing; the algorithm is named where the key is made. KeyType::ML_* and private_key_from_seed need OpenSSL 3.5 at run time; set_groups_list needs 1.1.1+."
+    },
+    {
+      "package": "@codemod-models/rustls-pemfile-2",
+      "library": "rustls-pemfile",
+      "pinned": "2.2.0",
+      "sources": [
+        "vendor/crates/rustls-pemfile-2.2.0/src/lib.rs:55-215",
+        "vendor/crates/rustls-pemfile-2.2.0/src/pemfile.rs:17-189",
+        "vendor/crates/rustls-pemfile-2.2.0/README.md"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 3,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "rust kind pki with notPublicKey \".\" (no call is a public-key operation) and `none`",
+          "source": "vendor/crates/rustls-pemfile-2.2.0/README.md:1-20"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "A PEM-to-DER parser over rustls-pki-types; no cryptographic operation. The crate is known (its import is not listed as unmodeled) and contributes no use."
+    }
+  ],
+  "gaps": [
+    "Workflows: pqc-audit/workflow.ts imports only rustls, tokio-rustls, ring and hyper-rustls; the six new crate models (ed25519-dalek-3, openssl-0.10, rcgen-0.14, jsonwebtoken-crate-12, p256-0.14, rustls-pemfile-2) are not imported by any workflow yet (not edited: workflow.ts is off limits).",
+    "The Rust pass reads only `rust` (RustCrate). The new models' `crypto`, `switches` and `none` document the API but are not read for crates: SslVerifyMode::NONE, verify_hostname(false), set_min_proto_version(None) and the jsonwebtoken insecure-decode calls are only reached as tls-config uses (openssl) or not at all.",
+    "RustCrate constants cannot say `symmetric`: jsonwebtoken HS* and from_secret are written as an HMAC asset with a note, so they appear as needs_validation records.",
+    "ConfigSwitch has no form for 'the call itself is the unsafe choice' (jsonwebtoken dangerous::insecure_decode, 8.x-10.x insecure_disable_signature_validation()); written as arg 0 with unsafe \"absent\" plus a note. Assignments to Validation fields (validate_exp = false, algorithms = ...) are not calls and cannot be named.",
+    "scanRust reaches only scoped path calls and the METHOD_OP / tlsMethods method names: a bare imported function (`encode(..)`, `decode::<T>(..)`, `generate_simple_self_signed(..)` after `use`) is not reached; methods such as `self_signed`, `signed_by`, `sign_to_vec`, `derive_to_vec`, `public_encrypt`, `compute_key`, `encrypt`, `decrypt` are not in METHOD_OP.",
+    "RustCrate has no keySize argument: openssl Rsa::generate / Dsa::generate / Dh::generate_params sizes and rcgen RsaKeySize are constant patterns for the common sizes (1024, 2048, 3072, 4096).",
+    "openssl set_groups_list takes one colon-separated string; the TLS_GROUPS table names its entries, but the vocabulary does not split a string into a list.",
+    "A kind-multi crate gets the multi fallback blocker for its TLS paths too (openssl ssl::SslConnector::builder reads 'no algorithm constant', not 'negotiated')."
+  ]
+}

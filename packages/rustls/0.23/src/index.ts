@@ -1,10 +1,86 @@
 import type { LibrarySecurity, RustCrate } from "@codemod-models/security-facts-1";
 
-/** The crate's crypto facts: what a call into it fixes, as written in its documentation. */
+/** The crate's crypto facts: the builder methods that set what a connection accepts, and the key-exchange group constants a provider is built from. */
 const RUST: RustCrate = {
   "crate": "rustls",
   "kind": "tls",
-  "note": "rustls TLS: the key exchange and certificate signature algorithms are negotiated with the peer",
+  "note": "rustls TLS: the key exchange and certificate signature algorithms are negotiated with the peer. Default provider (default features) is aws-lc-rs: groups X25519MLKEM768, SECP384R1, X25519, SECP256R1 in that order; with only the `ring` feature the provider offers SECP384R1, X25519, SECP256R1 (no post-quantum group; ring::default_provider is deprecated since 0.23.48)",
+  "constants": [
+    {
+      "pattern": "X25519MLKEM768",
+      "asset": {
+        "family": "ML-KEM",
+        "algorithm": "X25519MLKEM768",
+        "parameters": "X25519+ML-KEM-768",
+        "key_bits": null,
+        "function": "key_exchange"
+      },
+      "note": "hybrid post-quantum group; first in the aws-lc-rs provider's DEFAULT_KX_GROUPS (crypto/aws_lc_rs/mod.rs:254-259); not offered by the ring provider"
+    },
+    {
+      "pattern": "SECP256R1MLKEM768",
+      "asset": {
+        "family": "ML-KEM",
+        "algorithm": "SecP256r1MLKEM768",
+        "parameters": "P-256+ML-KEM-768",
+        "key_bits": null,
+        "function": "key_exchange"
+      },
+      "note": "aws-lc-rs provider; in ALL_KX_GROUPS, not in the defaults"
+    },
+    {
+      "pattern": "\\bMLKEM1024\\b",
+      "asset": {
+        "family": "ML-KEM",
+        "algorithm": "ML-KEM-1024",
+        "parameters": "ML-KEM-1024",
+        "key_bits": null,
+        "function": "key_exchange"
+      },
+      "note": "aws-lc-rs provider; not in the defaults"
+    },
+    {
+      "pattern": "\\bMLKEM768\\b",
+      "asset": {
+        "family": "ML-KEM",
+        "algorithm": "ML-KEM-768",
+        "parameters": "ML-KEM-768",
+        "key_bits": null,
+        "function": "key_exchange"
+      },
+      "note": "aws-lc-rs provider; not in the defaults (only offered in hybrid with X25519)"
+    },
+    {
+      "pattern": "\\bSECP384R1\\b",
+      "asset": {
+        "family": "ECDH",
+        "algorithm": "ECDH P-384",
+        "parameters": "P-384",
+        "key_bits": 384,
+        "function": "key_exchange"
+      }
+    },
+    {
+      "pattern": "\\bSECP256R1\\b",
+      "asset": {
+        "family": "ECDH",
+        "algorithm": "ECDH P-256",
+        "parameters": "P-256",
+        "key_bits": 256,
+        "function": "key_exchange"
+      }
+    },
+    {
+      "pattern": "\\bX25519\\b",
+      "asset": {
+        "family": "X25519",
+        "algorithm": "X25519",
+        "parameters": "X25519",
+        "key_bits": 256,
+        "function": "key_exchange"
+      }
+    }
+  ],
   "tlsMethods": [
     "with_root_certificates",
     "with_webpki_verifier",
@@ -19,7 +95,13 @@ const RUST: RustCrate = {
     "with_protocol_versions",
     "with_safe_default_protocol_versions",
     "set_certificate_verifier",
-    "add_parsable_certificates"
+    "add_parsable_certificates",
+    "dangerous",
+    "with_ech",
+    "allow_unauthenticated",
+    "allow_unknown_revocation_status",
+    "with_crls",
+    "install_default"
   ]
 };
 

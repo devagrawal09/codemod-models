@@ -1,5 +1,8 @@
 [
   "src/lib.rs:1 import hyper_rustls",
+  "src/lib.rs:13 hyper_rustls::<builder>::https_or_http tls-config needs_validation unknown/null/null",
+  "src/lib.rs:13 hyper_rustls::<builder>::with_webpki_roots tls-config needs_validation unknown/null/null",
+  "src/lib.rs:13 hyper_rustls::HttpsConnectorBuilder::new tls-config needs_validation unknown/null/null",
   "src/lib.rs:4 hyper_rustls::<builder>::with_native_roots tls-config needs_validation unknown/null/null",
   "src/lib.rs:4 hyper_rustls::HttpsConnectorBuilder::new tls-config needs_validation unknown/null/null"
 ]

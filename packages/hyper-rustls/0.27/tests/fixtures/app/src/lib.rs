@@ -8,3 +8,11 @@ pub fn connector() {
         .enable_http1()
         .build();
 }
+
+pub fn mixed() {
+    let _c = HttpsConnectorBuilder::new()
+        .with_webpki_roots()
+        .https_or_http()
+        .enable_http1()
+        .build();
+}

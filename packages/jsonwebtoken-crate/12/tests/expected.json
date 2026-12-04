@@ -1,0 +1,11 @@
+[
+  "src/lib.rs:1 import jsonwebtoken",
+  "src/lib.rs:10 jsonwebtoken::EncodingKey::from_rsa_pem key-import needs_validation RSA/RSA/null",
+  "src/lib.rs:11 jsonwebtoken::Header::new other needs_validation RSA/RSASSA-PKCS1-v1_5 with SHA-256/null",
+  "src/lib.rs:15 jsonwebtoken::DecodingKey::from_ec_pem key-import needs_validation ECDSA/ECDSA/null",
+  "src/lib.rs:16 jsonwebtoken::Validation::new other confirmable ECDSA/ECDSA P-256 with SHA-256/256",
+  "src/lib.rs:21 jsonwebtoken::EncodingKey::from_secret key-import needs_validation HMAC/HMAC with SHA-256/null",
+  "src/lib.rs:21 jsonwebtoken::Header::default other needs_validation HMAC/HMAC with SHA-256/null",
+  "src/lib.rs:21 jsonwebtoken::encode other needs_validation HMAC/HMAC with SHA-256/null",
+  "src/lib.rs:25 jsonwebtoken::EncodingKey::from_ed_pem key-import confirmable EdDSA/Ed25519/256"
+]
