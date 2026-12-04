@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/knex-3",
+  "version": "0.1.0",
+  "description": "Knex 3: builder calls bind their values; `raw` and the `*Raw` builders take SQL text, with bindings as the safe form.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "knex"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

@@ -5,11 +5,13 @@
   "src/use.ts:18 escapeIdentifier => sanitizer:sql",
   "src/use.ts:20 Pool().connect().release => inert",
   "src/use.ts:25 Pool().connect().query => action:db-raw sink:sql[1]",
-  "src/use.ts:29 Client => inert",
-  "src/use.ts:30 Client().connect => inert",
-  "src/use.ts:31 Client().query => action:db-raw sink:sql[1]",
-  "src/use.ts:35 Client => inert",
-  "src/use.ts:36 Client().query => action:db-raw sink:sql[1]",
+  "src/use.ts:25 Query => sink:sql[1]",
+  "src/use.ts:29 Pool().connect().query => action:db-raw sink:sql[1]",
+  "src/use.ts:33 Client => inert",
+  "src/use.ts:34 Client().connect => inert",
+  "src/use.ts:35 Client().query => action:db-raw sink:sql[1]",
+  "src/use.ts:39 Client => inert",
+  "src/use.ts:40 Client().query => action:db-raw sink:sql[1]",
   "src/use.ts:5 Pool => inert",
   "src/use.ts:8 Pool().query => action:db-raw sink:sql[1]"
 ]

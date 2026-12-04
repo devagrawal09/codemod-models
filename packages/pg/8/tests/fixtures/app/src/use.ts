@@ -1,4 +1,4 @@
-import pg, { Client, Pool, escapeIdentifier } from "pg";
+import pg, { Client, Pool, Query, escapeIdentifier } from "pg";
 import type { PoolClient } from "pg";
 import { query } from "./local.ts";
 
@@ -19,6 +19,10 @@ export async function checkedOut(table: string) {
   } finally {
     client.release();
   }
+}
+
+export function submitted(client: PoolClient, text: string) {
+  return client.query(new Query(text));
 }
 
 export async function typed(client: PoolClient, id: string) {

@@ -44,6 +44,14 @@ const SECURITY: LibrarySecurity = {
         0
       ],
       variant: "raw"
+    },
+    {
+      api: "PrismaClient().$runCommandRaw",
+      kind: "nosql",
+      args: [
+        0
+      ],
+      note: "MongoDB only: the command object runs as it is"
     }
   ],
   sanitizers: [
@@ -148,6 +156,18 @@ const SECURITY: LibrarySecurity = {
       api: "PrismaClient().$queryRaw",
       kind: "db-raw",
       statement: 0
+    },
+    {
+      api: "PrismaClient().$runCommandRaw",
+      kind: "db-raw"
+    },
+    {
+      api: "PrismaClient().*.findRaw",
+      kind: "db-read"
+    },
+    {
+      api: "PrismaClient().*.aggregateRaw",
+      kind: "db-read"
     }
   ],
   inert: [

@@ -4,8 +4,10 @@ firebase-admin: `verifyIdToken` and `verifySessionCookie` reject an invalid call
 
 `firebaseAdmin().security()` returns the library's facts for the security models (`@codemod-models/security-facts-1`):
 
-- **Guards**: `verifyIdToken`, `verifySessionCookie` (they throw on an invalid token).
-- **Sensitive actions**: Firestore `add`, `set`, `update`, `create` write and `delete` deletes; `createUser`, `updateUser`, `deleteUser`, `setCustomUserClaims` are admin actions.
+- **Guards**: `getAuth().verifyIdToken`, `getAuth().verifySessionCookie` (the promise rejects on an invalid token).
+- **Sensitive actions**: Firestore `add`, `set`, `update`, `create` (on a document, a `batch()` and a `bulkWriter()`) write and `delete`, `recursiveDelete` delete; `get` reads; `createUser`, `updateUser`, `deleteUser`, `deleteUsers`, `importUsers`, `setCustomUserClaims`, `revokeRefreshTokens` are admin actions.
+- firebase-admin 14 has only the modular API (`firebase-admin/auth`, `firebase-admin/firestore`); the namespaced `admin.auth()` and `admin.firestore()` are gone.
+- Verified against firebase-admin 14.5.1 (`lib/auth/base-auth.d.ts`, `lib/firestore/index.d.ts`, `lib/index.d.ts`) and @google-cloud/firestore 9.4.1 (`types/firestore.d.ts`); see `docs/security-models/verification/sql-nosql.json`.
 
 It knows only `firebase-admin`. Where a value comes from, and what runs before a call, is for a workflow to combine.
 The facts follow the library's documented API. The latest release when this was written was 14.5.1; each fact still

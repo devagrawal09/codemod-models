@@ -21,12 +21,14 @@ const SECURITY: LibrarySecurity = {
     { api: "sql.placeholder", for: ["sql"] },
     { api: "sql.join", for: ["sql"] },
     { api: "sql.param", for: ["sql"] },
+    { api: "placeholder", for: ["sql"] },
+    { api: "param", for: ["sql"] },
   ],
   actions: [
     ...each(["insert", "update"], "db-write"),
     ...each(["delete"], "db-delete"),
-    ...each(["select", "selectDistinct", "query", "$count"], "db-read"),
-    ...each(["execute", "run"], "db-raw"),
+    ...each(["select", "selectDistinct", "selectDistinctOn", "query.*.findMany", "query.*.findFirst", "$count"], "db-read"),
+    ...each(["execute", "run", "all", "get", "values"], "db-raw").map((action) => ({ ...action, statement: 0 })),
   ],
   inert: ["drizzle", "drizzle().transaction", "eq", "ne", "and", "or", "not", "inArray", "notInArray", "isNull", "isNotNull", "gt", "gte", "lt", "lte", "like", "ilike", "between", "asc", "desc", "count", "sum", "avg", "min", "max", "relations", "defineRelations"],
 };

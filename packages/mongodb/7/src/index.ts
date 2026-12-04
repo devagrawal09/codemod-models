@@ -78,6 +78,10 @@ const SECURITY: LibrarySecurity = {
       kind: "db-delete"
     },
     {
+      api: "MongoClient().db().collection().dropIndexes",
+      kind: "db-delete"
+    },
+    {
       api: "MongoClient().db().collection().find",
       kind: "db-read"
     },
@@ -154,6 +158,10 @@ const SECURITY: LibrarySecurity = {
       kind: "db-delete"
     },
     {
+      api: "MongoClient.connect().db().collection().dropIndexes",
+      kind: "db-delete"
+    },
+    {
       api: "MongoClient.connect().db().collection().find",
       kind: "db-read"
     },
@@ -180,6 +188,10 @@ const SECURITY: LibrarySecurity = {
     {
       api: "MongoClient().db().dropCollection",
       kind: "db-delete"
+    },
+    {
+      api: "MongoClient().db().command",
+      kind: "db-raw"
     }
   ],
   sinks: [
@@ -206,13 +218,6 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "MongoClient().db().collection().countDocuments",
-      kind: "nosql",
-      args: [
-        0
-      ]
-    },
-    {
-      api: "MongoClient().db().collection().distinct",
       kind: "nosql",
       args: [
         0
@@ -275,6 +280,14 @@ const SECURITY: LibrarySecurity = {
       ]
     },
     {
+      api: "MongoClient().db().collection().distinct",
+      kind: "nosql",
+      args: [
+        1
+      ],
+      note: "the first argument is a field name; the second is the filter"
+    },
+    {
       api: "MongoClient.connect().db().collection().find",
       kind: "nosql",
       args: [
@@ -297,13 +310,6 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "MongoClient.connect().db().collection().countDocuments",
-      kind: "nosql",
-      args: [
-        0
-      ]
-    },
-    {
-      api: "MongoClient.connect().db().collection().distinct",
       kind: "nosql",
       args: [
         0
@@ -364,6 +370,22 @@ const SECURITY: LibrarySecurity = {
       args: [
         0
       ]
+    },
+    {
+      api: "MongoClient.connect().db().collection().distinct",
+      kind: "nosql",
+      args: [
+        1
+      ],
+      note: "the first argument is a field name; the second is the filter"
+    },
+    {
+      api: "MongoClient().db().command",
+      kind: "nosql",
+      args: [
+        0
+      ],
+      note: "the command document runs as it is"
     }
   ],
   inert: [
@@ -372,7 +394,10 @@ const SECURITY: LibrarySecurity = {
     "MongoClient().connect",
     "MongoClient().close",
     "MongoClient().db",
-    "MongoClient().db().collection"
+    "MongoClient().db().collection",
+    "MongoClient.connect",
+    "MongoClient.connect().db",
+    "MongoClient.connect().db().collection"
   ]
 };
 

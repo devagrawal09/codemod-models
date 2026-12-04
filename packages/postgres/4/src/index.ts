@@ -60,13 +60,14 @@ const SECURITY: LibrarySecurity = {
     "default().begin",
     "default().end",
     "default().json",
-    "default().array",
-    "default().reserve"
+    "default().reserve",
+    "default().identifier",
+    "default().batch"
   ]
 };
 
 /**
- * Postgres.js 3. A query written with the `sql` tag binds every `${value}`. `sql.unsafe(text)` runs `text`
+ * Postgres.js 4. A query written with the `sql` tag binds every `${value}`. `sql.unsafe(text)` runs `text`
  * as SQL, and `sql.file(path)` reads a file.
  *
  * ```ts

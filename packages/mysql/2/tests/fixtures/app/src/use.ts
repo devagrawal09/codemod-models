@@ -1,0 +1,43 @@
+import * as lib from "mysql";
+
+export async function use(a: any, b: any, c: any) {
+  const v0_0 = lib.createConnection(a);
+  v0_0.query(a, b, c);
+  const v1_0 = lib.createPool(a);
+  v1_0.query(a, b, c);
+  const v2_0 = lib.createPool(a);
+  const v2_1 = v2_0.getConnection(a);
+  v2_1.query(a, b, c);
+  const v3_0 = lib.createPoolCluster(a);
+  const v3_1 = v3_0.of(a);
+  v3_1.query(a, b, c);
+  const v4_0 = lib.createPoolCluster(a);
+  const v4_1 = v4_0.getConnection(a);
+  v4_1.query(a, b, c);
+  lib.createQuery(a, b, c);
+  lib.raw(a, b, c);
+  lib.escape(a, b, c);
+  lib.escapeId(a, b, c);
+  const v9_0 = lib.createConnection(a);
+  v9_0.escape(a, b, c);
+  const v10_0 = lib.createConnection(a);
+  v10_0.escapeId(a, b, c);
+  const v11_0 = lib.createPool(a);
+  v11_0.escape(a, b, c);
+  const v12_0 = lib.createPool(a);
+  v12_0.escapeId(a, b, c);
+  const v13_0 = lib.createPool(a);
+  const v13_1 = v13_0.getConnection(a);
+  v13_1.escape(a, b, c);
+  const v14_0 = lib.createPool(a);
+  const v14_1 = v14_0.getConnection(a);
+  v14_1.escapeId(a, b, c);
+  lib.format(a, b, c);
+  const v16_0 = lib.createConnection(a);
+  v16_0.format(a, b, c);
+  const v17_0 = lib.createPool(a);
+  v17_0.format(a, b, c);
+  const v18_0 = lib.createPool(a);
+  const v18_1 = v18_0.getConnection(a);
+  v18_1.format(a, b, c);
+}

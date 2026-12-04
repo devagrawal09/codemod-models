@@ -37,6 +37,14 @@ const SECURITY: LibrarySecurity = {
       ]
     },
     {
+      api: "default().explain",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "runs `EXPLAIN ${text}`"
+    },
+    {
       api: "default",
       kind: "path",
       args: [

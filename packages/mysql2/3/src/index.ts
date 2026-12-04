@@ -153,6 +153,70 @@ const SECURITY: LibrarySecurity = {
           option: "sql"
         }
       ]
+    },
+    {
+      api: "createPoolCluster().of().query",
+      kind: "sql",
+      args: [
+        0,
+        {
+          arg: 0,
+          option: "sql"
+        }
+      ]
+    },
+    {
+      api: "createPoolCluster().of().execute",
+      kind: "sql",
+      args: [
+        0,
+        {
+          arg: 0,
+          option: "sql"
+        }
+      ]
+    },
+    {
+      api: "createConnection().prepare",
+      kind: "sql",
+      args: [
+        0,
+        {
+          arg: 0,
+          option: "sql"
+        }
+      ]
+    },
+    {
+      api: "createPool().getConnection().prepare",
+      kind: "sql",
+      args: [
+        0,
+        {
+          arg: 0,
+          option: "sql"
+        }
+      ]
+    },
+    {
+      api: "createConnection().promise().prepare",
+      kind: "sql",
+      args: [
+        0,
+        {
+          arg: 0,
+          option: "sql"
+        }
+      ]
+    },
+    {
+      api: "raw",
+      kind: "sql",
+      args: [
+        0
+      ],
+      variant: "raw",
+      note: "the text is put into the statement without escaping"
     }
   ],
   sanitizers: [
@@ -279,12 +343,24 @@ const SECURITY: LibrarySecurity = {
       api: "createConnection().promise().execute",
       kind: "db-raw",
       statement: 0
+    },
+    {
+      api: "createPoolCluster().of().query",
+      kind: "db-raw",
+      statement: 0
+    },
+    {
+      api: "createPoolCluster().of().execute",
+      kind: "db-raw",
+      statement: 0
     }
   ],
   inert: [
     "createConnection",
     "createPool",
     "createPoolCluster",
+    "createPoolCluster().getConnection",
+    "createPoolCluster().of",
     "createPool().getConnection",
     "createPool().end",
     "createConnection().end",

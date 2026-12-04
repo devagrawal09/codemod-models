@@ -1,0 +1,13 @@
+[
+  "src/use.ts:11 driver().rxSession().run => action:db-raw sink:nosql/raw[1]",
+  "src/use.ts:12 driver => inert",
+  "src/use.ts:13 driver().session => inert",
+  "src/use.ts:14 driver().session().beginTransaction => inert",
+  "src/use.ts:15 driver().session().beginTransaction().run => action:db-raw sink:nosql/raw[1]",
+  "src/use.ts:4 driver => inert",
+  "src/use.ts:5 driver().executeQuery => action:db-raw sink:nosql/raw[1]",
+  "src/use.ts:6 driver => inert",
+  "src/use.ts:7 driver().session => inert",
+  "src/use.ts:8 driver().session().run => action:db-raw sink:nosql/raw[1]",
+  "src/use.ts:9 driver => inert"
+]

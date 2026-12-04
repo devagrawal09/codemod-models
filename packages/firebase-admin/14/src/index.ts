@@ -11,67 +11,19 @@ const SECURITY: LibrarySecurity = {
   },
   guards: [
     {
-      api: "auth().verifyIdToken",
-      as: "check",
-      proves: "authentication"
-    },
-    {
-      api: "auth().verifySessionCookie",
-      as: "check",
-      proves: "authentication"
-    },
-    {
       api: "getAuth().verifyIdToken",
       as: "check",
-      proves: "authentication"
+      proves: "authentication",
+      note: "the promise rejects when the token is not valid"
     },
     {
       api: "getAuth().verifySessionCookie",
       as: "check",
-      proves: "authentication"
+      proves: "authentication",
+      note: "the promise rejects when the token is not valid"
     }
   ],
   actions: [
-    {
-      api: "firestore().collection().add",
-      kind: "db-write"
-    },
-    {
-      api: "firestore().collection().doc().set",
-      kind: "db-write"
-    },
-    {
-      api: "firestore().collection().doc().update",
-      kind: "db-write"
-    },
-    {
-      api: "firestore().collection().doc().create",
-      kind: "db-write"
-    },
-    {
-      api: "firestore().doc().set",
-      kind: "db-write"
-    },
-    {
-      api: "firestore().doc().update",
-      kind: "db-write"
-    },
-    {
-      api: "firestore().doc().create",
-      kind: "db-write"
-    },
-    {
-      api: "firestore().collection().doc().delete",
-      kind: "db-delete"
-    },
-    {
-      api: "firestore().doc().delete",
-      kind: "db-delete"
-    },
-    {
-      api: "firestore().recursiveDelete",
-      kind: "db-delete"
-    },
     {
       api: "getFirestore().collection().add",
       kind: "db-write"
@@ -113,28 +65,132 @@ const SECURITY: LibrarySecurity = {
       kind: "db-delete"
     },
     {
-      api: "auth().createUser",
-      kind: "admin"
+      api: "getFirestore().batch().set",
+      kind: "db-write"
     },
     {
-      api: "auth().updateUser",
-      kind: "admin"
+      api: "getFirestore().batch().update",
+      kind: "db-write"
     },
     {
-      api: "auth().deleteUser",
-      kind: "admin"
+      api: "getFirestore().batch().create",
+      kind: "db-write"
     },
     {
-      api: "auth().deleteUsers",
-      kind: "admin"
+      api: "getFirestore().batch().delete",
+      kind: "db-delete"
     },
     {
-      api: "auth().setCustomUserClaims",
-      kind: "admin"
+      api: "getFirestore().bulkWriter().set",
+      kind: "db-write"
     },
     {
-      api: "auth().revokeRefreshTokens",
-      kind: "admin"
+      api: "getFirestore().bulkWriter().update",
+      kind: "db-write"
+    },
+    {
+      api: "getFirestore().bulkWriter().create",
+      kind: "db-write"
+    },
+    {
+      api: "getFirestore().bulkWriter().delete",
+      kind: "db-delete"
+    },
+    {
+      api: "getFirestore().collection().doc().get",
+      kind: "db-read"
+    },
+    {
+      api: "getFirestore().doc().get",
+      kind: "db-read"
+    },
+    {
+      api: "getFirestore().collection().get",
+      kind: "db-read"
+    },
+    {
+      api: "initializeFirestore().collection().add",
+      kind: "db-write"
+    },
+    {
+      api: "initializeFirestore().collection().doc().set",
+      kind: "db-write"
+    },
+    {
+      api: "initializeFirestore().collection().doc().update",
+      kind: "db-write"
+    },
+    {
+      api: "initializeFirestore().collection().doc().create",
+      kind: "db-write"
+    },
+    {
+      api: "initializeFirestore().doc().set",
+      kind: "db-write"
+    },
+    {
+      api: "initializeFirestore().doc().update",
+      kind: "db-write"
+    },
+    {
+      api: "initializeFirestore().doc().create",
+      kind: "db-write"
+    },
+    {
+      api: "initializeFirestore().collection().doc().delete",
+      kind: "db-delete"
+    },
+    {
+      api: "initializeFirestore().doc().delete",
+      kind: "db-delete"
+    },
+    {
+      api: "initializeFirestore().recursiveDelete",
+      kind: "db-delete"
+    },
+    {
+      api: "initializeFirestore().batch().set",
+      kind: "db-write"
+    },
+    {
+      api: "initializeFirestore().batch().update",
+      kind: "db-write"
+    },
+    {
+      api: "initializeFirestore().batch().create",
+      kind: "db-write"
+    },
+    {
+      api: "initializeFirestore().batch().delete",
+      kind: "db-delete"
+    },
+    {
+      api: "initializeFirestore().bulkWriter().set",
+      kind: "db-write"
+    },
+    {
+      api: "initializeFirestore().bulkWriter().update",
+      kind: "db-write"
+    },
+    {
+      api: "initializeFirestore().bulkWriter().create",
+      kind: "db-write"
+    },
+    {
+      api: "initializeFirestore().bulkWriter().delete",
+      kind: "db-delete"
+    },
+    {
+      api: "initializeFirestore().collection().doc().get",
+      kind: "db-read"
+    },
+    {
+      api: "initializeFirestore().doc().get",
+      kind: "db-read"
+    },
+    {
+      api: "initializeFirestore().collection().get",
+      kind: "db-read"
     },
     {
       api: "getAuth().createUser",
@@ -153,6 +209,10 @@ const SECURITY: LibrarySecurity = {
       kind: "admin"
     },
     {
+      api: "getAuth().importUsers",
+      kind: "admin"
+    },
+    {
       api: "getAuth().setCustomUserClaims",
       kind: "admin"
     },
@@ -163,19 +223,29 @@ const SECURITY: LibrarySecurity = {
   ],
   inert: [
     "initializeApp",
-    "credential.cert",
     "cert",
     "applicationDefault",
+    "refreshToken",
+    "getApp",
+    "getApps",
     "getAuth",
     "getFirestore",
-    "auth",
-    "firestore",
-    "apps"
+    "initializeFirestore",
+    "getFirestore().collection",
+    "getFirestore().collection().doc",
+    "getFirestore().doc",
+    "getFirestore().batch",
+    "getFirestore().bulkWriter",
+    "initializeFirestore().collection",
+    "initializeFirestore().collection().doc",
+    "initializeFirestore().doc",
+    "initializeFirestore().batch",
+    "initializeFirestore().bulkWriter"
   ]
 };
 
 /**
- * firebase-admin. `getAuth().verifyIdToken(token)` and `verifySessionCookie(cookie)` throw when the token is not
+ * firebase-admin. `getAuth().verifyIdToken(token)` and `verifySessionCookie(cookie)` reject when the token is not
  * valid. Firestore documents are written with `set`, `update`, `create`, `add` and removed with `delete`.
  */
 export function firebaseAdmin() {

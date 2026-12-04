@@ -5,7 +5,7 @@ const QUERY = ["Pool().query", "Client().query", "Pool().connect().query"];
 const SECURITY: LibrarySecurity = {
   library: { name: "pg", ecosystem: "npm", modules: ["pg"], modeledFor: "8.x" },
   types: { "Pool()": ["Pool"], "Client()": ["Client", "ClientBase"], "Pool().connect()": ["PoolClient"] },
-  sinks: QUERY.map((api) => ({ api, kind: "sql" as const, args: [0, { arg: 0, option: "text" }], note: "the first argument, or `text` of a query config, runs as SQL; `values` are bound" })),
+  sinks: [...QUERY, "Query"].map((api) => ({ api, kind: "sql" as const, args: [0, { arg: 0, option: "text" }], note: "the first argument, or `text` of a query config, runs as SQL; `values` are bound" })),
   sanitizers: [
     { api: "escapeLiteral", for: ["sql"] },
     { api: "escapeIdentifier", for: ["sql"] },

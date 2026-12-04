@@ -1,7 +1,7 @@
 {
   "name": "@codemod-models/postgres-4",
   "version": "0.1.0",
-  "description": "Postgres.js 3: the `sql` tag binds its values; `unsafe` and `file` take text and paths as they are.",
+  "description": "Postgres.js 4: the `sql` tag binds its values; `unsafe` and `file` take text and paths as they are.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {

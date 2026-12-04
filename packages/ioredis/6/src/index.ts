@@ -16,6 +16,9 @@ const SECURITY: LibrarySecurity = {
     ],
     "Redis()": [
       "Redis"
+    ],
+    "Cluster()": [
+      "Cluster"
     ]
   },
   actions: [
@@ -1026,6 +1029,294 @@ const SECURITY: LibrarySecurity = {
     {
       api: "Redis().multi().getdel",
       kind: "db-delete"
+    },
+    {
+      api: "Cluster().pipeline().set",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().setex",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().setnx",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().mset",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().append",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().incr",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().incrby",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().decr",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().decrby",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().hset",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().hmset",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().hincrby",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().lpush",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().rpush",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().lset",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().sadd",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().zadd",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().zincrby",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().expire",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().pexpire",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().persist",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().rename",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().publish",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().xadd",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().getset",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().pipeline().del",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().pipeline().unlink",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().pipeline().hdel",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().pipeline().srem",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().pipeline().zrem",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().pipeline().lpop",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().pipeline().rpop",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().pipeline().lrem",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().pipeline().flushdb",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().pipeline().flushall",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().pipeline().getdel",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().multi().set",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().setex",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().setnx",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().mset",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().append",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().incr",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().incrby",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().decr",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().decrby",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().hset",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().hmset",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().hincrby",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().lpush",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().rpush",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().lset",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().sadd",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().zadd",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().zincrby",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().expire",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().pexpire",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().persist",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().rename",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().publish",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().xadd",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().getset",
+      kind: "db-write"
+    },
+    {
+      api: "Cluster().multi().del",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().multi().unlink",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().multi().hdel",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().multi().srem",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().multi().zrem",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().multi().lpop",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().multi().rpop",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().multi().lrem",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().multi().flushdb",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().multi().flushall",
+      kind: "db-delete"
+    },
+    {
+      api: "Cluster().multi().getdel",
+      kind: "db-delete"
     }
   ],
   sinks: [
@@ -1038,6 +1329,13 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "Redis().eval",
+      kind: "code",
+      args: [
+        0
+      ]
+    },
+    {
+      api: "Cluster().eval",
       kind: "code",
       args: [
         0

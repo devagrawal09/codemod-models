@@ -24,6 +24,13 @@ const SECURITY: LibrarySecurity = {
     ],
     "DataSource().createQueryRunner()": [
       "QueryRunner"
+    ],
+    "DataSource().createQueryBuilder()": [
+      "SelectQueryBuilder",
+      "UpdateQueryBuilder",
+      "DeleteQueryBuilder",
+      "SoftDeleteQueryBuilder",
+      "InsertQueryBuilder"
     ]
   },
   callbacks: {
@@ -66,25 +73,308 @@ const SECURITY: LibrarySecurity = {
       ]
     },
     {
-      api: "getManager().query",
+      api: "DataSource().manager.getRepository().query",
       kind: "sql",
       args: [
         0
       ]
     },
     {
-      api: "getConnection().query",
+      api: "DataSource().createQueryBuilder().where",
       kind: "sql",
       args: [
         0
-      ]
+      ],
+      note: "a string is SQL text; the parameters object is bound"
     },
     {
-      api: "getRepository().query",
+      api: "DataSource().createQueryBuilder().andWhere",
       kind: "sql",
       args: [
         0
-      ]
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().createQueryBuilder().orWhere",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().createQueryBuilder().having",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().createQueryBuilder().andHaving",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().createQueryBuilder().orHaving",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().createQueryBuilder().orderBy",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().createQueryBuilder().addOrderBy",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().createQueryBuilder().groupBy",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().createQueryBuilder().addGroupBy",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().createQueryBuilder().select",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().createQueryBuilder().addSelect",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().manager.createQueryBuilder().where",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().manager.createQueryBuilder().andWhere",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().manager.createQueryBuilder().orWhere",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().manager.createQueryBuilder().having",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().manager.createQueryBuilder().andHaving",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().manager.createQueryBuilder().orHaving",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().manager.createQueryBuilder().orderBy",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().manager.createQueryBuilder().addOrderBy",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().manager.createQueryBuilder().groupBy",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().manager.createQueryBuilder().addGroupBy",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().manager.createQueryBuilder().select",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().manager.createQueryBuilder().addSelect",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().getRepository().createQueryBuilder().where",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().getRepository().createQueryBuilder().andWhere",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().getRepository().createQueryBuilder().orWhere",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().getRepository().createQueryBuilder().having",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().getRepository().createQueryBuilder().andHaving",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().getRepository().createQueryBuilder().orHaving",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().getRepository().createQueryBuilder().orderBy",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().getRepository().createQueryBuilder().addOrderBy",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().getRepository().createQueryBuilder().groupBy",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().getRepository().createQueryBuilder().addGroupBy",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().getRepository().createQueryBuilder().select",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "DataSource().getRepository().createQueryBuilder().addSelect",
+      kind: "sql",
+      args: [
+        0
+      ],
+      note: "a string is SQL text; the parameters object is bound"
+    },
+    {
+      api: "Raw",
+      kind: "sql",
+      args: [
+        0
+      ],
+      variant: "raw",
+      note: "a string, or the text a function returns, is put into the condition"
     }
   ],
   actions: [
@@ -109,17 +399,27 @@ const SECURITY: LibrarySecurity = {
       statement: 0
     },
     {
-      api: "getManager().query",
+      api: "DataSource().manager.getRepository().query",
       kind: "db-raw",
       statement: 0
     },
     {
-      api: "getConnection().query",
+      api: "DataSource().sql",
       kind: "db-raw",
       statement: 0
     },
     {
-      api: "getRepository().query",
+      api: "DataSource().manager.sql",
+      kind: "db-raw",
+      statement: 0
+    },
+    {
+      api: "DataSource().getRepository().sql",
+      kind: "db-raw",
+      statement: 0
+    },
+    {
+      api: "DataSource().createQueryRunner().sql",
       kind: "db-raw",
       statement: 0
     },
@@ -133,6 +433,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "DataSource().getRepository().update",
+      kind: "db-write"
+    },
+    {
+      api: "DataSource().getRepository().updateAll",
       kind: "db-write"
     },
     {
@@ -152,7 +456,15 @@ const SECURITY: LibrarySecurity = {
       kind: "db-write"
     },
     {
+      api: "DataSource().getRepository().recover",
+      kind: "db-write"
+    },
+    {
       api: "DataSource().getRepository().delete",
+      kind: "db-delete"
+    },
+    {
+      api: "DataSource().getRepository().deleteAll",
       kind: "db-delete"
     },
     {
@@ -192,7 +504,15 @@ const SECURITY: LibrarySecurity = {
       kind: "db-read"
     },
     {
+      api: "DataSource().getRepository().findOneByOrFail",
+      kind: "db-read"
+    },
+    {
       api: "DataSource().getRepository().findAndCount",
+      kind: "db-read"
+    },
+    {
+      api: "DataSource().getRepository().findAndCountBy",
       kind: "db-read"
     },
     {
@@ -224,6 +544,10 @@ const SECURITY: LibrarySecurity = {
       kind: "db-write"
     },
     {
+      api: "DataSource().manager.updateAll",
+      kind: "db-write"
+    },
+    {
       api: "DataSource().manager.upsert",
       kind: "db-write"
     },
@@ -240,7 +564,15 @@ const SECURITY: LibrarySecurity = {
       kind: "db-write"
     },
     {
+      api: "DataSource().manager.recover",
+      kind: "db-write"
+    },
+    {
       api: "DataSource().manager.delete",
+      kind: "db-delete"
+    },
+    {
+      api: "DataSource().manager.deleteAll",
       kind: "db-delete"
     },
     {
@@ -280,7 +612,15 @@ const SECURITY: LibrarySecurity = {
       kind: "db-read"
     },
     {
+      api: "DataSource().manager.findOneByOrFail",
+      kind: "db-read"
+    },
+    {
       api: "DataSource().manager.findAndCount",
+      kind: "db-read"
+    },
+    {
+      api: "DataSource().manager.findAndCountBy",
       kind: "db-read"
     },
     {
@@ -300,179 +640,111 @@ const SECURITY: LibrarySecurity = {
       kind: "db-read"
     },
     {
-      api: "getRepository().save",
+      api: "DataSource().manager.getRepository().save",
       kind: "db-write"
     },
     {
-      api: "getRepository().insert",
+      api: "DataSource().manager.getRepository().insert",
       kind: "db-write"
     },
     {
-      api: "getRepository().update",
+      api: "DataSource().manager.getRepository().update",
       kind: "db-write"
     },
     {
-      api: "getRepository().upsert",
+      api: "DataSource().manager.getRepository().updateAll",
       kind: "db-write"
     },
     {
-      api: "getRepository().increment",
+      api: "DataSource().manager.getRepository().upsert",
       kind: "db-write"
     },
     {
-      api: "getRepository().decrement",
+      api: "DataSource().manager.getRepository().increment",
       kind: "db-write"
     },
     {
-      api: "getRepository().restore",
+      api: "DataSource().manager.getRepository().decrement",
       kind: "db-write"
     },
     {
-      api: "getRepository().delete",
+      api: "DataSource().manager.getRepository().restore",
+      kind: "db-write"
+    },
+    {
+      api: "DataSource().manager.getRepository().recover",
+      kind: "db-write"
+    },
+    {
+      api: "DataSource().manager.getRepository().delete",
       kind: "db-delete"
     },
     {
-      api: "getRepository().remove",
+      api: "DataSource().manager.getRepository().deleteAll",
       kind: "db-delete"
     },
     {
-      api: "getRepository().softDelete",
+      api: "DataSource().manager.getRepository().remove",
       kind: "db-delete"
     },
     {
-      api: "getRepository().softRemove",
+      api: "DataSource().manager.getRepository().softDelete",
       kind: "db-delete"
     },
     {
-      api: "getRepository().clear",
+      api: "DataSource().manager.getRepository().softRemove",
       kind: "db-delete"
     },
     {
-      api: "getRepository().find",
-      kind: "db-read"
-    },
-    {
-      api: "getRepository().findBy",
-      kind: "db-read"
-    },
-    {
-      api: "getRepository().findOne",
-      kind: "db-read"
-    },
-    {
-      api: "getRepository().findOneBy",
-      kind: "db-read"
-    },
-    {
-      api: "getRepository().findOneOrFail",
-      kind: "db-read"
-    },
-    {
-      api: "getRepository().findAndCount",
-      kind: "db-read"
-    },
-    {
-      api: "getRepository().count",
-      kind: "db-read"
-    },
-    {
-      api: "getRepository().countBy",
-      kind: "db-read"
-    },
-    {
-      api: "getRepository().exists",
-      kind: "db-read"
-    },
-    {
-      api: "getRepository().existsBy",
-      kind: "db-read"
-    },
-    {
-      api: "getManager().save",
-      kind: "db-write"
-    },
-    {
-      api: "getManager().insert",
-      kind: "db-write"
-    },
-    {
-      api: "getManager().update",
-      kind: "db-write"
-    },
-    {
-      api: "getManager().upsert",
-      kind: "db-write"
-    },
-    {
-      api: "getManager().increment",
-      kind: "db-write"
-    },
-    {
-      api: "getManager().decrement",
-      kind: "db-write"
-    },
-    {
-      api: "getManager().restore",
-      kind: "db-write"
-    },
-    {
-      api: "getManager().delete",
+      api: "DataSource().manager.getRepository().clear",
       kind: "db-delete"
     },
     {
-      api: "getManager().remove",
-      kind: "db-delete"
-    },
-    {
-      api: "getManager().softDelete",
-      kind: "db-delete"
-    },
-    {
-      api: "getManager().softRemove",
-      kind: "db-delete"
-    },
-    {
-      api: "getManager().clear",
-      kind: "db-delete"
-    },
-    {
-      api: "getManager().find",
+      api: "DataSource().manager.getRepository().find",
       kind: "db-read"
     },
     {
-      api: "getManager().findBy",
+      api: "DataSource().manager.getRepository().findBy",
       kind: "db-read"
     },
     {
-      api: "getManager().findOne",
+      api: "DataSource().manager.getRepository().findOne",
       kind: "db-read"
     },
     {
-      api: "getManager().findOneBy",
+      api: "DataSource().manager.getRepository().findOneBy",
       kind: "db-read"
     },
     {
-      api: "getManager().findOneOrFail",
+      api: "DataSource().manager.getRepository().findOneOrFail",
       kind: "db-read"
     },
     {
-      api: "getManager().findAndCount",
+      api: "DataSource().manager.getRepository().findOneByOrFail",
       kind: "db-read"
     },
     {
-      api: "getManager().count",
+      api: "DataSource().manager.getRepository().findAndCount",
       kind: "db-read"
     },
     {
-      api: "getManager().countBy",
+      api: "DataSource().manager.getRepository().findAndCountBy",
       kind: "db-read"
     },
     {
-      api: "getManager().exists",
+      api: "DataSource().manager.getRepository().count",
       kind: "db-read"
     },
     {
-      api: "getManager().existsBy",
+      api: "DataSource().manager.getRepository().countBy",
+      kind: "db-read"
+    },
+    {
+      api: "DataSource().manager.getRepository().exists",
+      kind: "db-read"
+    },
+    {
+      api: "DataSource().manager.getRepository().existsBy",
       kind: "db-read"
     }
   ],
@@ -482,15 +754,17 @@ const SECURITY: LibrarySecurity = {
     "DataSource().destroy",
     "DataSource().getRepository",
     "DataSource().createQueryRunner",
-    "getRepository",
-    "getManager",
-    "getConnection"
+    "DataSource().createQueryBuilder",
+    "DataSource().manager.getRepository",
+    "DataSource().manager.createQueryBuilder",
+    "DataSource().getRepository().createQueryBuilder"
   ]
 };
 
 /**
- * TypeORM. `dataSource.query(text, parameters)` runs `text` and binds `parameters`. Repository and
- * entity-manager methods build their own statements.
+ * TypeORM. `dataSource.query(text, parameters)` runs `text` and binds `parameters`; the `sql` tag binds its values.
+ * Query-builder conditions (`where`, `having`, `orderBy`, ...) are SQL text; their parameters are bound.
+ * Repository and entity-manager methods build their own statements.
  *
  * ```ts
  * await dataSource.query("select * from t where id = $1", [id]); // text runs, parameters are bound

@@ -1,7 +1,7 @@
 {
   "name": "@codemod-models/typeorm-1",
   "version": "0.1.0",
-  "description": "TypeORM: `query(text, parameters)` runs SQL text; repositories and the entity manager write and delete.",
+  "description": "TypeORM: `query(text, parameters)` and query-builder conditions take SQL text; repositories and the entity manager write and delete.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {

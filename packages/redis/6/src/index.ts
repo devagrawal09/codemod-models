@@ -16,6 +16,12 @@ const SECURITY: LibrarySecurity = {
     ],
     "createCluster()": [
       "RedisClusterType"
+    ],
+    "createClientPool()": [
+      "RedisClientPoolType"
+    ],
+    "createSentinel()": [
+      "RedisSentinelType"
     ]
   },
   actions: [
@@ -120,6 +126,14 @@ const SECURITY: LibrarySecurity = {
       kind: "db-write"
     },
     {
+      api: "createClient().json.merge",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().json.mSet",
+      kind: "db-write"
+    },
+    {
       api: "createClient().del",
       kind: "db-delete"
     },
@@ -165,6 +179,14 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "createClient().json.del",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().json.forget",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().json.clear",
       kind: "db-delete"
     },
     {
@@ -268,6 +290,14 @@ const SECURITY: LibrarySecurity = {
       kind: "db-write"
     },
     {
+      api: "createCluster().json.merge",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().json.mSet",
+      kind: "db-write"
+    },
+    {
       api: "createCluster().del",
       kind: "db-delete"
     },
@@ -313,6 +343,14 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "createCluster().json.del",
+      kind: "db-delete"
+    },
+    {
+      api: "createCluster().json.forget",
+      kind: "db-delete"
+    },
+    {
+      api: "createCluster().json.clear",
       kind: "db-delete"
     },
     {
@@ -416,6 +454,14 @@ const SECURITY: LibrarySecurity = {
       kind: "db-write"
     },
     {
+      api: "createClient().multi().json.merge",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().json.mSet",
+      kind: "db-write"
+    },
+    {
       api: "createClient().multi().del",
       kind: "db-delete"
     },
@@ -461,6 +507,14 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "createClient().multi().json.del",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().multi().json.forget",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().multi().json.clear",
       kind: "db-delete"
     },
     {
@@ -564,6 +618,14 @@ const SECURITY: LibrarySecurity = {
       kind: "db-write"
     },
     {
+      api: "createClientPool().json.merge",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().json.mSet",
+      kind: "db-write"
+    },
+    {
       api: "createClientPool().del",
       kind: "db-delete"
     },
@@ -610,6 +672,178 @@ const SECURITY: LibrarySecurity = {
     {
       api: "createClientPool().json.del",
       kind: "db-delete"
+    },
+    {
+      api: "createClientPool().json.forget",
+      kind: "db-delete"
+    },
+    {
+      api: "createClientPool().json.clear",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().set",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().setEx",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().setNX",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().mSet",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().append",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().incr",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().incrBy",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().decr",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().decrBy",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().hSet",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().hIncrBy",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().lPush",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().rPush",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().lSet",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().sAdd",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().zAdd",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().zIncrBy",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().expire",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().pExpire",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().persist",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().rename",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().publish",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().xAdd",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().getSet",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().json.set",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().json.merge",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().json.mSet",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().del",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().unlink",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().hDel",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().sRem",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().zRem",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().lPop",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().rPop",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().lRem",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().flushDb",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().flushAll",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().getDel",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().json.del",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().json.forget",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().json.clear",
+      kind: "db-delete"
     }
   ],
   sinks: [
@@ -625,21 +859,27 @@ const SECURITY: LibrarySecurity = {
       kind: "code",
       args: [
         0
-      ]
+      ],
+      note: "the array's first element names the command"
     }
   ],
   inert: [
     "createClient",
     "createCluster",
+    "createClientPool",
+    "createSentinel",
     "createClient().connect",
     "createClient().on",
-    "createClient().quit"
+    "createClient().quit",
+    "createClient().close",
+    "createClient().destroy"
   ]
 };
 
 /**
- * node-redis. Commands are camel-case methods of a client from `createClient()` or `createCluster()`.
- * `set`, `hSet`, `lPush`, `sAdd`, `zAdd` and their relatives write; `del`, `unlink`, `hDel`, `sRem`, `flushDb` delete.
+ * node-redis. Commands are camel-case methods of a client from `createClient()`, `createCluster()`,
+ * `createClientPool()` or `createSentinel()`. `set`, `hSet`, `lPush`, `sAdd`, `zAdd` and their relatives write;
+ * `del`, `unlink`, `hDel`, `sRem`, `flushDb` delete.
  */
 export function redis() {
   return {

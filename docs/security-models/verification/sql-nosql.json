@@ -1,0 +1,278 @@
+{
+  "group": "sql-nosql",
+  "verified": "2026-12-04",
+  "by": "goblin (M) for T-188, against E/vendor/npm at the versions in E/vendor/versions.json",
+  "countsNote": "One fact is one entry of types, callbacks, sinks, sanitizers, propagators, actions or guards (inert lists are not counted). A fact whose only change is an added note counts as verified.",
+  "models": [
+    {
+      "package": "@codemod-models/pg-8", "library": "pg", "pinned": "8.23.1",
+      "sources": ["vendor/npm/@types/pg/pg/index.d.ts:150-152 (escapeIdentifier, escapeLiteral)", "vendor/npm/@types/pg/pg/index.d.ts:64-69 (QueryConfig.text)", "vendor/npm/@types/pg/pg/index.d.ts:184-285 (Pool, ClientBase query, escape*)", "vendor/npm/@types/pg/pg/index.d.ts:320-340 (PoolClient, Query)", "vendor/npm/pg/package/lib/client.js:608-613,668", "vendor/npm/pg/package/lib/index.js:20-34", "vendor/npm/pg/package/esm/index.mjs"],
+      "status": "corrected",
+      "facts": { "verified": 15, "corrected": 0, "added": 1, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "sinks: Query", "was": "absent", "now": "`new Query(text | { text }, values)` is a sql sink (args 0 and `text`); it is submitted with `client.query(query)`", "source": "vendor/npm/@types/pg/pg/index.d.ts:324-333; pg/package/lib/index.js:22" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Every query, sanitizer and type holds at 8.23.1. `copyFrom`/`copyTo` appear only in @types/pg, not in pg's runtime, so they were not added. The fixture gained a `new Query(text)` call."
+    },
+    {
+      "package": "@codemod-models/drizzle-0", "library": "drizzle-orm", "pinned": "0.45.4",
+      "sources": ["vendor/npm/drizzle-orm/package/sql/sql.d.ts:137-203", "vendor/npm/drizzle-orm/package/pg-core/db.d.ts:28,69,145-281", "vendor/npm/drizzle-orm/package/sqlite-core/db.d.ts:247-251", "vendor/npm/drizzle-orm/package/mysql-core/db.d.ts:227-230", "vendor/npm/drizzle-orm/package/pg-core/query-builders/query.d.ts:20-21", "vendor/npm/drizzle-orm/package/pg-core/dialect.js:73-75", "vendor/npm/drizzle-orm/package/pg-core/session.d.ts:49", "vendor/npm/drizzle-orm/package/mysql-core/session.d.ts:69", "vendor/npm/drizzle-orm/package/sqlite-core/session.d.ts:90", "vendor/npm/drizzle-orm/package/*/driver.d.ts (NodePgDatabase, PostgresJsDatabase, NeonHttpDatabase, NeonDatabase, MySql2Database, BetterSQLite3Database, LibSQLDatabase)"],
+      "status": "corrected",
+      "facts": { "verified": 19, "corrected": 3, "added": 6, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "actions: drizzle().execute db-raw", "was": "no statement", "now": "statement: 0", "source": "pg-core/db.d.ts:280 (query: SQLWrapper | string)" },
+        { "fact": "actions: drizzle().run db-raw", "was": "no statement", "now": "statement: 0", "source": "sqlite-core/db.d.ts:247" },
+        { "fact": "actions: drizzle().query db-read", "was": "`drizzle().query` (a property, never called)", "now": "`drizzle().query.*.findMany`, `drizzle().query.*.findFirst`", "source": "pg-core/query-builders/query.d.ts:20-21" },
+        { "fact": "actions: drizzle().all / get / values", "was": "absent", "now": "db-raw, statement 0 (sqlite raw runners, already sinks)", "source": "sqlite-core/db.d.ts:248-250" },
+        { "fact": "actions: drizzle().selectDistinctOn", "was": "absent", "now": "db-read", "source": "pg-core/db.d.ts:198" },
+        { "fact": "sanitizers: placeholder, param", "was": "only `sql.placeholder`, `sql.param`", "now": "the top-level `placeholder` and `param` exports too", "source": "sql/sql.d.ts:137,203" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "`sql.identifier` stays a sink: its TSDoc says it offers no protection against injection (sql/sql.d.ts:166-178), although the dialects double the quote character. Package tests do not run here: drizzle's harness imports the `codemod` npm package, which is not installed (no installs allowed); the edit was loaded and evaluated with node instead."
+    },
+    {
+      "package": "@codemod-models/drizzle-1", "library": "drizzle-orm", "pinned": "0.45.4 (vendored; the package models 1.x)",
+      "sources": ["vendor/versions.json"],
+      "status": "unverifiable",
+      "facts": { "verified": 0, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 22 },
+      "changes": [],
+      "unverifiable": [{ "fact": "all facts of drizzle/1 src/security.ts", "why": "only drizzle-orm 0.45.4 is vendored; 1.x types and docs are not available offline, so the 1.x facts are unverifiable at this version (left unchanged)" }],
+      "probes": [],
+      "notes": "The drizzle/0 corrections (statement on raw runners, `query.*.findMany`) probably apply to 1.x too, but were not copied without 1.x sources."
+    },
+    {
+      "package": "@codemod-models/mysql2-3", "library": "mysql2", "pinned": "3.26.1",
+      "sources": ["vendor/npm/mysql2/package/typings/mysql/index.d.ts:25-75", "vendor/npm/mysql2/package/typings/mysql/lib/Connection.d.ts:418-512", "vendor/npm/mysql2/package/typings/mysql/lib/Pool.d.ts:49-88", "vendor/npm/mysql2/package/typings/mysql/lib/PoolConnection.d.ts", "vendor/npm/mysql2/package/typings/mysql/lib/PoolCluster.d.ts:39-83", "vendor/npm/mysql2/package/typings/mysql/lib/protocol/sequences/QueryableBase.d.ts:14-33", "vendor/npm/mysql2/package/typings/mysql/lib/protocol/sequences/Query.d.ts:42", "vendor/npm/mysql2/package/promise.d.ts:43-141", "vendor/npm/mysql/package/Readme.md:824-833 (raw)"],
+      "status": "corrected",
+      "facts": { "verified": 39, "corrected": 0, "added": 8, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "sinks/actions: createPoolCluster().of().query / execute", "was": "absent", "now": "sql sink (0, `sql`) and db-raw; a PoolNamespace is queryable and executable", "source": "typings/mysql/lib/PoolCluster.d.ts:39,83" },
+        { "fact": "sinks: prepare", "was": "absent", "now": "`prepare(sql)` on a connection, a pooled connection and a promise connection is a sql sink", "source": "typings/mysql/lib/Connection.d.ts:484-488; promise.d.ts:64" },
+        { "fact": "sinks: raw", "was": "absent", "now": "`raw(text)` is a sql/raw sink: the value skips escaping", "source": "typings/mysql/index.d.ts:28,71 (from sql-escaper); meaning from vendor/npm/mysql/package/Readme.md:824-833" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "`raw` comes from `sql-escaper`, which is not vendored; its meaning is taken from the mysql Readme, the API it reimplements. `createPoolCluster().getConnection` and `of` were added to inert."
+    },
+    {
+      "package": "@codemod-models/mysql-2", "library": "mysql", "pinned": "2.18.1",
+      "sources": ["vendor/npm/mysql/package/index.js:9-103", "vendor/npm/mysql/package/Readme.md:660-700,738-905", "vendor/npm/@types/mysql/mysql/index.d.ts:7-212,295-310"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 28, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "query sinks and db-raw actions on connection, pool, pooled connection and pool-cluster namespace/connection; createQuery and raw sinks; escape/escapeId sanitizers (module and receivers); format propagators", "source": "Readme.md:660-905; index.js:49,103" }],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Written in gen/gen-injection.mjs and emitted as packages/mysql/2. `multipleStatements` is off by default (Readme.md:244), which does not change the sink."
+    },
+    {
+      "package": "@codemod-models/postgres-4", "library": "postgres", "pinned": "4.2.0",
+      "sources": ["vendor/npm/postgres/package/types/index.d.ts:840-971", "vendor/npm/postgres/package/README.md:461-500,624-630,741-790"],
+      "status": "corrected",
+      "facts": { "verified": 7, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "description/doc", "was": "Postgres.js 3", "now": "Postgres.js 4", "source": "vendor/versions.json" },
+        { "fact": "inert: default().array", "was": "inert", "now": "dropped: `array` was removed in v4", "source": "types/index.d.ts:885-886" },
+        { "fact": "inert: identifier, batch", "was": "absent", "now": "inert (`sql.identifier` quotes each part; `batch` sends existing queries)", "source": "types/index.d.ts:877-881; README.md:475-485" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "`unsafe(text)` and `file(path)` take text and a path as they are (`unsafe`'s TSDoc: never with values from users in the string). `sql(name)` and `sql.identifier` quote identifiers and are not sinks."
+    },
+    {
+      "package": "@codemod-models/typeorm-1", "library": "typeorm", "pinned": "1.1.4",
+      "sources": ["vendor/npm/typeorm/package/globals.d.ts:6", "vendor/npm/typeorm/package/data-source/DataSource.d.ts:184-249", "vendor/npm/typeorm/package/entity-manager/EntityManager.d.ts:77-529", "vendor/npm/typeorm/package/repository/Repository.d.ts:49-408", "vendor/npm/typeorm/package/query-runner/QueryRunner.d.ts:105-120", "vendor/npm/typeorm/package/query-builder/SelectQueryBuilder.d.ts:56-540", "vendor/npm/typeorm/package/find-options/operator/Raw.d.ts:7-31"],
+      "status": "corrected",
+      "facts": { "verified": 58, "corrected": 0, "added": 81, "removed": 50, "unverifiable": 0 },
+      "changes": [
+        { "fact": "sinks/actions on getManager(), getConnection(), getRepository()", "was": "50 facts on the global helpers", "now": "removed: TypeORM 1 exports only `getMetadataArgsStorage` from globals", "source": "globals.d.ts:6" },
+        { "fact": "sinks: query-builder text", "was": "absent", "now": "`where`, `andWhere`, `orWhere`, `having`, `andHaving`, `orHaving`, `orderBy`, `addOrderBy`, `groupBy`, `addGroupBy`, `select`, `addSelect` (arg 0) on `createQueryBuilder()` of a DataSource, an EntityManager and a Repository; `types` maps the builder classes", "source": "query-builder/SelectQueryBuilder.d.ts:66,395-411,472-540; DataSource.d.ts:232-236" },
+        { "fact": "sinks: Raw", "was": "absent", "now": "`Raw(text)` find operator, sql/raw", "source": "find-options/operator/Raw.d.ts:7-31" },
+        { "fact": "actions: sql tag", "was": "absent", "now": "`sql` on DataSource, EntityManager, Repository and QueryRunner is db-raw (its values are bound)", "source": "DataSource.d.ts:215-228; QueryRunner.d.ts:120" },
+        { "fact": "actions: updateAll, deleteAll, recover, findOneByOrFail, findAndCountBy", "was": "absent", "now": "write, delete, write, read, read", "source": "EntityManager.d.ts:278-299; Repository.d.ts:151-352" },
+        { "fact": "sinks/actions: manager.getRepository()", "was": "absent", "now": "the same repository facts on `DataSource().manager.getRepository()`", "source": "EntityManager.d.ts:500" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "The README now says TypeORM 1 dropped the global helpers, so code still calling them is on 0.3."
+    },
+    {
+      "package": "@codemod-models/prisma-client-7", "library": "@prisma/client", "pinned": "7.10.1",
+      "sources": ["vendor/npm/@prisma/client/package/runtime/client.d.ts:200-217 (ClientOtherOps)", "vendor/npm/@prisma/client/package/runtime/client.d.ts:638-643 ($transaction)", "vendor/npm/@prisma/client/package/runtime/client.d.ts:1228-1271,1361-1367", "vendor/npm/@prisma/client/package/runtime/client.d.ts:1921 (Operation)", "vendor/npm/@prisma/client/package/index.d.ts, default.d.ts"],
+      "status": "corrected",
+      "facts": { "verified": 24, "corrected": 0, "added": 4, "removed": 0, "unverifiable": 4 },
+      "changes": [
+        { "fact": "sinks/actions: $runCommandRaw", "was": "absent", "now": "nosql sink (arg 0) and db-raw: MongoDB command object", "source": "runtime/client.d.ts:217,1244" },
+        { "fact": "actions: *.findRaw, *.aggregateRaw", "was": "absent", "now": "db-read", "source": "runtime/client.d.ts:1921" }
+      ],
+      "unverifiable": [
+        { "fact": "sinks: Prisma.raw; sanitizers: Prisma.sql, Prisma.join", "why": "the `Prisma` namespace is generated per schema into `.prisma/client` and implemented in `@prisma/client-runtime-utils`, neither of which is in the published @prisma/client package or vendored (runtime/client.d.ts:11 imports `join` from it)" },
+        { "fact": "types: PrismaClient()", "why": "the `PrismaClient` class is generated per schema; only its operations are in runtime/client.d.ts" }
+      ],
+      "probes": [],
+      "notes": "The model operations (create*, update*, upsert, delete*, find*, aggregate, count, groupBy) match the runtime's `Operation` union exactly."
+    },
+    {
+      "package": "@codemod-models/better-sqlite3-13", "library": "better-sqlite3", "pinned": "13.2.0",
+      "sources": ["vendor/npm/better-sqlite3/package/lib/database.js:10,75-88", "vendor/npm/better-sqlite3/package/lib/methods/pragma.js:4-10", "vendor/npm/better-sqlite3/package/lib/methods/explain.js:4-8", "vendor/npm/better-sqlite3/package/lib/methods/backup.js:8", "vendor/npm/@types/better-sqlite3/better-sqlite3/index.d.ts:9-19,52-100", "vendor/npm/better-sqlite3/package/README.md:42-57"],
+      "status": "corrected",
+      "facts": { "verified": 10, "corrected": 0, "added": 1, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "sinks: default().explain", "was": "absent", "now": "sql sink: runs `EXPLAIN ${source}`", "source": "lib/database.js:78; lib/methods/explain.js:4-8" }],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "@types/better-sqlite3 is 9.6.0 and lags the runtime (no `explain`); the runtime source decided."
+    },
+    {
+      "package": "@codemod-models/mongodb-7", "library": "mongodb", "pinned": "7.10.0",
+      "sources": ["vendor/npm/mongodb/package/mongodb.d.ts (class Collection: insertOne..findOneAndUpdate, distinct at 2992; class Db: command at 3893, dropCollection, dropDatabase; MongoClient.connect at 5884; $where at 7899)"],
+      "status": "corrected",
+      "facts": { "verified": 67, "corrected": 2, "added": 4, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "sinks: collection().distinct (both roots)", "was": "args [0]", "now": "args [1]: the first argument is a field name, the filter is the second", "source": "mongodb.d.ts:2992" },
+        { "fact": "sinks/actions: db().command", "was": "absent", "now": "nosql sink (arg 0) and db-raw", "source": "mongodb.d.ts:3893" },
+        { "fact": "actions: collection().dropIndexes", "was": "absent", "now": "db-delete (both roots)", "source": "mongodb.d.ts (Collection.dropIndexes)" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "`MongoClient.connect`, its `db` and `collection` were added to inert (they were unlisted)."
+    },
+    {
+      "package": "@codemod-models/redis-6", "library": "redis", "pinned": "6.4.0",
+      "sources": ["vendor/npm/redis/package/dist/index.d.ts:1-7 (re-exports @redis/client)", "vendor/npm/redis/package/dist/index.d.ts:68-176 (json commands)", "vendor/npm/redis/package/dist/index.d.ts:2495-2543 (createClient, createClientPool, createCluster, createSentinel)", "vendor/npm/redis/package/README.md:95-165"],
+      "status": "corrected",
+      "facts": { "verified": 11, "corrected": 0, "added": 59, "removed": 0, "unverifiable": 141 },
+      "changes": [
+        { "fact": "actions roots: createSentinel()", "was": "absent", "now": "every write and delete command also on a sentinel client; types for createClientPool() and createSentinel()", "source": "dist/index.d.ts:2531,2543" },
+        { "fact": "actions: json.merge, json.mSet, json.forget, json.clear", "was": "absent", "now": "db-write, db-write, db-delete, db-delete", "source": "dist/index.d.ts:68-176" }
+      ],
+      "unverifiable": [
+        { "fact": "actions: the 35 core write/delete commands on each root (set, hSet, del, ...) and sinks: createClient().eval", "why": "the commands live in @redis/client, which `redis` re-exports and which is not vendored; the README confirms the camel-case naming rule (README.md:95) but not each method. The 35 commands added on createSentinel() are in the same position" }
+      ],
+      "probes": [],
+      "notes": "`sendCommand(args)` is documented in the README (README.md:160-165); its first array element names the command."
+    },
+    {
+      "package": "@codemod-models/ioredis-6", "library": "ioredis", "pinned": "6.1.1",
+      "sources": ["vendor/npm/ioredis/package/built/index.d.ts:1-41", "vendor/npm/ioredis/package/built/utils/RedisCommander.d.ts (every command; eval at 1321)", "vendor/npm/ioredis/package/built/transaction.d.ts:3-11"],
+      "status": "corrected",
+      "facts": { "verified": 256, "corrected": 0, "added": 74, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "actions roots: Cluster().pipeline(), Cluster().multi()", "was": "absent", "now": "write and delete commands on a cluster pipeline and transaction", "source": "built/transaction.d.ts:3-11" },
+        { "fact": "sinks: Cluster().eval", "was": "absent", "now": "code sink (arg 0); types for Cluster()", "source": "built/utils/RedisCommander.d.ts:1321" },
+        { "fact": "README: evalsha", "was": "listed as a sink", "now": "not a sink (it takes a script hash); the fact list never had it", "source": "built/utils/RedisCommander.d.ts (evalsha(sha1, numkeys, ...))" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "All 36 command names in the write and delete lists exist on RedisCommander."
+    },
+    {
+      "package": "@codemod-models/firebase-admin-14", "library": "firebase-admin", "pinned": "14.5.1",
+      "sources": ["vendor/npm/firebase-admin/package/lib/index.d.ts (root exports only initializeApp, getApp, getApps, deleteApp, cert, applicationDefault, refreshToken)", "vendor/npm/firebase-admin/package/lib/index.js:20", "vendor/npm/firebase-admin/package/lib/auth/index.d.ts:45", "vendor/npm/firebase-admin/package/lib/auth/base-auth.d.ts:105-433", "vendor/npm/firebase-admin/package/lib/firestore/index.d.ts:22-129", "vendor/npm/@google-cloud/firestore/package/types/firestore.d.ts:562-2402"],
+      "status": "corrected",
+      "facts": { "verified": 18, "corrected": 0, "added": 33, "removed": 18, "unverifiable": 0 },
+      "changes": [
+        { "fact": "guards and actions on auth() and firestore()", "was": "18 facts on the namespaced `admin.auth()` / `admin.firestore()`", "now": "removed: firebase-admin 14 has no namespaced API; only getAuth()/getFirestore() from the subpath modules", "source": "lib/index.d.ts; lib/index.js:20" },
+        { "fact": "actions roots: initializeFirestore()", "was": "absent", "now": "the Firestore write/delete/read facts on it too", "source": "lib/firestore/index.d.ts:109,129" },
+        { "fact": "actions: batch() and bulkWriter() set/update/create/delete; doc().get, collection().get", "was": "absent", "now": "db-write / db-delete / db-read", "source": "@google-cloud/firestore types/firestore.d.ts:1009-1424,1444-1613,1722-2171" },
+        { "fact": "actions: getAuth().importUsers", "was": "absent", "now": "admin", "source": "lib/auth/base-auth.d.ts:339" },
+        { "fact": "guards: verifyIdToken, verifySessionCookie", "was": "'they throw'", "now": "note: the promise rejects on an invalid token", "source": "lib/auth/base-auth.d.ts:115-130,383" },
+        { "fact": "inert: credential.cert, apps, auth, firestore", "was": "inert", "now": "dropped (not exported in 14)", "source": "lib/index.d.ts" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "The Firestore classes come from @google-cloud/firestore (^9.1.0), vendored at 9.4.1."
+    },
+    {
+      "package": "@codemod-models/aws-sdk-client-dynamodb-3", "library": "@aws-sdk/client-dynamodb", "pinned": "3.1185.0",
+      "sources": ["vendor/npm/@aws-sdk/client-dynamodb/package/dist-types/commands/", "vendor/npm/@aws-sdk/client-dynamodb/package/dist-types/DynamoDB.d.ts:567", "vendor/npm/@aws-sdk/client-dynamodb/package/dist-types/models/models_0.d.ts:7120,7497,7514,8169,8218,9675,10531"],
+      "status": "corrected",
+      "facts": { "verified": 15, "corrected": 0, "added": 28, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "actions: BatchExecuteStatementCommand, ExecuteTransactionCommand", "was": "README called BatchExecuteStatementCommand a sink, the facts had neither", "now": "both db-raw; their statements sit in arrays (`Statements`, `TransactStatements`) the Arg grammar cannot name, so no sink", "source": "models_0.d.ts:8169,8218" },
+        { "fact": "actions: StartBulkPutItemsCommand", "was": "absent", "now": "db-write (bulk-puts items from S3)", "source": "dist-types/commands/StartBulkPutItemsCommand.d.ts:27" },
+        { "fact": "sinks: expression strings", "was": "absent", "now": "nosql: KeyConditionExpression and FilterExpression (QueryCommand), FilterExpression (ScanCommand), UpdateExpression and ConditionExpression (UpdateItemCommand), ConditionExpression (PutItemCommand, DeleteItemCommand); values belong in ExpressionAttributeValues", "source": "models_0.d.ts:7497,7514,9675,10531" },
+        { "fact": "aggregated client DynamoDB()", "was": "absent", "now": "the same actions and sinks on `new DynamoDB().putItem/updateItem/.../executeStatement`", "source": "dist-types/DynamoDB.d.ts" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "gen/versions.json had 3.1184.0; set to the vendored 3.1185.0."
+    },
+    {
+      "package": "@codemod-models/aws-sdk-lib-dynamodb-3", "library": "@aws-sdk/lib-dynamodb", "pinned": "3.1185.0",
+      "sources": ["vendor/npm/@aws-sdk/lib-dynamodb/package/dist-types/commands/", "vendor/npm/@aws-sdk/lib-dynamodb/package/dist-types/DynamoDBDocument.d.ts:66-67", "vendor/npm/@aws-sdk/lib-dynamodb/package/dist-types/DynamoDBDocumentClient.d.ts:94-97", "vendor/npm/@aws-sdk/lib-dynamodb/package/dist-types/commands/ExecuteStatementCommand.d.ts:13-32"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 38, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "Put/Update/BatchWrite/TransactWrite (write), Delete (delete), Get/Query/Scan/BatchGet/TransactGet (read), ExecuteStatement/BatchExecuteStatement/ExecuteTransaction (db-raw); Statement (sql) and expression strings (nosql) as sinks; the same on `DynamoDBDocument.from()` methods", "source": "dist-types/commands/*.d.ts; DynamoDBDocument.d.ts" }],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Written in gen/gen-auth.mjs, emitted as packages/aws-sdk-lib-dynamodb/3. Expression option names are the client-dynamodb input fields the document commands keep (they replace only values and keys)."
+    },
+    {
+      "package": "@codemod-models/google-cloud-firestore-9", "library": "@google-cloud/firestore", "pinned": "9.4.1",
+      "sources": ["vendor/npm/@google-cloud/firestore/package/types/firestore.d.ts:562-785 (Firestore), 1009-1233 (BulkWriter), 1256-1424 (WriteBatch), 1444-1613 (DocumentReference), 2313-2402 (CollectionReference), 14483"],
+      "status": "corrected",
+      "facts": { "verified": 15, "corrected": 0, "added": 11, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "actions: batch() and bulkWriter() set/update/create/delete", "was": "absent", "now": "db-write / db-delete; types for WriteBatch and BulkWriter", "source": "types/firestore.d.ts:1009-1424" },
+        { "fact": "actions: doc().get", "was": "absent", "now": "db-read", "source": "types/firestore.d.ts:1444-1613" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "`runTransaction`'s callback receives a Transaction with set/update/delete; there is no API path for it, so it is not modeled."
+    },
+    {
+      "package": "@codemod-models/sequelize-6", "library": "sequelize", "pinned": "6.37.8",
+      "sources": ["vendor/npm/sequelize/package/types/sequelize.d.ts:424-1561 (query 1259-1278, escape 1301, literal 1486)", "vendor/npm/sequelize/package/types/model.d.ts:1868-3257", "vendor/npm/sequelize/package/types/dialects/abstract/query-interface.d.ts:59-68,289-576", "vendor/npm/sequelize/package/lib/sequelize.js:237-286,642-644", "vendor/npm/sequelize/package/lib/index.mjs:6,10"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 124, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "`query` sink (text or `{ query }`; replacements escaped, bind bound) and db-raw; `literal` (named, static, instance) sql/raw; `escape` sanitizer; model write/delete/read on `define()`/`model()`; instance save/update/destroy on `define().build()`; QueryInterface bulk helpers", "source": "types/sequelize.d.ts:1259-1486; lib/sequelize.js:237-286" }],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Classes declared as `class User extends Model` have no API path; they reach the facts only through `types` naming `Model`."
+    },
+    {
+      "package": "@codemod-models/knex-3", "library": "knex", "pinned": "3.3.0",
+      "sources": ["vendor/npm/knex/package/types/index.d.ts:376-438 (Knex extends QueryInterface, raw, queryBuilder)", "vendor/npm/knex/package/types/index.d.ts:614-735 (fromRaw, joinRaw, withRaw, whereRaw, orWhereRaw, andWhereRaw, groupByRaw, orderByRaw, havingRaw, orHavingRaw)", "vendor/npm/knex/package/types/index.d.ts:2134-2141 (RawBuilder bindings)", "vendor/npm/knex/package/types/index.d.ts:2430 (schema.raw)", "vendor/npm/knex/package/types/index.d.ts:3398"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 162, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "`raw` and `schema.raw` sinks; the *Raw builders (withRaw: arg 1) as sql/raw sinks with bindings the safe form, on `knex(table)`, the instance, `queryBuilder()` and `from()`; insert/update/upsert, del/delete/truncate, select/first/pluck actions; transaction callback", "source": "types/index.d.ts:396,614-735,2134-2141" }],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Limitation found: the security-facts resolver does not follow a member of a call's call (`knex(table).whereRaw` = `default()().whereRaw`), so those facts are reached only through `types` (QueryBuilder); the instance, `queryBuilder()` and `from()` paths are reached. The same gap hides mongoose's `new Model().save`."
+    },
+    {
+      "package": "@codemod-models/mongoose-9", "library": "mongoose", "pinned": "9.13.2",
+      "sources": ["vendor/npm/mongoose/package/types/models.d.ts:251-1760 ($where at 784)", "vendor/npm/mongoose/package/types/document.d.ts:139-324", "vendor/npm/mongoose/package/types/index.d.ts:69,84-120", "vendor/npm/mongoose/package/types/connection.d.ts:183-214", "vendor/npm/mongoose/package/index.js:20-25"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 92, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "model write (create, insertMany, insertOne, bulkWrite, bulkSave, updateOne, updateMany, replaceOne, findOneAndUpdate, findByIdAndUpdate, findOneAndReplace), delete (deleteOne, deleteMany, findOneAndDelete, findByIdAndDelete), read actions on `model()` and `createConnection().model()`; document save/updateOne/replaceOne/deleteOne; filter args as nosql sinks (distinct: arg 1), `$where` and `aggregate`; `sanitizeFilter` sanitizer", "source": "types/models.d.ts; types/document.d.ts:139-324; types/index.d.ts:66-69" }],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "A `default.model()` root was tried and dropped: the resolver already reads `mongoose.model` from a default import as `model`. Document facts on `model()()` are not reached by the resolver (see knex)."
+    },
+    {
+      "package": "@codemod-models/elastic-elasticsearch-9", "library": "@elastic/elasticsearch", "pinned": "9.5.1",
+      "sources": ["vendor/npm/@elastic/elasticsearch/package/index.d.ts", "vendor/npm/@elastic/elasticsearch/package/lib/client.d.ts:151", "vendor/npm/@elastic/elasticsearch/package/lib/api/index.d.ts:95-200", "vendor/npm/@elastic/elasticsearch/package/lib/api/api/indices.d.ts:94", "vendor/npm/@elastic/elasticsearch/package/lib/api/api/sql.d.ts:52", "vendor/npm/@elastic/elasticsearch/package/lib/api/types.d.ts:21496-21528 (EsqlQueryRequest), 45854-45894 (SqlQueryRequest)"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 19, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "index/create/update/bulk/updateByQuery/reindex (write), delete/deleteByQuery/indices.delete (delete), search/get/mget/msearch/count (read); `sql.query` (sql) and `esql.query` (nosql) `query` option as sinks with `params` the safe form, both db-raw", "source": "lib/api/index.d.ts; types.d.ts" }],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Query DSL objects (`query_string`) built from input are not modeled."
+    },
+    {
+      "package": "@codemod-models/neo4j-driver-6", "library": "neo4j-driver", "pinned": "6.3.2",
+      "sources": ["vendor/npm/neo4j-driver/package/types/index.d.ts:173-180,351-358", "vendor/npm/neo4j-driver/package/types/query-runner.d.ts", "vendor/npm/neo4j-driver/package/README.md:198-463", "vendor/npm/neo4j-driver/package/lib/browser/neo4j-web.esm.js:2055-2075,9829,10239,10672,10784,10884-10906,13993,14186,25725"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 13, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "`executeQuery`, `session().run`, `rxSession().run`, `session().beginTransaction().run`: Cypher text (arg 0 or `text` of a query object) as a nosql/raw sink, parameters bound; each db-raw; executeRead/executeWrite callbacks", "source": "neo4j-web.esm.js:2055-2075 (validateQueryAndParameters), 10672, 13993" }],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "neo4j-driver-core (Session, Driver types) is not vendored; the core code bundled in lib/browser/neo4j-web.esm.js at 6.3.2 was used instead. There is no Cypher sink kind, so `nosql` is used."
+    }
+  ],
+  "generators": "gen/gen-injection.mjs (mysql2, mysql, sequelize, knex, postgres, prisma, better-sqlite3, typeorm), gen/gen-auth.mjs (firebase-admin, ioredis, redis, mongodb, mongoose, client-dynamodb, lib-dynamodb, firestore, elasticsearch, neo4j-driver); gen/versions.json gained the new libraries at their vendored versions.",
+  "renames": []
+}
