@@ -1,55 +1,77 @@
-import { parse } from "codemod/ast-grep";
-import { files } from "codemod/files";
-import { forEachFile, step } from "codemod/workflow";
 import { anthropicAiSdk } from "@codemod-models/anthropic-ai-sdk-1";
-import { authReach, type Reach } from "@codemod-models/auth-reach-1";
 import { awsSdkClientDynamodb } from "@codemod-models/aws-sdk-client-dynamodb-3";
 import { awsSdkClientS3 } from "@codemod-models/aws-sdk-client-s3-3";
+import { awsSdkLibDynamodb } from "@codemod-models/aws-sdk-lib-dynamodb-3";
 import { axios } from "@codemod-models/axios-1";
-import { basicAuth } from "@codemod-models/basic-auth-3";
-import { betterAuth } from "@codemod-models/better-auth-1";
+import { basicAuth as basicAuth2 } from "@codemod-models/basic-auth-2";
+import { basicAuth as basicAuth3 } from "@codemod-models/basic-auth-3";
 import { betterSqlite3 } from "@codemod-models/better-sqlite3-13";
+import { cookie } from "@codemod-models/cookie-2";
+import { cookieParser } from "@codemod-models/cookie-parser-1";
+import { cookieSession } from "@codemod-models/cookie-session-2";
+import { cors } from "@codemod-models/cors-2";
 import { crossSpawn } from "@codemod-models/cross-spawn-8";
-import { drizzle as drizzle0 } from "@codemod-models/drizzle-0";
-import { drizzle as drizzle1 } from "@codemod-models/drizzle-1";
-import { ecmascript } from "@codemod-models/ecmascript-2025";
+import { debug } from "@codemod-models/debug-4";
+import { elasticElasticsearch } from "@codemod-models/elastic-elasticsearch-9";
 import { execa } from "@codemod-models/execa-10";
-import { express as express4 } from "@codemod-models/express-4";
-import { express as express5 } from "@codemod-models/express-5";
 import { expressRateLimit } from "@codemod-models/express-rate-limit-8";
+import { expressSession } from "@codemod-models/express-session-1";
+import { fastGlob } from "@codemod-models/fast-glob-3";
 import { firebaseAdmin } from "@codemod-models/firebase-admin-14";
-import { foregroundChild } from "@codemod-models/foreground-child-4";
 import { fsExtra } from "@codemod-models/fs-extra-11";
+import { glob } from "@codemod-models/glob-15";
 import { googleCloudFirestore } from "@codemod-models/google-cloud-firestore-9";
-import { gracefulFs } from "@codemod-models/graceful-fs-4";
-import { hono } from "@codemod-models/hono-4";
+import { helmet } from "@codemod-models/helmet-8";
+import { httpsProxyAgent } from "@codemod-models/https-proxy-agent-9";
 import { ioredis } from "@codemod-models/ioredis-6";
 import { jose } from "@codemod-models/jose-6";
+import { jsCookie } from "@codemod-models/js-cookie-3";
 import { jsonwebtoken } from "@codemod-models/jsonwebtoken-9";
-import { kysely } from "@codemod-models/kysely-0.29";
+import { knex } from "@codemod-models/knex-3";
+import { mkdirp } from "@codemod-models/mkdirp-3";
 import { mongodb } from "@codemod-models/mongodb-7";
+import { mongoose } from "@codemod-models/mongoose-9";
+import { morgan } from "@codemod-models/morgan-1";
+import { mysql } from "@codemod-models/mysql-2";
 import { mysql2 } from "@codemod-models/mysql2-3";
-import { neondatabaseServerless } from "@codemod-models/neondatabase-serverless-1";
-import { next } from "@codemod-models/next-16";
-import { nextAuth } from "@codemod-models/next-auth-4";
-import { node } from "@codemod-models/node-24";
+import { neo4jDriver } from "@codemod-models/neo4j-driver-6";
 import { nodeFetch } from "@codemod-models/node-fetch-3";
 import { nodemailer } from "@codemod-models/nodemailer-10";
 import { open } from "@codemod-models/open-11";
 import { openai } from "@codemod-models/openai-7";
+import { opentelemetryApi } from "@codemod-models/opentelemetry-api-1";
 import { passport } from "@codemod-models/passport-0.7";
 import { pg } from "@codemod-models/pg-8";
+import { pino } from "@codemod-models/pino-10";
 import { postgres } from "@codemod-models/postgres-4";
 import { prismaClient } from "@codemod-models/prisma-client-7";
 import { redis } from "@codemod-models/redis-6";
-import { securityFacts, type ActionKind, type AuditOutput, type FileCoverage, type Finding, type FrameworkSecurity, type JsLanguage, type LibrarySecurity } from "@codemod-models/security-facts-1";
+import { rimraf } from "@codemod-models/rimraf-6";
+import { sequelize } from "@codemod-models/sequelize-6";
+import { shelljs } from "@codemod-models/shelljs-0.10";
+import { simpleGit } from "@codemod-models/simple-git-4";
+import { socksProxyAgent } from "@codemod-models/socks-proxy-agent-10";
 import { stripe } from "@codemod-models/stripe-23";
-import { supabaseSsr } from "@codemod-models/supabase-ssr-0.12";
 import { supabaseSupabaseJs } from "@codemod-models/supabase-supabase-js-2";
-import { tedious } from "@codemod-models/tedious-20";
-import { tinyexec } from "@codemod-models/tinyexec-1";
+import { superagent } from "@codemod-models/superagent-10";
 import { typeorm } from "@codemod-models/typeorm-1";
 import { undici } from "@codemod-models/undici-8";
+import { winston } from "@codemod-models/winston-3";
+import { ws } from "@codemod-models/ws-8";
+import { parse } from "codemod/ast-grep";
+import { files } from "codemod/files";
+import { forEachFile, step } from "codemod/workflow";
+import { authReach, type Reach } from "@codemod-models/auth-reach-1";
+import { betterAuth } from "@codemod-models/better-auth-1";
+import { drizzle as drizzle0 } from "@codemod-models/drizzle-0";
+import { drizzle as drizzle1 } from "@codemod-models/drizzle-1";
+import { ecmascript } from "@codemod-models/ecmascript-2025";
+import { express as express4 } from "@codemod-models/express-4";
+import { express as express5 } from "@codemod-models/express-5";
+import { hono } from "@codemod-models/hono-4";
+import { next } from "@codemod-models/next-16";
+import { node } from "@codemod-models/node-24";
+import { securityFacts, type ActionKind, type AuditOutput, type FileCoverage, type Finding, type FrameworkSecurity, type JsLanguage, type LibrarySecurity } from "@codemod-models/security-facts-1";
 import { webPlatform } from "@codemod-models/web-platform-1";
 
 type Params = { name?: string; unit?: string; reads?: boolean | string };
@@ -91,15 +113,17 @@ export default async function authReachAudit({ params }: { params: Params }) {
   const listing = await step("List the target's files", () => {
     const all = files.list("**/*").filter((path) => !IGNORED.test(path)).sort();
     let declaredExpress: string | null = null;
+    let declaredBasicAuth: string | null = null;
     for (const manifest of all.filter((path) => /(^|\/)package\.json$/.test(path))) {
       try {
         const json = JSON.parse(files.read(manifest)) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
         declaredExpress ??= json.dependencies?.express ?? json.devDependencies?.express ?? null;
+        declaredBasicAuth ??= json.dependencies?.["basic-auth"] ?? json.devDependencies?.["basic-auth"] ?? null;
       } catch {
         continue;
       }
     }
-    return { all, declaredExpress };
+    return { all, declaredExpress, declaredBasicAuth };
   });
   const declared = listing.declaredExpress;
   const exclude = ["**/node_modules/**", "**/dist/**", "**/build/**", "**/.next/**", "**/vendor/**", "**/coverage/**", "**/*.d.ts", "**/*.min.js"];
@@ -114,47 +138,68 @@ export default async function authReachAudit({ params }: { params: Params }) {
         ...node().security(),
         ...ecmascript().security(),
         ...webPlatform().security(),
+        ...jsonwebtoken().security(),
+        ...jose().security(),
+        ...passport().security(),
+        ...supabaseSupabaseJs().security(),
+        ...expressRateLimit().security(),
+        ...firebaseAdmin().security(),
+        ...expressSession().security(),
+        ...(listing.declaredBasicAuth !== null && /^[~^>=\s]*3(\.|$)/.test(listing.declaredBasicAuth) ? basicAuth3() : basicAuth2()).security(),
+        ...cookieSession().security(),
+        ...cookieParser().security(),
+        ...jsCookie().security(),
+        ...cookie().security(),
+        ...cors().security(),
+        ...httpsProxyAgent().security(),
+        ...helmet().security(),
+        ...socksProxyAgent().security(),
+        ...debug().security(),
+        ...pino().security(),
+        ...winston().security(),
+        ...opentelemetryApi().security(),
+        ...morgan().security(),
+        ...openai().security(),
+        ...nodemailer().security(),
+        ...anthropicAiSdk().security(),
+        ...awsSdkClientS3().security(),
+        ...stripe().security(),
+        ...pg().security(),
+        ...betterSqlite3().security(),
+        ...mysql2().security(),
+        ...typeorm().security(),
+        ...mysql().security(),
+        ...sequelize().security(),
+        ...prismaClient().security(),
+        ...knex().security(),
+        ...postgres().security(),
+        ...mongodb().security(),
+        ...redis().security(),
+        ...ioredis().security(),
+        ...mongoose().security(),
+        ...awsSdkClientDynamodb().security(),
+        ...awsSdkLibDynamodb().security(),
+        ...elasticElasticsearch().security(),
+        ...googleCloudFirestore().security(),
+        ...neo4jDriver().security(),
+        ...execa().security(),
+        ...open().security(),
+        ...crossSpawn().security(),
+        ...shelljs().security(),
+        ...simpleGit().security(),
+        ...fsExtra().security(),
+        ...glob().security(),
+        ...rimraf().security(),
+        ...mkdirp().security(),
+        ...fastGlob().security(),
+        ...axios().security(),
+        ...nodeFetch().security(),
+        ...ws().security(),
+        ...undici().security(),
+        ...superagent().security(),
         ...drizzle0({ checkVersion: false }).security(),
         ...drizzle1({ checkVersion: false }).security(),
         ...betterAuth({ checkVersion: false }).security(),
-        ...axios().security(),
-        ...betterSqlite3().security(),
-        ...crossSpawn().security(),
-        ...execa().security(),
-        ...foregroundChild().security(),
-        ...fsExtra().security(),
-        ...gracefulFs().security(),
-        ...kysely().security(),
-        ...mysql2().security(),
-        ...neondatabaseServerless().security(),
-        ...nodeFetch().security(),
-        ...open().security(),
-        ...pg().security(),
-        ...postgres().security(),
-        ...prismaClient().security(),
-        ...tedious().security(),
-        ...tinyexec().security(),
-        ...typeorm().security(),
-        ...undici().security(),
-        ...passport().security(),
-        ...expressRateLimit().security(),
-        ...basicAuth().security(),
-        ...supabaseSupabaseJs().security(),
-        ...supabaseSsr().security(),
-        ...firebaseAdmin().security(),
-        ...nextAuth().security(),
-        ...jose().security(),
-        ...jsonwebtoken().security(),
-        ...ioredis().security(),
-        ...redis().security(),
-        ...mongodb().security(),
-        ...awsSdkClientDynamodb().security(),
-        ...googleCloudFirestore().security(),
-        ...awsSdkClientS3().security(),
-        ...anthropicAiSdk().security(),
-        ...openai().security(),
-        ...nodemailer().security(),
-        ...stripe().security(),
         ...frameworks.flatMap((framework) => (framework.library ? [framework.library] : [])),
       ];
       const root = parse(file, { language }).root();

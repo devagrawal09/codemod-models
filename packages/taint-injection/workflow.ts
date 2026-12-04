@@ -1,48 +1,48 @@
-import { parse } from "codemod/ast-grep";
-import { files } from "codemod/files";
-import { forEachFile, step } from "codemod/workflow";
 import { axios } from "@codemod-models/axios-1";
 import { betterSqlite3 } from "@codemod-models/better-sqlite3-13";
 import { crossSpawn } from "@codemod-models/cross-spawn-8";
-import { ecmascript } from "@codemod-models/ecmascript-2025";
 import { execa } from "@codemod-models/execa-10";
-import { express as express4 } from "@codemod-models/express-4";
-import { express as express5 } from "@codemod-models/express-5";
+import { fastGlob } from "@codemod-models/fast-glob-3";
 import { filenamify } from "@codemod-models/filenamify-7";
-import { foregroundChild } from "@codemod-models/foreground-child-4";
 import { fsExtra } from "@codemod-models/fs-extra-11";
 import { glob } from "@codemod-models/glob-15";
-import { gracefulFs } from "@codemod-models/graceful-fs-4";
-import { hono } from "@codemod-models/hono-4";
 import { ip } from "@codemod-models/ip-2";
 import { ipaddrJs } from "@codemod-models/ipaddr-js-2";
 import { isPathInside } from "@codemod-models/is-path-inside-4";
-import { kysely } from "@codemod-models/kysely-0.29";
+import { knex } from "@codemod-models/knex-3";
+import { mkdirp } from "@codemod-models/mkdirp-3";
+import { mysql } from "@codemod-models/mysql-2";
 import { mysql2 } from "@codemod-models/mysql2-3";
-import { neondatabaseServerless } from "@codemod-models/neondatabase-serverless-1";
-import { next } from "@codemod-models/next-16";
-import { node } from "@codemod-models/node-24";
 import { nodeFetch } from "@codemod-models/node-fetch-3";
 import { open } from "@codemod-models/open-11";
-import { pathIsInside } from "@codemod-models/path-is-inside-1";
 import { pg } from "@codemod-models/pg-8";
-import { playwright } from "@codemod-models/playwright-1";
 import { postgres } from "@codemod-models/postgres-4";
 import { prismaClient } from "@codemod-models/prisma-client-7";
-import { securityFacts, type AuditOutput, type FileCoverage, type Finding, type FrameworkSecurity, type JsLanguage, type LibrarySecurity } from "@codemod-models/security-facts-1";
-import { send } from "@codemod-models/send-1";
-import { serveStatic } from "@codemod-models/serve-static-2";
+import { rimraf } from "@codemod-models/rimraf-6";
+import { sanitizeFilename } from "@codemod-models/sanitize-filename-1";
+import { sequelize } from "@codemod-models/sequelize-6";
 import { shellEscape } from "@codemod-models/shell-escape-0.2";
 import { shellQuote } from "@codemod-models/shell-quote-1";
+import { shelljs } from "@codemod-models/shelljs-0.10";
 import { shlex } from "@codemod-models/shlex-3";
-import { taint, type Flow } from "@codemod-models/taint-1";
-import { tedious } from "@codemod-models/tedious-20";
-import { tinyexec } from "@codemod-models/tinyexec-1";
+import { simpleGit } from "@codemod-models/simple-git-4";
+import { superagent } from "@codemod-models/superagent-10";
 import { typeorm } from "@codemod-models/typeorm-1";
 import { undici } from "@codemod-models/undici-8";
 import { validator } from "@codemod-models/validator-13";
-import { webPlatform } from "@codemod-models/web-platform-1";
 import { ws } from "@codemod-models/ws-8";
+import { parse } from "codemod/ast-grep";
+import { files } from "codemod/files";
+import { forEachFile, step } from "codemod/workflow";
+import { ecmascript } from "@codemod-models/ecmascript-2025";
+import { express as express4 } from "@codemod-models/express-4";
+import { express as express5 } from "@codemod-models/express-5";
+import { hono } from "@codemod-models/hono-4";
+import { next } from "@codemod-models/next-16";
+import { node } from "@codemod-models/node-24";
+import { securityFacts, type AuditOutput, type FileCoverage, type Finding, type FrameworkSecurity, type JsLanguage, type LibrarySecurity } from "@codemod-models/security-facts-1";
+import { taint, type Flow } from "@codemod-models/taint-1";
+import { webPlatform } from "@codemod-models/web-platform-1";
 import { drizzle as drizzle0 } from "@codemod-models/drizzle-0";
 import { drizzle as drizzle1 } from "@codemod-models/drizzle-1";
 
@@ -101,40 +101,40 @@ export default async function taintInjection({ params }: { params: Params }) {
         ...ecmascript().security(),
         ...webPlatform().security(),
         ...pg().security(),
-        ...drizzle0({ checkVersion: false }).security(),
-        ...drizzle1({ checkVersion: false }).security(),
-        ...postgres().security(),
-        ...kysely().security(),
-        ...mysql2().security(),
-        ...prismaClient().security(),
         ...betterSqlite3().security(),
-        ...neondatabaseServerless().security(),
-        ...tedious().security(),
+        ...mysql2().security(),
         ...typeorm().security(),
-        ...crossSpawn().security(),
+        ...mysql().security(),
+        ...sequelize().security(),
+        ...prismaClient().security(),
+        ...knex().security(),
+        ...postgres().security(),
         ...execa().security(),
-        ...tinyexec().security(),
         ...open().security(),
-        ...foregroundChild().security(),
+        ...crossSpawn().security(),
+        ...shelljs().security(),
+        ...simpleGit().security(),
         ...shellQuote().security(),
-        ...shlex().security(),
         ...shellEscape().security(),
-        ...glob().security(),
+        ...shlex().security(),
         ...fsExtra().security(),
-        ...gracefulFs().security(),
-        ...send().security(),
-        ...serveStatic().security(),
+        ...glob().security(),
+        ...rimraf().security(),
+        ...mkdirp().security(),
+        ...fastGlob().security(),
         ...isPathInside().security(),
+        ...sanitizeFilename().security(),
         ...filenamify().security(),
-        ...pathIsInside().security(),
+        ...axios().security(),
+        ...nodeFetch().security(),
         ...ws().security(),
         ...undici().security(),
-        ...nodeFetch().security(),
-        ...playwright().security(),
-        ...axios().security(),
-        ...ipaddrJs().security(),
+        ...superagent().security(),
         ...validator().security(),
         ...ip().security(),
+        ...ipaddrJs().security(),
+        ...drizzle0({ checkVersion: false }).security(),
+        ...drizzle1({ checkVersion: false }).security(),
         ...frameworks.flatMap((framework) => (framework.library ? [framework.library] : [])),
       ];
       const facts = securityFacts();

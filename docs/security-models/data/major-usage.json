@@ -1,0 +1,1428 @@
+{
+ "fetched": "2026-12-04T21:47:58.042Z",
+ "source": "api.npmjs.org/versions/<name>/last-week, summed per major (0.x: per minor); prereleases left out",
+ "libraries": {
+  "@anthropic-ai/sdk": [
+   {
+    "major": "1",
+    "share": 18.7
+   },
+   {
+    "major": "0.129",
+    "share": 11.5
+   },
+   {
+    "major": "0.93",
+    "share": 10.5
+   },
+   {
+    "major": "0.91",
+    "share": 5.1
+   }
+  ],
+  "@aws-sdk/client-dynamodb": [
+   {
+    "major": "3",
+    "share": 100
+   }
+  ],
+  "@aws-sdk/client-kms": [
+   {
+    "major": "3",
+    "share": 100
+   }
+  ],
+  "@aws-sdk/client-s3": [
+   {
+    "major": "3",
+    "share": 100
+   }
+  ],
+  "@aws-sdk/client-secrets-manager": [
+   {
+    "major": "3",
+    "share": 100
+   }
+  ],
+  "@aws-sdk/lib-dynamodb": [
+   {
+    "major": "3",
+    "share": 100
+   }
+  ],
+  "@azure/keyvault-keys": [
+   {
+    "major": "4",
+    "share": 100
+   }
+  ],
+  "@azure/keyvault-secrets": [
+   {
+    "major": "4",
+    "share": 100
+   }
+  ],
+  "@elastic/elasticsearch": [
+   {
+    "major": "8",
+    "share": 44.3
+   },
+   {
+    "major": "9",
+    "share": 27.3
+   },
+   {
+    "major": "7",
+    "share": 26.9
+   },
+   {
+    "major": "6",
+    "share": 1.3
+   }
+  ],
+  "@google-cloud/firestore": [
+   {
+    "major": "7",
+    "share": 62.3
+   },
+   {
+    "major": "9",
+    "share": 23
+   },
+   {
+    "major": "8",
+    "share": 8.7
+   },
+   {
+    "major": "6",
+    "share": 4.1
+   }
+  ],
+  "@google-cloud/kms": [
+   {
+    "major": "5",
+    "share": 46.4
+   },
+   {
+    "major": "6",
+    "share": 34.2
+   },
+   {
+    "major": "4",
+    "share": 18.1
+   },
+   {
+    "major": "2",
+    "share": 0.6
+   }
+  ],
+  "@google-cloud/secret-manager": [
+   {
+    "major": "6",
+    "share": 43.7
+   },
+   {
+    "major": "5",
+    "share": 30.2
+   },
+   {
+    "major": "7",
+    "share": 16.3
+   },
+   {
+    "major": "8",
+    "share": 7.4
+   }
+  ],
+  "@noble/curves": [
+   {
+    "major": "1",
+    "share": 85.9
+   },
+   {
+    "major": "2",
+    "share": 14.1
+   },
+   {
+    "major": "0.8",
+    "share": 0
+   },
+   {
+    "major": "0.9",
+    "share": 0
+   }
+  ],
+  "@opentelemetry/api": [
+   {
+    "major": "1",
+    "share": 99.9
+   },
+   {
+    "major": "0.10",
+    "share": 0
+   },
+   {
+    "major": "0.14",
+    "share": 0
+   },
+   {
+    "major": "0.18",
+    "share": 0
+   }
+  ],
+  "@prisma/client": [
+   {
+    "major": "7",
+    "share": 44.3
+   },
+   {
+    "major": "6",
+    "share": 37.4
+   },
+   {
+    "major": "5",
+    "share": 17.1
+   },
+   {
+    "major": "4",
+    "share": 1
+   }
+  ],
+  "@supabase/supabase-js": [
+   {
+    "major": "2",
+    "share": 100
+   },
+   {
+    "major": "1",
+    "share": 0
+   },
+   {
+    "major": "0.1",
+    "share": 0
+   },
+   {
+    "major": "0.36",
+    "share": 0
+   }
+  ],
+  "aws-sdk": [
+   {
+    "major": "2",
+    "share": 100
+   },
+   {
+    "major": "1",
+    "share": 0
+   }
+  ],
+  "axios": [
+   {
+    "major": "1",
+    "share": 86.4
+   },
+   {
+    "major": "0.21",
+    "share": 5
+   },
+   {
+    "major": "0.27",
+    "share": 2.5
+   },
+   {
+    "major": "0.26",
+    "share": 1.6
+   }
+  ],
+  "basic-auth": [
+   {
+    "major": "2",
+    "share": 97
+   },
+   {
+    "major": "1",
+    "share": 2
+   },
+   {
+    "major": "3",
+    "share": 1
+   },
+   {
+    "major": "0.0",
+    "share": 0
+   }
+  ],
+  "better-auth": [
+   {
+    "major": "1",
+    "share": 100
+   },
+   {
+    "major": "0.8",
+    "share": 0
+   },
+   {
+    "major": "0.6",
+    "share": 0
+   },
+   {
+    "major": "0.7",
+    "share": 0
+   }
+  ],
+  "better-sqlite3": [
+   {
+    "major": "12",
+    "share": 52.4
+   },
+   {
+    "major": "13",
+    "share": 30
+   },
+   {
+    "major": "11",
+    "share": 14.7
+   },
+   {
+    "major": "9",
+    "share": 1.5
+   }
+  ],
+  "cookie": [
+   {
+    "major": "0.7",
+    "share": 52.2
+   },
+   {
+    "major": "1",
+    "share": 30.7
+   },
+   {
+    "major": "2",
+    "share": 7.3
+   },
+   {
+    "major": "0.4",
+    "share": 4.3
+   }
+  ],
+  "cookie-parser": [
+   {
+    "major": "1",
+    "share": 100
+   }
+  ],
+  "cookie-session": [
+   {
+    "major": "2",
+    "share": 90
+   },
+   {
+    "major": "1",
+    "share": 10
+   }
+  ],
+  "cors": [
+   {
+    "major": "2",
+    "share": 100
+   },
+   {
+    "major": "0.0",
+    "share": 0
+   },
+   {
+    "major": "1",
+    "share": 0
+   },
+   {
+    "major": "0.1",
+    "share": 0
+   }
+  ],
+  "cross-spawn": [
+   {
+    "major": "7",
+    "share": 89.7
+   },
+   {
+    "major": "6",
+    "share": 7
+   },
+   {
+    "major": "5",
+    "share": 2.5
+   },
+   {
+    "major": "4",
+    "share": 0.5
+   }
+  ],
+  "crypto-js": [
+   {
+    "major": "4",
+    "share": 97.4
+   },
+   {
+    "major": "3",
+    "share": 2.6
+   }
+  ],
+  "debug": [
+   {
+    "major": "4",
+    "share": 54.2
+   },
+   {
+    "major": "2",
+    "share": 25
+   },
+   {
+    "major": "3",
+    "share": 20.7
+   },
+   {
+    "major": "0.7",
+    "share": 0.1
+   }
+  ],
+  "drizzle-orm": [
+   {
+    "major": "0.45",
+    "share": 87.6
+   },
+   {
+    "major": "0.44",
+    "share": 5.1
+   },
+   {
+    "major": "0.38",
+    "share": 1.7
+   },
+   {
+    "major": "0.39",
+    "share": 1.7
+   }
+  ],
+  "ethers": [
+   {
+    "major": "6",
+    "share": 63.5
+   },
+   {
+    "major": "5",
+    "share": 33.1
+   },
+   {
+    "major": "4",
+    "share": 3.3
+   },
+   {
+    "major": "3",
+    "share": 0
+   }
+  ],
+  "execa": [
+   {
+    "major": "5",
+    "share": 44.5
+   },
+   {
+    "major": "9",
+    "share": 17.1
+   },
+   {
+    "major": "8",
+    "share": 12.4
+   },
+   {
+    "major": "4",
+    "share": 7.1
+   }
+  ],
+  "express": [
+   {
+    "major": "5",
+    "share": 57.4
+   },
+   {
+    "major": "4",
+    "share": 42.5
+   },
+   {
+    "major": "3",
+    "share": 0
+   },
+   {
+    "major": "2",
+    "share": 0
+   }
+  ],
+  "express-rate-limit": [
+   {
+    "major": "8",
+    "share": 82.4
+   },
+   {
+    "major": "7",
+    "share": 15.7
+   },
+   {
+    "major": "5",
+    "share": 1.1
+   },
+   {
+    "major": "6",
+    "share": 0.7
+   }
+  ],
+  "express-session": [
+   {
+    "major": "1",
+    "share": 100
+   }
+  ],
+  "fast-glob": [
+   {
+    "major": "3",
+    "share": 98.1
+   },
+   {
+    "major": "2",
+    "share": 1.9
+   },
+   {
+    "major": "1",
+    "share": 0
+   }
+  ],
+  "filenamify": [
+   {
+    "major": "7",
+    "share": 30.4
+   },
+   {
+    "major": "6",
+    "share": 28.5
+   },
+   {
+    "major": "4",
+    "share": 23.2
+   },
+   {
+    "major": "2",
+    "share": 7.8
+   }
+  ],
+  "firebase-admin": [
+   {
+    "major": "13",
+    "share": 45.7
+   },
+   {
+    "major": "14",
+    "share": 28.3
+   },
+   {
+    "major": "12",
+    "share": 20
+   },
+   {
+    "major": "11",
+    "share": 4.1
+   }
+  ],
+  "fs-extra": [
+   {
+    "major": "11",
+    "share": 37.1
+   },
+   {
+    "major": "10",
+    "share": 22.1
+   },
+   {
+    "major": "9",
+    "share": 18.6
+   },
+   {
+    "major": "8",
+    "share": 12.2
+   }
+  ],
+  "glob": [
+   {
+    "major": "7",
+    "share": 36.5
+   },
+   {
+    "major": "10",
+    "share": 24.2
+   },
+   {
+    "major": "13",
+    "share": 17.7
+   },
+   {
+    "major": "14",
+    "share": 7.7
+   }
+  ],
+  "google-auth-library": [
+   {
+    "major": "10",
+    "share": 50.1
+   },
+   {
+    "major": "9",
+    "share": 26.6
+   },
+   {
+    "major": "11",
+    "share": 18.2
+   },
+   {
+    "major": "8",
+    "share": 2.7
+   }
+  ],
+  "helmet": [
+   {
+    "major": "8",
+    "share": 68.9
+   },
+   {
+    "major": "7",
+    "share": 17.6
+   },
+   {
+    "major": "6",
+    "share": 4.9
+   },
+   {
+    "major": "4",
+    "share": 4.6
+   }
+  ],
+  "hono": [
+   {
+    "major": "4",
+    "share": 99.9
+   },
+   {
+    "major": "3",
+    "share": 0.1
+   },
+   {
+    "major": "2",
+    "share": 0
+   },
+   {
+    "major": "1",
+    "share": 0
+   }
+  ],
+  "https-proxy-agent": [
+   {
+    "major": "7",
+    "share": 54.2
+   },
+   {
+    "major": "5",
+    "share": 37.5
+   },
+   {
+    "major": "9",
+    "share": 6.2
+   },
+   {
+    "major": "2",
+    "share": 0.9
+   }
+  ],
+  "ioredis": [
+   {
+    "major": "5",
+    "share": 78.4
+   },
+   {
+    "major": "6",
+    "share": 16.7
+   },
+   {
+    "major": "4",
+    "share": 4.7
+   },
+   {
+    "major": "3",
+    "share": 0.1
+   }
+  ],
+  "ip": [
+   {
+    "major": "1",
+    "share": 69
+   },
+   {
+    "major": "2",
+    "share": 30.9
+   },
+   {
+    "major": "0.3",
+    "share": 0.1
+   },
+   {
+    "major": "0.0",
+    "share": 0
+   }
+  ],
+  "ipaddr.js": [
+   {
+    "major": "1",
+    "share": 75.6
+   },
+   {
+    "major": "2",
+    "share": 24.4
+   },
+   {
+    "major": "0.1",
+    "share": 0
+   }
+  ],
+  "is-path-inside": [
+   {
+    "major": "3",
+    "share": 60.3
+   },
+   {
+    "major": "4",
+    "share": 29.7
+   },
+   {
+    "major": "2",
+    "share": 5.2
+   },
+   {
+    "major": "1",
+    "share": 4.7
+   }
+  ],
+  "jose": [
+   {
+    "major": "6",
+    "share": 66.5
+   },
+   {
+    "major": "5",
+    "share": 20.3
+   },
+   {
+    "major": "4",
+    "share": 12.4
+   },
+   {
+    "major": "2",
+    "share": 0.7
+   }
+  ],
+  "js-cookie": [
+   {
+    "major": "3",
+    "share": 89.8
+   },
+   {
+    "major": "2",
+    "share": 10.2
+   },
+   {
+    "major": "1",
+    "share": 0
+   }
+  ],
+  "jsonwebtoken": [
+   {
+    "major": "9",
+    "share": 94.5
+   },
+   {
+    "major": "8",
+    "share": 5.2
+   },
+   {
+    "major": "7",
+    "share": 0.2
+   },
+   {
+    "major": "5",
+    "share": 0.1
+   }
+  ],
+  "jwt-decode": [
+   {
+    "major": "4",
+    "share": 69.9
+   },
+   {
+    "major": "3",
+    "share": 23.7
+   },
+   {
+    "major": "2",
+    "share": 6.4
+   },
+   {
+    "major": "1",
+    "share": 0
+   }
+  ],
+  "knex": [
+   {
+    "major": "3",
+    "share": 71.6
+   },
+   {
+    "major": "2",
+    "share": 21.9
+   },
+   {
+    "major": "0.21",
+    "share": 2.9
+   },
+   {
+    "major": "0.95",
+    "share": 1
+   }
+  ],
+  "mkdirp": [
+   {
+    "major": "0.5",
+    "share": 45.8
+   },
+   {
+    "major": "1",
+    "share": 37.4
+   },
+   {
+    "major": "3",
+    "share": 12.9
+   },
+   {
+    "major": "2",
+    "share": 2.1
+   }
+  ],
+  "mongodb": [
+   {
+    "major": "6",
+    "share": 44.8
+   },
+   {
+    "major": "7",
+    "share": 33.1
+   },
+   {
+    "major": "4",
+    "share": 10
+   },
+   {
+    "major": "5",
+    "share": 7.1
+   }
+  ],
+  "mongoose": [
+   {
+    "major": "8",
+    "share": 46.7
+   },
+   {
+    "major": "9",
+    "share": 31.9
+   },
+   {
+    "major": "6",
+    "share": 8.8
+   },
+   {
+    "major": "7",
+    "share": 7.7
+   }
+  ],
+  "morgan": [
+   {
+    "major": "1",
+    "share": 100
+   }
+  ],
+  "mysql": [
+   {
+    "major": "2",
+    "share": 99.9
+   },
+   {
+    "major": "0.9",
+    "share": 0.1
+   },
+   {
+    "major": "0.3",
+    "share": 0
+   },
+   {
+    "major": "0.4",
+    "share": 0
+   }
+  ],
+  "mysql2": [
+   {
+    "major": "3",
+    "share": 97.7
+   },
+   {
+    "major": "2",
+    "share": 1.9
+   },
+   {
+    "major": "1",
+    "share": 0.3
+   },
+   {
+    "major": "0.15",
+    "share": 0
+   }
+  ],
+  "neo4j-driver": [
+   {
+    "major": "6",
+    "share": 53.6
+   },
+   {
+    "major": "5",
+    "share": 42
+   },
+   {
+    "major": "4",
+    "share": 4
+   },
+   {
+    "major": "1",
+    "share": 0.4
+   }
+  ],
+  "next": [
+   {
+    "major": "16",
+    "share": 71.4
+   },
+   {
+    "major": "15",
+    "share": 19.1
+   },
+   {
+    "major": "14",
+    "share": 7.6
+   },
+   {
+    "major": "13",
+    "share": 1
+   }
+  ],
+  "node-fetch": [
+   {
+    "major": "2",
+    "share": 59.4
+   },
+   {
+    "major": "3",
+    "share": 39.3
+   },
+   {
+    "major": "1",
+    "share": 1.3
+   },
+   {
+    "major": "0.1",
+    "share": 0
+   }
+  ],
+  "node-forge": [
+   {
+    "major": "1",
+    "share": 92.3
+   },
+   {
+    "major": "0.10",
+    "share": 5.1
+   },
+   {
+    "major": "0.7",
+    "share": 1.1
+   },
+   {
+    "major": "0.9",
+    "share": 1
+   }
+  ],
+  "node-vault": [
+   {
+    "major": "0.10",
+    "share": 67.4
+   },
+   {
+    "major": "0.12",
+    "share": 11.1
+   },
+   {
+    "major": "0.9",
+    "share": 10.5
+   },
+   {
+    "major": "0.13",
+    "share": 9.7
+   }
+  ],
+  "nodemailer": [
+   {
+    "major": "10",
+    "share": 58.8
+   },
+   {
+    "major": "6",
+    "share": 16.1
+   },
+   {
+    "major": "7",
+    "share": 10.8
+   },
+   {
+    "major": "9",
+    "share": 7.8
+   }
+  ],
+  "open": [
+   {
+    "major": "8",
+    "share": 32.8
+   },
+   {
+    "major": "10",
+    "share": 26.7
+   },
+   {
+    "major": "11",
+    "share": 21.6
+   },
+   {
+    "major": "7",
+    "share": 13.4
+   }
+  ],
+  "openai": [
+   {
+    "major": "6",
+    "share": 42
+   },
+   {
+    "major": "7",
+    "share": 33.2
+   },
+   {
+    "major": "4",
+    "share": 16.5
+   },
+   {
+    "major": "5",
+    "share": 7.9
+   }
+  ],
+  "passport": [
+   {
+    "major": "0.7",
+    "share": 73.4
+   },
+   {
+    "major": "0.6",
+    "share": 18.2
+   },
+   {
+    "major": "0.4",
+    "share": 5
+   },
+   {
+    "major": "0.5",
+    "share": 1.6
+   }
+  ],
+  "pg": [
+   {
+    "major": "8",
+    "share": 99.7
+   },
+   {
+    "major": "7",
+    "share": 0.2
+   },
+   {
+    "major": "6",
+    "share": 0
+   },
+   {
+    "major": "4",
+    "share": 0
+   }
+  ],
+  "pino": [
+   {
+    "major": "10",
+    "share": 55
+   },
+   {
+    "major": "9",
+    "share": 30.1
+   },
+   {
+    "major": "8",
+    "share": 8.4
+   },
+   {
+    "major": "7",
+    "share": 3
+   }
+  ],
+  "postgres": [
+   {
+    "major": "3",
+    "share": 85.3
+   },
+   {
+    "major": "4",
+    "share": 14.7
+   },
+   {
+    "major": "1",
+    "share": 0
+   },
+   {
+    "major": "0.0",
+    "share": 0
+   }
+  ],
+  "redis": [
+   {
+    "major": "4",
+    "share": 32.3
+   },
+   {
+    "major": "5",
+    "share": 29.2
+   },
+   {
+    "major": "6",
+    "share": 28
+   },
+   {
+    "major": "3",
+    "share": 7.3
+   }
+  ],
+  "rimraf": [
+   {
+    "major": "3",
+    "share": 36.9
+   },
+   {
+    "major": "2",
+    "share": 36.1
+   },
+   {
+    "major": "5",
+    "share": 15.7
+   },
+   {
+    "major": "6",
+    "share": 9.7
+   }
+  ],
+  "sanitize-filename": [
+   {
+    "major": "1",
+    "share": 100
+   }
+  ],
+  "sequelize": [
+   {
+    "major": "6",
+    "share": 93.1
+   },
+   {
+    "major": "5",
+    "share": 4.4
+   },
+   {
+    "major": "4",
+    "share": 2.1
+   },
+   {
+    "major": "3",
+    "share": 0.4
+   }
+  ],
+  "shell-escape": [
+   {
+    "major": "0.2",
+    "share": 99
+   },
+   {
+    "major": "0.0",
+    "share": 0.8
+   },
+   {
+    "major": "0.1",
+    "share": 0.2
+   }
+  ],
+  "shell-quote": [
+   {
+    "major": "1",
+    "share": 99.9
+   },
+   {
+    "major": "0.0",
+    "share": 0.1
+   },
+   {
+    "major": "0.1",
+    "share": 0
+   }
+  ],
+  "shelljs": [
+   {
+    "major": "0.8",
+    "share": 66.6
+   },
+   {
+    "major": "0.10",
+    "share": 11
+   },
+   {
+    "major": "0.9",
+    "share": 8.3
+   },
+   {
+    "major": "0.7",
+    "share": 6.6
+   }
+  ],
+  "shlex": [
+   {
+    "major": "3",
+    "share": 74.5
+   },
+   {
+    "major": "2",
+    "share": 25.5
+   },
+   {
+    "major": "1",
+    "share": 0
+   }
+  ],
+  "simple-git": [
+   {
+    "major": "3",
+    "share": 61.1
+   },
+   {
+    "major": "4",
+    "share": 34.6
+   },
+   {
+    "major": "1",
+    "share": 3
+   },
+   {
+    "major": "2",
+    "share": 1.3
+   }
+  ],
+  "socks-proxy-agent": [
+   {
+    "major": "8",
+    "share": 69.3
+   },
+   {
+    "major": "10",
+    "share": 9.8
+   },
+   {
+    "major": "7",
+    "share": 9.1
+   },
+   {
+    "major": "6",
+    "share": 6.9
+   }
+  ],
+  "stripe": [
+   {
+    "major": "22",
+    "share": 26.9
+   },
+   {
+    "major": "23",
+    "share": 19.2
+   },
+   {
+    "major": "17",
+    "share": 13.2
+   },
+   {
+    "major": "20",
+    "share": 11.7
+   }
+  ],
+  "superagent": [
+   {
+    "major": "10",
+    "share": 59
+   },
+   {
+    "major": "8",
+    "share": 17.6
+   },
+   {
+    "major": "7",
+    "share": 6.1
+   },
+   {
+    "major": "3",
+    "share": 5.9
+   }
+  ],
+  "tweetnacl": [
+   {
+    "major": "0.14",
+    "share": 77.6
+   },
+   {
+    "major": "1",
+    "share": 22.2
+   },
+   {
+    "major": "0.13",
+    "share": 0.2
+   },
+   {
+    "major": "0.12",
+    "share": 0
+   }
+  ],
+  "typeorm": [
+   {
+    "major": "0.3",
+    "share": 77.1
+   },
+   {
+    "major": "1",
+    "share": 18.8
+   },
+   {
+    "major": "0.2",
+    "share": 4.1
+   },
+   {
+    "major": "0.1",
+    "share": 0
+   }
+  ],
+  "undici": [
+   {
+    "major": "7",
+    "share": 44.3
+   },
+   {
+    "major": "8",
+    "share": 26.4
+   },
+   {
+    "major": "6",
+    "share": 21.3
+   },
+   {
+    "major": "5",
+    "share": 8.1
+   }
+  ],
+  "validator": [
+   {
+    "major": "13",
+    "share": 95.1
+   },
+   {
+    "major": "10",
+    "share": 2.2
+   },
+   {
+    "major": "12",
+    "share": 1.1
+   },
+   {
+    "major": "9",
+    "share": 0.5
+   }
+  ],
+  "viem": [
+   {
+    "major": "2",
+    "share": 98.5
+   },
+   {
+    "major": "1",
+    "share": 1.4
+   },
+   {
+    "major": "0.3",
+    "share": 0
+   },
+   {
+    "major": "0.1",
+    "share": 0
+   }
+  ],
+  "winston": [
+   {
+    "major": "3",
+    "share": 93.5
+   },
+   {
+    "major": "2",
+    "share": 4.1
+   },
+   {
+    "major": "0.8",
+    "share": 2.1
+   },
+   {
+    "major": "1",
+    "share": 0.1
+   }
+  ],
+  "ws": [
+   {
+    "major": "8",
+    "share": 77.3
+   },
+   {
+    "major": "7",
+    "share": 17.5
+   },
+   {
+    "major": "6",
+    "share": 3.5
+   },
+   {
+    "major": "5",
+    "share": 1
+   }
+  ]
+ }
+}

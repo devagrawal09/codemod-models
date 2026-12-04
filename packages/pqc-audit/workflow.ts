@@ -1,39 +1,33 @@
-import { parse } from "codemod/ast-grep";
-import { files } from "codemod/files";
-import { forEachFile, step } from "codemod/workflow";
-import { asn1Js } from "@codemod-models/asn1-js-5";
-import { awsLcRs } from "@codemod-models/aws-lc-rs-1";
 import { awsSdk } from "@codemod-models/aws-sdk-2";
 import { awsSdkClientKms } from "@codemod-models/aws-sdk-client-kms-3";
 import { awsSdkClientSecretsManager } from "@codemod-models/aws-sdk-client-secrets-manager-3";
 import { azureKeyvaultKeys } from "@codemod-models/azure-keyvault-keys-4";
 import { azureKeyvaultSecrets } from "@codemod-models/azure-keyvault-secrets-4";
-import { cryptoCli } from "@codemod-models/crypto-cli-1";
-import { cryptoInventory, type JsFile, type RustFileScan, type RustReexport } from "@codemod-models/crypto-inventory-1";
-import { curve25519Dalek } from "@codemod-models/curve25519-dalek-4";
-import { ecdsaSigFormatter } from "@codemod-models/ecdsa-sig-formatter-1";
+import { cryptoJs } from "@codemod-models/crypto-js-4";
+import { ethers } from "@codemod-models/ethers-6";
 import { googleAuthLibrary } from "@codemod-models/google-auth-library-11";
 import { googleCloudKms } from "@codemod-models/google-cloud-kms-6";
 import { googleCloudSecretManager } from "@codemod-models/google-cloud-secret-manager-8";
 import { hyperRustls } from "@codemod-models/hyper-rustls-0.27";
 import { jose } from "@codemod-models/jose-6";
 import { jsonwebtoken } from "@codemod-models/jsonwebtoken-9";
-import { jwa } from "@codemod-models/jwa-2";
-import { jws } from "@codemod-models/jws-4";
+import { jwtDecode } from "@codemod-models/jwt-decode-4";
 import { nobleCurves } from "@codemod-models/noble-curves-2";
-import { node } from "@codemod-models/node-24";
 import { nodeForge } from "@codemod-models/node-forge-1";
 import { nodeVault } from "@codemod-models/node-vault-0.13";
-import { pkcs8 } from "@codemod-models/pkcs8-0.10";
 import { ring } from "@codemod-models/ring-0.17";
 import { rustls } from "@codemod-models/rustls-0.23";
-import { rustlsWebpki } from "@codemod-models/rustls-webpki-0.103";
-import { scanCrypto } from "@codemod-models/scan-crypto-1";
-import { type JsLanguage, type LibrarySecurity, securityFacts } from "@codemod-models/security-facts-1";
-import { signature } from "@codemod-models/signature-2";
-import { spki } from "@codemod-models/spki-0.7";
 import { tokioRustls } from "@codemod-models/tokio-rustls-0.26";
 import { tweetnacl } from "@codemod-models/tweetnacl-1";
+import { viem } from "@codemod-models/viem-2";
+import { parse } from "codemod/ast-grep";
+import { files } from "codemod/files";
+import { forEachFile, step } from "codemod/workflow";
+import { cryptoCli } from "@codemod-models/crypto-cli-1";
+import { cryptoInventory, type JsFile, type RustFileScan, type RustReexport } from "@codemod-models/crypto-inventory-1";
+import { node } from "@codemod-models/node-24";
+import { scanCrypto } from "@codemod-models/scan-crypto-1";
+import { type JsLanguage, type LibrarySecurity, securityFacts } from "@codemod-models/security-facts-1";
 import { webPlatform } from "@codemod-models/web-platform-1";
 
 type Params = {
@@ -133,24 +127,24 @@ export default async function pqcAudit({ params }: { params?: Params }) {
           const libraries: LibrarySecurity[] = [
             ...node().security(),
             ...webPlatform().security(),
-            ...jose().security(),
             ...jsonwebtoken().security(),
-            ...googleAuthLibrary().security(),
-            ...jws().security(),
-            ...jwa().security(),
-            ...ecdsaSigFormatter().security(),
-            ...nodeForge().security(),
+            ...jose().security(),
+            ...cryptoJs().security(),
             ...tweetnacl().security(),
+            ...googleAuthLibrary().security(),
+            ...jwtDecode().security(),
             ...nobleCurves().security(),
-            ...asn1Js().security(),
-            ...awsSdkClientKms().security(),
+            ...nodeForge().security(),
+            ...viem().security(),
+            ...ethers().security(),
             ...awsSdk().security(),
+            ...awsSdkClientSecretsManager().security(),
+            ...awsSdkClientKms().security(),
+            ...googleCloudSecretManager().security(),
+            ...azureKeyvaultSecrets().security(),
+            ...nodeVault().security(),
             ...azureKeyvaultKeys().security(),
             ...googleCloudKms().security(),
-            ...azureKeyvaultSecrets().security(),
-            ...awsSdkClientSecretsManager().security(),
-            ...googleCloudSecretManager().security(),
-            ...nodeVault().security(),
           ];
           const facts = securityFacts();
           const ctx = facts.context(libraries, language);
@@ -168,7 +162,7 @@ export default async function pqcAudit({ params }: { params?: Params }) {
         await step(
           "3d-pre · Rust: pub use re-exports of modeled crates",
           forEachFile({ include: rustGlobs, exclude, language: "rust" }, (file) => {
-            const crates: LibrarySecurity[] = [...rustls().security(), ...rustlsWebpki().security(), ...tokioRustls().security(), ...ring().security(), ...hyperRustls().security(), ...signature().security(), ...spki().security(), ...pkcs8().security(), ...awsLcRs().security(), ...curve25519Dalek().security()];
+            const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...hyperRustls().security()];
             return cryptoInventory().rustReexports(parse(file).root(), file.path, crates) ?? undefined;
           }),
         )
@@ -178,7 +172,7 @@ export default async function pqcAudit({ params }: { params?: Params }) {
     ? await step(
         "3d · Rust: modeled crate uses, header reads (types, symbols, callGraph)",
         forEachFile({ include: rustGlobs, exclude, language: "rust" }, async (file) => {
-          const crates: LibrarySecurity[] = [...rustls().security(), ...rustlsWebpki().security(), ...tokioRustls().security(), ...ring().security(), ...hyperRustls().security(), ...signature().security(), ...spki().security(), ...pkcs8().security(), ...awsLcRs().security(), ...curve25519Dalek().security()];
+          const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...hyperRustls().security()];
           return (await cryptoInventory().scanRust(parse(file).root(), crates, reexports)) ?? undefined;
         }),
       )

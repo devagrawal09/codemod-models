@@ -1,6 +1,6 @@
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph, crawl } from "codemod/semantic";
-import { type ActionKind, type ApiContext, type ApiHit, type BeforeHit, type EntryPointHit, type Evidence, type FrameworkSecurity, type GuardApi, type Loc, securityFacts } from "@codemod-models/security-facts-1";
+import { type ActionKind, type ApiContext, type ApiHit, type BeforeHit, type EntryPointHit, type Evidence, type FrameworkSecurity, type GuardApi, type LibrarySecurity, type Loc, securityFacts } from "@codemod-models/security-facts-1";
 
 /** What the analysis decided about one entry point. */
 export type ReachVerdict = "unguarded" | "guarded" | "needs_review" | "unknown" | "no-action";
@@ -98,6 +98,25 @@ export function authReach() {
     }
     if (resolution?.status !== "module" || /^[./~#]|^@\//.test(resolution.module) || resolution.module === "global") return false;
     return !options.authPackages.some((name) => resolution.module === name || resolution.module.startsWith(`${name}/`));
+  };
+
+  /**
+   * The package of a call in a handler, before its first action, that comes from the caller's list of
+   * auth libraries and has no model. The call is followed like any library value, so a session
+   * helper the repository builds from the library in another file counts.
+   */
+  const unmodeledAuthCall = async (fn: SgNode, options: ReachOptions, before: number): Promise<string | null> => {
+    if (!options.authPackages) return null;
+    const { index, lookups } = options.ctx;
+    const stubs: LibrarySecurity[] = options.authPackages.filter((name) => !facts.libraryOf(index, name, "*")).map((name) => ({ library: { name, ecosystem: "npm", modules: [name], modeledFor: "none" } }));
+    if (!stubs.length) return null;
+    const stubCtx: ApiContext = { index: facts.context(stubs, lookups.language).index, lookups };
+    for (const call of fn.findAll({ rule: { kind: "call_expression" } })) {
+      if (call.range().start.index > before) continue;
+      const made = (await facts.apiOfCall(call, stubCtx)) ?? (await facts.valueApi(call, stubCtx));
+      if (made) return made.library.library.name;
+    }
+    return null;
   };
 
   /** Whether a check that throws is inside a `try` whose `catch` neither rejects nor throws again: then it stops nothing. */
@@ -260,6 +279,10 @@ export function authReach() {
     const unclassified = before.filter((item) => item.is === "unclassified");
     if (unclassified.length) {
       return { ...base, verdict: "needs_review", actions, guard, before, why: `no known guard runs first, and ${unclassified.map((item) => `\`${item.label}\``).join(", ")} run before the handler without a model that says what they do`, evidence };
+    }
+    const unmodeled = await unmodeledAuthCall(entry.fn, options, firstInHandler);
+    if (unmodeled) {
+      return { ...base, verdict: "needs_review", actions, guard, before, why: `no known guard runs first, and the handler calls \`${unmodeled}\`, an auth library no model covers, before the action`, evidence };
     }
     return { ...base, verdict: "unguarded", actions, guard, before, why: `reaches ${actions[0]!.kind} (${actions[0]!.library}.${actions[0]!.api}) and nothing that runs before it, or in it, is a guard`, evidence };
   }
