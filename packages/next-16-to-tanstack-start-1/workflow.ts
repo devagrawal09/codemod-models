@@ -2,7 +2,13 @@ import { parse, type Edit, type SgNode } from "codemod/ast-grep";
 import { ensureImport, insertAfter, remove, replace } from "codemod/ast-edit";
 import { dependencies, dependencyGraph } from "codemod/deps";
 import { createFile, deleteFile, files, packageFiles } from "codemod/files";
-import { languageServer } from "codemod/semantic";
+import {
+  callGraph,
+  dataflow,
+  languageServer,
+  symbols,
+  types,
+} from "codemod/semantic";
 import {
   commitChanges,
   forEachFile,
@@ -30,6 +36,7 @@ import {
   ROOT_ROUTE_ID,
   ROUTES_DIR,
   tanstackRouter,
+  toOfId,
   type RouteOption,
 } from "@codemod-models/tanstack-router-1";
 import {
@@ -114,34 +121,73 @@ export default async function nextToTanStackStart({
     },
   );
 
-  const standIns = await step("Add stand-in modules for the next/* imports the app keeps", () => {
-    return standInModules(app, inventory.fonts);
-  });
-
   const tests = await step("Rewrite tests that mount Next.js's router contexts to render under TanStack Router", () => {
     return routerTests(app, inventory);
   });
 
+  const testLoads = await step(
+    "List the modules tests load, and which load them with next/navigation or next/link mocked",
+    () => {
+      return modulesTestsLoad(app, inventory);
+    },
+  );
+
+  const inApp = app.dir === "." ? "**" : `${app.dir}/**`;
   const code = await step(
-    "Repoint next/* imports at the stand-ins and turn server actions into server functions",
+    "Rewrite links, navigation, notFound and redirect for TanStack Router where proven, repoint other next/* imports at the stand-ins, and turn server actions into server functions",
     () => {
       return appCode(app, plan, inventory, {
         except: [routes.rootLayout, ...tests.routerTests],
+        testLoads,
       });
+    },
+  );
+
+  const importedOutsideApp = await step(
+    "Find modules outside the app that import next/link or next/navigation",
+    forEachFile(
+      {
+        include: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
+        exclude: [`${inApp}`, "**/node_modules/**"],
+      },
+      (file) => {
+        const found = [LINK_MODULE, NAVIGATION_MODULE].filter((specifier) =>
+          new RegExp(`["']${specifier}["']`).test(file.text),
+        );
+        return found.length ? found : undefined;
+      },
+    ),
+  );
+  const unusedStandIns = [LINK_MODULE, NAVIGATION_MODULE].filter(
+    (specifier) =>
+      !code.standInsKept.includes(specifier) &&
+      !inventory.packagesImportingNext.length &&
+      !importedOutsideApp.outputs.flat().includes(specifier) &&
+      !tests.routerTests.length,
+  );
+
+  const standIns = await step(
+    "Add stand-in modules for the next/* imports the app keeps",
+    () => {
+      return standInModules(app, inventory.fonts, { without: unusedStandIns });
     },
   );
 
   const setup = await step(
     "Write vite.config, app.config, server.ts and router.tsx from next.config",
     () => {
-      return buildSetup(app, code, inventory);
+      return buildSetup(app, code, inventory, unusedStandIns);
     },
   );
 
   const typesAndTests = await step(
     "Alias next/* to the stand-ins in tsconfig.json and the vitest config",
     () => {
-      return typeAndTestSetup(app, inventory.packagesImportingNext);
+      return typeAndTestSetup(
+        app,
+        inventory.packagesImportingNext,
+        unusedStandIns,
+      );
     },
   );
 
@@ -152,7 +198,6 @@ export default async function nextToTanStackStart({
     },
   );
 
-  const inApp = app.dir === "." ? "**" : `${app.dir}/**`;
   const dockerfileGlobs = [
     `${inApp}/Dockerfile*`,
     `${inApp}/*.Dockerfile`,
@@ -201,6 +246,7 @@ export default async function nextToTanStackStart({
     unknown: setup.unknown,
     inlinedFiles: setup.inlinedFiles,
     routerTests: tests.routerTests,
+    navigation: code.navigation,
     dockerfiles: dockerfiles.outputs.flatMap(
       (dockerfile) => dockerfile.written,
     ),
@@ -208,6 +254,7 @@ export default async function nextToTanStackStart({
       ...routes.flagged,
       ...inventory.fonts.flagged,
       ...tests.flagged,
+      ...unknownTestLoads(testLoads, code.navigation),
       ...setup.flagged,
       ...typesAndTests.flagged,
       ...dockerfiles.outputs.flatMap((dockerfile) => dockerfile.flagged),
@@ -942,6 +989,8 @@ interface StandInOptions {
    * every use of an API natively leaves its stand-in out.
    */
   only?: readonly string[];
+  /** next/* modules nothing imports any more (`next/link`): their stand-ins are left out, unless another stand-in needs them. */
+  without?: readonly string[];
 }
 
 /**
@@ -964,8 +1013,16 @@ function standInModules(
   all["next/font-google.ts"] = googleFontsModule(fonts.googleExports);
   const paths = Object.keys(all);
   let wanted = paths;
-  if (options.only) {
-    const names = new Set(options.only);
+  const withoutExtension = (path: string) => path.replace(/\.(d\.ts|tsx?)$/, "");
+  const only =
+    options.only ??
+    (options.without?.length
+      ? paths
+          .map(withoutExtension)
+          .filter((name) => !options.without!.includes(name))
+      : undefined);
+  if (only) {
+    const names = new Set(only);
     const queue = paths.filter((path) =>
       names.has(path.replace(/\.(d\.ts|tsx?)$/, "")),
     );
@@ -1003,6 +1060,10 @@ interface AppCode {
   readonly instrumentation: string | null;
   /** Modules whose server actions became server functions. */
   readonly actionModules: readonly string[];
+  /** Call sites of next/link and next/navigation: how many use TanStack Router's own API now. */
+  readonly navigation: NavigationReport;
+  /** Of next/link and next/navigation, the ones some module of the app still imports. */
+  readonly standInsKept: readonly string[];
 }
 
 interface AppCodeFacts {
@@ -1024,12 +1085,23 @@ function appCode(
   plan: {
     readonly routes: readonly Pick<
       PlannedRoute,
-      "source" | "pending" | "error" | "notFound"
+      "kind" | "id" | "source" | "pending" | "error" | "notFound"
     >[];
   },
   inventory: FromStep<AppCodeFacts>,
-  options: { except?: readonly (string | null)[] } = {},
+  options: {
+    except?: readonly (string | null)[];
+    testLoads?: FromStep<TestLoads>;
+  } = {},
 ): Written & AppCode {
+  const navigationFacts: NavigationFacts | undefined = options.testLoads && {
+    pages: pagePaths(plan),
+    mockedNavigation: new Set(options.testLoads.mockedNavigation),
+    mockedLink: new Set(options.testLoads.mockedLink),
+    loadedByTests: new Set(options.testLoads.loadedByTests),
+  };
+  const navigation = emptyNavigationReport();
+  const standInsKept = new Set<string>();
   const routeModules = new Set(
     plan.routes.flatMap((route) =>
       [route.source, route.pending, route.error, route.notFound].filter(
@@ -1044,17 +1116,34 @@ function appCode(
   const changes: CommitChange[] = [];
   const written: string[] = [];
   for (const path of inventory.sources) {
-    if (skipped.has(path)) continue;
+    if (skipped.has(path)) {
+      const text = files.read(path);
+      for (const specifier of [LINK_MODULE, NAVIGATION_MODULE])
+        if (new RegExp(`["']${specifier}["']`).test(text))
+          standInsKept.add(specifier);
+      continue;
+    }
     const root = parse({
       text: files.read(path),
       path,
       language: "tsx",
     }).root();
     const isInstrumentation = path === inventory.instrumentationFile;
-    const { edits, hasServerActions } = moduleEdits(root, path, standInsDir, {
-      isRouteModule: routeModules.has(path),
-      isInstrumentation,
-    });
+    const { edits, hasServerActions, native } = moduleEdits(
+      root,
+      path,
+      standInsDir,
+      {
+        isRouteModule: routeModules.has(path),
+        isInstrumentation,
+        navigation: navigationFacts,
+      },
+    );
+    if (native) {
+      addNavigationReport(navigation, native.report);
+      if (native.keeps.link) standInsKept.add(LINK_MODULE);
+      if (native.keeps.navigation) standInsKept.add(NAVIGATION_MODULE);
+    }
     if (hasServerActions) actionModules.push(fromApp(app, path));
     if (!edits.length) continue;
     changes.push(...edits);
@@ -1066,6 +1155,8 @@ function appCode(
     written,
     instrumentation: instrumentation ?? null,
     actionModules,
+    navigation,
+    standInsKept: [...standInsKept].sort(),
   };
 }
 
@@ -1146,11 +1237,13 @@ interface BuildFacts {
   fonts: Pick<FontScan, "calls">;
 }
 
-function standInAliases(): Record<string, string> {
+function standInAliases(
+  without: readonly string[] = [],
+): Record<string, string> {
   const templates = standInTemplates();
   const aliases: Record<string, string> = {};
   for (const [specifier, target] of Object.entries(MODULE_MAP)) {
-    if ("support" in target)
+    if ("support" in target && !without.includes(specifier))
       aliases[specifier] =
         `${STAND_INS_DIR}/${templates.find((p) => p.replace(/\.tsx?$/, "") === target.support)}`;
   }
@@ -1165,10 +1258,11 @@ function buildSetup(
   app: NextApp,
   code: AppCode,
   inventory: FromStep<BuildFacts>,
+  unusedStandIns: readonly string[] = [],
 ): Written & BuildSetup {
   const { instrumentation } = code;
   const at = (path: string) => inApp(app, path);
-  const aliases = standInAliases();
+  const aliases = standInAliases(unusedStandIns);
   const packageAliases = Object.fromEntries(
     Object.entries(MODULE_MAP).flatMap(([specifier, target]) =>
       "module" in target ? [[specifier, target.module]] : [],
@@ -1311,9 +1405,10 @@ function buildSetup(
 function typeAndTestSetup(
   app: NextApp,
   packagesImportingNext: readonly string[],
+  unusedStandIns: readonly string[] = [],
 ): Written & { flagged: Flag[] } {
   const at = (path: string) => inApp(app, path);
-  const aliases = standInAliases();
+  const aliases = standInAliases(unusedStandIns);
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const flagged: Flag[] = [];
@@ -2764,9 +2859,11 @@ function rewriteModules(
   root: SgNode,
   file: string,
   supportDir: string,
+  rewritten: readonly SgNode[] = [],
 ): Edit[] {
   const edits: Edit[] = [];
   for (const string of specifierStrings(root)) {
+    if (rewritten.some((statement) => within(string, statement))) continue;
     const text = string.text();
     const mapped = mappedSpecifier(file, text.slice(1, -1), supportDir);
     if (mapped) edits.push(replace(string, `${text[0]}${mapped}${text[0]}`));
@@ -3161,13 +3258,25 @@ function moduleEdits(
   root: SgNode,
   file: string,
   supportDir: string,
-  module: { isRouteModule: boolean; isInstrumentation: boolean },
-): { edits: Edit[]; hasServerActions: boolean } {
+  module: {
+    isRouteModule: boolean;
+    isInstrumentation: boolean;
+    /** Given, next/link and next/navigation call sites go to TanStack Router's own API where proven. */
+    navigation?: NavigationFacts;
+  },
+): { edits: Edit[]; hasServerActions: boolean; native: NativeNavigation | null } {
   const directive = directiveOf(root);
   const actions =
     directive?.value === "use server" ? serverActionExports(root) : [];
+  const native = module.navigation
+    ? nativeNavigation(root, file, supportDir, {
+        ...module.navigation,
+        serverActions: actions.length > 0 && !module.isRouteModule,
+      })
+    : null;
   const edits = [
-    ...rewriteModules(root, file, supportDir),
+    ...(native?.edits ?? []),
+    ...rewriteModules(root, file, supportDir, native?.rewrittenImports),
     ...migrateUseServer(root, file, supportDir, {
       directive,
       actions,
@@ -3179,11 +3288,1188 @@ function moduleEdits(
   ];
   return {
     edits,
+    native,
     hasServerActions:
       directive?.value === "use server" &&
       !module.isRouteModule &&
       actions.length > 0,
   };
+}
+
+const ROUTER_PACKAGE = "@tanstack/react-router";
+const NAVIGATION_MODULE = "next/navigation";
+const LINK_MODULE = "next/link";
+const SCRIPT_FILE = /\.[cm]?[jt]sx?$/;
+/** Specifiers that name no module the analysis follows: assets, virtual modules, URLs. */
+const NOT_A_MODULE =
+  /^(node:|virtual:|data:|https?:|\0)|[?#]|\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|json|md|mdx|txt|wasm)$/;
+/** What a relative specifier may leave off: nothing, an extension, or an index file. */
+const MODULE_ENDINGS = ["", ...[".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"].flatMap(
+  (extension) => [extension, `/index${extension}`],
+)];
+const NODE_BUILTINS = new Set(
+  "assert async_hooks buffer child_process cluster crypto dns events fs http http2 https module net os path perf_hooks process querystring readline stream string_decoder timers tls url util v8 vm worker_threads zlib".split(
+    " ",
+  ),
+);
+const TEST_FILE = /(\.(test|spec)\.[cm]?[jt]sx?$)|(^|\/)__tests__\//;
+const mocks = (specifier: string) =>
+  new RegExp(`\\b(vi|jest)\\.(mock|doMock)\\(\\s*["']${specifier}["']`);
+
+/** The modules tests load, which decides where a rewrite could change what a test sees. */
+interface TestLoads {
+  /** Modules loaded by a test that mocks next/navigation: its mock must keep reaching them. */
+  mockedNavigation: string[];
+  /** Modules loaded by a test that mocks next/link. */
+  mockedLink: string[];
+  /** Modules any test loads: a test may render them without a router, where only the stand-in link renders. */
+  loadedByTests: string[];
+  /**
+   * Imports that resolve to no file of the repository and no installed package (a tsconfig path
+   * whose config isn't installed, say). With any, what tests load is unknown, and every module
+   * counts as loaded. The first of them, and how many there are.
+   */
+  unresolved: { first: Flag; count: number } | null;
+}
+
+/**
+ * Follows imports from the app's test files. A module a test loads with next/navigation or
+ * next/link mocked keeps its imports of that module, so the mock still replaces them.
+ */
+function modulesTestsLoad(
+  app: Pick<NextApp, "dir">,
+  inventory: FromStep<Pick<AppCodeFacts, "sources">>,
+): TestLoads {
+  const { imports } = symbols("tsx");
+  const tests: SgNode[] = [];
+  const mocking: Record<string, SgNode[]> = {
+    [NAVIGATION_MODULE]: [],
+    [LINK_MODULE]: [],
+  };
+  const mockedInSetup = new Set<string>();
+  let targetDir = "";
+  for (const path of inventory.sources) {
+    const isTest = TEST_FILE.test(path);
+    const text = files.read(path);
+    const mocked = Object.keys(mocking).filter((specifier) =>
+      mocks(specifier).test(text),
+    );
+    if (!isTest && !mocked.length) continue;
+    const root = parse({ text, path, language: "tsx" }).root();
+    targetDir ||= fileOf(root).slice(0, -path.length);
+    if (isTest) tests.push(root);
+    for (const specifier of mocked) {
+      if (isTest) mocking[specifier]!.push(root);
+      else mockedInSetup.add(specifier);
+    }
+  }
+  const unresolved: Flag[] = [];
+  const ownModule = (file: string) =>
+    app.dir === "." || app.dir === "" || file.startsWith(`${app.dir}/`);
+  const installed = new Map<string, boolean>();
+  /** A package linked from outside the target (a package manager's store) is installed too: `files` refuses to follow the link. */
+  const exists = (manifest: string) => {
+    try {
+      return files.exists(manifest);
+    } catch {
+      return true;
+    }
+  };
+  const isInstalled = (from: string, name: string) => {
+    const dirs = from.split("/").slice(0, -1);
+    for (let depth = dirs.length; depth >= 0; depth--) {
+      const dir = dirs.slice(0, depth).join("/");
+      const manifest = `${dir && `${dir}/`}node_modules/${name}/package.json`;
+      if (!installed.has(manifest)) installed.set(manifest, exists(manifest));
+      if (installed.get(manifest)) return true;
+    }
+    return false;
+  };
+  const loadedBy = (roots: SgNode[]) => {
+    const seen = new Set(roots.map(fileOf));
+    const queue = [...roots];
+    for (let module = queue.pop(); module; module = queue.pop()) {
+      const edges = imports.get(module) ?? [];
+      const resolved = new Set(edges.map((edge) => edge.specifier));
+      const file = fileOf(module).slice(targetDir.length);
+      for (const string of specifierStrings(module)) {
+        const specifier = string.text().slice(1, -1);
+        if (resolved.has(specifier) || NOT_A_MODULE.test(specifier)) continue;
+        const name = /^(@[^/]+\/[^/]+|[^./@][^/]*)/.exec(specifier)?.[0];
+        const typesOf = name && `@types/${name.replace(/^@/, "").replace("/", "__")}`;
+        if (
+          name &&
+          (NODE_BUILTINS.has(name) ||
+            isInstalled(file, name) ||
+            isInstalled(file, typesOf!))
+        )
+          continue;
+        const relative = specifier.startsWith(".")
+          ? MODULE_ENDINGS.map((ending) => resolveFrom(file, specifier) + ending).find(
+              (candidate) => SCRIPT_FILE.test(candidate) && exists(candidate),
+            )
+          : undefined;
+        if (relative) {
+          const reached = `${targetDir}${relative}`;
+          if (!seen.has(reached)) {
+            seen.add(reached);
+            queue.push(
+              parse({
+                text: files.read(relative),
+                path: relative,
+                language: "tsx",
+              }).root(),
+            );
+          }
+          continue;
+        }
+        if (!ownModule(file)) continue;
+        unresolved.push({
+          file,
+          line: string.range().start.line + 1,
+          why: `"${specifier}" resolves to no file and no installed package`,
+        });
+      }
+      for (const { node } of edges) {
+        const reached = fileOf(node);
+        if (seen.has(reached)) continue;
+        seen.add(reached);
+        if (SCRIPT_FILE.test(reached) && reached.startsWith(targetDir))
+          queue.push(node);
+      }
+    }
+    return [...seen]
+      .filter((file) => file.startsWith(targetDir))
+      .map((file) => file.slice(targetDir.length))
+      .sort();
+  };
+  const loadedByTests = loadedBy(tests);
+  const everything = [...inventory.sources].sort();
+  const mockedIn = (specifier: string) => {
+    if (mockedInSetup.has(specifier)) return loadedByTests;
+    const loaded = loadedBy(mocking[specifier]!);
+    return unresolved.length && loaded.length ? everything : loaded;
+  };
+  const mockedNavigation = mockedIn(NAVIGATION_MODULE);
+  const mockedLink = mockedIn(LINK_MODULE);
+  return {
+    mockedNavigation,
+    mockedLink,
+    loadedByTests: unresolved.length && tests.length ? everything : loadedByTests,
+    unresolved:
+      tests.length && unresolved.length
+        ? { first: unresolved[0]!, count: unresolved.length }
+        : null,
+  };
+}
+
+/**
+ * The flag for call sites that stayed on a stand-in only because what tests load is unknown:
+ * installing dependencies and running again may let them use TanStack Router's own API.
+ */
+function unknownTestLoads(
+  loads: FromStep<TestLoads>,
+  navigation: FromStep<NavigationReport>,
+): Flag[] {
+  const kept = Object.entries(navigation.kept)
+    .filter(([why]) => why.includes("a test "))
+    .reduce((sum, [, count]) => sum + count, 0);
+  if (!loads.unresolved || !kept) return [];
+  const { first, count } = loads.unresolved;
+  const more = count > 1 ? ` (and ${count - 1} more imports)` : "";
+  return [
+    {
+      ...first,
+      why: `${first.why}${more}, so what tests load is unknown: ${kept} next/link and next/navigation call sites keep their stand-ins in case a test reaches them. Install dependencies and run again`,
+    },
+  ];
+}
+
+/** A node's file, as an absolute path. */
+function fileOf(node: SgNode): string {
+  return node.getRoot().filename();
+}
+
+/** One navigation API's call sites: how many now call TanStack Router, how many stayed on the stand-in. */
+interface NativeCount {
+  native: number;
+  standIn: number;
+}
+
+/** What became of the app's next/link and next/navigation call sites. */
+interface NavigationReport {
+  /** `<Link href>` elements: `native` ones are TanStack Router's `<Link to params>`. */
+  link: NativeCount;
+  /** `useRouter()` calls: `native` ones are `useNavigate()` or TanStack Router's `useRouter()`. */
+  useRouter: NativeCount;
+  /** `router.push()` and `router.replace()` calls: `typed` navigate to a route, `href` to a URL the code computes. */
+  navigate: { typed: number; href: number; standIn: number };
+  notFound: NativeCount;
+  /** `redirect()` and `permanentRedirect()` calls. */
+  redirect: NativeCount;
+  /** Why call sites stayed on the stand-ins, with how many each. */
+  kept: Record<string, number>;
+}
+
+const emptyNavigationReport = (): NavigationReport => ({
+  link: { native: 0, standIn: 0 },
+  useRouter: { native: 0, standIn: 0 },
+  navigate: { typed: 0, href: 0, standIn: 0 },
+  notFound: { native: 0, standIn: 0 },
+  redirect: { native: 0, standIn: 0 },
+  kept: {},
+});
+
+function addNavigationReport(
+  total: NavigationReport,
+  one: NavigationReport,
+): void {
+  for (const api of ["link", "useRouter", "notFound", "redirect"] as const) {
+    total[api].native += one[api].native;
+    total[api].standIn += one[api].standIn;
+  }
+  total.navigate.typed += one.navigate.typed;
+  total.navigate.href += one.navigate.href;
+  total.navigate.standIn += one.navigate.standIn;
+  for (const [why, count] of Object.entries(one.kept))
+    total.kept[why] = (total.kept[why] ?? 0) + count;
+}
+
+/** What `nativeNavigation` needs to know about the app beside the module it rewrites. */
+interface NavigationFacts {
+  /** The `to` of every page route: `/automations/$ruleId`. */
+  pages: readonly string[];
+  mockedNavigation: ReadonlySet<string>;
+  mockedLink: ReadonlySet<string>;
+  loadedByTests: ReadonlySet<string>;
+  /** The module's exports are server actions, which `migrateUseServer` rewrites whole. */
+  serverActions?: boolean;
+}
+
+/** The `to` paths links and navigations can name: the plan's pages, as TanStack Router spells them. */
+function pagePaths(plan: {
+  readonly routes: readonly Pick<PlannedRoute, "kind" | "id">[];
+}): string[] {
+  const paths = plan.routes
+    .filter((route) => route.kind === "page")
+    .map((route) => toOfId(route.id));
+  return [...new Set(paths)].sort();
+}
+
+type Flow = ReturnType<typeof dataflow>;
+
+/** A URL as the code builds it: static text, and the expressions interpolated into it. */
+interface BuiltUrl {
+  pieces: (string | SgNode)[];
+  /** The `const` names the URL was read through, innermost last. */
+  through: SgNode[];
+}
+
+/**
+ * The URL an expression evaluates to, when the code shows it: a string, a template, or a `const`
+ * holding one (followed with dataflow). Null for anything computed another way.
+ */
+function builtUrl(
+  node: SgNode,
+  flow: Flow,
+  through: SgNode[] = [],
+): BuiltUrl | null {
+  const kind = node.kind();
+  if (kind === "parenthesized_expression") {
+    const inner = node.children().find((child) => child.isNamed());
+    return inner ? builtUrl(inner, flow, through) : null;
+  }
+  if (kind === "string") {
+    const text = node.text().slice(1, -1);
+    return text.includes("\\") ? null : { pieces: [text], through };
+  }
+  if (kind === "template_string") {
+    const raw = node.text().slice(1, -1);
+    const pieces: (string | SgNode)[] = [];
+    let cursor = 0;
+    for (const hole of node.children()) {
+      if (hole.kind() !== "template_substitution") continue;
+      const at = raw.indexOf(hole.text(), cursor);
+      const inner = hole.children().find((child) => child.isNamed());
+      if (at < 0 || !inner) return null;
+      pieces.push(raw.slice(cursor, at));
+      const nested =
+        inner.kind() === "identifier" ? builtUrl(inner, flow, through) : null;
+      if (nested) {
+        pieces.push(...nested.pieces);
+        through = nested.through;
+      } else pieces.push(inner);
+      cursor = at + hole.text().length;
+    }
+    pieces.push(raw.slice(cursor));
+    if (pieces.some((piece) => typeof piece === "string" && piece.includes("\\")))
+      return null;
+    return { pieces, through };
+  }
+  if (kind !== "identifier") return null;
+  const read = flow.sources.get(node);
+  if (read?.length !== 1 || read[0]!.via !== "read") return null;
+  if (read[0]!.kind !== "variable") return null;
+  const name = read[0]!.node;
+  const declarator = name.parent();
+  if (declarator?.kind() !== "variable_declarator") return null;
+  if (!declarator.parent()?.text().startsWith("const ")) return null;
+  const assigned = flow.sources.get(name);
+  if (assigned?.length !== 1 || assigned[0]!.via !== "assign") return null;
+  const built = builtUrl(assigned[0]!.node, flow, [...through, name]);
+  if (!built) return null;
+  const holes = built.pieces.filter(
+    (piece): piece is SgNode => typeof piece !== "string",
+  );
+  return holes.some((hole) => rebound(hole, declarator, node)) ? null : built;
+}
+
+/** Whether a name `expression` reads is declared again between `declared` and `use`, so it means another value at `use`. */
+function rebound(expression: SgNode, declared: SgNode, use: SgNode): boolean {
+  const names = new Set(
+    [expression, ...expression.findAll({ rule: { kind: "identifier" } })]
+      .filter((node) => node.kind() === "identifier")
+      .map((node) => node.text()),
+  );
+  const outer = declared.ancestors().find((a) => kindIn(a, FUNCTION_KINDS));
+  for (const scope of use.ancestors()) {
+    if (!kindIn(scope, FUNCTION_KINDS)) continue;
+    if (outer && scope.range().start.index === outer.range().start.index) break;
+    const binds = scope.findAll({
+      rule: {
+        any: [
+          { kind: "identifier", inside: { kind: "variable_declarator", field: "name" } },
+          { kind: "identifier", inside: { kind: "required_parameter" } },
+          { kind: "shorthand_property_identifier_pattern" },
+          { kind: "identifier", inside: { kind: "formal_parameters" } },
+        ],
+      },
+    });
+    if (binds.some((bound) => names.has(bound.text()))) return true;
+  }
+  return false;
+}
+
+/** A route a URL names: the `to`, and each param with the expression or text that fills it. */
+interface RouteTarget {
+  to: string;
+  params: [name: string, value: string | SgNode][];
+}
+
+/**
+ * The page route a built URL names, or null when it isn't shown to be one: an absolute path with
+ * no query or hash, each interpolated expression a whole segment, matching one page (the one
+ * with the most static segments in common, as Next.js picks).
+ */
+function routeOfUrl(url: BuiltUrl, pages: readonly string[]): RouteTarget | null {
+  const holes: SgNode[] = [];
+  let path = "";
+  for (const piece of url.pieces) {
+    if (typeof piece === "string") path += piece;
+    else {
+      path += `\u0000${holes.length}\u0000`;
+      holes.push(piece);
+    }
+  }
+  if (!path.startsWith("/") || path.startsWith("//") || /[?#]/.test(path))
+    return null;
+  if (path.length > 1 && path.endsWith("/")) path = path.slice(0, -1);
+  const segments: (string | SgNode)[] = [];
+  for (const segment of path === "/" ? [] : path.slice(1).split("/")) {
+    const hole = /^\u0000(\d+)\u0000$/.exec(segment);
+    if (hole) segments.push(holes[Number(hole[1])]!);
+    else if (!segment || segment.includes("\u0000")) return null;
+    else segments.push(segment);
+  }
+  let best: { target: RouteTarget; score: number } | null = null;
+  let tied = false;
+  for (const to of pages) {
+    const parts = to === "/" ? [] : to.slice(1).split("/");
+    if (parts.length !== segments.length) continue;
+    if (parts.some((part) => part === "$" || part.startsWith("{"))) continue;
+    const params: RouteTarget["params"] = [];
+    let score = 0;
+    const matches = parts.every((part, i) => {
+      const segment = segments[i]!;
+      if (part.startsWith("$")) {
+        params.push([part.slice(1), segment]);
+        return true;
+      }
+      score++;
+      return segment === part;
+    });
+    if (!matches) continue;
+    if (best && best.score === score) tied = true;
+    else if (!best || score > best.score) {
+      best = { target: { to, params }, score };
+      tied = false;
+    }
+  }
+  return best && !tied ? best.target : null;
+}
+
+/** `to: "/a/$id", params: { id: x }` as object properties (`asProps`: as JSX attributes). */
+function routeTargetText(target: RouteTarget, asProps = false): string {
+  const params = target.params.map(([name, value]) => {
+    const text = typeof value === "string" ? JSON.stringify(value) : paramText(value);
+    const key = /^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name);
+    return text === name ? name : `${key}: ${text}`;
+  });
+  const object = `{ ${params.join(", ")} }`;
+  if (asProps)
+    return `to="${target.to}"${params.length ? ` params={${object}}` : ""}`;
+  return `to: "${target.to}"${params.length ? `, params: ${object}` : ""}`;
+}
+
+/** A type that is `string`, or a union of strings. */
+const STRING_TYPE = /^(string|"[^"]*")(\s*\|\s*(string|"[^"]*"))*$/;
+
+/** A param's value: the expression as a string, inside `String()` unless the checker says it is one. The router encodes it, so an `encodeURIComponent()` around it goes. */
+function paramText(value: SgNode): string {
+  if (value.kind() === "call_expression") {
+    const callee = value.field("function")?.text();
+    const args = value.field("arguments")?.children().filter((c) => c.isNamed());
+    if (callee === "encodeURIComponent" && args?.length === 1)
+      return paramText(args[0]!);
+  }
+  if (value.kind() === "string" || value.kind() === "template_string")
+    return value.text();
+  let type: string | undefined;
+  try {
+    type = types("tsx").typeOf.get(value);
+  } catch {
+    type = undefined;
+  }
+  return type && STRING_TYPE.test(type)
+    ? value.text()
+    : `String(${value.text()})`;
+}
+
+/** A call site that may go native, kept apart until the `const`s its URL was read through are settled. */
+interface UrlSite {
+  /** The URL expression. */
+  url: SgNode;
+  built: BuiltUrl | null;
+  target: RouteTarget | null;
+  /** Set when the URL is a prop every caller fills with a page route: the expression itself is the `to`. */
+  prop: PropRoutes | null;
+}
+
+function urlSite(url: SgNode, flow: Flow, pages: readonly string[]): UrlSite {
+  const built = builtUrl(url, flow);
+  return {
+    url,
+    built,
+    target: built ? routeOfUrl(built, pages) : null,
+    prop: built ? null : propRoutes(url, flow, pages),
+  };
+}
+
+const proven = (site: UrlSite | null | undefined) =>
+  Boolean(site && (site.target || site.prop));
+
+/** A prop that only ever holds page routes: the routes, and the `string` in its type to narrow to them. */
+interface PropRoutes {
+  paths: string[];
+  type: SgNode;
+}
+
+/**
+ * A URL that is a prop of the component around it, when the call graph shows every caller passing
+ * a page route without params, and the prop is read nowhere else. The prop's `string` type then
+ * narrows to those routes, so `to={href}` type-checks and a new caller can't pass anything else.
+ */
+function propRoutes(
+  url: SgNode,
+  flow: Flow,
+  pages: readonly string[],
+): PropRoutes | null {
+  if (url.kind() !== "identifier") return null;
+  const read = flow.sources.get(url);
+  if (read?.length !== 1 || read[0]!.kind !== "parameter" || read[0]!.index !== 0)
+    return null;
+  const binding = read[0]!.node;
+  const pattern = binding.parent();
+  const parameter = pattern?.parent();
+  if (
+    binding.kind() !== "shorthand_property_identifier_pattern" ||
+    pattern?.kind() !== "object_pattern" ||
+    parameter?.kind() !== "required_parameter"
+  )
+    return null;
+  if ((flow.uses.get(binding) ?? []).length !== 1) return null;
+  const component = parameter.ancestors().find((a) => kindIn(a, FUNCTION_KINDS));
+  const name =
+    component?.field("name") ??
+    (component?.parent()?.kind() === "variable_declarator"
+      ? component.parent()!.field("name")
+      : null);
+  const type = propStringType(parameter, binding.text());
+  if (!component || !name || !type) return null;
+
+  const { callers } = callGraph("tsx");
+  const calls = callers.get(component) ?? callers.get(name) ?? [];
+  if (!calls.length || calls.some((call) => call.via !== "jsx")) return null;
+  const passedAlong = /^(jsx_closing_element|import_specifier|export_specifier)$/;
+  const rendered = (symbols("tsx").references.get(name) ?? []).filter(
+    (use) =>
+      !passedAlong.test(String(use.node.kind())) &&
+      !passedAlong.test(String(use.node.parent()?.kind())),
+  );
+  const renders = rendered.every((use) =>
+    /^jsx_(opening|self_closing)_element$/.test(String(use.node.parent()?.kind())),
+  );
+  if (!renders || rendered.length !== calls.length) return null;
+
+  const paths = new Set<string>();
+  for (const { site } of calls) {
+    const tag = site.kind() === "jsx_element" ? site.field("open_tag")! : site;
+    let passed: SgNode | undefined;
+    for (const attribute of tag.children()) {
+      if (attribute.kind() === "jsx_expression") return null;
+      if (attribute.kind() !== "jsx_attribute") continue;
+      if (attribute.child(0)!.text() !== binding.text()) continue;
+      const value = attribute.children().find((c, i) => i > 0 && c.isNamed());
+      passed =
+        value?.kind() === "jsx_expression"
+          ? value.children().find((c) => c.isNamed())
+          : value;
+    }
+    const built = passed ? builtUrl(passed, flow) : null;
+    const target = built && !built.through.length ? routeOfUrl(built, pages) : null;
+    if (!target || target.params.length) return null;
+    paths.add(target.to);
+  }
+  return { paths: [...paths].sort(), type };
+}
+
+/** The `string` of `{ name: string }` in a destructured parameter's type, written inline or as an interface or type alias of the module. */
+function propStringType(parameter: SgNode, name: string): SgNode | null {
+  let type = parameter
+    .field("type")
+    ?.children()
+    .find((child) => child.isNamed());
+  if (type?.kind() === "type_identifier") {
+    const declared = symbols("tsx").definition.get(type)?.[0];
+    const declaration =
+      declared?.kind === "local"
+        ? [declared.node, ...declared.node.ancestors()].find((a) =>
+            /^(interface_declaration|type_alias_declaration)$/.test(String(a.kind())),
+          )
+        : undefined;
+    type =
+      declaration?.kind() === "interface_declaration"
+        ? (declaration.field("body") ?? undefined)
+        : (declaration?.field("value") ?? undefined);
+  }
+  if (!type || !/^(object_type|interface_body)$/.test(String(type.kind())))
+    return null;
+  for (const member of type.children()) {
+    if (member.kind() !== "property_signature") continue;
+    if (member.field("name")?.text() !== name) continue;
+    const declared = member
+      .field("type")
+      ?.children()
+      .find((child) => child.isNamed());
+    return declared?.text() === "string" && !member.text().includes("?")
+      ? declared
+      : null;
+  }
+  return null;
+}
+
+const within = (inner: SgNode, outer: SgNode) =>
+  inner.range().start.index >= outer.range().start.index &&
+  inner.range().end.index <= outer.range().end.index;
+
+/**
+ * A URL read through a `const` can only become `to` and `params` when every read of that `const`
+ * does, and then the `const` goes: otherwise it would be left unused, or two spellings of one
+ * URL would drift. Demotes the sites that can't, and returns the declarations to remove.
+ */
+function settleConstants(sites: UrlSite[]): SgNode[] {
+  const { references } = symbols("tsx");
+  for (let changed = true; changed; ) {
+    changed = false;
+    const proven = sites.filter((site) => site.target);
+    for (const site of proven) {
+      const every = site.built!.through.every((name) => {
+        const statement = name.parent()!.parent()!;
+        const exported = statement.parent()?.kind() === "export_statement";
+        const reads = references.get(name) ?? [];
+        return (
+          !exported &&
+          reads.every(
+            (read) =>
+              read.node.range().start.index === name.range().start.index ||
+              proven.some((other) => within(read.node, other.url)) ||
+              proven.some((other) =>
+                other.built!.through.some((via) => within(read.node, via.parent()!)),
+              ),
+          )
+        );
+      });
+      if (every) continue;
+      site.target = null;
+      changed = true;
+    }
+  }
+  const gone = new Map<number, SgNode>();
+  for (const site of sites) {
+    if (!site.target) continue;
+    for (const name of site.built!.through) {
+      const statement = name.parent()!.parent()!;
+      const declarators = statement
+        .children()
+        .filter((child) => child.kind() === "variable_declarator");
+      if (declarators.length !== 1) continue;
+      gone.set(statement.range().start.index, statement);
+    }
+  }
+  return [...gone.values()];
+}
+
+const LINK_PROPS_NEXT_ONLY = new Set([
+  "as",
+  "shallow",
+  "passHref",
+  "legacyBehavior",
+  "locale",
+  "onNavigate",
+]);
+
+/** One `<Link>` element: its tags, and how its props map to TanStack Router's when they all do. */
+interface LinkSite {
+  tags: SgNode[];
+  site: UrlSite | null;
+  /** Edits for props other than href: `scroll` to `resetScroll`, `prefetch={false}` to `preload={false}`. */
+  props: Edit[];
+  href: SgNode | null;
+  why: string | null;
+}
+
+function linkSite(
+  element: SgNode,
+  flow: Flow,
+  pages: readonly string[],
+): Omit<LinkSite, "tags"> {
+  const kept = (why: string) => ({ site: null, props: [], href: null, why });
+  const props: Edit[] = [];
+  let href: SgNode | null = null;
+  let site: UrlSite | null = null;
+  for (const attribute of element.children()) {
+    if (attribute.kind() === "jsx_expression") return kept("props spread into the link");
+    if (attribute.kind() !== "jsx_attribute") continue;
+    const name = attribute.child(0)!;
+    const value = attribute.children().find((c, i) => i > 0 && c.isNamed());
+    const expression =
+      value?.kind() === "jsx_expression"
+        ? value.children().find((c) => c.isNamed())
+        : value;
+    if (LINK_PROPS_NEXT_ONLY.has(name.text()))
+      return kept(`a ${name.text()} prop`);
+    if (name.text() === "href") {
+      if (!expression) return kept("no href value");
+      href = attribute;
+      site = urlSite(expression, flow, pages);
+    } else if (name.text() === "scroll") {
+      if (!expression || !/^(true|false)$/.test(expression.text()))
+        return kept("a computed scroll prop");
+      props.push(replace(name, "resetScroll"));
+    } else if (name.text() === "prefetch") {
+      if (expression?.text() === "false") props.push(replace(name, "preload"));
+      else if (!expression || /^(true|null|"auto")$/.test(expression.text()))
+        props.push(remove(attribute));
+      else return kept("a computed prefetch prop");
+    }
+  }
+  if (!href || !site) return kept("no href");
+  return { site, props, href, why: null };
+}
+
+/** The local names a module imports from `specifier` with a plain import, by imported name (`default` for the default). */
+function importedFrom(
+  root: SgNode,
+  specifier: string,
+): { statement: SgNode; names: Map<string, SgNode>; plain: boolean }[] {
+  const found = [];
+  for (const statement of root.findAll({ rule: { kind: "import_statement" } })) {
+    const source = statement.field("source");
+    if (source?.text().slice(1, -1) !== specifier) continue;
+    const names = new Map<string, SgNode>();
+    let plain = !/^import\s+type\b/.test(statement.text());
+    const clause = statement.children().find((c) => c.kind() === "import_clause");
+    for (const part of clause?.children() ?? []) {
+      if (part.kind() === "identifier") names.set("default", part);
+      else if (part.kind() === "namespace_import") plain = false;
+      else if (part.kind() === "named_imports") {
+        for (const one of part.children()) {
+          if (one.kind() !== "import_specifier") continue;
+          const imported = one.field("name")!;
+          const local = one.field("alias") ?? imported;
+          if (/^type\s/.test(one.text())) continue;
+          names.set(imported.text(), local);
+        }
+      }
+    }
+    found.push({ statement, names, plain });
+  }
+  return found;
+}
+
+/** The uses of an imported name in its module, without the import itself. */
+function usesOf(name: SgNode): SgNode[] {
+  const start = name.range().start.index;
+  return (symbols("tsx").references.get(name) ?? [])
+    .map((edge) => edge.node)
+    .filter(
+      (node) =>
+        fileOf(node) === fileOf(name) && node.range().start.index !== start,
+    );
+}
+
+/** The call a use of a function name makes, or null when the name is used another way. */
+function callOf(use: SgNode): SgNode | null {
+  const call = use.parent();
+  if (call?.kind() !== "call_expression") return null;
+  return call.field("function")?.range().start.index === use.range().start.index
+    ? call
+    : null;
+}
+
+const argumentsOf = (call: SgNode) =>
+  call
+    .field("arguments")
+    ?.children()
+    .filter((child) => child.isNamed()) ?? [];
+
+/** `void ` before a call that now returns a promise nobody waits for, where the call stood alone. */
+function floating(call: SgNode): string {
+  const parent = call.parent();
+  if (parent?.kind() === "expression_statement") return "void ";
+  const isBody =
+    parent?.kind() === "arrow_function" &&
+    parent.field("body")?.range().start.index === call.range().start.index;
+  return isBody ? "void " : "";
+}
+
+/** `{ scroll: false }` as `, resetScroll: false`; null for options this can't carry over. */
+function navigateOptions(options: SgNode | undefined): string | null {
+  if (!options) return "";
+  if (options.kind() !== "object") return null;
+  const pairs = options.children().filter((child) => child.isNamed());
+  if (pairs.length === 0) return "";
+  if (pairs.length !== 1 || pairs[0]!.kind() !== "pair") return null;
+  const key = pairs[0]!.field("key")?.text();
+  const value = pairs[0]!.field("value")?.text() ?? "";
+  if (key !== "scroll" || !/^(true|false)$/.test(value)) return null;
+  return `, resetScroll: ${value}`;
+}
+
+const HOOK_CALL = /^(React\.)?use[A-Z]\w*$/;
+
+/** One `useRouter()` call, with every use of the router it returns classified. */
+interface RouterSite {
+  call: SgNode;
+  name: SgNode;
+  navigations: { call: SgNode; replace: boolean; site: UrlSite; options: string }[];
+  refreshes: SgNode[];
+  backs: SgNode[];
+  dependencies: SgNode[];
+}
+
+/**
+ * A `useRouter()` call whose router is only used to push, replace, refresh or go back (dataflow:
+ * every read of the variable is one of those calls, or a hook's dependency list). Otherwise why not.
+ */
+function routerSite(
+  call: SgNode,
+  flow: Flow,
+  pages: readonly string[],
+): RouterSite | string {
+  const declarator = call.parent();
+  const name = declarator?.field("name");
+  if (declarator?.kind() !== "variable_declarator" || name?.kind() !== "identifier")
+    return "the router isn't kept in a variable";
+  const assigned = flow.uses.get(call) ?? [];
+  if (assigned.length !== 1 || assigned[0]!.via !== "assign")
+    return "the router is used as a value";
+  const site: RouterSite = {
+    call,
+    name,
+    navigations: [],
+    refreshes: [],
+    backs: [],
+    dependencies: [],
+  };
+  for (const { node: read, via } of flow.uses.get(name) ?? []) {
+    if (via !== "read") return "the router is used as a value";
+    const parent = read.parent()!;
+    const list = parent.parent();
+    if (
+      parent.kind() === "array" &&
+      list?.kind() === "arguments" &&
+      HOOK_CALL.test(list.parent()?.field("function")?.text() ?? "")
+    ) {
+      site.dependencies.push(read);
+      continue;
+    }
+    const method = parent.kind() === "member_expression" ? parent.field("property")?.text() : null;
+    const made = method ? callOf(parent) : null;
+    if (!made) return "the router is used as a value";
+    const args = argumentsOf(made);
+    if (method === "refresh" && args.length === 0) site.refreshes.push(made);
+    else if (method === "back" && args.length === 0) site.backs.push(made);
+    else if ((method === "push" || method === "replace") && args.length >= 1 && args.length <= 2) {
+      const options = navigateOptions(args[1]);
+      if (options === null) return `router.${method}() options other than scroll`;
+      site.navigations.push({
+        call: made,
+        replace: method === "replace",
+        site: urlSite(args[0]!, flow, pages),
+        options,
+      });
+    } else return `router.${method}()`;
+  }
+  return site;
+}
+
+/** A `notFound()`, `redirect()` or `permanentRedirect()` call that stands alone or is returned, as the statement to replace. */
+function throwable(call: SgNode): SgNode | null {
+  const parent = call.parent();
+  if (parent?.kind() === "expression_statement") return parent;
+  if (parent?.kind() === "return_statement") return parent;
+  return null;
+}
+
+/** What `nativeNavigation` changed in one module. */
+interface NativeNavigation {
+  edits: Edit[];
+  /** Import statements this rewrote in full: `rewriteModules` leaves their specifiers alone. */
+  rewrittenImports: SgNode[];
+  /** Whether the module still imports next/link or next/navigation (now the stand-ins). */
+  keeps: { link: boolean; navigation: boolean };
+  report: NavigationReport;
+}
+
+/**
+ * next/link and next/navigation call sites written with TanStack Router's own API where that is
+ * shown to do the same: `<Link href>` as `<Link to params>` when the URL names a page route,
+ * `useRouter()` as `useNavigate()` or the router's `invalidate()` and `history.back()` when the
+ * router is used for nothing else, `notFound()` and `redirect()` as the router's thrown values.
+ * Every other call site keeps the stand-in, and so does a whole module that a test loads with
+ * the Next.js module mocked.
+ */
+function nativeNavigation(
+  root: SgNode,
+  file: string,
+  supportDir: string,
+  facts: NavigationFacts,
+): NativeNavigation {
+  const report = emptyNavigationReport();
+  const keep = (why: string, count = 1) => {
+    if (count) report.kept[why] = (report.kept[why] ?? 0) + count;
+  };
+  const flow = dataflow("tsx");
+  const edits: Edit[] = [];
+  const rewrittenImports: SgNode[] = [];
+  const routerNames = new Set<string>();
+  const taken = (name: string) =>
+    root.find({ rule: { kind: "identifier", regex: `^${name}$` } }) !== null;
+  const moduleStays = facts.serverActions
+    ? "a server action module, rewritten as server functions"
+    : importedFrom(root, ROUTER_PACKAGE).length > 0
+      ? "the module already imports TanStack Router"
+      : null;
+
+  const linkImports = importedFrom(root, LINK_MODULE).filter(
+    (found) => found.plain && found.names.has("default"),
+  );
+  const links: LinkSite[] = [];
+  let otherLinkUses = 0;
+  const linkName = linkImports[0]?.names.get("default");
+  if (linkName) {
+    const tags = new Map<number, LinkSite>();
+    for (const use of usesOf(linkName)) {
+      const tag = use.parent()!;
+      if (tag.kind() === "jsx_closing_element") {
+        const open = tag.parent()!.field("open_tag")!;
+        tags.get(open.range().start.index)?.tags.push(use);
+      } else if (
+        tag.kind() === "jsx_opening_element" ||
+        tag.kind() === "jsx_self_closing_element"
+      ) {
+        const found = tags.get(tag.range().start.index);
+        if (found) found.tags.push(use);
+        else {
+          const link = { tags: [use], ...linkSite(tag, flow, facts.pages) };
+          tags.set(tag.range().start.index, link);
+          links.push(link);
+        }
+      } else otherLinkUses++;
+    }
+    const blocked = moduleStays
+      ? moduleStays
+      : linkImports.length > 1
+        ? "next/link imported twice"
+        : facts.mockedLink.has(file)
+          ? "a test mocks next/link for this module"
+          : facts.loadedByTests.has(file)
+            ? "a test loads this module, and may render it without a router"
+            : null;
+    if (blocked)
+      for (const link of links) {
+        link.why ??= blocked;
+        if (link.site) link.site.target = link.site.prop = null;
+      }
+  }
+
+  const navigationImports = importedFrom(root, NAVIGATION_MODULE).filter(
+    (found) => found.plain,
+  );
+  const navigationBlocked = moduleStays
+    ? moduleStays
+    : navigationImports.length > 1
+      ? "next/navigation imported twice"
+      : facts.mockedNavigation.has(file)
+        ? "a test mocks next/navigation for this module"
+        : null;
+  const imported = navigationImports[0]?.names ?? new Map<string, SgNode>();
+
+  const routers: RouterSite[] = [];
+  const useRouterName = imported.get("useRouter");
+  let useRouterKept = 0;
+  if (useRouterName) {
+    for (const use of usesOf(useRouterName)) {
+      const call = callOf(use);
+      const found = call
+        ? (navigationBlocked ?? routerSite(call, flow, facts.pages))
+        : "useRouter is used as a value";
+      if (typeof found === "string") {
+        keep(`useRouter(): ${found}`);
+        useRouterKept++;
+        if (call) {
+          const kept = call.parent()?.field("name");
+          const pushes = kept?.kind() === "identifier"
+            ? (flow.uses.get(kept) ?? []).filter(({ node }) =>
+                /^(push|replace)$/.test(node.parent()?.field("property")?.text() ?? ""),
+              ).length
+            : 0;
+          report.navigate.standIn += pushes;
+        }
+      } else routers.push(found);
+    }
+  }
+
+  const sites: UrlSite[] = [
+    ...links.flatMap((link) => (link.site && !link.why ? [link.site] : [])),
+    ...routers.flatMap((found) => found.navigations.map((n) => n.site)),
+  ];
+
+  type Thrown = { name: string; local: SgNode; calls: { call: SgNode; statement: SgNode; site: UrlSite | null }[] };
+  const thrown: Thrown[] = [];
+  for (const name of ["notFound", "redirect", "permanentRedirect"]) {
+    const local = imported.get(name);
+    if (!local) continue;
+    const api = name === "notFound" ? "notFound" : "redirect";
+    const uses = usesOf(local);
+    const calls: Thrown["calls"] = [];
+    let why = navigationBlocked;
+    if (!why && local.text() !== name) why = "imported under another name";
+    for (const use of uses) {
+      if (why) break;
+      const call = callOf(use);
+      const statement = call && throwable(call);
+      const args = call ? argumentsOf(call) : [];
+      if (!call) why = `${name} is used as a value`;
+      else if (!statement) why = `${name}() inside an expression`;
+      else if (args.length !== (name === "notFound" ? 0 : 1))
+        why = name === "notFound" ? "notFound() with arguments" : `${name}() with a redirect type`;
+      else
+        calls.push({
+          call,
+          statement,
+          site: name === "notFound" ? null : urlSite(args[0]!, flow, facts.pages),
+        });
+    }
+    if (why) {
+      keep(`${name}(): ${why}`, uses.length);
+      report[api].standIn += uses.length;
+      continue;
+    }
+    thrown.push({ name, local, calls });
+    sites.push(...calls.flatMap(({ site }) => (site ? [site] : [])));
+  }
+  const redirectStays =
+    imported.has("redirect") && !thrown.some((t) => t.name === "redirect");
+  const permanent = thrown.findIndex((t) => t.name === "permanentRedirect");
+  if (permanent >= 0 && redirectStays) {
+    const [stays] = thrown.splice(permanent, 1);
+    keep("permanentRedirect(): redirect() stays on the stand-in here", stays!.calls.length);
+    report.redirect.standIn += stays!.calls.length;
+  }
+
+  const onlyNavigates = (found: RouterSite) =>
+    !found.refreshes.length && !found.backs.length;
+  if (useRouterKept)
+    for (const found of routers.filter((one) => !onlyNavigates(one))) {
+      keep("useRouter(): another useRouter() here stays, and the names clash");
+      report.navigate.standIn += found.navigations.length;
+      for (const { site } of found.navigations) site.target = site.prop = null;
+      routers.splice(routers.indexOf(found), 1);
+      useRouterKept++;
+    }
+  let removedConstants = settleConstants(sites);
+  const linkLocal = linkName?.text() ?? "Link";
+  const goesNative = (link: LinkSite) => !link.why && proven(link.site);
+  const namesClash = linkLocal !== "Link" || taken("NextLink");
+  if (
+    namesClash &&
+    links.some(goesNative) &&
+    (otherLinkUses > 0 || !links.every(goesNative))
+  ) {
+    for (const link of links.filter(goesNative))
+      link.why = "other links here stay, and the names clash";
+    for (const link of links)
+      if (link.site) link.site.target = link.site.prop = null;
+    removedConstants = settleConstants(sites);
+  }
+  for (const statement of removedConstants) edits.push(remove(statement));
+
+  const nativeLinks = links.filter(goesNative);
+  const keptLinks = links.filter((link) => !goesNative(link));
+  for (const link of keptLinks)
+    keep(`<Link>: ${link.why ?? "the href isn't shown to be a page route"}`);
+  report.link.native += nativeLinks.length;
+  report.link.standIn += keptLinks.length;
+  const linkStays = keptLinks.length > 0 || otherLinkUses > 0;
+  const standInLink = linkStays && nativeLinks.length ? "NextLink" : linkLocal;
+  const narrowed = (site: UrlSite) =>
+    replace(site.prop!.type, site.prop!.paths.map((path) => `"${path}"`).join(" | "));
+  for (const link of nativeLinks) {
+    const site = link.site!;
+    const to = site.target
+      ? routeTargetText(site.target, true)
+      : `to={${site.url.text()}}`;
+    edits.push(replace(link.href!, to), ...link.props);
+    if (site.prop) edits.push(narrowed(site));
+  }
+  if (nativeLinks.length && linkStays) {
+    for (const link of keptLinks)
+      for (const tag of link.tags) edits.push(replace(tag, standInLink));
+    for (const use of usesOf(linkName!)) {
+      const parent = String(use.parent()!.kind());
+      if (!/^jsx_(opening|closing|self_closing)_element$/.test(parent))
+        edits.push(replace(use, standInLink));
+    }
+  }
+
+  for (const found of routers) {
+    const navigates = onlyNavigates(found);
+    const wanted = navigates ? "navigate" : found.name.text();
+    const local =
+      navigates && found.name.text() !== wanted && taken(wanted)
+        ? found.name.text()
+        : wanted;
+    const navigate = navigates ? local : `${local}.navigate`;
+    const hook = navigates ? "useNavigate" : "useRouter";
+    edits.push(replace(found.call.field("function")!, hook));
+    routerNames.add(hook);
+    if (local !== found.name.text()) {
+      edits.push(replace(found.name, local));
+      for (const dependency of found.dependencies) edits.push(replace(dependency, local));
+    }
+    for (const { call, replace: replaces, site, options } of found.navigations) {
+      const where = site.target
+        ? routeTargetText(site.target)
+        : site.prop
+          ? `to: ${site.url.text()}`
+          : site.url.kind() === "identifier" && site.url.text() === "href"
+            ? "href"
+            : `href: ${site.url.text()}`;
+      const how = `${replaces ? ", replace: true" : ""}${options}`;
+      edits.push(replace(call, `${floating(call)}${navigate}({ ${where}${how} })`));
+      if (site.prop) edits.push(narrowed(site));
+      report.navigate[proven(site) ? "typed" : "href"]++;
+    }
+    for (const call of found.refreshes)
+      edits.push(replace(call, `${floating(call)}${local}.invalidate()`));
+    for (const call of found.backs) edits.push(replace(call, `${local}.history.back()`));
+    report.useRouter.native++;
+  }
+  report.useRouter.standIn += useRouterKept;
+
+  for (const { name, calls } of thrown) {
+    for (const { statement, site } of calls) {
+      const semicolon = statement.text().trimEnd().endsWith(";") ? ";" : "";
+      const status = name === "permanentRedirect" ? ", statusCode: 308" : "";
+      const value =
+        name === "notFound"
+          ? "notFound()"
+          : `redirect({ ${site!.target ? routeTargetText(site!.target) : site!.prop ? `to: ${site!.url.text()}` : `href: ${site!.url.text()}`}${status} })`;
+      edits.push(replace(statement, `throw ${value}${semicolon}`));
+      if (site?.prop) edits.push(narrowed(site));
+    }
+    routerNames.add(name === "notFound" ? "notFound" : "redirect");
+    report[name === "notFound" ? "notFound" : "redirect"].native += calls.length;
+  }
+
+  const fromRouter = [...routerNames];
+  if (nativeLinks.length)
+    fromRouter.push(linkLocal === "Link" || linkStays ? "Link" : `Link as ${linkLocal}`);
+  const routerImport = fromRouter.length
+    ? `import { ${fromRouter.sort().join(", ")} } from "${ROUTER_PACKAGE}";`
+    : null;
+  let routerImported = false;
+  const putRouterImport = (statement: SgNode, rest = "") => {
+    const text = routerImported ? rest : `${routerImport}${rest && "\n"}${rest}`;
+    edits.push(text ? replace(statement, text) : remove(statement));
+    rewrittenImports.push(statement);
+    routerImported = true;
+  };
+  let linkStandInImported = false;
+  if (linkImports.length && nativeLinks.length) {
+    const { statement, names } = linkImports[0]!;
+    const others = [...names].filter(([name]) => name !== "default");
+    if (linkStays) edits.push(replace(linkName!, standInLink));
+    else if (!others.length) putRouterImport(statement);
+    else {
+      const list = others.map(([name, local]) =>
+        name === local.text() ? name : `${name} as ${local.text()}`,
+      );
+      const specifier = mappedSpecifier(file, LINK_MODULE, supportDir)!;
+      putRouterImport(statement, `import { ${list.join(", ")} } from "${specifier}";`);
+      linkStandInImported = true;
+    }
+  }
+  if (navigationImports.length) {
+    const { statement, names } = navigationImports[0]!;
+    const native = new Set(thrown.map(({ name }) => name));
+    if (routers.length && !useRouterKept) native.add("useRouter");
+    const typeOnly = statement
+      .findAll({ rule: { kind: "import_specifier" } })
+      .some((one) => /^type\s/.test(one.text()));
+    const stays = [...names.keys()].some((name) => !native.has(name)) || typeOnly;
+    if (native.size && !stays) putRouterImport(statement);
+    else
+      for (const [name, local] of names)
+        if (native.has(name)) edits.push(remove(local.parent()!));
+  }
+  if (routerImport && !routerImported) {
+    const anchor = (navigationImports[0] ?? linkImports[0])!.statement;
+    edits.push(insertAfter(anchor, routerImport));
+  }
+  const stillNames = (specifier: string) =>
+    specifierStrings(root).some(
+      (string) =>
+        string.text().slice(1, -1) === specifier &&
+        !rewrittenImports.some((statement) => within(string, statement)),
+    );
+  const keeps = {
+    link: linkStandInImported || stillNames(LINK_MODULE),
+    navigation: stillNames(NAVIGATION_MODULE),
+  };
+  return { edits, rewrittenImports, keeps, report };
 }
 
 const ROUTER_MODULE =

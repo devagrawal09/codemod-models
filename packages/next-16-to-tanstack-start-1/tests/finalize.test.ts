@@ -66,7 +66,7 @@ test("every writer reports its files, which is what the format step is given", a
   assert.deepEqual(r.step("Write every planned change and update package.json's dependencies and scripts").result, ["apps/web/package.json"]);
   const routeFiles = written("Rewrite each page, layout and route handler as a TanStack Router file route");
   assert.ok(routeFiles.includes("apps/web/src/routes/__root.tsx") && routeFiles.includes("apps/web/app/layout.tsx"));
-  assert.ok(written("Add stand-in modules for the next/* imports the app keeps").includes("apps/web/src/start/next/link.tsx"));
+  assert.ok(written("Add stand-in modules for the next/* imports the app keeps").includes("apps/web/src/start/metadata.ts"));
   assert.deepEqual((r.output as { dockerfiles: string[] }).dockerfiles, ["apps/web/Dockerfile"]);
 });
 
