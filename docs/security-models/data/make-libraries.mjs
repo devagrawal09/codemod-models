@@ -1,63 +1,91 @@
 #!/usr/bin/env node
 /**
- * Writes ../LIBRARIES.md from usage.json: the tier-1 list (top 10 per ecosystem and concept, top 3
- * for sanitizer pools) and which of it round one models. The rule is in the file it writes.
+ * Writes ../LIBRARIES.md and tiers.json from usage.json (downloads) and dependents.json (direct
+ * dependents). The rule is in the file it writes. tiers.json holds the round-two tier 1 and, for
+ * comparison, what round one's downloads-only rule gave.
  *
  * Run: node docs/security-models/data/make-libraries.mjs
  */
 import { readFileSync, writeFileSync } from "node:fs";
 
 const here = new URL(".", import.meta.url);
-const usage = JSON.parse(readFileSync(new URL("usage.json", here), "utf8"));
-const { builtins } = JSON.parse(readFileSync(new URL("candidates.json", here), "utf8"));
+const read = (name) => JSON.parse(readFileSync(new URL(name, here), "utf8"));
+const usage = read("usage.json");
+const dependents = read("dependents.json");
+const { builtins } = read("candidates.json");
 
+/** Direct dependents count twice as much as downloads. */
+const WEIGHT = { dependents: 2, downloads: 1 };
 const TIER = (concept) => (concept.endsWith("-sanitizer") ? 3 : 10);
-const ROUND_ONE = {
-  npm: { crypto: 10, kms: 10, sql: 10, auth: 10, command: 5, "command-sanitizer": 3, path: 5, "path-sanitizer": 3, "http-client": 5, "http-client-sanitizer": 3, nosql: 5, "sensitive-action": 5 },
+const ROUND_TWO = {
+  npm: { crypto: 10, kms: 10, sql: 10, auth: 10, nosql: 10, command: 5, "command-sanitizer": 3, path: 5, "path-sanitizer": 3, "http-client": 5, "http-client-sanitizer": 3, "sensitive-action": 5, "session-cookie": 5, "tls-config": 5, log: 5 },
   crates: { crypto: 10 },
   pypi: {},
 };
-const millions = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`);
+const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
+
+/** Ranks of a list by a number, 1 for the largest; equal numbers share a rank. */
+function ranks(entries, key) {
+  const sorted = [...entries].sort((a, b) => b[key] - a[key]);
+  const out = new Map();
+  sorted.forEach((entry, index) => out.set(entry.name, index > 0 && sorted[index - 1][key] === entry[key] ? out.get(sorted[index - 1].name) : index + 1));
+  return out;
+}
+
+function rankPool(ecosystem, pool) {
+  const found = pool.filter((entry) => typeof entry.downloads === "number").map((entry) => ({ name: entry.name, downloads: entry.downloads, dependents: dependents.ecosystems[ecosystem][entry.name]?.dependents ?? 0, known: typeof dependents.ecosystems[ecosystem][entry.name]?.dependents === "number" }));
+  const byDownloads = ranks(found, "downloads");
+  const byDependents = ranks(found, "dependents");
+  for (const entry of found) {
+    entry.rankDownloads = byDownloads.get(entry.name);
+    entry.rankDependents = byDependents.get(entry.name);
+    entry.score = (WEIGHT.dependents * entry.rankDependents + WEIGHT.downloads * entry.rankDownloads) / (WEIGHT.dependents + WEIGHT.downloads);
+  }
+  const combined = [...found].sort((a, b) => a.score - b.score || a.rankDependents - b.rankDependents || a.name.localeCompare(b.name));
+  const roundOne = [...found].sort((a, b) => b.downloads - a.downloads || a.name.localeCompare(b.name));
+  return { combined, roundOne };
+}
 
 const lines = [
-  "# Security models: library list",
+  "# Security models: library list (round two)",
   "",
-  `Fetched ${usage.fetched.slice(0, 10)} from the registries' public download statistics (only package names were sent):`,
+  `Downloads were fetched ${usage.fetched.slice(0, 10)} and direct dependents ${dependents.fetched.slice(0, 10)}, from public registry APIs (only package names were sent):`,
   "",
-  "| Ecosystem | Source | Window |",
+  "| Ecosystem | Downloads | Direct dependents |",
   "| --- | --- | --- |",
-  "| npm | `api.npmjs.org/downloads/point/last-month/<name>` | last month |",
-  "| PyPI | `pypistats.org/api/packages/<name>/recent` | last month |",
-  "| crates.io | `crates.io/api/v1/crates/<name>` (`recent_downloads`) | last 90 days |",
+  "| npm | `api.npmjs.org/downloads/point/last-month/<name>` | `registry.npmjs.org/-/v1/search`, the `dependents` of the exact match: packages on the registry that declare it |",
+  "| PyPI | `pypistats.org/api/packages/<name>/recent` (last month) | `api.deps.dev/v3alpha`, `directDependentCount` of the package's default version. PyPI has no dependents API, so this counts dependents of one version only |",
+  "| crates.io | `crates.io/api/v1/crates/<name>` (`recent_downloads`, 90 days) | `crates.io/api/v1/crates/<name>/reverse_dependencies` (`meta.total`): crates that declare it, any version |",
   "",
-  "This file was committed before any evaluation repository was chosen. It is generated: `data/candidates.json`",
-  "holds the candidate pools (written from general knowledge of each ecosystem, before any number was fetched),",
-  "`data/fetch-usage.mjs` fetched `data/usage.json`, and `data/make-libraries.mjs` wrote this file.",
+  "This file was committed before any round-two evaluation repository was chosen. It is generated: `data/candidates.json`",
+  "holds the candidate pools (unchanged from round one), `data/usage.json` and `data/dependents.json` hold the numbers,",
+  "and `data/make-libraries.mjs` wrote this file and `data/tiers.json`. Round one's list (downloads only) is this file at",
+  "commit `cd07954`; `tiers.json` also holds it, and each pool below says what changed.",
   "",
   "## The rule",
   "",
   "1. **Pools.** One candidate pool per ecosystem and concept (`data/candidates.json`). A library may sit in several pools.",
-  "2. **Tier 1** is the 10 most-downloaded libraries of each pool (3 for the sanitizer pools). Ties break by name.",
-  "   Nothing else decides: not whether a test repository uses a library, and not how easy it is to model.",
-  "3. **Platform built-ins** (Node.js, the web platform, the Python and Rust standard libraries) have no download",
-  "   count and are always in scope.",
-  "4. **Round one models** tier 1 of npm for the concepts its three workflows need: all 10 for `crypto`, `kms`, `sql` and",
-  "   `auth` (the concepts that anchor the PQC, injection and auth-reach workflows), the top 5 for `command`, `path`,",
-  "   `http-client`, `nosql` and `sensitive-action`, the top 3 of their sanitizer pools, and tier 1 of crates.io `crypto`.",
-  "   Round one is JavaScript/TypeScript-heavy on purpose. Python and the rest of Rust are tier-1 lists here and design in",
-  "   `DESIGN.md`; no Python library is modeled yet.",
-  "5. A tier-1 library with no API of its pool's concept (a rate limiter in `auth`, a type-only crate in `crypto`) still gets",
-  "   a model that says so. It is never dropped silently.",
-  "6. A library below the cut is not modeled, whatever a test repository uses. A workflow lists an import of an",
-  "   unmodeled library as `not modeled`, with the file and line; it never reports it as safe.",
-  "7. The list changes only by re-running the fetch and applying this rule again. Every change is a commit to this file.",
-  "",
-  "Known limits of the rule, kept on purpose: download counts rank transitive dependencies (`jwa`, `cross-spawn`,",
-  "`glob`) above libraries that applications call directly. Ranking by direct dependents would fit better; see the open",
-  "questions in `DESIGN.md`.",
+  "2. **Two ranks per pool.** Each library is ranked in its pool by downloads and by direct dependents (1 is the most;",
+  "   equal numbers share a rank; a library with no dependents count ranks as zero dependents).",
+  `3. **Score** = (${WEIGHT.dependents} × dependents rank + ${WEIGHT.downloads} × downloads rank) / ${WEIGHT.dependents + WEIGHT.downloads}. Lower is better. Direct dependents count`,
+  "   twice as much as downloads, because downloads also count every transitive install. Ties break by dependents rank,",
+  "   then by name.",
+  "4. **Tier 1** is the 10 best scores of each pool (3 for the sanitizer pools). Nothing else decides: not whether a test",
+  "   repository uses a library, and not how easy it is to model.",
+  "5. **Platform built-ins** have no counts and are always in scope.",
+  "6. **Round two models** tier 1 of npm for the concepts its three workflows need: all 10 for `crypto`, `kms`, `sql`, `auth`",
+  "   and `nosql`; the top 5 for `command`, `path`, `http-client`, `sensitive-action`, `session-cookie`, `tls-config` and `log`",
+  "   (the last three because their middleware runs before routes, so an auth audit must know it is not a guard); the top 3 of",
+  "   the sanitizer pools; and tier 1 of crates.io `crypto`. PyPI is listed only.",
+  "7. A tier-1 library with no API of its pool's concept still gets a model that says so.",
+  "8. A library below the cut is not modeled, whatever a test repository uses. A workflow lists an import of one as",
+  "   `not modeled`; it never reports it as safe. Models written in round one for libraries that left the cut stay in",
+  "   the repository and are no longer imported by a workflow.",
+  "9. The list changes only by re-running the fetches and applying this rule again. Every change is a commit to this file.",
   "",
 ];
-
+const tiers = { rule: { weight: WEIGHT, tier: "10 per pool, 3 for sanitizer pools" }, ecosystems: {} };
+const summary = [];
 for (const [ecosystem, label] of [["npm", "npm"], ["pypi", "PyPI"], ["crates", "crates.io"]]) {
   lines.push(`## ${label}`, "");
   const platform = builtins[ecosystem] ?? {};
@@ -66,20 +94,28 @@ for (const [ecosystem, label] of [["npm", "npm"], ["pypi", "PyPI"], ["crates", "
     for (const [concept, names] of Object.entries(platform)) lines.push(`- \`${concept}\`: ${names.map((n) => `\`${n}\``).join(", ")}`);
     lines.push("");
   }
-  for (const [concept, ranked] of Object.entries(usage.ecosystems[ecosystem])) {
-    const found = ranked.filter((entry) => typeof entry.downloads === "number");
-    if (!found.length) continue;
+  tiers.ecosystems[ecosystem] = {};
+  for (const [concept, pool] of Object.entries(usage.ecosystems[ecosystem])) {
+    const { combined, roundOne } = rankPool(ecosystem, pool);
+    if (!combined.length) continue;
     const cut = TIER(concept);
-    const modeled = ROUND_ONE[ecosystem][concept] ?? 0;
-    lines.push(`### ${concept}`, "", "| # | Library | Downloads | Round one |", "| --- | --- | --- | --- |");
-    found.slice(0, cut).forEach((entry, index) => {
-      lines.push(`| ${index + 1} | \`${entry.name}\` | ${millions(entry.downloads)} | ${index < modeled ? "modeled" : "listed"} |`);
+    const modeled = ROUND_TWO[ecosystem][concept] ?? 0;
+    const now = combined.slice(0, cut).map((entry) => entry.name);
+    const before = roundOne.slice(0, cut).map((entry) => entry.name);
+    const entered = now.filter((name) => !before.includes(name));
+    const left = before.filter((name) => !now.includes(name));
+    tiers.ecosystems[ecosystem][concept] = { tier1: now, modeled: now.slice(0, modeled), roundOneTier1: before, entered, left };
+    if (modeled) summary.push({ ecosystem, concept, modeled: now.slice(0, modeled), entered: now.slice(0, modeled).filter((name) => !roundOne.slice(0, ecosystem === "npm" && ["crypto", "kms", "sql", "auth"].includes(concept) ? 10 : ecosystem === "crates" ? 10 : concept.endsWith("-sanitizer") ? 3 : 5).map((entry) => entry.name).includes(name)) });
+    lines.push(`### ${concept}`, "", "| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |", "| --- | --- | --- | --- | --- | --- |");
+    combined.slice(0, cut).forEach((entry, index) => {
+      lines.push(`| ${index + 1} | \`${entry.name}\` | ${entry.known ? short(entry.dependents) : "n/a"} (${entry.rankDependents}) | ${short(entry.downloads)} (${entry.rankDownloads}) | ${entry.score.toFixed(2)} | ${index < modeled ? "modeled" : "listed"} |`);
     });
-    const below = found.slice(cut);
-    const missing = ranked.filter((entry) => typeof entry.downloads !== "number").map((entry) => entry.name);
     lines.push("");
-    if (below.length) lines.push(`Below the cut (${below.length}): ${below.map((entry) => `\`${entry.name}\` ${millions(entry.downloads)}`).join(", ")}.`, "");
-    if (missing.length) lines.push(`No statistics (not on the registry, or the request failed): ${missing.map((n) => `\`${n}\``).join(", ")}.`, "");
+    lines.push(entered.length || left.length ? `Against round one: entered ${entered.map((n) => `\`${n}\``).join(", ") || "none"}; left ${left.map((n) => `\`${n}\``).join(", ") || "none"}.` : "Against round one: the same libraries.", "");
+    const below = combined.slice(cut);
+    if (below.length) lines.push(`Below the cut (${below.length}): ${below.map((entry) => `\`${entry.name}\` ${entry.score.toFixed(1)}`).join(", ")}.`, "");
   }
 }
 writeFileSync(new URL("../LIBRARIES.md", here), lines.join("\n"));
+writeFileSync(new URL("tiers.json", here), JSON.stringify(tiers, null, 2) + "\n");
+for (const row of summary) console.log(row.ecosystem, row.concept.padEnd(22), row.modeled.join(", "), row.entered.length ? `| NEW: ${row.entered.join(", ")}` : "");

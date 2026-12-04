@@ -1,38 +1,38 @@
-# Security models: library list
+# Security models: library list (round two)
 
-Fetched 2026-12-04 from the registries' public download statistics (only package names were sent):
+Downloads were fetched 2026-12-04 and direct dependents 2026-12-04, from public registry APIs (only package names were sent):
 
-| Ecosystem | Source | Window |
+| Ecosystem | Downloads | Direct dependents |
 | --- | --- | --- |
-| npm | `api.npmjs.org/downloads/point/last-month/<name>` | last month |
-| PyPI | `pypistats.org/api/packages/<name>/recent` | last month |
-| crates.io | `crates.io/api/v1/crates/<name>` (`recent_downloads`) | last 90 days |
+| npm | `api.npmjs.org/downloads/point/last-month/<name>` | `registry.npmjs.org/-/v1/search`, the `dependents` of the exact match: packages on the registry that declare it |
+| PyPI | `pypistats.org/api/packages/<name>/recent` (last month) | `api.deps.dev/v3alpha`, `directDependentCount` of the package's default version. PyPI has no dependents API, so this counts dependents of one version only |
+| crates.io | `crates.io/api/v1/crates/<name>` (`recent_downloads`, 90 days) | `crates.io/api/v1/crates/<name>/reverse_dependencies` (`meta.total`): crates that declare it, any version |
 
-This file was committed before any evaluation repository was chosen. It is generated: `data/candidates.json`
-holds the candidate pools (written from general knowledge of each ecosystem, before any number was fetched),
-`data/fetch-usage.mjs` fetched `data/usage.json`, and `data/make-libraries.mjs` wrote this file.
+This file was committed before any round-two evaluation repository was chosen. It is generated: `data/candidates.json`
+holds the candidate pools (unchanged from round one), `data/usage.json` and `data/dependents.json` hold the numbers,
+and `data/make-libraries.mjs` wrote this file and `data/tiers.json`. Round one's list (downloads only) is this file at
+commit `cd07954`; `tiers.json` also holds it, and each pool below says what changed.
 
 ## The rule
 
 1. **Pools.** One candidate pool per ecosystem and concept (`data/candidates.json`). A library may sit in several pools.
-2. **Tier 1** is the 10 most-downloaded libraries of each pool (3 for the sanitizer pools). Ties break by name.
-   Nothing else decides: not whether a test repository uses a library, and not how easy it is to model.
-3. **Platform built-ins** (Node.js, the web platform, the Python and Rust standard libraries) have no download
-   count and are always in scope.
-4. **Round one models** tier 1 of npm for the concepts its three workflows need: all 10 for `crypto`, `kms`, `sql` and
-   `auth` (the concepts that anchor the PQC, injection and auth-reach workflows), the top 5 for `command`, `path`,
-   `http-client`, `nosql` and `sensitive-action`, the top 3 of their sanitizer pools, and tier 1 of crates.io `crypto`.
-   Round one is JavaScript/TypeScript-heavy on purpose. Python and the rest of Rust are tier-1 lists here and design in
-   `DESIGN.md`; no Python library is modeled yet.
-5. A tier-1 library with no API of its pool's concept (a rate limiter in `auth`, a type-only crate in `crypto`) still gets
-   a model that says so. It is never dropped silently.
-6. A library below the cut is not modeled, whatever a test repository uses. A workflow lists an import of an
-   unmodeled library as `not modeled`, with the file and line; it never reports it as safe.
-7. The list changes only by re-running the fetch and applying this rule again. Every change is a commit to this file.
-
-Known limits of the rule, kept on purpose: download counts rank transitive dependencies (`jwa`, `cross-spawn`,
-`glob`) above libraries that applications call directly. Ranking by direct dependents would fit better; see the open
-questions in `DESIGN.md`.
+2. **Two ranks per pool.** Each library is ranked in its pool by downloads and by direct dependents (1 is the most;
+   equal numbers share a rank; a library with no dependents count ranks as zero dependents).
+3. **Score** = (2 × dependents rank + 1 × downloads rank) / 3. Lower is better. Direct dependents count
+   twice as much as downloads, because downloads also count every transitive install. Ties break by dependents rank,
+   then by name.
+4. **Tier 1** is the 10 best scores of each pool (3 for the sanitizer pools). Nothing else decides: not whether a test
+   repository uses a library, and not how easy it is to model.
+5. **Platform built-ins** have no counts and are always in scope.
+6. **Round two models** tier 1 of npm for the concepts its three workflows need: all 10 for `crypto`, `kms`, `sql`, `auth`
+   and `nosql`; the top 5 for `command`, `path`, `http-client`, `sensitive-action`, `session-cookie`, `tls-config` and `log`
+   (the last three because their middleware runs before routes, so an auth audit must know it is not a guard); the top 3 of
+   the sanitizer pools; and tier 1 of crates.io `crypto`. PyPI is listed only.
+7. A tier-1 library with no API of its pool's concept still gets a model that says so.
+8. A library below the cut is not modeled, whatever a test repository uses. A workflow lists an import of one as
+   `not modeled`; it never reports it as safe. Models written in round one for libraries that left the cut stay in
+   the repository and are no longer imported by a workflow.
+9. The list changes only by re-running the fetches and applying this rule again. Every change is a commit to this file.
 
 ## npm
 
@@ -50,286 +50,318 @@ Platform built-ins, always in scope:
 
 ### crypto
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `jose` | 1023.9M | modeled |
-| 2 | `google-auth-library` | 616.7M | modeled |
-| 3 | `jws` | 560.8M | modeled |
-| 4 | `jwa` | 558.4M | modeled |
-| 5 | `ecdsa-sig-formatter` | 503.0M | modeled |
-| 6 | `jsonwebtoken` | 359.0M | modeled |
-| 7 | `node-forge` | 239.0M | modeled |
-| 8 | `tweetnacl` | 222.0M | modeled |
-| 9 | `@noble/curves` | 215.5M | modeled |
-| 10 | `asn1.js` | 153.3M | modeled |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `jsonwebtoken` | 37k (1) | 359.0M (6) | 2.67 | modeled |
+| 2 | `jose` | 8k (5) | 1023.9M (1) | 3.67 | modeled |
+| 3 | `crypto-js` | 13k (4) | 118.9M (11) | 6.33 | modeled |
+| 4 | `tweetnacl` | 4k (8) | 222.0M (8) | 8.00 | modeled |
+| 5 | `google-auth-library` | 3k (11) | 616.7M (2) | 8.00 | modeled |
+| 6 | `jwt-decode` | 6k (7) | 112.8M (13) | 9.00 | modeled |
+| 7 | `@noble/curves` | 4k (9) | 215.5M (9) | 9.00 | modeled |
+| 8 | `node-forge` | 4k (10) | 239.0M (7) | 9.00 | modeled |
+| 9 | `viem` | 17k (3) | 43.4M (28) | 11.33 | modeled |
+| 10 | `ethers` | 17k (2) | 21.4M (35) | 13.00 | modeled |
 
-Below the cut (45): `crypto-js` 118.9M, `oauth4webapi` 117.7M, `jwt-decode` 112.8M, `openid-client` 109.8M, `@peculiar/x509` 106.0M, `jwks-rsa` 99.2M, `selfsigned` 98.9M, `sshpk` 96.0M, `ssh2` 94.2M, `pkijs` 82.5M, `elliptic` 73.2M, `web-push` 62.1M, `tuf-js` 61.2M, `sigstore` 60.5M, `@sigstore/verify` 58.6M, `@peculiar/webcrypto` 52.9M, `@simplewebauthn/server` 51.9M, `viem` 43.4M, `@octokit/auth-app` 43.3M, `xml-crypto` 37.7M, `libsodium-wrappers` 32.3M, `node-rsa` 29.2M, `@nestjs/jwt` 27.6M, `passport-jwt` 24.5M, `ethers` 21.4M, `@noble/ed25519` 17.7M, `@solana/web3.js` 15.4M, `secp256k1` 14.8M, `samlify` 14.2M, `jsrsasign` 10.7M, `openpgp` 10.4M, `@node-saml/node-saml` 9.9M, `@noble/post-quantum` 7.4M, `@noble/secp256k1` 7.3M, `pem` 7.2M, `node-jose` 6.1M, `@aws-crypto/client-node` 5.4M, `express-jwt` 4.7M, `age-encryption` 3.3M, `hpke-js` 1.9M, `acme-client` 1.3M, `fido2-lib` 392k, `passport-saml` 340k, `eccrypto` 339k, `paseto` 311k.
+Against round one: entered `crypto-js`, `jwt-decode`, `viem`, `ethers`; left `jws`, `jwa`, `ecdsa-sig-formatter`, `asn1.js`.
 
-No statistics (not on the registry, or the request failed): `@sigstore/sign`.
+Below the cut (45): `elliptic` 15.0, `ssh2` 15.0, `jwks-rsa` 16.0, `@solana/web3.js` 16.3, `openid-client` 16.7, `selfsigned` 19.0, `passport-jwt` 20.7, `asn1.js` 20.7, `jws` 22.3, `secp256k1` 22.7, `@noble/ed25519` 23.3, `@nestjs/jwt` 23.7, `web-push` 24.0, `sshpk` 24.0, `node-rsa` 24.7, `libsodium-wrappers` 25.7, `oauth4webapi` 27.3, `@simplewebauthn/server` 27.7, `@peculiar/x509` 29.0, `ecdsa-sig-formatter` 29.0, `xml-crypto` 29.3, `jwa` 29.3, `express-jwt` 30.7, `@noble/secp256k1` 30.7, `pkijs` 31.3, `@noble/post-quantum` 34.3, `openpgp` 34.3, `@peculiar/webcrypto` 34.7, `@octokit/auth-app` 36.3, `node-jose` 37.3, `pem` 37.7, `jsrsasign` 38.7, `sigstore` 38.7, `@sigstore/verify` 41.7, `tuf-js` 42.3, `samlify` 44.3, `age-encryption` 45.0, `acme-client` 46.3, `@node-saml/node-saml` 46.7, `@aws-crypto/client-node` 47.7, `eccrypto` 48.0, `passport-saml` 51.7, `fido2-lib` 53.3, `hpke-js` 53.3, `paseto` 53.7.
 
 ### kms
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `@aws-sdk/client-secrets-manager` | 94.5M | modeled |
-| 2 | `@aws-sdk/client-kms` | 54.5M | modeled |
-| 3 | `aws-sdk` | 46.0M | modeled |
-| 4 | `@azure/keyvault-keys` | 34.0M | modeled |
-| 5 | `@google-cloud/secret-manager` | 22.9M | modeled |
-| 6 | `@azure/keyvault-secrets` | 12.0M | modeled |
-| 7 | `@google-cloud/kms` | 9.8M | modeled |
-| 8 | `node-vault` | 2.1M | modeled |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `aws-sdk` | 15k (1) | 46.0M (3) | 1.67 | modeled |
+| 2 | `@aws-sdk/client-secrets-manager` | 2k (2) | 94.5M (1) | 1.67 | modeled |
+| 3 | `@aws-sdk/client-kms` | 535 (3) | 54.5M (2) | 2.67 | modeled |
+| 4 | `@google-cloud/secret-manager` | 531 (4) | 22.9M (5) | 4.33 | modeled |
+| 5 | `@azure/keyvault-secrets` | 317 (5) | 12.0M (6) | 5.33 | modeled |
+| 6 | `node-vault` | 232 (6) | 2.1M (8) | 6.67 | modeled |
+| 7 | `@azure/keyvault-keys` | 67 (8) | 34.0M (4) | 6.67 | modeled |
+| 8 | `@google-cloud/kms` | 180 (7) | 9.8M (7) | 7.00 | modeled |
+
+Against round one: the same libraries.
 
 ### sql
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `pg` | 442.4M | modeled |
-| 2 | `drizzle-orm` | 212.4M | modeled |
-| 3 | `postgres` | 166.5M | modeled |
-| 4 | `kysely` | 134.9M | modeled |
-| 5 | `mysql2` | 108.1M | modeled |
-| 6 | `@prisma/client` | 104.9M | modeled |
-| 7 | `better-sqlite3` | 73.2M | modeled |
-| 8 | `@neondatabase/serverless` | 34.8M | modeled |
-| 9 | `tedious` | 34.0M | modeled |
-| 10 | `typeorm` | 31.1M | modeled |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `pg` | 17k (1) | 442.4M (1) | 1.00 | modeled |
+| 2 | `better-sqlite3` | 11k (2) | 73.2M (7) | 3.67 | modeled |
+| 3 | `mysql2` | 8k (4) | 108.1M (5) | 4.33 | modeled |
+| 4 | `drizzle-orm` | 4k (9) | 212.4M (2) | 6.67 | modeled |
+| 5 | `typeorm` | 5k (6) | 31.1M (10) | 7.33 | modeled |
+| 6 | `mysql` | 8k (3) | 6.5M (20) | 8.67 | modeled |
+| 7 | `sequelize` | 7k (5) | 18.3M (16) | 8.67 | modeled |
+| 8 | `@prisma/client` | 3k (10) | 104.9M (6) | 8.67 | modeled |
+| 9 | `knex` | 5k (8) | 30.3M (11) | 9.00 | modeled |
+| 10 | `postgres` | 2k (12) | 166.5M (3) | 9.00 | modeled |
 
-Below the cut (19): `knex` 30.3M, `sql.js` 28.8M, `@libsql/client` 25.4M, `@clickhouse/client` 22.3M, `mssql` 22.1M, `sequelize` 18.3M, `snowflake-sdk` 15.7M, `sqlite3` 12.2M, `@mikro-orm/core` 6.9M, `mysql` 6.5M, `oracledb` 6.4M, `@vercel/postgres` 5.3M, `pg-promise` 4.2M, `@planetscale/database` 3.3M, `slonik` 1.5M, `objection` 1.5M, `duckdb` 1.5M, `bookshelf` 287k, `@databases/pg` 121k.
+Against round one: entered `mysql`, `sequelize`, `knex`; left `kysely`, `@neondatabase/serverless`, `tedious`.
+
+Below the cut (19): `sqlite3` 10.7, `kysely` 10.7, `mssql` 12.3, `sql.js` 12.7, `tedious` 13.0, `@libsql/client` 15.0, `@neondatabase/serverless` 18.0, `@clickhouse/client` 18.7, `pg-promise` 19.0, `oracledb` 19.0, `@mikro-orm/core` 21.0, `objection` 21.3, `snowflake-sdk` 21.7, `bookshelf` 22.7, `slonik` 25.0, `@planetscale/database` 26.0, `@vercel/postgres` 26.0, `duckdb` 26.3, `@databases/pg` 29.0.
 
 ### nosql
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `ioredis` | 191.7M | modeled |
-| 2 | `mongodb` | 95.3M | modeled |
-| 3 | `redis` | 93.1M | modeled |
-| 4 | `@aws-sdk/client-dynamodb` | 82.2M | modeled |
-| 5 | `@google-cloud/firestore` | 67.1M | modeled |
-| 6 | `firebase-admin` | 61.9M | listed |
-| 7 | `@aws-sdk/lib-dynamodb` | 43.4M | listed |
-| 8 | `mongoose` | 39.4M | listed |
-| 9 | `@elastic/elasticsearch` | 13.4M | listed |
-| 10 | `neo4j-driver` | 5.7M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `mongodb` | 15k (2) | 95.3M (2) | 2.00 | modeled |
+| 2 | `redis` | 11k (3) | 93.1M (3) | 3.00 | modeled |
+| 3 | `ioredis` | 9k (4) | 191.7M (1) | 3.00 | modeled |
+| 4 | `mongoose` | 21k (1) | 39.4M (8) | 3.33 | modeled |
+| 5 | `firebase-admin` | 4k (5) | 61.9M (6) | 5.33 | modeled |
+| 6 | `@aws-sdk/client-dynamodb` | 2k (6) | 82.2M (4) | 5.33 | modeled |
+| 7 | `@aws-sdk/lib-dynamodb` | 2k (7) | 43.4M (7) | 7.00 | modeled |
+| 8 | `@elastic/elasticsearch` | 1k (8) | 13.4M (9) | 8.33 | modeled |
+| 9 | `@google-cloud/firestore` | 623 (10) | 67.1M (5) | 8.33 | modeled |
+| 10 | `neo4j-driver` | 654 (9) | 5.7M (10) | 9.33 | modeled |
 
-Below the cut (4): `cassandra-driver` 2.0M, `dynamoose` 957k, `nano` 494k, `couchbase` 409k.
+Against round one: the same libraries.
+
+Below the cut (4): `nano` 11.7, `cassandra-driver` 11.7, `couchbase` 13.3, `dynamoose` 13.3.
 
 ### command
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `cross-spawn` | 1549.2M | modeled |
-| 2 | `execa` | 1026.3M | modeled |
-| 3 | `tinyexec` | 1025.0M | modeled |
-| 4 | `open` | 997.1M | modeled |
-| 5 | `foreground-child` | 600.3M | modeled |
-| 6 | `simple-git` | 64.3M | listed |
-| 7 | `dockerode` | 58.6M | listed |
-| 8 | `shelljs` | 50.7M | listed |
-| 9 | `spawn-command` | 27.9M | listed |
-| 10 | `node-pty` | 26.7M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `execa` | 21k (1) | 1026.3M (2) | 1.33 | modeled |
+| 2 | `open` | 19k (2) | 997.1M (4) | 2.67 | modeled |
+| 3 | `cross-spawn` | 12k (4) | 1549.2M (1) | 3.00 | modeled |
+| 4 | `shelljs` | 18k (3) | 50.7M (8) | 4.67 | modeled |
+| 5 | `simple-git` | 9k (5) | 64.3M (6) | 5.33 | modeled |
+| 6 | `node-pty` | 3k (6) | 26.7M (10) | 7.33 | listed |
+| 7 | `dockerode` | 2k (8) | 58.6M (7) | 7.67 | listed |
+| 8 | `npm-run-all` | 2k (7) | 23.9M (11) | 8.33 | listed |
+| 9 | `foreground-child` | 727 (11) | 600.3M (5) | 9.00 | listed |
+| 10 | `tinyexec` | 525 (14) | 1025.0M (3) | 10.33 | listed |
 
-Below the cut (10): `npm-run-all` 23.9M, `nano-spawn` 23.3M, `exec-sh` 16.8M, `zx` 12.4M, `shell-exec` 12.2M, `sudo-prompt` 10.6M, `spawn-sync` 7.4M, `cross-spawn-async` 1.4M, `child-process-promise` 838k, `node-cmd` 128k.
+Against round one: entered `npm-run-all`; left `spawn-command`.
+
+Below the cut (10): `zx` 10.7, `child-process-promise` 13.0, `sudo-prompt` 13.3, `exec-sh` 14.3, `node-cmd` 15.3, `spawn-command` 15.7, `nano-spawn` 16.0, `cross-spawn-async` 16.7, `spawn-sync` 17.0, `shell-exec` 18.3.
 
 ### command-sanitizer
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `shell-quote` | 425.1M | modeled |
-| 2 | `shlex` | 4.2M | modeled |
-| 3 | `shell-escape` | 3.3M | modeled |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `shell-quote` | 2k (1) | 425.1M (1) | 1.00 | modeled |
+| 2 | `shell-escape` | 289 (2) | 3.3M (3) | 2.33 | modeled |
+| 3 | `shlex` | 52 (3) | 4.2M (2) | 2.67 | modeled |
 
-Below the cut (2): `any-shell-escape` 608k, `shescape` 84k.
+Against round one: the same libraries.
+
+Below the cut (2): `any-shell-escape` 4.0, `shescape` 5.0.
 
 ### path
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `glob` | 2350.1M | modeled |
-| 2 | `fs-extra` | 1325.6M | modeled |
-| 3 | `graceful-fs` | 1298.2M | modeled |
-| 4 | `send` | 941.5M | modeled |
-| 5 | `serve-static` | 921.7M | modeled |
-| 6 | `rimraf` | 912.7M | listed |
-| 7 | `fast-glob` | 895.8M | listed |
-| 8 | `jsonfile` | 817.0M | listed |
-| 9 | `make-dir` | 771.6M | listed |
-| 10 | `mkdirp` | 730.5M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `fs-extra` | 83k (1) | 1325.6M (2) | 1.33 | modeled |
+| 2 | `glob` | 42k (2) | 2350.1M (1) | 1.67 | modeled |
+| 3 | `rimraf` | 22k (4) | 912.7M (6) | 4.67 | modeled |
+| 4 | `mkdirp` | 24k (3) | 730.5M (10) | 5.33 | modeled |
+| 5 | `fast-glob` | 12k (5) | 895.8M (7) | 5.67 | modeled |
+| 6 | `globby` | 9k (6) | 485.6M (14) | 8.67 | listed |
+| 7 | `tar` | 8k (7) | 519.5M (12) | 8.67 | listed |
+| 8 | `graceful-fs` | 5k (14) | 1298.2M (3) | 10.33 | listed |
+| 9 | `jszip` | 8k (8) | 317.4M (16) | 10.67 | listed |
+| 10 | `tmp` | 6k (11) | 490.1M (13) | 11.67 | listed |
 
-Below the cut (22): `write-file-atomic` 605.7M, `tar` 519.5M, `tmp` 490.1M, `globby` 485.6M, `tar-fs` 364.8M, `jszip` 317.4M, `yauzl` 307.5M, `archiver` 305.9M, `memfs` 229.3M, `busboy` 191.5M, `unzipper` 183.1M, `formidable` 151.2M, `adm-zip` 137.1M, `multer` 135.4M, `extract-zip` 117.4M, `del` 62.8M, `serve-handler` 40.4M, `@fastify/static` 38.3M, `decompress` 15.1M, `koa-send` 8.3M, `cpy` 7.9M, `express-fileupload` 3.1M.
+Against round one: entered `globby`, `tar`, `jszip`, `tmp`; left `send`, `serve-static`, `jsonfile`, `make-dir`.
+
+Below the cut (22): `serve-static` 11.7, `archiver` 12.0, `jsonfile` 13.3, `send` 14.0, `make-dir` 14.3, `multer` 14.7, `adm-zip` 15.7, `del` 17.3, `yauzl` 17.7, `write-file-atomic` 18.3, `unzipper` 20.3, `extract-zip` 22.3, `tar-fs` 22.3, `formidable` 22.7, `busboy` 22.7, `memfs` 25.7, `@fastify/static` 26.0, `decompress` 27.7, `express-fileupload` 29.3, `serve-handler` 29.7, `koa-send` 30.0, `cpy` 31.7.
 
 ### path-sanitizer
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `is-path-inside` | 382.9M | modeled |
-| 2 | `filenamify` | 69.6M | modeled |
-| 3 | `path-is-inside` | 66.9M | modeled |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `is-path-inside` | 1k (2) | 382.9M (1) | 1.67 | modeled |
+| 2 | `sanitize-filename` | 1k (1) | 66.6M (4) | 2.00 | modeled |
+| 3 | `filenamify` | 514 (3) | 69.6M (2) | 2.67 | modeled |
 
-Below the cut (3): `sanitize-filename` 66.6M, `resolve-path` 9.2M, `valid-filename` 814k.
+Against round one: entered `sanitize-filename`; left `path-is-inside`.
 
-No statistics (not on the registry, or the request failed): `secure-filename`.
+Below the cut (3): `path-is-inside` 3.7, `valid-filename` 5.3, `resolve-path` 5.7.
 
 ### http-client
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `ws` | 1804.8M | modeled |
-| 2 | `undici` | 1490.7M | modeled |
-| 3 | `node-fetch` | 1264.2M | modeled |
-| 4 | `playwright` | 761.8M | modeled |
-| 5 | `axios` | 632.9M | modeled |
-| 6 | `follow-redirects` | 627.7M | listed |
-| 7 | `@octokit/request` | 229.4M | listed |
-| 8 | `got` | 225.5M | listed |
-| 9 | `cross-fetch` | 224.9M | listed |
-| 10 | `whatwg-fetch` | 174.4M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `axios` | 180k (1) | 632.9M (5) | 2.33 | modeled |
+| 2 | `node-fetch` | 45k (3) | 1264.2M (3) | 3.00 | modeled |
+| 3 | `ws` | 42k (4) | 1804.8M (1) | 3.00 | modeled |
+| 4 | `undici` | 10k (8) | 1490.7M (2) | 6.00 | modeled |
+| 5 | `superagent` | 10k (6) | 143.7M (14) | 8.67 | modeled |
+| 6 | `got` | 9k (9) | 225.5M (8) | 8.67 | listed |
+| 7 | `request` | 51k (2) | 59.0M (23) | 9.00 | listed |
+| 8 | `socket.io-client` | 12k (5) | 95.0M (20) | 10.00 | listed |
+| 9 | `whatwg-fetch` | 7k (10) | 174.4M (10) | 10.00 | listed |
+| 10 | `playwright` | 6k (13) | 761.8M (4) | 10.00 | listed |
 
-Below the cut (21): `make-fetch-happen` 162.1M, `node-fetch-native` 149.1M, `puppeteer-core` 146.8M, `superagent` 143.7M, `http-proxy` 138.9M, `http-proxy-middleware` 131.2M, `ofetch` 120.5M, `needle` 114.8M, `@actions/http-client` 110.0M, `socket.io-client` 95.0M, `puppeteer` 67.2M, `isomorphic-fetch` 63.3M, `request` 59.0M, `ky` 43.5M, `isomorphic-unfetch` 16.4M, `request-promise-native` 13.1M, `phin` 10.7M, `request-promise` 5.5M, `bent` 4.9M, `urllib` 4.2M, `wretch` 1.4M.
+Against round one: entered `superagent`, `request`, `socket.io-client`; left `follow-redirects`, `@octokit/request`, `cross-fetch`.
+
+Below the cut (21): `puppeteer` 11.7, `cross-fetch` 12.3, `follow-redirects` 14.7, `isomorphic-fetch` 15.3, `http-proxy-middleware` 15.3, `http-proxy` 16.3, `puppeteer-core` 16.3, `request-promise` 16.7, `request-promise-native` 19.3, `ofetch` 20.3, `make-fetch-happen` 20.3, `@octokit/request` 21.0, `needle` 21.3, `isomorphic-unfetch` 21.7, `ky` 22.0, `node-fetch-native` 22.0, `urllib` 26.0, `bent` 27.0, `@actions/http-client` 27.0, `phin` 28.3, `wretch` 30.3.
 
 ### http-client-sanitizer
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `ipaddr.js` | 923.8M | modeled |
-| 2 | `validator` | 155.7M | modeled |
-| 3 | `ip` | 37.6M | modeled |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `validator` | 7k (1) | 155.7M (2) | 1.33 | modeled |
+| 2 | `ip` | 3k (2) | 37.6M (3) | 2.33 | modeled |
+| 3 | `ipaddr.js` | 2k (3) | 923.8M (1) | 2.33 | modeled |
 
-Below the cut (4): `is-ip` 15.9M, `private-ip` 1.8M, `request-filtering-agent` 1.8M, `ssrf-req-filter` 703k.
+Against round one: the same libraries.
+
+Below the cut (4): `is-ip` 4.0, `private-ip` 5.0, `request-filtering-agent` 6.0, `ssrf-req-filter` 7.0.
 
 ### html
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `entities` | 2114.5M | listed |
-| 2 | `react-dom` | 1082.4M | listed |
-| 3 | `escape-html` | 803.4M | listed |
-| 4 | `jsdom` | 698.0M | listed |
-| 5 | `marked` | 577.2M | listed |
-| 6 | `dompurify` | 448.1M | listed |
-| 7 | `html-entities` | 266.4M | listed |
-| 8 | `ejs` | 265.0M | listed |
-| 9 | `serialize-javascript` | 254.8M | listed |
-| 10 | `handlebars` | 245.8M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `react-dom` | 172k (1) | 1082.4M (2) | 1.33 | listed |
+| 2 | `marked` | 16k (6) | 577.2M (5) | 5.67 | listed |
+| 3 | `vue` | 85k (2) | 113.1M (14) | 6.00 | listed |
+| 4 | `handlebars` | 17k (5) | 245.8M (10) | 6.67 | listed |
+| 5 | `jsdom` | 10k (8) | 698.0M (4) | 6.67 | listed |
+| 6 | `cheerio` | 22k (4) | 156.2M (13) | 7.00 | listed |
+| 7 | `ejs` | 16k (7) | 265.0M (8) | 7.33 | listed |
+| 8 | `jquery` | 22k (3) | 76.9M (17) | 7.67 | listed |
+| 9 | `dompurify` | 6k (10) | 448.1M (6) | 8.67 | listed |
+| 10 | `escape-html` | 3k (13) | 803.4M (3) | 9.67 | listed |
 
-Below the cut (19): `he` 242.0M, `markdown-it` 176.5M, `cheerio` 156.2M, `vue` 113.1M, `mustache` 110.4M, `sanitize-html` 80.1M, `jquery` 76.9M, `eta` 48.2M, `lit-html` 43.7M, `isomorphic-dompurify` 36.1M, `xss` 33.2M, `pug` 23.5M, `nunjucks` 21.1M, `lodash.template` 17.9M, `striptags` 8.5M, `showdown` 7.6M, `dot` 4.8M, `express-handlebars` 2.3M, `hbs` 1.5M.
+Against round one: entered `vue`, `cheerio`, `jquery`; left `entities`, `html-entities`, `serialize-javascript`.
+
+Below the cut (19): `markdown-it` 10.0, `mustache` 12.3, `entities` 13.0, `html-entities` 13.7, `he` 14.3, `serialize-javascript` 15.0, `pug` 15.3, `sanitize-html` 15.3, `nunjucks` 17.0, `lit-html` 19.7, `xss` 21.0, `showdown` 23.3, `lodash.template` 23.3, `isomorphic-dompurify` 24.0, `striptags` 24.3, `eta` 25.3, `express-handlebars` 26.0, `dot` 27.0, `hbs` 28.3.
 
 ### code-eval
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `js-yaml` | 1725.7M | listed |
-| 2 | `yaml` | 1399.3M | listed |
-| 3 | `lodash` | 892.0M | listed |
-| 4 | `fast-xml-parser` | 494.1M | listed |
-| 5 | `@xmldom/xmldom` | 395.0M | listed |
-| 6 | `xml2js` | 277.5M | listed |
-| 7 | `static-eval` | 25.3M | listed |
-| 8 | `mathjs` | 23.4M | listed |
-| 9 | `jsonpath` | 16.7M | listed |
-| 10 | `xmldom` | 6.9M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `lodash` | 198k (1) | 892.0M (3) | 1.67 | listed |
+| 2 | `yaml` | 31k (2) | 1399.3M (2) | 2.00 | listed |
+| 3 | `js-yaml` | 30k (3) | 1725.7M (1) | 2.33 | listed |
+| 4 | `xml2js` | 11k (4) | 277.5M (6) | 4.67 | listed |
+| 5 | `fast-xml-parser` | 6k (5) | 494.1M (4) | 4.67 | listed |
+| 6 | `mathjs` | 3k (6) | 23.4M (8) | 6.67 | listed |
+| 7 | `@xmldom/xmldom` | 2k (8) | 395.0M (5) | 7.00 | listed |
+| 8 | `xmldom` | 2k (7) | 6.9M (10) | 8.00 | listed |
+| 9 | `jsonpath` | 1k (9) | 16.7M (9) | 9.00 | listed |
+| 10 | `vm2` | 896 (10) | 5.5M (12) | 10.67 | listed |
 
-Below the cut (11): `isolated-vm` 6.8M, `vm2` 5.5M, `serialize-to-js` 3.6M, `libxmljs2` 2.9M, `expr-eval` 2.3M, `libxmljs` 240k, `notevil` 155k, `safe-eval` 129k, `node-serialize` 37k, `cryo` 3k, `funcster` 0k.
+Against round one: entered `vm2`; left `static-eval`.
+
+Below the cut (11): `static-eval` 11.7, `isolated-vm` 12.3, `libxmljs` 12.7, `expr-eval` 13.0, `libxmljs2` 15.3, `serialize-to-js` 15.7, `safe-eval` 16.0, `notevil` 17.7, `node-serialize` 19.0, `cryo` 20.0, `funcster` 21.0.
 
 ### auth
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `jose` | 1023.9M | modeled |
-| 2 | `express-rate-limit` | 429.5M | modeled |
-| 3 | `jsonwebtoken` | 359.0M | modeled |
-| 4 | `@supabase/supabase-js` | 291.1M | modeled |
-| 5 | `basic-auth` | 121.6M | modeled |
-| 6 | `better-auth` | 86.7M | modeled |
-| 7 | `firebase-admin` | 61.9M | modeled |
-| 8 | `@supabase/ssr` | 57.3M | modeled |
-| 9 | `passport` | 45.4M | modeled |
-| 10 | `next-auth` | 39.7M | modeled |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `jsonwebtoken` | 37k (1) | 359.0M (3) | 1.67 | modeled |
+| 2 | `jose` | 8k (3) | 1023.9M (1) | 2.33 | modeled |
+| 3 | `passport` | 7k (4) | 45.4M (9) | 5.67 | modeled |
+| 4 | `@supabase/supabase-js` | 3k (7) | 291.1M (4) | 6.00 | modeled |
+| 5 | `express-rate-limit` | 3k (8) | 429.5M (2) | 6.00 | modeled |
+| 6 | `firebase-admin` | 4k (6) | 61.9M (7) | 6.33 | modeled |
+| 7 | `express-session` | 5k (5) | 26.1M (12) | 7.33 | modeled |
+| 8 | `basic-auth` | 1k (11) | 121.6M (5) | 9.00 | modeled |
+| 9 | `cookie-session` | 11k (2) | 2.5M (28) | 10.67 | modeled |
+| 10 | `better-auth` | 980 (14) | 86.7M (6) | 11.33 | modeled |
 
-Below the cut (31): `@auth/core` 31.4M, `express-session` 26.1M, `@nestjs/passport` 25.3M, `@workos-inc/node` 24.7M, `passport-jwt` 24.5M, `@clerk/nextjs` 16.5M, `iron-session` 16.0M, `passport-local` 12.2M, `@casl/ability` 11.8M, `csrf` 6.1M, `@fastify/jwt` 6.1M, `express-basic-auth` 5.8M, `@auth0/nextjs-auth0` 5.6M, `express-jwt` 4.7M, `lucia` 3.6M, `http-auth` 3.3M, `@clerk/express` 2.5M, `cookie-session` 2.5M, `express-oauth2-jwt-bearer` 1.9M, `@okta/jwt-verifier` 1.9M, `csurf` 1.8M, `casbin` 1.2M, `express-openid-connect` 900k, `@fastify/auth` 767k, `keycloak-connect` 648k, `koa-jwt` 528k, `accesscontrol` 496k, `lusca` 475k, `@clerk/clerk-sdk-node` 470k, `connect-ensure-login` 306k, `@kinde-oss/kinde-auth-nextjs` 196k.
+Against round one: entered `express-session`, `cookie-session`; left `@supabase/ssr`, `next-auth`.
+
+Below the cut (31): `passport-jwt` 11.7, `passport-local` 12.0, `@nestjs/passport` 12.3, `next-auth` 13.3, `@supabase/ssr` 16.0, `express-jwt` 16.7, `@casl/ability` 17.0, `express-basic-auth` 18.7, `csrf` 20.7, `@auth/core` 21.0, `csurf` 22.3, `http-auth` 23.3, `@fastify/jwt` 23.7, `iron-session` 24.3, `koa-jwt` 24.7, `@clerk/nextjs` 25.3, `@workos-inc/node` 26.7, `connect-ensure-login` 28.7, `lusca` 28.7, `casbin` 28.7, `@okta/jwt-verifier` 30.7, `lucia` 31.0, `accesscontrol` 31.7, `express-openid-connect` 31.7, `@auth0/nextjs-auth0` 31.7, `express-oauth2-jwt-bearer` 34.3, `@clerk/express` 34.3, `@fastify/auth` 34.7, `keycloak-connect` 38.3, `@clerk/clerk-sdk-node` 39.0, `@kinde-oss/kinde-auth-nextjs` 41.0.
 
 ### session-cookie
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `cookie` | 1462.1M | listed |
-| 2 | `cookie-signature` | 904.8M | listed |
-| 3 | `tough-cookie` | 853.0M | listed |
-| 4 | `js-cookie` | 197.2M | listed |
-| 5 | `cookie-parser` | 68.9M | listed |
-| 6 | `cookies` | 45.1M | listed |
-| 7 | `express-session` | 26.1M | listed |
-| 8 | `iron-session` | 16.0M | listed |
-| 9 | `universal-cookie` | 13.7M | listed |
-| 10 | `@hapi/iron` | 10.1M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `cookie-parser` | 10k (2) | 68.9M (5) | 3.00 | modeled |
+| 2 | `js-cookie` | 10k (3) | 197.2M (4) | 3.33 | modeled |
+| 3 | `cookie` | 5k (5) | 1462.1M (1) | 3.67 | modeled |
+| 4 | `cookie-session` | 11k (1) | 2.5M (12) | 4.67 | modeled |
+| 5 | `express-session` | 5k (4) | 26.1M (7) | 5.00 | modeled |
+| 6 | `tough-cookie` | 4k (6) | 853.0M (3) | 5.00 | listed |
+| 7 | `cookie-signature` | 1k (7) | 904.8M (2) | 5.33 | listed |
+| 8 | `universal-cookie` | 1k (8) | 13.7M (9) | 8.33 | listed |
+| 9 | `cookies` | 726 (10) | 45.1M (6) | 8.67 | listed |
+| 10 | `connect-redis` | 1k (9) | 8.8M (11) | 9.67 | listed |
 
-Below the cut (4): `connect-redis` 8.8M, `cookie-session` 2.5M, `koa-session` 1.7M, `client-sessions` 139k.
+Against round one: entered `cookie-session`, `connect-redis`; left `iron-session`, `@hapi/iron`.
+
+Below the cut (4): `iron-session` 10.7, `koa-session` 11.7, `@hapi/iron` 12.7, `client-sessions` 13.3.
 
 ### tls-config
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `https-proxy-agent` | 1660.2M | listed |
-| 2 | `cors` | 551.7M | listed |
-| 3 | `express-rate-limit` | 429.5M | listed |
-| 4 | `socks-proxy-agent` | 295.3M | listed |
-| 5 | `agentkeepalive` | 169.6M | listed |
-| 6 | `tunnel` | 152.2M | listed |
-| 7 | `helmet` | 101.5M | listed |
-| 8 | `@fastify/cors` | 47.2M | listed |
-| 9 | `@koa/cors` | 7.9M | listed |
-| 10 | `hpp` | 1.4M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `cors` | 25k (1) | 551.7M (2) | 1.33 | modeled |
+| 2 | `https-proxy-agent` | 6k (3) | 1660.2M (1) | 2.33 | modeled |
+| 3 | `helmet` | 7k (2) | 101.5M (7) | 3.67 | modeled |
+| 4 | `express-rate-limit` | 3k (4) | 429.5M (3) | 3.67 | modeled |
+| 5 | `socks-proxy-agent` | 1k (6) | 295.3M (4) | 5.33 | modeled |
+| 6 | `@fastify/cors` | 2k (5) | 47.2M (8) | 6.00 | listed |
+| 7 | `agentkeepalive` | 1k (7) | 169.6M (5) | 6.33 | listed |
+| 8 | `tunnel` | 455 (9) | 152.2M (6) | 8.00 | listed |
+| 9 | `@koa/cors` | 1k (8) | 7.9M (9) | 8.33 | listed |
+| 10 | `hpp` | 238 (10) | 1.4M (10) | 10.00 | listed |
+
+Against round one: the same libraries.
 
 ### log
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `debug` | 4126.1M | listed |
-| 2 | `@opentelemetry/api` | 658.3M | listed |
-| 3 | `pino` | 345.5M | listed |
-| 4 | `consola` | 286.4M | listed |
-| 5 | `@sentry/node` | 250.2M | listed |
-| 6 | `@sentry/browser` | 234.6M | listed |
-| 7 | `winston` | 158.4M | listed |
-| 8 | `loglevel` | 144.7M | listed |
-| 9 | `npmlog` | 92.0M | listed |
-| 10 | `morgan` | 77.7M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `debug` | 57k (1) | 4126.1M (1) | 1.00 | modeled |
+| 2 | `pino` | 13k (3) | 345.5M (3) | 3.00 | modeled |
+| 3 | `winston` | 28k (2) | 158.4M (7) | 3.67 | modeled |
+| 4 | `@opentelemetry/api` | 6k (5) | 658.3M (2) | 4.00 | modeled |
+| 5 | `morgan` | 10k (4) | 77.7M (10) | 6.00 | modeled |
+| 6 | `consola` | 5k (8) | 286.4M (4) | 6.67 | listed |
+| 7 | `npmlog` | 5k (6) | 92.0M (9) | 7.00 | listed |
+| 8 | `@sentry/node` | 3k (10) | 250.2M (5) | 8.33 | listed |
+| 9 | `bunyan` | 5k (7) | 24.4M (16) | 10.00 | listed |
+| 10 | `loglevel` | 3k (11) | 144.7M (8) | 10.00 | listed |
 
-Below the cut (14): `roarr` 74.5M, `@sentry/nextjs` 73.2M, `dd-trace` 63.2M, `pino-http` 41.3M, `log4js` 38.0M, `bunyan` 24.4M, `signale` 20.8M, `newrelic` 7.7M, `tslog` 7.5M, `@bugsnag/js` 6.9M, `express-winston` 3.0M, `rollbar` 2.8M, `tracer` 193k, `bugsnag` 39k.
+Against round one: entered `bunyan`; left `@sentry/browser`.
+
+Below the cut (14): `@sentry/browser` 10.0, `log4js` 11.0, `signale` 14.3, `newrelic` 15.3, `pino-http` 15.3, `dd-trace` 15.7, `tslog` 16.3, `roarr` 18.3, `express-winston` 19.0, `@sentry/nextjs` 19.3, `tracer` 20.3, `rollbar` 20.7, `@bugsnag/js` 20.7, `bugsnag` 24.0.
 
 ### analytics
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `posthog-js` | 114.8M | listed |
-| 2 | `posthog-node` | 96.6M | listed |
-| 3 | `@vercel/analytics` | 43.5M | listed |
-| 4 | `@datadog/browser-rum` | 39.2M | listed |
-| 5 | `@datadog/browser-logs` | 19.9M | listed |
-| 6 | `@segment/analytics-node` | 17.6M | listed |
-| 7 | `mixpanel-browser` | 16.9M | listed |
-| 8 | `@amplitude/analytics-browser` | 16.3M | listed |
-| 9 | `@intercom/messenger-js-sdk` | 12.9M | listed |
-| 10 | `mixpanel` | 8.6M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `posthog-node` | 941 (1) | 96.6M (2) | 1.33 | listed |
+| 2 | `posthog-js` | 409 (3) | 114.8M (1) | 2.33 | listed |
+| 3 | `mixpanel-browser` | 450 (2) | 16.9M (7) | 3.67 | listed |
+| 4 | `@vercel/analytics` | 366 (5) | 43.5M (3) | 4.33 | listed |
+| 5 | `mixpanel` | 277 (6) | 8.6M (10) | 7.33 | listed |
+| 6 | `analytics-node` | 384 (4) | 3.3M (15) | 7.67 | listed |
+| 7 | `@datadog/browser-logs` | 184 (9) | 19.9M (5) | 7.67 | listed |
+| 8 | `@datadog/browser-rum` | 178 (10) | 39.2M (4) | 8.00 | listed |
+| 9 | `logrocket` | 193 (7) | 5.3M (13) | 9.00 | listed |
+| 10 | `@segment/analytics-node` | 150 (11) | 17.6M (6) | 9.33 | listed |
 
-Below the cut (10): `@amplitude/analytics-node` 6.9M, `@fullstory/browser` 5.4M, `logrocket` 5.3M, `react-ga4` 4.0M, `analytics-node` 3.3M, `launchdarkly-node-server-sdk` 2.4M, `@rudderstack/rudder-sdk-node` 1.5M, `@hotjar/browser` 1.1M, `rudder-sdk-js` 384k, `heap-api` 0k.
+Against round one: entered `analytics-node`, `logrocket`; left `@amplitude/analytics-browser`, `@intercom/messenger-js-sdk`.
+
+Below the cut (10): `react-ga4` 10.0, `@amplitude/analytics-browser` 10.7, `@amplitude/analytics-node` 12.3, `@fullstory/browser` 13.3, `@intercom/messenger-js-sdk` 13.7, `@rudderstack/rudder-sdk-node` 15.7, `@hotjar/browser` 17.3, `launchdarkly-node-server-sdk` 17.3, `rudder-sdk-js` 19.0, `heap-api` 20.0.
 
 ### sensitive-action
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `@aws-sdk/client-s3` | 328.9M | modeled |
-| 2 | `@anthropic-ai/sdk` | 313.8M | modeled |
-| 3 | `openai` | 263.2M | modeled |
-| 4 | `nodemailer` | 170.6M | modeled |
-| 5 | `stripe` | 147.9M | modeled |
-| 6 | `@aws-sdk/client-sts` | 126.6M | listed |
-| 7 | `@google-cloud/storage` | 122.8M | listed |
-| 8 | `@octokit/rest` | 116.6M | listed |
-| 9 | `@slack/web-api` | 86.6M | listed |
-| 10 | `@aws-sdk/client-lambda` | 81.7M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `openai` | 13k (1) | 263.2M (3) | 1.67 | modeled |
+| 2 | `nodemailer` | 11k (2) | 170.6M (4) | 2.67 | modeled |
+| 3 | `@anthropic-ai/sdk` | 9k (3) | 313.8M (2) | 2.67 | modeled |
+| 4 | `@aws-sdk/client-s3` | 8k (4) | 328.9M (1) | 3.00 | modeled |
+| 5 | `stripe` | 3k (7) | 147.9M (5) | 6.33 | modeled |
+| 6 | `@octokit/rest` | 4k (6) | 116.6M (8) | 6.67 | listed |
+| 7 | `@google-cloud/storage` | 2k (8) | 122.8M (7) | 7.67 | listed |
+| 8 | `amqplib` | 5k (5) | 19.0M (19) | 9.67 | listed |
+| 9 | `twilio` | 2k (10) | 41.3M (14) | 11.33 | listed |
+| 10 | `@aws-sdk/client-lambda` | 1k (12) | 81.7M (10) | 11.33 | listed |
 
-Below the cut (15): `resend` 76.0M, `@azure/storage-blob` 67.5M, `bullmq` 59.8M, `twilio` 41.3M, `@sendgrid/mail` 29.2M, `@aws-sdk/client-iam` 27.3M, `@aws-sdk/client-ses` 26.0M, `kafkajs` 22.6M, `amqplib` 19.0M, `octokit` 17.1M, `bull` 8.9M, `postmark` 7.3M, `mailgun.js` 6.7M, `braintree` 1.0M, `paypal-rest-sdk` 212k.
+Against round one: entered `amqplib`, `twilio`; left `@aws-sdk/client-sts`, `@slack/web-api`.
+
+Below the cut (15): `@slack/web-api` 11.7, `kafkajs` 12.0, `@aws-sdk/client-sts` 12.0, `@sendgrid/mail` 12.3, `bullmq` 13.7, `@azure/storage-blob` 14.7, `resend` 17.0, `bull` 18.3, `@aws-sdk/client-ses` 18.3, `octokit` 18.7, `@aws-sdk/client-iam` 19.3, `mailgun.js` 22.3, `postmark` 22.7, `braintree` 24.0, `paypal-rest-sdk` 25.0.
 
 ## PyPI
 
@@ -346,267 +378,301 @@ Platform built-ins, always in scope:
 
 ### crypto
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `cryptography` | 1387.0M | listed |
-| 2 | `pyjwt` | 762.3M | listed |
-| 3 | `google-auth` | 448.2M | listed |
-| 4 | `oauthlib` | 265.1M | listed |
-| 5 | `itsdangerous` | 216.1M | listed |
-| 6 | `rsa` | 188.1M | listed |
-| 7 | `pyopenssl` | 180.4M | listed |
-| 8 | `bcrypt` | 174.2M | listed |
-| 9 | `pynacl` | 169.6M | listed |
-| 10 | `authlib` | 161.4M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `cryptography` | 13k (1) | 1387.0M (1) | 1.00 | listed |
+| 2 | `pyjwt` | 6k (2) | 762.3M (2) | 2.00 | listed |
+| 3 | `google-auth` | 2k (5) | 448.2M (3) | 4.33 | listed |
+| 4 | `pycryptodome` | 3k (3) | 87.3M (13) | 6.33 | listed |
+| 5 | `paramiko` | 2k (4) | 111.5M (12) | 6.67 | listed |
+| 6 | `bcrypt` | 1k (7) | 174.2M (8) | 7.33 | listed |
+| 7 | `pynacl` | 1k (8) | 169.6M (9) | 8.33 | listed |
+| 8 | `pyopenssl` | 1k (10) | 180.4M (7) | 9.00 | listed |
+| 9 | `itsdangerous` | 952 (11) | 216.1M (5) | 9.00 | listed |
+| 10 | `python-jose` | 1k (6) | 30.4M (17) | 9.67 | listed |
 
-Below the cut (32): `asn1crypto` 139.8M, `paramiko` 111.5M, `pycryptodome` 87.3M, `pycryptodomex` 56.4M, `ecdsa` 41.9M, `passlib` 33.2M, `python-jose` 30.4M, `jwcrypto` 19.1M, `oscrypto` 18.5M, `asyncssh` 17.6M, `webauthn` 13.7M, `python-gnupg` 13.3M, `xmlsec` 9.7M, `pgpy` 8.6M, `python3-saml` 7.8M, `eth-keys` 6.6M, `eth-account` 6.5M, `securesystemslib` 4.0M, `signxml` 3.9M, `tuf` 3.8M, `fido2` 3.7M, `sigstore` 3.4M, `coincurve` 3.0M, `josepy` 2.8M, `pysaml2` 2.7M, `acme` 2.6M, `certvalidator` 565k, `pqcrypto` 399k, `m2crypto` 309k, `tlslite-ng` 197k, `liboqs-python` 56k, `ed25519` 52k.
+Against round one: entered `pycryptodome`, `paramiko`, `python-jose`; left `oauthlib`, `rsa`, `authlib`.
+
+Below the cut (32): `passlib` 11.3, `authlib` 12.0, `rsa` 12.0, `pycryptodomex` 12.7, `oauthlib` 12.7, `ecdsa` 15.7, `asn1crypto` 16.3, `eth-account` 18.3, `asyncssh` 18.7, `python-gnupg` 20.7, `jwcrypto` 20.7, `oscrypto` 23.0, `webauthn` 23.7, `eth-keys` 24.7, `acme` 26.0, `coincurve` 26.3, `pgpy` 28.0, `fido2` 28.3, `signxml` 28.3, `python3-saml` 29.7, `sigstore` 30.7, `xmlsec` 31.7, `ed25519` 33.3, `pysaml2` 33.7, `josepy` 34.0, `m2crypto` 35.7, `securesystemslib` 36.0, `liboqs-python` 37.7, `pqcrypto` 38.0, `tuf` 38.0, `certvalidator` 38.3, `tlslite-ng` 40.7.
 
 ### kms
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `boto3` | 2429.3M | listed |
-| 2 | `google-cloud-secret-manager` | 59.5M | listed |
-| 3 | `azure-keyvault-secrets` | 44.3M | listed |
-| 4 | `hvac` | 23.0M | listed |
-| 5 | `azure-keyvault-keys` | 20.8M | listed |
-| 6 | `google-cloud-kms` | 15.5M | listed |
-| 7 | `aws-encryption-sdk` | 5.3M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `hvac` | 223 (1) | 23.0M (4) | 2.00 | listed |
+| 2 | `google-cloud-secret-manager` | 214 (2) | 59.5M (2) | 2.00 | listed |
+| 3 | `azure-keyvault-secrets` | 180 (3) | 44.3M (3) | 3.00 | listed |
+| 4 | `google-cloud-kms` | 31 (4) | 15.5M (6) | 4.67 | listed |
+| 5 | `azure-keyvault-keys` | 11 (5) | 20.8M (5) | 5.00 | listed |
+| 6 | `boto3` | n/a (7) | 2429.3M (1) | 5.00 | listed |
+| 7 | `aws-encryption-sdk` | 10 (6) | 5.3M (7) | 6.33 | listed |
+
+Against round one: the same libraries.
 
 ### sql
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `pandas` | 722.0M | listed |
-| 2 | `sqlalchemy` | 441.7M | listed |
-| 3 | `psycopg` | 238.0M | listed |
-| 4 | `psycopg2-binary` | 236.7M | listed |
-| 5 | `google-cloud-bigquery` | 163.6M | listed |
-| 6 | `asyncpg` | 155.2M | listed |
-| 7 | `snowflake-connector-python` | 106.1M | listed |
-| 8 | `duckdb` | 99.7M | listed |
-| 9 | `pymysql` | 84.5M | listed |
-| 10 | `aiosqlite` | 82.7M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `pandas` | 58k (1) | 722.0M (1) | 1.00 | listed |
+| 2 | `sqlalchemy` | 11k (2) | 441.7M (2) | 2.00 | listed |
+| 3 | `psycopg2-binary` | 3k (4) | 236.7M (4) | 4.00 | listed |
+| 4 | `django` | 10k (3) | 52.7M (13) | 6.33 | listed |
+| 5 | `psycopg` | 2k (8) | 238.0M (3) | 6.33 | listed |
+| 6 | `aiosqlite` | 3k (5) | 82.7M (10) | 6.67 | listed |
+| 7 | `duckdb` | 2k (6) | 99.7M (8) | 6.67 | listed |
+| 8 | `pymysql` | 2k (7) | 84.5M (9) | 7.67 | listed |
+| 9 | `asyncpg` | 1k (10) | 155.2M (6) | 8.67 | listed |
+| 10 | `psycopg2` | 2k (9) | 62.8M (11) | 9.67 | listed |
 
-Below the cut (20): `psycopg2` 62.8M, `redshift-connector` 57.8M, `django` 52.7M, `peewee` 41.1M, `pymssql` 38.1M, `clickhouse-connect` 34.0M, `pyodbc` 30.7M, `sqlmodel` 29.4M, `mysql-connector-python` 25.0M, `oracledb` 20.8M, `trino` 16.6M, `mysqlclient` 13.7M, `clickhouse-driver` 12.6M, `aiomysql` 10.5M, `pyhive` 5.7M, `cx-oracle` 3.2M, `pony` 970k, `tortoise-orm` 692k, `databases` 674k, `records` 364k.
+Against round one: entered `django`, `psycopg2`; left `google-cloud-bigquery`, `snowflake-connector-python`.
+
+Below the cut (20): `google-cloud-bigquery` 11.0, `sqlmodel` 13.3, `mysql-connector-python` 14.3, `pyodbc` 14.3, `snowflake-connector-python` 14.3, `peewee` 14.7, `pymssql` 17.7, `mysqlclient` 18.0, `aiomysql` 19.3, `clickhouse-connect` 19.3, `oracledb` 21.3, `cx-oracle` 22.0, `redshift-connector` 23.3, `clickhouse-driver` 23.7, `tortoise-orm` 24.7, `pyhive` 25.0, `trino` 25.0, `pony` 25.7, `databases` 28.3, `records` 30.0.
 
 ### nosql
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `boto3` | 2429.3M | listed |
-| 2 | `redis` | 260.5M | listed |
-| 3 | `pymongo` | 76.7M | listed |
-| 4 | `google-cloud-firestore` | 36.9M | listed |
-| 5 | `elasticsearch` | 36.0M | listed |
-| 6 | `neo4j` | 15.3M | listed |
-| 7 | `motor` | 9.5M | listed |
-| 8 | `cassandra-driver` | 2.4M | listed |
-| 9 | `mongoengine` | 1.8M | listed |
-| 10 | `couchbase` | 469k | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `redis` | 4k (1) | 260.5M (2) | 1.33 | listed |
+| 2 | `pymongo` | 3k (2) | 76.7M (3) | 2.33 | listed |
+| 3 | `neo4j` | 455 (3) | 15.3M (6) | 4.00 | listed |
+| 4 | `motor` | 447 (4) | 9.5M (7) | 5.00 | listed |
+| 5 | `elasticsearch` | 430 (5) | 36.0M (5) | 5.00 | listed |
+| 6 | `google-cloud-firestore` | 156 (7) | 36.9M (4) | 6.00 | listed |
+| 7 | `mongoengine` | 159 (6) | 1.8M (9) | 7.00 | listed |
+| 8 | `boto3` | n/a (10) | 2429.3M (1) | 7.00 | listed |
+| 9 | `cassandra-driver` | 92 (8) | 2.4M (8) | 8.00 | listed |
+| 10 | `couchbase` | 33 (9) | 469k (10) | 9.33 | listed |
+
+Against round one: the same libraries.
 
 ### command
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `psutil` | 415.0M | listed |
-| 2 | `docker` | 157.2M | listed |
-| 3 | `gitpython` | 144.1M | listed |
-| 4 | `ptyprocess` | 142.9M | listed |
-| 5 | `pexpect` | 136.7M | listed |
-| 6 | `paramiko` | 111.5M | listed |
-| 7 | `invoke` | 75.2M | listed |
-| 8 | `plumbum` | 9.0M | listed |
-| 9 | `fabric` | 8.1M | listed |
-| 10 | `sh` | 6.9M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `psutil` | 11k (1) | 415.0M (1) | 1.00 | listed |
+| 2 | `gitpython` | 5k (2) | 144.1M (3) | 2.33 | listed |
+| 3 | `docker` | 2k (3) | 157.2M (2) | 2.67 | listed |
+| 4 | `paramiko` | 2k (4) | 111.5M (6) | 4.67 | listed |
+| 5 | `pexpect` | 901 (5) | 136.7M (5) | 5.00 | listed |
+| 6 | `ptyprocess` | 426 (6) | 142.9M (4) | 5.33 | listed |
+| 7 | `sh` | 319 (7) | 6.9M (10) | 8.00 | listed |
+| 8 | `fabric` | 294 (8) | 8.1M (9) | 8.33 | listed |
+| 9 | `invoke` | 176 (9) | 75.2M (7) | 8.33 | listed |
+| 10 | `plumbum` | 142 (10) | 9.0M (8) | 9.33 | listed |
 
-Below the cut (4): `ansible-runner` 1.7M, `sarge` 231k, `delegator-py` 77k, `envoy` 30k.
+Against round one: the same libraries.
+
+Below the cut (4): `ansible-runner` 11.0, `delegator-py` 12.3, `sarge` 12.7, `envoy` 14.0.
 
 ### command-sanitizer
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `shellescape` | 1.3M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `shellescape` | 38 (1) | 1.3M (1) | 1.00 | listed |
+
+Against round one: the same libraries.
 
 ### path
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `boto3` | 2429.3M | listed |
-| 2 | `starlette` | 740.8M | listed |
-| 3 | `fsspec` | 593.1M | listed |
-| 4 | `werkzeug` | 250.2M | listed |
-| 5 | `flask` | 179.1M | listed |
-| 6 | `aiofiles` | 137.9M | listed |
-| 7 | `smart-open` | 61.2M | listed |
-| 8 | `django` | 52.7M | listed |
-| 9 | `send2trash` | 36.6M | listed |
-| 10 | `pathvalidate` | 18.7M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `flask` | 8k (2) | 179.1M (5) | 3.00 | listed |
+| 2 | `django` | 10k (1) | 52.7M (8) | 3.33 | listed |
+| 3 | `starlette` | 3k (4) | 740.8M (2) | 3.33 | listed |
+| 4 | `aiofiles` | 4k (3) | 137.9M (6) | 4.00 | listed |
+| 5 | `fsspec` | 1k (5) | 593.1M (3) | 4.33 | listed |
+| 6 | `werkzeug` | 1k (6) | 250.2M (4) | 5.33 | listed |
+| 7 | `pathvalidate` | 334 (7) | 18.7M (10) | 8.00 | listed |
+| 8 | `py7zr` | 272 (8) | 11.9M (11) | 9.00 | listed |
+| 9 | `send2trash` | 251 (9) | 36.6M (9) | 9.00 | listed |
+| 10 | `smart-open` | 192 (10) | 61.2M (7) | 9.00 | listed |
 
-Below the cut (4): `py7zr` 11.9M, `rarfile` 3.0M, `patool` 944k, `pyunpack` 171k.
+Against round one: entered `py7zr`; left `boto3`.
+
+Below the cut (4): `boto3` 9.7, `rarfile` 11.3, `patool` 12.3, `pyunpack` 13.3.
 
 ### path-sanitizer
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `werkzeug` | 250.2M | listed |
-| 2 | `pathvalidate` | 18.7M | listed |
-| 3 | `sanitize-filename` | 302k | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `werkzeug` | 1k (1) | 250.2M (1) | 1.00 | listed |
+| 2 | `pathvalidate` | 334 (2) | 18.7M (2) | 2.00 | listed |
+| 3 | `sanitize-filename` | 13 (3) | 302k (3) | 3.00 | listed |
+
+Against round one: the same libraries.
 
 ### http-client
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `urllib3` | 1595.4M | listed |
-| 2 | `requests` | 1490.3M | listed |
-| 3 | `httpx` | 864.3M | listed |
-| 4 | `httpcore` | 844.6M | listed |
-| 5 | `aiohttp` | 570.1M | listed |
-| 6 | `websockets` | 564.3M | listed |
-| 7 | `beautifulsoup4` | 328.9M | listed |
-| 8 | `requests-toolbelt` | 225.3M | listed |
-| 9 | `websocket-client` | 178.3M | listed |
-| 10 | `playwright` | 143.4M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `requests` | 93k (1) | 1490.3M (2) | 1.33 | listed |
+| 2 | `httpx` | 46k (2) | 864.3M (3) | 2.33 | listed |
+| 3 | `aiohttp` | 16k (3) | 570.1M (5) | 3.67 | listed |
+| 4 | `urllib3` | 9k (5) | 1595.4M (1) | 3.67 | listed |
+| 5 | `beautifulsoup4` | 13k (4) | 328.9M (7) | 5.00 | listed |
+| 6 | `websockets` | 6k (6) | 564.3M (6) | 6.00 | listed |
+| 7 | `playwright` | 3k (8) | 143.4M (10) | 8.67 | listed |
+| 8 | `selenium` | 3k (7) | 27.9M (13) | 9.00 | listed |
+| 9 | `websocket-client` | 2k (9) | 178.3M (9) | 9.00 | listed |
+| 10 | `requests-toolbelt` | 2k (10) | 225.3M (8) | 9.33 | listed |
 
-Below the cut (9): `httplib2` 127.7M, `tornado` 127.0M, `selenium` 27.9M, `pycurl` 5.1M, `requests-futures` 4.2M, `scrapy` 2.9M, `grequests` 272k, `treq` 210k, `mechanize` 203k.
+Against round one: entered `selenium`; left `httpcore`.
+
+Below the cut (9): `httpcore` 9.3, `tornado` 11.3, `httplib2` 13.0, `scrapy` 14.0, `pycurl` 14.7, `requests-futures` 15.7, `grequests` 17.0, `mechanize` 18.3, `treq` 18.7.
 
 ### http-client-sanitizer
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `validators` | 26.0M | listed |
-| 2 | `ipaddress` | 3.3M | listed |
-| 3 | `advocate` | 175k | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `validators` | 858 (1) | 26.0M (1) | 1.00 | listed |
+| 2 | `ipaddress` | 266 (2) | 3.3M (2) | 2.00 | listed |
+| 3 | `advocate` | 4 (3) | 175k (3) | 3.00 | listed |
 
-No statistics (not on the registry, or the request failed): `ssrf-protect`.
+Against round one: the same libraries.
 
 ### html
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `markupsafe` | 853.3M | listed |
-| 2 | `jinja2` | 709.4M | listed |
-| 3 | `lxml` | 442.7M | listed |
-| 4 | `mako` | 248.0M | listed |
-| 5 | `flask` | 179.1M | listed |
-| 6 | `tornado` | 127.0M | listed |
-| 7 | `markdown` | 125.8M | listed |
-| 8 | `bleach` | 74.6M | listed |
-| 9 | `mistune` | 74.4M | listed |
-| 10 | `django` | 52.7M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `jinja2` | 17k (1) | 709.4M (2) | 1.33 | listed |
+| 2 | `lxml` | 9k (3) | 442.7M (3) | 3.00 | listed |
+| 3 | `flask` | 8k (4) | 179.1M (5) | 4.33 | listed |
+| 4 | `django` | 10k (2) | 52.7M (10) | 4.67 | listed |
+| 5 | `markupsafe` | 874 (7) | 853.3M (1) | 5.00 | listed |
+| 6 | `markdown` | 3k (5) | 125.8M (7) | 5.67 | listed |
+| 7 | `tornado` | 1k (6) | 127.0M (6) | 6.00 | listed |
+| 8 | `mako` | 511 (8) | 248.0M (4) | 6.67 | listed |
+| 9 | `mistune` | 474 (9) | 74.4M (9) | 9.00 | listed |
+| 10 | `bleach` | 416 (10) | 74.6M (8) | 9.33 | listed |
 
-Below the cut (4): `nh3` 45.9M, `html-sanitizer` 605k, `chameleon` 235k, `genshi` 200k.
+Against round one: the same libraries.
+
+Below the cut (4): `nh3` 11.0, `chameleon` 12.3, `genshi` 13.3, `html-sanitizer` 13.3.
 
 ### code-eval
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `pyyaml` | 1365.4M | listed |
-| 2 | `numpy` | 1163.9M | listed |
-| 3 | `jinja2` | 709.4M | listed |
-| 4 | `lxml` | 442.7M | listed |
-| 5 | `defusedxml` | 307.9M | listed |
-| 6 | `cloudpickle` | 237.8M | listed |
-| 7 | `joblib` | 214.3M | listed |
-| 8 | `ruamel-yaml` | 184.8M | listed |
-| 9 | `sympy` | 181.4M | listed |
-| 10 | `dill` | 155.3M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `numpy` | 108k (1) | 1163.9M (2) | 1.33 | listed |
+| 2 | `pyyaml` | 53k (2) | 1365.4M (1) | 1.67 | listed |
+| 3 | `jinja2` | 17k (4) | 709.4M (3) | 3.67 | listed |
+| 4 | `lxml` | 9k (5) | 442.7M (4) | 4.67 | listed |
+| 5 | `torch` | 19k (3) | 55.3M (12) | 6.00 | listed |
+| 6 | `joblib` | 5k (6) | 214.3M (7) | 6.33 | listed |
+| 7 | `sympy` | 3k (7) | 181.4M (9) | 7.67 | listed |
+| 8 | `defusedxml` | 2k (9) | 307.9M (5) | 7.67 | listed |
+| 9 | `ruamel-yaml` | 3k (8) | 184.8M (8) | 8.00 | listed |
+| 10 | `dill` | 2k (10) | 155.3M (10) | 10.00 | listed |
 
-Below the cut (6): `xmltodict` 118.0M, `torch` 55.3M, `jsonpickle` 16.9M, `numexpr` 14.2M, `simpleeval` 12.0M, `asteval` 7.7M.
+Against round one: entered `torch`; left `cloudpickle`.
+
+Below the cut (6): `cloudpickle` 10.0, `xmltodict` 11.0, `jsonpickle` 13.0, `numexpr` 14.0, `simpleeval` 15.0, `asteval` 16.0.
 
 ### auth
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `pyjwt` | 762.3M | listed |
-| 2 | `starlette` | 740.8M | listed |
-| 3 | `fastapi` | 568.1M | listed |
-| 4 | `authlib` | 161.4M | listed |
-| 5 | `tornado` | 127.0M | listed |
-| 6 | `django` | 52.7M | listed |
-| 7 | `python-jose` | 30.4M | listed |
-| 8 | `djangorestframework` | 30.3M | listed |
-| 9 | `flask-login` | 18.7M | listed |
-| 10 | `flask-wtf` | 9.3M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `pyjwt` | 6k (2) | 762.3M (1) | 1.67 | listed |
+| 2 | `django` | 10k (1) | 52.7M (6) | 2.67 | listed |
+| 3 | `starlette` | 3k (3) | 740.8M (2) | 2.67 | listed |
+| 4 | `tornado` | 1k (5) | 127.0M (5) | 5.00 | listed |
+| 5 | `djangorestframework` | 2k (4) | 30.3M (8) | 5.33 | listed |
+| 6 | `authlib` | 761 (7) | 161.4M (4) | 6.00 | listed |
+| 7 | `python-jose` | 1k (6) | 30.4M (7) | 6.33 | listed |
+| 8 | `flask-login` | 373 (8) | 18.7M (9) | 8.33 | listed |
+| 9 | `flask-wtf` | 344 (9) | 9.3M (10) | 9.33 | listed |
+| 10 | `djangorestframework-simplejwt` | 226 (11) | 8.3M (11) | 11.00 | listed |
 
-Below the cut (15): `djangorestframework-simplejwt` 8.3M, `django-allauth` 7.1M, `social-auth-app-django` 5.3M, `flask-jwt-extended` 5.0M, `python-keycloak` 4.1M, `casbin` 4.0M, `pyramid` 1.5M, `fastapi-users` 1.4M, `flask-httpauth` 1.4M, `django-guardian` 1.1M, `django-rest-knox` 936k, `okta-jwt-verifier` 461k, `flask-principal` 350k, `flask-security-too` 333k, `oso` 17k.
+Against round one: entered `djangorestframework-simplejwt`; left `fastapi`.
+
+Below the cut (15): `django-allauth` 12.0, `pyramid` 12.3, `python-keycloak` 13.7, `flask-jwt-extended` 14.7, `flask-httpauth` 15.7, `casbin` 16.0, `social-auth-app-django` 16.3, `fastapi-users` 17.3, `fastapi` 17.7, `django-guardian` 20.0, `flask-principal` 20.3, `django-rest-knox` 21.0, `okta-jwt-verifier` 22.0, `flask-security-too` 23.3, `oso` 24.3.
 
 ### session-cookie
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `starlette` | 740.8M | listed |
-| 2 | `itsdangerous` | 216.1M | listed |
-| 3 | `flask` | 179.1M | listed |
-| 4 | `django` | 52.7M | listed |
-| 5 | `flask-session` | 4.9M | listed |
-| 6 | `starsessions` | 509k | listed |
-| 7 | `beaker` | 252k | listed |
-| 8 | `aiohttp-session` | 163k | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `django` | 10k (1) | 52.7M (4) | 2.00 | listed |
+| 2 | `flask` | 8k (2) | 179.1M (3) | 2.33 | listed |
+| 3 | `starlette` | 3k (3) | 740.8M (1) | 2.33 | listed |
+| 4 | `itsdangerous` | 952 (4) | 216.1M (2) | 3.33 | listed |
+| 5 | `flask-session` | 120 (5) | 4.9M (5) | 5.00 | listed |
+| 6 | `beaker` | 41 (6) | 252k (7) | 6.33 | listed |
+| 7 | `aiohttp-session` | 34 (7) | 163k (8) | 7.33 | listed |
+| 8 | `starsessions` | 11 (8) | 509k (6) | 7.33 | listed |
+
+Against round one: the same libraries.
 
 ### tls-config
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `urllib3` | 1595.4M | listed |
-| 2 | `requests` | 1490.3M | listed |
-| 3 | `httpx` | 864.3M | listed |
-| 4 | `starlette` | 740.8M | listed |
-| 5 | `aiohttp` | 570.1M | listed |
-| 6 | `fastapi` | 568.1M | listed |
-| 7 | `flask-cors` | 53.7M | listed |
-| 8 | `django-cors-headers` | 23.3M | listed |
-| 9 | `django-csp` | 4.9M | listed |
-| 10 | `secure` | 2.0M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `requests` | 93k (1) | 1490.3M (2) | 1.33 | listed |
+| 2 | `httpx` | 46k (2) | 864.3M (3) | 2.33 | listed |
+| 3 | `urllib3` | 9k (4) | 1595.4M (1) | 3.00 | listed |
+| 4 | `aiohttp` | 16k (3) | 570.1M (5) | 3.67 | listed |
+| 5 | `starlette` | 3k (5) | 740.8M (4) | 4.67 | listed |
+| 6 | `flask-cors` | 1k (6) | 53.7M (7) | 6.33 | listed |
+| 7 | `django-cors-headers` | 201 (7) | 23.3M (8) | 7.33 | listed |
+| 8 | `flask-talisman` | 45 (8) | 1.7M (11) | 9.00 | listed |
+| 9 | `django-csp` | 19 (9) | 4.9M (9) | 9.00 | listed |
+| 10 | `fastapi` | n/a (11) | 568.1M (6) | 9.33 | listed |
 
-Below the cut (1): `flask-talisman` 1.7M.
+Against round one: entered `flask-talisman`; left `secure`.
+
+Below the cut (1): `secure` 10.0.
 
 ### log
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `opentelemetry-api` | 758.0M | listed |
-| 2 | `rich` | 605.5M | listed |
-| 3 | `sentry-sdk` | 154.9M | listed |
-| 4 | `structlog` | 134.1M | listed |
-| 5 | `python-json-logger` | 105.6M | listed |
-| 6 | `loguru` | 94.6M | listed |
-| 7 | `colorlog` | 48.7M | listed |
-| 8 | `ddtrace` | 46.9M | listed |
-| 9 | `newrelic` | 4.3M | listed |
-| 10 | `logbook` | 3.4M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `rich` | 32k (1) | 605.5M (2) | 1.33 | listed |
+| 2 | `opentelemetry-api` | 2k (4) | 758.0M (1) | 3.00 | listed |
+| 3 | `loguru` | 9k (2) | 94.6M (6) | 3.33 | listed |
+| 4 | `structlog` | 3k (3) | 134.1M (4) | 3.33 | listed |
+| 5 | `sentry-sdk` | 896 (6) | 154.9M (3) | 5.00 | listed |
+| 6 | `colorlog` | 1k (5) | 48.7M (7) | 5.67 | listed |
+| 7 | `python-json-logger` | 549 (7) | 105.6M (5) | 6.33 | listed |
+| 8 | `logbook` | 121 (8) | 3.4M (10) | 8.67 | listed |
+| 9 | `ddtrace` | 51 (9) | 46.9M (8) | 8.67 | listed |
+| 10 | `eliot` | 39 (10) | 60k (13) | 11.00 | listed |
 
-Below the cut (3): `rollbar` 962k, `bugsnag` 667k, `eliot` 60k.
+Against round one: entered `eliot`; left `newrelic`.
+
+Below the cut (3): `rollbar` 11.0, `newrelic` 11.7, `bugsnag` 12.0.
 
 ### analytics
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `datadog` | 56.8M | listed |
-| 2 | `posthog` | 50.1M | listed |
-| 3 | `launchdarkly-server-sdk` | 12.4M | listed |
-| 4 | `amplitude-analytics` | 10.8M | listed |
-| 5 | `statsd` | 9.1M | listed |
-| 6 | `mixpanel` | 7.8M | listed |
-| 7 | `segment-analytics-python` | 4.7M | listed |
-| 8 | `rudder-sdk-python` | 594k | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `datadog` | 63 (3) | 56.8M (1) | 2.33 | listed |
+| 2 | `segment-analytics-python` | 92 (1) | 4.7M (7) | 3.00 | listed |
+| 3 | `statsd` | 65 (2) | 9.1M (5) | 3.00 | listed |
+| 4 | `mixpanel` | 37 (4) | 7.8M (6) | 4.67 | listed |
+| 5 | `amplitude-analytics` | 13 (5) | 10.8M (4) | 4.67 | listed |
+| 6 | `launchdarkly-server-sdk` | 9 (6) | 12.4M (3) | 5.00 | listed |
+| 7 | `posthog` | n/a (8) | 50.1M (2) | 6.00 | listed |
+| 8 | `rudder-sdk-python` | 8 (7) | 594k (8) | 7.33 | listed |
+
+Against round one: the same libraries.
 
 ### sensitive-action
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `boto3` | 2429.3M | listed |
-| 2 | `openai` | 398.2M | listed |
-| 3 | `anthropic` | 217.2M | listed |
-| 4 | `google-cloud-storage` | 167.3M | listed |
-| 5 | `azure-storage-blob` | 111.9M | listed |
-| 6 | `slack-sdk` | 94.9M | listed |
-| 7 | `kombu` | 58.5M | listed |
-| 8 | `celery` | 55.5M | listed |
-| 9 | `django` | 52.7M | listed |
-| 10 | `stripe` | 52.5M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `django` | 10k (1) | 52.7M (9) | 3.67 | listed |
+| 2 | `celery` | 1k (2) | 55.5M (8) | 4.00 | listed |
+| 3 | `google-cloud-storage` | 913 (4) | 167.3M (4) | 4.00 | listed |
+| 4 | `azure-storage-blob` | 611 (6) | 111.9M (5) | 5.67 | listed |
+| 5 | `pygithub` | 1k (3) | 44.4M (12) | 6.00 | listed |
+| 6 | `slack-sdk` | 485 (7) | 94.9M (6) | 6.67 | listed |
+| 7 | `pika` | 641 (5) | 14.8M (17) | 9.00 | listed |
+| 8 | `confluent-kafka` | 383 (8) | 47.3M (11) | 9.00 | listed |
+| 9 | `stripe` | 209 (10) | 52.5M (10) | 10.00 | listed |
+| 10 | `kombu` | 146 (12) | 58.5M (7) | 10.33 | listed |
 
-Below the cut (13): `confluent-kafka` 47.3M, `pygithub` 44.4M, `twilio` 25.2M, `sendgrid` 24.2M, `kafka-python` 18.4M, `resend` 15.0M, `pika` 14.8M, `braintree` 2.2M, `paypalrestsdk` 1.3M, `flask-mail` 1.3M, `postmarker` 1.2M, `yagmail` 235k, `mailgun` 196k.
+Against round one: entered `pygithub`, `pika`, `confluent-kafka`; left `boto3`, `openai`, `anthropic`.
+
+Below the cut (13): `kafka-python` 11.0, `twilio` 11.7, `sendgrid` 13.3, `boto3` 13.7, `openai` 14.0, `anthropic` 14.3, `flask-mail` 15.3, `paypalrestsdk` 17.0, `yagmail` 17.3, `braintree` 17.3, `resend` 18.7, `postmarker` 19.0, `mailgun` 20.3.
 
 ## crates.io
 
@@ -618,265 +684,301 @@ Platform built-ins, always in scope:
 
 ### crypto
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `rustls` | 322.0M | modeled |
-| 2 | `rustls-webpki` | 312.6M | modeled |
-| 3 | `tokio-rustls` | 275.3M | modeled |
-| 4 | `ring` | 265.5M | modeled |
-| 5 | `hyper-rustls` | 257.1M | modeled |
-| 6 | `signature` | 183.0M | modeled |
-| 7 | `spki` | 172.6M | modeled |
-| 8 | `pkcs8` | 157.0M | modeled |
-| 9 | `aws-lc-rs` | 139.5M | modeled |
-| 10 | `curve25519-dalek` | 122.5M | modeled |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `rustls` | 7k (1) | 322.0M (1) | 1.00 | modeled |
+| 2 | `tokio-rustls` | 3k (3) | 275.3M (3) | 3.00 | modeled |
+| 3 | `ring` | 2k (5) | 265.5M (4) | 4.67 | modeled |
+| 4 | `ed25519-dalek` | 4k (2) | 100.8M (15) | 6.33 | modeled |
+| 5 | `hyper-rustls` | 1k (9) | 257.1M (5) | 7.67 | modeled |
+| 6 | `openssl` | 2k (7) | 95.4M (16) | 10.00 | modeled |
+| 7 | `rcgen` | 3k (4) | 72.7M (24) | 10.67 | modeled |
+| 8 | `jsonwebtoken` | 2k (6) | 84.6M (20) | 10.67 | modeled |
+| 9 | `p256` | 1k (8) | 90.4M (18) | 11.33 | modeled |
+| 10 | `rustls-pemfile` | 1k (9) | 93.3M (17) | 11.67 | modeled |
 
-Below the cut (54): `sec1` 105.6M, `elliptic-curve` 105.3M, `ecdsa` 102.1M, `ed25519` 101.3M, `ed25519-dalek` 100.8M, `openssl` 95.4M, `rustls-pemfile` 93.3M, `p256` 90.4M, `x509-parser` 84.7M, `jsonwebtoken` 84.6M, `rsa` 81.8M, `pkcs1` 80.9M, `native-tls` 78.7M, `rcgen` 72.7M, `tokio-native-tls` 65.8M, `aws-sigv4` 60.0M, `p384` 51.3M, `x25519-dalek` 42.2M, `x509-cert` 34.9M, `secp256k1` 29.8M, `k256` 28.1M, `oauth2` 21.6M, `p521` 18.7M, `hpke` 15.2M, `ml-kem` 13.8M, `minisign-verify` 12.9M, `ssh-key` 10.6M, `webpki` 9.9M, `crypto_box` 7.6M, `snow` 7.1M, `ed25519-compact` 7.1M, `openidconnect` 6.7M, `russh` 5.8M, `jwt` 5.4M, `age` 5.1M, `ml-dsa` 4.9M, `webauthn-rs` 4.2M, `libp2p-identity` 4.0M, `dsa` 3.8M, `pgp` 2.6M, `minisign` 2.2M, `orion` 1.9M, `boring` 1.6M, `jwt-simple` 1.6M, `libsodium-sys` 1.1M, `tough` 1.1M, `sodiumoxide` 1.1M, `josekit` 810k, `biscuit` 604k, `sigstore` 421k, `sequoia-openpgp` 392k, `dryoc` 126k, `frank_jwt` 35k, `pqcrypto` 27k.
+Against round one: entered `ed25519-dalek`, `openssl`, `rcgen`, `jsonwebtoken`, `p256`, `rustls-pemfile`; left `rustls-webpki`, `signature`, `spki`, `pkcs8`, `aws-lc-rs`, `curve25519-dalek`.
+
+Below the cut (54): `curve25519-dalek` 14.0, `rsa` 14.3, `aws-lc-rs` 14.3, `x509-parser` 15.0, `signature` 16.0, `rustls-webpki` 16.7, `native-tls` 17.0, `x25519-dalek` 17.3, `pkcs8` 17.3, `k256` 20.3, `p384` 21.7, `secp256k1` 22.0, `x509-cert` 23.0, `ecdsa` 23.0, `spki` 23.0, `elliptic-curve` 23.3, `tokio-native-tls` 25.7, `oauth2` 26.0, `age` 31.7, `aws-sigv4` 32.0, `russh` 32.3, `ssh-key` 32.3, `ml-kem` 33.0, `sec1` 33.0, `p521` 33.7, `webpki` 36.7, `ml-dsa` 37.3, `snow` 38.0, `ed25519` 38.0, `openidconnect` 39.3, `minisign-verify` 39.3, `crypto_box` 41.0, `hpke` 41.3, `pkcs1` 41.3, `libp2p-identity` 42.7, `sodiumoxide` 45.0, `pgp` 45.3, `ed25519-compact` 46.3, `webauthn-rs` 47.0, `minisign` 49.0, `jwt` 50.0, `sequoia-openpgp` 51.0, `boring` 52.3, `dsa` 53.7, `jwt-simple` 54.0, `josekit` 55.3, `libsodium-sys` 56.3, `orion` 57.3, `biscuit` 58.3, `sigstore` 58.7, `tough` 60.0, `dryoc` 61.3, `frank_jwt` 63.0, `pqcrypto` 63.3.
 
 ### kms
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `aws-sdk-kms` | 12.8M | listed |
-| 2 | `aws-sdk-secretsmanager` | 10.7M | listed |
-| 3 | `vaultrs` | 3.8M | listed |
-| 4 | `azure_security_keyvault_keys` | 1.1M | listed |
-| 5 | `google-cloud-kms` | 239k | listed |
-| 6 | `azure_security_keyvault` | 72k | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `aws-sdk-secretsmanager` | 105 (1) | 10.7M (2) | 1.33 | listed |
+| 2 | `aws-sdk-kms` | 102 (2) | 12.8M (1) | 1.67 | listed |
+| 3 | `vaultrs` | 41 (3) | 3.8M (3) | 3.00 | listed |
+| 4 | `azure_security_keyvault` | 10 (4) | 72k (6) | 4.67 | listed |
+| 5 | `google-cloud-kms` | 8 (5) | 239k (5) | 5.00 | listed |
+| 6 | `azure_security_keyvault_keys` | 7 (6) | 1.1M (4) | 5.33 | listed |
+
+Against round one: the same libraries.
 
 ### sql
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `rusqlite` | 75.0M | listed |
-| 2 | `sqlx` | 66.1M | listed |
-| 3 | `tokio-postgres` | 31.9M | listed |
-| 4 | `diesel` | 14.2M | listed |
-| 5 | `deadpool-postgres` | 10.0M | listed |
-| 6 | `sea-query` | 8.1M | listed |
-| 7 | `postgres` | 6.9M | listed |
-| 8 | `sea-orm` | 6.8M | listed |
-| 9 | `clickhouse` | 6.5M | listed |
-| 10 | `refinery` | 4.1M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `rusqlite` | 7k (1) | 75.0M (1) | 1.00 | listed |
+| 2 | `sqlx` | 5k (2) | 66.1M (2) | 2.00 | listed |
+| 3 | `tokio-postgres` | 968 (3) | 31.9M (3) | 3.00 | listed |
+| 4 | `diesel` | 705 (4) | 14.2M (4) | 4.00 | listed |
+| 5 | `sea-orm` | 586 (5) | 6.8M (8) | 6.00 | listed |
+| 6 | `postgres` | 508 (6) | 6.9M (7) | 6.33 | listed |
+| 7 | `deadpool-postgres` | 251 (8) | 10.0M (5) | 7.00 | listed |
+| 8 | `duckdb` | 304 (7) | 3.2M (11) | 8.33 | listed |
+| 9 | `sea-query` | 176 (10) | 8.1M (6) | 8.67 | listed |
+| 10 | `mysql` | 191 (9) | 1.0M (16) | 11.33 | listed |
 
-Below the cut (10): `duckdb` 3.2M, `mysql_async` 2.2M, `bb8-postgres` 2.2M, `tiberius` 1.3M, `oracle` 1.1M, `mysql` 1.0M, `libsql` 858k, `r2d2_postgres` 505k, `sqlite` 364k, `cornucopia` 108k.
+Against round one: entered `duckdb`, `mysql`; left `clickhouse`, `refinery`.
+
+Below the cut (10): `mysql_async` 11.3, `clickhouse` 13.0, `tiberius` 13.3, `libsql` 13.7, `refinery` 14.0, `sqlite` 15.7, `bb8-postgres` 16.3, `r2d2_postgres` 17.3, `oracle` 17.7, `cornucopia` 20.0.
 
 ### nosql
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `redis` | 41.1M | listed |
-| 2 | `rocksdb` | 8.6M | listed |
-| 3 | `aws-sdk-dynamodb` | 8.5M | listed |
-| 4 | `mongodb` | 5.3M | listed |
-| 5 | `scylla` | 4.2M | listed |
-| 6 | `fred` | 3.7M | listed |
-| 7 | `sled` | 3.6M | listed |
-| 8 | `elasticsearch` | 2.8M | listed |
-| 9 | `neo4rs` | 438k | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `redis` | 2k (1) | 41.1M (1) | 1.00 | listed |
+| 2 | `mongodb` | 435 (3) | 5.3M (4) | 3.33 | listed |
+| 3 | `rocksdb` | 374 (4) | 8.6M (2) | 3.33 | listed |
+| 4 | `sled` | 530 (2) | 3.6M (7) | 3.67 | listed |
+| 5 | `aws-sdk-dynamodb` | 168 (5) | 8.5M (3) | 4.33 | listed |
+| 6 | `scylla` | 86 (6) | 4.2M (5) | 5.67 | listed |
+| 7 | `fred` | 82 (7) | 3.7M (6) | 6.67 | listed |
+| 8 | `neo4rs` | 75 (8) | 438k (9) | 8.33 | listed |
+| 9 | `elasticsearch` | 50 (9) | 2.8M (8) | 8.67 | listed |
+
+Against round one: the same libraries.
 
 ### command
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `tokio` | 349.2M | listed |
-| 2 | `which` | 94.2M | listed |
-| 3 | `shell-words` | 52.9M | listed |
-| 4 | `async-process` | 49.9M | listed |
-| 5 | `bollard` | 25.2M | listed |
-| 6 | `assert_cmd` | 22.5M | listed |
-| 7 | `portable-pty` | 20.3M | listed |
-| 8 | `git2` | 20.2M | listed |
-| 9 | `duct` | 9.7M | listed |
-| 10 | `xshell` | 3.8M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `tokio` | 87k (1) | 349.2M (1) | 1.00 | listed |
+| 2 | `which` | 2k (3) | 94.2M (2) | 2.67 | listed |
+| 3 | `assert_cmd` | 6k (2) | 22.5M (6) | 3.33 | listed |
+| 4 | `shell-words` | 939 (5) | 52.9M (3) | 4.33 | listed |
+| 5 | `git2` | 2k (4) | 20.2M (8) | 5.33 | listed |
+| 6 | `portable-pty` | 839 (6) | 20.3M (7) | 6.33 | listed |
+| 7 | `bollard` | 369 (7) | 25.2M (5) | 6.33 | listed |
+| 8 | `async-process` | 122 (10) | 49.9M (4) | 8.00 | listed |
+| 9 | `duct` | 270 (8) | 9.7M (9) | 8.33 | listed |
+| 10 | `subprocess` | 169 (9) | 3.0M (11) | 9.67 | listed |
 
-Below the cut (5): `subprocess` 3.0M, `command-group` 1.6M, `cmd_lib` 510k, `run_script` 358k, `execute` 166k.
+Against round one: entered `subprocess`; left `xshell`.
+
+Below the cut (5): `command-group` 11.3, `xshell` 11.3, `cmd_lib` 13.0, `execute` 14.3, `run_script` 14.7.
 
 ### command-sanitizer
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `shlex` | 421.1M | listed |
-| 2 | `shell-words` | 52.9M | listed |
-| 3 | `shell-escape` | 7.8M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `shell-words` | 939 (1) | 52.9M (2) | 1.33 | listed |
+| 2 | `shlex` | 873 (2) | 421.1M (1) | 1.67 | listed |
+| 3 | `shell-escape` | 181 (3) | 7.8M (3) | 3.00 | listed |
 
-Below the cut (1): `shell-quote` 1.8M.
+Against round one: the same libraries.
+
+Below the cut (1): `shell-quote` 4.0.
 
 ### path
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `tokio` | 349.2M | listed |
-| 2 | `tempfile` | 289.8M | listed |
-| 3 | `flate2` | 271.1M | listed |
-| 4 | `tower-http` | 256.1M | listed |
-| 5 | `walkdir` | 236.8M | listed |
-| 6 | `glob` | 194.0M | listed |
-| 7 | `fs_extra` | 137.5M | listed |
-| 8 | `zip` | 119.2M | listed |
-| 9 | `camino` | 97.4M | listed |
-| 10 | `tar` | 91.9M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `tokio` | 87k (1) | 349.2M (1) | 1.00 | listed |
+| 2 | `tempfile` | 44k (2) | 289.8M (2) | 2.00 | listed |
+| 3 | `flate2` | 9k (3) | 271.1M (3) | 3.00 | listed |
+| 4 | `walkdir` | 7k (4) | 236.8M (5) | 4.33 | listed |
+| 5 | `zip` | 5k (5) | 119.2M (8) | 6.00 | listed |
+| 6 | `glob` | 4k (6) | 194.0M (6) | 6.00 | listed |
+| 7 | `tower-http` | 4k (8) | 256.1M (4) | 6.67 | listed |
+| 8 | `tar` | 4k (7) | 91.9M (10) | 8.00 | listed |
+| 9 | `ignore` | 3k (9) | 61.7M (11) | 9.67 | listed |
+| 10 | `camino` | 1k (12) | 97.4M (9) | 11.00 | listed |
 
-Below the cut (11): `ignore` 61.7M, `fs-err` 43.6M, `include_dir` 24.4M, `rust-embed` 23.9M, `cap-std` 20.6M, `async-fs` 20.4M, `async-std` 12.0M, `remove_dir_all` 11.9M, `path-clean` 9.8M, `actix-files` 1.8M, `sevenz-rust` 332k.
+Against round one: entered `ignore`; left `fs_extra`.
+
+Below the cut (11): `fs_extra` 11.7, `rust-embed` 12.0, `async-std` 12.3, `include_dir` 13.0, `fs-err` 14.0, `cap-std` 15.7, `actix-files` 18.0, `async-fs` 18.0, `path-clean` 18.3, `remove_dir_all` 19.3, `sevenz-rust` 21.0.
 
 ### path-sanitizer
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `pathdiff` | 53.9M | listed |
-| 2 | `cap-std` | 20.6M | listed |
-| 3 | `path-clean` | 9.8M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `pathdiff` | 681 (1) | 53.9M (1) | 1.00 | listed |
+| 2 | `cap-std` | 398 (2) | 20.6M (2) | 2.00 | listed |
+| 3 | `path-clean` | 244 (3) | 9.8M (3) | 3.00 | listed |
 
-Below the cut (4): `path-absolutize` 5.3M, `sanitize-filename` 3.5M, `soft-canonicalize` 115k, `safe-path` 96k.
+Against round one: the same libraries.
+
+Below the cut (4): `path-absolutize` 4.0, `sanitize-filename` 5.0, `soft-canonicalize` 6.0, `safe-path` 7.0.
 
 ### http-client
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `hyper` | 325.5M | listed |
-| 2 | `reqwest` | 301.3M | listed |
-| 3 | `hyper-util` | 252.3M | listed |
-| 4 | `tungstenite` | 147.9M | listed |
-| 5 | `tokio-tungstenite` | 133.5M | listed |
-| 6 | `ureq` | 101.1M | listed |
-| 7 | `reqwest-middleware` | 27.2M | listed |
-| 8 | `attohttpc` | 8.3M | listed |
-| 9 | `curl` | 6.7M | listed |
-| 10 | `octocrab` | 3.6M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `reqwest` | 34k (1) | 301.3M (2) | 1.33 | listed |
+| 2 | `hyper` | 6k (2) | 325.5M (1) | 1.67 | listed |
+| 3 | `ureq` | 6k (3) | 101.1M (6) | 4.00 | listed |
+| 4 | `tokio-tungstenite` | 4k (4) | 133.5M (5) | 4.33 | listed |
+| 5 | `hyper-util` | 4k (5) | 252.3M (3) | 4.33 | listed |
+| 6 | `tungstenite` | 840 (6) | 147.9M (4) | 5.33 | listed |
+| 7 | `reqwest-middleware` | 598 (7) | 27.2M (7) | 7.00 | listed |
+| 8 | `curl` | 317 (8) | 6.7M (9) | 8.33 | listed |
+| 9 | `octocrab` | 293 (9) | 3.6M (10) | 9.33 | listed |
+| 10 | `minreq` | 159 (11) | 1.6M (11) | 11.00 | listed |
 
-Below the cut (8): `minreq` 1.6M, `isahc` 1.3M, `awc` 1.2M, `headless_chrome` 647k, `fantoccini` 616k, `surf` 438k, `http-req` 101k, `chttp` 2k.
+Against round one: entered `minreq`; left `attohttpc`.
+
+Below the cut (8): `surf` 12.0, `isahc` 12.0, `attohttpc` 12.7, `headless_chrome` 13.3, `awc` 13.7, `fantoccini` 15.7, `http-req` 17.0, `chttp` 18.0.
 
 ### http-client-sanitizer
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `url` | 304.8M | listed |
-| 2 | `ipnet` | 242.7M | listed |
-| 3 | `ipnetwork` | 24.0M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `url` | 19k (1) | 304.8M (1) | 1.00 | listed |
+| 2 | `ipnet` | 910 (2) | 242.7M (2) | 2.00 | listed |
+| 3 | `ipnetwork` | 292 (3) | 24.0M (3) | 3.00 | listed |
 
-Below the cut (1): `addr` 2.3M.
+Against round one: the same libraries.
+
+Below the cut (1): `addr` 4.0.
 
 ### html
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `pulldown-cmark` | 84.0M | listed |
-| 2 | `askama` | 20.0M | listed |
-| 3 | `handlebars` | 19.8M | listed |
-| 4 | `minijinja` | 18.3M | listed |
-| 5 | `html-escape` | 17.1M | listed |
-| 6 | `ammonia` | 9.3M | listed |
-| 7 | `tera` | 8.3M | listed |
-| 8 | `htmlescape` | 7.4M | listed |
-| 9 | `comrak` | 4.0M | listed |
-| 10 | `maud` | 3.1M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `pulldown-cmark` | 2k (1) | 84.0M (1) | 1.00 | listed |
+| 2 | `minijinja` | 909 (2) | 18.3M (4) | 2.67 | listed |
+| 3 | `handlebars` | 840 (4) | 19.8M (3) | 3.67 | listed |
+| 4 | `tera` | 894 (3) | 8.3M (7) | 4.33 | listed |
+| 5 | `askama` | 580 (6) | 20.0M (2) | 4.67 | listed |
+| 6 | `html-escape` | 492 (7) | 17.1M (5) | 6.33 | listed |
+| 7 | `leptos` | 738 (5) | 2.3M (12) | 7.33 | listed |
+| 8 | `comrak` | 353 (8) | 4.0M (9) | 8.33 | listed |
+| 9 | `ammonia` | 192 (11) | 9.3M (6) | 9.33 | listed |
+| 10 | `maud` | 259 (10) | 3.1M (10) | 10.00 | listed |
 
-Below the cut (6): `v_htmlescape` 3.0M, `leptos` 2.3M, `yew` 484k, `sailfish` 122k, `horrorshow` 46k, `markup` 13k.
+Against round one: entered `leptos`; left `htmlescape`.
+
+Below the cut (6): `yew` 10.3, `htmlescape` 10.7, `v_htmlescape` 12.3, `sailfish` 14.0, `horrorshow` 15.0, `markup` 16.0.
 
 ### code-eval
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `serde_json` | 492.6M | listed |
-| 2 | `quick-xml` | 205.6M | listed |
-| 3 | `libloading` | 183.1M | listed |
-| 4 | `serde_yaml` | 103.1M | listed |
-| 5 | `ciborium` | 95.8M | listed |
-| 6 | `bincode` | 90.3M | listed |
-| 7 | `roxmltree` | 52.8M | listed |
-| 8 | `postcard` | 50.7M | listed |
-| 9 | `xml-rs` | 36.2M | listed |
-| 10 | `rmp-serde` | 35.6M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `serde_json` | 130k (1) | 492.6M (1) | 1.00 | listed |
+| 2 | `serde_yaml` | 8k (2) | 103.1M (4) | 2.67 | listed |
+| 3 | `quick-xml` | 3k (4) | 205.6M (2) | 3.33 | listed |
+| 4 | `bincode` | 6k (3) | 90.3M (6) | 4.00 | listed |
+| 5 | `libloading` | 2k (6) | 183.1M (3) | 5.00 | listed |
+| 6 | `postcard` | 2k (5) | 50.7M (8) | 6.00 | listed |
+| 7 | `roxmltree` | 1k (8) | 52.8M (7) | 7.67 | listed |
+| 8 | `rmp-serde` | 2k (7) | 35.6M (10) | 8.00 | listed |
+| 9 | `ciborium` | 1k (10) | 95.8M (5) | 8.33 | listed |
+| 10 | `ron` | 1k (9) | 25.7M (11) | 9.67 | listed |
 
-Below the cut (6): `ron` 25.7M, `wasmtime` 14.6M, `rhai` 5.3M, `mlua` 3.3M, `serde-pickle` 2.7M, `rlua` 39k.
+Against round one: entered `ron`; left `xml-rs`.
+
+Below the cut (6): `wasmtime` 11.3, `xml-rs` 12.3, `mlua` 12.7, `rhai` 13.0, `serde-pickle` 15.0, `rlua` 16.0.
 
 ### auth
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `tower-http` | 256.1M | listed |
-| 2 | `jsonwebtoken` | 84.6M | listed |
-| 3 | `cookie` | 81.8M | listed |
-| 4 | `password-hash` | 54.6M | listed |
-| 5 | `argon2` | 36.7M | listed |
-| 6 | `oauth2` | 21.6M | listed |
-| 7 | `axum-extra` | 17.8M | listed |
-| 8 | `bcrypt` | 9.6M | listed |
-| 9 | `openidconnect` | 6.7M | listed |
-| 10 | `tower-cookies` | 2.3M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `tower-http` | 4k (1) | 256.1M (1) | 1.00 | listed |
+| 2 | `jsonwebtoken` | 2k (2) | 84.6M (2) | 2.00 | listed |
+| 3 | `argon2` | 2k (3) | 36.7M (5) | 3.67 | listed |
+| 4 | `cookie` | 519 (5) | 81.8M (3) | 4.33 | listed |
+| 5 | `rocket` | 637 (4) | 2.3M (11) | 6.33 | listed |
+| 6 | `axum-extra` | 486 (6) | 17.8M (7) | 6.33 | listed |
+| 7 | `oauth2` | 409 (7) | 21.6M (6) | 6.67 | listed |
+| 8 | `bcrypt` | 369 (8) | 9.6M (8) | 8.00 | listed |
+| 9 | `password-hash` | 112 (10) | 54.6M (4) | 8.00 | listed |
+| 10 | `openidconnect` | 146 (9) | 6.7M (9) | 9.00 | listed |
 
-Below the cut (14): `rocket` 2.3M, `biscuit-auth` 2.0M, `tower-sessions` 1.7M, `casbin` 1.4M, `axum-login` 780k, `jwt-authorizer` 780k, `actix-web-httpauth` 647k, `actix-session` 422k, `axum-auth` 309k, `actix-identity` 201k, `axum-jwt-auth` 119k, `oso` 89k, `actix-web-grants` 84k, `axum_session_auth` 27k.
+Against round one: entered `rocket`; left `tower-cookies`.
+
+Below the cut (14): `tower-sessions` 11.7, `biscuit-auth` 13.3, `tower-cookies` 13.3, `actix-session` 14.0, `actix-web-httpauth` 14.3, `casbin` 15.3, `axum-login` 16.3, `actix-identity` 18.0, `axum-auth` 19.0, `jwt-authorizer` 19.3, `axum_session_auth` 21.3, `axum-jwt-auth` 21.7, `actix-web-grants` 22.3, `oso` 23.3.
 
 ### session-cookie
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `cookie` | 81.8M | listed |
-| 2 | `axum-extra` | 17.8M | listed |
-| 3 | `tower-cookies` | 2.3M | listed |
-| 4 | `tower-sessions` | 1.7M | listed |
-| 5 | `actix-session` | 422k | listed |
-| 6 | `async-session` | 277k | listed |
-| 7 | `axum-sessions` | 10k | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `cookie` | 519 (1) | 81.8M (1) | 1.00 | listed |
+| 2 | `axum-extra` | 486 (2) | 17.8M (2) | 2.00 | listed |
+| 3 | `tower-sessions` | 103 (3) | 1.7M (4) | 3.33 | listed |
+| 4 | `actix-session` | 67 (4) | 422k (5) | 4.33 | listed |
+| 5 | `tower-cookies` | 48 (5) | 2.3M (3) | 4.33 | listed |
+| 6 | `async-session` | 20 (6) | 277k (6) | 6.00 | listed |
+| 7 | `axum-sessions` | 2 (7) | 10k (7) | 7.00 | listed |
+
+Against round one: the same libraries.
 
 ### tls-config
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `rustls` | 322.0M | listed |
-| 2 | `reqwest` | 301.3M | listed |
-| 3 | `tokio-rustls` | 275.3M | listed |
-| 4 | `hyper-rustls` | 257.1M | listed |
-| 5 | `tower-http` | 256.1M | listed |
-| 6 | `openssl` | 95.4M | listed |
-| 7 | `native-tls` | 78.7M | listed |
-| 8 | `hyper-tls` | 74.0M | listed |
-| 9 | `actix-cors` | 4.8M | listed |
-| 10 | `rocket_cors` | 104k | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `reqwest` | 34k (1) | 301.3M (2) | 1.33 | listed |
+| 2 | `rustls` | 7k (2) | 322.0M (1) | 1.67 | listed |
+| 3 | `tower-http` | 4k (3) | 256.1M (5) | 3.67 | listed |
+| 4 | `tokio-rustls` | 3k (4) | 275.3M (3) | 3.67 | listed |
+| 5 | `openssl` | 2k (5) | 95.4M (6) | 5.33 | listed |
+| 6 | `hyper-rustls` | 1k (6) | 257.1M (4) | 5.33 | listed |
+| 7 | `native-tls` | 896 (7) | 78.7M (7) | 7.00 | listed |
+| 8 | `hyper-tls` | 477 (8) | 74.0M (8) | 8.00 | listed |
+| 9 | `actix-cors` | 214 (9) | 4.8M (9) | 9.00 | listed |
+| 10 | `rocket_cors` | 14 (10) | 104k (10) | 10.00 | listed |
+
+Against round one: the same libraries.
 
 ### log
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `log` | 447.8M | listed |
-| 2 | `tracing` | 315.7M | listed |
-| 3 | `tracing-subscriber` | 220.5M | listed |
-| 4 | `env_logger` | 108.0M | listed |
-| 5 | `defmt` | 103.8M | listed |
-| 6 | `opentelemetry` | 101.0M | listed |
-| 7 | `sentry` | 21.8M | listed |
-| 8 | `fern` | 12.6M | listed |
-| 9 | `slog` | 9.9M | listed |
-| 10 | `flexi_logger` | 5.7M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `tracing` | 51k (1) | 315.7M (2) | 1.33 | listed |
+| 2 | `log` | 33k (2) | 447.8M (1) | 1.67 | listed |
+| 3 | `tracing-subscriber` | 22k (3) | 220.5M (3) | 3.00 | listed |
+| 4 | `env_logger` | 12k (4) | 108.0M (4) | 4.00 | listed |
+| 5 | `opentelemetry` | 2k (5) | 101.0M (6) | 5.33 | listed |
+| 6 | `defmt` | 1k (6) | 103.8M (5) | 5.67 | listed |
+| 7 | `pretty_env_logger` | 1k (7) | 3.0M (12) | 8.67 | listed |
+| 8 | `fern` | 482 (9) | 12.6M (8) | 8.67 | listed |
+| 9 | `simplelog` | 728 (8) | 4.6M (11) | 9.00 | listed |
+| 10 | `slog` | 437 (10) | 9.9M (9) | 9.67 | listed |
 
-Below the cut (4): `simplelog` 4.6M, `pretty_env_logger` 3.0M, `log4rs` 2.5M, `femme` 547k.
+Against round one: entered `pretty_env_logger`, `simplelog`; left `sentry`, `flexi_logger`.
+
+Below the cut (4): `sentry` 11.0, `flexi_logger` 11.3, `log4rs` 11.7, `femme` 14.0.
 
 ### analytics
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `metrics` | 34.0M | listed |
-| 2 | `cadence` | 10.0M | listed |
-| 3 | `posthog-rs` | 2.0M | listed |
-| 4 | `dogstatsd` | 1.0M | listed |
-| 5 | `segment` | 280k | listed |
-| 6 | `statsd` | 16k | listed |
-| 7 | `amplitude` | 0k | listed |
-| 8 | `mixpanel` | 0k | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `metrics` | 1k (1) | 34.0M (1) | 1.00 | listed |
+| 2 | `cadence` | 28 (2) | 10.0M (2) | 2.00 | listed |
+| 3 | `posthog-rs` | 9 (3) | 2.0M (3) | 3.00 | listed |
+| 4 | `dogstatsd` | 5 (4) | 1.0M (4) | 4.00 | listed |
+| 5 | `statsd` | 4 (5) | 16k (6) | 5.33 | listed |
+| 6 | `segment` | 0 (6) | 280k (5) | 5.67 | listed |
+| 7 | `amplitude` | 0 (6) | 402 (7) | 6.33 | listed |
+| 8 | `mixpanel` | 0 (6) | 5 (8) | 6.67 | listed |
+
+Against round one: the same libraries.
 
 ### sensitive-action
 
-| # | Library | Downloads | Round one |
-| --- | --- | --- | --- |
-| 1 | `aws-sdk-sts` | 54.1M | listed |
-| 2 | `aws-sdk-s3` | 36.6M | listed |
-| 3 | `google-cloud-storage` | 13.6M | listed |
-| 4 | `rdkafka` | 11.0M | listed |
-| 5 | `lettre` | 10.5M | listed |
-| 6 | `async-openai` | 4.0M | listed |
-| 7 | `octocrab` | 3.6M | listed |
-| 8 | `aws-sdk-lambda` | 2.9M | listed |
-| 9 | `lapin` | 2.6M | listed |
-| 10 | `aws-sdk-iam` | 2.1M | listed |
+| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `aws-sdk-s3` | 678 (1) | 36.6M (2) | 1.33 | listed |
+| 2 | `lettre` | 559 (2) | 10.5M (5) | 3.00 | listed |
+| 3 | `rdkafka` | 337 (3) | 11.0M (4) | 3.33 | listed |
+| 4 | `octocrab` | 293 (4) | 3.6M (7) | 5.00 | listed |
+| 5 | `aws-sdk-sts` | 121 (7) | 54.1M (1) | 5.00 | listed |
+| 6 | `async-openai` | 285 (5) | 4.0M (6) | 5.33 | listed |
+| 7 | `google-cloud-storage` | 62 (8) | 13.6M (3) | 6.33 | listed |
+| 8 | `lapin` | 222 (6) | 2.6M (9) | 7.00 | listed |
+| 9 | `aws-sdk-lambda` | 54 (9) | 2.9M (8) | 8.67 | listed |
+| 10 | `aws-sdk-iam` | 38 (10) | 2.1M (10) | 10.00 | listed |
 
-Below the cut (6): `azure_storage_blobs` 2.1M, `async-stripe` 931k, `aws-sdk-ses` 356k, `sendgrid` 147k, `twilio` 74k, `stripe-rust` 0k.
+Against round one: the same libraries.
+
+Below the cut (6): `azure_storage_blobs` 11.0, `async-stripe` 12.0, `sendgrid` 13.3, `twilio` 14.3, `aws-sdk-ses` 14.3, `stripe-rust` 16.0.

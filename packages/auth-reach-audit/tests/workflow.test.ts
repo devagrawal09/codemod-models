@@ -6,7 +6,7 @@ const skip = CLI ? false : "set CODEMOD_BIN to a codemod 2.1 CLI";
 
 test("an Express app whose routes are registered in another file, on an app passed as a parameter, with controllers by reference", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/mvc-app", { name: "mvc-app" });
-  const verdicts = Object.fromEntries([...output.findings, ...output.cleared, ...output.unknown].map((finding: { message: string; verdict: string }) => [finding.message.split(":")[0], finding.verdict]));
+  const verdicts = Object.fromEntries([...output.findings, ...output.cleared, ...output.unknown].map((finding: { message: string; verdict: string }) => [finding.message.split(": ")[0], finding.verdict]));
   for (const route of output.noAction) verdicts[route.label] = "no-action";
   assert.deepEqual(verdicts, {
     "GET /login": "no-action",
