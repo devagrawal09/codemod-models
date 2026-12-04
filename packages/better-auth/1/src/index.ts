@@ -8,6 +8,7 @@ import {
 } from "./read.ts";
 import { addPermission, addPlugin, addStatement, removeOption, removePlugin, renameApiCall, renameClientCall, setOption } from "./write.ts";
 import { findMovedImports, moveImports, RENAMED_ENDPOINTS, type MovedImport } from "./moves.ts";
+import { security } from "./security.ts";
 
 export { MOVED_EXPORTS, RENAMED_ENDPOINTS } from "./moves.ts";
 export type { MovedImport } from "./moves.ts";
@@ -41,6 +42,11 @@ export function betterAuth(options: BetterAuthOptions = {}) {
   };
 
   return {
+    /**
+     * What the security models need: `auth.api.getSession()` and its relatives read who is calling,
+     * and the admin endpoints change users. It never checks the declared version.
+     */
+    security,
     /** The packages that declare `better-auth`, deepest first. */
     projects,
     projectOf,

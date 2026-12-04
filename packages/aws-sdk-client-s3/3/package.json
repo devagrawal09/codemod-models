@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/aws-sdk-client-s3-3",
+  "version": "0.1.0",
+  "description": "The S3 client: the commands that write, delete and change access to objects and buckets.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "@aws-sdk/client-s3"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

@@ -1,0 +1,511 @@
+import type { LibrarySecurity } from "@codemod-models/security-facts-1";
+
+const SECURITY: LibrarySecurity = {
+  library: {
+    name: "jose",
+    ecosystem: "npm",
+    modules: [
+      "jose"
+    ],
+    modeledFor: "6.x"
+  },
+  guards: [
+    {
+      api: "jwtVerify",
+      as: "check",
+      proves: "authentication",
+      note: "throws on an invalid token"
+    },
+    {
+      api: "compactVerify",
+      as: "check",
+      proves: "authentication",
+      note: "throws on an invalid token"
+    },
+    {
+      api: "flattenedVerify",
+      as: "check",
+      proves: "authentication",
+      note: "throws on an invalid token"
+    },
+    {
+      api: "generalVerify",
+      as: "check",
+      proves: "authentication",
+      note: "throws on an invalid token"
+    },
+    {
+      api: "jwtDecrypt",
+      as: "check",
+      proves: "authentication",
+      note: "throws on an invalid token"
+    }
+  ],
+  crypto: [
+    {
+      api: "SignJWT",
+      operation: "jwt-sign",
+      function: "signature",
+      protocol: "JWT",
+      algorithm: [
+        {
+          from: {
+            chain: "setProtectedHeader",
+            arg: 0,
+            option: "alg"
+          },
+          names: "jwa"
+        }
+      ],
+      note: "no setProtectedHeader({ alg }) in the same expression: the algorithm is set elsewhere"
+    },
+    {
+      api: "CompactSign",
+      operation: "jwt-sign",
+      function: "signature",
+      protocol: "JOSE",
+      algorithm: [
+        {
+          from: {
+            chain: "setProtectedHeader",
+            arg: 0,
+            option: "alg"
+          },
+          names: "jwa"
+        }
+      ],
+      note: "no setProtectedHeader({ alg }) in the same expression: the algorithm is set elsewhere"
+    },
+    {
+      api: "FlattenedSign",
+      operation: "jwt-sign",
+      function: "signature",
+      protocol: "JOSE",
+      algorithm: [
+        {
+          from: {
+            chain: "setProtectedHeader",
+            arg: 0,
+            option: "alg"
+          },
+          names: "jwa"
+        }
+      ],
+      note: "no setProtectedHeader({ alg }) in the same expression: the algorithm is set elsewhere"
+    },
+    {
+      api: "GeneralSign",
+      operation: "jwt-sign",
+      function: "signature",
+      protocol: "JOSE",
+      algorithm: [
+        {
+          from: {
+            chain: "setProtectedHeader",
+            arg: 0,
+            option: "alg"
+          },
+          names: "jwa"
+        }
+      ],
+      note: "no setProtectedHeader({ alg }) in the same expression: the algorithm is set elsewhere"
+    },
+    {
+      api: "EncryptJWT",
+      operation: "encrypt",
+      function: "public_key_encryption",
+      protocol: "JWE",
+      algorithm: [
+        {
+          from: {
+            chain: "setProtectedHeader",
+            arg: 0,
+            option: "alg"
+          },
+          names: "jwa"
+        }
+      ],
+      note: "no setProtectedHeader({ alg }) in the same expression: the algorithm is set elsewhere"
+    },
+    {
+      api: "CompactEncrypt",
+      operation: "encrypt",
+      function: "public_key_encryption",
+      protocol: "JWE",
+      algorithm: [
+        {
+          from: {
+            chain: "setProtectedHeader",
+            arg: 0,
+            option: "alg"
+          },
+          names: "jwa"
+        }
+      ],
+      note: "no setProtectedHeader({ alg }) in the same expression: the algorithm is set elsewhere"
+    },
+    {
+      api: "FlattenedEncrypt",
+      operation: "encrypt",
+      function: "public_key_encryption",
+      protocol: "JWE",
+      algorithm: [
+        {
+          from: {
+            chain: "setProtectedHeader",
+            arg: 0,
+            option: "alg"
+          },
+          names: "jwa"
+        }
+      ],
+      note: "no setProtectedHeader({ alg }) in the same expression: the algorithm is set elsewhere"
+    },
+    {
+      api: "GeneralEncrypt",
+      operation: "encrypt",
+      function: "public_key_encryption",
+      protocol: "JWE",
+      algorithm: [
+        {
+          from: {
+            chain: "setProtectedHeader",
+            arg: 0,
+            option: "alg"
+          },
+          names: "jwa"
+        }
+      ],
+      note: "no setProtectedHeader({ alg }) in the same expression: the algorithm is set elsewhere"
+    },
+    {
+      api: "jwtVerify",
+      operation: "jwt-verify",
+      function: "signature",
+      protocol: "JWT",
+      algorithm: [
+        {
+          from: {
+            arg: 2,
+            option: "algorithms"
+          },
+          names: "jwa",
+          list: true
+        }
+      ],
+      note: "no `algorithms` allow-list: the token header and the key decide the algorithm"
+    },
+    {
+      api: "compactVerify",
+      operation: "jwt-verify",
+      function: "signature",
+      protocol: "JOSE",
+      algorithm: [
+        {
+          from: {
+            arg: 2,
+            option: "algorithms"
+          },
+          names: "jwa",
+          list: true
+        }
+      ],
+      note: "no `algorithms` allow-list: the token header and the key decide the algorithm"
+    },
+    {
+      api: "flattenedVerify",
+      operation: "jwt-verify",
+      function: "signature",
+      protocol: "JOSE",
+      algorithm: [
+        {
+          from: {
+            arg: 2,
+            option: "algorithms"
+          },
+          names: "jwa",
+          list: true
+        }
+      ],
+      note: "no `algorithms` allow-list: the token header and the key decide the algorithm"
+    },
+    {
+      api: "generalVerify",
+      operation: "jwt-verify",
+      function: "signature",
+      protocol: "JOSE",
+      algorithm: [
+        {
+          from: {
+            arg: 2,
+            option: "algorithms"
+          },
+          names: "jwa",
+          list: true
+        }
+      ],
+      note: "no `algorithms` allow-list: the token header and the key decide the algorithm"
+    },
+    {
+      api: "jwtDecrypt",
+      operation: "decrypt",
+      function: "public_key_encryption",
+      protocol: "JWE",
+      algorithm: [
+        {
+          from: {
+            arg: 2,
+            option: "keyManagementAlgorithms"
+          },
+          names: "jwa",
+          list: true
+        }
+      ],
+      note: "no key management allow-list: the token header and the key decide the algorithm"
+    },
+    {
+      api: "compactDecrypt",
+      operation: "decrypt",
+      function: "public_key_encryption",
+      protocol: "JWE",
+      algorithm: [
+        {
+          from: {
+            arg: 2,
+            option: "keyManagementAlgorithms"
+          },
+          names: "jwa",
+          list: true
+        }
+      ],
+      note: "no key management allow-list: the token header and the key decide the algorithm"
+    },
+    {
+      api: "flattenedDecrypt",
+      operation: "decrypt",
+      function: "public_key_encryption",
+      protocol: "JWE",
+      algorithm: [
+        {
+          from: {
+            arg: 2,
+            option: "keyManagementAlgorithms"
+          },
+          names: "jwa",
+          list: true
+        }
+      ],
+      note: "no key management allow-list: the token header and the key decide the algorithm"
+    },
+    {
+      api: "generalDecrypt",
+      operation: "decrypt",
+      function: "public_key_encryption",
+      protocol: "JWE",
+      algorithm: [
+        {
+          from: {
+            arg: 2,
+            option: "keyManagementAlgorithms"
+          },
+          names: "jwa",
+          list: true
+        }
+      ],
+      note: "no key management allow-list: the token header and the key decide the algorithm"
+    },
+    {
+      api: "importSPKI",
+      operation: "key-import",
+      function: "other",
+      algorithm: [
+        {
+          from: 1,
+          names: "jwa"
+        }
+      ],
+      note: "no alg argument: the key material decides"
+    },
+    {
+      api: "importPKCS8",
+      operation: "key-import",
+      function: "other",
+      algorithm: [
+        {
+          from: 1,
+          names: "jwa"
+        }
+      ],
+      note: "no alg argument: the key material decides"
+    },
+    {
+      api: "importX509",
+      operation: "key-import",
+      function: "other",
+      algorithm: [
+        {
+          from: 1,
+          names: "jwa"
+        }
+      ],
+      note: "no alg argument: the key material decides"
+    },
+    {
+      api: "importJWK",
+      operation: "key-import",
+      function: "other",
+      algorithm: [
+        {
+          from: 1,
+          names: "jwa"
+        }
+      ],
+      note: "no alg argument: the key material decides"
+    },
+    {
+      api: "generateKeyPair",
+      operation: "keygen",
+      function: "other",
+      algorithm: [
+        {
+          from: 0,
+          names: "jwa"
+        }
+      ],
+      keySize: {
+        arg: 1,
+        option: "modulusLength"
+      },
+      note: "no alg argument"
+    },
+    {
+      api: "generateSecret",
+      operation: "keygen",
+      scope: "symmetric"
+    },
+    {
+      api: "createRemoteJWKSet",
+      operation: "key-import",
+      function: "signature",
+      protocol: "JWKS",
+      note: "the key set is data: its key types and sizes are not in code"
+    },
+    {
+      api: "createLocalJWKSet",
+      operation: "key-import",
+      function: "signature",
+      protocol: "JWKS",
+      note: "the key set is data: its key types and sizes are not in code"
+    },
+    {
+      api: "EmbeddedJWK",
+      operation: "key-import",
+      function: "signature",
+      protocol: "JWKS",
+      note: "the key set is data: its key types and sizes are not in code"
+    },
+    {
+      api: "exportJWK",
+      operation: "key-export",
+      function: "other",
+      algorithm: [
+        {
+          fromKey: true
+        }
+      ],
+      key: 0,
+      note: "the key passed in decides the algorithm"
+    },
+    {
+      api: "exportSPKI",
+      operation: "key-export",
+      function: "other",
+      algorithm: [
+        {
+          fromKey: true
+        }
+      ],
+      key: 0,
+      note: "the key passed in decides the algorithm"
+    },
+    {
+      api: "exportPKCS8",
+      operation: "key-export",
+      function: "other",
+      algorithm: [
+        {
+          fromKey: true
+        }
+      ],
+      key: 0,
+      note: "the key passed in decides the algorithm"
+    },
+    {
+      api: "calculateJwkThumbprint",
+      operation: "key-export",
+      function: "other",
+      algorithm: [
+        {
+          fromKey: true
+        }
+      ],
+      key: 0,
+      note: "the key passed in decides the algorithm"
+    },
+    {
+      api: "calculateJwkThumbprintUri",
+      operation: "key-export",
+      function: "other",
+      algorithm: [
+        {
+          fromKey: true
+        }
+      ],
+      key: 0,
+      note: "the key passed in decides the algorithm"
+    },
+    {
+      api: "decodeJwt",
+      operation: "other",
+      scope: "symmetric",
+      note: "reads or builds a token without public-key cryptography"
+    },
+    {
+      api: "decodeProtectedHeader",
+      operation: "other",
+      scope: "symmetric",
+      note: "reads or builds a token without public-key cryptography"
+    },
+    {
+      api: "UnsecuredJWT",
+      operation: "other",
+      scope: "symmetric",
+      note: "reads or builds a token without public-key cryptography"
+    },
+    {
+      api: "UnsecuredJWT.decode",
+      operation: "other",
+      scope: "symmetric",
+      note: "reads or builds a token without public-key cryptography"
+    }
+  ],
+  inert: [
+    "errors",
+    "base64url.encode",
+    "base64url.decode"
+  ]
+};
+
+/**
+ * jose. `jwtVerify(token, key, options)` and the other verify and decrypt calls throw on an invalid token.
+ * `decodeJwt` and `decodeProtectedHeader` only read a token: they verify nothing.
+ * The algorithm of a signing call is the `alg` of `setProtectedHeader`; a verifying call takes an `algorithms` allow-list.
+ */
+export function jose() {
+  return {
+    /** The library's security facts. */
+    security: (): LibrarySecurity[] => [SECURITY],
+  };
+}
+
+export default jose;

@@ -1,0 +1,4 @@
+[
+  "src/use.ts:5 default => guard:identity/authentication",
+  "src/use.ts:6 parse => guard:identity/authentication"
+]

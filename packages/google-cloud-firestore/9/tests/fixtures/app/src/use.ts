@@ -1,0 +1,44 @@
+import * as lib from "@google-cloud/firestore";
+
+export async function use(a: any, b: any, c: any) {
+  const v0_0 = new lib.Firestore(a);
+  const v0_1 = v0_0.collection(a);
+  v0_1.add(a, b, c);
+  const v1_0 = new lib.Firestore(a);
+  const v1_1 = v1_0.collection(a);
+  const v1_2 = v1_1.doc(a);
+  v1_2.set(a, b, c);
+  const v2_0 = new lib.Firestore(a);
+  const v2_1 = v2_0.collection(a);
+  const v2_2 = v2_1.doc(a);
+  v2_2.update(a, b, c);
+  const v3_0 = new lib.Firestore(a);
+  const v3_1 = v3_0.collection(a);
+  const v3_2 = v3_1.doc(a);
+  v3_2.create(a, b, c);
+  const v4_0 = new lib.Firestore(a);
+  const v4_1 = v4_0.doc(a);
+  v4_1.set(a, b, c);
+  const v5_0 = new lib.Firestore(a);
+  const v5_1 = v5_0.doc(a);
+  v5_1.update(a, b, c);
+  const v6_0 = new lib.Firestore(a);
+  const v6_1 = v6_0.doc(a);
+  v6_1.create(a, b, c);
+  const v7_0 = new lib.Firestore(a);
+  const v7_1 = v7_0.collection(a);
+  const v7_2 = v7_1.doc(a);
+  v7_2.delete(a, b, c);
+  const v8_0 = new lib.Firestore(a);
+  const v8_1 = v8_0.doc(a);
+  v8_1.delete(a, b, c);
+  const v9_0 = new lib.Firestore(a);
+  v9_0.recursiveDelete(a, b, c);
+  const v10_0 = new lib.Firestore(a);
+  const v10_1 = v10_0.collection(a);
+  const v10_2 = v10_1.doc(a);
+  v10_2.get(a, b, c);
+  const v11_0 = new lib.Firestore(a);
+  const v11_1 = v11_0.collection(a);
+  v11_1.get(a, b, c);
+}

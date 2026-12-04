@@ -1,5 +1,5 @@
 import type { SgNode } from "codemod/ast-grep";
-import type { BeforeHit, CredentialRead, EntryPointHit, FrameworkSecurity, Rejection, SinkHit, SourceHit, SourceKind } from "@codemod-models/security-facts-1";
+import type { BeforeHit, CredentialRead, EntryPointHit, FrameworkSecurity, LibrarySecurity, Rejection, SinkHit, SourceHit, SourceKind } from "@codemod-models/security-facts-1";
 import { findApps, routeTable, type TableEntry } from "./app.ts";
 import { args, unwrap } from "./bindings.ts";
 import { asHandler, findHandlers, findRequestUses, findResponses, handlerFunction, type Handler } from "./handlers.ts";
@@ -31,6 +31,13 @@ const REQUEST_MEMBERS: Record<string, SourceKind> = {
   protocol: "headers",
 };
 
+/** What Express's own exports do, as a library's facts: its built-in middleware parse and serve, and guard nothing. */
+const OWN: LibrarySecurity = {
+  library: { name: "express", ecosystem: "npm", modules: ["express"], modeledFor: "4.x" },
+  sinks: [{ api: "static", kind: "path", args: [0], note: "the root directory decides what is served" }],
+  inert: ["default", "Router", "json", "urlencoded", "raw", "text", "static", "application", "request", "response"],
+};
+
 /** Properties other middleware conventionally puts on `req` to say who is calling. Express defines none of them. */
 const IDENTITY_PROPERTIES: Record<string, CredentialRead["what"]> = {
   session: "session",
@@ -44,7 +51,13 @@ const IDENTITY_PROPERTIES: Record<string, CredentialRead["what"]> = {
   apiKey: "api-key-header",
 };
 
-const shortText = (node: SgNode) => (/^[\w$.]{1,60}$/.test(node.text()) ? node.text() : node.kind());
+/** A short name for what runs before a handler: the name as written, `name()` for a call, else the node kind. */
+const shortText = (node: SgNode): string => {
+  if (/^[\w$.]{1,60}$/.test(node.text())) return node.text();
+  const callee = node.kind() === "call_expression" ? node.field("function")?.text() ?? "" : "";
+  if (/^[\w$.]{1,60}$/.test(callee)) return `${callee}()`;
+  return node.kind() === "arrow_function" || node.kind() === "function_expression" ? "inline function" : String(node.kind());
+};
 
 /** The request parameters of the handlers a file holds or registers: each is a container whose listed members are input. */
 function sources(root: SgNode): SourceHit[] {
@@ -162,7 +175,8 @@ function guardShape(fn: SgNode): { reads: CredentialRead[]; rejects: Rejection[]
 /** Express as the security models see it: where input enters, what runs before a route, and its own file and redirect responses. */
 export function security(): FrameworkSecurity {
   return {
-    framework: { name: "express", ecosystem: "npm", modules: ["express"], modeledFor: "4.x" },
+    framework: OWN.library,
+    library: OWN,
     sources,
     entryPoints,
     sinks,

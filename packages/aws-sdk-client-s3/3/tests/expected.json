@@ -1,0 +1,18 @@
+[
+  "src/use.ts:10 DeleteObjectCommand => action:fs-delete",
+  "src/use.ts:11 DeleteObjectsCommand => action:fs-delete",
+  "src/use.ts:12 DeleteBucketCommand => action:fs-delete",
+  "src/use.ts:13 PutObjectAclCommand => action:admin",
+  "src/use.ts:14 PutBucketAclCommand => action:admin",
+  "src/use.ts:15 PutBucketPolicyCommand => action:admin",
+  "src/use.ts:16 DeleteBucketPolicyCommand => action:admin",
+  "src/use.ts:17 PutPublicAccessBlockCommand => action:admin",
+  "src/use.ts:18 DeletePublicAccessBlockCommand => action:admin",
+  "src/use.ts:19 PutBucketCorsCommand => action:admin",
+  "src/use.ts:4 PutObjectCommand => action:fs-write",
+  "src/use.ts:5 CopyObjectCommand => action:fs-write",
+  "src/use.ts:6 CreateBucketCommand => action:fs-write",
+  "src/use.ts:7 CreateMultipartUploadCommand => action:fs-write",
+  "src/use.ts:8 UploadPartCommand => action:fs-write",
+  "src/use.ts:9 CompleteMultipartUploadCommand => action:fs-write"
+]

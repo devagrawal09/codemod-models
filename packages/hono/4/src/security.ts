@@ -37,7 +37,13 @@ const OWN: LibrarySecurity = {
   inert: ["Hono", "cors", "logger", "prettyJSON", "secureHeaders", "decode", "sign", "createMiddleware", "createFactory", "HTTPException", "setCookie", "deleteCookie", "serveStatic", "validator"],
 };
 
-const shortText = (node: SgNode) => (/^[\w$.]{1,60}$/.test(node.text()) ? node.text() : node.kind());
+/** A short name for what runs before a handler: the name as written, `name()` for a call, else the node kind. */
+const shortText = (node: SgNode): string => {
+  if (/^[\w$.]{1,60}$/.test(node.text())) return node.text();
+  const callee = node.kind() === "call_expression" ? node.field("function")?.text() ?? "" : "";
+  if (/^[\w$.]{1,60}$/.test(callee)) return `${callee}()`;
+  return node.kind() === "arrow_function" || node.kind() === "function_expression" ? "inline function" : String(node.kind());
+};
 
 /** The function an argument stands for: itself, or the function its name is bound to, in any workspace file. */
 function functionOf(node: SgNode | null | undefined): SgNode | null {

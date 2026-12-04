@@ -1,0 +1,15 @@
+# @codemod-models/redis-6
+
+node-redis: commands that write keys and commands that delete them.
+
+`redis().security()` returns the library's facts for the security models (`@codemod-models/security-facts-1`):
+
+- **Sensitive actions**: write commands are `db-write`, delete commands are `db-delete`, on a client, a cluster and a `multi()` of them.
+- **Sinks**: `eval` and `sendCommand` (code).
+
+It knows only `redis`. Where a value comes from, and what runs before a call, is for a workflow to combine.
+The facts follow the library's documented API. The latest release when this was written was 6.4.0; each fact still
+needs a check against that release's documentation and types before the package is published.
+
+`tests/fixtures/app` is generated from the API table: it checks that each API path is reached from code of the
+documented shape. It does not check that the table is complete.

@@ -1,0 +1,16 @@
+[
+  "src/use.ts:10 UpdateTableCommand => action:db-write",
+  "src/use.ts:11 DeleteItemCommand => action:db-delete",
+  "src/use.ts:12 DeleteTableCommand => action:db-delete",
+  "src/use.ts:13 GetItemCommand => action:db-read",
+  "src/use.ts:14 QueryCommand => action:db-read",
+  "src/use.ts:15 ScanCommand => action:db-read",
+  "src/use.ts:16 BatchGetItemCommand => action:db-read",
+  "src/use.ts:17 TransactGetItemsCommand => action:db-read",
+  "src/use.ts:4 ExecuteStatementCommand => action:db-raw sink:sql[0]",
+  "src/use.ts:5 PutItemCommand => action:db-write",
+  "src/use.ts:6 UpdateItemCommand => action:db-write",
+  "src/use.ts:7 BatchWriteItemCommand => action:db-write",
+  "src/use.ts:8 TransactWriteItemsCommand => action:db-write",
+  "src/use.ts:9 CreateTableCommand => action:db-write"
+]
