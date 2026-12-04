@@ -2,7 +2,8 @@
 // (directly or through the workspace's own base classes), their fields and
 // their Config.
 
-import { symbols, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 
 import { apiNamed, apiOf } from "./bindings.ts";
 import {

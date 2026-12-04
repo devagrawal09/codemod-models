@@ -3,8 +3,8 @@
 // which is created with { checkVersion: false } because the app's
 // package.json still declares 15 until the migration bumps it.
 import type { Edit, SgNode } from "codemod/ast-grep";
-import { symbols } from "codemod/ast-grep";
-import { moveFile, type FileChange } from "codemod/ast-edit";
+import { symbols } from "codemod/semantic";
+import { moveFile, type FileChange } from "codemod/files";
 import { next as next15 } from "@codemod-models/next-15";
 import { next as next16 } from "@codemod-models/next-16";
 

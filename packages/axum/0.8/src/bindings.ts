@@ -2,7 +2,8 @@
 // groups, globs, `self`), full paths, the crate's Cargo name for axum, and
 // `pub use` re-exports in the crate's own modules. Never by bare name: a
 // local `fn get()` is not Axum's.
-import { parse, symbols, type SgNode } from "codemod/ast-grep";
+import { parse, type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { files } from "codemod/files";
 import { canonicalOf, CRATES, isModule } from "./api.ts";
 import { crateNames, manifestOf } from "./cargo.ts";

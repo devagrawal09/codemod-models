@@ -1,7 +1,8 @@
 // The write side: helpers that return changes for commitChanges(), never commit.
 import type { Edit, SgNode } from "codemod/ast-grep";
-import { symbols } from "codemod/ast-grep";
-import { code, insertAfter, insertBefore, moveFile, remove, replace, type FileChange } from "codemod/ast-edit";
+import { symbols } from "codemod/semantic";
+import { code, insertAfter, insertBefore, remove, replace } from "codemod/ast-edit";
+import { moveFile, type FileChange } from "codemod/files";
 import { files } from "codemod/files";
 import {
   appPathForPagesFile,

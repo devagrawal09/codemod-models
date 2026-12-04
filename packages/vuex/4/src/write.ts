@@ -2,7 +2,8 @@
 // Edits on a .vue file's script come back lifted to the .vue file.
 
 import type { Edit, SgNode } from "codemod/ast-grep";
-import { code, ensureImport, replace, type FileChange } from "codemod/ast-edit";
+import { code, ensureImport, replace } from "codemod/ast-edit";
+import { type FileChange } from "codemod/files";
 import type { CommitChange } from "codemod/workflow";
 
 import { apiOf } from "./bindings.ts";

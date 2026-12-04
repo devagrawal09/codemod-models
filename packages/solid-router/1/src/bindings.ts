@@ -1,4 +1,5 @@
-import { symbols, type SgNode, type SgRoot } from "codemod/ast-grep";
+import { type SgNode, type SgRoot } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 
 export type Lang = "typescript" | "tsx" | "javascript" | "jsx";
 

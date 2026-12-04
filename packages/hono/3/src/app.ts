@@ -1,4 +1,5 @@
-import { lookup, type Lookup, type SgNode } from "codemod/ast-grep";
+import { type Lookup, type SgNode } from "codemod/ast-grep";
+import { lookup } from "codemod/semantic";
 import {
   apiOf,
   args,

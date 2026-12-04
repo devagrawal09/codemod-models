@@ -4,7 +4,8 @@
 // `Field`'s old keywords, the `pydantic.tools` functions, `validate_arguments`
 // and `pydantic_encoder`.
 
-import { symbols, type Edit, type SgNode } from "codemod/ast-grep";
+import { type Edit, type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { code, ensureImport, insertAfter, remove, replace } from "codemod/ast-edit";
 
 import { apiNamed, apiOf, findApiUses, findImports } from "./bindings.ts";

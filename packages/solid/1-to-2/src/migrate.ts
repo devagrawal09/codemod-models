@@ -1,5 +1,6 @@
 import type { Edit, SgNode } from "codemod/ast-grep";
-import { code, freshName, remove, replace, type FileChange } from "codemod/ast-edit";
+import { code, freshName, remove, replace } from "codemod/ast-edit";
+import { type FileChange } from "codemod/files";
 import {
   MODULES,
   solid as solid1,

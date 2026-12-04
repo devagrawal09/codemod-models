@@ -4,7 +4,8 @@
 // module-level aliases. Never by bare name. `pydantic.v1` serves Pydantic 1
 // and is never read.
 
-import { symbols, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 
 import { namedChildren, perFile, strip } from "./syntax.ts";
 

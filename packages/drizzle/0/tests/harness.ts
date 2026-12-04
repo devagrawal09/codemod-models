@@ -11,7 +11,8 @@ const MODEL = fileURLToPath(new URL("../src/index.ts", import.meta.url));
 
 const PRELUDE = `
 import { step, commitChanges } from "codemod/workflow";
-import { parse, symbols, entryPoints } from "codemod/ast-grep";
+import { parse } from "codemod/ast-grep";
+import { symbols, entryPoints } from "codemod/semantic";
 import { files } from "codemod/files";
 import { drizzle } from ${JSON.stringify(MODEL)};
 `;

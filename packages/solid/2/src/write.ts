@@ -1,5 +1,6 @@
 import type { Edit, SgNode } from "codemod/ast-grep";
-import { code, ensureImport, freshName, insertBefore, replace, type FileChange } from "codemod/ast-edit";
+import { code, ensureImport, freshName, insertBefore, replace } from "codemod/ast-edit";
+import { type FileChange } from "codemod/files";
 import { fail, unquote, usesOf } from "./bindings.ts";
 import { moduleFor } from "./modules.ts";
 import type { Component } from "./read.ts";

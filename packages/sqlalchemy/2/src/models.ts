@@ -1,6 +1,6 @@
 // Declarative mapping: bases, mapped classes, their columns and relationships.
 import type { SgNode } from "codemod/ast-grep";
-import { symbols } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { apiOf, calleeOf, isApi } from "./bindings.ts";
 import {
   annotationCore,

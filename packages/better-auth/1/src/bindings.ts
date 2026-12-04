@@ -1,4 +1,5 @@
-import { symbols, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { languageOf, perFile, unquote } from "./syntax.ts";
 
 /** Whether a module is one of Better Auth's: `better-auth`, `better-auth/...` or `@better-auth/...`. */

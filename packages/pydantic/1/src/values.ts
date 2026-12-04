@@ -1,6 +1,7 @@
 // Literal values, through module-level constants and imports.
 
-import { symbols, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 
 import { namedChildren, strip, stringValue } from "./syntax.ts";
 

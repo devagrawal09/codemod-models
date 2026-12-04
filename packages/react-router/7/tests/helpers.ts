@@ -11,7 +11,8 @@ const dir = fileURLToPath(new URL("./.generated/", import.meta.url));
 mkdirSync(dir, { recursive: true });
 
 function workflowFile(entry: string, body: string, mode: "query" | "edit", options: object): string {
-  const source = `import { parse, symbols } from "codemod/ast-grep";
+  const source = `import { parse } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { commitChanges, forEachFile, step } from "codemod/workflow";
 import { reactRouter } from "../../src/index.ts";
 

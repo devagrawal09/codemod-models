@@ -1,4 +1,5 @@
-import { symbols, type Edit, type SgNode } from "codemod/ast-grep";
+import { type Edit, type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { freshName, remove, replace } from "codemod/ast-edit";
 import type { CommitChange } from "codemod/workflow";
 

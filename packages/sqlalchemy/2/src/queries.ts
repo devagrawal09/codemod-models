@@ -1,6 +1,6 @@
 // ORM queries (session.query(...)), statement execution, loader options, events.
 import type { SgNode } from "codemod/ast-grep";
-import { symbols } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { apiOf, calleeOf } from "./bindings.ts";
 import { findStatements, type StatementKind } from "./core.ts";
 import { holdsOf, type Holds } from "./engines.ts";
