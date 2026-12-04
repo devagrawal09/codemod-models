@@ -1,0 +1,8 @@
+{
+  "name": "@codemod-models/b-1",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@codemod-models/a-1": "*"
+  }
+}

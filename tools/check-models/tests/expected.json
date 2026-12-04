@@ -1,0 +1,106 @@
+{
+  "workflow-imports": {
+    "findings": [
+      "packages/demo/1-to-2/workflow.ts:4 workflow-imports",
+      "packages/demo/1-to-2/workflow.ts:5 workflow-imports",
+      "packages/demo/1-to-2/workflow.ts:10 workflow-imports"
+    ],
+    "notes": ["docker-knows-no-framework: no docker model"]
+  },
+  "comments": {
+    "findings": [
+      "packages/demo/1-to-2/workflow.ts:3 no-non-tsdoc-comments",
+      "packages/demo/2/examples/show/workflow.ts:1 no-non-tsdoc-comments",
+      "packages/demo/2/src/a.ts:4 no-non-tsdoc-comments",
+      "packages/demo/2/src/a.ts:5 no-non-tsdoc-comments",
+      "packages/demo/2/src/a.ts:6 no-non-tsdoc-comments",
+      "packages/demo/2/src/a.ts:9 no-non-tsdoc-comments"
+    ]
+  },
+  "comments-fix": {
+    "params": ["fix=comments"],
+    "findings": [],
+    "fixed": 3,
+    "files": ["packages/demo/2/src/a.ts"]
+  },
+  "helper-files": {
+    "findings": [
+      "packages/demo/1-to-2/lib/data.json:1 no-helper-files",
+      "packages/demo/1-to-2/scripts/try.sh:1 no-helper-files",
+      "packages/demo/1-to-2/src/helper.ts:1 no-helper-files",
+      "packages/demo/1-to-2/support/runtime.ts:1 no-helper-files"
+    ],
+    "notes": ["pieces-never-commit (preview, migration helper): packages/demo/1-to-2/src/helper.ts:3"]
+  },
+  "pieces-never-commit": {
+    "findings": [
+      "packages/demo/2/src/alias.ts:4 pieces-never-commit",
+      "packages/demo/2/src/namespace.ts:4 pieces-never-commit",
+      "packages/demo/2/src/through.ts:4 pieces-never-commit",
+      "packages/demo/2/src/writes.ts:5 pieces-never-commit",
+      "packages/demo/2/src/writes.ts:7 pieces-never-commit"
+    ]
+  },
+  "cycles": {
+    "findings": [
+      "packages/b/1/package.json:6 no-model-cycles",
+      "packages/c/1/src/index.ts:1 no-model-cycles"
+    ]
+  },
+  "docker": {
+    "findings": [
+      "packages/docker/1/src/index.ts:1 docker-knows-no-framework",
+      "packages/docker/1/src/index.ts:7 docker-knows-no-framework",
+      "packages/docker/1/src/index.ts:8 docker-knows-no-framework",
+      "packages/docker/1/src/index.ts:9 docker-knows-no-framework"
+    ]
+  },
+  "package-manager": {
+    "findings": [
+      "packages/demo/2/src/pm.ts:8 no-package-manager-logic",
+      "packages/demo/2/src/pm.ts:9 no-package-manager-logic",
+      "packages/demo/2/src/pm.ts:10 no-package-manager-logic",
+      "packages/demo/2/src/pm.ts:11 no-package-manager-logic",
+      "packages/demo/2/src/pm.ts:12 no-package-manager-logic",
+      "packages/demo/2/src/pm.ts:17 no-package-manager-logic",
+      "packages/demo/2/src/pm.ts:20 no-package-manager-logic",
+      "packages/demo/2/src/pm.ts:22 pieces-never-commit",
+      "packages/demo/2/src/pm.ts:30 no-package-manager-logic",
+      "packages/demo/2/src/pm.ts:35 no-package-manager-logic"
+    ]
+  },
+  "formatter": {
+    "findings": [
+      "packages/demo/2/src/fmt.ts:6 no-direct-formatter",
+      "packages/demo/2/src/fmt.ts:9 no-direct-formatter",
+      "packages/demo/2/src/fmt.ts:10 no-direct-formatter",
+      "packages/demo/2/src/fmt.ts:11 no-direct-formatter"
+    ]
+  },
+  "module-layout": {
+    "findings": [
+      "packages/demo/2/src/layout.ts:1 new-module-layout",
+      "packages/demo/2/src/layout.ts:1 new-module-layout",
+      "packages/demo/2/src/layout.ts:2 new-module-layout",
+      "packages/demo/2/src/layout.ts:3 new-module-layout",
+      "packages/demo/2/src/layout.ts:4 new-module-layout",
+      "packages/demo/2/src/layout.ts:5 new-module-layout",
+      "packages/demo/2/src/layout.ts:12 new-module-layout",
+      "packages/demo/2/src/layout.ts:12 pieces-never-commit"
+    ]
+  },
+  "module-layout-fix": {
+    "params": ["fix=imports"],
+    "findings": [],
+    "fixed": 5,
+    "files": ["packages/demo/2/src/layout.ts"]
+  },
+  "pieces-inside-steps": {
+    "findings": [
+      "packages/demo/1-to-2/workflow.ts:5 pieces-inside-steps",
+      "packages/demo/1-to-2/workflow.ts:14 pieces-inside-steps",
+      "packages/demo/1-to-2/workflow.ts:20 pieces-inside-steps",
+      "packages/demo/1-to-2/workflow.ts:27 pieces-inside-steps"
+    ]
+  }
+}
