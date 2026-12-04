@@ -1,0 +1,9 @@
+[
+  "src/use.ts:10 $.sync => action:exec",
+  "src/use.ts:4 execa => action:exec sink:command/argv[1]",
+  "src/use.ts:5 execaSync => action:exec sink:command/argv[1]",
+  "src/use.ts:6 execaNode => action:exec sink:command/argv[1]",
+  "src/use.ts:7 execaCommand => action:exec sink:command/argv[1]",
+  "src/use.ts:8 execaCommandSync => action:exec sink:command/argv[1]",
+  "src/use.ts:9 $ => action:exec"
+]

@@ -7,6 +7,7 @@ import { NEXT_SERVER_EXTERNALS } from "./externals.ts";
 import { nextEntryPointRules } from "./entries.ts";
 import * as project from "./project.ts";
 import * as read from "./read.ts";
+import { security } from "./security.ts";
 import { fileOf, findNextImports, isNextApi, nextImportOf } from "./syntax.ts";
 
 export type { AppRouterApp, AppRouterFile, ImageFile, MetadataFile, ServerActionExport } from "./app-router.ts";
@@ -115,6 +116,12 @@ export function next(options: project.NextOptions = {}) {
     /** proxy.ts, else the deprecated middleware.ts. */
     middlewareOf: (node: SgNode | string) => read.middlewareOf(node, o),
     entryPointRules: () => nextEntryPointRules(o),
+    /**
+     * What the security models need: the inputs of route handlers, server actions and pages, the
+     * entry points with the proxy and wrappers before each, and the shape of a hand-written guard.
+     * It never checks the declared version: an audit reads what is there.
+     */
+    security,
 
     configOf: (node: SgNode | string) => config.configOf(node, o),
     findConfigOptions: config.findConfigOptions,

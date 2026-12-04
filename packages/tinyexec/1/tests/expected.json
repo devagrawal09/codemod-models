@@ -1,0 +1,5 @@
+[
+  "src/use.ts:4 x => action:exec sink:command/argv[1]",
+  "src/use.ts:5 exec => action:exec sink:command/argv[1]",
+  "src/use.ts:6 xSync => action:exec sink:command/argv[1]"
+]

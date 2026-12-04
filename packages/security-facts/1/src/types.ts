@@ -16,7 +16,9 @@ export interface LibraryId {
 /**
  * An API of a library, as a path from a module's exports. `()` means "the value that call or
  * `new` returns", so a method of a value is written after it: `exec`, `subtle.sign`,
- * `Pool().query`, `default().raw`. The default export called directly is `default`.
+ * `Pool().query`, `default().raw`. The default export called directly is `default`, and a value
+ * called as a function (a tagged template or a call) is `default()()`. A `*` segment matches any
+ * one name: `PrismaClient().*.create`.
  */
 export type Api = string;
 
@@ -40,11 +42,23 @@ export interface Sink {
   variant?: "shell" | "argv" | "raw" | "identifier";
   /** An option value that turns the call into this sink (`spawn(cmd, args, { shell: true })`). */
   when?: { arg: Arg; equals: string | boolean };
+  /** An option whose presence makes the call safe (`send(req, path, { root })`). */
+  unless?: { arg: Arg };
   note?: string;
 }
 
 /** A call whose result is safe for the listed sink kinds. */
 export interface Sanitizer {
+  api: Api;
+  for: SinkKind[];
+  note?: string;
+}
+
+/**
+ * A call that answers whether a value is safe for the listed sink kinds, used in a condition:
+ * `if (!isPathInside(p, root)) return`.
+ */
+export interface Check {
   api: Api;
   for: SinkKind[];
   note?: string;
@@ -152,7 +166,13 @@ export interface LibrarySecurity {
   /** Declared types a receiver may have when no call made it in reach: `{ "Pool()": ["Pool"] }`. */
   types?: Record<Api, string[]>;
   sinks?: Sink[];
+  /**
+   * Functions passed to an API that receive a library value: `{ "Kysely().transaction().execute": { param: 0, is: "Kysely()" } }`
+   * says the first parameter of the callback is a value like `Kysely()`.
+   */
+  callbacks?: Record<Api, { param: number; is: Api }>;
   sanitizers?: Sanitizer[];
+  checks?: Check[];
   propagators?: Propagator[];
   actions?: SensitiveAction[];
   guards?: GuardApi[];
@@ -241,8 +261,8 @@ export interface FrameworkSecurity {
   sinks(root: SgNode): SinkHit[];
   /** What a function reads that identifies the caller, and how it can refuse. */
   guardShape(fn: SgNode): { reads: CredentialRead[]; rejects: Rejection[] };
-  /** Guards the framework itself ships. */
-  guards?: GuardApi[];
+  /** What the framework's own imports do (`hono/jwt`, `next/headers`), as a library's facts: add it to the libraries a file is read against. */
+  library?: LibrarySecurity;
   /** Rules for `entryPoints(lang, { rules })`, when file conventions decide. */
   entryPointRules?: EntryPointRule[];
 }

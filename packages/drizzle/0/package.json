@@ -17,5 +17,8 @@
   },
   "peerDependencies": {
     "codemod": ">=2.1.0-0"
+  },
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
   }
 }

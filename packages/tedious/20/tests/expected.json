@@ -1,0 +1,15 @@
+[
+  "src/use.ts:10 Connection().callProcedure => action:db-raw",
+  "src/use.ts:11 Connection => inert",
+  "src/use.ts:12 Connection().execBulkLoad => action:db-raw",
+  "src/use.ts:13 Connection => inert",
+  "src/use.ts:14 Connection().prepare => action:db-raw",
+  "src/use.ts:15 Connection => inert",
+  "src/use.ts:16 Connection().execute => action:db-raw",
+  "src/use.ts:4 Request => sink:sql[1]",
+  "src/use.ts:5 Connection => inert",
+  "src/use.ts:6 Connection().execSql => action:db-raw",
+  "src/use.ts:7 Connection => inert",
+  "src/use.ts:8 Connection().execSqlBatch => action:db-raw",
+  "src/use.ts:9 Connection => inert"
+]

@@ -22,13 +22,14 @@ export default async function probe() {
         const library = hit.library;
         const says: string[] = [];
         for (const sink of sinks) if (sink.call.equals(hit.node)) says.push(`sink:${sink.kind}${sink.variant ? `/${sink.variant}` : ""}[${sink.args.length}]`);
-        for (const fact of library.sanitizers ?? []) if (fact.api === hit.api) says.push(`sanitizer:${fact.for.join("+")}`);
-        for (const fact of library.propagators ?? []) if (fact.api === hit.api) says.push("propagator");
-        for (const fact of library.actions ?? []) if (fact.api === hit.api) says.push(`action:${fact.kind}`);
-        for (const fact of library.guards ?? []) if (fact.api === hit.api) says.push(`guard:${fact.as}/${fact.proves}`);
-        for (const fact of library.crypto ?? []) if (fact.api === hit.api) says.push(`crypto:${fact.operation}${fact.scope === "symmetric" ? "/symmetric" : ""}`);
-        for (const fact of library.switches ?? []) if (fact.api === hit.api) says.push(`switch:${fact.concern}`);
-        if ((library.inert ?? []).includes(hit.api)) says.push("inert");
+        for (const fact of library.sanitizers ?? []) if (facts.apiMatches(fact.api, hit.api)) says.push(`sanitizer:${fact.for.join("+")}`);
+        for (const fact of library.checks ?? []) if (facts.apiMatches(fact.api, hit.api)) says.push(`check:${fact.for.join("+")}`);
+        for (const fact of library.propagators ?? []) if (fact.api !== undefined && facts.apiMatches(fact.api, hit.api)) says.push("propagator");
+        for (const fact of library.actions ?? []) if (facts.apiMatches(fact.api, hit.api)) says.push(`action:${fact.kind}`);
+        for (const fact of library.guards ?? []) if (facts.apiMatches(fact.api, hit.api)) says.push(`guard:${fact.as}/${fact.proves}`);
+        for (const fact of library.crypto ?? []) if (facts.apiMatches(fact.api, hit.api)) says.push(`crypto:${fact.operation}${fact.scope === "symmetric" ? "/symmetric" : ""}`);
+        for (const fact of library.switches ?? []) if (facts.apiMatches(fact.api, hit.api)) says.push(`switch:${fact.concern}`);
+        if ((library.inert ?? []).some((api) => facts.apiMatches(api, hit.api))) says.push("inert");
         lines.push(`${file.path}:${hit.node.range().start.line + 1} ${hit.api} => ${[...new Set(says)].sort().join(" ") || "unlisted"}`);
       }
       return lines;

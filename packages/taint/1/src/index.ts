@@ -206,18 +206,18 @@ export function taint() {
     const classify = async (path: SgNode[], map: Reached) => {
       const through: string[] = [];
       const hops: Evidence[] = [];
-      for (const node of path.slice(0, -1)) {
+      for (const node of path) {
         const edge = map.get(node);
         const call = unwrap(node);
         if (edge?.crossing) hops.push({ ...loc(node), role: "hop", note: edge.crossing === "into" ? "returned by a function of the repository" : `passed as an argument to \`${ident(edge.name) ?? "a function"}\``, by: "dataflow" });
         if (!call || (call.kind() !== "call_expression" && call.kind() !== "new_expression")) continue;
         const ref = await facts.apiOfCall(call, ctx);
-        if (ref?.library.sanitizers?.some((fact) => fact.api === ref.api && fact.for.includes(sink.kind))) {
+        if (ref?.library.sanitizers?.some((fact) => facts.apiMatches(fact.api, ref.api) && fact.for.includes(sink.kind))) {
           sanitizers.push(node);
           hops.push({ ...loc(node), role: "hop", note: `${ref.library.library.name}.${ref.api}: a sanitizer for ${sink.kind}`, by: "symbols" });
           continue;
         }
-        if (ref?.library.propagators?.some((fact) => fact.api === ref.api)) continue;
+        if (ref?.library.propagators?.some((fact) => fact.api !== undefined && facts.apiMatches(fact.api, ref.api))) continue;
         const fn = unwrap(call.kind() === "new_expression" ? call.field("constructor") : call.field("function"));
         const method = fn?.kind() === "member_expression" ? fn.field("property")?.text() ?? "" : "";
         if (method && ctx.index.libraries.some((library) => library.propagators?.some((fact) => fact.method === method))) continue;
@@ -265,6 +265,12 @@ export function taint() {
     }
     const check = checkBefore(sink.call, chosen.path);
     if (check) {
+      for (const call of check.findAll({ rule: { kind: "call_expression" } })) {
+        const ref = await facts.apiOfCall(call, ctx);
+        if (!ref?.library.checks?.some((fact) => facts.apiMatches(fact.api, ref.api) && fact.for.includes(sink.kind))) continue;
+        evidence.splice(evidence.length - 1, 0, { ...loc(call), role: "check", note: `${ref.library.library.name}.${ref.api}: a check for ${sink.kind} guards the sink`, by: "symbols" });
+        return { ...base, verdict: "sanitized", source, through: detail.through, why: `a library check for ${sink.kind} on the value guards the sink`, evidence };
+      }
       evidence.splice(evidence.length - 1, 0, { ...loc(check), role: "check", note: "a condition on the value runs before the sink; whether it is sufficient is not decided", by: "syntax" });
       return { ...base, verdict: "needs_review", source, through: detail.through, why: "untrusted input reaches the sink, and a check on the value runs first", evidence };
     }

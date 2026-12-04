@@ -1,6 +1,6 @@
 import type { SgNode } from "codemod/ast-grep";
 import { crawl } from "codemod/semantic";
-import { FN_KINDS, type Lookups, args, argNode, calleeChain, constValue, declaredType, loc, named, resolveCall, resolveIdent, strVal, thisMember, unwrap } from "./resolve.ts";
+import { FN_KINDS, type Lookups, args, argNode, calleeChain, constValue, declaredType, isTagged, loc, named, resolveCall, resolveIdent, strVal, thisMember, unwrap } from "./resolve.ts";
 import type { Api, Arg, LibrarySecurity, Loc, Sink, SinkHit } from "./types.ts";
 
 /** The libraries a file is read against, indexed for lookup. */
@@ -11,11 +11,24 @@ export interface ApiIndex {
   globals: Set<string>;
   /** Last segments of every API written as a method of a value (`query` of `Pool().query`). */
   methods: Set<string>;
+  /** Whether some API is a value called as a function (`default()()`). */
+  callable: boolean;
+}
+
+/** Whether an API pattern (with `*` segments) names this API. */
+export function apiMatches(pattern: Api, api: Api): boolean {
+  if (pattern === api) return true;
+  if (!pattern.includes("*")) return false;
+  const want = pattern.split(".");
+  const got = api.split(".");
+  return want.length === got.length && want.every((segment, index) => segment === "*" || segment === got[index]);
 }
 
 const apisOf = (library: LibrarySecurity): Api[] => [
   ...(library.sinks ?? []).map((fact) => fact.api),
   ...(library.sanitizers ?? []).map((fact) => fact.api),
+  ...(library.checks ?? []).map((fact) => fact.api),
+  ...Object.keys(library.callbacks ?? {}),
   ...(library.propagators ?? []).flatMap((fact) => (fact.api ? [fact.api] : [])),
   ...(library.actions ?? []).map((fact) => fact.api),
   ...(library.guards ?? []).map((fact) => fact.api),
@@ -29,15 +42,17 @@ export function indexLibraries(libraries: readonly LibrarySecurity[]): ApiIndex 
   const byModule = new Map<string, LibrarySecurity>();
   const byGlobal = new Map<string, LibrarySecurity>();
   const methods = new Set<string>();
+  let callable = false;
   for (const library of libraries) {
     for (const module of library.library.modules) if (!byModule.has(module)) byModule.set(module, library);
     for (const name of library.library.globals ?? []) if (!byGlobal.has(name)) byGlobal.set(name, library);
     for (const api of apisOf(library)) {
       const cut = api.lastIndexOf(").");
       if (cut >= 0) methods.add(api.slice(cut + 2).split(".").at(-1)!);
+      if (api.endsWith("()()")) callable = true;
     }
   }
-  return { libraries, byModule, byGlobal, globals: new Set(byGlobal.keys()), methods };
+  return { libraries, byModule, byGlobal, globals: new Set(byGlobal.keys()), methods, callable };
 }
 
 /** The library a module specifier or a global name belongs to: the module itself, or a path under it. */
@@ -90,6 +105,20 @@ function byDeclaredType(decl: SgNode | null | undefined, ctx: ApiContext): ApiRe
   return null;
 }
 
+/** A parameter of a function passed to an API whose `callbacks` fact says what it receives. */
+async function byCallback(decl: SgNode, ctx: ApiContext, depth: number): Promise<ApiRef | null> {
+  const parameters = decl.ancestors().find((a) => a.kind() === "formal_parameters") ?? (decl.parent()?.kind() === "arrow_function" ? decl.parent() : null);
+  const fn = parameters?.kind() === "arrow_function" ? parameters : parameters?.parent();
+  if (!parameters || !fn || !FN_KINDS.has(fn.kind()) || fn.parent()?.kind() !== "arguments") return null;
+  const call = fn.parent()!.parent();
+  if (!call || !isCall(call)) return null;
+  const position = parameters.kind() === "arrow_function" ? 0 : named(parameters).findIndex((parameter) => parameter.equals(decl) || parameter.find({ rule: { kind: "identifier" } })?.equals(decl) === true || decl.ancestors().some((a) => a.equals(parameter)));
+  const ref = await apiOfCall(call, ctx, depth + 1);
+  const fact = ref ? Object.entries(ref.library.callbacks ?? {}).find(([pattern]) => apiMatches(pattern, ref.api))?.[1] : undefined;
+  if (!ref || !fact || fact.param !== position) return null;
+  return { library: ref.library, api: fact.is, via: "value", origin: call, definedAt: loc(decl) };
+}
+
 /**
  * The library value an expression holds: the call that made it (`new Pool()`, `await
  * pool.connect()`), followed through variables, class fields, imports of the repository's own
@@ -97,7 +126,7 @@ function byDeclaredType(decl: SgNode | null | undefined, ctx: ApiContext): ApiRe
  */
 export async function valueApi(expression: SgNode | null | undefined, ctx: ApiContext, depth = 0, mayCrawl = true): Promise<ApiRef | null> {
   const node = unwrap(expression);
-  if (!node || depth > 5) return null;
+  if (!node || depth > 14) return null;
   const { definition } = ctx.lookups;
   if (isCall(node)) {
     const callee = resolveCall(node, definition, ctx.index.globals);
@@ -134,8 +163,18 @@ export async function valueApi(expression: SgNode | null | undefined, ctx: ApiCo
       const made = await valueApi(decl.field("value"), ctx, depth + 1, mayCrawl);
       if (made) return made;
     }
+    if (decl.kind() === "variable_declarator" && decl.field("name")?.kind() === "object_pattern") {
+      const def = definition.get(node)?.[0]?.node;
+      const chain = def ? [def, ...def.ancestors()] : [];
+      const pair = chain.find((a) => a.kind() === "pair_pattern");
+      const key = pair ? pair.field("key")?.text() : chain.find((a) => a.kind() === "shorthand_property_identifier_pattern")?.text();
+      const made = key ? await valueApi(decl.field("value"), ctx, depth + 1, mayCrawl) : null;
+      if (made) return { ...made, api: `${made.api}.${key}` };
+    }
     const typed = byDeclaredType(decl, ctx);
     if (typed) return typed;
+    const handed = await byCallback(decl, ctx, depth);
+    if (handed) return handed;
     if (FN_KINDS.has(decl.kind()) || decl.kind() === "class_declaration") return null;
   }
   if (!mayCrawl) return null;
@@ -186,7 +225,7 @@ function boundNames(file: SgNode, index: ApiIndex): Set<string> {
 const boundCache = new Map<string, Set<string>>();
 
 /** The API a call or `new` reaches, or null. */
-export async function apiOfCall(call: SgNode, ctx: ApiContext): Promise<ApiRef | null> {
+export async function apiOfCall(call: SgNode, ctx: ApiContext, depth = 0): Promise<ApiRef | null> {
   const fn = unwrap(call.kind() === "new_expression" ? call.field("constructor") : call.field("function"));
   if (!fn) return null;
   const { root, members } = calleeChain(fn);
@@ -203,10 +242,15 @@ export async function apiOfCall(call: SgNode, ctx: ApiContext): Promise<ApiRef |
       return library ? { library, api: callee.path, via: "call", definedAt: callee.resolution.definedAt } : null;
     }
   }
+  if (members.length === 0 && root.kind() === "identifier" && ctx.index.callable && depth < 4) {
+    const value = await valueApi(root, ctx, depth + 1, false);
+    if (!value || !value.api || value.via === "reference") return null;
+    return { ...value, api: value.api.endsWith("()") ? `${value.api}()` : value.api, via: "value" };
+  }
   if (members.length === 0 || fn.kind() !== "member_expression") return null;
   const last = members.at(-1)!;
   if (!ctx.index.methods.has(last)) return null;
-  const receiver = await valueApi(fn.field("object"), ctx);
+  const receiver = await valueApi(fn.field("object"), ctx, depth + 1);
   if (!receiver || !receiver.api) return null;
   return { ...receiver, api: `${receiver.api}.${last}`, via: receiver.via === "reference" ? "value" : receiver.via };
 }
@@ -241,6 +285,8 @@ export function selectArgs(call: SgNode, selectors: readonly Arg[], ctx: ApiCont
 }
 
 function whenHolds(call: SgNode, sink: Sink, ctx: ApiContext): boolean {
+  if (isTagged(call)) return false;
+  if (sink.unless && argNode(call, sink.unless.arg, ctx.lookups.definition)) return false;
   if (!sink.when) return true;
   const node = constValue(argNode(call, sink.when.arg, ctx.lookups.definition), ctx.lookups.definition);
   if (!node) return false;
@@ -248,12 +294,12 @@ function whenHolds(call: SgNode, sink: Sink, ctx: ApiContext): boolean {
   return strVal(node) === sink.when.equals;
 }
 
-/** The sink calls among API hits: each sink fact whose API the hit reaches and whose `when` holds. */
+/** The sink calls among API hits: each sink fact whose API the hit reaches and whose `when` holds. A tagged template is never a sink by position. */
 export function sinkHitsOf(hits: readonly ApiHit[], ctx: ApiContext): SinkHit[] {
   const out: SinkHit[] = [];
   for (const hit of hits) {
     for (const sink of hit.library.sinks ?? []) {
-      if (sink.api !== hit.api || !whenHolds(hit.node, sink, ctx)) continue;
+      if (!apiMatches(sink.api, hit.api) || !whenHolds(hit.node, sink, ctx)) continue;
       out.push({ call: hit.node, kind: sink.kind, args: selectArgs(hit.node, sink.args, ctx), api: `${hit.library.library.name}.${sink.api}`, variant: sink.variant, library: hit.library.library.name });
     }
   }

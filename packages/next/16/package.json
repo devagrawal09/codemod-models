@@ -19,7 +19,8 @@
     "nextjs"
   ],
   "dependencies": {
-    "@codemod-models/docker-1": "^0.1.0"
+    "@codemod-models/docker-1": "^0.1.0",
+    "@codemod-models/security-facts-1": "^0.1.0"
   },
   "peerDependencies": {
     "codemod": ">=2.1.0-0"

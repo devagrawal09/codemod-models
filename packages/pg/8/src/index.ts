@@ -1,6 +1,6 @@
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
 
-const QUERY = ["Pool().query", "Client().query", "Pool().connect().query", "default.Pool().query", "default.Client().query"];
+const QUERY = ["Pool().query", "Client().query", "Pool().connect().query"];
 
 const SECURITY: LibrarySecurity = {
   library: { name: "pg", ecosystem: "npm", modules: ["pg"], modeledFor: "8.x" },

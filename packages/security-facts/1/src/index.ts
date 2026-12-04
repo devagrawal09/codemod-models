@@ -1,6 +1,6 @@
 import type { SgNode } from "codemod/ast-grep";
-import { type ApiContext, type ApiHit, type ApiIndex, type ApiRef, apiCalls, apiOfCall, apiOfExpression, indexLibraries, libraryOf, selectArgs, sinkHitsOf, unmodeledImports, valueApi } from "./api.ts";
-import { type JsLanguage, type Lookups, argNode, args, calleeChain, chainCalls, constValue, enclosingFn, ident, loc, lookupsFor, named, numVal, optionValue, resolveCall, resolveIdent, strVal, traceValue, unwrap } from "./resolve.ts";
+import { type ApiContext, type ApiHit, type ApiIndex, type ApiRef, apiCalls, apiMatches, apiOfCall, apiOfExpression, indexLibraries, libraryOf, selectArgs, sinkHitsOf, unmodeledImports, valueApi } from "./api.ts";
+import { type JsLanguage, type Lookups, argNode, args, isTagged, calleeChain, chainCalls, constValue, enclosingFn, ident, loc, lookupsFor, named, numVal, optionValue, resolveCall, resolveIdent, strVal, traceValue, unwrap } from "./resolve.ts";
 import type { AuditOutput, Evidence, Finding, FrameworkSecurity, Ledger, LibrarySecurity, Loc, SinkHit } from "./types.ts";
 
 export type * from "./types.ts";
@@ -110,7 +110,9 @@ export function securityFacts() {
     /** Every call and `new` under a node that reaches a modeled library's API. */
     apiCalls,
     /** The API one call reaches, or null. */
-    apiOfCall,
+    apiOfCall: (call: SgNode, ctx: ApiContext) => apiOfCall(call, ctx),
+    /** Whether a fact's API pattern names an API. */
+    apiMatches,
     /** The API an expression is: a call's, or an export named without being called. */
     apiOfExpression,
     /** The library value an expression holds, followed to the call that made it. */
@@ -134,7 +136,7 @@ export function securityFacts() {
     findingId,
     byPlace,
     /** Syntax helpers the concept models share. */
-    syntax: { loc, ident, strVal, numVal, named, args, unwrap, calleeChain, chainCalls, constValue, optionValue, enclosingFn, resolveCall, resolveIdent },
+    syntax: { loc, ident, strVal, numVal, named, args, isTagged, unwrap, calleeChain, chainCalls, constValue, optionValue, enclosingFn, resolveCall, resolveIdent },
   };
 }
 

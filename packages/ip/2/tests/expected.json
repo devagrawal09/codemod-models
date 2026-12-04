@@ -1,0 +1,7 @@
+[
+  "src/use.ts:4 isPrivate => check:url",
+  "src/use.ts:5 isPublic => check:url",
+  "src/use.ts:6 isLoopback => check:url",
+  "src/use.ts:7 cidrSubnet => unlisted",
+  "src/use.ts:8 cidrSubnet().contains => check:url"
+]

@@ -1,0 +1,15 @@
+[
+  "src/use.ts:10 Client => inert",
+  "src/use.ts:11 Client().query => action:db-raw sink:sql[1]",
+  "src/use.ts:12 Pool => inert",
+  "src/use.ts:13 Pool().connect => inert",
+  "src/use.ts:14 Pool().connect().query => action:db-raw sink:sql[1]",
+  "src/use.ts:15 neon => inert",
+  "src/use.ts:16 neon()() => action:db-raw",
+  "src/use.ts:4 neon => inert",
+  "src/use.ts:5 neon().query => action:db-raw sink:sql[1]",
+  "src/use.ts:6 neon => inert",
+  "src/use.ts:7 neon().unsafe => sink:sql/raw[1]",
+  "src/use.ts:8 Pool => inert",
+  "src/use.ts:9 Pool().query => action:db-raw sink:sql[1]"
+]

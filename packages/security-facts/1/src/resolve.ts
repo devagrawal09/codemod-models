@@ -42,8 +42,11 @@ export const numVal = (node: SgNode | null | undefined): number | null => (node 
 /** A node's named children, comments left out. */
 export const named = (node: SgNode | null | undefined): SgNode[] => (node?.children() ?? []).filter((child) => child.isNamed() && child.kind() !== "comment");
 
-/** A call's or `new`'s argument nodes. */
-export const args = (call: SgNode): SgNode[] => named(call.field("arguments"));
+/** Whether a call is a tagged template (`sql\`select ${x}\``). */
+export const isTagged = (call: SgNode): boolean => call.field("arguments")?.kind() === "template_string";
+
+/** A call's or `new`'s argument nodes. A tagged template has one: the template. */
+export const args = (call: SgNode): SgNode[] => (isTagged(call) ? [call.field("arguments")!] : named(call.field("arguments")));
 
 /** Function-like node kinds. */
 export const FN_KINDS = new Set(["function_declaration", "function_expression", "function", "arrow_function", "method_definition", "generator_function_declaration"]);

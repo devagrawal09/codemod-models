@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/execa-10",
+  "version": "0.1.0",
+  "description": "execa: `execa(file, args, options)` starts a program with an argv array; `execaCommand` splits a string; the `$` tag escapes its values; `shell: true` makes a shell string.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "execa"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

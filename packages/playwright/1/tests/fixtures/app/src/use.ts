@@ -1,0 +1,48 @@
+import * as lib from "playwright";
+
+export async function use(a: any, b: any, c: any) {
+  const v0_0 = lib.chromium.launch(a);
+  const v0_1 = v0_0.newPage(a);
+  v0_1.goto(a, b, c);
+  const v1_0 = lib.chromium.launch(a);
+  const v1_1 = v1_0.newContext(a);
+  const v1_2 = v1_1.newPage(a);
+  v1_2.goto(a, b, c);
+  const v2_0 = lib.chromium.launchPersistentContext(a);
+  const v2_1 = v2_0.newPage(a);
+  v2_1.goto(a, b, c);
+  const v3_0 = lib.firefox.launch(a);
+  const v3_1 = v3_0.newPage(a);
+  v3_1.goto(a, b, c);
+  const v4_0 = lib.firefox.launch(a);
+  const v4_1 = v4_0.newContext(a);
+  const v4_2 = v4_1.newPage(a);
+  v4_2.goto(a, b, c);
+  const v5_0 = lib.firefox.launchPersistentContext(a);
+  const v5_1 = v5_0.newPage(a);
+  v5_1.goto(a, b, c);
+  const v6_0 = lib.webkit.launch(a);
+  const v6_1 = v6_0.newPage(a);
+  v6_1.goto(a, b, c);
+  const v7_0 = lib.webkit.launch(a);
+  const v7_1 = v7_0.newContext(a);
+  const v7_2 = v7_1.newPage(a);
+  v7_2.goto(a, b, c);
+  const v8_0 = lib.webkit.launchPersistentContext(a);
+  const v8_1 = v8_0.newPage(a);
+  v8_1.goto(a, b, c);
+  const v9_0 = lib.request.newContext(a);
+  v9_0.get(a, b, c);
+  const v10_0 = lib.request.newContext(a);
+  v10_0.post(a, b, c);
+  const v11_0 = lib.request.newContext(a);
+  v11_0.put(a, b, c);
+  const v12_0 = lib.request.newContext(a);
+  v12_0.patch(a, b, c);
+  const v13_0 = lib.request.newContext(a);
+  v13_0.delete(a, b, c);
+  const v14_0 = lib.request.newContext(a);
+  v14_0.head(a, b, c);
+  const v15_0 = lib.request.newContext(a);
+  v15_0.fetch(a, b, c);
+}

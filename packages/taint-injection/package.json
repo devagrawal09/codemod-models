@@ -1,0 +1,72 @@
+{
+  "name": "@codemod-models/taint-injection",
+  "version": "0.1.0",
+  "description": "Injection audit: untrusted request input that reaches a SQL, command, file-path or outbound-URL sink without a sanitizer. One workflow.ts built from the taint concept, the framework models' sources and the library models' sinks. Read-only.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "files": [
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "audit",
+    "injection"
+  ],
+  "dependencies": {
+    "@codemod-models/axios-1": "*",
+    "@codemod-models/better-sqlite3-13": "*",
+    "@codemod-models/cross-spawn-8": "*",
+    "@codemod-models/drizzle-0": "*",
+    "@codemod-models/drizzle-1": "*",
+    "@codemod-models/ecmascript-2025": "*",
+    "@codemod-models/execa-10": "*",
+    "@codemod-models/express-4": "*",
+    "@codemod-models/express-5": "*",
+    "@codemod-models/filenamify-7": "*",
+    "@codemod-models/foreground-child-4": "*",
+    "@codemod-models/fs-extra-11": "*",
+    "@codemod-models/glob-15": "*",
+    "@codemod-models/graceful-fs-4": "*",
+    "@codemod-models/hono-4": "*",
+    "@codemod-models/ip-2": "*",
+    "@codemod-models/ipaddr-js-2": "*",
+    "@codemod-models/is-path-inside-4": "*",
+    "@codemod-models/kysely-0.29": "*",
+    "@codemod-models/mysql2-3": "*",
+    "@codemod-models/neondatabase-serverless-1": "*",
+    "@codemod-models/next-16": "*",
+    "@codemod-models/node-24": "*",
+    "@codemod-models/node-fetch-3": "*",
+    "@codemod-models/open-11": "*",
+    "@codemod-models/path-is-inside-1": "*",
+    "@codemod-models/pg-8": "*",
+    "@codemod-models/playwright-1": "*",
+    "@codemod-models/postgres-4": "*",
+    "@codemod-models/prisma-client-7": "*",
+    "@codemod-models/security-facts-1": "*",
+    "@codemod-models/send-1": "*",
+    "@codemod-models/serve-static-2": "*",
+    "@codemod-models/shell-escape-0.2": "*",
+    "@codemod-models/shell-quote-1": "*",
+    "@codemod-models/shlex-3": "*",
+    "@codemod-models/taint-1": "*",
+    "@codemod-models/tedious-20": "*",
+    "@codemod-models/tinyexec-1": "*",
+    "@codemod-models/typeorm-1": "*",
+    "@codemod-models/undici-8": "*",
+    "@codemod-models/validator-13": "*",
+    "@codemod-models/web-platform-1": "*",
+    "@codemod-models/ws-8": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}
