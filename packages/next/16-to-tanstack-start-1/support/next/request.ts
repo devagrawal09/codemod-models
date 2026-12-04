@@ -105,9 +105,9 @@ function hasMatches(request: Request, url: URL, has: Has): boolean {
   return has.value === undefined || new RegExp(`^${has.value}$`).test(value);
 }
 
-function matchRule(rule: Matchable, request: Request, url: URL): Record<string, string> | null {
+function matchRule(rule: Matchable, request: Request, url: URL, pathname = url.pathname): Record<string, string> | null {
   const { regex } = compileSource(rule.source);
-  const match = regex.exec(url.pathname);
+  const match = regex.exec(pathname);
   if (!match) return null;
   if (rule.has && !rule.has.every((h) => hasMatches(request, url, h))) return null;
   if (rule.missing && rule.missing.some((h) => hasMatches(request, url, h))) return null;
@@ -116,6 +116,36 @@ function matchRule(rule: Matchable, request: Request, url: URL): Record<string, 
 
 function fill(destination: string, params: Record<string, string>): string {
   return destination.replace(/:([A-Za-z_]\w*)([*+?])?/g, (_all, name: string) => params[name] ?? "");
+}
+
+/**
+ * The response for a next.config redirect that matches, as Next.js sends it. A destination that
+ * starts with "/" stays a path on the same origin (`Location: /login?next=1`), not an absolute URL
+ * built from the request's own URL, which behind a TLS proxy is http://. Repeated slashes in it are
+ * collapsed, as Next.js does, so it can't become a scheme-relative `//host`. Other destinations
+ * (`https://...`) are sent as written. With `basePath`, the source is matched under it and a path
+ * destination goes under it, unless the rule says `basePath: false`. The request's query is kept
+ * where the destination doesn't set the same key.
+ */
+function redirectOf(rule: Redirect, request: Request, url: URL, basePath = ""): Response | null {
+  const base = basePath && rule.basePath !== false ? basePath.replace(/\/+$/, "") : "";
+  if (base && url.pathname !== base && !url.pathname.startsWith(`${base}/`)) return null;
+  const params = matchRule(rule, request, url, url.pathname.slice(base.length) || "/");
+  if (!params) return null;
+  const internal = rule.destination.startsWith("/");
+  const destination = internal && base ? `${base}${rule.destination === "/" ? "" : rule.destination}` : rule.destination;
+  // Next.js parses the destination as a URL first, so the "?" in `/post/:slug?tab=a` starts its query.
+  const [, path = "", rest = ""] = /^([^?#]*)(.*)$/s.exec(destination) ?? [];
+  const filled = fill(path, params) + fill(rest, params);
+  // An internal destination is resolved on a fixed origin: only its path, query and hash are used.
+  const target = new URL(internal ? `/${filled.replace(/^[\\/]+/, "")}` : filled, internal ? "http://n" : url);
+  const own = new Set(target.searchParams.keys());
+  for (const [key, value] of url.searchParams) if (!own.has(key)) target.searchParams.append(key, value);
+  const location = internal ? `${target.pathname.replace(/[\\/]{2,}/g, "/")}${target.search}${target.hash}` : target.toString();
+  const status = rule.statusCode ?? (rule.permanent ? 308 : 307);
+  const headers = new Headers({ location });
+  if (status === 308) headers.set("refresh", `0;url=${location}`);
+  return new Response(location, { status, headers });
 }
 
 function rewriteList(rewrites: Rewrites | undefined, phase: "beforeFiles" | "afterFiles"): Rewrite[] {
@@ -177,12 +207,8 @@ export async function runNextPipeline(
   }
 
   for (const rule of (await config.redirects?.()) ?? []) {
-    const params = matchRule(rule, request, url);
-    if (!params) continue;
-    const location = new URL(fill(rule.destination, params), url);
-    for (const [key, value] of url.searchParams) if (!location.searchParams.has(key)) location.searchParams.append(key, value);
-    const status = rule.statusCode ?? (rule.permanent ? 308 : 307);
-    return withHeaders(new Response(null, { status, headers: { location: location.toString() } }), responseHeaders);
+    const redirect = redirectOf(rule, request, url, config.basePath);
+    if (redirect) return withHeaders(redirect, responseHeaders);
   }
 
   const rewrites = await config.rewrites?.();

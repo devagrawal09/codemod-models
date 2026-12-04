@@ -133,3 +133,48 @@ test("the response to the browser carries none of the proxy's x-middleware heade
   assert.equal(await response.text(), "/b");
   assert.deepEqual([...response.headers.keys()].filter((key) => key.startsWith("x-middleware-")), []);
 });
+
+/** Status, Location and Refresh of the response to `path`, as a TLS proxy forwards it to the app over http. */
+async function redirected(path: string, config: Parameters<typeof runNextPipeline>[1]["config"]) {
+  const request = new Request(`http://app.internal:3000${path}`, { headers: { "x-forwarded-proto": "https", "x-forwarded-host": "example.com" } });
+  const response = await runNextPipeline(request, { config }, () => new Response("page"));
+  return [response.status, response.headers.get("location"), response.headers.get("refresh")];
+}
+
+test("a next.config redirect to a path sends that path as Location, with the request's query, not an http:// URL of the request", async () => {
+  const redirects = () => [
+    { source: "/agent", destination: "/", permanent: false },
+    { source: "/old/:slug", destination: "/new/:slug?tab=a", permanent: true },
+    { source: "/gone", destination: "/", statusCode: 301 },
+  ];
+  assert.deepEqual(await redirected("/agent", { redirects }), [307, "/", null]);
+  assert.deepEqual(await redirected("/agent?ref=x&ref=y", { redirects }), [307, "/?ref=x&ref=y", null]);
+  // The destination's own query wins; Next.js sends Refresh with a 308.
+  assert.deepEqual(await redirected("/old/post?tab=b&page=2", { redirects }), [308, "/new/post?tab=a&page=2", "0;url=/new/post?tab=a&page=2"]);
+  assert.deepEqual(await redirected("/gone", { redirects }), [301, "/", null]);
+  assert.deepEqual(await redirected("/elsewhere", { redirects }), [200, null, null]);
+});
+
+test("a redirect to another origin keeps its absolute URL", async () => {
+  const redirects = () => [{ source: "/docs/:path*", destination: "https://docs.example.org/:path*", permanent: false }];
+  assert.deepEqual(await redirected("/docs/a/b?q=1", { redirects }), [307, "https://docs.example.org/a/b?q=1", null]);
+});
+
+test("a path Location can't become a scheme-relative URL through what a param matched", async () => {
+  const redirects = () => [{ source: "/go/:rest(.*)", destination: "/:rest", permanent: false }];
+  assert.deepEqual(await redirected("/go//evil.example/x", { redirects }), [307, "/evil.example/x", null]);
+  assert.deepEqual(await redirected("/go/%5Cevil.example", { redirects }), [307, "/%5Cevil.example", null]);
+});
+
+test("with basePath, a redirect matches under it and a path destination goes under it, unless the rule sets basePath: false", async () => {
+  const redirects = () => [
+    { source: "/old", destination: "/new", permanent: false },
+    { source: "/home", destination: "/", permanent: false },
+    { source: "/legacy", destination: "/elsewhere", permanent: false, basePath: false as const },
+  ];
+  const config = { basePath: "/docs", redirects };
+  assert.deepEqual(await redirected("/docs/old?x=1", config), [307, "/docs/new?x=1", null]);
+  assert.deepEqual(await redirected("/docs/home", config), [307, "/docs", null]);
+  assert.deepEqual(await redirected("/old", config), [200, null, null]);
+  assert.deepEqual(await redirected("/legacy", config), [307, "/elsewhere", null]);
+});
