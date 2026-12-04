@@ -10,7 +10,8 @@
  *
  * ```json
  * {
- *   "kind": "workflow" | "framework" | "tool" | "concept",
+ *   "kind": "workflow" | "framework" | "library" | "tool" | "concept",
+ *   "modules": ["jsonwebtoken", "jsonwebtoken/**"],
  *   "framework": "tanstack-start",
  *   "aliases": ["start"],
  *   "builtOn": ["tanstack-router", "react"],
@@ -24,6 +25,12 @@
  * requires (`SUBJECT_PACKAGES` in `frameworks.ts`), and the model's own
  * package.json dependencies and peers on real packages. A config `builtOn`
  * replaces the derived list.
+ *
+ * A library model describes one library's API (jsonwebtoken-9, Node's
+ * `node:crypto`). Its subject's name is often an ordinary word (`node`,
+ * `glob`, `ws`, `validator`), so other models are checked against it by
+ * module specifier only, never by identifier or path: `modules` lists its
+ * specifier globs (default: `<subject>` and `<subject>/**`).
  *
  * Without `kind`: `DEFAULT_KINDS` by framework (docker is a tool), then a
  * workflow when the directory name has `-to-` or a `workflow.ts` sits at its
@@ -39,13 +46,14 @@ import { builtOnFromSubject } from "./frameworks.ts";
 export const CONFIG_FILE = "codemod-models-check.json";
 
 /** What a package is. */
-export type PackageKind = "workflow" | "framework" | "tool" | "concept";
+export type PackageKind = "workflow" | "framework" | "library" | "tool" | "concept";
 
 /** `codemod-models-check.json`. */
 export interface PackageConfig {
   kind?: PackageKind;
   framework?: string;
   aliases?: string[];
+  modules?: string[];
   builtOn?: string[];
   emitted?: string[];
 }
@@ -60,6 +68,8 @@ export interface PackageInfo {
   /** The framework a model is about; null for workflows. */
   framework: string | null;
   aliases: readonly string[];
+  /** Specifier globs of its subject (libraries: the only way other models are matched against it). */
+  modules: readonly string[];
   builtOn: readonly string[];
   /** Where `builtOn` came from: the config, or the framework's real dependencies. */
   builtOnFrom: "config" | "dependencies";
@@ -85,20 +95,21 @@ export function checkConfig(value: unknown): { config: PackageConfig; errors: st
   const config: PackageConfig = {};
   if (typeof value !== "object" || value === null || Array.isArray(value)) return { config, errors: ["not a JSON object"] };
   const v = value as Record<string, unknown>;
-  const strings = (key: "aliases" | "builtOn" | "emitted") => {
+  const strings = (key: "aliases" | "modules" | "builtOn" | "emitted") => {
     if (v[key] === undefined) return;
     if (Array.isArray(v[key]) && (v[key] as unknown[]).every((s) => typeof s === "string")) config[key] = v[key] as string[];
     else errors.push(`"${key}" must be an array of strings`);
   };
   if (v.kind !== undefined) {
-    if (["workflow", "framework", "tool", "concept"].includes(v.kind as string)) config.kind = v.kind as PackageKind;
-    else errors.push(`"kind" must be workflow, framework, tool or concept`);
+    if (["workflow", "framework", "library", "tool", "concept"].includes(v.kind as string)) config.kind = v.kind as PackageKind;
+    else errors.push(`"kind" must be workflow, framework, library, tool or concept`);
   }
   if (v.framework !== undefined) {
     if (typeof v.framework === "string") config.framework = v.framework;
     else errors.push(`"framework" must be a string`);
   }
   strings("aliases");
+  strings("modules");
   strings("builtOn");
   strings("emitted");
   return { config, errors };
@@ -129,6 +140,7 @@ export function classify(dir: string, name: string | null, own: PackageConfig | 
     kindFrom,
     framework: kind === "workflow" ? null : framework,
     aliases: config.aliases ?? [],
+    modules: config.modules ?? [],
     builtOn: kind === "workflow" ? [] : (config.builtOn ?? builtOnFromSubject(framework, realDeps)),
     builtOnFrom: config.builtOn ? "config" : "dependencies",
     emitted: config.emitted ?? [],

@@ -24,6 +24,15 @@
  * `nextInChain`) counts only when the package has strong evidence for the
  * same framework (`weighEvidence` in `evidence.ts`).
  *
+ * Library models (`"kind": "library"`: one library's API, such as
+ * jsonwebtoken-9 or Node's `node:crypto`) follow the same rules, except that
+ * other models are matched against a library by module specifier only
+ * (imports, `require()`, embedded code, and strings with a subpath or scheme
+ * such as `"jsonwebtoken/sign"` or `"node:crypto"`; a bare word such as
+ * `"signature"` is data, not a specifier), never by identifier or path: library names are often ordinary words (`node` in `nameNode`,
+ * `glob`, `ws`, `validator`). A library model may import tool, concept and
+ * `builtOn` models only.
+ *
  * Tool and concept models must not import framework models. package.json
  * declarations get the same import checks (`manifestFindings`).
  *
@@ -46,21 +55,39 @@ export function ownFrameworks(pkg: PackageInfo): string[] {
   return [pkg.framework ?? "", ...pkg.builtOn];
 }
 
-/** The frameworks a model may not name: every known one but its own. */
-export function otherFrameworks(pkg: PackageInfo, packages: Packages): string[] {
+/** Subjects with a model: frameworks and libraries. */
+const isSubject = (p: PackageInfo) => p.kind === "framework" || p.kind === "library";
+
+/**
+ * The subjects a model may not know: every known framework and library but
+ * its own and its `builtOn`. `libraries` are matched by module specifier
+ * only (`modules` holds their globs); `frameworks` also by name.
+ */
+export function otherSubjects(pkg: PackageInfo, packages: Packages): { all: string[]; frameworks: string[]; modules: Record<string, readonly string[]> } {
   const own = new Set(ownFrameworks(pkg));
   const all = new Set<string>(Object.keys(SPECIFIERS));
-  for (const p of Object.values(packages)) if (p.kind === "framework" && p.framework) all.add(p.framework);
-  return [...all].filter((fw) => !own.has(fw)).sort();
+  const libraries = new Set<string>();
+  const modules: Record<string, readonly string[]> = {};
+  for (const p of Object.values(packages)) {
+    if (!isSubject(p) || !p.framework) continue;
+    all.add(p.framework);
+    if (p.kind === "library") libraries.add(p.framework);
+    if (p.modules.length) modules[p.framework] = p.modules;
+  }
+  const others = [...all].filter((fw) => !own.has(fw)).sort();
+  return { all: others, frameworks: others.filter((fw) => !libraries.has(fw)), modules };
 }
 
 /** Why a package may not import another: null when it may. */
 export function importProblem(from: PackageInfo, to: PackageInfo | null): string | null {
-  if (!to || to.dir === from.dir || to.kind !== "framework") return null;
-  if (from.kind === "framework" && !ownFrameworks(from).includes(to.framework ?? "")) {
-    return `imports ${to.name}, the ${to.framework} model: ${from.framework} does not depend on ${to.framework} (builtOn: ${from.builtOn.join(", ") || "none"}); compose them in a workflow`;
+  if (!to || to.dir === from.dir || !isSubject(to)) return null;
+  if (from.kind === "library" && to.kind === "framework" && !ownFrameworks(from).includes(to.framework ?? "")) {
+    return `imports ${to.name}, the ${to.framework} model: a library model imports no framework model it is not built on`;
   }
-  if (from.kind === "tool" || from.kind === "concept") {
+  if (isSubject(from) && !ownFrameworks(from).includes(to.framework ?? "")) {
+    return `imports ${to.name}, the ${to.framework} ${to.kind} model: ${from.framework} does not depend on ${to.framework} (builtOn: ${from.builtOn.join(", ") || "none"}); compose them in a workflow`;
+  }
+  if ((from.kind === "tool" || from.kind === "concept") && to.kind === "framework") {
     return `imports ${to.name}, the ${to.framework} model: a ${from.kind} model imports no framework model`;
   }
   return null;
@@ -106,7 +133,7 @@ function publicNames(root: SgNode): { name: string; node: SgNode }[] {
   });
 }
 
-/** Findings for one source file of a framework, tool or concept model. */
+/** Findings for one source file of a framework, library, tool or concept model. */
 export function modelKnowsOnlyItself(path: string, root: SgNode, pkg: PackageInfo, packages: Packages): Finding[] {
   const findings: Finding[] = [];
   const flag = (node: SgNode | number, message: string, framework?: string, weak = false) =>
@@ -117,14 +144,15 @@ export function modelKnowsOnlyItself(path: string, root: SgNode, pkg: PackageInf
     const problem = importProblem(pkg, packageOfSpecifier(ref.specifier, packages));
     if (problem) flag(ref.node, problem, packageOfSpecifier(ref.specifier, packages)?.framework ?? undefined);
   }
-  if (pkg.kind !== "framework") return findings;
+  if (!isSubject(pkg)) return findings;
 
-  const others = otherFrameworks(pkg, packages);
+  const subjects = otherSubjects(pkg, packages);
+  const others = subjects.all;
   const own = [...ownFrameworks(pkg).flatMap((fw) => frameworkWords(fw)), ...pkg.aliases.map(words)];
 
   for (const ref of refs) {
     if (ref.specifier.startsWith("@codemod-models/") || ref.specifier.startsWith(".") || isAlias(ref.specifier, pkg)) continue;
-    const fw = frameworkOfSpecifier(ref.specifier, others);
+    const fw = frameworkOfSpecifier(ref.specifier, others, subjects.modules);
     if (fw) flag(ref.node, `imports "${ref.specifier}", a ${fw} module`, fw);
   }
 
@@ -134,9 +162,10 @@ export function modelKnowsOnlyItself(path: string, root: SgNode, pkg: PackageInf
     const text = literalText(str);
     for (const specifier of specifiersIn(text)) {
       if (isAlias(specifier, pkg)) continue;
-      const fw = frameworkOfSpecifier(specifier, others);
+      const fw = frameworkOfSpecifier(specifier, others, subjects.modules);
       if (fw) {
         const bare = specifier === text.trim() && !/[/:.]/.test(specifier);
+        if (bare && !subjects.frameworks.includes(fw)) continue;
         flag(str, `string names "${specifier}", a ${fw} module: ${fw} knowledge belongs in a workflow`, fw, bare);
         break;
       }
@@ -144,13 +173,13 @@ export function modelKnowsOnlyItself(path: string, root: SgNode, pkg: PackageInf
   }
 
   for (const { name, node } of publicNames(root)) {
-    const hit = namesFramework(name, others, own);
+    const hit = namesFramework(name, subjects.frameworks, own);
     if (hit) flag(node, `public name ${name} names ${hit.framework}: the model's API names only its own framework`, hit.framework, hit.ambiguous);
   }
 
   const inner = path.slice(pkg.dir.length + 1).split("/");
   for (const part of inner) {
-    const hit = namesFramework(part.replace(/\.[^.]+$/, ""), others, own);
+    const hit = namesFramework(part.replace(/\.[^.]+$/, ""), subjects.frameworks, own);
     if (hit) {
       flag(1, `path ${inner.join("/")} names ${hit.framework}: move ${hit.framework} knowledge into a workflow`, hit.framework);
       break;

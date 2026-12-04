@@ -150,14 +150,15 @@ function specifierRegExp(glob: string): RegExp {
   return new RegExp(`^${out}$`);
 }
 
-/** Specifier globs of a framework: its entry, else its own name. */
-export function specifiersOf(framework: string): readonly string[] {
+/** Specifier globs of a framework: `extra` (a library's `modules`), else its entry, else its own name. */
+export function specifiersOf(framework: string, extra?: Readonly<Record<string, readonly string[]>>): readonly string[] {
+  if (extra?.[framework]?.length) return extra[framework]!;
   return SPECIFIERS[framework] ?? [framework, `${framework}/**`];
 }
 
 /** Which of `frameworks` a module specifier belongs to, or null. */
-export function frameworkOfSpecifier(specifier: string, frameworks: readonly string[]): string | null {
-  for (const fw of frameworks) if (specifiersOf(fw).some((g) => specifierRegExp(g).test(specifier))) return fw;
+export function frameworkOfSpecifier(specifier: string, frameworks: readonly string[], extra?: Readonly<Record<string, readonly string[]>>): string | null {
+  for (const fw of frameworks) if (specifiersOf(fw, extra).some((g) => specifierRegExp(g).test(specifier))) return fw;
   return null;
 }
 

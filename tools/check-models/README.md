@@ -44,10 +44,12 @@ A package is a directory with a package.json at either:
 Its `codemod-models-check.json` may say:
 
 ```json
-{ "kind": "workflow", "framework": "tanstack-start", "aliases": ["start"], "builtOn": ["vite"], "emitted": ["stand-ins/**"] }
+{ "kind": "workflow", "framework": "tanstack-start", "aliases": ["start"], "modules": ["@tanstack/*-start"], "builtOn": ["vite"], "emitted": ["stand-ins/**"] }
 ```
 
-`kind` is one of `workflow`, `framework`, `tool` or `concept`. Without it, the kind is decided in
+`kind` is one of `workflow`, `framework`, `library`, `tool` or `concept`. A `library` model describes one
+library's API (`jsonwebtoken/9`, Node's `node:crypto` as `node/24` with `"modules": ["node:**"]`).
+`modules` lists the specifier globs of the subject; it defaults to `<subject>` and `<subject>/**`. Without it, the kind is decided in
 this order:
 
 1. `DEFAULT_KINDS` in `rules/packages.ts` (docker is a tool)
@@ -89,6 +91,13 @@ In a framework model's source the rule flags:
 - **Paths:** files and directories named after another framework (`src/next-compat/`).
 
 Tool and concept models may not import framework models.
+
+**Library models** follow the same rules: they know only their own library and its `builtOn`, and may
+import tool, concept and `builtOn` models. Other models are matched against a library by module
+specifier only. That covers imports, `require()`, embedded code, and strings with a subpath or
+scheme (`"jsonwebtoken/sign"`, `"node:crypto"`). Identifiers, paths and bare words never match a
+library, because library names are often ordinary words: `node` in `nameNode`, `glob` in
+`SOURCE_GLOB`, `ws`, `validator`, `signature`.
 
 Emitted files are checked too: what a model copies into apps is its knowledge.
 

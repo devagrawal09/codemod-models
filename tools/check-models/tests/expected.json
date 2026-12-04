@@ -161,5 +161,15 @@
       "packages/demo/1-to-2/workflow.ts:27 pieces-inside-steps",
       "packages/demo/1-to-2/workflow.ts:37 pieces-inside-steps"
     ]
+  },
+  "libraries": {
+    "findings": [
+      "packages/express/5/src/index.ts:1 model-knows-only-itself",
+      "packages/jsonwebtoken/9/src/index.ts:2 model-knows-only-itself",
+      "packages/jsonwebtoken/9/src/index.ts:3 model-knows-only-itself",
+      "packages/jsonwebtoken/9/src/index.ts:11 model-knows-only-itself",
+      "packages/jsonwebtoken/9/src/index.ts:13 model-knows-only-itself",
+      "packages/taint/1/src/index.ts:2 model-knows-only-itself"
+    ]
   }
 }
