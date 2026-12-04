@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/ethers-6",
+  "version": "0.1.0",
+  "description": "ethers: Ethereum wallets and signatures. `Wallet`, `HDNodeWallet` and `SigningKey` are secp256k1 ECDSA, fixed by the library; hashes are symmetric.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "ethers"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

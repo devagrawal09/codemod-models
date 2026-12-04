@@ -5,6 +5,7 @@ Azure Key Vault secrets client: it stores and reads secrets. It has no public-ke
 `azureKeyvaultSecrets().security()` returns the library's facts for the security models (`@codemod-models/security-facts-1`):
 
 - It has no public-key operation of its own, and the model says so (`none`). Its secret reads belong to the secrets concept (see the roadmap).
+- Verified against @azure/keyvault-secrets 4.12.0 (`dist/esm/index.d.ts`); see `docs/security-models/verification/crypto-kms.json`.
 
 It knows only `@azure/keyvault-secrets`. Where a value comes from, and what runs before a call, is for a workflow to combine.
 The facts follow the library's documented API. The latest release when this was written was 4.12.0; each fact still

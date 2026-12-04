@@ -1,7 +1,7 @@
 {
   "name": "@codemod-models/aws-sdk-client-kms-3",
   "version": "0.1.0",
-  "description": "The AWS KMS client: the commands that ask KMS to sign, verify, encrypt or make a key, and the algorithm each names.",
+  "description": "The AWS KMS client: the commands that ask KMS to sign, verify, encrypt, agree a key, encapsulate or make a key, and the algorithm each names.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {

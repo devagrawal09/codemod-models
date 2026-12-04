@@ -9,18 +9,79 @@ const SECURITY: LibrarySecurity = {
     ],
     modeledFor: "0.13.x"
   },
-  none: "stores and reads secrets: no public-key operation of its own",
+  crypto: [
+    {
+      api: "default().transitCreateKey",
+      operation: "keygen",
+      protocol: "KMS (HashiCorp Vault transit)",
+      algorithm: [],
+      managed: "the key is held by the key-management service: its size, rotation and access policy are KMS metadata, not code; the code fixes only the algorithm it asks the KMS to use",
+      note: "the Vault key type is in the request body; Vault's type names are not in the vendored package"
+    },
+    {
+      api: "default().encryptData",
+      operation: "encrypt",
+      protocol: "KMS (HashiCorp Vault transit)",
+      algorithm: [],
+      managed: "the key is held by the key-management service: its size, rotation and access policy are KMS metadata, not code; the code fixes only the algorithm it asks the KMS to use"
+    },
+    {
+      api: "default().decryptData",
+      operation: "decrypt",
+      protocol: "KMS (HashiCorp Vault transit)",
+      algorithm: [],
+      managed: "the key is held by the key-management service: its size, rotation and access policy are KMS metadata, not code; the code fixes only the algorithm it asks the KMS to use"
+    },
+    {
+      api: "default().rewrapData",
+      operation: "encrypt",
+      protocol: "KMS (HashiCorp Vault transit)",
+      algorithm: [],
+      managed: "the key is held by the key-management service: its size, rotation and access policy are KMS metadata, not code; the code fixes only the algorithm it asks the KMS to use"
+    }
+  ],
+  switches: [
+    {
+      api: "default",
+      arg: {
+        arg: 0,
+        option: [
+          "requestOptions",
+          "strictSSL"
+        ]
+      },
+      concern: "tls-verify",
+      unsafe: [
+        false
+      ],
+      note: "node-vault sets the https agent's `rejectUnauthorized` to `strictSSL !== false`"
+    },
+    {
+      api: "default",
+      arg: {
+        arg: 0,
+        option: [
+          "requestOptions",
+          "agentOptions",
+          "rejectUnauthorized"
+        ]
+      },
+      concern: "tls-verify",
+      unsafe: [
+        false
+      ]
+    }
+  ],
   inert: [
-    "*",
-    "*.*",
-    "*.*.*",
-    "*.*.*.*"
+    "default",
+    "default().*"
   ]
 };
 
 /**
- * node-vault. A client for HashiCorp Vault: it stores and reads secret values.
- * It performs no signing, verification or key agreement in this repository's code.
+ * node-vault. A client for HashiCorp Vault: `vault.read` and `vault.write` store and read secret values.
+ * `transitCreateKey`, `encryptData`, `decryptData` and `rewrapData` use Vault's transit engine: the key stays in Vault,
+ * and its type (set on the key in Vault) decides the algorithm.
  */
 export function nodeVault() {
   return {

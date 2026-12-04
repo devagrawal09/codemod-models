@@ -15,4 +15,10 @@ export async function use(a: any, b: any, c: any) {
   v5_0.createKey(a, b, c);
   const v6_0 = new lib.KMS(a);
   v6_0.generateDataKeyPair(a, b, c);
+  const v7_0 = new lib.KMS(a);
+  v7_0.generateDataKeyPairWithoutPlaintext(a, b, c);
+  const v8_0 = new lib.KMS(a);
+  v8_0.deriveSharedSecret(a, b, c);
+  const v9_0 = new lib.KMS(a);
+  v9_0.getParametersForImport(a, b, c);
 }

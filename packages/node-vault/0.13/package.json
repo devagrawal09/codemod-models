@@ -1,7 +1,7 @@
 {
   "name": "@codemod-models/node-vault-0.13",
   "version": "0.1.0",
-  "description": "HashiCorp Vault client: it stores and reads secrets. It has no public-key operation of its own.",
+  "description": "HashiCorp Vault client: it stores and reads secrets, and its transit calls ask Vault to make keys and encrypt or decrypt with a key Vault holds.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {

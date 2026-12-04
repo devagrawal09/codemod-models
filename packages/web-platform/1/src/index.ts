@@ -27,6 +27,8 @@ export function subtleCrypto(prefix: string): CryptoOp[] {
     { api: `${prefix}.deriveBits`, operation: "key-agreement", function: "key_exchange", algorithm: [...name(0), { fromKey: true }], key: 1, note: absent },
     { api: `${prefix}.wrapKey`, operation: "encrypt", algorithm: [...name(3), { fromKey: true }], key: 2, note: absent },
     { api: `${prefix}.unwrapKey`, operation: "decrypt", algorithm: name(3), key: 2, note: absent },
+    { api: `${prefix}.getPublicKey`, operation: "key-export", function: "other", algorithm: [{ fromKey: true }], key: 0, note: "the private key passed in decides the algorithm" },
+    ...["encapsulateBits", "encapsulateKey", "decapsulateBits", "decapsulateKey"].map((m): CryptoOp => ({ api: `${prefix}.${m}`, operation: "kem", function: "key_exchange", algorithm: [...name(0), { fromKey: true }], key: 1, note: absent })),
     { api: `${prefix}.digest`, operation: "other", scope: "symmetric", note: "hash API: outside a public-key inventory" },
   ];
 }

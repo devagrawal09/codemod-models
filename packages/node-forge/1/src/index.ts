@@ -94,6 +94,127 @@ const SECURITY: LibrarySecurity = {
       ]
     },
     {
+      api: "pki.ed25519.privateKeyFromAsn1",
+      operation: "key-import",
+      algorithm: [
+        {
+          fixed: {
+            family: "EdDSA",
+            algorithm: "Ed25519",
+            parameters: "Ed25519",
+            key_bits: 256,
+            function: "signature"
+          }
+        }
+      ]
+    },
+    {
+      api: "pki.ed25519.publicKeyFromAsn1",
+      operation: "key-import",
+      algorithm: [
+        {
+          fixed: {
+            family: "EdDSA",
+            algorithm: "Ed25519",
+            parameters: "Ed25519",
+            key_bits: 256,
+            function: "signature"
+          }
+        }
+      ]
+    },
+    {
+      api: "ed25519.generateKeyPair",
+      operation: "keygen",
+      algorithm: [
+        {
+          fixed: {
+            family: "EdDSA",
+            algorithm: "Ed25519",
+            parameters: "Ed25519",
+            key_bits: 256,
+            function: "signature"
+          }
+        }
+      ]
+    },
+    {
+      api: "ed25519.sign",
+      operation: "sign",
+      algorithm: [
+        {
+          fixed: {
+            family: "EdDSA",
+            algorithm: "Ed25519",
+            parameters: "Ed25519",
+            key_bits: 256,
+            function: "signature"
+          }
+        }
+      ]
+    },
+    {
+      api: "ed25519.verify",
+      operation: "verify",
+      algorithm: [
+        {
+          fixed: {
+            family: "EdDSA",
+            algorithm: "Ed25519",
+            parameters: "Ed25519",
+            key_bits: 256,
+            function: "signature"
+          }
+        }
+      ]
+    },
+    {
+      api: "ed25519.privateKeyFromAsn1",
+      operation: "key-import",
+      algorithm: [
+        {
+          fixed: {
+            family: "EdDSA",
+            algorithm: "Ed25519",
+            parameters: "Ed25519",
+            key_bits: 256,
+            function: "signature"
+          }
+        }
+      ]
+    },
+    {
+      api: "ed25519.publicKeyFromAsn1",
+      operation: "key-import",
+      algorithm: [
+        {
+          fixed: {
+            family: "EdDSA",
+            algorithm: "Ed25519",
+            parameters: "Ed25519",
+            key_bits: 256,
+            function: "signature"
+          }
+        }
+      ]
+    },
+    {
+      api: "kem.rsa.create",
+      operation: "kem",
+      function: "public_key_encryption",
+      algorithm: [
+        {
+          fixed: {
+            family: "RSA",
+            algorithm: "RSA",
+            key_bits: null,
+            function: "public_key_encryption"
+          }
+        }
+      ],
+      note: "RSA-KEM (ISO 18033-2): `create(kdf).encrypt(publicKey, keyLength)`"
+    },
+    {
       api: "pki.publicKeyFromPem",
       operation: "key-import",
       function: "other",

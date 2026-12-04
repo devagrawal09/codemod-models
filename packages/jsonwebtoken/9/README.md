@@ -6,7 +6,8 @@ jsonwebtoken: `verify` rejects an invalid token and `decode` verifies nothing; t
 
 - **Guards**: `verify` rejects an invalid token.
 - **Not guards**: `decode`.
-- **Crypto operations**: `sign` (`options.algorithm`), `verify` (`options.algorithms` allow-list).
+- **Crypto operations**: `sign` (`options.header.alg`, then `options.algorithm`; without either it signs HS256), `verify` (`options.algorithms` allow-list; without it the key type picks the list).
+- Verified against jsonwebtoken 9.0.3 (`sign.js`, `verify.js`) and @types/jsonwebtoken 9.0.10; see `docs/security-models/verification/crypto-kms.json`.
 
 It knows only `jsonwebtoken`. Where a value comes from, and what runs before a call, is for a workflow to combine.
 The facts follow the library's documented API. The latest release when this was written was 9.0.3; each fact still

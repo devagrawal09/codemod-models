@@ -27,13 +27,23 @@ const SECURITY: LibrarySecurity = {
         {
           from: {
             arg: 2,
+            option: [
+              "header",
+              "alg"
+            ]
+          },
+          names: "jwa"
+        },
+        {
+          from: {
+            arg: 2,
             option: "algorithm"
           },
           names: "jwa"
         }
       ],
       payload: 0,
-      note: "no algorithm option: jsonwebtoken picks it from the key and library defaults"
+      note: "no algorithm option: jsonwebtoken signs with HS256 (symmetric), and rejects an asymmetric key without `algorithm`"
     },
     {
       api: "verify",
@@ -48,9 +58,13 @@ const SECURITY: LibrarySecurity = {
           },
           names: "jwa",
           list: true
+        },
+        {
+          fromKey: true
         }
       ],
-      note: "no algorithms option: jsonwebtoken picks it from the key and library defaults"
+      key: 1,
+      note: "no algorithms option: the key's type picks the allow-list (HS* for a secret, RS*/PS* for RSA, ES* for EC)"
     },
     {
       api: "decode",

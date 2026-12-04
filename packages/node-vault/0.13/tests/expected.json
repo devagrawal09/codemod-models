@@ -1,1 +1,11 @@
-[]
+[
+  "src/use.ts:10 default().decryptData => crypto:decrypt inert",
+  "src/use.ts:11 default => inert switch:tls-verify",
+  "src/use.ts:12 default().rewrapData => crypto:encrypt inert",
+  "src/use.ts:13 default => inert switch:tls-verify",
+  "src/use.ts:5 default => inert switch:tls-verify",
+  "src/use.ts:6 default().transitCreateKey => crypto:keygen inert",
+  "src/use.ts:7 default => inert switch:tls-verify",
+  "src/use.ts:8 default().encryptData => crypto:encrypt inert",
+  "src/use.ts:9 default => inert switch:tls-verify"
+]

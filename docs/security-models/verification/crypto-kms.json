@@ -1,0 +1,272 @@
+{
+  "group": "crypto-kms",
+  "verified": "2026-12-04",
+  "by": "goblin (M) for T-188, against E/vendor/npm at the versions in E/vendor/versions.json; node and web-platform against the running Node 24.18.0 (no @types/node or lib.dom.d.ts is vendored)",
+  "countsNote": "One fact is one entry of types, crypto, guards, switches, keyTypeGuards, or a `none` (inert lists are not counted). A fact whose only change is its note counts as verified. A fact that changed only its `modules` (noble-curves) counts as corrected. A KMS fact whose identifier table gained values missing for that operation counts as corrected; one whose table gained values that do not apply to it counts as verified.",
+  "models": [
+    {
+      "package": "@codemod-models/jsonwebtoken-9", "library": "jsonwebtoken", "pinned": "9.0.3",
+      "sources": ["vendor/npm/jsonwebtoken/package/index.js", "vendor/npm/jsonwebtoken/package/sign.js:97-101,126-131 (alg = options.algorithm || 'HS256', then options.header merged over it)", "vendor/npm/jsonwebtoken/package/verify.js:21-40,132-145 (done(err) or throw; algorithms from the key type when absent)", "vendor/npm/@types/jsonwebtoken/jsonwebtoken/index.d.ts:27-58,129-142,171-271"],
+      "status": "corrected",
+      "facts": { "verified": 2, "corrected": 2, "added": 0, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "crypto: sign algorithm", "was": "[jwa { arg: 2, option: 'algorithm' }]; note 'jsonwebtoken picks it from the key and library defaults'", "now": "[jwa { arg: 2, option: ['header','alg'] }, jwa { arg: 2, option: 'algorithm' }]; note: without either it signs HS256 (symmetric) and rejects an asymmetric key", "source": "vendor/npm/jsonwebtoken/package/sign.js:97-101,126-131" },
+        { "fact": "crypto: verify algorithm", "was": "[jwa { arg: 2, option: 'algorithms' } list]", "now": "adds { fromKey: true } with key: 1: without `algorithms` the key type picks the allow-list (HS* secret, RS*/PS* RSA, ES* EC)", "source": "vendor/npm/jsonwebtoken/package/verify.js:132-145" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "`verify` is a guard: it calls back with or throws JsonWebTokenError, NotBeforeError or TokenExpiredError. `decode` verifies nothing. No runtime probe: jws and lodash.* are not vendored."
+    },
+    {
+      "package": "@codemod-models/jose-6", "library": "jose", "pinned": "6.2.19",
+      "sources": ["vendor/npm/jose/package/dist/types/index.d.ts", "vendor/npm/jose/package/dist/types/jwt/verify.d.ts:11-36", "vendor/npm/jose/package/dist/types/jwt/decrypt.d.ts:11-38", "vendor/npm/jose/package/dist/types/jwe/flattened/encrypt.d.ts:16-45", "vendor/npm/jose/package/dist/types/jwe/general/encrypt.d.ts:5-50", "vendor/npm/jose/package/dist/types/key/import.d.ts:30-67", "vendor/npm/jose/package/dist/types/key/generate_key_pair.d.ts:10-33", "vendor/npm/jose/package/dist/types/types.d.ts:17-19,512-518,581"],
+      "status": "corrected",
+      "facts": { "verified": 34, "corrected": 5, "added": 0, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "crypto: FlattenedEncrypt, GeneralEncrypt algorithm", "was": "only chain setProtectedHeader alg", "now": "also chain setSharedUnprotectedHeader and setUnprotectedHeader alg (a JWE `alg` may sit in an unprotected header; GeneralEncrypt sets it per recipient with addRecipient(key).setUnprotectedHeader)", "source": "jwe/flattened/encrypt.d.ts:18-22; jwe/general/encrypt.d.ts:5,44-46" },
+        { "fact": "crypto: EncryptJWT protocol", "was": "JWE", "now": "JWT (as SignJWT)", "source": "jwt/encrypt.d.ts:5" },
+        { "fact": "crypto: importJWK algorithm", "was": "[jwa(1)]", "now": "[jwa(1), jwa { arg: 0, option: 'alg' }]: the alg argument is optional and defaults to the JWK's `alg`", "source": "key/import.d.ts:55-67" },
+        { "fact": "crypto: generateKeyPair", "was": "keySize modulusLength only", "now": "adds curve { arg: 1, option: 'crv' }", "source": "key/generate_key_pair.d.ts:10-17" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "All five guards throw on an invalid token. jose 6 signs with ML-DSA-44/65/87 (types.d.ts:17-19); the shared `jwa` vocabulary in crypto-inventory does not list them, so such a call resolves to no asset (vocabulary owners: add ML-DSA to JWA)."
+    },
+    {
+      "package": "@codemod-models/tweetnacl-1", "library": "tweetnacl", "pinned": "1.0.3",
+      "sources": ["vendor/npm/tweetnacl/package/nacl.d.ts", "vendor/npm/tweetnacl/package/README.md"],
+      "status": "verified",
+      "facts": { "verified": 22, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Every path exists in nacl.d.ts; sign is Ed25519, box/scalarMult X25519 (+XSalsa20-Poly1305), box.after/box.open.after use a precomputed shared key (symmetric). README wording only: box.after moved to the out-of-scope line."
+    },
+    {
+      "package": "@codemod-models/google-auth-library-11", "library": "google-auth-library", "pinned": "11.3.4",
+      "sources": ["vendor/npm/google-auth-library/package/build/src/index.d.ts:5-39", "vendor/npm/google-auth-library/package/build/src/auth/oauth2client.d.ts:556-596", "vendor/npm/google-auth-library/package/build/src/auth/oauth2client.js:525-541,700-790 (verifyIdToken throws; ES256 or RS256 by envelope.alg)", "vendor/npm/google-auth-library/package/build/src/auth/googleauth.d.ts:522", "vendor/npm/google-auth-library/package/build/src/auth/jwtaccess.js:20 (alg RS256)", "vendor/npm/google-auth-library/package/build/src/gtoken/jwsSign.js:20,49 (alg RS256)", "vendor/npm/google-auth-library/package/build/src/auth/gdchclient.js:195-213 (alg ES256)"],
+      "status": "corrected",
+      "facts": { "verified": 8, "corrected": 0, "added": 3, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "crypto: JWTAccess", "was": "absent", "now": "jwt-sign, protocol RS256 (the library sets alg RS256)", "source": "auth/jwtaccess.js:20" },
+        { "fact": "crypto: GoogleToken", "was": "absent", "now": "jwt-sign, protocol RS256 (gtoken is part of the package and exported from the root in 11)", "source": "index.d.ts:28; gtoken/googleToken.d.ts:73; gtoken/jwsSign.js:20,49" },
+        { "fact": "crypto: GdchClient", "was": "absent", "now": "jwt-sign, protocol ES256", "source": "auth/gdchclient.d.ts:24; auth/gdchclient.js:195-213" },
+        { "fact": "guards: OAuth2Client().verifyIdToken", "was": "no note", "now": "note: throws on a bad signature, missing/expired exp, wrong issuer, wrong audience when given (counted verified)", "source": "auth/oauth2client.js:727-790" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "The RS256 of service-account signing is set by the library, not by the caller."
+    },
+    {
+      "package": "@codemod-models/noble-curves-2", "library": "@noble/curves", "pinned": "2.4.0",
+      "sources": ["vendor/npm/@noble/curves/package/package.json (exports: '.', './nist.js', './secp256k1.js', './ed25519.js', './ed448.js', './misc.js', './webcrypto.js', ...)", "vendor/npm/@noble/curves/package/index.d.ts (export {})", "vendor/npm/@noble/curves/package/nist.d.ts:25,75,114", "vendor/npm/@noble/curves/package/secp256k1.d.ts:25,115", "vendor/npm/@noble/curves/package/ed25519.d.ts:27,43,58,87", "vendor/npm/@noble/curves/package/ed448.d.ts:23,36,73", "vendor/npm/@noble/curves/package/misc.d.ts:87-113", "vendor/npm/@noble/curves/package/webcrypto.d.ts:60-239", "vendor/npm/@noble/curves/package/abstract/weierstrass.d.ts:256-321,398-405", "vendor/npm/@noble/curves/package/abstract/edwards.d.ts:125-178", "vendor/npm/@noble/curves/package/abstract/montgomery.d.ts:53-77"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 43, "added": 98, "removed": 42, "unverifiable": 0 },
+      "changes": [
+        { "fact": "library.modules (all facts)", "was": "one group, modules ['@noble/curves'] (the root, which exports nothing in 2.x)", "now": "one group per subpath, modules ['@noble/curves/<sub>.js', '@noble/curves/<sub>'] for nist, secp256k1, ed25519, ed448, misc, webcrypto; API paths unchanged (`p256.sign`)", "source": "package.json exports; index.d.ts" },
+        { "fact": "crypto: secp256r1.*, secp384r1.*, secp521r1.* (27)", "was": "listed", "now": "removed: 2.x exports only p256, p384, p521", "source": "nist.d.ts:25,75,114" },
+        { "fact": "crypto: *.utils.randomPrivateKey (7), *.Signature.fromCompact (4), *.Signature.fromDER (4)", "was": "listed", "now": "removed: 2.x has utils.randomSecretKey and Signature.fromBytes / fromHex (format argument)", "source": "abstract/weierstrass.d.ts:284,398,405; abstract/edwards.d.ts:178; abstract/montgomery.d.ts:77" },
+        { "fact": "crypto: recoverPublicKey, Signature.fromBytes, Signature.fromHex, x25519/x448 keygen, scalarMult, scalarMultBase, x448 utils.randomSecretKey, ed25519ctx, ed25519ph, ed448ph, schnorr.keygen, schnorr.utils.randomSecretKey", "was": "absent", "now": "added, fixed by the curve", "source": "abstract/weierstrass.d.ts:318-320; ed25519.d.ts:43,58; ed448.d.ts:36; abstract/montgomery.d.ts:53-77" },
+        { "fact": "crypto: brainpoolP256r1/P384r1/P512r1 (misc.js), Web Crypto wrappers p256/p384/p521/ed25519/ed448/x25519/x448 (webcrypto.js)", "was": "absent", "now": "added, fixed by the curve", "source": "misc.d.ts:87-113; webcrypto.d.ts:60-239" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Every `@noble/curves` import in 2.x is a subpath; security-facts resolves a subpath to the group whose `modules` names it exactly. Pairing curves, jubjub/babyjubjub, FROST, OPRF and hash-to-curve exports stay out of the table."
+    },
+    {
+      "package": "@codemod-models/node-forge-1", "library": "node-forge", "pinned": "1.4.4",
+      "sources": ["vendor/npm/@types/node-forge/node-forge/index.d.ts:95-110,230-392,637-725,737-777,958-1144,1203-1360,1570", "vendor/npm/node-forge/package/lib/rsa.js:89 (forge.rsa = forge.pki.rsa)", "vendor/npm/node-forge/package/lib/ed25519.js:32 (forge.pki.ed25519 = forge.ed25519)", "vendor/npm/node-forge/package/lib/kem.js:22-38", "vendor/npm/node-forge/package/lib/sha512.js:27 (md.sha384)"],
+      "status": "corrected",
+      "facts": { "verified": 54, "corrected": 0, "added": 8, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "crypto: ed25519.generateKeyPair/sign/verify/privateKeyFromAsn1/publicKeyFromAsn1, pki.ed25519.privateKeyFromAsn1/publicKeyFromAsn1", "was": "absent", "now": "added, fixed Ed25519 (`forge.ed25519` is the same object as `forge.pki.ed25519`)", "source": "lib/ed25519.js:32; index.d.ts:344-392" },
+        { "fact": "crypto: kem.rsa.create", "was": "absent", "now": "added: RSA-KEM, operation kem, fixed RSA", "source": "lib/kem.js:22-38; index.d.ts:97-110" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "`rsa.generateKeyPair` is not in @types/node-forge but exists at run time (lib/rsa.js:89). Both `generateKeyPair(bits, e)` and `generateKeyPair({ bits })` are typed; `keySize` is a single Arg, so only the options form gives the size (the positional size needs a vocabulary change in security-facts)."
+    },
+    {
+      "package": "@codemod-models/aws-sdk-2", "library": "aws-sdk", "pinned": "2.1693.0",
+      "sources": ["vendor/npm/aws-sdk/package/clients/kms.d.ts:8 (class KMS), 441 (AlgorithmSpec), 690 (DataKeyPairSpec), 934 (EncryptionAlgorithmSpec), 1379 (KeyAgreementAlgorithmSpec), 1497 (KeySpec), 1986 (SigningAlgorithmSpec), 2177 (WrappingKeySpec), last line (export = KMS)"],
+      "status": "corrected",
+      "facts": { "verified": 5, "corrected": 2, "added": 14, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "crypto: KMS().createKey, KMS().generateDataKeyPair", "was": "key-spec table without SM2", "now": "SM2 key pair added (in v2's KeySpec and DataKeyPairSpec)", "source": "clients/kms.d.ts:690,1497" },
+        { "fact": "crypto: KMS().generateDataKeyPairWithoutPlaintext, KMS().deriveSharedSecret (KeyAgreementAlgorithm), KMS().getParametersForImport (WrappingAlgorithm, WrappingKeySpec)", "was": "absent", "now": "added", "source": "clients/kms.d.ts:441,1379,2177" },
+        { "fact": "types: KMS()", "was": "absent", "now": "{ 'KMS()': ['KMS'] }", "source": "clients/kms.d.ts:8" },
+        { "fact": "group KMS_CLIENT (modules ['aws-sdk/clients/kms'])", "was": "absent: `require('aws-sdk/clients/kms')` is the KMS class itself, so its calls are `default().sign`", "now": "added the 10 operations as `default().<method>`", "source": "clients/kms.d.ts last line (export = KMS)" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "v2's enums lack the Ed25519, ML-DSA and ML-KEM values of v3 and it has no encapsulate/decapsulate; the shared AWS tables hold the v3 values too, which is harmless for v2."
+    },
+    {
+      "package": "@codemod-models/aws-sdk-client-kms-3", "library": "@aws-sdk/client-kms", "pinned": "3.1185.0",
+      "sources": ["vendor/npm/@aws-sdk/client-kms/package/dist-types/models/enums.d.ts (SigningAlgorithmSpec, EncryptionAlgorithmSpec, KeySpec, CustomerMasterKeySpec, DataKeyPairSpec, KeyAgreementAlgorithmSpec, EncapsulationAlgorithmSpec, AlgorithmSpec, WrappingKeySpec)", "vendor/npm/@aws-sdk/client-kms/package/dist-types/models/models_0.d.ts (SignRequest, VerifyRequest, EncryptRequest, DecryptRequest, ReEncryptRequest, CreateKeyRequest, GenerateDataKeyPair*Request, DeriveSharedSecretRequest, EncapsulateRequest, DecapsulateRequest, GetParametersForImportRequest)", "vendor/npm/@aws-sdk/client-kms/package/dist-types/commands/", "vendor/npm/@aws-sdk/client-kms/package/dist-types/KMS.d.ts:581"],
+      "status": "corrected",
+      "facts": { "verified": 7, "corrected": 5, "added": 24, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "crypto: SignCommand, VerifyCommand (SigningAlgorithm)", "was": "table without ED25519_SHA_512, ED25519_PH_SHA_512, ML_DSA_SHAKE_256", "now": "added: Ed25519, Ed25519ph, ML-DSA", "source": "models/enums.d.ts SigningAlgorithmSpec" },
+        { "fact": "crypto: CreateKeyCommand, GenerateDataKeyPairCommand, GenerateDataKeyPairWithoutPlaintextCommand (KeySpec / KeyPairSpec)", "was": "table without ECC_NIST_EDWARDS25519, ML_KEM_512/768/1024, SM2", "now": "added", "source": "models/enums.d.ts KeySpec, DataKeyPairSpec" },
+        { "fact": "crypto: DeriveSharedSecretCommand (KeyAgreementAlgorithm: ECDH), EncapsulateCommand, DecapsulateCommand (EncapsulationAlgorithm: ML_KEM, RSAES_OAEP_SHA_1/256, SM2PKE), GetParametersForImportCommand (WrappingAlgorithm, WrappingKeySpec)", "was": "absent", "now": "added", "source": "models_0.d.ts DeriveSharedSecretRequest, EncapsulateRequest, DecapsulateRequest, GetParametersForImportRequest; enums.d.ts" },
+        { "fact": "crypto: the aggregated client KMS().sign, verify, encrypt, decrypt, reEncrypt, createKey, generateDataKeyPair(WithoutPlaintext), deriveSharedSecret, getParametersForImport, encapsulate, decapsulate (+ symmetric generateDataKey*, generateRandom, generateMac, verifyMac); types KMS(), KMSClient()", "was": "absent (KMS was inert)", "now": "added, same option names as the commands", "source": "KMS.d.ts:192-361,581" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Option names (SigningAlgorithm, EncryptionAlgorithm, DestinationEncryptionAlgorithm, KeySpec, CustomerMasterKeySpec, KeyPairSpec) all hold. gen/versions.json pinned 3.1184.0; set to the vendored 3.1185.0."
+    },
+    {
+      "package": "@codemod-models/aws-sdk-client-secrets-manager-3", "library": "@aws-sdk/client-secrets-manager", "pinned": "3.1185.0",
+      "sources": ["vendor/npm/@aws-sdk/client-secrets-manager/package/dist-types/commands/"],
+      "status": "verified",
+      "facts": { "verified": 1, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "No command signs, verifies or agrees a key (GetRandomPassword is random). `none` holds."
+    },
+    {
+      "package": "@codemod-models/google-cloud-secret-manager-8", "library": "@google-cloud/secret-manager", "pinned": "8.0.0",
+      "sources": ["vendor/npm/@google-cloud/secret-manager/package/build/src/v1/secret_manager_service_client.d.ts"],
+      "status": "verified",
+      "facts": { "verified": 1, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Secret CRUD and access only; customer-managed encryption is a KMS key name in config, not an operation. `none` holds."
+    },
+    {
+      "package": "@codemod-models/azure-keyvault-secrets-4", "library": "@azure/keyvault-secrets", "pinned": "4.12.0",
+      "sources": ["vendor/npm/@azure/keyvault-secrets/package/dist/esm/index.d.ts"],
+      "status": "verified",
+      "facts": { "verified": 1, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "SecretClient methods: setSecret, getSecret, delete/recover/purge, backup/restore, list. `none` holds."
+    },
+    {
+      "package": "@codemod-models/node-vault-0.13", "library": "node-vault", "pinned": "0.13.0",
+      "sources": ["vendor/npm/node-vault/package/index.d.ts:177-184,188-215 (encryptData, decryptData, rewrapData, transitCreateKey; VaultOptions.requestOptions), last line (export = NodeVault)", "vendor/npm/node-vault/package/src/commands.js:518-545 (transit paths)", "vendor/npm/node-vault/package/src/index.js:23,47-78 (strictSSL and agentOptions set the https agent's rejectUnauthorized)"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 6, "removed": 1, "unverifiable": 0 },
+      "changes": [
+        { "fact": "none", "was": "'stores and reads secrets: no public-key operation of its own'", "now": "removed: node-vault 0.13 has Vault transit calls", "source": "index.d.ts:177-184; src/commands.js:518-545" },
+        { "fact": "crypto: default().transitCreateKey (keygen), encryptData, decryptData, rewrapData", "was": "absent", "now": "added as managed (Vault holds the key; its type decides; no table)", "source": "index.d.ts:177-184" },
+        { "fact": "switches: default arg 0 requestOptions.strictSSL = false, requestOptions.agentOptions.rejectUnauthorized = false (tls-verify)", "was": "absent", "now": "added", "source": "src/index.js:58-78" }
+      ],
+      "unverifiable": [{ "fact": "crypto: transitCreateKey key type names", "why": "the Vault transit key types (the `type` field) are Vault server documentation, not in the vendored package; no table is given" }],
+      "probes": [],
+      "notes": "Transit keys are often AES; each call is a key-management marker, never a confirmable record."
+    },
+    {
+      "package": "@codemod-models/azure-keyvault-keys-4", "library": "@azure/keyvault-keys", "pinned": "4.11.0",
+      "sources": ["vendor/npm/@azure/keyvault-keys/package/dist/esm/cryptographyClient.d.ts:106-463", "vendor/npm/@azure/keyvault-keys/package/dist/esm/cryptographyClientModels.d.ts:3-8,161-219", "vendor/npm/@azure/keyvault-keys/package/dist/esm/index.d.ts:57-798 (KeyClient)", "vendor/npm/@azure/keyvault-keys/package/dist/esm/models/models.d.ts:22 (KnownJsonWebKeyType), 163 (KnownJsonWebKeyCurveName), 378 (KnownJsonWebKeyEncryptionAlgorithm), 466 (KnownJsonWebKeySignatureAlgorithm), 544 (KnownKeyEncryptionAlgorithm)", "vendor/npm/@azure/keyvault-keys/package/dist/esm/keysModels.d.ts:360-378"],
+      "status": "corrected",
+      "facts": { "verified": 6, "corrected": 16, "added": 3, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "crypto: CryptographyClient() and KeyClient().getCryptographyClient() encrypt/decrypt/wrapKey/unwrapKey/sign/verify/signData/verifyData (16)", "was": "table without RSNULL, CKM_AES_KEY_WRAP, CKM_AES_KEY_WRAP_PAD", "now": "added RSNULL (RSA PKCS#1 v1.5 over a caller digest) and the CKM AES key-wrap names (symmetric)", "source": "models/models.d.ts:378-544; cryptographyClientModels.d.ts:8" },
+        { "fact": "crypto: KeyClient().importKey", "was": "inert", "now": "key-import, from the JWK's `kty` (arg 1) with curve `crv`", "source": "index.d.ts:233" },
+        { "fact": "crypto: KeyClient().releaseKey", "was": "absent", "now": "key-export, from options `algorithm` (KnownKeyEncryptionAlgorithm: CKM_RSA_AES_KEY_WRAP, RSA_AES_KEY_WRAP_256/384)", "source": "index.d.ts:642; models/models.d.ts:544" },
+        { "fact": "crypto: KeyClient().getRandomBytes", "was": "absent", "now": "symmetric", "source": "index.d.ts:574" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Positions hold: encrypt/decrypt take a parameters object or (algorithm, data); the rest take the algorithm first; createKey(name, keyType, { keySize, curve }), createRsaKey(name, { keySize }), createEcKey(name, { curve }). Key Vault names secp256k1 `P-256K`, which the shared curve vocabulary does not know (vocabulary owners)."
+    },
+    {
+      "package": "@codemod-models/google-cloud-kms-6", "library": "@google-cloud/kms", "pinned": "6.4.0",
+      "sources": ["vendor/npm/@google-cloud/kms/package/build/protos/protos.json (google.cloud.kms.v1: CryptoKeyVersion.CryptoKeyVersionAlgorithm, CreateCryptoKeyRequest, CryptoKeyVersionTemplate, ImportCryptoKeyVersionRequest, CreateImportJobRequest, ImportJob.ImportMethod, AsymmetricSignRequest, DecapsulateRequest)", "vendor/npm/@google-cloud/kms/package/build/src/v1/key_management_service_client.d.ts", "vendor/npm/@google-cloud/kms/package/build/src/index.d.ts:12-23"],
+      "status": "corrected",
+      "facts": { "verified": 8, "corrected": 2, "added": 5, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "crypto: createCryptoKey, importCryptoKeyVersion (CryptoKeyVersionAlgorithm table)", "was": "26 names", "now": "every value of the 6.4.0 enum: adds RSA_SIGN_RAW_PKCS1_*, RSA_DECRYPT_OAEP_*_SHA1, ML_KEM_768/1024, KEM_XWING, PQ_SIGN_ML_DSA_44/65/87 (+ _EXTERNAL_MU), PQ_SIGN_SLH_DSA_SHA2_128S, PQ_SIGN_HASH_SLH_DSA_SHA2_128S_SHA256, and the symmetric AES_*/HMAC_*/EXTERNAL_SYMMETRIC_ENCRYPTION/AES_256_KWP", "source": "protos.json CryptoKeyVersionAlgorithm" },
+        { "fact": "crypto: createCryptoKeyVersion", "was": "inert (while the README listed it as a crypto operation)", "now": "keygen, managed, no rule: the key's version template decides", "source": "protos.json CreateCryptoKeyVersionRequest (parent, cryptoKeyVersion)" },
+        { "fact": "crypto: createImportJob (importJob.importMethod), decapsulate (kem), rawEncrypt, rawDecrypt (symmetric)", "was": "absent", "now": "added", "source": "protos.json CreateImportJobRequest, ImportJob.ImportMethod, DecapsulateRequest, RawEncryptRequest" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Option path cryptoKey.versionTemplate.algorithm and importCryptoKeyVersion's algorithm hold."
+    },
+    {
+      "package": "@codemod-models/node-24", "library": "node (CRYPTO and TLS groups only)", "pinned": "24.x (probed on 24.18.0)",
+      "sources": ["Node 24.18.0 runtime: `node:crypto` and `node:tls` exports, SubtleCrypto prototype and Function.length (verify/probes/crypto-kms/node-platform.test.mjs)"],
+      "status": "corrected",
+      "facts": { "verified": 45, "corrected": 0, "added": 14, "removed": 2, "unverifiable": 47 },
+      "changes": [
+        { "fact": "crypto: createCipher, createDecipher (symmetric)", "was": "listed", "now": "removed: undefined in Node 24", "source": "runtime probe" },
+        { "fact": "crypto: encapsulate, decapsulate", "was": "absent", "now": "kem, fromKey, key 0", "source": "runtime probe (functions of arity 2 and 3)" },
+        { "fact": "crypto: subtle / webcrypto.subtle getPublicKey, encapsulateBits, encapsulateKey, decapsulateBits, decapsulateKey (10)", "was": "absent", "now": "added (key-export; kem with the algorithm name at arg 0 and the key at arg 1)", "source": "runtime probe: SubtleCrypto prototype, arities 2, 2, 5, 3, 6" },
+        { "fact": "crypto: argon2, argon2Sync", "was": "absent", "now": "symmetric", "source": "runtime probe" }
+      ],
+      "unverifiable": [
+        { "fact": "argument positions and option names of 47 existing facts: sign/verify (key 2, payload 1), createSign().sign / createVerify().verify (key 0), createECDH (curve arg 0), generateKeyPair(Sync) (type arg 0, modulusLength/namedCurve of arg 1), createDiffieHellman* / getDiffieHellman (arg 0), the subtle methods' `name`, `namedCurve`, `modulusLength` options and key positions (arities match), and the 15 TLS switches (rejectUnauthorized, minVersion, ciphers, ecdhCurve, sigalgs of arg 0)", "why": "no @types/node is vendored and Node's docs are not offline; the runtime shows only that each API exists and its arity. Also unchecked: tls.connect(port, host, options) puts the options at arg 1 or 2, which the arg-0 switches do not see" },
+        { "fact": "argument positions of the 12 added facts with arguments", "why": "as above: arity only" }
+      ],
+      "probes": ["verify/probes/crypto-kms/node-platform.test.mjs"],
+      "notes": "Every API path of the two groups exists in Node 24.18.0 except createCipher/createDecipher. Other groups of the node model (child_process, fs, path, http, util) are not this group's and were not checked."
+    },
+    {
+      "package": "@codemod-models/web-platform-1", "library": "web-platform (WEB_CRYPTO group only)", "pinned": "W3C Web Cryptography API (probed on Node 24.18.0's globalThis.crypto)",
+      "sources": ["Node 24.18.0 runtime: globalThis.crypto.subtle prototype and Function.length (verify/probes/crypto-kms/node-platform.test.mjs)"],
+      "status": "corrected",
+      "facts": { "verified": 3, "corrected": 0, "added": 5, "removed": 0, "unverifiable": 11 },
+      "changes": [
+        { "fact": "crypto: crypto.subtle.getPublicKey, encapsulateBits, encapsulateKey, decapsulateBits, decapsulateKey", "was": "absent", "now": "added (same shape as in node/24)", "source": "runtime probe" }
+      ],
+      "unverifiable": [{ "fact": "argument positions and option names of the 11 existing subtle facts with arguments (and of the 5 added)", "why": "no lib.dom.d.ts or spec text is vendored; the arities in Node 24 match the positions (sign 3, verify 4, importKey 5, wrapKey 4, unwrapKey 7, deriveKey 5, ...), the option names are not checkable offline" }],
+      "probes": ["verify/probes/crypto-kms/node-platform.test.mjs"],
+      "notes": "The FETCH group is not this group's."
+    },
+    {
+      "package": "@codemod-models/crypto-js-4", "library": "crypto-js", "pinned": "4.2.0",
+      "sources": ["vendor/npm/@types/crypto-js/crypto-js/index.d.ts:509-end (lib, pad, kdf, mode, format, enc, algo, top-level hashes, Hmac*, PBKDF2, ciphers, EvpKDF)", "vendor/npm/@types/crypto-js/crypto-js/sha256.d.ts, aes.d.ts, enc-utf8.d.ts (per-module `export =`)", "vendor/npm/crypto-js/package/index.js"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 46, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "every hash, Hmac*, PBKDF2, EvpKDF, lib.WordArray.random, algo.*.create and cipher encrypt/decrypt as scope 'symmetric'; per-module imports as `default`, `encrypt`, `decrypt`; enc/mode/pad/format inert", "source": "@types/crypto-js index.d.ts" }],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "crypto-js has no public-key operation; the model lists its calls so they are known and never public-key records."
+    },
+    {
+      "package": "@codemod-models/jwt-decode-4", "library": "jwt-decode", "pinned": "4.0.0",
+      "sources": ["vendor/npm/jwt-decode/package/build/esm/index.d.ts", "vendor/npm/jwt-decode/package/build/esm/index.js:1-55"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 1, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "crypto: jwtDecode, operation other, scope 'symmetric', 'reads a token without verifying it'; not a guard; InvalidTokenError inert", "source": "build/esm/index.d.ts" }],
+      "unverifiable": [],
+      "probes": ["verify/probes/crypto-kms/jwt-decode.test.mjs"],
+      "notes": "The probe decodes a token with a garbage signature and a past exp: jwtDecode returns its payload; it throws only on a malformed token. v4 exports jwtDecode by name (v3's default export is not modeled)."
+    },
+    {
+      "package": "@codemod-models/viem-2", "library": "viem", "pinned": "2.58.10",
+      "sources": ["vendor/npm/viem/package/accounts/index.ts", "vendor/npm/viem/package/accounts/privateKeyToAccount.ts:1-80 (secp256k1 from @noble/curves)", "vendor/npm/viem/package/accounts/generatePrivateKey.ts:1-15", "vendor/npm/viem/package/accounts/utils/sign.ts:3", "vendor/npm/viem/package/index.ts:314-326,562-583 (actions exported as types only),1715-1937", "vendor/npm/viem/package/utils/index.ts:138-150,525", "vendor/npm/viem/package/utils/signature/verifyMessage.ts:48-57", "vendor/npm/viem/package/actions/index.ts:305,614", "vendor/npm/viem/package/siwe/index.ts", "vendor/npm/viem/package/clients/decorators/wallet.ts:1439-1442", "vendor/npm/viem/package/clients/decorators/public.ts:1929-1964"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 62, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "three groups: `viem/accounts` (generatePrivateKey, privateKeyToAccount, mnemonicToAccount, hdKeyToAccount, privateKeyToAddress, sign*, and the accounts' sign methods: fixed secp256k1 ECDSA); `viem/actions` (wallet sign* and public verify* actions: protocol secp256k1 for an Ethereum account); `viem` (utils verifyMessage/verifyTypedData/verifyHash/verifyAuthorization, recover* : fixed secp256k1; wallet/public client methods: protocol; keccak256/sha256/hashMessage/hashTypedData/ripemd160 symmetric)", "source": "see sources" }],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Root `viem` exports the actions' signMessage etc. as types only; the values are in `viem/actions` (an action) and `viem/accounts` (a local signer), hence separate groups. No verify call is a guard: they return booleans."
+    },
+    {
+      "package": "@codemod-models/ethers-6", "library": "ethers", "pinned": "6.17.0",
+      "sources": ["vendor/npm/ethers/package/lib.esm/ethers.d.ts:6-11", "vendor/npm/ethers/package/lib.esm/index.d.ts (ethers namespace)", "vendor/npm/ethers/package/lib.esm/wallet/wallet.d.ts:16-69", "vendor/npm/ethers/package/lib.esm/wallet/base-wallet.d.ts:30-55", "vendor/npm/ethers/package/lib.esm/wallet/hdwallet.d.ts:26-151", "vendor/npm/ethers/package/lib.esm/crypto/signing-key.d.ts:13-120", "vendor/npm/ethers/package/lib.esm/crypto/signing-key.js:6,46,79 (@noble/curves secp256k1)", "vendor/npm/ethers/package/lib.esm/hash/message.d.ts:30-35", "vendor/npm/ethers/package/lib.esm/hash/typed-data.d.ts:131,149", "vendor/npm/ethers/package/lib.esm/hash/authorization.d.ts:12-17", "vendor/npm/ethers/package/lib.esm/transaction/address.d.ts:9-14", "vendor/npm/ethers/package/lib.esm/providers/provider-browser.d.ts:100", "vendor/npm/ethers/package/lib.esm/providers/provider-jsonrpc.d.ts:206-208,329"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 222, "removed": 0, "unverifiable": 0 },
+      "changes": [{ "fact": "new model", "was": "absent", "now": "Wallet/HDNodeWallet constructors and factories (keygen, key-import), their signMessage*, signTransaction, signTypedData, authorize*, encrypt*; SigningKey (sign, computeSharedSecret, computePublicKey, recoverPublicKey); verifyMessage, verifyTypedData, verifyAuthorization, recoverAddress, computeAddress: fixed secp256k1; provider signers: protocol; hashes, HMAC, KDFs, keystore JSON: symmetric. Each also under the `ethers.` namespace export", "source": "see sources" }],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "verifyMessage and relatives return the recovered address (the caller compares it): not guards. 109 crypto facts, each listed twice (bare and `ethers.`), plus 4 `types`."
+    }
+  ],
+  "generators": {
+    "gen/crypto-facts.mjs": "jsonwebtoken sign/verify rules; jose JWE unprotected headers, importJWK, generateKeyPair crv",
+    "gen/gen-jwt.mjs": "README lines for jose and jsonwebtoken",
+    "gen/gen-crypto.mjs": "google-auth-library, node-forge, tweetnacl README, @noble/curves rewritten per subpath, the KMS pool (AWS v2/v3, Azure, Google tables and operations), node-vault split out of the secret-manager loop, and the new crypto-js, jwt-decode, viem, ethers models",
+    "gen/versions.json": "@aws-sdk/client-kms and @aws-sdk/client-secrets-manager 3.1184.0 -> 3.1185.0 (the vendored version); crypto-js 4.2.0, jwt-decode 4.0.0, viem 2.58.10, ethers 6.17.0 added",
+    "hand-written": "packages/node/24/src/index.ts (CRYPTO), packages/web-platform/1/src/index.ts (subtleCrypto)"
+  },
+  "renames": [],
+  "notLookedAt": ["jws, jwa, ecdsa-sig-formatter, asn1-js: left the list; re-emitting gen-crypto.mjs left their packages byte-identical"]
+}

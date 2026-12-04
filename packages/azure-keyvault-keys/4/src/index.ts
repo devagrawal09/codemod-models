@@ -65,6 +65,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -123,6 +129,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -167,6 +175,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -225,6 +239,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -280,6 +296,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -338,6 +360,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -382,6 +406,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -440,6 +470,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -495,6 +527,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -553,6 +591,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -597,6 +637,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -655,6 +701,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -710,6 +758,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -768,6 +822,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -812,6 +868,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -870,6 +932,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -925,6 +989,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -983,6 +1053,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -1027,6 +1099,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -1085,6 +1163,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -1140,6 +1220,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -1198,6 +1284,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -1242,6 +1330,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -1300,6 +1394,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -1355,6 +1451,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -1413,6 +1515,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -1457,6 +1561,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -1515,6 +1625,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -1570,6 +1682,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -1628,6 +1746,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -1672,6 +1792,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -1730,6 +1856,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -1785,6 +1913,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -1843,6 +1977,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -1887,6 +2023,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -1945,6 +2087,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -2000,6 +2144,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -2058,6 +2208,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -2102,6 +2254,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -2160,6 +2318,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -2215,6 +2375,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -2273,6 +2439,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -2317,6 +2485,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -2375,6 +2549,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -2430,6 +2606,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -2488,6 +2670,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -2532,6 +2716,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -2590,6 +2780,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -2645,6 +2837,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -2703,6 +2901,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -2747,6 +2947,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -2805,6 +3011,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -2860,6 +3068,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -2918,6 +3132,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -2962,6 +3178,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -3020,6 +3242,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -3075,6 +3299,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -3133,6 +3363,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -3177,6 +3409,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -3235,6 +3473,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -3290,6 +3530,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -3348,6 +3594,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -3392,6 +3640,12 @@ const SECURITY: LibrarySecurity = {
               key_bits: null,
               function: "signature"
             },
+            RSNULL: {
+              family: "RSA",
+              algorithm: "RSASSA-PKCS1-v1_5 over a caller-supplied digest (no hash)",
+              key_bits: null,
+              function: "signature"
+            },
             PS256: {
               family: "RSA",
               algorithm: "RSASSA-PSS with SHA-256",
@@ -3450,6 +3704,8 @@ const SECURITY: LibrarySecurity = {
             A128CBCPAD: "symmetric",
             A192CBCPAD: "symmetric",
             A256CBCPAD: "symmetric",
+            CKM_AES_KEY_WRAP: "symmetric",
+            CKM_AES_KEY_WRAP_PAD: "symmetric",
             HS256: "symmetric",
             HS384: "symmetric",
             HS512: "symmetric"
@@ -3546,8 +3802,95 @@ const SECURITY: LibrarySecurity = {
       managed: "the key is held by the key-management service: its size, rotation and access policy are KMS metadata, not code; the code fixes only the algorithm it asks the KMS to use"
     },
     {
+      api: "KeyClient().importKey",
+      operation: "key-import",
+      protocol: "KMS (Azure Key Vault)",
+      algorithm: [
+        {
+          from: {
+            arg: 1,
+            option: "kty"
+          },
+          names: {
+            RSA: {
+              family: "RSA",
+              algorithm: "RSA key pair",
+              key_bits: null,
+              function: "other"
+            },
+            "RSA-HSM": {
+              family: "RSA",
+              algorithm: "RSA key pair",
+              key_bits: null,
+              function: "other"
+            },
+            EC: {
+              family: "ECDSA",
+              algorithm: "EC key pair",
+              key_bits: null,
+              function: "other"
+            },
+            "EC-HSM": {
+              family: "ECDSA",
+              algorithm: "EC key pair",
+              key_bits: null,
+              function: "other"
+            },
+            oct: "symmetric",
+            "oct-HSM": "symmetric"
+          }
+        }
+      ],
+      curve: {
+        arg: 1,
+        option: "crv"
+      },
+      managed: "the key is held by the key-management service: its size, rotation and access policy are KMS metadata, not code; the code fixes only the algorithm it asks the KMS to use",
+      note: "the JWK's `kty` is not a literal in reach"
+    },
+    {
+      api: "KeyClient().releaseKey",
+      operation: "key-export",
+      protocol: "KMS (Azure Key Vault)",
+      algorithm: [
+        {
+          from: {
+            arg: 2,
+            option: "algorithm"
+          },
+          names: {
+            CKM_RSA_AES_KEY_WRAP: {
+              family: "RSA",
+              algorithm: "RSA-OAEP with AES key wrap (CKM_RSA_AES_KEY_WRAP)",
+              key_bits: null,
+              function: "public_key_encryption"
+            },
+            RSA_AES_KEY_WRAP_256: {
+              family: "RSA",
+              algorithm: "RSA-OAEP with AES key wrap, SHA-256",
+              key_bits: null,
+              function: "public_key_encryption"
+            },
+            RSA_AES_KEY_WRAP_384: {
+              family: "RSA",
+              algorithm: "RSA-OAEP with AES key wrap, SHA-384",
+              key_bits: null,
+              function: "public_key_encryption"
+            }
+          }
+        }
+      ],
+      managed: "the key is held by the key-management service: its size, rotation and access policy are KMS metadata, not code; the code fixes only the algorithm it asks the KMS to use",
+      note: "exports the key wrapped for an attested environment"
+    },
+    {
       api: "KeyClient().createOctKey",
       operation: "keygen",
+      scope: "symmetric"
+    },
+    {
+      api: "KeyClient().getRandomBytes",
+      operation: "other",
       scope: "symmetric"
     }
   ],
@@ -3556,7 +3899,6 @@ const SECURITY: LibrarySecurity = {
     "CryptographyClient",
     "KeyClient().getKey",
     "KeyClient().getCryptographyClient",
-    "KeyClient().importKey",
     "KeyClient().beginDeleteKey",
     "KeyClient().listPropertiesOfKeys",
     "KeyClient().rotateKey"
@@ -3565,8 +3907,8 @@ const SECURITY: LibrarySecurity = {
 
 /**
  * @azure/keyvault-keys. A `CryptographyClient` asks Key Vault to use a key it holds; the first argument (or the
- * `algorithm` of a parameters object) names the algorithm with a JWA name. `KeyClient.createRsaKey` and
- * `createEcKey` make keys.
+ * `algorithm` of a parameters object) names the algorithm with a JWA name. `KeyClient.createRsaKey`,
+ * `createEcKey`, `createKey` and `importKey` make or bring keys.
  */
 export function azureKeyvaultKeys() {
   return {

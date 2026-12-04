@@ -39,6 +39,58 @@ const SECURITY: LibrarySecurity = {
       ]
     },
     {
+      api: "JWTAccess",
+      operation: "jwt-sign",
+      function: "signature",
+      protocol: "JWT",
+      algorithm: [
+        {
+          protocol: {
+            family: "RSA",
+            algorithm: "RSASSA-PKCS1-v1_5 with SHA-256",
+            key_bits: null,
+            function: "signature"
+          },
+          why: "self-signed service-account access tokens: the library sets `alg: RS256`"
+        }
+      ]
+    },
+    {
+      api: "GoogleToken",
+      operation: "jwt-sign",
+      function: "signature",
+      protocol: "JWT",
+      algorithm: [
+        {
+          protocol: {
+            family: "RSA",
+            algorithm: "RSASSA-PKCS1-v1_5 with SHA-256",
+            key_bits: null,
+            function: "signature"
+          },
+          why: "the OAuth JWT-bearer assertion is signed with `alg: RS256` by the library (gtoken)"
+        }
+      ]
+    },
+    {
+      api: "GdchClient",
+      operation: "jwt-sign",
+      function: "signature",
+      protocol: "JWT",
+      algorithm: [
+        {
+          protocol: {
+            family: "ECDSA",
+            algorithm: "ECDSA P-256 with SHA-256",
+            parameters: "P-256",
+            key_bits: 256,
+            function: "signature"
+          },
+          why: "Google Distributed Cloud Hosted service-account assertions: the library sets `alg: ES256`"
+        }
+      ]
+    },
+    {
       api: "GoogleAuth().sign",
       operation: "sign",
       function: "signature",
@@ -73,7 +125,8 @@ const SECURITY: LibrarySecurity = {
     {
       api: "OAuth2Client().verifyIdToken",
       as: "check",
-      proves: "authentication"
+      proves: "authentication",
+      note: "rejects (throws) on a bad signature, a missing or expired `exp`, a wrong issuer, or a wrong audience when `audience` is given"
     }
   ],
   inert: [

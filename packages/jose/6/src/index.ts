@@ -114,7 +114,7 @@ const SECURITY: LibrarySecurity = {
       api: "EncryptJWT",
       operation: "encrypt",
       function: "public_key_encryption",
-      protocol: "JWE",
+      protocol: "JWT",
       algorithm: [
         {
           from: {
@@ -125,7 +125,7 @@ const SECURITY: LibrarySecurity = {
           names: "jwa"
         }
       ],
-      note: "no setProtectedHeader({ alg }) in the same expression: the algorithm is set elsewhere"
+      note: "no `alg` in a header set in the same expression: the algorithm is set elsewhere"
     },
     {
       api: "CompactEncrypt",
@@ -142,7 +142,7 @@ const SECURITY: LibrarySecurity = {
           names: "jwa"
         }
       ],
-      note: "no setProtectedHeader({ alg }) in the same expression: the algorithm is set elsewhere"
+      note: "no `alg` in a header set in the same expression: the algorithm is set elsewhere"
     },
     {
       api: "FlattenedEncrypt",
@@ -157,9 +157,25 @@ const SECURITY: LibrarySecurity = {
             option: "alg"
           },
           names: "jwa"
+        },
+        {
+          from: {
+            chain: "setSharedUnprotectedHeader",
+            arg: 0,
+            option: "alg"
+          },
+          names: "jwa"
+        },
+        {
+          from: {
+            chain: "setUnprotectedHeader",
+            arg: 0,
+            option: "alg"
+          },
+          names: "jwa"
         }
       ],
-      note: "no setProtectedHeader({ alg }) in the same expression: the algorithm is set elsewhere"
+      note: "no `alg` in a header set in the same expression: the algorithm is set elsewhere"
     },
     {
       api: "GeneralEncrypt",
@@ -174,9 +190,25 @@ const SECURITY: LibrarySecurity = {
             option: "alg"
           },
           names: "jwa"
+        },
+        {
+          from: {
+            chain: "setSharedUnprotectedHeader",
+            arg: 0,
+            option: "alg"
+          },
+          names: "jwa"
+        },
+        {
+          from: {
+            chain: "setUnprotectedHeader",
+            arg: 0,
+            option: "alg"
+          },
+          names: "jwa"
         }
       ],
-      note: "no setProtectedHeader({ alg }) in the same expression: the algorithm is set elsewhere"
+      note: "no `alg` in a header set in the same expression: the algorithm is set elsewhere"
     },
     {
       api: "jwtVerify",
@@ -324,7 +356,7 @@ const SECURITY: LibrarySecurity = {
           names: "jwa"
         }
       ],
-      note: "no alg argument: the key material decides"
+      note: "the alg argument is not a literal in reach"
     },
     {
       api: "importPKCS8",
@@ -336,7 +368,7 @@ const SECURITY: LibrarySecurity = {
           names: "jwa"
         }
       ],
-      note: "no alg argument: the key material decides"
+      note: "the alg argument is not a literal in reach"
     },
     {
       api: "importX509",
@@ -348,7 +380,7 @@ const SECURITY: LibrarySecurity = {
           names: "jwa"
         }
       ],
-      note: "no alg argument: the key material decides"
+      note: "the alg argument is not a literal in reach"
     },
     {
       api: "importJWK",
@@ -358,9 +390,16 @@ const SECURITY: LibrarySecurity = {
         {
           from: 1,
           names: "jwa"
+        },
+        {
+          from: {
+            arg: 0,
+            option: "alg"
+          },
+          names: "jwa"
         }
       ],
-      note: "no alg argument: the key material decides"
+      note: "no alg argument and no `alg` member in the JWK: the key material decides"
     },
     {
       api: "generateKeyPair",
@@ -376,7 +415,11 @@ const SECURITY: LibrarySecurity = {
         arg: 1,
         option: "modulusLength"
       },
-      note: "no alg argument"
+      curve: {
+        arg: 1,
+        option: "crv"
+      },
+      note: "the alg argument is not a literal in reach"
     },
     {
       api: "generateSecret",

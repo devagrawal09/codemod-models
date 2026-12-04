@@ -1,0 +1,47 @@
+import * as lib from "viem/accounts";
+
+export async function use(a: any, b: any, c: any) {
+  lib.generatePrivateKey(a, b, c);
+  lib.privateKeyToAccount(a, b, c);
+  lib.privateKeyToAddress(a, b, c);
+  lib.mnemonicToAccount(a, b, c);
+  lib.hdKeyToAccount(a, b, c);
+  lib.publicKeyToAddress(a, b, c);
+  lib.sign(a, b, c);
+  lib.signTransaction(a, b, c);
+  lib.signTypedData(a, b, c);
+  lib.signAuthorization(a, b, c);
+  lib.signMessage(a, b, c);
+  const v11_0 = lib.privateKeyToAccount(a);
+  v11_0.sign(a, b, c);
+  const v12_0 = lib.privateKeyToAccount(a);
+  v12_0.signMessage(a, b, c);
+  const v13_0 = lib.privateKeyToAccount(a);
+  v13_0.signTransaction(a, b, c);
+  const v14_0 = lib.privateKeyToAccount(a);
+  v14_0.signTypedData(a, b, c);
+  const v15_0 = lib.privateKeyToAccount(a);
+  v15_0.signAuthorization(a, b, c);
+  const v16_0 = lib.mnemonicToAccount(a);
+  v16_0.sign(a, b, c);
+  const v17_0 = lib.mnemonicToAccount(a);
+  v17_0.signMessage(a, b, c);
+  const v18_0 = lib.mnemonicToAccount(a);
+  v18_0.signTransaction(a, b, c);
+  const v19_0 = lib.mnemonicToAccount(a);
+  v19_0.signTypedData(a, b, c);
+  const v20_0 = lib.mnemonicToAccount(a);
+  v20_0.signAuthorization(a, b, c);
+  const v21_0 = lib.hdKeyToAccount(a);
+  v21_0.sign(a, b, c);
+  const v22_0 = lib.hdKeyToAccount(a);
+  v22_0.signMessage(a, b, c);
+  const v23_0 = lib.hdKeyToAccount(a);
+  v23_0.signTransaction(a, b, c);
+  const v24_0 = lib.hdKeyToAccount(a);
+  v24_0.signTypedData(a, b, c);
+  const v25_0 = lib.hdKeyToAccount(a);
+  v25_0.signAuthorization(a, b, c);
+  lib.toAccount(a, b, c);
+  lib.generateMnemonic(a, b, c);
+}

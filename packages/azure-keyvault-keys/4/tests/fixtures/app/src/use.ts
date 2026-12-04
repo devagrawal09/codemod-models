@@ -48,5 +48,11 @@ export async function use(a: any, b: any, c: any) {
   const v18_0 = new lib.KeyClient(a);
   v18_0.createKey(a, b, c);
   const v19_0 = new lib.KeyClient(a);
-  v19_0.createOctKey(a, b, c);
+  v19_0.importKey(a, b, c);
+  const v20_0 = new lib.KeyClient(a);
+  v20_0.releaseKey(a, b, c);
+  const v21_0 = new lib.KeyClient(a);
+  v21_0.createOctKey(a, b, c);
+  const v22_0 = new lib.KeyClient(a);
+  v22_0.getRandomBytes(a, b, c);
 }

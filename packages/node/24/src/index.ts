@@ -77,6 +77,8 @@ function subtleCrypto(prefix: string): CryptoOp[] {
     { api: `${prefix}.deriveBits`, operation: "key-agreement", function: "key_exchange", algorithm: [...name(0), { fromKey: true }], key: 1, note: absent },
     { api: `${prefix}.wrapKey`, operation: "encrypt", algorithm: [...name(3), { fromKey: true }], key: 2, note: absent },
     { api: `${prefix}.unwrapKey`, operation: "decrypt", algorithm: name(3), key: 2, note: absent },
+    { api: `${prefix}.getPublicKey`, operation: "key-export", function: "other", algorithm: [{ fromKey: true }], key: 0, note: "the private key passed in decides the algorithm" },
+    ...["encapsulateBits", "encapsulateKey", "decapsulateBits", "decapsulateKey"].map((m): CryptoOp => ({ api: `${prefix}.${m}`, operation: "kem", function: "key_exchange", algorithm: [...name(0), { fromKey: true }], key: 1, note: absent })),
     { api: `${prefix}.digest`, operation: "other", scope: "symmetric", note: "hash API: outside a public-key inventory" },
   ];
 }
@@ -107,9 +109,10 @@ const CRYPTO: LibrarySecurity = {
     { api: "diffieHellman", operation: "key-agreement", function: "key_exchange", note: "the key pair decides (DH, ECDH, X25519 or X448)" },
     { api: "X509Certificate", operation: "cert-parse", function: "other", protocol: "X.509", note: "the certificate's key and signature algorithm are data, not code" },
     { api: "KeyObject.from", operation: "key-import", function: "other", note: "key object: the algorithm comes from the key material" },
+    ...["encapsulate", "decapsulate"].map((api): CryptoOp => ({ api, operation: "kem", function: "key_exchange", algorithm: [{ fromKey: true }], key: 0, note: "the key's type decides the key encapsulation mechanism" })),
     ...subtleCrypto("subtle"),
     ...subtleCrypto("webcrypto.subtle"),
-    ...["createHash", "createHmac", "createCipheriv", "createDecipheriv", "createCipher", "createDecipher", "hkdf", "hkdfSync", "pbkdf2", "pbkdf2Sync", "scrypt", "scryptSync", "randomBytes", "randomUUID", "randomInt", "randomFill", "randomFillSync", "getRandomValues", "webcrypto.getRandomValues", "timingSafeEqual", "createSecretKey", "generateKey", "generateKeySync", "getHashes", "getCiphers", "getCurves", "hash", "createHash().update", "createHash().digest", "createHmac().update", "createHmac().digest"].map(symmetric),
+    ...["createHash", "createHmac", "createCipheriv", "createDecipheriv", "hkdf", "hkdfSync", "pbkdf2", "pbkdf2Sync", "scrypt", "scryptSync", "argon2", "argon2Sync", "randomBytes", "randomUUID", "randomInt", "randomFill", "randomFillSync", "getRandomValues", "webcrypto.getRandomValues", "timingSafeEqual", "createSecretKey", "generateKey", "generateKeySync", "getHashes", "getCiphers", "getCurves", "hash", "createHash().update", "createHash().digest", "createHmac().update", "createHmac().digest"].map(symmetric),
   ],
   inert: ["createSign().update", "createVerify().update", "createPublicKey().export", "createPrivateKey().export", "constants"],
 };
