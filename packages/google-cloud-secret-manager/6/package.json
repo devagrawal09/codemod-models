@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/google-cloud-secret-manager-6",
+  "version": "0.1.0",
+  "description": "Google Cloud Secret Manager client 6: it stores and reads secrets. It has no public-key operation of its own.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "@google-cloud/secret-manager"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

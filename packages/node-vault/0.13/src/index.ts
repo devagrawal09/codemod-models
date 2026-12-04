@@ -46,6 +46,21 @@ const SECURITY: LibrarySecurity = {
       arg: {
         arg: 0,
         option: [
+          "rpDefaults",
+          "strictSSL"
+        ]
+      },
+      concern: "tls-verify",
+      unsafe: [
+        false
+      ],
+      note: "`config.rpDefaults` is copied over the request defaults; `strictSSL: false` builds the https agent with `rejectUnauthorized: false`"
+    },
+    {
+      api: "default",
+      arg: {
+        arg: 0,
+        option: [
           "requestOptions",
           "strictSSL"
         ]

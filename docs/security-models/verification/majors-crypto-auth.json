@@ -5,9 +5,31 @@
   "countsNote": "One fact is one entry of types, callbacks, sinks, sanitizers, checks, propagators, actions, guards, crypto or switches (inert lists are not counted), counted against the latest major's model. verified: the latest fact holds at the older major as it is. corrected: the fact exists at the older major under another path or with a changed argument, rule or note (say what). removed: a latest fact with no counterpart at the older major. added: a fact of the older model the latest model does not have.",
   "probes": "none: every library of this group is a crypto implementation, a cloud or HTTP client, or (cookie) has no sanitizer or check fact to probe.",
   "generators": {
-    "gen/gen-crypto.mjs": "@noble/curves 1, tweetnacl 0.14, google-auth-library 10"
+    "gen/gen-crypto.mjs": "@noble/curves 1, tweetnacl 0.14, google-auth-library 10, @google-cloud/kms 5, @google-cloud/secret-manager 6, node-vault 0.10"
   },
-  "latestCorrections": [],
+  "latestCorrections": [
+    {
+      "package": "@codemod-models/google-cloud-kms-6",
+      "fact": "crypto: KeyManagementServiceClient().importTrustedKeyWrappedCryptoKeyVersion",
+      "was": "absent",
+      "now": "added: `key-import`, algorithm from `request.algorithm` (a `CryptoKeyVersionAlgorithm`, the GCP table), managed",
+      "source": "vendor/npm/@google-cloud/kms/package/build/src/v1/key_management_service_client.d.ts:570-600"
+    },
+    {
+      "package": "@codemod-models/google-cloud-kms-6",
+      "fact": "crypto: KeyManagementServiceClient().exportTrustedKeyWrappedCryptoKeyVersion",
+      "was": "absent (an unlisted call)",
+      "now": "added: `scope: symmetric` (the wrapping key must be an AES_256_KWP key version)",
+      "source": "vendor/npm/@google-cloud/kms/package/build/src/v1/key_management_service_client.d.ts:603-630"
+    },
+    {
+      "package": "@codemod-models/node-vault-0.13",
+      "fact": "switches: default `rpDefaults.strictSSL`",
+      "was": "absent: only `requestOptions.strictSSL` and `requestOptions.agentOptions.rejectUnauthorized`",
+      "now": "added: `tls-verify`, unsafe `false`: `config.rpDefaults` is copied over the defaults, and `strictSSL === false` sets `rejectUnauthorized: false` on the base https agent (README 'Custom SSL/TLS Configuration' names `rpDefaults`)",
+      "source": "vendor/npm/node-vault/package/src/index.js:30-50; README.md:276-279"
+    }
+  ],
   "models": [
     {
       "package": "@codemod-models/noble-curves-1",
@@ -31,7 +53,13 @@
         "vendor/npm/@noble/curves@1.9.7/package/README.md:93-135"
       ],
       "status": "corrected",
-      "facts": { "verified": 78, "corrected": 0, "added": 162, "removed": 63, "unverifiable": 0 },
+      "facts": {
+        "verified": 78,
+        "corrected": 0,
+        "added": 162,
+        "removed": 63,
+        "unverifiable": 0
+      },
       "changes": [
         {
           "fact": "modules",
@@ -110,7 +138,13 @@
         "vendor/npm/tweetnacl@0.14.5/package/README.md"
       ],
       "status": "verified",
-      "facts": { "verified": 22, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "facts": {
+        "verified": 22,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
       "changes": [],
       "unverifiable": [],
       "probes": [],
@@ -131,11 +165,117 @@
         "vendor/npm/google-auth-library@10.9.1/package/build/src/gtoken/googleToken.d.ts:20"
       ],
       "status": "verified",
-      "facts": { "verified": 11, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "facts": {
+        "verified": 11,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
       "changes": [],
       "unverifiable": [],
       "probes": [],
       "notes": "Same facts as google-auth-library 11: every `build/src/**/*.d.ts` is identical, and the signing and verifying code (jwtaccess.js, jwtclient.js, gdchclient.js, gtoken/*.js, oauth2client.js) is the same; googleauth.js differs only by deprecation warnings. 11 raises the Node.js floor (>=22 vs >=18)."
+    },
+    {
+      "package": "@codemod-models/google-cloud-kms-5",
+      "library": "@google-cloud/kms",
+      "version": "5.7.0",
+      "latest": "@codemod-models/google-cloud-kms-6",
+      "sources": [
+        "vendor/npm/@google-cloud/kms@5.7.0/package/build/protos/protos.json (CryptoKeyVersion.CryptoKeyVersionAlgorithm, ImportJob.ImportMethod)",
+        "vendor/npm/@google-cloud/kms@5.7.0/package/build/src/v1/key_management_service_client.d.ts",
+        "vendor/npm/@google-cloud/kms@5.7.0/package/build/src/index.d.ts"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 15,
+        "corrected": 0,
+        "added": 2,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "crypto: importTrustedKeyWrappedCryptoKeyVersion (key-import, `algorithm`), exportTrustedKeyWrappedCryptoKeyVersion (symmetric)",
+          "was": "absent",
+          "now": "added, and added to the 6 model too (both versions have the methods; see latestCorrections)",
+          "source": "build/src/v1/key_management_service_client.d.ts:570-630"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as 6 (after the correction): 5.7.0 has the same KeyManagementServiceClient methods and exactly the same CryptoKeyVersionAlgorithm (46 values plus UNSPECIFIED, ML-KEM, X-Wing, ML-DSA, SLH-DSA included) and ImportMethod values as 6.4.0, so the shared GCP table lists only values 5.7.0 has. Earlier 5.x releases have fewer values (not vendored). The `v1.KeyManagementServiceClient` path is reachable in both majors and modeled in neither."
+    },
+    {
+      "package": "@codemod-models/google-cloud-secret-manager-6",
+      "library": "@google-cloud/secret-manager",
+      "version": "6.3.0",
+      "latest": "@codemod-models/google-cloud-secret-manager-8",
+      "sources": [
+        "vendor/npm/@google-cloud/secret-manager@6.3.0/package/build/src/index.d.ts",
+        "vendor/npm/@google-cloud/secret-manager@6.3.0/package/build/src/v1/secret_manager_service_client.d.ts"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as 8 (`none`: no public-key operation; every call inert). 6.3.0's index.d.ts and SecretManagerServiceClient method list are identical to 8.0.0's."
+    },
+    {
+      "package": "@codemod-models/node-vault-0.10",
+      "library": "node-vault",
+      "version": "0.10.10",
+      "latest": "@codemod-models/node-vault-0.13",
+      "sources": [
+        "vendor/npm/node-vault@0.10.10/package/src/index.js:22-90",
+        "vendor/npm/node-vault@0.10.10/package/src/commands.js:446-453",
+        "vendor/npm/node-vault@0.10.10/package/index.d.ts:43-50,125-145"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 2,
+        "corrected": 0,
+        "added": 1,
+        "removed": 4,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "crypto: default().encryptData, default().decryptData",
+          "was": "2 facts",
+          "now": "verified: `POST /transit/encrypt/{{name}}`, `/transit/decrypt/{{name}}`",
+          "source": "src/commands.js:446-453"
+        },
+        {
+          "fact": "crypto: default().transitCreateKey, default().rewrapData",
+          "was": "2 facts",
+          "now": "removed: no such commands in 0.10.10 (commands.js has only encryptData and decryptData for transit)",
+          "source": "src/commands.js"
+        },
+        {
+          "fact": "switches: default `requestOptions.strictSSL`, `requestOptions.agentOptions.rejectUnauthorized`",
+          "was": "2 facts (tls-verify, unsafe false)",
+          "now": "removed: the 0.10.10 axios wrapper builds each request from `method`, `uri`, `headers` and `json` only; `requestOptions` (typed as AxiosRequestConfig) is merged into the options and then dropped, so neither reaches the https agent",
+          "source": "src/index.js:42-80"
+        },
+        {
+          "fact": "switches: default `rpDefaults.strictSSL`",
+          "was": "absent",
+          "now": "added: `rpDefaults.strictSSL === false` makes the axios instance's https agent `rejectUnauthorized: false` (also added to 0.13; see latestCorrections)",
+          "source": "src/index.js:29-48"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "HTTP client: not probed. `rpDefaults` is not in 0.10.10's index.d.ts (a JavaScript caller or a cast reaches it); the source decides. 0.10 releases before the switch to axios used request-promise, where per-request `strictSSL` worked; they are not vendored and this model follows 0.10.10."
     }
   ]
 }
