@@ -5,7 +5,9 @@
       "packages/demo/1-to-2/workflow.ts:5 workflow-imports",
       "packages/demo/1-to-2/workflow.ts:10 workflow-imports"
     ],
-    "notes": ["docker-knows-no-framework: no docker model"]
+    "notes": [
+      "docker-knows-no-framework: no docker model"
+    ]
   },
   "comments": {
     "findings": [
@@ -18,10 +20,14 @@
     ]
   },
   "comments-fix": {
-    "params": ["fix=comments"],
+    "params": [
+      "fix=comments"
+    ],
     "findings": [],
     "fixed": 3,
-    "files": ["packages/demo/2/src/a.ts"]
+    "files": [
+      "packages/demo/2/src/a.ts"
+    ]
   },
   "helper-files": {
     "findings": [
@@ -30,7 +36,9 @@
       "packages/demo/1-to-2/src/helper.ts:1 no-helper-files",
       "packages/demo/1-to-2/support/runtime.ts:1 no-helper-files"
     ],
-    "notes": ["pieces-never-commit (preview, migration helper): packages/demo/1-to-2/src/helper.ts:3"]
+    "notes": [
+      "pieces-never-commit (preview, migration helper): packages/demo/1-to-2/src/helper.ts:3"
+    ]
   },
   "pieces-never-commit": {
     "findings": [
@@ -91,10 +99,14 @@
     ]
   },
   "module-layout-fix": {
-    "params": ["fix=imports"],
+    "params": [
+      "fix=imports"
+    ],
     "findings": [],
     "fixed": 5,
-    "files": ["packages/demo/2/src/layout.ts"]
+    "files": [
+      "packages/demo/2/src/layout.ts"
+    ]
   },
   "emitted": {
     "findings": [
@@ -110,7 +122,10 @@
     "findings": [
       "packages/docker/1/src/index.ts:1 docker-knows-no-framework",
       "packages/docker/1/src/index.ts:1 model-knows-only-itself",
+      "packages/kit/1/src/index.ts:2 model-knows-only-itself",
+      "packages/nuqs/1/src/index.ts:2 model-knows-only-itself",
       "packages/tanstack-start/1/package.json:6 model-knows-only-itself",
+      "packages/tanstack-start/1/package.json:10 model-knows-only-itself",
       "packages/tanstack-start/1/src/index.ts:1 model-knows-only-itself",
       "packages/tanstack-start/1/src/index.ts:6 model-knows-only-itself",
       "packages/tanstack-start/1/src/index.ts:11 model-knows-only-itself",
@@ -118,9 +133,16 @@
       "packages/tanstack-start/1/src/index.ts:14 model-knows-only-itself",
       "packages/tanstack-start/1/src/index.ts:20 model-knows-only-itself",
       "packages/tanstack-start/1/src/index.ts:23 model-knows-only-itself",
+      "packages/tanstack-start/1/src/index.ts:25 no-model-cycles",
+      "packages/tanstack-start/1/src/index.ts:27 model-knows-only-itself",
+      "packages/tanstack-start/1/src/index.ts:29 model-knows-only-itself",
       "packages/tanstack-start/1/src/next-compat/shim.ts:1 model-knows-only-itself"
     ],
-    "notes": ["2 weak hit(s) dropped", "packages/router/1/src/index.ts:2", "packages/vue-router/4/src/api.ts:2"]
+    "notes": [
+      "2 weak hit(s) dropped",
+      "packages/router/1/src/index.ts:2",
+      "packages/vue-router/4/src/api.ts:2"
+    ]
   },
   "workflow-packages": {
     "findings": [
@@ -136,7 +158,8 @@
       "packages/demo/1-to-2/workflow.ts:5 pieces-inside-steps",
       "packages/demo/1-to-2/workflow.ts:14 pieces-inside-steps",
       "packages/demo/1-to-2/workflow.ts:20 pieces-inside-steps",
-      "packages/demo/1-to-2/workflow.ts:27 pieces-inside-steps"
+      "packages/demo/1-to-2/workflow.ts:27 pieces-inside-steps",
+      "packages/demo/1-to-2/workflow.ts:37 pieces-inside-steps"
     ]
   }
 }

@@ -88,7 +88,9 @@ export default async function main({ params }: { params: Params }) {
     byRule,
     notes,
     graph: { importEdges: importEdges.length, manifestEdges: layout.edges.length, packages: Object.keys(packages).length },
-    packages: Object.fromEntries(Object.values(packages).map((p) => [p.dir, `${p.kind}${p.framework ? ` ${p.framework}` : ""} (${p.kindFrom})`])),
+    packages: Object.fromEntries(
+      Object.values(packages).map((p) => [p.dir, `${p.kind}${p.framework ? ` ${p.framework}` : ""} (${p.kindFrom})${p.builtOn.length ? `, builtOn ${p.builtOn.join("+")} (${p.builtOnFrom})` : ""}`]),
+    ),
   }));
   if (report.violations.length) {
     const lines = report.violations.map((f) => `${f.file}:${f.line}  ${f.rule}  ${f.message}`);

@@ -18,6 +18,13 @@
  * }
  * ```
  *
+ * `builtOn` lists the frameworks the model's framework depends on, whose
+ * models and modules it may use. Without it, it is derived from the real
+ * dependencies (`builtOnFromSubject`): what the framework's npm package
+ * requires (`SUBJECT_PACKAGES` in `frameworks.ts`), and the model's own
+ * package.json dependencies and peers on real packages. A config `builtOn`
+ * replaces the derived list.
+ *
  * Without `kind`: `DEFAULT_KINDS` by framework (docker is a tool), then a
  * workflow when the directory name has `-to-` or a `workflow.ts` sits at its
  * root, else a framework model. Without `framework`: the `<framework>` dir
@@ -25,6 +32,8 @@
  * `DEFAULT_CONFIG` fills in for packages that have no config file yet; a
  * package's own file replaces its default.
  */
+
+import { builtOnFromSubject } from "./frameworks.ts";
 
 /** The per-package config file. */
 export const CONFIG_FILE = "codemod-models-check.json";
@@ -52,6 +61,8 @@ export interface PackageInfo {
   framework: string | null;
   aliases: readonly string[];
   builtOn: readonly string[];
+  /** Where `builtOn` came from: the config, or the framework's real dependencies. */
+  builtOnFrom: "config" | "dependencies";
   emitted: readonly string[];
 }
 
@@ -93,8 +104,12 @@ export function checkConfig(value: unknown): { config: PackageConfig; errors: st
   return { config, errors };
 }
 
-/** A package from its dir, package.json name, config, and whether it has a root `workflow.ts`. */
-export function classify(dir: string, name: string | null, own: PackageConfig | null, hasWorkflow: boolean): PackageInfo {
+/**
+ * A package from its dir, package.json name, config, whether it has a root
+ * `workflow.ts`, and its package.json dependencies and peers on real
+ * packages (not `@codemod-models/*`, not `codemod`).
+ */
+export function classify(dir: string, name: string | null, own: PackageConfig | null, hasWorkflow: boolean, realDeps: readonly string[] = []): PackageInfo {
   const config = own ?? DEFAULT_CONFIG[dir] ?? {};
   const parts = dir.split("/");
   const base = parts.at(-1)!;
@@ -114,7 +129,8 @@ export function classify(dir: string, name: string | null, own: PackageConfig | 
     kindFrom,
     framework: kind === "workflow" ? null : framework,
     aliases: config.aliases ?? [],
-    builtOn: config.builtOn ?? [],
+    builtOn: kind === "workflow" ? [] : (config.builtOn ?? builtOnFromSubject(framework, realDeps)),
+    builtOnFrom: config.builtOn ? "config" : "dependencies",
     emitted: config.emitted ?? [],
   };
 }

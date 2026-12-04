@@ -1,0 +1,8 @@
+{
+  "name": "@codemod-models/kit-1",
+  "private": true,
+  "type": "module",
+  "peerDependencies": {
+    "react-dom": "*"
+  }
+}

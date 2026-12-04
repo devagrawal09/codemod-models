@@ -30,7 +30,7 @@ dirs and run store under `.iso/` (ignored by git), and telemetry off. Each viola
 | `no-direct-formatter` | same | `shell` running prettier/biome/oxfmt/eslint --fix/ruff format/rustfmt/… |
 | `new-module-layout` | same | `codemod/main`, `codemod/langs/*`, lookups from `codemod/ast-grep`, `createFile`/`moveFile`/`deleteFile` from `codemod/ast-edit`, `commitChanges` outside `codemod/workflow`, `files.create`, the staging `createFile`. `fix=imports` rewrites the imports the way `codemod workflow upgrade` does |
 | `model-knows-only-itself` | framework, tool and concept models (emitted files included) | see below |
-| `pieces-inside-steps` | a workflow package's `workflow.ts` | calls into another package (by import, or by `symbols()` resolving into it) outside a `step`/`forEachFile`/`dependencyGraph` callback; local functions count by their `callGraph` callers |
+| `pieces-inside-steps` | a workflow package's `workflow.ts` | calls into another package (by import, or by `symbols()` resolving into it) outside a `step`/`forEachFile`/`dependencyGraph` callback. Local functions count by their call sites: `callGraph` callers, else calls among `symbols().references` (for `const f = () => …`). The message names where the chain leaves the steps |
 
 Sources are `.ts`, `.mts` and `.tsx`. `.tsx` files are parsed and looked up as `tsx`.
 
@@ -63,8 +63,13 @@ package with its kind and where the kind came from.
 A framework model knows only:
 
 - its own framework
-- the frameworks it is built on: `BUILT_ON` in `rules/frameworks.ts` (tanstack-start is built on
-  tanstack-router and react), plus `builtOn` in its config
+- the frameworks it really depends on, as `builtOn`. By default these are derived from the
+  required dependencies and peers of the framework's npm package (`SUBJECT_PACKAGES` in
+  `rules/frameworks.ts`, read from the npm registry). The model's own package.json dependencies on
+  real packages count too. A config `builtOn` replaces the derived list. For example,
+  `@tanstack/react-start` requires `@tanstack/react-router` and `react`, so tanstack-start is
+  built on tanstack-router and react. It isn't built on tanstack-query: Start doesn't depend on
+  Query. Optional peers are integrations, not dependencies, and don't count.
 - its `aliases`
 
 Anything else is another framework: every framework a model in the repo is about, and those
@@ -73,9 +78,9 @@ Anything else is another framework: every framework a model in the repo is about
 
 In a framework model's source the rule flags:
 
-- **Model imports:** imports and package.json declarations of another framework's model. Tool and
-  concept models are fine. Being built on a framework lets a model name that framework's modules,
-  but it still may not import that framework's model.
+- **Model imports:** imports and package.json declarations of the model of a framework it doesn't
+  depend on. Models of `builtOn` frameworks, tool models and concept models are fine. Import
+  cycles stay forbidden (`no-model-cycles`).
 - **Specifiers:** module specifiers of another framework, imported, held in a string, or embedded in
   generated code (`from "next/link"`).
 - **Public names:** names that name another framework. That covers exported declarations,
@@ -132,6 +137,9 @@ counts.
 
 Notes in the report are not violations:
 
+- files that tree-sitter can't fully parse (it has `ERROR` nodes); syntax checks there may miss or
+  misplace things. A `pieces-inside-steps` call that sits inside a parse error is a note, not a
+  violation.
 - the docker no-op
 - fixes that could not apply
 - previews of `pieces-inside-steps` and `pieces-never-commit` on a migration's own helpers. Once those

@@ -21,3 +21,9 @@ export const template = () => `import Link from "next/link";\n`;
 export type { LoaderFunction };
 /** A bare name: weak, kept since the package imports Remix modules. */
 export const label = () => "remix";
+/** Start depends on Router: its model and modules are fine. */
+export { fileRoutes } from "@codemod-models/tanstack-router-1";
+/** Start does not depend on Query. */
+export { queryKeys } from "@codemod-models/tanstack-query-5";
+/** Router modules are Start's too; Query's are not. */
+export const modules = () => ["@tanstack/react-router", "@tanstack/router-core", "@tanstack/react-query"];

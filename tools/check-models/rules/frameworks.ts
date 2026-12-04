@@ -41,20 +41,55 @@ export const WORDS: Readonly<Record<string, readonly string[][]>> = {
   vue: [["vuejs"]],
 };
 
-/** Frameworks each one is built on: their modules are its apps' modules too, so its model may name them. */
-export const BUILT_ON: Readonly<Record<string, readonly string[]>> = {
-  next: ["react"],
-  remix: ["react", "react-router"],
-  "react-router": ["react"],
-  "tanstack-router": ["react", "solid", "vue"],
-  "tanstack-start": ["tanstack-router", "react", "solid"],
-  "tanstack-query": ["react", "solid", "vue"],
-  nuqs: ["react"],
-  zustand: ["react"],
-  "vue-router": ["vue"],
-  vuex: ["vue"],
-  "solid-router": ["solid"],
+/**
+ * The package each framework's apps install, with its required dependencies
+ * and peers: npm registry, latest versions, read 2026-12-04. Optional peers
+ * are left out: they are integrations (nuqs's adapters, better-auth's
+ * clients), and cross-framework knowledge belongs in workflows.
+ * `builtOnFromSubject` turns these into frameworks.
+ */
+export const SUBJECT_PACKAGES: Readonly<Record<string, { package: string; requires: readonly string[] }>> = {
+  next: { package: "next@16.5.0", requires: ["@next/env", "react", "react-dom"] },
+  remix: { package: "@remix-run/react@2.17.5", requires: ["react-router", "react-router-dom", "@remix-run/router", "@remix-run/server-runtime", "react", "react-dom"] },
+  "react-router": { package: "react-router@8.5.3", requires: ["react"] },
+  "tanstack-router": { package: "@tanstack/react-router@1.170.46", requires: ["@tanstack/history", "@tanstack/react-store", "@tanstack/router-core", "react", "react-dom"] },
+  "tanstack-start": {
+    package: "@tanstack/react-start@1.170.0",
+    requires: ["@tanstack/react-router", "@tanstack/router-utils", "@tanstack/start-client-core", "@tanstack/start-plugin-core", "@tanstack/start-server-core", "react", "react-dom"],
+  },
+  "tanstack-query": { package: "@tanstack/react-query@5.108.4", requires: ["@tanstack/query-core", "react"] },
+  nuqs: { package: "nuqs@2.10.3", requires: ["react"] },
+  zustand: { package: "zustand@5.1.0", requires: [] },
+  "vue-router": { package: "vue-router@5.6.1", requires: ["vue"] },
+  vuex: { package: "vuex@4.1.0", requires: ["vue"] },
+  "solid-router": { package: "@solidjs/router@2.0.1", requires: ["solid-js", "@solidjs/web"] },
+  "better-auth": { package: "better-auth@1.7.29", requires: ["zod"] },
+  drizzle: { package: "drizzle-orm@0.45.4", requires: [] },
+  orpc: { package: "@orpc/server@1.17.3", requires: [] },
+  hono: { package: "hono@4.13.23", requires: [] },
+  express: { package: "express@5.3.0", requires: [] },
+  zod: { package: "zod@4.6.7", requires: [] },
+  vue: { package: "vue@3.5.47", requires: [] },
+  react: { package: "react@19.3.1", requires: [] },
+  solid: { package: "solid-js@2.0.4", requires: [] },
 };
+
+/**
+ * The frameworks a framework is built on: those its subject package requires
+ * (`SUBJECT_PACKAGES`), and those of `extra` specifiers (a model's own
+ * package.json dependencies and peers on real packages). Its own framework
+ * is left out.
+ */
+export function builtOnFromSubject(framework: string, extra: readonly string[] = []): string[] {
+  const specifiers = [...(SUBJECT_PACKAGES[framework]?.requires ?? []), ...extra];
+  const known = Object.keys(SPECIFIERS);
+  const out = new Set<string>();
+  for (const s of specifiers) {
+    const fw = frameworkOfSpecifier(s, known);
+    if (fw && fw !== framework) out.add(fw);
+  }
+  return [...out].sort();
+}
 
 /** Framework words that are also plain English: a name holding only one of these is weak evidence. */
 export const AMBIGUOUS_WORDS: ReadonlySet<string> = new Set(["next", "express", "solid", "remix", "start", "query"]);

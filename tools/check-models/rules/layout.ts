@@ -34,9 +34,11 @@ export function findPackages(): { packages: Record<string, PackageInfo>; configE
   const configErrors: string[] = [];
   for (const dir of [...flat, ...nested].sort()) {
     let name: string | null = null;
+    let realDeps: string[] = [];
     try {
-      const manifest = JSON.parse(files.read(`${dir}/package.json`)) as { name?: unknown };
+      const manifest = JSON.parse(files.read(`${dir}/package.json`)) as { name?: unknown; dependencies?: object; peerDependencies?: object };
       name = typeof manifest.name === "string" ? manifest.name : null;
+      realDeps = [...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.peerDependencies ?? {})].filter((d) => d !== "codemod" && !d.startsWith("@codemod-models/"));
     } catch (error) {
       configErrors.push(`${dir}/package.json: ${String(error)}`);
     }
@@ -51,7 +53,7 @@ export function findPackages(): { packages: Record<string, PackageInfo>; configE
         configErrors.push(`${configPath}: ${String(error)}`);
       }
     }
-    packages[dir] = classify(dir, name, config, files.exists(`${dir}/workflow.ts`));
+    packages[dir] = classify(dir, name, config, files.exists(`${dir}/workflow.ts`), realDeps);
   }
   return { packages, configErrors };
 }

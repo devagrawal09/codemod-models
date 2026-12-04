@@ -50,9 +50,13 @@ export async function scanFile(file: WorkflowFile, ctx: ScanContext): Promise<Sc
   const emitted = isEmitted(file.path, ctx.packages);
   const root = parse(file, { language }).root();
   const local = importsByLocal(root);
+  const parseErrors = root.findAll({ rule: { kind: "ERROR" } });
+  const parseNote = parseErrors.length
+    ? [`parse errors in ${file.path} (tree-sitter ${language}, ${parseErrors.length} ERROR node(s) from line ${parseErrors[0]!.range().start.line + 1}): checks on this file may miss or misplace things`]
+    : [];
   const findings: ScanFinding[] = [];
   const edits: Edit[] = [];
-  const notes: string[] = [];
+  const notes: string[] = [...parseNote];
 
   if (role.migrationWorkflow) {
     findings.push(...workflowImports(file.path, root));

@@ -1,12 +1,17 @@
 /**
- * model-knows-only-itself: a framework model knows its own framework, and
- * what that framework is built on (`BUILT_ON`, plus `builtOn` in its config),
- * and nothing else. Knowledge that spans frameworks belongs in a workflow.
+ * model-knows-only-itself: a framework model knows its own framework and the
+ * frameworks it really depends on (`builtOn`: derived from the framework's
+ * npm dependencies and peers, or set in its config), and nothing else. The
+ * Start model may import the Router model and use Router's modules, since
+ * Start depends on Router; it may not know Next. Knowledge that spans
+ * frameworks that do not depend on each other belongs in a workflow. Import
+ * cycles stay forbidden (no-model-cycles).
  *
  * In a framework model's source (emitted files included: what a model copies
  * into apps is its knowledge too), flag:
- * - an import of another framework's model (`@codemod-models/next-16` in
- *   tanstack-start). Tool and concept models (docker, taint) are fine.
+ * - an import of the model of a framework it does not depend on
+ *   (`@codemod-models/next-16` in tanstack-start). Tool and concept models
+ *   (docker, taint) are fine.
  * - a module specifier of another framework, imported or held in a string,
  *   embedded code included (`"next/link"`, `from "@remix-run/node"`)
  * - a public name that names another framework: exported declarations,
@@ -30,16 +35,15 @@
  */
 import type { SgNode } from "codemod/ast-grep";
 import { type Finding, lineOf, literalText } from "./common.ts";
-import { BUILT_ON, frameworkOfSpecifier, frameworkWords, namesFramework, SPECIFIERS, specifiersIn, words } from "./frameworks.ts";
+import { frameworkOfSpecifier, frameworkWords, namesFramework, SPECIFIERS, specifiersIn, words } from "./frameworks.ts";
 import { moduleRefs } from "./imports.ts";
 import { type PackageInfo, type Packages, packageOfSpecifier } from "./packages.ts";
 
 const RULE = "model-knows-only-itself" as const;
 
-/** The frameworks a model may name: its own and those it is built on. */
+/** The frameworks a model may name and whose models it may import: its own and those it is built on. */
 export function ownFrameworks(pkg: PackageInfo): string[] {
-  const fw = pkg.framework ?? "";
-  return [fw, ...(BUILT_ON[fw] ?? []), ...pkg.builtOn];
+  return [pkg.framework ?? "", ...pkg.builtOn];
 }
 
 /** The frameworks a model may not name: every known one but its own. */
@@ -53,8 +57,8 @@ export function otherFrameworks(pkg: PackageInfo, packages: Packages): string[] 
 /** Why a package may not import another: null when it may. */
 export function importProblem(from: PackageInfo, to: PackageInfo | null): string | null {
   if (!to || to.dir === from.dir || to.kind !== "framework") return null;
-  if (from.kind === "framework" && to.framework !== from.framework) {
-    return `imports ${to.name}, the ${to.framework} model: a framework model knows only itself; compose them in a workflow`;
+  if (from.kind === "framework" && !ownFrameworks(from).includes(to.framework ?? "")) {
+    return `imports ${to.name}, the ${to.framework} model: ${from.framework} does not depend on ${to.framework} (builtOn: ${from.builtOn.join(", ") || "none"}); compose them in a workflow`;
   }
   if (from.kind === "tool" || from.kind === "concept") {
     return `imports ${to.name}, the ${to.framework} model: a ${from.kind} model imports no framework model`;

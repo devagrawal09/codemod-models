@@ -25,5 +25,13 @@ export default async function main() {
   }));
   inBody();
   const b = models.helperA();
-  return [t, a, b, top];
+  await step("Lazy", () => lazy());
+  const c = eager();
+  return [t, a, b, c, top];
 }
+
+/** A lazy accessor only steps call. */
+const lazy = () => demo();
+
+/** One the body calls. */
+const eager = () => helperA();
