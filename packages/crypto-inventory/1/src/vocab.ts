@@ -17,6 +17,9 @@ export const JWA: AssetTable = {
   ES256K: ec("ECDSA secp256k1 with SHA-256", "secp256k1", 256),
   EdDSA: { family: "EdDSA", algorithm: "EdDSA", key_bits: null, function: "signature" },
   Ed25519: { family: "EdDSA", algorithm: "Ed25519", parameters: "Ed25519", key_bits: 256, function: "signature" },
+  "ML-DSA-44": { family: "ML-DSA", algorithm: "ML-DSA-44", key_bits: null, function: "signature" },
+  "ML-DSA-65": { family: "ML-DSA", algorithm: "ML-DSA-65", key_bits: null, function: "signature" },
+  "ML-DSA-87": { family: "ML-DSA", algorithm: "ML-DSA-87", key_bits: null, function: "signature" },
   "RSA-OAEP": rsa("RSA-OAEP", "public_key_encryption"),
   "RSA-OAEP-256": rsa("RSA-OAEP with SHA-256", "public_key_encryption"),
   "RSA-OAEP-384": rsa("RSA-OAEP with SHA-384", "public_key_encryption"),
@@ -55,6 +58,7 @@ export const CURVES: Record<string, { parameters: string; key_bits: number }> = 
   "P-521": { parameters: "P-521", key_bits: 521 },
   p521: { parameters: "P-521", key_bits: 521 },
   secp256k1: { parameters: "secp256k1", key_bits: 256 },
+  "P-256K": { parameters: "secp256k1", key_bits: 256 },
 };
 
 const curveTable = (): AssetTable => Object.fromEntries(Object.entries(CURVES).map(([name, curve]) => [name, { family: "ECDH", algorithm: `ECDH ${curve.parameters}`, ...curve, function: "key_exchange" as const }]));
@@ -124,7 +128,7 @@ export function lookup(table: AssetTable, value: string): Asset | "symmetric" | 
  * key-type identifiers. Anything else is written as `[not allowlisted]`.
  */
 export const ALGORITHM_ALLOWLIST =
-  /^((RS|PS|ES|HS)(256|384|512)|ES256K|EdDSA|Ed25519|Ed448|prime256v1|secp256r1|secp384r1|secp521r1|secp256k1|P-(256|384|521)|p(256|384|521)|curve25519|rsa|rsa-pss|ec|ed25519|ed448|x25519|x448|dsa|dh|sha(1|224|256|384|512)|sha-(1|256|384|512)|RSA-SHA(1|256|384|512)|RSASSA-PKCS1-v1_5|RSA-PSS|RSA-OAEP(-(256|384|512))?|RSA1_5|ECDSA|ECDH|ECDH-ES(\+A(128|192|256)KW)?|HMAC|AES-(GCM|CBC|CTR|KW)|A(128|192|256)(GCM)?(KW)?|PBKDF2|HKDF|dir|none|modp\d{1,2}|ssh-(rsa|ed25519|dss)|ecdsa-sha2-nistp(256|384|521)|rsa-sha2-(256|512)|(rsassa-pss|rsa-pkcs1v15|ecdsa)-sha2?-?(256|384|512)?(-nistp(256|384|521))?|minisign|ML-(KEM|DSA)-\d+)$/i;
+  /^((RS|PS|ES|HS)(256|384|512)|ES256K|EdDSA|Ed25519|Ed448|prime256v1|secp256r1|secp384r1|secp521r1|secp256k1|P-256K|P-(256|384|521)|p(256|384|521)|curve25519|rsa|rsa-pss|ec|ed25519|ed448|x25519|x448|dsa|dh|sha(1|224|256|384|512)|sha-(1|256|384|512)|RSA-SHA(1|256|384|512)|RSASSA-PKCS1-v1_5|RSA-PSS|RSA-OAEP(-(256|384|512))?|RSA1_5|ECDSA|ECDH|ECDH-ES(\+A(128|192|256)KW)?|HMAC|AES-(GCM|CBC|CTR|KW)|A(128|192|256)(GCM)?(KW)?|PBKDF2|HKDF|dir|none|modp\d{1,2}|ssh-(rsa|ed25519|dss)|ecdsa-sha2-nistp(256|384|521)|rsa-sha2-(256|512)|(rsassa-pss|rsa-pkcs1v15|ecdsa)-sha2?-?(256|384|512)?(-nistp(256|384|521))?|minisign|ML-(KEM|DSA)-\d+)$/i;
 
 /** String literals that name a public-key algorithm exactly: listed as markers when no classified call holds them. */
 export const PUBLIC_KEY_LITERAL =

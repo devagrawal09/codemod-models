@@ -10,18 +10,18 @@ test("an Express app whose routes are registered in another file, on an app pass
   for (const route of output.noAction) verdicts[route.label] = "no-action";
   assert.deepEqual(verdicts, {
     "GET /login": "no-action",
-    "POST /users": "needs_review",
+    "POST /users": "unguarded",
     "POST /users/session": "no-action",
     "GET /articles": "no-action",
     "POST /articles": "guarded",
     "PUT /articles/:id": "guarded",
     "DELETE /articles/:id": "guarded",
-    "POST /articles/:id/share": "needs_review",
+    "POST /articles/:id/share": "unguarded",
     "GET /api/widgets": "no-action",
-    "POST /api/widgets": "needs_review",
+    "POST /api/widgets": "unguarded",
     "DELETE /api/admin/users/:id": "guarded",
   });
-  const review = output.findings.find((finding: { message: string }) => finding.message.startsWith("POST /users:"));
-  assert.match(review.message, /`session\(\)`/);
-  assert.doesNotMatch(review.message, /helmet|cors|morgan|cookieParser|passport/);
+  const open = output.findings.find((finding: { message: string }) => finding.message.startsWith("POST /users:"));
+  assert.equal(open.verdict, "unguarded");
+  assert.equal(output.findings.filter((finding: { verdict: string }) => finding.verdict === "needs_review").length, 0);
 });

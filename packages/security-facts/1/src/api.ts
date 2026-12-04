@@ -187,7 +187,10 @@ async function commonJsExport(use: SgNode, module: string, imported: string, ctx
       else if (right.kind() === "object") {
         for (const child of right.children()) {
           if (child.kind() === "pair" && child.field("key")?.text() === name) value = unwrap(child.field("value"));
-          else if (child.kind() === "shorthand_property_identifier" && child.text() === name) value = child;
+          else if (child.kind() === "shorthand_property_identifier" && child.text() === name) {
+            const declared = target.findAll({ rule: { kind: "variable_declarator" } }).find((decl) => decl.field("name")?.kind() === "identifier" && decl.field("name")!.text() === name);
+            value = unwrap(declared?.field("value")) ?? child;
+          }
         }
       }
     } else if (left === `module.exports.${name}` || left === `exports.${name}`) value = right;
@@ -210,12 +213,17 @@ export async function valueApi(expression: SgNode | null | undefined, ctx: ApiCo
     const callee = resolveCall(node, definition, ctx.index.globals);
     if (callee?.resolution.status === "module") {
       const library = libraryOf(ctx.index, callee.resolution.module, callee.resolution.imported);
-      return library ? { library, api: `${callee.path}()`, via: "value", origin: node, definedAt: callee.resolution.definedAt } : null;
+      if (library) return { library, api: `${callee.path}()`, via: "value", origin: node, definedAt: callee.resolution.definedAt };
+      if (!/^[./]/.test(callee.resolution.module)) return null;
     }
     const fn = unwrap(node.kind() === "new_expression" ? node.field("constructor") : node.field("function"));
     if (fn?.kind() === "member_expression") {
       const inner = await valueApi(fn.field("object"), ctx, depth + 1, mayCrawl);
       return inner ? { ...inner, api: `${inner.api}.${fn.field("property")?.text() ?? "?"}()`, via: inner.via === "reference" ? "value" : inner.via, origin: inner.origin ?? node } : null;
+    }
+    if (fn?.kind() === "identifier") {
+      const inner = await valueApi(fn, ctx, depth + 1, false);
+      return inner && inner.api && inner.via !== "reference" ? { ...inner, api: `${inner.api}()`, via: "value", origin: inner.origin ?? node } : null;
     }
     return null;
   }

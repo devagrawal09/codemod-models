@@ -7,6 +7,60 @@ export * from "./types.ts";
 export type { ApiContext, ApiHit, ApiIndex, ApiRef } from "./api.ts";
 export type { CalleeResolution, Hop, JsLanguage, Lookups, Resolution, ValueTrace } from "./resolve.ts";
 
+/** The versions one package.json declares, with the directory it governs. JSON, so a step can return it. */
+export interface Manifest {
+  /** The manifest's directory, `""` for the root. */
+  dir: string;
+  deps: Record<string, string>;
+}
+
+const majorKey = (version: string): [number, number] => {
+  const [major, minor] = version.split(".").map((part) => Number.parseInt(part, 10));
+  return [major ?? 0, major === 0 ? minor ?? 0 : 0];
+};
+
+/** A package.json's declared versions (dependencies, dev, peer and optional), or null when it does not parse. */
+function manifestOf(path: string, text: string): Manifest | null {
+  try {
+    const json = JSON.parse(text) as Record<string, Record<string, string> | undefined>;
+    const deps: Record<string, string> = {};
+    for (const key of ["optionalDependencies", "peerDependencies", "devDependencies", "dependencies"]) {
+      for (const [name, range] of Object.entries(json[key] ?? {})) if (typeof range === "string") deps[name] = range;
+    }
+    return { dir: path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "", deps };
+  } catch {
+    return null;
+  }
+}
+
+/** The versions declared for a file: every manifest above it, the nearest winning. */
+function declaredFor(manifests: readonly Manifest[], path: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const manifest of [...manifests].sort((a, b) => a.dir.length - b.dir.length)) {
+    if (manifest.dir === "" || path.startsWith(`${manifest.dir}/`)) Object.assign(out, manifest.deps);
+  }
+  return out;
+}
+
+/**
+ * The modeled major a declared range falls in: the highest modeled major at or below the range's
+ * first version, the lowest when the range is older than every model, and the highest when nothing
+ * is declared or the range names no version (`*`, `latest`, `workspace:*`). Majors are written as
+ * the packages are: `"7"`, `"0.3"`.
+ */
+function modeledMajor(range: string | undefined, modeled: readonly string[]): string {
+  const sorted = [...modeled].sort((a, b) => majorKey(a)[0] - majorKey(b)[0] || majorKey(a)[1] - majorKey(b)[1]);
+  const found = /(\d+)(?:\.(\d+))?/.exec((range ?? "").replace(/^npm:[^@]*@?[^@]*@/, ""));
+  if (!found) return sorted.at(-1)!;
+  const wanted: [number, number] = [Number(found[1]), Number(found[1]) === 0 ? Number(found[2] ?? 0) : 0];
+  let best = sorted[0]!;
+  for (const major of sorted) {
+    const key = majorKey(major);
+    if (key[0] < wanted[0] || (key[0] === wanted[0] && key[1] <= wanted[1])) best = major;
+  }
+  return best;
+}
+
 /** A count of sampled places. */
 interface Tally {
   count: number;
@@ -127,6 +181,12 @@ export function securityFacts() {
     argNode,
     /** Where a value comes from: a literal, a `const`, dataflow, or unknown. */
     traceValue,
+    /** A package.json's declared versions. */
+    manifest: manifestOf,
+    /** The versions declared for a file by the manifests above it. */
+    declaredFor,
+    /** The modeled major a declared range falls in. */
+    modeledMajor,
     /** Imports of packages no given model covers. */
     unmodeled: unmodeledImports,
     /** The coverage ledger of an audit. */

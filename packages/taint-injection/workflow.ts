@@ -40,7 +40,7 @@ import { express as express5 } from "@codemod-models/express-5";
 import { hono } from "@codemod-models/hono-4";
 import { next } from "@codemod-models/next-16";
 import { node } from "@codemod-models/node-24";
-import { securityFacts, type AuditOutput, type FileCoverage, type Finding, type FrameworkSecurity, type JsLanguage, type LibrarySecurity } from "@codemod-models/security-facts-1";
+import { securityFacts, type Manifest, type AuditOutput, type FileCoverage, type Finding, type FrameworkSecurity, type JsLanguage, type LibrarySecurity } from "@codemod-models/security-facts-1";
 import { taint, type Flow } from "@codemod-models/taint-1";
 import { webPlatform } from "@codemod-models/web-platform-1";
 import { drizzle as drizzle0 } from "@codemod-models/drizzle-0";
@@ -75,26 +75,23 @@ export default async function taintInjection({ params }: { params: Params }) {
   const name = params.name ?? "target";
   const listing = await step("List the target's files", () => {
     const all = files.list("**/*").filter((path) => !IGNORED.test(path)).sort();
-    const manifests = all.filter((path) => /(^|\/)package\.json$/.test(path));
-    let declaredExpress: string | null = null;
-    for (const manifest of manifests) {
-      try {
-        const json = JSON.parse(files.read(manifest)) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
-        declaredExpress ??= json.dependencies?.express ?? json.devDependencies?.express ?? null;
-      } catch {
-        continue;
-      }
+    const manifestPaths = all.filter((path) => /(^|\/)package\.json$/.test(path));
+    const manifests: Manifest[] = [];
+    for (const manifest of manifestPaths) {
+      const read = securityFacts().manifest(manifest, files.read(manifest));
+      if (read) manifests.push(read);
     }
-    return { all, declaredExpress };
+    return { all, manifests };
   });
-  const declared = listing.declaredExpress;
   const exclude = ["**/node_modules/**", "**/dist/**", "**/build/**", "**/.next/**", "**/vendor/**", "**/coverage/**", "**/*.d.ts", "**/*.min.js"];
 
   const scanned = await step(
     "Scripts: sink calls and the request input that reaches them",
     forEachFile({ include: ["**/*.ts", "**/*.mts", "**/*.cts", "**/*.tsx", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx"], exclude }, async (file): Promise<FileResult | undefined> => {
       const language: JsLanguage = /\.tsx$/.test(file.path) ? "tsx" : /\.[cm]?ts$/.test(file.path) ? "typescript" : "javascript";
-      const express = declared !== null && /^[~^>=\s]*4(\.|$)/.test(declared) ? express4({ checkVersion: false, inferApps: true }) : express5({ checkVersion: false, inferApps: true });
+      const versions = securityFacts().declaredFor(listing.manifests, file.path);
+      const major = securityFacts().modeledMajor;
+      const express = major(versions.express, ["4", "5"]) === "4" ? express4({ checkVersion: false, inferApps: true }) : express5({ checkVersion: false, inferApps: true });
       const frameworks: FrameworkSecurity[] = [express.security(), hono({ checkVersion: false }).security(), next({ checkVersion: false }).security()];
       const libraries: LibrarySecurity[] = [
         ...node().security(),

@@ -27,7 +27,7 @@ import { cryptoCli } from "@codemod-models/crypto-cli-1";
 import { cryptoInventory, type JsFile, type RustFileScan, type RustReexport } from "@codemod-models/crypto-inventory-1";
 import { node } from "@codemod-models/node-24";
 import { scanCrypto } from "@codemod-models/scan-crypto-1";
-import { type JsLanguage, type LibrarySecurity, securityFacts } from "@codemod-models/security-facts-1";
+import { type JsLanguage, type LibrarySecurity, type Manifest, securityFacts } from "@codemod-models/security-facts-1";
 import { webPlatform } from "@codemod-models/web-platform-1";
 
 type Params = {
@@ -106,7 +106,12 @@ export default async function pqcAudit({ params }: { params?: Params }) {
     for (const root of walkRoots) for (const file of files.list(root === "." ? "**/*" : `${root.replace(/\/$/, "")}/**/*`)) names.add(file);
     const all = [...names].sort();
     const found = all.filter((file) => !IGNORED_DIR.test(file) && (scan.isSecretFile(file) || scan.isKeyFile(file))).map((file) => ({ file, reason: scan.isSecretFile(file) ? "secret-file name" : "key-or-certificate file name" }));
-    return { found, all, exclude: [...scan.secretGlobs, ...scan.ignoredDirGlobs] };
+    const manifests: Manifest[] = [];
+    for (const path of all.filter((file) => /(^|\/)package\.json$/.test(file) && !IGNORED_DIR.test(file))) {
+      const read = securityFacts().manifest(path, files.read(path));
+      if (read) manifests.push(read);
+    }
+    return { found, all, manifests, exclude: [...scan.secretGlobs, ...scan.ignoredDirGlobs] };
   });
   const exclude = listing.exclude;
 
@@ -124,6 +129,8 @@ export default async function pqcAudit({ params }: { params?: Params }) {
         "3 · TypeScript, TSX, JavaScript: library crypto facts by symbols, dataflow, callGraph, entryPoints",
         forEachFile({ include: scriptGlobs, exclude }, async (file): Promise<JsFile | undefined> => {
           const language: JsLanguage = /\.tsx$/.test(file.path) ? "tsx" : /\.[cm]?ts$/.test(file.path) ? "typescript" : "javascript";
+          const versions = securityFacts().declaredFor(listing.manifests, file.path);
+          const major = securityFacts().modeledMajor;
           const libraries: LibrarySecurity[] = [
             ...node().security(),
             ...webPlatform().security(),

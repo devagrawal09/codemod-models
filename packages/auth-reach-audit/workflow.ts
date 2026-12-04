@@ -71,7 +71,7 @@ import { express as express5 } from "@codemod-models/express-5";
 import { hono } from "@codemod-models/hono-4";
 import { next } from "@codemod-models/next-16";
 import { node } from "@codemod-models/node-24";
-import { securityFacts, type ActionKind, type AuditOutput, type FileCoverage, type Finding, type FrameworkSecurity, type JsLanguage, type LibrarySecurity } from "@codemod-models/security-facts-1";
+import { securityFacts, type Manifest, type ActionKind, type AuditOutput, type FileCoverage, type Finding, type FrameworkSecurity, type JsLanguage, type LibrarySecurity } from "@codemod-models/security-facts-1";
 import { webPlatform } from "@codemod-models/web-platform-1";
 
 type Params = { name?: string; unit?: string; reads?: boolean | string };
@@ -112,27 +112,22 @@ export default async function authReachAudit({ params }: { params: Params }) {
   const reads = params.reads === true || params.reads === "true";
   const listing = await step("List the target's files", () => {
     const all = files.list("**/*").filter((path) => !IGNORED.test(path)).sort();
-    let declaredExpress: string | null = null;
-    let declaredBasicAuth: string | null = null;
+    const manifests: Manifest[] = [];
     for (const manifest of all.filter((path) => /(^|\/)package\.json$/.test(path))) {
-      try {
-        const json = JSON.parse(files.read(manifest)) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
-        declaredExpress ??= json.dependencies?.express ?? json.devDependencies?.express ?? null;
-        declaredBasicAuth ??= json.dependencies?.["basic-auth"] ?? json.devDependencies?.["basic-auth"] ?? null;
-      } catch {
-        continue;
-      }
+      const read = securityFacts().manifest(manifest, files.read(manifest));
+      if (read) manifests.push(read);
     }
-    return { all, declaredExpress, declaredBasicAuth };
+    return { all, manifests };
   });
-  const declared = listing.declaredExpress;
   const exclude = ["**/node_modules/**", "**/dist/**", "**/build/**", "**/.next/**", "**/vendor/**", "**/coverage/**", "**/*.d.ts", "**/*.min.js"];
 
   const scanned = await step(
     "Scripts: entry points, the sensitive actions each reaches, and the guards before them",
     forEachFile({ include: ["**/*.ts", "**/*.mts", "**/*.cts", "**/*.tsx", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx"], exclude }, async (file): Promise<FileResult | undefined> => {
       const language: JsLanguage = /\.tsx$/.test(file.path) ? "tsx" : /\.[cm]?ts$/.test(file.path) ? "typescript" : "javascript";
-      const express = declared !== null && /^[~^>=\s]*4(\.|$)/.test(declared) ? express4({ checkVersion: false, inferApps: true }) : express5({ checkVersion: false, inferApps: true });
+      const versions = securityFacts().declaredFor(listing.manifests, file.path);
+      const major = securityFacts().modeledMajor;
+      const express = major(versions.express, ["4", "5"]) === "4" ? express4({ checkVersion: false, inferApps: true }) : express5({ checkVersion: false, inferApps: true });
       const frameworks: FrameworkSecurity[] = [express.security(), hono({ checkVersion: false }).security(), next({ checkVersion: false }).security()];
       const libraries: LibrarySecurity[] = [
         ...node().security(),
@@ -145,7 +140,7 @@ export default async function authReachAudit({ params }: { params: Params }) {
         ...expressRateLimit().security(),
         ...firebaseAdmin().security(),
         ...expressSession().security(),
-        ...(listing.declaredBasicAuth !== null && /^[~^>=\s]*3(\.|$)/.test(listing.declaredBasicAuth) ? basicAuth3() : basicAuth2()).security(),
+        ...(major(versions["basic-auth"], ["2", "3"]) === "2" ? basicAuth2() : basicAuth3()).security(),
         ...cookieSession().security(),
         ...cookieParser().security(),
         ...jsCookie().security(),
