@@ -8,7 +8,7 @@
  */
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph } from "codemod/semantic";
-import { calleeOf, declaredInPackage, type Finding, type ImportBinding, lineOf, sameModule } from "./common.ts";
+import { calleeOf, declaredInPackage, type Finding, type ImportBinding, lang, lineOf, sameModule } from "./common.ts";
 
 const FUNCTIONS = ["arrow_function", "function_expression", "function_declaration", "method_definition", "generator_function_declaration"];
 
@@ -23,7 +23,7 @@ function isTaskCall(call: SgNode, local: Map<string, ImportBinding>): boolean {
 /** Where a node runs: "step" inside a step's callback, the enclosing named function, or "top" for the body of main / the module. */
 function placeOf(node: SgNode, local: Map<string, ImportBinding>, main: SgNode | null): { at: "step" } | { at: "top" } | { at: "function"; fn: SgNode } {
   for (const a of node.ancestors()) {
-    if (!FUNCTIONS.includes(a.kind())) {
+    if (!FUNCTIONS.includes(String(a.kind()))) {
       if (a.kind() === "call_expression" && isTaskCall(a, local) && a.field("arguments")?.contains(node)) return { at: "step" };
       continue;
     }
@@ -46,7 +46,7 @@ export function piecesInsideSteps(path: string, root: SgNode, local: Map<string,
   const main =
     root.find({ rule: { kind: "function_declaration", inside: { kind: "export_statement", regex: "^export default" } } }) ??
     root.find({ rule: { kind: "arrow_function", inside: { kind: "export_statement", regex: "^export default" } } });
-  const { callers } = callGraph("typescript");
+  const { callers } = callGraph(lang());
 
   /** Whether every caller of a local function runs inside a step, following callers of callers. */
   const callersInSteps = (fn: SgNode, seen: Set<string>): boolean => {

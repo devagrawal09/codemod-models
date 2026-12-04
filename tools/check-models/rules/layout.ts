@@ -12,18 +12,33 @@
 import { files } from "codemod/files";
 import { dependencies } from "codemod/deps";
 import type { Finding } from "./common.ts";
+import { CONFIG_FILE, DEFAULT_EMITTED, isEmitted } from "./emitted.ts";
 import type { PackageEdge } from "./cycles.ts";
 
 /** Extensions of files that hold code. */
 const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|py|rs|sh)$/;
 /** Allowed at a migration's root besides tests and fixtures. */
-const ROOT_FILES = /^(workflow\.ts|README(\.[\w-]+)?\.md|[A-Z][A-Z_-]*\.md|package\.json|codemod\.ya?ml|tsconfig(\.[\w-]+)?\.json|\.gitignore|\.npmignore|LICENSE(\.\w+)?|CHANGELOG\.md)$/;
+const ROOT_FILES = /^(workflow\.ts|codemod-models-check\.json|README(\.[\w-]+)?\.md|[A-Z][A-Z_-]*\.md|package\.json|codemod\.ya?ml|tsconfig(\.[\w-]+)?\.json|\.gitignore|\.npmignore|LICENSE(\.\w+)?|CHANGELOG\.md)$/;
 
-/** The package dirs (`packages/<framework>/<version>`) and which are migrations. */
-export function packageDirs(): { all: string[]; migrations: string[] } {
+/** The package dirs (`packages/<framework>/<version>`), which are migrations, and each one's emitted globs. */
+export function packageDirs(): { all: string[]; migrations: string[]; emitted: Record<string, string[]>; configErrors: string[] } {
   const all = [...new Set(files.list("packages/*/*/package.json").map((p) => p.split("/").slice(0, 3).join("/")))].sort();
   const migrations = all.filter((dir) => files.exists(`${dir}/workflow.ts`));
-  return { all, migrations };
+  const emitted: Record<string, string[]> = {};
+  const configErrors: string[] = [];
+  for (const dir of all) {
+    const config = `${dir}/${CONFIG_FILE}`;
+    if (files.exists(config)) {
+      try {
+        const globs = (JSON.parse(files.read(config)) as { emitted?: unknown }).emitted;
+        if (Array.isArray(globs) && globs.every((g) => typeof g === "string")) emitted[dir] = globs;
+        else configErrors.push(`${config}: "emitted" must be an array of globs`);
+      } catch (error) {
+        configErrors.push(`${config}: ${String(error)}`);
+      }
+    } else if (DEFAULT_EMITTED[dir]) emitted[dir] = [...DEFAULT_EMITTED[dir]!];
+  }
+  return { all, migrations, emitted, configErrors };
 }
 
 /** Source files outside a docker model whose name says they handle Docker: where the docker model's code lives today. */
@@ -32,12 +47,13 @@ export function dockerLogicElsewhere(): string[] {
 }
 
 /** no-helper-files for every migration package. */
-export function noHelperFiles(migrations: readonly string[]): Finding[] {
+export function noHelperFiles(migrations: readonly string[], emitted: Readonly<Record<string, readonly string[]>>): Finding[] {
   const findings: Finding[] = [];
   for (const dir of migrations) {
     for (const path of files.list(`${dir}/**`)) {
       const inner = path.slice(dir.length + 1).split("/");
       if (inner.some((part) => part === "node_modules")) continue;
+      if (isEmitted(path, emitted)) continue;
       if (["tests", "test", "__tests__", "fixtures"].includes(inner[0]!)) continue;
       if (inner.length === 1 && ROOT_FILES.test(inner[0]!)) continue;
       if (inner.length === 1 && !SOURCE.test(inner[0]!)) continue;

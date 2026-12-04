@@ -34,13 +34,14 @@ export default async function main({ params }: { params: Params }) {
     return { ...dirs, ...manifest, dockerElsewhere: dockerLogicElsewhere() };
   });
   const migrations = layout.migrations;
-  const helpers = await step("no-helper-files", () => noHelperFiles(migrations));
+  const emitted = layout.emitted;
+  const helpers = await step("no-helper-files", () => noHelperFiles(migrations, emitted));
 
   const scanned = await step(
     "Scan sources",
     forEachFile(
-      { include: ["packages/**/*.ts", "packages/**/*.mts"], exclude: ["**/node_modules/**", "**/fixtures/**", "**/*.d.ts"], language: "typescript" },
-      (file) => scanFile(file, { migrations, fixImports, fixComments }),
+      { include: ["packages/**/*.ts", "packages/**/*.mts", "packages/**/*.tsx"], exclude: ["**/node_modules/**", "**/fixtures/**", "**/*.d.ts"] },
+      (file) => scanFile(file, { migrations, emitted, fixImports, fixComments }),
     ),
   );
 
@@ -55,7 +56,7 @@ export default async function main({ params }: { params: Params }) {
   }
   const cycleFindings = [...cycles(importEdges), ...cycles(layout.edges)];
 
-  const notes: string[] = [];
+  const notes: string[] = [...layout.configErrors];
   if (!layout.all.some((dir) => dir.startsWith("packages/docker/"))) {
     notes.push("docker-knows-no-framework: no docker model (packages/docker/<version>) yet; the rule did nothing" + (layout.dockerElsewhere.length ? ` (Docker code today: ${layout.dockerElsewhere.join(", ")})` : ""));
   }

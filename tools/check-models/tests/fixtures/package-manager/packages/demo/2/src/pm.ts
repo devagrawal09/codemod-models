@@ -35,6 +35,17 @@ export function migrate(app: { manifest: string }) {
   const pkg = JSON.parse(files.read(app.manifest));
   return createFile(app.manifest, JSON.stringify(rename(pkg), null, 2));
 }
+/** A detection list: names only, checked for presence. */
+const LOCKFILES = ["pnpm-lock.yaml", "yarn.lock", "bun.lockb"];
+/** Which package manager, by lockfile presence. */
+export const which = () => LOCKFILES.find((f) => files.exists(f));
+/** Presence only. */
+export const hasNpmrc = () => files.exists(".npmrc");
+/** A name that flows into a read. */
+export function readLock() {
+  const lock = "yarn.lock";
+  return files.read(lock);
+}
 /** A helper that returns a new object. */
 function rename(pkg: { name: string }) {
   return { ...pkg, name: "x" };

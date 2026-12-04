@@ -17,7 +17,7 @@ function isWritable(base: SgNode, local: Map<string, ImportBinding>): string | n
   if (resolved?.kind !== "declaration") return null;
   const decl = resolved.node;
   const declText = decl.text();
-  if (["required_parameter", "optional_parameter"].includes(decl.kind()) && WRITABLE.test(declText)) return "a parameter typed as a workflow file or root";
+  if (["required_parameter", "optional_parameter"].includes(String(decl.kind())) && WRITABLE.test(declText)) return "a parameter typed as a workflow file or root";
   const param = decl.ancestors().find((a) => a.kind() === "required_parameter" || a.kind() === "optional_parameter");
   if (param && WRITABLE.test(param.text())) return "a parameter typed as a workflow file or root";
   const declarator = decl.kind() === "variable_declarator" ? decl : decl.ancestors().find((a) => a.kind() === "variable_declarator");

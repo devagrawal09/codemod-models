@@ -1,0 +1,6 @@
+{
+  "emitted": [
+    "stand-ins/**",
+    "src/next-compat/stand-ins.ts"
+  ]
+}

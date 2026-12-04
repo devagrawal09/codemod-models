@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": [],
+    "paths": {
+      "codemod/workflow": ["./types/workflow.d.ts"],
+      "codemod/ast-grep": ["./types/ast-grep.d.ts"],
+      "codemod/ast-edit": ["./types/ast-edit.d.ts"],
+      "codemod/semantic": ["./types/semantic.d.ts"],
+      "codemod/files": ["./types/files.d.ts"],
+      "codemod/deps": ["./types/deps.d.ts"]
+    },
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true
+  },
+  "files": ["./types/index.d.ts"],
+  "include": ["workflow.ts", "scan.ts", "rules/*.ts"]
+}

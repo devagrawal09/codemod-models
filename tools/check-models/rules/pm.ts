@@ -1,12 +1,14 @@
 /**
  * no-package-manager-logic: workflows and models leave package managers to
- * `codemod/deps`. Flags `shell` running a package manager, naming or reading
- * a lockfile or a package manager's config (`.npmrc`, `.yarnrc.yml`,
- * `bunfig.toml`, `pnpm-workspace.yaml`), and a package.json read whose `JSON.parse` result flows (by
- * `dataflow`) into `JSON.stringify` or a write.
+ * `codemod/deps`. Flags `shell` running a package manager; reading or
+ * editing a lockfile or a package manager's config (`.npmrc`, `.yarnrc.yml`,
+ * `bunfig.toml`, `pnpm-workspace.yaml`), but not naming one in a detection
+ * list (see `fileAccess`); and a package.json read whose `JSON.parse` result
+ * flows (by `dataflow`) into `JSON.stringify` or a write.
  *
  * no-direct-formatter: flags `shell` running a formatter; formatting is
- * `languageServer(lang).format()`.
+ * `languageServer(lang).format()` (moving from `codemod/workflow` to
+ * `codemod/semantic` on the engine branch).
  *
  * A `shell` command is judged by its literal text, the string literals that
  * flow into its `${…}` values (`dataflow` sources), and the `case "…":` it
@@ -14,7 +16,7 @@
  */
 import type { SgNode } from "codemod/ast-grep";
 import { crawl, dataflow } from "codemod/semantic";
-import { calleeOf, type Finding, type ImportBinding, lineOf, literalText, sameModule } from "./common.ts";
+import { calleeOf, type Finding, type ImportBinding, lang, lineOf, literalText, sameModule } from "./common.ts";
 
 const PM = /(^|[\s;&|(`"'])(npm|pnpm|yarn|bun|bunx|npx|pnpx|corepack)(?=$|[\s;&|)`"'])/;
 const FORMATTER = /(^|[\s;&|(`"'/])(prettier|biome|oxfmt|dprint|rustfmt|gofmt|black)(?=$|[\s;&|)`"'])|\beslint\b[^;&|]*--fix\b|\bruff\s+format\b|\bcargo\s+fmt\b/;
@@ -55,7 +57,7 @@ function shellCalls(root: SgNode, local: Map<string, ImportBinding>): ShellCall[
 
 /** String literals that flow into a node, a few hops back. */
 async function literalsInto(node: SgNode): Promise<string[]> {
-  const { sources } = dataflow("typescript");
+  const { sources } = dataflow(lang());
   const reached = await crawl(sources, node, { maxDepth: 4 });
   const out: string[] = [];
   for (const n of reached.keys()) if (n.kind() === "string" || n.kind() === "template_string") out.push(literalText(n));
@@ -86,6 +88,54 @@ function matchIn(re: RegExp, hints: { literal: string; flowed: string[]; cases: 
   return null;
 }
 
+/** Calls that read or change a file's contents, by the called name: `files.read`, `readFileSync`, `createFile`, `rewriteJson`, `file.write`… */
+const CONTENT_CALL = /^(read|readFile|readFileSync|readText|write|writeFile|writeFileSync|create|createFile|rewrite\w*|edit\w*|replace\w*|update\w*|parse\w*)$/;
+/** Calls that only ask whether a path is there: what a detection list does with its names. */
+const PRESENCE_CALL = /^(exists|existsSync|list|glob|find|some|includes|has)$/;
+
+/** The name a call calls: `read` in `files.read(…)`, `readFileSync` in `readFileSync(…)`. */
+function calledName(call: SgNode): string | null {
+  const fn = call.field("function");
+  if (fn?.kind() === "identifier") return fn.text();
+  if (fn?.kind() === "member_expression") return fn.field("property")?.text() ?? null;
+  return null;
+}
+
+/** The content call a node is an argument of (directly, or inside an argument such as `{ path }` or `a + b`), stopping at a presence call. */
+function contentCallOver(node: SgNode): SgNode | null {
+  for (const a of node.ancestors()) {
+    if (a.kind() === "call_expression") {
+      const name = calledName(a);
+      if (name && PRESENCE_CALL.test(name)) return null;
+      if (name && CONTENT_CALL.test(name) && a.field("arguments")?.contains(node)) return a;
+    }
+    if (a.kind() === "statement_block" || a.kind() === "arrow_function" || a.kind() === "array" || a.kind() === "lexical_declaration") return null;
+  }
+  return null;
+}
+
+/**
+ * Whether a lockfile or config name is used to read or change that file,
+ * rather than only to recognize it. Names in a detection list (an array or
+ * set of names checked with `exists`/`find`/`includes`, "which ecosystem is
+ * this?") are left alone; a name passed to a content call is flagged, at the
+ * call or a few `dataflow` hops after it (`const lock = "yarn.lock"; files.read(lock)`).
+ */
+async function fileAccess(str: SgNode): Promise<{ verb: string; via: string | null } | null> {
+  const direct = contentCallOver(str);
+  if (direct) return { verb: verbOf(direct), via: null };
+  const { uses, calls } = dataflow(lang());
+  const reached = await crawl([uses, calls], str, { maxDepth: 6 });
+  for (const n of reached.keys()) {
+    const call = contentCallOver(n);
+    if (call) return { verb: verbOf(call), via: `flows into ${call.text().split("(")[0]} on line ${lineOf(call)}` };
+  }
+  return null;
+}
+
+/** "reads" or "edits", by the call. */
+const verbOf = (call: SgNode): string => (/^(read|parse)/i.test(calledName(call) ?? "") ? "reads" : "edits");
+
 /** Findings for one workflow or model file. */
 export async function packageManagerAndFormatter(path: string, root: SgNode, local: Map<string, ImportBinding>): Promise<Finding[]> {
   const findings: Finding[] = [];
@@ -95,25 +145,23 @@ export async function packageManagerAndFormatter(path: string, root: SgNode, loc
     const pm = matchIn(PM, hints);
     if (pm) findings.push({ file: path, line: lineOf(call), rule: "no-package-manager-logic", message: `shell runs a package manager: ${pm}: use codemod/deps (dependencies(), dependencyGraph())` });
     const fmt = matchIn(FORMATTER, hints);
-    if (fmt) findings.push({ file: path, line: lineOf(call), rule: "no-direct-formatter", message: `shell runs a formatter: ${fmt}: use languageServer(lang).format()` });
+    if (fmt) findings.push({ file: path, line: lineOf(call), rule: "no-direct-formatter", message: `shell runs a formatter: ${fmt}: use languageServer(lang).format() (codemod/semantic)` });
   }
 
   for (const str of root.findAll({ rule: { any: [{ kind: "string" }, { kind: "template_string" }] } })) {
+    if (str.ancestors().some((a) => a.kind() === "literal_type" || a.kind() === "import_statement")) continue;
     const text = literalText(str);
-    const config = PM_CONFIG.exec(text);
-    if (config) {
-      findings.push({ file: path, line: lineOf(str), rule: "no-package-manager-logic", message: `names the package-manager config ${config[2]}: codemod/deps reads it (dependencies().packageManager, catalogs())` });
-    }
-    const m = LOCKFILE.exec(text);
-    if (!m) continue;
-    const call = str.ancestors().find((a) => a.kind() === "call_expression");
-    const callee = call ? calleeOf(call, local) : null;
-    const reads = callee && (callee.member === "read" || callee.member === "exists" || callee.member === "list" || /^(readFileSync|readFile|existsSync)$/.test(callee.member ?? callee.base.text()));
+    const name = PM_CONFIG.exec(text)?.[2] ?? LOCKFILE.exec(text)?.[1];
+    if (!name) continue;
+    const use = await fileAccess(str);
+    if (!use) continue;
+    const what = LOCKFILE.test(text) ? "the lockfile" : "the package-manager config";
+    const via = use.via ? ` (${use.via})` : "";
     findings.push({
       file: path,
       line: lineOf(str),
       rule: "no-package-manager-logic",
-      message: reads ? `reads the lockfile ${m[1]} directly: use codemod/deps (dependencies().packageManager, dependencyGraph())` : `names the lockfile ${m[1]}: lockfiles are codemod/deps' business`,
+      message: `${use.verb} ${what} ${name} directly${via}: use codemod/deps (dependencies().packageManager, catalogs(), dependencyGraph())`,
     });
   }
 
@@ -124,7 +172,7 @@ export async function packageManagerAndFormatter(path: string, root: SgNode, loc
 /** A package.json read whose `JSON.parse` result reaches `JSON.stringify` or a write. */
 async function packageJsonAsJson(path: string, root: SgNode): Promise<Finding[]> {
   const findings: Finding[] = [];
-  const { sources, uses, calls } = dataflow("typescript");
+  const { sources, uses, calls } = dataflow(lang());
   for (const parse of root.findAll({ rule: { pattern: "JSON.parse($A)" } })) {
     const arg = parse.getMatch("A")!;
     const back = await crawl(sources, arg, { maxDepth: 5 });

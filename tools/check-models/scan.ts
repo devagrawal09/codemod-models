@@ -8,7 +8,8 @@
 import { parse } from "codemod/ast-grep";
 import type { Edit } from "codemod/ast-grep";
 import type { WorkflowFile } from "codemod/workflow";
-import { type Finding, importsByLocal, roleOf } from "./rules/common.ts";
+import { type Finding, importsByLocal, roleOf, setLanguage } from "./rules/common.ts";
+import { isEmitted } from "./rules/emitted.ts";
 import { moduleLayout, moduleRefs, workflowImports } from "./rules/imports.ts";
 import { comments } from "./rules/comments.ts";
 import { piecesNeverCommit } from "./rules/commit.ts";
@@ -18,7 +19,9 @@ import { piecesInsideSteps } from "./rules/steps.ts";
 
 /** What the workflow passes to every file. */
 export interface ScanContext {
-  migrations: string[];
+  migrations: readonly string[];
+  /** Emitted globs by package dir (`codemod-models-check.json`). */
+  emitted: Readonly<Record<string, readonly string[]>>;
   fixImports: boolean;
   fixComments: boolean;
 }
@@ -42,7 +45,10 @@ export async function scanFile(file: WorkflowFile, ctx: ScanContext): Promise<Sc
   if (!role.pkg) return undefined;
   const checked = role.migrationWorkflow || role.modelSource || role.migrationHelper || (role.example && role.workflowFile);
   if (!checked) return undefined;
-  const root = parse(file, { language: "typescript" }).root();
+  const language = file.path.endsWith(".tsx") ? "tsx" : "typescript";
+  setLanguage(language);
+  const emitted = isEmitted(file.path, ctx.emitted);
+  const root = parse(file, { language }).root();
   const local = importsByLocal(root);
   const findings: ScanFinding[] = [];
   const edits: Edit[] = [];
@@ -56,7 +62,7 @@ export async function scanFile(file: WorkflowFile, ctx: ScanContext): Promise<Sc
     findings.push(...steps.findings);
     notes.push(...steps.preview);
   }
-  if (role.workflowFile || role.modelSource) {
+  if ((role.workflowFile || role.modelSource) && !emitted) {
     const result = comments(file.path, root, ctx.fixComments);
     findings.push(...result.findings);
     edits.push(...result.edits);

@@ -66,7 +66,8 @@
       "packages/demo/2/src/pm.ts:20 no-package-manager-logic",
       "packages/demo/2/src/pm.ts:22 pieces-never-commit",
       "packages/demo/2/src/pm.ts:30 no-package-manager-logic",
-      "packages/demo/2/src/pm.ts:35 no-package-manager-logic"
+      "packages/demo/2/src/pm.ts:35 no-package-manager-logic",
+      "packages/demo/2/src/pm.ts:46 no-package-manager-logic"
     ]
   },
   "formatter": {
@@ -94,6 +95,14 @@
     "findings": [],
     "fixed": 5,
     "files": ["packages/demo/2/src/layout.ts"]
+  },
+  "emitted": {
+    "findings": [
+      "packages/kit/1-to-2/src/helper.ts:1 no-helper-files",
+      "packages/kit/1/src/esm.mts:1 no-non-tsdoc-comments",
+      "packages/kit/1/src/index.ts:1 no-non-tsdoc-comments",
+      "packages/kit/1/src/view.tsx:2 no-non-tsdoc-comments"
+    ]
   },
   "pieces-inside-steps": {
     "findings": [

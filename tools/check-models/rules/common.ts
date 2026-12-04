@@ -3,7 +3,17 @@
  * belongs to, and what an identifier or call resolves to.
  */
 import type { SgNode } from "codemod/ast-grep";
-import { symbols } from "codemod/semantic";
+import { type AnalysisLanguage, symbols } from "codemod/semantic";
+
+let current: AnalysisLanguage = "typescript";
+
+/** Set the language of the file being checked: `tsx` for `.tsx`, else `typescript`. */
+export function setLanguage(language: AnalysisLanguage): void {
+  current = language;
+}
+
+/** The language the lookups use for the file being checked. */
+export const lang = (): AnalysisLanguage => current;
 
 /** The rule ids, in Dev's order. */
 export type RuleId =
@@ -159,7 +169,7 @@ export type Resolved =
 /** Resolve an identifier with `symbols().definition` (aliases and re-exports count), else by the file's imports. */
 export function resolveName(ident: SgNode, local: Map<string, ImportBinding>): Resolved {
   if (ident.kind() !== "identifier" && ident.kind() !== "type_identifier") return null;
-  const defs = symbols("typescript").definition.get(ident) ?? [];
+  const defs = symbols(lang()).definition.get(ident) ?? [];
   for (const def of defs) {
     const binding = bindingOf(def.node) ?? (def.nameNode ? bindingOf(def.nameNode) : null);
     if (binding) return { kind: "import", binding, by: "symbols" };
