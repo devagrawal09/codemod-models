@@ -1,0 +1,17 @@
+[
+  "src/use.ts:10 Client => sink:url[1]",
+  "src/use.ts:11 Pool => sink:url[1]",
+  "src/use.ts:12 BalancedPool => sink:url[1]",
+  "src/use.ts:13 RoundRobinPool => sink:url[1]",
+  "src/use.ts:14 H2CClient => sink:url[1]",
+  "src/use.ts:15 Request => sink:url[1]",
+  "src/use.ts:16 WebSocket => action:outbound-request sink:url[1]",
+  "src/use.ts:17 WebSocketStream => action:outbound-request sink:url[1]",
+  "src/use.ts:18 EventSource => action:outbound-request sink:url[1]",
+  "src/use.ts:4 request => action:outbound-request sink:url[1]",
+  "src/use.ts:5 fetch => action:outbound-request sink:url[1]",
+  "src/use.ts:6 stream => action:outbound-request sink:url[1]",
+  "src/use.ts:7 pipeline => action:outbound-request sink:url[1]",
+  "src/use.ts:8 connect => action:outbound-request sink:url[1]",
+  "src/use.ts:9 upgrade => action:outbound-request sink:url[1]"
+]

@@ -37,17 +37,63 @@
       "library": "execa",
       "version": "5.1.1",
       "latest": "@codemod-models/execa-10",
-      "sources": ["vendor/npm/execa@5.1.1/package/index.d.ts:426-564", "vendor/npm/execa@5.1.1/package/index.js:74-270", "vendor/npm/execa@5.1.1/package/lib/command.js:33-49", "vendor/npm/execa@5.1.1/package/readme.md"],
+      "sources": [
+        "vendor/npm/execa@5.1.1/package/index.d.ts:426-564",
+        "vendor/npm/execa@5.1.1/package/index.js:74-270",
+        "vendor/npm/execa@5.1.1/package/lib/command.js:33-49",
+        "vendor/npm/execa@5.1.1/package/readme.md"
+      ],
       "status": "corrected",
-      "facts": { "verified": 0, "corrected": 10, "added": 6, "removed": 15, "unverifiable": 0 },
+      "facts": {
+        "verified": 0,
+        "corrected": 10,
+        "added": 6,
+        "removed": 15,
+        "unverifiable": 0
+      },
       "changes": [
-        { "fact": "sinks/actions: execa (argv, two shell, exec)", "was": "named export `execa`", "now": "`default`: `module.exports = execa` (CommonJS; `import execa from 'execa'` / `require('execa')`)", "source": "index.js:163" },
-        { "fact": "sinks/actions: execaSync (argv, two shell, exec)", "was": "named export `execaSync`", "now": "`sync` (`execa.sync`)", "source": "index.js:165" },
-        { "fact": "sinks/actions: execaNode (argv, exec)", "was": "named export `execaNode`", "now": "`node` (`execa.node(scriptPath, args, options)`), which forces `shell: false`", "source": "index.js:238-270" },
-        { "fact": "sinks/actions: $, $.sync, $.s (argv, shell, exec)", "was": "12 facts", "now": "removed: no `$` in execa 5", "source": "index.d.ts:426-562" },
-        { "fact": "sinks/actions: execa()() (bound method)", "was": "2 facts", "now": "removed: `execa(options)` does not return a method in 5", "source": "index.d.ts:463-476" },
-        { "fact": "propagators: parseCommandString", "was": "1 fact", "now": "removed: not exported; 5's `parseCommand` is internal (`lib/command.js`)", "source": "lib/command.js:33" },
-        { "fact": "sinks/actions: command, commandSync", "was": "absent", "now": "added: argv sink on the text (split on spaces: first word is the program), shell sink when `{ shell: true }` is the second argument, exec action", "source": "index.d.ts:505-534; index.js:228-236" }
+        {
+          "fact": "sinks/actions: execa (argv, two shell, exec)",
+          "was": "named export `execa`",
+          "now": "`default`: `module.exports = execa` (CommonJS; `import execa from 'execa'` / `require('execa')`)",
+          "source": "index.js:163"
+        },
+        {
+          "fact": "sinks/actions: execaSync (argv, two shell, exec)",
+          "was": "named export `execaSync`",
+          "now": "`sync` (`execa.sync`)",
+          "source": "index.js:165"
+        },
+        {
+          "fact": "sinks/actions: execaNode (argv, exec)",
+          "was": "named export `execaNode`",
+          "now": "`node` (`execa.node(scriptPath, args, options)`), which forces `shell: false`",
+          "source": "index.js:238-270"
+        },
+        {
+          "fact": "sinks/actions: $, $.sync, $.s (argv, shell, exec)",
+          "was": "12 facts",
+          "now": "removed: no `$` in execa 5",
+          "source": "index.d.ts:426-562"
+        },
+        {
+          "fact": "sinks/actions: execa()() (bound method)",
+          "was": "2 facts",
+          "now": "removed: `execa(options)` does not return a method in 5",
+          "source": "index.d.ts:463-476"
+        },
+        {
+          "fact": "propagators: parseCommandString",
+          "was": "1 fact",
+          "now": "removed: not exported; 5's `parseCommand` is internal (`lib/command.js`)",
+          "source": "lib/command.js:33"
+        },
+        {
+          "fact": "sinks/actions: command, commandSync",
+          "was": "absent",
+          "now": "added: argv sink on the text (split on spaces: first word is the program), shell sink when `{ shell: true }` is the second argument, exec action",
+          "source": "index.d.ts:505-534; index.js:228-236"
+        }
       ],
       "unverifiable": [],
       "probes": [],
@@ -58,9 +104,19 @@
       "library": "open",
       "version": "8.4.2",
       "latest": "@codemod-models/open-11",
-      "sources": ["vendor/npm/open@8.4.2/package/index.d.ts:37-153", "vendor/npm/open@8.4.2/package/index.js:257-334", "vendor/npm/open@8.4.2/package/readme.md"],
+      "sources": [
+        "vendor/npm/open@8.4.2/package/index.d.ts:37-153",
+        "vendor/npm/open@8.4.2/package/index.js:257-334",
+        "vendor/npm/open@8.4.2/package/readme.md"
+      ],
       "status": "verified",
-      "facts": { "verified": 5, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "facts": {
+        "verified": 5,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
       "changes": [],
       "unverifiable": [],
       "probes": [],
@@ -71,11 +127,32 @@
       "library": "shelljs",
       "version": "0.8.5",
       "latest": "@codemod-models/shelljs-0.10",
-      "sources": ["vendor/npm/shelljs@0.8.5/package/commands.js", "vendor/npm/shelljs@0.8.5/package/shell.js", "vendor/npm/shelljs@0.8.5/package/src/exec.js:11-226", "vendor/npm/shelljs@0.8.5/package/src/exec-child.js:19", "vendor/npm/shelljs@0.8.5/package/src/sed.js:4-81", "vendor/npm/shelljs@0.8.5/package/src/to.js:30", "vendor/npm/shelljs@0.8.5/package/src/common.js:133-153,433-465", "vendor/npm/@types/shelljs@0.8.17/shelljs/index.d.ts", "vendor/npm/shelljs@0.8.5/package/README.md"],
+      "sources": [
+        "vendor/npm/shelljs@0.8.5/package/commands.js",
+        "vendor/npm/shelljs@0.8.5/package/shell.js",
+        "vendor/npm/shelljs@0.8.5/package/src/exec.js:11-226",
+        "vendor/npm/shelljs@0.8.5/package/src/exec-child.js:19",
+        "vendor/npm/shelljs@0.8.5/package/src/sed.js:4-81",
+        "vendor/npm/shelljs@0.8.5/package/src/to.js:30",
+        "vendor/npm/shelljs@0.8.5/package/src/common.js:133-153,433-465",
+        "vendor/npm/@types/shelljs@0.8.17/shelljs/index.d.ts",
+        "vendor/npm/shelljs@0.8.5/package/README.md"
+      ],
       "status": "corrected",
-      "facts": { "verified": 115, "corrected": 0, "added": 0, "removed": 8, "unverifiable": 0 },
+      "facts": {
+        "verified": 115,
+        "corrected": 0,
+        "added": 0,
+        "removed": 8,
+        "unverifiable": 0
+      },
       "changes": [
-        { "fact": "sinks/actions: cmd (argv sink, exec action), cmd().exec, cmd().to, cmd().toEnd", "was": "8 facts", "now": "removed: shelljs 0.8.5 has no `cmd` (`commands.js` does not list it, no `src/cmd.js`); `@types/shelljs` 0.8.17 declares `cmd` anyway (types written ahead of 0.9)", "source": "commands.js; @types/shelljs@0.8.17/shelljs/index.d.ts:848" }
+        {
+          "fact": "sinks/actions: cmd (argv sink, exec action), cmd().exec, cmd().to, cmd().toEnd",
+          "was": "8 facts",
+          "now": "removed: shelljs 0.8.5 has no `cmd` (`commands.js` does not list it, no `src/cmd.js`); `@types/shelljs` 0.8.17 declares `cmd` anyway (types written ahead of 0.9)",
+          "source": "commands.js; @types/shelljs@0.8.17/shelljs/index.d.ts:848"
+        }
       ],
       "unverifiable": [],
       "probes": [],
@@ -86,15 +163,41 @@
       "library": "simple-git",
       "version": "3.36.0",
       "latest": "@codemod-models/simple-git-4",
-      "sources": ["vendor/npm/simple-git@3.36.0/package/package.json (exports)", "vendor/npm/simple-git@3.36.0/package/dist/typings/index.d.ts", "vendor/npm/simple-git@3.36.0/package/dist/typings/simple-git.d.ts", "vendor/npm/simple-git@3.36.0/package/dist/src/lib/types/index.d.ts:52-128", "vendor/npm/simple-git@3.36.0/package/dist/cjs/index.js:1192-1210,3420-3460,3988-4000,4897", "vendor/npm/simple-git@3.36.0/package/promise.js"],
+      "sources": [
+        "vendor/npm/simple-git@3.36.0/package/package.json (exports)",
+        "vendor/npm/simple-git@3.36.0/package/dist/typings/index.d.ts",
+        "vendor/npm/simple-git@3.36.0/package/dist/typings/simple-git.d.ts",
+        "vendor/npm/simple-git@3.36.0/package/dist/src/lib/types/index.d.ts:52-128",
+        "vendor/npm/simple-git@3.36.0/package/dist/cjs/index.js:1192-1210,3420-3460,3988-4000,4897",
+        "vendor/npm/simple-git@3.36.0/package/promise.js"
+      ],
       "status": "corrected",
-      "facts": { "verified": 51, "corrected": 0, "added": 102, "removed": 1, "unverifiable": 0 },
+      "facts": {
+        "verified": 51,
+        "corrected": 0,
+        "added": 102,
+        "removed": 1,
+        "unverifiable": 0
+      },
       "changes": [
-        { "fact": "actions: simpleGit().cmd", "was": "exec action", "now": "removed: simple-git 3 has no `cmd` tag", "source": "dist/typings/simple-git.d.ts (no `cmd(`)" },
-        { "fact": "types, sinks, actions on the default export and `gitP`", "was": "absent (4 has no default export)", "now": "added: `export default simpleGit`, `export const gitP`; CommonJS `module.exports = Object.assign(simpleGit, { gitP, simpleGit })`; `simple-git/promise` (deprecated) exports a function calling `gitP`. Every instance fact repeated on `default()` and `gitP()`, and the `binary` / `config` / `baseDir` sinks on `default` and `gitP` (1 type + 22 sinks + 28 actions each)", "source": "dist/typings/index.d.ts:10-14; dist/cjs/index.js:4897; promise.js" }
+        {
+          "fact": "actions: simpleGit().cmd",
+          "was": "exec action",
+          "now": "removed: simple-git 3 has no `cmd` tag",
+          "source": "dist/typings/simple-git.d.ts (no `cmd(`)"
+        },
+        {
+          "fact": "types, sinks, actions on the default export and `gitP`",
+          "was": "absent (4 has no default export)",
+          "now": "added: `export default simpleGit`, `export const gitP`; CommonJS `module.exports = Object.assign(simpleGit, { gitP, simpleGit })`; `simple-git/promise` (deprecated) exports a function calling `gitP`. Every instance fact repeated on `default()` and `gitP()`, and the `binary` / `config` / `baseDir` sinks on `default` and `gitP` (1 type + 22 sinks + 28 actions each)",
+          "source": "dist/typings/index.d.ts:10-14; dist/cjs/index.js:4897; promise.js"
+        }
       ],
       "unverifiable": [
-        { "fact": "which options the `@simple-git/argv-parser` vulnerability check refuses (3.36 and 4.1 alike)", "why": "the dependency is not vendored; the sinks stay" }
+        {
+          "fact": "which options the `@simple-git/argv-parser` vulnerability check refuses (3.36 and 4.1 alike)",
+          "why": "the dependency is not vendored; the sinks stay"
+        }
       ],
       "probes": [],
       "notes": "3.36 already passes the clone repository and directory as pathspecs and blocks unsafe argv through the same plugin as 4, so the instance facts are the same; `refName` and `remoteUrl` are not exported by 3 and left its inert list."
@@ -104,12 +207,32 @@
       "library": "glob",
       "version": "7.2.3",
       "latest": "@codemod-models/glob-15",
-      "sources": ["vendor/npm/glob@7.2.3/package/glob.js:41-115", "vendor/npm/glob@7.2.3/package/README.md:143-215", "vendor/npm/@types/glob@7.2.0/glob/index.d.ts:15-91"],
+      "sources": [
+        "vendor/npm/glob@7.2.3/package/glob.js:41-115",
+        "vendor/npm/glob@7.2.3/package/README.md:143-215",
+        "vendor/npm/@types/glob@7.2.0/glob/index.d.ts:15-91"
+      ],
       "status": "corrected",
-      "facts": { "verified": 3, "corrected": 0, "added": 2, "removed": 5, "unverifiable": 0 },
+      "facts": {
+        "verified": 3,
+        "corrected": 0,
+        "added": 2,
+        "removed": 5,
+        "unverifiable": 0
+      },
       "changes": [
-        { "fact": "sinks: globSync, globIterate, globIterateSync, iterate, iterateSync", "was": "path sinks", "now": "removed: not in glob 7", "source": "glob.js:41-115" },
-        { "fact": "sinks: default, GlobSync", "was": "absent", "now": "added: `module.exports = glob` (callback API) and `glob.GlobSync` (a constructor), both with the pattern and the `cwd` / `root` options", "source": "glob.js:41,76; index.d.ts:15-16,27" }
+        {
+          "fact": "sinks: globSync, globIterate, globIterateSync, iterate, iterateSync",
+          "was": "path sinks",
+          "now": "removed: not in glob 7",
+          "source": "glob.js:41-115"
+        },
+        {
+          "fact": "sinks: default, GlobSync",
+          "was": "absent",
+          "now": "added: `module.exports = glob` (callback API) and `glob.GlobSync` (a constructor), both with the pattern and the `cwd` / `root` options",
+          "source": "glob.js:41,76; index.d.ts:15-16,27"
+        }
       ],
       "unverifiable": [],
       "probes": [],
@@ -120,13 +243,38 @@
       "library": "rimraf",
       "version": "3.0.2",
       "latest": "@codemod-models/rimraf-6",
-      "sources": ["vendor/npm/rimraf@3.0.2/package/rimraf.js:36-113,269-360", "vendor/npm/rimraf@3.0.2/package/README.md:11-14,71-86", "vendor/npm/@types/rimraf@3.0.2/rimraf/index.d.ts"],
+      "sources": [
+        "vendor/npm/rimraf@3.0.2/package/rimraf.js:36-113,269-360",
+        "vendor/npm/rimraf@3.0.2/package/README.md:11-14,71-86",
+        "vendor/npm/@types/rimraf@3.0.2/rimraf/index.d.ts"
+      ],
       "status": "corrected",
-      "facts": { "verified": 1, "corrected": 1, "added": 2, "removed": 36, "unverifiable": 0 },
+      "facts": {
+        "verified": 1,
+        "corrected": 1,
+        "added": 2,
+        "removed": 36,
+        "unverifiable": 0
+      },
       "changes": [
-        { "fact": "sinks: sync", "was": "a path (a pattern only with `glob: true` in 6)", "now": "a glob pattern by default unless `disableGlob` / `glob: false` (note)", "source": "rimraf.js:106,269; README.md:11-14" },
-        { "fact": "sinks/actions: rimraf, rimrafSync, native*, manual*, windows*, posix*, moveRemove* and their `.sync` forms (18 each)", "was": "36 facts", "now": "removed: rimraf 3 exports only the function and `.sync`", "source": "rimraf.js:359-360" },
-        { "fact": "sinks/actions: default", "was": "absent (6 has no default export)", "now": "added: `module.exports = rimraf`", "source": "rimraf.js:359" }
+        {
+          "fact": "sinks: sync",
+          "was": "a path (a pattern only with `glob: true` in 6)",
+          "now": "a glob pattern by default unless `disableGlob` / `glob: false` (note)",
+          "source": "rimraf.js:106,269; README.md:11-14"
+        },
+        {
+          "fact": "sinks/actions: rimraf, rimrafSync, native*, manual*, windows*, posix*, moveRemove* and their `.sync` forms (18 each)",
+          "was": "36 facts",
+          "now": "removed: rimraf 3 exports only the function and `.sync`",
+          "source": "rimraf.js:359-360"
+        },
+        {
+          "fact": "sinks/actions: default",
+          "was": "absent (6 has no default export)",
+          "now": "added: `module.exports = rimraf`",
+          "source": "rimraf.js:359"
+        }
       ],
       "unverifiable": [],
       "probes": [],
@@ -137,12 +285,32 @@
       "library": "mkdirp",
       "version": "0.5.6",
       "latest": "@codemod-models/mkdirp-3",
-      "sources": ["vendor/npm/mkdirp@0.5.6/package/index.js:5,58", "vendor/npm/mkdirp@0.5.6/package/readme.markdown", "vendor/npm/@types/mkdirp@0.5.2/mkdirp/index.d.ts"],
+      "sources": [
+        "vendor/npm/mkdirp@0.5.6/package/index.js:5,58",
+        "vendor/npm/mkdirp@0.5.6/package/readme.markdown",
+        "vendor/npm/@types/mkdirp@0.5.2/mkdirp/index.d.ts"
+      ],
       "status": "corrected",
-      "facts": { "verified": 6, "corrected": 0, "added": 6, "removed": 26, "unverifiable": 0 },
+      "facts": {
+        "verified": 6,
+        "corrected": 0,
+        "added": 6,
+        "removed": 26,
+        "unverifiable": 0
+      },
       "changes": [
-        { "fact": "sinks/actions: mkdirpSync, native, nativeSync, manual, manualSync, mkdirpNative*, mkdirpManual* and their `.sync` forms (13 each)", "was": "26 facts", "now": "removed: not in 0.5", "source": "index.js:5,58" },
-        { "fact": "sinks/actions: default, mkdirP, mkdirP.sync", "was": "absent", "now": "added: `module.exports = mkdirP.mkdirp = mkdirP.mkdirP = mkdirP`; `mkdirP.sync`", "source": "index.js:5,58" }
+        {
+          "fact": "sinks/actions: mkdirpSync, native, nativeSync, manual, manualSync, mkdirpNative*, mkdirpManual* and their `.sync` forms (13 each)",
+          "was": "26 facts",
+          "now": "removed: not in 0.5",
+          "source": "index.js:5,58"
+        },
+        {
+          "fact": "sinks/actions: default, mkdirP, mkdirP.sync",
+          "was": "absent",
+          "now": "added: `module.exports = mkdirP.mkdirp = mkdirP.mkdirP = mkdirP`; `mkdirP.sync`",
+          "source": "index.js:5,58"
+        }
       ],
       "unverifiable": [],
       "probes": [],
@@ -153,13 +321,128 @@
       "library": "is-path-inside",
       "version": "3.0.3",
       "latest": "@codemod-models/is-path-inside-4",
-      "sources": ["vendor/npm/is-path-inside@3.0.3/package/index.js", "vendor/npm/is-path-inside@3.0.3/package/index.d.ts", "vendor/npm/is-path-inside@3.0.3/package/readme.md:38"],
+      "sources": [
+        "vendor/npm/is-path-inside@3.0.3/package/index.js",
+        "vendor/npm/is-path-inside@3.0.3/package/index.d.ts",
+        "vendor/npm/is-path-inside@3.0.3/package/readme.md:38"
+      ],
       "status": "verified",
-      "facts": { "verified": 1, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "facts": {
+        "verified": 1,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
       "changes": [],
       "unverifiable": [],
-      "probes": ["verify/probes/majors-injection-stores/is-path-inside.test.mjs"],
+      "probes": [
+        "verify/probes/majors-injection-stores/is-path-inside.test.mjs"
+      ],
       "notes": "Same facts as 4: the same function body as CommonJS (`module.exports = (childPath, parentPath) => ...`); the probe repeats the 4.0.0 containment cases on 3.0.3."
+    },
+    {
+      "package": "@codemod-models/node-fetch-2",
+      "library": "node-fetch",
+      "version": "2.7.0",
+      "latest": "@codemod-models/node-fetch-3",
+      "sources": [
+        "vendor/npm/node-fetch@2.7.0/package/lib/index.js:1780-1787",
+        "vendor/npm/node-fetch@2.7.0/package/lib/index.mjs:1774-1775",
+        "vendor/npm/node-fetch@2.7.0/package/package.json (main, module, browser)",
+        "vendor/npm/@types/node-fetch@2.6.13/node-fetch/index.d.ts:8,205-239"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 3,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as node-fetch 3. 2 is CommonJS (`module.exports = exports = fetch`, `exports.default = exports`, `exports.Request`); `require('node-fetch')(url)`, `require('node-fetch').default(url)` and `import fetch from 'node-fetch'` all reach `default`. 2 has no `FormData` export (inert list adjusted, `isRedirect` added). HTTP client: not probed."
+    },
+    {
+      "package": "@codemod-models/undici-7",
+      "library": "undici",
+      "version": "7.30.5",
+      "latest": "@codemod-models/undici-8",
+      "sources": [
+        "vendor/npm/undici@7.30.5/package/index.js:72-231",
+        "vendor/npm/undici@7.30.5/package/types/index.d.ts:11-37",
+        "vendor/npm/undici@7.30.5/package/types/api.d.ts:6-14"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 31,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as undici 8: every export the 8 model names exists in 7.30.5 with the same arguments (8 adds only `Dispatcher1Wrapper`). The `path` option of `request` / `stream` / ...: `types/api.d.ts` omits it from the options type, but `makeDispatcher` (index.js:87-97) still reads `opts.path` and joins it to the URL's origin, so it stays a sink (same in 8). HTTP client: not probed."
+    },
+    {
+      "package": "@codemod-models/ip-1",
+      "library": "ip",
+      "version": "1.1.9",
+      "latest": "@codemod-models/ip-2",
+      "sources": [
+        "vendor/npm/ip@1.1.9/package/lib/ip.js:5-450",
+        "vendor/npm/@types/ip@1.1.3"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [
+        "verify/probes/majors-injection-stores/address-checks.test.mjs"
+      ],
+      "notes": "Same facts as ip 2: no checks. Probed as 2.0.1 was: `isPublic` is true for `127.1`, `012.1.2.3`, `::fFFf:127.0.0.1`, `000:0:0000::01`, `0.0.0.0`, `01200034567`; `isLoopback('127.1')` is false; `cidrSubnet('127.0.0.0/8').contains('2130706433')` and `cidrSubnet('10.0.0.0/8').contains('012.1.2.3')` are false. A check that fails the probe is not a check, so `isPrivate` / `isPublic` / `isLoopback` / `cidrSubnet().contains` stay inert."
+    },
+    {
+      "package": "@codemod-models/ipaddr-js-1",
+      "library": "ipaddr.js",
+      "version": "1.9.1",
+      "latest": "@codemod-models/ipaddr-js-2",
+      "sources": [
+        "vendor/npm/ipaddr.js@1.9.1/package/lib/ipaddr.js.d.ts:18-62",
+        "vendor/npm/ipaddr.js@1.9.1/package/lib/ipaddr.js:490-605",
+        "vendor/npm/ipaddr.js@1.9.1/package/README.md"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 1,
+        "corrected": 6,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "checks: process().range, subnetMatch, parse().match, process().match, IPv4.parse().range, parse().range (note)",
+          "was": "reads short, octal, hexadecimal and decimal IPv4 spellings as the address they are",
+          "now": "1.9.1 reads four-part spellings in any base and single numbers, but refuses the two- and three-part spellings `127.1`, `127.0.1`, `0x7f.1` (parse/process throw, isValid false); a condition that skips what `isValid` rejects lets them through, one that requires `unicast` is complete. Still checks: they never answer `unicast` for a non-public spelling",
+          "source": "address-checks.test.mjs (ipaddr.js 1.9.1 refuses ...)"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "verify/probes/majors-injection-stores/address-checks.test.mjs"
+      ],
+      "notes": "`IPv6.parse().range` holds as in 2.x. As in 2.5.0, the `.d.ts` declares an instance `subnetMatch` the runtime does not have; the module-level one works. `parse().range()` of an IPv4-mapped address is `ipv4Mapped`, `process()` unwraps it."
     }
   ]
 }
