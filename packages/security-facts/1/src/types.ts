@@ -166,6 +166,28 @@ export interface ConfigSwitch {
   note?: string;
 }
 
+/**
+ * What a Rust crate fixes, for the crypto inventory. `fixed`: the crate implements one algorithm
+ * (`asset`). `curve`: one curve, used for ECDSA or ECDH by the module. `multi`: an algorithm
+ * constant next to the call decides (`constants`). `tls`: negotiated at connection time. `jwt`: a
+ * token algorithm constant decides. `pki`: certificates and keys carry the algorithm.
+ */
+export interface RustCrate {
+  /** The crate as written in a `use` path (`webpki` for rustls-webpki, `aws_lc_rs`). */
+  crate: string;
+  kind: "fixed" | "curve" | "multi" | "tls" | "jwt" | "pki";
+  asset?: Asset;
+  /** Regex sources of the crate's algorithm constants, matched on the call's path and statement. */
+  constants?: { pattern: string; asset: Asset; note?: string }[];
+  /** A regex source of paths in the crate that are hash, MAC, random or other non-public-key APIs. */
+  notPublicKey?: string;
+  note: string;
+  /** Traits of the crate whose `sign` / `verify` methods are public-key operations (`Verifier`, `Signer`). */
+  traits?: string[];
+  /** Builder methods of the crate that set what a TLS connection accepts. */
+  tlsMethods?: string[];
+}
+
 /** What a library model's `security()` returns. Every list may be absent; `none` says why when all are. */
 export interface LibrarySecurity {
   library: LibraryId;
@@ -187,6 +209,8 @@ export interface LibrarySecurity {
   switches?: ConfigSwitch[];
   /** Exports that are not security-relevant by design (hash, encode, random), so a call to one is not listed as unknown. */
   inert?: Api[];
+  /** A Rust crate's crypto facts (`library.ecosystem` is `crates`). */
+  rust?: RustCrate;
   none?: string;
 }
 

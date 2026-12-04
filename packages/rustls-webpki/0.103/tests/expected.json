@@ -1,0 +1,4 @@
+[
+  "src/lib.rs:1 import webpki",
+  "src/lib.rs:4 webpki::EndEntityCert::try_from cert-parse needs_validation unknown/null/null"
+]

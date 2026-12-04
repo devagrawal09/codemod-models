@@ -1,0 +1,4 @@
+[
+  "src/lib.rs:1 import spki",
+  "src/lib.rs:4 spki::SubjectPublicKeyInfoRef::try_from key-import needs_validation unknown/null/null"
+]

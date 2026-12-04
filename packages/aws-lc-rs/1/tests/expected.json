@@ -1,0 +1,7 @@
+[
+  "src/lib.rs:1 import aws_lc_rs",
+  "src/lib.rs:13 aws_lc_rs::signature::UnparsedPublicKey::new other confirmable ECDSA/ECDSA P-384 with SHA-384/384",
+  "src/lib.rs:14 aws_lc_rs::signature::verify verify needs_validation unknown/null/null",
+  "src/lib.rs:5 aws_lc_rs::agreement::EphemeralPrivateKey::generate keygen confirmable X25519/X25519/256",
+  "src/lib.rs:9 aws_lc_rs::kem::DecapsulationKey::generate keygen needs_validation ML-KEM/ML-KEM-768/null"
+]

@@ -1,0 +1,10 @@
+[
+  "src/lib.rs:1 import ring",
+  "src/lib.rs:10 ring::signature::UnparsedPublicKey::new other confirmable ECDSA/ECDSA P-256 with SHA-256/256",
+  "src/lib.rs:11 ring::signature::UnparsedPublicKey::verify verify needs_validation unknown/null/null",
+  "src/lib.rs:15 lookalike verify",
+  "src/lib.rs:15 ring::signature::UnparsedPublicKey::new other needs_validation RSA/RSA PKCS1 with SHA-256/null",
+  "src/lib.rs:2 import ring",
+  "src/lib.rs:5 ring::signature::Ed25519KeyPair::from_pkcs8 key-import confirmable EdDSA/Ed25519/256",
+  "src/lib.rs:6 ring::signature::Ed25519KeyPair::sign sign confirmable EdDSA/Ed25519/256"
+]

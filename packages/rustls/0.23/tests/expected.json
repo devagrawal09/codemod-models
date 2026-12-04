@@ -1,0 +1,6 @@
+[
+  "src/lib.rs:1 import rustls",
+  "src/lib.rs:5 rustls::<builder>::with_no_client_auth tls-config needs_validation unknown/null/null",
+  "src/lib.rs:5 rustls::<builder>::with_root_certificates tls-config needs_validation unknown/null/null",
+  "src/lib.rs:5 rustls::ClientConfig::builder tls-config needs_validation unknown/null/null"
+]
