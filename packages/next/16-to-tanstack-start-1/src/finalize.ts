@@ -70,17 +70,6 @@ export function readConfig(before: Record<string, string | null>): Record<string
   return Object.fromEntries(Object.keys(before).map((file) => [file, files.exists(file) ? files.read(file) : null]));
 }
 
-// ----------------------------------------------------------- route tree ---
-
-/** The app's own `tsr` (from @tanstack/router-cli), relative to the app; null when the install left none. */
-export function routeCliBin(appDir: string): string | null {
-  const app = appDir === "" || appDir === "." ? "" : `${appDir}/`;
-  const up = app ? app.split("/").filter(Boolean).map(() => "..").join("/") + "/" : "";
-  if (files.exists(`${app}node_modules/.bin/tsr`)) return "node_modules/.bin/tsr";
-  if (app && files.exists("node_modules/.bin/tsr")) return `${up}node_modules/.bin/tsr`;
-  return null;
-}
-
 // ------------------------------------------------------------ formatter ---
 
 /**
@@ -105,10 +94,4 @@ const NOT_FORMATTED = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|npm-shrinkwrap\
 export function filesToFormat(formatter: FormatterName, changed: readonly string[]): string[] {
   const extensions = FORMATTERS.find((f) => f.name === formatter)!.extensions;
   return changed.filter((path) => extensions.test(path) && !NOT_FORMATTED.test(path) && !path.startsWith("-") && files.exists(path));
-}
-
-/** The formatter's bin at the root, or null when it isn't installed. */
-export function formatterBin(formatter: FormatterName): string | null {
-  const bin = `node_modules/.bin/${formatter}`;
-  return files.exists(bin) ? `./${bin}` : null;
 }

@@ -8,11 +8,15 @@ import { fail, forEachFile, step } from "codemod/workflow";
 import { findStartApp, migrateDockerfileAt, planStartRoutes, rewriteAppCode, rewriteAppConfig, rewriteRouterTests, writeStartRoutes } from "./src/index.ts";
 import {
   changedByMigration,
+  findBinTask,
   finalizeOptions,
   formatTask,
+  foundBin,
   gitStatus,
   parseGitStatus,
   refreshTask,
+  routeCliCandidates,
+  routeCliFromApp,
   routeTreeTask,
   scriptTask,
   tail,
@@ -21,7 +25,7 @@ import {
   versionTask,
 } from "./src/finalize-commands.ts";
 // These read the target: only inside steps.
-import { configChanges, filesToFormat, formatterBin, planFinalize, readConfig, routeCliBin } from "./src/finalize.ts";
+import { configChanges, filesToFormat, planFinalize, readConfig } from "./src/finalize.ts";
 
 type Params = { app?: string; finalize?: boolean | string; formatScript?: string; acceptConfigChanges?: boolean | string };
 
@@ -99,7 +103,9 @@ export default async function main({ params, dryRun }: { params: Params; dryRun:
   }
 
   // 2. Generate the route tree with the app's own TanStack Router CLI.
-  const bin = installed ? await step("Finalize: find tsr", () => routeCliBin(app.dir)) : null;
+  const tsrPaths = routeCliCandidates(app.dir);
+  const tsr = installed ? foundBin(tsrPaths, await step("Finalize: find tsr", findBinTask(tsrPaths))) : null;
+  const bin = tsr ? routeCliFromApp(app.dir, tsr) : null;
   if (!installed) report.routeTree = { status: "not run", why: "needs the install above" };
   else if (!bin) {
     const why = setup.routeCli ? "the install left no node_modules/.bin/tsr" : `${app.dir}/package.json doesn't declare @tanstack/router-cli`;
@@ -130,13 +136,15 @@ export default async function main({ params, dryRun }: { params: Params; dryRun:
     report.format = { status: "not run", why: "the target isn't a git checkout, so the files the migration wrote can't be told apart: pass --param formatScript=<root script>" };
   } else {
     const formatter = setup.formatters[0]!;
-    const found = await step("Finalize: find the formatter", () => ({ bin: formatterBin(formatter), paths: filesToFormat(formatter, written.changed) }));
-    if (!found.bin) {
+    const formatterPaths = [`node_modules/.bin/${formatter}`];
+    const formatterFound = foundBin(formatterPaths, await step("Finalize: find the formatter", findBinTask(formatterPaths)));
+    const paths = formatterFound ? await step("Finalize: list the files to format", () => filesToFormat(formatter, written.changed)) : [];
+    if (!formatterFound) {
       report.format = { status: "not run", why: `node_modules/.bin/${formatter} isn't installed` };
       problems.push(`format: node_modules/.bin/${formatter} isn't installed`);
-    } else if (found.paths.length) {
-      await step(`Finalize: format with ${formatter}`, formatTask(formatter, found.bin, found.paths));
-      report.format = { status: "formatted", formatter, files: found.paths.length, skippedAlreadyChanged: written.alreadyChanged };
+    } else if (paths.length) {
+      await step(`Finalize: format with ${formatter}`, formatTask(formatter, `./${formatterFound}`, paths));
+      report.format = { status: "formatted", formatter, files: paths.length, skippedAlreadyChanged: written.alreadyChanged };
     } else report.format = { status: "formatted", formatter, files: 0 };
   }
 

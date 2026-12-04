@@ -123,6 +123,38 @@ export function scriptTask(name: ManagerName, script: string): ShellTask {
   }
 }
 
+// ------------------------------------------------------------------ bins ---
+
+/**
+ * The first of `paths` (relative to the target) that is an executable file. A shell test, not
+ * codemod/files: pnpm links node_modules/.bin entries as symlinks, which `test -x` follows and
+ * files.exists refuses. Nothing runs and nothing is written; the paths are only ever repo-local bins.
+ */
+export const findBinTask = (paths: readonly string[]): ShellTask =>
+  shell({ allowFailure: true })`for p in ${paths}; do if [ -f "$p" ] && [ -x "$p" ]; then echo "$p"; exit 0; fi; done; exit 1`;
+
+/** The path findBinTask printed, when it is one of those it was given. */
+export function foundBin(paths: readonly string[], result: { skipped?: boolean; stdout?: string; exitCode?: number }): string | null {
+  if (result.skipped || result.exitCode !== 0) return null;
+  const printed = (result.stdout ?? "").trim().split("\n").at(-1)?.trim() ?? "";
+  return paths.includes(printed) ? printed : null;
+}
+
+const appPrefix = (appDir: string) => (appDir === "" || appDir === "." ? "" : `${appDir.replace(/\/+$/, "")}/`);
+
+/** Where the app's `tsr` may be, relative to the target: the app's own node_modules, then the root's (hoisted). */
+export function routeCliCandidates(appDir: string): string[] {
+  const app = appPrefix(appDir);
+  return app ? [`${app}node_modules/.bin/tsr`, "node_modules/.bin/tsr"] : ["node_modules/.bin/tsr"];
+}
+
+/** A tsr path from routeCliCandidates, relative to the app, which routeTreeTask runs in. */
+export function routeCliFromApp(appDir: string, found: string): string {
+  const app = appPrefix(appDir);
+  if (!app || found.startsWith(app)) return found.slice(app.length);
+  return app.split("/").filter(Boolean).map(() => "..").join("/") + "/" + found;
+}
+
 /** `tsr generate` in the app's directory, which writes src/routeTree.gen.ts. */
 export const routeTreeTask = (appDir: string, bin: string): ShellTask =>
   shell({ cwd: appDir === "" ? "." : appDir })`${bin.startsWith(".") ? bin : `./${bin}`} generate`;
