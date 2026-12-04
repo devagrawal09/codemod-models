@@ -1,16 +1,28 @@
+import type { SgNode } from "codemod/ast-grep";
+import type { LibrarySecurity } from "@codemod-models/security-facts-1";
+import { type AuditOutput, type Parts, assemble } from "./assemble.ts";
+import { type Review, type Run, cbomOf, finalize } from "./formats.ts";
 import { jsInventory } from "./js.ts";
+import { type RustReexport, rustInventory } from "./rust.ts";
 
 export type { FileScan, HeaderFact, Hop, Lookalike, Marker, Reach, Use } from "./js.ts";
+export type { RustFileScan, RustHeader, RustReexport, RustUse } from "./rust.ts";
+export type { AuditOutput, CandidateLike, CommandLike, Failure, JsFile, NotCovered, Parts, Pass, TextFile } from "./assemble.ts";
+export type { Review, Run } from "./formats.ts";
 export { ALGORITHM_ALLOWLIST, CURVES, JWA, KEY_TYPES, PUBLIC_KEY_LITERAL, SIGNATURE_HEADER, WEBCRYPTO } from "./vocab.ts";
+export { useBindings } from "./rust.ts";
 
 /**
  * The public-key crypto inventory. It classifies calls from the `crypto` facts of the libraries
- * it is given, and knows no library itself:
+ * (and the `rust` facts of the crates) it is given, and knows no library itself:
  *
  * ```ts
  * const facts = securityFacts();
  * const ctx = facts.context(libraries, "typescript");
  * const scan = await cryptoInventory().scan(root, ctx);
+ * const rust = await cryptoInventory().scanRust(root, crates, reexports);
+ * const output = cryptoInventory().assemble(parts);
+ * const findings = cryptoInventory().findings(output);
  * ```
  *
  * Verdicts: `confirmable` (code fixes family, algorithm and key size), `needs_validation` (the
@@ -19,9 +31,29 @@ export { ALGORITHM_ALLOWLIST, CURVES, JWA, KEY_TYPES, PUBLIC_KEY_LITERAL, SIGNAT
  */
 export function cryptoInventory() {
   const js = jsInventory();
+  const rust = rustInventory();
+  const runs = (output: AuditOutput | readonly Run[]): readonly Run[] => (Array.isArray(output) ? (output as readonly Run[]) : [{ name: (output as AuditOutput).scope.name, output: output as AuditOutput }]);
   return {
     /** Every call in a JavaScript or TypeScript file that reaches a crypto library, classified. */
     scan: js.scan,
+    /** The `pub use` lines of one Rust file that re-export a modeled crate. */
+    rustReexports: (root: SgNode, path: string, crates: readonly LibrarySecurity[]): RustReexport | null => rust.reexports(root, path, crates),
+    /** Every use of a modeled crate in one Rust file, classified by the crate's facts. */
+    scanRust: (root: SgNode, crates: readonly LibrarySecurity[], reexports: readonly RustReexport[]) => rust.scan(root, crates, reexports),
+    /** The `pqc-audit/2` output from what the passes gave. */
+    assemble: (parts: Parts): AuditOutput => assemble(parts),
+    /** Upstream-schema findings (migrate-post-quantum @ 6f636d23) of one output, or of several named runs joined on signature headers. */
+    findings: (output: AuditOutput | readonly Run[], review?: Review): any[] => finalize(runs(output), { review }).findings,
+    /** The upstream-schema coverage ledger. */
+    coverageLedger: (output: AuditOutput | readonly Run[], review?: Review): any[] => finalize(runs(output), { review }).ledger,
+    /** A CycloneDX 1.6 CBOM of the confirmed findings. */
+    cbom: (output: AuditOutput | readonly Run[], options: { review?: Review; asOf?: string } = {}) => finalize(runs(output), options).cbom,
+    /** A human report in Markdown. */
+    report: (output: AuditOutput | readonly Run[], options: { review?: Review; asOf?: string } = {}): string => finalize(runs(output), options).report,
+    /** All of the above at once, plus the cross-repository header contract. */
+    finalize: (output: AuditOutput | readonly Run[], options: { review?: Review; asOf?: string } = {}) => finalize(runs(output), options),
+    /** A CBOM from findings already made. */
+    cbomOf,
   };
 }
 

@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { test } from "node:test";
+import { assemble } from "../src/assemble.ts";
+import { finalize } from "../src/formats.ts";
+
+const require = createRequire(import.meta.url);
+const { validateFindings } = require("../../../pqc-audit/tests/upstream-6f636d23/validate-findings.cjs");
+const { validateLedger } = require("../../../pqc-audit/tests/upstream-6f636d23/validate-coverage-ledger.cjs");
+
+const use = (line: number, proposed: string, family: string, algorithm: string | null, key_bits: number | null) => ({
+  file: "src/a.ts", line, api: "node:crypto.sign", operation: "sign", callee: "sign",
+  resolution: { status: "module", module: "node:crypto", imported: "sign", via: "import", definedAt: { file: "src/a.ts", line: 1 } },
+  function: "signature", family, algorithm, parameters: null, key_bits, protocol: null, algorithmSource: { how: "test" }, proposed, blockers: proposed === "confirmable" ? [] : ["key size is not shown in code"],
+});
+
+const output = () => assemble({
+  scanner: "test",
+  scope: { kind: "repository", name: "t", unit: "repo/t" },
+  params: { include: ["**/*"], ts: ["**/*.ts"], tsx: [], js: [], rust: [], walk: ["."] },
+  listing: { all: ["README.md", "main.py", "src/a.ts", "src/.env"], found: [{ file: "src/.env", reason: "secret-file name" }] },
+  text: { outputs: [{ file: "README.md", candidates: [], suppressed: 0, commands: [] }, { file: "main.py", candidates: [{ pattern: "rsa", family: "RSA", file: "main.py", line: 2 }], suppressed: 0, commands: [] }, { file: "src/a.ts", candidates: [{ pattern: "crypto-api", family: "unknown", file: "src/a.ts", line: 1 }], suppressed: 0, commands: [] }], failures: [] },
+  typescript: { outputs: [{ file: "src/a.ts", uses: [use(3, "confirmable", "RSA", "RSA", 3072), use(5, "needs_validation", "RSA", "RSA", null)] as any, headers: [], lookalikes: [], markers: [], notInApiTable: [{ api: "node:crypto.foo", line: 7 }], models: ["node:crypto"], notModeled: [{ module: "left-pad", line: 2 }] }], failures: [] },
+  tsx: { outputs: [], failures: [] },
+  javascript: { outputs: [], failures: [] },
+  rust: { outputs: [], failures: [] },
+  ignoredDir: /(^|\/)node_modules\//,
+  secretOrKey: (path) => /\.env$/.test(path),
+  notCovered: { py: "Python", rs: "Rust" },
+  notRead: {},
+  notRun: ["nothing"],
+});
+
+test("assemble: every listed file accounted for, not-covered languages counted, models listed", () => {
+  const out = output();
+  assert.equal(out.schema, "pqc-audit/2");
+  assert.equal(out.coverage.files.accountedFor, 4);
+  assert.deepEqual(out.coverage.notCovered, [{ language: "Python", files: 1, filesWithCandidates: 1, candidates: 1, semantics: "not covered: regex candidates only, no symbol, dataflow or call-graph lookups" }]);
+  assert.deepEqual(out.coverage.models.used, ["node:crypto"]);
+  assert.deepEqual(out.coverage.models.notModeled, [{ module: "left-pad", files: 1, sample: [{ file: "src/a.ts", line: 2 }] }]);
+  assert.deepEqual(out.coverage.models.notInApiTable, [{ api: "node:crypto.foo", count: 1, sample: [{ file: "src/a.ts", line: 7 }] }]);
+});
+
+test("findings: confirmable stays needs_validation without a review entry and becomes confirmed with one; the formats validate", () => {
+  const out = output();
+  const plain = finalize([{ name: "t", output: out }]);
+  assert.deepEqual(plain.findings.map((finding) => finding.verdict), ["needs_validation", "needs_validation"]);
+  assert.deepEqual(validateFindings(plain.findings, "findings", { checkRelated: true }), []);
+  assert.deepEqual(validateLedger(plain.ledger, plain.findings, { requireAllAreas: true }), []);
+  assert.deepEqual(plain.cbom.components, []);
+  const review = { reviewer: "test", entries: [{ unit: "repo/t", file: "src/a.ts", line: 3, blast_radius: { reach: "one service", description: "test" }, exposure: { surface: "internal", description: "test" }, control: { owner: "us", description: "test" }, severity: { level: "medium", rationale: "test" }, migration: { action: "replace", description: "test" } }] };
+  const reviewed = finalize([{ name: "t", output: out }], { review });
+  const confirmed = reviewed.findings.find((finding) => finding.verdict === "confirmed");
+  assert.ok(confirmed);
+  assert.equal(reviewed.cbom.components.length, 1);
+  assert.equal(reviewed.cbom.components[0].name, "RSA");
+  assert.equal(JSON.stringify(finalize([{ name: "t", output: out }], { review }).cbom), JSON.stringify(reviewed.cbom));
+});

@@ -65,6 +65,11 @@ const LOOKALIKE = new Set(["sign", "verify", "encrypt", "decrypt", "signJwt", "v
 const FN_KINDS = new Set(["function_declaration", "function_expression", "function", "arrow_function", "method_definition", "generator_function_declaration"]);
 const DEFAULT_FUNCTION: Record<string, string> = { sign: "signature", verify: "signature", "jwt-sign": "signature", "jwt-verify": "signature", "cert-verify": "signature", "key-agreement": "key_exchange", kem: "key_exchange", encrypt: "public_key_encryption", decrypt: "public_key_encryption" };
 
+/**
+ * The API that made a value: `generateKeyPairSync()` and a property of its result
+ * (`generateKey().privateKey`, a key pair's field) are both the key the call made.
+ */
+const makerOf = (api: string) => api.replace(/\(\)(\.[A-Za-z_$][\w$]*)*$/, "");
 const dedupe = <T,>(items: T[]): T[] => [...new Map(items.map((item) => [JSON.stringify(item), item])).values()];
 const byLoc = (a: Loc, b: Loc) => (a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1);
 
@@ -327,7 +332,7 @@ export function jsInventory() {
           break;
         }
         const origin = keyValue ? await facts.valueApi(keyValue, ctx) : null;
-        const originHit = origin?.origin ? { ...origin, api: origin.api.replace(/\(\)$/, ""), node: origin.origin } : null;
+        const originHit = origin?.origin ? { ...origin, api: makerOf(origin.api), node: origin.origin } : null;
         const originOp = originHit ? opOf(originHit) : null;
         if (originHit && originOp && originOp.operation === "keygen" && !originHit.node.equals(call) && depth < 3) {
           const made = (await classify(originHit, originOp, ctx, depth + 1)).use;
@@ -348,7 +353,7 @@ export function jsInventory() {
     }
     if (decided && use.key_bits === null && keyValue && !("managed" in op && op.managed) && depth < 3 && !use.algorithmSource.keyOrigin) {
       const origin = await facts.valueApi(keyValue, ctx);
-      const originHit = origin?.origin && !origin.interprocedural ? { ...origin, api: origin.api.replace(/\(\)$/, ""), node: origin.origin } : null;
+      const originHit = origin?.origin && !origin.interprocedural ? { ...origin, api: makerOf(origin.api), node: origin.origin } : null;
       const originOp = originHit ? opOf(originHit) : null;
       if (originHit && originOp && originOp.operation === "keygen" && !originHit.node.equals(call)) {
         const made = (await classify(originHit, originOp, ctx, depth + 1)).use;

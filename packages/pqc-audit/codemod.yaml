@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "pqc-audit"
+version: "0.1.0"
+description: "Audit: an audit-only public-key inventory of one repository for post-quantum migration (findings, coverage ledger, CBOM). Read-only."
+author: "Dev Agrawal"
+license: "Apache-2.0"
+
+targets:
+  languages: ["typescript", "tsx", "javascript", "rust"]
+
+keywords: ["security", "audit", "post-quantum", "cbom", "crypto"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
