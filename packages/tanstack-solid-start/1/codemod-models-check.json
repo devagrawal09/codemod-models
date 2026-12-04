@@ -1,0 +1,8 @@
+{
+  "builtOn": [
+    "solid",
+    "tanstack-solid-router",
+    "tanstack-router",
+    "tanstack-start"
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "name": "@codemod-models/tanstack-react-start-1",
+  "version": "0.1.0",
+  "description": "A JSSG model of TanStack Start for React: the core Start model on @tanstack/react-start apps, with the React router model for their routes, the package's entries and React Server Components in the Vite config.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./adapter": "./src/adapter.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tests/tsconfig.json"
+  },
+  "dependencies": {
+    "@codemod-models/tanstack-react-router-1": "^0.1.0",
+    "@codemod-models/tanstack-start-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

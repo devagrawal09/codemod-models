@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { app, inStep, stepError } from "./helpers.ts";
 
-const PICK = "return tanstackRouter().projects.map((p) => [p.dir, p.adapter, p.major]);";
+const PICK = "return tanstackRouter().projects.map((p) => [p.dir, p.adapter.name, p.major]);";
 
 test("each package that declares a router adapter is a project, with its major", async () => {
   const run = await inStep(
@@ -66,4 +66,13 @@ export default { plugins: [tanstackRouter({ routesDirectory: dir })] }
     "tanstackRouter();",
   );
   assert.match(error, /vite\.config\.ts: the router plugin's 'routesDirectory' isn't a literal.*config: \{ routesDirectory/);
+});
+
+test("without adapters the core model says to pass them or call an adapter model", async () => {
+  assert.match(await stepError(app({}), "coreRouter({} as any);"), /pass \{ adapters \}, or call the adapter model/);
+});
+
+test("a package that declares an adapter the caller didn't pass isn't a project", async () => {
+  const run = await inStep(app({}, { "@tanstack/solid-router": "^1.130.0" }), "return coreRouter({ adapters: [ADAPTERS[0]] }).projects.length;");
+  assert.equal(run.output, 0);
 });

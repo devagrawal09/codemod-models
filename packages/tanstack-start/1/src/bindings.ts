@@ -1,9 +1,6 @@
 import { type SgNode } from "codemod/ast-grep";
 import { symbols, type AnalysisLanguage } from "codemod/semantic";
-
-const PACKAGES = ["@tanstack/react-start", "@tanstack/solid-start", "@tanstack/vue-start", "@tanstack/start"];
-/** Start's modules apps import APIs from (the root and its `server` and `api` entries). */
-export const START_MODULES = new Set(PACKAGES.flatMap((p) => [p, `${p}/server`, `${p}/api`]));
+import { isStartModule } from "./adapter.ts";
 
 export function languageOf(path: string): AnalysisLanguage {
   if (path.endsWith(".tsx")) return "tsx";
@@ -23,7 +20,7 @@ function directImports(root: SgNode): Map<string, string> {
   const out = new Map<string, string>();
   for (const imp of root.findAll({ rule: { kind: "import_statement" } })) {
     const source = imp.field("source");
-    if (!source || !START_MODULES.has(unquote(source.text()))) continue;
+    if (!source || !isStartModule(unquote(source.text()))) continue;
     for (const spec of imp.findAll({ rule: { kind: "import_specifier" } })) {
       const name = spec.field("name")?.text();
       if (name) out.set(spec.field("alias")?.text() ?? name, name);
@@ -71,7 +68,7 @@ export function startApiOf(node: SgNode | null | undefined): string | null {
   }
   if (!def || def.kind === "local") return null;
   const source = importSource(def.node);
-  if (!source || !START_MODULES.has(source)) return null;
+  if (!source || !isStartModule(source)) return null;
   return def.exportName ?? def.node.text();
 }
 

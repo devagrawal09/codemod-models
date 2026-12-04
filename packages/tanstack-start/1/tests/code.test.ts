@@ -6,21 +6,25 @@ import { nitroServer } from "../src/docker.ts";
 
 test("a server function is written with the validator method its Start version takes", () => {
   const code = { method: "POST", validator: "(id: string) => id", handler: "({ data }) => load(data)" } as const;
-  assert.equal(serverFnExpression(code, apisFor("1.170.0")), `createServerFn({ method: "POST" })\n  .validator((id: string) => id)\n  .handler(({ data }) => load(data))`);
-  assert.equal(serverFnExpression(code, apisFor("1.140.0")), `createServerFn({ method: "POST" })\n  .inputValidator((id: string) => id)\n  .handler(({ data }) => load(data))`);
-  assert.equal(serverFnExpression({ method: "GET", handler: "() => 1", callee: "fn" }, apisFor("1.170.0")), `fn({ method: "GET" }).handler(() => 1)`);
+  assert.equal(serverFnExpression(code, apisFor("1.170.0", "@tanstack/react-start")), `createServerFn({ method: "POST" })\n  .validator((id: string) => id)\n  .handler(({ data }) => load(data))`);
+  assert.equal(serverFnExpression(code, apisFor("1.140.0", "@tanstack/solid-start")), `createServerFn({ method: "POST" })\n  .inputValidator((id: string) => id)\n  .handler(({ data }) => load(data))`);
+  assert.equal(serverFnExpression({ method: "GET", handler: "() => 1", callee: "fn" }, apisFor("1.170.0", "@tanstack/react-start")), `fn({ method: "GET" }).handler(() => 1)`);
 });
 
 test("server handlers are the value of a route's server option", () => {
   assert.equal(serverHandlersOption([["GET", "() => new Response()"], ["POST", "({ request }) => save(request)"]]), `{\n    handlers: {\n      GET: () => new Response(),\n      POST: ({ request }) => save(request),\n    },\n  }`);
 });
 
-test("vite.config gets Start's plugin, and the RSC plugin after it when asked", () => {
-  assert.deepEqual(vitePlugins().plugins, ["tanstackStart()"]);
-  assert.deepEqual(vitePlugins({ rsc: true }), {
-    imports: ['import { tanstackStart } from "@tanstack/react-start/plugin/vite";', 'import rsc from "@vitejs/plugin-rsc";'],
-    plugins: ["tanstackStart({ rsc: { enabled: true } })", "rsc()"],
+test("vite.config gets the plugin of the Start package it is given, called with the options given", () => {
+  assert.deepEqual(vitePlugins("@tanstack/solid-start"), {
+    imports: ['import { tanstackStart } from "@tanstack/solid-start/plugin/vite";'],
+    plugins: ["tanstackStart()"],
   });
+  assert.deepEqual(vitePlugins("@tanstack/react-start", "{ srcDirectory: 'app' }").plugins, ["tanstackStart({ srcDirectory: 'app' })"]);
+});
+
+test("an app on the first name of a Start package is in the vinxi era, whatever its version", () => {
+  assert.equal(apisFor("1.170.0", "@tanstack/start").serverRoutes, "createAPIFileRoute");
 });
 
 test("nitroServer copies and starts .output where a server recipe copied another build", () => {

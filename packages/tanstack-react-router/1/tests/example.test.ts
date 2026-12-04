@@ -8,10 +8,11 @@ import { runWorkflow } from "codemod/testing";
 import { app } from "./helpers.ts";
 
 const EXAMPLE = fileURLToPath(new URL("../examples/rename-route/", import.meta.url));
-const link = `${EXAMPLE}node_modules/@codemod-models/tanstack-router-1`;
-if (!existsSync(link)) {
-  mkdirSync(`${EXAMPLE}node_modules/@codemod-models`, { recursive: true });
-  symlinkSync(fileURLToPath(new URL("..", import.meta.url)), link, "dir");
+mkdirSync(`${EXAMPLE}node_modules/@codemod-models`, { recursive: true });
+// The example's dependencies, as an install would link them: this model and the models it builds on.
+for (const [name, dir] of [["tanstack-react-router-1", ".."], ["tanstack-router-1", "../../../tanstack-router/1"], ["react-19", "../../../react/19"]] as const) {
+  const link = `${EXAMPLE}node_modules/@codemod-models/${name}`;
+  if (!lstatOrNull(link)) symlinkSync(fileURLToPath(new URL(dir, import.meta.url)), link, "dir");
 }
 // The nearest node_modules/codemod above the package: its own, or the workspace root's.
 let codemod = new URL("../node_modules/codemod", import.meta.url);

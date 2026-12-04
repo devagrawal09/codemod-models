@@ -1,5 +1,5 @@
 import { commitChanges, step } from "codemod/workflow";
-import { tanstackRouter } from "@codemod-models/tanstack-router-1";
+import { tanstackReactRouter } from "@codemod-models/tanstack-react-router-1";
 import { generateRouteTrees } from "@codemod-models/tanstack-router-1/tree";
 
 /**
@@ -9,7 +9,7 @@ import { generateRouteTrees } from "@codemod-models/tanstack-router-1/tree";
  */
 export default async function main({ params }: { params: { from: string; to: string; project?: string } }) {
   const projects = await step("Move the route", () => {
-    const router = tanstackRouter({ project: params.project });
+    const router = tanstackReactRouter({ project: params.project });
     commitChanges(router.moveRoute(params.from, params.to));
     return router.projects;
   });

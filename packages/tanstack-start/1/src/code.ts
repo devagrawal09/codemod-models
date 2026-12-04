@@ -11,8 +11,8 @@ export interface ServerFnCode {
   callee?: string;
 }
 
-/** The API names a Start version takes, for code written before the app declares it. */
-export function apisFor(version: string, packageName = "@tanstack/react-start"): StartApis {
+/** The API names a version of a Start package takes, for code written before the app declares it. */
+export function apisFor(version: string, packageName: string): StartApis {
   return apisOf(eraOf(packageName, version), version);
 }
 
@@ -33,10 +33,16 @@ export function serverHandlersOption(handlers: readonly (readonly [method: strin
   return `{\n    handlers: {\n${handlers.map(([method, handler]) => `      ${method}: ${handler},\n`).join("")}    },\n  }`;
 }
 
-/** The imports and plugin calls vite.config needs for Start, in the order the plugins run. */
-export function vitePlugins(options: { rsc?: boolean } = {}): { imports: string[]; plugins: string[] } {
+/** Imports and plugin calls for vite.config, in the order the plugins run. */
+export interface VitePlugins {
+  imports: string[];
+  plugins: string[];
+}
+
+/** What vite.config needs for a Start package: its plugin, called with `options` (code) when given. */
+export function vitePlugins(packageName: string, options?: string): VitePlugins {
   return {
-    imports: ['import { tanstackStart } from "@tanstack/react-start/plugin/vite";', ...(options.rsc ? ['import rsc from "@vitejs/plugin-rsc";'] : [])],
-    plugins: [options.rsc ? "tanstackStart({ rsc: { enabled: true } })" : "tanstackStart()", ...(options.rsc ? ["rsc()"] : [])],
+    imports: [`import { tanstackStart } from "${packageName}/plugin/vite";`],
+    plugins: [`tanstackStart(${options ?? ""})`],
   };
 }

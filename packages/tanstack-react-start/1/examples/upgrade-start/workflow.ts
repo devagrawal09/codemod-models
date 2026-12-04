@@ -1,6 +1,6 @@
 import { commitChanges, forEachFile, step } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
-import { tanstackStart } from "@codemod-models/tanstack-start-1";
+import { tanstackReactStart } from "@codemod-models/tanstack-react-start-1";
 import { generateRouteTrees } from "@codemod-models/tanstack-start-1/tree";
 
 /**
@@ -11,7 +11,7 @@ export default async function main() {
   await step(
     "Move server APIs",
     forEachFile({ containing: "@tanstack/" }, (file) => {
-      const start = tanstackStart();
+      const start = tanstackReactStart();
       const root = parse(file).root();
       if (start.projectOf(root)?.era !== "v1") return;
       commitChanges([
@@ -20,6 +20,6 @@ export default async function main() {
       ]);
     }),
   );
-  const projects = await step("Find Start apps", () => tanstackStart().projects);
+  const projects = await step("Find Start apps", () => tanstackReactStart().projects);
   await step("Regenerate route trees", generateRouteTrees(projects));
 }

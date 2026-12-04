@@ -1,0 +1,26 @@
+{
+  "name": "@codemod-models/tanstack-solid-router-1",
+  "version": "0.1.0",
+  "description": "A JSSG model of TanStack Router for Solid: the core Router model on @tanstack/solid-router projects, with Link, Navigate, useNavigate, the accessor hooks that read route data and the Solid components routes render.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./adapter": "./src/adapter.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tests/tsconfig.json"
+  },
+  "dependencies": {
+    "@codemod-models/solid-1": "^0.1.0",
+    "@codemod-models/tanstack-router-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

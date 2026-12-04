@@ -1,0 +1,26 @@
+{
+  "name": "@codemod-models/tanstack-solid-start-1",
+  "version": "0.1.0",
+  "description": "A JSSG model of TanStack Start for Solid: the core Start model on @tanstack/solid-start apps, with the Solid router model for their routes and the package's entries.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./adapter": "./src/adapter.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tests/tsconfig.json"
+  },
+  "dependencies": {
+    "@codemod-models/tanstack-solid-router-1": "^0.1.0",
+    "@codemod-models/tanstack-start-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}
