@@ -59,6 +59,7 @@ and `@codemod-models/react-18-to-19` is in `packages/react/18-to-19`.
 | [`@codemod-models/pydantic-2`](packages/pydantic/2) | Pydantic 2 (Python, with `pydantic_core` and `pydantic_settings`): the same, with `model_config`, field and model validators, serializers, `RootModel`, `TypeAdapter`; rewrites of the deprecated 1.x-style APIs |
 | [`@codemod-models/sqlalchemy-1`](packages/sqlalchemy/1) | SQLAlchemy 1.x (Python, written against 1.4): declarative classes, columns and relationships, Core tables and statements, engines and sessions, `session.query()` chains, executions, loader options, events |
 | [`@codemod-models/sqlalchemy-2`](packages/sqlalchemy/2) | SQLAlchemy 2.x (Python): the same in 2.0 style, with `Mapped[...]` and `mapped_column`, `select()`; typed-class and `select()` edits |
+| [`@codemod-models/docker-1`](packages/docker/1) | Dockerfiles: stages and instructions, `COPY` flags, `CMD`, `ENTRYPOINT` and `ENV`, edits that rebuild the file; no framework knowledge |
 
 ## Migrations
 
