@@ -394,6 +394,7 @@ export function viteConfigText({ facts, buildStatements, buildImports, aliases, 
     ...extraAliases.flatMap((a) => a.imports),
     'import appConfig from "./app.config";',
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
+    'import { devServer } from "./src/start/dev-server";',
   ];
   const plugins = [
     ...(facts.tailwind ? ["tailwindcss()"] : []),
@@ -405,6 +406,8 @@ export function viteConfigText({ facts, buildStatements, buildImports, aliases, 
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
     "tanstackStart({ rsc: { enabled: true } })",
     "rsc()",
+    // vite dev only: what its module runner needs to run the server's dependencies as the build does.
+    '...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules) })',
     ...(facts.workflow ? ["...workflowOnce()"] : []),
     // wasm: false keeps packages' plain JS entries, as Next.js resolves them (Nitro's "unwasm" condition
     // picks raw .wasm entries that import Emscripten's "env"). fastResponse: false keeps the native Response

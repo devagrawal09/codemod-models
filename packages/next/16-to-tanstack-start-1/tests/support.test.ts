@@ -178,3 +178,37 @@ test("with basePath, a redirect matches under it and a path destination goes und
   assert.deepEqual(await redirected("/old", config), [200, null, null]);
   assert.deepEqual(await redirected("/legacy", config), [307, "/elsewhere", null]);
 });
+
+test("vite dev loads on Node only the CommonJS packages that leave React, Next.js and Vite's conditions alone", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { commonJsOnlyPackages } = await import("../support/dev-server.ts");
+  const app = mkdtempSync(join(tmpdir(), "dev-server-"));
+  const pkg = (dir: string, json: object, files: Record<string, string> = { "index.js": "module.exports = {};" }) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify(json));
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  };
+  const dep = (name: string, json: object = {}, files?: Record<string, string>) => pkg(join(app, "node_modules", name), { name, ...json }, files);
+  pkg(app, {
+    dependencies: Object.fromEntries(
+      ["cjs", "cjs-import-condition", "esm", "module-field", "react-peer", "on-react-peer", "react-dev", "react-server-export", "server-only"].map((name) => [name, "1"]),
+    ),
+  });
+  dep("cjs", { dependencies: { "cjs-dep": "1" } });
+  dep("cjs-dep");
+  // An "import" condition pointing at CommonJS is still CommonJS.
+  dep("cjs-import-condition", { exports: { ".": { import: "./index.js", require: "./index.js" } } });
+  dep("esm", { type: "module" });
+  dep("module-field", { main: "index.js", module: "esm.js" });
+  dep("react-peer", { peerDependencies: { react: "*" } });
+  dep("on-react-peer", { dependencies: { "react-peer": "1" } });
+  dep("react-dev", { devDependencies: { "@testing-library/preact": "*" } });
+  dep("react-server-export", { exports: { ".": { "react-server": "./empty.js", default: "./index.js" } } });
+  dep("server-only");
+  // A nested copy that is ESM keeps the name in Vite.
+  pkg(join(app, "node_modules", "esm", "node_modules", "cjs-dep"), { name: "cjs-dep", type: "module" });
+  writeFileSync(join(app, "node_modules", "esm", "package.json"), JSON.stringify({ name: "esm", type: "module", dependencies: { "cjs-dep": "1" } }));
+  assert.deepEqual(commonJsOnlyPackages(app, ["server-only"]).sort(), ["cjs", "cjs-import-condition"]);
+});
