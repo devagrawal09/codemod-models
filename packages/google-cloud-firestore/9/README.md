@@ -4,7 +4,7 @@ The Firestore server client: document and collection methods that write and dele
 
 `googleCloudFirestore().security()` returns the library's facts for the security models (`@codemod-models/security-facts-1`):
 
-- **Sensitive actions**: `collection().add`, `doc().set`, `doc().update`, `doc().create` and the same on `batch()` and `bulkWriter()` are `db-write`; `doc().delete`, `batch().delete`, `bulkWriter().delete` and `recursiveDelete` are `db-delete`; `get` is `db-read`.
+- **Sensitive actions**: `collection().add`, `doc().set`, `doc().update`, `doc().create` and the same on `batch()` and `bulkWriter()` are `db-write`; `doc().delete`, `batch().delete`, `bulkWriter().delete` and `recursiveDelete` are `db-delete`; `get` is `db-read`; on a client from `new Firestore()` or the default export (the module itself in CommonJS).
 - Verified against @google-cloud/firestore 9.4.1 (`types/firestore.d.ts`); see `docs/security-models/verification/sql-nosql.json`.
 
 It knows only `@google-cloud/firestore`. Where a value comes from, and what runs before a call, is for a workflow to combine.

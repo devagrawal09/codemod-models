@@ -110,15 +110,105 @@ const SECURITY: LibrarySecurity = {
     {
       api: "Firestore().collection().get",
       kind: "db-read"
+    },
+    {
+      api: "default().collection().add",
+      kind: "db-write"
+    },
+    {
+      api: "default().collection().doc().set",
+      kind: "db-write"
+    },
+    {
+      api: "default().collection().doc().update",
+      kind: "db-write"
+    },
+    {
+      api: "default().collection().doc().create",
+      kind: "db-write"
+    },
+    {
+      api: "default().doc().set",
+      kind: "db-write"
+    },
+    {
+      api: "default().doc().update",
+      kind: "db-write"
+    },
+    {
+      api: "default().doc().create",
+      kind: "db-write"
+    },
+    {
+      api: "default().collection().doc().delete",
+      kind: "db-delete"
+    },
+    {
+      api: "default().doc().delete",
+      kind: "db-delete"
+    },
+    {
+      api: "default().recursiveDelete",
+      kind: "db-delete"
+    },
+    {
+      api: "default().batch().set",
+      kind: "db-write"
+    },
+    {
+      api: "default().batch().update",
+      kind: "db-write"
+    },
+    {
+      api: "default().batch().create",
+      kind: "db-write"
+    },
+    {
+      api: "default().batch().delete",
+      kind: "db-delete"
+    },
+    {
+      api: "default().bulkWriter().set",
+      kind: "db-write"
+    },
+    {
+      api: "default().bulkWriter().update",
+      kind: "db-write"
+    },
+    {
+      api: "default().bulkWriter().create",
+      kind: "db-write"
+    },
+    {
+      api: "default().bulkWriter().delete",
+      kind: "db-delete"
+    },
+    {
+      api: "default().collection().doc().get",
+      kind: "db-read"
+    },
+    {
+      api: "default().doc().get",
+      kind: "db-read"
+    },
+    {
+      api: "default().collection().get",
+      kind: "db-read"
     }
   ],
   inert: [
     "Firestore",
+    "default",
     "Firestore().collection",
     "Firestore().collection().doc",
     "Firestore().doc",
     "Firestore().batch",
     "Firestore().bulkWriter",
+    "default().collection",
+    "default().collection().doc",
+    "default().doc",
+    "default().batch",
+    "default().bulkWriter",
     "FieldValue.serverTimestamp"
   ]
 };

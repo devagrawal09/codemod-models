@@ -50,6 +50,13 @@
       "was": "absent",
       "now": "added: 175 actions (`SET`, `SETEX`, `HSET`, ..., `DEL`, `FLUSHDB`, ... on each root) and the `createClient().EVAL` code sink. RedisJSON commands keep camel-case only (their raw names were not checked: `@redis/json` is not vendored)",
       "source": "vendor/npm/@redis/client/package/dist/lib/commands/index.d.ts; vendor/npm/redis/package/README.md:95-100"
+    },
+    {
+      "package": "@codemod-models/google-cloud-firestore-9",
+      "fact": "actions on default() (the module itself as the constructor)",
+      "was": "only `new Firestore()` (`Firestore()`)",
+      "now": "added (21 actions): `exports.default = Firestore; module.exports = Firestore` (kept for `const Firestore = require('@google-cloud/firestore'); new Firestore()`), so `default()` is a client too",
+      "source": "vendor/npm/@google-cloud/firestore/package/build/src/index.js:1557-1562"
     }
   ],
   "models": [
@@ -725,6 +732,75 @@
       "unverifiable": [],
       "probes": [],
       "notes": "Every write, delete and read method of the model is a property of `Client` in 8.19.2 (`indices.delete` too). The `db-raw` statement stays `query` (the statement field is one argument). Database client: not probed."
+    },
+    {
+      "package": "@codemod-models/google-cloud-firestore-7",
+      "library": "@google-cloud/firestore",
+      "version": "7.11.6",
+      "latest": "@codemod-models/google-cloud-firestore-9",
+      "sources": [
+        "vendor/npm/@google-cloud/firestore@7.11.6/package/types/firestore.d.ts (Firestore, CollectionReference, DocumentReference, WriteBatch, BulkWriter, Query; recursiveDelete 624)",
+        "vendor/npm/@google-cloud/firestore@7.11.6/package/build/src/index.js:18,1464,1509-1515"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 47,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as the 9 client (counted with the `default()` root added to both). The six classes declare the same method names in 7.11.6 and 9.4.1, except `Firestore.pipeline` and `alwaysUseImplicitOrderBy` (9 only, not in the model). Not modeled in either: writes through a `Transaction` inside `runTransaction(fn)` (`t.set`, `t.update`, `t.delete`). Database client: not probed."
+    },
+    {
+      "package": "@codemod-models/firebase-admin-13",
+      "library": "firebase-admin",
+      "version": "13.10.0",
+      "latest": "@codemod-models/firebase-admin-14",
+      "sources": [
+        "vendor/npm/firebase-admin@13.10.0/package/package.json (main, exports)",
+        "vendor/npm/firebase-admin@13.10.0/package/lib/index.d.ts:19-24",
+        "vendor/npm/firebase-admin@13.10.0/package/lib/firebase-namespace-api.d.ts:10-14,30-91",
+        "vendor/npm/firebase-admin@13.10.0/package/lib/auth/auth-namespace.d.ts:49-58",
+        "vendor/npm/firebase-admin@13.10.0/package/lib/auth/base-auth.d.ts:112-129,227-338,365-382",
+        "vendor/npm/firebase-admin@13.10.0/package/lib/auth/index.d.ts:45",
+        "vendor/npm/firebase-admin@13.10.0/package/lib/firestore/firestore-namespace.d.ts:19-43",
+        "vendor/npm/firebase-admin@13.10.0/package/lib/firestore/index.d.ts:40-129"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 51,
+        "corrected": 0,
+        "added": 90,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "guards: verifyIdToken, verifySessionCookie on auth(), initializeApp().auth(), app().auth()",
+          "was": "only getAuth()",
+          "now": "added (6), `as: 'check'` as on getAuth(): `admin.auth(app?)` returns `auth.Auth` (the same `BaseAuth` methods) and `App.auth()` too; the docs say the promise is fulfilled with the decoded claims if the token is valid, otherwise rejected (no weaker reading is supported). Without `checkRevoked` a revoked token passes; the note says only what the docs say",
+          "source": "lib/auth/auth-namespace.d.ts:49; lib/firebase-namespace-api.d.ts:12; lib/auth/base-auth.d.ts:126-129,380-382"
+        },
+        {
+          "fact": "actions: Firestore writes, deletes and reads on firestore(), initializeApp().firestore(), app().firestore()",
+          "was": "only getFirestore(), initializeFirestore()",
+          "now": "added (63): `admin.firestore(app?)` returns `_firestore.Firestore` (the @google-cloud/firestore client), `App.firestore()` too",
+          "source": "lib/firestore/firestore-namespace.d.ts:19; lib/firebase-namespace-api.d.ts:14"
+        },
+        {
+          "fact": "actions: createUser, updateUser, deleteUser, deleteUsers, importUsers, setCustomUserClaims, revokeRefreshTokens on the namespaced auth receivers",
+          "was": "only getAuth()",
+          "now": "added (21)",
+          "source": "lib/auth/base-auth.d.ts:227-338"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "The modular facts of 14 (`getAuth()`, `getFirestore()`, `initializeFirestore()`) all exist in 13.10.0 and are verified. `admin.initializeApp(options)` and `admin.app(name)` return an `App` whose `auth()` / `firestore()` are the namespaced receivers; `admin.credential.cert` and friends are inert. Not modeled in either: `getAuth().tenantManager().authForTenant(id).verifyIdToken` (a `TenantAwareAuth`). Auth service: not probed."
     }
   ]
 }
