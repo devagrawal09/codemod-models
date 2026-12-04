@@ -109,7 +109,7 @@ export default async function nextToTanStackStart({ params }: { params: Params }
   };
   if (!enabled(params.finalize)) return migrated;
 
-  const written = [routes, standIns, code, tests, setup, typesAndTests, scripts, manifests].flatMap((step) => step.written).concat(migrated.dockerfiles);
+  const written = [routes, standIns, code, tests, setup, typesAndTests, scripts, manifests].flatMap((result) => result.written).concat(migrated.dockerfiles);
   const lockfile = await step("Refresh the lockfile", dependencies().install({ allowConfigChanges: enabled(params.acceptConfigChanges) }));
   const formatted = await step("Format what the migration wrote", languageServer("typescript").format(written));
   const frozenInstall = await step("Check a frozen install", dependencies().install({ frozen: true }));
