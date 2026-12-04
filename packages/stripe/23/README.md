@@ -4,7 +4,7 @@ The Stripe SDK: resource methods that create, change or cancel something on the 
 
 `stripe().security()` returns the library's facts for the security models (`@codemod-models/security-facts-1`):
 
-- **Sensitive actions**: `create`, `update`, `del`, `cancel`, `capture`, `confirm`, `pay`, `refund`, `voidInvoice`, `finalizeInvoice`, `sendInvoice`, `markUncollectible`, `incrementAuthorization`, `expire`, `reverse`, `close`, `attach`, `detach`, `approve`, `decline`, `reject`, `resume` on any resource, nested one or two levels (`checkout.sessions`, `v2.core.accounts`), are `payment`.
+- **Sensitive actions**: `create`, `update`, `del`, `cancel`, `capture`, `confirm`, `pay`, `refund`, `voidInvoice`, `finalizeInvoice`, `sendInvoice`, `markUncollectible`, `incrementAuthorization`, `expire`, `reverse`, `close`, `attach`, `detach`, `approve`, `decline`, `reject`, `resume` on any resource, nested up to four levels (`checkout.sessions`, `v2.core.accounts`, `v2.core.accounts.persons`), are `payment`.
 - **Guards**: `webhooks.constructEvent`, `webhooks.constructEventAsync`, `webhooks.signature.verifyHeader(Async)` and `parseEventNotification(Async)` throw (or reject) a `StripeSignatureVerificationError` when the signature does not match; they are listed on an instance and on the `Stripe` class (`Stripe.webhooks`). `constructEventWithoutVerification` and `parseEventNotificationWithoutVerification` check nothing.
 - Verified against stripe 23.2.0 (`esm/stripe.esm.node.d.ts`, `esm/Webhooks.d.ts`, `esm/Webhooks.js`, `esm/resources/**/*.d.ts`); see `docs/security-models/verification/auth-middleware-actions.json`.
 

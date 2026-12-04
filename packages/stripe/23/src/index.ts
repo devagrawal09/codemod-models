@@ -31,6 +31,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "default().*.*.*.*.create",
+      kind: "payment"
+    },
+    {
       api: "default().*.update",
       kind: "payment"
     },
@@ -40,6 +44,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "default().*.*.*.update",
+      kind: "payment"
+    },
+    {
+      api: "default().*.*.*.*.update",
       kind: "payment"
     },
     {
@@ -55,6 +63,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "default().*.*.*.*.del",
+      kind: "payment"
+    },
+    {
       api: "default().*.cancel",
       kind: "payment"
     },
@@ -64,6 +76,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "default().*.*.*.cancel",
+      kind: "payment"
+    },
+    {
+      api: "default().*.*.*.*.cancel",
       kind: "payment"
     },
     {
@@ -79,6 +95,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "default().*.*.*.*.capture",
+      kind: "payment"
+    },
+    {
       api: "default().*.confirm",
       kind: "payment"
     },
@@ -88,6 +108,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "default().*.*.*.confirm",
+      kind: "payment"
+    },
+    {
+      api: "default().*.*.*.*.confirm",
       kind: "payment"
     },
     {
@@ -103,6 +127,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "default().*.*.*.*.pay",
+      kind: "payment"
+    },
+    {
       api: "default().*.refund",
       kind: "payment"
     },
@@ -112,6 +140,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "default().*.*.*.refund",
+      kind: "payment"
+    },
+    {
+      api: "default().*.*.*.*.refund",
       kind: "payment"
     },
     {
@@ -127,6 +159,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "default().*.*.*.*.voidInvoice",
+      kind: "payment"
+    },
+    {
       api: "default().*.finalizeInvoice",
       kind: "payment"
     },
@@ -136,6 +172,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "default().*.*.*.finalizeInvoice",
+      kind: "payment"
+    },
+    {
+      api: "default().*.*.*.*.finalizeInvoice",
       kind: "payment"
     },
     {
@@ -151,6 +191,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "default().*.*.*.*.sendInvoice",
+      kind: "payment"
+    },
+    {
       api: "default().*.markUncollectible",
       kind: "payment"
     },
@@ -160,6 +204,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "default().*.*.*.markUncollectible",
+      kind: "payment"
+    },
+    {
+      api: "default().*.*.*.*.markUncollectible",
       kind: "payment"
     },
     {
@@ -175,6 +223,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "default().*.*.*.*.incrementAuthorization",
+      kind: "payment"
+    },
+    {
       api: "default().*.expire",
       kind: "payment"
     },
@@ -184,6 +236,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "default().*.*.*.expire",
+      kind: "payment"
+    },
+    {
+      api: "default().*.*.*.*.expire",
       kind: "payment"
     },
     {
@@ -199,6 +255,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "default().*.*.*.*.reverse",
+      kind: "payment"
+    },
+    {
       api: "default().*.close",
       kind: "payment"
     },
@@ -208,6 +268,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "default().*.*.*.close",
+      kind: "payment"
+    },
+    {
+      api: "default().*.*.*.*.close",
       kind: "payment"
     },
     {
@@ -223,6 +287,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "default().*.*.*.*.attach",
+      kind: "payment"
+    },
+    {
       api: "default().*.detach",
       kind: "payment"
     },
@@ -232,6 +300,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "default().*.*.*.detach",
+      kind: "payment"
+    },
+    {
+      api: "default().*.*.*.*.detach",
       kind: "payment"
     },
     {
@@ -247,6 +319,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "default().*.*.*.*.approve",
+      kind: "payment"
+    },
+    {
       api: "default().*.decline",
       kind: "payment"
     },
@@ -256,6 +332,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "default().*.*.*.decline",
+      kind: "payment"
+    },
+    {
+      api: "default().*.*.*.*.decline",
       kind: "payment"
     },
     {
@@ -271,6 +351,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "default().*.*.*.*.reject",
+      kind: "payment"
+    },
+    {
       api: "default().*.resume",
       kind: "payment"
     },
@@ -280,6 +364,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "default().*.*.*.resume",
+      kind: "payment"
+    },
+    {
+      api: "default().*.*.*.*.resume",
       kind: "payment"
     },
     {
@@ -295,6 +383,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "Stripe().*.*.*.*.create",
+      kind: "payment"
+    },
+    {
       api: "Stripe().*.update",
       kind: "payment"
     },
@@ -304,6 +396,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "Stripe().*.*.*.update",
+      kind: "payment"
+    },
+    {
+      api: "Stripe().*.*.*.*.update",
       kind: "payment"
     },
     {
@@ -319,6 +415,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "Stripe().*.*.*.*.del",
+      kind: "payment"
+    },
+    {
       api: "Stripe().*.cancel",
       kind: "payment"
     },
@@ -328,6 +428,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "Stripe().*.*.*.cancel",
+      kind: "payment"
+    },
+    {
+      api: "Stripe().*.*.*.*.cancel",
       kind: "payment"
     },
     {
@@ -343,6 +447,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "Stripe().*.*.*.*.capture",
+      kind: "payment"
+    },
+    {
       api: "Stripe().*.confirm",
       kind: "payment"
     },
@@ -352,6 +460,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "Stripe().*.*.*.confirm",
+      kind: "payment"
+    },
+    {
+      api: "Stripe().*.*.*.*.confirm",
       kind: "payment"
     },
     {
@@ -367,6 +479,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "Stripe().*.*.*.*.pay",
+      kind: "payment"
+    },
+    {
       api: "Stripe().*.refund",
       kind: "payment"
     },
@@ -376,6 +492,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "Stripe().*.*.*.refund",
+      kind: "payment"
+    },
+    {
+      api: "Stripe().*.*.*.*.refund",
       kind: "payment"
     },
     {
@@ -391,6 +511,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "Stripe().*.*.*.*.voidInvoice",
+      kind: "payment"
+    },
+    {
       api: "Stripe().*.finalizeInvoice",
       kind: "payment"
     },
@@ -400,6 +524,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "Stripe().*.*.*.finalizeInvoice",
+      kind: "payment"
+    },
+    {
+      api: "Stripe().*.*.*.*.finalizeInvoice",
       kind: "payment"
     },
     {
@@ -415,6 +543,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "Stripe().*.*.*.*.sendInvoice",
+      kind: "payment"
+    },
+    {
       api: "Stripe().*.markUncollectible",
       kind: "payment"
     },
@@ -424,6 +556,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "Stripe().*.*.*.markUncollectible",
+      kind: "payment"
+    },
+    {
+      api: "Stripe().*.*.*.*.markUncollectible",
       kind: "payment"
     },
     {
@@ -439,6 +575,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "Stripe().*.*.*.*.incrementAuthorization",
+      kind: "payment"
+    },
+    {
       api: "Stripe().*.expire",
       kind: "payment"
     },
@@ -448,6 +588,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "Stripe().*.*.*.expire",
+      kind: "payment"
+    },
+    {
+      api: "Stripe().*.*.*.*.expire",
       kind: "payment"
     },
     {
@@ -463,6 +607,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "Stripe().*.*.*.*.reverse",
+      kind: "payment"
+    },
+    {
       api: "Stripe().*.close",
       kind: "payment"
     },
@@ -472,6 +620,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "Stripe().*.*.*.close",
+      kind: "payment"
+    },
+    {
+      api: "Stripe().*.*.*.*.close",
       kind: "payment"
     },
     {
@@ -487,6 +639,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "Stripe().*.*.*.*.attach",
+      kind: "payment"
+    },
+    {
       api: "Stripe().*.detach",
       kind: "payment"
     },
@@ -496,6 +652,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "Stripe().*.*.*.detach",
+      kind: "payment"
+    },
+    {
+      api: "Stripe().*.*.*.*.detach",
       kind: "payment"
     },
     {
@@ -511,6 +671,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "Stripe().*.*.*.*.approve",
+      kind: "payment"
+    },
+    {
       api: "Stripe().*.decline",
       kind: "payment"
     },
@@ -520,6 +684,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "Stripe().*.*.*.decline",
+      kind: "payment"
+    },
+    {
+      api: "Stripe().*.*.*.*.decline",
       kind: "payment"
     },
     {
@@ -535,6 +703,10 @@ const SECURITY: LibrarySecurity = {
       kind: "payment"
     },
     {
+      api: "Stripe().*.*.*.*.reject",
+      kind: "payment"
+    },
+    {
       api: "Stripe().*.resume",
       kind: "payment"
     },
@@ -544,6 +716,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "Stripe().*.*.*.resume",
+      kind: "payment"
+    },
+    {
+      api: "Stripe().*.*.*.*.resume",
       kind: "payment"
     }
   ],

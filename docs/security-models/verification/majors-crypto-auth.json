@@ -6,7 +6,7 @@
   "probes": "none: every library of this group is a crypto implementation, a cloud or HTTP client, or (cookie) has no sanitizer or check fact to probe.",
   "generators": {
     "gen/gen-crypto.mjs": "@noble/curves 1, tweetnacl 0.14, google-auth-library 10, @google-cloud/kms 5, @google-cloud/secret-manager 6, node-vault 0.10",
-    "gen/gen-auth.mjs": "cookie 0.7, https-proxy-agent 7, socks-proxy-agent 8"
+    "gen/gen-auth.mjs": "cookie 0.7, https-proxy-agent 7, socks-proxy-agent 8, openai 6, stripe 22"
   },
   "latestCorrections": [
     {
@@ -36,6 +36,13 @@
       "was": "unsafe [\"none\"]",
       "now": "unsafe [\"none\", \"None\"]: `stringifySetCookie` lower-cases a string `sameSite` before the switch, so any case writes `SameSite=None`",
       "source": "vendor/npm/cookie/package/dist/index.js:203-219"
+    },
+    {
+      "package": "@codemod-models/stripe-23",
+      "fact": "actions: `${root}.*.*.*.*.<method>` (22 methods x 2 roots)",
+      "was": "patterns one to three resource levels deep (`*.m`, `*.*.m`, `*.*.*.m`)",
+      "now": "added a four-level pattern: `v2.core.accounts.persons.create/update/del`, `v2.core.vault.usBankAccounts.*`, `v2.core.vault.gbBankAccounts.*`, `v2.commerce.productCatalog.imports.create` and `v2.moneyManagement.testHelpers.financialAddresses.*` are four levels under the client and were not matched",
+      "source": "vendor/npm/stripe/package/esm/resources/V2/Core/Accounts/Persons.d.ts:16-31; V2/Core/Vault/*.d.ts; V2/Commerce/ProductCatalog/Imports.d.ts"
     }
   ],
   "models": [
@@ -363,6 +370,85 @@
       "unverifiable": [],
       "probes": [],
       "notes": "Same facts as 10 (`none`): `SocksProxyAgentOptions` takes no TLS setting, and the TLS upgrade to the target uses the request's options. The .d.ts differs from 10 only by the `proxyUrl` field."
+    },
+    {
+      "package": "@codemod-models/openai-6",
+      "library": "openai",
+      "version": "6.49.0",
+      "latest": "@codemod-models/openai-7",
+      "sources": [
+        "vendor/npm/openai@6.49.0/package/index.d.ts:1-8",
+        "vendor/npm/openai@6.49.0/package/client.d.ts:272-321",
+        "vendor/npm/openai@6.49.0/package/resources/responses/responses.d.ts:78-82",
+        "vendor/npm/openai@6.49.0/package/resources/chat/completions/completions.d.ts:108-131",
+        "vendor/npm/openai@6.49.0/package/resources/files.d.ts",
+        "vendor/npm/openai@6.49.0/package/resources/webhooks/webhooks.d.ts:8-19",
+        "vendor/npm/openai@6.49.0/package/resources/webhooks/webhooks.js:18-97"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 100,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as 7: every listed method exists on the same resource path, `OpenAI` (also the default export), `AzureOpenAI` and `BedrockOpenAI` are exported, and `webhooks.unwrap`/`verifySignature` are async and throw `InvalidWebhookSignatureError` on a mismatch. 7 only adds resources the model does not list (contentProvenanceChecks, decisions, live, safety). `files.del` is 4.x, not 6."
+    },
+    {
+      "package": "@codemod-models/stripe-22",
+      "library": "stripe",
+      "version": "22.6.2",
+      "latest": "@codemod-models/stripe-23",
+      "sources": [
+        "vendor/npm/stripe@22.6.2/package/package.json (exports)",
+        "vendor/npm/stripe@22.6.2/package/esm/stripe.esm.node.d.ts",
+        "vendor/npm/stripe@22.6.2/package/esm/stripe.core.d.ts:142-152,342-364",
+        "vendor/npm/stripe@22.6.2/package/esm/Webhooks.d.ts:30-74",
+        "vendor/npm/stripe@22.6.2/package/esm/Webhooks.js:15-40,60-100,170-210",
+        "vendor/npm/stripe@22.6.2/package/esm/resources/**/*.d.ts",
+        "vendor/npm/stripe@22.6.2/package/cjs/stripe.cjs.node.js (module.exports = StripeConstructor)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 146,
+        "corrected": 8,
+        "added": 44,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "actions: the 22 method names on `${root}.*`, `.*.*`, `.*.*.*`",
+          "was": "132 facts",
+          "now": "verified: every one of the 22 names is a method of some 22.6.2 resource; 23 adds only acknowledge, confirmMicrodeposits, credit, pause, recipientVerifications, refreshFxQuote, refreshRecipientVerification, refreshRegulatoryReceipt, renewOnboardingLink, sendMicrodeposits, uninstall (none in the list)",
+          "source": "esm/resources/**/*.d.ts"
+        },
+        {
+          "fact": "actions: `${root}.*.*.*.*.<method>`",
+          "was": "absent",
+          "now": "added (also to 23): `v2.core.accounts.persons.create/update/del` and `v2.commerce.productCatalog.imports.create` are four levels deep in 22.6.2",
+          "source": "esm/resources/V2/Core/Accounts/Persons.d.ts; V2/Commerce/ProductCatalog/Imports.d.ts"
+        },
+        {
+          "fact": "guards: webhooks.signature.verifyHeader, verifyHeaderAsync (default(), Stripe(), Stripe, default)",
+          "was": "note: throws (or rejects) when the signature does not match",
+          "now": "note adds: called directly without `tolerance`, 22 passes `tolerance || 0` and skips the timestamp check (23 defaults to `DEFAULT_TOLERANCE`); `constructEvent*` pass the default tolerance in both",
+          "source": "esm/Webhooks.js:20,36,73-81,91-99,203-207"
+        },
+        {
+          "fact": "inert: `${root}.constructEventWithoutVerification`",
+          "was": "absent",
+          "now": "added to inert: the deprecated instance method of 22 (removed in 23)",
+          "source": "esm/stripe.core.d.ts:352-355"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Payment SDK: not probed. Same exports as 23 (ESM `Stripe` class, default export; CJS `module.exports = StripeConstructor`), the same webhook guard set (`parseEventNotification(Async)` included), and the same throwing behavior on a signature mismatch."
     }
   ]
 }
