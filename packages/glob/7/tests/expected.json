@@ -1,0 +1,7 @@
+[
+  "src/use.ts:5 default => sink:path[1]",
+  "src/use.ts:6 glob => sink:path[1]",
+  "src/use.ts:7 sync => sink:path[1]",
+  "src/use.ts:8 Glob => sink:path[1]",
+  "src/use.ts:9 GlobSync => sink:path[1]"
+]

@@ -1,0 +1,165 @@
+{
+  "group": "majors-injection-stores",
+  "verified": "2026-12-04",
+  "by": "goblin (M) for T-188: the most-used (older) major of each library, against the published package vendored at the exact version in docs/security-models/data/most-used-majors.json (E/vendor/npm/<name>@<version>/package/)",
+  "countsNote": "One fact is one entry of types, callbacks, sinks, sanitizers, checks, propagators, actions, guards or switches (inert lists are not counted), counted against the latest major's model. verified: the latest fact holds at the older major as it is. corrected: the fact exists at the older major under another path or with a changed argument or note (say what). removed: a latest fact with no counterpart at the older major. added: a fact of the older model the latest model does not have.",
+  "probes": "verify/probes/majors-injection-stores/*.test.mjs (node --test), against the vendored older versions only.",
+  "generators": {
+    "gen/gen-injection.mjs": "execa 5, open 8, shelljs 0.8, simple-git 3, glob 7, rimraf 3, mkdirp 0.5, is-path-inside 3, node-fetch 2, undici 7, ip 1, ipaddr.js 1, better-sqlite3 12, postgres 3, typeorm 0.3",
+    "gen/gen-auth.mjs": "mongodb 6, mongoose 8, ioredis 5, redis 4, @elastic/elasticsearch 8, @google-cloud/firestore 7, firebase-admin 13"
+  },
+  "latestCorrections": [
+    {
+      "package": "@codemod-models/execa-10",
+      "fact": "sinks: execaNode with `shell: true` (two shell-variant sinks)",
+      "was": "execaNode listed in the `shell: true` sinks like execa",
+      "now": "removed: execaNode forces `shell: false` (`lib/methods/node.js` handleNodeOption: `shell: false` in both returned option objects); the argv sink and the exec action stay",
+      "source": "vendor/npm/execa/package/lib/methods/node.js:59-89"
+    },
+    {
+      "package": "@codemod-models/shelljs-0.10",
+      "fact": "sinks/actions: a result's piped `.exec(command)` (15 receivers: `cat()`, `exec()`, `cmd()`, `ShellString()` ...)",
+      "was": "absent: only the module-level `exec` was a sink",
+      "now": "added: `exec` is registered with `canReceivePipe: true`, so every wrapped result has `.exec(command)`, which runs `command` through `sh` with the result as stdin (shell sink, exec action)",
+      "source": "vendor/npm/shelljs/package/src/exec.js:13; vendor/npm/shelljs@0.8.5/package/src/common.js:433-465"
+    },
+    {
+      "package": "@codemod-models/simple-git-4",
+      "fact": "README: `fetch` refuses `--upload-pack`, nothing else",
+      "was": "said no other option is refused",
+      "now": "every command's argv goes through `@simple-git/argv-parser` (`parseArgv` vulnerabilities, refused unless the `unsafe` option allows the category; `allowConfig` for `-c` keys). The dependency is not vendored, so which options it refuses is unverifiable; the sinks stay. Note only, no fact changed",
+      "source": "vendor/npm/simple-git/package/dist/index.cjs (function Fs, plugin:unsafe)"
+    }
+  ],
+  "models": [
+    {
+      "package": "@codemod-models/execa-5",
+      "library": "execa",
+      "version": "5.1.1",
+      "latest": "@codemod-models/execa-10",
+      "sources": ["vendor/npm/execa@5.1.1/package/index.d.ts:426-564", "vendor/npm/execa@5.1.1/package/index.js:74-270", "vendor/npm/execa@5.1.1/package/lib/command.js:33-49", "vendor/npm/execa@5.1.1/package/readme.md"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 10, "added": 6, "removed": 15, "unverifiable": 0 },
+      "changes": [
+        { "fact": "sinks/actions: execa (argv, two shell, exec)", "was": "named export `execa`", "now": "`default`: `module.exports = execa` (CommonJS; `import execa from 'execa'` / `require('execa')`)", "source": "index.js:163" },
+        { "fact": "sinks/actions: execaSync (argv, two shell, exec)", "was": "named export `execaSync`", "now": "`sync` (`execa.sync`)", "source": "index.js:165" },
+        { "fact": "sinks/actions: execaNode (argv, exec)", "was": "named export `execaNode`", "now": "`node` (`execa.node(scriptPath, args, options)`), which forces `shell: false`", "source": "index.js:238-270" },
+        { "fact": "sinks/actions: $, $.sync, $.s (argv, shell, exec)", "was": "12 facts", "now": "removed: no `$` in execa 5", "source": "index.d.ts:426-562" },
+        { "fact": "sinks/actions: execa()() (bound method)", "was": "2 facts", "now": "removed: `execa(options)` does not return a method in 5", "source": "index.d.ts:463-476" },
+        { "fact": "propagators: parseCommandString", "was": "1 fact", "now": "removed: not exported; 5's `parseCommand` is internal (`lib/command.js`)", "source": "lib/command.js:33" },
+        { "fact": "sinks/actions: command, commandSync", "was": "absent", "now": "added: argv sink on the text (split on spaces: first word is the program), shell sink when `{ shell: true }` is the second argument, exec action", "source": "index.d.ts:505-534; index.js:228-236" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Process runner: not probed at run time. Not modeled, and covered by neither the 5 nor the 10 model: the named exports `execaCommand(text, options)` and `execaCommandSync` of execa 6 to 9 (the ESM successors of 5's `execa.command`; 10 does not export them). The other 6-9 names (`execa`, `execaSync`, `execaNode`, and `$` from 7) are the 10 model's names. 6-9 are not vendored, so this list comes from the 5 and 10 packages, not from 6-9's types; a file declaring 6-9 is read with whichever model `modeledMajor` picks, and `execaCommand(text)` is then an unlisted call."
+    },
+    {
+      "package": "@codemod-models/open-8",
+      "library": "open",
+      "version": "8.4.2",
+      "latest": "@codemod-models/open-11",
+      "sources": ["vendor/npm/open@8.4.2/package/index.d.ts:37-153", "vendor/npm/open@8.4.2/package/index.js:257-334", "vendor/npm/open@8.4.2/package/readme.md"],
+      "status": "verified",
+      "facts": { "verified": 5, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as open 11. 8 is CommonJS (`module.exports = open`, `open.openApp`, `open.apps`), which reaches the same paths (`default`, `openApp`, `{ arg: 1, option: ['app', 'name'] }`)."
+    },
+    {
+      "package": "@codemod-models/shelljs-0.8",
+      "library": "shelljs",
+      "version": "0.8.5",
+      "latest": "@codemod-models/shelljs-0.10",
+      "sources": ["vendor/npm/shelljs@0.8.5/package/commands.js", "vendor/npm/shelljs@0.8.5/package/shell.js", "vendor/npm/shelljs@0.8.5/package/src/exec.js:11-226", "vendor/npm/shelljs@0.8.5/package/src/exec-child.js:19", "vendor/npm/shelljs@0.8.5/package/src/sed.js:4-81", "vendor/npm/shelljs@0.8.5/package/src/to.js:30", "vendor/npm/shelljs@0.8.5/package/src/common.js:133-153,433-465", "vendor/npm/@types/shelljs@0.8.17/shelljs/index.d.ts", "vendor/npm/shelljs@0.8.5/package/README.md"],
+      "status": "corrected",
+      "facts": { "verified": 115, "corrected": 0, "added": 0, "removed": 8, "unverifiable": 0 },
+      "changes": [
+        { "fact": "sinks/actions: cmd (argv sink, exec action), cmd().exec, cmd().to, cmd().toEnd", "was": "8 facts", "now": "removed: shelljs 0.8.5 has no `cmd` (`commands.js` does not list it, no `src/cmd.js`); `@types/shelljs` 0.8.17 declares `cmd` anyway (types written ahead of 0.9)", "source": "commands.js; @types/shelljs@0.8.17/shelljs/index.d.ts:848" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Process runner and file writer: not probed. `exec` runs through `child_process.exec` in `exec-child.js` (sync) or directly (async). `require('shelljs/global')` puts the commands in the global scope; those calls are not modeled (also true of 0.10)."
+    },
+    {
+      "package": "@codemod-models/simple-git-3",
+      "library": "simple-git",
+      "version": "3.36.0",
+      "latest": "@codemod-models/simple-git-4",
+      "sources": ["vendor/npm/simple-git@3.36.0/package/package.json (exports)", "vendor/npm/simple-git@3.36.0/package/dist/typings/index.d.ts", "vendor/npm/simple-git@3.36.0/package/dist/typings/simple-git.d.ts", "vendor/npm/simple-git@3.36.0/package/dist/src/lib/types/index.d.ts:52-128", "vendor/npm/simple-git@3.36.0/package/dist/cjs/index.js:1192-1210,3420-3460,3988-4000,4897", "vendor/npm/simple-git@3.36.0/package/promise.js"],
+      "status": "corrected",
+      "facts": { "verified": 51, "corrected": 0, "added": 102, "removed": 1, "unverifiable": 0 },
+      "changes": [
+        { "fact": "actions: simpleGit().cmd", "was": "exec action", "now": "removed: simple-git 3 has no `cmd` tag", "source": "dist/typings/simple-git.d.ts (no `cmd(`)" },
+        { "fact": "types, sinks, actions on the default export and `gitP`", "was": "absent (4 has no default export)", "now": "added: `export default simpleGit`, `export const gitP`; CommonJS `module.exports = Object.assign(simpleGit, { gitP, simpleGit })`; `simple-git/promise` (deprecated) exports a function calling `gitP`. Every instance fact repeated on `default()` and `gitP()`, and the `binary` / `config` / `baseDir` sinks on `default` and `gitP` (1 type + 22 sinks + 28 actions each)", "source": "dist/typings/index.d.ts:10-14; dist/cjs/index.js:4897; promise.js" }
+      ],
+      "unverifiable": [
+        { "fact": "which options the `@simple-git/argv-parser` vulnerability check refuses (3.36 and 4.1 alike)", "why": "the dependency is not vendored; the sinks stay" }
+      ],
+      "probes": [],
+      "notes": "3.36 already passes the clone repository and directory as pathspecs and blocks unsafe argv through the same plugin as 4, so the instance facts are the same; `refName` and `remoteUrl` are not exported by 3 and left its inert list."
+    },
+    {
+      "package": "@codemod-models/glob-7",
+      "library": "glob",
+      "version": "7.2.3",
+      "latest": "@codemod-models/glob-15",
+      "sources": ["vendor/npm/glob@7.2.3/package/glob.js:41-115", "vendor/npm/glob@7.2.3/package/README.md:143-215", "vendor/npm/@types/glob@7.2.0/glob/index.d.ts:15-91"],
+      "status": "corrected",
+      "facts": { "verified": 3, "corrected": 0, "added": 2, "removed": 5, "unverifiable": 0 },
+      "changes": [
+        { "fact": "sinks: globSync, globIterate, globIterateSync, iterate, iterateSync", "was": "path sinks", "now": "removed: not in glob 7", "source": "glob.js:41-115" },
+        { "fact": "sinks: default, GlobSync", "was": "absent", "now": "added: `module.exports = glob` (callback API) and `glob.GlobSync` (a constructor), both with the pattern and the `cwd` / `root` options", "source": "glob.js:41,76; index.d.ts:15-16,27" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "`glob.glob`, `glob.sync` and `new glob.Glob(...)` hold as in 15. `util.promisify(glob)` is common in code on 7 and is not followed."
+    },
+    {
+      "package": "@codemod-models/rimraf-3",
+      "library": "rimraf",
+      "version": "3.0.2",
+      "latest": "@codemod-models/rimraf-6",
+      "sources": ["vendor/npm/rimraf@3.0.2/package/rimraf.js:36-113,269-360", "vendor/npm/rimraf@3.0.2/package/README.md:11-14,71-86", "vendor/npm/@types/rimraf@3.0.2/rimraf/index.d.ts"],
+      "status": "corrected",
+      "facts": { "verified": 1, "corrected": 1, "added": 2, "removed": 36, "unverifiable": 0 },
+      "changes": [
+        { "fact": "sinks: sync", "was": "a path (a pattern only with `glob: true` in 6)", "now": "a glob pattern by default unless `disableGlob` / `glob: false` (note)", "source": "rimraf.js:106,269; README.md:11-14" },
+        { "fact": "sinks/actions: rimraf, rimrafSync, native*, manual*, windows*, posix*, moveRemove* and their `.sync` forms (18 each)", "was": "36 facts", "now": "removed: rimraf 3 exports only the function and `.sync`", "source": "rimraf.js:359-360" },
+        { "fact": "sinks/actions: default", "was": "absent (6 has no default export)", "now": "added: `module.exports = rimraf`", "source": "rimraf.js:359" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "File deleter: not probed."
+    },
+    {
+      "package": "@codemod-models/mkdirp-0.5",
+      "library": "mkdirp",
+      "version": "0.5.6",
+      "latest": "@codemod-models/mkdirp-3",
+      "sources": ["vendor/npm/mkdirp@0.5.6/package/index.js:5,58", "vendor/npm/mkdirp@0.5.6/package/readme.markdown", "vendor/npm/@types/mkdirp@0.5.2/mkdirp/index.d.ts"],
+      "status": "corrected",
+      "facts": { "verified": 6, "corrected": 0, "added": 6, "removed": 26, "unverifiable": 0 },
+      "changes": [
+        { "fact": "sinks/actions: mkdirpSync, native, nativeSync, manual, manualSync, mkdirpNative*, mkdirpManual* and their `.sync` forms (13 each)", "was": "26 facts", "now": "removed: not in 0.5", "source": "index.js:5,58" },
+        { "fact": "sinks/actions: default, mkdirP, mkdirP.sync", "was": "absent", "now": "added: `module.exports = mkdirP.mkdirp = mkdirP.mkdirP = mkdirP`; `mkdirP.sync`", "source": "index.js:5,58" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "`mkdirp`, `sync` and `mkdirp.sync` hold as in 3. 0.5 is callback-only."
+    },
+    {
+      "package": "@codemod-models/is-path-inside-3",
+      "library": "is-path-inside",
+      "version": "3.0.3",
+      "latest": "@codemod-models/is-path-inside-4",
+      "sources": ["vendor/npm/is-path-inside@3.0.3/package/index.js", "vendor/npm/is-path-inside@3.0.3/package/index.d.ts", "vendor/npm/is-path-inside@3.0.3/package/readme.md:38"],
+      "status": "verified",
+      "facts": { "verified": 1, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "changes": [],
+      "unverifiable": [],
+      "probes": ["verify/probes/majors-injection-stores/is-path-inside.test.mjs"],
+      "notes": "Same facts as 4: the same function body as CommonJS (`module.exports = (childPath, parentPath) => ...`); the probe repeats the 4.0.0 containment cases on 3.0.3."
+    }
+  ]
+}

@@ -130,37 +130,6 @@ const SECURITY: LibrarySecurity = {
       }
     },
     {
-      api: "execaNode",
-      kind: "command",
-      variant: "shell",
-      args: [
-        0,
-        1
-      ],
-      when: {
-        arg: {
-          arg: 2,
-          option: "shell"
-        },
-        equals: true
-      }
-    },
-    {
-      api: "execaNode",
-      kind: "command",
-      variant: "shell",
-      args: [
-        0
-      ],
-      when: {
-        arg: {
-          arg: 1,
-          option: "shell"
-        },
-        equals: true
-      }
-    },
-    {
       api: "$",
       kind: "command",
       variant: "shell",

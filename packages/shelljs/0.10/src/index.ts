@@ -35,6 +35,141 @@ const SECURITY: LibrarySecurity = {
       note: "one program, its arguments as argv; the arguments are globbed unless `set('-f')`"
     },
     {
+      api: "ShellString().exec",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      note: "a piped `exec`: runs through `sh` with the result as stdin"
+    },
+    {
+      api: "echo().exec",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      note: "a piped `exec`: runs through `sh` with the result as stdin"
+    },
+    {
+      api: "cat().exec",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      note: "a piped `exec`: runs through `sh` with the result as stdin"
+    },
+    {
+      api: "exec().exec",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      note: "a piped `exec`: runs through `sh` with the result as stdin"
+    },
+    {
+      api: "cmd().exec",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      note: "a piped `exec`: runs through `sh` with the result as stdin"
+    },
+    {
+      api: "sed().exec",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      note: "a piped `exec`: runs through `sh` with the result as stdin"
+    },
+    {
+      api: "grep().exec",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      note: "a piped `exec`: runs through `sh` with the result as stdin"
+    },
+    {
+      api: "head().exec",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      note: "a piped `exec`: runs through `sh` with the result as stdin"
+    },
+    {
+      api: "tail().exec",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      note: "a piped `exec`: runs through `sh` with the result as stdin"
+    },
+    {
+      api: "sort().exec",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      note: "a piped `exec`: runs through `sh` with the result as stdin"
+    },
+    {
+      api: "uniq().exec",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      note: "a piped `exec`: runs through `sh` with the result as stdin"
+    },
+    {
+      api: "ls().exec",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      note: "a piped `exec`: runs through `sh` with the result as stdin"
+    },
+    {
+      api: "find().exec",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      note: "a piped `exec`: runs through `sh` with the result as stdin"
+    },
+    {
+      api: "pwd().exec",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      note: "a piped `exec`: runs through `sh` with the result as stdin"
+    },
+    {
+      api: "which().exec",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      note: "a piped `exec`: runs through `sh` with the result as stdin"
+    },
+    {
       api: "rm",
       kind: "path",
       args: [
@@ -443,6 +578,66 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "cmd",
+      kind: "exec"
+    },
+    {
+      api: "ShellString().exec",
+      kind: "exec"
+    },
+    {
+      api: "echo().exec",
+      kind: "exec"
+    },
+    {
+      api: "cat().exec",
+      kind: "exec"
+    },
+    {
+      api: "exec().exec",
+      kind: "exec"
+    },
+    {
+      api: "cmd().exec",
+      kind: "exec"
+    },
+    {
+      api: "sed().exec",
+      kind: "exec"
+    },
+    {
+      api: "grep().exec",
+      kind: "exec"
+    },
+    {
+      api: "head().exec",
+      kind: "exec"
+    },
+    {
+      api: "tail().exec",
+      kind: "exec"
+    },
+    {
+      api: "sort().exec",
+      kind: "exec"
+    },
+    {
+      api: "uniq().exec",
+      kind: "exec"
+    },
+    {
+      api: "ls().exec",
+      kind: "exec"
+    },
+    {
+      api: "find().exec",
+      kind: "exec"
+    },
+    {
+      api: "pwd().exec",
+      kind: "exec"
+    },
+    {
+      api: "which().exec",
       kind: "exec"
     },
     {

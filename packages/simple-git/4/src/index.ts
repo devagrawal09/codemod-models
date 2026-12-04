@@ -240,10 +240,6 @@ const SECURITY: LibrarySecurity = {
       kind: "exec"
     },
     {
-      api: "simpleGit().cmd",
-      kind: "exec"
-    },
-    {
       api: "simpleGit().clone",
       kind: "exec"
     },
@@ -349,6 +345,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "simpleGit().stash",
+      kind: "exec"
+    },
+    {
+      api: "simpleGit().cmd",
       kind: "exec"
     }
   ],
