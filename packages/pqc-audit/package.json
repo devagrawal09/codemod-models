@@ -39,7 +39,7 @@
     "@codemod-models/jwa-2": "*",
     "@codemod-models/jws-4": "*",
     "@codemod-models/noble-curves-2": "*",
-    "@codemod-models/node-24": "*",
+    "@codemod-models/nodejs-24": "*",
     "@codemod-models/node-forge-1": "*",
     "@codemod-models/node-vault-0.13": "*",
     "@codemod-models/pkcs8-0.10": "*",

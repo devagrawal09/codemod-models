@@ -3,7 +3,7 @@ import { type ApiContext, type ApiHit, type ApiIndex, type ApiRef, apiCalls, api
 import { type JsLanguage, type Lookups, argNode, args, isTagged, calleeChain, chainCalls, constValue, enclosingFn, ident, loc, lookupsFor, named, numVal, optionValue, resolveCall, resolveIdent, strVal, traceValue, unwrap } from "./resolve.ts";
 import type { AuditOutput, Evidence, Finding, FrameworkSecurity, Ledger, LibrarySecurity, Loc, SinkHit } from "./types.ts";
 
-export type * from "./types.ts";
+export * from "./types.ts";
 export type { ApiContext, ApiHit, ApiIndex, ApiRef } from "./api.ts";
 export type { CalleeResolution, Hop, JsLanguage, Lookups, Resolution, ValueTrace } from "./resolve.ts";
 

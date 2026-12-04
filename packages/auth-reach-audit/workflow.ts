@@ -32,7 +32,7 @@ import { mysql2 } from "@codemod-models/mysql2-3";
 import { neondatabaseServerless } from "@codemod-models/neondatabase-serverless-1";
 import { next } from "@codemod-models/next-16";
 import { nextAuth } from "@codemod-models/next-auth-4";
-import { node } from "@codemod-models/node-24";
+import { node } from "@codemod-models/nodejs-24";
 import { nodeFetch } from "@codemod-models/node-fetch-3";
 import { nodemailer } from "@codemod-models/nodemailer-10";
 import { open } from "@codemod-models/open-11";

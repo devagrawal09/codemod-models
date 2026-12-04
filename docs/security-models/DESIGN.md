@@ -1,6 +1,6 @@
 # Security models: design
 
-Status: round one in progress on `dev/security-models`. Written 2026-12-04. Companion files:
+Status: round one is built and measured on `dev/security-models`. Written 2026-12-04; the section "What changed during the build" at the end lists where the code differs from this text. Results: [`eval/RESULTS-injection-auth.md`](eval/RESULTS-injection-auth.md), [`eval/RESULTS-pqc.md`](eval/RESULTS-pqc.md). Companion files:
 [`ROADMAP.md`](ROADMAP.md), [`LIBRARIES.md`](LIBRARIES.md) (the library list and its data),
 [`eval/`](eval) (protocols, repository selection, results).
 
@@ -20,6 +20,9 @@ None of these blocks round one. Each has a pick that is already applied.
 | 4 | **Version mismatch in an audit.** A framework model throws when package.json declares another major. An audit that throws on an old `pg` reports nothing. | Library `security()` pieces never throw on version. The finding carries `modeledFor` and `declared`, and a mismatch lowers the verdict to `needs_review`. |
 | 5 | **Tier sizes.** Tier 1 is the top 10 of each pool. Round one models all 10 for `crypto`, `kms`, `sql`, `auth` and the top 5 elsewhere. | As stated in `LIBRARIES.md`. Raising a tier is a commit to that file, never a reaction to a test repository. |
 | 6 | **The old PQC tables.** Libraries the battle test added from its five targets (octokit, better-auth plugins, openid-client, tuf-js, pkijs, `@peculiar/*`, minisign crates, the Azure Key Vault REST shape in Rust) are below the cut or are not a library API. | Dropped from the workflow. The scores on the five old targets go down where they depended on them; the before/after table shows it. `better-auth-1` may gain a crypto piece later because that model exists. |
+| 8 | **A resolver defect found by the PQC development set.** A class field declared without a value and assigned in the constructor (`this.signer = createSign(...)`) is not followed to the assignment. Fixing it changes all three workflows, so it was left for the next round. | Fix it at the start of round two, then score on new held-out repositories. |
+| 9 | **The crates.io cut.** Tier 1 by downloads is TLS and trait crates (`rustls`, `ring`, `signature`, `spki`, `pkcs8`); the crates applications call for signatures (`ed25519-dalek`, `rsa`, `jsonwebtoken`, `p256`) are below it, and Rust recall on the old targets fell to near zero. | Kept as decided. This is the strongest case for ranking by direct dependents (question 3). |
+| 10 | **The checker has no `library` kind** (`workflow`, `framework`, `tool`, `concept`). Library models are marked `framework` so it accepts them. Their names also collide with ordinary words in other models (`glob`, `ws`), and `node` and `validator` collided so often that those two packages are `nodejs-24` and `validatorjs-13`. | Add `library` to the checker and match library names on module specifiers only. |
 | 7 | **Tests without `codemod/testing`.** This worktree has no `codemod` npm package, so model tests here run the 2.1 CLI on fixture folders (`node --test`, `CODEMOD_BIN`). | Kept until the npm package is linked; the test bodies do not change, only the harness. |
 
 ## Layers
@@ -65,7 +68,7 @@ Each package has `codemod-models-check.json`:
 | concept | `@codemod-models/taint-1` | `packages/taint/1` | source → sink flows without a sanitizer, over `dataflow` |
 | concept | `@codemod-models/auth-reach-1` | `packages/auth-reach/1` | entry point → sensitive action without a guard, over `callGraph` |
 | framework | `express-4`, `express-5`, `hono-4`, `next-16` | existing | gain a `security()` piece (round one) |
-| library | `node-24`, `web-platform-1` | `packages/node/24`, `packages/web-platform/1` | platform built-ins: `node:child_process`, `node:fs`, `node:crypto`, `node:http(s)`, `node:tls`; `fetch`, Web Crypto |
+| library | `nodejs-24`, `web-platform-1` | `packages/nodejs/24`, `packages/web-platform/1` | platform built-ins: `node:child_process`, `node:fs`, `node:crypto`, `node:http(s)`, `node:tls`; `fetch`, Web Crypto |
 | library | one per tier-1 library, e.g. `pg-8`, `jose-6`, `jsonwebtoken-9`, `execa-9`, `axios-1` | `packages/<library>/<major>` | a `security()` piece |
 | library | `rust-std-1`, `ring-0.17`, `rustls-0.23`, … | `packages/<crate>/<version>` | Rust crypto facts (round one: crates.io `crypto` tier 1) |
 | workflow | `@codemod-models/pqc-audit` | `packages/pqc-audit` | public-key inventory with PQC verdicts |
@@ -393,3 +396,13 @@ Each `security()` piece has `tests/security.test.ts`: one fixture per fact with 
 aliased or re-exported form, and a lookalike that must not match. Concept models have tests per verdict. Workflows
 have end-to-end tests on small fixture repositories, the three "nothing dropped / evidence names its lookup / no
 target text" properties, and (PQC) the upstream validators.
+
+## What changed during the build
+
+- **Packages.** The Node.js built-ins are `@codemod-models/nodejs-24` and validator.js is `validatorjs-13` (see open question 10). The language built-ins (`Number`, string methods) are `ecmascript-2025`. The upstream candidate scanner and the crypto command-line reader are tool models, `scan-crypto-1` and `crypto-cli-1`.
+- **Vocabulary additions** (`security-facts-1/src/types.ts` is the reference): `Check` (a call used in a condition, such as `isPathInside`), `Propagator`, `callbacks` (what a function passed to an API receives, such as a transaction client), `inert`, `Sink.unless`, `*` segments in an API path, `CryptoOp.managed` (a key held by a KMS), the `fromMaker` algorithm rule, and `RustCrate` facts for crates. A framework's own imports (`hono/jwt`) are a `library` field on `FrameworkSecurity`, not a `guards` list. A `SourceHit` may be a container (`req`, `c`) with the members that are input.
+- **Workflows build their model lists inside the step callback.** The engine rejects a module-level function of `workflow.ts` that reaches a model, so the list of libraries is written out in the `forEachFile` callback.
+- **Express `inferApps`.** The audits read routes registered on an `app` that arrives as a parameter; such a route is never called unguarded, because what the app runs first is not in reach.
+- **Verdicts added.** Taint has `needs_review` for a flow with a check on the value before the sink. Auth reach has `no-action`, listed under `noAction` in the output.
+- **Library facts are unreviewed.** About 70 small library models were written from the libraries' documented API as remembered, with a generated fixture that checks each API path is reachable from code of that shape. No fact was checked against the current release's documentation or types. Each README says so. A review per library is the first item of round two.
+- **Model tests** run the 2.1 CLI on fixture folders (`CODEMOD_BIN`). `nodejs-24`, `ecmascript-2025`, `web-platform-1`, `taint-1`, `auth-reach-1` and the framework `security()` pieces have no test of their own yet; they are exercised by the two mutation suites, which live outside the repository.

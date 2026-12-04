@@ -1,6 +1,6 @@
 import { parse } from "codemod/ast-grep";
 import { forEachFile, step } from "codemod/workflow";
-import { node } from "@codemod-models/node-24";
+import { node } from "@codemod-models/nodejs-24";
 import { securityFacts } from "@codemod-models/security-facts-1";
 import { cryptoInventory } from "../src/index.ts";
 

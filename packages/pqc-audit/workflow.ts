@@ -21,7 +21,7 @@ import { jsonwebtoken } from "@codemod-models/jsonwebtoken-9";
 import { jwa } from "@codemod-models/jwa-2";
 import { jws } from "@codemod-models/jws-4";
 import { nobleCurves } from "@codemod-models/noble-curves-2";
-import { node } from "@codemod-models/node-24";
+import { node } from "@codemod-models/nodejs-24";
 import { nodeForge } from "@codemod-models/node-forge-1";
 import { nodeVault } from "@codemod-models/node-vault-0.13";
 import { pkcs8 } from "@codemod-models/pkcs8-0.10";
