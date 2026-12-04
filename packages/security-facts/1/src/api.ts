@@ -1,0 +1,277 @@
+import type { SgNode } from "codemod/ast-grep";
+import { crawl } from "codemod/semantic";
+import { FN_KINDS, type Lookups, args, argNode, calleeChain, constValue, declaredType, loc, named, resolveCall, resolveIdent, strVal, thisMember, unwrap } from "./resolve.ts";
+import type { Api, Arg, LibrarySecurity, Loc, Sink, SinkHit } from "./types.ts";
+
+/** The libraries a file is read against, indexed for lookup. */
+export interface ApiIndex {
+  libraries: readonly LibrarySecurity[];
+  byModule: Map<string, LibrarySecurity>;
+  byGlobal: Map<string, LibrarySecurity>;
+  globals: Set<string>;
+  /** Last segments of every API written as a method of a value (`query` of `Pool().query`). */
+  methods: Set<string>;
+}
+
+const apisOf = (library: LibrarySecurity): Api[] => [
+  ...(library.sinks ?? []).map((fact) => fact.api),
+  ...(library.sanitizers ?? []).map((fact) => fact.api),
+  ...(library.propagators ?? []).flatMap((fact) => (fact.api ? [fact.api] : [])),
+  ...(library.actions ?? []).map((fact) => fact.api),
+  ...(library.guards ?? []).map((fact) => fact.api),
+  ...(library.crypto ?? []).map((fact) => fact.api),
+  ...(library.switches ?? []).map((fact) => fact.api),
+  ...(library.inert ?? []),
+];
+
+/** Index libraries by module, global name and value-method name. */
+export function indexLibraries(libraries: readonly LibrarySecurity[]): ApiIndex {
+  const byModule = new Map<string, LibrarySecurity>();
+  const byGlobal = new Map<string, LibrarySecurity>();
+  const methods = new Set<string>();
+  for (const library of libraries) {
+    for (const module of library.library.modules) if (!byModule.has(module)) byModule.set(module, library);
+    for (const name of library.library.globals ?? []) if (!byGlobal.has(name)) byGlobal.set(name, library);
+    for (const api of apisOf(library)) {
+      const cut = api.lastIndexOf(").");
+      if (cut >= 0) methods.add(api.slice(cut + 2).split(".").at(-1)!);
+    }
+  }
+  return { libraries, byModule, byGlobal, globals: new Set(byGlobal.keys()), methods };
+}
+
+/** The library a module specifier or a global name belongs to: the module itself, or a path under it. */
+export function libraryOf(index: ApiIndex, module: string, imported: string): LibrarySecurity | null {
+  if (module === "global") return index.byGlobal.get(imported.split(".")[0]!) ?? null;
+  const exact = index.byModule.get(module);
+  if (exact) return exact;
+  for (const [name, library] of index.byModule) if (module.startsWith(`${name}/`)) return library;
+  return null;
+}
+
+/** An API of a modeled library that an expression reaches. */
+export interface ApiRef {
+  library: LibrarySecurity;
+  /** The API path: `exec`, `Pool().query`. For a value, it ends in `()`. */
+  api: Api;
+  /** `call`: the callee starts at a module binding. `value`: a method of a value a library call made. `declared-type`: the receiver's declared type names the library. `reference`: an export named, not called. */
+  via: "call" | "value" | "declared-type" | "reference";
+  /** The call that made the receiver, for `value`. */
+  origin?: SgNode;
+  /** The receiver reaches this function through a parameter: other callers may pass another value. */
+  interprocedural?: boolean;
+  /** Where the module binding or the receiver is defined. */
+  definedAt?: Loc;
+}
+
+/** One call or `new` that reaches a modeled library's API. */
+export interface ApiHit extends ApiRef {
+  node: SgNode;
+}
+
+/** What a file is resolved with. */
+export interface ApiContext {
+  index: ApiIndex;
+  lookups: Lookups;
+}
+
+const isCall = (node: SgNode) => node.kind() === "call_expression" || node.kind() === "new_expression";
+
+function byDeclaredType(decl: SgNode | null | undefined, ctx: ApiContext): ApiRef | null {
+  const type = declaredType(decl);
+  if (!type) return null;
+  const head = type.kind() === "nested_type_identifier" ? type.find({ rule: { kind: "identifier" } }) ?? type : type;
+  const name = type.text().split(".").at(-1)!;
+  const resolution = resolveIdent(head, ctx.lookups.definition, ctx.index.globals);
+  if (resolution.status !== "module") return null;
+  const library = libraryOf(ctx.index, resolution.module, resolution.imported);
+  if (!library?.types) return null;
+  for (const [api, names] of Object.entries(library.types)) if (names.includes(name)) return { library, api, via: "declared-type", definedAt: loc(type) };
+  return null;
+}
+
+/**
+ * The library value an expression holds: the call that made it (`new Pool()`, `await
+ * pool.connect()`), followed through variables, class fields, imports of the repository's own
+ * modules and, last, dataflow and declared types. Null when it is not a modeled library's value.
+ */
+export async function valueApi(expression: SgNode | null | undefined, ctx: ApiContext, depth = 0, mayCrawl = true): Promise<ApiRef | null> {
+  const node = unwrap(expression);
+  if (!node || depth > 5) return null;
+  const { definition } = ctx.lookups;
+  if (isCall(node)) {
+    const callee = resolveCall(node, definition, ctx.index.globals);
+    if (callee?.resolution.status === "module") {
+      const library = libraryOf(ctx.index, callee.resolution.module, callee.resolution.imported);
+      return library ? { library, api: `${callee.path}()`, via: "value", origin: node, definedAt: callee.resolution.definedAt } : null;
+    }
+    const fn = unwrap(node.kind() === "new_expression" ? node.field("constructor") : node.field("function"));
+    if (fn?.kind() === "member_expression") {
+      const inner = await valueApi(fn.field("object"), ctx, depth + 1, mayCrawl);
+      return inner ? { ...inner, api: `${inner.api}.${fn.field("property")?.text() ?? "?"}()`, via: inner.via === "reference" ? "value" : inner.via, origin: inner.origin ?? node } : null;
+    }
+    return null;
+  }
+  if (node.kind() === "member_expression") {
+    const object = unwrap(node.field("object"));
+    if (object?.kind() === "this") {
+      const { value, decl } = thisMember(node);
+      const made = value ? await valueApi(value, ctx, depth + 1, mayCrawl) : null;
+      return made ?? byDeclaredType(decl, ctx);
+    }
+    const inner = await valueApi(object, ctx, depth + 1, mayCrawl);
+    return inner ? { ...inner, api: `${inner.api}.${node.field("property")?.text() ?? "?"}` } : null;
+  }
+  if (node.kind() !== "identifier") return null;
+  const resolution = resolveIdent(node, definition, ctx.index.globals);
+  if (resolution.status === "module") {
+    const library = libraryOf(ctx.index, resolution.module, resolution.imported);
+    return library ? { library, api: resolution.imported === "*" ? "" : resolution.imported, via: "reference", definedAt: resolution.definedAt } : null;
+  }
+  if (resolution.status === "local") {
+    const decl = resolution.node;
+    if (decl.kind() === "variable_declarator" && decl.field("name")?.kind() === "identifier") {
+      const made = await valueApi(decl.field("value"), ctx, depth + 1, mayCrawl);
+      if (made) return made;
+    }
+    const typed = byDeclaredType(decl, ctx);
+    if (typed) return typed;
+    if (FN_KINDS.has(decl.kind()) || decl.kind() === "class_declaration") return null;
+  }
+  if (!mayCrawl) return null;
+  try {
+    const reached = await crawl([ctx.lookups.flow.sources, ctx.lookups.flow.returns], node, { maxDepth: 8, maxSteps: 5_000 });
+    const crossed = (start: SgNode) => {
+      for (let current: SgNode | undefined = start; current; ) {
+        const edge = reached.get(current);
+        if (!edge) return false;
+        if (edge.crossing === "out" || edge.kind === "parameter") return true;
+        current = edge.from;
+      }
+      return false;
+    };
+    for (const [reachedNode, edge] of reached) {
+      if (!edge) continue;
+      const candidate = unwrap(reachedNode);
+      if (!candidate || !isCall(candidate)) continue;
+      const made = await valueApi(candidate, ctx, depth + 1, false);
+      if (made) return { ...made, interprocedural: crossed(reachedNode) };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/** Names a file binds from modules, plus what it derives from them: only calls that start at one are resolved. */
+function boundNames(file: SgNode, index: ApiIndex): Set<string> {
+  const bound = new Set<string>([...index.globals, "globalThis", "window", "self", "global"]);
+  for (const spec of file.findAll({ rule: { kind: "import_specifier" } })) bound.add((spec.field("alias") ?? spec.field("name"))?.text() ?? "");
+  for (const ns of file.findAll({ rule: { kind: "namespace_import" } })) bound.add(named(ns)[0]?.text() ?? "");
+  for (const clause of file.findAll({ rule: { kind: "import_clause" } })) for (const child of named(clause)) if (child.kind() === "identifier") bound.add(child.text());
+  for (const decl of file.findAll({ rule: { kind: "variable_declarator" } })) {
+    const value = unwrap(decl.field("value"));
+    if (!value) continue;
+    const viaModule = value.find({ rule: { kind: "call_expression", has: { field: "function", regex: "^(require|import)$" } } }) !== null || /^(require|import)\(/.test(value.text());
+    const source = value.kind() === "call_expression" && /^(util\.)?promisify$/.test(value.field("function")?.text() ?? "") ? unwrap(args(value)[0]) : value;
+    const head = source && (source.kind() === "identifier" || source.kind() === "member_expression") ? calleeChain(source).root?.text() ?? "" : "";
+    if (!viaModule && !(head !== "" && bound.has(head))) continue;
+    const name = decl.field("name");
+    if (name?.kind() === "identifier") bound.add(name.text());
+    else for (const part of name?.findAll({ rule: { any: [{ kind: "shorthand_property_identifier_pattern" }, { kind: "identifier" }] } }) ?? []) bound.add(part.text());
+  }
+  return bound;
+}
+
+const boundCache = new Map<string, Set<string>>();
+
+/** The API a call or `new` reaches, or null. */
+export async function apiOfCall(call: SgNode, ctx: ApiContext): Promise<ApiRef | null> {
+  const fn = unwrap(call.kind() === "new_expression" ? call.field("constructor") : call.field("function"));
+  if (!fn) return null;
+  const { root, members } = calleeChain(fn);
+  if (!root) return null;
+  const file = call.getRoot();
+  const cacheKey = `${file.filename()}#${ctx.index.libraries.length}`;
+  let bound = boundCache.get(cacheKey);
+  if (!bound) boundCache.set(cacheKey, (bound = boundNames(file.root(), ctx.index)));
+  const inline = root.kind() === "call_expression" && /^(require|import|promisify|util\.promisify)$/.test(root.field("function")?.text() ?? "");
+  if (inline || (root.kind() === "identifier" && bound.has(root.text()))) {
+    const callee = resolveCall(call, ctx.lookups.definition, ctx.index.globals);
+    if (callee?.resolution.status === "module") {
+      const library = libraryOf(ctx.index, callee.resolution.module, callee.resolution.imported);
+      return library ? { library, api: callee.path, via: "call", definedAt: callee.resolution.definedAt } : null;
+    }
+  }
+  if (members.length === 0 || fn.kind() !== "member_expression") return null;
+  const last = members.at(-1)!;
+  if (!ctx.index.methods.has(last)) return null;
+  const receiver = await valueApi(fn.field("object"), ctx);
+  if (!receiver || !receiver.api) return null;
+  return { ...receiver, api: `${receiver.api}.${last}`, via: receiver.via === "reference" ? "value" : receiver.via };
+}
+
+/** The API an expression is: a call's API, or an export named without being called (`app.use(helmet)`). */
+export async function apiOfExpression(expression: SgNode, ctx: ApiContext): Promise<ApiRef | null> {
+  const node = unwrap(expression);
+  if (!node) return null;
+  if (isCall(node)) return apiOfCall(node, ctx);
+  const value = await valueApi(node, ctx, 0, false);
+  return value && value.api ? value : null;
+}
+
+/** Every call and `new` under `root` that reaches a modeled library's API. */
+export async function apiCalls(root: SgNode, ctx: ApiContext): Promise<ApiHit[]> {
+  const hits: ApiHit[] = [];
+  for (const call of root.findAll({ rule: { any: [{ kind: "call_expression" }, { kind: "new_expression" }] } })) {
+    const ref = await apiOfCall(call, ctx);
+    if (ref) hits.push({ ...ref, node: call });
+  }
+  return hits;
+}
+
+/** The nodes a fact's `args` select on a call. */
+export function selectArgs(call: SgNode, selectors: readonly Arg[], ctx: ApiContext): SgNode[] {
+  const out: SgNode[] = [];
+  for (const selector of selectors) {
+    const node = argNode(call, selector, ctx.lookups.definition, selectors);
+    if (node) out.push(node);
+  }
+  return out;
+}
+
+function whenHolds(call: SgNode, sink: Sink, ctx: ApiContext): boolean {
+  if (!sink.when) return true;
+  const node = constValue(argNode(call, sink.when.arg, ctx.lookups.definition), ctx.lookups.definition);
+  if (!node) return false;
+  if (typeof sink.when.equals === "boolean") return node.text() === String(sink.when.equals);
+  return strVal(node) === sink.when.equals;
+}
+
+/** The sink calls among API hits: each sink fact whose API the hit reaches and whose `when` holds. */
+export function sinkHitsOf(hits: readonly ApiHit[], ctx: ApiContext): SinkHit[] {
+  const out: SinkHit[] = [];
+  for (const hit of hits) {
+    for (const sink of hit.library.sinks ?? []) {
+      if (sink.api !== hit.api || !whenHolds(hit.node, sink, ctx)) continue;
+      out.push({ call: hit.node, kind: sink.kind, args: selectArgs(hit.node, sink.args, ctx), api: `${hit.library.library.name}.${sink.api}`, variant: sink.variant, library: hit.library.library.name });
+    }
+  }
+  return out;
+}
+
+/** Module specifiers a file imports or requires that are packages (not relative, not the repository's own aliases) and that no library in `index` or name in `known` covers. */
+export function unmodeledImports(root: SgNode, index: ApiIndex, known: readonly string[] = []): { module: string; line: number }[] {
+  const out: { module: string; line: number }[] = [];
+  const seen = new Set<string>();
+  const add = (specifier: string | null, node: SgNode) => {
+    if (!specifier || /^[./~#]|^@\//.test(specifier) || seen.has(specifier)) return;
+    seen.add(specifier);
+    if (libraryOf(index, specifier, "")) return;
+    if (known.some((name) => specifier === name || specifier.startsWith(`${name}/`))) return;
+    out.push({ module: specifier, line: node.range().start.line + 1 });
+  };
+  for (const statement of root.findAll({ rule: { any: [{ kind: "import_statement" }, { kind: "export_statement" }] } })) add(strVal(statement.field("source")), statement);
+  for (const call of root.findAll({ rule: { kind: "call_expression", has: { field: "function", regex: "^(require|import)$" } } })) add(strVal(args(call)[0]), call);
+  return out;
+}

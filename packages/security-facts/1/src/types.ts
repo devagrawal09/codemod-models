@@ -1,0 +1,283 @@
+import type { SgNode } from "codemod/ast-grep";
+import type { EntryPointRule } from "codemod/semantic";
+
+/** Where a library's API is: its modules, the names it puts in the global scope, and the versions the facts were written for. */
+export interface LibraryId {
+  name: string;
+  ecosystem: "npm" | "pypi" | "crates" | "platform";
+  /** Module specifiers that reach it (`pg`, `node:fs`, `fs`); a specifier under one (`jose/jwt/verify`) counts too. */
+  modules: string[];
+  /** Names available without an import (`fetch`, `crypto`), also reached as `globalThis.x`, `window.x`, `self.x`. */
+  globals?: string[];
+  /** The version range the facts were written against, as documentation: `8.x`. */
+  modeledFor: string;
+}
+
+/**
+ * An API of a library, as a path from a module's exports. `()` means "the value that call or
+ * `new` returns", so a method of a value is written after it: `exec`, `subtle.sign`,
+ * `Pool().query`, `default().raw`. The default export called directly is `default`.
+ */
+export type Api = string;
+
+/**
+ * One argument of a call: by position; a property of an options object at a position (a path
+ * for nested options); or an argument of a later call in the same chain
+ * (`new SignJWT(p).setProtectedHeader({ alg })`).
+ */
+export type Arg = number | { arg: number; option: string | string[] } | { chain: string; arg: number; option?: string | string[] };
+
+/** What a sink does with its dangerous argument. */
+export type SinkKind = "sql" | "nosql" | "command" | "path" | "url" | "html" | "code" | "redirect" | "deserialize" | "log";
+
+/** A call that must not receive untrusted input in `args`. */
+export interface Sink {
+  api: Api;
+  kind: SinkKind;
+  /** The arguments that must not hold untrusted input. Other arguments (bound parameters) are safe. */
+  args: Arg[];
+  /** How the value is read when one API has several ways: a shell string, an argv program, raw text. */
+  variant?: "shell" | "argv" | "raw" | "identifier";
+  /** An option value that turns the call into this sink (`spawn(cmd, args, { shell: true })`). */
+  when?: { arg: Arg; equals: string | boolean };
+  note?: string;
+}
+
+/** A call whose result is safe for the listed sink kinds. */
+export interface Sanitizer {
+  api: Api;
+  for: SinkKind[];
+  note?: string;
+}
+
+/**
+ * A call whose result still carries its input: `path.join(a, b)`, `String(x)`, `x.trim()`.
+ * Give `api` for an export, or `method` for a method of any value (a string method).
+ */
+export interface Propagator {
+  api?: Api;
+  method?: string;
+}
+
+/** What a sensitive action does. */
+export type ActionKind = "db-write" | "db-delete" | "db-read" | "db-raw" | "exec" | "fs-write" | "fs-delete" | "payment" | "email" | "outbound-request" | "secret-read" | "queue" | "admin";
+
+/** A call that changes or reveals something worth guarding. */
+export interface SensitiveAction {
+  api: Api;
+  kind: ActionKind;
+  /** For `db-raw`: the argument holding the statement, so a literal `INSERT`, `UPDATE` or `DELETE` decides. */
+  statement?: Arg;
+  note?: string;
+}
+
+/**
+ * A guard a library offers. `middleware`: the call returns a function that rejects
+ * unauthenticated requests when it runs before a handler. `check`: calling it rejects by itself
+ * (throws, redirects, ends the response). `identity`: it returns who is calling, or nothing; it
+ * is a guard only when the code rejects on nothing.
+ */
+export interface GuardApi {
+  api: Api;
+  as: "middleware" | "check" | "identity";
+  proves: "authentication" | "authorization" | "csrf" | "rate-limit";
+  note?: string;
+}
+
+/** What a crypto operation does. */
+export type CryptoOperation = "sign" | "verify" | "keygen" | "key-import" | "key-export" | "key-agreement" | "kem" | "encrypt" | "decrypt" | "jwt-sign" | "jwt-verify" | "tls-config" | "cert-parse" | "cert-verify" | "other";
+/** The role of an algorithm in an inventory. */
+export type CryptoFunction = "signature" | "key_exchange" | "public_key_encryption" | "other";
+
+/** An algorithm as an inventory records it. */
+export interface Asset {
+  family: string;
+  algorithm: string;
+  parameters?: string;
+  key_bits: number | null;
+  function?: CryptoFunction;
+}
+
+/** A table from an identifier in code to what it means; `"symmetric"` marks one outside a public-key inventory. */
+export type AssetTable = Record<string, Asset | "symmetric">;
+/** A standard vocabulary the crypto inventory holds, or a table only this library uses. */
+export type Vocabulary = "jwa" | "webcrypto" | "node-key-type" | "curve" | AssetTable;
+
+/**
+ * How an API fixes its algorithm, tried in order. `fixed`: the API does. `from`: an identifier
+ * in code (`list` when the argument is an allow-list). `fromKey`: the key decides, so its
+ * origin (a key generated in code) or a guard on its type is followed. `protocol`: an outside
+ * protocol fixes it, not this repository's code.
+ */
+export type AlgorithmRule = { fixed: Asset } | { from: Arg; names: Vocabulary; list?: true } | { fromKey: true } | { protocol: Asset; why: string };
+
+/** A public-key cryptographic operation, or (`scope: "symmetric"`) one explicitly outside it. */
+export interface CryptoOp {
+  api: Api;
+  operation: CryptoOperation;
+  function?: CryptoFunction;
+  protocol?: string;
+  scope?: "public-key" | "symmetric";
+  algorithm?: AlgorithmRule[];
+  /** A number in code that is the key size (`modulusLength`). */
+  keySize?: Arg;
+  /** A curve name in code (`namedCurve`). */
+  curve?: Arg;
+  /** The key argument, for `fromKey`. */
+  key?: Arg;
+  /** The data signed or encrypted, for the payload trace. */
+  payload?: Arg;
+  /** Why the code cannot fix the algorithm, when no rule does. */
+  note?: string;
+}
+
+/** A property of a key object whose comparison with a literal fixes the key type (`key.asymmetricKeyType !== "ed25519"`). */
+export interface KeyTypeGuard {
+  property: string;
+  names: Vocabulary;
+}
+
+/** A setting that changes a security property. */
+export interface ConfigSwitch {
+  api: Api;
+  arg: Arg;
+  concern: "tls-verify" | "tls-version" | "cors" | "cookie-flag" | "csrf" | "jwt-verify" | "headers";
+  unsafe: (string | boolean | number | null)[] | "absent";
+  note?: string;
+}
+
+/** What a library model's `security()` returns. Every list may be absent; `none` says why when all are. */
+export interface LibrarySecurity {
+  library: LibraryId;
+  /** Declared types a receiver may have when no call made it in reach: `{ "Pool()": ["Pool"] }`. */
+  types?: Record<Api, string[]>;
+  sinks?: Sink[];
+  sanitizers?: Sanitizer[];
+  propagators?: Propagator[];
+  actions?: SensitiveAction[];
+  guards?: GuardApi[];
+  crypto?: CryptoOp[];
+  keyTypeGuards?: KeyTypeGuard[];
+  switches?: ConfigSwitch[];
+  /** Exports that are not security-relevant by design (hash, encode, random), so a call to one is not listed as unknown. */
+  inert?: Api[];
+  none?: string;
+}
+
+/** An expression that holds untrusted input. */
+export interface SourceHit {
+  node: SgNode;
+  kind: "query" | "params" | "body" | "headers" | "cookies" | "form" | "url" | "file" | "search-params";
+  label: string;
+}
+
+/** A function the framework calls from outside, with what runs before it. */
+export interface EntryPointHit {
+  /** The handler function, or the argument when it is not one in reach. */
+  node: SgNode;
+  kind: "http" | "action" | "page" | "rpc" | "middleware";
+  /** `GET /users/:id`, `action app/actions.ts#deleteUser`. */
+  label: string;
+  method?: string;
+  path?: string;
+  /** Where it is registered. */
+  site: SgNode;
+  /** What runs before the handler for this request, in order. */
+  before: BeforeHit[];
+}
+
+/** Something that runs before a handler: a middleware function, or the call that makes one (`passport.authenticate("jwt")`). */
+export interface BeforeHit {
+  node: SgNode;
+  label: string;
+  scope: "route" | "router" | "app" | "file";
+}
+
+/** A call through a framework's own objects that is a sink. */
+export interface SinkHit {
+  call: SgNode;
+  kind: SinkKind;
+  args: SgNode[];
+  /** `pg.Pool().query`, `express.res.sendFile`. */
+  api: string;
+  variant?: Sink["variant"];
+  library: string;
+}
+
+/** A read that identifies the caller. */
+export interface CredentialRead {
+  node: SgNode;
+  what: "authorization-header" | "cookie" | "session" | "user" | "api-key-header" | "token-param";
+}
+
+/** A way a function refuses a request. */
+export interface Rejection {
+  node: SgNode;
+  how: "status-401" | "status-403" | "redirect" | "throw" | "next-error" | "not-found";
+}
+
+/** What a framework model's `security()` returns: finders over a parsed file. */
+export interface FrameworkSecurity {
+  framework: LibraryId;
+  /** Expressions in this file that hold untrusted input. */
+  sources(root: SgNode): SourceHit[];
+  /** Functions the framework calls from outside, with what runs before each. */
+  entryPoints(root: SgNode): EntryPointHit[];
+  /** Calls through the framework's own objects that are sinks. */
+  sinks(root: SgNode): SinkHit[];
+  /** What a function reads that identifies the caller, and how it can refuse. */
+  guardShape(fn: SgNode): { reads: CredentialRead[]; rejects: Rejection[] };
+  /** Guards the framework itself ships. */
+  guards?: GuardApi[];
+  /** Rules for `entryPoints(lang, { rules })`, when file conventions decide. */
+  entryPointRules?: EntryPointRule[];
+}
+
+/** A place in the target. */
+export interface Loc {
+  file: string;
+  line: number;
+}
+
+/** Which lookup produced a piece of evidence. */
+export type EvidenceBy = "symbols" | "dataflow" | "callGraph" | "entryPoints" | "types" | "syntax";
+
+/** One line of evidence behind a finding. */
+export interface Evidence extends Loc {
+  role: "source" | "hop" | "sink" | "entry-point" | "guard" | "action" | "call" | "definition" | "value" | "check";
+  note: string;
+  by: EvidenceBy;
+}
+
+/** One reported result of an audit. */
+export interface Finding extends Loc {
+  id: string;
+  rule: string;
+  verdict: string;
+  message: string;
+  evidence: Evidence[];
+  library?: string;
+  modeledFor?: string;
+}
+
+/** What an audit looked at and what it could not. */
+export interface Ledger {
+  files: { listed: number; scanned: number; skipped: Record<string, { count: number; sample: string[] }> };
+  languages: { covered: string[]; notCovered: { language: string; files: number }[] };
+  models: { used: string[]; notModeled: { module: string; files: number; sample: Loc[] }[]; notInApiTable: { api: string; count: number; sample: Loc[] }[] };
+  lookups: Record<string, Record<string, number>>;
+  limits: string[];
+}
+
+/** What every audit returns. */
+export interface AuditOutput {
+  schema: "security-audit/1";
+  audit: string;
+  scope: { name: string; unit: string };
+  findings: Finding[];
+  /** Looked at and not reported, with the reason: sanitized flows, guarded routes. */
+  cleared: Finding[];
+  /** Could not be decided from code: listed, never dropped. */
+  unknown: Finding[];
+  coverage: Ledger;
+}
