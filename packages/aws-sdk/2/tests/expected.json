@@ -1,0 +1,16 @@
+[
+  "src/use.ts:10 KMS => inert",
+  "src/use.ts:11 KMS().decrypt => crypto:decrypt inert",
+  "src/use.ts:12 KMS => inert",
+  "src/use.ts:13 KMS().reEncrypt => crypto:encrypt inert",
+  "src/use.ts:14 KMS => inert",
+  "src/use.ts:15 KMS().createKey => crypto:keygen inert",
+  "src/use.ts:16 KMS => inert",
+  "src/use.ts:17 KMS().generateDataKeyPair => crypto:keygen inert",
+  "src/use.ts:4 KMS => inert",
+  "src/use.ts:5 KMS().sign => crypto:sign inert",
+  "src/use.ts:6 KMS => inert",
+  "src/use.ts:7 KMS().verify => crypto:verify inert",
+  "src/use.ts:8 KMS => inert",
+  "src/use.ts:9 KMS().encrypt => crypto:encrypt inert"
+]

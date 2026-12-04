@@ -1,0 +1,7 @@
+[
+  "src/use.ts:5 default => crypto:other",
+  "src/use.ts:6 default => crypto:other",
+  "src/use.ts:7 default().sign => crypto:sign",
+  "src/use.ts:8 default => crypto:other",
+  "src/use.ts:9 default().verify => crypto:verify"
+]

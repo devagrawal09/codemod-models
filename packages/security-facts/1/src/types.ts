@@ -120,10 +120,11 @@ export type Vocabulary = "jwa" | "webcrypto" | "node-key-type" | "curve" | Asset
 /**
  * How an API fixes its algorithm, tried in order. `fixed`: the API does. `from`: an identifier
  * in code (`list` when the argument is an allow-list). `fromKey`: the key decides, so its
- * origin (a key generated in code) or a guard on its type is followed. `protocol`: an outside
+ * origin (a key generated in code) or a guard on its type is followed. `fromMaker`: the call
+ * that made the receiver decides (`createSign("sha256").sign(key)`). `protocol`: an outside
  * protocol fixes it, not this repository's code.
  */
-export type AlgorithmRule = { fixed: Asset } | { from: Arg; names: Vocabulary; list?: true } | { fromKey: true } | { protocol: Asset; why: string };
+export type AlgorithmRule = { fixed: Asset } | { from: Arg; names: Vocabulary; list?: true } | { fromKey: true } | { fromMaker: true } | { protocol: Asset; why: string };
 
 /** A public-key cryptographic operation, or (`scope: "symmetric"`) one explicitly outside it. */
 export interface CryptoOp {
@@ -143,6 +144,11 @@ export interface CryptoOp {
   payload?: Arg;
   /** Why the code cannot fix the algorithm, when no rule does. */
   note?: string;
+  /**
+   * The key is held by a service (a KMS), so its size and rotation are not code: the record never
+   * becomes confirmable, and an algorithm that is not a literal in reach is a marker, not a record.
+   */
+  managed?: string;
 }
 
 /** A property of a key object whose comparison with a literal fixes the key type (`key.asymmetricKeyType !== "ed25519"`). */

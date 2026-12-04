@@ -1,0 +1,14 @@
+[
+  "src/use.ts:10 GenerateDataKeyPairCommand => crypto:keygen",
+  "src/use.ts:11 GenerateDataKeyPairWithoutPlaintextCommand => crypto:keygen",
+  "src/use.ts:12 GenerateDataKeyCommand => crypto:other/symmetric",
+  "src/use.ts:13 GenerateRandomCommand => crypto:other/symmetric",
+  "src/use.ts:14 GenerateMacCommand => crypto:other/symmetric",
+  "src/use.ts:15 VerifyMacCommand => crypto:other/symmetric",
+  "src/use.ts:4 EncryptCommand => crypto:encrypt",
+  "src/use.ts:5 DecryptCommand => crypto:decrypt",
+  "src/use.ts:6 ReEncryptCommand => crypto:encrypt",
+  "src/use.ts:7 SignCommand => crypto:sign",
+  "src/use.ts:8 VerifyCommand => crypto:verify",
+  "src/use.ts:9 CreateKeyCommand => crypto:keygen"
+]

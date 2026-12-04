@@ -1,0 +1,29 @@
+{
+  "name": "@codemod-models/crypto-inventory-1",
+  "version": "0.1.0",
+  "description": "Public-key crypto inventory for security audits: classifies library calls from their CryptoOp facts, gives post-quantum verdicts, and writes findings, a coverage ledger and a CycloneDX CBOM. Holds standards (JWA, Web Crypto, curve names); knows no library.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

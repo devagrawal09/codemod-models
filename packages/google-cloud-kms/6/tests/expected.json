@@ -1,0 +1,20 @@
+[
+  "src/use.ts:10 KeyManagementServiceClient => inert",
+  "src/use.ts:11 KeyManagementServiceClient().asymmetricDecrypt => crypto:decrypt",
+  "src/use.ts:12 KeyManagementServiceClient => inert",
+  "src/use.ts:13 KeyManagementServiceClient().encrypt => crypto:other/symmetric",
+  "src/use.ts:14 KeyManagementServiceClient => inert",
+  "src/use.ts:15 KeyManagementServiceClient().decrypt => crypto:other/symmetric",
+  "src/use.ts:16 KeyManagementServiceClient => inert",
+  "src/use.ts:17 KeyManagementServiceClient().macSign => crypto:other/symmetric",
+  "src/use.ts:18 KeyManagementServiceClient => inert",
+  "src/use.ts:19 KeyManagementServiceClient().macVerify => crypto:other/symmetric",
+  "src/use.ts:20 KeyManagementServiceClient => inert",
+  "src/use.ts:21 KeyManagementServiceClient().generateRandomBytes => crypto:other/symmetric",
+  "src/use.ts:4 KeyManagementServiceClient => inert",
+  "src/use.ts:5 KeyManagementServiceClient().createCryptoKey => crypto:keygen",
+  "src/use.ts:6 KeyManagementServiceClient => inert",
+  "src/use.ts:7 KeyManagementServiceClient().importCryptoKeyVersion => crypto:key-import",
+  "src/use.ts:8 KeyManagementServiceClient => inert",
+  "src/use.ts:9 KeyManagementServiceClient().asymmetricSign => crypto:sign"
+]

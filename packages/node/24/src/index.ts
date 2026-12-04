@@ -1,4 +1,4 @@
-import type { LibrarySecurity, SensitiveAction, Sink } from "@codemod-models/security-facts-1";
+import type { AlgorithmRule, Asset, CryptoOp, LibrarySecurity, SensitiveAction, Sink } from "@codemod-models/security-facts-1";
 
 const both = (name: string) => [name, `${name}Sync`];
 const modules = (name: string) => [`node:${name}`, name];
@@ -61,6 +61,70 @@ const UTIL: LibrarySecurity = {
   sanitizers: [{ api: "escape", for: ["url"] }],
 };
 
+/** The Web Crypto `SubtleCrypto` methods under a prefix (`crypto.subtle` as a global, `subtle` and `webcrypto.subtle` of `node:crypto`). */
+function subtleCrypto(prefix: string): CryptoOp[] {
+  const name = (arg: number): AlgorithmRule[] => [{ from: { arg, option: "name" }, names: "webcrypto" }, { from: arg, names: "webcrypto" }];
+  const absent = "the algorithm name is not a literal in reach: the key or a value from outside decides";
+  return [
+    { api: `${prefix}.generateKey`, operation: "keygen", function: "other", algorithm: name(0), curve: { arg: 0, option: "namedCurve" }, keySize: { arg: 0, option: "modulusLength" }, note: absent },
+    { api: `${prefix}.importKey`, operation: "key-import", function: "other", algorithm: name(2), curve: { arg: 2, option: "namedCurve" }, note: absent },
+    { api: `${prefix}.exportKey`, operation: "key-export", function: "other", algorithm: [{ fromKey: true }], key: 1, note: "key export: the key decides the algorithm" },
+    { api: `${prefix}.sign`, operation: "sign", function: "signature", algorithm: [...name(0), { fromKey: true }], key: 1, note: absent },
+    { api: `${prefix}.verify`, operation: "verify", function: "signature", algorithm: [...name(0), { fromKey: true }], key: 1, note: absent },
+    { api: `${prefix}.encrypt`, operation: "encrypt", algorithm: [...name(0), { fromKey: true }], key: 1, note: absent },
+    { api: `${prefix}.decrypt`, operation: "decrypt", algorithm: [...name(0), { fromKey: true }], key: 1, note: absent },
+    { api: `${prefix}.deriveKey`, operation: "key-agreement", function: "key_exchange", algorithm: [...name(0), { fromKey: true }], key: 1, note: absent },
+    { api: `${prefix}.deriveBits`, operation: "key-agreement", function: "key_exchange", algorithm: [...name(0), { fromKey: true }], key: 1, note: absent },
+    { api: `${prefix}.wrapKey`, operation: "encrypt", algorithm: [...name(3), { fromKey: true }], key: 2, note: absent },
+    { api: `${prefix}.unwrapKey`, operation: "decrypt", algorithm: name(3), key: 2, note: absent },
+    { api: `${prefix}.digest`, operation: "other", scope: "symmetric", note: "hash API: outside a public-key inventory" },
+  ];
+}
+
+const symmetric = (api: string): CryptoOp => ({ api, operation: "other", scope: "symmetric" });
+const RSA_ENCRYPTION: Asset = { family: "RSA", algorithm: "RSA (padding from options)", key_bits: null, function: "public_key_encryption" };
+const DH: Asset = { family: "DH", algorithm: "Diffie-Hellman", key_bits: null, function: "key_exchange" };
+const KEY_DECIDES = "the digest is given; the family (RSA, ECDSA or DSA) and the size come from the runtime key";
+
+const CRYPTO: LibrarySecurity = {
+  library: { name: "node:crypto", ecosystem: "platform", modules: modules("crypto"), modeledFor: "24.x" },
+  keyTypeGuards: [{ property: "asymmetricKeyType", names: "node-key-type" }],
+  crypto: [
+    { api: "sign", operation: "sign", function: "signature", algorithm: [{ fromKey: true }], key: 2, payload: 1, note: "no key generated in code and no asymmetricKeyType guard on the key binding: the runtime key decides (Ed25519/Ed448 with a null algorithm, else RSA or ECDSA with the digest given)" },
+    { api: "verify", operation: "verify", function: "signature", algorithm: [{ fromKey: true }], key: 2, payload: 1, note: "no key generated in code and no asymmetricKeyType guard on the key binding: the runtime key decides (Ed25519/Ed448 with a null algorithm, else RSA or ECDSA with the digest given)" },
+    { api: "createSign", operation: "sign", function: "signature", note: KEY_DECIDES },
+    { api: "createVerify", operation: "verify", function: "signature", note: KEY_DECIDES },
+    { api: "createSign().sign", operation: "sign", function: "signature", algorithm: [{ fromKey: true }], key: 0, note: KEY_DECIDES },
+    { api: "createVerify().verify", operation: "verify", function: "signature", algorithm: [{ fromKey: true }], key: 0, note: KEY_DECIDES },
+    { api: "createECDH", operation: "key-agreement", function: "key_exchange", algorithm: [{ from: 0, names: "curve" }], note: "the curve is not a literal in reach" },
+    { api: "createECDH().computeSecret", operation: "key-agreement", function: "key_exchange", algorithm: [{ fromMaker: true }] },
+    { api: "createECDH().generateKeys", operation: "keygen", function: "key_exchange", algorithm: [{ fromMaker: true }] },
+    ...["generateKeyPair", "generateKeyPairSync"].map((api): CryptoOp => ({ api, operation: "keygen", function: "other", algorithm: [{ from: 0, names: "node-key-type" }], keySize: { arg: 1, option: "modulusLength" }, curve: { arg: 1, option: "namedCurve" }, note: "the key type is not a literal in reach" })),
+    ...["createPublicKey", "createPrivateKey"].map((api): CryptoOp => ({ api, operation: "key-import", function: "other", algorithm: [{ fromKey: true }], note: "key import: the algorithm and size come from the key material, which is not read" })),
+    ...["publicEncrypt", "privateEncrypt"].map((api): CryptoOp => ({ api, operation: "encrypt", algorithm: [{ fixed: RSA_ENCRYPTION }] })),
+    ...["privateDecrypt", "publicDecrypt"].map((api): CryptoOp => ({ api, operation: "decrypt", algorithm: [{ fixed: RSA_ENCRYPTION }] })),
+    ...["createDiffieHellman", "createDiffieHellmanGroup", "getDiffieHellman"].map((api): CryptoOp => ({ api, operation: "key-agreement", algorithm: [{ fixed: DH }], keySize: 0 })),
+    { api: "diffieHellman", operation: "key-agreement", function: "key_exchange", note: "the key pair decides (DH, ECDH, X25519 or X448)" },
+    { api: "X509Certificate", operation: "cert-parse", function: "other", protocol: "X.509", note: "the certificate's key and signature algorithm are data, not code" },
+    { api: "KeyObject.from", operation: "key-import", function: "other", note: "key object: the algorithm comes from the key material" },
+    ...subtleCrypto("subtle"),
+    ...subtleCrypto("webcrypto.subtle"),
+    ...["createHash", "createHmac", "createCipheriv", "createDecipheriv", "createCipher", "createDecipher", "hkdf", "hkdfSync", "pbkdf2", "pbkdf2Sync", "scrypt", "scryptSync", "randomBytes", "randomUUID", "randomInt", "randomFill", "randomFillSync", "getRandomValues", "webcrypto.getRandomValues", "timingSafeEqual", "createSecretKey", "generateKey", "generateKeySync", "getHashes", "getCiphers", "getCurves", "hash", "createHash().update", "createHash().digest", "createHmac().update", "createHmac().digest"].map(symmetric),
+  ],
+  inert: ["createSign().update", "createVerify().update", "createPublicKey().export", "createPrivateKey().export", "constants"],
+};
+
+const TLS: LibrarySecurity = {
+  library: { name: "node:tls", ecosystem: "platform", modules: modules("tls"), modeledFor: "24.x" },
+  switches: ["connect", "createServer", "createSecureContext"].flatMap((api) => [
+    { api, arg: { arg: 0, option: "rejectUnauthorized" }, concern: "tls-verify" as const, unsafe: [false] },
+    { api, arg: { arg: 0, option: "minVersion" }, concern: "tls-version" as const, unsafe: ["TLSv1", "TLSv1.1"] },
+    { api, arg: { arg: 0, option: "ciphers" }, concern: "tls-version" as const, unsafe: "absent" as const },
+    { api, arg: { arg: 0, option: "ecdhCurve" }, concern: "tls-version" as const, unsafe: "absent" as const },
+    { api, arg: { arg: 0, option: "sigalgs" }, concern: "tls-version" as const, unsafe: "absent" as const },
+  ]),
+};
+
 /**
  * Node.js 24 built-ins as the security models see them. Each piece covers one module group:
  *
@@ -81,8 +145,12 @@ export function node() {
     http: (): LibrarySecurity => HTTP,
     /** `node:util`, `node:url`, `node:querystring`, `Buffer`: helpers that carry their input. */
     util: (): LibrarySecurity => UTIL,
+    /** `node:crypto`: which calls are public-key operations and what fixes the algorithm of each. */
+    crypto: (): LibrarySecurity => CRYPTO,
+    /** `node:tls`: the options that pin or relax what a connection accepts. */
+    tls: (): LibrarySecurity => TLS,
     /** Every group. */
-    security: (): LibrarySecurity[] => [CHILD_PROCESS, FS, PATH, HTTP, UTIL],
+    security: (): LibrarySecurity[] => [CHILD_PROCESS, FS, PATH, HTTP, UTIL, CRYPTO, TLS],
   };
 }
 

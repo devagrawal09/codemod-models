@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/aws-sdk-client-kms-3",
+  "version": "0.1.0",
+  "description": "The AWS KMS client: the commands that ask KMS to sign, verify, encrypt or make a key, and the algorithm each names.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "@aws-sdk/client-kms"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}
