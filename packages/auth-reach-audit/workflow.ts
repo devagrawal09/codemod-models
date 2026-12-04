@@ -10,7 +10,8 @@ import { cookie } from "@codemod-models/cookie-2";
 import { cookieParser } from "@codemod-models/cookie-parser-1";
 import { cookieSession } from "@codemod-models/cookie-session-2";
 import { cors } from "@codemod-models/cors-2";
-import { crossSpawn } from "@codemod-models/cross-spawn-8";
+import { crossSpawn as crossSpawn7 } from "@codemod-models/cross-spawn-7";
+import { crossSpawn as crossSpawn8 } from "@codemod-models/cross-spawn-8";
 import { debug } from "@codemod-models/debug-4";
 import { elasticElasticsearch } from "@codemod-models/elastic-elasticsearch-9";
 import { execa } from "@codemod-models/execa-10";
@@ -179,7 +180,7 @@ export default async function authReachAudit({ params }: { params: Params }) {
         ...neo4jDriver().security(),
         ...execa().security(),
         ...open().security(),
-        ...crossSpawn().security(),
+        ...(major(versions["cross-spawn"], ["7", "8"]) === "7" ? crossSpawn7() : crossSpawn8()).security(),
         ...shelljs().security(),
         ...simpleGit().security(),
         ...fsExtra().security(),

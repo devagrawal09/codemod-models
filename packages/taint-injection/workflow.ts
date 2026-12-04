@@ -1,6 +1,7 @@
 import { axios } from "@codemod-models/axios-1";
 import { betterSqlite3 } from "@codemod-models/better-sqlite3-13";
-import { crossSpawn } from "@codemod-models/cross-spawn-8";
+import { crossSpawn as crossSpawn7 } from "@codemod-models/cross-spawn-7";
+import { crossSpawn as crossSpawn8 } from "@codemod-models/cross-spawn-8";
 import { execa } from "@codemod-models/execa-10";
 import { fastGlob } from "@codemod-models/fast-glob-3";
 import { filenamify } from "@codemod-models/filenamify-7";
@@ -108,7 +109,7 @@ export default async function taintInjection({ params }: { params: Params }) {
         ...postgres().security(),
         ...execa().security(),
         ...open().security(),
-        ...crossSpawn().security(),
+        ...(major(versions["cross-spawn"], ["7", "8"]) === "7" ? crossSpawn7() : crossSpawn8()).security(),
         ...shelljs().security(),
         ...simpleGit().security(),
         ...shellQuote().security(),

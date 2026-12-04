@@ -19,6 +19,7 @@
   "dependencies": {
     "@codemod-models/axios-1": "*",
     "@codemod-models/better-sqlite3-13": "*",
+    "@codemod-models/cross-spawn-7": "*",
     "@codemod-models/cross-spawn-8": "*",
     "@codemod-models/drizzle-0": "*",
     "@codemod-models/drizzle-1": "*",
