@@ -2,6 +2,7 @@ import type { SgNode } from "codemod/ast-grep";
 import * as app from "./app.ts";
 import * as edits from "./edits.ts";
 import * as handlers from "./handlers.ts";
+import { security } from "./security.ts";
 import { findServers } from "./servers.ts";
 import { checkMajor } from "./version.ts";
 
@@ -101,6 +102,13 @@ export function express(options: ExpressOptions = {}) {
     findResponses: checked(handlers.findResponses),
     /** Whether a redirect target is `"back"`. */
     isBack: handlers.isBack,
+
+    /**
+     * What the security models need: untrusted inputs, entry points with the middleware before each,
+     * Express's own file and redirect responses, and the shape of a hand-written guard. It never
+     * checks the declared version: an audit reads what is there.
+     */
+    security,
 
     /** Change a route's, `use()`'s or mount's path. */
     setPath: checked(edits.setPath),

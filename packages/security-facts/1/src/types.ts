@@ -166,15 +166,26 @@ export interface LibrarySecurity {
 
 /** An expression that holds untrusted input. */
 export interface SourceHit {
+  /** The expression, or a container (a request object's parameter) when `members` is given. */
   node: SgNode;
-  kind: "query" | "params" | "body" | "headers" | "cookies" | "form" | "url" | "file" | "search-params";
+  kind: SourceKind;
   label: string;
+  /**
+   * For a container: the properties and methods read from it that hold untrusted input, by
+   * dotted path (`query`, `req.query`, `nextUrl.searchParams`). Other reads of it are not sources.
+   */
+  members?: Record<string, SourceKind>;
 }
+
+/** What part of a request an untrusted value is. */
+export type SourceKind = "query" | "params" | "body" | "headers" | "cookies" | "form" | "url" | "file" | "search-params" | "request";
 
 /** A function the framework calls from outside, with what runs before it. */
 export interface EntryPointHit {
-  /** The handler function, or the argument when it is not one in reach. */
+  /** The handler as written. */
   node: SgNode;
+  /** The handler's function, in any workspace file, or null when it is not in reach. */
+  fn: SgNode | null;
   kind: "http" | "action" | "page" | "rpc" | "middleware";
   /** `GET /users/:id`, `action app/actions.ts#deleteUser`. */
   label: string;
@@ -188,7 +199,10 @@ export interface EntryPointHit {
 
 /** Something that runs before a handler: a middleware function, or the call that makes one (`passport.authenticate("jwt")`). */
 export interface BeforeHit {
+  /** The argument as written: a name, an inline function, or a call that makes the middleware. */
   node: SgNode;
+  /** The function it evaluates to, in any workspace file, or null (a library's middleware, an unresolved name). */
+  fn: SgNode | null;
   label: string;
   scope: "route" | "router" | "app" | "file";
 }

@@ -1,0 +1,171 @@
+import type { SgNode } from "codemod/ast-grep";
+import type { BeforeHit, CredentialRead, EntryPointHit, FrameworkSecurity, Rejection, SinkHit, SourceHit, SourceKind } from "@codemod-models/security-facts-1";
+import { findApps, routeTable, type TableEntry } from "./app.ts";
+import { args, unwrap } from "./bindings.ts";
+import { asHandler, findHandlers, findRequestUses, findResponses, handlerFunction, type Handler } from "./handlers.ts";
+import { resolveValue, stringOf } from "./values.ts";
+
+/** Properties and methods of `req` that hold what the client sent. */
+const REQUEST_MEMBERS: Record<string, SourceKind> = {
+  query: "query",
+  params: "params",
+  param: "params",
+  body: "body",
+  headers: "headers",
+  rawHeaders: "headers",
+  get: "headers",
+  header: "headers",
+  cookies: "cookies",
+  signedCookies: "cookies",
+  file: "file",
+  files: "file",
+  url: "url",
+  originalUrl: "url",
+  path: "url",
+  baseUrl: "url",
+  hostname: "headers",
+  host: "headers",
+  subdomains: "headers",
+  ip: "headers",
+  ips: "headers",
+  protocol: "headers",
+};
+
+/** Properties other middleware conventionally puts on `req` to say who is calling. Express defines none of them. */
+const IDENTITY_PROPERTIES: Record<string, CredentialRead["what"]> = {
+  session: "session",
+  user: "user",
+  auth: "user",
+  userId: "user",
+  account: "user",
+  isAuthenticated: "user",
+  isUnauthenticated: "user",
+  token: "token-param",
+  apiKey: "api-key-header",
+};
+
+const shortText = (node: SgNode) => (/^[\w$.]{1,60}$/.test(node.text()) ? node.text() : node.kind());
+
+/** The request parameters of the handlers a file holds or registers: each is a container whose listed members are input. */
+function sources(root: SgNode): SourceHit[] {
+  const out: SourceHit[] = [];
+  const seen = new Set<string>();
+  for (const handler of findHandlers(root)) {
+    const req = handler.reqNode;
+    if (!req) continue;
+    const key = `${req.getRoot().filename()}:${req.key()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (req.is("identifier")) out.push({ node: req, kind: "request", label: `${req.text()} of an Express ${handler.kind} handler`, members: REQUEST_MEMBERS });
+    else {
+      for (const part of req.findAll({ rule: { any: [{ kind: "shorthand_property_identifier_pattern" }, { kind: "pair_pattern" }] } })) {
+        const name = part.is("pair_pattern") ? part.field("key")?.text() ?? "" : part.text();
+        const kind = REQUEST_MEMBERS[name];
+        if (kind) out.push({ node: part.is("pair_pattern") ? part.field("value") ?? part : part, kind, label: `${name} destructured from the request` });
+      }
+    }
+  }
+  return out;
+}
+
+function before(arg: SgNode, scope: BeforeHit["scope"]): BeforeHit {
+  return { node: arg, fn: handlerFunction(arg), label: shortText(unwrap(arg) ?? arg), scope };
+}
+
+const pathCovers = (prefixes: string[] | null, paths: string[] | null) => {
+  if (!prefixes || !paths) return true;
+  return prefixes.some((prefix) => {
+    const base = prefix.replace(/\/+$/, "").replace(/\/?[*{(].*$/, "");
+    return base === "" || paths.some((path) => path === base || path.startsWith(`${base}/`));
+  });
+};
+
+const isCatchAll = (entry: TableEntry) => entry.kind === "route" && entry.methods.includes("ALL") && (entry.paths === null || entry.paths.some((path) => /[*{(]/.test(path)));
+
+/** Every route the apps and routers created in this file serve, through their mounts, with the middleware that runs before each. */
+function entryPoints(root: SgNode): EntryPointHit[] {
+  const out: EntryPointHit[] = [];
+  for (const app of findApps(root)) {
+    const table = routeTable(app);
+    table.forEach((entry, index) => {
+      if (entry.kind !== "route" || entry.handlerNodes.length === 0) return;
+      const handler = entry.handlerNodes.at(-1)!;
+      const chain: BeforeHit[] = [];
+      for (const earlier of table.slice(0, index)) {
+        if (earlier.kind === "middleware" && pathCovers(earlier.paths, entry.paths)) {
+          const scope = earlier.appNode?.key() === entry.appNode?.key() && earlier.mountNodes.length === entry.mountNodes.length ? "router" : "app";
+          for (const fn of earlier.handlerNodes) chain.push(before(fn, scope));
+        } else if (isCatchAll(earlier) && pathCovers(earlier.paths, entry.paths)) {
+          for (const fn of earlier.handlerNodes) chain.push(before(fn, "app"));
+        }
+      }
+      for (const fn of entry.handlerNodes.slice(0, -1)) chain.push(before(fn, "route"));
+      const method = entry.methods[0] ?? "ALL";
+      for (const path of entry.paths ?? [null]) {
+        out.push({ node: handler, fn: handlerFunction(handler), kind: "http", label: `${method} ${path ?? "<dynamic path>"}`, method, path: path ?? undefined, site: entry.node, before: chain });
+      }
+    });
+  }
+  return out;
+}
+
+/** `res.sendFile(path)` and `res.download(path)` without a `root` option, and `res.redirect(url)`. */
+function sinks(root: SgNode): SinkHit[] {
+  const out: SinkHit[] = [];
+  for (const handler of findHandlers(root)) {
+    if (handler.node.getRoot().filename() !== root.getRoot().filename()) continue;
+    for (const response of findResponses(handler)) {
+      if (response.method === "sendFile" || response.method === "sendfile" || response.method === "download") {
+        const options = response.argNodes.slice(1).map((arg) => resolveValue(arg) ?? arg).find((arg) => arg.is("object"));
+        const rooted = options?.children().some((child) => child.is("pair") && child.field("key")?.text().replace(/^["']|["']$/g, "") === "root");
+        if (!rooted && response.bodyNode) out.push({ call: response.node, kind: "path", args: [response.bodyNode], api: `express.res.${response.method}`, library: "express" });
+      } else if (response.method === "redirect" && response.bodyNode) {
+        out.push({ call: response.node, kind: "redirect", args: [response.bodyNode], api: "express.res.redirect", library: "express" });
+      }
+    }
+  }
+  return out;
+}
+
+/** What a function reads from the request that identifies the caller, and how it refuses. */
+function guardShape(fn: SgNode): { reads: CredentialRead[]; rejects: Rejection[] } {
+  const handler: Handler = asHandler(fn, "middleware");
+  const reads: CredentialRead[] = [];
+  const rejects: Rejection[] = [];
+  for (const use of findRequestUses(handler)) {
+    if (use.written) continue;
+    if (use.member === "headers" || use.member === "get" || use.member === "header") {
+      const name = (typeof use.key === "string" ? use.key : stringOf(use.argNodes[0]) ?? "").replace(/^["']|["']$/g, "").toLowerCase();
+      if (name === "authorization" || name === "proxy-authorization") reads.push({ node: use.node, what: "authorization-header" });
+      else if (/(^|-)(api-?key|token|auth)(-|$)/.test(name)) reads.push({ node: use.node, what: "api-key-header" });
+      else if (name === "cookie") reads.push({ node: use.node, what: "cookie" });
+    } else if (use.member === "cookies" || use.member === "signedCookies") reads.push({ node: use.node, what: "cookie" });
+    else if (IDENTITY_PROPERTIES[use.member]) reads.push({ node: use.node, what: IDENTITY_PROPERTIES[use.member]! });
+  }
+  for (const response of findResponses(handler)) {
+    if (response.status === 401) rejects.push({ node: response.node, how: "status-401" });
+    else if (response.status === 403) rejects.push({ node: response.node, how: "status-403" });
+    else if (response.status === 404) rejects.push({ node: response.node, how: "not-found" });
+    else if (response.method === "redirect") rejects.push({ node: response.node, how: "redirect" });
+  }
+  const next = handler.nextNode?.is("identifier") ? handler.nextNode.text() : null;
+  const body = fn.field("body");
+  if (next && body) {
+    for (const call of body.findAll({ rule: { kind: "call_expression" } })) {
+      if (call.field("function")?.text() === next && args(call).length > 0 && args(call)[0]!.text() !== "'route'" && args(call)[0]!.text() !== '"route"') rejects.push({ node: call, how: "next-error" });
+    }
+  }
+  for (const thrown of body?.findAll({ rule: { kind: "throw_statement" } }) ?? []) rejects.push({ node: thrown, how: "throw" });
+  return { reads, rejects };
+}
+
+/** Express as the security models see it: where input enters, what runs before a route, and its own file and redirect responses. */
+export function security(): FrameworkSecurity {
+  return {
+    framework: { name: "express", ecosystem: "npm", modules: ["express"], modeledFor: "5.x" },
+    sources,
+    entryPoints,
+    sinks,
+    guardShape,
+  };
+}
