@@ -104,7 +104,7 @@ export function express(options: ExpressOptions = {}) {
      * Express's own file and redirect responses, and the shape of a hand-written guard. It never
      * checks the declared version: an audit reads what is there.
      */
-    security,
+    security: () => security({ inferApps: options.inferApps === true }),
 
     /** Change a route's, `use()`'s or mount's path. */
     setPath: checked(edits.setPath),

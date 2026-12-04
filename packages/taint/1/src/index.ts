@@ -43,6 +43,9 @@ export interface FlowOptions {
 type Reached = Awaited<ReturnType<typeof crawl>>;
 
 const FIXED_HOST = /^https?:\/\/[^/?#$\s]+[/?#]/;
+/** Programs that read their next argument as a command line: an argv call that starts one is a shell call. */
+const SHELLS = /^(.*\/)?(sh|bash|zsh|dash|ksh|ash|cmd|cmd\.exe|powershell|powershell\.exe|pwsh)$/;
+const SHELL_FLAGS = /^(-c|-lc|-ic|\/c|\/C|-Command|-command)$/;
 const LITERAL_KINDS = new Set(["string", "number", "true", "false", "null", "undefined", "regex"]);
 
 /**
@@ -294,7 +297,14 @@ export function taint() {
       const seen = new Set<string>();
       for (const sink of sinks) {
         let worst: Flow | null = null;
-        for (const arg of sink.args) {
+        const targets = [...sink.args];
+        if (sink.kind === "command" && sink.variant === "argv" && SHELLS.test(strVal(sink.args[0]) ?? "")) {
+          const list = unwrap(facts.syntax.args(sink.call)[1]);
+          const items = list?.kind() === "array" ? named(list) : [];
+          const flag = items.findIndex((item) => SHELL_FLAGS.test(strVal(item) ?? ""));
+          if (flag >= 0 && items[flag + 1]) targets.push(items[flag + 1]!);
+        }
+        for (const arg of targets) {
           const flow = await flowOfArg(sink, arg, options);
           if (flow && (!worst || RANK[flow.verdict] < RANK[worst.verdict])) worst = flow;
         }

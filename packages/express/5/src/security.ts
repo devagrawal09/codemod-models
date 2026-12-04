@@ -1,7 +1,7 @@
 import type { SgNode } from "codemod/ast-grep";
 import type { BeforeHit, CredentialRead, EntryPointHit, FrameworkSecurity, LibrarySecurity, Rejection, SinkHit, SourceHit, SourceKind } from "@codemod-models/security-facts-1";
-import { findApps, routeTable, type TableEntry } from "./app.ts";
-import { args, unwrap } from "./bindings.ts";
+import { findApps, findRoutes, routeTable, setInferApps, type TableEntry } from "./app.ts";
+import { args, isFunction, unwrap } from "./bindings.ts";
 import { asHandler, findHandlers, findRequestUses, findResponses, handlerFunction, type Handler } from "./handlers.ts";
 import { resolveValue, stringOf } from "./values.ts";
 
@@ -60,9 +60,10 @@ const shortText = (node: SgNode): string => {
 };
 
 /** The request parameters of the handlers a file holds or registers: each is a container whose listed members are input. */
-function sources(root: SgNode): SourceHit[] {
+function sources(root: SgNode, inferApps: boolean): SourceHit[] {
   const out: SourceHit[] = [];
   const seen = new Set<string>();
+  setInferApps(inferApps);
   for (const handler of findHandlers(root)) {
     const req = handler.reqNode;
     if (!req) continue;
@@ -85,6 +86,23 @@ function before(arg: SgNode, scope: BeforeHit["scope"]): BeforeHit {
   return { node: arg, fn: handlerFunction(arg), label: shortText(unwrap(arg) ?? arg), scope };
 }
 
+/**
+ * A handler argument written as a wrapper around the handler (`withAuth(async (req, res) => ...)`):
+ * the function inside, and the wrappers' callees, outermost first. An argument that is not one is itself.
+ */
+function wrapped(arg: SgNode): { handler: SgNode; wrappers: SgNode[] } {
+  const wrappers: SgNode[] = [];
+  let current = unwrap(arg) ?? arg;
+  for (let depth = 0; depth < 4 && current.is("call_expression"); depth++) {
+    const inner = args(current).find((candidate) => isFunction(unwrap(candidate)) || unwrap(candidate)?.is("call_expression"));
+    const callee = current.field("function");
+    if (!inner || !callee) break;
+    wrappers.push(callee);
+    current = unwrap(inner) ?? inner;
+  }
+  return isFunction(current) ? { handler: current, wrappers } : { handler: arg, wrappers: [] };
+}
+
 const pathCovers = (prefixes: string[] | null, paths: string[] | null) => {
   if (!prefixes || !paths) return true;
   return prefixes.some((prefix) => {
@@ -96,13 +114,23 @@ const pathCovers = (prefixes: string[] | null, paths: string[] | null) => {
 const isCatchAll = (entry: TableEntry) => entry.kind === "route" && entry.methods.includes("ALL") && (entry.paths === null || entry.paths.some((path) => /[*{(]/.test(path)));
 
 /** Every route the apps and routers created in this file serve, through their mounts, with the middleware that runs before each. */
-function entryPoints(root: SgNode): EntryPointHit[] {
+function entryPoints(root: SgNode, inferApps: boolean): EntryPointHit[] {
   const out: EntryPointHit[] = [];
+  setInferApps(inferApps);
+  if (inferApps) {
+    for (const route of findRoutes(root)) {
+      if (route.appNode !== null || route.handlerNodes.length === 0) continue;
+      const { handler, wrappers } = wrapped(route.handlerNodes.at(-1)!);
+      const receiver = route.node.field("function")?.field("object") ?? route.node;
+      const chain: BeforeHit[] = [{ node: receiver, fn: null, label: "the app this is registered on, which is not in reach", scope: "app" }, ...route.middlewareNodes.map((fn) => before(fn, "route")), ...wrappers.map((callee) => before(callee, "route"))];
+      for (const path of route.paths ?? [null]) out.push({ node: handler, fn: handlerFunction(handler), kind: "http", label: `${route.method} ${path ?? "<dynamic path>"}`, method: route.method, path: path ?? undefined, site: route.node, before: chain });
+    }
+  }
   for (const app of findApps(root)) {
     const table = routeTable(app);
     table.forEach((entry, index) => {
       if (entry.kind !== "route" || entry.handlerNodes.length === 0) return;
-      const handler = entry.handlerNodes.at(-1)!;
+      const { handler, wrappers } = wrapped(entry.handlerNodes.at(-1)!);
       const chain: BeforeHit[] = [];
       for (const earlier of table.slice(0, index)) {
         if (earlier.kind === "middleware" && pathCovers(earlier.paths, entry.paths)) {
@@ -113,6 +141,7 @@ function entryPoints(root: SgNode): EntryPointHit[] {
         }
       }
       for (const fn of entry.handlerNodes.slice(0, -1)) chain.push(before(fn, "route"));
+      for (const callee of wrappers) chain.push(before(callee, "route"));
       const method = entry.methods[0] ?? "ALL";
       for (const path of entry.paths ?? [null]) {
         out.push({ node: handler, fn: handlerFunction(handler), kind: "http", label: `${method} ${path ?? "<dynamic path>"}`, method, path: path ?? undefined, site: entry.node, before: chain });
@@ -123,8 +152,9 @@ function entryPoints(root: SgNode): EntryPointHit[] {
 }
 
 /** `res.sendFile(path)` and `res.download(path)` without a `root` option, and `res.redirect(url)`. */
-function sinks(root: SgNode): SinkHit[] {
+function sinks(root: SgNode, inferApps: boolean): SinkHit[] {
   const out: SinkHit[] = [];
+  setInferApps(inferApps);
   for (const handler of findHandlers(root)) {
     if (handler.node.getRoot().filename() !== root.getRoot().filename()) continue;
     for (const response of findResponses(handler)) {
@@ -173,13 +203,14 @@ function guardShape(fn: SgNode): { reads: CredentialRead[]; rejects: Rejection[]
 }
 
 /** Express as the security models see it: where input enters, what runs before a route, and its own file and redirect responses. */
-export function security(): FrameworkSecurity {
+export function security(options: { inferApps?: boolean } = {}): FrameworkSecurity {
+  const inferApps = options.inferApps === true;
   return {
     framework: OWN.library,
     library: OWN,
-    sources,
-    entryPoints,
-    sinks,
+    sources: (root) => sources(root, inferApps),
+    entryPoints: (root) => entryPoints(root, inferApps),
+    sinks: (root) => sinks(root, inferApps),
     guardShape,
   };
 }

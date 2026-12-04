@@ -59,6 +59,34 @@ const AUTH_PROOFS = new Set(["authentication", "authorization"]);
 export function authReach() {
   const facts = securityFacts();
   const { loc, strVal, unwrap, constValue, isTagged, args } = facts.syntax;
+  const FUNCTIONS = new Set(["function_declaration", "function_expression", "arrow_function", "method_definition", "generator_function_declaration"]);
+
+  /** The function a name is declared as, in any workspace file, when a framework model did not find it. */
+  const declaredFunction = (node: SgNode, ctx: ApiContext): SgNode | null => {
+    const name = unwrap(node);
+    if (name?.kind() !== "identifier") return null;
+    const def = ctx.lookups.definition.get(name)?.[0]?.node;
+    if (!def) return null;
+    for (const candidate of [def, ...def.ancestors().slice(0, 3)]) {
+      if (FUNCTIONS.has(candidate.kind())) return candidate;
+      if (candidate.kind() === "variable_declarator") {
+        const value = unwrap(candidate.field("value"));
+        return value && FUNCTIONS.has(value.kind()) ? value : null;
+      }
+    }
+    return null;
+  };
+
+  /** Whether a check that throws is inside a `try` whose `catch` neither rejects nor throws again: then it stops nothing. */
+  const swallowed = (call: SgNode, fn: SgNode, rejections: readonly SgNode[]): boolean => {
+    const attempt = call.ancestors().find((ancestor) => ancestor.kind() === "try_statement");
+    if (!attempt || !fn.contains(attempt)) return false;
+    const body = attempt.field("body");
+    if (!body || !body.contains(call)) return false;
+    const handler = attempt.field("handler");
+    if (!handler) return false;
+    return !rejections.some((rejection) => handler.contains(rejection)) && handler.find({ rule: { kind: "throw_statement" } }) === null;
+  };
   const hitCache = new Map<string, ApiHit[]>();
 
   const hitsIn = async (fn: SgNode, ctx: ApiContext): Promise<ApiHit[]> => {
@@ -93,12 +121,26 @@ export function authReach() {
     for (const hit of await hitsIn(fn, options.ctx)) {
       const fact = guardFact(hit);
       if (!fact) continue;
-      if (fact.as === "check") return { at: hit.node, how: `${hit.library.library.name}.${hit.api} rejects an invalid caller` };
+      if (fact.as === "check") {
+        if (swallowed(hit.node, fn, rejects.map((rejection) => rejection.node))) continue;
+        return { at: hit.node, how: `${hit.library.library.name}.${hit.api} rejects an invalid caller` };
+      }
       if (fact.as === "identity" && refuses) return { at: hit.node, how: `${hit.library.library.name}.${hit.api} reads the caller, and the function rejects without one` };
       if (fact.as === "middleware") return { at: hit.node, how: `${hit.library.library.name}.${hit.api} is a rejecting middleware` };
     }
     if (reads.length && refuses) return { at: reads[0]!.node, how: `reads ${reads[0]!.what} and can reject (${rejects.find((rejection) => rejection.how !== "not-found")!.how})` };
     if (depth >= 2) return null;
+    for (const returned of fn.findAll({ rule: { kind: "return_statement" } })) {
+      const value = unwrap(returned.children().find((child) => child.isNamed()));
+      if (!value || !FUNCTIONS.has(value.kind())) continue;
+      const inner = await guardIn(value, options, depth + 1);
+      if (inner) return { at: inner.at, how: `wraps the handler in a function that ${inner.how}` };
+    }
+    const body = unwrap(fn.field("body"));
+    if (body && FUNCTIONS.has(body.kind())) {
+      const inner = await guardIn(body, options, depth + 1);
+      if (inner) return { at: inner.at, how: `wraps the handler in a function that ${inner.how}` };
+    }
     try {
       const called = await crawl(callGraph(options.ctx.lookups.language).callees, fn, { maxDepth: 1, maxSteps: 500 });
       for (const [callee, edge] of called) {
@@ -129,8 +171,9 @@ export function authReach() {
         guard ??= { ...loc(item.node), how: `${ref!.library.library.name}.${ref!.api} (${fact.proves}) runs before the handler (${item.scope})`, label: item.label };
         continue;
       }
-      if (item.fn) {
-        const inner = await guardIn(item.fn, options);
+      const itemFn = item.fn ?? declaredFunction(item.node, ctx);
+      if (itemFn) {
+        const inner = await guardIn(itemFn, options);
         before.push({ label: item.label, scope: item.scope, is: inner ? "guard" : "not-a-guard" });
         if (inner) guard ??= { ...loc(item.node), how: `${item.label} runs before the handler (${item.scope}): it ${inner.how}`, label: item.label };
         continue;

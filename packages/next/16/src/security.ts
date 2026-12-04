@@ -1,6 +1,6 @@
 import type { SgNode } from "codemod/ast-grep";
 import type { BeforeHit, CredentialRead, EntryPointHit, FrameworkSecurity, Rejection, SinkHit, SourceHit, SourceKind } from "@codemod-models/security-facts-1";
-import { findRouteHandlers, findServerActions, middlewareOf, routeOf, type Route } from "./read.ts";
+import { findRouteHandlers, findServerActions, isServerActionModule, middlewareOf, routeOf, type Route } from "./read.ts";
 import { fileOf, findExports, isFunction, isNextApi, localDeclaration, nextImportOf } from "./syntax.ts";
 
 const OPTIONS = { checkVersion: false };
@@ -92,7 +92,15 @@ function sources(root: SgNode): SourceHit[] {
     const component = findExports(root).find((exported) => exported.name === "default")?.functionNode;
     if (component) out.push(...propSources(parametersOf(component)[0], route.kind === "page" ? { params: "params", searchParams: "search-params" } : { params: "params" }, `the ${route.kind}`));
   }
-  for (const action of findServerActions(root)) {
+  const actions = findServerActions(root).map((action) => ({ node: action.node, name: action.name }));
+  if (isServerActionModule(root)) {
+    for (const exported of findExports(root)) {
+      if (exported.functionNode || exported.valueNode?.kind() !== "call_expression") continue;
+      const { fn } = unwrapHandler(root, exported.valueNode);
+      if (fn) actions.push({ node: fn, name: exported.name });
+    }
+  }
+  for (const action of actions) {
     for (const parameter of parametersOf(action.node)) {
       if (parameter.kind() === "identifier") out.push({ node: parameter, kind: "body", label: `argument ${parameter.text()} of the server action ${action.name ?? "<inline>"}` });
       else for (const part of parameter.findAll({ rule: { kind: "shorthand_property_identifier_pattern" } })) out.push({ node: part, kind: "body", label: `argument of the server action ${action.name ?? "<inline>"}` });
@@ -140,8 +148,19 @@ function entryPoints(root: SgNode): EntryPointHit[] {
     const component = findExports(root).find((exported) => exported.name === "default");
     if (component?.functionNode) out.push({ node: component.functionNode, fn: component.functionNode, kind: "page", label: `page ${route.path}`, method: "GET", path: route.path, site: component.node, before: proxyBefore(root, route.path) });
   }
+  const seen = new Set<string>();
   for (const action of findServerActions(root)) {
+    seen.add(action.node.key());
     out.push({ node: action.node, fn: action.node, kind: "action", label: `action ${file}#${action.name ?? "<inline>"}`, method: "POST", site: action.node, before: proxyBefore(root, null) });
+  }
+  if (isServerActionModule(root)) {
+    for (const exported of findExports(root)) {
+      if (exported.functionNode || exported.valueNode?.kind() !== "call_expression") continue;
+      const { fn, wrappers } = unwrapHandler(root, exported.valueNode);
+      if (!fn || seen.has(fn.key())) continue;
+      const before: BeforeHit[] = [...proxyBefore(root, null), ...wrappers.map((callee): BeforeHit => ({ node: callee, fn: wrapperFunction(root, callee), label: /^[\w$.]{1,60}$/.test(callee.text()) ? callee.text() : "wrapper", scope: "route" }))];
+      out.push({ node: fn, fn, kind: "action", label: `action ${file}#${exported.name}`, method: "POST", site: exported.node, before });
+    }
   }
   return out;
 }

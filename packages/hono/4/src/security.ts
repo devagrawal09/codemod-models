@@ -46,15 +46,27 @@ const shortText = (node: SgNode): string => {
 };
 
 /** The function an argument stands for: itself, or the function its name is bound to, in any workspace file. */
-function functionOf(node: SgNode | null | undefined): SgNode | null {
+function functionOf(node: SgNode | null | undefined, depth = 0): SgNode | null {
   const value = unwrap(node);
-  if (!value) return null;
+  if (!value || depth > 3) return null;
   if (isFunction(value)) return value;
-  if (value.is("identifier")) {
-    const bound = valueOf(value);
-    return bound && isFunction(bound) ? bound : null;
-  }
+  if (value.is("identifier")) return functionOf(valueOf(value), depth + 1);
+  if (value.is("call_expression") && /(^|\.)(createMiddleware|createHandlers)$/.test(value.field("function")?.text() ?? "")) return functionOf(args(value)[0], depth + 1);
   return null;
+}
+
+/** A handler written as a wrapper around the handler (`withAuth(async (c) => ...)`): the function inside, and the wrappers' callees. */
+function wrapped(arg: SgNode): { handler: SgNode; wrappers: SgNode[] } {
+  const wrappers: SgNode[] = [];
+  let current = unwrap(arg) ?? arg;
+  for (let depth = 0; depth < 4 && current.is("call_expression") && !/(^|\.)(createMiddleware|createHandlers)$/.test(current.field("function")?.text() ?? ""); depth++) {
+    const inner = args(current).find((candidate) => isFunction(unwrap(candidate)) || unwrap(candidate)?.is("call_expression"));
+    const callee = current.field("function");
+    if (!inner || !callee) break;
+    wrappers.push(callee);
+    current = unwrap(inner) ?? inner;
+  }
+  return isFunction(current) ? { handler: current, wrappers } : { handler: arg, wrappers: [] };
 }
 
 /** The context parameters of the handlers a file holds (containers whose `req` reads are input), and `getCookie()` calls. */
@@ -93,7 +105,7 @@ function entryPoints(root: SgNode): EntryPointHit[] {
     const table = routeTable(app);
     table.forEach((entry, index) => {
       if (entry.kind !== "route" || entry.handlerNodes.length === 0) return;
-      const handler = entry.handlerNodes.at(-1)!;
+      const { handler, wrappers } = wrapped(entry.handlerNodes.at(-1)!);
       const chain: BeforeHit[] = [];
       for (const earlier of table.slice(0, index)) {
         if (!(earlier.kind === "middleware" || isCatchAll(earlier)) || !covers(earlier.paths, entry.paths)) continue;
@@ -101,6 +113,7 @@ function entryPoints(root: SgNode): EntryPointHit[] {
         for (const fn of earlier.handlerNodes) chain.push(before(fn, scope));
       }
       for (const fn of entry.handlerNodes.slice(0, -1)) chain.push(before(fn, "route"));
+      for (const callee of wrappers) chain.push(before(callee, "route"));
       for (const method of entry.methods.length ? entry.methods : ["ALL"]) {
         for (const path of entry.paths ?? [null]) {
           out.push({ node: handler, fn: functionOf(handler), kind: "http", label: `${method} ${path ?? "<dynamic path>"}`, method, path: path ?? undefined, site: entry.node, before: chain });
