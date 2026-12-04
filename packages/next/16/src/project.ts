@@ -1,4 +1,3 @@
-// Which Next.js app a file belongs to, whether it is on Next.js 16, and where its routers are.
 import { dependencies, semver } from "codemod/deps";
 import { files } from "codemod/files";
 import {
@@ -77,7 +76,6 @@ export function appAt(dir: string): NextApp | null {
     const installed = (() => {
       try {
         const version = decl.installed()?.version ?? null;
-        // A bump in package.json that isn't installed yet: the manifest wins.
         return version && decl.accepts(version) !== false ? version : null;
       } catch {
         return null;

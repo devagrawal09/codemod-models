@@ -1,10 +1,3 @@
-// Server code that reads a font or an image (OG image routes give fonts and a
-// background image to next/og). Next.js's build traces those files and ships
-// them next to the server; Vite bundles the module and leaves the file behind, so the read fails
-// once the server runs from its output alone (a Docker runner that copies only
-// .output). The migration records each read it understands, and the app's
-// vite.config inlines the file in its place at build time; the source is left
-// as it is, so a package shared with other Next.js apps keeps working there.
 import { parse, type SgNode } from "codemod/ast-grep";
 import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
@@ -43,7 +36,6 @@ export function workspacePackageSources(appDir: string): string[] {
   if (!dirs.length) return [];
   const glob = dirs.length === 1 ? `${dirs[0]}/**/*` : `{${dirs.join(",")}}/**/*`;
   const inside = (path: string, dir: string) => dir === "." || path.startsWith(`${dir}/`);
-  // The package that owns a file is the deepest one around it: a package nested in a reached one counts only when it is reached too.
   const packageDirs = dependencies()
     .packages({ all: true })
     .map((p) => p.dir)
@@ -126,7 +118,6 @@ function assetPath(call: SgNode, module: string, appDir: string, moduleDirs: Set
 export function findAssetReads(appDir: string): { inlined: InlinedRead[]; flagged: Flag[] } {
   const inlined: InlinedRead[] = [];
   const flagged: Flag[] = [];
-  // One glob: files.list walks the whole target each call.
   const dirs = codeDirs(appDir);
   const glob = dirs.includes(".") ? "**/*" : `{${dirs.join(",")}}/**/*`;
   for (const module of files.list(glob)) {

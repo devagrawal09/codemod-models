@@ -1,4 +1,5 @@
-import { code, createFile, ensureImport, insertAfter, remove, replace } from "codemod/ast-edit";
+import { code, ensureImport, insertAfter, remove, replace } from "codemod/ast-edit";
+import { createFile } from "codemod/files";
 import type { CommitChange } from "codemod/workflow";
 import type { SgNode } from "codemod/ast-grep";
 import { fileForRoutePath, findRouteDefinitions, setRouteOption, tanstackRouter } from "@codemod-models/tanstack-router-1";
@@ -84,7 +85,6 @@ function serverOption(route: ServerRoute, indent: string): string {
   }
   const reindent = (node: SgNode) => {
     const [first, ...rest] = node.text().split("\n");
-    // Later lines keep their indent relative to the line the node starts on.
     const line = node.getRoot().root().text().split("\n")[node.range().start.line] ?? "";
     const base = line.length - line.trimStart().length;
     return [first, ...rest.map((l) => (l.trim() ? indent + "  " + l.slice(Math.min(base, l.length - l.trimStart().length)) : l))].join("\n");
@@ -126,12 +126,10 @@ export function migrateServerRoute(route: ServerRoute, project: StartProject): C
   }
   const { name, edit } = ensureImport(root, { from: routerPackage(project), name: "createFileRoute" });
   const q = route.idNode.text()[0];
-  // Replacing the name and the value, not the statement, keeps the file's semicolon style.
   const declarator = route.node.parent()!;
   changes.push(replace(declarator.field("name")!, "Route"));
   changes.push(replace(route.node, code(`${name}(${q}${route.id}${q})({\n  server: ${serverOption(route, "  ")},\n})`)));
   if (startImport?.whole && edit && touches(edit as unknown as Edit, startImport.node)) {
-    // ensureImport() adds after the last import; when that is the import going away, the new import takes its place.
     const source = startImport.node.field("source")!.text();
     const spec = name === "createFileRoute" ? name : `createFileRoute as ${name}`;
     const semi = startImport.node.text().endsWith(";") ? ";" : "";
@@ -218,7 +216,6 @@ export function addServerFn(root: SgNode, project: StartProject, name: string, o
   const last = file.children().filter((c) => c.isNamed()).at(-1);
   if (!last) throw new Error(`addServerFn('${name}'): ${file.getRoot().filename()} is empty; create it with createFile()`);
   const insert = insertAfter(last, statement) as unknown as Edit;
-  // A blank line between the new declaration and what is above it.
   if (!insert.insertedText.startsWith("\n\n")) insert.insertedText = `\n${insert.insertedText}`;
   changes.push(insert as unknown as CommitChange);
   return changes;

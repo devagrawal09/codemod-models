@@ -1,5 +1,3 @@
-// Packages Next.js 16.4 keeps external on the server by default (next/dist/lib/server-external-packages.jsonc):
-// native addons and packages that read their own files at runtime. Vite bundles everything unless told.
 export const NEXT_SERVER_EXTERNALS: string[] = [
   "@alinea/generated",
   "@appsignal/nodejs",

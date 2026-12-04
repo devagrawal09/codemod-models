@@ -1,6 +1,6 @@
 # @codemod-models/next-16-to-tanstack-start-1
 
-Moves a Next.js 16 app router app to TanStack Start 1 (Router + Query), with no AI step. It is a codemod package: `workflow.ts` runs the whole migration on one app, and `src/index.ts` exports the same steps as plain helpers, so a repo's own workflow can put its extra steps around them.
+Moves a Next.js 16 app router app to TanStack Start 1 (Router + Query), with no AI step. It is a codemod package with one file of its own, `workflow.ts`. Everything it does is a piece of a model (`@codemod-models/next-16` reads the app, `@codemod-models/tanstack-router-1` and `@codemod-models/tanstack-start-1` write it, `@codemod-models/docker-1` edits Dockerfiles), so a repo's own workflow can call the same pieces, leave some out, or put its own steps between them: see [Compose it](#compose-it).
 
 The goal is a best-effort first pass that installs, typechecks, builds and boots, not an exhaustive one: see [What it leaves](#what-it-leaves).
 
@@ -28,8 +28,7 @@ time codemod workflow run -w ~/src/codemod-models/packages/next/16-to-tanstack-s
 
 cd path/to/app
 time pnpm install
-time npx tsr generate          # writes src/routeTree.gen.ts
-time npx tsc --noEmit
+time pnpm typecheck             # or: npx tsr generate && npx tsc --noEmit (tsr writes src/routeTree.gen.ts)
 time npx vite build
 node .output/server/index.mjs  # http://localhost:3000
 npx vite dev                   # or the dev server
@@ -39,45 +38,64 @@ On codemod-app (82 routes, a pnpm monorepo) on a Linux VM: the codemod takes abo
 
 ### Finalize
 
-`--param finalize=true` also runs, after the migration, the commands above that a commit needs. Without it the migration runs no command; in a `--dry-run` it runs none either (the output says `finalize: { skipped: "dry run..." }`). Run it on a clean git checkout at the workspace root:
+`--param finalize=true` also runs, after the migration, what a commit needs. Without it the migration runs no command. Run it on a clean git checkout at the workspace root:
 
 ```bash
 codemod workflow run -w ~/src/codemod-models/packages/next/16-to-tanstack-start-1 -t . --param app=apps/web --param finalize=true
 ```
 
-1. **Lockfile:** the package manager the repo uses (`packageManager` in the root package.json, else its lockfile) installs at the target's root, where the lockfile is: `pnpm install --no-frozen-lockfile`, `npm install`, `yarn install --no-immutable` (`--no-frozen-lockfile` on Yarn 1) or `bun install`. When package.json declares a version, `<pm> --version` has to print the same one, or nothing is installed. A target without a lockfile at its root (an app's directory inside a workspace) is reported: run at the workspace root. The repo's own settings apply; if the install changes the package manager's config (pnpm adds a release newer than `minimumReleaseAge` to `minimumReleaseAgeExclude` in pnpm-workspace.yaml), the run fails with the lines it added, so the change is reviewed rather than slipped in. `--param acceptConfigChanges=true` keeps such changes without failing.
-2. **Route tree:** the app's own `tsr` (`node_modules/.bin/tsr` of `@tanstack/router-cli`, which the migration adds) runs `tsr generate` in the app's directory: the app's own `node_modules/.bin/tsr`, else the root's. Nothing is downloaded. The bins (here and the formatter's) are found with a shell `test -x`, since pnpm links `.bin` entries as symlinks.
-3. **Formatting:** the files the migration wrote (git's view before and after it; files that already had changes are left out) go to the formatter the root sets up: `oxfmt`, `prettier --write --ignore-unknown` or `biome format --write`, each when the root package.json declares it, its config file is at the root and its bin is installed. With none, or more than one, nothing is formatted and the output says so; `--param formatScript=<script>` runs that root package.json script with the package manager instead (it formats what the script formats).
-4. **Frozen install:** last, the install CI runs (`pnpm install --frozen-lockfile`, `npm ci`, `yarn install --immutable`, `bun install --frozen-lockfile`) has to pass.
+1. **Refresh the lockfile:** `dependencies().install()` from `codemod/deps` installs with the package manager the repo uses, at the target's root, where the lockfile is. The repo's own settings apply. When package.json declares a version, the installed manager has to be that version. If the install changes the package manager's config (pnpm adds a release newer than `minimumReleaseAge` to `minimumReleaseAgeExclude` in pnpm-workspace.yaml), the step fails with the lines it changed, so the change is reviewed rather than slipped in; `--param allowConfigChanges=true` keeps such changes.
+2. **Format what the migration wrote:** `languageServer("typescript").format(paths)` from `codemod/workflow` gives the files the steps wrote, and only those, to the formatter the root sets up (`oxfmt`, `prettier` or `biome`: declared in the root package.json, with its config at the root and its bin installed). With none, or more than one, nothing is formatted and the result says why.
+3. **Check a frozen install:** `dependencies().install({ frozen: true })`, the install CI runs, has to pass.
 
-The result's `finalize` says what each step did, or why it didn't run; a step that couldn't do its part fails the run, with that in the message. The commands are fixed per package manager and formatter, and the only values in them are paths the run found and the script name, each quoted as one word.
+In a dry run the three steps are skipped by the engine and say so. The result's `finalize` holds what each step returned.
+
+The route tree (`src/routeTree.gen.ts`) isn't generated by the workflow: Start's Vite plugin writes it on `vite dev` and `vite build`, and the app's `tsc` script runs `tsr generate` first (the migration adds `@tanstack/router-cli` for that), so a typecheck before the first build still finds it.
 
 ## What it does
 
-1. **Find the Next.js app:** `--param app=<dir>`, else the target's only Next.js 16 app router app.
-2. **Plan routes:** maps each `app/` file to a TanStack Start file route under `src/routes/` (route groups become pathless layouts, `[id]` becomes `$id`, `[...slug]` becomes `$`). Parallel route slots are skipped, and each `@slot` folder is flagged in the output.
-3. **Write route files:** pages and layouts become `createFileRoute` routes; async server components keep rendering on the server through Start's RSC support; `loading`, `error` and `not-found` become the route's boundaries; route handlers become `server.handlers`; the root layout becomes `__root.tsx` with a QueryClient context. Stand-ins for `next/link`, `next/image`, `next/navigation`, `next/headers`, `next/server`, `next/dynamic` and friends are written to `src/start/`; `next/og` becomes `@vercel/og`. A link rendered outside a router (a component test) is a plain `<a>`.
-4. **Rewrite app code:** `next/*` imports point at the stand-ins, `"use server"` modules become `createServerFn` server functions, `React.cache` becomes a per-request cache, `instrumentation.ts` becomes a Nitro plugin.
-5. **Rewrite app config:** `next.config` becomes `vite.config.ts` (`vite.config.mts` in a package that isn't `"type": "module"`; Start, Nitro, React, server externals, `transpilePackages`, public env, `.env` files loaded the way Next.js loads them, for the build and again when the built server starts, aliases for `next/*` with or without `.js` and for `turbopack.resolveAlias` (next-intl's plugin puts `next-intl/config` there), tsconfig paths longest prefix first, rewrites/redirects/headers in `src/server.ts`, and `src/start/dev-server.ts`'s plugins, which run the server's dependencies in `vite dev` as the build does: CommonJS-only packages that don't use React or Next.js load with Node, since plugin-rsc's CommonJS shim breaks on require cycles) and `app.config.ts`; package.json and tsconfig.json move to Vite and Start (React and its types to 19, which Start's server components need); `next` and its ESLint config are removed. An existing `vitest.config` gets the same `next/*` aliases, and the dependencies the lockfile shows listing `next` as a peer (such as nuqs) are inlined, so tests don't load Next.js either. Fonts and images a server module reads with `readFile(join(process.cwd(), "..."))` or from its own directory (`dirname(fileURLToPath(import.meta.url))`), in the app or a workspace package it uses, are inlined into the server build, since Vite bakes source paths in and a deploy has no source tree. Other asset reads are flagged with their line.
-6. **Rewrite router tests:** a component test whose Testing Library `render()` mounts Next.js's private `AppRouterContext`, `PathnameContext` and `SearchParamsContext` (from `next/dist/shared/lib/*`) renders its own UI under a loaded TanStack Router at the same path and search instead (`src/start/next/test-router.tsx`), on the browser's history when the test's `push`/`replace` went to `window.history` or it reads `window.location`. The function around `render()` becomes async and its calls in the file are awaited. A router mock the test checks (`push: vi.fn()`), a context read with `useContext`, or a helper it can't follow is flagged and the file left as it is.
-7. **Rewrite Dockerfiles:** in a Dockerfile that copies `<app>/.next/standalone` (Next.js's documented recipe), the stage that copies it copies `<app>/.output` instead, with the same `COPY` flags (`--from`, `--chown`, ...), drops the `.next/static` copy, the `next` symlink, the image cache directory and `NEXT_TELEMETRY_DISABLED`, and runs `.output/server/index.mjs` from the app's directory, as Next.js's `server.js` did. Other stages are left as they are. There's no Dockerfile parser, so it works on whole instructions; any line still naming `.next`, `next start` or `server.js`, a stage that copies the standalone build twice, and Dockerfiles that use another recipe, are flagged with their line.
+Each step of `workflow.ts` calls one piece and commits what it returns.
+
+1. **Find the Next.js app** (`next().appRouterApp`): `--param app=<dir>`, else the target's only Next.js 16 app router app.
+2. **List the app's own modules** and **read the fonts the app loads** (`next().sourceFiles`, `next().fonts`): the app's JS and TS outside installed packages and build output, and its `next/font` and `geist/font` calls, with those of the workspace packages it uses.
+3. **Plan a file route for each app router file** (`tanstackRouter().nextCompat.planFileRoutes`): each `app/` file gets a TanStack Start file route under `src/routes/` (route groups become pathless layouts, `[id]` becomes `$id`, `[...slug]` becomes `$`). Parallel route slots are skipped, and each `@slot` folder is flagged in the output.
+4. **Write the file routes** and **write stand-ins for the next/\* modules** (`tanstackStart().nextCompat.fileRoutes`, `.standIns`): pages and layouts become `createFileRoute` routes; async server components keep rendering on the server through Start's RSC support; `loading`, `error` and `not-found` become the route's boundaries; route handlers become `server.handlers`; the root layout becomes `__root.tsx` with a QueryClient context. Stand-ins for `next/link`, `next/image`, `next/navigation`, `next/headers`, `next/server`, `next/dynamic` and friends are written to `src/start/`; `next/og` becomes `@vercel/og`. A link rendered outside a router (a component test) is a plain `<a>`.
+5. **Point app code at the stand-ins and turn server actions into server functions** (`.appCode`): `next/*` imports point at the stand-ins, `"use server"` modules become `createServerFn` server functions, `React.cache` becomes a per-request cache, `instrumentation.ts` becomes a Nitro plugin.
+6. **Render router tests under TanStack Router** (`.routerTests`): a component test whose Testing Library `render()` mounts Next.js's private `AppRouterContext`, `PathnameContext` and `SearchParamsContext` (from `next/dist/shared/lib/*`) renders its own UI under a loaded TanStack Router at the same path and search instead (`src/start/next/test-router.tsx`), on the browser's history when the test's `push`/`replace` went to `window.history` or it reads `window.location`. The function around `render()` becomes async and its calls in the file are awaited. A router mock the test checks (`push: vi.fn()`), a context read with `useContext`, or a helper it can't follow is flagged and the file left as it is.
+7. **Replace next.config with app.config, vite.config and Start's entries**, **alias next/\* in tsconfig and the vitest config**, **run Vite in package.json scripts** (`.buildSetup`, `.typeAndTestSetup`, `.packageScripts`): `next.config` becomes `vite.config.ts` (`vite.config.mts` in a package that isn't `"type": "module"`; Start, Nitro, React, server externals, `transpilePackages`, public env, `.env` files loaded the way Next.js loads them, for the build and again when the built server starts, aliases for `next/*` with or without `.js` and for `turbopack.resolveAlias` (next-intl's plugin puts `next-intl/config` there), tsconfig paths longest prefix first, rewrites/redirects/headers in `src/server.ts`, and `src/start/dev-server.ts`'s plugins, which run the server's dependencies in `vite dev` as the build does: CommonJS-only packages that don't use React or Next.js load with Node, since plugin-rsc's CommonJS shim breaks on require cycles) and `app.config.ts`; package.json and tsconfig.json move to Vite and Start (React and its types to 19, which Start's server components need); `next` and its ESLint config are removed. An existing `vitest.config` gets the same `next/*` aliases, and the dependencies the lockfile shows listing `next` as a peer (such as nuqs) are inlined, so tests don't load Next.js either. Fonts and images a server module reads with `readFile(join(process.cwd(), "..."))` or from its own directory (`dirname(fileURLToPath(import.meta.url))`), in the app or a workspace package it uses, are inlined into the server build, since Vite bakes source paths in and a deploy has no source tree. Other asset reads are flagged with their line.
+8. **Swap Next.js for TanStack Start in the dependencies** (`.dependencySwap`, applied with `dependencies()` from `codemod/deps`): `next`, `eslint-config-next` and the SWC and webpack-only plugins go; Start, Router, Query, Vite, Nitro and the plugins the config needs are declared. A range or catalog ref another package of the repository already has for one of them is reused, so the repository keeps one copy, and a catalog entry on the same major that is too old is raised.
+9. **Copy and start Nitro's output in Dockerfiles** (`next().dockerImage`, `tanstackStart().nitroServer`, `docker().apply`): in a Dockerfile that copies `<app>/.next/standalone` (Next.js's documented recipe), the stage that copies it copies `<app>/.output` instead, with the same `COPY` flags (`--from`, `--chown`, ...), drops the `.next/static` copy, the `next` symlink, the image cache directory and `NEXT_TELEMETRY_DISABLED`, and runs `.output/server/index.mjs` from the app's directory, as Next.js's `server.js` did. Other stages are left as they are. There's no Dockerfile parser, so it works on whole instructions; any line still naming `.next`, `next start` or `server.js`, a stage that copies the standalone build twice, and Dockerfiles that use another recipe, are flagged with their line.
 
 ## Compose it
 
-The helpers are plain functions: call them inside your workflow's `step(() => ...)`. `migrateFromNextToStart` runs steps 1 to 6 in one; Dockerfiles are a separate `migrateDockerfileAt(path, text, appDir)`, which `workflow.ts` runs in a `forEachFile` step:
+`workflow.ts` imports only `codemod/*` and the models. A reader returns plain facts; a writer returns `{ changes, written, ... }` and commits nothing; the workflow decides what to keep with `commitChanges()`. So the same pieces work in another order, alone, or in a workflow that only reports:
 
 ```ts
-import { step } from "codemod/workflow";
-import { migrateFromNextToStart } from "@codemod-models/next-16-to-tanstack-start-1";
+import { commitChanges, step } from "codemod/workflow";
+import { next } from "@codemod-models/next-16";
+import { tanstackRouter } from "@codemod-models/tanstack-router-1";
+import { tanstackStart } from "@codemod-models/tanstack-start-1";
 
-export default async function main() {
-  await step("Our own prep", () => prep());
-  await step("Next.js to TanStack Start", () => migrateFromNextToStart({ app: "apps/web" }));
-  await step("Our own cleanup", () => cleanup());
+export default async function whatWouldMove({ params }: { params: { app?: string } }) {
+  const app = await step("Find the Next.js app", () => next().appRouterApp(params.app));
+  const plan = await step("Plan the routes", () => tanstackRouter().nextCompat.planFileRoutes(next().appRouterFiles(app), { app: app.dir }));
+  return step("Count what a move would write", () => {
+    const { written, skipped, flagged } = tanstackStart().nextCompat.fileRoutes(next(), app, plan, { calls: [] });
+    return { files: written.length, skipped, flagged };
+  });
 }
 ```
 
-For finer control: `findStartApp`, `planStartRoutes`, `writeStartRoutes`, `rewriteAppCode`, `rewriteRouterTests`, `rewriteAppConfig`, `migrateDockerfileAt` (see `workflow.ts`), and the transforms they use (`planRoutes`, `emitRoute`, `migrateRoot`, `migrateUseServer`, `migrateNextConfig`, ...).
+| Model | Pieces the workflow uses | Kind |
+| --- | --- | --- |
+| `@codemod-models/next-16` | `appRouterApp`, `sourceFiles`, `fonts`, `appRouterFiles`, `documentLayouts`, `ownPackages`, `dockerImage`, `leftInImage`; and, as the writers' reader, `routeModules`, `parallelSlots`, `metadataFiles`, `imageFiles`, `directiveOf`, `serverActionExports`, `nextConfig`, `proxyFile`, `tracedAssetReads`, `packagesImportingNext`, `serverExternalPackages` | readers |
+| `@codemod-models/tanstack-router-1` | `nextCompat.planFileRoutes` | pure |
+| `@codemod-models/tanstack-start-1` | `nextCompat.fileRoutes`, `standIns`, `appCode`, `routerTests`, `buildSetup`, `typeAndTestSetup`, `packageScripts`, `dependencySwap`; `nitroServer` | writers |
+| `@codemod-models/docker-1` | `read`, `apply` | reader and writer |
+
+The Start model doesn't import the Next.js model: its writers take the readers they need as their first argument (`fileRoutes(next(), ...)`), and the Docker recipes meet on `ServerRecipe` from the Docker model.
+
+`standIns(app, fonts, { only: ["next/link", "metadata"] })` writes only the stand-ins named, with the ones they import. A codemod that rewrites every use of an API natively (say `next/link` to Router's `<Link>`) leaves that stand-in out.
 
 ## What it leaves
 

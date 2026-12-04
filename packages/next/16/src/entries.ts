@@ -1,5 +1,4 @@
-// The functions Next.js itself calls, as entry-point rules for entryPoints(lang, { rules }).
-import type { EntryPointRule } from "codemod/ast-grep";
+import type { EntryPointRule } from "codemod/semantic";
 import { APP_FILE_KINDS } from "./paths.ts";
 import { BOUNDARY_FILES, findApps, type NextApp, type NextOptions } from "./project.ts";
 

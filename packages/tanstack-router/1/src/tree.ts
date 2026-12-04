@@ -1,7 +1,6 @@
 import { shell, type ShellTask } from "codemod/workflow";
 import type { Project } from "./project.ts";
 
-// Imported by the workflow body: only codemod/workflow and types here.
 
 export interface GenerateRouteTreesOptions {
   /**

@@ -1,13 +1,20 @@
-// @codemod-models/next-16: what a Next.js 16 app is made of, for jssg codemods.
 import type { SgNode } from "codemod/ast-grep";
+import * as appRouter from "./app-router.ts";
 import * as config from "./config.ts";
+import { leftInImage, nextImage } from "./docker.ts";
 import * as edits from "./edits.ts";
+import { NEXT_SERVER_EXTERNALS } from "./externals.ts";
 import { nextEntryPointRules } from "./entries.ts";
 import * as project from "./project.ts";
 import * as read from "./read.ts";
 import { fileOf, findNextImports, isNextApi, nextImportOf } from "./syntax.ts";
 
+export type { AppRouterApp, AppRouterFile, ImageFile, MetadataFile, ServerActionExport } from "./app-router.ts";
+export type { Flag, InlinedRead } from "./assets.ts";
 export type { NextConfig, ConfigOption } from "./config.ts";
+export type { ImageFlag, NextImage } from "./docker.ts";
+export type { FontCall, FontFile, FontOptions, FontScan, FontSource } from "./fonts.ts";
+export type { RouteModule } from "./route-module.ts";
 export type { Change } from "./edits.ts";
 export type { Router, Segment, SegmentKind, RouteFileKind, AppFileKind, PagesFileKind } from "./paths.ts";
 export type { BoundaryKind, NextApp, NextOptions } from "./project.ts";
@@ -54,20 +61,43 @@ export function next(options: project.NextOptions = {}) {
   const o: project.NextOptions = { checkVersion: options.checkVersion };
   const path = (node: SgNode | string) => (typeof node === "string" ? node : fileOf(node));
   return {
-    // The app
     /** The Next.js app a file belongs to: its version, routers' directories, config file. */
     appOf: (node: SgNode | string) => project.appOf(path(node), o),
     /** Every Next.js 16 app in the target (every app, with `checkVersion: false`). */
     findApps: () => project.findApps(o),
 
-    // Routes
+    /** The app router app at `dir`, else the target's only one; an app whose version can't be read counts. */
+    appRouterApp: appRouter.appRouterApp,
+    appRouterFiles: appRouter.appRouterFiles,
+    documentLayouts: appRouter.documentLayouts,
+    routeModules: appRouter.routeModules,
+    parallelSlots: appRouter.parallelSlots,
+    metadataFiles: appRouter.metadataFiles,
+    imageFiles: appRouter.imageFiles,
+    sourceFiles: appRouter.sourceFiles,
+    directiveOf: appRouter.directiveOf,
+    serverActionExports: appRouter.serverActionExports,
+    proxyFile: appRouter.proxyFile,
+    isInstrumentationFile: appRouter.isInstrumentationFile,
+    nextConfig: appRouter.nextConfig,
+    packagesImportingNext: appRouter.packagesImportingNext,
+    postcssTailwind: appRouter.postcssTailwind,
+    fonts: appRouter.fonts,
+    tracedAssetReads: appRouter.tracedAssetReads,
+    /** The packages Next.js keeps out of the server bundle by default. */
+    serverExternalPackages: (): string[] => [...NEXT_SERVER_EXTERNALS],
+    /** The npm packages that are Next.js itself or only work inside its build. */
+    ownPackages: (): string[] => ["next", "eslint-config-next", "@next/eslint-plugin-next", "@lingui/swc-plugin", "@lingui/loader"],
+    /** What a Dockerfile does with one Next.js app: its standalone recipes, as `@codemod-models/docker-1` server recipes. */
+    dockerImage: nextImage,
+    leftInImage,
+
     routeOf: (node: SgNode | string) => read.routeOf(node, o),
     findRoutes: (node?: SgNode | string, opts: { kinds?: readonly read.Route["kind"][] } = {}) => read.findRoutes(node, { ...o, ...opts }),
     layoutsOf: (route: read.Route) => read.layoutsOf(route, o),
     segmentFilesOf: (route: read.Route, kind?: read.Route["kind"]) => read.segmentFilesOf(route, kind, o),
     routeForLink: (node: SgNode, href: string) => read.routeForLink(node, href, o),
 
-    // Modules
     findNextImports,
     nextImportOf,
     isNextApi,
@@ -86,13 +116,11 @@ export function next(options: project.NextOptions = {}) {
     middlewareOf: (node: SgNode | string) => read.middlewareOf(node, o),
     entryPointRules: () => nextEntryPointRules(o),
 
-    // Config
     configOf: (node: SgNode | string) => config.configOf(node, o),
     findConfigOptions: config.findConfigOptions,
     configOptionOf: config.configOptionOf,
     configRoutesOf: config.configRoutesOf,
 
-    // Edits: each returns changes for commitChanges(), and commits nothing.
     moveRoute: (node: SgNode | string, from: string, to: string) => edits.moveRoute(node, from, to, o),
     movePagesRouteToApp: (node: SgNode) => edits.movePagesRouteToApp(node, o),
     pagesRouteBlockers: (node: SgNode) => edits.pagesRouteBlockers(node, o),

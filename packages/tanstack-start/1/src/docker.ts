@@ -1,0 +1,33 @@
+import { docker, type DockerEdit, type ServerRecipe } from "@codemod-models/docker-1";
+
+/** Where Nitro writes a Start app's server build, under the app's directory, and the file that starts it. */
+export const NITRO_OUTPUT = ".output";
+export const NITRO_SERVER = "server/index.mjs";
+
+/**
+ * Rewrites another framework's server recipes for Start's Nitro build: the copy becomes one of
+ * `<app>/.output`, what only the old output needed goes, and the command starts
+ * `.output/server/index.mjs` from the app's directory, where code that reads `process.cwd()`
+ * expects to run.
+ */
+export function nitroServer(recipes: readonly ServerRecipe[]): DockerEdit[] {
+  const { replace, remove, joinPath } = docker();
+  const edits: DockerEdit[] = [];
+  for (const recipe of recipes) {
+    const { app } = recipe;
+    const destination = recipe.output.destination.replace(/\/$/, "");
+    const output = `${destination === "." ? "." : destination}/${app}${NITRO_OUTPUT}`;
+    const workdir = recipe.workdir?.replace(/\/$/, "");
+    const appWorkdir = workdir?.startsWith("/") ? joinPath(workdir, destination, app) : null;
+    const server = appWorkdir ? `${NITRO_OUTPUT}/${NITRO_SERVER}` : `${output.replace(/^\.\//, "")}/${NITRO_SERVER}`;
+    const moveToApp = appWorkdir && appWorkdir !== joinPath(workdir!) ? `# Next.js's server ran from the app's directory; process.cwd() reads expect it.\nWORKDIR ${appWorkdir}\n` : "";
+    const flags = recipe.output.flags.map((flag) => `${flag} `).join("");
+    edits.push(replace(recipe.output.instruction, `COPY ${flags}${recipe.sourcePrefix}${app}${NITRO_OUTPUT} ${output}`.replace(/\s+/g, " ")));
+    for (const extra of recipe.extras) edits.push(remove(extra));
+    for (const command of recipe.commands) {
+      edits.push(replace(command.instruction, command.form === "exec" ? `${moveToApp}${command.keyword} ["node", "${server}"]` : `${moveToApp}${command.keyword} node ${server}`));
+    }
+    if (recipe.note) edits.push(replace(recipe.note, "# Copy Start's server build: .output holds the server and the dependencies it traced"));
+  }
+  return edits;
+}

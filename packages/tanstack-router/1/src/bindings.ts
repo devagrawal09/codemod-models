@@ -1,4 +1,5 @@
-import { symbols, type AnalysisLanguage, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols, type AnalysisLanguage } from "codemod/semantic";
 import { ADAPTERS } from "./project.ts";
 
 const MODULES = new Set<string>(Object.values(ADAPTERS));
@@ -64,7 +65,6 @@ export function routerApiOf(node: SgNode | null | undefined): string | null {
   const direct = imports.get(node.text());
   if (direct && direct !== "*") return direct;
   if (direct === "*") return null;
-  // Not imported from the router directly: follow it through barrels.
   let def: { node: SgNode; exportName: string | null; kind: string } | undefined;
   try {
     def = symbols(languageOf(root.getRoot().filename())).definition.get(node)?.[0];
@@ -85,7 +85,6 @@ export function innermostCallee(call: SgNode): { callee: SgNode | null; inner: S
     inner = callee;
     callee = callee.field("function");
   }
-  // `createRootRouteWithContext<Ctx>()` puts type arguments between.
   return { callee, inner };
 }
 

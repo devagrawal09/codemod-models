@@ -1,6 +1,5 @@
-// The read side: what a file is to Next.js and what it declares.
 import type { SgNode } from "codemod/ast-grep";
-import { symbols } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { routeForHref, type RouteFile, type RouteFileKind } from "./paths.ts";
 import {
   appOf,
@@ -26,7 +25,6 @@ import {
   stringValue,
 } from "./syntax.ts";
 
-// -------------------------------------------------------------- routes ---
 
 /** A route file and the app it is in. */
 export type Route = RouteFile & { app: string };
@@ -95,7 +93,6 @@ export function routeForLink(node: SgNode, href: string, options: NextOptions = 
   return routeForHref(routes.filter((r) => r.slot === null), href);
 }
 
-// ---------------------------------------------------- module boundaries ---
 
 /** `"use client"` at the top of the file: everything it exports runs on the client too. */
 export function isClientModule(node: SgNode): boolean {
@@ -150,7 +147,6 @@ export function findCachedFunctions(node: SgNode): { node: SgNode; profile: stri
   return out;
 }
 
-// ------------------------------------------------------ route exports ---
 
 export type HttpMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
 const METHODS: readonly HttpMethod[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
@@ -286,7 +282,6 @@ export function literalValue(node: SgNode | null | undefined): unknown {
   return undefined;
 }
 
-// ------------------------------------------------------- request APIs ---
 
 export type RequestApi = "cookies" | "headers" | "draftMode" | "params" | "searchParams" | "connection";
 
@@ -317,7 +312,6 @@ function accessOf(node: SgNode, isCall: boolean): RequestApiUse["access"] {
     parent = current.parent();
   };
   while (parent && ["parenthesized_expression", "non_null_expression", "as_expression", "satisfies_expression"].includes(String(parent.kind()))) up();
-  // [params, searchParams] in an awaited Promise.all(...)
   if (parent?.kind() === "array" && parent.parent()?.kind() === "arguments"
     && PROMISE_COMBINATORS.test(parent.parent()!.parent()?.field("function")?.text() ?? "")) {
     up();
@@ -330,7 +324,6 @@ function accessOf(node: SgNode, isCall: boolean): RequestApiUse["access"] {
   if (parent.kind() === "member_expression" && parent.field("object")?.id() === current.id()) {
     return parent.field("property")?.text() === "then" ? "awaited" : "read";
   }
-  // `use(params)`: React's, known by name only because this model doesn't know React.
   if (parent.kind() === "arguments" && /(^|\.)use$/.test(parent.parent()?.field("function")?.text() ?? "")) return "awaited";
   if (parent.kind() === "variable_declarator" && parent.field("value")?.id() === current.id()) {
     return isCall || parent.field("name")?.kind() !== "identifier" ? "read" : "passed";
@@ -378,7 +371,6 @@ export function findRequestApis(node: SgNode, options: NextOptions = {}): Reques
     const pattern = param.kind() === "required_parameter" || param.kind() === "optional_parameter" ? param.field("pattern") : param;
     if (!pattern) continue;
     if (pattern.kind() === "object_pattern") {
-      // ({ params }) => params.slug: each read of the destructured name.
       for (const prop of pattern.children()) {
         const key = prop.kind() === "shorthand_property_identifier_pattern" ? prop : prop.kind() === "pair_pattern" ? prop.field("key") : null;
         const local = prop.kind() === "pair_pattern" ? prop.field("value") : prop;
@@ -388,7 +380,6 @@ export function findRequestApis(node: SgNode, options: NextOptions = {}): Reques
         }
       }
     } else if (pattern.kind() === "identifier") {
-      // (props) => props.params.slug
       for (const use of fn.findAll({ rule: { pattern: `${pattern.text()}.$P` } })) {
         const p = use.field("property")?.text();
         if ((p === "params" || p === "searchParams") && within(use)) {
@@ -409,16 +400,15 @@ function readsOf(fn: SgNode, name: string): SgNode[] {
   });
 }
 
-// --------------------------------------------------------- navigation ---
 
 export type NavigationKind =
-  | "link" // <Link href="/x">
-  | "push" // router.push("/x")
+  | "link"
+  | "push"
   | "replace"
   | "prefetch"
-  | "redirect" // redirect("/x") from next/navigation
+  | "redirect"
   | "permanentRedirect"
-  | "responseRedirect" // NextResponse.redirect(new URL("/x", req.url))
+  | "responseRedirect"
   | "responseRewrite";
 
 export interface Navigation {
@@ -471,7 +461,6 @@ export function findNavigations(node: SgNode): Navigation[] {
     const href = stringValue(str);
     if (str && href !== null) out.push({ node: str, href, kind, module });
   };
-  // The typescript grammar has no JSX kinds, and a rule naming them throws there.
   const tags = languageOf(node) === "typescript" ? [] : node.findAll({ rule: { any: [{ kind: "jsx_opening_element" }, { kind: "jsx_self_closing_element" }] } });
   for (const tag of tags) {
     if (!isNextApi(tag.field("name"), "next/link", "default")) continue;
@@ -501,7 +490,6 @@ export function findNavigations(node: SgNode): Navigation[] {
   return out;
 }
 
-// ---------------------------------------------------------- boundary ---
 
 export interface Middleware {
   /** The root node of proxy.ts or middleware.ts. */

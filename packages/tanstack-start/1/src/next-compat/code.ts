@@ -1,8 +1,9 @@
-// Per-file rewrites of app code: Next.js modules, server actions, React.cache.
-import type { SgNode } from "codemod/ast-grep";
-import { ensureImport, insertAfter, remove, replace, type Edit } from "codemod/ast-edit";
+import type { Edit, SgNode } from "codemod/ast-grep";
+import { ensureImport, insertAfter, remove, replace } from "codemod/ast-edit";
+import { relativeImport } from "@codemod-models/tanstack-router-1";
 
-import { relativeImport } from "./emit.ts";
+import { START_APIS } from "./config.ts";
+import type { ServerActionExport } from "./types.ts";
 
 /** Where each Next.js-only module goes: a support module under src/start/, or another package. */
 export const MODULE_MAP: Record<string, { support: string } | { module: string }> = {
@@ -60,77 +61,22 @@ export function rewriteModules(root: SgNode, file: string, supportDir: string): 
   return edits;
 }
 
-/** The module-level directive (`"use client"`, `"use server"`), or null. */
-export function directiveOf(root: SgNode): { node: SgNode; value: string } | null {
-  for (const child of root.children()) {
-    if (child.kind() === "comment") continue;
-    if (child.kind() !== "expression_statement") return null;
-    const string = child.children().find((c) => c.kind() === "string");
-    if (!string || child.children().filter((c) => c.kind() !== ";").length !== 1) return null;
-    return { node: child, value: string.text().slice(1, -1) };
-  }
-  return null;
-}
-
-interface Action {
-  name: string;
-  /** The export, to replace. */
-  node: SgNode;
-  /** `const <name>$action = SERVER_ONLY(<the function>)`, with SERVER_ONLY replaced by the import's local name. */
-  innerText: string;
-  arity: number;
-}
-
-function actionsOf(root: SgNode): Action[] {
-  const actions: Action[] = [];
-  for (const statement of root.children().filter((c) => c.kind() === "export_statement")) {
-    const declaration = statement.field("declaration");
-    if (!declaration) continue;
-    if (declaration.kind() === "function_declaration") {
-      const name = declaration.field("name")!.text();
-      const params = declaration.field("parameters")!;
-      actions.push({ name, node: statement, innerText: `const ${name}$action = SERVER_ONLY(${declaration.text()});`, arity: parameterCount(params) });
-    } else if (declaration.kind() === "lexical_declaration") {
-      // Next.js only lets a "use server" module export async functions, so a value the workflow can't
-      // read (`authActionClient.action(...)`) is one too; it gets every argument it's called with.
-      for (const declarator of declaration.children().filter((c) => c.kind() === "variable_declarator")) {
-        const value = declarator.field("value");
-        const name = declarator.field("name")!;
-        if (!value || name.kind() !== "identifier") continue;
-        const isFunction = /^(arrow_function|function_expression|function)$/.test(value.kind());
-        const params = isFunction ? (value.field("parameters") ?? value.field("parameter")) : null;
-        const arity = isFunction ? (params ? parameterCount(params) : 0) : Number.POSITIVE_INFINITY;
-        actions.push({ name: name.text(), node: statement, innerText: `const ${name.text()}$action = SERVER_ONLY(${value.text()});`, arity });
-      }
-    }
-  }
-  return actions;
-}
-
-function parameterCount(params: SgNode): number {
-  if (params.kind() === "identifier") return 1;
-  return params.children().filter((c) => /parameter|identifier|pattern/.test(c.kind()) && c.kind() !== "comment").length;
-}
-
-/** Whether migrateUseServer turns this module's exports into server functions. */
-export function hasServerActions(root: SgNode, isRouteModule: boolean): boolean {
-  return directiveOf(root)?.value === "use server" && !isRouteModule && actionsOf(root).length > 0;
-}
-
 /**
  * A `"use server"` module's exported functions become server functions that keep their
  * positional call signature. Route modules (pages and layouts) only lose the directive.
  */
-export function migrateUseServer(root: SgNode, file: string, supportDir: string, isRouteModule: boolean): Edit[] {
-  const directive = directiveOf(root);
+export function migrateUseServer(
+  root: SgNode,
+  file: string,
+  supportDir: string,
+  module: { directive: { node: SgNode; value: string } | null; actions: readonly ServerActionExport[]; isRouteModule: boolean },
+): Edit[] {
+  const { directive, actions, isRouteModule } = module;
   if (directive?.value !== "use server") return [];
   const edits: Edit[] = [remove(directive.node)];
   if (isRouteModule) return edits;
-  const actions = actionsOf(root);
   if (!actions.length) return edits;
   const createServerFn = ensureImport(root, { from: "@tanstack/react-start", name: "createServerFn" });
-  // The body stays outside the handler, so createServerOnlyFn is what lets Start's compiler drop it (and
-  // the server-only imports it uses) from client bundles.
   const createServerOnlyFn = ensureImport(root, { from: "@tanstack/react-start", name: "createServerOnlyFn" });
   const actionsModule = relativeImport(file, `${supportDir}/actions.ts`);
   const serverAction = ensureImport(root, { from: actionsModule, name: "serverAction" });
@@ -144,8 +90,7 @@ export function migrateUseServer(root: SgNode, file: string, supportDir: string,
     edits.push(
       replace(
         action.node,
-        // Start's compiler only splits out a createServerFn that is assigned to a variable.
-        `${action.innerText.replace("SERVER_ONLY", createServerOnlyFn.name)}\n\nconst ${action.name}$fn = ${createServerFn.name}({ method: "POST" })\n  .validator((data: unknown[]) => data)\n  .handler(({ data }) => ${runAction.name}(() => ${inner}(...(data as Parameters<typeof ${inner}>))));\n\nexport const ${action.name} = ${serverAction.name}<typeof ${inner}>(${action.name}$fn, ${Number.isFinite(action.arity) ? action.arity : "Infinity"}, ${inner});`,
+        `const ${inner} = ${createServerOnlyFn.name}(${action.valueText});\n\nconst ${action.name}$fn = ${createServerFn.name}({ method: "POST" })\n  .${START_APIS.validator}((data: unknown[]) => data)\n  .handler(({ data }) => ${runAction.name}(() => ${inner}(...(data as Parameters<typeof ${inner}>))));\n\nexport const ${action.name} = ${serverAction.name}<typeof ${inner}>(${action.name}$fn, ${Number.isFinite(action.arity) ? action.arity : "Infinity"}, ${inner});`,
       ),
     );
   }
@@ -153,8 +98,8 @@ export function migrateUseServer(root: SgNode, file: string, supportDir: string,
 }
 
 /** React.cache in server modules becomes the per-request cache, which also memoizes outside a render. */
-export function migrateReactCache(root: SgNode, file: string, supportDir: string): Edit[] {
-  if (directiveOf(root)?.value === "use client") return [];
+export function migrateReactCache(root: SgNode, file: string, supportDir: string, directive: string | null): Edit[] {
+  if (directive === "use client") return [];
   const edits: Edit[] = [];
   const target = relativeImport(file, `${supportDir}/request-cache.ts`);
   let local: string | null = null;

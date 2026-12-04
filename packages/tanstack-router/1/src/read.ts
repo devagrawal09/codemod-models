@@ -1,4 +1,5 @@
-import { symbols, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import {
   firstArgument,
   innermostCallee,
@@ -191,7 +192,6 @@ function navigationFromOptions(node: SgNode, kind: NavigationKind, options: SgNo
  */
 export function findNavigations(node: SgNode): Navigation[] {
   const out: Navigation[] = [];
-  // The typescript grammar has no JSX kinds, and a rule naming one throws there.
   const hasJsx = languageOf(node.getRoot().filename()) !== "typescript";
   const elements = hasJsx ? node.findAll({ rule: { any: [{ kind: "jsx_self_closing_element" }, { kind: "jsx_opening_element" }] } }) : [];
   for (const element of elements) {

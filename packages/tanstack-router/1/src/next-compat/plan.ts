@@ -1,12 +1,11 @@
-// Where each Next.js app router file lands in a TanStack Start file route tree.
-// Pure: takes the Next model's route records, returns the TanStack files to write.
-
+/** One folder of a Next.js app router path, as the Next.js model reads it. */
 export interface NextSegment {
   raw: string;
   kind: "static" | "dynamic" | "catchAll" | "optionalCatchAll" | "group" | "slot" | "intercept" | "private";
   name: string;
 }
 
+/** One app router file to place. The Next.js model's `appRouterFiles()` gives these. */
 export interface NextRouteFile {
   kind: string;
   /** Relative to the app, `/` separators: `src/app/(auth)/login/page.tsx`. */
@@ -23,6 +22,7 @@ export interface ParamSource {
   from: "param" | "splat" | "optionalSplat" | "none";
 }
 
+/** One file route to write, and the Next.js files it renders or calls. */
 export interface PlannedRoute {
   /** `page` (has a component), `layout` (wraps children), `handler` (server route only). */
   kind: "root" | "page" | "layout" | "handler";
@@ -45,6 +45,36 @@ export interface Plan {
   routes: PlannedRoute[];
   /** Files the plan does not place, with why (parallel slots, templates...). */
   skipped: { file: string; why: string }[];
+}
+
+export interface PlanOptions {
+  /** The app's directory, relative to the target: routes go to `src/routes` under it unless `routesDir` says otherwise. */
+  app?: string;
+  routesDir?: string;
+  /** Layouts that render `<html>`. When no layout sits at the app directory's root, the shallowest of these gives the document. */
+  documentLayouts?: readonly string[];
+}
+
+/** TanStack Router's default routes directory, under an app's directory. */
+export const ROUTES_DIR = "src/routes";
+
+/**
+ * Where each Next.js app router file lands in a TanStack Router file route tree: route groups
+ * become pathless layouts, `[id]` becomes `$id`, catch-alls become splats, and loading, error and
+ * not-found files decorate the route at their folder.
+ */
+export function planFileRoutes(files: NextRouteFile[], options: PlanOptions = {}): Plan {
+  const app = options.app === undefined || options.app === "." || options.app === "" ? "" : `${options.app}/`;
+  const routesDir = options.routesDir ?? `${app}${ROUTES_DIR}`;
+  const plan = planRoutes(files, routesDir);
+  if (plan.routes.some((route) => route.kind === "root")) return plan;
+  const documents = options.documentLayouts ?? [];
+  const nested = plan.routes
+    .filter((route) => route.kind === "layout" && documents.includes(route.source))
+    .sort((a, b) => a.source.split("/").length - b.source.split("/").length)[0];
+  if (!nested) return plan;
+  const root = { ...nested, kind: "root" as const, routeFile: `${routesDir}/__root.tsx`, id: "__root__", pending: null, error: null, notFound: null, nestedRoot: true };
+  return { ...plan, routes: [...plan.routes, root].sort((a, b) => a.routeFile.localeCompare(b.routeFile)) };
 }
 
 export function planRoutes(files: NextRouteFile[], routesRoot = "src/routes"): Plan {
@@ -85,10 +115,7 @@ export function planRoutes(files: NextRouteFile[], routesRoot = "src/routes"): P
       const dirs = segments.map((s) => dirName(s, segmentDir(file, s), layoutDirs));
       const params = paramSources(file.segments, segments);
       if (file.kind === "page") {
-        // A group without a layout is a TanStack `(group)` folder.
         const idDirs = idSegments(dirs);
-        // A catch-all page is the splat route itself: `$/index.tsx` would outrank an index route
-        // in a sibling group (`/en/` matched `[...notFound]` before `(dashboard)/page.tsx`).
         const splat = dirs.at(-1) === "$" && !decorate(dir, "layout");
         routes.push({
           kind: "page",
@@ -102,7 +129,6 @@ export function planRoutes(files: NextRouteFile[], routesRoot = "src/routes"): P
         });
       } else {
         const idDirs = idSegments(dirs);
-        // `[[...x]]` without the segment is a sibling (index) route, not a parent of the splat route.
         const leaf = file.kind === "layout" ? "route.tsx" : params.some((p) => p.from === "none") ? "index.ts" : "route.ts";
         routes.push({
           kind: file.kind === "route" ? "handler" : "layout",
@@ -172,7 +198,6 @@ function paramSources(all: NextSegment[], used: NextSegment[]): ParamSource[] {
 export function paramsExpression(params: ParamSource[], from = "params"): string {
   if (!params.length) return "{}";
   const fields = params.map((p) => {
-    // `[[...sign-in]]`: a name that isn't an identifier is quoted.
     const key = /^[A-Za-z_$][\w$]*$/.test(p.name) ? p.name : JSON.stringify(p.name);
     switch (p.from) {
       case "param":
@@ -186,4 +211,15 @@ export function paramsExpression(params: ParamSource[], from = "params"): string
     }
   });
   return `{ ${fields.join(", ")} }`;
+}
+
+/** Import path from one file to another, both relative to the target, without the extension. */
+export function relativeImport(fromFile: string, toFile: string): string {
+  const from = fromFile.split("/").slice(0, -1);
+  const to = toFile.replace(/\.(tsx?|jsx?|mjs)$/, "").split("/");
+  let i = 0;
+  while (i < from.length && i < to.length - 1 && from[i] === to[i]) i++;
+  const up = from.length - i;
+  const rest = to.slice(i).join("/");
+  return up === 0 ? `./${rest}` : `${"../".repeat(up)}${rest}`;
 }

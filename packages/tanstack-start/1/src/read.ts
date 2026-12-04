@@ -120,7 +120,6 @@ export function findServerFnCalls(node: SgNode): ServerFnCall[] {
     if (callee.kind() !== "identifier") continue;
     let fn = serverFnOf(callee);
     if (!fn) {
-      // `const run = useServerFn(getPosts); run({ data })`
       const init = declaratorOf(callee)?.field("value");
       const hook = init?.kind() === "call_expression" ? init : null;
       const arg = hook && startApiOf(hook.field("function")) === "useServerFn" ? firstArgument(hook) : null;

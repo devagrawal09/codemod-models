@@ -1,6 +1,5 @@
-// Reading the parts of a JS/TS module Next.js cares about: imports from next/*,
-// exports, directives. Only syntax and symbols(lang) from jssg.
-import { parse, symbols, type SgNode, type SgRoot } from "codemod/ast-grep";
+import { parse, type SgNode, type SgRoot } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { files } from "codemod/files";
 
 export type ScriptLanguage = "tsx" | "typescript" | "javascript";
@@ -49,7 +48,6 @@ export function stringValue(node: SgNode | null | undefined): string | null {
   return null;
 }
 
-// ------------------------------------------------------------- imports ---
 
 /** One name a file imports from a `next` module. */
 export interface NextImport {
@@ -153,7 +151,6 @@ export function isNextApi(node: SgNode | null | undefined, module: string | read
   return !!found && modules.includes(found.module) && found.imported === imported;
 }
 
-// ------------------------------------------------------------- exports ---
 
 /** One export of a module. */
 export interface ModuleExport {
@@ -265,7 +262,6 @@ export function findExports(node: SgNode): ModuleExport[] {
   return out;
 }
 
-// ---------------------------------------------------------- directives ---
 
 /** The directive strings at the top of a file or function body (`"use client"`, `"use server"`, `"use cache"`). */
 export function directivesOf(node: SgNode): { node: SgNode; value: string }[] {

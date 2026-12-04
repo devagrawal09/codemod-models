@@ -1,4 +1,3 @@
-// next.config.*: finding the config object through wrappers, reading options, editing them.
 import type { Edit, SgNode } from "codemod/ast-grep";
 import { code, remove, replace } from "codemod/ast-edit";
 import { appOf, type NextOptions } from "./project.ts";
@@ -49,7 +48,6 @@ function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[]): {
         current = current.child(1);
         break;
       case "ternary_expression": {
-        // `cond ? withA(config) : withB(withA(config))`: one config, wrapped differently per branch.
         const branches = [current.field("consequence"), current.field("alternative")].map((branch) => {
           const own: string[] = [];
           return { found: resolveConfig(branch, root, own), wrappers: own };
@@ -180,9 +178,6 @@ function addPair(object: SgNode, path: string[], value: string): Edit {
   const pair = `${propertyKey(path[0])}: ${text}`;
   const last = pairs(object).at(-1);
   if (!last) return replace(object, `{ ${pair} }`);
-  // insertAfter() on an object's pair adds a line, not a list item, so the
-  // comma is ours: after the last pair's last token, on a new line when the
-  // object has its pairs on lines of their own.
   const leaf = lastLeaf(last);
   const multiline = object.range().start.line !== last.range().start.line;
   const indent = multiline ? " ".repeat(last.range().start.column) : "";

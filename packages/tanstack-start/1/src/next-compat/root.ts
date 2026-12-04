@@ -1,12 +1,10 @@
-// The root layout: its <html>/<body> become the TanStack shell, the rest a composite server component.
 import type { SgNode } from "codemod/ast-grep";
 import { remove, replace } from "codemod/ast-edit";
 import type { CommitChange } from "codemod/workflow";
+import { relativeImport, type PlannedRoute } from "@codemod-models/tanstack-router-1";
 
 import { MODULE_MAP, mappedSpecifier } from "./code.ts";
-import { relativeImport } from "./emit.ts";
-import type { SourceFacts } from "./facts.ts";
-import type { PlannedRoute } from "./plan.ts";
+import type { RouteModuleFacts } from "./types.ts";
 
 export interface RootParts {
   /** Edits to the root layout: <html> and <body> unwrapped, global CSS imports moved out. */
@@ -27,10 +25,12 @@ export interface RootFonts {
   google: string | null;
 }
 
-export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFacts, support: (from: string, module: string) => string, fonts?: RootFonts, fileImages?: string): RootParts {
+/**
+ * The root layout as Start's root route: its `<html>` and `<body>` become the document shell, and the
+ * rest stays a server component the root route renders around its children.
+ */
+export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: RouteModuleFacts, support: (from: string, module: string) => string, fonts?: RootFonts, fileImages?: string): RootParts {
   const edits: CommitChange[] = [];
-  // Names the layout declares as it renders (`const styles = { ... }`), except the route params the
-  // document reads from the matched route.
   const params = new Set(route.params.map((p) => p.name));
   const renderLocals = new Set(
     layout
@@ -41,8 +41,6 @@ export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFa
   const html = shellElement(layout, "html", renderLocals);
   const body = shellElement(layout, "body", renderLocals);
   if (!html || !body) throw new Error(`${route.source}: the root layout renders no <html> and <body>`);
-  // One edit: <html> becomes a fragment of its children, with <body> unwrapped the same way and any
-  // <head> dropped (TanStack's head option and <HeadContent /> render it).
   const innerOf = (element: SgNode) =>
     element.children().filter((c) => c.kind() !== "jsx_opening_element" && c.kind() !== "jsx_closing_element").map((c) => c.text()).join("");
   let content = innerOf(html.element).replace(body.element.text(), `<>${innerOf(body.element)}</>`);
@@ -52,8 +50,6 @@ export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFa
   edits.push(replace(html.element, `<>${content}</>`));
 
   const used = new Set([...identifiersIn(html.attributes), ...identifiersIn(body.attributes)]);
-  // Module-level declarations the attributes read (`const geist = Geist({ ... })`) go with them,
-  // and so does whatever those read in turn.
   const declarations = topLevelDeclarations(layout);
   const copiedDeclarations: string[] = [];
   for (let grew = true; grew; ) {
@@ -66,8 +62,6 @@ export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFa
     }
   }
   const declarationOrder = declarations.map((d) => d.text).filter((t) => copiedDeclarations.includes(t));
-  // The layout's code once <html> and <body> are unwrapped. A copied declaration nothing else in the
-  // layout reads now belongs to the root route alone.
   let rest = layout.text().replace(html.element.text(), content);
   const movable = declarations.filter((d) => copiedDeclarations.includes(d.text) && !d.exported);
   const without = movable.reduce((text, d) => text.replace(d.text, ""), rest);
@@ -76,7 +70,6 @@ export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFa
     edits.push(remove(declaration.node));
     rest = rest.replace(declaration.text, "");
   }
-  // ... without its imports.
   const remaining = layout.findAll({ rule: { kind: "import_statement" } }).reduce((text, statement) => text.replace(statement.text(), ""), rest);
   const copied: string[] = [];
   const css: { name: string; from: string }[] = [];
@@ -92,7 +85,6 @@ export function migrateRoot(layout: SgNode, route: PlannedRoute, facts: SourceFa
     const wanted = names.filter((n) => used.has(n));
     if (!wanted.length || statement.text().startsWith("import type")) continue;
     copied.push(namedOrDefault(statement, wanted, rebase(source, route)));
-    // An import only the <html> and <body> attributes read now belongs to the root route alone.
     const kept = names.filter((n) => !wanted.includes(n) || new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`).test(remaining));
     if (!kept.length) edits.push(remove(statement));
     else if (kept.length < names.length) edits.push(replace(statement, namedOrDefault(statement, kept, source)));

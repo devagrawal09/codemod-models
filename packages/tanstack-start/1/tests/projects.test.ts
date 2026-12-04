@@ -31,6 +31,7 @@ export default { plugins: [tanstackStart({ srcDirectory: 'app', router: { routes
   });
 });
 
+// @tanstack/react-start 1.170.0 pins @tanstack/start-client-core 1.170.39, which takes .validator().
 test("the version picks the era and the API shapes it expects", async () => {
   const run = await inStep(
     {
@@ -39,6 +40,7 @@ test("the version picks the era and the API shapes it expects", async () => {
       ...pkg("beta", {}, startDeps("^1.125.0")),
       ...pkg("rc", {}, startDeps("^1.140.0")),
       ...pkg("now", {}, startDeps("^1.170.20")),
+      ...pkg("pinned", {}, startDeps("1.170.0")),
     },
     `return Object.fromEntries(tanstackStart().projects.map((p) => [p.dir, [p.era, p.apis.serverRoutes, p.apis.validator, p.apis.middlewareDefault]]));`,
   );
@@ -47,6 +49,7 @@ test("the version picks the era and the API shapes it expects", async () => {
     beta: ["vite-beta", "createServerFileRoute", "validator", "function"],
     rc: ["v1", "server.handlers", "inputValidator", "request"],
     now: ["v1", "server.handlers", "validator", "request"],
+    pinned: ["v1", "server.handlers", "validator", "request"],
   });
 });
 

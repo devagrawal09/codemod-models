@@ -13,8 +13,6 @@
     "skipLibCheck": true
   },
   "include": [
-    "src/*.ts",
-    "src/support/files.ts",
     "workflow.ts"
   ]
 }

@@ -1,7 +1,7 @@
-// The write side: helpers that return changes for commitChanges(), never commit.
 import type { Edit, SgNode } from "codemod/ast-grep";
-import { symbols } from "codemod/ast-grep";
-import { code, insertAfter, insertBefore, moveFile, remove, replace, type FileChange } from "codemod/ast-edit";
+import { symbols } from "codemod/semantic";
+import { code, insertAfter, insertBefore, remove, replace } from "codemod/ast-edit";
+import { moveFile, type FileChange } from "codemod/files";
 import { files } from "codemod/files";
 import {
   appPathForPagesFile,
@@ -65,7 +65,6 @@ function rewrittenSpecifier(specifier: string, oldImporter: string, newImporter:
     next += ext;
     return next === specifier ? null : next;
   }
-  // An alias: replace the longest tail of the old path the specifier ends with.
   const oldParts = stripExt(oldTarget).split("/");
   const newParts = stripExt(newTarget).split("/");
   const bare = keepExt ? specifier.slice(0, -ext.length) : specifier;
@@ -100,7 +99,6 @@ export function moveModules(moves: ReadonlyMap<string, string>, app: NextApp): C
     if (!lang) continue;
     const root = parseFile(from).root();
     const sym = symbols(lang);
-    // Imports inside the moved file that leave it.
     for (const edge of sym.imports.get(root) ?? []) {
       const target = edge.node.getRoot().relativeFilename();
       const newTarget = moves.get(target) ?? target;
@@ -111,7 +109,6 @@ export function moveModules(moves: ReadonlyMap<string, string>, app: NextApp): C
         changes.push(replaceString(str, next!));
       }
     }
-    // Files that import the moved file, when they stay where they are.
     for (const edge of sym.importers.get(root) ?? []) {
       const importer = edge.node.getRoot().relativeFilename();
       if (moves.has(importer)) continue;
@@ -143,7 +140,6 @@ export function moveRoute(node: SgNode | string, from: string, to: string, optio
   for (const routesDir of [app.appDir, app.pagesDir]) {
     if (!routesDir) continue;
     const base = `${routesDir}/${fromDir}`;
-    // Not files.list(`${base}/**/*`): its globs read `[slug]` as a character class.
     for (const file of files.list(`${routesDir}/**/*`)) {
       if (file.startsWith(base + "/")) moves.set(file, `${routesDir}/${toDir}${file.slice(base.length)}`);
     }
@@ -325,12 +321,10 @@ export function replaceNextImport(
         edits.push(spec.replace(specText));
       }
     } else {
-      // Take the specifier out and add it where `to.module` is imported.
       const spec = imp.localNode.parent()!;
       if (siblings.length === 1) edits.push(remove(imp.node));
       else edits.push(remove(spec));
       if (sameModule) {
-        // insertAfter() on a specifier adds a line, not a list item.
         const lastSpec = sameModule.localNode.parent()!.parent()!.findAll({ rule: { kind: "import_specifier" } }).at(-1)!;
         edits.push(lastSpec.replace(`${lastSpec.text()}, ${specText}`));
       } else {

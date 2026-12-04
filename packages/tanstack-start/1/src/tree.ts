@@ -2,7 +2,6 @@ import type { ShellTask } from "codemod/workflow";
 import { generateRouteTrees as generateRouterTrees, type GenerateRouteTreesOptions } from "@codemod-models/tanstack-router-1/tree";
 import type { StartProject } from "./project.ts";
 
-// Imported by the workflow body: only codemod/workflow, the Router's tree entry and types here.
 
 /**
  * From `@codemod-models/tanstack-start-1/tree`. A task that regenerates each Start

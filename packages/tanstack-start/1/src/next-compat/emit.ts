@@ -1,11 +1,11 @@
-// Source text of each generated TanStack route file. Pure: takes the plan entry and the
-// facts read from the Next.js files it wraps.
-import type { SourceFacts } from "./facts.ts";
-import { paramsExpression, type PlannedRoute } from "./plan.ts";
+import { paramsExpression, relativeImport, type PlannedRoute } from "@codemod-models/tanstack-router-1";
+
+import { START_APIS } from "./config.ts";
+import type { RouteModuleFacts } from "./types.ts";
 
 export interface EmitContext {
   /** Facts for every source file the route uses (page, layout, loading, error, not-found). */
-  facts: (file: string) => SourceFacts;
+  facts: (file: string) => RouteModuleFacts;
   /** Import specifier of a generated support module from `fromFile`: `support(from, "metadata")`. */
   support: (fromFile: string, module: string) => string;
   /** Parallel-route slots next to a layout (`@modal` folders), by name. */
@@ -14,6 +14,7 @@ export interface EmitContext {
   fileImages?: string;
 }
 
+/** The text of one planned route file that renders or calls the Next.js module it was planned for. The root route is `migrateRoot`'s. */
 export function emitRoute(route: PlannedRoute, ctx: EmitContext): string {
   switch (route.kind) {
     case "page":
@@ -25,17 +26,6 @@ export function emitRoute(route: PlannedRoute, ctx: EmitContext): string {
     case "root":
       throw new Error("the root route is emitted by emitRoot");
   }
-}
-
-/** Import path from one app file to another, without the extension. */
-export function relativeImport(fromFile: string, toFile: string): string {
-  const from = fromFile.split("/").slice(0, -1);
-  const to = toFile.replace(/\.(tsx?|jsx?|mjs)$/, "").split("/");
-  let i = 0;
-  while (i < from.length && i < to.length - 1 && from[i] === to[i]) i++;
-  const up = from.length - i;
-  const rest = to.slice(i).join("/");
-  return up === 0 ? `./${rest}` : `${"../".repeat(up)}${rest}`;
 }
 
 /** Adds a support module's import to a route file when its text uses it. */
@@ -58,7 +48,6 @@ const using = (imports: Imports, ctx: EmitContext, route: PlannedRoute): Use => 
 class Imports {
   private named = new Map<string, Set<string>>();
   private defaults: string[] = [];
-  // Helpers a draft of the text asked for, imported only if the final text still calls them.
   private optional = new Map<string, string>();
   add(from: string, ...names: string[]) {
     const set = this.named.get(from) ?? new Set<string>();
@@ -87,13 +76,11 @@ function boundaries(route: PlannedRoute, imports: Imports, ctx: EmitContext): st
   const options: string[] = [];
   const add = (file: string | null, name: string, option: string) => {
     if (!file) return;
-    // TanStack renders boundaries on the client too; an async (server) component can't be one.
     if (ctx.facts(file).component.async) {
       options.push(`// ${option}: ${relativeImport(route.routeFile, file)} is an async server component, which TanStack can't render as a boundary.`);
       return;
     }
     imports.addDefault(name, relativeImport(route.routeFile, file));
-    // A Next.js error.tsx takes { error, reset }; TanStack passes { error, reset, info }.
     options.push(option === "errorComponent" ? `${option}: ({ error, reset }) => <${name} {...{ error: error as Error & { digest?: string }, reset }} />,` : `${option}: ${name},`);
   };
   add(route.pending, "Pending", "pendingComponent");
@@ -104,7 +91,7 @@ function boundaries(route: PlannedRoute, imports: Imports, ctx: EmitContext): st
 
 /** The props object a Next page or layout function receives, built from route data. */
 /** Emitted code awaits a component only when it may return a promise; awaiting a plain value fails lint. */
-function mayBeAsync(facts: SourceFacts): boolean {
+function mayBeAsync(facts: RouteModuleFacts): boolean {
   return facts.component.async || facts.component.kind === "reexport";
 }
 
@@ -126,7 +113,7 @@ function handlerArgs(code: string): string {
  * The props a page or layout gets. params and searchParams are promises that can also be read
  * synchronously (support/next/syncable.ts), as in Next.js 15, so pages written for Next.js 14 keep working.
  */
-function nextProps(facts: SourceFacts, route: PlannedRoute, use: Use, extra: string[] = []): { text: string; usesSearch: boolean } {
+function nextProps(facts: RouteModuleFacts, route: PlannedRoute, use: Use, extra: string[] = []): { text: string; usesSearch: boolean } {
   const wanted = facts.component.props;
   const wants = (name: string) => wanted === null || wanted.includes(name);
   const fields: string[] = [];
@@ -139,12 +126,11 @@ function nextProps(facts: SourceFacts, route: PlannedRoute, use: Use, extra: str
     usesSearch = true;
   }
   fields.push(...extra);
-  // Props the component's type doesn't declare fail TypeScript's excess-property check unless cast.
   const text = `{ ${fields.join(", ")} }`;
   return { text: wanted === null && fields.length ? `(${text} as Props)` : text, usesSearch };
 }
 
-function headOptions(facts: SourceFacts, propsText: string, imports: Imports, sourceImport: string, ctx: EmitContext, routeFile: string): { returned: string[]; option: string | null } {
+function headOptions(facts: RouteModuleFacts, propsText: string, imports: Imports, sourceImport: string, ctx: EmitContext, routeFile: string): { returned: string[]; option: string | null } {
   let metadata = "undefined";
   let viewport = "undefined";
   if (facts.metadata === "value") {
@@ -163,7 +149,6 @@ function headOptions(facts: SourceFacts, propsText: string, imports: Imports, so
   }
   if (metadata === "undefined" && viewport === "undefined" && !ctx.fileImages) return { returned: [], option: null };
   imports.add(ctx.support(routeFile, "metadata"), "metadataToHead");
-  // Metadata holds URLs and functions, which a server function can't return; its head tags can.
   return {
     returned: [`head: metadataToHead(${metadata}, ${viewport}${ctx.fileImages ? `, ${ctx.fileImages}` : ""})`],
     option: `head: ({ loaderData }) => loaderData?.head ?? {},`,
@@ -179,9 +164,6 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   imports.add("@tanstack/react-start/rsc", "renderServerComponent");
   imports.addDefault("Page", source);
   const props = nextProps(facts, route, using(imports, ctx, route));
-  // A synchronous page renders as an element: hooks it calls (next-intl's useTranslations, React's use)
-  // need React to be rendering it. An async page is awaited here, so notFound() and redirect() reach the loader.
-  // One that never returns a value (it only calls notFound()) is called here too, so its throw reaches the loader.
   const called = mayBeAsync(facts) || facts.component.returnsNothing;
   const call = called
     ? `${using(imports, ctx, route).settle()}(${facts.component.takesProps ? `Page(${props.text})` : "Page()"})`
@@ -196,7 +178,7 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   const body = `
 ${propsAlias(source, handlerBody)}
 const loadPage = createServerFn({ method: "GET" })
-  .validator((data: { params: Record<string, string>; search: Record<string, unknown> }) => data)
+  .${START_APIS.validator}((data: { params: Record<string, string>; search: Record<string, unknown> }) => data)
   .handler(async (${handlerArgs(handlerBody)}) => {${handlerBody}});
 
 export const Route = createFileRoute(${JSON.stringify(route.id)})({
@@ -271,15 +253,13 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
   imports.add("@tanstack/react-start", "createServerFn");
   imports.add("@tanstack/react-start/rsc", "CompositeComponent", "createCompositeComponent");
   imports.addDefault("Layout", source);
-  // Slots other than children (parallel routes) are rendered by the route component, not the layout.
-  // Other props (a layout's own options) get nothing, as in Next.js.
   const slots = (facts.component.props ?? []).filter((p) => ctx.slots(route.source).includes(p));
   const slotFields = slots.map((s) => `${s}: null`);
   const guardProps = nextProps(facts, route, using(imports, ctx, route), ["children: null", ...slotFields]);
   const renderProps = nextProps(facts, route, using(imports, ctx, route), ["children: props.children", ...slotFields]);
   const head = headOptions(facts, guardProps.text, imports, source, ctx, route.routeFile);
   const options = boundaries(route, imports, ctx);
-  const input = `.validator((data: { params: Record<string, string> }) => data)`;
+  const input = `.${START_APIS.validator}((data: { params: Record<string, string> }) => data)`;
   const guardBody = facts.guards
     ? `
     await ${using(imports, ctx, route).settle()}(Layout(${guardProps.text}));
@@ -334,7 +314,6 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
   const handlers = facts.handlers.map(({ method, arity }) => {
     const args = arity === 0 ? "" : arity === 1 || (arity === null && !usesParams) ? "toNextRequest(request)" : `toNextRequest(request), { params: ${using(imports, ctx, route).syncable()}(${paramsExpression(route.params, "params")}) }`;
     const needsParams = args.includes("params");
-    // A handler whose parameters the facts can't see (a variable bound elsewhere) is called with both.
     const callee = arity === null ? `(${method} as (...args: unknown[]) => Response | Promise<Response>)` : method;
     const fields = [args.includes("request") ? "request" : "", needsParams ? "params" : ""].filter(Boolean);
     return `      ${method}: (${fields.length ? `{ ${fields.join(", ")} }` : ""}) => ${callee}(${args}),`;

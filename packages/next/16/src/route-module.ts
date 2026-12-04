@@ -1,7 +1,7 @@
-// What a route source file exports, read once so the route emitter can stay pure.
 import type { SgNode } from "codemod/ast-grep";
 
-export interface SourceFacts {
+/** What a page, layout, boundary or route handler module exports. */
+export interface RouteModule {
   file: string;
   client: boolean;
   /** The default export: a function (its props), a re-export, or missing. */
@@ -38,8 +38,8 @@ function returnsNothing(fn: SgNode): boolean {
   return !body.findAll({ rule: { kind: "return_statement" } }).some((r) => own(r) && r.children().some((c) => c.isNamed() && c.kind() !== "comment"));
 }
 
-export function readFacts(root: SgNode, file: string): SourceFacts {
-  const facts: SourceFacts = {
+export function readRouteModule(root: SgNode, file: string): RouteModule {
+  const facts: RouteModule = {
     file,
     client: hasDirective(root, "use client"),
     component: { kind: "none", props: null, takesProps: false, reexportFrom: null, async: false, returnsNothing: false },
@@ -83,7 +83,7 @@ export function readFacts(root: SgNode, file: string): SourceFacts {
       if (METHODS.includes(name)) facts.handlers.push({ method: name, arity: arityOf(root, value ?? (local ? identifierLike(root, local) : null)) });
       if (name === "metadata") facts.metadata = "value";
       if (name === "generateMetadata") facts.metadata = "function";
-      if (name === "viewport") facts.viewport = value && FUNCTION_KINDS.includes(value.kind()) ? "function" : "value";
+      if (name === "viewport") facts.viewport = value && FUNCTION_KINDS.includes(String(value.kind())) ? "function" : "value";
       if (name === "generateViewport") facts.viewport = "function";
     }
   }
@@ -130,7 +130,7 @@ function arityOf(root: SgNode, value: SgNode | null, depth = 0): number | null {
 }
 
 function functionOf(root: SgNode, node: SgNode): SgNode | null {
-  if (FUNCTION_KINDS.includes(node.kind())) return node;
+  if (FUNCTION_KINDS.includes(String(node.kind()))) return node;
   if (node.kind() === "identifier") {
     for (const fn of root.findAll({ rule: { kind: "function_declaration" } })) {
       if (fn.field("name")?.text() === node.text()) return fn;
@@ -143,7 +143,6 @@ function functionOf(root: SgNode, node: SgNode): SgNode | null {
     }
   }
   if (node.kind() === "call_expression") {
-    // memo(Page), withX(Page): look through to the wrapped function.
     const arg = node.field("arguments")?.children().find((c) => c.isNamed());
     return arg ? functionOf(root, arg) : null;
   }

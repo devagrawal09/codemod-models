@@ -1,9 +1,9 @@
-// The support modules the workflow writes into the app, run as the app runs them.
+// The stand-in modules the model writes into an app, run as the app runs them.
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-// The support modules import each other without extensions, as the app's bundler allows.
+// The stand-ins import each other without extensions, as the app's bundler allows.
 registerHooks({
   resolve(specifier, context, next) {
     try {
@@ -15,10 +15,10 @@ registerHooks({
   },
 });
 
-const { metadataToHead } = await import("../support/metadata.ts");
-const { NextResponse, NextRequest } = await import("../support/next/server.ts");
-const { runNextPipeline } = await import("../support/next/request.ts");
-const { clientStylesheetNames } = await import("../support/client-stylesheets.ts");
+const { metadataToHead } = await import("../stand-ins/metadata.ts");
+const { NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
+const { runNextPipeline } = await import("../stand-ins/next/request.ts");
+const { clientStylesheetNames } = await import("../stand-ins/client-stylesheets.ts");
 
 test("an icons list in metadata becomes link tags with their own rel", () => {
   const { links } = metadataToHead({ icons: [{ rel: "apple-touch-icon", url: "/apple.png" }, { rel: "icon", type: "image/png", sizes: "32x32", url: "/32.png" }] });
@@ -83,7 +83,7 @@ test("server function calls skip the proxy", async () => {
 });
 
 test("headers() and cookies() can be read without await, as libraries written for Next.js 14 do", async () => {
-  const { syncable } = await import("../support/next/syncable.ts");
+  const { syncable } = await import("../stand-ins/next/syncable.ts");
   const headers = syncable(new Headers({ "x-id": "1" }));
   assert.equal(headers.get("x-id"), "1");
   assert.equal(new Request("https://example.com", { headers }).headers.get("x-id"), "1");
@@ -104,7 +104,7 @@ test("a folder's icon becomes an icon link beside the metadata's apple icon", ()
 });
 
 test("a syncable keeps the status React's use() sets on the promise", async () => {
-  const { syncable } = await import("../support/next/syncable.ts");
+  const { syncable } = await import("../stand-ins/next/syncable.ts");
   const params = syncable({ slug: "intro" }) as Promise<{ slug: string }> & { slug: string; status?: string };
   params.status = "fulfilled";
   assert.equal(params.status, "fulfilled");
@@ -183,7 +183,7 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
   const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const { commonJsOnlyPackages } = await import("../support/dev-server.ts");
+  const { commonJsOnlyPackages } = await import("../stand-ins/dev-server.ts");
   const app = mkdtempSync(join(tmpdir(), "dev-server-"));
   const pkg = (dir: string, json: object, files: Record<string, string> = { "index.js": "module.exports = {};" }) => {
     mkdirSync(dir, { recursive: true });

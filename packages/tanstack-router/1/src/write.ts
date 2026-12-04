@@ -1,5 +1,6 @@
 import { files } from "codemod/files";
-import { createFile, deleteFile, moveFile, replace, code } from "codemod/ast-edit";
+import { replace, code } from "codemod/ast-edit";
+import { createFile, deleteFile, moveFile } from "codemod/files";
 import type { CommitChange } from "codemod/workflow";
 import type { SgNode } from "codemod/ast-grep";
 import { fileForRoutePath, fullPathOfId, paramsOfId, routeIdOfFile, toOfId } from "./paths.ts";
@@ -114,7 +115,6 @@ function plan(project: Project, routes: FileRoute[], route: FileRoute, toPath: s
     const lazy = route.lazyFile ? fileForRoutePath(target, n, { layout: route.kind === "layout", lazy: true, extension: route.lazyFile.slice(route.lazyFile.lastIndexOf(".") + 1) }) : null;
     return [{ route, newId: planned.id, newFile: joinPath(project.config.routesDirectory, planned.file), newLazyFile: lazy ? joinPath(project.config.routesDirectory, lazy.file) : null }];
   }
-  // A subtree: rewrite the shared stem of every file name.
   const stemMatch = new RegExp(`^(.*?)(?:[./]${n.routeToken})?(?:\\.lazy)?\\.(tsx|ts|jsx|js|vue)$`).exec(rel);
   const stem = stemMatch![1]!;
   const style = rel.startsWith(stem + "/") || rel.includes("/") ? "/" : ".";
@@ -209,7 +209,6 @@ export function moveRoute(project: Project, from: string, toPath: string, option
       if (map && read.hook === "useParams") changes.push(...renameDestructured(read.node, map));
     }
     for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
-      // getRouteApi('<id>') not followed by a hook call is still a reference to the id.
       const callee = call.field("function");
       if (callee?.text() !== "getRouteApi" && !callee?.text().endsWith(".getRouteApi")) continue;
       const literal = stringNode(call.field("arguments")?.children().find((c) => c.isNamed()));
@@ -304,7 +303,6 @@ export function setRouteOption(definition: RouteDefinition, name: string, value:
   const last = options.children().filter((c) => c.isNamed() && c.kind() !== "comment").at(-1);
   if (!last) return [replace(options, code(`{ ${name}: ${value} }`))];
   if (!options.text().includes("\n")) return [insertAt(last, last.range().end.index, `, ${name}: ${value}`)];
-  // One property per line: add it on its own line, at the last property's indent.
   const indent = " ".repeat(last.range().start.column);
   const property = `${name}: ${value.replaceAll("\n", `\n${indent}`)}`;
   const comma = last.next();

@@ -1,13 +1,6 @@
-// Component tests that mount Next.js's private router contexts (AppRouterContext, PathnameContext,
-// SearchParamsContext from next/dist/shared/lib) to give next/navigation's hooks a router. After the
-// migration those hooks read TanStack Router, so a test renders its UI under a router at the same URL
-// instead (test-router.tsx, written beside the next/* stand-ins). Only the shapes whose behavior is
-// known are converted: a router whose push and replace go to window.history and whose other methods
-// do nothing, rendered with Testing Library's render(). Anything else (a vi.fn() router the test
-// asserts on, a context read with useContext, a wrapper option) is flagged and the file left as is.
 import { parse, type SgNode } from "codemod/ast-grep";
 
-import type { Flag } from "./assets.ts";
+import type { Flag } from "./types.ts";
 
 /** Where the helper goes, under the support directory. */
 export const TEST_ROUTER_FILE = "next/test-router.tsx";
@@ -123,7 +116,6 @@ function providerValue(element: SgNode): SgNode {
   const open = element.field("open_tag") ?? element.children().find((c) => c.kind() === "jsx_opening_element")!;
   const attributes = open.children().filter((c) => c.kind() === "jsx_attribute" || c.kind() === "jsx_expression");
   const value = attributes.length === 1 && attributes[0]!.kind() === "jsx_attribute" && named(attributes[0]!)[0]?.text() === "value" ? named(attributes[0]!)[1] : undefined;
-  // value="/items" or value={...}.
   const expression = value?.kind() === "jsx_expression" ? named(value)[0] : value?.kind() === "string" ? value : undefined;
   if (!expression) throw new Unsupported(element, "a router context provider takes only value={...} here");
   return unwrap(expression);
@@ -167,7 +159,6 @@ function convert(root: SgNode, text: string, helper: string): string | undefined
   const replaceNode = (node: SgNode, replacement: string) => edits.push({ start: at(node.range().start.index), end: at(node.range().end.index), text: replacement });
   const insert = (byte: number, insertion: string) => edits.push({ start: at(byte), end: at(byte), text: insertion });
 
-  // Which local names stand for which context, through renamed and namespace imports.
   const providers = new Map<string, Context>();
   const imports: SgNode[] = [];
   const renderNames = new Set<string>();
@@ -201,7 +192,6 @@ function convert(root: SgNode, text: string, helper: string): string | undefined
   }
   if (!imports.length) return undefined;
 
-  // Every use of a context has to be a provider element; a useContext() or a Consumer is the test's own.
   const importIds = new Set(imports.flatMap((s) => s.findAll({ rule: { kind: "identifier" } }).map((n) => n.id())));
   const locals = new Set([...providers.keys()].map((name) => name.split(".")[0]!));
   for (const id of root.findAll({ rule: { kind: "identifier" } })) {
@@ -224,7 +214,6 @@ function convert(root: SgNode, text: string, helper: string): string | undefined
 
   const asyncFunctions = new Map<number, SgNode>();
   for (const element of outermost) {
-    // The chain of providers, outermost first, down to the test's own UI.
     const values = new Map<Context, SgNode>();
     let inner = element;
     for (;;) {
@@ -241,17 +230,14 @@ function convert(root: SgNode, text: string, helper: string): string | undefined
     const router = values.get("router");
     if (router) checkRouter(router);
 
-    // render(<AppRouterContext.Provider ...>) from Testing Library.
     let argument: SgNode = element;
     while (argument.parent()?.kind() === "parenthesized_expression") argument = argument.parent()!;
     const call = argument.parent()?.kind() === "arguments" ? argument.parent()!.parent() : null;
     if (!call || call.kind() !== "call_expression" || !renderNames.has(call.field("function")!.text()) || named(argument.parent()!)[0]?.id() !== argument.id()) {
       throw new Unsupported(element, "the contexts aren't the first argument of Testing Library's render()");
     }
-    // A browser history when the test's router went to window.history, or the test reads window.location.
     const browser = Boolean(router) || /\bwindow\.(location|history)\b/.test(text);
     const search = values.get("search");
-    // A JSX attribute string has no escapes: its text is the value.
     const expression = (node: SgNode) => (node.parent()?.kind() === "jsx_attribute" ? JSON.stringify(node.text().slice(1, -1)) : node.text());
     const options = [`pathname: ${expression(pathname)}`, ...(search ? [`search: ${expression(search)}`] : []), `history: ${JSON.stringify(browser ? "browser" : "memory")}`];
     replaceNode(element, `await nextRouterTestUi({ ${options.join(", ")} }, ${innerUi(inner, at, text)})`);
@@ -307,7 +293,6 @@ function makeAsync(node: SgNode, root: SgNode, functions: Map<number, SgNode>, i
     if (call?.kind() !== "call_expression" || call.field("function")?.id() !== id.id()) throw new Unsupported(id, `${name} is used other than called, so it can't become async`);
     const around = call.parent();
     if (around?.kind() !== "await_expression") {
-      // `helper().container` reads the result: `(await helper()).container`.
       const wrap = around && kindIn(around, ["member_expression", "subscript_expression", "call_expression", "non_null_expression", "as_expression"]);
       insert(call.range().start.index, wrap ? "(await " : "await ");
       if (wrap) insert(call.range().end.index, ")");
