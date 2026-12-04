@@ -42,6 +42,7 @@ test("next/font/google imports go to a module with one loader per imported font"
 test("a next/font/local font's face points at its file from fonts.css", async () => {
   const out = await migrate({
     "app/fonts.ts": `import localFont from "next/font/local";\nexport const heading = localFont({ src: "../assets/CalSans.woff2", variable: "--font-heading" });\n`,
+    "assets/CalSans.woff2": "font",
   });
   assert.ok(out["src/start/next/fonts.css"]!.includes(`@font-face {
   font-family: "nf CalSans";
@@ -88,6 +89,76 @@ test("geist/font on a geist range the migration can't vouch for loads from Googl
     flagged.map((f) => [f.file, f.line]),
     [["app/layout.tsx", 1]],
   );
+});
+
+// A pnpm monorepo: the app uses @demo/ui, which uses @demo/tokens; @demo/unrelated isn't used.
+const monorepo = (extra: Record<string, string> = {}) => ({
+  "package.json": JSON.stringify({ name: "root", private: true }),
+  "pnpm-workspace.yaml": "packages:\n  - apps/*\n  - packages/*\n",
+  "apps/web/package.json": manifest({ name: "web", dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7", "@demo/ui": "workspace:*" } }),
+  "apps/web/app/layout.tsx": layoutWith(`import { brand } from "@demo/ui/font";\nimport { mono } from "@demo/tokens/mono";`, "className={`${brand.variable} ${mono.variable}`}"),
+  "apps/web/app/page.tsx": "export default function Home() {\n  return <h1>Home</h1>;\n}\n",
+  "packages/ui/package.json": JSON.stringify({ name: "@demo/ui", exports: { "./*": "./src/*.ts" }, dependencies: { "@demo/tokens": "workspace:*" }, peerDependencies: { next: "*" } }),
+  "packages/ui/src/font.ts": `import localFont from "next/font/local";\n\nexport const brand = localFont({\n  src: "./fonts/woff2/brand.woff2",\n  weight: "400 700",\n  display: "swap",\n  variable: "--brand",\n});\n`,
+  "packages/ui/src/fonts/woff2/brand.woff2": "font",
+  "packages/tokens/package.json": JSON.stringify({ name: "@demo/tokens", exports: { "./*": "./src/*.ts" } }),
+  "packages/tokens/src/mono.ts": `import localFont from "next/font/local";\n\nexport const mono = localFont({\n  src: [\n    { path: "../assets/Mono-Regular.woff2", weight: "400", style: "normal" },\n    { path: "../assets/Mono-Bold.woff2", weight: "700", style: "normal" },\n  ],\n  variable: "--mono",\n});\n`,
+  "packages/tokens/assets/Mono-Regular.woff2": "font",
+  "packages/tokens/assets/Mono-Bold.woff2": "font",
+  "packages/unrelated/package.json": JSON.stringify({ name: "@demo/unrelated" }),
+  "packages/unrelated/src/font.ts": `import localFont from "next/font/local";\nexport const other = localFont({ src: "./Other.woff2", variable: "--other" });\n`,
+  "packages/unrelated/src/Other.woff2": "font",
+  // An installed package's own font call isn't the workspace's.
+  "packages/ui/node_modules/some-lib/font.js": `import localFont from "next/font/local";\nexport const lib = localFont({ src: "./Lib.woff2", variable: "--lib" });\n`,
+  ...extra,
+});
+
+test("fonts a workspace package the app uses declares get faces from its files and their CSS variable classes", async () => {
+  const out = await migrate(monorepo());
+  const css = out["apps/web/src/start/next/fonts.css"]!;
+  assert.ok(css.includes(`@font-face {
+  font-family: "nf brand";
+  src: url("../../../../packages/ui/src/fonts/woff2/brand.woff2") format("woff2");
+  font-display: swap;
+  font-weight: 400 700;
+}`), css);
+  assert.match(css, /\.__nfv_brand_nf_brand \{\n  --brand: "nf brand", system-ui, sans-serif;\n\}/);
+  // Reached through @demo/ui: each file of the call's src array is a face.
+  assert.ok(css.includes(`src: url("../../../../packages/tokens/assets/Mono-Regular.woff2") format("woff2");
+  font-display: swap;
+  font-weight: 400;
+  font-style: normal;`), css);
+  assert.ok(css.includes(`url("../../../../packages/tokens/assets/Mono-Bold.woff2")`), css);
+  assert.match(css, /\.__nfv_mono_nf_mono_regular \{\n  --mono: "nf Mono-Regular", ui-monospace, monospace;\n\}/);
+  assert.doesNotMatch(css, /Other|Lib\.woff2|--other|--lib/);
+  assert.ok(out["apps/web/src/routes/__root.tsx"]!.includes("fonts.css"));
+  // The package's own code is left as it is: vite.config's next/font/local alias reaches it.
+  assert.equal(out["packages/ui/src/font.ts"], undefined);
+});
+
+test("a workspace package's font file that isn't there, or isn't a relative path, is flagged and gets no face", async () => {
+  const files = monorepo({
+    "packages/ui/src/font.ts": `import localFont from "next/font/local";\n\nexport const brand = localFont({ src: "./fonts/missing.woff2", variable: "--brand" });\nexport const remote = localFont({ src: "https://example.com/x.woff2", variable: "--remote" });\n`,
+  });
+  const out = await migrate(files);
+  assert.doesNotMatch(out["apps/web/src/start/next/fonts.css"]!, /missing\.woff2|example\.com/);
+  // Its classes are still declared, so the variable falls back to the generic family.
+  assert.match(out["apps/web/src/start/next/fonts.css"]!, /\.__nfv_brand_nf_missing \{\n  --brand: "nf missing", system-ui, sans-serif;\n\}/);
+  const { flagged } = await outputOf(files);
+  assert.deepEqual(
+    flagged.filter((f) => f.file.startsWith("packages/")),
+    [
+      { file: "packages/ui/src/font.ts", line: 3, why: "font file packages/ui/src/fonts/missing.woff2 doesn't exist, so fonts.css has no @font-face for it" },
+      { file: "packages/ui/src/font.ts", line: 4, why: `font file "https://example.com/x.woff2" isn't a path relative to packages/ui/src/font.ts, so fonts.css has no @font-face for it` },
+    ],
+  );
+});
+
+test("next/font/local without a default import is flagged", async () => {
+  const { flagged } = await outputOf({
+    "app/fonts.ts": `import * as fonts from "next/font/local";\nexport const heading = fonts.default({ src: "./CalSans.woff2" });\n`,
+  });
+  assert.deepEqual(flagged, [{ file: "app/fonts.ts", line: 1, why: "next/font/local imported without a default import the migration follows, so fonts.css has no rule for its fonts' classes" }]);
 });
 
 test("next/font/google's stand-in imports nothing when the app uses no Google font", async () => {

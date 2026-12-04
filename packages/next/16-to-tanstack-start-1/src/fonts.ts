@@ -118,6 +118,7 @@ export function scanFonts(paths: string[], { geistFiles = false }: { geistFiles?
       if (source === "next/font/local") {
         const name = statement.find({ rule: { kind: "identifier", inside: { kind: "import_clause" } } })?.text();
         if (name) loaders.set(name, { family: null, kind: "local" });
+        else flagged.push({ file, line: statement.range().start.line + 1, why: "next/font/local imported without a default import the migration follows, so fonts.css has no rule for its fonts' classes" });
       } else if (source === "next/font/google") {
         for (const specifier of statement.findAll({ rule: { kind: "import_specifier" } })) {
           const imported = specifier.field("name")!.text();
@@ -143,10 +144,50 @@ export function scanFonts(paths: string[], { geistFiles = false }: { geistFiles?
         continue;
       }
       const fontOptions = options as FontOptions;
-      calls.push({ file, family: loader.family ?? localFamily(fontOptions), options: fontOptions, kind: loader.kind });
+      const line = call.range().start.line + 1;
+      if (fontOptions.declarations?.length) flagged.push({ file, line, why: "the font's `declarations` aren't added to its @font-face rules" });
+      const family = loader.family ?? localFamily(fontOptions);
+      if (loader.kind === "local") {
+        // Its classes are declared whatever its files: a face only for each file that is there.
+        const { sources, problems } = localSources(file, fontOptions);
+        for (const why of problems) flagged.push({ file, line, why });
+        calls.push({ file, family, options: { ...fontOptions, src: sources }, kind: "local" });
+        continue;
+      }
+      calls.push({ file, family, options: fontOptions, kind: loader.kind });
     }
   }
   return { calls, googleExports: [...googleExports].sort(), flagged };
+}
+
+/**
+ * A next/font/local call's files, each with the weight and style its face declares, as paths
+ * relative to the module that makes the call (Next.js resolves `src` from there, `./` or not), and
+ * why any is left out: a URL or absolute path, or a file that isn't there.
+ */
+function localSources(file: string, options: FontOptions): { sources: { path: string; weight?: string; style?: string }[]; problems: string[] } {
+  const listed: { path: string; weight?: string; style?: string }[] =
+    typeof options.src === "string"
+      ? [{ path: options.src, weight: [options.weight ?? []].flat()[0], style: [options.style ?? []].flat()[0] }]
+      : Array.isArray(options.src)
+        ? options.src
+        : [];
+  if (!listed.length) return { sources: [], problems: ["next/font/local call without `src`, so fonts.css has no @font-face for it"] };
+  const sources: typeof listed = [];
+  const problems: string[] = [];
+  for (const source of listed) {
+    if (typeof source?.path !== "string" || /^([a-z][a-z0-9+.-]*:|\/)/i.test(source.path)) {
+      problems.push(`font file ${JSON.stringify(source?.path)} isn't a path relative to ${file}, so fonts.css has no @font-face for it`);
+      continue;
+    }
+    const resolved = resolveFrom(file, source.path);
+    if (!files.exists(resolved)) {
+      problems.push(`font file ${resolved} doesn't exist, so fonts.css has no @font-face for it`);
+      continue;
+    }
+    sources.push(source);
+  }
+  return { sources, problems };
 }
 
 /** src/start/next/font-google.ts: one loader per font the app imports. */

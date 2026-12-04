@@ -33,6 +33,29 @@ const ASSET_IN_TEXT = new RegExp(`\\.(${ASSET})["'\`]`, "i");
 const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
 const SKIP = /(^|\/)(node_modules|\.next|\.output|dist|build|coverage)\//;
 
+/**
+ * The source modules of the workspace packages the app depends on (directly or through another of
+ * them), outside the app's own directory: no installed packages, build output or declaration files.
+ */
+export function workspacePackageSources(appDir: string): string[] {
+  const app = appDir === "" ? "." : appDir;
+  const dirs = codeDirs(app).filter((dir) => dir !== app && dir !== ".");
+  if (!dirs.length) return [];
+  const glob = dirs.length === 1 ? `${dirs[0]}/**/*` : `{${dirs.join(",")}}/**/*`;
+  const inside = (path: string, dir: string) => dir === "." || path.startsWith(`${dir}/`);
+  // The package that owns a file is the deepest one around it: a package nested in a reached one counts only when it is reached too.
+  const packageDirs = dependencies()
+    .packages({ all: true })
+    .map((p) => p.dir)
+    .sort((a, b) => b.length - a.length);
+  const reached = new Set(dirs);
+  return files.list(glob).filter((path) => {
+    if (!SOURCE.test(path) || SKIP.test(path) || /\.d\.[cm]?ts$/.test(path)) return false;
+    const owner = packageDirs.find((dir) => inside(path, dir));
+    return owner !== undefined && reached.has(owner);
+  });
+}
+
 /** The app's directory and the workspace packages it depends on, directly or through another of them. */
 function codeDirs(appDir: string): string[] {
   const packages = dependencies().packages();

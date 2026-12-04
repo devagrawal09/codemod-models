@@ -10,7 +10,7 @@ import { commitChanges } from "codemod/workflow";
 import { next } from "@codemod-models/next-16";
 
 import { emitRoute, relativeImport } from "./emit.ts";
-import { findAssetReads, type Flag } from "./assets.ts";
+import { findAssetReads, workspacePackageSources, type Flag } from "./assets.ts";
 import { readFacts, type SourceFacts } from "./facts.ts";
 import { planRoutes, type NextRouteFile, type Plan, type PlannedRoute } from "./plan.ts";
 import { migrateRoot } from "./root.ts";
@@ -247,7 +247,8 @@ export function writeStartRoutes(app: StartApp, plan: Plan) {
   const images = imageRouteFiles(app, plan);
   const changes = [];
   const geist = dependencies().packages({ all: true }).find((p) => p.dir === app.dir)?.declaration("geist");
-  const fonts = scanFonts(appSourcePaths(app), { geistFiles: geistPackaged(geist && { minVersion: geist.minVersion(), acceptsNextMajor: geist.accepts("2.0.0") }) });
+  // Fonts a workspace package the app uses declares (a shared brand font) reach the app's pages too.
+  const fonts = scanFonts([...appSourcePaths(app), ...workspacePackageSources(app.dir)], { geistFiles: geistPackaged(geist && { minVersion: geist.minVersion(), acceptsNextMajor: geist.accepts("2.0.0") }) });
   const fontsCssFile = inApp(app, `${SUPPORT_DIR}/next/fonts.css`);
   const written = { ...supportFiles, "next/font-google.ts": googleFontsModule(fonts.googleExports) };
   for (const route of plan.routes) {
