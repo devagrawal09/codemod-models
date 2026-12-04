@@ -1,0 +1,141 @@
+{
+  "group": "majors-crypto-auth",
+  "verified": "2026-12-04",
+  "by": "goblin (M) for T-188: the most-used (older) major of each library, against the published package vendored at the exact version in docs/security-models/data/most-used-majors.json (E/vendor/npm/<name>@<version>/package/)",
+  "countsNote": "One fact is one entry of types, callbacks, sinks, sanitizers, checks, propagators, actions, guards, crypto or switches (inert lists are not counted), counted against the latest major's model. verified: the latest fact holds at the older major as it is. corrected: the fact exists at the older major under another path or with a changed argument, rule or note (say what). removed: a latest fact with no counterpart at the older major. added: a fact of the older model the latest model does not have.",
+  "probes": "none: every library of this group is a crypto implementation, a cloud or HTTP client, or (cookie) has no sanitizer or check fact to probe.",
+  "generators": {
+    "gen/gen-crypto.mjs": "@noble/curves 1, tweetnacl 0.14, google-auth-library 10"
+  },
+  "latestCorrections": [],
+  "models": [
+    {
+      "package": "@codemod-models/noble-curves-1",
+      "library": "@noble/curves",
+      "version": "1.9.7",
+      "latest": "@codemod-models/noble-curves-2",
+      "sources": [
+        "vendor/npm/@noble/curves@1.9.7/package/package.json (exports)",
+        "vendor/npm/@noble/curves@1.9.7/package/index.js:15",
+        "vendor/npm/@noble/curves@1.9.7/package/nist.d.ts",
+        "vendor/npm/@noble/curves@1.9.7/package/p256.d.ts",
+        "vendor/npm/@noble/curves@1.9.7/package/secp256k1.d.ts:22-63",
+        "vendor/npm/@noble/curves@1.9.7/package/ed25519.d.ts",
+        "vendor/npm/@noble/curves@1.9.7/package/ed448.d.ts",
+        "vendor/npm/@noble/curves@1.9.7/package/misc.d.ts",
+        "vendor/npm/@noble/curves@1.9.7/package/abstract/weierstrass.d.ts:156-176,269-277,386-400",
+        "vendor/npm/@noble/curves@1.9.7/package/abstract/edwards.d.ts:109-165,223-235",
+        "vendor/npm/@noble/curves@1.9.7/package/abstract/montgomery.d.ts:10-27",
+        "vendor/npm/@noble/curves@1.9.7/package/esm/abstract/weierstrass.js:1042,1305-1322,1399-1412",
+        "vendor/npm/@noble/curves@1.9.7/package/esm/abstract/edwards.js:556-572",
+        "vendor/npm/@noble/curves@1.9.7/package/README.md:93-135"
+      ],
+      "status": "corrected",
+      "facts": { "verified": 78, "corrected": 0, "added": 162, "removed": 63, "unverifiable": 0 },
+      "changes": [
+        {
+          "fact": "modules",
+          "was": "2: `@noble/curves/<sub>.js` and `@noble/curves/<sub>` for nist, secp256k1, ed25519, ed448, misc, webcrypto",
+          "now": "1: the exports map has every subpath with and without `.js`; groups for nist, p256, p384, p521, secp256k1, ed25519, ed448 (the root module throws on import, as in 2)",
+          "source": "package.json exports; index.js:15"
+        },
+        {
+          "fact": "crypto: p256/p384/p521 (nist), secp256k1 + schnorr, ed25519/ed25519ctx/ed25519ph/x25519, ed448/ed448ph/x448: sign, verify, recoverPublicKey, getPublicKey, getSharedSecret, keygen, utils.randomSecretKey, Signature.fromBytes/fromHex, scalarMult, scalarMultBase",
+          "was": "78 facts of the 2 model",
+          "now": "verified at 1.9.7: all exist at run time (`ecdsa()` returns recoverPublicKey and keygen; `CurveFn` omits recoverPublicKey from its type but `weierstrass()` returns the `ecdsa()` object). keygen, randomSecretKey, fromBytes and the curve-level recoverPublicKey are new in 1.9; earlier 1.x lack them (README notes it)",
+          "source": "abstract/weierstrass.d.ts:156-176,386-400; esm/abstract/weierstrass.js:1305-1322,1407-1412"
+        },
+        {
+          "fact": "crypto: secp256r1, secp384r1, secp521r1 (nist)",
+          "was": "absent (2 removed the aliases)",
+          "now": "added: aliases of p256/p384/p521, each with the full ECDSA/ECDH fact list",
+          "source": "nist.d.ts:10-12"
+        },
+        {
+          "fact": "crypto: one-curve subpaths `@noble/curves/p256`, `p384`, `p521` (each exports the curve and its `secp*r1` alias)",
+          "was": "absent",
+          "now": "added: three groups with the same facts as the nist curves",
+          "source": "p256.d.ts, p384.d.ts, p521.d.ts"
+        },
+        {
+          "fact": "crypto: utils.randomPrivateKey (every curve, schnorr, x25519, x448)",
+          "was": "absent (2 has only utils.randomSecretKey)",
+          "now": "added: keygen, the 1.x name (deprecated alias of randomSecretKey in 1.9)",
+          "source": "abstract/weierstrass.d.ts:168-169; abstract/edwards.d.ts:160; abstract/montgomery.d.ts:17-18; secp256k1.d.ts:57-58"
+        },
+        {
+          "fact": "crypto: Signature.fromCompact, Signature.fromDER (Weierstrass curves)",
+          "was": "absent",
+          "now": "added: `other` with the curve's ECDSA asset",
+          "source": "abstract/weierstrass.d.ts:273-276"
+        },
+        {
+          "fact": "crypto: sign().recoverPublicKey, Signature.fromCompact().addRecoveryBit().recoverPublicKey (Weierstrass curves)",
+          "was": "absent",
+          "now": "added: `verify` (public-key recovery), the 1.x idiom of the README",
+          "source": "esm/abstract/weierstrass.js:1042; README.md:107-110"
+        },
+        {
+          "fact": "crypto: edwardsToMontgomeryPub, edwardsToMontgomery, edwardsToMontgomeryPriv (ed25519), edwardsToMontgomeryPub, edwardsToMontgomery (ed448), ed25519.utils.toMontgomery/toMontgomerySecret, ed448.utils.toMontgomery",
+          "was": "absent",
+          "now": "added: `key-export` with the X25519 / X448 asset (Edwards key to Montgomery key)",
+          "source": "ed25519.d.ts; ed448.d.ts; esm/abstract/edwards.js:556-572"
+        },
+        {
+          "fact": "crypto: brainpoolP256r1/P384r1/P512r1 (misc.js)",
+          "was": "27 facts",
+          "now": "removed: 1.9.7's `misc` exports jubjub, babyjubjub, pallas, vesta; no brainpool curves",
+          "source": "misc.d.ts"
+        },
+        {
+          "fact": "crypto: webcrypto.js wrappers (p256/p384/p521/ed25519/ed448/x25519/x448)",
+          "was": "36 facts",
+          "now": "removed: no `webcrypto` subpath in 1.9.7's exports map",
+          "source": "package.json exports"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Crypto implementation: not probed. Not modeled in either major: pairing curves (bls12-381, bn254), jubjub/babyjubjub/pallas/vesta (misc, pasta), custom curves built with abstract/weierstrass and abstract/edwards, hash-to-curve. ed448ctx does not exist in 1.9.7 (ed448 takes a context itself)."
+    },
+    {
+      "package": "@codemod-models/tweetnacl-0.14",
+      "library": "tweetnacl",
+      "version": "0.14.5",
+      "latest": "@codemod-models/tweetnacl-1",
+      "sources": [
+        "vendor/npm/tweetnacl@0.14.5/package/nacl.d.ts",
+        "vendor/npm/tweetnacl@0.14.5/package/nacl-fast.js:2093-2360",
+        "vendor/npm/tweetnacl@0.14.5/package/CHANGELOG.md",
+        "vendor/npm/tweetnacl@0.14.5/package/README.md"
+      ],
+      "status": "verified",
+      "facts": { "verified": 22, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as tweetnacl 1. The 0.14.5 `nacl` object has the same members (`nacl-fast.js:2168-2360`); its `.d.ts` differs from 1.0.3 only in the `open` return types (`false` vs `null`) and internal namespace names. `nacl.util` is a stub that throws (moved to tweetnacl-util); `nacl.lowlevel` is modeled by neither major."
+    },
+    {
+      "package": "@codemod-models/google-auth-library-10",
+      "library": "google-auth-library",
+      "version": "10.9.1",
+      "latest": "@codemod-models/google-auth-library-11",
+      "sources": [
+        "vendor/npm/google-auth-library@10.9.1/package/build/src/index.d.ts",
+        "vendor/npm/google-auth-library@10.9.1/package/build/src/auth/oauth2client.d.ts:556-596",
+        "vendor/npm/google-auth-library@10.9.1/package/build/src/auth/googleauth.d.ts:522",
+        "vendor/npm/google-auth-library@10.9.1/package/build/src/auth/jwtaccess.js:20",
+        "vendor/npm/google-auth-library@10.9.1/package/build/src/auth/gdchclient.js:197",
+        "vendor/npm/google-auth-library@10.9.1/package/build/src/gtoken/jwsSign.js:20,49",
+        "vendor/npm/google-auth-library@10.9.1/package/build/src/gtoken/googleToken.d.ts:20"
+      ],
+      "status": "verified",
+      "facts": { "verified": 11, "corrected": 0, "added": 0, "removed": 0, "unverifiable": 0 },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as google-auth-library 11: every `build/src/**/*.d.ts` is identical, and the signing and verifying code (jwtaccess.js, jwtclient.js, gdchclient.js, gtoken/*.js, oauth2client.js) is the same; googleauth.js differs only by deprecation warnings. 11 raises the Node.js floor (>=22 vs >=18)."
+    }
+  ]
+}
