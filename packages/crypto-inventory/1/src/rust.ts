@@ -16,12 +16,13 @@ const typeNames = (text: string) => text.match(/[A-Za-z_]\w*/g) ?? [];
 /** Method names that sign, verify, agree or export a key, when the receiver is a crypto crate's type. */
 const METHOD_OP: Record<string, string> = {
   verify: "verify", verify_strict: "verify", verify_prehashed: "verify", verify_prehashed_strict: "verify", verify_digest: "verify", verify_stream: "verify", verify_signature: "verify", verify_oneshot: "verify",
-  sign: "sign", try_sign: "sign", sign_prehashed: "sign", sign_with_rng: "sign", sign_digest: "sign", sign_oneshot: "sign", sign_oneshot_to_vec: "sign",
+  sign: "sign", try_sign: "sign", sign_prehashed: "sign", sign_with_rng: "sign", sign_digest: "sign", sign_oneshot: "sign", sign_oneshot_to_vec: "sign", sign_to_vec: "sign", self_signed: "sign", signed_by: "sign",
+  public_encrypt: "encrypt", private_encrypt: "encrypt", public_decrypt: "decrypt", private_decrypt: "decrypt", derive_to_vec: "key-agreement", compute_key: "key-agreement",
   diffie_hellman: "key-agreement", agree_ephemeral: "key-agreement", finalize: "verify",
   verifying_key: "key-export", to_public_key: "key-export", public_key: "key-export", to_keypair_bytes: "key-export", to_public_key_der: "key-export", to_public_key_pem: "key-export", to_pkcs8_der: "key-export", to_pkcs8_pem: "key-export",
 };
 /** Methods common enough on other types that only a resolved crypto receiver makes them a use. */
-const NEEDS_TYPE = new Set(["finalize", "public_key", "verifying_key", "to_public_key", "to_keypair_bytes", "to_public_key_der", "to_public_key_pem", "to_pkcs8_der", "to_pkcs8_pem", "verify_signature", "verify_stream", "verify_digest", "sign_digest", "agree_ephemeral", "verify_oneshot", "sign_oneshot", "sign_oneshot_to_vec"]);
+const NEEDS_TYPE = new Set(["finalize", "public_key", "verifying_key", "to_public_key", "to_keypair_bytes", "to_public_key_der", "to_public_key_pem", "to_pkcs8_der", "to_pkcs8_pem", "verify_signature", "verify_stream", "verify_digest", "sign_digest", "agree_ephemeral", "verify_oneshot", "sign_oneshot", "sign_oneshot_to_vec", "sign_to_vec", "self_signed", "signed_by", "public_encrypt", "private_encrypt", "public_decrypt", "private_decrypt", "derive_to_vec", "compute_key"]);
 /** Names that read as signing or encryption whatever they are. */
 const LOOKALIKE = new Set(["verify", "verify_strict", "sign", "try_sign", "encrypt", "decrypt"]);
 /** Paths that are never a crate: the language's own roots. */

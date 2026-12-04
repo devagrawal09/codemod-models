@@ -43,22 +43,22 @@ function declaredFor(manifests: readonly Manifest[], path: string): Record<strin
 }
 
 /**
- * The modeled major a declared range falls in: the highest modeled major at or below the range's
- * first version, the lowest when the range is older than every model, and the highest when nothing
- * is declared or the range names no version (`*`, `latest`, `workspace:*`). Majors are written as
- * the packages are: `"7"`, `"0.3"`.
+ * The modeled major for a declared range: the lowest modeled major at or above the range's first
+ * version (a major between two models is read by the newer one, whose API it is usually closer
+ * to), and the highest when the range is newer than every model. When nothing is declared
+ * or the range names no version (`*`, `latest`, `workspace:*`) it is `fallback` (a caller's most-used
+ * major), else the highest. Majors are written as the packages are: `"7"`, `"0.3"`.
  */
-function modeledMajor(range: string | undefined, modeled: readonly string[]): string {
+function modeledMajor(range: string | undefined, modeled: readonly string[], fallback?: string): string {
   const sorted = [...modeled].sort((a, b) => majorKey(a)[0] - majorKey(b)[0] || majorKey(a)[1] - majorKey(b)[1]);
   const found = /(\d+)(?:\.(\d+))?/.exec((range ?? "").replace(/^npm:[^@]*@?[^@]*@/, ""));
-  if (!found) return sorted.at(-1)!;
+  if (!found) return fallback !== undefined && sorted.includes(fallback) ? fallback : sorted.at(-1)!;
   const wanted: [number, number] = [Number(found[1]), Number(found[1]) === 0 ? Number(found[2] ?? 0) : 0];
-  let best = sorted[0]!;
   for (const major of sorted) {
     const key = majorKey(major);
-    if (key[0] < wanted[0] || (key[0] === wanted[0] && key[1] <= wanted[1])) best = major;
+    if (key[0] > wanted[0] || (key[0] === wanted[0] && key[1] >= wanted[1])) return major;
   }
-  return best;
+  return sorted.at(-1)!;
 }
 
 /** A count of sampled places. */

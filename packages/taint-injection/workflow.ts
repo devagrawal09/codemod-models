@@ -1,35 +1,51 @@
 import { axios } from "@codemod-models/axios-1";
-import { betterSqlite3 } from "@codemod-models/better-sqlite3-13";
+import { betterSqlite3 as betterSqlite312 } from "@codemod-models/better-sqlite3-12";
+import { betterSqlite3 as betterSqlite313 } from "@codemod-models/better-sqlite3-13";
 import { crossSpawn as crossSpawn7 } from "@codemod-models/cross-spawn-7";
 import { crossSpawn as crossSpawn8 } from "@codemod-models/cross-spawn-8";
-import { execa } from "@codemod-models/execa-10";
+import { execa as execa10 } from "@codemod-models/execa-10";
+import { execa as execa5 } from "@codemod-models/execa-5";
+import { execa as execa9 } from "@codemod-models/execa-9";
 import { fastGlob } from "@codemod-models/fast-glob-3";
 import { filenamify } from "@codemod-models/filenamify-7";
 import { fsExtra } from "@codemod-models/fs-extra-11";
-import { glob } from "@codemod-models/glob-15";
-import { ip } from "@codemod-models/ip-2";
-import { ipaddrJs } from "@codemod-models/ipaddr-js-2";
-import { isPathInside } from "@codemod-models/is-path-inside-4";
+import { glob as glob15 } from "@codemod-models/glob-15";
+import { glob as glob7 } from "@codemod-models/glob-7";
+import { ip as ip1 } from "@codemod-models/ip-1";
+import { ip as ip2 } from "@codemod-models/ip-2";
+import { ipaddrJs as ipaddrJs1 } from "@codemod-models/ipaddr-js-1";
+import { ipaddrJs as ipaddrJs2 } from "@codemod-models/ipaddr-js-2";
+import { isPathInside as isPathInside3 } from "@codemod-models/is-path-inside-3";
+import { isPathInside as isPathInside4 } from "@codemod-models/is-path-inside-4";
 import { knex } from "@codemod-models/knex-3";
-import { mkdirp } from "@codemod-models/mkdirp-3";
+import { mkdirp as mkdirp0_5 } from "@codemod-models/mkdirp-0.5";
+import { mkdirp as mkdirp3 } from "@codemod-models/mkdirp-3";
 import { mysql } from "@codemod-models/mysql-2";
 import { mysql2 } from "@codemod-models/mysql2-3";
-import { nodeFetch } from "@codemod-models/node-fetch-3";
-import { open } from "@codemod-models/open-11";
+import { nodeFetch as nodeFetch2 } from "@codemod-models/node-fetch-2";
+import { nodeFetch as nodeFetch3 } from "@codemod-models/node-fetch-3";
+import { open as open11 } from "@codemod-models/open-11";
+import { open as open8 } from "@codemod-models/open-8";
 import { pg } from "@codemod-models/pg-8";
-import { postgres } from "@codemod-models/postgres-4";
+import { postgres as postgres3 } from "@codemod-models/postgres-3";
+import { postgres as postgres4 } from "@codemod-models/postgres-4";
 import { prismaClient } from "@codemod-models/prisma-client-7";
-import { rimraf } from "@codemod-models/rimraf-6";
+import { rimraf as rimraf3 } from "@codemod-models/rimraf-3";
+import { rimraf as rimraf6 } from "@codemod-models/rimraf-6";
 import { sanitizeFilename } from "@codemod-models/sanitize-filename-1";
 import { sequelize } from "@codemod-models/sequelize-6";
 import { shellEscape } from "@codemod-models/shell-escape-0.2";
 import { shellQuote } from "@codemod-models/shell-quote-1";
-import { shelljs } from "@codemod-models/shelljs-0.10";
+import { shelljs as shelljs0_10 } from "@codemod-models/shelljs-0.10";
+import { shelljs as shelljs0_8 } from "@codemod-models/shelljs-0.8";
 import { shlex } from "@codemod-models/shlex-3";
-import { simpleGit } from "@codemod-models/simple-git-4";
+import { simpleGit as simpleGit3 } from "@codemod-models/simple-git-3";
+import { simpleGit as simpleGit4 } from "@codemod-models/simple-git-4";
 import { superagent } from "@codemod-models/superagent-10";
-import { typeorm } from "@codemod-models/typeorm-1";
-import { undici } from "@codemod-models/undici-8";
+import { typeorm as typeorm0_3 } from "@codemod-models/typeorm-0.3";
+import { typeorm as typeorm1 } from "@codemod-models/typeorm-1";
+import { undici as undici7 } from "@codemod-models/undici-7";
+import { undici as undici8 } from "@codemod-models/undici-8";
 import { validator } from "@codemod-models/validator-13";
 import { ws } from "@codemod-models/ws-8";
 import { parse } from "codemod/ast-grep";
@@ -99,38 +115,38 @@ export default async function taintInjection({ params }: { params: Params }) {
         ...ecmascript().security(),
         ...webPlatform().security(),
         ...pg().security(),
-        ...betterSqlite3().security(),
+        ...(major(versions["better-sqlite3"], ["12", "13"], "12") === "12" ? betterSqlite312() : betterSqlite313()).security(),
         ...mysql2().security(),
-        ...typeorm().security(),
+        ...(major(versions["typeorm"], ["0.3", "1"], "0.3") === "0.3" ? typeorm0_3() : typeorm1()).security(),
         ...mysql().security(),
         ...sequelize().security(),
         ...prismaClient().security(),
         ...knex().security(),
-        ...postgres().security(),
-        ...execa().security(),
-        ...open().security(),
-        ...(major(versions["cross-spawn"], ["7", "8"]) === "7" ? crossSpawn7() : crossSpawn8()).security(),
-        ...shelljs().security(),
-        ...simpleGit().security(),
+        ...(major(versions["postgres"], ["3", "4"], "3") === "3" ? postgres3() : postgres4()).security(),
+        ...(major(versions["execa"], ["5", "9", "10"], "5") === "5" ? execa5() : major(versions["execa"], ["5", "9", "10"], "5") === "9" ? execa9() : execa10()).security(),
+        ...(major(versions["open"], ["8", "11"], "8") === "8" ? open8() : open11()).security(),
+        ...(major(versions["cross-spawn"], ["7", "8"], "7") === "7" ? crossSpawn7() : crossSpawn8()).security(),
+        ...(major(versions["shelljs"], ["0.8", "0.10"], "0.8") === "0.8" ? shelljs0_8() : shelljs0_10()).security(),
+        ...(major(versions["simple-git"], ["3", "4"], "3") === "3" ? simpleGit3() : simpleGit4()).security(),
         ...shellQuote().security(),
         ...shellEscape().security(),
         ...shlex().security(),
         ...fsExtra().security(),
-        ...glob().security(),
-        ...rimraf().security(),
-        ...mkdirp().security(),
+        ...(major(versions["glob"], ["7", "15"], "7") === "7" ? glob7() : glob15()).security(),
+        ...(major(versions["rimraf"], ["3", "6"], "3") === "3" ? rimraf3() : rimraf6()).security(),
+        ...(major(versions["mkdirp"], ["0.5", "3"], "0.5") === "0.5" ? mkdirp0_5() : mkdirp3()).security(),
         ...fastGlob().security(),
-        ...isPathInside().security(),
+        ...(major(versions["is-path-inside"], ["3", "4"], "3") === "3" ? isPathInside3() : isPathInside4()).security(),
         ...sanitizeFilename().security(),
         ...filenamify().security(),
         ...axios().security(),
-        ...nodeFetch().security(),
+        ...(major(versions["node-fetch"], ["2", "3"], "2") === "2" ? nodeFetch2() : nodeFetch3()).security(),
         ...ws().security(),
-        ...undici().security(),
+        ...(major(versions["undici"], ["7", "8"], "7") === "7" ? undici7() : undici8()).security(),
         ...superagent().security(),
         ...validator().security(),
-        ...ip().security(),
-        ...ipaddrJs().security(),
+        ...(major(versions["ip"], ["1", "2"], "1") === "1" ? ip1() : ip2()).security(),
+        ...(major(versions["ipaddr.js"], ["1", "2"], "1") === "1" ? ipaddrJs1() : ipaddrJs2()).security(),
         ...drizzle0({ checkVersion: false }).security(),
         ...drizzle1({ checkVersion: false }).security(),
         ...frameworks.flatMap((framework) => (framework.library ? [framework.library] : [])),

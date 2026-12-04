@@ -4,21 +4,33 @@ import { awsSdkClientSecretsManager } from "@codemod-models/aws-sdk-client-secre
 import { azureKeyvaultKeys } from "@codemod-models/azure-keyvault-keys-4";
 import { azureKeyvaultSecrets } from "@codemod-models/azure-keyvault-secrets-4";
 import { cryptoJs } from "@codemod-models/crypto-js-4";
+import { ed25519Dalek } from "@codemod-models/ed25519-dalek-3";
 import { ethers } from "@codemod-models/ethers-6";
-import { googleAuthLibrary } from "@codemod-models/google-auth-library-11";
-import { googleCloudKms } from "@codemod-models/google-cloud-kms-6";
-import { googleCloudSecretManager } from "@codemod-models/google-cloud-secret-manager-8";
+import { googleAuthLibrary as googleAuthLibrary10 } from "@codemod-models/google-auth-library-10";
+import { googleAuthLibrary as googleAuthLibrary11 } from "@codemod-models/google-auth-library-11";
+import { googleCloudKms as googleCloudKms5 } from "@codemod-models/google-cloud-kms-5";
+import { googleCloudKms as googleCloudKms6 } from "@codemod-models/google-cloud-kms-6";
+import { googleCloudSecretManager as googleCloudSecretManager6 } from "@codemod-models/google-cloud-secret-manager-6";
+import { googleCloudSecretManager as googleCloudSecretManager8 } from "@codemod-models/google-cloud-secret-manager-8";
 import { hyperRustls } from "@codemod-models/hyper-rustls-0.27";
 import { jose } from "@codemod-models/jose-6";
 import { jsonwebtoken } from "@codemod-models/jsonwebtoken-9";
+import { jsonwebtokenCrate } from "@codemod-models/jsonwebtoken-crate-12";
 import { jwtDecode } from "@codemod-models/jwt-decode-4";
-import { nobleCurves } from "@codemod-models/noble-curves-2";
+import { nobleCurves as nobleCurves1 } from "@codemod-models/noble-curves-1";
+import { nobleCurves as nobleCurves2 } from "@codemod-models/noble-curves-2";
 import { nodeForge } from "@codemod-models/node-forge-1";
-import { nodeVault } from "@codemod-models/node-vault-0.13";
+import { nodeVault as nodeVault0_10 } from "@codemod-models/node-vault-0.10";
+import { nodeVault as nodeVault0_13 } from "@codemod-models/node-vault-0.13";
+import { openssl } from "@codemod-models/openssl-0.10";
+import { p256 } from "@codemod-models/p256-0.14";
+import { rcgen } from "@codemod-models/rcgen-0.14";
 import { ring } from "@codemod-models/ring-0.17";
 import { rustls } from "@codemod-models/rustls-0.23";
+import { rustlsPemfile } from "@codemod-models/rustls-pemfile-2";
 import { tokioRustls } from "@codemod-models/tokio-rustls-0.26";
-import { tweetnacl } from "@codemod-models/tweetnacl-1";
+import { tweetnacl as tweetnacl0_14 } from "@codemod-models/tweetnacl-0.14";
+import { tweetnacl as tweetnacl1 } from "@codemod-models/tweetnacl-1";
 import { viem } from "@codemod-models/viem-2";
 import { parse } from "codemod/ast-grep";
 import { files } from "codemod/files";
@@ -137,21 +149,21 @@ export default async function pqcAudit({ params }: { params?: Params }) {
             ...jsonwebtoken().security(),
             ...jose().security(),
             ...cryptoJs().security(),
-            ...tweetnacl().security(),
-            ...googleAuthLibrary().security(),
+            ...(major(versions["tweetnacl"], ["0.14", "1"], "0.14") === "0.14" ? tweetnacl0_14() : tweetnacl1()).security(),
+            ...(major(versions["google-auth-library"], ["10", "11"], "10") === "10" ? googleAuthLibrary10() : googleAuthLibrary11()).security(),
             ...jwtDecode().security(),
-            ...nobleCurves().security(),
+            ...(major(versions["@noble/curves"], ["1", "2"], "1") === "1" ? nobleCurves1() : nobleCurves2()).security(),
             ...nodeForge().security(),
             ...viem().security(),
             ...ethers().security(),
             ...awsSdk().security(),
             ...awsSdkClientSecretsManager().security(),
             ...awsSdkClientKms().security(),
-            ...googleCloudSecretManager().security(),
+            ...(major(versions["@google-cloud/secret-manager"], ["6", "8"], "6") === "6" ? googleCloudSecretManager6() : googleCloudSecretManager8()).security(),
             ...azureKeyvaultSecrets().security(),
-            ...nodeVault().security(),
+            ...(major(versions["node-vault"], ["0.10", "0.13"], "0.10") === "0.10" ? nodeVault0_10() : nodeVault0_13()).security(),
             ...azureKeyvaultKeys().security(),
-            ...googleCloudKms().security(),
+            ...(major(versions["@google-cloud/kms"], ["5", "6"], "5") === "5" ? googleCloudKms5() : googleCloudKms6()).security(),
           ];
           const facts = securityFacts();
           const ctx = facts.context(libraries, language);
@@ -169,7 +181,7 @@ export default async function pqcAudit({ params }: { params?: Params }) {
         await step(
           "3d-pre · Rust: pub use re-exports of modeled crates",
           forEachFile({ include: rustGlobs, exclude, language: "rust" }, (file) => {
-            const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...hyperRustls().security()];
+            const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security()];
             return cryptoInventory().rustReexports(parse(file).root(), file.path, crates) ?? undefined;
           }),
         )
@@ -179,7 +191,7 @@ export default async function pqcAudit({ params }: { params?: Params }) {
     ? await step(
         "3d · Rust: modeled crate uses, header reads (types, symbols, callGraph)",
         forEachFile({ include: rustGlobs, exclude, language: "rust" }, async (file) => {
-          const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...hyperRustls().security()];
+          const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security()];
           return (await cryptoInventory().scanRust(parse(file).root(), crates, reexports)) ?? undefined;
         }),
       )

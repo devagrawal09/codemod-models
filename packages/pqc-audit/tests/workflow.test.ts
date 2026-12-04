@@ -23,7 +23,7 @@ test("fixture cases: classified uses, lookalikes, markers, and libraries no mode
   assert.deepEqual(output.observations.lookalikes.map((item: any) => `${item.file}:${item.line} ${item.name}`), ["rust/verify.rs:13 verify"]);
   assert.deepEqual(output.observations.markers.map((item: any) => `${item.file}:${item.line} ${item.value}`), ["src/aliased-signer.js:5 ES256", "src/settings.js:3 RS256"]);
   assert.deepEqual(output.coverage.models.used, ["jsonwebtoken", "node:crypto"]);
-  assert.deepEqual(output.coverage.models.notModeled.map((entry: any) => entry.module), ["crate ed25519_dalek"]);
+  assert.deepEqual(output.coverage.models.notModeled.map((entry: any) => entry.module), ["crate k256"]);
   assert.equal(output.coverage.files.accountedFor, output.coverage.files.listed);
 });
 
