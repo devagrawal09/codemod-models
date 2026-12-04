@@ -38,9 +38,24 @@ export function localFamily(options: Pick<FontOptions, "src" | "family">): strin
   return `nf ${(first.split("/").at(-1) ?? first).replace(/\.[^.]+$/, "")}`;
 }
 
+/** The words of a family name: `nf GeistMono-Variable` is nf, geist, mono, variable. */
+const words = (family: string) =>
+  family
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+
+/**
+ * The generic family after a font with no `fallback`, from whole words of its name: "Mono" or
+ * "Code" (Fira Code, Source Code Pro) is monospace, so "Codemod Sans" isn't; "Serif" (not "Sans
+ * Serif") and a few serif families are serif; the rest sans-serif.
+ */
 function genericFallback(family: string): string[] {
-  if (/mono|code/i.test(family)) return ["ui-monospace", "monospace"];
-  if (/serif|playfair|lora|merriweather/i.test(family) && !/sans/i.test(family)) return ["serif"];
+  const name = words(family);
+  const has = (word: string) => name.includes(word);
+  if (has("mono") || has("monospace") || has("monospaced") || (has("code") && !has("sans") && !has("serif"))) return ["ui-monospace", "monospace"];
+  if (!has("sans") && (has("serif") || ["playfair", "lora", "merriweather"].some(has))) return ["serif"];
   return ["system-ui", "sans-serif"];
 }
 

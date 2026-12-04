@@ -24,6 +24,43 @@ test("a next/font/google font's class and variable are declared in fonts.css", a
   assert.match(out["src/start/next/fonts.css"]!, /\.__nf_inter \{\n  font-family: Inter, system-ui, sans-serif;\n\}/);
 });
 
+test("the generic fallback goes by whole words of the family: Mono and Code are monospace, a name that only contains 'code' isn't", async () => {
+  const out = await migrate({
+    "app/layout.tsx": layoutWith(
+      `import { Fira_Code, Source_Code_Pro } from "next/font/google";
+import localFont from "next/font/local";
+const fira = Fira_Code({ subsets: ["latin"], variable: "--fira" });
+const source = Source_Code_Pro({ subsets: ["latin"], variable: "--source" });
+const geistMono = localFont({ src: "./GeistMono-Variable.woff2", variable: "--geist-mono" });
+const brand = localFont({ src: "./codemod-sans.woff2", variable: "--brand" });
+const barcode = localFont({ src: "./Barcode.woff2", variable: "--barcode" });
+const decoder = localFont({ src: "./Decoder Serif.woff2", variable: "--decoder" });
+const own = localFont({ src: "./Code-Book.woff2", variable: "--own", fallback: ["Georgia", "serif"] });`,
+      "className={[fira, source, geistMono, brand, barcode, decoder, own].map((f) => f.variable).join(\" \")}",
+    ),
+    "app/GeistMono-Variable.woff2": "font",
+    "app/codemod-sans.woff2": "font",
+    "app/Barcode.woff2": "font",
+    "app/Decoder Serif.woff2": "font",
+    "app/Code-Book.woff2": "font",
+  });
+  const css = out["src/start/next/fonts.css"]!;
+  const stack = (variable: string) => new RegExp(`  ${variable}: (.*);`).exec(css)?.[1];
+  assert.deepEqual(
+    ["--fira", "--source", "--geist-mono", "--brand", "--barcode", "--decoder", "--own"].map(stack),
+    [
+      '"Fira Code", ui-monospace, monospace',
+      '"Source Code Pro", ui-monospace, monospace',
+      '"nf GeistMono-Variable", ui-monospace, monospace',
+      '"nf codemod-sans", system-ui, sans-serif',
+      '"nf Barcode", system-ui, sans-serif',
+      '"nf Decoder Serif", serif',
+      // An explicit fallback is used as written.
+      '"nf Code-Book", Georgia, serif',
+    ],
+  );
+});
+
 test("the root route loads the app's Google fonts, with the whole weight range of a variable font", async () => {
   const out = await migrate({
     "app/layout.tsx": layoutWith(`import { Inter } from "next/font/google";\nconst inter = Inter({ subsets: ["latin"] });`, "className={inter.className}"),
