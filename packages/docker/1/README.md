@@ -1,0 +1,39 @@
+# @codemod-models/docker-1
+
+A Dockerfile model for codemods. It reads a Dockerfile as stages and instructions, tells you what `COPY`, `CMD`, `ENTRYPOINT` and `ENV` say, and rebuilds the file from edits. It has no framework knowledge: a framework's model describes its own image recipe with these pieces.
+
+```ts
+import { forEachFile, step } from "codemod/workflow";
+import { docker } from "@codemod-models/docker-1";
+
+await step(
+  forEachFile({ include: ["**/Dockerfile*"] }, (file) => {
+    const { read, copyOf, replace, apply } = docker();
+    const image = read(file.text);
+    const edits = image.instructions.flatMap((i) => (copyOf(i)?.from === "build" ? [replace(i, i.text.replace("--from=build", "--from=builder"))] : []));
+    if (edits.length) file.write(apply(image, edits).text, { check: false });
+  }),
+);
+```
+
+## Reading
+
+| Piece | Gives |
+| --- | --- |
+| `read(text)` | `{ lines, instructions, stages }`. Every line is in an instruction (comments have the keyword `#`, blank lines an empty one), and backslash continuations are joined. |
+| `stageOf(dockerfile, instruction)` | the stage an instruction is in |
+| `copyOf(instruction)` | a `COPY` or `ADD`: `flags` as written, `from`, `sources`, `destination` |
+| `commandOf(instruction)` | a `CMD` or `ENTRYPOINT`: `form` (`exec` or `shell`) and `argv` |
+| `envOf(instruction)` | the variables an `ENV` sets, in either spelling |
+| `workdirAt(stage, instruction)` | the stage's last `WORKDIR` before the instruction |
+| `commentAbove(dockerfile, instruction)` | the comment directly above it |
+| `stagesCopying(dockerfile, matches)` | the stages that copy a source `matches` accepts: which stage takes which app or build output |
+| `joinPath(base, ...parts)` | an absolute container path, `.` and `..` resolved |
+
+## Writing
+
+`replace(instruction, text)` and `remove(instruction)` return edits; `apply(dockerfile, edits)` returns the new text and `lineOf(instruction)`, the line each kept instruction starts at. Removing an instruction also removes the comments directly above it, and runs of blank lines left behind collapse to one. Nothing is written: the workflow calls `file.write()`.
+
+## Server recipes
+
+`ServerRecipe` is the shape two framework models meet on: the part of a stage that copies one built app's server into the image and starts it (the copy, the working directory, what only that build output needed, the commands). `@codemod-models/next-16` finds Next.js's standalone recipe as server recipes (`dockerImage()`), and `@codemod-models/tanstack-start-1` rewrites server recipes for Nitro's `.output` (`nitroServer()`).

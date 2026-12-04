@@ -1,0 +1,241 @@
+/** One line of a Dockerfile, or several joined by backslash continuations. Blank lines and comments are instructions too, so a file can be rebuilt from them. */
+export interface Instruction {
+  /** Upper-cased keyword (`FROM`, `COPY`, `RUN`); `#` for a comment and an empty string for a blank line. */
+  keyword: string;
+  /** The instruction on one line, continuations joined. */
+  text: string;
+  /** What follows the keyword. */
+  args: string;
+  /** First and last line in the file, 0-based. */
+  start: number;
+  end: number;
+}
+
+/** The instructions from one `FROM` up to the next. Instructions before the first `FROM` (global `ARG`s) are a stage without a base. */
+export interface Stage {
+  index: number;
+  /** The image after `FROM`; null before the first `FROM`. */
+  base: string | null;
+  /** The name after `AS`. */
+  name: string | null;
+  instructions: Instruction[];
+}
+
+export interface Dockerfile {
+  lines: string[];
+  instructions: Instruction[];
+  stages: Stage[];
+}
+
+/** A `COPY` or `ADD`: its flags as written (`--from=builder`, `--chown=app:app`), sources and destination. */
+export interface Copy {
+  instruction: Instruction;
+  flags: string[];
+  /** The stage or image `--from` names; null for the build context. */
+  from: string | null;
+  sources: string[];
+  destination: string;
+}
+
+/** A `CMD` or `ENTRYPOINT`: exec form (`["node", "server.js"]`) or shell form (`node server.js`). */
+export interface Command {
+  instruction: Instruction;
+  /** The keyword as written. */
+  keyword: string;
+  form: "exec" | "shell";
+  argv: string[];
+}
+
+export interface EnvVariable {
+  name: string;
+  value: string;
+}
+
+/**
+ * The part of a stage that brings one built app's server into the image and starts it: the copy
+ * of the build output, what goes with it, and the command. A framework's model finds its own
+ * recipe in a Dockerfile as one of these, and another framework's model rewrites it.
+ */
+export interface ServerRecipe {
+  stage: Stage;
+  /** The app's directory in the repository, with a trailing slash; empty for the root. */
+  app: string;
+  /** The copy of the build output, and the part of its source before the app's directory. */
+  output: Copy;
+  sourcePrefix: string;
+  /** The working directory in effect at the copy; null when the stage sets none. */
+  workdir: string | null;
+  /** Instructions that only the old build output needed. */
+  extras: Instruction[];
+  commands: Command[];
+  /** A comment directly above the copy that describes the old output. */
+  note: Instruction | null;
+}
+
+/** A change to one instruction: its new text (which may hold several lines), or null to drop it with the comments directly above it. */
+export interface DockerEdit {
+  instruction: Instruction;
+  text: string | null;
+}
+
+export interface Rewritten {
+  text: string;
+  /** The 1-based line in `text` each kept instruction starts at. */
+  lineOf(instruction: Instruction): number | null;
+}
+
+function readInstructions(lines: string[]): Instruction[] {
+  const out: Instruction[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const start = i;
+    let text = lines[i]!;
+    while (/\\\s*$/.test(lines[i]!) && i + 1 < lines.length) text = `${text.replace(/\\\s*$/, "")} ${lines[++i]!.trim()}`;
+    text = text.trim();
+    const word = /^(#|[A-Za-z]+)/.exec(text)?.[1] ?? "";
+    out.push({ keyword: word.toUpperCase(), text, args: text.slice(word.length).trim(), start, end: i });
+  }
+  return out;
+}
+
+function readStages(instructions: Instruction[]): Stage[] {
+  const groups: Instruction[][] = [[]];
+  for (const instruction of instructions) {
+    if (instruction.keyword === "FROM") groups.push([]);
+    groups.at(-1)!.push(instruction);
+  }
+  return groups
+    .filter((group) => group.length)
+    .map((group, index) => {
+      const from = group[0]!.keyword === "FROM" ? group[0]!.args.split(/\s+/).filter((word) => !word.startsWith("--")) : null;
+      const as = from ? from.findIndex((word) => word.toUpperCase() === "AS") : -1;
+      return { index, base: from?.[0] ?? null, name: as > 0 ? (from![as + 1] ?? null) : null, instructions: group };
+    });
+}
+
+function read(text: string): Dockerfile {
+  const lines = text.split("\n");
+  const instructions = readInstructions(lines);
+  return { lines, instructions, stages: readStages(instructions) };
+}
+
+function copyOf(instruction: Instruction): Copy | null {
+  if (instruction.keyword !== "COPY" && instruction.keyword !== "ADD") return null;
+  const words = instruction.args.split(/\s+/).filter(Boolean);
+  const flags: string[] = [];
+  while (words[0]?.startsWith("--")) flags.push(words.shift()!);
+  if (words.length < 2) return null;
+  const from = flags.find((flag) => flag.startsWith("--from="))?.slice("--from=".length) ?? null;
+  return { instruction, flags, from, sources: words.slice(0, -1), destination: words.at(-1)! };
+}
+
+function commandOf(instruction: Instruction): Command | null {
+  if (instruction.keyword !== "CMD" && instruction.keyword !== "ENTRYPOINT") return null;
+  const keyword = /^\w+/.exec(instruction.text)![0];
+  if (instruction.args.startsWith("[")) {
+    try {
+      const argv: unknown = JSON.parse(instruction.args);
+      if (Array.isArray(argv) && argv.every((word) => typeof word === "string")) return { instruction, keyword, form: "exec", argv };
+    } catch {
+      return null;
+    }
+    return null;
+  }
+  return { instruction, keyword, form: "shell", argv: instruction.args.split(/\s+/).filter(Boolean) };
+}
+
+function envOf(instruction: Instruction): EnvVariable[] {
+  if (instruction.keyword !== "ENV") return [];
+  if (!instruction.args.includes("=")) {
+    const [name = "", ...value] = instruction.args.split(/\s+/);
+    return name ? [{ name, value: value.join(" ") }] : [];
+  }
+  return [...instruction.args.matchAll(/([A-Za-z_][\w]*)=("[^"]*"|'[^']*'|\S*)/g)].map(([, name, value]) => ({ name: name!, value: value!.replace(/^(["'])(.*)\1$/, "$2") }));
+}
+
+function stageOf(dockerfile: Dockerfile, instruction: Instruction): Stage | null {
+  return dockerfile.stages.find((stage) => stage.instructions.includes(instruction)) ?? null;
+}
+
+function workdirAt(stage: Stage, instruction: Instruction): string | null {
+  const before = stage.instructions.slice(0, stage.instructions.indexOf(instruction));
+  return before.filter((i) => i.keyword === "WORKDIR").at(-1)?.args ?? null;
+}
+
+function commentAbove(dockerfile: Dockerfile, instruction: Instruction): Instruction | null {
+  const above = dockerfile.instructions[dockerfile.instructions.indexOf(instruction) - 1];
+  return above?.keyword === "#" ? above : null;
+}
+
+/** An absolute container path joined with relative parts, `.` and `..` resolved. */
+function joinPath(base: string, ...parts: string[]): string {
+  const out: string[] = [];
+  for (const part of [base, ...parts].join("/").split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") out.pop();
+    else out.push(part);
+  }
+  return `/${out.join("/")}`;
+}
+
+function apply(dockerfile: Dockerfile, edits: readonly DockerEdit[]): Rewritten {
+  const { lines, instructions } = dockerfile;
+  const edited = new Map<Instruction, string | null>(edits.map((edit) => [edit.instruction, edit.text]));
+  const orphanedComments = new Set<number>();
+  for (const [instruction, text] of edited) {
+    if (text !== null) continue;
+    for (let i = instruction.start - 1; i >= 0 && /^\s*#/.test(lines[i]!); i--) orphanedComments.add(i);
+  }
+  const out: string[] = [];
+  const starts = new Map<Instruction, number>();
+  for (const instruction of instructions) {
+    if (edited.has(instruction)) {
+      const text = edited.get(instruction);
+      if (text !== null && text !== undefined) out.push(...text.split("\n"));
+      continue;
+    }
+    if (instruction.start === instruction.end && orphanedComments.has(instruction.start)) continue;
+    if (!instruction.text && !out.at(-1)?.trim()) continue;
+    starts.set(instruction, out.length + 1);
+    out.push(...lines.slice(instruction.start, instruction.end + 1));
+  }
+  return { text: out.join("\n"), lineOf: (instruction) => starts.get(instruction) ?? null };
+}
+
+const OPTION_KEYS = new Set<string>();
+
+/**
+ * The Dockerfile model: stages and instructions as written, what `COPY`, `CMD`, `ENTRYPOINT` and
+ * `ENV` say, and edits that rebuild the file. It knows nothing about any framework: a framework's
+ * model describes its own image recipe with these.
+ *
+ * ```ts
+ * const { read, copyOf, replace, apply } = docker();
+ * const image = read(file.text);
+ * const edits = image.instructions.flatMap((i) => (copyOf(i)?.from === "build" ? [replace(i, i.text.replace("build", "builder"))] : []));
+ * file.write(apply(image, edits).text);
+ * ```
+ */
+export function docker(options: Record<string, never> = {}) {
+  for (const key of Object.keys(options)) {
+    if (!OPTION_KEYS.has(key)) throw new Error(`docker(): unknown option ${key}; it takes none`);
+  }
+  return {
+    read,
+    stageOf,
+    copyOf,
+    commandOf,
+    envOf,
+    workdirAt,
+    commentAbove,
+    joinPath,
+    /** The stages with a `COPY` or `ADD` whose source `matches`: the stages that take that part of the repository or of another stage. */
+    stagesCopying: (dockerfile: Dockerfile, matches: (source: string, copy: Copy) => boolean): Stage[] =>
+      dockerfile.stages.filter((stage) => stage.instructions.some((i) => copyOf(i)?.sources.some((source) => matches(source, copyOf(i)!)))),
+    replace: (instruction: Instruction, text: string): DockerEdit => ({ instruction, text }),
+    remove: (instruction: Instruction): DockerEdit => ({ instruction, text: null }),
+    /** The file with the edits made. Runs of blank lines left behind collapse to one. */
+    apply,
+  };
+}
+
+export type DockerModel = ReturnType<typeof docker>;
