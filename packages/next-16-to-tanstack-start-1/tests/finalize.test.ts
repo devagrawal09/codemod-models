@@ -26,6 +26,7 @@ const monorepo = (extra: FileTree = {}): FileTree => ({
 
 const installed = (frozen: boolean) => ({ manager: "pnpm", version: "9.15.0", lockfile: "pnpm-lock.yaml", command: frozen ? "pnpm install --frozen-lockfile" : "pnpm install --no-frozen-lockfile", frozen, configChanges: [] });
 
+const DOCKER_STEP = "Copy and start Nitro's output where Dockerfiles ran Next.js's standalone server";
 const FINALIZE = ["Refresh the lockfile", "Format what the migration wrote", "Check a frozen install"];
 
 const given = {
@@ -57,15 +58,23 @@ test("finalize refreshes the lockfile, formats what the migration wrote, then ch
   });
 });
 
-test("every step that writes reports its files, which is what the format step is given", async () => {
+test("every writer reports its files, which is what the format step is given", async () => {
   const r = await run(monorepo(), { finalize: true }, given);
   assert.equal(r.status, "succeeded", r.error ?? "");
   const written = (label: string) => (r.step(label).result as { written: string[] }).written;
-  assert.deepEqual(written("Replace next.config with app.config, vite.config and Start's entries"), ["apps/web/app.config.ts", "apps/web/vite.config.ts", "apps/web/src/server.ts", "apps/web/src/router.tsx"]);
-  assert.deepEqual(written("Run Vite instead of the Next.js CLI in package.json scripts"), []);
-  assert.deepEqual(written("Swap Next.js for TanStack Start in the dependencies"), ["apps/web/package.json"]);
-  assert.ok(written("Write the file routes").includes("apps/web/src/routes/__root.tsx"));
-  assert.ok(written("Write the file routes").includes("apps/web/app/layout.tsx"));
-  assert.ok(written("Write stand-ins for the next/* modules").includes("apps/web/src/start/next/link.tsx"));
+  assert.deepEqual(written("Write app.config, vite.config and Start's entries from next.config"), ["apps/web/app.config.ts", "apps/web/vite.config.ts", "apps/web/src/server.ts", "apps/web/src/router.tsx"]);
+  assert.deepEqual(r.step("Apply the migration").result, ["apps/web/package.json"]);
+  const routeFiles = written("Write a file route for each page, layout and route handler");
+  assert.ok(routeFiles.includes("apps/web/src/routes/__root.tsx") && routeFiles.includes("apps/web/app/layout.tsx"));
+  assert.ok(written("Copy the stand-ins for next/* modules").includes("apps/web/src/start/next/link.tsx"));
   assert.deepEqual((r.output as { dockerfiles: string[] }).dockerfiles, ["apps/web/Dockerfile"]);
+});
+
+test("nothing is written until one step applies the migration", async () => {
+  const r = await run(monorepo(), {}, {});
+  assert.equal(r.status, "succeeded", r.error ?? "");
+  const before = await runWorkflow(WORKFLOW, { host: "quickjs", target: monorepo(), params: { app: "apps/web" }, until: DOCKER_STEP });
+  assert.equal(before.stoppedAt, DOCKER_STEP);
+  assert.deepEqual(Object.keys(before.changes), []);
+  assert.equal(r.changes["apps/web/Dockerfile"], "FROM node:22\nWORKDIR /app\nCOPY --from=build /app/apps/web/.output ./apps/web/.output\n# Next.js's server ran from the app's directory; process.cwd() reads expect it.\nWORKDIR /app/apps/web\nCMD [\"node\", \".output/server/index.mjs\"]\n");
 });

@@ -10,7 +10,7 @@ function migrateDockerfileAt(path: string, text: string, appDir: string) {
   const { read, apply } = docker();
   const image = nextImage(path, read(text), appDir);
   if (!image) return null;
-  const rewritten = apply(image.dockerfile, nitroServer(image.servers));
+  const rewritten = apply(image.dockerfile, nitroServer(image.servers, { workdirNote: "Next.js's server ran from the app's directory; process.cwd() reads expect it." }));
   return { ...(rewritten.text !== text ? { text: rewritten.text } : {}), flagged: leftInImage(image, rewritten) };
 }
 

@@ -20,7 +20,7 @@ APP=. NEXT15=0 ENV= TEST= INSTALL= PREBUILD= PAGES=/
 . "$CONF"
 STAGES=${*:-reset install test-before migrate install tsr prebuild tsc build pages test-after}
 HERE=$(cd "$(dirname "$0")" && pwd)
-WORKFLOW=$(dirname "$HERE")
+WORKFLOW=$(cd "$HERE/../.." && pwd)
 CODEMOD=${CODEMOD:-codemod}
 LOGS=${LOGS:-/tmp/try-on-app/$(basename "$REPO")}
 PORT=${PORT:-3123}
@@ -50,7 +50,7 @@ for stage in $STAGES; do
       if [ "$NEXT15" = 1 ]; then
         node -e 'const f="package.json",p=require("./"+f);for(const s of ["dependencies","devDependencies"])if(p[s]?.next)p[s].next="^15.0.0";require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")'
         git add -A && git -c user.name=try -c user.email=try@localhost commit -q --no-verify -m "declare Next.js 15"
-        echo -n "15-to-16: "; timed "$LOGS/15-to-16.log" $CODEMOD workflow run -w "$WORKFLOW/../15-to-16" -t . --no-interactive
+        echo -n "15-to-16: "; timed "$LOGS/15-to-16.log" $CODEMOD workflow run -w "$WORKFLOW/../next/15-to-16" -t . --no-interactive
       fi
       # The workflows refuse to write over uncommitted changes; the install may have touched the lockfile.
       git add -A && git -c user.name=try -c user.email=try@localhost commit -q --no-verify -m "before the migration" >/dev/null
