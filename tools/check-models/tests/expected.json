@@ -101,7 +101,34 @@
       "packages/kit/1-to-2/src/helper.ts:1 no-helper-files",
       "packages/kit/1/src/esm.mts:1 no-non-tsdoc-comments",
       "packages/kit/1/src/index.ts:1 no-non-tsdoc-comments",
-      "packages/kit/1/src/view.tsx:2 no-non-tsdoc-comments"
+      "packages/kit/1/src/view.tsx:2 no-non-tsdoc-comments",
+      "packages/kit/1/src/next-compat/stand-ins.ts:1 model-knows-only-itself",
+      "packages/kit/1/stand-ins/next/link.tsx:1 model-knows-only-itself"
+    ]
+  },
+  "knows-itself": {
+    "findings": [
+      "packages/docker/1/src/index.ts:1 docker-knows-no-framework",
+      "packages/docker/1/src/index.ts:1 model-knows-only-itself",
+      "packages/tanstack-start/1/package.json:6 model-knows-only-itself",
+      "packages/tanstack-start/1/src/index.ts:1 model-knows-only-itself",
+      "packages/tanstack-start/1/src/index.ts:6 model-knows-only-itself",
+      "packages/tanstack-start/1/src/index.ts:11 model-knows-only-itself",
+      "packages/tanstack-start/1/src/index.ts:14 model-knows-only-itself",
+      "packages/tanstack-start/1/src/index.ts:14 model-knows-only-itself",
+      "packages/tanstack-start/1/src/index.ts:20 model-knows-only-itself",
+      "packages/tanstack-start/1/src/index.ts:23 model-knows-only-itself",
+      "packages/tanstack-start/1/src/next-compat/shim.ts:1 model-knows-only-itself"
+    ],
+    "notes": ["2 weak hit(s) dropped", "packages/router/1/src/index.ts:2", "packages/vue-router/4/src/api.ts:2"]
+  },
+  "workflow-packages": {
+    "findings": [
+      "packages/demo-1-to-2/src/helper.ts:1 no-helper-files",
+      "packages/demo-1-to-2/workflow.ts:4 workflow-imports",
+      "packages/upgrade-demo/lib/util.ts:1 no-helper-files",
+      "packages/upgrade-demo/workflow.ts:4 workflow-imports",
+      "packages/upgrade-demo/workflow.ts:6 pieces-inside-steps"
     ]
   },
   "pieces-inside-steps": {

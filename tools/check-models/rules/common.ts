@@ -4,6 +4,7 @@
  */
 import type { SgNode } from "codemod/ast-grep";
 import { type AnalysisLanguage, symbols } from "codemod/semantic";
+import { type PackageInfo, type Packages, packageOf } from "./packages.ts";
 
 let current: AnalysisLanguage = "typescript";
 
@@ -26,7 +27,8 @@ export type RuleId =
   | "no-package-manager-logic"
   | "no-direct-formatter"
   | "new-module-layout"
-  | "pieces-inside-steps";
+  | "pieces-inside-steps"
+  | "model-knows-only-itself";
 
 /** One violation: where, which rule, and a short message. `line` is 1-based. */
 export interface Finding {
@@ -36,15 +38,21 @@ export interface Finding {
   message: string;
   /** A `fix=` param rewrites it. */
   fixable?: boolean;
+  /** model-knows-only-itself: the framework it names. */
+  framework?: string;
+  /** model-knows-only-itself: weak evidence, kept only when the package has strong evidence for `framework`. */
+  weak?: boolean;
 }
 
-/** What a file is to the checks, from its path and whether its package has a `workflow.ts`. */
+/** What a file is to the checks, from the package it is in (`packages.ts`). */
 export interface FileRole {
-  /** `packages/<framework>/<version>`, or null outside one. */
+  /** The package's dir, or null outside one. */
   pkg: string | null;
-  /** The package is a migration (it has a `workflow.ts` at its root). */
+  /** The package itself. */
+  info: PackageInfo | null;
+  /** The package is a workflow package (`"kind": "workflow"`, or `-to-` in its name, or a root `workflow.ts`). */
   migration: boolean;
-  /** The migration's own `workflow.ts`. */
+  /** The workflow package's own `workflow.ts`. */
   migrationWorkflow: boolean;
   /** Any `workflow.ts`, examples included. */
   workflowFile: boolean;
@@ -54,31 +62,33 @@ export interface FileRole {
   example: boolean;
   /** Source of a migration package other than its `workflow.ts`. */
   migrationHelper: boolean;
-  /** The package is the docker model (`packages/docker/<version>`). */
+  /** The package is the docker model (framework `docker`, not a workflow). */
   dockerModel: boolean;
 }
 
 /** Path parts that never hold checked source. */
 export const SKIPPED_DIRS = ["node_modules", "tests", "test", "__tests__", "fixtures", "dist", ".iso"];
 
-/** Classify a target-relative path; `migrations` lists the migration package dirs. */
-export function roleOf(path: string, migrations: readonly string[]): FileRole {
+/** Classify a target-relative path. */
+export function roleOf(path: string, packages: Packages): FileRole {
   const parts = path.split("/");
-  const pkg = parts[0] === "packages" && parts.length >= 4 ? parts.slice(0, 3).join("/") : null;
-  const inner = pkg ? parts.slice(3) : [];
-  const migration = pkg !== null && migrations.includes(pkg);
+  const info = packageOf(path, packages);
+  const pkg = info?.dir ?? null;
+  const inner = info ? path.slice(info.dir.length + 1).split("/") : [];
+  const migration = info?.kind === "workflow";
   const workflowFile = parts.at(-1) === "workflow.ts";
   const example = inner[0] === "examples";
   const skipped = inner.some((part) => SKIPPED_DIRS.includes(part)) || inner[0] === "scripts" || inner[0] === "support";
   return {
     pkg,
+    info,
     migration,
     migrationWorkflow: migration && inner.length === 1 && inner[0] === "workflow.ts",
     workflowFile,
     modelSource: pkg !== null && !migration && !example && !skipped,
     example,
     migrationHelper: migration && !(inner.length === 1 && inner[0] === "workflow.ts") && !skipped,
-    dockerModel: pkg !== null && !migration && pkg.split("/")[1] === "docker",
+    dockerModel: info !== null && !migration && info.framework === "docker",
   };
 }
 
@@ -217,12 +227,12 @@ export const sameModule = (module: string | null, want: string): boolean =>
   module !== null && (module === want || module.replace(/^codemod:/, "codemod/") === want);
 
 /**
- * The package dir (`packages/<framework>/<version>`) a callee is declared in,
- * when `symbols()` resolved it into a file of the target: an import of
- * `@codemod-models/*` resolves through the workspace into the package's source.
+ * The package dir a callee is declared in, when `symbols()` resolved it into
+ * a file of the target: an import of `@codemod-models/*` resolves through the
+ * workspace into the package's source.
  */
-export function declaredInPackage(callee: Callee | null, targetRoot: string): string | null {
+export function declaredInPackage(callee: Callee | null, targetRoot: string, packages: Packages): string | null {
   if (callee?.resolved?.kind !== "declaration" || !callee.resolved.file.startsWith(targetRoot)) return null;
-  const parts = callee.resolved.file.slice(targetRoot.length).replace(/^\//, "").split("/");
-  return parts[0] === "packages" && parts.length >= 4 ? parts.slice(0, 3).join("/") : null;
+  const rel = callee.resolved.file.slice(targetRoot.length).replace(/^\//, "");
+  return packageOf(rel, packages)?.dir ?? null;
 }

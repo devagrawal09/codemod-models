@@ -15,7 +15,9 @@
 import { fail, forEachFile, step } from "codemod/workflow";
 import type { Finding } from "./rules/common.ts";
 import { cycles, type PackageEdge } from "./rules/cycles.ts";
-import { dockerLogicElsewhere, manifestEdges, noHelperFiles, packageDirs } from "./rules/layout.ts";
+import { dockerLogicElsewhere, findPackages, manifestEdges, noHelperFiles } from "./rules/layout.ts";
+import { packageOf } from "./rules/packages.ts";
+import { weighEvidence } from "./rules/evidence.ts";
 import { scanFile, type ScanFinding } from "./scan.ts";
 
 type Params = { fix?: string };
@@ -29,25 +31,25 @@ export default async function main({ params }: { params: Params }) {
   const fixComments = fixes.includes("comments");
 
   const layout = await step("Find packages", () => {
-    const dirs = packageDirs();
-    const manifest = manifestEdges();
-    return { ...dirs, ...manifest, dockerElsewhere: dockerLogicElsewhere() };
+    const found = findPackages();
+    const manifest = manifestEdges(found.packages);
+    return { ...found, ...manifest, dockerElsewhere: dockerLogicElsewhere(found.packages) };
   });
-  const migrations = layout.migrations;
-  const emitted = layout.emitted;
-  const helpers = await step("no-helper-files", () => noHelperFiles(migrations, emitted));
+  const packages = layout.packages;
+  const helpers = await step("no-helper-files", () => noHelperFiles(packages));
 
   const scanned = await step(
     "Scan sources",
     forEachFile(
       { include: ["packages/**/*.ts", "packages/**/*.mts", "packages/**/*.tsx"], exclude: ["**/node_modules/**", "**/fixtures/**", "**/*.d.ts"] },
-      (file) => scanFile(file, { migrations, emitted, fixImports, fixComments }),
+      (file) => scanFile(file, { packages, fixImports, fixComments }),
     ),
   );
 
   const importEdges: PackageEdge[] = [];
   for (const result of scanned.outputs) {
-    const from = result.path.split("/").slice(0, 3).join("/");
+    const from = packageOf(result.path, packages)?.dir;
+    if (!from) continue;
     for (const ref of result.modelImports) {
       const name = ref.specifier.split("/").slice(0, 2).join("/");
       const to = layout.names[name];
@@ -57,14 +59,24 @@ export default async function main({ params }: { params: Params }) {
   const cycleFindings = [...cycles(importEdges), ...cycles(layout.edges)];
 
   const notes: string[] = [...layout.configErrors];
-  if (!layout.all.some((dir) => dir.startsWith("packages/docker/"))) {
-    notes.push("docker-knows-no-framework: no docker model (packages/docker/<version>) yet; the rule did nothing" + (layout.dockerElsewhere.length ? ` (Docker code today: ${layout.dockerElsewhere.join(", ")})` : ""));
+  if (!Object.values(packages).some((p) => p.framework === "docker" && p.kind !== "workflow")) {
+    notes.push("docker-knows-no-framework: no docker model yet; the rule did nothing" + (layout.dockerElsewhere.length ? ` (Docker code today: ${layout.dockerElsewhere.join(", ")})` : ""));
   }
   for (const result of scanned.outputs) notes.push(...result.notes);
   for (const result of scanned.outputs) if (result.fixError) notes.push(`fix skipped in ${result.path}: ${result.fixError}`);
   if (scanned.failures?.length) for (const f of scanned.failures) notes.push(`scan failed: ${JSON.stringify(f).slice(0, 300)}`);
 
-  const all: ScanFinding[] = [...helpers, ...cycleFindings, ...scanned.outputs.flatMap((r) => r.findings)].sort(byPlace);
+  const weighed = weighEvidence([...helpers, ...cycleFindings, ...layout.findings, ...scanned.outputs.flatMap((r) => r.findings)] as ScanFinding[], packages);
+  if (weighed.dropped.length) {
+    notes.push(`model-knows-only-itself: ${weighed.dropped.length} weak hit(s) dropped, with no strong evidence in their package: ${weighed.dropped.map((f) => `${f.file}:${f.line}`).join(", ")}`);
+  }
+  const seen = new Set<string>();
+  const all: ScanFinding[] = weighed.kept.sort(byPlace).filter((f) => {
+    const key = `${f.file}:${f.line} ${f.rule} ${f.message}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   const violations = all.filter((f) => !f.fixed);
   const fixed = all.filter((f) => f.fixed);
   const byRule: Record<string, number> = {};
@@ -75,7 +87,8 @@ export default async function main({ params }: { params: Params }) {
     fixed: fixed.length,
     byRule,
     notes,
-    graph: { importEdges: importEdges.length, manifestEdges: layout.edges.length, packages: layout.all.length, migrations: migrations.length },
+    graph: { importEdges: importEdges.length, manifestEdges: layout.edges.length, packages: Object.keys(packages).length },
+    packages: Object.fromEntries(Object.values(packages).map((p) => [p.dir, `${p.kind}${p.framework ? ` ${p.framework}` : ""} (${p.kindFrom})`])),
   }));
   if (report.violations.length) {
     const lines = report.violations.map((f) => `${f.file}:${f.line}  ${f.rule}  ${f.message}`);

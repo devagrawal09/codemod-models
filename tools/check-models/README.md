@@ -20,18 +20,77 @@ dirs and run store under `.iso/` (ignored by git), and telemetry off. Each viola
 
 | id | applies to | how |
 |---|---|---|
-| `workflow-imports` | a migration's `workflow.ts` | static, dynamic and `require` specifiers that aren't `codemod/*` or `@codemod-models/*` |
+| `workflow-imports` | a workflow package's `workflow.ts` | static, dynamic and `require` specifiers that aren't `codemod/*` or `@codemod-models/*` |
 | `no-non-tsdoc-comments` | every `workflow.ts`, model package source, except emitted files | `comment` nodes not starting `/**`. Exempt: `/// <reference>`, `@ts-` pragmas. `fix=comments` deletes them |
-| `no-helper-files` | migration packages, except emitted files | any file besides `workflow.ts`, tests, fixtures, README/`*.md`, package.json, codemod.yaml, tsconfig |
+| `no-helper-files` | workflow packages, except emitted files | any file besides `workflow.ts`, tests, fixtures, README/`*.md`, package.json, codemod.yaml, tsconfig, `codemod-models-check.json` |
 | `pieces-never-commit` | model package source | calls resolving through `symbols().definition` (aliases, namespaces, re-exports) to `commitChanges`, the staging `createFile` of `codemod/workflow`, `files.create`, or `.write` on a workflow file or a root from `parse()` |
 | `no-model-cycles` | all packages | cycles in two graphs: `@codemod-models/*` source imports, and package.json declarations (`codemod/deps` `dependencies()`). Prints the cycle's path |
 | `docker-knows-no-framework` | `packages/docker/*` | framework model imports and framework strings (`.next`, `.output`, `server.js`, `nitro`, …). Until that package exists, the rule does nothing and says where Docker code lives today |
 | `no-package-manager-logic` | workflows, models, migration helpers | `shell` running npm/pnpm/yarn/bun/npx/pnpx/corepack; reading or editing a lockfile or package-manager config (not naming one in a detection list, see below); `files.read(package.json)` → `JSON.parse` → `JSON.stringify`/write, traced with `dataflow` |
 | `no-direct-formatter` | same | `shell` running prettier/biome/oxfmt/eslint --fix/ruff format/rustfmt/… |
 | `new-module-layout` | same | `codemod/main`, `codemod/langs/*`, lookups from `codemod/ast-grep`, `createFile`/`moveFile`/`deleteFile` from `codemod/ast-edit`, `commitChanges` outside `codemod/workflow`, `files.create`, the staging `createFile`. `fix=imports` rewrites the imports the way `codemod workflow upgrade` does |
-| `pieces-inside-steps` | a migration's `workflow.ts` | calls into another package (by import, or by `symbols()` resolving into it) outside a `step`/`forEachFile`/`dependencyGraph` callback; local functions count by their `callGraph` callers |
+| `model-knows-only-itself` | framework, tool and concept models (emitted files included) | see below |
+| `pieces-inside-steps` | a workflow package's `workflow.ts` | calls into another package (by import, or by `symbols()` resolving into it) outside a `step`/`forEachFile`/`dependencyGraph` callback; local functions count by their `callGraph` callers |
 
 Sources are `.ts`, `.mts` and `.tsx`. `.tsx` files are parsed and looked up as `tsx`.
+
+## Packages
+
+A package is a directory with a package.json at either:
+
+- `packages/<name>`: flat, as workflow packages are (`packages/next-16-to-tanstack-start-1`)
+- `packages/<framework>/<version>`: models (`packages/next/16`)
+
+Its `codemod-models-check.json` may say:
+
+```json
+{ "kind": "workflow", "framework": "tanstack-start", "aliases": ["start"], "builtOn": ["vite"], "emitted": ["stand-ins/**"] }
+```
+
+`kind` is one of `workflow`, `framework`, `tool` or `concept`. Without it, the kind is decided in
+this order:
+
+1. `DEFAULT_KINDS` in `rules/packages.ts` (docker is a tool)
+2. a workflow, when the directory name has `-to-` or the package has a root `workflow.ts`
+3. otherwise a framework model
+
+`framework` defaults to the `<framework>` directory, else the package name without its scope and
+version. `DEFAULT_CONFIG` stands in for packages that have no file yet. The Report step lists every
+package with its kind and where the kind came from.
+
+## model-knows-only-itself
+
+A framework model knows only:
+
+- its own framework
+- the frameworks it is built on: `BUILT_ON` in `rules/frameworks.ts` (tanstack-start is built on
+  tanstack-router and react), plus `builtOn` in its config
+- its `aliases`
+
+Anything else is another framework: every framework a model in the repo is about, and those
+`rules/frameworks.ts` knows (`next` owns `next`, `next/**`, `@next/**`; `remix` owns
+`@remix-run/**`, …).
+
+In a framework model's source the rule flags:
+
+- **Model imports:** imports and package.json declarations of another framework's model. Tool and
+  concept models are fine. Being built on a framework lets a model name that framework's modules,
+  but it still may not import that framework's model.
+- **Specifiers:** module specifiers of another framework, imported, held in a string, or embedded in
+  generated code (`from "next/link"`).
+- **Public names:** names that name another framework. That covers exported declarations,
+  `export { x as y }`, `export * as ns`, and the keys of objects that an exported function
+  returns (`nextCompat: {…}`).
+- **Paths:** files and directories named after another framework (`src/next-compat/`).
+
+Tool and concept models may not import framework models.
+
+Emitted files are checked too: what a model copies into apps is its knowledge.
+
+**Weak evidence** is a bare name as a whole string (`"react"` in a label table), or a public name
+whose only framework word is also English (`next` in `nextInChain`, `usesNext`). It counts only
+when the same package has strong evidence for that framework. Weak hits that don't count are listed
+in a note.
 
 ## Emitted files
 

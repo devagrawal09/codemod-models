@@ -8,6 +8,7 @@
  */
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph } from "codemod/semantic";
+import { type Packages, packageOf } from "./packages.ts";
 import { calleeOf, declaredInPackage, type Finding, type ImportBinding, lang, lineOf, sameModule } from "./common.ts";
 
 const FUNCTIONS = ["arrow_function", "function_expression", "function_declaration", "method_definition", "generator_function_declaration"];
@@ -39,8 +40,8 @@ function placeOf(node: SgNode, local: Map<string, ImportBinding>, main: SgNode |
  * Findings for one migration `workflow.ts`, and a preview: the same check on
  * calls to relative imports (helpers that will move into models), as notes.
  */
-export function piecesInsideSteps(path: string, root: SgNode, local: Map<string, ImportBinding>, targetRoot: string): { findings: Finding[]; preview: string[] } {
-  const ownPackage = path.split("/").slice(0, 3).join("/");
+export function piecesInsideSteps(path: string, root: SgNode, local: Map<string, ImportBinding>, targetRoot: string, packages: Packages): { findings: Finding[]; preview: string[] } {
+  const ownPackage = packageOf(path, packages)?.dir ?? null;
   const findings: Finding[] = [];
   const preview: string[] = [];
   const main =
@@ -64,7 +65,7 @@ export function piecesInsideSteps(path: string, root: SgNode, local: Map<string,
 
   for (const call of root.findAll({ rule: { any: [{ kind: "call_expression" }, { kind: "new_expression" }] } })) {
     const callee = call.kind() === "call_expression" ? calleeOf(call, local) : null;
-    const declaredIn = declaredInPackage(callee, targetRoot);
+    const declaredIn = declaredInPackage(callee, targetRoot, packages);
     const model = Boolean(callee?.module?.startsWith("@codemod-models/")) || (declaredIn !== null && declaredIn !== ownPackage);
     const elsewhere = callee?.resolved?.kind === "declaration" && callee.resolved.file !== targetRoot + path;
     const relative = Boolean(callee?.module?.startsWith(".")) || (declaredIn === ownPackage && elsewhere);

@@ -1,6 +1,6 @@
 /**
  * The per-file checks: which rules apply to a file follows from its role
- * (a migration's `workflow.ts`, model source, a migration helper, the docker
+ * (a workflow package's `workflow.ts` or helper, model source, the docker
  * model). Fixes are written here when asked for (`root.commitEdits`, then
  * `file.write`: the trailing-comment deletions are text ranges, which
  * `commitChanges` does not take), and their findings come back marked `fixed`.
@@ -9,7 +9,8 @@ import { parse } from "codemod/ast-grep";
 import type { Edit } from "codemod/ast-grep";
 import type { WorkflowFile } from "codemod/workflow";
 import { type Finding, importsByLocal, roleOf, setLanguage } from "./rules/common.ts";
-import { isEmitted } from "./rules/emitted.ts";
+import { isEmitted, type Packages } from "./rules/packages.ts";
+import { modelKnowsOnlyItself } from "./rules/knows-itself.ts";
 import { moduleLayout, moduleRefs, workflowImports } from "./rules/imports.ts";
 import { comments } from "./rules/comments.ts";
 import { piecesNeverCommit } from "./rules/commit.ts";
@@ -19,9 +20,8 @@ import { piecesInsideSteps } from "./rules/steps.ts";
 
 /** What the workflow passes to every file. */
 export interface ScanContext {
-  migrations: readonly string[];
-  /** Emitted globs by package dir (`codemod-models-check.json`). */
-  emitted: Readonly<Record<string, readonly string[]>>;
+  /** Every package, classified (`rules/packages.ts`). */
+  packages: Packages;
   fixImports: boolean;
   fixComments: boolean;
 }
@@ -41,13 +41,13 @@ export interface ScanResult {
 
 /** Run the rules that apply to one file. */
 export async function scanFile(file: WorkflowFile, ctx: ScanContext): Promise<ScanResult | undefined> {
-  const role = roleOf(file.path, ctx.migrations);
+  const role = roleOf(file.path, ctx.packages);
   if (!role.pkg) return undefined;
   const checked = role.migrationWorkflow || role.modelSource || role.migrationHelper || (role.example && role.workflowFile);
   if (!checked) return undefined;
   const language = file.path.endsWith(".tsx") ? "tsx" : "typescript";
   setLanguage(language);
-  const emitted = isEmitted(file.path, ctx.emitted);
+  const emitted = isEmitted(file.path, ctx.packages);
   const root = parse(file, { language }).root();
   const local = importsByLocal(root);
   const findings: ScanFinding[] = [];
@@ -58,7 +58,7 @@ export async function scanFile(file: WorkflowFile, ctx: ScanContext): Promise<Sc
     findings.push(...workflowImports(file.path, root));
     const absolute = root.getRoot().filename() ?? "";
     const targetRoot = absolute.endsWith(file.path) ? absolute.slice(0, absolute.length - file.path.length) : "";
-    const steps = piecesInsideSteps(file.path, root, local, targetRoot);
+    const steps = piecesInsideSteps(file.path, root, local, targetRoot, ctx.packages);
     findings.push(...steps.findings);
     notes.push(...steps.preview);
   }
@@ -71,6 +71,7 @@ export async function scanFile(file: WorkflowFile, ctx: ScanContext): Promise<Sc
   if (role.migrationHelper) {
     for (const f of piecesNeverCommit(file.path, root, local)) notes.push(`pieces-never-commit (preview, migration helper): ${f.file}:${f.line} ${f.message}`);
   }
+  if (role.modelSource && role.info) findings.push(...modelKnowsOnlyItself(file.path, root, role.info, ctx.packages));
   if (role.dockerModel && role.modelSource) findings.push(...dockerKnowsNoFramework(file.path, root));
   if (!role.example) findings.push(...(await packageManagerAndFormatter(file.path, root, local)));
   const layout = moduleLayout(file.path, root, local, ctx.fixImports);
