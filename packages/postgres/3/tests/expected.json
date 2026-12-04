@@ -1,0 +1,8 @@
+[
+  "src/use.ts:10 default()() => action:db-raw",
+  "src/use.ts:5 default => inert",
+  "src/use.ts:6 default().unsafe => action:db-raw sink:sql/raw[1]",
+  "src/use.ts:7 default => inert",
+  "src/use.ts:8 default().file => sink:path[1]",
+  "src/use.ts:9 default => inert"
+]

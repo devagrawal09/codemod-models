@@ -377,7 +377,7 @@
       ],
       "status": "verified",
       "facts": {
-        "verified": 31,
+        "verified": 24,
         "corrected": 0,
         "added": 0,
         "removed": 0,
@@ -443,6 +443,116 @@
         "verify/probes/majors-injection-stores/address-checks.test.mjs"
       ],
       "notes": "`IPv6.parse().range` holds as in 2.x. As in 2.5.0, the `.d.ts` declares an instance `subnetMatch` the runtime does not have; the module-level one works. `parse().range()` of an IPv4-mapped address is `ipv4Mapped`, `process()` unwraps it."
+    },
+    {
+      "package": "@codemod-models/better-sqlite3-12",
+      "library": "better-sqlite3",
+      "version": "12.11.1",
+      "latest": "@codemod-models/better-sqlite3-13",
+      "sources": [
+        "vendor/npm/better-sqlite3@12.11.1/package/lib/index.js",
+        "vendor/npm/better-sqlite3@12.11.1/package/lib/database.js:9-87",
+        "vendor/npm/better-sqlite3@12.11.1/package/lib/methods/pragma.js",
+        "vendor/npm/better-sqlite3@12.11.1/package/lib/methods/backup.js",
+        "vendor/npm/better-sqlite3@12.11.1/package/README.md"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 10,
+        "corrected": 0,
+        "added": 0,
+        "removed": 1,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "sinks: default().explain",
+          "was": "sql sink (runs `EXPLAIN ${text}`)",
+          "now": "removed: 12.11.1 has no `Database.prototype.explain` (13 adds `lib/methods/explain.js`)",
+          "source": "lib/database.js:75-87"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Database driver: not probed. 12 is CommonJS: `module.exports = require('./database')`, the `Database` constructor, which also works without `new`. No `@types/better-sqlite3` at 12's version is vendored; checked against the source."
+    },
+    {
+      "package": "@codemod-models/postgres-3",
+      "library": "postgres",
+      "version": "3.4.10",
+      "latest": "@codemod-models/postgres-4",
+      "sources": [
+        "vendor/npm/postgres@3.4.10/package/package.json (exports)",
+        "vendor/npm/postgres@3.4.10/package/types/index.d.ts:680-730",
+        "vendor/npm/postgres@3.4.10/package/src/index.js:47,234-288",
+        "vendor/npm/postgres@3.4.10/package/cjs/src/index.js:47",
+        "vendor/npm/postgres@3.4.10/package/README.md"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 7,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as Postgres.js 4. 3 has no `sql.identifier` or `sql.batch` (only the inert list changed). `sql.begin(mode, fn)` strips the mode to letters and spaces before `unsafe('begin ' + mode)` (src/index.js:242), so the mode is not a sink. Database driver: not probed."
+    },
+    {
+      "package": "@codemod-models/typeorm-0.3",
+      "library": "typeorm",
+      "version": "0.3.31",
+      "latest": "@codemod-models/typeorm-1",
+      "sources": [
+        "vendor/npm/typeorm@0.3.31/package/globals.d.ts:18-118",
+        "vendor/npm/typeorm@0.3.31/package/index.d.ts:4",
+        "vendor/npm/typeorm@0.3.31/package/connection/Connection.d.ts:9",
+        "vendor/npm/typeorm@0.3.31/package/data-source/DataSource.d.ts",
+        "vendor/npm/typeorm@0.3.31/package/entity-manager/EntityManager.d.ts",
+        "vendor/npm/typeorm@0.3.31/package/repository/Repository.d.ts:285",
+        "vendor/npm/typeorm@0.3.31/package/query-runner/QueryRunner.d.ts",
+        "vendor/npm/typeorm@0.3.31/package/query-builder/SelectQueryBuilder.d.ts",
+        "vendor/npm/typeorm@0.3.31/package/find-options/operator/Raw.d.ts:7-18"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 139,
+        "corrected": 0,
+        "added": 344,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "receivers: Connection(), getConnection(), createConnection() (as DataSource); getManager(), Connection().manager, getConnection().manager (as EntityManager); getRepository(), getTreeRepository(), getManager().getRepository(), Connection().getRepository(), getConnection().getRepository() (as Repository); Connection() / getConnection() createQueryRunner()",
+          "was": "absent: TypeORM 1 removed the globals",
+          "now": "added: `query` sinks and `db-raw` actions, the `sql` tag actions, the write / delete / read actions and the `transaction` callbacks on each (globals.d.ts declares getConnection, getManager, getRepository, getTreeRepository, createConnection, createQueryBuilder, all @deprecated but present; `class Connection extends DataSource`)",
+          "source": "globals.d.ts:37-118; connection/Connection.d.ts:9"
+        },
+        {
+          "fact": "sinks: query-builder text methods on the global `createQueryBuilder()` and on `createQueryBuilder()` of Connection(), getConnection(), getManager(), getRepository()",
+          "was": "absent",
+          "now": "added: 12 text methods each",
+          "source": "globals.d.ts:118; query-builder/SelectQueryBuilder.d.ts"
+        },
+        {
+          "fact": "actions: findByIds, findOneById (db-read)",
+          "was": "absent (gone in 1)",
+          "now": "added on every repository and manager receiver; deprecated in 0.3.31 but present",
+          "source": "repository/Repository.d.ts:285; entity-manager/EntityManager.d.ts"
+        }
+      ],
+      "unverifiable": [
+        {
+          "fact": "createConnection() as a receiver",
+          "why": "it returns `Promise<DataSource>`; the facts name the call, so `await createConnection()` reaches them only if the resolver follows `await` (otherwise through `types`). A resolver question, not a library one"
+        }
+      ],
+      "probes": [],
+      "notes": "Every 1.x fact holds at 0.3.31 (DataSource, EntityManager, Repository and QueryRunner have the same `query`, `sql`, write, delete and read methods; `Raw(text)` the same). The `types` map is unchanged: a value declared `Connection`, `EntityManager` or `Repository<T>` already reaches the DataSource facts. `getMongoManager` / `getMongoRepository` are left out: MongoDB has no SQL text."
     }
   ]
 }
