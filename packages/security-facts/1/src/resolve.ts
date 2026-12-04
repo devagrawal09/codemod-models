@@ -1,5 +1,5 @@
 import type { SgNode } from "codemod/ast-grep";
-import { crawl, dataflow, symbols } from "codemod/semantic";
+import { callGraph, crawl, dataflow, symbols } from "codemod/semantic";
 import type { Arg, Loc } from "./types.ts";
 
 /** The JavaScript-family languages the resolver reads. */
@@ -7,6 +7,7 @@ export type JsLanguage = "typescript" | "tsx" | "javascript";
 
 type Definition = ReturnType<typeof symbols>["definition"];
 type Imports = ReturnType<typeof symbols>["imports"];
+type Callers = ReturnType<typeof callGraph>["callers"];
 type Flow = ReturnType<typeof dataflow>;
 
 /** The lookups of one language, made once per file. */
@@ -15,13 +16,15 @@ export interface Lookups {
   definition: Definition;
   /** The repository's own modules a file imports, by file root. */
   imports: Imports;
+  /** Who calls a function, with the call site. */
+  callers: Callers;
   flow: Flow;
 }
 
 /** The lookups a file's resolution needs. */
 export function lookupsFor(language: JsLanguage): Lookups {
   const lookups = symbols(language);
-  return { language, definition: lookups.definition, imports: lookups.imports, flow: dataflow(language) };
+  return { language, definition: lookups.definition, imports: lookups.imports, callers: callGraph(language).callers, flow: dataflow(language) };
 }
 
 /** A node's file (relative to the target) and 1-based line. */
@@ -156,6 +159,13 @@ export function resolveIdent(id: SgNode, definition: Definition, globals: Readon
       const picked = pickedKey(chain);
       return { status: "module", module: strVal(args(root)[0]) ?? "?", imported: [...members, ...(picked ? [picked] : [])].join("."), via: "require", definedAt: here };
     }
+  }
+  const parameters = chain.findIndex((a) => a.kind() === "formal_parameters");
+  const firstFn = chain.findIndex((a) => FN_KINDS.has(a.kind()));
+  const lone = def.node.parent()?.kind() === "arrow_function" && def.node.parent()!.field("parameter")?.equals(def.node);
+  if (lone || (parameters >= 0 && (firstFn < 0 || parameters < firstFn))) {
+    const parameter = lone ? def.node : chain[parameters - 1] ?? def.node;
+    return { status: "local", definedAt: here, declKind: "parameter", node: parameter };
   }
   const declNode = chain.find((a) => FN_KINDS.has(a.kind()) || a.kind() === "variable_declarator" || a.kind() === "class_declaration" || a.kind() === "required_parameter" || a.kind() === "optional_parameter") ?? def.node;
   return { status: "local", definedAt: here, declKind: declNode.kind(), node: declNode };

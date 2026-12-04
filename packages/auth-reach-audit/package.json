@@ -48,7 +48,7 @@
     "@codemod-models/neondatabase-serverless-1": "*",
     "@codemod-models/next-16": "*",
     "@codemod-models/next-auth-4": "*",
-    "@codemod-models/nodejs-24": "*",
+    "@codemod-models/node-24": "*",
     "@codemod-models/node-fetch-3": "*",
     "@codemod-models/nodemailer-10": "*",
     "@codemod-models/open-11": "*",

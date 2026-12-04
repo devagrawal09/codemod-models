@@ -38,6 +38,12 @@ export interface ReachOptions {
   kinds?: readonly ActionKind[];
   /** How many calls below the handler the walk goes. Default 8. */
   maxDepth?: number;
+  /**
+   * Package names that may hold a guard although no model says so (a caller's list of auth
+   * libraries). Given this, middleware imported from any other package is taken as not a guard;
+   * without it, every middleware no model classifies keeps a route at `needs_review`.
+   */
+  authPackages?: readonly string[];
 }
 
 const WRITES = /^\s*(insert|update|replace|merge|upsert|create|alter|grant|revoke|set)\b/i;
@@ -75,6 +81,23 @@ export function authReach() {
       }
     }
     return null;
+  };
+
+  /** Whether what runs first comes from a package that is not on the caller's list of auth libraries. */
+  const outsideAuthPackages = (node: SgNode, options: ReachOptions): boolean => {
+    if (!options.authPackages) return false;
+    const value = unwrap(node);
+    if (!value) return false;
+    const { definition } = options.ctx.lookups;
+    const globals = options.ctx.index.globals;
+    let resolution = null;
+    if (value.kind() === "call_expression" || value.kind() === "new_expression") resolution = facts.syntax.resolveCall(value, definition, globals)?.resolution ?? null;
+    else {
+      const head = facts.syntax.calleeChain(value).root;
+      resolution = head?.kind() === "identifier" ? facts.syntax.resolveIdent(head, definition, globals) : null;
+    }
+    if (resolution?.status !== "module" || /^[./~#]|^@\//.test(resolution.module) || resolution.module === "global") return false;
+    return !options.authPackages.some((name) => resolution.module === name || resolution.module.startsWith(`${name}/`));
   };
 
   /** Whether a check that throws is inside a `try` whose `catch` neither rejects nor throws again: then it stops nothing. */
@@ -178,7 +201,7 @@ export function authReach() {
         if (inner) guard ??= { ...loc(item.node), how: `${item.label} runs before the handler (${item.scope}): it ${inner.how}`, label: item.label };
         continue;
       }
-      before.push({ label: item.label, scope: item.scope, is: ref ? "not-a-guard" : "unclassified" });
+      before.push({ label: item.label, scope: item.scope, is: ref || outsideAuthPackages(item.node, options) ? "not-a-guard" : "unclassified" });
     }
 
     if (!entry.fn) {

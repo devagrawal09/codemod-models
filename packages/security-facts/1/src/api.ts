@@ -106,6 +106,32 @@ function byDeclaredType(decl: SgNode | null | undefined, ctx: ApiContext): ApiRe
   return null;
 }
 
+/**
+ * A parameter whose function is called with a library value: the value one of its callers passes
+ * (`module.exports = (app, passport) => ...` called as `require("./routes")(app, passport)`).
+ * Other callers may pass something else, so the result is marked as reaching through a parameter.
+ */
+async function byArgument(parameter: SgNode, ctx: ApiContext, depth: number, mayCrawl: boolean): Promise<ApiRef | null> {
+  const fn = parameter.ancestors().find((ancestor) => FN_KINDS.has(ancestor.kind()));
+  if (!fn || depth > 8) return null;
+  const list = fn.field("parameters");
+  const index = list ? named(list).findIndex((candidate) => candidate.equals(parameter) || candidate.contains(parameter)) : 0;
+  if (index < 0) return null;
+  let edges;
+  try {
+    edges = ctx.lookups.callers.get(fn) ?? [];
+  } catch {
+    return null;
+  }
+  for (const edge of edges.slice(0, 8)) {
+    const site = edge.site;
+    if (!site || !isCall(site)) continue;
+    const made = await valueApi(args(site)[index], ctx, depth + 1, mayCrawl);
+    if (made) return { ...made, interprocedural: true };
+  }
+  return null;
+}
+
 /** A parameter of a function passed to an API whose `callbacks` fact says what it receives. */
 async function byCallback(decl: SgNode, ctx: ApiContext, depth: number): Promise<ApiRef | null> {
   const parameters = decl.ancestors().find((a) => a.kind() === "formal_parameters") ?? (decl.parent()?.kind() === "arrow_function" ? decl.parent() : null);
@@ -140,6 +166,35 @@ async function destructuredExport(use: SgNode, module: string, name: string, ctx
     }
   }
   return null;
+}
+
+/**
+ * A name a CommonJS module of the repository exports (`module.exports = new Pool()`,
+ * `exports.db = ...`, `module.exports = { db }`): the value exported. The engine's definition
+ * lookup stops at the `require()` for these.
+ */
+async function commonJsExport(use: SgNode, module: string, imported: string, ctx: ApiContext, depth: number, mayCrawl: boolean): Promise<ApiRef | null> {
+  const target = (ctx.lookups.imports.get(use.getRoot().root()) ?? []).find((edge) => edge.specifier === module)?.node;
+  if (!target) return null;
+  const [name, ...rest] = imported === "*" || imported === "default" || imported === "" ? ["default"] : imported.split(".");
+  let value: SgNode | null = null;
+  for (const assignment of target.findAll({ rule: { kind: "assignment_expression" } })) {
+    const left = assignment.field("left")?.text().replace(/\s+/g, "") ?? "";
+    const right = unwrap(assignment.field("right"));
+    if (!right) continue;
+    if (left === "module.exports") {
+      if (name === "default") value = right;
+      else if (right.kind() === "object") {
+        for (const child of right.children()) {
+          if (child.kind() === "pair" && child.field("key")?.text() === name) value = unwrap(child.field("value"));
+          else if (child.kind() === "shorthand_property_identifier" && child.text() === name) value = child;
+        }
+      }
+    } else if (left === `module.exports.${name}` || left === `exports.${name}`) value = right;
+  }
+  if (!value) return null;
+  const made = await valueApi(value, ctx, depth + 1, mayCrawl);
+  return made ? { ...made, api: [made.api, ...rest].join(".") } : null;
 }
 
 /**
@@ -182,7 +237,8 @@ export async function valueApi(expression: SgNode | null | undefined, ctx: ApiCo
   if (resolution.status === "module") {
     const library = libraryOf(ctx.index, resolution.module, resolution.imported);
     if (library) return { library, api: resolution.imported === "*" ? "" : resolution.imported, via: "reference", definedAt: resolution.definedAt };
-    return /^[./]/.test(resolution.module) ? destructuredExport(node, resolution.module, resolution.imported, ctx, depth, mayCrawl) : null;
+    if (!/^[./]/.test(resolution.module)) return null;
+    return (await destructuredExport(node, resolution.module, resolution.imported, ctx, depth, mayCrawl)) ?? (await commonJsExport(node, resolution.module, resolution.imported, ctx, depth, mayCrawl));
   }
   if (resolution.status === "local") {
     const decl = resolution.node;
@@ -202,6 +258,10 @@ export async function valueApi(expression: SgNode | null | undefined, ctx: ApiCo
     if (typed) return typed;
     const handed = await byCallback(decl, ctx, depth);
     if (handed) return handed;
+    if (resolution.declKind === "parameter") {
+      const passed = await byArgument(decl, ctx, depth, mayCrawl);
+      if (passed) return passed;
+    }
     if (FN_KINDS.has(decl.kind()) || decl.kind() === "class_declaration") return null;
   }
   if (!mayCrawl) return null;
@@ -277,10 +337,13 @@ export async function apiOfCall(call: SgNode, ctx: ApiContext, depth = 0): Promi
   }
   if (members.length === 0 || fn.kind() !== "member_expression") return null;
   const last = members.at(-1)!;
-  if (!ctx.index.methods.has(last)) return null;
+  const viaParameter = root.kind() === "identifier" && !bound.has(root.text()) && resolveIdent(root, ctx.lookups.definition, ctx.index.globals).status === "local" && (resolveIdent(root, ctx.lookups.definition, ctx.index.globals) as { declKind?: string }).declKind === "parameter";
+  if (!ctx.index.methods.has(last) && !viaParameter) return null;
   const receiver = await valueApi(fn.field("object"), ctx, depth + 1);
-  if (!receiver || !receiver.api) return null;
-  return { ...receiver, api: `${receiver.api}.${last}`, via: receiver.via === "reference" ? "value" : receiver.via };
+  if (!receiver) return null;
+  if (receiver.via === "reference") return { ...receiver, api: receiver.api === "" || receiver.api === "default" ? last : `${receiver.api}.${last}`, via: "call" };
+  if (!receiver.api) return null;
+  return { ...receiver, api: `${receiver.api}.${last}` };
 }
 
 /** The API an expression is: a call's API, or an export named without being called (`app.use(helmet)`). */

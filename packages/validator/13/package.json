@@ -1,5 +1,5 @@
 {
-  "name": "@codemod-models/validatorjs-13",
+  "name": "@codemod-models/validator-13",
   "version": "0.1.0",
   "description": "validator: string validators and sanitizers; the strict ones (numbers, UUIDs, alphanumerics, an allow-list) rule out injection text.",
   "type": "module",

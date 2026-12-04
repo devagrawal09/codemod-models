@@ -32,7 +32,7 @@ import { mysql2 } from "@codemod-models/mysql2-3";
 import { neondatabaseServerless } from "@codemod-models/neondatabase-serverless-1";
 import { next } from "@codemod-models/next-16";
 import { nextAuth } from "@codemod-models/next-auth-4";
-import { node } from "@codemod-models/nodejs-24";
+import { node } from "@codemod-models/node-24";
 import { nodeFetch } from "@codemod-models/node-fetch-3";
 import { nodemailer } from "@codemod-models/nodemailer-10";
 import { open } from "@codemod-models/open-11";
@@ -56,6 +56,14 @@ type Params = { name?: string; unit?: string; reads?: boolean | string };
 
 /** What one file gives the audit. */
 type FileResult = { reaches: Reach[]; coverage: FileCoverage };
+
+/**
+ * The npm packages that may hold a guard: the whole `auth` candidate pool of
+ * docs/security-models/data/candidates.json and the session libraries of its `session-cookie`
+ * pool, modeled or not. Middleware imported from any other package is taken as not a guard;
+ * middleware from one of these with no model keeps a route at `needs_review`.
+ */
+const AUTH_PACKAGES = ["@auth/core","@auth0/nextjs-auth0","@casl/ability","@clerk/clerk-sdk-node","@clerk/express","@clerk/nextjs","@fastify/auth","@fastify/jwt","@hapi/iron","@kinde-oss/kinde-auth-nextjs","@nestjs/passport","@okta/jwt-verifier","@supabase/ssr","@supabase/supabase-js","@workos-inc/node","accesscontrol","basic-auth","better-auth","casbin","client-sessions","connect-ensure-login","cookie-session","csrf","csurf","express-basic-auth","express-jwt","express-oauth2-jwt-bearer","express-openid-connect","express-rate-limit","express-session","firebase-admin","http-auth","iron-session","jose","jsonwebtoken","keycloak-connect","koa-jwt","koa-session","lucia","lusca","next-auth","passport","passport-jwt","passport-local"];
 
 const EXTENSIONS: Record<string, string> = { py: "Python", go: "Go", java: "Java", kt: "Kotlin", rb: "Ruby", php: "PHP", cs: "C#", rs: "Rust", swift: "Swift", scala: "Scala", vue: "Vue", svelte: "Svelte" };
 const SCRIPT = /\.(ts|mts|cts|tsx|js|mjs|cjs|jsx)$/;
@@ -157,7 +165,7 @@ export default async function authReachAudit({ params }: { params: Params }) {
       if (!entries.length && !notModeled.length) return undefined;
       const audit = authReach();
       const kinds: ActionKind[] = reads ? [...audit.sensitive, "db-read", "secret-read"] : [...audit.sensitive];
-      const reaches = entries.length ? await audit.reach(entries, { ctx, frameworks, kinds }) : [];
+      const reaches = entries.length ? await audit.reach(entries, { ctx, frameworks, kinds, authPackages: AUTH_PACKAGES }) : [];
       const tally: Record<string, number> = {};
       for (const reach of reaches) tally[reach.verdict] = (tally[reach.verdict] ?? 0) + 1;
       return {

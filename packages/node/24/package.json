@@ -1,5 +1,5 @@
 {
-  "name": "@codemod-models/nodejs-24",
+  "name": "@codemod-models/node-24",
   "version": "0.1.0",
   "description": "Node.js 24 built-ins as the security models see them: child processes, the file system, outbound HTTP, crypto and TLS options.",
   "type": "module",

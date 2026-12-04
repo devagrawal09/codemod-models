@@ -39,7 +39,7 @@
     "@codemod-models/mysql2-3": "*",
     "@codemod-models/neondatabase-serverless-1": "*",
     "@codemod-models/next-16": "*",
-    "@codemod-models/nodejs-24": "*",
+    "@codemod-models/node-24": "*",
     "@codemod-models/node-fetch-3": "*",
     "@codemod-models/open-11": "*",
     "@codemod-models/path-is-inside-1": "*",
@@ -58,7 +58,7 @@
     "@codemod-models/tinyexec-1": "*",
     "@codemod-models/typeorm-1": "*",
     "@codemod-models/undici-8": "*",
-    "@codemod-models/validatorjs-13": "*",
+    "@codemod-models/validator-13": "*",
     "@codemod-models/web-platform-1": "*",
     "@codemod-models/ws-8": "*"
   },

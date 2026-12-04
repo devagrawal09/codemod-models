@@ -1,4 +1,4 @@
-# @codemod-models/validatorjs-13
+# @codemod-models/validator-13
 
 validator: string validators and sanitizers; the strict ones (numbers, UUIDs, alphanumerics, an allow-list) rule out injection text.
 

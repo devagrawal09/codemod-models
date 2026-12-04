@@ -1,7 +1,8 @@
 import type { SgNode } from "codemod/ast-grep";
-import { apiOf as apiOfIn, args, isFunction, paramsOf, paramTypeOf, requiredModule, unwrap, usesOf, type ApiRef } from "./bindings.ts";
+import { symbols } from "codemod/semantic";
+import { apiOf as apiOfIn, args, isFunction, langOf, paramsOf, paramTypeOf, requiredModule, unwrap, usesOf, type ApiRef } from "./bindings.ts";
 import { joinPath } from "./paths.ts";
-import { exportedValue, moduleOf, objectMember, parameterOf, requiredValue, stringOf, valueOf } from "./values.ts";
+import { exportedValue, moduleOf, objectMember, parameterOf, requiredValue, resolveValue, stringOf, valueOf } from "./values.ts";
 
 export const isExpressModule = (module: string) => module === "express";
 export const apiOf = (node: SgNode | null | undefined): ApiRef | null => apiOfIn(node, isExpressModule);
@@ -237,12 +238,57 @@ function computeReceiver(node: SgNode, depth: number): Receiver | null {
     const param = parameterOf(node);
     const type = param && paramTypeOf(param);
     const named = type?.is("generic_type") ? type.field("name") : type;
-    if (named && isApi(named, "Express", "Application", "Router", "IRouter")) return { appNode: null, routeNode: null };
-    return null;
+    if (named && isApi(named, "Express", "Application", "Router", "IRouter")) return passedApp(param!, depth) ?? { appNode: null, routeNode: null };
+    return param ? passedApp(param, depth) : null;
   }
   if (node.is("member_expression")) {
     const required = requiredValue(node);
     return required ? receiverOf(required, depth + 1) : null;
+  }
+  return null;
+}
+
+/** The function a callee stands for: a name, a member of a required module, or `require("./routes")` called where it is written. */
+function calleeFunction(callee: SgNode | null | undefined): SgNode | null {
+  const node = unwrap(callee);
+  if (!node || !(node.is("identifier") || node.is("member_expression") || node.is("call_expression"))) return null;
+  const target = node.is("call_expression") ? requiredValue(node) : resolveValue(node);
+  return target && isFunction(target) ? target : null;
+}
+
+const callSites = new Map<string, SgNode[]>();
+
+/** The calls of a function: in its own file, and in the files that import its module (`require("./routes")(app)`). */
+function callSitesOf(fn: SgNode): SgNode[] {
+  const key = keyOf(fn);
+  const known = callSites.get(key);
+  if (known) return known;
+  const out: SgNode[] = [];
+  callSites.set(key, out);
+  const programs = [fn.getRoot().root()];
+  try {
+    for (const edge of symbols(langOf(fn)).importers.get(fn.getRoot().root()) ?? []) programs.push(edge.node);
+  } catch {
+    programs.length = 1;
+  }
+  for (const program of programs) {
+    for (const call of program.findAll({ rule: { kind: "call_expression" } })) {
+      const target = calleeFunction(call.field("function"));
+      if (target && keyOf(target) === key) out.push(call);
+    }
+  }
+  return out;
+}
+
+/** The app a parameter receives, when a call of its function passes one (`module.exports = (app) => { app.get(...) }`). */
+function passedApp(param: SgNode, depth: number): Receiver | null {
+  const fn = param.ancestors().find((ancestor) => isFunction(ancestor));
+  if (!fn) return null;
+  const index = paramsOf(fn).findIndex((candidate) => candidate.key() === param.key());
+  if (index < 0) return null;
+  for (const call of callSitesOf(fn)) {
+    const found = receiverOf(args(call)[index], depth + 1);
+    if (found?.appNode && !found.routeNode) return found;
   }
   return null;
 }
@@ -555,6 +601,9 @@ export function findSettings(node: SgNode): Setting[] {
   return out;
 }
 
+/** Where an app is handed to another file's function: that call, by app and file. Registrations there run when the call does. */
+const entered = new Map<string, SgNode>();
+
 /** Nodes where `app` may be registered on: its own file and the files that use its name (it may be passed or required elsewhere). */
 function filesOf(app: SgNode): SgNode[] {
   const programs = new Map<string, SgNode>();
@@ -564,6 +613,12 @@ function filesOf(app: SgNode): SgNode[] {
   for (const use of nameNode ? usesOf(nameNode) : []) {
     const program = use.getRoot().root();
     programs.set(program.getRoot().filename(), program);
+    const call = use.parent()?.is("arguments") ? use.parent()!.parent() : null;
+    const fn = call ? calleeFunction(call.field("function")) : null;
+    if (!fn || !call) continue;
+    const target = fn.getRoot().root();
+    programs.set(target.getRoot().filename(), target);
+    entered.set(`${keyOf(app)}>${target.getRoot().filename()}`, call);
   }
   return [...programs.values()];
 }
@@ -594,11 +649,23 @@ function tableOf(appNode: SgNode, mounts: SgNode[], prefixes: (string | null)[],
     }
   }
   // Registration order: Express matches in the order calls run (source order within a file).
+  const own = appNode.getRoot().filename();
+  const place = (node: SgNode): [number, number, number] => {
+    const file = node.getRoot().filename();
+    if (file === own) return [0, node.range().start.index, 0];
+    const call = entered.get(`${keyOf(appNode)}>${file}`);
+    return call && call.getRoot().filename() === own ? [0, call.range().start.index, node.range().start.index + 1] : [1, 0, node.range().start.index];
+  };
   rows.sort((a, b) => {
-    const fa = a.at.getRoot().filename();
-    const fb = b.at.getRoot().filename();
-    if (fa !== fb) return fa < fb ? -1 : 1;
-    return a.at.range().start.index - b.at.range().start.index;
+    const pa = place(a.at);
+    const pb = place(b.at);
+    if (pa[0] !== pb[0]) return pa[0] - pb[0];
+    if (pa[0] === 1) {
+      const fa = a.at.getRoot().filename();
+      const fb = b.at.getRoot().filename();
+      if (fa !== fb) return fa < fb ? -1 : 1;
+    }
+    return pa[1] - pb[1] || pa[2] - pb[2];
   });
   return rows.flatMap((r) => r.entries);
 }

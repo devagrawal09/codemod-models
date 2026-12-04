@@ -82,6 +82,14 @@ function sources(root: SgNode, inferApps: boolean): SourceHit[] {
   return out;
 }
 
+/** Handler arguments with a name bound to an array of handlers (`const guards = [a, b]`) written out. */
+function expand(nodes: readonly SgNode[], depth = 0): SgNode[] {
+  return nodes.flatMap((node) => {
+    const value = depth < 3 && (unwrap(node)?.is("identifier") || unwrap(node)?.is("member_expression")) ? resolveValue(node) : null;
+    return value?.is("array") ? expand(value.children().filter((child) => child.isNamed() && !child.is("comment")), depth + 1) : [node];
+  });
+}
+
 function before(arg: SgNode, scope: BeforeHit["scope"]): BeforeHit {
   return { node: arg, fn: handlerFunction(arg), label: shortText(unwrap(arg) ?? arg), scope };
 }
@@ -93,6 +101,7 @@ function before(arg: SgNode, scope: BeforeHit["scope"]): BeforeHit {
 function wrapped(arg: SgNode): { handler: SgNode; wrappers: SgNode[] } {
   const wrappers: SgNode[] = [];
   let current = unwrap(arg) ?? arg;
+  if (current.is("identifier") || current.is("member_expression")) current = resolveValue(current) ?? current;
   for (let depth = 0; depth < 4 && current.is("call_expression"); depth++) {
     const inner = args(current).find((candidate) => isFunction(unwrap(candidate)) || unwrap(candidate)?.is("call_expression"));
     const callee = current.field("function");
@@ -130,17 +139,18 @@ function entryPoints(root: SgNode, inferApps: boolean): EntryPointHit[] {
     const table = routeTable(app);
     table.forEach((entry, index) => {
       if (entry.kind !== "route" || entry.handlerNodes.length === 0) return;
-      const { handler, wrappers } = wrapped(entry.handlerNodes.at(-1)!);
+      const handlers = expand(entry.handlerNodes);
+      const { handler, wrappers } = wrapped(handlers.at(-1)!);
       const chain: BeforeHit[] = [];
       for (const earlier of table.slice(0, index)) {
         if (earlier.kind === "middleware" && pathCovers(earlier.paths, entry.paths)) {
           const scope = earlier.appNode?.key() === entry.appNode?.key() && earlier.mountNodes.length === entry.mountNodes.length ? "router" : "app";
-          for (const fn of earlier.handlerNodes) chain.push(before(fn, scope));
+          for (const fn of expand(earlier.handlerNodes)) chain.push(before(fn, scope));
         } else if (isCatchAll(earlier) && pathCovers(earlier.paths, entry.paths)) {
-          for (const fn of earlier.handlerNodes) chain.push(before(fn, "app"));
+          for (const fn of expand(earlier.handlerNodes)) chain.push(before(fn, "app"));
         }
       }
-      for (const fn of entry.handlerNodes.slice(0, -1)) chain.push(before(fn, "route"));
+      for (const fn of handlers.slice(0, -1)) chain.push(before(fn, "route"));
       for (const callee of wrappers) chain.push(before(callee, "route"));
       const method = entry.methods[0] ?? "ALL";
       for (const path of entry.paths ?? [null]) {
