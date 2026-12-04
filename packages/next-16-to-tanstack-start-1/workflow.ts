@@ -31,18 +31,20 @@ import {
   type RouteModule as RouteModuleFacts,
   type Segment,
 } from "@codemod-models/next-16";
+import { tanstackReactRouter } from "@codemod-models/tanstack-react-router-1";
+import { PACKAGE as ROUTER_PACKAGE } from "@codemod-models/tanstack-react-router-1/adapter";
+import {
+  tanstackReactStart,
+  type ServerFnCode,
+} from "@codemod-models/tanstack-react-start-1";
+import { MODULES as START_MODULES } from "@codemod-models/tanstack-react-start-1/adapter";
 import {
   ROOT_ROUTE_FILE,
   ROOT_ROUTE_ID,
   ROUTES_DIR,
-  tanstackRouter,
   toOfId,
   type RouteOption,
 } from "@codemod-models/tanstack-router-1";
-import {
-  tanstackStart,
-  type ServerFnCode,
-} from "@codemod-models/tanstack-start-1";
 
 type Params = {
   app?: string;
@@ -55,8 +57,8 @@ type Params = {
  * monorepo. `--param finalize=true` also refreshes the lockfile, formats what was written and
  * checks a frozen install.
  *
- * The models know one framework each: `next()` reads the app, `tanstackRouter()` and
- * `tanstackStart()` know how routes, server functions and the build are written, `docker()` reads
+ * The models know one framework each: `next()` reads the app, `tanstackReactRouter()` and
+ * `tanstackReactStart()` (the React adapters of the Router and Start models) know how routes, server functions and the build are written, `docker()` reads
  * and rewrites Dockerfiles. Everything that maps one onto the other is in this file, below the
  * steps: nothing is written until "Write every planned change and update package.json's dependencies and scripts".
  */
@@ -210,7 +212,7 @@ export default async function nextToTanStackStart({
       const dockerfile = docker();
       const image = next().dockerImage(file.path, dockerfile.read(file.text), app.dir);
       if (!image) return undefined;
-      const nitro = tanstackStart().nitroServer(image.servers, {
+      const nitro = tanstackReactStart().nitroServer(image.servers, {
         workdirNote: RUNS_FROM_APP_DIR,
       });
       const rewritten = dockerfile.rewrite(file.path, image.dockerfile, nitro);
@@ -294,11 +296,11 @@ type FontOptions = NextFontOptions & { family?: string };
 /** The Start version the migration writes for, and the API names it takes. */
 const START_VERSION = "1.170.0";
 const models: {
-  start?: ReturnType<typeof tanstackStart>;
-  router?: ReturnType<typeof tanstackRouter>;
+  start?: ReturnType<typeof tanstackReactStart>;
+  router?: ReturnType<typeof tanstackReactRouter>;
 } = {};
-const start = () => (models.start ??= tanstackStart());
-const router = () => (models.router ??= tanstackRouter());
+const start = () => (models.start ??= tanstackReactStart());
+const router = () => (models.router ??= tanstackReactRouter());
 
 /** A server function as Start writes it for the version the migration installs. */
 function serverFn(code: ServerFnCode): string {
@@ -703,7 +705,7 @@ function metadataRouteFiles(
       createFile(
         routeFile,
         `// Next.js served ${source.slice(app.appDir.length + 1)} as ${route.path}. Written by the Next.js to TanStack Start codemod.
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "${ROUTER_PACKAGE}";
 import ${route.name} from ${JSON.stringify(relativeImport(routeFile, source))};
 ${serialize.join("\n")}${serialize.length ? "\n" : ""}
 ${router().fileRouteStatement(route.path, [{ name: "server", value: start().serverHandlersOption([["GET", `${awaited ? "async " : ""}() => new Response(${METADATA_BODIES[route.name].body(`${awaited ? "await " : ""}${route.name}()`)}, { headers: { "Content-Type": ${JSON.stringify(route.contentType)} } })`]]) }])}`,
@@ -754,7 +756,7 @@ function imageRouteFiles(
       createFile(
         routeFile,
         `// Next.js served ${source.slice(app.appDir.length + 1)} as ${id}. Written by the Next.js to TanStack Start codemod.
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "${ROUTER_PACKAGE}";
 import Image from ${JSON.stringify(relativeImport(routeFile, source))};
 import { syncable } from ${JSON.stringify(relativeImport(routeFile, inApp(app, `${STAND_INS_DIR}/next/syncable.ts`)))};
 
@@ -1813,9 +1815,9 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   const facts = ctx.facts(route.source);
   const imports = new Imports();
   const source = relativeImport(route.routeFile, route.source);
-  imports.add("@tanstack/react-router", "createFileRoute");
-  imports.add("@tanstack/react-start", "createServerFn");
-  imports.add("@tanstack/react-start/rsc", "renderServerComponent");
+  imports.add(ROUTER_PACKAGE, "createFileRoute");
+  imports.add(START_MODULES.start, "createServerFn");
+  imports.add(START_MODULES.rsc, "renderServerComponent");
   imports.addDefault("Page", source);
   const props = nextProps(facts, route, importing(imports, ctx, route));
   const called = mayBeAsync(facts) || facts.component.returnsNothing;
@@ -1864,7 +1866,7 @@ function RouteComponent() {
 function emitClientPage(route: PlannedRoute, ctx: EmitContext): string {
   const facts = ctx.facts(route.source);
   const imports = new Imports();
-  imports.add("@tanstack/react-router", "createFileRoute");
+  imports.add(ROUTER_PACKAGE, "createFileRoute");
   imports.addDefault("Page", relativeImport(route.routeFile, route.source));
   const options = boundaries(route, imports, ctx);
   let component = "Page";
@@ -1895,7 +1897,7 @@ ${router().fileRouteStatement(route.id, [...options, { name: "component", value:
 
 function emitClientLayout(route: PlannedRoute, ctx: EmitContext): string {
   const imports = new Imports();
-  imports.add("@tanstack/react-router", "createFileRoute", "Outlet");
+  imports.add(ROUTER_PACKAGE, "createFileRoute", "Outlet");
   imports.addDefault("Layout", relativeImport(route.routeFile, route.source));
   const options = boundaries(route, imports, ctx);
   const component =
@@ -1909,10 +1911,10 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
   const facts = ctx.facts(route.source);
   const imports = new Imports();
   const source = relativeImport(route.routeFile, route.source);
-  imports.add("@tanstack/react-router", "createFileRoute", "Outlet");
-  imports.add("@tanstack/react-start", "createServerFn");
+  imports.add(ROUTER_PACKAGE, "createFileRoute", "Outlet");
+  imports.add(START_MODULES.start, "createServerFn");
   imports.add(
-    "@tanstack/react-start/rsc",
+    START_MODULES.rsc,
     "CompositeComponent",
     "createCompositeComponent",
   );
@@ -2001,7 +2003,7 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
       `${route.source}: a route handler that exports no HTTP method`,
     );
   const imports = new Imports();
-  imports.add("@tanstack/react-router", "createFileRoute");
+  imports.add(ROUTER_PACKAGE, "createFileRoute");
   const source = relativeImport(route.routeFile, route.source);
   imports.add(source, ...facts.handlers.map((h) => h.method));
   const usesParams = route.params.length > 0;
@@ -2232,9 +2234,9 @@ function migrateRoot(
     : "";
   const routeText = `import type { ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";
-import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { CompositeComponent, createCompositeComponent } from "@tanstack/react-start/rsc";
+import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "${ROUTER_PACKAGE}";
+import { createServerFn } from "${START_MODULES.start}";
+import { CompositeComponent, createCompositeComponent } from "${START_MODULES.rsc}";
 import RootLayout${named.length ? `, { ${named.join(", ")} }` : ""} from ${JSON.stringify(layoutImport)};
 ${notFound}import { metadataToHead } from ${JSON.stringify(support(route.routeFile, "metadata"))};
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
@@ -2316,7 +2318,7 @@ function nestedRootText(
   ];
   return `import type { ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";
-import { createRootRouteWithContext, HeadContent, Outlet, Scripts${params.length ? ", useParams" : ""} } from "@tanstack/react-router";
+import { createRootRouteWithContext, HeadContent, Outlet, Scripts${params.length ? ", useParams" : ""} } from "${ROUTER_PACKAGE}";
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
 ${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
 ${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
@@ -2811,8 +2813,8 @@ const MODULE_MAP: Record<string, { support: string } | { module: string }> = {
   "geist/font/mono": { support: "geist/font" },
   "geist/font/sans": { support: "geist/font" },
   "next/og": { module: "@vercel/og" },
-  "server-only": { module: "@tanstack/react-start/server-only" },
-  "client-only": { module: "@tanstack/react-start/client-only" },
+  "server-only": { module: START_MODULES.serverOnly },
+  "client-only": { module: START_MODULES.clientOnly },
 };
 
 /** The specifier `file` uses for a module of the map, or null when the map doesn't cover it. */
@@ -2891,11 +2893,11 @@ function migrateUseServer(
   if (isRouteModule) return edits;
   if (!actions.length) return edits;
   const createServerFn = ensureImport(root, {
-    from: "@tanstack/react-start",
+    from: START_MODULES.start,
     name: "createServerFn",
   });
   const createServerOnlyFn = ensureImport(root, {
-    from: "@tanstack/react-start",
+    from: START_MODULES.start,
     name: "createServerOnlyFn",
   });
   const actionsModule = relativeImport(file, `${supportDir}/actions.ts`);
@@ -3296,7 +3298,6 @@ function moduleEdits(
   };
 }
 
-const ROUTER_PACKAGE = "@tanstack/react-router";
 const NAVIGATION_MODULE = "next/navigation";
 const LINK_MODULE = "next/link";
 const SCRIPT_FILE = /\.[cm]?[jt]sx?$/;
@@ -5047,8 +5048,8 @@ function makeAsync(
 /** Pinned target versions. */
 const VERSIONS = {
   dependencies: {
-    "@tanstack/react-start": "1.170.0",
-    "@tanstack/react-router": "1.170.46",
+    [START_MODULES.start]: "1.170.0",
+    [ROUTER_PACKAGE]: "1.170.46",
     "@tanstack/react-router-ssr-query": "1.167.3",
     "@tanstack/react-query": "5.108.4",
     react: "19.2.7",
@@ -5920,7 +5921,7 @@ const serverEntryText = (
   actionModules: readonly string[] = [],
 ) => `// Written by the Next.js to TanStack Start codemod: next.config's redirects, rewrites and headers,
 // then proxy.ts, run in front of TanStack Start, as they did in front of Next.js.
-import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
+import handler, { createServerEntry } from "${START_MODULES.serverEntry}";
 
 import appConfig from "../app.config";
 ${
@@ -5955,7 +5956,7 @@ export default createServerEntry({
 
 const routerText = `// Written by the Next.js to TanStack Start codemod.
 import { QueryClient } from "@tanstack/react-query";
-import { createRouter } from "@tanstack/react-router";
+import { createRouter } from "${ROUTER_PACKAGE}";
 import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
 
 import { routeTree } from "./routeTree.gen";
@@ -5981,7 +5982,7 @@ export function getRouter() {
   return router;
 }
 
-declare module "@tanstack/react-router" {
+declare module "${ROUTER_PACKAGE}" {
   interface Register {
     router: ReturnType<typeof getRouter>;
   }

@@ -2,7 +2,7 @@
 
 Moves a Next.js 16 app router app to TanStack Start 1 (Router + Query), with no AI step. The package is one `workflow.ts` and a `stand-ins/` folder of modules it copies into the app.
 
-The models it imports each know one framework: `@codemod-models/next-16` reads the app, `@codemod-models/tanstack-router-1` and `@codemod-models/tanstack-start-1` know how routes, server functions and the build are written, `@codemod-models/docker-1` reads and rewrites Dockerfiles. Everything that maps Next.js onto Start is in `workflow.ts`: the steps first, then the mapping they call, top to bottom.
+The models it imports each know one framework: `@codemod-models/next-16` reads the app, `@codemod-models/tanstack-react-router-1` and `@codemod-models/tanstack-react-start-1` (the React adapters of the Router and Start models, which take every `@tanstack/react-*` package name from them) know how routes, server functions and the build are written, `@codemod-models/docker-1` reads and rewrites Dockerfiles. Everything that maps Next.js onto Start is in `workflow.ts`: the steps first, then the mapping they call, top to bottom.
 
 The goal is a best-effort first pass that installs, typechecks, builds and boots, not an exhaustive one: see [What it leaves](#what-it-leaves).
 

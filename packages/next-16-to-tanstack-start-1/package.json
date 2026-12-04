@@ -1,7 +1,7 @@
 {
   "name": "@codemod-models/next-16-to-tanstack-start-1",
   "version": "0.1.0",
-  "description": "Moves a Next.js 16 app router app to TanStack Start (Router + Query), with no AI step. One workflow.ts holds the mapping; the Next.js, TanStack Router, TanStack Start and Docker models each know their own framework.",
+  "description": "Moves a Next.js 16 app router app to TanStack Start (Router + Query), with no AI step. One workflow.ts holds the mapping; the Next.js, TanStack Router, TanStack Start (through their React adapters) and Docker models each know their own framework.",
   "type": "module",
   "license": "Apache-2.0",
   "files": [
@@ -21,8 +21,9 @@
   "dependencies": {
     "@codemod-models/docker-1": "*",
     "@codemod-models/next-16": "*",
-    "@codemod-models/tanstack-router-1": "*",
-    "@codemod-models/tanstack-start-1": "*"
+    "@codemod-models/tanstack-react-router-1": "*",
+    "@codemod-models/tanstack-react-start-1": "*",
+    "@codemod-models/tanstack-router-1": "*"
   },
   "peerDependencies": {
     "codemod": ">=2.1.0-0"
