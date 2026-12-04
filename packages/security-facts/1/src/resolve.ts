@@ -356,21 +356,47 @@ export function declaredType(decl: SgNode | null | undefined): SgNode | null {
   return annotation.find({ rule: { any: [{ kind: "type_identifier" }, { kind: "nested_type_identifier" }] } });
 }
 
-/** In a class, what `this.<name>` holds: the value assigned to it, or its declaration when it only has a type. */
-export function thisMember(member: SgNode): { value: SgNode | null; decl: SgNode | null } {
+/**
+ * In a class, every value `this.<name>` (or `this.#name`) may hold: the field's initializer, each
+ * value assigned to it in any method (the constructor included), and the parameter itself when a
+ * constructor parameter property declares it. `decl` is the declaration that carries a type.
+ */
+export function fieldValues(member: SgNode): { values: SgNode[]; decl: SgNode | null } {
   const name = member.field("property")?.text();
   const body = member.ancestors().find((a) => a.kind() === "class_body");
-  if (!name || !body) return { value: null, decl: null };
-  for (const field of body.findAll({ rule: { kind: "public_field_definition" } })) {
-    if (field.field("name")?.text() !== name) continue;
-    return { value: unwrap(field.field("value")), decl: field };
+  if (!name || !body) return { values: [], decl: null };
+  const values: SgNode[] = [];
+  let decl: SgNode | null = null;
+  const ofKind = (kind: string): SgNode[] => {
+    try {
+      return body.findAll({ rule: { kind } });
+    } catch {
+      return [];
+    }
+  };
+  for (const field of [...ofKind("public_field_definition"), ...ofKind("field_definition")]) {
+    if ((field.field("name") ?? field.field("property"))?.text() !== name) continue;
+    decl = field;
+    const value = unwrap(field.field("value"));
+    if (value) values.push(value);
   }
   for (const assignment of body.findAll({ rule: { kind: "assignment_expression" } })) {
-    if (assignment.field("left")?.text() === `this.${name}`) return { value: unwrap(assignment.field("right")), decl: null };
+    const left = unwrap(assignment.field("left"));
+    if (left?.kind() !== "member_expression" || unwrap(left.field("object"))?.kind() !== "this" || left.field("property")?.text() !== name) continue;
+    const value = unwrap(assignment.field("right"));
+    if (value) values.push(value);
   }
-  for (const parameter of body.findAll({ rule: { any: [{ kind: "required_parameter" }, { kind: "optional_parameter" }] } })) {
+  for (const parameter of [...ofKind("required_parameter"), ...ofKind("optional_parameter")]) {
     const pattern = parameter.field("pattern") ?? parameter.field("name");
-    if (pattern?.text() === name && parameter.children().some((child) => child.kind() === "accessibility_modifier")) return { value: null, decl: parameter };
+    if (pattern?.text() !== name || !parameter.children().some((child) => child.kind() === "accessibility_modifier" || child.text() === "readonly")) continue;
+    decl ??= parameter;
+    values.push(pattern);
   }
-  return { value: null, decl: null };
+  return { values, decl };
+}
+
+/** In a class, what `this.<name>` holds: the first value found for it, and the declaration that carries its type. */
+export function thisMember(member: SgNode): { value: SgNode | null; decl: SgNode | null } {
+  const { values, decl } = fieldValues(member);
+  return { value: values[0] ?? null, decl };
 }

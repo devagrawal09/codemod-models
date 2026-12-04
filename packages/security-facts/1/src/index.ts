@@ -1,6 +1,6 @@
 import type { SgNode } from "codemod/ast-grep";
 import { type ApiContext, type ApiHit, type ApiIndex, type ApiRef, apiCalls, apiMatches, apiOfCall, apiOfExpression, indexLibraries, libraryOf, selectArgs, sinkHitsOf, unmodeledImports, valueApi } from "./api.ts";
-import { type JsLanguage, type Lookups, argNode, args, isTagged, calleeChain, chainCalls, constValue, enclosingFn, ident, loc, lookupsFor, named, numVal, optionValue, resolveCall, resolveIdent, strVal, traceValue, unwrap } from "./resolve.ts";
+import { type JsLanguage, type Lookups, argNode, args, fieldValues, isTagged, calleeChain, chainCalls, constValue, enclosingFn, ident, loc, lookupsFor, named, numVal, optionValue, resolveCall, resolveIdent, strVal, traceValue, unwrap } from "./resolve.ts";
 import type { AuditOutput, Evidence, Finding, FrameworkSecurity, Ledger, LibrarySecurity, Loc, SinkHit } from "./types.ts";
 
 export * from "./types.ts";
@@ -136,7 +136,7 @@ export function securityFacts() {
     findingId,
     byPlace,
     /** Syntax helpers the concept models share. */
-    syntax: { loc, ident, strVal, numVal, named, args, isTagged, unwrap, calleeChain, chainCalls, constValue, optionValue, enclosingFn, resolveCall, resolveIdent },
+    syntax: { loc, ident, strVal, numVal, named, args, fieldValues, isTagged, unwrap, calleeChain, chainCalls, constValue, optionValue, enclosingFn, resolveCall, resolveIdent },
   };
 }
 

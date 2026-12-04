@@ -175,9 +175,31 @@ export function taint() {
     const base = { ...at, rule: RULES[sink.kind], sink: { api: sink.api, kind: sink.kind, variant: sink.variant ?? null, library: sink.library } };
     const sinkEvidence: Evidence = { ...at, role: "sink", note: `${sink.api}: ${sink.kind} sink${sink.variant ? ` (${sink.variant})` : ""}`, by: "symbols" };
     const flowLookups = [ctx.lookups.flow.sources, ctx.lookups.flow.returns];
+    /** The backward crawl, continued through class fields: a read of `this.x` goes on from every value the class gives `x`. */
+    const crawlFrom = async (stopAt?: SgNode[]): Promise<Reached> => {
+      const starts: SgNode[] = [arg];
+      const seen = new Set<string>([arg.key()]);
+      const limits = { maxDepth: options.maxDepth ?? 40, maxSteps: 30_000, ...(stopAt ? { stopAt } : {}) };
+      let map: Reached = await crawl(flowLookups, starts, limits);
+      for (let round = 0; round < 3; round++) {
+        const more: SgNode[] = [];
+        for (const [node] of map) {
+          if (node.kind() !== "member_expression" || unwrap(node.field("object"))?.kind() !== "this") continue;
+          for (const value of facts.syntax.fieldValues(node).values) {
+            if (seen.has(value.key())) continue;
+            seen.add(value.key());
+            more.push(value);
+          }
+        }
+        if (!more.length) break;
+        starts.push(...more);
+        map = await crawl(flowLookups, starts, limits);
+      }
+      return map;
+    };
     let reached: Reached;
     try {
-      reached = await crawl(flowLookups, arg, { maxDepth: options.maxDepth ?? 40, maxSteps: 30_000 });
+      reached = await crawlFrom();
     } catch {
       return { ...base, verdict: "unknown", source: null, through: [], why: "the backward crawl from the sink hit its limit", evidence: [sinkEvidence] };
     }
@@ -247,7 +269,7 @@ export function taint() {
     if (sanitizers.length) {
       let avoiding: Reached | null = null;
       try {
-        avoiding = await crawl(flowLookups, arg, { maxDepth: options.maxDepth ?? 40, maxSteps: 30_000, stopAt: sanitizers });
+        avoiding = await crawlFrom(sanitizers);
       } catch {
         avoiding = null;
       }

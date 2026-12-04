@@ -1,6 +1,6 @@
 import type { SgNode } from "codemod/ast-grep";
 import { crawl } from "codemod/semantic";
-import { FN_KINDS, type Lookups, args, argNode, calleeChain, constValue, declaredType, isTagged, loc, named, resolveCall, resolveIdent, strVal, thisMember, unwrap } from "./resolve.ts";
+import { FN_KINDS, type Lookups, args, argNode, calleeChain, constValue, declaredType, fieldValues, isTagged, loc, named, resolveCall, resolveIdent, strVal, unwrap } from "./resolve.ts";
 import type { Api, Arg, LibrarySecurity, Loc, Sink, SinkHit } from "./types.ts";
 
 /** The libraries a file is read against, indexed for lookup. */
@@ -101,7 +101,8 @@ function byDeclaredType(decl: SgNode | null | undefined, ctx: ApiContext): ApiRe
   if (resolution.status !== "module") return null;
   const library = libraryOf(ctx.index, resolution.module, resolution.imported);
   if (!library?.types) return null;
-  for (const [api, names] of Object.entries(library.types)) if (names.includes(name)) return { library, api, via: "declared-type", definedAt: loc(type) };
+  const imported = resolution.imported.split(".").at(-1) ?? name;
+  for (const [api, names] of Object.entries(library.types)) if (names.includes(name) || names.includes(imported)) return { library, api, via: "declared-type", definedAt: loc(type) };
   return null;
 }
 
@@ -166,9 +167,12 @@ export async function valueApi(expression: SgNode | null | undefined, ctx: ApiCo
   if (node.kind() === "member_expression") {
     const object = unwrap(node.field("object"));
     if (object?.kind() === "this") {
-      const { value, decl } = thisMember(node);
-      const made = value ? await valueApi(value, ctx, depth + 1, mayCrawl) : null;
-      return made ?? byDeclaredType(decl, ctx);
+      const { values, decl } = fieldValues(node);
+      for (const value of values) {
+        const made = await valueApi(value, ctx, depth + 1, mayCrawl);
+        if (made) return made;
+      }
+      return byDeclaredType(decl, ctx);
     }
     const inner = await valueApi(object, ctx, depth + 1, mayCrawl);
     return inner ? { ...inner, api: `${inner.api}.${node.field("property")?.text() ?? "?"}` } : null;
