@@ -44,6 +44,9 @@ const commandsGiven = {
   "Finalize: frozen install": ok("Lockfile is up to date"),
 };
 
+/** `given` names only steps that run. */
+const without = (given: Record<string, unknown>, ...labels: string[]) => Object.fromEntries(Object.entries(given).filter(([label]) => !labels.includes(label)));
+
 const run = (target: FileTree, params: Record<string, string | boolean>, given: Record<string, unknown>) =>
   runWorkflow(WORKFLOW, { host: "quickjs", target, params: { app: "apps/web", ...params }, given: given as never });
 
@@ -83,7 +86,7 @@ test("finalize refreshes the lockfile, generates the route tree with the app's t
 });
 
 test("finalize doesn't install with a package manager other than the one package.json declares", async () => {
-  const r = await run(monorepo(), { finalize: true }, { ...commandsGiven, "Finalize: pnpm version": ok("10.4.1\n") });
+  const r = await run(monorepo(), { finalize: true }, { ...without(commandsGiven, "Finalize: refresh pnpm-lock.yaml", "Finalize: generate the route tree", "Finalize: frozen install"), "Finalize: pnpm version": ok("10.4.1\n") });
   assert.equal(r.status, "failed");
   assert.ok(!finalizeSteps(r).includes("Finalize: refresh pnpm-lock.yaml"));
   const report = (r.output as { finalize: Record<string, { status: string; why?: string }> }).finalize;
@@ -96,7 +99,7 @@ test("finalize doesn't install with a package manager other than the one package
 test("finalize on a target without a lockfile at its root installs nothing and says where to run", async () => {
   const target = monorepo();
   delete target["pnpm-lock.yaml"];
-  const r = await run(target, { finalize: true }, commandsGiven);
+  const r = await run(target, { finalize: true }, without(commandsGiven, "Finalize: pnpm version", "Finalize: refresh pnpm-lock.yaml", "Finalize: generate the route tree", "Finalize: frozen install"));
   assert.equal(r.status, "failed");
   assert.ok(!finalizeSteps(r).some((s) => /version|refresh|frozen|route tree/.test(s)));
   const report = (r.output as { finalize: Record<string, { status: string; why?: string }> }).finalize;
@@ -113,11 +116,11 @@ test("formatScript runs that root script in place of a detected formatter; a scr
   const target = monorepo({
     "package.json": JSON.stringify({ name: "root", private: true, packageManager: "pnpm@9.15.0", scripts: { "format:fix": "oxfmt" }, devDependencies: { oxfmt: "^0.45.0" } }),
   });
-  const ran = await run(target, { finalize: true, formatScript: "format:fix" }, { ...commandsGiven, "Finalize: format (format:fix)": ok("Formatted") });
+  const ran = await run(target, { finalize: true, formatScript: "format:fix" }, { ...without(commandsGiven, "Finalize: format with oxfmt"), "Finalize: format (format:fix)": ok("Formatted") });
   assert.equal(ran.status, "succeeded", ran.error ?? "");
   assert.deepEqual((ran.output as { finalize: Record<string, unknown> }).finalize.format, { status: "formatted", script: "format:fix", output: "Formatted" });
 
-  const missing = await run(target, { finalize: true, formatScript: "fmt" }, commandsGiven);
+  const missing = await run(target, { finalize: true, formatScript: "fmt" }, without(commandsGiven, "Finalize: format with oxfmt"));
   assert.equal(missing.status, "failed");
   assert.deepEqual((missing.output as { finalize: Record<string, unknown> }).finalize.format, { status: "not run", why: 'the root package.json has no "fmt" script' });
 });
@@ -127,7 +130,7 @@ test("with two formatters set up, finalize formats nothing and asks which", asyn
     "package.json": JSON.stringify({ name: "root", private: true, packageManager: "pnpm@9.15.0", devDependencies: { oxfmt: "^0.45.0", prettier: "^3.0.0" } }),
     ".prettierrc": "{}\n",
   });
-  const r = await run(target, { finalize: true }, commandsGiven);
+  const r = await run(target, { finalize: true }, without(commandsGiven, "Finalize: format with oxfmt"));
   assert.equal(r.status, "succeeded", r.error ?? "");
   assert.ok(!finalizeSteps(r).some((s) => s.startsWith("Finalize: format")));
   assert.match(String(((r.output as { finalize: Record<string, { why: string }> }).finalize.format!).why), /more than one formatter is set up \(oxfmt, prettier\): pass --param formatScript/);

@@ -118,17 +118,17 @@ test("fonts a workspace package the app uses declares get faces from its files a
   const css = out["apps/web/src/start/next/fonts.css"]!;
   assert.ok(css.includes(`@font-face {
   font-family: "nf brand";
-  src: url("../../../../packages/ui/src/fonts/woff2/brand.woff2") format("woff2");
+  src: url("../../../../../packages/ui/src/fonts/woff2/brand.woff2") format("woff2");
   font-display: swap;
   font-weight: 400 700;
 }`), css);
   assert.match(css, /\.__nfv_brand_nf_brand \{\n  --brand: "nf brand", system-ui, sans-serif;\n\}/);
   // Reached through @demo/ui: each file of the call's src array is a face.
-  assert.ok(css.includes(`src: url("../../../../packages/tokens/assets/Mono-Regular.woff2") format("woff2");
+  assert.ok(css.includes(`src: url("../../../../../packages/tokens/assets/Mono-Regular.woff2") format("woff2");
   font-display: swap;
   font-weight: 400;
   font-style: normal;`), css);
-  assert.ok(css.includes(`url("../../../../packages/tokens/assets/Mono-Bold.woff2")`), css);
+  assert.ok(css.includes(`url("../../../../../packages/tokens/assets/Mono-Bold.woff2")`), css);
   assert.match(css, /\.__nfv_mono_nf_mono_regular \{\n  --mono: "nf Mono-Regular", ui-monospace, monospace;\n\}/);
   assert.doesNotMatch(css, /Other|Lib\.woff2|--other|--lib/);
   assert.ok(out["apps/web/src/routes/__root.tsx"]!.includes("fonts.css"));

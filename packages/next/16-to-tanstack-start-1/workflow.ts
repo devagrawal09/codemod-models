@@ -8,24 +8,20 @@ import { fail, forEachFile, step } from "codemod/workflow";
 import { findStartApp, migrateDockerfileAt, planStartRoutes, rewriteAppCode, rewriteAppConfig, rewriteRouterTests, writeStartRoutes } from "./src/index.ts";
 import {
   changedByMigration,
-  configChanges,
-  filesToFormat,
   finalizeOptions,
   formatTask,
-  formatterBin,
   gitStatus,
   parseGitStatus,
-  planFinalize,
-  readConfig,
   refreshTask,
-  routeCliBin,
   routeTreeTask,
   scriptTask,
   tail,
   verifyTask,
   versionProblem,
   versionTask,
-} from "./src/finalize.ts";
+} from "./src/finalize-commands.ts";
+// These read the target: only inside steps.
+import { configChanges, filesToFormat, formatterBin, planFinalize, readConfig, routeCliBin } from "./src/finalize.ts";
 
 type Params = { app?: string; finalize?: boolean | string; formatScript?: string; acceptConfigChanges?: boolean | string };
 
