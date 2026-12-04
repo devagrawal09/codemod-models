@@ -36,6 +36,21 @@ node .output/server/index.mjs  # http://localhost:3000
 
 On codemod-app (82 routes, a pnpm monorepo) on a Linux VM: the codemod takes about 20 seconds at the monorepo root, `pnpm install` 6 seconds warm, `tsc` 20 seconds, `vite build` about 2 minutes, and the server boots in about 3 seconds.
 
+### Finalize
+
+`--param finalize=true` also runs, after the migration, the commands above that a commit needs. Without it the migration runs no command; in a `--dry-run` it runs none either (the output says `finalize: { skipped: "dry run..." }`). Run it on a clean git checkout at the workspace root:
+
+```bash
+codemod workflow run -w ~/src/codemod-models/packages/next/16-to-tanstack-start-1 -t . --param app=apps/web --param finalize=true
+```
+
+1. **Lockfile:** the package manager the repo uses (`packageManager` in the root package.json, else its lockfile) installs at the target's root, where the lockfile is: `pnpm install --no-frozen-lockfile`, `npm install`, `yarn install --no-immutable` (`--no-frozen-lockfile` on Yarn 1) or `bun install`. When package.json declares a version, `<pm> --version` has to print the same one, or nothing is installed. A target without a lockfile at its root (an app's directory inside a workspace) is reported: run at the workspace root. The repo's own settings apply; if the install changes the package manager's config (pnpm adds a release newer than `minimumReleaseAge` to `minimumReleaseAgeExclude` in pnpm-workspace.yaml), the run fails with the lines it added, so the change is reviewed rather than slipped in. `--param acceptConfigChanges=true` keeps such changes without failing.
+2. **Route tree:** the app's own `tsr` (`node_modules/.bin/tsr` of `@tanstack/router-cli`, which the migration adds) runs `tsr generate` in the app's directory. Nothing is downloaded.
+3. **Formatting:** the files the migration wrote (git's view before and after it; files that already had changes are left out) go to the formatter the root sets up: `oxfmt`, `prettier --write --ignore-unknown` or `biome format --write`, each when the root package.json declares it, its config file is at the root and its bin is installed. With none, or more than one, nothing is formatted and the output says so; `--param formatScript=<script>` runs that root package.json script with the package manager instead (it formats what the script formats).
+4. **Frozen install:** last, the install CI runs (`pnpm install --frozen-lockfile`, `npm ci`, `yarn install --immutable`, `bun install --frozen-lockfile`) has to pass.
+
+The result's `finalize` says what each step did, or why it didn't run; a step that couldn't do its part fails the run, with that in the message. The commands are fixed per package manager and formatter, and the only values in them are paths the run found and the script name, each quoted as one word.
+
 ## What it does
 
 1. **Find the Next.js app:** `--param app=<dir>`, else the target's only Next.js 16 app router app.
@@ -65,13 +80,13 @@ For finer control: `findStartApp`, `planStartRoutes`, `writeStartRoutes`, `rewri
 
 ## What it leaves
 
-- `next/font/google`, `next/font/local` and `geist/font`: each call hands back class names derived from its family and options, and `src/start/next/fonts.css` (written from the app's font calls) declares them and the local fonts' `@font-face` rules; Google fonts load from Google Fonts, linked from the root route. `geist/font` is served from the geist package's own variable fonts (vite.config.ts aliases their directory) when the app declares geist on a 1.x range from 1.1; on any other range it loads from Google Fonts and is flagged, since a Content-Security-Policy has to allow that. A call whose options aren't literals is flagged. There is no size-adjusted fallback font, so text can shift as a font loads.
+- `next/font/google`, `next/font/local` and `geist/font`: each call hands back class names derived from its family and options, and `src/start/next/fonts.css` (written from the font calls of the app and of the workspace packages it uses, directly or through another of them) declares them and the local fonts' `@font-face` rules, with each file resolved from the module that makes the call. A local font file that isn't there or isn't a relative path, `declarations`, and a `next/font/local` import that isn't a default import are flagged; Google fonts load from Google Fonts, linked from the root route. `geist/font` is served from the geist package's own variable fonts (vite.config.ts aliases their directory) when the app declares geist on a 1.x range from 1.1; on any other range it loads from Google Fonts and is flagged, since a Content-Security-Policy has to allow that. A call whose options aren't literals is flagged. There is no size-adjusted fallback font, so text can shift as a font loads.
 - `robots.ts`, `sitemap.ts` and `manifest.ts` at the app root become server routes; one with `generateSitemaps`, image metadata files (`opengraph-image`, `icon`) and metadata files in nested folders aren't converted.
 - Files a server module reads at runtime other than the two inlined shapes (Next's `outputFileTracingIncludes`): flagged, and a deploy has to ship them.
 - `nuqs` stays on its compat adapter; typed links (`<Link to>`) aren't generated yet, so hrefs stay strings.
 - Parallel route slots (`@modal`, flagged) and intercepting routes.
 - Tests that mount Next.js internals other than the router contexts step 6 converts (or in a shape it flags) keep failing: render them under a TanStack `RouterProvider` instead.
 - pnpm still installs `next` as an auto-installed peer of packages that declare it (nuqs, workflow); nothing imports it.
-- Its output isn't run through your formatter: run it (`oxfmt`, `prettier --write`, `biome format`) before committing. On codemod-app that reformatted 255 of the 302 files.
+- Without `--param finalize=true` its output isn't run through your formatter: run it (`oxfmt`, `prettier --write`, `biome format`) before committing. On codemod-app that reformatted 255 of the 302 files.
 
 [GAPS.md](GAPS.md) lists the jssg gaps it works around.
