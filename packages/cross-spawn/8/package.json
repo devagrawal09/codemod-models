@@ -1,7 +1,7 @@
 {
   "name": "@codemod-models/cross-spawn-8",
   "version": "0.1.0",
-  "description": "cross-spawn: `spawn(command, args, options)` and `spawn.sync` start a program; `shell: true` makes it a shell string.",
+  "description": "cross-spawn 8: `spawn(command, args, options)` and `spawnSync` start a program; `shell: true` makes it a shell string.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {

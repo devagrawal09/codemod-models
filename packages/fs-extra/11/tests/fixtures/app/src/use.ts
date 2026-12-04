@@ -21,7 +21,6 @@ export async function use(a: any, b: any, c: any) {
   lib.promises.access(a, b, c);
   lib.exists(a, b, c);
   lib.existsSync(a, b, c);
-  lib.promises.exists(a, b, c);
   lib.opendir(a, b, c);
   lib.opendirSync(a, b, c);
   lib.promises.opendir(a, b, c);
@@ -122,4 +121,8 @@ export async function use(a: any, b: any, c: any) {
   lib.ensureLinkSync(a, b, c);
   lib.ensureSymlink(a, b, c);
   lib.ensureSymlinkSync(a, b, c);
+  lib.createLink(a, b, c);
+  lib.createLinkSync(a, b, c);
+  lib.createSymlink(a, b, c);
+  lib.createSymlinkSync(a, b, c);
 }

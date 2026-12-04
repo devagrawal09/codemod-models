@@ -1,0 +1,18 @@
+[
+  "src/use.ts:10 manualSync => action:fs-write sink:path[1]",
+  "src/use.ts:11 mkdirpNative => action:fs-write sink:path[1]",
+  "src/use.ts:12 mkdirpNativeSync => action:fs-write sink:path[1]",
+  "src/use.ts:13 mkdirpManual => action:fs-write sink:path[1]",
+  "src/use.ts:14 mkdirpManualSync => action:fs-write sink:path[1]",
+  "src/use.ts:15 mkdirp.sync => action:fs-write sink:path[1]",
+  "src/use.ts:16 native.sync => action:fs-write sink:path[1]",
+  "src/use.ts:17 manual.sync => action:fs-write sink:path[1]",
+  "src/use.ts:18 mkdirpNative.sync => action:fs-write sink:path[1]",
+  "src/use.ts:19 mkdirpManual.sync => action:fs-write sink:path[1]",
+  "src/use.ts:4 mkdirp => action:fs-write sink:path[1]",
+  "src/use.ts:5 mkdirpSync => action:fs-write sink:path[1]",
+  "src/use.ts:6 sync => action:fs-write sink:path[1]",
+  "src/use.ts:7 native => action:fs-write sink:path[1]",
+  "src/use.ts:8 nativeSync => action:fs-write sink:path[1]",
+  "src/use.ts:9 manual => action:fs-write sink:path[1]"
+]

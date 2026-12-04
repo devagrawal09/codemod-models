@@ -1,7 +1,7 @@
 {
   "name": "@codemod-models/ip-2",
   "version": "0.1.0",
-  "description": "ip: answers whether an address is private, public or loopback.",
+  "description": "ip: answers whether an address is private, public or loopback, but misreads short, octal, decimal and mixed-case spellings, so none of its answers is a check.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {

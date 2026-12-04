@@ -15,14 +15,15 @@ const SECURITY: LibrarySecurity = {
       for: [
         "path"
       ],
-      note: "does not follow symlinks"
+      note: "lexical: `..` and absolute paths are caught; a symlink inside the parent that points outside is not"
     }
   ]
 };
 
 /**
  * is-path-inside. `isPathInside(childPath, parentPath)` answers whether `childPath` is inside `parentPath`.
- * It compares the strings after resolving them; it does not follow symlinks.
+ * It compares the paths after resolving them against the working directory; it does not follow symlinks, and a
+ * path equal to the parent is not inside.
  */
 export function isPathInside() {
   return {

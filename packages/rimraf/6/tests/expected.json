@@ -1,0 +1,21 @@
+[
+  "src/use.ts:10 manualSync => action:fs-delete sink:path[1]",
+  "src/use.ts:11 windows => action:fs-delete sink:path[1]",
+  "src/use.ts:12 windowsSync => action:fs-delete sink:path[1]",
+  "src/use.ts:13 posix => action:fs-delete sink:path[1]",
+  "src/use.ts:14 posixSync => action:fs-delete sink:path[1]",
+  "src/use.ts:15 moveRemove => action:fs-delete sink:path[1]",
+  "src/use.ts:16 moveRemoveSync => action:fs-delete sink:path[1]",
+  "src/use.ts:17 rimraf.sync => action:fs-delete sink:path[1]",
+  "src/use.ts:18 native.sync => action:fs-delete sink:path[1]",
+  "src/use.ts:19 manual.sync => action:fs-delete sink:path[1]",
+  "src/use.ts:20 windows.sync => action:fs-delete sink:path[1]",
+  "src/use.ts:21 posix.sync => action:fs-delete sink:path[1]",
+  "src/use.ts:22 moveRemove.sync => action:fs-delete sink:path[1]",
+  "src/use.ts:4 rimraf => action:fs-delete sink:path[1]",
+  "src/use.ts:5 rimrafSync => action:fs-delete sink:path[1]",
+  "src/use.ts:6 sync => action:fs-delete sink:path[1]",
+  "src/use.ts:7 native => action:fs-delete sink:path[1]",
+  "src/use.ts:8 nativeSync => action:fs-delete sink:path[1]",
+  "src/use.ts:9 manual => action:fs-delete sink:path[1]"
+]

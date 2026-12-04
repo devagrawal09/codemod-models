@@ -151,13 +151,6 @@ const SECURITY: LibrarySecurity = {
       ]
     },
     {
-      api: "promises.exists",
-      kind: "path",
-      args: [
-        0
-      ]
-    },
-    {
       api: "opendir",
       kind: "path",
       args: [
@@ -879,6 +872,38 @@ const SECURITY: LibrarySecurity = {
         0,
         1
       ]
+    },
+    {
+      api: "createLink",
+      kind: "path",
+      args: [
+        0,
+        1
+      ]
+    },
+    {
+      api: "createLinkSync",
+      kind: "path",
+      args: [
+        0,
+        1
+      ]
+    },
+    {
+      api: "createSymlink",
+      kind: "path",
+      args: [
+        0,
+        1
+      ]
+    },
+    {
+      api: "createSymlinkSync",
+      kind: "path",
+      args: [
+        0,
+        1
+      ]
     }
   ],
   actions: [
@@ -1188,6 +1213,22 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "ensureSymlinkSync",
+      kind: "fs-write"
+    },
+    {
+      api: "createLink",
+      kind: "fs-write"
+    },
+    {
+      api: "createLinkSync",
+      kind: "fs-write"
+    },
+    {
+      api: "createSymlink",
+      kind: "fs-write"
+    },
+    {
+      api: "createSymlinkSync",
       kind: "fs-write"
     },
     {

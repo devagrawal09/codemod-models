@@ -1,12 +1,14 @@
 import type { AlgorithmRule, CryptoOp, LibrarySecurity } from "@codemod-models/security-facts-1";
 
 const FETCH: LibrarySecurity = {
-  library: { name: "web-platform", ecosystem: "platform", modules: [], globals: ["fetch", "URL", "URLSearchParams", "Request", "Headers", "Response", "FormData"], modeledFor: "WHATWG Fetch and URL, living standards" },
+  library: { name: "web-platform", ecosystem: "platform", modules: [], globals: ["fetch", "URL", "URLSearchParams", "Request", "Headers", "Response", "FormData", "WebSocket", "EventSource"], modeledFor: "WHATWG Fetch, URL, WebSockets and Server-Sent Events, living standards" },
   sinks: [
     { api: "fetch", kind: "url", args: [0], note: "the URL, or the Request, is where the request goes" },
     { api: "Request", kind: "url", args: [0], note: "the URL of a Request that is fetched later" },
+    { api: "WebSocket", kind: "url", args: [0], note: "the server the socket connects to" },
+    { api: "EventSource", kind: "url", args: [0], note: "the URL the event stream is read from" },
   ],
-  actions: [{ api: "fetch", kind: "outbound-request" }],
+  actions: [{ api: "fetch", kind: "outbound-request" }, { api: "WebSocket", kind: "outbound-request" }, { api: "EventSource", kind: "outbound-request" }],
   propagators: ["URL", "URL().toString", "URL().href", "URL().searchParams", "URLSearchParams", "URLSearchParams().toString", "URL.parse", "Request", "FormData"].map((api) => ({ api })),
   inert: ["Headers", "Response", "Response.json", "Response.redirect", "URL.canParse"],
 };
@@ -48,7 +50,7 @@ const WEB_CRYPTO: LibrarySecurity = {
  */
 export function webPlatform() {
   return {
-    /** `fetch`, `Request`, `URL` and `URLSearchParams`. */
+    /** `fetch`, `Request`, `WebSocket`, `EventSource`, `URL` and `URLSearchParams`. */
     fetch: (): LibrarySecurity => FETCH,
     /** Web Crypto: `crypto.subtle` and what fixes the algorithm of each of its methods. */
     webCrypto: (): LibrarySecurity => WEB_CRYPTO,

@@ -1,7 +1,7 @@
 {
   "name": "@codemod-models/glob-15",
   "version": "0.1.0",
-  "description": "glob: a pattern, and the `cwd` it is matched under, decide which files are listed.",
+  "description": "glob 15: a pattern, and the `cwd` and `root` it is matched under, decide which files are listed.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {

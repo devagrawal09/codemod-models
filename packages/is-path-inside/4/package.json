@@ -1,7 +1,7 @@
 {
   "name": "@codemod-models/is-path-inside-4",
   "version": "0.1.0",
-  "description": "is-path-inside: answers whether one path is inside another.",
+  "description": "is-path-inside: answers whether one path is inside another, by the strings.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {

@@ -1,0 +1,330 @@
+{
+  "group": "command-path-http-platform",
+  "verified": "2026-12-04",
+  "by": "goblin (M) for T-188, against E/vendor/npm at the versions in E/vendor/versions.json; node, ecmascript and web-platform against @types/node 26.6.11 (vendored) and the running Node 24.18.0",
+  "countsNote": "One fact is one entry of types, callbacks, sinks, sanitizers, checks, propagators, actions, crypto or switches (inert lists are not counted). A fact whose only change is a note that narrows what it claims (a sanitizer or check caveat) counts as corrected; a note that only explains counts as verified. A fact moved from sanitizers to propagators counts as removed (the sanitizer) and added (the propagator).",
+  "probes": "verify/probes/command-path-http-platform/*.test.mjs: 6 files, 35 tests, all pass on Node 24.18.0 (`node --test verify/probes/command-path-http-platform/*.test.mjs`).",
+  "models": [
+    {
+      "package": "@codemod-models/execa-10", "library": "execa", "pinned": "10.2.1",
+      "sources": ["vendor/npm/execa/package/index.d.ts", "vendor/npm/execa/package/types/methods/main-async.d.ts:351-382", "vendor/npm/execa/package/types/methods/script.d.ts:57-90", "vendor/npm/execa/package/types/methods/command.d.ts:19", "vendor/npm/execa/package/types/arguments/options.d.ts:58-66"],
+      "status": "corrected",
+      "facts": { "verified": 14, "corrected": 0, "added": 13, "removed": 5 },
+      "changes": [
+        { "fact": "sinks/actions: execaCommand, execaCommandSync", "was": "argv sinks, a shell sink with `shell: true`, exec actions", "now": "removed: not exported by execa 10 (`index.d.ts` exports execa, execaSync, execaNode, $, parseCommandString; no match in `index.js` or `lib/`)", "source": "index.d.ts:14-18" },
+        { "fact": "sinks: $, $.sync, $.s (argv, and shell with `shell: true`)", "was": "only an exec action for $ and $.sync", "now": "added: `$('file', args, options)` and `$.sync` / `$.s` take a program and argv like execa", "source": "types/methods/script.d.ts:62-90" },
+        { "fact": "sinks/actions: execa()() (a method bound with options)", "was": "absent", "now": "added: `execa(options)` returns an ExecaMethod", "source": "types/methods/main-async.d.ts:362-366" },
+        { "fact": "propagators: parseCommandString", "was": "absent", "now": "added: splits a string into an argv array", "source": "types/methods/command.d.ts:19" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Process runner: not probed at run time. The template form puts each `${value}` in one argument (types/methods/template.d.ts)."
+    },
+    {
+      "package": "@codemod-models/open-11", "library": "open", "pinned": "11.0.4",
+      "sources": ["vendor/npm/open/package/index.d.ts:38-46,75-78,101,125-158"],
+      "status": "verified",
+      "facts": { "verified": 5, "corrected": 0, "added": 0, "removed": 0 },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "`open(target, { app: { name } })` and `openApp(name)` match the table."
+    },
+    {
+      "package": "@codemod-models/cross-spawn-8", "library": "cross-spawn", "pinned": "8.0.0",
+      "sources": ["vendor/npm/cross-spawn/package/src/index.d.ts", "vendor/npm/cross-spawn/package/src/index.js:20", "vendor/npm/cross-spawn/package/README.md:35-75"],
+      "status": "corrected",
+      "facts": { "verified": 4, "corrected": 0, "added": 4, "removed": 8 },
+      "changes": [
+        { "fact": "sinks/actions: default, sync", "was": "argv and `shell: true` sinks on the default export and `sync`", "now": "removed: cross-spawn 8 is an ES module with only the named exports `spawn` and `spawnSync`", "source": "src/index.js:20" },
+        { "fact": "sinks/actions: spawnSync", "was": "absent", "now": "added (argv; shell string with `shell: true`)", "source": "src/index.d.ts:11" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "README: with `options.shell` the arguments are joined with spaces, not escaped."
+    },
+    {
+      "package": "@codemod-models/shell-quote-1", "library": "shell-quote", "pinned": "1.12.0",
+      "sources": ["vendor/npm/shell-quote/package/index.d.ts", "vendor/npm/shell-quote/package/quote.js"],
+      "status": "corrected",
+      "facts": { "verified": 1, "corrected": 1, "added": 0, "removed": 0 },
+      "changes": [
+        { "fact": "sanitizers: quote (command)", "was": "no caveat", "now": "note: each string becomes one shell word; a value starting with `-` is still an option and a quoted program name still runs", "source": "probe" }
+      ],
+      "unverifiable": [],
+      "probes": ["verify/probes/command-path-http-platform/shell-quoting.test.mjs"],
+      "notes": "Probe: quote round-trips 20 benign words (spaces, quotes, `$`, `;`, `|`, newline, glob characters, `#`) through a POSIX splitter (shlex.split). shell-quote's own `parse` reads its escaped `\\*` back as a glob object (a parse quirk, not a quoting gap)."
+    },
+    {
+      "package": "@codemod-models/shell-escape-0.2", "library": "shell-escape", "pinned": "0.2.0",
+      "sources": ["vendor/npm/shell-escape/package/shell-escape.js", "vendor/npm/@types/shell-escape/shell-escape/index.d.ts"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 1, "added": 0, "removed": 0 },
+      "changes": [
+        { "fact": "sanitizers: default (command)", "was": "no caveat", "now": "note: one shell word per non-empty string; an empty string is dropped (`''` is stripped), so later words move one place; a leading `-` is still an option", "source": "shell-escape.js:9-11; probe" }
+      ],
+      "unverifiable": [],
+      "probes": ["verify/probes/command-path-http-platform/shell-quoting.test.mjs"],
+      "notes": "The dropped empty argument shifts argv; it does not let shell syntax through."
+    },
+    {
+      "package": "@codemod-models/shlex-3", "library": "shlex", "pinned": "3.0.1",
+      "sources": ["vendor/npm/shlex/package/shlex.d.ts", "vendor/npm/shlex/package/shlex.js:268-310"],
+      "status": "corrected",
+      "facts": { "verified": 1, "corrected": 2, "added": 0, "removed": 0 },
+      "changes": [
+        { "fact": "sanitizers: quote, join (command)", "was": "no caveat", "now": "note: one shell word each; a leading `-` is still an option", "source": "probe" }
+      ],
+      "unverifiable": [],
+      "probes": ["verify/probes/command-path-http-platform/shell-quoting.test.mjs"],
+      "notes": "split is the propagator and is also the probe's reference splitter."
+    },
+    {
+      "package": "@codemod-models/fs-extra-11", "library": "fs-extra", "pinned": "11.4.1",
+      "sources": ["vendor/npm/fs-extra/package/lib/index.js", "vendor/npm/fs-extra/package/lib/fs/index.js:7-56", "vendor/npm/fs-extra/package/lib/esm.mjs", "vendor/npm/@types/fs-extra/fs-extra/index.d.ts:7,68-930"],
+      "status": "corrected",
+      "facts": { "verified": 203, "corrected": 0, "added": 8, "removed": 1 },
+      "changes": [
+        { "fact": "sinks: promises.exists", "was": "a path sink", "now": "removed: `fs.promises` has no `exists` (fs-extra re-exports graceful-fs's `promises`)", "source": "Node 24 runtime; lib/fs/index.js:56" },
+        { "fact": "sinks/actions: createLink, createLinkSync, createSymlink, createSymlinkSync", "was": "absent", "now": "added (two paths, fs-write): aliases of ensureLink / ensureSymlink", "source": "index.d.ts:262-342; lib/esm.mjs" }
+      ],
+      "unverifiable": [],
+      "probes": ["verify/probes/command-path-http-platform/node-apis.test.mjs (the fs paths it re-exports)"],
+      "notes": "File-system writer: not probed at run time. `fs-extra/esm` (extra methods only) is reached as a specifier under `fs-extra`."
+    },
+    {
+      "package": "@codemod-models/glob-15", "library": "glob", "pinned": "15.0.0",
+      "sources": ["vendor/npm/glob/package/dist/commonjs/index.d.ts:4-60", "vendor/npm/glob/package/dist/commonjs/glob.d.ts:49,198,374", "vendor/npm/glob/package/dist/esm/index.js:4-25"],
+      "status": "corrected",
+      "facts": { "verified": 6, "corrected": 0, "added": 2, "removed": 3 },
+      "changes": [
+        { "fact": "sinks: globStream, globStreamSync, default", "was": "path sinks", "now": "removed: glob 15 exports none of them", "source": "dist/commonjs/index.js:3-52; dist/esm/index.js" },
+        { "fact": "sinks: iterate, iterateSync", "was": "absent", "now": "added (pattern, cwd, root)", "source": "index.d.ts:32-35" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "`cwd` and `root` options checked in glob.d.ts."
+    },
+    {
+      "package": "@codemod-models/is-path-inside-4", "library": "is-path-inside", "pinned": "4.0.0",
+      "sources": ["vendor/npm/is-path-inside/package/index.d.ts", "vendor/npm/is-path-inside/package/index.js"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 1, "added": 0, "removed": 0 },
+      "changes": [
+        { "fact": "checks: default (path)", "was": "note: does not follow symlinks", "now": "note: lexical; `..` and absolute paths are caught, a symlink inside the parent that points outside is not. Kept as a check; the package's own docs say not to rely on it as a security mechanism", "source": "index.d.ts:6; probe" }
+      ],
+      "unverifiable": [],
+      "probes": ["verify/probes/command-path-http-platform/path-sanitizers.test.mjs"],
+      "notes": "Probe: `/root/../etc`, `/root/a/../../x`, `/rootx/a`, `a/../../b` are outside; `/root` is not inside itself; `/root/..x` is inside."
+    },
+    {
+      "package": "@codemod-models/filenamify-7", "library": "filenamify", "pinned": "7.0.3",
+      "sources": ["vendor/npm/filenamify/package/index.js", "vendor/npm/filenamify/package/filenamify.js:5-130", "vendor/npm/filenamify/package/filenamify-path.js", "vendor/npm/filenamify/package/filenamify.d.ts", "vendor/npm/filenamify/package/readme.md"],
+      "status": "verified",
+      "facts": { "verified": 2, "corrected": 0, "added": 0, "removed": 0 },
+      "changes": [],
+      "unverifiable": [ { "fact": "sanitizers: default (path): the separators are removed", "why": "removal of `/` and `\\` is done by the dependency filename-reserved-regex, which is not vendored, so no runtime probe; the claim rests on the readme example (`<foo/bar>` → `!foo!bar!`) and on filenamify.js, which strips trailing dots (`..` becomes empty, then `!`) and replaces a leading run of dots before a separator" } ],
+      "probes": [],
+      "notes": "filenamifyPath resolves the path and keeps its directories, so it stays a propagator."
+    },
+    {
+      "package": "@codemod-models/axios-1", "library": "axios", "pinned": "1.22.0",
+      "sources": ["vendor/npm/axios/package/index.d.ts:400-404,671-819", "vendor/npm/axios/package/lib/core/Axios.js:340-362", "vendor/npm/axios/package/README.md:759-772"],
+      "status": "corrected",
+      "facts": { "verified": 48, "corrected": 0, "added": 7, "removed": 2 },
+      "changes": [
+        { "fact": "sinks: getUri, create().getUri", "was": "url sinks", "now": "removed as sinks, added as propagators: `getUri(config)` returns a string and sends nothing", "source": "index.d.ts:678" },
+        { "fact": "sinks/actions: query, create().query", "was": "absent", "now": "added: `query(url, data, config)` sends a request (QUERY method)", "source": "index.d.ts:727-731; lib/core/Axios.js:340" },
+        { "fact": "actions: create()()", "was": "absent", "now": "added (outbound-request), matching the existing sink", "source": "index.d.ts:735-743" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "README: `baseURL` is not a security boundary; an absolute url overrides it unless `allowAbsoluteUrls: false`."
+    },
+    {
+      "package": "@codemod-models/node-fetch-3", "library": "node-fetch", "pinned": "3.3.2",
+      "sources": ["vendor/npm/node-fetch/package/@types/index.d.ts:149,219"],
+      "status": "verified",
+      "facts": { "verified": 3, "corrected": 0, "added": 0, "removed": 0 },
+      "changes": [], "unverifiable": [], "probes": [],
+      "notes": "HTTP client: not probed at run time."
+    },
+    {
+      "package": "@codemod-models/ws-8", "library": "ws", "pinned": "8.23.1",
+      "sources": ["vendor/npm/ws/package/index.js", "vendor/npm/ws/package/wrapper.mjs", "vendor/npm/@types/ws/ws/index.d.ts:79-81,446"],
+      "status": "corrected",
+      "facts": { "verified": 4, "corrected": 0, "added": 0, "removed": 1 },
+      "changes": [
+        { "fact": "sinks: createWebSocketStream", "was": "a url sink at arg 0", "now": "removed (moved to inert): its first argument is a connected WebSocket, not an address", "source": "@types/ws index.d.ts:446" }
+      ],
+      "unverifiable": [], "probes": [],
+      "notes": "The ClientOptions TLS switches (rejectUnauthorized) are not this group's concern and were not added."
+    },
+    {
+      "package": "@codemod-models/undici-8", "library": "undici", "pinned": "8.14.1",
+      "sources": ["vendor/npm/undici/package/types/index.d.ts", "vendor/npm/undici/package/types/api.d.ts:6-36", "vendor/npm/undici/package/types/fetch.d.ts:14,182", "vendor/npm/undici/package/types/client.d.ts:17", "vendor/npm/undici/package/types/pool.d.ts:11", "vendor/npm/undici/package/types/round-robin-pool.d.ts:11", "vendor/npm/undici/package/types/h2c-client.d.ts:11", "vendor/npm/undici/package/types/websocket.d.ts:69-71,176-178", "vendor/npm/undici/package/types/eventsource.d.ts:50-52", "vendor/npm/undici/package/index.js:74-119"],
+      "status": "corrected",
+      "facts": { "verified": 10, "corrected": 6, "added": 8, "removed": 0 },
+      "changes": [
+        { "fact": "sinks: request, fetch, stream, pipeline, connect, upgrade args", "was": "[0, { arg: 0, option: origin }]", "now": "also { arg: 1, option: path }: with `opts.path` the request goes to that path on the URL's origin", "source": "index.js:89-99" },
+        { "fact": "sinks: RoundRobinPool, H2CClient (origin); WebSocket, WebSocketStream, EventSource (url) and their outbound-request actions", "was": "absent", "now": "added", "source": "types/round-robin-pool.d.ts:11; types/h2c-client.d.ts:11; types/websocket.d.ts:71,178; types/eventsource.d.ts:52" }
+      ],
+      "unverifiable": [], "probes": [],
+      "notes": "HTTP client: not probed at run time."
+    },
+    {
+      "package": "@codemod-models/validator-13", "library": "validator", "pinned": "13.15.35",
+      "sources": ["vendor/npm/validator/package/lib/*.js (every listed function exists)", "vendor/npm/validator/package/lib/isSlug.js:9", "vendor/npm/validator/package/lib/isAlphanumeric.js:16-23", "vendor/npm/validator/package/lib/isIn.js", "vendor/npm/validator/package/lib/toInt.js", "vendor/npm/@types/validator/validator/index.d.ts"],
+      "status": "corrected",
+      "facts": { "verified": 24, "corrected": 3, "added": 0, "removed": 0 },
+      "changes": [
+        { "fact": "checks: isAlpha, isAlphanumeric", "was": "strict for every sink", "now": "note: strict only without the `ignore` option (`isAlphanumeric('a b/c', 'en-US', { ignore: ' /' })` is true). The Check vocabulary cannot express an option that voids a check, so the claim stays and the note says when it does not hold", "source": "lib/isAlphanumeric.js:16-23; probe" },
+        { "fact": "checks: isDate", "was": "no caveat", "now": "note: the default format passes `/` (directory parts, never `..`)", "source": "probe" }
+      ],
+      "unverifiable": [],
+      "probes": ["verify/probes/command-path-http-platform/validator.test.mjs"],
+      "notes": "Probe: on 27 benign samples the strict checks pass no shell, SQL, path, URL or HTML character; isSlug is strict in 13.15 (`/^[a-z0-9](?!.*[-_]{2,})(?:[a-z0-9_-]*[a-z0-9])?$/`); toInt/toFloat/toBoolean/toDate return a number, a boolean, a Date or null; escape leaves no HTML-special character."
+    },
+    {
+      "package": "@codemod-models/ip-2", "library": "ip", "pinned": "2.0.1",
+      "sources": ["vendor/npm/ip/package/lib/ip.js", "vendor/npm/@types/ip/ip/index.d.ts"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 0, "removed": 4 },
+      "changes": [
+        { "fact": "checks: isPrivate, isPublic, isLoopback (url)", "was": "checks that guard a URL sink ('versions before 2.0.1 misread some spellings')", "now": "removed (moved to inert): 2.0.1 still misreads them. `isPublic` is true for `127.1`, `012.1.2.3`, `0.0.0.0`, `000:0:0000::01`, `01200034567`, `::fFFf:127.0.0.1`; `isLoopback('127.1')` is false", "source": "probe" },
+        { "fact": "checks: cidrSubnet().contains (url)", "was": "a check", "now": "removed: `cidrSubnet('127.0.0.0/8').contains('2130706433')` and `cidrSubnet('10.0.0.0/8').contains('012.1.2.3')` are false; short forms throw", "source": "probe" }
+      ],
+      "unverifiable": [],
+      "probes": ["verify/probes/command-path-http-platform/address-checks.test.mjs"],
+      "notes": "A condition on ip's answers no longer clears a URL flow. ipaddr.js reads the same spellings correctly."
+    },
+    {
+      "package": "@codemod-models/ipaddr-js-2", "library": "ipaddr.js", "pinned": "2.5.0",
+      "sources": ["vendor/npm/ipaddr.js/package/lib/ipaddr.d.ts:1-80", "vendor/npm/ipaddr.js/package/lib/ipaddr.js:229,287,626,694,1063"],
+      "status": "corrected",
+      "facts": { "verified": 4, "corrected": 1, "added": 2, "removed": 0 },
+      "changes": [
+        { "fact": "checks: parse().range", "was": "no caveat", "now": "note: an IPv4-mapped IPv6 address is `ipv4Mapped`, not `loopback`/`private`; only a check for `unicast` is complete (process() unwraps it)", "source": "probe" },
+        { "fact": "checks: IPv4.parse().range, IPv6.parse().range", "was": "absent", "now": "added", "source": "lib/ipaddr.d.ts:35,56" }
+      ],
+      "unverifiable": [],
+      "probes": ["verify/probes/command-path-http-platform/address-checks.test.mjs"],
+      "notes": "Probe: parse/process read `127.1`, `0x7f.1`, `2130706433`, `012.1.2.3` (→ 10.1.2.3) and `000:0:0000::01` as the addresses they are. lib/ipaddr.d.ts declares `subnetMatch` on IPv4/IPv6 instances, but 2.5.0 has it only on the module; the model lists only the module-level `subnetMatch`."
+    },
+    {
+      "package": "@codemod-models/node-24", "library": "node (CHILD_PROCESS, FS, PATH, HTTP, UTIL groups)", "pinned": "24.x (@types/node 26.6.11; runtime Node 24.18.0)",
+      "sources": ["vendor/npm/@types/node/node/child_process.d.ts:555-560,697-1350", "vendor/npm/@types/node/node/fs.d.ts", "vendor/npm/@types/node/node/http.d.ts:176-194,1853,2032-2099", "vendor/npm/@types/node/node/https.d.ts:14-19,354-391", "vendor/npm/@types/node/node/http2.d.ts:2462-2476", "Node 24.18.0 runtime (verify/probes/command-path-http-platform/node-apis.test.mjs)"],
+      "status": "corrected",
+      "facts": { "verified": 183, "corrected": 4, "added": 37, "removed": 8 },
+      "changes": [
+        { "fact": "PATH sanitizers: basename, posix.basename, win32.basename (path)", "was": "sanitizers for path (with a note that `..` comes back)", "now": "removed as sanitizers, added as propagators: `basename('a/..')` is `..`, so `join(root, basename(x))` reaches root's parent", "source": "probe" },
+        { "fact": "PATH sanitizers: extname (path, sql, command, url)", "was": "a sanitizer for four sinks", "now": "removed as a sanitizer, added as a propagator: `extname('x.$(y)')` is `.$(y)`, `extname(\"x.a'b c\")` is `.a'b c`", "source": "probe" },
+        { "fact": "PATH propagators: posix.* and win32.* forms of relative, format, dirname, toNamespacedPath", "was": "absent", "now": "added", "source": "path.d.ts" },
+        { "fact": "FS sinks: readv, readvSync, promises.readv, promises.exists", "was": "path sinks", "now": "removed: readv takes a file descriptor; fs.promises has neither readv nor exists", "source": "fs.d.ts; runtime" },
+        { "fact": "FS sinks/actions: statfs, watchFile, lchown, lutimes (with Sync and promises forms), glob (pattern and cwd)", "was": "absent", "now": "added", "source": "fs.d.ts; runtime" },
+        { "fact": "HTTP sinks: request, get args", "was": "[0, host, hostname, href of arg 0]", "now": "[0, host and hostname of arg 0 and arg 1]: `href` is not a RequestOptions field; with `request(url, options)` the options win", "source": "http.d.ts:176-194,1853,2033" },
+        { "fact": "HTTP sinks: connect", "was": "the request args", "now": "arg 0 only: `http2.connect(authority)`; http/https have no connect; action added", "source": "http2.d.ts:2468-2476" },
+        { "fact": "HTTP switches: request/get rejectUnauthorized of arg 1, connect (http2) rejectUnauthorized of arg 1", "was": "absent", "now": "added", "source": "https.d.ts:354-391; http2.d.ts:2472" },
+        { "fact": "UTIL sanitizers: escape (url)", "was": "no caveat", "now": "note: querystring.escape encodes `/ ? # @ :`, but a bare `..` comes back and climbs one URL path segment", "source": "probe" }
+      ],
+      "unverifiable": [],
+      "probes": ["verify/probes/command-path-http-platform/node-apis.test.mjs", "verify/probes/command-path-http-platform/path-sanitizers.test.mjs", "verify/probes/command-path-http-platform/ecmascript.test.mjs"],
+      "notes": "The vendored types are @types/node 26.6.11; every export path of these groups also exists in Node 24.18.0 (probe), so the package stays node/24. CHILD_PROCESS was verified as it was (exec/execSync shell; execFile/spawn/fork argv; `shell` in CommonSpawnOptions and ExecFileOptions; fork has no shell option). The CRYPTO and TLS groups are recorded in crypto-kms.json."
+    },
+    {
+      "package": "@codemod-models/ecmascript-2025", "library": "ecmascript", "pinned": "ES2025 (V8 in Node 24.18.0)",
+      "sources": ["Node 24.18.0 runtime (verify/probes/command-path-http-platform/ecmascript.test.mjs)"],
+      "status": "corrected",
+      "facts": { "verified": 75, "corrected": 1, "added": 1, "removed": 0 },
+      "changes": [
+        { "fact": "sanitizers: encodeURIComponent", "was": "for url and path", "now": "for url only (note on `..`), and a propagator: `encodeURIComponent('..')` is `..`, which is the parent directory in a file path and climbs one segment in a URL path", "source": "probe" }
+      ],
+      "unverifiable": [ { "fact": "the language's documented behaviour beyond the runtime", "why": "no ECMAScript spec text is vendored; each sanitizer and propagator was checked by a runtime probe instead" } ],
+      "probes": ["verify/probes/command-path-http-platform/ecmascript.test.mjs"],
+      "notes": "Probe: Number, parseInt, parseFloat, Number.parseInt/parseFloat, Math.floor/round/trunc/abs/min/max always return a number, Boolean a boolean, BigInt a bigint or throws. `structuredClone` is an HTML API, not ECMAScript; it is listed as a global and a propagator, which is harmless."
+    },
+    {
+      "package": "@codemod-models/web-platform-1", "library": "web-platform (FETCH group)", "pinned": "WHATWG living standards (checked on Node 24.18.0 globals)",
+      "sources": ["Node 24.18.0 runtime (verify/probes/command-path-http-platform/node-apis.test.mjs)", "vendor/npm/undici/package/types/fetch.d.ts, websocket.d.ts, eventsource.d.ts (Node's fetch, WebSocket and EventSource implementation)"],
+      "status": "corrected",
+      "facts": { "verified": 12, "corrected": 0, "added": 4, "removed": 0 },
+      "changes": [
+        { "fact": "sinks/actions: WebSocket, EventSource (url, outbound-request); globals WebSocket, EventSource", "was": "absent", "now": "added", "source": "undici types/websocket.d.ts:71, types/eventsource.d.ts:52" }
+      ],
+      "unverifiable": [ { "fact": "WEB_CRYPTO argument positions and option names (recorded in crypto-kms.json)", "why": "no lib.dom.d.ts exists under the two workspaces; @types/node's webcrypto SubtleCrypto (crypto.d.ts:3743-3880) agrees with every position, but it is Node's declaration, not the DOM lib" } ],
+      "probes": ["verify/probes/command-path-http-platform/node-apis.test.mjs"],
+      "notes": "EventSource is not a global in Node 24 (it is in browsers); the fact is for browser code."
+    },
+    {
+      "package": "@codemod-models/shelljs-0.10", "library": "shelljs", "pinned": "0.10.0",
+      "sources": ["vendor/npm/@types/shelljs/shelljs/index.d.ts:61-1259 (CopyFunction, RemoveFunction, MoveFunction, MkdirFunction, SedFunction, TouchFunction, LinkFunction, ChmodFunction, ExecFunction, CmdFunction, ShellReturnValue.to/toEnd)", "vendor/npm/shelljs/package/src/exec.js:100,147,207", "vendor/npm/shelljs/package/src/cmd.js:56-104", "vendor/npm/shelljs/package/src/sed.js:8,84-89"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 93, "removed": 0 },
+      "changes": [ { "fact": "new model", "was": "absent", "now": "exec (shell string), cmd (argv), path sinks for rm/cp/mv/mkdir/touch/ln/chmod/cat/head/tail/sort/uniq/ls/find/cd/pushd/test/grep/sed and `.to()`/`.toEnd()` on a result; exec/cmd exec, rm fs-delete, writers fs-write", "source": "as listed" } ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Paths may follow an options string (`rm('-rf', p)`), so the sinks list each position. `sed` is a path sink at 3.. with `-i` (files rewritten) and at 2 without options; its fs-write action applies only with `-i`. grep's files start at 1 without options, at 2 with them (arg 1 is then the expression)."
+    },
+    {
+      "package": "@codemod-models/simple-git-4", "library": "simple-git", "pinned": "4.1.0",
+      "sources": ["vendor/npm/simple-git/package/dist/src/typings/simple-git.d.ts:15-530", "vendor/npm/simple-git/package/dist/src/lib/types/index.d.ts:94-100,174-180", "vendor/npm/simple-git/package/dist/index.cjs (spawn without a shell; clone pushes repoPath/localPath via pathspec; fetch refuses `--upload-pack`; push/pull/checkout put values in argv)", "vendor/npm/simple-git/package/readme.md:50-80,285-330"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 51, "removed": 0 },
+      "changes": [ { "fact": "new model", "was": "absent", "now": "command (argv) sinks: raw (all args); pull/fetch/push/mergeFromTo remote and branch; checkout, checkoutLocalBranch, show, revparse (first string); checkoutBranch (both); clone/mirror options (arg 2); simpleGit `binary` and `config` options; customBinary. Not command sinks: clone/mirror repository and directory (pathspecs) and the `cmd` tag's values. url sink: clone/mirror repository. path sinks: clone/mirror directory, simpleGit base directory, cwd. exec actions for every method that starts git", "source": "as listed" } ],
+      "unverifiable": [ { "fact": "which git options run programs (`--upload-pack`, `-c core.sshCommand=...`)", "why": "git's own documentation is not vendored; the readme's `--upload-pack` example (readme.md:324) is the evidence used" } ],
+      "probes": [],
+      "notes": "Process runner: not probed. v4 has no default export; `unsafe.recommended` and `strict` are off by default (readme.md:71)."
+    },
+    {
+      "package": "@codemod-models/rimraf-6", "library": "rimraf", "pinned": "6.1.4",
+      "sources": ["vendor/npm/rimraf/package/dist/commonjs/index.d.ts:2-40", "vendor/npm/rimraf/package/dist/commonjs/opt-arg.d.ts:6-32", "vendor/npm/rimraf/package/README.md:50,118"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 38, "removed": 0 },
+      "changes": [ { "fact": "new model", "was": "absent", "now": "path sinks and fs-delete actions on rimraf, rimrafSync, sync, native, manual, windows, posix, moveRemove (with Sync and .sync forms)", "source": "index.d.ts" } ],
+      "unverifiable": [], "probes": [],
+      "notes": "File-system writer: not probed. With `glob: true` the path is a pattern."
+    },
+    {
+      "package": "@codemod-models/mkdirp-3", "library": "mkdirp", "pinned": "3.0.1",
+      "sources": ["vendor/npm/mkdirp/package/dist/mjs/index.d.ts:2-30", "vendor/npm/mkdirp/package/package.json (exports)"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 32, "removed": 0 },
+      "changes": [ { "fact": "new model", "was": "absent", "now": "path sinks and fs-write actions on mkdirp, mkdirpSync, sync, native, nativeSync, manual, manualSync, mkdirpNative(Sync), mkdirpManual(Sync) and the .sync forms", "source": "index.d.ts" } ],
+      "unverifiable": [], "probes": [], "notes": "No default export in 3."
+    },
+    {
+      "package": "@codemod-models/fast-glob-3", "library": "fast-glob", "pinned": "3.3.3",
+      "sources": ["vendor/npm/fast-glob/package/out/index.d.ts:12-40", "vendor/npm/fast-glob/package/out/settings.d.ts:39-41"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 13, "removed": 0 },
+      "changes": [ { "fact": "new model", "was": "absent", "now": "path sinks (patterns, cwd) on the default export, glob, async, sync, globSync, stream, globStream; escapePath / convertPathToPattern (and posix/win32 forms) as propagators", "source": "index.d.ts" } ],
+      "unverifiable": [], "probes": [],
+      "notes": "escapePath escapes glob characters only; it is not a path sanitizer."
+    },
+    {
+      "package": "@codemod-models/sanitize-filename-1", "library": "sanitize-filename", "pinned": "1.6.5",
+      "sources": ["vendor/npm/sanitize-filename/package/index.js", "vendor/npm/sanitize-filename/package/index.d.ts"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 1, "removed": 0 },
+      "changes": [ { "fact": "new model: sanitizers default (path)", "was": "absent", "now": "added with the note that the result can be empty", "source": "index.js; probe" } ],
+      "unverifiable": [],
+      "probes": ["verify/probes/command-path-http-platform/path-sanitizers.test.mjs"],
+      "notes": "Probe: on 16 benign names, with and without a replacement, the result has no `/` or `\\` and is never `.` or `..`; `sanitize('..')` is `''`, which names the directory itself when joined. Its dependency truncate-utf8-bytes is not vendored; the probe stubs it with the identity for strings under 255 bytes (the only inputs used), so the stub decides nothing."
+    },
+    {
+      "package": "@codemod-models/superagent-10", "library": "superagent", "pinned": "10.4.2",
+      "sources": ["vendor/npm/superagent/package/lib/node/index.js:40-65,1575-1600", "vendor/npm/superagent/package/lib/node/agent.js:131-145", "vendor/npm/@types/superagent/superagent/lib/node/index.d.ts:30,145-160"],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 0, "added": 36, "removed": 0 },
+      "changes": [ { "fact": "new model", "was": "absent", "now": "url sinks and outbound-request actions on the default export (arg 0, or arg 1 with a method), get/post/put/patch/del/delete/head/options on the module and on agent(), and new Request(method, url)", "source": "as listed" } ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "The newest vendored types are @types/superagent 8.1.11 for superagent 10.4.2; the request helpers were checked against 10's source, which matches."
+    }
+  ],
+  "generators": { "gen/gen-injection.mjs": "execa, cross-spawn, open README, shell-quote, shlex, shell-escape, glob, fs-extra, is-path-inside, filenamify README, ws, undici, node-fetch README, axios, ipaddr.js, validator, ip; new: simple-git, sanitize-filename, rimraf, mkdirp, fast-glob, shelljs, superagent" },
+  "handWritten": { "packages/node/24/src/index.ts": "FS, PATH, HTTP, UTIL, CRYPTO (Diffie-Hellman group sizes), TLS (connect positions, createSecureContext)", "packages/ecmascript/2025/src/index.ts": "encodeURIComponent", "packages/web-platform/1/src/index.ts": "FETCH: WebSocket, EventSource" },
+  "renames": [],
+  "notWired": "taint-injection/workflow.ts (and its package.json) does not import the seven new packages (shelljs-0.10, simple-git-4, rimraf-6, mkdirp-3, fast-glob-3, sanitize-filename-1, superagent-10); workflows were not edited in this pass.",
+  "notLookedAt": ["tinyexec, foreground-child, graceful-fs, send, serve-static, path-is-inside, playwright: left the list; re-emitting gen-injection.mjs left their packages byte-identical"]
+}

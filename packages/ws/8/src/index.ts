@@ -23,13 +23,6 @@ const SECURITY: LibrarySecurity = {
       args: [
         0
       ]
-    },
-    {
-      api: "createWebSocketStream",
-      kind: "url",
-      args: [
-        0
-      ]
     }
   ],
   actions: [
@@ -44,7 +37,8 @@ const SECURITY: LibrarySecurity = {
   ],
   inert: [
     "WebSocketServer",
-    "Server"
+    "Server",
+    "createWebSocketStream"
   ]
 };
 

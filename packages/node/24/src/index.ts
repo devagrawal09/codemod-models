@@ -19,38 +19,48 @@ const CHILD_PROCESS: LibrarySecurity = {
   actions: [...SHELL, ...ARGV].map((api): SensitiveAction => ({ api, kind: "exec" })),
 };
 
-const READ = ["readFile", "readdir", "stat", "lstat", "open", "access", "exists", "opendir", "readlink", "realpath", "createReadStream", "watch", "readv", "openAsBlob"];
-const WRITE = ["writeFile", "appendFile", "mkdir", "truncate", "chmod", "chown", "utimes", "createWriteStream", "mkdtemp"];
+const READ = ["readFile", "readdir", "stat", "lstat", "statfs", "open", "access", "exists", "opendir", "readlink", "realpath", "createReadStream", "watch", "watchFile", "openAsBlob"];
+const WRITE = ["writeFile", "appendFile", "mkdir", "truncate", "chmod", "chown", "lchown", "utimes", "lutimes", "createWriteStream", "mkdtemp"];
 const WRITE_TWO = ["rename", "copyFile", "cp", "symlink", "link"];
 const DELETE = ["unlink", "rm", "rmdir"];
-const NO_SYNC = new Set(["createReadStream", "createWriteStream", "watch", "openAsBlob"]);
+const NO_SYNC = new Set(["createReadStream", "createWriteStream", "watch", "watchFile", "openAsBlob"]);
+const NO_PROMISE = new Set(["exists"]);
 
-const forms = (name: string): string[] => (NO_SYNC.has(name) ? [name] : [name, `${name}Sync`, `promises.${name}`]);
+const forms = (name: string): string[] => (NO_SYNC.has(name) ? [name] : NO_PROMISE.has(name) ? [name, `${name}Sync`] : [name, `${name}Sync`, `promises.${name}`]);
 const fsSink = (name: string, args: number[]): Sink[] => forms(name).map((api) => ({ api, kind: "path", args }));
 const fsAction = (name: string, kind: SensitiveAction["kind"]): SensitiveAction[] => forms(name).map((api) => ({ api, kind }));
 
 const FS: LibrarySecurity = {
   library: { name: "node:fs", ecosystem: "platform", modules: [...modules("fs"), ...modules("fs/promises")], modeledFor: "24.x" },
-  sinks: [...READ, ...WRITE, ...DELETE].flatMap((name) => fsSink(name, [0])).concat(WRITE_TWO.flatMap((name) => fsSink(name, [0, 1]))),
+  sinks: [
+    ...[...READ, ...WRITE, ...DELETE].flatMap((name) => fsSink(name, [0])),
+    ...WRITE_TWO.flatMap((name) => fsSink(name, [0, 1])),
+    ...forms("glob").map((api): Sink => ({ api, kind: "path", args: [0, { arg: 1, option: "cwd" }], note: "the pattern, and the directory it is matched under" })),
+  ],
   actions: [...[...WRITE, ...WRITE_TWO].flatMap((name) => fsAction(name, "fs-write")), ...DELETE.flatMap((name) => fsAction(name, "fs-delete"))],
 };
 
 const PATH: LibrarySecurity = {
   library: { name: "node:path", ecosystem: "platform", modules: modules("path"), modeledFor: "24.x" },
-  propagators: ["join", "resolve", "normalize", "relative", "format", "dirname", "toNamespacedPath", "posix.join", "posix.resolve", "posix.normalize", "win32.join", "win32.resolve", "win32.normalize"].map((api) => ({ api })),
-  sanitizers: [{ api: "basename", for: ["path"], note: "drops every directory part; a bare `..` still comes back as `..`" }, { api: "posix.basename", for: ["path"] }, { api: "win32.basename", for: ["path"] }, { api: "extname", for: ["path", "sql", "command", "url"] }],
-  inert: ["isAbsolute", "parse", "sep", "delimiter"],
+  propagators: [
+    ...["join", "resolve", "normalize", "relative", "format", "dirname", "toNamespacedPath"].flatMap((name) => [name, `posix.${name}`, `win32.${name}`]),
+    ...["basename", "extname"].flatMap((name) => [name, `posix.${name}`, `win32.${name}`]),
+  ].map((api) => ({ api })),
+  inert: ["isAbsolute", "parse", "sep", "delimiter", "matchesGlob"],
 };
 
-const REQUEST_ARGS = [0, { arg: 0, option: "host" }, { arg: 0, option: "hostname" }, { arg: 0, option: "href" }];
+const REQUEST_ARGS = [0, ...[0, 1].flatMap((arg) => [{ arg, option: "host" }, { arg, option: "hostname" }])];
 const HTTP: LibrarySecurity = {
   library: { name: "node:http", ecosystem: "platform", modules: [...modules("http"), ...modules("https"), ...modules("http2")], modeledFor: "24.x" },
-  sinks: ["request", "get", "connect"].map((api): Sink => ({ api, kind: "url", args: REQUEST_ARGS, note: "the URL, or the host of the options, is where the request goes" })),
-  actions: ["request", "get"].map((api): SensitiveAction => ({ api, kind: "outbound-request" })),
+  sinks: [
+    ...["request", "get"].map((api): Sink => ({ api, kind: "url", args: REQUEST_ARGS, note: "the URL, or the host of the options; with both, the options win" })),
+    { api: "connect", kind: "url", args: [0], note: "`http2.connect(authority)`: the server the session connects to" },
+  ],
+  actions: ["request", "get", "connect"].map((api): SensitiveAction => ({ api, kind: "outbound-request" })),
   switches: [
-    { api: "request", arg: { arg: 0, option: "rejectUnauthorized" }, concern: "tls-verify", unsafe: [false] },
-    { api: "get", arg: { arg: 0, option: "rejectUnauthorized" }, concern: "tls-verify", unsafe: [false] },
-    { api: "Agent", arg: { arg: 0, option: "rejectUnauthorized" }, concern: "tls-verify", unsafe: [false] },
+    ...["request", "get"].flatMap((api) => [0, 1].map((arg) => ({ api, arg: { arg, option: "rejectUnauthorized" }, concern: "tls-verify" as const, unsafe: [false] }))),
+    { api: "Agent", arg: { arg: 0, option: "rejectUnauthorized" }, concern: "tls-verify", unsafe: [false], note: "`https.Agent`; `http.Agent` has no TLS options" },
+    { api: "connect", arg: { arg: 1, option: "rejectUnauthorized" }, concern: "tls-verify", unsafe: [false], note: "`http2.connect(authority, options)`" },
   ],
   inert: ["createServer", "Agent", "STATUS_CODES", "METHODS"],
 };
@@ -58,7 +68,7 @@ const HTTP: LibrarySecurity = {
 const UTIL: LibrarySecurity = {
   library: { name: "node:util", ecosystem: "platform", modules: [...modules("util"), ...modules("url"), ...modules("querystring"), ...modules("buffer")], globals: ["Buffer"], modeledFor: "24.x" },
   propagators: ["format", "inspect", "URL", "URL().toString", "URL().href", "fileURLToPath", "pathToFileURL", "parse", "stringify", "unescape", "Buffer.from", "Buffer.concat", "Buffer.from().toString"].map((api) => ({ api })),
-  sanitizers: [{ api: "escape", for: ["url"] }],
+  sanitizers: [{ api: "escape", for: ["url"], note: "`querystring.escape` percent-encodes `/`, `?`, `#`, `@` and `:`, so the value cannot change the host or add a query; a bare `..` comes back as it is and climbs one path segment" }],
 };
 
 /** The Web Crypto `SubtleCrypto` methods under a prefix (`crypto.subtle` as a global, `subtle` and `webcrypto.subtle` of `node:crypto`). */
@@ -105,7 +115,8 @@ const CRYPTO: LibrarySecurity = {
     ...["createPublicKey", "createPrivateKey"].map((api): CryptoOp => ({ api, operation: "key-import", function: "other", algorithm: [{ fromKey: true }], note: "key import: the algorithm and size come from the key material, which is not read" })),
     ...["publicEncrypt", "privateEncrypt"].map((api): CryptoOp => ({ api, operation: "encrypt", algorithm: [{ fixed: RSA_ENCRYPTION }] })),
     ...["privateDecrypt", "publicDecrypt"].map((api): CryptoOp => ({ api, operation: "decrypt", algorithm: [{ fixed: RSA_ENCRYPTION }] })),
-    ...["createDiffieHellman", "createDiffieHellmanGroup", "getDiffieHellman"].map((api): CryptoOp => ({ api, operation: "key-agreement", algorithm: [{ fixed: DH }], keySize: 0 })),
+    { api: "createDiffieHellman", operation: "key-agreement", algorithm: [{ fixed: DH }], keySize: 0, note: "the first argument is the prime length when it is a number, else the prime itself" },
+    ...["createDiffieHellmanGroup", "getDiffieHellman"].map((api): CryptoOp => ({ api, operation: "key-agreement", algorithm: [{ fixed: DH }], note: "the argument is a group name (`modp14` is 2048 bits), not a size" })),
     { api: "diffieHellman", operation: "key-agreement", function: "key_exchange", note: "the key pair decides (DH, ECDH, X25519 or X448)" },
     { api: "X509Certificate", operation: "cert-parse", function: "other", protocol: "X.509", note: "the certificate's key and signature algorithm are data, not code" },
     { api: "KeyObject.from", operation: "key-import", function: "other", note: "key object: the algorithm comes from the key material" },
@@ -119,13 +130,19 @@ const CRYPTO: LibrarySecurity = {
 
 const TLS: LibrarySecurity = {
   library: { name: "node:tls", ecosystem: "platform", modules: modules("tls"), modeledFor: "24.x" },
-  switches: ["connect", "createServer", "createSecureContext"].flatMap((api) => [
-    { api, arg: { arg: 0, option: "rejectUnauthorized" }, concern: "tls-verify" as const, unsafe: [false] },
-    { api, arg: { arg: 0, option: "minVersion" }, concern: "tls-version" as const, unsafe: ["TLSv1", "TLSv1.1"] },
-    { api, arg: { arg: 0, option: "ciphers" }, concern: "tls-version" as const, unsafe: "absent" as const },
-    { api, arg: { arg: 0, option: "ecdhCurve" }, concern: "tls-version" as const, unsafe: "absent" as const },
-    { api, arg: { arg: 0, option: "sigalgs" }, concern: "tls-version" as const, unsafe: "absent" as const },
-  ]),
+  switches: [
+    ...["connect", "createServer", "createSecureContext"].flatMap((api) => [
+      ...(api === "createSecureContext" ? [] : [{ api, arg: { arg: 0, option: "rejectUnauthorized" }, concern: "tls-verify" as const, unsafe: [false] }]),
+      { api, arg: { arg: 0, option: "minVersion" }, concern: "tls-version" as const, unsafe: ["TLSv1", "TLSv1.1"] },
+      { api, arg: { arg: 0, option: "ciphers" }, concern: "tls-version" as const, unsafe: "absent" as const },
+      { api, arg: { arg: 0, option: "ecdhCurve" }, concern: "tls-version" as const, unsafe: "absent" as const },
+      { api, arg: { arg: 0, option: "sigalgs" }, concern: "tls-version" as const, unsafe: "absent" as const },
+    ]),
+    ...[1, 2].flatMap((arg) => [
+      { api: "connect", arg: { arg, option: "rejectUnauthorized" }, concern: "tls-verify" as const, unsafe: [false], note: "`tls.connect(port, options)` or `tls.connect(port, host, options)`" },
+      { api: "connect", arg: { arg, option: "minVersion" }, concern: "tls-version" as const, unsafe: ["TLSv1", "TLSv1.1"], note: "`tls.connect(port, options)` or `tls.connect(port, host, options)`" },
+    ]),
+  ],
 };
 
 /**
@@ -142,7 +159,7 @@ export function node() {
     childProcess: (): LibrarySecurity => CHILD_PROCESS,
     /** `node:fs` and `node:fs/promises`: every call that takes a path, and which of them write or delete. */
     fs: (): LibrarySecurity => FS,
-    /** `node:path`: which helpers carry their input and which drop directory parts. */
+    /** `node:path`: the helpers carry their input; none is a sanitizer (`basename("a/..")` is `..`). */
     path: (): LibrarySecurity => PATH,
     /** `node:http`, `node:https`, `node:http2`: outbound requests and the TLS verification switch. */
     http: (): LibrarySecurity => HTTP,

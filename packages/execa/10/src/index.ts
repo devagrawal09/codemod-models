@@ -35,16 +35,7 @@ const SECURITY: LibrarySecurity = {
       ]
     },
     {
-      api: "execaCommand",
-      kind: "command",
-      variant: "argv",
-      args: [
-        0
-      ],
-      note: "the string is split on spaces into a program and its arguments"
-    },
-    {
-      api: "execaCommandSync",
+      api: "$",
       kind: "command",
       variant: "argv",
       args: [
@@ -52,6 +43,31 @@ const SECURITY: LibrarySecurity = {
       ]
     },
     {
+      api: "$.sync",
+      kind: "command",
+      variant: "argv",
+      args: [
+        0
+      ]
+    },
+    {
+      api: "$.s",
+      kind: "command",
+      variant: "argv",
+      args: [
+        0
+      ]
+    },
+    {
+      api: "execa()()",
+      kind: "command",
+      variant: "argv",
+      args: [
+        0
+      ],
+      note: "`execa(options)` returns the same method with those options"
+    },
+    {
       api: "execa",
       kind: "command",
       variant: "shell",
@@ -145,7 +161,23 @@ const SECURITY: LibrarySecurity = {
       }
     },
     {
-      api: "execaCommand",
+      api: "$",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0,
+        1
+      ],
+      when: {
+        arg: {
+          arg: 2,
+          option: "shell"
+        },
+        equals: true
+      }
+    },
+    {
+      api: "$",
       kind: "command",
       variant: "shell",
       args: [
@@ -158,6 +190,73 @@ const SECURITY: LibrarySecurity = {
         },
         equals: true
       }
+    },
+    {
+      api: "$.sync",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0,
+        1
+      ],
+      when: {
+        arg: {
+          arg: 2,
+          option: "shell"
+        },
+        equals: true
+      }
+    },
+    {
+      api: "$.sync",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      when: {
+        arg: {
+          arg: 1,
+          option: "shell"
+        },
+        equals: true
+      }
+    },
+    {
+      api: "$.s",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0,
+        1
+      ],
+      when: {
+        arg: {
+          arg: 2,
+          option: "shell"
+        },
+        equals: true
+      }
+    },
+    {
+      api: "$.s",
+      kind: "command",
+      variant: "shell",
+      args: [
+        0
+      ],
+      when: {
+        arg: {
+          arg: 1,
+          option: "shell"
+        },
+        equals: true
+      }
+    }
+  ],
+  propagators: [
+    {
+      api: "parseCommandString"
     }
   ],
   actions: [
@@ -174,27 +273,28 @@ const SECURITY: LibrarySecurity = {
       kind: "exec"
     },
     {
-      api: "execaCommand",
-      kind: "exec"
-    },
-    {
-      api: "execaCommandSync",
-      kind: "exec"
-    },
-    {
       api: "$",
       kind: "exec"
     },
     {
       api: "$.sync",
       kind: "exec"
+    },
+    {
+      api: "$.s",
+      kind: "exec"
+    },
+    {
+      api: "execa()()",
+      kind: "exec"
     }
   ]
 };
 
 /**
- * execa. `execa(file, args, options)` starts `file` with `args` as argv, without a shell. `execaCommand(text)`
- * splits `text` into a program and arguments. The `$` tag escapes every `${value}`. `shell: true` runs a shell string.
+ * execa 10. `execa(file, args, options)` starts `file` with `args` as argv, without a shell; `execaSync`, `execaNode`
+ * and `$` (with `$.sync`, `$.s`) do the same. In the template form every `${value}` is one argument.
+ * `parseCommandString(text)` splits a string into an array. `shell: true` runs a shell string.
  *
  * ```ts
  * await execa("git", ["log", ref]); // argv, no shell

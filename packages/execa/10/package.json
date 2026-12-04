@@ -1,7 +1,7 @@
 {
   "name": "@codemod-models/execa-10",
   "version": "0.1.0",
-  "description": "execa: `execa(file, args, options)` starts a program with an argv array; `execaCommand` splits a string; the `$` tag escapes its values; `shell: true` makes a shell string.",
+  "description": "execa 10: `execa(file, args, options)`, `execaSync`, `execaNode` and `$` start a program with an argv array; template values are one argument each; `shell: true` makes a shell string.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {

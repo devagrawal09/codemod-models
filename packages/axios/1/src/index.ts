@@ -145,6 +145,17 @@ const SECURITY: LibrarySecurity = {
       ]
     },
     {
+      api: "query",
+      kind: "url",
+      args: [
+        0,
+        {
+          arg: 2,
+          option: "baseURL"
+        }
+      ]
+    },
+    {
       api: "request",
       kind: "url",
       args: [
@@ -155,16 +166,6 @@ const SECURITY: LibrarySecurity = {
         {
           arg: 0,
           option: "baseURL"
-        }
-      ]
-    },
-    {
-      api: "getUri",
-      kind: "url",
-      args: [
-        {
-          arg: 0,
-          option: "url"
         }
       ]
     },
@@ -290,6 +291,17 @@ const SECURITY: LibrarySecurity = {
       ]
     },
     {
+      api: "create().query",
+      kind: "url",
+      args: [
+        0,
+        {
+          arg: 2,
+          option: "baseURL"
+        }
+      ]
+    },
+    {
       api: "create().request",
       kind: "url",
       args: [
@@ -302,21 +314,23 @@ const SECURITY: LibrarySecurity = {
           option: "baseURL"
         }
       ]
+    }
+  ],
+  propagators: [
+    {
+      api: "getUri"
     },
     {
-      api: "create().getUri",
-      kind: "url",
-      args: [
-        {
-          arg: 0,
-          option: "url"
-        }
-      ]
+      api: "create().getUri"
     }
   ],
   actions: [
     {
       api: "default",
+      kind: "outbound-request"
+    },
+    {
+      api: "create()()",
       kind: "outbound-request"
     },
     {
@@ -357,6 +371,10 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "patchForm",
+      kind: "outbound-request"
+    },
+    {
+      api: "query",
       kind: "outbound-request"
     },
     {
@@ -404,6 +422,10 @@ const SECURITY: LibrarySecurity = {
       kind: "outbound-request"
     },
     {
+      api: "create().query",
+      kind: "outbound-request"
+    },
+    {
       api: "create().request",
       kind: "outbound-request"
     }
@@ -419,7 +441,8 @@ const SECURITY: LibrarySecurity = {
 
 /**
  * axios. `axios(config)`, `axios(url, config)`, `axios.get(url)` and the other helpers send a request to `url`.
- * An absolute `url` wins over `baseURL`, so an instance from `axios.create({ baseURL })` is not bound to that host.
+ * An absolute `url` wins over `baseURL` (unless `allowAbsoluteUrls: false`), so an instance from
+ * `axios.create({ baseURL })` is not bound to that host; axios's own docs say `baseURL` is not a security boundary.
  */
 export function axios() {
   return {

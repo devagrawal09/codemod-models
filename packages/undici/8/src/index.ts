@@ -18,6 +18,10 @@ const SECURITY: LibrarySecurity = {
         {
           arg: 0,
           option: "origin"
+        },
+        {
+          arg: 1,
+          option: "path"
         }
       ]
     },
@@ -29,6 +33,10 @@ const SECURITY: LibrarySecurity = {
         {
           arg: 0,
           option: "origin"
+        },
+        {
+          arg: 1,
+          option: "path"
         }
       ]
     },
@@ -40,6 +48,10 @@ const SECURITY: LibrarySecurity = {
         {
           arg: 0,
           option: "origin"
+        },
+        {
+          arg: 1,
+          option: "path"
         }
       ]
     },
@@ -51,6 +63,10 @@ const SECURITY: LibrarySecurity = {
         {
           arg: 0,
           option: "origin"
+        },
+        {
+          arg: 1,
+          option: "path"
         }
       ]
     },
@@ -62,6 +78,10 @@ const SECURITY: LibrarySecurity = {
         {
           arg: 0,
           option: "origin"
+        },
+        {
+          arg: 1,
+          option: "path"
         }
       ]
     },
@@ -73,6 +93,10 @@ const SECURITY: LibrarySecurity = {
         {
           arg: 0,
           option: "origin"
+        },
+        {
+          arg: 1,
+          option: "path"
         }
       ]
     },
@@ -98,7 +122,42 @@ const SECURITY: LibrarySecurity = {
       ]
     },
     {
+      api: "RoundRobinPool",
+      kind: "url",
+      args: [
+        0
+      ]
+    },
+    {
+      api: "H2CClient",
+      kind: "url",
+      args: [
+        0
+      ]
+    },
+    {
       api: "Request",
+      kind: "url",
+      args: [
+        0
+      ]
+    },
+    {
+      api: "WebSocket",
+      kind: "url",
+      args: [
+        0
+      ]
+    },
+    {
+      api: "WebSocketStream",
+      kind: "url",
+      args: [
+        0
+      ]
+    },
+    {
+      api: "EventSource",
       kind: "url",
       args: [
         0
@@ -129,6 +188,18 @@ const SECURITY: LibrarySecurity = {
     {
       api: "upgrade",
       kind: "outbound-request"
+    },
+    {
+      api: "WebSocket",
+      kind: "outbound-request"
+    },
+    {
+      api: "WebSocketStream",
+      kind: "outbound-request"
+    },
+    {
+      api: "EventSource",
+      kind: "outbound-request"
     }
   ],
   inert: [
@@ -143,7 +214,8 @@ const SECURITY: LibrarySecurity = {
 
 /**
  * undici. `request(url, options)`, `fetch(url)`, `stream`, `pipeline`, `connect` and `upgrade` send a request to
- * `url`. `new Client(origin)` and `new Pool(origin)` are bound to `origin`; their requests take only a path.
+ * `url` (with `options.path`, to that path on the URL's origin). `new Client(origin)` and `new Pool(origin)` are bound
+ * to `origin`; their requests take only a path. `new WebSocket(url)` and `new EventSource(url)` connect to `url`.
  */
 export function undici() {
   return {

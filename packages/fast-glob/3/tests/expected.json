@@ -1,0 +1,15 @@
+[
+  "src/use.ts:10 sync => sink:path[1]",
+  "src/use.ts:11 stream => sink:path[1]",
+  "src/use.ts:12 escapePath => propagator",
+  "src/use.ts:13 convertPathToPattern => propagator",
+  "src/use.ts:14 posix.escapePath => propagator",
+  "src/use.ts:15 posix.convertPathToPattern => propagator",
+  "src/use.ts:16 win32.escapePath => propagator",
+  "src/use.ts:17 win32.convertPathToPattern => propagator",
+  "src/use.ts:5 default => sink:path[1]",
+  "src/use.ts:6 glob => sink:path[1]",
+  "src/use.ts:7 globSync => sink:path[1]",
+  "src/use.ts:8 globStream => sink:path[1]",
+  "src/use.ts:9 async => sink:path[1]"
+]

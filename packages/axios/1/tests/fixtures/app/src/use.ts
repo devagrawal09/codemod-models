@@ -13,8 +13,8 @@ export async function use(a: any, b: any, c: any) {
   lib.postForm(a, b, c);
   lib.putForm(a, b, c);
   lib.patchForm(a, b, c);
+  lib.query(a, b, c);
   lib.request(a, b, c);
-  lib.getUri(a, b, c);
   const v13_0 = lib.create(a);
   v13_0(a);
   const v14_0 = lib.create(a);
@@ -38,7 +38,10 @@ export async function use(a: any, b: any, c: any) {
   const v23_0 = lib.create(a);
   v23_0.patchForm(a, b, c);
   const v24_0 = lib.create(a);
-  v24_0.request(a, b, c);
+  v24_0.query(a, b, c);
   const v25_0 = lib.create(a);
-  v25_0.getUri(a, b, c);
+  v25_0.request(a, b, c);
+  lib.getUri(a, b, c);
+  const v27_0 = lib.create(a);
+  v27_0.getUri(a, b, c);
 }

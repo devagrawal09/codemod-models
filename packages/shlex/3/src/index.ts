@@ -14,13 +14,15 @@ const SECURITY: LibrarySecurity = {
       api: "quote",
       for: [
         "command"
-      ]
+      ],
+      note: "each string becomes one shell word: no quote, `$`, `;`, `|`, space or newline in it is read by the shell. A value that starts with `-` is still read as an option by the program, and a quoted program name still runs"
     },
     {
       api: "join",
       for: [
         "command"
-      ]
+      ],
+      note: "each string becomes one shell word: no quote, `$`, `;`, `|`, space or newline in it is read by the shell. A value that starts with `-` is still read as an option by the program, and a quoted program name still runs"
     }
   ],
   propagators: [

@@ -190,22 +190,22 @@
       "notes": "Option path cryptoKey.versionTemplate.algorithm and importCryptoKeyVersion's algorithm hold."
     },
     {
-      "package": "@codemod-models/node-24", "library": "node (CRYPTO and TLS groups only)", "pinned": "24.x (probed on 24.18.0)",
-      "sources": ["Node 24.18.0 runtime: `node:crypto` and `node:tls` exports, SubtleCrypto prototype and Function.length (verify/probes/crypto-kms/node-platform.test.mjs)"],
+      "package": "@codemod-models/node-24", "library": "node (CRYPTO and TLS groups only)", "pinned": "24.x (probed on 24.18.0; positions checked against @types/node 26.6.11)",
+      "sources": ["Node 24.18.0 runtime: `node:crypto` and `node:tls` exports, SubtleCrypto prototype and Function.length (verify/probes/crypto-kms/node-platform.test.mjs)", "vendor/npm/@types/node/node/crypto.d.ts:476-482,1175-1210,1352,1429-1440,1638-1643,2087-2150,2362,2466-2478,2709-2825,3743-3880 (SubtleCrypto)", "vendor/npm/@types/node/node/tls.d.ts:533-583,632-637,762-898,1015-1016,1063-1070,1095"],
       "status": "corrected",
-      "facts": { "verified": 45, "corrected": 0, "added": 14, "removed": 2, "unverifiable": 47 },
+      "facts": { "verified": 89, "corrected": 2, "added": 18, "removed": 3, "unverifiable": 0 },
       "changes": [
         { "fact": "crypto: createCipher, createDecipher (symmetric)", "was": "listed", "now": "removed: undefined in Node 24", "source": "runtime probe" },
         { "fact": "crypto: encapsulate, decapsulate", "was": "absent", "now": "kem, fromKey, key 0", "source": "runtime probe (functions of arity 2 and 3)" },
         { "fact": "crypto: subtle / webcrypto.subtle getPublicKey, encapsulateBits, encapsulateKey, decapsulateBits, decapsulateKey (10)", "was": "absent", "now": "added (key-export; kem with the algorithm name at arg 0 and the key at arg 1)", "source": "runtime probe: SubtleCrypto prototype, arities 2, 2, 5, 3, 6" },
-        { "fact": "crypto: argon2, argon2Sync", "was": "absent", "now": "symmetric", "source": "runtime probe" }
+        { "fact": "crypto: argon2, argon2Sync", "was": "absent", "now": "symmetric", "source": "runtime probe" },
+        { "fact": "crypto: createDiffieHellmanGroup, getDiffieHellman keySize", "was": "keySize: 0", "now": "no keySize: the argument is a group name (`modp14`), not a size (createDiffieHellman keeps keySize 0, where a number is the prime length)", "source": "@types/node crypto.d.ts:1429,1638,1643" },
+        { "fact": "switches: createSecureContext rejectUnauthorized of arg 0", "was": "tls-verify switch", "now": "removed: SecureContextOptions has no rejectUnauthorized (it is in CommonConnectionOptions)", "source": "@types/node tls.d.ts:533-575,762,1095" },
+        { "fact": "switches: tls.connect rejectUnauthorized and minVersion of arg 1 and arg 2", "was": "absent (arg 0 only)", "now": "added: `connect(port, options)` and `connect(port, host, options)`", "source": "@types/node tls.d.ts:1063-1070" }
       ],
-      "unverifiable": [
-        { "fact": "argument positions and option names of 47 existing facts: sign/verify (key 2, payload 1), createSign().sign / createVerify().verify (key 0), createECDH (curve arg 0), generateKeyPair(Sync) (type arg 0, modulusLength/namedCurve of arg 1), createDiffieHellman* / getDiffieHellman (arg 0), the subtle methods' `name`, `namedCurve`, `modulusLength` options and key positions (arities match), and the 15 TLS switches (rejectUnauthorized, minVersion, ciphers, ecdhCurve, sigalgs of arg 0)", "why": "no @types/node is vendored and Node's docs are not offline; the runtime shows only that each API exists and its arity. Also unchecked: tls.connect(port, host, options) puts the options at arg 1 or 2, which the arg-0 switches do not see" },
-        { "fact": "argument positions of the 12 added facts with arguments", "why": "as above: arity only" }
-      ],
+      "unverifiable": [],
       "probes": ["verify/probes/crypto-kms/node-platform.test.mjs"],
-      "notes": "Every API path of the two groups exists in Node 24.18.0 except createCipher/createDecipher. Other groups of the node model (child_process, fs, path, http, util) are not this group's and were not checked."
+      "notes": "Every API path of the two groups exists in Node 24.18.0 except createCipher/createDecipher. The 47 argument positions and option names that were unverifiable before @types/node was vendored are now checked against @types/node 26.6.11 (command-path-http-platform pass): 44 verified (sign/verify key 2 payload 1; createSign().sign / createVerify().verify key 0; createECDH curve 0; generateKeyPair(Sync) type 0 and modulusLength/namedCurve of arg 1; every SubtleCrypto position and its name/namedCurve/modulusLength options; the TLS option names), 2 corrected, 1 removed; the 12 added facts with arguments check too. The other node groups are recorded in command-path-http-platform.json."
     },
     {
       "package": "@codemod-models/web-platform-1", "library": "web-platform (WEB_CRYPTO group only)", "pinned": "W3C Web Cryptography API (probed on Node 24.18.0's globalThis.crypto)",
@@ -215,7 +215,7 @@
       "changes": [
         { "fact": "crypto: crypto.subtle.getPublicKey, encapsulateBits, encapsulateKey, decapsulateBits, decapsulateKey", "was": "absent", "now": "added (same shape as in node/24)", "source": "runtime probe" }
       ],
-      "unverifiable": [{ "fact": "argument positions and option names of the 11 existing subtle facts with arguments (and of the 5 added)", "why": "no lib.dom.d.ts or spec text is vendored; the arities in Node 24 match the positions (sign 3, verify 4, importKey 5, wrapKey 4, unwrapKey 7, deriveKey 5, ...), the option names are not checkable offline" }],
+      "unverifiable": [{ "fact": "argument positions and option names of the 11 existing subtle facts with arguments (and of the 5 added)", "why": "no lib.dom.d.ts or spec text exists under the two workspaces; the arities in Node 24 match the positions (sign 3, verify 4, importKey 5, wrapKey 4, unwrapKey 7, deriveKey 5, ...), and @types/node 26.6.11's webcrypto SubtleCrypto (crypto.d.ts:3743-3880, Node's declaration of the same W3C interface) agrees with every position and option name, but it is not the DOM lib" }],
       "probes": ["verify/probes/crypto-kms/node-platform.test.mjs"],
       "notes": "The FETCH group is not this group's."
     },

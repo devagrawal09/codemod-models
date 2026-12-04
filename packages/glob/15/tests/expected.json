@@ -1,11 +1,10 @@
 [
-  "src/use.ts:10 globIterateSync => sink:path[1]",
-  "src/use.ts:11 Glob => sink:path[1]",
-  "src/use.ts:12 sync => sink:path[1]",
-  "src/use.ts:13 default => sink:path[1]",
-  "src/use.ts:5 glob => sink:path[1]",
-  "src/use.ts:6 globSync => sink:path[1]",
-  "src/use.ts:7 globStream => sink:path[1]",
-  "src/use.ts:8 globStreamSync => sink:path[1]",
-  "src/use.ts:9 globIterate => sink:path[1]"
+  "src/use.ts:10 iterate => sink:path[1]",
+  "src/use.ts:11 iterateSync => sink:path[1]",
+  "src/use.ts:4 glob => sink:path[1]",
+  "src/use.ts:5 globSync => sink:path[1]",
+  "src/use.ts:6 globIterate => sink:path[1]",
+  "src/use.ts:7 globIterateSync => sink:path[1]",
+  "src/use.ts:8 Glob => sink:path[1]",
+  "src/use.ts:9 sync => sink:path[1]"
 ]

@@ -41,36 +41,6 @@ const SECURITY: LibrarySecurity = {
       ]
     },
     {
-      api: "globStream",
-      kind: "path",
-      args: [
-        0,
-        {
-          arg: 1,
-          option: "cwd"
-        },
-        {
-          arg: 1,
-          option: "root"
-        }
-      ]
-    },
-    {
-      api: "globStreamSync",
-      kind: "path",
-      args: [
-        0,
-        {
-          arg: 1,
-          option: "cwd"
-        },
-        {
-          arg: 1,
-          option: "root"
-        }
-      ]
-    },
-    {
       api: "globIterate",
       kind: "path",
       args: [
@@ -131,7 +101,22 @@ const SECURITY: LibrarySecurity = {
       ]
     },
     {
-      api: "default",
+      api: "iterate",
+      kind: "path",
+      args: [
+        0,
+        {
+          arg: 1,
+          option: "cwd"
+        },
+        {
+          arg: 1,
+          option: "root"
+        }
+      ]
+    },
+    {
+      api: "iterateSync",
       kind: "path",
       args: [
         0,
@@ -154,7 +139,8 @@ const SECURITY: LibrarySecurity = {
 };
 
 /**
- * glob. `glob(pattern, options)` and its relatives list the files `pattern` matches under `options.cwd`.
+ * glob 15. `glob(pattern, options)` and its relatives list the files `pattern` matches under `options.cwd`;
+ * `options.root` is where absolute patterns are mounted.
  */
 export function glob() {
   return {

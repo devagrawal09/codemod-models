@@ -14,7 +14,8 @@ const SECURITY: LibrarySecurity = {
       api: "default",
       for: [
         "path"
-      ]
+      ],
+      note: "the result is one file name: no separator, never `.` or `..`"
     }
   ],
   propagators: [

@@ -4,8 +4,9 @@ shell-quote: `quote(array)` escapes arguments for a shell; `parse(text)` splits 
 
 `shellQuote().security()` returns the library's facts for the security models (`@codemod-models/security-facts-1`):
 
-- **Sanitizers**: `quote` (for a shell command).
+- **Sanitizers**: `quote` (for a shell command): each string becomes one shell word. It does not stop a value that starts with `-` from being read as an option.
 - **Propagators**: `parse`.
+- Verified against shell-quote 1.12.0 (`index.d.ts`, `quote.js`) with a round-trip probe; see `docs/security-models/verification/command-path-http-platform.json`.
 
 It knows only `shell-quote`. Where a value comes from, and what runs before a call, is for a workflow to combine.
 The facts follow the library's documented API. The latest release when this was written was 1.12.0; each fact still

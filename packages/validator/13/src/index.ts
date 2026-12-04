@@ -86,7 +86,8 @@ const SECURITY: LibrarySecurity = {
         "html",
         "code",
         "redirect"
-      ]
+      ],
+      note: "strict only without the `ignore` option, which lets the ignored characters through"
     },
     {
       api: "isAlpha",
@@ -99,7 +100,8 @@ const SECURITY: LibrarySecurity = {
         "html",
         "code",
         "redirect"
-      ]
+      ],
+      note: "strict only without the `ignore` option, which lets the ignored characters through"
     },
     {
       api: "isHexadecimal",
@@ -203,7 +205,8 @@ const SECURITY: LibrarySecurity = {
         "html",
         "code",
         "redirect"
-      ]
+      ],
+      note: "the default format passes `/`"
     }
   ],
   sanitizers: [

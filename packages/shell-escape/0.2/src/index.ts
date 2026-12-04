@@ -14,13 +14,15 @@ const SECURITY: LibrarySecurity = {
       api: "default",
       for: [
         "command"
-      ]
+      ],
+      note: "each string becomes one shell word: no quote, `$`, `;`, `|`, space or newline in it is read by the shell. A value that starts with `-` is still read as an option by the program, and a quoted program name still runs. An empty string is dropped, so later words move one place"
     }
   ]
 };
 
 /**
- * shell-escape. `shellescape(args)` returns a string a shell reads back as exactly those arguments.
+ * shell-escape. `shellescape(args)` returns a string a shell reads back as those arguments, except that an
+ * empty string is dropped.
  */
 export function shellEscape() {
   return {

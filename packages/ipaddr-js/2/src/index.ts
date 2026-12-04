@@ -11,13 +11,6 @@ const SECURITY: LibrarySecurity = {
   },
   checks: [
     {
-      api: "parse().range",
-      for: [
-        "url"
-      ],
-      note: "checks an address literal, not what a host name resolves to"
-    },
-    {
       api: "process().range",
       for: [
         "url"
@@ -44,6 +37,27 @@ const SECURITY: LibrarySecurity = {
         "url"
       ],
       note: "checks an address literal, not what a host name resolves to"
+    },
+    {
+      api: "IPv4.parse().range",
+      for: [
+        "url"
+      ],
+      note: "checks an address literal, not what a host name resolves to"
+    },
+    {
+      api: "IPv6.parse().range",
+      for: [
+        "url"
+      ],
+      note: "checks an address literal, not what a host name resolves to"
+    },
+    {
+      api: "parse().range",
+      for: [
+        "url"
+      ],
+      note: "checks an address literal, not what a host name resolves to; an IPv4-mapped IPv6 address is `ipv4Mapped`, so only a check for `unicast` is complete"
     }
   ],
   inert: [
@@ -51,7 +65,11 @@ const SECURITY: LibrarySecurity = {
     "parse",
     "process",
     "parseCIDR",
-    "fromByteArray"
+    "fromByteArray",
+    "IPv4.isValid",
+    "IPv6.isValid",
+    "IPv4.parse",
+    "IPv6.parse"
   ]
 };
 

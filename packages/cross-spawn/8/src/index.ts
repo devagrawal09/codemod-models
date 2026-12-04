@@ -11,22 +11,6 @@ const SECURITY: LibrarySecurity = {
   },
   sinks: [
     {
-      api: "default",
-      kind: "command",
-      variant: "argv",
-      args: [
-        0
-      ]
-    },
-    {
-      api: "sync",
-      kind: "command",
-      variant: "argv",
-      args: [
-        0
-      ]
-    },
-    {
       api: "spawn",
       kind: "command",
       variant: "argv",
@@ -35,7 +19,15 @@ const SECURITY: LibrarySecurity = {
       ]
     },
     {
-      api: "default",
+      api: "spawnSync",
+      kind: "command",
+      variant: "argv",
+      args: [
+        0
+      ]
+    },
+    {
+      api: "spawn",
       kind: "command",
       variant: "shell",
       args: [
@@ -51,7 +43,7 @@ const SECURITY: LibrarySecurity = {
       }
     },
     {
-      api: "default",
+      api: "spawn",
       kind: "command",
       variant: "shell",
       args: [
@@ -66,7 +58,7 @@ const SECURITY: LibrarySecurity = {
       }
     },
     {
-      api: "sync",
+      api: "spawnSync",
       kind: "command",
       variant: "shell",
       args: [
@@ -82,38 +74,7 @@ const SECURITY: LibrarySecurity = {
       }
     },
     {
-      api: "sync",
-      kind: "command",
-      variant: "shell",
-      args: [
-        0
-      ],
-      when: {
-        arg: {
-          arg: 1,
-          option: "shell"
-        },
-        equals: true
-      }
-    },
-    {
-      api: "spawn",
-      kind: "command",
-      variant: "shell",
-      args: [
-        0,
-        1
-      ],
-      when: {
-        arg: {
-          arg: 2,
-          option: "shell"
-        },
-        equals: true
-      }
-    },
-    {
-      api: "spawn",
+      api: "spawnSync",
       kind: "command",
       variant: "shell",
       args: [
@@ -130,23 +91,20 @@ const SECURITY: LibrarySecurity = {
   ],
   actions: [
     {
-      api: "default",
-      kind: "exec"
-    },
-    {
-      api: "sync",
-      kind: "exec"
-    },
-    {
       api: "spawn",
+      kind: "exec"
+    },
+    {
+      api: "spawnSync",
       kind: "exec"
     }
   ]
 };
 
 /**
- * cross-spawn. `spawn(command, args, options)` and `spawn.sync(...)` start `command` with `args` as argv.
- * With `shell: true` the command and its arguments are joined into a shell string.
+ * cross-spawn 8 (an ES module with the named exports `spawn` and `spawnSync`). `spawn(command, args, options)` and
+ * `spawnSync(...)` start `command` with `args` as argv. With `shell: true` the command and its arguments are joined
+ * into a shell string without escaping.
  */
 export function crossSpawn() {
   return {
