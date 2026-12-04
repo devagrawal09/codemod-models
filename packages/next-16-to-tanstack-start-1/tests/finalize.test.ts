@@ -26,13 +26,13 @@ const monorepo = (extra: FileTree = {}): FileTree => ({
 
 const installed = (frozen: boolean) => ({ manager: "pnpm", version: "9.15.0", lockfile: "pnpm-lock.yaml", command: frozen ? "pnpm install --frozen-lockfile" : "pnpm install --no-frozen-lockfile", frozen, configChanges: [] });
 
-const DOCKER_STEP = "Copy and start Nitro's output where Dockerfiles ran Next.js's standalone server";
-const FINALIZE = ["Refresh the lockfile", "Format what the migration wrote", "Check a frozen install"];
+const DOCKER_STEP = "Rewrite Dockerfiles to copy and start Nitro's .output instead of Next.js's standalone server";
+const FINALIZE = ["Install dependencies to refresh the lockfile", "Format the files the migration wrote", "Check the refreshed lockfile passes a frozen install"];
 
 const given = {
-  "Refresh the lockfile": installed(false),
-  "Format what the migration wrote": { formatter: "oxfmt", files: ["apps/web/vite.config.ts"] },
-  "Check a frozen install": installed(true),
+  "Install dependencies to refresh the lockfile": installed(false),
+  "Format the files the migration wrote": { formatter: "oxfmt", files: ["apps/web/vite.config.ts"] },
+  "Check the refreshed lockfile passes a frozen install": installed(true),
 };
 
 const run = (target: FileTree, params: Record<string, string | boolean>, results: Record<string, unknown>) =>
@@ -52,9 +52,9 @@ test("finalize refreshes the lockfile, formats what the migration wrote, then ch
   assert.equal(r.status, "succeeded", r.error ?? "");
   assert.deepEqual(finalizeSteps(r), FINALIZE);
   assert.deepEqual((r.output as Record<string, unknown>).finalize, {
-    lockfile: given["Refresh the lockfile"],
-    formatted: given["Format what the migration wrote"],
-    frozenInstall: given["Check a frozen install"],
+    lockfile: given["Install dependencies to refresh the lockfile"],
+    formatted: given["Format the files the migration wrote"],
+    frozenInstall: given["Check the refreshed lockfile passes a frozen install"],
   });
 });
 
@@ -62,11 +62,11 @@ test("every writer reports its files, which is what the format step is given", a
   const r = await run(monorepo(), { finalize: true }, given);
   assert.equal(r.status, "succeeded", r.error ?? "");
   const written = (label: string) => (r.step(label).result as { written: string[] }).written;
-  assert.deepEqual(written("Write app.config, vite.config and Start's entries from next.config"), ["apps/web/app.config.ts", "apps/web/vite.config.ts", "apps/web/src/server.ts", "apps/web/src/router.tsx"]);
-  assert.deepEqual(r.step("Apply the migration").result, ["apps/web/package.json"]);
-  const routeFiles = written("Write a file route for each page, layout and route handler");
+  assert.deepEqual(written("Write vite.config, app.config, server.ts and router.tsx from next.config"), ["apps/web/app.config.ts", "apps/web/vite.config.ts", "apps/web/src/server.ts", "apps/web/src/router.tsx"]);
+  assert.deepEqual(r.step("Write every planned change and update package.json's dependencies and scripts").result, ["apps/web/package.json"]);
+  const routeFiles = written("Rewrite each page, layout and route handler as a TanStack Router file route");
   assert.ok(routeFiles.includes("apps/web/src/routes/__root.tsx") && routeFiles.includes("apps/web/app/layout.tsx"));
-  assert.ok(written("Copy the stand-ins for next/* modules").includes("apps/web/src/start/next/link.tsx"));
+  assert.ok(written("Add stand-in modules for the next/* imports the app keeps").includes("apps/web/src/start/next/link.tsx"));
   assert.deepEqual((r.output as { dockerfiles: string[] }).dockerfiles, ["apps/web/Dockerfile"]);
 });
 

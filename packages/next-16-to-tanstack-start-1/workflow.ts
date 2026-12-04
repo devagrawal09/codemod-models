@@ -51,19 +51,19 @@ type Params = {
  * The models know one framework each: `next()` reads the app, `tanstackRouter()` and
  * `tanstackStart()` know how routes, server functions and the build are written, `docker()` reads
  * and rewrites Dockerfiles. Everything that maps one onto the other is in this file, below the
- * steps: nothing is written until "Apply the migration".
+ * steps: nothing is written until "Write every planned change and update package.json's dependencies and scripts".
  */
 export default async function nextToTanStackStart({
   params,
 }: {
   params: Params;
 }) {
-  const app = await step("Find the Next.js app", () =>
+  const app = await step("Find the app that uses Next.js's app router", () =>
     next().appRouterApp(params.app),
   );
 
   const packagesWithNextPeer = await step(
-    "Find packages that import Next.js",
+    "List packages that declare next as a peer dependency",
     dependencyGraph((graph) => {
       const peers = graph.dependents("next", {
         includeThirdParty: true,
@@ -73,82 +73,82 @@ export default async function nextToTanStackStart({
     }),
   );
 
-  const nextApp = await step("Read the Next.js app", () => {
-    const read = next();
-    const sources = read.sourceFiles(app, { outside: writtenDirs(app) });
+  const inventory = await step("Inventory the Next.js app: routes, config, fonts, assets", () => {
+    const nextjs = next();
+    const sources = nextjs.sourceFiles(app, { outside: writtenDirs(app) });
     return {
       sources,
-      routeFiles: read.appRouterFiles(app),
-      documentLayouts: read.documentLayouts(app),
-      routeModules: read.routeModules(app),
-      parallelSlots: read.parallelSlots(app),
-      metadataFiles: read.metadataFiles(app),
-      imageFiles: read.imageFiles(app),
-      fonts: read.fonts(app, sources),
-      instrumentationFile: read.instrumentationFile(app),
-      config: read.nextConfig(app),
-      esModules: read.usesEsModules(app),
-      proxyFile: read.proxyFile(app),
-      tailwind: read.postcssTailwind(app),
-      assetReads: read.tracedAssetReads(app),
-      serverExternals: read.serverExternalPackages(),
-      packagesImportingNext: read.packagesImportingNext(
+      routeFiles: nextjs.appRouterFiles(app),
+      documentLayouts: nextjs.documentLayouts(app),
+      routeModules: nextjs.routeModules(app),
+      parallelSlots: nextjs.parallelSlots(app),
+      metadataFiles: nextjs.metadataFiles(app),
+      imageFiles: nextjs.imageFiles(app),
+      fonts: nextjs.fonts(app, sources),
+      instrumentationFile: nextjs.instrumentationFile(app),
+      config: nextjs.nextConfig(app),
+      esModules: nextjs.usesEsModules(app),
+      proxyFile: nextjs.proxyFile(app),
+      tailwind: nextjs.postcssTailwind(app),
+      assetReads: nextjs.tracedAssetReads(app),
+      serverExternals: nextjs.serverExternalPackages(),
+      packagesImportingNext: nextjs.packagesImportingNext(
         app,
         packagesWithNextPeer,
       ),
-      ownPackages: read.ownPackages(),
+      ownPackages: nextjs.ownPackages(),
     };
   });
 
-  const plan = await step("Plan a file route for each app router file", () => {
-    return planFileRoutes(nextApp.routeFiles, {
+  const plan = await step("Map each app router file to a TanStack Router route file", () => {
+    return planFileRoutes(inventory.routeFiles, {
       app: app.dir,
-      documentLayouts: nextApp.documentLayouts,
+      documentLayouts: inventory.documentLayouts,
     });
   });
 
   const routes = await step(
-    "Write a file route for each page, layout and route handler",
+    "Rewrite each page, layout and route handler as a TanStack Router file route",
     () => {
-      return fileRoutes(app, plan, nextApp);
+      return fileRoutes(app, plan, inventory);
     },
   );
 
-  const standIns = await step("Copy the stand-ins for next/* modules", () => {
-    return standInModules(app, nextApp.fonts);
+  const standIns = await step("Add stand-in modules for the next/* imports the app keeps", () => {
+    return standInModules(app, inventory.fonts);
   });
 
-  const tests = await step("Render router tests under TanStack Router", () => {
-    return routerTests(app, nextApp);
+  const tests = await step("Rewrite tests that mount Next.js's router contexts to render under TanStack Router", () => {
+    return routerTests(app, inventory);
   });
 
   const code = await step(
-    "Point app code at the stand-ins, with server actions as server functions",
+    "Repoint next/* imports at the stand-ins and turn server actions into server functions",
     () => {
-      return appCode(app, plan, nextApp, {
+      return appCode(app, plan, inventory, {
         except: [routes.rootLayout, ...tests.routerTests],
       });
     },
   );
 
   const setup = await step(
-    "Write app.config, vite.config and Start's entries from next.config",
+    "Write vite.config, app.config, server.ts and router.tsx from next.config",
     () => {
-      return buildSetup(app, code, nextApp);
+      return buildSetup(app, code, inventory);
     },
   );
 
   const typesAndTests = await step(
-    "Alias next/* in tsconfig and the vitest config",
+    "Alias next/* to the stand-ins in tsconfig.json and the vitest config",
     () => {
-      return typeAndTestSetup(app, nextApp.packagesImportingNext);
+      return typeAndTestSetup(app, inventory.packagesImportingNext);
     },
   );
 
   const manifests = await step(
-    "Plan Start's dependencies and scripts in package.json",
+    "Plan package.json: Next.js's dependencies and scripts replaced with TanStack Start's",
     () => {
-      return manifestPlan(app, setup, nextApp.ownPackages);
+      return manifestPlan(app, setup, inventory.ownPackages);
     },
   );
 
@@ -160,15 +160,15 @@ export default async function nextToTanStackStart({
     "*.Dockerfile",
   ];
   const dockerfiles = await step(
-    "Copy and start Nitro's output where Dockerfiles ran Next.js's standalone server",
+    "Rewrite Dockerfiles to copy and start Nitro's .output instead of Next.js's standalone server",
     forEachFile({ include: dockerfileGlobs }, (file) => {
-      const { read, rewrite } = docker();
-      const image = next().dockerImage(file.path, read(file.text), app.dir);
+      const dockerfile = docker();
+      const image = next().dockerImage(file.path, dockerfile.read(file.text), app.dir);
       if (!image) return undefined;
       const nitro = tanstackStart().nitroServer(image.servers, {
         workdirNote: RUNS_FROM_APP_DIR,
       });
-      const rewritten = rewrite(file.path, image.dockerfile, nitro);
+      const rewritten = dockerfile.rewrite(file.path, image.dockerfile, nitro);
       const written = rewritten.changes.length ? [file.path] : [];
       return {
         changes: rewritten.changes,
@@ -188,7 +188,7 @@ export default async function nextToTanStackStart({
     ...dockerfiles.outputs,
   ];
 
-  const editedManifests = await step("Apply the migration", () => {
+  const editedManifests = await step("Write every planned change and update package.json's dependencies and scripts", () => {
     commitChanges(pieces.flatMap((piece) => piece.changes));
     return applyManifestPlan(app, manifests);
   });
@@ -206,7 +206,7 @@ export default async function nextToTanStackStart({
     ),
     flagged: [
       ...routes.flagged,
-      ...nextApp.fonts.flagged,
+      ...inventory.fonts.flagged,
       ...tests.flagged,
       ...setup.flagged,
       ...typesAndTests.flagged,
@@ -222,13 +222,13 @@ export default async function nextToTanStackStart({
   const install = dependencies().install({
     allowConfigChanges: params.acceptConfigChanges,
   });
-  const lockfile = await step("Refresh the lockfile", install);
+  const lockfile = await step("Install dependencies to refresh the lockfile", install);
   const formatted = await step(
-    "Format what the migration wrote",
+    "Format the files the migration wrote",
     languageServer("typescript").format(written),
   );
   const frozenInstall = await step(
-    "Check a frozen install",
+    "Check the refreshed lockfile passes a frozen install",
     dependencies().install({ frozen: true }),
   );
   return { ...migrated, finalize: { lockfile, formatted, frozenInstall } };
@@ -804,7 +804,7 @@ function outside(
 function fileRoutes(
   app: NextApp,
   planned: FromStep<Plan>,
-  read: FromStep<RouteFacts>,
+  inventory: FromStep<RouteFacts>,
 ): Written & {
   routes: number;
   skipped: { file: string; why: string }[];
@@ -812,9 +812,9 @@ function fileRoutes(
   rootLayout: string | null;
 } {
   const plan = planned as Plan;
-  const fonts = read.fonts as { calls: FontCall[] };
+  const fonts = inventory.fonts as { calls: FontCall[] };
   const facts = (file: string): RouteModuleFacts => {
-    const found = read.routeModules[file];
+    const found = inventory.routeModules[file];
     if (!found)
       throw new Error(
         `${file}: no route module facts for it; pass the Next.js model's routeModules(app)`,
@@ -822,11 +822,11 @@ function fileRoutes(
     return found as RouteModuleFacts;
   };
   const slots = (layoutFile: string) => [
-    ...(read.parallelSlots[layoutFile] ?? []),
+    ...(inventory.parallelSlots[layoutFile] ?? []),
   ];
   const standIn = (from: string, module: string) =>
     relativeImport(from, inApp(app, `${STAND_INS_DIR}/${module}.ts`));
-  const images = imageRouteFiles(read.imageFiles as ImageFile[], app, plan);
+  const images = imageRouteFiles(inventory.imageFiles as ImageFile[], app, plan);
   const changes: CommitChange[] = [];
   const written: string[] = [];
   let rootLayout: string | null = null;
@@ -883,7 +883,7 @@ function fileRoutes(
     );
   }
   const metadata = metadataRouteFiles(
-    read.metadataFiles as MetadataFile[],
+    inventory.metadataFiles as MetadataFile[],
     app,
     plan,
   );
@@ -1027,7 +1027,7 @@ function appCode(
       "source" | "pending" | "error" | "notFound"
     >[];
   },
-  read: FromStep<AppCodeFacts>,
+  inventory: FromStep<AppCodeFacts>,
   options: { except?: readonly (string | null)[] } = {},
 ): Written & AppCode {
   const routeModules = new Set(
@@ -1043,14 +1043,14 @@ function appCode(
   const actionModules: string[] = [];
   const changes: CommitChange[] = [];
   const written: string[] = [];
-  for (const path of read.sources) {
+  for (const path of inventory.sources) {
     if (skipped.has(path)) continue;
     const root = parse({
       text: files.read(path),
       path,
       language: "tsx",
     }).root();
-    const isInstrumentation = path === read.instrumentationFile;
+    const isInstrumentation = path === inventory.instrumentationFile;
     const { edits, hasServerActions } = moduleEdits(root, path, standInsDir, {
       isRouteModule: routeModules.has(path),
       isInstrumentation,
@@ -1076,14 +1076,14 @@ function appCode(
  */
 function routerTests(
   app: NextApp,
-  read: FromStep<Pick<AppCodeFacts, "sources">>,
+  inventory: FromStep<Pick<AppCodeFacts, "sources">>,
 ): Written & { routerTests: string[]; flagged: Flag[] } {
   const helper = inApp(app, `${STAND_INS_DIR}/${TEST_ROUTER_FILE}`);
   const standInsDir = inApp(app, STAND_INS_DIR);
   const changes: CommitChange[] = [];
   const tests: string[] = [];
   const flagged: Flag[] = [];
-  for (const path of read.sources) {
+  for (const path of inventory.sources) {
     const text = files.read(path);
     if (!ROUTER_CONTEXT_IMPORT.test(text)) continue;
     const migrated = migrateRouterTest(
@@ -1164,7 +1164,7 @@ function standInAliases(): Record<string, string> {
 function buildSetup(
   app: NextApp,
   code: AppCode,
-  read: FromStep<BuildFacts>,
+  inventory: FromStep<BuildFacts>,
 ): Written & BuildSetup {
   const { instrumentation } = code;
   const at = (path: string) => inApp(app, path);
@@ -1185,7 +1185,7 @@ function buildSetup(
   };
   let buildStatements: string[] = [];
   let buildImports: string[] = [];
-  const config = read.config;
+  const config = inventory.config;
   if (config) {
     const configRoot = parse({
       text: files.read(config.file),
@@ -1229,21 +1229,21 @@ function buildSetup(
       .package(app.dir)
       ?.declaration("@lingui/core", { kinds: "prod" }),
   );
-  const viteConfig = at(read.esModules ? "vite.config.ts" : "vite.config.mts");
+  const viteConfig = at(inventory.esModules ? "vite.config.ts" : "vite.config.mts");
   facts = {
     ...facts,
     lingui:
       (usesLingui && files.exists(at("lingui.config.js"))) || facts.lingui,
-    tailwind: read.tailwind,
+    tailwind: inventory.tailwind,
   };
   const tsconfig = at("tsconfig.json");
   const tsconfigPaths: Record<string, string[]> =
     parseJsonc(files.exists(tsconfig) ? files.read(tsconfig) : "{}")
       .compilerOptions?.paths ?? {};
-  const assets = read.assetReads as { inlined: InlinedRead[]; flagged: Flag[] };
+  const assets = inventory.assetReads as { inlined: InlinedRead[]; flagged: Flag[] };
   const fromConfig = (path: string) => relativePath(viteConfig, path);
-  const geistFonts = read.fonts.calls.some((call) => call.kind === "geist");
-  const proxyFile = read.proxyFile;
+  const geistFonts = inventory.fonts.calls.some((call) => call.kind === "geist");
+  const proxyFile = inventory.proxyFile;
   const proxyImport = proxyFile
     ? (proxyFile.startsWith("src/")
         ? `./${proxyFile.slice(4)}`
@@ -1264,13 +1264,13 @@ function buildSetup(
           `${STAND_INS_DIR}/runtime-env.ts`,
           ...(instrumentation ? [instrumentation] : []),
         ],
-        inlinedReads: assets.inlined.map((read) => ({
-          ...read,
-          module: fromConfig(read.module),
-          file: fromConfig(read.file),
+        inlinedReads: assets.inlined.map((asset) => ({
+          ...asset,
+          module: fromConfig(asset.module),
+          file: fromConfig(asset.file),
         })),
         extraAliases: geistFonts ? [geistFontsAlias] : [],
-        serverExternals: read.serverExternals,
+        serverExternals: inventory.serverExternals,
       }),
     ),
     createFile(
@@ -2208,13 +2208,13 @@ function nestedRootText(
     declarationOrder: string[];
   },
 ): string {
-  const read = new Set([
+  const readByDocument = new Set([
     ...identifiersIn(html.attributes),
     ...identifiersIn(body.attributes),
   ]);
   const params = route.params
     .map((p) => p.name)
-    .filter((name) => read.has(name) && /^[A-Za-z_$][\w$]*$/.test(name));
+    .filter((name) => readByDocument.has(name) && /^[A-Za-z_$][\w$]*$/.test(name));
   const links = [
     ...css.map((c) => `{ rel: "stylesheet", href: ${c.name} }`),
     ...fontLinks(fonts),
