@@ -29,6 +29,27 @@
       "was": "said no other option is refused",
       "now": "every command's argv goes through `@simple-git/argv-parser` (`parseArgv` vulnerabilities, refused unless the `unsafe` option allows the category; `allowConfig` for `-c` keys). The dependency is not vendored, so which options it refuses is unverifiable; the sinks stay. Note only, no fact changed",
       "source": "vendor/npm/simple-git/package/dist/index.cjs (function Fs, plugin:unsafe)"
+    },
+    {
+      "package": "@codemod-models/ioredis-6",
+      "fact": "sinks: defineCommand(name, { lua }) on default(), Redis(), Cluster()",
+      "was": "absent: only `eval` was a code sink",
+      "now": "added (3 sinks, code, `{ arg: 1, option: 'lua' }`): `Commander.defineCommand(name, definition: { lua: string, numberOfKeys?, readOnly? })` defines a command that runs the Lua text",
+      "source": "vendor/npm/ioredis/package/built/utils/Commander.d.ts:38-42"
+    },
+    {
+      "package": "@codemod-models/redis-6",
+      "fact": "README: core command names unverified because `@redis/client` is not vendored",
+      "was": "the command list followed the README's naming rule, unverified against types",
+      "now": "`@redis/client` 6.4.0 is vendored: every camel-case command name of the model is a key of `dist/lib/commands/index.d.ts`, so they are verified; the raw names (`SET`, `HSET`, `DEL`, ... and `EVAL`) are keys too and were missing",
+      "source": "vendor/npm/@redis/client/package/dist/lib/commands/index.d.ts (e.g. 4182 `readonly HSET`)"
+    },
+    {
+      "package": "@codemod-models/redis-6",
+      "fact": "actions/sinks: the raw command names (35 core commands on 5 roots; `EVAL`)",
+      "was": "absent",
+      "now": "added: 175 actions (`SET`, `SETEX`, `HSET`, ..., `DEL`, `FLUSHDB`, ... on each root) and the `createClient().EVAL` code sink. RedisJSON commands keep camel-case only (their raw names were not checked: `@redis/json` is not vendored)",
+      "source": "vendor/npm/@redis/client/package/dist/lib/commands/index.d.ts; vendor/npm/redis/package/README.md:95-100"
     }
   ],
   "models": [
@@ -553,6 +574,157 @@
       ],
       "probes": [],
       "notes": "Every 1.x fact holds at 0.3.31 (DataSource, EntityManager, Repository and QueryRunner have the same `query`, `sql`, write, delete and read methods; `Raw(text)` the same). The `types` map is unchanged: a value declared `Connection`, `EntityManager` or `Repository<T>` already reaches the DataSource facts. `getMongoManager` / `getMongoRepository` are left out: MongoDB has no SQL text."
+    },
+    {
+      "package": "@codemod-models/mongodb-6",
+      "library": "mongodb",
+      "version": "6.22.0",
+      "latest": "@codemod-models/mongodb-7",
+      "sources": [
+        "vendor/npm/mongodb@6.22.0/package/mongodb.d.ts (class Collection, Db, MongoClient; distinct 2965-2967, collection 3898, db 5703, connect 5719)"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 73,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as the 7 driver: the method names declared by `Collection`, `Db` and `MongoClient` are the same sets in 6.22.0 and 7.10.0 (compared name by name), with the filter first (`distinct`: field, then filter). Database driver: not probed."
+    },
+    {
+      "package": "@codemod-models/mongoose-8",
+      "library": "mongoose",
+      "version": "8.24.12",
+      "latest": "@codemod-models/mongoose-9",
+      "sources": [
+        "vendor/npm/mongoose@8.24.12/package/types/models.d.ts (Model methods; $where 672-673)",
+        "vendor/npm/mongoose@8.24.12/package/types/document.d.ts",
+        "vendor/npm/mongoose@8.24.12/package/types/index.d.ts:67-110"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 90,
+        "corrected": 0,
+        "added": 0,
+        "removed": 2,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "actions: model().findAndCount, createConnection().model().findAndCount",
+          "was": "db-read",
+          "now": "removed: Mongoose 8 has no `findAndCount` (9 adds it)",
+          "source": "types/models.d.ts (no `findAndCount`)"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Every other model and document method, `$where`, `sanitizeFilter`, `model`, `createConnection` hold as in 9. `sanitizeFilter` is not probed: requiring mongoose loads the driver and bson, which are not vendored at 8's versions."
+    },
+    {
+      "package": "@codemod-models/ioredis-5",
+      "library": "ioredis",
+      "version": "5.11.1",
+      "latest": "@codemod-models/ioredis-6",
+      "sources": [
+        "vendor/npm/ioredis@5.11.1/package/built/index.d.ts:1-3",
+        "vendor/npm/ioredis@5.11.1/package/built/index.js:4",
+        "vendor/npm/ioredis@5.11.1/package/built/utils/RedisCommander.d.ts",
+        "vendor/npm/ioredis@5.11.1/package/built/utils/Commander.d.ts:38-42",
+        "vendor/npm/ioredis@5.11.1/package/built/Redis.d.ts:31",
+        "vendor/npm/ioredis@5.11.1/package/built/cluster/index.d.ts:19"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 333,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as ioredis 6 (counted with the `defineCommand` sinks added to both): every command of the model is declared in 5.11.1's `RedisCommander.d.ts` (6.1.1 only adds commands outside the lists). CommonJS: `exports = module.exports = require('./Redis').default`, so `new (require('ioredis'))()` is `default()`; `Redis.Cluster` is `Cluster`. Not modeled in either major: `call(command, ...args)` (a command named by a value)."
+    },
+    {
+      "package": "@codemod-models/redis-4",
+      "library": "redis",
+      "version": "4.7.1",
+      "latest": "@codemod-models/redis-6",
+      "sources": [
+        "vendor/npm/redis@4.7.1/package/dist/index.d.ts:1-302",
+        "vendor/npm/redis@4.7.1/package/dist/index.js:17-56",
+        "vendor/npm/redis@4.7.1/package/package.json (dependencies: @redis/client 1.6.1)",
+        "vendor/npm/redis@4.7.1/package/README.md:67-146"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 17,
+        "corrected": 0,
+        "added": 0,
+        "removed": 157,
+        "unverifiable": 213
+      },
+      "changes": [
+        {
+          "fact": "types, actions on createClientPool(), createSentinel()",
+          "was": "2 types, 152 actions",
+          "now": "removed: redis 4 exports only `createClient` and `createCluster`",
+          "source": "dist/index.d.ts:300-302; dist/index.js:17"
+        },
+        {
+          "fact": "actions: json.clear on 3 roots",
+          "was": "db-delete",
+          "now": "removed: redis 4's RedisJSON module has no `clear` (`arrAppend` ... `del`, `forget`, `merge`, `mSet`, `set` ... `type`)",
+          "source": "dist/index.d.ts (modules.json)"
+        }
+      ],
+      "unverifiable": [
+        {
+          "fact": "the 35 core commands under both names (210 actions on createClient(), createCluster(), createClient().multi()) and the eval / EVAL / sendCommand sinks",
+          "why": "they live in `@redis/client` 1.6.1 (redis 4.7.1's dependency); the vendored `@redis/client` is 6.4.0, a different major. The README of 4.7.1 documents camel-case and raw names, `sendCommand` and `multi`, so they are kept"
+        }
+      ],
+      "probes": [],
+      "notes": "Verified: `createClient` and `createCluster` (types) and the RedisJSON `json.set`, `json.merge`, `json.mSet`, `json.del`, `json.forget` on each root (15). Not modeled: `legacyMode: true` clients answer to the v3 lower-case names (`hset`); `client.graph.query(key, cypher)` (RedisGraph, only in 4's default modules) takes query text, but its argument positions live in `@redis/graph`, which is not vendored; `ft.search` (RediSearch) query text, as in 6."
+    },
+    {
+      "package": "@codemod-models/elastic-elasticsearch-8",
+      "library": "@elastic/elasticsearch",
+      "version": "8.19.2",
+      "latest": "@codemod-models/elastic-elasticsearch-9",
+      "sources": [
+        "vendor/npm/@elastic/elasticsearch@8.19.2/package/index.d.ts:23-28",
+        "vendor/npm/@elastic/elasticsearch@8.19.2/package/lib/api/index.d.ts:109-163",
+        "vendor/npm/@elastic/elasticsearch@8.19.2/package/lib/api/api/sql.d.ts:42-44",
+        "vendor/npm/@elastic/elasticsearch@8.19.2/package/lib/api/api/esql.d.ts:42-44",
+        "vendor/npm/@elastic/elasticsearch@8.19.2/package/lib/api/typesWithBodyKey.d.ts:9723-9745,18910-18935"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 17,
+        "corrected": 2,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "sinks: Client().sql.query, Client().esql.query",
+          "was": "args `{ arg: 0, option: 'query' }`",
+          "now": "also `{ arg: 0, option: ['body', 'query'] }`: 8 accepts the deprecated `body` key (`TB.SqlQueryRequest` / `TB.EsqlQueryRequest` have `body: { query, params }`), so the text can sit there",
+          "source": "lib/api/api/sql.d.ts:42; lib/api/typesWithBodyKey.d.ts:18913-18926"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Every write, delete and read method of the model is a property of `Client` in 8.19.2 (`indices.delete` too). The `db-raw` statement stays `query` (the statement field is one argument). Database client: not probed."
     }
   ]
 }

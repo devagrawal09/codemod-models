@@ -134,6 +134,102 @@ const SECURITY: LibrarySecurity = {
       kind: "db-write"
     },
     {
+      api: "createClient().SET",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().SETEX",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().SETNX",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().MSET",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().APPEND",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().INCR",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().INCRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().DECR",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().DECRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().HSET",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().HINCRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().LPUSH",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().RPUSH",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().LSET",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().SADD",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().ZADD",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().ZINCRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().EXPIRE",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().PEXPIRE",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().PERSIST",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().RENAME",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().PUBLISH",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().XADD",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().GETSET",
+      kind: "db-write"
+    },
+    {
       api: "createClient().del",
       kind: "db-delete"
     },
@@ -187,6 +283,50 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "createClient().json.clear",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().DEL",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().UNLINK",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().HDEL",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().SREM",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().ZREM",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().LPOP",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().RPOP",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().LREM",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().FLUSHDB",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().FLUSHALL",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().GETDEL",
       kind: "db-delete"
     },
     {
@@ -298,6 +438,102 @@ const SECURITY: LibrarySecurity = {
       kind: "db-write"
     },
     {
+      api: "createCluster().SET",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().SETEX",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().SETNX",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().MSET",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().APPEND",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().INCR",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().INCRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().DECR",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().DECRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().HSET",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().HINCRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().LPUSH",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().RPUSH",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().LSET",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().SADD",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().ZADD",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().ZINCRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().EXPIRE",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().PEXPIRE",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().PERSIST",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().RENAME",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().PUBLISH",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().XADD",
+      kind: "db-write"
+    },
+    {
+      api: "createCluster().GETSET",
+      kind: "db-write"
+    },
+    {
       api: "createCluster().del",
       kind: "db-delete"
     },
@@ -351,6 +587,50 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "createCluster().json.clear",
+      kind: "db-delete"
+    },
+    {
+      api: "createCluster().DEL",
+      kind: "db-delete"
+    },
+    {
+      api: "createCluster().UNLINK",
+      kind: "db-delete"
+    },
+    {
+      api: "createCluster().HDEL",
+      kind: "db-delete"
+    },
+    {
+      api: "createCluster().SREM",
+      kind: "db-delete"
+    },
+    {
+      api: "createCluster().ZREM",
+      kind: "db-delete"
+    },
+    {
+      api: "createCluster().LPOP",
+      kind: "db-delete"
+    },
+    {
+      api: "createCluster().RPOP",
+      kind: "db-delete"
+    },
+    {
+      api: "createCluster().LREM",
+      kind: "db-delete"
+    },
+    {
+      api: "createCluster().FLUSHDB",
+      kind: "db-delete"
+    },
+    {
+      api: "createCluster().FLUSHALL",
+      kind: "db-delete"
+    },
+    {
+      api: "createCluster().GETDEL",
       kind: "db-delete"
     },
     {
@@ -462,6 +742,102 @@ const SECURITY: LibrarySecurity = {
       kind: "db-write"
     },
     {
+      api: "createClient().multi().SET",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().SETEX",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().SETNX",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().MSET",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().APPEND",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().INCR",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().INCRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().DECR",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().DECRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().HSET",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().HINCRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().LPUSH",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().RPUSH",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().LSET",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().SADD",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().ZADD",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().ZINCRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().EXPIRE",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().PEXPIRE",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().PERSIST",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().RENAME",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().PUBLISH",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().XADD",
+      kind: "db-write"
+    },
+    {
+      api: "createClient().multi().GETSET",
+      kind: "db-write"
+    },
+    {
       api: "createClient().multi().del",
       kind: "db-delete"
     },
@@ -515,6 +891,50 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "createClient().multi().json.clear",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().multi().DEL",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().multi().UNLINK",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().multi().HDEL",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().multi().SREM",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().multi().ZREM",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().multi().LPOP",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().multi().RPOP",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().multi().LREM",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().multi().FLUSHDB",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().multi().FLUSHALL",
+      kind: "db-delete"
+    },
+    {
+      api: "createClient().multi().GETDEL",
       kind: "db-delete"
     },
     {
@@ -626,6 +1046,102 @@ const SECURITY: LibrarySecurity = {
       kind: "db-write"
     },
     {
+      api: "createClientPool().SET",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().SETEX",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().SETNX",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().MSET",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().APPEND",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().INCR",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().INCRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().DECR",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().DECRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().HSET",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().HINCRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().LPUSH",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().RPUSH",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().LSET",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().SADD",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().ZADD",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().ZINCRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().EXPIRE",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().PEXPIRE",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().PERSIST",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().RENAME",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().PUBLISH",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().XADD",
+      kind: "db-write"
+    },
+    {
+      api: "createClientPool().GETSET",
+      kind: "db-write"
+    },
+    {
       api: "createClientPool().del",
       kind: "db-delete"
     },
@@ -679,6 +1195,50 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "createClientPool().json.clear",
+      kind: "db-delete"
+    },
+    {
+      api: "createClientPool().DEL",
+      kind: "db-delete"
+    },
+    {
+      api: "createClientPool().UNLINK",
+      kind: "db-delete"
+    },
+    {
+      api: "createClientPool().HDEL",
+      kind: "db-delete"
+    },
+    {
+      api: "createClientPool().SREM",
+      kind: "db-delete"
+    },
+    {
+      api: "createClientPool().ZREM",
+      kind: "db-delete"
+    },
+    {
+      api: "createClientPool().LPOP",
+      kind: "db-delete"
+    },
+    {
+      api: "createClientPool().RPOP",
+      kind: "db-delete"
+    },
+    {
+      api: "createClientPool().LREM",
+      kind: "db-delete"
+    },
+    {
+      api: "createClientPool().FLUSHDB",
+      kind: "db-delete"
+    },
+    {
+      api: "createClientPool().FLUSHALL",
+      kind: "db-delete"
+    },
+    {
+      api: "createClientPool().GETDEL",
       kind: "db-delete"
     },
     {
@@ -790,6 +1350,102 @@ const SECURITY: LibrarySecurity = {
       kind: "db-write"
     },
     {
+      api: "createSentinel().SET",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().SETEX",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().SETNX",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().MSET",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().APPEND",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().INCR",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().INCRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().DECR",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().DECRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().HSET",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().HINCRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().LPUSH",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().RPUSH",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().LSET",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().SADD",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().ZADD",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().ZINCRBY",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().EXPIRE",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().PEXPIRE",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().PERSIST",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().RENAME",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().PUBLISH",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().XADD",
+      kind: "db-write"
+    },
+    {
+      api: "createSentinel().GETSET",
+      kind: "db-write"
+    },
+    {
       api: "createSentinel().del",
       kind: "db-delete"
     },
@@ -844,11 +1500,62 @@ const SECURITY: LibrarySecurity = {
     {
       api: "createSentinel().json.clear",
       kind: "db-delete"
+    },
+    {
+      api: "createSentinel().DEL",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().UNLINK",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().HDEL",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().SREM",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().ZREM",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().LPOP",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().RPOP",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().LREM",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().FLUSHDB",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().FLUSHALL",
+      kind: "db-delete"
+    },
+    {
+      api: "createSentinel().GETDEL",
+      kind: "db-delete"
     }
   ],
   sinks: [
     {
       api: "createClient().eval",
+      kind: "code",
+      args: [
+        0
+      ]
+    },
+    {
+      api: "createClient().EVAL",
       kind: "code",
       args: [
         0

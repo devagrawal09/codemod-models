@@ -1328,6 +1328,17 @@ const SECURITY: LibrarySecurity = {
       ]
     },
     {
+      api: "default().defineCommand",
+      kind: "code",
+      args: [
+        {
+          arg: 1,
+          option: "lua"
+        }
+      ],
+      note: "the Lua script of the new command"
+    },
+    {
       api: "Redis().eval",
       kind: "code",
       args: [
@@ -1335,11 +1346,33 @@ const SECURITY: LibrarySecurity = {
       ]
     },
     {
+      api: "Redis().defineCommand",
+      kind: "code",
+      args: [
+        {
+          arg: 1,
+          option: "lua"
+        }
+      ],
+      note: "the Lua script of the new command"
+    },
+    {
       api: "Cluster().eval",
       kind: "code",
       args: [
         0
       ]
+    },
+    {
+      api: "Cluster().defineCommand",
+      kind: "code",
+      args: [
+        {
+          arg: 1,
+          option: "lua"
+        }
+      ],
+      note: "the Lua script of the new command"
     }
   ],
   inert: [
