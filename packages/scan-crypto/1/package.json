@@ -1,0 +1,29 @@
+{
+  "name": "@codemod-models/scan-crypto-1",
+  "version": "0.1.0",
+  "description": "Tool model: the candidate line scanner of Factory-AI/migrate-post-quantum @ 6f636d23 (MIT), with its pattern file unchanged. Places to read in any text file, file and line only; never findings.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE.migrate-post-quantum"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "post-quantum"
+  ],
+  "dependencies": {},
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

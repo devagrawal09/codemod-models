@@ -1,0 +1,6 @@
+name: release
+jobs:
+  publish:
+    steps:
+      - uses: actions/attest-build-provenance@v1
+      - run: cosign sign-blob --yes dist.tgz
