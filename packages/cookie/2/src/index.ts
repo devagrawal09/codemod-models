@@ -40,8 +40,10 @@ const SECURITY: LibrarySecurity = {
       },
       concern: "cookie-flag",
       unsafe: [
-        "none"
-      ]
+        "none",
+        "None"
+      ],
+      note: "the value is lower-cased before it is checked"
     }
   ],
   inert: [

@@ -5,7 +5,8 @@
   "countsNote": "One fact is one entry of types, callbacks, sinks, sanitizers, checks, propagators, actions, guards, crypto or switches (inert lists are not counted), counted against the latest major's model. verified: the latest fact holds at the older major as it is. corrected: the fact exists at the older major under another path or with a changed argument, rule or note (say what). removed: a latest fact with no counterpart at the older major. added: a fact of the older model the latest model does not have.",
   "probes": "none: every library of this group is a crypto implementation, a cloud or HTTP client, or (cookie) has no sanitizer or check fact to probe.",
   "generators": {
-    "gen/gen-crypto.mjs": "@noble/curves 1, tweetnacl 0.14, google-auth-library 10, @google-cloud/kms 5, @google-cloud/secret-manager 6, node-vault 0.10"
+    "gen/gen-crypto.mjs": "@noble/curves 1, tweetnacl 0.14, google-auth-library 10, @google-cloud/kms 5, @google-cloud/secret-manager 6, node-vault 0.10",
+    "gen/gen-auth.mjs": "cookie 0.7, https-proxy-agent 7, socks-proxy-agent 8"
   },
   "latestCorrections": [
     {
@@ -28,6 +29,13 @@
       "was": "absent: only `requestOptions.strictSSL` and `requestOptions.agentOptions.rejectUnauthorized`",
       "now": "added: `tls-verify`, unsafe `false`: `config.rpDefaults` is copied over the defaults, and `strictSSL === false` sets `rejectUnauthorized: false` on the base https agent (README 'Custom SSL/TLS Configuration' names `rpDefaults`)",
       "source": "vendor/npm/node-vault/package/src/index.js:30-50; README.md:276-279"
+    },
+    {
+      "package": "@codemod-models/cookie-2",
+      "fact": "switches: stringifySetCookie `sameSite`",
+      "was": "unsafe [\"none\"]",
+      "now": "unsafe [\"none\", \"None\"]: `stringifySetCookie` lower-cases a string `sameSite` before the switch, so any case writes `SameSite=None`",
+      "source": "vendor/npm/cookie/package/dist/index.js:203-219"
     }
   ],
   "models": [
@@ -276,6 +284,85 @@
       "unverifiable": [],
       "probes": [],
       "notes": "HTTP client: not probed. `rpDefaults` is not in 0.10.10's index.d.ts (a JavaScript caller or a cast reaches it); the source decides. 0.10 releases before the switch to axios used request-promise, where per-request `strictSSL` worked; they are not vendored and this model follows 0.10.10."
+    },
+    {
+      "package": "@codemod-models/cookie-0.7",
+      "library": "cookie",
+      "version": "0.7.2",
+      "latest": "@codemod-models/cookie-2",
+      "sources": [
+        "vendor/npm/cookie@0.7.2/package/index.js:15-16,185-300",
+        "vendor/npm/cookie@0.7.2/package/README.md:93-99,156-162"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 0,
+        "corrected": 3,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "switches: httpOnly, secure, sameSite",
+          "was": "`stringifySetCookie` arg 0 (`{ name, value, httpOnly, secure, sameSite }`)",
+          "now": "`serialize` arg 2 (`serialize(name, value, { httpOnly, secure, sameSite })`); unsafe `false`, `false`, `\"none\"`/`\"None\"` (the value is lower-cased, `index.js:272-290`)",
+          "source": "index.js:16,185,241-290"
+        },
+        {
+          "fact": "inert",
+          "was": "parseCookie, stringifyCookie, parseSetCookie, stringifySetCookie",
+          "now": "parse, serialize (the only exports of 0.7.2)",
+          "source": "index.js:15-16"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "No types ship with 0.7.2 (none vendored under @types either); the source and README decide. `HttpOnly` and `Secure` are written only when truthy (README: 'By default, the HttpOnly attribute is not set', same for Secure). No sanitizer or check facts, so nothing to probe."
+    },
+    {
+      "package": "@codemod-models/https-proxy-agent-7",
+      "library": "https-proxy-agent",
+      "version": "7.0.6",
+      "latest": "@codemod-models/https-proxy-agent-9",
+      "sources": [
+        "vendor/npm/https-proxy-agent@7.0.6/package/dist/index.d.ts:12-39",
+        "vendor/npm/https-proxy-agent@7.0.6/package/dist/index.js:75-100"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 1,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as 9: `new HttpsProxyAgent(proxy, opts)`, `opts` (minus `headers`) spread into `connectOpts`, which `tls.connect` gets for an https proxy. 9 adds only `onProxyAuth` and `negotiate`."
+    },
+    {
+      "package": "@codemod-models/socks-proxy-agent-8",
+      "library": "socks-proxy-agent",
+      "version": "8.0.5",
+      "latest": "@codemod-models/socks-proxy-agent-10",
+      "sources": [
+        "vendor/npm/socks-proxy-agent@8.0.5/package/dist/index.d.ts:9-19",
+        "vendor/npm/socks-proxy-agent@8.0.5/package/dist/index.js:160-167"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as 10 (`none`): `SocksProxyAgentOptions` takes no TLS setting, and the TLS upgrade to the target uses the request's options. The .d.ts differs from 10 only by the `proxyUrl` field."
     }
   ]
 }
