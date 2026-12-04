@@ -1,0 +1,4792 @@
+{
+  "fetched": "2026-12-04T17:27:41.579Z",
+  "sources": {
+    "npm": "api.npmjs.org last-month",
+    "pypi": "pypistats.org recent.last_month",
+    "crates": "crates.io recent_downloads (90 days)"
+  },
+  "ecosystems": {
+    "npm": {
+      "crypto": [
+        {
+          "name": "jose",
+          "downloads": 1023922576,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "google-auth-library",
+          "downloads": 616672914,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "jws",
+          "downloads": 560751610,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "jwa",
+          "downloads": 558401438,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "ecdsa-sig-formatter",
+          "downloads": 503018759,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "jsonwebtoken",
+          "downloads": 358998872,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "node-forge",
+          "downloads": 238968030,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "tweetnacl",
+          "downloads": 222030511,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@noble/curves",
+          "downloads": 215547028,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "asn1.js",
+          "downloads": 153331681,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "crypto-js",
+          "downloads": 118901106,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "oauth4webapi",
+          "downloads": 117657246,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "jwt-decode",
+          "downloads": 112751014,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "openid-client",
+          "downloads": 109782228,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@peculiar/x509",
+          "downloads": 106043205,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "jwks-rsa",
+          "downloads": 99178691,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "selfsigned",
+          "downloads": 98864568,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "sshpk",
+          "downloads": 95987045,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "ssh2",
+          "downloads": 94154982,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "pkijs",
+          "downloads": 82491273,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "elliptic",
+          "downloads": 73158902,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "web-push",
+          "downloads": 62098372,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "tuf-js",
+          "downloads": 61206559,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "sigstore",
+          "downloads": 60484795,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@sigstore/verify",
+          "downloads": 58587430,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@peculiar/webcrypto",
+          "downloads": 52909321,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@simplewebauthn/server",
+          "downloads": 51882077,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "viem",
+          "downloads": 43391678,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@octokit/auth-app",
+          "downloads": 43346354,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "xml-crypto",
+          "downloads": 37700292,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "libsodium-wrappers",
+          "downloads": 32313563,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "node-rsa",
+          "downloads": 29172307,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@nestjs/jwt",
+          "downloads": 27585138,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "passport-jwt",
+          "downloads": 24532912,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "ethers",
+          "downloads": 21391030,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@noble/ed25519",
+          "downloads": 17714708,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@solana/web3.js",
+          "downloads": 15415523,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "secp256k1",
+          "downloads": 14770402,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "samlify",
+          "downloads": 14230748,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "jsrsasign",
+          "downloads": 10680023,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "openpgp",
+          "downloads": 10420407,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@node-saml/node-saml",
+          "downloads": 9891630,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@noble/post-quantum",
+          "downloads": 7368481,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@noble/secp256k1",
+          "downloads": 7269705,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "pem",
+          "downloads": 7213336,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "node-jose",
+          "downloads": 6072371,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@aws-crypto/client-node",
+          "downloads": 5409961,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "express-jwt",
+          "downloads": 4703104,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "age-encryption",
+          "downloads": 3276084,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "hpke-js",
+          "downloads": 1944964,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "acme-client",
+          "downloads": 1253841,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "fido2-lib",
+          "downloads": 391597,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "passport-saml",
+          "downloads": 340458,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "eccrypto",
+          "downloads": 339205,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "paseto",
+          "downloads": 310980,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@sigstore/sign",
+          "failed": true
+        }
+      ],
+      "kms": [
+        {
+          "name": "@aws-sdk/client-secrets-manager",
+          "downloads": 94526922,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@aws-sdk/client-kms",
+          "downloads": 54466886,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "aws-sdk",
+          "downloads": 45997284,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@azure/keyvault-keys",
+          "downloads": 33960258,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@google-cloud/secret-manager",
+          "downloads": 22872658,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@azure/keyvault-secrets",
+          "downloads": 12012722,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@google-cloud/kms",
+          "downloads": 9751959,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "node-vault",
+          "downloads": 2053314,
+          "window": "2026-11-04..2026-12-03"
+        }
+      ],
+      "sql": [
+        {
+          "name": "pg",
+          "downloads": 442407047,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "drizzle-orm",
+          "downloads": 212429220,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "postgres",
+          "downloads": 166494711,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "kysely",
+          "downloads": 134885460,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "mysql2",
+          "downloads": 108115099,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@prisma/client",
+          "downloads": 104885600,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "better-sqlite3",
+          "downloads": 73231629,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@neondatabase/serverless",
+          "downloads": 34819003,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "tedious",
+          "downloads": 33993602,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "typeorm",
+          "downloads": 31068024,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "knex",
+          "downloads": 30259426,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "sql.js",
+          "downloads": 28824723,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@libsql/client",
+          "downloads": 25427814,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@clickhouse/client",
+          "downloads": 22316001,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "mssql",
+          "downloads": 22105679,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "sequelize",
+          "downloads": 18340606,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "snowflake-sdk",
+          "downloads": 15740098,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "sqlite3",
+          "downloads": 12173935,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@mikro-orm/core",
+          "downloads": 6883737,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "mysql",
+          "downloads": 6482181,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "oracledb",
+          "downloads": 6435234,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@vercel/postgres",
+          "downloads": 5265914,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "pg-promise",
+          "downloads": 4203159,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@planetscale/database",
+          "downloads": 3295978,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "slonik",
+          "downloads": 1527501,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "objection",
+          "downloads": 1491896,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "duckdb",
+          "downloads": 1462959,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "bookshelf",
+          "downloads": 287363,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@databases/pg",
+          "downloads": 121291,
+          "window": "2026-11-04..2026-12-03"
+        }
+      ],
+      "nosql": [
+        {
+          "name": "ioredis",
+          "downloads": 191743530,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "mongodb",
+          "downloads": 95310569,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "redis",
+          "downloads": 93058962,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@aws-sdk/client-dynamodb",
+          "downloads": 82212041,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@google-cloud/firestore",
+          "downloads": 67081877,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "firebase-admin",
+          "downloads": 61853720,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@aws-sdk/lib-dynamodb",
+          "downloads": 43445647,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "mongoose",
+          "downloads": 39362723,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@elastic/elasticsearch",
+          "downloads": 13448454,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "neo4j-driver",
+          "downloads": 5731303,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "cassandra-driver",
+          "downloads": 2003773,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "dynamoose",
+          "downloads": 956570,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "nano",
+          "downloads": 493546,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "couchbase",
+          "downloads": 409465,
+          "window": "2026-11-04..2026-12-03"
+        }
+      ],
+      "command": [
+        {
+          "name": "cross-spawn",
+          "downloads": 1549210358,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "execa",
+          "downloads": 1026333883,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "tinyexec",
+          "downloads": 1025047626,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "open",
+          "downloads": 997079817,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "foreground-child",
+          "downloads": 600265695,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "simple-git",
+          "downloads": 64320884,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "dockerode",
+          "downloads": 58628110,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "shelljs",
+          "downloads": 50665253,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "spawn-command",
+          "downloads": 27895867,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "node-pty",
+          "downloads": 26724795,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "npm-run-all",
+          "downloads": 23924044,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "nano-spawn",
+          "downloads": 23270581,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "exec-sh",
+          "downloads": 16774398,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "zx",
+          "downloads": 12384854,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "shell-exec",
+          "downloads": 12211655,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "sudo-prompt",
+          "downloads": 10638508,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "spawn-sync",
+          "downloads": 7442409,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "cross-spawn-async",
+          "downloads": 1354690,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "child-process-promise",
+          "downloads": 837838,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "node-cmd",
+          "downloads": 128211,
+          "window": "2026-11-04..2026-12-03"
+        }
+      ],
+      "command-sanitizer": [
+        {
+          "name": "shell-quote",
+          "downloads": 425065093,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "shlex",
+          "downloads": 4245198,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "shell-escape",
+          "downloads": 3302550,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "any-shell-escape",
+          "downloads": 608043,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "shescape",
+          "downloads": 84388,
+          "window": "2026-11-04..2026-12-03"
+        }
+      ],
+      "path": [
+        {
+          "name": "glob",
+          "downloads": 2350110468,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "fs-extra",
+          "downloads": 1325618418,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "graceful-fs",
+          "downloads": 1298223740,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "send",
+          "downloads": 941469074,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "serve-static",
+          "downloads": 921675693,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "rimraf",
+          "downloads": 912716559,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "fast-glob",
+          "downloads": 895780907,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "jsonfile",
+          "downloads": 816980093,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "make-dir",
+          "downloads": 771631463,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "mkdirp",
+          "downloads": 730540469,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "write-file-atomic",
+          "downloads": 605650312,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "tar",
+          "downloads": 519488721,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "tmp",
+          "downloads": 490065666,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "globby",
+          "downloads": 485565331,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "tar-fs",
+          "downloads": 364824394,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "jszip",
+          "downloads": 317373882,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "yauzl",
+          "downloads": 307458456,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "archiver",
+          "downloads": 305922459,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "memfs",
+          "downloads": 229286602,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "busboy",
+          "downloads": 191458375,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "unzipper",
+          "downloads": 183076283,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "formidable",
+          "downloads": 151215622,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "adm-zip",
+          "downloads": 137092487,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "multer",
+          "downloads": 135435140,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "extract-zip",
+          "downloads": 117405539,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "del",
+          "downloads": 62780477,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "serve-handler",
+          "downloads": 40431852,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@fastify/static",
+          "downloads": 38271414,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "decompress",
+          "downloads": 15096858,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "koa-send",
+          "downloads": 8332737,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "cpy",
+          "downloads": 7891445,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "express-fileupload",
+          "downloads": 3066980,
+          "window": "2026-11-04..2026-12-03"
+        }
+      ],
+      "path-sanitizer": [
+        {
+          "name": "is-path-inside",
+          "downloads": 382853741,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "filenamify",
+          "downloads": 69554813,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "path-is-inside",
+          "downloads": 66884739,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "sanitize-filename",
+          "downloads": 66626701,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "resolve-path",
+          "downloads": 9231978,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "valid-filename",
+          "downloads": 814211,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "secure-filename",
+          "missing": true
+        }
+      ],
+      "http-client": [
+        {
+          "name": "ws",
+          "downloads": 1804781595,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "undici",
+          "downloads": 1490732217,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "node-fetch",
+          "downloads": 1264180590,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "playwright",
+          "downloads": 761802690,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "axios",
+          "downloads": 632862619,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "follow-redirects",
+          "downloads": 627707412,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@octokit/request",
+          "downloads": 229383477,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "got",
+          "downloads": 225547984,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "cross-fetch",
+          "downloads": 224921532,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "whatwg-fetch",
+          "downloads": 174370478,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "make-fetch-happen",
+          "downloads": 162085790,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "node-fetch-native",
+          "downloads": 149123247,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "puppeteer-core",
+          "downloads": 146826868,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "superagent",
+          "downloads": 143713784,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "http-proxy",
+          "downloads": 138852855,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "http-proxy-middleware",
+          "downloads": 131161860,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "ofetch",
+          "downloads": 120540257,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "needle",
+          "downloads": 114764931,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@actions/http-client",
+          "downloads": 109955932,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "socket.io-client",
+          "downloads": 95031418,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "puppeteer",
+          "downloads": 67207535,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "isomorphic-fetch",
+          "downloads": 63321012,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "request",
+          "downloads": 59023497,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "ky",
+          "downloads": 43509704,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "isomorphic-unfetch",
+          "downloads": 16418846,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "request-promise-native",
+          "downloads": 13095980,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "phin",
+          "downloads": 10720618,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "request-promise",
+          "downloads": 5510747,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "bent",
+          "downloads": 4899644,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "urllib",
+          "downloads": 4240256,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "wretch",
+          "downloads": 1398443,
+          "window": "2026-11-04..2026-12-03"
+        }
+      ],
+      "http-client-sanitizer": [
+        {
+          "name": "ipaddr.js",
+          "downloads": 923820737,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "validator",
+          "downloads": 155661874,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "ip",
+          "downloads": 37644630,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "is-ip",
+          "downloads": 15902277,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "private-ip",
+          "downloads": 1821512,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "request-filtering-agent",
+          "downloads": 1752168,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "ssrf-req-filter",
+          "downloads": 703233,
+          "window": "2026-11-04..2026-12-03"
+        }
+      ],
+      "html": [
+        {
+          "name": "entities",
+          "downloads": 2114456624,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "react-dom",
+          "downloads": 1082408439,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "escape-html",
+          "downloads": 803368082,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "jsdom",
+          "downloads": 698029058,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "marked",
+          "downloads": 577214760,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "dompurify",
+          "downloads": 448099527,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "html-entities",
+          "downloads": 266413403,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "ejs",
+          "downloads": 264987272,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "serialize-javascript",
+          "downloads": 254777234,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "handlebars",
+          "downloads": 245797661,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "he",
+          "downloads": 242035575,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "markdown-it",
+          "downloads": 176485924,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "cheerio",
+          "downloads": 156234231,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "vue",
+          "downloads": 113100435,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "mustache",
+          "downloads": 110447306,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "sanitize-html",
+          "downloads": 80110857,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "jquery",
+          "downloads": 76917869,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "eta",
+          "downloads": 48230903,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "lit-html",
+          "downloads": 43696307,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "isomorphic-dompurify",
+          "downloads": 36139955,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "xss",
+          "downloads": 33168961,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "pug",
+          "downloads": 23484278,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "nunjucks",
+          "downloads": 21058552,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "lodash.template",
+          "downloads": 17916636,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "striptags",
+          "downloads": 8471999,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "showdown",
+          "downloads": 7636962,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "dot",
+          "downloads": 4789732,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "express-handlebars",
+          "downloads": 2281102,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "hbs",
+          "downloads": 1545577,
+          "window": "2026-11-04..2026-12-03"
+        }
+      ],
+      "code-eval": [
+        {
+          "name": "js-yaml",
+          "downloads": 1725712709,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "yaml",
+          "downloads": 1399309686,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "lodash",
+          "downloads": 892014200,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "fast-xml-parser",
+          "downloads": 494109637,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@xmldom/xmldom",
+          "downloads": 395031924,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "xml2js",
+          "downloads": 277497825,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "static-eval",
+          "downloads": 25330725,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "mathjs",
+          "downloads": 23446660,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "jsonpath",
+          "downloads": 16715998,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "xmldom",
+          "downloads": 6894069,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "isolated-vm",
+          "downloads": 6792320,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "vm2",
+          "downloads": 5489545,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "serialize-to-js",
+          "downloads": 3607893,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "libxmljs2",
+          "downloads": 2933161,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "expr-eval",
+          "downloads": 2339746,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "libxmljs",
+          "downloads": 239623,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "notevil",
+          "downloads": 155126,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "safe-eval",
+          "downloads": 128779,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "node-serialize",
+          "downloads": 37138,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "cryo",
+          "downloads": 3346,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "funcster",
+          "downloads": 159,
+          "window": "2026-11-04..2026-12-03"
+        }
+      ],
+      "auth": [
+        {
+          "name": "jose",
+          "downloads": 1023922576,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "express-rate-limit",
+          "downloads": 429460069,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "jsonwebtoken",
+          "downloads": 358998872,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@supabase/supabase-js",
+          "downloads": 291081422,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "basic-auth",
+          "downloads": 121610501,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "better-auth",
+          "downloads": 86681717,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "firebase-admin",
+          "downloads": 61853720,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@supabase/ssr",
+          "downloads": 57307662,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "passport",
+          "downloads": 45429224,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "next-auth",
+          "downloads": 39739400,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@auth/core",
+          "downloads": 31424333,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "express-session",
+          "downloads": 26068724,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@nestjs/passport",
+          "downloads": 25321324,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@workos-inc/node",
+          "downloads": 24706959,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "passport-jwt",
+          "downloads": 24532912,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@clerk/nextjs",
+          "downloads": 16469565,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "iron-session",
+          "downloads": 15993951,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "passport-local",
+          "downloads": 12175926,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@casl/ability",
+          "downloads": 11785793,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "csrf",
+          "downloads": 6128119,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@fastify/jwt",
+          "downloads": 6094213,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "express-basic-auth",
+          "downloads": 5765946,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@auth0/nextjs-auth0",
+          "downloads": 5601005,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "express-jwt",
+          "downloads": 4703104,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "lucia",
+          "downloads": 3589841,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "http-auth",
+          "downloads": 3325949,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@clerk/express",
+          "downloads": 2505661,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "cookie-session",
+          "downloads": 2496235,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "express-oauth2-jwt-bearer",
+          "downloads": 1917005,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@okta/jwt-verifier",
+          "downloads": 1873267,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "csurf",
+          "downloads": 1837051,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "casbin",
+          "downloads": 1158431,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "express-openid-connect",
+          "downloads": 900080,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@fastify/auth",
+          "downloads": 767424,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "keycloak-connect",
+          "downloads": 648128,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "koa-jwt",
+          "downloads": 527773,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "accesscontrol",
+          "downloads": 496053,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "lusca",
+          "downloads": 474789,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@clerk/clerk-sdk-node",
+          "downloads": 469649,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "connect-ensure-login",
+          "downloads": 305681,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@kinde-oss/kinde-auth-nextjs",
+          "downloads": 195608,
+          "window": "2026-11-04..2026-12-03"
+        }
+      ],
+      "session-cookie": [
+        {
+          "name": "cookie",
+          "downloads": 1462078045,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "cookie-signature",
+          "downloads": 904760439,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "tough-cookie",
+          "downloads": 853024784,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "js-cookie",
+          "downloads": 197163339,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "cookie-parser",
+          "downloads": 68867916,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "cookies",
+          "downloads": 45085209,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "express-session",
+          "downloads": 26068724,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "iron-session",
+          "downloads": 15993951,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "universal-cookie",
+          "downloads": 13720236,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@hapi/iron",
+          "downloads": 10141173,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "connect-redis",
+          "downloads": 8759266,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "cookie-session",
+          "downloads": 2496235,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "koa-session",
+          "downloads": 1675318,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "client-sessions",
+          "downloads": 139093,
+          "window": "2026-11-04..2026-12-03"
+        }
+      ],
+      "tls-config": [
+        {
+          "name": "https-proxy-agent",
+          "downloads": 1660173536,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "cors",
+          "downloads": 551680291,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "express-rate-limit",
+          "downloads": 429460069,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "socks-proxy-agent",
+          "downloads": 295273305,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "agentkeepalive",
+          "downloads": 169561753,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "tunnel",
+          "downloads": 152187306,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "helmet",
+          "downloads": 101480664,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@fastify/cors",
+          "downloads": 47227444,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@koa/cors",
+          "downloads": 7865911,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "hpp",
+          "downloads": 1380855,
+          "window": "2026-11-04..2026-12-03"
+        }
+      ],
+      "log": [
+        {
+          "name": "debug",
+          "downloads": 4126068523,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@opentelemetry/api",
+          "downloads": 658334185,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "pino",
+          "downloads": 345491685,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "consola",
+          "downloads": 286425275,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@sentry/node",
+          "downloads": 250151619,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@sentry/browser",
+          "downloads": 234589497,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "winston",
+          "downloads": 158415982,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "loglevel",
+          "downloads": 144722288,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "npmlog",
+          "downloads": 92011014,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "morgan",
+          "downloads": 77695184,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "roarr",
+          "downloads": 74506687,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@sentry/nextjs",
+          "downloads": 73181799,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "dd-trace",
+          "downloads": 63165790,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "pino-http",
+          "downloads": 41290142,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "log4js",
+          "downloads": 38021408,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "bunyan",
+          "downloads": 24402659,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "signale",
+          "downloads": 20771992,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "newrelic",
+          "downloads": 7660209,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "tslog",
+          "downloads": 7519122,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@bugsnag/js",
+          "downloads": 6887132,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "express-winston",
+          "downloads": 3036252,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "rollbar",
+          "downloads": 2807339,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "tracer",
+          "downloads": 193101,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "bugsnag",
+          "downloads": 38812,
+          "window": "2026-11-04..2026-12-03"
+        }
+      ],
+      "analytics": [
+        {
+          "name": "posthog-js",
+          "downloads": 114766436,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "posthog-node",
+          "downloads": 96609874,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@vercel/analytics",
+          "downloads": 43517375,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@datadog/browser-rum",
+          "downloads": 39168420,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@datadog/browser-logs",
+          "downloads": 19870404,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@segment/analytics-node",
+          "downloads": 17571294,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "mixpanel-browser",
+          "downloads": 16864221,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@amplitude/analytics-browser",
+          "downloads": 16303455,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@intercom/messenger-js-sdk",
+          "downloads": 12937516,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "mixpanel",
+          "downloads": 8628090,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@amplitude/analytics-node",
+          "downloads": 6948707,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@fullstory/browser",
+          "downloads": 5351113,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "logrocket",
+          "downloads": 5281245,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "react-ga4",
+          "downloads": 4042414,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "analytics-node",
+          "downloads": 3349642,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "launchdarkly-node-server-sdk",
+          "downloads": 2444767,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@rudderstack/rudder-sdk-node",
+          "downloads": 1549672,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@hotjar/browser",
+          "downloads": 1073895,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "rudder-sdk-js",
+          "downloads": 383895,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "heap-api",
+          "downloads": 256,
+          "window": "2026-11-04..2026-12-03"
+        }
+      ],
+      "sensitive-action": [
+        {
+          "name": "@aws-sdk/client-s3",
+          "downloads": 328921674,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@anthropic-ai/sdk",
+          "downloads": 313817625,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "openai",
+          "downloads": 263212923,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "nodemailer",
+          "downloads": 170611776,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "stripe",
+          "downloads": 147889425,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@aws-sdk/client-sts",
+          "downloads": 126555231,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@google-cloud/storage",
+          "downloads": 122836221,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@octokit/rest",
+          "downloads": 116556113,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@slack/web-api",
+          "downloads": 86561502,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@aws-sdk/client-lambda",
+          "downloads": 81652812,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "resend",
+          "downloads": 75979440,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@azure/storage-blob",
+          "downloads": 67513826,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "bullmq",
+          "downloads": 59764028,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "twilio",
+          "downloads": 41295251,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@sendgrid/mail",
+          "downloads": 29152049,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@aws-sdk/client-iam",
+          "downloads": 27287973,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "@aws-sdk/client-ses",
+          "downloads": 25981551,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "kafkajs",
+          "downloads": 22567447,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "amqplib",
+          "downloads": 19022582,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "octokit",
+          "downloads": 17130849,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "bull",
+          "downloads": 8909709,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "postmark",
+          "downloads": 7282580,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "mailgun.js",
+          "downloads": 6662635,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "braintree",
+          "downloads": 1028946,
+          "window": "2026-11-04..2026-12-03"
+        },
+        {
+          "name": "paypal-rest-sdk",
+          "downloads": 211523,
+          "window": "2026-11-04..2026-12-03"
+        }
+      ],
+      "redirect": []
+    },
+    "pypi": {
+      "crypto": [
+        {
+          "name": "cryptography",
+          "downloads": 1386959843,
+          "window": "last_month"
+        },
+        {
+          "name": "pyjwt",
+          "downloads": 762306465,
+          "window": "last_month"
+        },
+        {
+          "name": "google-auth",
+          "downloads": 448189794,
+          "window": "last_month"
+        },
+        {
+          "name": "oauthlib",
+          "downloads": 265133652,
+          "window": "last_month"
+        },
+        {
+          "name": "itsdangerous",
+          "downloads": 216079678,
+          "window": "last_month"
+        },
+        {
+          "name": "rsa",
+          "downloads": 188081248,
+          "window": "last_month"
+        },
+        {
+          "name": "pyopenssl",
+          "downloads": 180419224,
+          "window": "last_month"
+        },
+        {
+          "name": "bcrypt",
+          "downloads": 174176047,
+          "window": "last_month"
+        },
+        {
+          "name": "pynacl",
+          "downloads": 169604062,
+          "window": "last_month"
+        },
+        {
+          "name": "authlib",
+          "downloads": 161426841,
+          "window": "last_month"
+        },
+        {
+          "name": "asn1crypto",
+          "downloads": 139807955,
+          "window": "last_month"
+        },
+        {
+          "name": "paramiko",
+          "downloads": 111461164,
+          "window": "last_month"
+        },
+        {
+          "name": "pycryptodome",
+          "downloads": 87291032,
+          "window": "last_month"
+        },
+        {
+          "name": "pycryptodomex",
+          "downloads": 56357220,
+          "window": "last_month"
+        },
+        {
+          "name": "ecdsa",
+          "downloads": 41910736,
+          "window": "last_month"
+        },
+        {
+          "name": "passlib",
+          "downloads": 33205174,
+          "window": "last_month"
+        },
+        {
+          "name": "python-jose",
+          "downloads": 30376395,
+          "window": "last_month"
+        },
+        {
+          "name": "jwcrypto",
+          "downloads": 19106384,
+          "window": "last_month"
+        },
+        {
+          "name": "oscrypto",
+          "downloads": 18505130,
+          "window": "last_month"
+        },
+        {
+          "name": "asyncssh",
+          "downloads": 17605823,
+          "window": "last_month"
+        },
+        {
+          "name": "webauthn",
+          "downloads": 13714702,
+          "window": "last_month"
+        },
+        {
+          "name": "python-gnupg",
+          "downloads": 13289391,
+          "window": "last_month"
+        },
+        {
+          "name": "xmlsec",
+          "downloads": 9719958,
+          "window": "last_month"
+        },
+        {
+          "name": "pgpy",
+          "downloads": 8635337,
+          "window": "last_month"
+        },
+        {
+          "name": "python3-saml",
+          "downloads": 7797624,
+          "window": "last_month"
+        },
+        {
+          "name": "eth-keys",
+          "downloads": 6615511,
+          "window": "last_month"
+        },
+        {
+          "name": "eth-account",
+          "downloads": 6486927,
+          "window": "last_month"
+        },
+        {
+          "name": "securesystemslib",
+          "downloads": 4040975,
+          "window": "last_month"
+        },
+        {
+          "name": "signxml",
+          "downloads": 3902048,
+          "window": "last_month"
+        },
+        {
+          "name": "tuf",
+          "downloads": 3847235,
+          "window": "last_month"
+        },
+        {
+          "name": "fido2",
+          "downloads": 3724127,
+          "window": "last_month"
+        },
+        {
+          "name": "sigstore",
+          "downloads": 3419071,
+          "window": "last_month"
+        },
+        {
+          "name": "coincurve",
+          "downloads": 3038637,
+          "window": "last_month"
+        },
+        {
+          "name": "josepy",
+          "downloads": 2839414,
+          "window": "last_month"
+        },
+        {
+          "name": "pysaml2",
+          "downloads": 2718512,
+          "window": "last_month"
+        },
+        {
+          "name": "acme",
+          "downloads": 2565928,
+          "window": "last_month"
+        },
+        {
+          "name": "certvalidator",
+          "downloads": 564920,
+          "window": "last_month"
+        },
+        {
+          "name": "pqcrypto",
+          "downloads": 398562,
+          "window": "last_month"
+        },
+        {
+          "name": "m2crypto",
+          "downloads": 308948,
+          "window": "last_month"
+        },
+        {
+          "name": "tlslite-ng",
+          "downloads": 197391,
+          "window": "last_month"
+        },
+        {
+          "name": "liboqs-python",
+          "downloads": 56071,
+          "window": "last_month"
+        },
+        {
+          "name": "ed25519",
+          "downloads": 52138,
+          "window": "last_month"
+        }
+      ],
+      "kms": [
+        {
+          "name": "boto3",
+          "downloads": 2429271533,
+          "window": "last_month"
+        },
+        {
+          "name": "google-cloud-secret-manager",
+          "downloads": 59487793,
+          "window": "last_month"
+        },
+        {
+          "name": "azure-keyvault-secrets",
+          "downloads": 44295574,
+          "window": "last_month"
+        },
+        {
+          "name": "hvac",
+          "downloads": 23024398,
+          "window": "last_month"
+        },
+        {
+          "name": "azure-keyvault-keys",
+          "downloads": 20798191,
+          "window": "last_month"
+        },
+        {
+          "name": "google-cloud-kms",
+          "downloads": 15543954,
+          "window": "last_month"
+        },
+        {
+          "name": "aws-encryption-sdk",
+          "downloads": 5317234,
+          "window": "last_month"
+        }
+      ],
+      "sql": [
+        {
+          "name": "pandas",
+          "downloads": 722046748,
+          "window": "last_month"
+        },
+        {
+          "name": "sqlalchemy",
+          "downloads": 441676277,
+          "window": "last_month"
+        },
+        {
+          "name": "psycopg",
+          "downloads": 238041739,
+          "window": "last_month"
+        },
+        {
+          "name": "psycopg2-binary",
+          "downloads": 236708325,
+          "window": "last_month"
+        },
+        {
+          "name": "google-cloud-bigquery",
+          "downloads": 163576878,
+          "window": "last_month"
+        },
+        {
+          "name": "asyncpg",
+          "downloads": 155215674,
+          "window": "last_month"
+        },
+        {
+          "name": "snowflake-connector-python",
+          "downloads": 106126305,
+          "window": "last_month"
+        },
+        {
+          "name": "duckdb",
+          "downloads": 99707768,
+          "window": "last_month"
+        },
+        {
+          "name": "pymysql",
+          "downloads": 84525509,
+          "window": "last_month"
+        },
+        {
+          "name": "aiosqlite",
+          "downloads": 82725005,
+          "window": "last_month"
+        },
+        {
+          "name": "psycopg2",
+          "downloads": 62796515,
+          "window": "last_month"
+        },
+        {
+          "name": "redshift-connector",
+          "downloads": 57770436,
+          "window": "last_month"
+        },
+        {
+          "name": "django",
+          "downloads": 52682278,
+          "window": "last_month"
+        },
+        {
+          "name": "peewee",
+          "downloads": 41055517,
+          "window": "last_month"
+        },
+        {
+          "name": "pymssql",
+          "downloads": 38110860,
+          "window": "last_month"
+        },
+        {
+          "name": "clickhouse-connect",
+          "downloads": 34048522,
+          "window": "last_month"
+        },
+        {
+          "name": "pyodbc",
+          "downloads": 30677487,
+          "window": "last_month"
+        },
+        {
+          "name": "sqlmodel",
+          "downloads": 29393020,
+          "window": "last_month"
+        },
+        {
+          "name": "mysql-connector-python",
+          "downloads": 24958657,
+          "window": "last_month"
+        },
+        {
+          "name": "oracledb",
+          "downloads": 20802100,
+          "window": "last_month"
+        },
+        {
+          "name": "trino",
+          "downloads": 16626908,
+          "window": "last_month"
+        },
+        {
+          "name": "mysqlclient",
+          "downloads": 13708141,
+          "window": "last_month"
+        },
+        {
+          "name": "clickhouse-driver",
+          "downloads": 12557801,
+          "window": "last_month"
+        },
+        {
+          "name": "aiomysql",
+          "downloads": 10549412,
+          "window": "last_month"
+        },
+        {
+          "name": "pyhive",
+          "downloads": 5656319,
+          "window": "last_month"
+        },
+        {
+          "name": "cx-oracle",
+          "downloads": 3226263,
+          "window": "last_month"
+        },
+        {
+          "name": "pony",
+          "downloads": 969909,
+          "window": "last_month"
+        },
+        {
+          "name": "tortoise-orm",
+          "downloads": 692004,
+          "window": "last_month"
+        },
+        {
+          "name": "databases",
+          "downloads": 673971,
+          "window": "last_month"
+        },
+        {
+          "name": "records",
+          "downloads": 364202,
+          "window": "last_month"
+        }
+      ],
+      "nosql": [
+        {
+          "name": "boto3",
+          "downloads": 2429271533,
+          "window": "last_month"
+        },
+        {
+          "name": "redis",
+          "downloads": 260519224,
+          "window": "last_month"
+        },
+        {
+          "name": "pymongo",
+          "downloads": 76701685,
+          "window": "last_month"
+        },
+        {
+          "name": "google-cloud-firestore",
+          "downloads": 36931299,
+          "window": "last_month"
+        },
+        {
+          "name": "elasticsearch",
+          "downloads": 35965184,
+          "window": "last_month"
+        },
+        {
+          "name": "neo4j",
+          "downloads": 15323202,
+          "window": "last_month"
+        },
+        {
+          "name": "motor",
+          "downloads": 9483459,
+          "window": "last_month"
+        },
+        {
+          "name": "cassandra-driver",
+          "downloads": 2387876,
+          "window": "last_month"
+        },
+        {
+          "name": "mongoengine",
+          "downloads": 1808926,
+          "window": "last_month"
+        },
+        {
+          "name": "couchbase",
+          "downloads": 469089,
+          "window": "last_month"
+        }
+      ],
+      "command": [
+        {
+          "name": "psutil",
+          "downloads": 415026184,
+          "window": "last_month"
+        },
+        {
+          "name": "docker",
+          "downloads": 157231732,
+          "window": "last_month"
+        },
+        {
+          "name": "gitpython",
+          "downloads": 144053582,
+          "window": "last_month"
+        },
+        {
+          "name": "ptyprocess",
+          "downloads": 142893990,
+          "window": "last_month"
+        },
+        {
+          "name": "pexpect",
+          "downloads": 136722530,
+          "window": "last_month"
+        },
+        {
+          "name": "paramiko",
+          "downloads": 111461164,
+          "window": "last_month"
+        },
+        {
+          "name": "invoke",
+          "downloads": 75245465,
+          "window": "last_month"
+        },
+        {
+          "name": "plumbum",
+          "downloads": 9008564,
+          "window": "last_month"
+        },
+        {
+          "name": "fabric",
+          "downloads": 8064011,
+          "window": "last_month"
+        },
+        {
+          "name": "sh",
+          "downloads": 6878714,
+          "window": "last_month"
+        },
+        {
+          "name": "ansible-runner",
+          "downloads": 1718095,
+          "window": "last_month"
+        },
+        {
+          "name": "sarge",
+          "downloads": 230810,
+          "window": "last_month"
+        },
+        {
+          "name": "delegator-py",
+          "downloads": 77314,
+          "window": "last_month"
+        },
+        {
+          "name": "envoy",
+          "downloads": 30145,
+          "window": "last_month"
+        }
+      ],
+      "command-sanitizer": [
+        {
+          "name": "shellescape",
+          "downloads": 1263183,
+          "window": "last_month"
+        }
+      ],
+      "path": [
+        {
+          "name": "boto3",
+          "downloads": 2429271533,
+          "window": "last_month"
+        },
+        {
+          "name": "starlette",
+          "downloads": 740827244,
+          "window": "last_month"
+        },
+        {
+          "name": "fsspec",
+          "downloads": 593140072,
+          "window": "last_month"
+        },
+        {
+          "name": "werkzeug",
+          "downloads": 250159032,
+          "window": "last_month"
+        },
+        {
+          "name": "flask",
+          "downloads": 179062412,
+          "window": "last_month"
+        },
+        {
+          "name": "aiofiles",
+          "downloads": 137856833,
+          "window": "last_month"
+        },
+        {
+          "name": "smart-open",
+          "downloads": 61184695,
+          "window": "last_month"
+        },
+        {
+          "name": "django",
+          "downloads": 52682278,
+          "window": "last_month"
+        },
+        {
+          "name": "send2trash",
+          "downloads": 36566850,
+          "window": "last_month"
+        },
+        {
+          "name": "pathvalidate",
+          "downloads": 18693798,
+          "window": "last_month"
+        },
+        {
+          "name": "py7zr",
+          "downloads": 11872514,
+          "window": "last_month"
+        },
+        {
+          "name": "rarfile",
+          "downloads": 3041913,
+          "window": "last_month"
+        },
+        {
+          "name": "patool",
+          "downloads": 944083,
+          "window": "last_month"
+        },
+        {
+          "name": "pyunpack",
+          "downloads": 171273,
+          "window": "last_month"
+        }
+      ],
+      "path-sanitizer": [
+        {
+          "name": "werkzeug",
+          "downloads": 250159032,
+          "window": "last_month"
+        },
+        {
+          "name": "pathvalidate",
+          "downloads": 18693798,
+          "window": "last_month"
+        },
+        {
+          "name": "sanitize-filename",
+          "downloads": 302048,
+          "window": "last_month"
+        }
+      ],
+      "http-client": [
+        {
+          "name": "urllib3",
+          "downloads": 1595361354,
+          "window": "last_month"
+        },
+        {
+          "name": "requests",
+          "downloads": 1490274487,
+          "window": "last_month"
+        },
+        {
+          "name": "httpx",
+          "downloads": 864305891,
+          "window": "last_month"
+        },
+        {
+          "name": "httpcore",
+          "downloads": 844578973,
+          "window": "last_month"
+        },
+        {
+          "name": "aiohttp",
+          "downloads": 570080358,
+          "window": "last_month"
+        },
+        {
+          "name": "websockets",
+          "downloads": 564343600,
+          "window": "last_month"
+        },
+        {
+          "name": "beautifulsoup4",
+          "downloads": 328852601,
+          "window": "last_month"
+        },
+        {
+          "name": "requests-toolbelt",
+          "downloads": 225314884,
+          "window": "last_month"
+        },
+        {
+          "name": "websocket-client",
+          "downloads": 178345032,
+          "window": "last_month"
+        },
+        {
+          "name": "playwright",
+          "downloads": 143360607,
+          "window": "last_month"
+        },
+        {
+          "name": "httplib2",
+          "downloads": 127695024,
+          "window": "last_month"
+        },
+        {
+          "name": "tornado",
+          "downloads": 126989078,
+          "window": "last_month"
+        },
+        {
+          "name": "selenium",
+          "downloads": 27891258,
+          "window": "last_month"
+        },
+        {
+          "name": "pycurl",
+          "downloads": 5088135,
+          "window": "last_month"
+        },
+        {
+          "name": "requests-futures",
+          "downloads": 4151519,
+          "window": "last_month"
+        },
+        {
+          "name": "scrapy",
+          "downloads": 2894445,
+          "window": "last_month"
+        },
+        {
+          "name": "grequests",
+          "downloads": 272247,
+          "window": "last_month"
+        },
+        {
+          "name": "treq",
+          "downloads": 210431,
+          "window": "last_month"
+        },
+        {
+          "name": "mechanize",
+          "downloads": 202992,
+          "window": "last_month"
+        }
+      ],
+      "http-client-sanitizer": [
+        {
+          "name": "validators",
+          "downloads": 26045017,
+          "window": "last_month"
+        },
+        {
+          "name": "ipaddress",
+          "downloads": 3329157,
+          "window": "last_month"
+        },
+        {
+          "name": "advocate",
+          "downloads": 174600,
+          "window": "last_month"
+        },
+        {
+          "name": "ssrf-protect",
+          "missing": true
+        }
+      ],
+      "html": [
+        {
+          "name": "markupsafe",
+          "downloads": 853287789,
+          "window": "last_month"
+        },
+        {
+          "name": "jinja2",
+          "downloads": 709414504,
+          "window": "last_month"
+        },
+        {
+          "name": "lxml",
+          "downloads": 442713979,
+          "window": "last_month"
+        },
+        {
+          "name": "mako",
+          "downloads": 248025170,
+          "window": "last_month"
+        },
+        {
+          "name": "flask",
+          "downloads": 179062412,
+          "window": "last_month"
+        },
+        {
+          "name": "tornado",
+          "downloads": 126989078,
+          "window": "last_month"
+        },
+        {
+          "name": "markdown",
+          "downloads": 125806282,
+          "window": "last_month"
+        },
+        {
+          "name": "bleach",
+          "downloads": 74558387,
+          "window": "last_month"
+        },
+        {
+          "name": "mistune",
+          "downloads": 74378286,
+          "window": "last_month"
+        },
+        {
+          "name": "django",
+          "downloads": 52682278,
+          "window": "last_month"
+        },
+        {
+          "name": "nh3",
+          "downloads": 45900548,
+          "window": "last_month"
+        },
+        {
+          "name": "html-sanitizer",
+          "downloads": 605339,
+          "window": "last_month"
+        },
+        {
+          "name": "chameleon",
+          "downloads": 234576,
+          "window": "last_month"
+        },
+        {
+          "name": "genshi",
+          "downloads": 199806,
+          "window": "last_month"
+        }
+      ],
+      "code-eval": [
+        {
+          "name": "pyyaml",
+          "downloads": 1365363327,
+          "window": "last_month"
+        },
+        {
+          "name": "numpy",
+          "downloads": 1163905095,
+          "window": "last_month"
+        },
+        {
+          "name": "jinja2",
+          "downloads": 709414504,
+          "window": "last_month"
+        },
+        {
+          "name": "lxml",
+          "downloads": 442713979,
+          "window": "last_month"
+        },
+        {
+          "name": "defusedxml",
+          "downloads": 307910606,
+          "window": "last_month"
+        },
+        {
+          "name": "cloudpickle",
+          "downloads": 237762211,
+          "window": "last_month"
+        },
+        {
+          "name": "joblib",
+          "downloads": 214268315,
+          "window": "last_month"
+        },
+        {
+          "name": "ruamel-yaml",
+          "downloads": 184833436,
+          "window": "last_month"
+        },
+        {
+          "name": "sympy",
+          "downloads": 181403900,
+          "window": "last_month"
+        },
+        {
+          "name": "dill",
+          "downloads": 155253682,
+          "window": "last_month"
+        },
+        {
+          "name": "xmltodict",
+          "downloads": 118019068,
+          "window": "last_month"
+        },
+        {
+          "name": "torch",
+          "downloads": 55299020,
+          "window": "last_month"
+        },
+        {
+          "name": "jsonpickle",
+          "downloads": 16920809,
+          "window": "last_month"
+        },
+        {
+          "name": "numexpr",
+          "downloads": 14246399,
+          "window": "last_month"
+        },
+        {
+          "name": "simpleeval",
+          "downloads": 12044540,
+          "window": "last_month"
+        },
+        {
+          "name": "asteval",
+          "downloads": 7689712,
+          "window": "last_month"
+        }
+      ],
+      "auth": [
+        {
+          "name": "pyjwt",
+          "downloads": 762306465,
+          "window": "last_month"
+        },
+        {
+          "name": "starlette",
+          "downloads": 740827244,
+          "window": "last_month"
+        },
+        {
+          "name": "fastapi",
+          "downloads": 568095754,
+          "window": "last_month"
+        },
+        {
+          "name": "authlib",
+          "downloads": 161426841,
+          "window": "last_month"
+        },
+        {
+          "name": "tornado",
+          "downloads": 126989078,
+          "window": "last_month"
+        },
+        {
+          "name": "django",
+          "downloads": 52682278,
+          "window": "last_month"
+        },
+        {
+          "name": "python-jose",
+          "downloads": 30376395,
+          "window": "last_month"
+        },
+        {
+          "name": "djangorestframework",
+          "downloads": 30272807,
+          "window": "last_month"
+        },
+        {
+          "name": "flask-login",
+          "downloads": 18663940,
+          "window": "last_month"
+        },
+        {
+          "name": "flask-wtf",
+          "downloads": 9265085,
+          "window": "last_month"
+        },
+        {
+          "name": "djangorestframework-simplejwt",
+          "downloads": 8263777,
+          "window": "last_month"
+        },
+        {
+          "name": "django-allauth",
+          "downloads": 7148656,
+          "window": "last_month"
+        },
+        {
+          "name": "social-auth-app-django",
+          "downloads": 5348296,
+          "window": "last_month"
+        },
+        {
+          "name": "flask-jwt-extended",
+          "downloads": 4958956,
+          "window": "last_month"
+        },
+        {
+          "name": "python-keycloak",
+          "downloads": 4113421,
+          "window": "last_month"
+        },
+        {
+          "name": "casbin",
+          "downloads": 4011458,
+          "window": "last_month"
+        },
+        {
+          "name": "pyramid",
+          "downloads": 1501707,
+          "window": "last_month"
+        },
+        {
+          "name": "fastapi-users",
+          "downloads": 1417101,
+          "window": "last_month"
+        },
+        {
+          "name": "flask-httpauth",
+          "downloads": 1353456,
+          "window": "last_month"
+        },
+        {
+          "name": "django-guardian",
+          "downloads": 1102964,
+          "window": "last_month"
+        },
+        {
+          "name": "django-rest-knox",
+          "downloads": 936430,
+          "window": "last_month"
+        },
+        {
+          "name": "okta-jwt-verifier",
+          "downloads": 460768,
+          "window": "last_month"
+        },
+        {
+          "name": "flask-principal",
+          "downloads": 350365,
+          "window": "last_month"
+        },
+        {
+          "name": "flask-security-too",
+          "downloads": 332621,
+          "window": "last_month"
+        },
+        {
+          "name": "oso",
+          "downloads": 16962,
+          "window": "last_month"
+        }
+      ],
+      "session-cookie": [
+        {
+          "name": "starlette",
+          "downloads": 740827244,
+          "window": "last_month"
+        },
+        {
+          "name": "itsdangerous",
+          "downloads": 216079678,
+          "window": "last_month"
+        },
+        {
+          "name": "flask",
+          "downloads": 179062412,
+          "window": "last_month"
+        },
+        {
+          "name": "django",
+          "downloads": 52682278,
+          "window": "last_month"
+        },
+        {
+          "name": "flask-session",
+          "downloads": 4850656,
+          "window": "last_month"
+        },
+        {
+          "name": "starsessions",
+          "downloads": 508544,
+          "window": "last_month"
+        },
+        {
+          "name": "beaker",
+          "downloads": 251607,
+          "window": "last_month"
+        },
+        {
+          "name": "aiohttp-session",
+          "downloads": 162569,
+          "window": "last_month"
+        }
+      ],
+      "tls-config": [
+        {
+          "name": "urllib3",
+          "downloads": 1595361354,
+          "window": "last_month"
+        },
+        {
+          "name": "requests",
+          "downloads": 1490274487,
+          "window": "last_month"
+        },
+        {
+          "name": "httpx",
+          "downloads": 864305891,
+          "window": "last_month"
+        },
+        {
+          "name": "starlette",
+          "downloads": 740827244,
+          "window": "last_month"
+        },
+        {
+          "name": "aiohttp",
+          "downloads": 570080358,
+          "window": "last_month"
+        },
+        {
+          "name": "fastapi",
+          "downloads": 568095754,
+          "window": "last_month"
+        },
+        {
+          "name": "flask-cors",
+          "downloads": 53657838,
+          "window": "last_month"
+        },
+        {
+          "name": "django-cors-headers",
+          "downloads": 23304845,
+          "window": "last_month"
+        },
+        {
+          "name": "django-csp",
+          "downloads": 4894344,
+          "window": "last_month"
+        },
+        {
+          "name": "secure",
+          "downloads": 2015596,
+          "window": "last_month"
+        },
+        {
+          "name": "flask-talisman",
+          "downloads": 1707086,
+          "window": "last_month"
+        }
+      ],
+      "log": [
+        {
+          "name": "opentelemetry-api",
+          "downloads": 758038664,
+          "window": "last_month"
+        },
+        {
+          "name": "rich",
+          "downloads": 605548207,
+          "window": "last_month"
+        },
+        {
+          "name": "sentry-sdk",
+          "downloads": 154911692,
+          "window": "last_month"
+        },
+        {
+          "name": "structlog",
+          "downloads": 134121637,
+          "window": "last_month"
+        },
+        {
+          "name": "python-json-logger",
+          "downloads": 105617945,
+          "window": "last_month"
+        },
+        {
+          "name": "loguru",
+          "downloads": 94587289,
+          "window": "last_month"
+        },
+        {
+          "name": "colorlog",
+          "downloads": 48733011,
+          "window": "last_month"
+        },
+        {
+          "name": "ddtrace",
+          "downloads": 46893704,
+          "window": "last_month"
+        },
+        {
+          "name": "newrelic",
+          "downloads": 4271254,
+          "window": "last_month"
+        },
+        {
+          "name": "logbook",
+          "downloads": 3413151,
+          "window": "last_month"
+        },
+        {
+          "name": "rollbar",
+          "downloads": 962177,
+          "window": "last_month"
+        },
+        {
+          "name": "bugsnag",
+          "downloads": 666746,
+          "window": "last_month"
+        },
+        {
+          "name": "eliot",
+          "downloads": 59755,
+          "window": "last_month"
+        }
+      ],
+      "analytics": [
+        {
+          "name": "datadog",
+          "downloads": 56817526,
+          "window": "last_month"
+        },
+        {
+          "name": "posthog",
+          "downloads": 50097923,
+          "window": "last_month"
+        },
+        {
+          "name": "launchdarkly-server-sdk",
+          "downloads": 12357628,
+          "window": "last_month"
+        },
+        {
+          "name": "amplitude-analytics",
+          "downloads": 10793711,
+          "window": "last_month"
+        },
+        {
+          "name": "statsd",
+          "downloads": 9105835,
+          "window": "last_month"
+        },
+        {
+          "name": "mixpanel",
+          "downloads": 7767777,
+          "window": "last_month"
+        },
+        {
+          "name": "segment-analytics-python",
+          "downloads": 4706084,
+          "window": "last_month"
+        },
+        {
+          "name": "rudder-sdk-python",
+          "downloads": 594052,
+          "window": "last_month"
+        }
+      ],
+      "sensitive-action": [
+        {
+          "name": "boto3",
+          "downloads": 2429271533,
+          "window": "last_month"
+        },
+        {
+          "name": "openai",
+          "downloads": 398235985,
+          "window": "last_month"
+        },
+        {
+          "name": "anthropic",
+          "downloads": 217151852,
+          "window": "last_month"
+        },
+        {
+          "name": "google-cloud-storage",
+          "downloads": 167296662,
+          "window": "last_month"
+        },
+        {
+          "name": "azure-storage-blob",
+          "downloads": 111918138,
+          "window": "last_month"
+        },
+        {
+          "name": "slack-sdk",
+          "downloads": 94915700,
+          "window": "last_month"
+        },
+        {
+          "name": "kombu",
+          "downloads": 58451315,
+          "window": "last_month"
+        },
+        {
+          "name": "celery",
+          "downloads": 55519881,
+          "window": "last_month"
+        },
+        {
+          "name": "django",
+          "downloads": 52682278,
+          "window": "last_month"
+        },
+        {
+          "name": "stripe",
+          "downloads": 52530931,
+          "window": "last_month"
+        },
+        {
+          "name": "confluent-kafka",
+          "downloads": 47257449,
+          "window": "last_month"
+        },
+        {
+          "name": "pygithub",
+          "downloads": 44377336,
+          "window": "last_month"
+        },
+        {
+          "name": "twilio",
+          "downloads": 25214827,
+          "window": "last_month"
+        },
+        {
+          "name": "sendgrid",
+          "downloads": 24234109,
+          "window": "last_month"
+        },
+        {
+          "name": "kafka-python",
+          "downloads": 18355523,
+          "window": "last_month"
+        },
+        {
+          "name": "resend",
+          "downloads": 14968384,
+          "window": "last_month"
+        },
+        {
+          "name": "pika",
+          "downloads": 14778043,
+          "window": "last_month"
+        },
+        {
+          "name": "braintree",
+          "downloads": 2204630,
+          "window": "last_month"
+        },
+        {
+          "name": "paypalrestsdk",
+          "downloads": 1340723,
+          "window": "last_month"
+        },
+        {
+          "name": "flask-mail",
+          "downloads": 1258941,
+          "window": "last_month"
+        },
+        {
+          "name": "postmarker",
+          "downloads": 1223060,
+          "window": "last_month"
+        },
+        {
+          "name": "yagmail",
+          "downloads": 235088,
+          "window": "last_month"
+        },
+        {
+          "name": "mailgun",
+          "downloads": 196182,
+          "window": "last_month"
+        }
+      ]
+    },
+    "crates": {
+      "crypto": [
+        {
+          "name": "rustls",
+          "downloads": 321999658,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "rustls-webpki",
+          "downloads": 312561922,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tokio-rustls",
+          "downloads": 275250990,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "ring",
+          "downloads": 265503352,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "hyper-rustls",
+          "downloads": 257062991,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "signature",
+          "downloads": 183038933,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "spki",
+          "downloads": 172610186,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "pkcs8",
+          "downloads": 156975082,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "aws-lc-rs",
+          "downloads": 139516085,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "curve25519-dalek",
+          "downloads": 122504339,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "sec1",
+          "downloads": 105586022,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "elliptic-curve",
+          "downloads": 105265841,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "ecdsa",
+          "downloads": 102136259,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "ed25519",
+          "downloads": 101306387,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "ed25519-dalek",
+          "downloads": 100750608,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "openssl",
+          "downloads": 95394584,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "rustls-pemfile",
+          "downloads": 93279988,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "p256",
+          "downloads": 90409532,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "x509-parser",
+          "downloads": 84719949,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "jsonwebtoken",
+          "downloads": 84639257,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "rsa",
+          "downloads": 81787245,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "pkcs1",
+          "downloads": 80903629,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "native-tls",
+          "downloads": 78677777,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "rcgen",
+          "downloads": 72678640,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tokio-native-tls",
+          "downloads": 65756350,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "aws-sigv4",
+          "downloads": 60039285,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "p384",
+          "downloads": 51261215,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "x25519-dalek",
+          "downloads": 42238098,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "x509-cert",
+          "downloads": 34851756,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "secp256k1",
+          "downloads": 29830830,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "k256",
+          "downloads": 28104286,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "oauth2",
+          "downloads": 21551110,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "p521",
+          "downloads": 18746460,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "hpke",
+          "downloads": 15195245,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "ml-kem",
+          "downloads": 13823725,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "minisign-verify",
+          "downloads": 12931543,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "ssh-key",
+          "downloads": 10577269,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "webpki",
+          "downloads": 9855285,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "crypto_box",
+          "downloads": 7560390,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "snow",
+          "downloads": 7148859,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "ed25519-compact",
+          "downloads": 7120821,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "openidconnect",
+          "downloads": 6742378,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "russh",
+          "downloads": 5815955,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "jwt",
+          "downloads": 5350074,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "age",
+          "downloads": 5066553,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "ml-dsa",
+          "downloads": 4935125,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "webauthn-rs",
+          "downloads": 4182637,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "libp2p-identity",
+          "downloads": 4006789,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "dsa",
+          "downloads": 3791050,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "pgp",
+          "downloads": 2575253,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "minisign",
+          "downloads": 2186156,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "orion",
+          "downloads": 1865983,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "boring",
+          "downloads": 1638011,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "jwt-simple",
+          "downloads": 1610222,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "libsodium-sys",
+          "downloads": 1128235,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tough",
+          "downloads": 1113681,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "sodiumoxide",
+          "downloads": 1082892,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "josekit",
+          "downloads": 810456,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "biscuit",
+          "downloads": 604180,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "sigstore",
+          "downloads": 421473,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "sequoia-openpgp",
+          "downloads": 391824,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "dryoc",
+          "downloads": 126261,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "frank_jwt",
+          "downloads": 35312,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "pqcrypto",
+          "downloads": 27352,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "kms": [
+        {
+          "name": "aws-sdk-kms",
+          "downloads": 12774068,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "aws-sdk-secretsmanager",
+          "downloads": 10705604,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "vaultrs",
+          "downloads": 3828697,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "azure_security_keyvault_keys",
+          "downloads": 1139645,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "google-cloud-kms",
+          "downloads": 238966,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "azure_security_keyvault",
+          "downloads": 72332,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "sql": [
+        {
+          "name": "rusqlite",
+          "downloads": 74950412,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "sqlx",
+          "downloads": 66134008,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tokio-postgres",
+          "downloads": 31936776,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "diesel",
+          "downloads": 14187985,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "deadpool-postgres",
+          "downloads": 10043776,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "sea-query",
+          "downloads": 8093453,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "postgres",
+          "downloads": 6939103,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "sea-orm",
+          "downloads": 6821770,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "clickhouse",
+          "downloads": 6520011,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "refinery",
+          "downloads": 4096410,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "duckdb",
+          "downloads": 3151755,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "mysql_async",
+          "downloads": 2246641,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "bb8-postgres",
+          "downloads": 2211693,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tiberius",
+          "downloads": 1264122,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "oracle",
+          "downloads": 1130803,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "mysql",
+          "downloads": 1049415,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "libsql",
+          "downloads": 858172,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "r2d2_postgres",
+          "downloads": 504973,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "sqlite",
+          "downloads": 364441,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "cornucopia",
+          "downloads": 107723,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "nosql": [
+        {
+          "name": "redis",
+          "downloads": 41144322,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "rocksdb",
+          "downloads": 8605328,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "aws-sdk-dynamodb",
+          "downloads": 8482875,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "mongodb",
+          "downloads": 5269912,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "scylla",
+          "downloads": 4236852,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "fred",
+          "downloads": 3679368,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "sled",
+          "downloads": 3643954,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "elasticsearch",
+          "downloads": 2829266,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "neo4rs",
+          "downloads": 437588,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "command": [
+        {
+          "name": "tokio",
+          "downloads": 349221075,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "which",
+          "downloads": 94164444,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "shell-words",
+          "downloads": 52912209,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "async-process",
+          "downloads": 49927349,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "bollard",
+          "downloads": 25160588,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "assert_cmd",
+          "downloads": 22530104,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "portable-pty",
+          "downloads": 20348461,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "git2",
+          "downloads": 20227457,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "duct",
+          "downloads": 9713275,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "xshell",
+          "downloads": 3759040,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "subprocess",
+          "downloads": 2982410,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "command-group",
+          "downloads": 1628284,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "cmd_lib",
+          "downloads": 510117,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "run_script",
+          "downloads": 357734,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "execute",
+          "downloads": 165898,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "command-sanitizer": [
+        {
+          "name": "shlex",
+          "downloads": 421055629,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "shell-words",
+          "downloads": 52912209,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "shell-escape",
+          "downloads": 7828005,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "shell-quote",
+          "downloads": 1836203,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "path": [
+        {
+          "name": "tokio",
+          "downloads": 349221075,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tempfile",
+          "downloads": 289788305,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "flate2",
+          "downloads": 271125989,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tower-http",
+          "downloads": 256093557,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "walkdir",
+          "downloads": 236771344,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "glob",
+          "downloads": 194033989,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "fs_extra",
+          "downloads": 137453179,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "zip",
+          "downloads": 119246851,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "camino",
+          "downloads": 97393861,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tar",
+          "downloads": 91854951,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "ignore",
+          "downloads": 61713730,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "fs-err",
+          "downloads": 43576063,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "include_dir",
+          "downloads": 24361055,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "rust-embed",
+          "downloads": 23938010,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "cap-std",
+          "downloads": 20636106,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "async-fs",
+          "downloads": 20405845,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "async-std",
+          "downloads": 11986461,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "remove_dir_all",
+          "downloads": 11904279,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "path-clean",
+          "downloads": 9821747,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "actix-files",
+          "downloads": 1758965,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "sevenz-rust",
+          "downloads": 332461,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "path-sanitizer": [
+        {
+          "name": "pathdiff",
+          "downloads": 53909616,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "cap-std",
+          "downloads": 20636106,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "path-clean",
+          "downloads": 9821747,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "path-absolutize",
+          "downloads": 5308834,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "sanitize-filename",
+          "downloads": 3473458,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "soft-canonicalize",
+          "downloads": 114668,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "safe-path",
+          "downloads": 96369,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "http-client": [
+        {
+          "name": "hyper",
+          "downloads": 325451802,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "reqwest",
+          "downloads": 301257543,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "hyper-util",
+          "downloads": 252285584,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tungstenite",
+          "downloads": 147919951,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tokio-tungstenite",
+          "downloads": 133455873,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "ureq",
+          "downloads": 101050496,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "reqwest-middleware",
+          "downloads": 27208077,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "attohttpc",
+          "downloads": 8317162,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "curl",
+          "downloads": 6672446,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "octocrab",
+          "downloads": 3572060,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "minreq",
+          "downloads": 1556460,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "isahc",
+          "downloads": 1288686,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "awc",
+          "downloads": 1224191,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "headless_chrome",
+          "downloads": 646833,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "fantoccini",
+          "downloads": 615782,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "surf",
+          "downloads": 437670,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "http-req",
+          "downloads": 100824,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "chttp",
+          "downloads": 2221,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "http-client-sanitizer": [
+        {
+          "name": "url",
+          "downloads": 304806024,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "ipnet",
+          "downloads": 242711731,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "ipnetwork",
+          "downloads": 23956106,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "addr",
+          "downloads": 2305057,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "html": [
+        {
+          "name": "pulldown-cmark",
+          "downloads": 84002997,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "askama",
+          "downloads": 19966996,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "handlebars",
+          "downloads": 19770895,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "minijinja",
+          "downloads": 18329340,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "html-escape",
+          "downloads": 17066881,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "ammonia",
+          "downloads": 9261059,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tera",
+          "downloads": 8329345,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "htmlescape",
+          "downloads": 7383285,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "comrak",
+          "downloads": 3957229,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "maud",
+          "downloads": 3084856,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "v_htmlescape",
+          "downloads": 3000549,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "leptos",
+          "downloads": 2263183,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "yew",
+          "downloads": 484387,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "sailfish",
+          "downloads": 122272,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "horrorshow",
+          "downloads": 46166,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "markup",
+          "downloads": 12656,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "code-eval": [
+        {
+          "name": "serde_json",
+          "downloads": 492649458,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "quick-xml",
+          "downloads": 205602691,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "libloading",
+          "downloads": 183139964,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "serde_yaml",
+          "downloads": 103087489,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "ciborium",
+          "downloads": 95830975,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "bincode",
+          "downloads": 90319998,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "roxmltree",
+          "downloads": 52753310,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "postcard",
+          "downloads": 50650360,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "xml-rs",
+          "downloads": 36228112,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "rmp-serde",
+          "downloads": 35589805,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "ron",
+          "downloads": 25725359,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "wasmtime",
+          "downloads": 14558366,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "rhai",
+          "downloads": 5298897,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "mlua",
+          "downloads": 3327199,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "serde-pickle",
+          "downloads": 2716293,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "rlua",
+          "downloads": 38941,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "auth": [
+        {
+          "name": "tower-http",
+          "downloads": 256093557,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "jsonwebtoken",
+          "downloads": 84639257,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "cookie",
+          "downloads": 81848946,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "password-hash",
+          "downloads": 54627708,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "argon2",
+          "downloads": 36734009,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "oauth2",
+          "downloads": 21551110,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "axum-extra",
+          "downloads": 17771539,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "bcrypt",
+          "downloads": 9610105,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "openidconnect",
+          "downloads": 6742378,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tower-cookies",
+          "downloads": 2309335,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "rocket",
+          "downloads": 2260680,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "biscuit-auth",
+          "downloads": 1971846,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tower-sessions",
+          "downloads": 1687083,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "casbin",
+          "downloads": 1398141,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "axum-login",
+          "downloads": 780100,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "jwt-authorizer",
+          "downloads": 779607,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "actix-web-httpauth",
+          "downloads": 647335,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "actix-session",
+          "downloads": 421918,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "axum-auth",
+          "downloads": 309406,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "actix-identity",
+          "downloads": 201019,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "axum-jwt-auth",
+          "downloads": 118574,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "oso",
+          "downloads": 88563,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "actix-web-grants",
+          "downloads": 83706,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "axum_session_auth",
+          "downloads": 26691,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "session-cookie": [
+        {
+          "name": "cookie",
+          "downloads": 81848946,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "axum-extra",
+          "downloads": 17771539,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tower-cookies",
+          "downloads": 2309335,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tower-sessions",
+          "downloads": 1687083,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "actix-session",
+          "downloads": 421918,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "async-session",
+          "downloads": 277049,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "axum-sessions",
+          "downloads": 10211,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "tls-config": [
+        {
+          "name": "rustls",
+          "downloads": 321999658,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "reqwest",
+          "downloads": 301257543,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tokio-rustls",
+          "downloads": 275250990,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "hyper-rustls",
+          "downloads": 257062991,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tower-http",
+          "downloads": 256093557,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "openssl",
+          "downloads": 95394584,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "native-tls",
+          "downloads": 78677777,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "hyper-tls",
+          "downloads": 73974318,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "actix-cors",
+          "downloads": 4826816,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "rocket_cors",
+          "downloads": 104063,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "log": [
+        {
+          "name": "log",
+          "downloads": 447752982,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tracing",
+          "downloads": 315664518,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "tracing-subscriber",
+          "downloads": 220494419,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "env_logger",
+          "downloads": 107984960,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "defmt",
+          "downloads": 103786874,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "opentelemetry",
+          "downloads": 101029046,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "sentry",
+          "downloads": 21776266,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "fern",
+          "downloads": 12576076,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "slog",
+          "downloads": 9933174,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "flexi_logger",
+          "downloads": 5735864,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "simplelog",
+          "downloads": 4608102,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "pretty_env_logger",
+          "downloads": 2977030,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "log4rs",
+          "downloads": 2483275,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "femme",
+          "downloads": 547390,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "analytics": [
+        {
+          "name": "metrics",
+          "downloads": 34003873,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "cadence",
+          "downloads": 9959274,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "posthog-rs",
+          "downloads": 2000043,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "dogstatsd",
+          "downloads": 1002794,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "segment",
+          "downloads": 279644,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "statsd",
+          "downloads": 16407,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "amplitude",
+          "downloads": 402,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "mixpanel",
+          "downloads": 5,
+          "window": "recent_downloads (90 days)"
+        }
+      ],
+      "sensitive-action": [
+        {
+          "name": "aws-sdk-sts",
+          "downloads": 54050126,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "aws-sdk-s3",
+          "downloads": 36583231,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "google-cloud-storage",
+          "downloads": 13610971,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "rdkafka",
+          "downloads": 10954540,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "lettre",
+          "downloads": 10503505,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "async-openai",
+          "downloads": 3950077,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "octocrab",
+          "downloads": 3572060,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "aws-sdk-lambda",
+          "downloads": 2927755,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "lapin",
+          "downloads": 2603962,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "aws-sdk-iam",
+          "downloads": 2104358,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "azure_storage_blobs",
+          "downloads": 2084530,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "async-stripe",
+          "downloads": 930701,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "aws-sdk-ses",
+          "downloads": 355885,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "sendgrid",
+          "downloads": 147349,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "twilio",
+          "downloads": 73748,
+          "window": "recent_downloads (90 days)"
+        },
+        {
+          "name": "stripe-rust",
+          "downloads": 156,
+          "window": "recent_downloads (90 days)"
+        }
+      ]
+    }
+  }
+}
