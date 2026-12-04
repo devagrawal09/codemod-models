@@ -1,0 +1,43 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { apisFor, serverFnExpression, serverHandlersOption, vitePlugins } from "../src/code.ts";
+import { nitroServer } from "../src/docker.ts";
+
+test("a server function is written with the validator method its Start version takes", () => {
+  const code = { method: "POST", validator: "(id: string) => id", handler: "({ data }) => load(data)" } as const;
+  assert.equal(serverFnExpression(code, apisFor("1.170.0")), `createServerFn({ method: "POST" })\n  .validator((id: string) => id)\n  .handler(({ data }) => load(data))`);
+  assert.equal(serverFnExpression(code, apisFor("1.140.0")), `createServerFn({ method: "POST" })\n  .inputValidator((id: string) => id)\n  .handler(({ data }) => load(data))`);
+  assert.equal(serverFnExpression({ method: "GET", handler: "() => 1", callee: "fn" }, apisFor("1.170.0")), `fn({ method: "GET" }).handler(() => 1)`);
+});
+
+test("server handlers are the value of a route's server option", () => {
+  assert.equal(serverHandlersOption([["GET", "() => new Response()"], ["POST", "({ request }) => save(request)"]]), `{\n    handlers: {\n      GET: () => new Response(),\n      POST: ({ request }) => save(request),\n    },\n  }`);
+});
+
+test("vite.config gets Start's plugin, and the RSC plugin after it when asked", () => {
+  assert.deepEqual(vitePlugins().plugins, ["tanstackStart()"]);
+  assert.deepEqual(vitePlugins({ rsc: true }), {
+    imports: ['import { tanstackStart } from "@tanstack/react-start/plugin/vite";', 'import rsc from "@vitejs/plugin-rsc";'],
+    plugins: ["tanstackStart({ rsc: { enabled: true } })", "rsc()"],
+  });
+});
+
+test("nitroServer copies and starts .output where a server recipe copied another build", () => {
+  const instruction = { keyword: "COPY", text: "COPY --from=build /app/dist ./", args: "--from=build /app/dist ./", start: 0, end: 0 };
+  const command = { keyword: "CMD", text: 'CMD ["node", "dist/server.js"]', args: '["node", "dist/server.js"]', start: 1, end: 1 };
+  const recipe = {
+    stage: { index: 0, base: "node", name: null, instructions: [instruction, command] },
+    app: "apps/web/",
+    sourcePrefix: "/app/",
+    workdir: "/srv",
+    extras: [],
+    note: null,
+    output: { instruction, flags: ["--from=build"], from: "build", sources: ["/app/dist"], destination: "./" },
+    commands: [{ instruction: command, keyword: "CMD", form: "exec" as const, argv: ["node", "dist/server.js"] }],
+  };
+  assert.deepEqual(
+    nitroServer([recipe], { workdirNote: "run where the app is" }).map((edit) => edit.text),
+    ["COPY --from=build /app/apps/web/.output ./apps/web/.output", '# run where the app is\nWORKDIR /srv/apps/web\nCMD ["node", ".output/server/index.mjs"]'],
+  );
+});

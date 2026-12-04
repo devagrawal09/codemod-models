@@ -3,15 +3,15 @@
 A Dockerfile model for codemods. It reads a Dockerfile as stages and instructions, tells you what `COPY`, `CMD`, `ENTRYPOINT` and `ENV` say, and rebuilds the file from edits. It has no framework knowledge: a framework's model describes its own image recipe with these pieces.
 
 ```ts
-import { forEachFile, step } from "codemod/workflow";
+import { commitChanges, forEachFile, step } from "codemod/workflow";
 import { docker } from "@codemod-models/docker-1";
 
 await step(
   forEachFile({ include: ["**/Dockerfile*"] }, (file) => {
-    const { read, copyOf, replace, apply } = docker();
+    const { read, copyOf, replace, rewrite } = docker();
     const image = read(file.text);
     const edits = image.instructions.flatMap((i) => (copyOf(i)?.from === "build" ? [replace(i, i.text.replace("--from=build", "--from=builder"))] : []));
-    if (edits.length) file.write(apply(image, edits).text, { check: false });
+    commitChanges(rewrite(file.path, image, edits).changes);
   }),
 );
 ```
@@ -32,8 +32,8 @@ await step(
 
 ## Writing
 
-`replace(instruction, text)` and `remove(instruction)` return edits; `apply(dockerfile, edits)` returns the new text and `lineOf(instruction)`, the line each kept instruction starts at. Removing an instruction also removes the comments directly above it, and runs of blank lines left behind collapse to one. Nothing is written: the workflow calls `file.write()`.
+`replace(instruction, text)` and `remove(instruction)` return edits; `apply(dockerfile, edits)` returns the new text and `lineOf(instruction)`, the line each kept instruction starts at. Removing an instruction also removes the comments directly above it, and runs of blank lines left behind collapse to one. `rewrite(path, dockerfile, edits)` is `apply` with `changes`: the whole-file changes that replace the file, for `commitChanges()` in the same step or a later one. Nothing is written by the model.
 
 ## Server recipes
 
-`ServerRecipe` is the shape two framework models meet on: the part of a stage that copies one built app's server into the image and starts it (the copy, the working directory, what only that build output needed, the commands). `@codemod-models/next-16` finds Next.js's standalone recipe as server recipes (`dockerImage()`), and `@codemod-models/tanstack-start-1` rewrites server recipes for Nitro's `.output` (`nitroServer()`).
+`ServerRecipe` is the shape two framework models meet on: the part of a stage that copies one built app's server into the image and starts it (the copy, the working directory, what only that build output needed, the commands). A model that knows a framework's image describes it as server recipes, and another gives the edits that rewrite one for its own build output; a workflow passes one to the other.

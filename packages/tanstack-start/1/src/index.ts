@@ -4,7 +4,7 @@ import { tanstackRouter } from "@codemod-models/tanstack-router-1";
 import { contains, findStartProjects, type ProjectOptions, type StartApis, type StartProject } from "./project.ts";
 import { findEnvironmentFns, findMiddlewares, findServerFnCalls, findServerFns, findServerRoutes, serverFnOf, type Middleware, type ServerFn, type ServerRoute } from "./read.ts";
 import { nitroServer } from "./docker.ts";
-import * as nextCompat from "./next-compat/index.ts";
+import { apisFor, serverFnExpression, serverHandlersOption, vitePlugins } from "./code.ts";
 import { addServerFn, addServerRoute, migrateServerRoute, migrateValidator, type AddServerFnOptions, type AddServerRouteOptions } from "./write.ts";
 
 export { eraOf, apisOf } from "./project.ts";
@@ -12,7 +12,7 @@ export type { StartProject, StartApis, StartEntries, Era, Adapter } from "./proj
 export type { ServerFn, ServerFnCall, Middleware, EnvironmentFn, ServerRoute, ServerRouteMethod } from "./read.ts";
 export type { AddServerFnOptions, AddServerRouteOptions } from "./write.ts";
 export { NITRO_OUTPUT, NITRO_SERVER } from "./docker.ts";
-export type { AppCode, BuildSetup, CatalogRaise, DependencySwap, NextApp, NextReader, StandInOptions, Written } from "./next-compat/index.ts";
+export type { ServerFnCode } from "./code.ts";
 
 export interface TanstackStartOptions extends ProjectOptions {
   /** The package directory to work in when the target has several Start apps. */
@@ -83,24 +83,15 @@ export function tanstackStart(options: TanstackStartOptions = {}) {
     addServerRoute: (routePath: string, handlers: Record<string, string>, opts: AddServerRouteOptions & { project?: string } = {}): CommitChange[] =>
       addServerRoute(target(opts.project), routePath, handlers, opts),
     addServerFn: (root: SgNode, name: string, opts: AddServerFnOptions): CommitChange[] => addServerFn(root, owning(root, "addServerFn()"), name, opts),
-    /** Another framework's server recipes in a Dockerfile, as edits that copy and start Nitro's `.output` instead. */
+    /** Server recipes in a Dockerfile (`ServerRecipe` of the Docker model), as edits that copy and start Nitro's `.output` instead. */
     nitroServer,
-    /**
-     * Writers that move a Next.js app router app onto Start as it is: every page, layout, server
-     * action and next/* import keeps working, through stand-in modules written into the app. Each
-     * returns changes for `commitChanges()` and commits nothing. The ones that read the Next.js app
-     * take the Next.js model as their reader: `fileRoutes(next(), app, plan, fonts)`.
-     */
-    nextCompat: {
-      writtenDirs: nextCompat.writtenDirs,
-      fileRoutes: nextCompat.fileRoutes,
-      standIns: nextCompat.standIns,
-      appCode: nextCompat.appCode,
-      routerTests: nextCompat.routerTests,
-      buildSetup: nextCompat.buildSetup,
-      typeAndTestSetup: nextCompat.typeAndTestSetup,
-      packageScripts: nextCompat.packageScripts,
-      dependencySwap: nextCompat.dependencySwap,
-    },
+    /** The API names a Start version takes (`apisFor("1.170.0").validator`), before any app declares it. */
+    apisFor,
+    /** `createServerFn({ method }).validator(...).handler(...)` as text, with the validator method `apis` names. */
+    serverFnExpression,
+    /** The value of a file route's `server` option: `{ handlers: { GET: ..., POST: ... } }`. */
+    serverHandlersOption,
+    /** The imports and plugin calls vite.config needs for Start. */
+    vitePlugins,
   };
 }

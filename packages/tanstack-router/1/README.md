@@ -133,9 +133,17 @@ const [def] = findRouteDefinitions(root);
 commitChanges(setRouteOption(def, "pendingMs", "500"));
 ```
 
-### Planning routes for a Next.js app
+### Route files as paths and text
 
-`tanstackRouter().nextCompat.planFileRoutes(files, { app, routesDir?, documentLayouts? })` says where each Next.js app router file lands in a file route tree: route groups become pathless layouts (`_group`) when they have a layout and `(group)` folders when they don't, `[id]` becomes `$id`, catch-alls become splats, `[[...x]]` becomes two routes, and loading, error and not-found files decorate the route at their folder. Parallel route slots and intercepting routes are skipped, with why. It is pure: `files` are the Next.js model's `appRouterFiles()`, and the result is JSON a step can return. `paramsExpression()` and `relativeImport()` are exported for writers that use the plan.
+For a codemod that writes routes where no router project is declared yet. These are pure.
+
+| Piece | Gives |
+| --- | --- |
+| `routeSegment.literal`, `.param`, `.splat`, `.pathlessLayout`, `.group` | how a folder or file name spells each kind of segment: `robots[.]txt`, `$id`, `$`, `_auth`, `(marketing)` |
+| `routeFilePath(routesDir, folders, role, extension?)` | a folder's `index`, `route` or `splat` file |
+| `routeIdOfFolders(folders, role?)` | the id `createFileRoute` takes for it |
+| `fileRouteStatement(id, options)`, `rootRouteStatement(contextType, options)` | the `export const Route = ...` statement, from route options as code (`loader`, `component`, `pendingComponent`, `server`, ...) and notes |
+| `ROUTES_DIR`, `ROOT_ROUTE_FILE`, `ROOT_ROUTE_ID` | `src/routes`, `__root.tsx`, `__root__` |
 
 ### Regenerating the route tree
 

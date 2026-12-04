@@ -15,10 +15,10 @@ import {
 import { addRoute, canAddRoute, canRemoveRoute, moveRoute, removeRoute, setRouteOption, type AddRouteOptions, type MoveRouteOptions } from "./write.ts";
 import { symbols } from "codemod/semantic";
 import { routerApiOf, firstArgument, stringValue } from "./bindings.ts";
-import { planFileRoutes } from "./next-compat/plan.ts";
+import { fileRouteStatement, rootRouteStatement, routeFilePath, routeIdOfFolders, routeSegment } from "./file-routes.ts";
 
-export { ROUTES_DIR, paramsExpression, planFileRoutes, relativeImport } from "./next-compat/plan.ts";
-export type { NextRouteFile, NextSegment, ParamSource, Plan, PlanOptions, PlannedRoute } from "./next-compat/plan.ts";
+export { ROOT_ROUTE_FILE, ROOT_ROUTE_ID, ROUTES_DIR, fileRouteStatement, rootRouteStatement, routeFilePath, routeIdOfFolders, routeSegment } from "./file-routes.ts";
+export type { RouteFileRole, RouteOption, RouteOptionName } from "./file-routes.ts";
 export { fullPathOfId, toOfId, paramsOfId, routeIdOfFile, fileForRoutePath } from "./paths.ts";
 export { findRouteDefinitions, routeOptionOf, findLoaders, findSearchValidators, findNavigations, findRouteReads } from "./read.ts";
 export { setRouteOption } from "./write.ts";
@@ -124,9 +124,12 @@ export function tanstackRouter(options: TanstackRouterOptions = {}) {
     canRemoveRoute: (id: string, opts: { project?: string } = {}) => canRemoveRoute(target(opts.project), id),
     removeRoute: (id: string, opts: { project?: string } = {}): CommitChange[] => removeRoute(target(opts.project), id),
     setRouteOption,
-    /** Places for code that arrives from Next.js's app router. */
-    nextCompat: {
-      planFileRoutes,
-    },
+    /** How route folders and files spell path segments: `routeSegment.param("id")` is `$id`. */
+    routeSegment,
+    routeFilePath,
+    routeIdOfFolders,
+    /** Route files as text, for a codemod that writes routes before the app has a router project. */
+    fileRouteStatement,
+    rootRouteStatement,
   };
 }

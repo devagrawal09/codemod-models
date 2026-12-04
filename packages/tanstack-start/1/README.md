@@ -116,25 +116,17 @@ workflow body. It runs `tsr generate` with Start's directories, `target` and foo
 of the current tree when there is one, so the regenerated tree keeps it, or the one current Start
 writes.
 
-## Writing an app that arrives from Next.js
+## Writing Start code as text
 
-`tanstackStart().nextCompat` holds writers that move a Next.js app router app onto Start as it is: every page, layout, server action and `next/*` import keeps working, through stand-in modules written into the app (`stand-ins/` in this package, embedded by `npm run embed`). Each writer returns `{ changes, written, ... }`: `changes` for `commitChanges()`, `written` the files they create or edit, and the rest plain facts. None commits. The writers that read the Next.js app take the Next.js model as their first argument (`fileRoutes(next(), ...)`); this package names the readers it calls (`NextReader`) and doesn't import that one.
+For a codemod that writes Start code where no Start app is declared yet (a migration onto Start). These are pure: they read nothing and return text or data.
 
-| Piece | Writes |
+| Piece | Gives |
 | --- | --- |
-| `fileRoutes(reader, app, plan, fonts)` | the planned route files (`createFileRoute` with a server function that renders the page or layout through RSC, boundaries, `server.handlers` for route handlers), the root route from the root layout, and server routes for metadata and image files. `plan` is `tanstackRouter().nextCompat.planFileRoutes()`'s. |
-| `standIns(app, fonts, { only? })` | the stand-ins under `src/start/`, one loader per Google font the app imports, and fonts.css. `only` names the stand-ins to write (`next/link`), each with the ones it imports. |
-| `appCode(reader, app, sources, plan)` | the app's modules with `next/*` imports pointed at the stand-ins, `"use server"` exports as server functions, React `cache` as the per-request cache, worker URLs as Vite worker imports, instrumentation.ts as a Nitro plugin |
-| `routerTests(app, sources)` | component tests that mounted Next.js's router contexts, rendered under a TanStack Router |
-| `buildSetup(reader, app, code)` | app.config.ts and vite.config.ts from next.config, `src/server.ts` and `src/router.tsx` |
-| `typeAndTestSetup(reader, app, nextPeers?)` | tsconfig.json and an existing vitest config with the stand-ins aliased |
-| `packageScripts(app)` | package.json scripts running Vite and Nitro's server |
-| `dependencySwap(app, setup, replaced)` | no changes: `{ remove, add, raise }`, the dependency edits for `dependencies()` from `codemod/deps` |
-| `writtenDirs(app)` | the directories the writers fill |
-
-`tanstackStart().nitroServer(recipes)` rewrites another framework's server recipes in a Dockerfile (`ServerRecipe` from `@codemod-models/docker-1`) for Nitro's `.output`: it returns Docker edits for `docker().apply()`.
-
-The code these write takes the validator method from `apisOf()` for the Start version they pin, the same rule `migrateValidator` and `addServerFn` use.
+| `apisFor(version, packageName?)` | the API names a Start version takes (`validator`, `serverRoutes`, `middlewareDefault`), by the same rule `projects[].apis` follows |
+| `serverFnExpression({ method, validator?, handler, callee? }, apis)` | `createServerFn({ method }).validator(...).handler(...)`, with the validator method `apis` names |
+| `serverHandlersOption([[method, handler], ...])` | the value of a file route's `server` option: `{ handlers: { GET: ..., POST: ... } }` |
+| `vitePlugins({ rsc? })` | the imports and plugin calls vite.config needs for Start |
+| `nitroServer(recipes, { workdirNote?, outputNote? })` | Docker edits (`@codemod-models/docker-1`) that make server recipes copy and start Nitro's `.output`, for `docker().rewrite()` |
 
 ## Limits
 

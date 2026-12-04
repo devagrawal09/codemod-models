@@ -1,9 +1,9 @@
-import { parse, type SgNode } from "codemod/ast-grep";
+import { parse } from "codemod/ast-grep";
 import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 
 import { findAssetReads, workspacePackageSources, type Flag, type InlinedRead } from "./assets.ts";
-import { configOf, type NextConfig } from "./config.ts";
+import { configOf } from "./config.ts";
 import { geistPackaged, scanFonts, type FontScan } from "./fonts.ts";
 import type { Segment } from "./paths.ts";
 import { MAJOR, findApps } from "./project.ts";
@@ -87,12 +87,14 @@ function resolveRelative(from: string, specifier: string): string | null {
   return null;
 }
 
+const RENDERED_KINDS = ["page", "layout", "route", "loading", "error", "not-found"];
+
 /**
- * Reads route modules by path, each once. A module that re-exports its component
- * (`export { default } from "../projects/page"`) takes the component's facts from the module that
- * declares it; its metadata and the rest are its own.
+ * What each page, layout, boundary and route handler of the app exports, by file. A module that
+ * re-exports its component (`export { default } from "../projects/page"`) takes the component's
+ * facts from the module that declares it; its metadata and the rest are its own.
  */
-export function routeModules(): (file: string) => RouteModule {
+export function routeModules(app: AppRouterApp): Record<string, RouteModule> {
   const cache = new Map<string, RouteModule>();
   const read = (file: string): RouteModule => {
     let found = cache.get(file);
@@ -106,13 +108,20 @@ export function routeModules(): (file: string) => RouteModule {
     }
     return found;
   };
-  return read;
+  const modules: Record<string, RouteModule> = {};
+  for (const route of appRouterFiles(app)) if (RENDERED_KINDS.includes(route.kind)) modules[route.file] = read(route.file);
+  return modules;
 }
 
-/** The parallel route slots next to a layout: `modal` for an `@modal` folder. */
-export function parallelSlots(layoutFile: string): string[] {
-  const dir = layoutFile.split("/").slice(0, -1).join("/");
-  return [...new Set(files.list(`${dir}/@*/**`).map((f) => f.slice(dir.length + 2).split("/")[0]!))];
+/** The parallel route slots next to each layout, by layout file: `modal` for an `@modal` folder. */
+export function parallelSlots(app: AppRouterApp): Record<string, string[]> {
+  const slots: Record<string, string[]> = {};
+  for (const route of appRouterFiles(app)) {
+    if (route.kind !== "layout") continue;
+    const dir = route.file.split("/").slice(0, -1).join("/");
+    slots[route.file] = [...new Set(files.list(`${dir}/@*/**`).map((f) => f.slice(dir.length + 2).split("/")[0]!))];
+  }
+  return slots;
 }
 
 /** A robots, sitemap or manifest file at the app directory's root, and the URL Next.js serves it at. */
@@ -192,57 +201,9 @@ export function sourceFiles(app: AppRouterApp, options: { outside?: readonly str
   );
 }
 
-/** The module-level directive (`"use client"`, `"use server"`), or null. */
-export function directiveOf(root: SgNode): { node: SgNode; value: string } | null {
-  for (const child of root.children()) {
-    if (child.kind() === "comment") continue;
-    if (child.kind() !== "expression_statement") return null;
-    const string = child.children().find((c) => c.kind() === "string");
-    if (!string || child.children().filter((c) => c.kind() !== ";").length !== 1) return null;
-    return { node: child, value: string.text().slice(1, -1) };
-  }
-  return null;
-}
-
-/** One function a `"use server"` module exports. */
-export interface ServerActionExport {
-  name: string;
-  /** The export statement. */
-  node: SgNode;
-  /** The function, or whatever expression the export is bound to. */
-  valueText: string;
-  /** How many arguments it takes; Infinity when the value isn't a function the model can read. */
-  arity: number;
-}
-
-function parameterCount(params: SgNode): number {
-  if (params.kind() === "identifier") return 1;
-  return params.children().filter((c) => /parameter|identifier|pattern/.test(String(c.kind())) && c.kind() !== "comment").length;
-}
-
-/**
- * The exports of a `"use server"` module. Next.js only lets such a module export async functions,
- * so a value the model can't read (`authActionClient.action(...)`) is one too.
- */
-export function serverActionExports(root: SgNode): ServerActionExport[] {
-  const actions: ServerActionExport[] = [];
-  for (const statement of root.children().filter((c) => c.kind() === "export_statement")) {
-    const declaration = statement.field("declaration");
-    if (!declaration) continue;
-    if (declaration.kind() === "function_declaration") {
-      actions.push({ name: declaration.field("name")!.text(), node: statement, valueText: declaration.text(), arity: parameterCount(declaration.field("parameters")!) });
-    } else if (declaration.kind() === "lexical_declaration") {
-      for (const declarator of declaration.children().filter((c) => c.kind() === "variable_declarator")) {
-        const value = declarator.field("value");
-        const name = declarator.field("name")!;
-        if (!value || name.kind() !== "identifier") continue;
-        const isFunction = /^(arrow_function|function_expression|function)$/.test(String(value.kind()));
-        const params = isFunction ? (value.field("parameters") ?? value.field("parameter")) : null;
-        actions.push({ name: name.text(), node: statement, valueText: value.text(), arity: isFunction ? (params ? parameterCount(params) : 0) : Number.POSITIVE_INFINITY });
-      }
-    }
-  }
-  return actions;
+/** Whether the app's package.json says `"type": "module"`: Node then loads its `.js` and `.ts` files as ES modules. */
+export function usesEsModules(app: AppRouterApp): boolean {
+  return JSON.parse(files.read(app.manifest)).type === "module";
 }
 
 /** The request boundary file, relative to the app: proxy.ts, else the deprecated middleware.ts. */
@@ -250,16 +211,27 @@ export function proxyFile(app: AppRouterApp): string | null {
   return ["src/proxy.ts", "proxy.ts", "src/middleware.ts", "middleware.ts"].find((f) => files.exists(inApp(app, f))) ?? null;
 }
 
-export function isInstrumentationFile(app: AppRouterApp, path: string): boolean {
-  return /^(src\/)?instrumentation\.(ts|js)$/.test(fromApp(app, path));
+/** instrumentation.ts, relative to the target; null without one. */
+export function instrumentationFile(app: AppRouterApp): string | null {
+  return ["src/instrumentation.ts", "src/instrumentation.js", "instrumentation.ts", "instrumentation.js"].map((f) => inApp(app, f)).find((f) => files.exists(f)) ?? null;
 }
 
-/** next.config's exported object, with the plugins wrapped around it; null without a config file. */
-export function nextConfig(app: AppRouterApp): NextConfig | null {
+/** Where next.config keeps its config object, and the plugins wrapped around it. */
+export interface NextConfigObject {
+  file: string;
+  /** The object literal's first and last byte in the file. */
+  start: number;
+  end: number;
+  wrappers: string[];
+}
+
+/** next.config's exported object; null without a config file. */
+export function nextConfig(app: AppRouterApp): NextConfigObject | null {
   if (!app.configFile) return null;
   const config = configOf(app.configFile, { checkVersion: false });
   if (!config) throw new Error(`${app.configFile}: the Next.js model found no config in it`);
-  return config;
+  const { start, end } = config.node.range();
+  return { file: config.file, start: start.index, end: end.index, wrappers: config.wrappers };
 }
 
 /**

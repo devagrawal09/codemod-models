@@ -9,7 +9,7 @@ import * as project from "./project.ts";
 import * as read from "./read.ts";
 import { fileOf, findNextImports, isNextApi, nextImportOf } from "./syntax.ts";
 
-export type { AppRouterApp, AppRouterFile, ImageFile, MetadataFile, ServerActionExport } from "./app-router.ts";
+export type { AppRouterApp, AppRouterFile, ImageFile, MetadataFile, NextConfigObject } from "./app-router.ts";
 export type { Flag, InlinedRead } from "./assets.ts";
 export type { NextConfig, ConfigOption } from "./config.ts";
 export type { ImageFlag, NextImage } from "./docker.ts";
@@ -75,10 +75,9 @@ export function next(options: project.NextOptions = {}) {
     metadataFiles: appRouter.metadataFiles,
     imageFiles: appRouter.imageFiles,
     sourceFiles: appRouter.sourceFiles,
-    directiveOf: appRouter.directiveOf,
-    serverActionExports: appRouter.serverActionExports,
+    usesEsModules: appRouter.usesEsModules,
     proxyFile: appRouter.proxyFile,
-    isInstrumentationFile: appRouter.isInstrumentationFile,
+    instrumentationFile: appRouter.instrumentationFile,
     nextConfig: appRouter.nextConfig,
     packagesImportingNext: appRouter.packagesImportingNext,
     postcssTailwind: appRouter.postcssTailwind,
