@@ -5,7 +5,7 @@ import { next } from "@codemod-models/next-16";
 import { tanstackRouter } from "@codemod-models/tanstack-router-1";
 import { tanstackStart } from "@codemod-models/tanstack-start-1";
 
-type Params = { app?: string; finalize?: boolean | string; allowConfigChanges?: boolean | string };
+type Params = { app?: string; finalize?: boolean | string; acceptConfigChanges?: boolean | string };
 
 const enabled = (param: unknown) => param === true || param === "true";
 
@@ -110,7 +110,7 @@ export default async function nextToTanStackStart({ params }: { params: Params }
   if (!enabled(params.finalize)) return migrated;
 
   const written = [routes, standIns, code, tests, setup, typesAndTests, scripts, manifests].flatMap((step) => step.written).concat(migrated.dockerfiles);
-  const lockfile = await step("Refresh the lockfile", dependencies().install({ allowConfigChanges: enabled(params.allowConfigChanges) }));
+  const lockfile = await step("Refresh the lockfile", dependencies().install({ allowConfigChanges: enabled(params.acceptConfigChanges) }));
   const formatted = await step("Format what the migration wrote", languageServer("typescript").format(written));
   const frozenInstall = await step("Check a frozen install", dependencies().install({ frozen: true }));
   return { ...migrated, finalize: { lockfile, formatted, frozenInstall } };
