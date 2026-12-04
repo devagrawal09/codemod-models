@@ -103,7 +103,11 @@ export function taint() {
       else if (node.kind() === "subscript_expression") name = strVal(node.field("index"));
       else if (node.kind() === "shorthand_property_identifier_pattern") name = node.text();
       else if (node.kind() === "pair_pattern") name = node.field("key")?.text() ?? null;
-      else if (node.kind() === "call_expression" && hops > 0) return null;
+      else if (node.kind() === "call_expression") {
+        const callee = unwrap(node.field("function"));
+        name = callee?.kind() === "member_expression" ? callee.field("property")?.text() ?? null : null;
+        if (name === null) return null;
+      }
       if (name === null) continue;
       dotted = dotted ? `${dotted}.${name}` : name;
       hops += 1;
@@ -203,12 +207,13 @@ export function taint() {
     }
 
     const sanitizers: SgNode[] = [];
-    const classify = async (path: SgNode[], map: Reached) => {
+    const classify = async (path: SgNode[], map: Reached, skip: SgNode) => {
       const through: string[] = [];
       const hops: Evidence[] = [];
       for (const node of path) {
         const edge = map.get(node);
         const call = unwrap(node);
+        if (node.equals(skip)) continue;
         if (edge?.crossing) hops.push({ ...loc(node), role: "hop", note: edge.crossing === "into" ? "returned by a function of the repository" : `passed as an argument to \`${ident(edge.name) ?? "a function"}\``, by: "dataflow" });
         if (!call || (call.kind() !== "call_expression" && call.kind() !== "new_expression")) continue;
         const ref = await facts.apiOfCall(call, ctx);
@@ -235,7 +240,7 @@ export function taint() {
     };
 
     let chosen = found[0]!;
-    let detail = await classify(chosen.path, reached);
+    let detail = await classify(chosen.path, reached, chosen.at);
     if (sanitizers.length) {
       let avoiding: Reached | null = null;
       try {
@@ -252,7 +257,7 @@ export function taint() {
       chosen = still[0]!;
       found = still;
       sanitizers.length = 0;
-      detail = await classify(chosen.path, avoiding!);
+      detail = await classify(chosen.path, avoiding!, chosen.at);
     }
 
     const source = { ...loc(chosen.at), kind: chosen.kind, label: chosen.label };

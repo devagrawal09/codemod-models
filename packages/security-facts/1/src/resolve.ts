@@ -6,18 +6,22 @@ import type { Arg, Loc } from "./types.ts";
 export type JsLanguage = "typescript" | "tsx" | "javascript";
 
 type Definition = ReturnType<typeof symbols>["definition"];
+type Imports = ReturnType<typeof symbols>["imports"];
 type Flow = ReturnType<typeof dataflow>;
 
 /** The lookups of one language, made once per file. */
 export interface Lookups {
   language: JsLanguage;
   definition: Definition;
+  /** The repository's own modules a file imports, by file root. */
+  imports: Imports;
   flow: Flow;
 }
 
 /** The lookups a file's resolution needs. */
 export function lookupsFor(language: JsLanguage): Lookups {
-  return { language, definition: symbols(language).definition, flow: dataflow(language) };
+  const lookups = symbols(language);
+  return { language, definition: lookups.definition, imports: lookups.imports, flow: dataflow(language) };
 }
 
 /** A node's file (relative to the target) and 1-based line. */

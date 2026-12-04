@@ -120,6 +120,28 @@ async function byCallback(decl: SgNode, ctx: ApiContext, depth: number): Promise
 }
 
 /**
+ * A name a module of the repository exports by destructuring (`export const { auth } = NextAuth(...)`):
+ * the value destructured, with the name as a member. The engine's definition lookup stops at the
+ * import for these, so the exporting file is read through `imports`.
+ */
+async function destructuredExport(use: SgNode, module: string, name: string, ctx: ApiContext, depth: number, mayCrawl: boolean): Promise<ApiRef | null> {
+  const edges = ctx.lookups.imports.get(use.getRoot().root()) ?? [];
+  const target = edges.find((edge) => edge.specifier === module)?.node;
+  if (!target) return null;
+  for (const decl of target.findAll({ rule: { kind: "variable_declarator", has: { field: "name", kind: "object_pattern" } } })) {
+    if (!decl.ancestors().some((a) => a.kind() === "export_statement")) continue;
+    for (const part of decl.field("name")!.children()) {
+      const local = part.kind() === "pair_pattern" ? part.field("value")?.text() : part.kind() === "shorthand_property_identifier_pattern" ? part.text() : null;
+      if (local !== name) continue;
+      const key = part.kind() === "pair_pattern" ? part.field("key")?.text() ?? name : name;
+      const made = await valueApi(decl.field("value"), ctx, depth + 1, mayCrawl);
+      if (made) return { ...made, api: `${made.api}.${key}` };
+    }
+  }
+  return null;
+}
+
+/**
  * The library value an expression holds: the call that made it (`new Pool()`, `await
  * pool.connect()`), followed through variables, class fields, imports of the repository's own
  * modules and, last, dataflow and declared types. Null when it is not a modeled library's value.
@@ -155,7 +177,8 @@ export async function valueApi(expression: SgNode | null | undefined, ctx: ApiCo
   const resolution = resolveIdent(node, definition, ctx.index.globals);
   if (resolution.status === "module") {
     const library = libraryOf(ctx.index, resolution.module, resolution.imported);
-    return library ? { library, api: resolution.imported === "*" ? "" : resolution.imported, via: "reference", definedAt: resolution.definedAt } : null;
+    if (library) return { library, api: resolution.imported === "*" ? "" : resolution.imported, via: "reference", definedAt: resolution.definedAt };
+    return /^[./]/.test(resolution.module) ? destructuredExport(node, resolution.module, resolution.imported, ctx, depth, mayCrawl) : null;
   }
   if (resolution.status === "local") {
     const decl = resolution.node;
@@ -239,7 +262,8 @@ export async function apiOfCall(call: SgNode, ctx: ApiContext, depth = 0): Promi
     const callee = resolveCall(call, ctx.lookups.definition, ctx.index.globals);
     if (callee?.resolution.status === "module") {
       const library = libraryOf(ctx.index, callee.resolution.module, callee.resolution.imported);
-      return library ? { library, api: callee.path, via: "call", definedAt: callee.resolution.definedAt } : null;
+      if (library) return { library, api: callee.path, via: "call", definedAt: callee.resolution.definedAt };
+      if (!/^[./]/.test(callee.resolution.module)) return null;
     }
   }
   if (members.length === 0 && root.kind() === "identifier" && ctx.index.callable && depth < 4) {
