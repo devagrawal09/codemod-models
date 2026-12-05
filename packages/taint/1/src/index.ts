@@ -495,7 +495,9 @@ export function taint() {
 
   /**
    * Who decides a field that functions of a configuration build: the worst over the functions. Each one's
-   * file parameter is input with the table's own fields, and what it hands back is read as a path sink.
+   * file parameter is input with the table's own fields, its other parameters (the request) are input as a
+   * whole, and what it hands back is read as a path sink. A value that reaches no input (a flow that is
+   * `unknown`: it ends at a parameter nothing in reach passes) is the server's.
    */
   const fromCallbacks = async (callbacks: readonly FieldCallback[], maker: SgNode | null, library: LibrarySecurity, table: Record<string, FieldVerdict>, ctx: ApiContext): Promise<FieldVerdict> => {
     let worst: FieldVerdict = "absent";
@@ -520,11 +522,15 @@ export function taint() {
       }
       const members: Record<string, SourceKind> = Object.fromEntries(Object.keys(table).map((name) => [name, "file" as SourceKind]));
       const owners: Record<string, FieldVerdict> = { ...table };
-      const fileHit: SourceHit = { node: file, kind: "file", label: `the file ${library.library.name} passes to this function`, members };
+      const hits: SourceHit[] = [{ node: file, kind: "file", label: `the file ${library.library.name} passes to this function`, members }];
+      params.forEach((param, index) => {
+        const name = paramName(param);
+        if (name && index !== callback.file && index !== callback.done) hits.push({ node: name, kind: "request", label: `parameter ${index} of this function, which ${library.library.name} calls with the request` });
+      });
       const at = file.getRoot().filename();
       const framework: FrameworkSecurity = {
         framework: library.library,
-        sources: (root) => (root.getRoot().filename() === at ? [fileHit] : []),
+        sources: (root) => (root.getRoot().filename() === at ? hits : []),
         entryPoints: () => [],
         sinks: () => [],
         guardShape: () => ({ reads: [], rejects: [] }),
@@ -532,7 +538,7 @@ export function taint() {
       const flows = await taint().flows(sinks, { ctx, frameworks: [framework], fields: owners });
       if (flows.length < sinks.length) worst = worseField(worst, "server");
       for (const flow of flows) {
-        const verdict: FieldVerdict = flow.verdict === "sanitized" ? "server" : flow.verdict === "tainted" || flow.verdict === "unknown" ? "client" : flow.basis === "name" ? "client-name" : "checked";
+        const verdict: FieldVerdict = flow.verdict === "sanitized" || flow.verdict === "unknown" ? "server" : flow.verdict === "tainted" ? "client" : flow.basis === "name" ? "client-name" : "checked";
         worst = worseField(worst, verdict);
       }
     }
