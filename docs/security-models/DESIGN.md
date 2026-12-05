@@ -454,5 +454,10 @@ target text" properties, and (PQC) the upstream validators.
   text with a character other than `.` and no separator, with no `split`/`slice`/`replace` after that could cut it out
   again. Read in the concept, not in a library model: it is language behavior. The class is tested with the regex
   engine itself, so ranges and escapes (`\w`, `!-~`) are read exactly.
+- **Per-function flow summaries (after round two).** The taint step reads what a function of the repository does to a
+  value it passes through: cleaners on every path or some paths, tests that end it early, sinks inside it. Facts in
+  `taint-1/src/summary.ts`, meaning from the library models; the shape is proposed as an engine API in
+  [`FLOW-SUMMARY.md`](FLOW-SUMMARY.md). A character-class `replace` is also read for command sinks (an allow-list
+  with no whitespace and no shell metacharacter) and as a deny-list for paths (a class that removes `/` and `\`).
 - **What round two's evaluation says** (`eval/RESULTS-round2.md`): on repositories chosen by rule and labeled blind, the application audits miss almost everything (injection 1 of 34 flows, auth reach 7 of 63 unguarded routes, 64% of routes found) while staying quiet (1 false alarm on 307 guarded routes). The misses are libraries below the list's cut, routes the framework models do not find, and actions behind the repository's own data layer. The design holds together; its coverage is far from useful on real applications.
 

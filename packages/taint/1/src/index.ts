@@ -1,5 +1,6 @@
 import type { SgNode } from "codemod/ast-grep";
 import { crawl } from "codemod/semantic";
+import { type CallOnPath, flowSummaries } from "./summary.ts";
 import { type ApiContext, type Evidence, type FieldCallback, type FieldOwner, type FrameworkSecurity, type LibrarySecurity, type Loc, type SinkHit, type SinkKind, type SourceHit, type SourceKind, securityFacts } from "@codemod-models/security-facts-1";
 
 /** What the analysis decided about one sink argument. */
@@ -21,7 +22,7 @@ export interface Flow extends Loc {
    * keeps an allow-list of characters), `name` (a field the sender picks as one file name), `field` (a field
    * a library builds through a function with a check), `server-field` (a field the server sets).
    */
-  basis?: "check" | "opaque" | "allow-list" | "name" | "field" | "server-field";
+  basis?: "check" | "opaque" | "allow-list" | "name" | "field" | "server-field" | "some-paths";
   evidence: Evidence[];
 }
 
@@ -80,6 +81,10 @@ const SHELL_FLAGS = /^(-c|-lc|-ic|\/c|\/C|-Command|-command)$/;
 const LITERAL_KINDS = new Set(["string", "number", "true", "false", "null", "undefined", "regex"]);
 /** A regex that is one negated character class, optionally repeated: `[^a-zA-Z0-9.]`, `[^\w-]+`. */
 const NEGATED_CLASS = /^\[\^((?:\\.|[^\]\\])+)\][+*]?$/;
+/** A regex that is one character class, optionally repeated: `[\\/:*?"<>|]`. */
+const POSITIVE_CLASS = /^\[(?!\^)((?:\\.|[^\]\\])+)\][+*]?$/;
+/** Characters a shell gives a meaning to, and whitespace. */
+const SHELL_META = " \t\n\r;&|$`'\"\\<>(){}[]*?!~#";
 const SEPARATOR = /[/\\]/;
 const FN_LIKE = new Set(["arrow_function", "function_expression", "function", "function_declaration", "method_definition"]);
 /** A replacement that adds a separator, or reinserts what was matched (`$&`, `$1`). */
@@ -179,12 +184,14 @@ export function taint() {
   };
 
   /**
-   * `x.replace(/[^allowed]/g, "_")`, an allow-list replace: `safe` when neither a path separator nor `.`
-   * can remain, `name` when no separator can remain but `.` can (so the whole value can still be `..`).
-   * Null for anything else: another pattern, no `g` flag, a replacement holding a separator or `$`.
+   * A character-class replace, `x.replace(/[^allowed]/g, "_")` (an allow-list) or `x.replace(/[\\/]/g, "_")`
+   * (a deny-list), read for one sink kind. Path: `safe` when neither a separator nor `.` can remain, `name`
+   * when no separator can remain but `.` can (the whole value can still be `..`). Command: `safe` when an
+   * allow-list keeps no whitespace and no shell metacharacter. Null for anything else: another pattern, no
+   * `g` flag, a replacement that is not a literal or adds what the class removes or reinserts the match (`$`).
    */
-  const allowListReplace = (call: SgNode): "safe" | "name" | null => {
-    if (call.kind() !== "call_expression") return null;
+  const allowListReplace = (call: SgNode, kind: SinkKind = "path"): "safe" | "name" | null => {
+    if (call.kind() !== "call_expression" || (kind !== "path" && kind !== "command")) return null;
     const callee = unwrap(call.field("function"));
     const method = callee?.kind() === "member_expression" ? callee.field("property")?.text() : null;
     if (method !== "replace" && method !== "replaceAll") return null;
@@ -193,17 +200,82 @@ export function taint() {
     if (regex?.kind() !== "regex") return null;
     const body = regex.field("pattern")?.text() ?? "";
     const flags = regex.field("flags")?.text() ?? "";
-    const negated = NEGATED_CLASS.exec(body);
     const text = strVal(unwrap(replacement));
-    if (!negated || !flags.includes("g") || text === null || SEPARATOR_OR_GROUP.test(text)) return null;
-    let allowed: RegExp;
+    if (!flags.includes("g") || text === null || text.includes("$")) return null;
+    const negated = NEGATED_CLASS.exec(body);
+    const positive = negated ? null : POSITIVE_CLASS.exec(body);
+    let cls: RegExp;
     try {
-      allowed = new RegExp(`[${negated[1]}]`, flags.replace(/[gy]/g, ""));
+      cls = new RegExp(`[${(negated ?? positive)?.[1] ?? "]"}]`, flags.replace(/[gy]/g, ""));
     } catch {
       return null;
     }
-    if (allowed.test("/") || allowed.test("\\")) return null;
-    return allowed.test(".") || text.includes(".") ? "name" : "safe";
+    if (!negated && !positive) return null;
+    if (kind === "command") {
+      if (!negated) return null;
+      return [...SHELL_META].some((char) => cls.test(char) || text.includes(char)) ? null : "safe";
+    }
+    if (SEPARATOR.test(text)) return null;
+    if (negated) {
+      if (cls.test("/") || cls.test("\\")) return null;
+      return cls.test(".") || text.includes(".") ? "name" : "safe";
+    }
+    if (!cls.test("/") || !cls.test("\\")) return null;
+    return cls.test(".") && !text.includes(".") ? "safe" : "name";
+  };
+
+  type Cleaning = { level: "all" | "some" | "tests" | "none"; evidence: Evidence[] };
+  const NONE: Cleaning = { level: "none", evidence: [] };
+
+  /**
+   * What a function of the repository does to the value at parameter `param`, read from its flow summary
+   * against the library models for one sink kind: a cleaner on every path (`all`), on some paths only
+   * (`some`), only tests that can end it early (`tests`), or nothing. A call to another function of the
+   * repository is read through that function's own summary, so cleaners compose; a function already being
+   * read (recursion) counts as nothing.
+   */
+  const cleaning = async (fn: SgNode, param: number, kind: SinkKind, ctx: ApiContext, visiting: Set<string>): Promise<Cleaning> => {
+    const key = `${fn.key()}#${param}`;
+    if (visiting.has(key) || visiting.size > 8) return NONE;
+    visiting.add(key);
+    const summary = await flowSummaries(ctx).of(fn);
+    const p = summary.params.find((candidate) => candidate.index === param);
+    if (!p || p.reaches === "none") return NONE;
+    return judge(fn, summary.name, p.name, p.every, p.some, p.tests, p.reaches === "all", kind, ctx, visiting);
+  };
+
+  /** The meaning of a parameter's routes (toward the return, or toward a sink inside) for one sink kind. */
+  const judge = async (fn: SgNode, fnName: string, paramName: string, every: CallOnPath[], some: CallOnPath[], tests: { condition: SgNode; exit: string }[], reachesAll: boolean, kind: SinkKind, ctx: ApiContext, visiting: Set<string>): Promise<Cleaning> => {
+    const summaries = flowSummaries(ctx);
+    const summary = { name: fnName };
+    const p = { name: paramName, every, some, tests, reaches: reachesAll ? "all" : "some" };
+    const at = (node: SgNode, note: string): Evidence => ({ ...loc(node), role: "hop", note, by: "dataflow" });
+    const cleans = async (on: CallOnPath): Promise<Cleaning> => {
+      const kept = allowListReplace(on.call, kind);
+      if (kept === "safe" || (kept === "name" && joinedToText(on.after))) return { level: "all", evidence: [at(on.call, `\`${summary.name}\`: a character-class replace that leaves nothing unsafe for ${kind}, on the way from \`${p.name}\` to the return`)] };
+      const ref = await facts.apiOfCall(on.call, ctx);
+      if (ref?.library.sanitizers?.some((fact) => facts.apiMatches(fact.api, ref.api) && fact.for.includes(kind))) return { level: "all", evidence: [at(on.call, `\`${summary.name}\`: ${ref.library.library.name}.${ref.api}, a sanitizer for ${kind}, on the way from \`${p.name}\` to the return`)] };
+      const callee = summaries.calleeOf(on.call);
+      if (callee && on.arg >= 0) {
+        const inner = await cleaning(callee, on.arg, kind, ctx, visiting);
+        if (inner.level !== "none") return { level: inner.level, evidence: [at(on.call, `\`${summary.name}\` passes \`${p.name}\` to \`${callName(on.call)}\``), ...inner.evidence] };
+      }
+      return NONE;
+    };
+    const fromEvery: Cleaning[] = [];
+    for (const on of p.every) {
+      const result = await cleans(on);
+      if (result.level === "all") return { level: p.reaches === "all" ? "all" : "some", evidence: [...result.evidence, ...(p.reaches === "all" ? [] : [at(fn, `\`${summary.name}\`: \`${p.name}\` reaches only some of its returns`)])] };
+      fromEvery.push(result);
+    }
+    const partly = fromEvery.find((result) => result.level === "some");
+    if (partly) return partly;
+    for (const on of p.some) {
+      const result = await cleans(on);
+      if (result.level === "all" || result.level === "some") return { level: "some", evidence: [...result.evidence, at(on.call, `\`${summary.name}\`: this call is on some paths from \`${p.name}\` to the return, not all`)] };
+    }
+    if (p.tests.length) return { level: "tests", evidence: p.tests.slice(0, 3).map((test) => ({ ...loc(test.condition), role: "check", note: `\`${summary.name}\`: a test on \`${p.name}\` that can ${test.exit} before the return`, by: "syntax" })) };
+    return fromEvery.find((result) => result.level === "tests") ?? NONE;
   };
 
   /**
@@ -363,6 +435,9 @@ export function taint() {
     const sanitizers: SgNode[] = [];
     /** Allow-list replaces that keep `.`: no separator survives, but the value can still be `..`. */
     let partial: SgNode | null = null;
+    /** Functions of the repository on the path whose summaries clean on some paths only, or only test. */
+    let somePaths: { node: SgNode; result: Cleaning } | null = null;
+    let testsOnly: { node: SgNode; result: Cleaning } | null = null;
     const classify = async (path: SgNode[], map: Reached, skip: SgNode) => {
       const through: string[] = [];
       const hops: Evidence[] = [];
@@ -373,7 +448,7 @@ export function taint() {
         if (node.equals(skip)) continue;
         if (edge?.crossing) hops.push({ ...loc(node), role: "hop", note: edge.crossing === "into" ? "returned by a function of the repository" : `passed as an argument to \`${ident(edge.name) ?? "a function"}\``, by: "dataflow" });
         if (!call || (call.kind() !== "call_expression" && call.kind() !== "new_expression")) continue;
-        const kept = sink.kind === "path" ? allowListReplace(call) : null;
+        const kept = allowListReplace(call, sink.kind);
         if (kept === "safe" || (kept === "name" && joinedToText(path.slice(index + 1)))) {
           sanitizers.push(node);
           hops.push({ ...loc(node), role: "hop", note: kept === "safe" ? "a replace that keeps only an allow-list of characters with no separator and no `.`: a sanitizer for path" : "a replace that keeps only an allow-list of characters with no separator, joined to literal text: it cannot be a whole `..` segment", by: "syntax" });
@@ -395,6 +470,26 @@ export function taint() {
         const method = fn?.kind() === "member_expression" ? fn.field("property")?.text() ?? "" : "";
         if (method && ctx.index.libraries.some((library) => library.propagators?.some((fact) => fact.method === method))) continue;
         if (ctx.lookups.flow.returns.get(call)?.length || ctx.lookups.flow.returns.get(node)?.length) {
+          const summaries = flowSummaries(ctx);
+          const callee = summaries.calleeOf(call);
+          const prev = path[index - 1];
+          const position = callee && prev ? summaries.argOf(call, prev) : null;
+          const result = callee && position !== null && position >= 0 ? await cleaning(callee, position, sink.kind, ctx, new Set()) : NONE;
+          if (result.level === "all") {
+            sanitizers.push(node);
+            hops.push({ ...loc(node), role: "hop", note: `through \`${callName(call)}\`, a function of the repository that cleans the value for ${sink.kind} on every path (its flow summary)`, by: "dataflow" }, ...result.evidence);
+            continue;
+          }
+          if (result.level === "some") {
+            somePaths ??= { node, result };
+            hops.push({ ...loc(node), role: "hop", note: `through \`${callName(call)}\`, which cleans the value on some paths only (its flow summary)`, by: "dataflow" }, ...result.evidence);
+            continue;
+          }
+          if (result.level === "tests") {
+            testsOnly ??= { node, result };
+            hops.push({ ...loc(node), role: "hop", note: `through \`${callName(call)}\`, which only tests the value (its flow summary)`, by: "dataflow" }, ...result.evidence);
+            continue;
+          }
           hops.push({ ...loc(node), role: "hop", note: `through \`${callName(call)}\`, a function of the repository`, by: "dataflow" });
           continue;
         }
@@ -426,6 +521,8 @@ export function taint() {
       found = still;
       sanitizers.length = 0;
       partial = null;
+      somePaths = null;
+      testsOnly = null;
       detail = await classify(chosen.path, avoiding!, chosen.at);
     }
 
@@ -450,6 +547,12 @@ export function taint() {
     }
     if (detail.through.length) {
       return { ...base, verdict: "needs_review", basis: "opaque", source, through: detail.through, why: `untrusted input reaches the sink through ${detail.through.map((name) => `\`${name}\``).join(", ")}, which the analysis cannot see into`, evidence };
+    }
+    if (somePaths) {
+      return { ...base, verdict: "needs_review", basis: "some-paths", source, through: [], why: `untrusted input reaches the sink through \`${callName(unwrap(somePaths.node)!)}\`, which cleans it for ${sink.kind} on some paths only`, evidence };
+    }
+    if (testsOnly) {
+      return { ...base, verdict: "needs_review", basis: "check", source, through: [], why: `untrusted input reaches the sink through \`${callName(unwrap(testsOnly.node)!)}\`, which tests the value and can stop early but does not clean it: a check runs, whether it is enough is not decided`, evidence };
     }
     if (partial) {
       return { ...base, verdict: "needs_review", basis: "allow-list", source, through: [], why: "untrusted input reaches the path sink through a replace that removes every separator but keeps `.`: the value cannot hold a directory, but it can still be `..`", evidence };
@@ -596,6 +699,75 @@ export function taint() {
       return out;
     },
     worseField,
+    /**
+     * Sinks inside the repository's own functions, seen from their callers: a call in this file to a function
+     * whose flow summary says a parameter reaches a library sink's dangerous argument (directly, or through
+     * up to three more of the repository's functions) is a sink at that argument, reported at the call.
+     */
+    async helperSinks(root: SgNode, ctx: ApiContext): Promise<SinkHit[]> {
+      const summaries = flowSummaries(ctx);
+      const contains = (outer: SgNode, inner: SgNode) => outer.range().start.index <= inner.range().start.index && inner.range().end.index <= outer.range().end.index;
+      type Inside = { kind: SinkKind; api: string; variant?: SinkHit["variant"]; library: string; via: string[] };
+      const memo = new Map<string, Inside[]>();
+      const inside = async (fn: SgNode, param: number, visiting: Set<string>): Promise<Inside[]> => {
+        const key = `${fn.key()}#${param}`;
+        if (memo.has(key)) return memo.get(key)!;
+        if (visiting.has(key) || visiting.size > 3) return [];
+        visiting.add(key);
+        const summary = await summaries.of(fn);
+        const p = summary.params.find((candidate) => candidate.index === param);
+        const found: Inside[] = [];
+        for (const { call, arg } of p?.inner ?? []) {
+          const value = facts.syntax.args(call)[arg];
+          if (!value) continue;
+          /** Whether the parameter is cleaned for `kind` on every path to `target`, inside this function. */
+          const cleanedBefore = async (target: SgNode, kind: SinkKind) => {
+            const between = await summaries.toward(fn, param, target);
+            if (!between.reached) return true;
+            return (await judge(fn, summary.name, p!.name, between.every, between.some, [], true, kind, ctx, new Set())).level === "all";
+          };
+          const ref = await facts.apiOfCall(call, ctx);
+          if (ref) {
+            for (const hit of facts.sinkHits([{ ...ref, node: call }], ctx, root)) {
+              const selected = hit.args.find((candidate) => contains(value, candidate) || contains(candidate, value));
+              if (!selected) continue;
+              if (hit.kind === "url" && FIXED_HOST.test(leadingLiteral(selected, ctx) ?? "")) continue;
+              if (await cleanedBefore(selected, hit.kind)) continue;
+              found.push({ kind: hit.kind, api: hit.api, variant: hit.variant, library: hit.library, via: [summary.name] });
+            }
+            continue;
+          }
+          const callee = summaries.calleeOf(call);
+          if (callee) {
+            for (const deeper of await inside(callee, arg, visiting)) {
+              if (await cleanedBefore(value, deeper.kind)) continue;
+              found.push({ ...deeper, via: [summary.name, ...deeper.via] });
+            }
+          }
+        }
+        visiting.delete(key);
+        memo.set(key, found);
+        return found;
+      };
+      const out: SinkHit[] = [];
+      for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
+        const callee = summaries.calleeOf(call);
+        if (!callee) continue;
+        const summary = await summaries.of(callee);
+        for (const p of summary.params) {
+          const value = facts.syntax.args(call)[p.index];
+          if (!value) continue;
+          const seen = new Set<string>();
+          for (const hit of await inside(callee, p.index, new Set())) {
+            const id = `${hit.kind}:${hit.api}`;
+            if (seen.has(id)) continue;
+            seen.add(id);
+            out.push({ call, kind: hit.kind, args: [value], api: `${hit.api} (inside ${hit.via.map((name) => `\`${name}\``).join(" → ")})`, ...(hit.variant ? { variant: hit.variant } : {}), library: hit.library });
+          }
+        }
+      }
+      return out;
+    },
     /** For each sink call: the worst verdict over its dangerous arguments, or nothing when they are built from literals or values no source reaches. */
     async flows(sinks: readonly SinkHit[], options: FlowOptions): Promise<Flow[]> {
       const out: Flow[] = [];

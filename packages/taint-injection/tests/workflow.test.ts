@@ -49,6 +49,26 @@ test("preservePath: true keeps the sender's directories in originalname: tainted
   assert.deepEqual(lines, ["10 path-traversal tainted"]);
 });
 
+test("flow summaries: a cleaner on the path, inside a helper, two helpers deep, on some paths only, a throw-check helper, a recursive pair, a sink inside a helper", { skip }, () => {
+  const { lines, at } = read("summaries");
+  assert.deepEqual(lines, [
+    "49 path-traversal sanitized",
+    "53 path-traversal sanitized",
+    "57 path-traversal sanitized",
+    "61 path-traversal needs_review",
+    "65 path-traversal needs_review",
+    "69 path-traversal needs_review",
+    "73 path-traversal tainted",
+    "78 path-traversal tainted",
+  ]);
+  assert.match(at(53).evidence.map((e) => e.note).join(" | "), /`cleanName`: sanitize-filename\.default, a sanitizer for path/);
+  assert.match(at(57).evidence.map((e) => e.note).join(" | "), /`outerClean` passes `name` to `innerClean`.*`innerClean`: sanitize-filename\.default/);
+  assert.match(at(61).message, /on some paths only/);
+  assert.match(at(65).message, /a check runs/);
+  assert.match(at(65).evidence.map((e) => e.note).join(" | "), /a test on `name` that can throw before the return/);
+  assert.match(at(69).message, /on some paths only/);
+});
+
 test("an allow-list replace: no separator and no dot is a sanitizer; a kept dot alone is needs_review; joined to text it is cleared; a kept slash is not one", { skip }, () => {
   const { lines } = read("allowlist-replace");
   assert.deepEqual(lines, ["14 path-traversal needs_review", "19 path-traversal sanitized", "24 path-traversal tainted", "9 path-traversal sanitized"]);

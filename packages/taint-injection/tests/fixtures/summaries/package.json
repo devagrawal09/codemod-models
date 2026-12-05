@@ -1,0 +1,9 @@
+{
+  "name": "fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "express": "^5.1.0",
+    "sanitize-filename": "^1.6.3"
+  }
+}
