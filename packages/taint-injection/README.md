@@ -14,8 +14,8 @@ The result is the workflow's output (`run_finished.output`), schema `security-au
 | Verdict | Where | Meaning |
 | --- | --- | --- |
 | `tainted` | `findings` | request input reaches the dangerous argument and no sanitizer for that sink is on the path |
-| `needs_review` | `findings` | it reaches the argument, and a check on the value, or a call the analysis cannot see into, is on the way |
-| `sanitized` | `cleared` | a sanitizer for that sink is on every path, a library check guards the sink, or (URL) a literal scheme and host come first |
+| `needs_review` | `findings` | it reaches the argument, and a check on the value, a call the analysis cannot see into, an allow-list `replace` that keeps `.`, or an uploaded file name the sender picks, is on the way |
+| `sanitized` | `cleared` | a sanitizer for that sink is on every path (an allow-list `replace` with no separator counts for paths), a library check guards the sink, (URL) a literal scheme and host come first, or the value is a request field the server sets |
 | `unknown` | `unknown` | the value comes from a parameter nothing in the repository calls, or the crawl hit its limit |
 
 Rules: `sql-injection`, `command-injection`, `path-traversal`, `ssrf`.
@@ -30,6 +30,12 @@ Everything it knows about a technology is in that technology's model; the list i
 - **Libraries** (sinks and sanitizers): the platform (`node-24`, `ecmascript-2025`, `web-platform-1`), npm `sql`
   tier 1, the top 5 of `command`, `path` and `http-client`, and the top 3 of their sanitizer pools, as listed in
   `docs/security-models/LIBRARIES.md`.
+- **Request fields**: `multer-2` (a Dev-approved exception below the cut) says who decides each field of
+  `req.file` / `req.files`. A first step reads every multer configuration in the repository (including its
+  `diskStorage` `filename` and `destination` functions, as flows); the owners are merged worst first, so a field is
+  the server's only when every configuration says so. A server-set field (`req.file.path` with `dest`) is cleared; the
+  sender's file name in a path is `needs_review` (it cannot leave its folder but can name any file in it); the
+  uploaded content (`req.file.buffer`) is input like any other.
 
 ## What it does not do
 

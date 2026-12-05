@@ -45,6 +45,7 @@
     "@codemod-models/knex-3": "*",
     "@codemod-models/mkdirp-0.5": "*",
     "@codemod-models/mkdirp-3": "*",
+    "@codemod-models/multer-2": "*",
     "@codemod-models/mysql-2": "*",
     "@codemod-models/mysql2-3": "*",
     "@codemod-models/next-16": "*",

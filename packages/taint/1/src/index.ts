@@ -1,6 +1,6 @@
 import type { SgNode } from "codemod/ast-grep";
 import { crawl } from "codemod/semantic";
-import { type ApiContext, type Evidence, type FrameworkSecurity, type Loc, type SinkHit, type SinkKind, type SourceHit, type SourceKind, securityFacts } from "@codemod-models/security-facts-1";
+import { type ApiContext, type Evidence, type FieldCallback, type FieldOwner, type FrameworkSecurity, type LibrarySecurity, type Loc, type SinkHit, type SinkKind, type SourceHit, type SourceKind, securityFacts } from "@codemod-models/security-facts-1";
 
 /** What the analysis decided about one sink argument. */
 export type FlowVerdict = "tainted" | "sanitized" | "needs_review" | "unknown";
@@ -15,6 +15,13 @@ export interface Flow extends Loc {
   /** Calls the value passes through that the analysis cannot see into, by name. */
   through: string[];
   why: string;
+  /**
+   * What a `needs_review` or `sanitized` verdict rests on when it is not a model's sanitizer: `check` (a
+   * condition on the value), `opaque` (a call the analysis cannot see into), `allow-list` (a `replace` that
+   * keeps an allow-list of characters), `name` (a field the sender picks as one file name), `field` (a field
+   * a library builds through a function with a check), `server-field` (a field the server sets).
+   */
+  basis?: "check" | "opaque" | "allow-list" | "name" | "field" | "server-field";
   evidence: Evidence[];
 }
 
@@ -32,12 +39,36 @@ export const RULES: Record<SinkKind, string> = {
   log: "log-injection",
 };
 
+/** Who decides a request field, as `requestFields()` reads a repository's configurations: a library's owner, or `checked` (a function with a check builds it). */
+export type FieldVerdict = FieldOwner | "checked";
+
+const FIELD_RANK: Record<FieldVerdict, number> = { client: 4, checked: 3, "client-name": 2, server: 1, absent: 0 };
+
+/** The worse of two field verdicts: merged over configurations, a field is the server's only when every configuration says so. */
+export const worseField = (a: FieldVerdict | undefined, b: FieldVerdict): FieldVerdict => (a === undefined || FIELD_RANK[b] > FIELD_RANK[a] ? b : a);
+
+/** One configuration of a library that puts fields on the request, and who decides each. JSON. */
+export interface FieldConfig extends Loc {
+  library: string;
+  api: string;
+  /** By path under the request member: `file.path`. */
+  owners: Record<string, FieldVerdict>;
+  /** What could not be read, when the configuration is not in reach. */
+  note?: string;
+}
+
 /** What `flows()` reads a file against. */
 export interface FlowOptions {
   ctx: ApiContext;
   frameworks: readonly FrameworkSecurity[];
   /** How many edges back from a sink the crawl goes. Default 40. */
   maxDepth?: number;
+  /**
+   * Who decides fields under the request members a framework marks as input, by dotted path (`file.path`),
+   * merged over every configuration in the repository (`requestFields()`). A `server` or `absent` field is
+   * not input; a `client-name` field that reaches a path sink, and a `checked` field, are `needs_review`.
+   */
+  fields?: Record<string, FieldVerdict>;
 }
 
 type Reached = Awaited<ReturnType<typeof crawl>>;
@@ -47,6 +78,14 @@ const FIXED_HOST = /^https?:\/\/[^/?#$\s]+[/?#]/;
 const SHELLS = /^(.*\/)?(sh|bash|zsh|dash|ksh|ash|cmd|cmd\.exe|powershell|powershell\.exe|pwsh)$/;
 const SHELL_FLAGS = /^(-c|-lc|-ic|\/c|\/C|-Command|-command)$/;
 const LITERAL_KINDS = new Set(["string", "number", "true", "false", "null", "undefined", "regex"]);
+/** A regex that is one negated character class, optionally repeated: `[^a-zA-Z0-9.]`, `[^\w-]+`. */
+const NEGATED_CLASS = /^\[\^((?:\\.|[^\]\\])+)\][+*]?$/;
+const SEPARATOR = /[/\\]/;
+const FN_LIKE = new Set(["arrow_function", "function_expression", "function", "function_declaration", "method_definition"]);
+/** A replacement that adds a separator, or reinserts what was matched (`$&`, `$1`). */
+const SEPARATOR_OR_GROUP = /[/\\$]/;
+/** String methods that can take part of a joined value back out. */
+const CUTS = /^(split|slice|substring|substr|replace|replaceAll|match|matchAll|at|charAt)$/;
 
 /**
  * Taint analysis over the engine's dataflow. It knows no library and no framework: sinks,
@@ -96,10 +135,14 @@ export function taint() {
     return path;
   };
 
-  /** Which untrusted member of a container the path reads first, or null when it reads another one. */
-  const memberRead = (path: SgNode[], members: Record<string, SourceKind>): { kind: SourceKind; node: SgNode; name: string } | null => {
-    let dotted = "";
-    let hops = 0;
+  /**
+   * Which untrusted member of a container the path reads first, or null when it reads another one. With
+   * `fields`, a field read under that member (`file`, then `path`; an index or key between is skipped)
+   * says who decides the value.
+   */
+  const memberRead = (path: SgNode[], members: Record<string, SourceKind>, fields?: Record<string, FieldVerdict>): { kind: SourceKind; node: SgNode; name: string; owner?: FieldVerdict } | null => {
+    const reads: { name: string; node: SgNode }[] = [];
+    let stopped = false;
     for (const node of path.slice(1)) {
       let name: string | null = null;
       if (node.kind() === "member_expression") name = node.field("property")?.text() ?? null;
@@ -109,17 +152,92 @@ export function taint() {
       else if (node.kind() === "call_expression") {
         const callee = unwrap(node.field("function"));
         name = callee?.kind() === "member_expression" ? callee.field("property")?.text() ?? null : null;
-        if (name === null) return null;
+        if (name === null) {
+          stopped = true;
+          break;
+        }
       }
-      if (name === null) continue;
+      if (name !== null) reads.push({ name, node });
+    }
+    if (stopped && reads.length === 0) return null;
+    let dotted = "";
+    for (let index = 0; index < reads.length && index < 3; index++) {
+      const { name, node } = reads[index]!;
       dotted = dotted ? `${dotted}.${name}` : name;
-      hops += 1;
       const kind = members[dotted];
-      if (kind) return { kind, node, name: dotted };
+      if (kind) {
+        if (fields?.[dotted]) return { kind, node, name: dotted, owner: fields[dotted] };
+        for (const next of fields ? reads.slice(index + 1, index + 3) : []) {
+          const owner = fields![`${dotted}.${next.name}`];
+          if (owner) return { kind, node: next.node, name: `${dotted}.${next.name}`, owner };
+        }
+        return { kind, node, name: dotted };
+      }
       if (!Object.keys(members).some((key) => key.startsWith(`${dotted}.`))) return null;
-      if (hops >= 3) return null;
     }
     return null;
+  };
+
+  /**
+   * `x.replace(/[^allowed]/g, "_")`, an allow-list replace: `safe` when neither a path separator nor `.`
+   * can remain, `name` when no separator can remain but `.` can (so the whole value can still be `..`).
+   * Null for anything else: another pattern, no `g` flag, a replacement holding a separator or `$`.
+   */
+  const allowListReplace = (call: SgNode): "safe" | "name" | null => {
+    if (call.kind() !== "call_expression") return null;
+    const callee = unwrap(call.field("function"));
+    const method = callee?.kind() === "member_expression" ? callee.field("property")?.text() : null;
+    if (method !== "replace" && method !== "replaceAll") return null;
+    const [pattern, replacement] = facts.syntax.args(call);
+    const regex = unwrap(pattern);
+    if (regex?.kind() !== "regex") return null;
+    const body = regex.field("pattern")?.text() ?? "";
+    const flags = regex.field("flags")?.text() ?? "";
+    const negated = NEGATED_CLASS.exec(body);
+    const text = strVal(unwrap(replacement));
+    if (!negated || !flags.includes("g") || text === null || SEPARATOR_OR_GROUP.test(text)) return null;
+    let allowed: RegExp;
+    try {
+      allowed = new RegExp(`[${negated[1]}]`, flags.replace(/[gy]/g, ""));
+    } catch {
+      return null;
+    }
+    if (allowed.test("/") || allowed.test("\\")) return null;
+    return allowed.test(".") || text.includes(".") ? "name" : "safe";
+  };
+
+  /**
+   * Whether the value, further along the path, is joined to literal text that keeps it from being a whole
+   * path segment (`id + "-" + name`: the text has a character other than `.` and no separator), with no
+   * string call after that which could cut it out again.
+   */
+  const joinedToText = (rest: SgNode[]): boolean => {
+    const keeps = (value: string | null) => value !== null && /[^.]/.test(value) && !SEPARATOR.test(value);
+    const edge = (node: SgNode | null | undefined, side: "left" | "right"): SgNode | null => {
+      let current = unwrap(node);
+      while (current?.kind() === "binary_expression") current = unwrap(current.field(side));
+      return current;
+    };
+    for (let index = 0; index < rest.length; index++) {
+      const node = rest[index]!;
+      const parent = node.parent();
+      let joined = false;
+      if (parent?.kind() === "binary_expression" && parent.field("operator")?.text() === "+") {
+        const left = parent.field("left");
+        joined = left?.equals(node) ? keeps(strVal(edge(parent.field("right"), "left"))) : keeps(strVal(edge(left, "right")));
+      } else if (parent?.kind() === "template_substitution") {
+        const before = parent.prev();
+        const after = parent.next();
+        joined = (before?.kind() === "string_fragment" && keeps(before.text())) || (after?.kind() === "string_fragment" && keeps(after.text()));
+      }
+      if (!joined) continue;
+      return !rest.slice(index + 1).some((later) => {
+        const call = unwrap(later);
+        const fn = call?.kind() === "call_expression" ? unwrap(call.field("function")) : null;
+        return fn?.kind() === "member_expression" && CUTS.test(fn.field("property")?.text() ?? "");
+      });
+    }
+    return false;
   };
 
   const callName = (call: SgNode): string => {
@@ -204,21 +322,32 @@ export function taint() {
       return { ...base, verdict: "unknown", source: null, through: [], why: "the backward crawl from the sink hit its limit", evidence: [sinkEvidence] };
     }
 
+    type Found = { hit: SourceHit; kind: SourceKind; at: SgNode; label: string; path: SgNode[]; owner?: FieldVerdict };
+    /** Reads of fields the server decides: not input, kept to say why a sink is cleared. */
+    const serverFields: Found[] = [];
     const sourcesIn = (map: Reached) => {
-      const found: { hit: SourceHit; kind: SourceKind; at: SgNode; label: string; path: SgNode[] }[] = [];
+      const found: Found[] = [];
       for (const [node] of map) {
         const hit = sourcesOf(node, frameworks).get(node.key());
         if (!hit) continue;
         const path = pathOf(map, node);
         if (hit.members) {
-          const read = memberRead(path, hit.members);
-          if (read) found.push({ hit, kind: read.kind, at: read.node, label: `${hit.label}: ${read.name}`, path });
+          const read = memberRead(path, hit.members, options.fields);
+          if (!read) continue;
+          const one: Found = { hit, kind: read.kind, at: read.node, label: `${hit.label}: ${read.name}`, path, ...(read.owner ? { owner: read.owner } : {}) };
+          if (read.owner === "server" || read.owner === "absent") serverFields.push(one);
+          else found.push(one);
         } else found.push({ hit, kind: hit.kind, at: node, label: hit.label, path });
       }
-      return found;
+      const rank = (one: Found) => (one.owner === undefined || one.owner === "client" ? 0 : one.owner === "checked" ? 1 : 2);
+      return found.sort((a, b) => rank(a) - rank(b));
     };
 
     let found = sourcesIn(reached);
+    if (found.length === 0 && serverFields.length) {
+      const read = serverFields[0]!;
+      return { ...base, verdict: "sanitized", basis: "server-field", source: { ...loc(read.at), kind: read.kind, label: read.label }, through: [], why: `the value is a request field that every configuration of the library putting it there, in this repository, sets on the server side`, evidence: [{ ...loc(read.at), role: "value", note: `${read.label}: set by the server`, by: "dataflow" }, sinkEvidence] };
+    }
     if (found.length === 0) {
       const fromKeys = new Set<string>();
       for (const [, edge] of reached) if (edge) fromKeys.add(edge.from.key());
@@ -232,15 +361,29 @@ export function taint() {
     }
 
     const sanitizers: SgNode[] = [];
+    /** Allow-list replaces that keep `.`: no separator survives, but the value can still be `..`. */
+    let partial: SgNode | null = null;
     const classify = async (path: SgNode[], map: Reached, skip: SgNode) => {
       const through: string[] = [];
       const hops: Evidence[] = [];
-      for (const node of path) {
+      for (let index = 0; index < path.length; index++) {
+        const node = path[index]!;
         const edge = map.get(node);
         const call = unwrap(node);
         if (node.equals(skip)) continue;
         if (edge?.crossing) hops.push({ ...loc(node), role: "hop", note: edge.crossing === "into" ? "returned by a function of the repository" : `passed as an argument to \`${ident(edge.name) ?? "a function"}\``, by: "dataflow" });
         if (!call || (call.kind() !== "call_expression" && call.kind() !== "new_expression")) continue;
+        const kept = sink.kind === "path" ? allowListReplace(call) : null;
+        if (kept === "safe" || (kept === "name" && joinedToText(path.slice(index + 1)))) {
+          sanitizers.push(node);
+          hops.push({ ...loc(node), role: "hop", note: kept === "safe" ? "a replace that keeps only an allow-list of characters with no separator and no `.`: a sanitizer for path" : "a replace that keeps only an allow-list of characters with no separator, joined to literal text: it cannot be a whole `..` segment", by: "syntax" });
+          continue;
+        }
+        if (kept === "name") {
+          partial ??= node;
+          hops.push({ ...loc(node), role: "check", note: "a replace that keeps only an allow-list of characters with no separator, but `.` stays: the whole value can still be `..`", by: "syntax" });
+          continue;
+        }
         const ref = await facts.apiOfCall(call, ctx);
         if (ref?.library.sanitizers?.some((fact) => facts.apiMatches(fact.api, ref.api) && fact.for.includes(sink.kind))) {
           sanitizers.push(node);
@@ -282,6 +425,7 @@ export function taint() {
       chosen = still[0]!;
       found = still;
       sanitizers.length = 0;
+      partial = null;
       detail = await classify(chosen.path, avoiding!, chosen.at);
     }
 
@@ -302,17 +446,150 @@ export function taint() {
         return { ...base, verdict: "sanitized", source, through: detail.through, why: `a library check for ${sink.kind} on the value guards the sink`, evidence };
       }
       evidence.splice(evidence.length - 1, 0, { ...loc(check), role: "check", note: "a condition on the value runs before the sink; whether it is sufficient is not decided", by: "syntax" });
-      return { ...base, verdict: "needs_review", source, through: detail.through, why: "untrusted input reaches the sink, and a check on the value runs first", evidence };
+      return { ...base, verdict: "needs_review", basis: "check", source, through: detail.through, why: "untrusted input reaches the sink, and a check on the value runs first", evidence };
     }
     if (detail.through.length) {
-      return { ...base, verdict: "needs_review", source, through: detail.through, why: `untrusted input reaches the sink through ${detail.through.map((name) => `\`${name}\``).join(", ")}, which the analysis cannot see into`, evidence };
+      return { ...base, verdict: "needs_review", basis: "opaque", source, through: detail.through, why: `untrusted input reaches the sink through ${detail.through.map((name) => `\`${name}\``).join(", ")}, which the analysis cannot see into`, evidence };
+    }
+    if (partial) {
+      return { ...base, verdict: "needs_review", basis: "allow-list", source, through: [], why: "untrusted input reaches the path sink through a replace that removes every separator but keeps `.`: the value cannot hold a directory, but it can still be `..`", evidence };
+    }
+    if (chosen.owner === "checked") {
+      return { ...base, verdict: "needs_review", basis: "field", source, through: [], why: `the value is a request field (${chosen.label}) that a configuration in this repository builds through a function with a check on the sender's values; whether the check is enough is not decided`, evidence };
+    }
+    if (chosen.owner === "client-name" && sink.kind === "path") {
+      return { ...base, verdict: "needs_review", basis: "name", source, through: [], why: `the sender picks the file name in this value (${chosen.label}); the library has removed directories and \`.\`/\`..\` from it, so the path stays in its folder, but it can name any file there`, evidence };
     }
     return { ...base, verdict: "tainted", source, through: [], why: `untrusted input (${chosen.kind}) reaches the ${sink.kind} sink with no sanitizer on the path`, evidence };
   }
 
   const RANK: Record<FlowVerdict, number> = { tainted: 0, needs_review: 1, unknown: 2, sanitized: 3 };
 
+  /** The function an option holds: written inline, or a name bound to one. */
+  const functionAt = (node: SgNode | null, ctx: ApiContext): SgNode | null => {
+    const value = unwrap(node);
+    if (!value) return null;
+    if (FN_LIKE.has(value.kind())) return value;
+    if (value.kind() !== "identifier" && value.kind() !== "shorthand_property_identifier") return null;
+    const def = ctx.lookups.definition.get(value)?.[0]?.node;
+    const decl = def ? [def, ...def.ancestors()].find((a) => a.kind() === "variable_declarator" || a.kind() === "function_declaration") : null;
+    if (decl?.kind() === "function_declaration") return decl;
+    const init = unwrap(decl?.field("value"));
+    return init && FN_LIKE.has(init.kind()) ? init : null;
+  };
+
+  /** What a name (`{ storage }`) is initialised with, or the name itself when it is not a declared variable. */
+  const declaredValue = (name: SgNode, ctx: ApiContext): SgNode => {
+    const def = ctx.lookups.definition.get(name)?.[0]?.node;
+    const decl = def ? [def, ...def.ancestors()].find((a) => a.kind() === "variable_declarator") : null;
+    return unwrap(decl?.field("value")) ?? name;
+  };
+
+  /** A parameter's name node: the identifier itself, or the pattern of a typed parameter. */
+  const paramName = (param: SgNode | undefined): SgNode | null => {
+    if (!param) return null;
+    if (param.kind() === "identifier") return param;
+    const pattern = param.field("pattern");
+    return pattern?.kind() === "identifier" ? pattern : null;
+  };
+
+  /**
+   * Who decides a field that functions of a configuration build: the worst over the functions. Each one's
+   * file parameter is input with the table's own fields, and what it hands back is read as a path sink.
+   */
+  const fromCallbacks = async (callbacks: readonly FieldCallback[], maker: SgNode | null, library: LibrarySecurity, table: Record<string, FieldVerdict>, ctx: ApiContext): Promise<FieldVerdict> => {
+    let worst: FieldVerdict = "absent";
+    for (const callback of callbacks) {
+      const fn = maker ? functionAt(facts.argNode(maker, callback.fn, ctx.lookups.definition), ctx) : null;
+      if (!fn) {
+        worst = worseField(worst, callback.otherwise);
+        continue;
+      }
+      const params = fn.field("parameter") ? [fn.field("parameter")!] : named(fn.field("parameters"));
+      const file = paramName(params[callback.file]);
+      const done = paramName(params[callback.done]);
+      const results = done ? fn.findAll({ rule: { kind: "call_expression" } }).filter((call) => unwrap(call.field("function"))?.text() === done.text()) : [];
+      const sinks: SinkHit[] = [];
+      for (const call of results) {
+        const value = unwrap(facts.syntax.args(call)[callback.result]);
+        if (value) sinks.push({ call, kind: "path", args: [value], api: `${library.library.name} ${typeof callback.fn === "object" && "option" in callback.fn ? String(callback.fn.option) : "callback"}`, library: library.library.name });
+      }
+      if (!file || sinks.length === 0) {
+        worst = worseField(worst, "client");
+        continue;
+      }
+      const members: Record<string, SourceKind> = Object.fromEntries(Object.keys(table).map((name) => [name, "file" as SourceKind]));
+      const owners: Record<string, FieldVerdict> = { ...table };
+      const fileHit: SourceHit = { node: file, kind: "file", label: `the file ${library.library.name} passes to this function`, members };
+      const at = file.getRoot().filename();
+      const framework: FrameworkSecurity = {
+        framework: library.library,
+        sources: (root) => (root.getRoot().filename() === at ? [fileHit] : []),
+        entryPoints: () => [],
+        sinks: () => [],
+        guardShape: () => ({ reads: [], rejects: [] }),
+      };
+      const flows = await taint().flows(sinks, { ctx, frameworks: [framework], fields: owners });
+      if (flows.length < sinks.length) worst = worseField(worst, "server");
+      for (const flow of flows) {
+        const verdict: FieldVerdict = flow.verdict === "sanitized" ? "server" : flow.verdict === "tainted" || flow.verdict === "unknown" ? "client" : flow.basis === "name" ? "client-name" : "checked";
+        worst = worseField(worst, verdict);
+      }
+    }
+    return worst;
+  };
+
   return {
+    /**
+     * The configurations in a file of libraries that put fields on the request (`requestFields` facts), and
+     * who decides each field under each configuration. An options argument that is not an object in reach
+     * makes every field the sender's. Merge the result over the repository with `worseField` and pass it to
+     * `flows()` as `fields`.
+     */
+    async requestFields(root: SgNode, ctx: ApiContext): Promise<FieldConfig[]> {
+      const out: FieldConfig[] = [];
+      const tables = ctx.index.libraries.flatMap((library) => (library.requestFields ?? []).map((fact) => ({ library, fact })));
+      if (tables.length === 0) return out;
+      for (const call of root.findAll({ rule: { any: [{ kind: "call_expression" }, { kind: "new_expression" }] } })) {
+        const ref = await facts.apiOfCall(call, ctx);
+        if (!ref) continue;
+        for (const { library, fact } of tables) {
+          if (ref.library !== library || !facts.apiMatches(fact.api, ref.api)) continue;
+          const table: Record<string, FieldVerdict> = { ...fact.fields };
+          const positions = new Set((fact.options ?? []).map((rule) => (typeof rule.arg === "number" ? null : "chain" in rule.arg ? null : rule.arg.arg)).filter((position): position is number => position !== null));
+          const opaque = [...positions].some((position) => {
+            const given = facts.syntax.args(call)[position];
+            return given !== undefined && constValue(given, ctx.lookups.definition)?.kind() !== "object";
+          });
+          let note: string | undefined;
+          if (opaque) {
+            for (const rule of fact.options ?? []) for (const field of Object.keys(rule.fields)) table[field] = "client";
+            note = "the options are not an object in reach: every field they could set is read as the sender's";
+          } else {
+            for (const rule of fact.options ?? []) {
+              const value = facts.argNode(call, rule.arg, ctx.lookups.definition);
+              if (!value) continue;
+              if (rule.equals !== undefined) {
+                const constant = constValue(value, ctx.lookups.definition);
+                if (!constant || (typeof rule.equals === "boolean" ? constant.text() !== String(rule.equals) : strVal(constant) !== rule.equals)) continue;
+              }
+              let maker: SgNode | null = null;
+              if (rule.is) {
+                const made = await facts.valueApi(value.kind() === "shorthand_property_identifier" ? declaredValue(value, ctx) : value, ctx);
+                if (!made || made.library !== library || !facts.apiMatches(rule.is, made.api)) continue;
+                maker = made.origin ?? null;
+              }
+              for (const [field, owner] of Object.entries(rule.fields)) table[field] = Array.isArray(owner) ? await fromCallbacks(owner, maker, library, { ...table }, ctx) : owner;
+            }
+          }
+          const owners: Record<string, FieldVerdict> = {};
+          for (const under of fact.under) for (const [field, owner] of Object.entries(table)) owners[`${under}.${field}`] = owner;
+          out.push({ ...loc(call), library: library.library.name, api: ref.api, owners, ...(note ? { note } : {}) });
+        }
+      }
+      return out;
+    },
+    worseField,
     /** For each sink call: the worst verdict over its dangerous arguments, or nothing when they are built from literals or values no source reaches. */
     async flows(sinks: readonly SinkHit[], options: FlowOptions): Promise<Flow[]> {
       const out: Flow[] = [];

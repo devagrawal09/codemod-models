@@ -124,6 +124,20 @@ interface SensitiveAction {
 }
 
 /**
+ * Values a library adds to a framework's request (added after round two, for upload middleware). `fields` is the
+ * table with no options; each option rule that holds overrides it, later rules last. A field may come from a
+ * function in the options: `FieldCallback` says which parameter is the file and which calls back with the value.
+ */
+type FieldOwner = "client" | "client-name" | "server" | "absent";
+interface FieldCallback { fn: Arg; file: number; done: number; result: number; otherwise: FieldOwner }
+interface RequestFields {
+  api: Api;                     // the call that makes the middleware: "default" for multer(options)
+  under: string[];              // request members the fields appear under: ["file", "files"]
+  fields: Record<string, FieldOwner>;
+  options?: { arg: Arg; is?: Api; equals?: string | boolean; fields: Record<string, FieldOwner | FieldCallback[]> }[];
+}
+
+/**
  * A guard a library offers.
  *  - "middleware": the call returns a function that rejects unauthenticated requests when it runs before a handler
  *  - "check": calling it rejects by itself (throws, redirects, ends the response)
@@ -143,6 +157,7 @@ interface LibrarySecurity {
   types?: Record<Api, string[]>;
   sinks?: Sink[]; sanitizers?: Sanitizer[]; actions?: SensitiveAction[]; guards?: GuardApi[];
   crypto?: CryptoOp[]; switches?: ConfigSwitch[];
+  requestFields?: RequestFields[];
   none?: string;
 }
 ```
@@ -414,5 +429,30 @@ target text" properties, and (PQC) the upstream validators.
 - **One model per library and major, at the latest major and at the most-used major.** Checking at the latest major alone made the models wrong for most code: for 35 listed npm libraries another major has the most downloads (`data/major-usage.json`, `data/most-used-majors.json`). Each of those has a second package. A workflow reads the target's `package.json` files (`securityFacts().manifest`, `declaredFor`) and picks, per file, the modeled major the nearest manifest declares (`modeledMajor`: the lowest modeled major at or above the declared one; the most-used major when nothing is declared). Rust models are still chosen by crate name only.
 - **Resolver**: class fields set in constructors are followed into other methods; a value passed as a parameter is followed to its callers; a CommonJS module's exports (`module.exports = x`, `module.exports = { x }`, `exports.x`) are followed; a method on the result of calling an imported value is reached (`knex(table).whereRaw`, `new Model(data).save()`).
 - **Auth reach**: Express apps passed to another file's function, handler arrays by name and wrapped controllers are read. `authPackages` (the workflow's list of auth libraries) decides what an unmodeled middleware is: from any other package it is not a guard; from an auth library with no model the route is `needs_review`, and so is a handler that calls into one before its action.
+- **Request fields a library creates (after round two, `multer-2`).** Sources came only from framework models, so a
+  field an upload middleware puts on `req.file` was input whoever chose it: `req.file.path` read as a stranger's path
+  even when multer picks a random name. The smallest generic addition is one more fact on `LibrarySecurity`,
+  `requestFields`: the call that makes the middleware, the request members the fields appear under (`file`, `files`),
+  and a table of who decides each field (`FieldOwner`: `client`, `client-name`, `server`, `absent`), overridden by
+  option rules (`dest` present; `storage` holding this library's `diskStorage()`; `preservePath: true`). A rule may say
+  a field comes from a function in the options (`FieldCallback`: which parameter is the file, which calls back with the
+  value); the taint concept reads that function as an ordinary flow from the file's sender fields to the value handed
+  back. The framework model is unchanged (it still says `req.file` is input); the library says which fields under it
+  are not. `taint().requestFields(root, ctx)` reads each configuration; the workflow merges them over the repository,
+  worst first, and passes the result to `flows()` as `fields`. Why not a source list on the library: a library cannot
+  name the framework's request object, and the question is not "is this input" but "which part of the framework's
+  input does the server decide". Limits: owners are merged over the whole repository, not matched to the route that
+  runs each configuration; a destructured `({ file })` source is not split into fields.
+- **New taint verdict reasons.** `Flow.basis` records what a `needs_review` or `sanitized` verdict rests on when no
+  model's sanitizer decides it: `server-field` (cleared: every configuration sets the field on the server), `name` (a
+  `client-name` field in a path: it stays in its folder but can name any file there), `field` (a configuration builds
+  the field through a function with a check), `allow-list`, `check`, `opaque`.
+- **Allow-list replace, recognized generically.** `x.replace(/[^allowed]/g, "_")` (or `replaceAll`) with one negated
+  class, the `g` flag and a literal replacement with no separator and no `$`: when the class can match neither `/`, `\`
+  nor `.`, it is a path sanitizer; when it keeps `.`, no separator survives but the whole value can still be `..`, so it
+  is `needs_review` (a check runs, not sure it is enough), unless the value is then joined (`+`, a template) to literal
+  text with a character other than `.` and no separator, with no `split`/`slice`/`replace` after that could cut it out
+  again. Read in the concept, not in a library model: it is language behavior. The class is tested with the regex
+  engine itself, so ranges and escapes (`\w`, `!-~`) are read exactly.
 - **What round two's evaluation says** (`eval/RESULTS-round2.md`): on repositories chosen by rule and labeled blind, the application audits miss almost everything (injection 1 of 34 flows, auth reach 7 of 63 unguarded routes, 64% of routes found) while staying quiet (1 false alarm on 307 guarded routes). The misses are libraries below the list's cut, routes the framework models do not find, and actions behind the repository's own data layer. The design holds together; its coverage is far from useful on real applications.
 

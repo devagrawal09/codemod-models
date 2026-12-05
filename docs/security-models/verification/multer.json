@@ -1,0 +1,56 @@
+{
+  "group": "multer (Dev-approved exception below the cut)",
+  "verified": "2026-12-04",
+  "by": "goblin ses_dbc350023ffeSyk1xvOxxbkuir, T-188",
+  "why": "nexus-terminal review: upload names misread (Dev approved the model; LIBRARIES.md rule 10)",
+  "majors": {
+    "source": "api.npmjs.org/versions/multer/last-week, fetched 2026-12-04, the process of data/major-usage.json",
+    "latest": "2.5.0",
+    "share": { "2": 83.2, "1": 16.7, "note": "counting 1.4.x-lts builds as 1; by the strict x.y.z filter of major-usage.mjs, 2 is 96.3% and 1 is 3.7%" },
+    "mostUsed": "2",
+    "modeled": ["2"],
+    "decision": "the latest major is the most used: one package, multer-2"
+  },
+  "probes": ["verify/probes/multer/upload-names.test.mjs (8 tests, all pass)"],
+  "models": [
+    {
+      "package": "@codemod-models/multer-2",
+      "library": "multer",
+      "pinned": "2.5.0",
+      "sources": [
+        "vendor/npm/multer@2.5.0/package/index.js",
+        "vendor/npm/multer@2.5.0/package/storage/disk.js",
+        "vendor/npm/multer@2.5.0/package/storage/memory.js",
+        "vendor/npm/multer@2.5.0/package/lib/make-middleware.js",
+        "vendor/npm/multer@2.5.0/package/lib/file-appender.js",
+        "vendor/npm/busboy@1.6.0/mscdex-busboy-9aadb7a/lib/utils.js",
+        "vendor/npm/busboy@1.6.0/mscdex-busboy-9aadb7a/lib/types/multipart.js"
+      ],
+      "status": "new",
+      "facts": { "verified": 14, "corrected": 0, "added": 14, "removed": 0 },
+      "changes": [
+        { "fact": "requestFields: API `default` (multer(options)) under `file` (single) and `files` (array, any, fields)", "now": "file-appender.js: VALUE sets req.file; ARRAY sets req.files = []; OBJECT sets req.files[fieldname] = []", "source": "source" },
+        { "fact": "fieldname, encoding, mimetype: client", "now": "make-middleware.js builds the file from busboy's part headers; mimetype is the declared Content-Type, not sniffed", "source": "source" },
+        { "fact": "originalname: client-name", "now": "busboy basename() cuts at the last `/` or `\\` and returns '' for `.` and `..`, after RFC 5987 decoding; multer only maps %0A %0D %22 back; an empty name means no file", "source": "probe" },
+        { "fact": "preservePath: true makes originalname client", "now": "busboy skips basename() when preservePath is set; multer passes options.preservePath through", "source": "source" },
+        { "fact": "size: server", "now": "set by the storage engine from bytes written", "source": "source" },
+        { "fact": "no options: buffer client, path/filename/destination absent", "now": "Multer(): neither storage nor dest gives memoryStorage()", "source": "source" },
+        { "fact": "dest: path/filename/destination server, buffer absent", "now": "diskStorage({ destination: dest }): random 16-byte hex names (crypto.randomBytes), the folder given", "source": "source" },
+        { "fact": "storage wins over dest", "now": "`if (options.storage) ... else if (options.dest)`", "source": "source" },
+        { "fact": "storage: memoryStorage(): buffer client, path absent", "now": "MemoryStorage._handleFile calls back with { buffer, size }", "source": "source" },
+        { "fact": "storage: diskStorage(): filename from the `filename` function, else server (random hex)", "now": "getFilename default: crypto.randomBytes(16).toString('hex')", "source": "source" },
+        { "fact": "storage: diskStorage(): destination from the `destination` function or string, else server (os.tmpdir())", "now": "a string destination is used as given (mkdirSync); a function calls back cb(null, folder)", "source": "source" },
+        { "fact": "storage: diskStorage(): path from both functions", "now": "finalPath = path.join(destination, filename); calls back { destination, filename, path, size }", "source": "source" },
+        { "fact": "storage: another engine: every engine-set field is read as the sender's", "now": "a custom _handleFile may set anything", "source": "source" },
+        { "fact": "callbacks receive (req, file, cb) and hand back cb(null, value)", "now": "DiskStorage._handleFile: that.getDestination(req, file, function (err, destination)), that.getFilename(req, file, function (err, filename))", "source": "source" }
+      ],
+      "notFacts": [
+        "fileFilter: decides from the declared mimetype and name whether a file is accepted. A content-type policy, not a path sanitizer and not a check on the value of a field.",
+        "limits: sizes and counts (busboy limits); a note only.",
+        "text fields go to req.body (append-field): already input through the framework model's `body`."
+      ],
+      "unverifiable": [],
+      "notes": "In a destination/filename function the `req` parameter is not a framework source (no route reaches it); a value read from it reaches the analysis as a parameter with no caller and is read as the sender's (conservative). Who decides a field is merged over every configuration in the repository, not matched to the route that runs it."
+    }
+  ]
+}

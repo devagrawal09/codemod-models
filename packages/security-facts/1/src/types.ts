@@ -188,6 +188,43 @@ export interface RustCrate {
   tlsMethods?: string[];
 }
 
+/**
+ * Who decides a value a library puts on a request. `client`: the sender. `client-name`: the sender, but
+ * the library reduces it to one file name (no separator, never `.` or `..`), so as a path it stays in
+ * its folder and can still name any file there. `server`: the library or the application's own
+ * configuration, never the sender. `absent`: this configuration does not set it.
+ */
+export type FieldOwner = "client" | "client-name" | "server" | "absent";
+
+/**
+ * A function in a configuration that decides a field: `fn` selects it on the configuring call
+ * (`{ arg: 0, option: "filename" }`). It receives the request's file at parameter `file`, whose fields
+ * are the table's own, and hands back the value as argument `result` of its parameter `done`
+ * (`cb(null, name)`). `otherwise`: the field when the option is absent or not a function.
+ */
+export interface FieldCallback {
+  fn: Arg;
+  file: number;
+  done: number;
+  result: number;
+  otherwise: FieldOwner;
+}
+
+/**
+ * Values a library adds to a framework's request (an upload middleware's `req.file`), and who decides
+ * each. `api` makes the middleware (`default`, for `multer(options)`); the fields appear under the
+ * request members in `under` (`file`, `files`), one array index or object key deep at most. `fields` is
+ * the table with no options; each rule in `options` whose option is present (with `is`: holds a value
+ * this library's `is` call made; with `equals`: is that literal) overrides it, later rules last.
+ */
+export interface RequestFields {
+  api: Api;
+  under: string[];
+  fields: Record<string, FieldOwner>;
+  options?: { arg: Arg; is?: Api; equals?: string | boolean; fields: Record<string, FieldOwner | FieldCallback[]>; note?: string }[];
+  note?: string;
+}
+
 /** What a library model's `security()` returns. Every list may be absent; `none` says why when all are. */
 export interface LibrarySecurity {
   library: LibraryId;
@@ -207,6 +244,8 @@ export interface LibrarySecurity {
   crypto?: CryptoOp[];
   keyTypeGuards?: KeyTypeGuard[];
   switches?: ConfigSwitch[];
+  /** Values the library puts on a framework's request, and who decides each. */
+  requestFields?: RequestFields[];
   /** Exports that are not security-relevant by design (hash, encode, random), so a call to one is not listed as unknown. */
   inert?: Api[];
   /** A Rust crate's crypto facts (`library.ecosystem` is `crates`). */

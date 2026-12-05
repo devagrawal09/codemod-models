@@ -34,6 +34,7 @@ const apisOf = (library: LibrarySecurity): Api[] => [
   ...(library.guards ?? []).map((fact) => fact.api),
   ...(library.crypto ?? []).map((fact) => fact.api),
   ...(library.switches ?? []).map((fact) => fact.api),
+  ...(library.requestFields ?? []).map((fact) => fact.api),
   ...(library.inert ?? []),
 ];
 

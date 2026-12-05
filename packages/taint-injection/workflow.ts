@@ -20,6 +20,7 @@ import { isPathInside as isPathInside4 } from "@codemod-models/is-path-inside-4"
 import { knex } from "@codemod-models/knex-3";
 import { mkdirp as mkdirp0_5 } from "@codemod-models/mkdirp-0.5";
 import { mkdirp as mkdirp3 } from "@codemod-models/mkdirp-3";
+import { multer as multer2 } from "@codemod-models/multer-2";
 import { mysql } from "@codemod-models/mysql-2";
 import { mysql2 } from "@codemod-models/mysql2-3";
 import { nodeFetch as nodeFetch2 } from "@codemod-models/node-fetch-2";
@@ -58,7 +59,7 @@ import { hono } from "@codemod-models/hono-4";
 import { next } from "@codemod-models/next-16";
 import { node } from "@codemod-models/node-24";
 import { securityFacts, type Manifest, type AuditOutput, type FileCoverage, type Finding, type FrameworkSecurity, type JsLanguage, type LibrarySecurity } from "@codemod-models/security-facts-1";
-import { taint, type Flow } from "@codemod-models/taint-1";
+import { taint, type FieldConfig, type FieldVerdict, type Flow } from "@codemod-models/taint-1";
 import { webPlatform } from "@codemod-models/web-platform-1";
 import { drizzle as drizzle0 } from "@codemod-models/drizzle-0";
 import { drizzle as drizzle1 } from "@codemod-models/drizzle-1";
@@ -101,10 +102,35 @@ export default async function taintInjection({ params }: { params: Params }) {
     return { all, manifests };
   });
   const exclude = ["**/node_modules/**", "**/dist/**", "**/build/**", "**/.next/**", "**/vendor/**", "**/coverage/**", "**/*.d.ts", "**/*.min.js"];
+  const scriptGlobs = ["**/*.ts", "**/*.mts", "**/*.cts", "**/*.tsx", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx"];
+
+  /**
+   * Libraries that put fields on the request (an upload middleware's `req.file`): every configuration in
+   * the repository, so the main pass knows who decides each field. Merged worst first: a field is the
+   * server's only when every configuration found says so.
+   */
+  const configured = await step(
+    "Request fields: the configurations of libraries that put them on the request",
+    forEachFile({ include: scriptGlobs, exclude }, async (file): Promise<FieldConfig[] | undefined> => {
+      const libraries: LibrarySecurity[] = [...multer2().security()];
+      const text = files.read(file.path);
+      if (!libraries.some((library) => library.library.modules.some((module) => text.includes(module)))) return undefined;
+      const language: JsLanguage = /\.tsx$/.test(file.path) ? "tsx" : /\.[cm]?ts$/.test(file.path) ? "typescript" : "javascript";
+      const ctx = securityFacts().context(libraries, language);
+      const configs = await taint().requestFields(parse(file, { language }).root(), ctx);
+      return configs.length ? configs : undefined;
+    }),
+  );
+  const fieldConfigs = configured.outputs.flat();
+  const fields = await step("Request fields: who decides each, over every configuration", () => {
+    const merged: Record<string, FieldVerdict> = {};
+    for (const config of fieldConfigs) for (const [field, owner] of Object.entries(config.owners)) merged[field] = taint().worseField(merged[field], owner);
+    return merged;
+  });
 
   const scanned = await step(
     "Scripts: sink calls and the request input that reaches them",
-    forEachFile({ include: ["**/*.ts", "**/*.mts", "**/*.cts", "**/*.tsx", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx"], exclude }, async (file): Promise<FileResult | undefined> => {
+    forEachFile({ include: scriptGlobs, exclude }, async (file): Promise<FileResult | undefined> => {
       const language: JsLanguage = /\.tsx$/.test(file.path) ? "tsx" : /\.[cm]?ts$/.test(file.path) ? "typescript" : "javascript";
       const versions = securityFacts().declaredFor(listing.manifests, file.path);
       const major = securityFacts().modeledMajor;
@@ -149,6 +175,7 @@ export default async function taintInjection({ params }: { params: Params }) {
         ...(major(versions["ipaddr.js"], ["1", "2"], "1") === "1" ? ipaddrJs1() : ipaddrJs2()).security(),
         ...drizzle0({ checkVersion: false }).security(),
         ...drizzle1({ checkVersion: false }).security(),
+        ...multer2().security(),
         ...frameworks.flatMap((framework) => (framework.library ? [framework.library] : [])),
       ];
       const facts = securityFacts();
@@ -156,7 +183,7 @@ export default async function taintInjection({ params }: { params: Params }) {
       const root = parse(file, { language }).root();
       const hits = await facts.apiCalls(root, ctx);
       const sinks = facts.sinkHits(hits, ctx, root, frameworks).filter((sink) => (KINDS as readonly string[]).includes(sink.kind));
-      const flows = sinks.length ? await taint().flows(sinks, { ctx, frameworks }) : [];
+      const flows = sinks.length ? await taint().flows(sinks, { ctx, frameworks, fields }) : [];
       const notModeled = facts.unmodeled(root, ctx.index, frameworks.flatMap((framework) => framework.framework.modules));
       if (!flows.length && !notModeled.length && !sinks.length) return undefined;
       const tally: Record<string, number> = {};
@@ -206,7 +233,13 @@ export default async function taintInjection({ params }: { params: Params }) {
       skipped,
       covered: ["typescript", "tsx", "javascript"],
       notCovered,
-      limits: ["sources: Express 4/5, Hono 4 and Next.js 16 request inputs only", "types are not used: a receiver known only by inference is not resolved", `script files listed: ${scripts}; files with a sink call or an unmodeled import: ${results.length}`],
+      limits: [
+        "sources: Express 4/5, Hono 4 and Next.js 16 request inputs only",
+        "types are not used: a receiver known only by inference is not resolved",
+        `script files listed: ${scripts}; files with a sink call or an unmodeled import: ${results.length}`,
+        `request fields: ${fieldConfigs.length} configuration(s) of an upload middleware read${fieldConfigs.length ? ` (${[...new Set(fieldConfigs.map((config) => `${config.file}:${config.line}`))].slice(0, 8).join(", ")})` : ""}; who decides a field is merged over the whole repository, not matched to the route that runs the configuration`,
+        ...fieldConfigs.filter((config) => config.note).map((config) => `${config.file}:${config.line}: ${config.note}`),
+      ],
     });
     return {
       schema: "security-audit/1",

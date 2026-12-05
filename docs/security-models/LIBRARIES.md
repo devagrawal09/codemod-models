@@ -33,6 +33,9 @@ commit `cd07954`; `tiers.json` also holds it, and each pool below says what chan
    `not modeled`; it never reports it as safe. Models written in round one for libraries that left the cut stay in
    the repository and are no longer imported by a workflow.
 9. The list changes only by re-running the fetches and applying this rule again. Every change is a commit to this file.
+10. **Exceptions.** Dev may approve a model for a library below the cut. Each one is listed under "Dev-approved
+    exceptions" at the end, with the reason. It does not move the cut, and every score that depends on it is marked
+    as not blind.
 
 ## npm
 
@@ -982,3 +985,11 @@ Against round one: the same libraries.
 Against round one: the same libraries.
 
 Below the cut (6): `azure_storage_blobs` 11.0, `async-stripe` 12.0, `sendgrid` 13.3, `twilio` 14.3, `aws-sdk-ses` 14.3, `stripe-rust` 16.0.
+
+## Dev-approved exceptions
+
+Below the cut, modeled because Dev approved it (rule 10). Scores that depend on one are not blind.
+
+| Ecosystem | Pool | Library | Score | Model | Approved | Reason | Note |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| npm | `path` | `multer` | 14.7 | `multer-2` (2.5.0) | 2026-12-04 | nexus-terminal review: upload names misread | results on nexus-terminal's upload flows after this model are not blind |

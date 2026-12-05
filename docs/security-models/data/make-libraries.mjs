@@ -82,7 +82,14 @@ const lines = [
   "   `not modeled`; it never reports it as safe. Models written in round one for libraries that left the cut stay in",
   "   the repository and are no longer imported by a workflow.",
   "9. The list changes only by re-running the fetches and applying this rule again. Every change is a commit to this file.",
+  "10. **Exceptions.** Dev may approve a model for a library below the cut. Each one is listed under \"Dev-approved",
+  "    exceptions\" at the end, with the reason. It does not move the cut, and every score that depends on it is marked",
+  "    as not blind.",
   "",
+];
+/** Libraries below the cut that Dev approved a model for, with the reason. */
+const EXCEPTIONS = [
+  { ecosystem: "npm", pool: "path", name: "multer", score: "14.7", model: "`multer-2` (2.5.0)", approved: "2026-12-04", reason: "nexus-terminal review: upload names misread", note: "results on nexus-terminal's upload flows after this model are not blind" },
 ];
 const tiers = { rule: { weight: WEIGHT, tier: "10 per pool, 3 for sanitizer pools" }, ecosystems: {} };
 const summary = [];
@@ -116,6 +123,9 @@ for (const [ecosystem, label] of [["npm", "npm"], ["pypi", "PyPI"], ["crates", "
     if (below.length) lines.push(`Below the cut (${below.length}): ${below.map((entry) => `\`${entry.name}\` ${entry.score.toFixed(1)}`).join(", ")}.`, "");
   }
 }
+lines.push("## Dev-approved exceptions", "", "Below the cut, modeled because Dev approved it (rule 10). Scores that depend on one are not blind.", "", "| Ecosystem | Pool | Library | Score | Model | Approved | Reason | Note |", "| --- | --- | --- | --- | --- | --- | --- | --- |");
+for (const entry of EXCEPTIONS) lines.push(`| ${entry.ecosystem} | \`${entry.pool}\` | \`${entry.name}\` | ${entry.score} | ${entry.model} | ${entry.approved} | ${entry.reason} | ${entry.note} |`);
+lines.push("");
 writeFileSync(new URL("../LIBRARIES.md", here), lines.join("\n"));
 writeFileSync(new URL("tiers.json", here), JSON.stringify(tiers, null, 2) + "\n");
 for (const row of summary) console.log(row.ecosystem, row.concept.padEnd(22), row.modeled.join(", "), row.entered.length ? `| NEW: ${row.entered.join(", ")}` : "");
