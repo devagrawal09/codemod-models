@@ -1,0 +1,18 @@
+{
+  "found": 1,
+  "converted": 0,
+  "functionsMadeAsync": 0,
+  "sitesAwaited": 0,
+  "byReason": {
+    "callback": 1
+  },
+  "reported": [
+    {
+      "file": "src/files.ts",
+      "line": 4,
+      "call": "readFileSync(p, \"utf8\")",
+      "reason": "callback",
+      "action": "left"
+    }
+  ]
+}

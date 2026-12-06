@@ -419,7 +419,19 @@ export function migrate(language: Language, options: Options = {}): LanguageRepo
     if (block) note(c.call, block.reason, "left", block.detail);
     else converting.push(c);
   }
-  const making = [...fns.values()].filter((s) => !s.block && !s.alreadyAsync);
+  // Only functions on a path up from a converted call become async: a caller
+  // reached on the walk is not needed when everything under it was blocked.
+  const needed = new Set<string>();
+  const up: string[] = [];
+  for (const c of converting) if (c.scope.kind === "fn") up.push(c.scope.fn.key());
+  while (up.length) {
+    const key = up.pop()!;
+    const state = fns.get(key);
+    if (!state || state.block || needed.has(key)) continue;
+    needed.add(key);
+    if (!state.alreadyAsync) up.push(...state.deps);
+  }
+  const making = [...fns.values()].filter((s) => needed.has(s.key) && !s.alreadyAsync);
   for (const s of making) if (s.note) note(s.fn, s.note.reason, "converted", s.note.detail, s.label);
 
   // ---- 4. Edit ------------------------------------------------------------
