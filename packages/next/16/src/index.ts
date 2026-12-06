@@ -68,6 +68,7 @@ export function next(options: project.NextOptions = {}) {
 
     /** The app router app at `dir`, else the target's only one; an app whose version can't be read counts. */
     appRouterApp: appRouter.appRouterApp,
+    appRouterApps: appRouter.appRouterApps,
     appRouterFiles: appRouter.appRouterFiles,
     documentLayouts: appRouter.documentLayouts,
     routeModules: appRouter.routeModules,

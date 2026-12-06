@@ -44,16 +44,29 @@ export function fromApp(app: Pick<AppRouterApp, "dir">, path: string): string {
   return app.dir === "." || app.dir === "" ? path : path.slice(app.dir.length + 1);
 }
 
+function nextAppRouterApps() {
+  return findApps({ checkVersion: false }).filter((a) => a.appDir && (Number.isNaN(a.major) || a.major === MAJOR));
+}
+
+/**
+ * The directories of the target's Next.js 16 app router apps (`.` or `apps/web`), sorted. Counts
+ * the same apps as `appRouterApp()`, so a workflow can pick one when there are several.
+ */
+export function appRouterApps(): string[] {
+  return nextAppRouterApps().map((a) => a.dir).sort();
+}
+
 /**
  * The Next.js 16 app router app at `wanted`, else the target's only one. An app whose version
  * can't be read counts: inside a pnpm workspace it may declare `next: "catalog:"`, and the
  * catalog is outside a target that is the app's own directory.
  */
 export function appRouterApp(wanted?: string): AppRouterApp {
-  const apps = findApps({ checkVersion: false }).filter((a) => a.appDir && (Number.isNaN(a.major) || a.major === MAJOR));
+  const apps = nextAppRouterApps();
   const dir = typeof wanted === "string" && wanted ? wanted.replace(/^\.\/|\/$/g, "") : undefined;
   const found = dir ? apps.find((a) => a.dir === dir) : apps.length === 1 ? apps[0] : undefined;
   if (!found) {
+    if (!dir && !apps.length) throw new Error(`No Next.js ${MAJOR} app router app in the target: an app's package.json declares next ${MAJOR} and it has an app/ or src/app/ folder. Run it on the repository or the app's directory`);
     const list = apps.map((a) => a.dir).join(", ") || "none";
     throw new Error(dir ? `No Next.js ${MAJOR} app router app at ${wanted} (found: ${list})` : `Pass --param app=<dir> to pick one Next.js ${MAJOR} app router app (found: ${list})`);
   }

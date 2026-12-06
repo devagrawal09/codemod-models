@@ -76,6 +76,7 @@ For a codemod that moves an app off Next.js, or audits one. Each reader takes th
 
 | Piece | Gives |
 | --- | --- |
+| `appRouterApps()` | the directories of the target's app router apps (the ones `appRouterApp()` counts), sorted: for a workflow that asks which one to take. |
 | `appRouterApp(dir?)` | the app router app at `dir`, else the target's only one: `{ dir, manifest, configFile, appDir, hasSrc }`. An app whose version can't be read (a `catalog:` ref outside the target) counts. |
 | `appRouterFiles(app)` | every file of the app router, with its kind, segments and slot |
 | `documentLayouts(app)` | the layouts that render `<html>` |
