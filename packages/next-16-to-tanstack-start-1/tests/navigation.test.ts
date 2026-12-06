@@ -392,7 +392,24 @@ export function Nav({ href }: { href: string }) {
   );
 }
 `,
-  })) as unknown as { navigation: unknown };
+  })) as unknown as { navigation: unknown; summary: string };
+  assert.equal(
+    out.summary,
+    [
+      "next/link, next/navigation  native  kept",
+      "--------------------------  ------  ----",
+      "<Link href>                      1     1",
+      "useRouter()                      1     0",
+      "router.push/replace              1     0",
+      "notFound()                       0     0",
+      "redirect()                       0     0",
+      "--------------------------  ------  ----",
+      "total                            3     1",
+      "",
+      "Kept on the stand-in because:",
+      "  1  <Link>: the href isn't shown to be a page route",
+    ].join("\n"),
+  );
   assert.deepEqual(out.navigation, {
     link: { native: 1, standIn: 1 },
     useRouter: { native: 1, standIn: 0 },

@@ -10,6 +10,7 @@ import {
   types,
 } from "codemod/semantic";
 import {
+  choose,
   commitChanges,
   forEachFile,
   step,
@@ -47,15 +48,20 @@ import {
 } from "@codemod-models/tanstack-router-1";
 
 type Params = {
+  /** The app's directory. Default: the target's only app router app; with several, the run asks. */
   app?: string;
+  /** Default true: install dependencies from the lockfile first, so what tests import resolves. */
+  install?: boolean;
+  /** Default true: refresh the lockfile, format what was written and check a frozen install. */
   finalize?: boolean;
   acceptConfigChanges?: boolean;
 };
 
 /**
- * Moves one Next.js 16 app router app to TanStack Start. `--param app=<dir>` picks the app in a
- * monorepo. `--param finalize=true` also refreshes the lockfile, formats what was written and
- * checks a frozen install.
+ * Moves one Next.js 16 app router app to TanStack Start. It finds the app (it asks when the
+ * target has several; `--param app=<dir>` picks one), installs dependencies from the lockfile
+ * first (`--param install=false` skips that), and after the migration refreshes the lockfile,
+ * formats what was written and checks a frozen install (`--param finalize=false` skips that).
  *
  * The models know one framework each: `next()` reads the app, `tanstackReactRouter()` and
  * `tanstackReactStart()` (the React adapters of the Router and Start models) know how routes, server functions and the build are written, `docker()` reads
@@ -67,9 +73,35 @@ export default async function nextToTanStackStart({
 }: {
   params: Params;
 }) {
-  const app = await step("Find the app that uses Next.js's app router", () =>
-    next().appRouterApp(params.app),
+  const apps = await step("List the Next.js 16 app router apps in the target", () =>
+    next().appRouterApps(),
   );
+  // A step callback gets the values it captures as JSON, so "none" is null.
+  const wanted: string | null =
+    params.app ??
+    (apps.length > 1
+      ? await step(
+          "Ask which Next.js app to move to TanStack Start",
+          choose(
+            "Which Next.js app should move to TanStack Start? (--param app=<dir> picks it without asking)",
+            apps,
+          ),
+        )
+      : null);
+  const app = await step("Find the app that uses Next.js's app router", () =>
+    next().appRouterApp(wanted ?? undefined),
+  );
+
+  // What tests load is found by following imports; one that resolves to no installed package
+  // makes it unknown, and every call site a test might reach keeps its stand-in.
+  if (params.install !== false)
+    await step(
+      "Install dependencies from the lockfile, so the modules tests import resolve",
+      dependencies().install({
+        frozen: true,
+        allowConfigChanges: params.acceptConfigChanges,
+      }),
+    );
 
   const packagesWithNextPeer = await step(
     "List packages that declare next as a peer dependency",
@@ -241,6 +273,7 @@ export default async function nextToTanStackStart({
   });
 
   const migrated = {
+    summary: navigationSummary(code.navigation),
     app: app.dir,
     routes: routes.routes,
     skipped: routes.skipped,
@@ -262,7 +295,7 @@ export default async function nextToTanStackStart({
       ...dockerfiles.outputs.flatMap((dockerfile) => dockerfile.flagged),
     ],
   };
-  if (!params.finalize) return migrated;
+  if (params.finalize === false) return migrated;
 
   const written = [
     ...pieces.flatMap((piece) => piece.written),
@@ -3534,6 +3567,55 @@ function addNavigationReport(
   total.navigate.standIn += one.navigate.standIn;
   for (const [why, count] of Object.entries(one.kept))
     total.kept[why] = (total.kept[why] ?? 0) + count;
+}
+
+/**
+ * The navigation report as a plain-text table, for a person to read at the end of the run: per
+ * API how many call sites use TanStack Router's own API and how many kept the stand-in, then
+ * why they were kept, most first.
+ */
+function navigationSummary(report: FromStep<NavigationReport>): string {
+  const rows: [string, number, number][] = [
+    ["<Link href>", report.link.native, report.link.standIn],
+    ["useRouter()", report.useRouter.native, report.useRouter.standIn],
+    [
+      "router.push/replace",
+      report.navigate.typed + report.navigate.href,
+      report.navigate.standIn,
+    ],
+    ["notFound()", report.notFound.native, report.notFound.standIn],
+    ["redirect()", report.redirect.native, report.redirect.standIn],
+  ];
+  const total = rows.reduce(
+    (sum, [, native, kept]) => [sum[0] + native, sum[1] + kept],
+    [0, 0],
+  );
+  const table = [
+    ["next/link, next/navigation", "native", "kept"],
+    ...rows.map(([api, native, kept]) => [api, String(native), String(kept)]),
+    ["total", String(total[0]), String(total[1])],
+  ];
+  const widths = [0, 1, 2].map((i) =>
+    Math.max(...table.map((row) => row[i]!.length)),
+  );
+  const line = (row: string[]) =>
+    [
+      row[0]!.padEnd(widths[0]!),
+      row[1]!.padStart(widths[1]!),
+      row[2]!.padStart(widths[2]!),
+    ].join("  ");
+  const rule = widths.map((w) => "-".repeat(w)).join("  ");
+  const lines = [line(table[0]!), rule, ...table.slice(1, -1).map(line), rule, line(table.at(-1)!)];
+  const reasons = Object.entries(report.kept).sort(
+    ([a, x], [b, y]) => y - x || a.localeCompare(b),
+  );
+  if (reasons.length) {
+    const width = Math.max(...reasons.map(([, count]) => String(count).length));
+    lines.push("", "Kept on the stand-in because:");
+    for (const [why, count] of reasons)
+      lines.push(`  ${String(count).padStart(width)}  ${why}`);
+  }
+  return lines.join("\n");
 }
 
 /** What `nativeNavigation` needs to know about the app beside the module it rewrites. */

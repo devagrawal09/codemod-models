@@ -4,6 +4,9 @@ import { runWorkflow, type FileTree } from "codemod/testing";
 
 const WORKFLOW = fileURLToPath(new URL("../workflow.ts", import.meta.url));
 
+/** The migration alone: no install before it and no finalize after it (tests/finalize.test.ts covers those). */
+export const MIGRATION_ONLY = { install: false, finalize: false };
+
 export const LAYOUT = `export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
@@ -27,6 +30,7 @@ export function manifest(extra: Record<string, unknown> = {}): string {
 export async function outputOf(files: FileTree): Promise<{ flagged: { file: string; line?: number; why: string }[]; dropped: { key: string; why: string }[] }> {
   const run = await runWorkflow(WORKFLOW, {
     host: "quickjs",
+    params: MIGRATION_ONLY,
     target: { "package.json": manifest(), "app/layout.tsx": LAYOUT, "app/page.tsx": PAGE, ...files },
   });
   if (run.status !== "succeeded") throw new Error(run.steps.find((s) => s.error)?.error ?? run.error ?? run.status);
@@ -37,6 +41,7 @@ export async function outputOf(files: FileTree): Promise<{ flagged: { file: stri
 export async function migrate(files: FileTree): Promise<Record<string, string | null>> {
   const run = await runWorkflow(WORKFLOW, {
     host: "quickjs",
+    params: MIGRATION_ONLY,
     target: { "package.json": manifest(), "app/layout.tsx": LAYOUT, "app/page.tsx": PAGE, ...files },
   });
   if (run.status !== "succeeded") throw new Error(run.steps.find((s) => s.error)?.error ?? run.error ?? run.status);
