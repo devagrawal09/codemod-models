@@ -31,6 +31,7 @@ export type Reason =
   | "other-language"
   | "left-on-purpose"
   | "cant-edit-modifiers"
+  | "return-type"
   | "edit-failed";
 
 export interface ReportLine {
@@ -355,6 +356,13 @@ export function migrate(language: Language, options: Options = {}): LanguageRepo
         state.block = { reason: "no-callers", detail: `${where(fn)}: ${state.label} is exported with no callers in the repo; it may be called dynamically` };
         continue;
       }
+      // Only a plain local function is safe to change with no callers: a
+      // method or a property value (a hook, a provider's method) is called
+      // by code the call graph doesn't see, which would not await it.
+      if (!isPlainLocal(fn)) {
+        state.block = { reason: "no-callers", detail: `${where(fn)}: ${state.label} is a method or property value with no resolved callers; whatever calls it would not await it` };
+        continue;
+      }
       state.note = { reason: "no-callers", detail: `${where(fn)}: ${state.label} has no resolved callers` };
     }
     const unresolved = unresolvedUse(fn, callers.map((e) => e.site), sy);
@@ -532,6 +540,7 @@ export function migrate(language: Language, options: Options = {}): LanguageRepo
   }
   for (const s of making) {
     add(s.fn, asyncEdit(s.fn));
+    add(s.fn, returnTypeEdit(s.fn));
     report.functionsMadeAsync++;
     for (const site of s.sites) awaitSite(site, rootFor(relPath(site)));
   }
@@ -687,6 +696,14 @@ function functionBlock(fn: SgNode): { reason: Reason; detail: string } | null {
   if (kind === "generator_function_declaration" || kind === "generator_function") {
     return { reason: "generator", detail: "is a generator; async would change for-of into an async iterator" };
   }
+  const returnType = fn.field("return_type")?.kind();
+  if (returnType === "type_predicate_annotation" || returnType === "asserts_annotation") {
+    return { reason: "return-type", detail: "returns a type predicate or assertion; an async function can't" };
+  }
+  const binding = fn.parent();
+  if (binding?.kind() === "variable_declarator" && binding.field("value")?.equals(fn) && binding.field("type")) {
+    return { reason: "return-type", detail: `is bound to a typed variable (${oneLine(binding.field("type")!.text())}); its type would need a Promise` };
+  }
   if (kind !== "method_definition") return null;
   const tokens: string[] = fn.children().map((c) => String(c.kind()));
   if (fn.field("name")?.text() === "constructor") return { reason: "constructor", detail: "is a constructor" };
@@ -707,6 +724,22 @@ function asyncEdit(fn: SgNode): Edit {
   }
   const first = fn.children()[0]!;
   return first.replace(`async ${first.text()}`);
+}
+
+/** A declared return type `T` becomes `Promise<T>`; one that is already a Promise stays. */
+function returnTypeEdit(fn: SgNode): Edit | null {
+  const annotation = fn.field("return_type");
+  if (annotation?.kind() !== "type_annotation") return null;
+  const type = annotation.children().find((c) => c.isNamed());
+  if (!type || /^(Promise|PromiseLike)\s*</.test(type.text())) return null;
+  return type.replace(`Promise<${type.text()}>`);
+}
+
+/** A function declaration, or a function bound to a `const`/`let`: nothing outside the file's code calls it by a name the graph can't see. */
+function isPlainLocal(fn: SgNode): boolean {
+  if (fn.kind() === "function_declaration") return true;
+  const parent = fn.parent();
+  return parent?.kind() === "variable_declarator" && Boolean(parent.field("value")?.equals(fn));
 }
 
 /** The name a function is known by: its declaration, its variable, or its method name. */

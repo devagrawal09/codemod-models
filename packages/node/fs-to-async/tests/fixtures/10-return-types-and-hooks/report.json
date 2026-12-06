@@ -1,0 +1,41 @@
+{
+  "found": 7,
+  "converted": 3,
+  "functionsMadeAsync": 4,
+  "sitesAwaited": 7,
+  "byReason": {
+    "no-twin": 1,
+    "return-type": 2,
+    "no-callers": 1
+  },
+  "reported": [
+    {
+      "file": "src/dir.ts",
+      "line": 10,
+      "call": "fs.existsSync(file)",
+      "reason": "no-twin",
+      "action": "left"
+    },
+    {
+      "file": "src/dir.ts",
+      "line": 26,
+      "call": "fs.statSync(file)",
+      "reason": "return-type",
+      "action": "left"
+    },
+    {
+      "file": "src/dir.ts",
+      "line": 29,
+      "call": "fs.readFileSync(file, \"utf8\")",
+      "reason": "return-type",
+      "action": "left"
+    },
+    {
+      "file": "src/preset.ts",
+      "line": 4,
+      "call": "fs.readdirSync(dir)",
+      "reason": "no-callers",
+      "action": "left"
+    }
+  ]
+}
