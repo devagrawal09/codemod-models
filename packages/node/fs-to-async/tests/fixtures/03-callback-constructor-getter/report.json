@@ -1,0 +1,34 @@
+{
+  "found": 3,
+  "converted": 0,
+  "functionsMadeAsync": 0,
+  "sitesAwaited": 0,
+  "byReason": {
+    "callback": 1,
+    "constructor": 1,
+    "getter": 1
+  },
+  "reported": [
+    {
+      "file": "src/config.ts",
+      "line": 6,
+      "call": "readFileSync(p, \"utf8\")",
+      "reason": "callback",
+      "action": "left"
+    },
+    {
+      "file": "src/config.ts",
+      "line": 14,
+      "call": "readFileSync(path, \"utf8\")",
+      "reason": "constructor",
+      "action": "left"
+    },
+    {
+      "file": "src/config.ts",
+      "line": 17,
+      "call": "readFileSync(\"config.json\", \"utf8\")",
+      "reason": "getter",
+      "action": "left"
+    }
+  ]
+}
