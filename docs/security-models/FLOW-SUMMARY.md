@@ -80,6 +80,17 @@ dangerous argument inside (directly or through up to three more functions) is a 
 call with the API written `node:fs.readFileSync (inside \`readTheme\`)`. The sink inside the helper is still reported
 on its own line too.
 
+**Helper sinks are a fallback** (wired in `taint-injection`). The 2.1 backward crawl from a sink inside a helper
+usually goes on to the helper's callers, so that sink's own record already holds the flow, its sanitizer or its
+check. Reported unconditionally, a helper sink repeats the same flow at every layer (a service called from a route
+gave a record at the route, the service and the sink), turns every helper whose parameter nobody passes input to
+into an `unknown` at each call, and loses what the inner record knew (a check, a sanitizer the crawl saw from the
+inside). The first regression with them unconditional: injection mutation suites 67 → 52 and 30 → 20 passing (every
+loss an extra finding at a call), ChattyPlay-Agent 23 → 55 reports, no flow gained. So each hit carries `inside`, the
+library sink's place, and `taint().helperFallbacks()` keeps a helper flow only when it is `tainted` or
+`needs_review` and the library sink inside has no `tainted`, `needs_review` or `sanitized` record of the same rule
+anywhere in the run: the case where the crawl from inside could not reach a caller that passes input.
+
 ## What needed control flow, and what dataflow alone gave
 
 - **Dataflow alone was enough** for `reaches`, `every`/`some` and `inner`: they are reachability questions over value

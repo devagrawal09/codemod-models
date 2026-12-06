@@ -3,6 +3,9 @@ import { crawl } from "codemod/semantic";
 import { type CallOnPath, flowSummaries } from "./summary.ts";
 import { type ApiContext, type Evidence, type FieldCallback, type FieldOwner, type FrameworkSecurity, type LibrarySecurity, type Loc, type SinkHit, type SinkKind, type SourceHit, type SourceKind, securityFacts } from "@codemod-models/security-facts-1";
 
+/** A sink at a call to a function of the repository (`helperSinks()`): `inside` is the library sink the argument reaches. */
+export type HelperSinkHit = SinkHit & { inside: Loc };
+
 /** What the analysis decided about one sink argument. */
 export type FlowVerdict = "tainted" | "sanitized" | "needs_review" | "unknown";
 
@@ -10,7 +13,11 @@ export type FlowVerdict = "tainted" | "sanitized" | "needs_review" | "unknown";
 export interface Flow extends Loc {
   rule: string;
   verdict: FlowVerdict;
-  sink: { api: string; kind: SinkKind; variant: string | null; library: string };
+  /**
+   * The sink. `inside` is set on a helper sink (`helperSinks()`): the call is to a function of the repository, and
+   * `inside` is the library sink in it (through any further functions) that the argument reaches.
+   */
+  sink: { api: string; kind: SinkKind; variant: string | null; library: string; inside?: Loc };
   /** Where the untrusted value is first read, when one reaches the sink. */
   source: (Loc & { kind: SourceKind; label: string }) | null;
   /** Calls the value passes through that the analysis cannot see into, by name. */
@@ -362,7 +369,8 @@ export function taint() {
     if (literalOnly(arg)) return null;
     const { ctx, frameworks } = options;
     const at = loc(sink.call);
-    const base = { ...at, rule: RULES[sink.kind], sink: { api: sink.api, kind: sink.kind, variant: sink.variant ?? null, library: sink.library } };
+    const inside = (sink as HelperSinkHit).inside;
+    const base = { ...at, rule: RULES[sink.kind], sink: { api: sink.api, kind: sink.kind, variant: sink.variant ?? null, library: sink.library, ...(inside ? { inside } : {}) } };
     const sinkEvidence: Evidence = { ...at, role: "sink", note: `${sink.api}: ${sink.kind} sink${sink.variant ? ` (${sink.variant})` : ""}`, by: "symbols" };
     const flowLookups = [ctx.lookups.flow.sources, ctx.lookups.flow.returns];
     /** The backward crawl, continued through class fields: a read of `this.x` goes on from every value the class gives `x`. */
@@ -703,11 +711,13 @@ export function taint() {
      * Sinks inside the repository's own functions, seen from their callers: a call in this file to a function
      * whose flow summary says a parameter reaches a library sink's dangerous argument (directly, or through
      * up to three more of the repository's functions) is a sink at that argument, reported at the call.
+     * Each hit carries `inside`, the library sink's place: read the flows with `helperFallbacks()`, which keeps
+     * one only where the library sink inside got no verdict of its own.
      */
-    async helperSinks(root: SgNode, ctx: ApiContext): Promise<SinkHit[]> {
+    async helperSinks(root: SgNode, ctx: ApiContext): Promise<HelperSinkHit[]> {
       const summaries = flowSummaries(ctx);
       const contains = (outer: SgNode, inner: SgNode) => outer.range().start.index <= inner.range().start.index && inner.range().end.index <= outer.range().end.index;
-      type Inside = { kind: SinkKind; api: string; variant?: SinkHit["variant"]; library: string; via: string[] };
+      type Inside = { kind: SinkKind; api: string; variant?: SinkHit["variant"]; library: string; via: string[]; at: Loc };
       const memo = new Map<string, Inside[]>();
       const inside = async (fn: SgNode, param: number, visiting: Set<string>): Promise<Inside[]> => {
         const key = `${fn.key()}#${param}`;
@@ -733,7 +743,7 @@ export function taint() {
               if (!selected) continue;
               if (hit.kind === "url" && FIXED_HOST.test(leadingLiteral(selected, ctx) ?? "")) continue;
               if (await cleanedBefore(selected, hit.kind)) continue;
-              found.push({ kind: hit.kind, api: hit.api, variant: hit.variant, library: hit.library, via: [summary.name] });
+              found.push({ kind: hit.kind, api: hit.api, variant: hit.variant, library: hit.library, via: [summary.name], at: loc(call) });
             }
             continue;
           }
@@ -749,7 +759,7 @@ export function taint() {
         memo.set(key, found);
         return found;
       };
-      const out: SinkHit[] = [];
+      const out: HelperSinkHit[] = [];
       for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
         const callee = summaries.calleeOf(call);
         if (!callee) continue;
@@ -762,11 +772,23 @@ export function taint() {
             const id = `${hit.kind}:${hit.api}`;
             if (seen.has(id)) continue;
             seen.add(id);
-            out.push({ call, kind: hit.kind, args: [value], api: `${hit.api} (inside ${hit.via.map((name) => `\`${name}\``).join(" → ")})`, ...(hit.variant ? { variant: hit.variant } : {}), library: hit.library });
+            out.push({ call, kind: hit.kind, args: [value], api: `${hit.api} (inside ${hit.via.map((name) => `\`${name}\``).join(" → ")})`, ...(hit.variant ? { variant: hit.variant } : {}), library: hit.library, inside: hit.at });
           }
         }
       }
       return out;
+    },
+    /**
+     * Helper-sink flows as a fallback. The backward crawl from a sink inside a helper usually goes on to the
+     * helper's callers, and then the sink's own record already holds the flow (or its sanitizer, or its check);
+     * a second record at each call would report the same flow again, once per layer. So a helper-sink flow is
+     * kept only when it is `tainted` or `needs_review` and the library sink inside has no `tainted`,
+     * `needs_review` or `sanitized` record of the same rule among `flows` (over the whole repository): that
+     * is, when the crawl from inside could not reach a caller that passes input.
+     */
+    helperFallbacks(helperFlows: readonly Flow[], flows: readonly Flow[]): Flow[] {
+      const decided = new Set(flows.filter((flow) => !flow.sink.inside && flow.verdict !== "unknown").map((flow) => `${flow.file}:${flow.line}:${flow.rule}`));
+      return helperFlows.filter((flow) => (flow.verdict === "tainted" || flow.verdict === "needs_review") && flow.sink.inside && !decided.has(`${flow.sink.inside.file}:${flow.sink.inside.line}:${flow.rule}`));
     },
     /** For each sink call: the worst verdict over its dangerous arguments, or nothing when they are built from literals or values no source reaches. */
     async flows(sinks: readonly SinkHit[], options: FlowOptions): Promise<Flow[]> {

@@ -184,6 +184,11 @@ export default async function taintInjection({ params }: { params: Params }) {
       const hits = await facts.apiCalls(root, ctx);
       const sinks = facts.sinkHits(hits, ctx, root, frameworks).filter((sink) => (KINDS as readonly string[]).includes(sink.kind));
       const flows = sinks.length ? await taint().flows(sinks, { ctx, frameworks, fields }) : [];
+      // Calls to the repository's own functions that wrap a sink. Only flows that reach input are kept here;
+      // whether the library sink inside already reports the flow is known only over the whole repository, so
+      // the assembly step decides (`helperFallbacks`).
+      const helpers = (await taint().helperSinks(root, ctx)).filter((sink) => (KINDS as readonly string[]).includes(sink.kind));
+      for (const flow of helpers.length ? await taint().flows(helpers, { ctx, frameworks, fields }) : []) if (flow.verdict === "tainted" || flow.verdict === "needs_review") flows.push(flow);
       const notModeled = facts.unmodeled(root, ctx.index, frameworks.flatMap((framework) => framework.framework.modules));
       if (!flows.length && !notModeled.length && !sinks.length) return undefined;
       const tally: Record<string, number> = {};
@@ -216,7 +221,9 @@ export default async function taintInjection({ params }: { params: Params }) {
       evidence: flow.evidence,
       library: flow.sink.library,
     });
-    const flows = results.flatMap((result) => result.flows).sort(facts.byPlace);
+    const all = results.flatMap((result) => result.flows);
+    const direct = all.filter((flow) => !flow.sink.inside);
+    const flows = [...direct, ...taint().helperFallbacks(all.filter((flow) => flow.sink.inside), direct)].sort(facts.byPlace);
     const skipped: Record<string, string[]> = {};
     const notCovered: Record<string, number> = {};
     let scripts = 0;
