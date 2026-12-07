@@ -58,6 +58,9 @@ function rustRecord(scope: any, use: any) {
     evidence.push({ kind: "source", ref: target.file, line: target.line, description: "Resolved local TLS helper definition (one call-graph hop)" });
     for (const sink of sinks) evidence.push({ kind: "source", ref: sink.file, line: sink.line, description: `TLS configuration in the helper body: ${sink.api}` });
   }
+  for (const sink of use.traitSinks ?? []) {
+    evidence.push({ kind: "source", ref: sink.file, line: sink.line, description: `Modeled operation in a workspace trait implementation: ${sink.api}` });
+  }
   if (use.libraryDefault) evidence.push({ kind: "source", ref: use.file, line: use.line, description: `library default: ${use.libraryDefault}` });
   if (use.proposed === "rejected") return { fingerprint: fp(scope.unit, "rejected", slug(use.api), use.file, String(use.line)), verdict: "rejected", title: `Not cryptography: ${use.what} at ${use.file}:${use.line}`, scope, evidence, reason: use.blockers.join("; "), found_by: FOUND_BY };
   const known = use.family !== "unknown";

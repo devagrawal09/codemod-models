@@ -6,7 +6,7 @@
  * A lookup that throws is "not resolved".
  */
 import type { SgNode, SgRoot } from "codemod/ast-grep";
-import { resolveExport, symbols, types } from "codemod/semantic";
+import { callGraph, resolveExport, symbols, types } from "codemod/semantic";
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
 import type { PyScan } from "./python.ts";
 import { buildDeclaredUse, isReceiverMethod, matchDeclared, modeledModule, receiverAction, type ReceiverKind } from "./receivers.ts";
@@ -57,12 +57,11 @@ function exportedName(node: SgNode): string | null {
   return spec?.field("name")?.text() ?? node.field("name")?.text() ?? null;
 }
 
-function typeIdent(decl: SgNode | null | undefined): SgNode | null {
-  if (!decl) return null;
-  const annotation = decl.field("type") ?? decl.children().find((child) => child.kind() === "type_annotation" || child.kind() === "type");
-  if (!annotation) return null;
-  const ids = annotation.findAll({ rule: { any: [{ kind: "type_identifier" }, { kind: "identifier" }] } });
-  return ids.at(-1) ?? null;
+const namedChild = (node: SgNode | null | undefined) => node?.children().find((item) => item.isNamed()) ?? null;
+const fnKind = /^(function_declaration|function_definition|function_expression|function_signature|method_definition|arrow_function|generator_function_declaration)$/;
+
+function annotationOf(decl: SgNode | null | undefined): SgNode | null {
+  return decl?.field("type") ?? decl?.children().find((child) => child.kind() === "type_annotation" || child.kind() === "type") ?? null;
 }
 
 function member(fn: SgNode | null): { object: SgNode; method: string } | null {
@@ -93,22 +92,63 @@ function sameFileClass(tree: SgRoot, name: string, language: Lang): boolean {
   });
 }
 
-/** Where a type name is declared: a class of this repository, a modeled library, or not resolved. */
-function kindOfName(ident: SgNode, libraries: readonly LibrarySecurity[], language: Lang): Resolved {
-  const written = ident.text();
-  let def: { node: SgNode; kind: string } | undefined;
-  try {
-    def = symbols(language).definition.get(ident)?.[0];
-  } catch {
-    def = undefined;
+function definitionOf(ident: SgNode, language: Lang) {
+  try { return symbols(language).definition.get(ident)?.[0]; }
+  catch { return undefined; }
+}
+
+/** Follow only the outer type. A modeled name inside a union or a generic argument is not proof. */
+function typeNode(node: SgNode | null, libraries: readonly LibrarySecurity[], language: Lang, depth: number, awaited = false): Resolved {
+  if (!node || depth >= 10) return unknown();
+  if (node.kind() === "type_annotation" || node.kind() === "type" || node.kind() === "parenthesized_type") {
+    return typeNode(namedChild(node), libraries, language, depth + 1, awaited);
   }
+  if (node.kind() === "generic_type") {
+    const name = node.field("name") ?? namedChild(node);
+    if (awaited && name?.text() === "Promise" && !definitionOf(name, language)) {
+      return typeNode(namedChild(node.field("type_arguments")), libraries, language, depth + 1);
+    }
+    return typeNode(name, libraries, language, depth + 1);
+  }
+  if (node.kind() === "nested_type_identifier" || node.kind() === "attribute" || node.kind() === "member_expression") {
+    const object = node.field("module") ?? node.field("object");
+    const name = node.field("name") ?? node.field("attribute") ?? node.field("property");
+    if (!object || !name) return unknown();
+    const root = object.text().split(".")[0]!;
+    const id = object.kind() === "identifier" ? object : object.findAll({ rule: { kind: "identifier" } }).find((item) => item.text() === root);
+    const def = id ? definitionOf(id, language) : undefined;
+    const module = def && moduleText(def.node);
+    if (!module || !modeledModule(module, libraries)) return unknown();
+    const tail = object.text().split(".").slice(1);
+    return { kind: "modeled", typeName: name.text(), module: [module, ...tail].join(".") };
+  }
+  if (!["identifier", "type_identifier"].includes(String(node.kind()))) return unknown();
+  return kindOfName(node, libraries, language, depth, awaited);
+}
+
+/** Where a type name is declared: follow aliases before deciding it belongs to the repository. */
+function kindOfName(ident: SgNode, libraries: readonly LibrarySecurity[], language: Lang, depth = 0, awaited = false): Resolved {
+  const written = ident.text();
+  if (depth >= 10) return unknown(written);
+  const def = definitionOf(ident, language);
   if (!def) return sameFileClass(ident.getRoot(), written, language) ? { kind: "local", typeName: written, module: null } : unknown(written);
-  if (def.kind !== "import" && definesType(def.node)) return { kind: "local", typeName: def.node.field("name")?.text() ?? written, module: null };
-  const alias = typeDecl(def.node);
-  if (alias?.kind() === "type_alias_declaration") {
-    const inner = alias.field("value")?.find({ rule: { any: [{ kind: "type_identifier" }, { kind: "identifier" }] } });
-    if (inner && inner.text() !== written) return kindOfName(inner, libraries, language);
-    return { kind: "local", typeName: written, module: null };
+  const fromDefinition = (node: SgNode): Resolved | null => {
+    const decl = typeDecl(node);
+    if (decl?.kind() === "type_alias_declaration" && definesType(node)) {
+      return typeNode(decl.field("value"), libraries, language, depth + 1, awaited);
+    }
+    if (definesType(node)) return { kind: "local", typeName: written, module: null };
+    if (language === "python") {
+      const assignment = [node, ...node.ancestors()].find((item) => item.kind() === "assignment");
+      if (assignment?.field("left")?.text() === written) {
+        return typeNode(assignment.field("right"), libraries, language, depth + 1, awaited);
+      }
+    }
+    return null;
+  };
+  if (def.kind !== "import") {
+    const resolved = fromDefinition(def.node);
+    if (resolved) return resolved;
   }
   const module = moduleText(def.node);
   const typeName = exportedName(def.node) ?? written;
@@ -117,109 +157,86 @@ function kindOfName(ident: SgNode, libraries: readonly LibrarySecurity[], langua
     try {
       const landed = resolveExport(ident, module, typeName);
       if (!landed) return unknown(typeName);
-      if (definesType(landed.node) && landed.kind !== "import") return { kind: "local", typeName, module: null };
+      if (landed.kind !== "import") {
+        const resolved = fromDefinition(landed.node);
+        if (resolved) return resolved;
+      }
       const again = moduleText(landed.node);
       if (again && modeledModule(again, libraries)) return { kind: "modeled", typeName: exportedName(landed.node) ?? typeName, module: again };
-      if (landed.kind === "local" || landed.kind === "external") return { kind: "local", typeName, module: null };
     } catch {
       return unknown(typeName);
     }
-    return unknown(typeName);
   }
-  if ((def.kind === "local" || def.kind === "external") && definesType(def.node)) return { kind: "local", typeName, module: null };
   return unknown(typeName);
 }
 
 function typeStringKind(text: string, libraries: readonly LibrarySecurity[]): Resolved | null {
-  const imported = /import\(["']([^"']+)["']\)/.exec(text)?.[1];
-  if (imported && modeledModule(imported, libraries)) {
-    const typeName = text.split(".").pop()?.replace(/[^A-Za-z0-9_].*$/, "") ?? "";
-    return typeName ? { kind: "modeled", typeName, module: imported } : null;
-  }
-  return null;
+  const match = /^import\(["']([^"']+)["']\)\.([A-Za-z_$][\w$]*)$/.exec(text.trim());
+  if (!match || !modeledModule(match[1]!, libraries)) return null;
+  return { kind: "modeled", typeName: match[2]!, module: match[1]! };
 }
 
-/** The receiver of one method call. Unknown when neither the checker nor the definition says. */
-function resolveObject(object: SgNode, libraries: readonly LibrarySecurity[], language: Lang): Resolved {
-  if (object.kind() === "this" || object.text() === "self" || object.text() === "this") {
+/** The receiver of one method call. Unknown when neither the annotation nor the checker says. */
+function resolveObject(object: SgNode, libraries: readonly LibrarySecurity[], language: Lang, depth = 0, awaited = false): Resolved {
+  if (depth >= 10) return unknown();
+  const resolve = (node: SgNode | null, awaitResult = awaited) =>
+    node ? resolveObject(node, libraries, language, depth + 1, awaitResult) : unknown();
+  const typed = (node: SgNode | null) => typeNode(node, libraries, language, depth + 1, awaited);
+  if (object.kind() === "this" || object.text() === "self") {
     const cls = object.ancestors().find((node) => TYPE_DECL.has(String(node.kind())));
-    return cls ? { kind: "local", typeName: cls.field("name")?.text() ?? "this", module: null } : unknown("this");
+    return cls ? { kind: "local", typeName: cls.field("name")?.text() ?? "this", module: null } : unknown();
   }
-  if (object.kind() === "new_expression") {
-    const ctor = object.field("constructor");
-    const name = ctor?.kind() === "identifier" ? ctor : ctor?.find({ rule: { kind: "identifier" } });
-    return name ? kindOfName(name, libraries, language) : unknown();
-  }
-  const ident = object.kind() === "identifier" ? object : null;
-  if (!ident) return unknown();
-  try {
-    const text = types(language).typeOf.get(object) ?? types(language).typeOf.get(ident);
-    const hinted = text ? typeStringKind(text, libraries) : null;
-    if (hinted) return hinted;
-  } catch {
-    // The checker is off (no typescript in the target, or ty). The definition still answers.
-  }
-  let def: { node: SgNode; kind: string } | undefined;
-  try {
-    def = symbols(language).definition.get(ident)?.[0];
-  } catch {
-    return unknown(ident.text());
-  }
-  if (!def) return sameFileClass(ident.getRoot(), ident.text(), language) ? { kind: "local", typeName: ident.text(), module: null } : unknown(ident.text());
-  if (def.kind !== "import" && definesType(def.node)) return { kind: "local", typeName: ident.text(), module: null };
-  const chain = [def.node, ...def.node.ancestors()];
-  const annotated = chain.find((node) => /parameter|typed_parameter|typed_default_parameter|variable_declarator|assignment/.test(String(node.kind())));
-  const named = typeIdent(annotated);
-  if (named) {
-    const kind = kindOfName(named, libraries, language);
-    if (kind.kind !== "unknown") return kind;
-  }
-  const init = annotated?.field("value") ?? annotated?.field("right");
-  if (init?.kind() === "new_expression") {
-    const ctor = init.field("constructor");
-    const name = ctor?.kind() === "identifier" ? ctor : ctor?.find({ rule: { kind: "identifier" } });
-    if (name) {
-      const kind = kindOfName(name, libraries, language);
-      if (kind.kind !== "unknown") return kind;
+  if (object.kind() === "await_expression" || object.kind() === "await") return resolve(namedChild(object), true);
+  if (object.kind() === "parenthesized_expression") return resolve(namedChild(object));
+  if (object.kind() === "new_expression") return typed(object.field("constructor"));
+  let declared: Resolved | null = null;
+  if (object.kind() === "call" || object.kind() === "call_expression") {
+    const callee = object.field("function");
+    if (language === "python") {
+      const ctor = typed(callee);
+      const declaredTypes = ctor.module ? modeledModule(ctor.module, libraries)?.types : undefined;
+      if (ctor.kind === "local" || (declaredTypes && Object.values(declaredTypes).some((names) => names.includes(ctor.typeName)))) return ctor;
+    }
+    const def = callee ? definitionOf(callee, language)?.node : null;
+    const fnOf = (node: SgNode) => [node, ...node.ancestors()].find((ancestor) => fnKind.test(String(ancestor.kind())));
+    const owner = def ? fnOf(def) : null;
+    const fn = owner && def && (owner.equals(def) || owner.field("name")?.equals(def)) ? owner : null;
+    const returned = fn?.field("return_type");
+    if (returned) declared = typed(returned);
+    else if (callee?.kind() === "member_expression" || callee?.kind() === "attribute") {
+      try {
+        const edges = callGraph(language).callees.get(object) ?? [];
+        // A union/interface with multiple possible implementations is not one type.
+        if (edges.length === 1) {
+          const target = fnOf(edges[0]!.node);
+          if (target?.field("return_type")) declared = typed(target.field("return_type"));
+        }
+      } catch { /* checker fallback below */ }
+    }
+  } else if (object.kind() === "identifier" || object.kind() === "member_expression" || object.kind() === "attribute") {
+    const id = object.kind() === "identifier" ? object : object.field("property") ?? object.field("attribute");
+    const def = id ? definitionOf(id, language) : undefined;
+    if (def?.kind !== "import" && def && definesType(def.node)) return { kind: "local", typeName: id!.text(), module: null };
+    const decl = def && [def.node, ...def.node.ancestors()].find((node) => /parameter|variable_declarator|assignment|field_definition/.test(String(node.kind())));
+    const annotation = annotationOf(decl);
+    if (annotation) declared = typed(annotation);
+    else if (decl) {
+      const init = decl.field("value") ?? decl.field("right");
+      if (init && !init.equals(object)) declared = resolve(init);
+    } else if (!def && object.kind() === "identifier") {
+      const fn = object.ancestors().find((node) => fnKind.test(String(node.kind())));
+      const param = fn?.field("parameters")?.children().find((node) =>
+        (node.field("pattern") ?? node.field("name") ?? namedChild(node) ?? node).text() === object.text());
+      if (param) declared = typed(annotationOf(param));
     }
   }
-  if (init?.kind() === "call") {
-    const ctor = init.field("function");
-    if (ctor?.kind() === "identifier") {
-      const kind = kindOfName(ctor, libraries, language);
-      if (kind.kind !== "unknown") return kind;
-    }
-  }
-  // The definition did not say. Read the parameter annotation in the enclosing function.
-  const fn = ident.ancestors().find((node) => /function_declaration|function_definition|function|method_definition|arrow_function/.test(String(node.kind())));
-  const params = fn?.field("parameters");
-  for (const param of params?.children() ?? []) {
-    const pattern = param.field("pattern") ?? param.field("name");
-    if (pattern?.text() !== ident.text() && !new RegExp(`^${ident.text()}\\b`).test(param.text().trim())) continue;
-    const named = typeIdent(param);
-    if (!named) continue;
-    const kind = kindOfName(named, libraries, language);
-    if (kind.kind !== "unknown") return kind;
-    if (sameFileClass(ident.getRoot(), named.text(), language)) return { kind: "local", typeName: named.text(), module: null };
-  }
-  // `const key = new Ticket()` in the same function, when the definition edge is missing.
-  let decls: SgNode[] = [];
+  if (declared && declared.kind !== "unknown") return declared;
   try {
-    decls = fn?.findAll({ rule: { kind: "variable_declarator" } }) ?? [];
+    const text = types(language).typeOf.get(object);
+    return (text ? typeStringKind(text, libraries) : null) ?? unknown();
   } catch {
-    decls = [];
+    return unknown();
   }
-  for (const decl of decls) {
-    if (decl.field("name")?.text() !== ident.text() || decl.range().start.line > ident.range().start.line) continue;
-    const init = decl.field("value");
-    const ctor = init?.kind() === "new_expression" ? init.field("constructor") : null;
-    const name = ctor?.kind() === "identifier" ? ctor : ctor?.find({ rule: { kind: "identifier" } });
-    if (!name) continue;
-    const kind = kindOfName(name, libraries, language);
-    if (kind.kind !== "unknown") return kind;
-    if (sameFileClass(ident.getRoot(), name.text(), language)) return { kind: "local", typeName: name.text(), module: null };
-  }
-  return unknown(ident.text());
 }
 
 interface MethodScan {

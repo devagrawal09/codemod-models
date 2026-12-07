@@ -76,6 +76,8 @@ export type RustUse = Loc & {
   libraryDefault?: string;
   /** A resolved local call whose body contains TLS configuration; not runtime reach. */
   tlsCaller?: { target: Loc; sinks: (Loc & { api: string })[] };
+  /** Modeled operations in possible workspace implementations of a resolved trait call. */
+  traitSinks?: (Loc & { api: string })[];
   proposed: "confirmable" | "needs_validation" | "rejected" | "out_of_scope";
   blockers: string[];
 };
@@ -94,7 +96,7 @@ export interface RustFileScan {
   imports: (Loc & { crate: string; names: string[] })[];
   uses: RustUse[];
   headers: RustHeader[];
-  lookalikes: (Loc & { name: string; reason: string })[];
+  lookalikes: (Loc & { column?: number; name: string; reason: string })[];
   markers: (Loc & { value: string; context: string })[];
   probes: Record<string, string>;
   models: string[];
@@ -142,13 +144,6 @@ function isModeledKeyType(security: LibrarySecurity, type: string | null): boole
   const named = keyTypesOf(security);
   if (named) return named.has(type);
   return /Key|Private|Public|Secret|Pair/.test(type);
-}
-
-/** A crypto fact marked symmetric (`EncodingKey::from_secret`). The tail of the resolved path is the API. */
-function symmetricPath(security: LibrarySecurity, path: string[]): boolean {
-  const tail = path.slice(1).join("::");
-  const full = path.join("::");
-  return (security.crypto ?? []).some((op) => op.scope === "symmetric" && (op.api === tail || op.api === full || tail.endsWith(`::${op.api}`) || full.endsWith(`::${op.api}`)));
 }
 
 /** The crates given, by the name a `use` path writes. */
@@ -205,8 +200,13 @@ export function rustInventory() {
   async function scan(root: SgNode, crates: readonly LibrarySecurity[], reexportList: readonly RustReexport[], versions: Record<string, string> = {}): Promise<RustFileScan | null> {
     const table = crateTable(pickRust(crates, versions));
     const modeledMethods = new Map<string, { crate: string; receiver: string; op: CryptoOp }[]>();
+    const pathFacts = new Map<string, CryptoOp>();
     for (const [crate, { security }] of table) {
       for (const op of security.crypto ?? []) {
+        if (op.access !== "property" && IDENT.test(op.api)) {
+          const api = op.api.startsWith(`${crate}::`) ? op.api : `${crate}::${op.api}`;
+          if (!pathFacts.has(api)) pathFacts.set(api, op);
+        }
         const match = /^([\w:]+)\(\)\.(\w+)$/.exec(op.api);
         if (!match || op.access === "property") continue;
         const receiver = match[1]!;
@@ -283,7 +283,6 @@ export function rustInventory() {
       probes[`pub-use ${local}`] = viaSymbols ? "followed to a modeled crate by symbols(rust).definition" : bindings.has(local) ? `symbols(rust).definition ${def ? "did not reach the re-export" : "gave no edge"}; matched the module's pub use by path (syntax fallback)` : def ? "resolved, not a modeled re-export" : "no-edge";
     }
     const cratesHere = [...new Set([...bindings.values()].map((binding) => binding.crate))];
-    const traitInScope = [...bindings.values()].filter((binding) => (factOf(binding.crate).traits ?? []).includes(binding.path[binding.path.length - 1]!));
     const tlsMethods = new Set([...table.values()].flatMap(({ fact }) => fact.tlsMethods ?? []));
     const bound = (name: string): { crate: string; path: string[]; via: string } | null => {
       const binding = bindings.get(name);
@@ -341,63 +340,220 @@ export function rustInventory() {
       }
       return sameModuleItem(name, ident, ["function_item", "const_item", "static_item"]);
     };
-    const typeShadows = (name: string, at: SgNode): boolean => sameModuleItem(name, at, ["mod_item", "struct_item", "enum_item", "union_item", "type_item", "trait_item"]);
 
-    /** Only follow the receiver spine, never a constructor mentioned in another argument. */
-    const tlsOrigin = (node: SgNode | null, depth = 0): ReturnType<typeof expand> => {
-      if (!node || depth >= 16) return null;
-      const fromType = (text?: string) => {
-        const outer = /^(?:&\s*(?:'\w+\s*)?(?:mut\s+)?)?([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)/.exec(text?.trim() ?? "")?.[1];
-        return outer && !typeShadows(outer.split("::")[0]!, node) ? expand(outer.split("::")) : null;
-      };
-      if (["try_expression", "await_expression", "parenthesized_expression", "reference_expression"].includes(String(node.kind()))) {
-        return tlsOrigin(node.field("value") ?? node.children().find((n) => n.isNamed()) ?? null, depth + 1);
+    type PathHit = NonNullable<ReturnType<typeof expand>>;
+    type Origin = (PathHit & { at: SgNode; trait?: true }) | { local: string };
+    const child = (node: SgNode | null | undefined) => node?.children().find((item) => item.isNamed()) ?? null;
+    const kind = (node: SgNode | null | undefined) => String(node?.kind() ?? "");
+    const findDef = (node: SgNode | null) => {
+      try { return node ? definition.get(node)?.[0]?.node ?? null : null; }
+      catch { return null; }
+    };
+    const lookupItem = (node: SgNode | null, kinds: string[]) =>
+      node ? [node, ...node.ancestors()].find((item) => kinds.includes(kind(item))) : undefined;
+
+    // When the engine has no workspace, only these lexical scopes can supply a local item.
+    const lexicalItem = (name: string, at: SgNode, kinds: string[]) => {
+      for (const scope of at.ancestors()) {
+        if (!["block", "declaration_list", "source_file"].includes(kind(scope))) continue;
+        const item = scope.children().find((item) => kinds.includes(kind(item)) && item.field("name")?.text() === name);
+        if (item) return item;
+        if (scope.kind() === "declaration_list" && scope.parent()?.kind() === "mod_item") break;
+      }
+      return undefined;
+    };
+    const typeItems = ["type_item", "struct_item", "enum_item", "union_item", "trait_item", "mod_item", "type_parameter"];
+    const typePath = (name: string, at: SgNode, depth: number, unwrap = false, checkDefinition = true): Origin | null => {
+      if (depth >= 12 || !IDENT.test(name)) return null;
+      const head = name.split("::")[0]!;
+      const headNode = at.text() === head ? at : checkDefinition
+        ? at.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "type_identifier" }] } }).find((node) => node.text() === head)
+        : null;
+      const found = checkDefinition && headNode ? findDef(headNode) : null;
+      const owner = lookupItem(found, typeItems);
+      const def = owner && found && (owner.equals(found) || owner.field("name")?.equals(found)) ? owner : null;
+      const item = def ?? lexicalItem(head, at, typeItems);
+      if (item?.kind() === "type_item" && head === name) {
+        const hit = fromType(item.field("type"), depth + 1, unwrap);
+        return hit && "path" in hit ? { ...hit, via: "type alias " + name + " → " + hit.via } : hit;
+      }
+      if (item && item.kind() !== "trait_item" && item.kind() !== "type_parameter") return { local: head };
+      const useDecl = lookupItem(found, ["use_declaration"]);
+      const binding = useDecl && useBindings(useDecl.text()).find((candidate) => candidate.local === head && !candidate.wildcard);
+      const crate = binding && crateOf(binding.path[0]);
+      if (crate && binding) return { crate, path: [...binding.path, ...name.split("::").slice(1)], via: "symbols(rust).definition → use import", at };
+      const resolved = expand(name.split("::"));
+      return resolved ? { ...resolved, at } : null;
+    };
+    function fromType(node: SgNode | null | undefined, depth: number, unwrap = false): Origin | null {
+      if (!node || depth >= 12) return null;
+      if (node.kind() === "reference_type") return fromType(node.field("type"), depth + 1, unwrap);
+      if (node.kind() === "bracketed_type") return fromType(child(node), depth + 1, unwrap);
+      if (node.kind() === "qualified_type") return fromType(node.field("type"), depth + 1, unwrap);
+      if (node.text() === "Self") {
+        const impl = lookupItem(node, ["impl_item"]);
+        return fromType(impl?.field("type"), depth + 1, unwrap);
+      }
+      if (node.kind() === "generic_type" || node.kind() === "generic_type_with_turbofish") {
+        const head = node.field("type");
+        const leaf = head?.text().split("::").at(-1);
+        const wrapper = head?.text() ?? "";
+        const unwrapFallible = unwrap && (leaf === "Result" || leaf === "Option");
+        if ((unwrapFallible || leaf === "Arc" || leaf === "Box" || leaf === "Rc") &&
+            /^(?:(?:std|core|alloc)::\w+::)?\w+$/.test(wrapper) &&
+            !lexicalItem(wrapper, node, typeItems) && !bindings.has(wrapper)) {
+          return fromType(child(node.field("type_arguments")), depth + 1, false);
+        }
+        const hit = fromType(head, depth + 1);
+        return hit && "path" in hit ? { ...hit, at: node } : hit;
+      }
+      const text = node.text().trim().replace(/\s*::\s*/g, "::");
+      return typePath(text.replace(/^::/, ""), node, depth, unwrap);
+    }
+    const receiverBinding = (node: SgNode): SgNode | undefined => {
+      const key = node.kind() === "field_expression" ? node.field("field") : node;
+      const def = findDef(key);
+      const binding = lookupItem(def, ["let_declaration", "parameter", "field_declaration"]);
+      if (binding || def || node.kind() !== "identifier") return binding;
+      for (const scope of node.ancestors()) {
+        if (scope.kind() === "block") {
+          const prior = scope.children().filter((n) => n.kind() === "let_declaration" && n.range().end.index <= node.range().start.index);
+          const binding = prior.reverse().find((n) => patternBinds(n.field("pattern"), node.text()));
+          if (binding) return binding;
+        } else if (scope.kind() === "function_item") {
+          return scope.field("parameters")?.children().find((n) => n.field("pattern")?.text() === node.text());
+        }
+      }
+      return undefined;
+    };
+    const factFor = (path: PathHit, method: string) =>
+      modeledMethods.get(method)?.find(({ crate, receiver }) => {
+        const tail = path.path.slice(path.path.indexOf(crate) + 1).join("::");
+        return path.crate === crate && (tail === receiver || tail === "prelude::" + receiver);
+      })?.op;
+    const functionFor = (call: SgNode, callee: SgNode): SgNode | undefined => {
+      const def = findDef(call) ?? findDef(callee.field("field") ?? callee);
+      const fn = lookupItem(def, ["function_item", "function_signature_item"]);
+      if (fn && def && (fn.equals(def) || fn.field("name")?.equals(def))) return fn;
+      if (callee.kind() === "identifier") return lexicalItem(callee.text(), callee, ["function_item"]);
+      return undefined;
+    };
+    const fromTuple = (binding: SgNode, receiver: SgNode, depth: number): Origin | null => {
+      const pattern = binding.field("pattern");
+      const value = binding.field("value");
+      if (pattern?.kind() !== "tuple_pattern" || value?.kind() !== "call_expression") return null;
+      const slots = pattern.children().filter((item) => item.isNamed() || item.kind() === "_");
+      if (slots.some((item) => !["identifier", "_"].includes(kind(item)))) return null;
+      const index = slots.findIndex((item) => item.text() === receiver.text());
+      let callee = value.field("function");
+      if (callee?.kind() === "generic_function") callee = callee.field("function");
+      if (index < 0 || callee?.kind() !== "scoped_identifier") return null;
+      const maker = fromType(callee.field("path"), depth + 1);
+      if (!maker || !("path" in maker)) return null;
+      const api = [...maker.path.slice(maker.path.indexOf(maker.crate) + 1), callee.field("name")?.text()].join("::");
+      const tuple = factOf(maker.crate).tupleReturns?.[api];
+      if (!tuple || tuple.length !== slots.length || !tuple[index]) return null;
+      return { crate: maker.crate, path: [maker.crate, ...tuple[index]!.split("::")], at: value, via: `tuple slot ${index} of modeled ${api}` };
+    };
+    const fromBound = (annotation: SgNode, depth: number): Origin | null => {
+      const type = annotation.kind() === "reference_type" ? annotation.field("type") : annotation;
+      if (type?.kind() !== "type_identifier") return null;
+      const fn = enclosingFn(annotation);
+      const param = fn?.field("type_parameters")?.children().find((item) => item.field("name")?.text() === type.text() || child(item)?.text() === type.text());
+      if (!param) return null;
+      const bounds = param.field("bounds") ?? param.children().find((item) => item.kind() === "trait_bounds");
+      const hits = (bounds?.children() ?? []).filter((node) => node.isNamed()).flatMap((node) => {
+        const hit = fromType(node, depth + 1);
+        return hit && "path" in hit && factOf(hit.crate).traits?.includes(hit.path.at(-1)!) ? [hit] : [];
+      });
+      return hits.length === 1 ? { ...hits[0]!, trait: true, via: "explicit modeled trait bound through " + hits[0]!.via } : null;
+    };
+
+    // Follow the result, never a constructor found by searching an argument or a closure.
+    function originOf(node: SgNode | null, depth = 0, unwrap = false): Origin | null {
+      if (!node || depth >= 12) return null;
+      if (["try_expression", "await_expression", "parenthesized_expression", "reference_expression"].includes(kind(node))) {
+        return originOf(node.field("value") ?? child(node), depth + 1, unwrap || node.kind() === "try_expression");
+      }
+      if (node.kind() === "match_expression") {
+        const arms = node.field("body")?.children().filter((arm) => arm.kind() === "match_arm") ?? [];
+        const live = arms.filter((arm) => arm.field("value")?.kind() !== "return_expression");
+        const results = live.map((arm) => {
+          const expr = arm.field("value");
+          const parts = expr?.kind() === "block" ? expr.children().filter((node) => node.isNamed()) : [];
+          const value = parts.length === 1 ? parts[0]! : expr;
+          const success = /^(?:Ok|Some)\(\s*([a-z_]\w*)\s*\)$/.exec(arm.field("pattern")?.text() ?? "");
+          if (success && value?.kind() === "identifier" && value.text() === success[1]) return originOf(node.field("value"), depth + 1, true);
+          return originOf(value, depth + 1, unwrap);
+        });
+        const first = results[0];
+        const key = (hit: Origin) => "path" in hit ? hit.path.join("::") : hit.local;
+        return first && results.every((hit) => hit && key(hit) === key(first)) ? first : null;
       }
       if (node.kind() === "call_expression") {
         let callee = node.field("function");
         if (callee?.kind() === "generic_function") callee = callee.field("function");
-        if (callee?.kind() === "field_expression") {
+        if (!callee) return null;
+        const fn = functionFor(node, callee);
+        if (fn?.field("return_type")) return fromType(fn.field("return_type"), depth + 1, unwrap);
+        if (callee.kind() === "field_expression") {
           const method = callee.field("field")?.text() ?? "";
-          const hit = tlsOrigin(callee.field("value"), depth + 1);
-          if (hit && (factOf(hit.crate).tlsMethods?.includes(method) || factOf(hit.crate).tlsBuilderPassthrough?.includes(method))) return hit;
-        } else if (callee?.kind() === "scoped_identifier" && /^(new|default|builder(?:_\w+)?)$/.test(callee.field("name")?.text() ?? "")) {
-          const head = callee.field("path")?.text();
-          if (head && IDENT.test(head)) {
-            const hit = fromType(head);
-            if (hit && /^[A-Z]/.test(hit.path.at(-1) ?? "")) return { ...hit, via: `builder chain rooted at ${head} through ${hit.via}` };
+          if (["unwrap", "expect", "map_err"].includes(method)) {
+            // map_err preserves the success type, but does not itself unwrap it.
+            return originOf(callee.field("value"), depth + 1, unwrap || method !== "map_err");
           }
+          const hit = originOf(callee.field("value"), depth + 1);
+          // Builder configuration methods preserve the builder for fluent chains.
+          if (hit && "path" in hit && (factOf(hit.crate).tlsMethods?.includes(method) || factOf(hit.crate).tlsBuilderPassthrough?.includes(method))) return hit;
+          return null;
         }
+        if (callee.kind() === "scoped_identifier") {
+          const head = callee.field("path");
+          const leaf = callee.field("name")?.text() ?? "";
+          const hit = fromType(head, depth + 1);
+          if (!hit) return null;
+          if ("local" in hit) return /^(new|default)$/.test(leaf) ? hit : null;
+          const type = hit.path.at(-1) ?? "";
+          if (!/^[A-Z]\w*$/.test(type)) return null;
+          const security = table.get(hit.crate)!.security;
+          const constructor = /^(new|default|builder(?:_\w+)?)$/.test(leaf);
+          const keyMaker = /^(from_\w+|try_from|import|generate(?:_\w+)?|random(?:_\w+)?|new_random)$/.test(leaf) && isModeledKeyType(security, type);
+          if (constructor || keyMaker) return { ...hit, at: node, via: "constructor " + leaf + " through " + hit.via };
+        }
+        return null;
       }
-      if (node.kind() === "identifier" || node.kind() === "field_expression") {
-        const key = node.kind() === "identifier" ? node : node.field("field");
-        const def = key ? definition.get(key)?.[0]?.node : null;
-        let binding = def && [def, ...def.ancestors()].find((n) => ["let_declaration", "parameter", "field_declaration"].includes(String(n.kind())));
-        if (!binding && !def && node.kind() === "identifier") {
-          // When dependencies aren't installed, use only a preceding binding in an enclosing block
-          // or an own parameter. Never take a same-named let from a sibling block.
-          for (const ancestor of node.ancestors()) {
-            if (ancestor.kind() === "function_item") {
-              binding = ancestor.field("parameters")?.children().find((n) => n.field("pattern")?.text() === node.text());
-              break;
-            }
-            if (ancestor.kind() !== "block") continue;
-            const preceding = ancestor.children().filter((n) => n.kind() === "let_declaration" && n.range().end.index <= node.range().start.index);
-            binding = preceding.reverse().find((n) => patternBinds(n.field("pattern"), node.text()));
-            if (binding) break;
-          }
-        }
-        const annotation = binding?.field("type")?.text();
-        if (annotation) {
-          const hit = fromType(annotation);
-          return hit && { ...hit, via: `the receiver's declared type (${hit.via})` };
-        }
-        if (binding?.kind() === "let_declaration" && binding.field("pattern")?.text() === node.text()) {
-          const hit = tlsOrigin(binding.field("value"), depth + 1);
-          if (hit) return hit;
-        }
+      if (node.kind() === "struct_expression") return fromType(node.field("name"), depth + 1);
+      if (node.kind() === "self") return fromType(lookupItem(node, ["impl_item"])?.field("type"), depth + 1);
+      const binding = receiverBinding(node);
+      const annotation = binding?.field("type");
+      if (annotation) return fromType(annotation, depth + 1, unwrap) ?? (binding?.kind() === "parameter" ? fromBound(annotation, depth + 1) : null);
+      if (binding?.kind() === "let_declaration") {
+        if (binding.field("pattern")?.text() === node.text()) return originOf(binding.field("value"), depth + 1, unwrap);
+        return fromTuple(binding, node, depth + 1);
       }
-      const typed = fromType(typeOf?.get(node));
-      return typed && { ...typed, via: `types(rust).typeOf(receiver) (${typed.via})` };
+
+      // Same-file self fields when rust-analyzer cannot resolve a crate or its fields.
+      if (node.kind() === "field_expression" && node.field("value")?.text() === "self") {
+        const implType = lookupItem(node, ["impl_item"])?.field("type");
+        const struct = implType && lexicalItem(typeNames(implType.text())[0] ?? "", implType, ["struct_item"]);
+        const field = node.field("field")?.text();
+        const body = struct?.field("body");
+        if (field && /^\d+$/.test(field)) {
+          const slots = body?.children().filter((item) => item.isNamed() && !/attribute|visibility/.test(kind(item)));
+          return fromType(slots?.[Number(field)], depth + 1, unwrap);
+        }
+        const fieldDecl = body?.children().find((item) => item.field("name")?.text() === field);
+        return fromType(fieldDecl?.field("type"), depth + 1, unwrap);
+      }
+      return null;
+    }
+    const checkedType = (node: SgNode): Origin | null => {
+      // The checker returns display text, not identity. Use only its outer path, with
+      // in-scope bindings/shadowing; do not treat arbitrary type arguments as receivers.
+      const value = typeOf?.get(node) ?? typeOf?.get(node, { partial: true });
+      if (!value) return null;
+      const outer = /^(?:&\s*(?:'\w+\s*)?(?:mut\s+)?)?([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)(?:\s*<[^]*>)?$/.exec(value.trim())?.[1];
+      return outer ? typePath(outer, node, 0, false, false) : null;
     };
 
     const uses: RustUse[] = [];
@@ -439,41 +595,29 @@ export function rustInventory() {
       const around = (call.ancestors().find((ancestor) => ancestor.kind() === "let_declaration" || ancestor.kind() === "expression_statement") ?? call).text().slice(0, 600);
 
       /**
-       * A path call into a modeled crate. `Type::try_from` / `Type::from_*` is key-import only when
-       * `Type` is a key the model names. HMAC (`family` HMAC, or a fact with `scope: "symmetric"`)
-       * is out of scope: not a public-key finding.
+       * Classify the resolved path by its exact call fact first, never by a bare/suffix match.
+       * Crate exclusions and algorithm evidence still come from the Rust model. For calls
+       * without a fact, keep the name heuristic and its key-type guard on conversions.
        */
       const emitPath = (hit: { crate: string; path: string[]; via: string }, leaf: string, what: string) => {
         const security = table.get(hit.crate)?.security;
         const { skip, ...rest } = assetOf(factOf(hit.crate), hit.path, around, call.text());
         if (skip || !security) return;
         const type = hit.path.length >= 2 ? hit.path[hit.path.length - 2]! : null;
-        const operation = pathOperation(leaf, type);
-        if (operation === "key-import" && /^(from_|try_from)$/.test(leaf) && !isModeledKeyType(security, type)) return;
-        const symmetric = rest.family === "HMAC" || symmetricPath(security, hit.path);
-        uses.push(make(call, { ...rest, api: hit.path.join("::"), what, operation, ...(symmetric ? { proposed: "out_of_scope" as const } : {}), typeEvidence: { how: `path resolved through ${hit.via}`, type, crate: hit.crate, probes: { path: "resolved" } } }));
+        const api = hit.path.join("::").replace(/^::/, "");
+        const op = pathFacts.get(api);
+        const operation = op?.operation ?? pathOperation(leaf, type);
+        if (!op && operation === "key-import" && /^(from_|try_from)$/.test(leaf) && !isModeledKeyType(security, type)) return;
+        const symmetric = rest.family === "HMAC" || op?.scope === "symmetric";
+        uses.push(make(call, { ...rest, api, what, operation, ...(symmetric ? { proposed: "out_of_scope" as const } : {}), typeEvidence: { how: `path resolved through ${hit.via}`, type, crate: hit.crate, probes: { path: "resolved" } } }));
       };
 
       if (callee.kind() === "scoped_identifier") {
         const text = callee.text().replace(/\s+/g, " ");
         const leaf = callee.field("name")?.text() ?? "";
-        const head = text.split("::")[0]?.trim() ?? "";
-        if (head && crateOf(head) && typeShadows(head, callee)) continue;
-        const plain = /^[A-Za-z_][\w]*(::[A-Za-z_][\w]*)+$/.test(text) ? text.split("::") : null;
-        let hit = plain ? expand(plain) : null;
-        let qualified: string | null = null;
-        if (!hit && !plain) {
-          for (const name of typeNames(text)) {
-            const expanded = expand([name]);
-            if (expanded) {
-              hit = { ...expanded, path: [...expanded.path, leaf], via: `${expanded.via} in a qualified path` };
-              qualified = name;
-              break;
-            }
-          }
-        }
-        if (!hit) continue;
-        emitPath(hit, leaf, `${ident(text) ?? (qualified ? `<… ${qualified} …>::${leaf}` : leaf)}(..)`);
+        const typed = fromType(callee.field("path"), 0);
+        if (!typed || "local" in typed) continue;
+        emitPath({ ...typed, path: [...typed.path, leaf] }, leaf, `${ident(text) ?? leaf}(..)`);
         continue;
       }
 
@@ -490,237 +634,53 @@ export function rustInventory() {
 
       if (callee.kind() !== "field_expression") continue;
       const method = callee.field("field")?.text() ?? "";
-      if (tlsMethods.has(method)) {
-        let origin: ReturnType<typeof expand> = null;
-        try {
-          origin = tlsOrigin(callee.field("value"));
-        } catch {
-          // A failed semantic probe is not evidence for an import-only match.
-        }
-        if (origin && factOf(origin.crate).tlsMethods?.includes(method)) {
-          uses.push(make(call, { api: `${origin.path.join("::")}::${method}`, what: `.${method}()`, method, operation: "tls-config", function: "key_exchange", protocol: "TLS", typeEvidence: { how: `TLS receiver resolved through ${origin.via}`, type: origin.path.slice(1).join("::"), crate: origin.crate, probes: {} }, blockers: ["TLS setting: the key exchange and certificate algorithms are negotiated at connection time, not fixed in this code"] }));
+      const heuristic = Object.hasOwn(METHOD_OP, method) ? METHOD_OP[method] : undefined;
+      if (!heuristic && !modeledMethods.has(method) && !tlsMethods.has(method)) continue;
+      const receiver = callee.field("value");
+      if (!receiver) continue;
+      let origin: Origin | null = null;
+      try { origin = originOf(receiver) ?? checkedType(receiver); }
+      catch { /* an unavailable probe is not evidence */ }
+      if (origin && "local" in origin) continue;
+      if (origin) {
+        if (origin.trait) {
+          const trait = origin.path.at(-1) ?? "";
+          if ((heuristic === "sign" && trait.endsWith("Signer")) || (heuristic === "verify" && trait.endsWith("Verifier"))) {
+            uses.push(make(call, {
+              api: [...origin.path, method].join("::"), what: `.${method}()`, method, operation: heuristic, function: "signature",
+              typeEvidence: { how: origin.via, type: trait, crate: origin.crate, probes: {} },
+              blockers: ["The bound fixes the operation, but the implementing type decides the algorithm"],
+            }));
+          }
           continue;
         }
-      }
-      const heuristic = Object.hasOwn(METHOD_OP, method) ? METHOD_OP[method] : undefined;
-      const methodFacts = modeledMethods.get(method);
-      if (!heuristic && !methodFacts) continue;
-      const receiver = callee.field("value");
-      const probe: Record<string, string> = { typeOf: "not-run", definition: "not-run", fallback: "not-run" };
-      let typeName: string | null = null;
-      let how = "none";
-      const cryptoName = (text: string | null | undefined) => {
-        if (!text) return null;
-        const outer = /^(?:&\s*(?:'[\w]+\s*)?(?:mut\s+)?)?(?:::)?([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)/.exec(text.trim())?.[1];
-        if (outer && (outer.includes("::") || !heuristic) && expand(outer.split("::"))) return outer;
-        if (!heuristic) return null;
-        const names = typeNames(text);
-        return names.find((name) => bindings.has(name)) ?? names.find((name) => crateOf(name)) ?? null;
-      };
-      let definedText = "";
-      if (typeOf && receiver) {
-        try {
-          const type = typeOf.get(receiver) ?? typeOf.get(receiver, { partial: true });
-          probe.typeOf = type ? `resolved: ${/^[\w:&'<>, [\]()*;=-]{1,120}$/.test(type) ? type : "[type text not shown]"}` : "undefined";
-          const name = cryptoName(type);
-          if (name) {
-            typeName = name;
-            how = "types(rust).typeOf(receiver)";
-          } else if (type) how = "types(rust).typeOf(receiver): not a crypto type";
-        } catch (error) {
-          probe.typeOf = `error: ${String(error).slice(0, 100)}`;
-        }
-      }
-      let localMethod: Loc | null = null;
-      let otherType: string | null = null;
-      const ctorOf = (value: SgNode | null | undefined) => value?.find({ rule: { kind: "scoped_identifier" } })?.field("path")?.text() ?? value?.find({ rule: { kind: "struct_expression" } })?.field("name")?.text() ?? null;
-      if (receiver && !typeName) {
-        const base = receiver.kind() === "field_expression" ? receiver.field("field") : receiver.kind() === "reference_expression" ? receiver.field("value") : receiver;
-        const def = base ? definition.get(base)?.[0] : undefined;
-        const chain = def ? [def.node, ...def.node.ancestors()] : [];
-        const param = chain.find((node) => node.kind() === "parameter" || node.kind() === "self_parameter");
-        const letDecl = chain.find((node) => node.kind() === "let_declaration");
-        const field = chain.find((node) => node.kind() === "field_declaration");
-        const annotation = (param ?? letDecl ?? field)?.field("type")?.text() ?? null;
-        probe.definition = !def ? "no-edge" : param ? `parameter: ${ident(annotation?.replace(/^&\s*(mut\s+)?/, "")) ?? "typed"}` : letDecl ? "let binding" : field ? "struct field" : `resolved: ${def.node.kind()}`;
-        let name = cryptoName(annotation);
-        if (name) {
-          how = `symbols(rust).definition(receiver) → ${param ? "parameter" : letDecl ? "let" : "field"} type`;
-          definedText = (param ?? letDecl ?? field)?.text().slice(0, 400) ?? "";
-        }
-        if (!name && letDecl && heuristic) {
-          const made = letDecl.field("value")?.findAll({ rule: { kind: "scoped_identifier" } }).map((path) => cryptoName(path.text())).find(Boolean) ?? null;
-          if (made) {
-            name = made;
-            definedText = letDecl.text().slice(0, 400);
-            how = "symbols(rust).definition(receiver) → let initialised by a crypto type's constructor";
-          }
-        }
-        if (!name && letDecl) {
-          const value = letDecl.field("value");
-          const fnCallee = value?.kind() === "call_expression" ? value.field("function") : null;
-          if (fnCallee?.kind() === "identifier") {
-            const found = definition.get(fnCallee)?.[0]?.node ?? null;
-            const item = (found ? [found, ...found.ancestors()].find((node) => node.kind() === "function_item") : null) ?? root.findAll({ rule: { kind: "function_item" } }).find((node) => node.field("name")?.text() === fnCallee.text()) ?? null;
-            const returned = cryptoName(item?.field("return_type")?.text());
-            if (returned) {
-              name = returned;
-              how = "symbols(rust).definition(receiver) → let initialised by a repository function that returns a crypto type";
-            }
-          }
-        }
-        if (!name && param && annotation && fn) {
-          const typeParam = typeNames(annotation).pop();
-          const bounds = [...(fn.field("type_parameters")?.text() ?? "").matchAll(/([A-Za-z_]\w*)\s*:\s*([^,>]+(?:<[^>]*>)?)/g)].find((match) => match[1] === typeParam)?.[2] ?? fn.findAll({ rule: { kind: "where_predicate" } }).find((predicate) => predicate.text().startsWith(`${typeParam}:`))?.text() ?? null;
-          const bound = cryptoName(bounds);
-          if (bound) {
-            name = bound;
-            how = "symbols(rust).definition(receiver) → generic parameter bounded by a crypto trait";
-          }
-        }
-        const item = chain.find((node) => node.kind() === "struct_item" || node.kind() === "enum_item");
-        if (name) typeName = name;
-        else if (item && !param && !letDecl && !field) otherType = item.field("name")?.text() ?? null;
-        else if (annotation) otherType = typeNames(annotation).pop() ?? null;
-        else if (letDecl) {
-          const ctor = ctorOf(letDecl.field("value"));
-          if (ctor && /^[A-Z]\w*$/.test(ctor)) otherType = ctor;
-        }
-      }
-      const builtIn = (node: SgNode) => node.findAll({ rule: { kind: "scoped_identifier" } }).map((path) => cryptoName(path.field("path")?.text() ?? "")).find(Boolean) ?? null;
-      let built: string | null = null;
-      let builtAt: Loc | null = null;
-      if (!typeName && fn) {
-        const selfField = receiver?.kind() === "field_expression" && receiver.field("value")?.text() === "self" ? receiver.field("field")?.text() ?? null : null;
-        if (selfField && /^\d+$/.test(selfField)) {
-          const impl = call.ancestors().find((node) => node.kind() === "impl_item");
-          const implType = typeNames(impl?.field("type")?.text() ?? "")[0] ?? null;
-          const struct = implType ? root.findAll({ rule: { kind: "struct_item" } }).find((node) => node.field("name")?.text() === implType) : null;
-          const tuple = struct?.find({ rule: { kind: "ordered_field_declaration_list" } });
-          const nth = tuple?.children().filter((child) => child.isNamed() && !/attribute|visibility/.test(String(child.kind())))[Number(selfField)] ?? null;
-          const found = cryptoName(nth?.text());
-          if (found) {
-            built = found;
-            builtAt = loc(nth!);
-            how = "syntax fallback: self tuple field type declared in this file";
-          }
-        } else if (selfField) {
-          const declaration = root.findAll({ rule: { kind: "field_declaration" } }).find((node) => node.field("name")?.text() === selfField);
-          const found = cryptoName(declaration?.field("type")?.text());
-          if (found) {
-            built = found;
-            builtAt = loc(declaration!);
-            how = "syntax fallback: self field type declared in this file";
-          } else if (declaration) otherType ??= typeNames(declaration.field("type")?.text() ?? "").pop() ?? null;
-        }
-        const receiverName = built ? "" : receiver?.text() ?? "";
-        if (/^[a-z_]\w*$/.test(receiverName)) {
-          const binding = fn.findAll({ rule: { kind: "let_declaration" } }).filter((node) => patternBinds(node.field("pattern"), receiverName) && node.range().start.line < call.range().start.line).pop();
-          const viaFn = () => {
-            const value = binding?.field("value");
-            const name = value?.kind() === "call_expression" && value.field("function")?.kind() === "identifier" ? value.field("function")!.text() : null;
-            const item = name ? root.findAll({ rule: { kind: "function_item" } }).find((node) => node.field("name")?.text() === name) : null;
-            return cryptoName(item?.field("return_type")?.text());
-          };
-          const found = binding ? cryptoName(binding.field("type")?.text()) ?? (heuristic && binding.field("value") ? builtIn(binding.field("value")!) : null) ?? viaFn() : null;
-          const parameter = !binding ? fn.field("parameters")?.children().find((child) => child.kind() === "parameter" && child.field("pattern")?.text() === receiverName) : undefined;
-          const parameterType = parameter ? cryptoName(parameter.field("type")?.text()) : null;
-          if (found ?? parameterType) {
-            built = (found ?? parameterType)!;
-            builtAt = loc((binding ?? parameter)!);
-            definedText = (binding ?? parameter)!.text().slice(0, 400);
-            how = "syntax fallback: receiver's `let`/parameter in the same function names a crypto type";
-          } else if (binding ?? parameter) {
-            const text = (binding?.field("type") ?? parameter?.field("type"))?.text() ?? ctorOf(binding?.field("value"));
-            const last = text ? typeNames(text).pop() ?? null : null;
-            if (last && /^[A-Z]/.test(last)) otherType ??= last;
-          }
-        }
-        if (!built && !otherType && heuristic) {
-          for (const argument of callArgs(call)) {
-            built = builtIn(argument);
-            if (built) {
-              builtAt = loc(argument);
-              break;
-            }
-            const name = (argument.kind() === "reference_expression" ? argument.field("value") : argument)?.text();
-            if (!name || !/^[a-z_]\w*$/.test(name)) continue;
-            const binding = fn.findAll({ rule: { kind: "let_declaration" } }).find((node) => node.field("pattern")?.text() === name && node.range().start.line < call.range().start.line);
-            const value = binding?.field("value");
-            built = value ? builtIn(value) : null;
-            if (built) {
-              builtAt = loc(binding!);
-              break;
-            }
-          }
-          if (built) how = "syntax fallback: argument type from a crypto-crate use import";
-        }
-        probe.fallback = built ? `${built} at ${builtAt!.file}:${builtAt!.line}` : "none";
-        if (built) typeName = built;
-      }
-      if (!typeName) {
-        const found = definition.get(callee.field("field")!)?.[0]?.node ?? null;
-        const fnItem = found ? [found, ...found.ancestors()].find((node) => node.kind() === "function_item" || node.kind() === "function_signature_item") : null;
-        if (fnItem) localMethod = loc(fnItem);
-        probe.method = fnItem ? "resolves to a function of this repository" : found ? `resolved: ${found.kind()}` : "no-edge";
-      }
-      const resolved = typeName ? expand(typeName.split("::")) : null;
-      if (resolved) {
-        const fact = !how.startsWith("syntax fallback: argument") && methodFacts?.find(({ crate, receiver }) => {
-          const path = resolved.path.slice(resolved.path.indexOf(crate) + 1).join("::");
-          return resolved.crate === crate && (path === receiver || path === `prelude::${receiver}`);
-        });
-        if (!fact && !heuristic) continue;
-        if (!definedText && fn && receiver && /^[a-z_]\w*$/.test(receiver.text())) {
-          const binding = fn.findAll({ rule: { kind: "let_declaration" } }).filter((node) => patternBinds(node.field("pattern"), receiver.text()) && node.range().start.line < call.range().start.line).pop();
-          if (binding) definedText = binding.text().slice(0, 400);
-        }
-        const { skip, ...rest } = assetOf(factOf(resolved.crate), resolved.path, `${around}\n${definedText}`, call.text());
-        if (skip) continue;
-        const op = fact ? fact.op : undefined;
-        const fixed = op?.algorithm?.find((rule) => "fixed" in rule);
-        const asset = fixed?.fixed;
+        const op = factFor(origin, method);
+        const tls = factOf(origin.crate).tlsMethods?.includes(method);
+        const type = origin.path.at(-1) ?? null;
+        const security = table.get(origin.crate)!.security;
+        // A module/type being modeled does not make every .verify() a signature operation.
+        if (!op && !tls && (!heuristic || !isModeledKeyType(security, type))) continue;
+        const path = [...origin.path, method];
+        const { skip, ...rest } = assetOf(factOf(origin.crate), path, around + "\n" + origin.at.text().slice(0, 400), call.text());
+        if (skip && !op && !tls) continue;
+        const fixed = op?.algorithm?.find((rule) => "fixed" in rule)?.fixed;
         uses.push(make(call, {
           ...rest,
-          ...(asset ? { family: asset.family, algorithm: asset.algorithm, parameters: asset.parameters ?? null, key_bits: asset.key_bits } : {}),
-          ...(op ? { function: asset?.function ?? op.function ?? rest.function ?? "other", protocol: op.protocol ?? rest.protocol ?? null } : {}),
+          ...(fixed ? { family: fixed.family, algorithm: fixed.algorithm, parameters: fixed.parameters ?? null, key_bits: fixed.key_bits } : {}),
+          ...(op ? { function: fixed?.function ?? op.function ?? rest.function ?? "other", protocol: op.protocol ?? rest.protocol ?? null } : {}),
+          ...(tls ? { function: "key_exchange", protocol: "TLS", blockers: ["TLS setting: the key exchange and certificate algorithms are negotiated at connection time, not fixed in this code"] } : {}),
           ...(op?.scope === "symmetric" ? { proposed: "out_of_scope" as const } : {}),
-          api: how.startsWith("syntax fallback: argument") ? `${resolved.crate}::<receiver>::${method}` : `${resolved.path.join("::")}::${method}`,
-          what: `.${method}()`, method, operation: op?.operation ?? heuristic!,
-          typeEvidence: { how, type: typeName, crate: resolved.crate, probes: probe },
+          api: path.join("::"), what: "." + method + "()", method, operation: op?.operation ?? (tls ? "tls-config" : heuristic!),
+          typeEvidence: { how: "receiver resolved through " + origin.via, type: origin.path.slice(1).join("::"), crate: origin.crate, probes: {} },
         }));
         continue;
       }
-      // Fact-only names (like `finish`) must not match local or unresolved receivers.
-      if (!heuristic) continue;
-      if (!otherType && receiver?.kind() === "identifier" && /^[A-Z]\w*$/.test(receiver.text()) && !bindings.has(receiver.text())) otherType = receiver.text();
-      if (otherType) {
-        const localType = root.findAll({ rule: { any: [{ kind: "struct_item" }, { kind: "enum_item" }, { kind: "trait_item" }] } }).find((node) => node.field("name")?.text() === otherType);
-        if (LOOKALIKE.has(method) && (localType || localMethod)) uses.push(make(call, { api: `local:${otherType}::${method}`, what: `.${method}()`, method, operation: "none", proposed: "rejected", typeEvidence: { how: "receiver type declared in this repository", type: otherType, crate: null, probes: probe }, blockers: [`receiver is a \`${otherType}\`, a type declared in this repository, not a crypto crate type`] }));
-        else if (LOOKALIKE.has(method) || cratesHere.length) lookalikes.push({ ...loc(call), name: method, reason: `receiver type \`${otherType}\` is not a modeled crate's type` });
-        continue;
+      const target = functionFor(call, callee);
+      if (target?.kind() === "function_item") continue;
+      if (LOOKALIKE.has(method) || (NEEDS_TYPE.has(method) && cratesHere.length)) {
+        const token = rustCallToken(call);
+        lookalikes.push({ ...loc(token), column: token.range().start.column + 1, name: method, reason: "receiver type did not resolve to a modeled crate's type" });
       }
-      if (NEEDS_TYPE.has(method)) {
-        if (cratesHere.length) lookalikes.push({ ...loc(call), name: method, reason: `receiver type did not resolve; file imports ${cratesHere.join(", ")}` });
-        continue;
-      }
-      if (localMethod && LOOKALIKE.has(method)) {
-        uses.push(make(call, { api: `local:${method}`, what: `.${method}()`, method, operation: "none", proposed: "rejected", typeEvidence: { how: "symbols(rust).definition(method)", type: null, crate: null, probes: probe }, blockers: [`\`.${method}()\` resolves to a function declared in this repository (${localMethod.file}:${localMethod.line}), not a crypto crate`] }));
-        continue;
-      }
-      if (traitInScope.length && /^(verify|verify_strict|sign|try_sign|verify_prehashed|sign_prehashed)$/.test(method)) {
-        const fixed = cratesHere.filter((crate) => factOf(crate).kind === "fixed");
-        const trait = traitInScope[0]!;
-        const only = fixed.length === 1 && cratesHere.every((crate) => crate === fixed[0] || crate === trait.crate) ? fixed[0]! : null;
-        const { skip, ...rest } = only ? assetOf(factOf(only), [only], around, call.text()) : ({} as AssetPart);
-        if (skip) continue;
-        const use = make(call, { ...rest, api: `${trait.path.join("::")}::${method}`, what: `.${method}()`, method, operation: METHOD_OP[method]!, function: "signature", typeEvidence: { how: `receiver type unresolved; trait ${trait.path.join("::")} is imported in this file${rest.family ? ` and ${only} is the only public-key crate it imports` : ""}`, type: null, crate: trait.crate, probes: probe } });
-        if (use.proposed === "confirmable") use.proposed = "needs_validation";
-        use.blockers.push("receiver type did not resolve: the algorithm is inferred from the file's imports, not from the receiver");
-        uses.push(use);
-        continue;
-      }
-      if (LOOKALIKE.has(method)) lookalikes.push({ ...loc(call), name: method, reason: `receiver type did not resolve to a modeled crate's type (typeOf ${probe.typeOf!.split(":")[0]}; definition ${probe.definition!.split(":")[0]}); ${cratesHere.length ? `file imports ${cratesHere.join(", ")}` : "file imports no modeled crate"}` });
     }
 
     const isVerify = (call: SgNode) => /^(verify|verify_strict)$/.test(call.field("function")?.field("field")?.text() ?? "");

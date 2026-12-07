@@ -86,6 +86,16 @@ call to a local function that configures TLS, the report also lists that call wi
 configuration in the helper body. This follows one hop only and does not establish entry-point
 reach, which branch runs, or which algorithms the connection negotiates.
 
+Receiver methods use the declared type or a resolved constructor or return type, including local
+type aliases and common Rust `Result`/`Option` unwrapping. Imports or arguments alone do not make a
+method a crypto call. For Rust trait dispatch, a finding can link to a classified operation in
+possible workspace implementations. It needs validation and does not infer a curve, key size, or
+runtime implementation from the call graph.
+
+For a resolved Rust function path, an exact model fact supplies the operation before name-based
+rules. Algorithm evidence is separate: identifying a JWT verification call does not tell the
+audit which algorithm its validation settings allow.
+
 ## Review file
 
 `.pqc-review.json` in the target (or `--param review=...`) rates findings the code fully fixes; a scan does not
