@@ -594,7 +594,7 @@ Against round one: the same libraries.
 | 6 | `websockets` | 6k (6) | 564.3M (6) | 6.00 | listed |
 | 7 | `playwright` | 3k (8) | 143.4M (10) | 8.67 | listed |
 | 8 | `selenium` | 3k (7) | 27.9M (13) | 9.00 | listed |
-| 9 | `websocket-client` | 2k (9) | 178.3M (9) | 9.00 | listed |
+| 9 | `websocket-client` | 2k (9) | 178.3M (9) | 9.00 | modeled: `websocket-client-1` (1.9.2; `websocket` TLS client settings, verification defaults, and caller-provided contexts) |
 | 10 | `requests-toolbelt` | 2k (10) | 225.3M (8) | 9.33 | listed |
 
 Against round one: entered `selenium`; left `httpcore`.
