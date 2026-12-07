@@ -50,6 +50,7 @@ interface Forward {
   chain: WrapperLink[];
   inner: Inner;
   fn: SgNode;
+  algorithmForwarded: boolean;
 }
 interface Frame { fn: SgNode; call: SgNode; parent?: Frame }
 
@@ -595,7 +596,7 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
       if ("from" in rule) await add(rule.from, { kind: "algorithm", names: rule.names, list: rule.list });
     }
     if (op.key !== undefined) await add(op.key, { kind: "key" });
-    return { sources, chain: [linkOf(fn)], inner, fn };
+    return { sources, chain: [linkOf(fn)], inner, fn, algorithmForwarded: sources.some(({ input }) => input?.role.kind === "algorithm") };
   };
 
   const sites = new Map<string, { site: WrapperSite; call: SgNode }>();
@@ -650,7 +651,8 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     const result = prev ? prev.scope !== evidence.scope ? unknown : combine([prev, evidence]) : evidence;
     const keyKind = !prev || prev.keyKind === evidence.keyKind ? evidence.keyKind : "unknown";
     sites.set(key, { call, site: { file: at.file, line: at.line, chain: forward.chain, inner: forward.inner, scope: result.scope, resolved: result.resolved,
-      ...(keyKind ? { keyKind } : {}), ...((validation || prev?.validation) ? { validation: true } : {}) } });
+      ...(keyKind ? { keyKind } : {}), ...(forward.algorithmForwarded ? { algorithmForwarded: true } : {}),
+      ...((validation || prev?.validation) ? { validation: true } : {}) } });
   };
   const invocationOf = (call: SgNode) => unwrap(call.kind() === "new_expression" ? call.field("constructor") : call.field("function"));
   const exactCall = (call: SgNode, fn: SgNode): boolean => {

@@ -61,6 +61,9 @@ export function reviewIgnored(load: ReviewLoad, unit: string): number {
   return reviewPlaces(load, unit).filter((entry) => !entry.severity).length;
 }
 
+const reviewAt = (overlay: ReviewOverlay, unit: string, file: string, line: number) =>
+  overlay.entries.find((entry) => entry.unit === unit && entry.file === file && entry.line === line && entry.severity) ?? null;
+
 /** Repository name from the target's path: its last directory name. */
 export function nameOf(target: string): string {
   return target.split(/[\\/]/).filter(Boolean).pop() ?? "target";
@@ -172,6 +175,8 @@ export interface WrapperSite {
   validation?: true;
   /** Kind proven from the key resolver's result, not the signature algorithm. */
   keyKind?: "asymmetric" | "unknown";
+  /** The caller supplies an algorithm input; the implementation may reflect a different caller. */
+  algorithmForwarded?: true;
   /** Algorithm resolved from a literal or constant at this call site, or null to keep the inner call's family. */
   resolved: { family: string; algorithm: string | null; parameters: string | null; key_bits: number | null } | null;
 }
@@ -245,7 +250,6 @@ export interface ViewFinding {
 
 /** The findings of `finalize`, joined back to their observations for the report. */
 export function viewFindings(output: any, findings: any[], sites: FindingSites, overlay: ReviewOverlay = { reviewer: null, entries: [] }): ViewFinding[] {
-  const reviewAt = (file: string, line: number) => overlay.entries.find((entry) => entry.unit === output.scope.unit && entry.file === file && entry.line === line) ?? null;
   const observations = { js: output.observations.uses, rust: output.observations.rustUses, command: output.observations.commands };
   return findings.map((record): ViewFinding => {
     const first = record.evidence?.[0] ?? {};
@@ -287,7 +291,7 @@ export function viewFindings(output: any, findings: any[], sites: FindingSites, 
       reason: record.reason ?? null,
       severity: record.severity?.level ?? null,
       evidence_level: item.evidence_level === "command" ? "command" : "code",
-      review: record.verdict === "confirmed" ? reviewAt(first.ref, first.line) : null,
+      review: record.verdict === "confirmed" ? reviewAt(overlay, output.scope.unit, first.ref, first.line) : null,
       how: (record.evidence ?? []).map((evidence: any) => ({ file: evidence.repository ? `${evidence.repository}:${evidence.ref}` : evidence.ref, line: evidence.line ?? 0, what: evidence.description })),
       reach: record.verdict === "rejected" ? { status: "not-computed", summary: "Not computed: not cryptography.", function: null, callers: 0, entries: [] } : reachView(item, kind, first.ref),
       related: record.related ?? [],
@@ -308,7 +312,7 @@ export function countedFindings(view: readonly ViewFinding[]): ViewFinding[] {
  * stays in the list (so the link has a target) but is marked `implementation` and left out of
  * summary counts. Chain depth is capped at 2. Distinct sink APIs on a line stay distinct.
  */
-export function applyWrappers(view: readonly ViewFinding[], sites: readonly WrapperSite[]): ViewFinding[] {
+export function applyWrappers(view: readonly ViewFinding[], sites: readonly WrapperSite[], review?: { overlay: ReviewOverlay; unit: string }): ViewFinding[] {
   const capped = sites
     .map((site) => ({ ...site, chain: site.chain.slice(0, WRAPPER_DEPTH) }))
     .filter((site) => site.chain.length > 0 && site.scope !== "symmetric-safe");
@@ -350,23 +354,38 @@ export function applyWrappers(view: readonly ViewFinding[], sites: readonly Wrap
     const index = (fingerprints.get(base) ?? 0) + 1;
     fingerprints.set(base, index);
     const via = viaText(site.chain);
-    // A resolver is evaluated at this invocation. Don't fill gaps with a
-    // different invocation's key evidence from the shared implementation.
-    const inherited = site.keyKind ? undefined : inner?.asset;
+    // A forwarded algorithm or a key resolver is evaluated at this invocation.
+    // Gaps in that evidence must not be filled by the shared implementation.
+    const inherited = site.keyKind || site.algorithmForwarded ? undefined : inner?.asset;
+    const resolved = site.resolved ?? inherited;
     const asset = {
-      family: site.resolved?.family ?? inherited?.family ?? "unknown",
-      algorithm: site.resolved?.algorithm ?? inherited?.algorithm ?? null,
-      parameters: site.resolved?.parameters ?? inherited?.parameters ?? null,
-      key_bits: site.resolved?.key_bits ?? inherited?.key_bits ?? null,
+      family: resolved?.family ?? "unknown",
+      algorithm: resolved?.algorithm ?? null,
+      parameters: resolved?.parameters ?? null,
+      key_bits: resolved?.key_bits ?? null,
       function: inner?.asset.function ?? "other",
       protocol: inner?.asset.protocol ?? null,
       quantum_status: site.scope === "quantum-vulnerable" ? "vulnerable" : inherited?.quantum_status ?? "unknown",
     };
+    const codeDetermined = asset.family !== "unknown" && asset.algorithm !== null && typeof asset.key_bits === "number";
+    // Rate this invocation only. The review of another invocation or the implementation
+    // does not confirm it, and review cannot replace missing algorithm/key-size evidence.
+    const entry = codeDetermined && review ? reviewAt(review.overlay, review.unit, site.file, site.line) : null;
+    const rated = entry?.asset;
+    const finalAsset = rated ? {
+      family: rated.family ?? asset.family,
+      algorithm: rated.algorithm ?? asset.algorithm,
+      parameters: rated.parameters ?? asset.parameters,
+      key_bits: asset.key_bits,
+      function: rated.function ?? asset.function,
+      protocol: rated.protocol ?? asset.protocol,
+      quantum_status: rated.quantum_status ?? asset.quantum_status,
+    } : asset;
     const where = `${site.file}:${site.line}`;
     return {
       fingerprint: index === 1 ? base : `${base}:${index}`,
-      verdict: "needs_validation",
-      title: `${asset.algorithm ?? site.inner.api} at ${where} ${via}`,
+      verdict: entry ? "confirmed" : "needs_validation",
+      title: entry?.title || `${asset.algorithm ?? site.inner.api} at ${where} ${via}`,
       file: site.file,
       line: site.line,
       kind: "js",
@@ -374,16 +393,18 @@ export function applyWrappers(view: readonly ViewFinding[], sites: readonly Wrap
       api: site.inner.api,
       operation: inner?.operation ?? null,
       callee: site.chain[0]!.name,
-      asset,
+      asset: finalAsset,
       code_fixes: { algorithm: asset.algorithm !== null, key_bits: typeof asset.key_bits === "number" },
-      codeDetermined: asset.family !== "unknown" && asset.algorithm !== null && typeof asset.key_bits === "number",
-      kms: inner?.kms ?? false,
-      blockers: inner?.blockers?.length ? inner.blockers : ["the algorithm is not a literal at this call site; the wrapper's own call decides, or it is not shown in code"],
-      validation_plan: inner?.validation_plan ?? [],
+      codeDetermined,
+      kms: /^KMS/.test(finalAsset.protocol ?? ""),
+      blockers: entry ? [] : codeDetermined ? ["severity, exposure and blast radius are not rated for this call site"] :
+        inner?.blockers?.length ? inner.blockers : ["the algorithm or key size is not established at this call site"],
+      validation_plan: entry ? [] : codeDetermined ? ["Rate severity, exposure and blast radius; add a review entry for this call site"] :
+        inner?.validation_plan ?? [],
       reason: null,
-      severity: null,
+      severity: entry?.severity?.level ?? null,
       evidence_level: "code",
-      review: null,
+      review: entry,
       how: [
         { file: site.file, line: site.line, what: `${via} (${site.chain.map((link) => `${link.name} at ${link.file}:${link.line}`).join(" → ")})` },
         ...(site.validation ? [{ file: site.file, line: site.line, what: "successful wrapper completion requires verification; rejection propagates here" }] : []),
@@ -1039,7 +1060,7 @@ export function renderSummaryText(input: { name: string; view: ViewFinding[]; su
  */
 export function buildReport(input: { output: any; done: { findings: any[]; sites: FindingSites; ledger: any[]; cbom: any }; review: ReviewLoad; overlay: ReviewOverlay; asOf: string | null }) {
   const { output, done, asOf } = input;
-  const view = applyWrappers(viewFindings(output, done.findings, done.sites, input.overlay), output.wrappers ?? []);
+  const view = applyWrappers(viewFindings(output, done.findings, done.sites, input.overlay), output.wrappers ?? [], { overlay: input.overlay, unit: output.scope.unit });
   const summary = summaryOf(output, view, { source: input.review.source, entries: input.overlay.entries.length, ignored: reviewIgnored(input.review, output.scope.unit), error: input.review.error });
   const name = output.scope.name;
   const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;

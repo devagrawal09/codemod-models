@@ -102,6 +102,23 @@ test("wrapper reach starts at each invocation, not the shared implementation", {
   assert.equal(sites[1].reach.function, "issueForHarness");
 });
 
+test(".pqc-review.json confirms only the rated, code-determined wrapper invocation", { skip }, () => {
+  const { report } = run("../workflow.ts", "fixtures/wrapper-site-reach", { output: "full" });
+  const sites = report.findings.filter((f: any) => f.file === "src/app.js" && f.wrapper?.role === "call-site");
+  assert.deepEqual(sites.map((f: any) => [f.line, f.codeDetermined, f.verdict, f.severity]), [
+    [6, true, "confirmed", "high"],
+    [10, false, "needs_validation", null],
+  ]);
+  assert.equal(sites[0].review.file, "src/app.js");
+  assert.equal(sites[0].review.line, 6);
+  assert.deepEqual(sites[0].blockers, []);
+  assert.equal(sites[1].review, null);
+  const implementation = report.findings.find((f: any) => f.wrapper?.role === "implementation");
+  assert.equal(implementation.verdict, "needs_validation");
+  assert.equal(implementation.review, null);
+  assert.equal(report.summary.findings.confirmed, 1);
+});
+
 test("languages without a semantic pass are not covered, with candidate counts; secret and key files are never opened", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/not-covered", { output: "full" });
   assert.deepEqual(output.coverage.notCovered.map((language: any) => language.language), ["Go", "Java", "Kotlin"]);

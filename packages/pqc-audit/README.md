@@ -126,8 +126,9 @@ judge severity, exposure or blast radius. An entry for a `confirmable` place tur
 Fields follow upstream's `findings-schema.json`; `unit` is optional (default: this repository's unit). As in 1.0.x,
 only an entry with a `severity` confirms a finding: entries without one are ignored, and the summary and `REPORT.md`
 say how many. The workflow only reads the review file (it never writes it), so the same entries apply on every run
-for as long as the file and line still match. The confirming entry is copied onto the finding in `findings.json`
-(`review`) and into the Factory record.
+for as long as the file and line still match. To rate a wrapper call, use the call site's file and line,
+not the shared implementation's. The confirming entry is copied onto the finding in `findings.json`
+(`review`). The Factory exports describe the underlying inventory, not the separate wrapper call-site rows.
 
 ## Changes from 0.1 (2.0-era invocation)
 
@@ -158,7 +159,8 @@ for as long as the file and line still match. The confirming entry is copied ont
 In JavaScript and TypeScript, a function or method of the repository around a modeled crypto call is a wrapper, even when it reads the key
 inside instead of taking it as a parameter. Resolved call sites are findings, `via wrapper X at file:line`, linked
 to the library call inside. When a forwarded argument supplies the algorithm as a literal or a constant, the
-finding uses that algorithm; otherwise it keeps the inner call's family. Resolved object methods
+finding uses that algorithm. An unresolved forwarded algorithm stays unresolved at that site; a fixed
+algorithm inside the wrapper can still supply the family. Resolved object methods
 also work when selected from a factory result or called through a destructured binding. For
 `.bind`, a visible bound argument (including one in a returned helper field) must have a semantic
 edge to the same wrapper parameter before it supplies evidence. If only the shifted invocation
