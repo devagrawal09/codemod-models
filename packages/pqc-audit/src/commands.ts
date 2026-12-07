@@ -366,14 +366,19 @@ const X509_VALUE_OPTIONS = new Set([
   "-engine", "-provider", "-provider-path", "-provparam", "-propquery",
 ]);
 
-function x509Options(args: readonly string[]): Set<string> {
+const REQ_VALUE_OPTIONS = new Set([
+  ...X509_VALUE_OPTIONS, "-newkey", "-keyout", "-passout", "-pkeyopt", "-config", "-section",
+  "-reqexts", "-addext",
+]);
+
+function opensslOptions(args: readonly string[], valueOptions: ReadonlySet<string>): Set<string> {
   const options = new Set<string>();
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     if (arg === "--") break;
     const option = arg.split("=", 1)[0]!;
     options.add(option);
-    if (option === arg && X509_VALUE_OPTIONS.has(option)) i++;
+    if (option === arg && valueOptions.has(option)) i++;
   }
   return options;
 }
@@ -409,6 +414,7 @@ function classifyOpenssl(args: readonly string[]): Classified | null {
     return { operation: "keygen", family: "ECDSA", algorithm: curve ? `ECDSA ${curve.parameters}` : "ECDSA", parameters: curve?.parameters ?? null, key_bits: curve?.key_bits ?? null, function: "other", blockers: curve ? [] : ["curve is not a known name on the command line"] };
   }
   if (sub === "req") {
+    if (opensslOptions(rest, REQ_VALUE_OPTIONS).has("-help")) return null;
     const nk = /-newkey(?:=|\s+)(rsa|ec)(?::(\S+))?/i.exec(rest.join(" ")) ?? null;
     const kind = flag(rest, "-newkey") ?? nk?.[1] ?? null;
     const extra = kind?.includes(":") ? kind.split(":")[1]! : nk?.[2] ?? null;
@@ -424,7 +430,7 @@ function classifyOpenssl(args: readonly string[]): Classified | null {
     return { operation: "sign", family: "unknown", algorithm: null, parameters: null, key_bits: null, function: "signature", blockers: ["certificate request: the key passed with -key or -newkey decides the algorithm"] };
   }
   if (sub === "x509") {
-    const options = x509Options(rest);
+    const options = opensslOptions(rest, X509_VALUE_OPTIONS);
     if (options.has("-help")) return null;
     // x509 also reads, inspects and converts existing certificates. Only a signing
     // input requests issuance; printing flags can be combined with signing.
@@ -662,8 +668,18 @@ export function commandUses(file: string, text: string): CommandUse[] {
       const classified = hit.tool === "ssh-keygen" ? classifySsh(hit.args) : hit.tool === "cosign" ? classifyCosign(hit.args) : classifyOpenssl(hit.args);
       if (!classified) continue;
       out.push(finish(file, row.line, hit, classified));
+      // `req -newkey … -x509` can both create a key and self-sign a certificate.
+      // Keep the two effects distinct, but don't infer keygen from certificate
+      // signing with an existing key or input request.
+      if (hit.tool === "openssl" && opensslSubcommand(hit.args) === "req" && classified.operation === "sign"
+          && (classified.family === "RSA" || classified.family === "ECDSA")) {
+        const options = opensslOptions(hit.args.slice(hit.args.indexOf("req") + 1), REQ_VALUE_OPTIONS);
+        if (options.has("-newkey") && options.has("-x509") && !options.has("-key") && !options.has("-in")) {
+          out.push(finish(file, row.line, hit, { ...classified, operation: "keygen" }));
+        }
+      }
     }
   }
   if (YAML.test(file.split("/").pop() ?? file)) out.push(...usesSigning(file, text), ...builderSigning(file, text));
-  return out.sort((a, b) => a.line - b.line || (a.api < b.api ? -1 : 1));
+  return out.sort((a, b) => a.line - b.line || (a.api === b.api ? 0 : a.api < b.api ? -1 : 1));
 }

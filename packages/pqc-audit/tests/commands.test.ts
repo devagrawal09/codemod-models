@@ -66,6 +66,21 @@ test("Dockerfile RUN, Makefile recipes and CI YAML run: steps, including a block
   assert.equal(commandUses("README.md", "openssl genrsa 2048\n").length, 0);
 });
 
+test("openssl req with -newkey and -x509 creates a key as well as signing", () => {
+  const text = [
+    "openssl req -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -x509 -keyout key.pem -out cert.pem",
+    "openssl req -newkey rsa:4096 -x509 -keyout key.pem -out cert.pem",
+    "openssl req -x509 -key existing.pem -out cert.pem",
+    "openssl req -help -newkey rsa:4096 -x509",
+  ].join("\n");
+  const findings = commandUses("certs.sh", text);
+  assert.deepEqual(findings.map(({ line, operation, family, key_bits }) => [line, operation, family, key_bits]), [
+    [1, "sign", "ECDSA", 384], [1, "keygen", "ECDSA", 384],
+    [2, "sign", "RSA", 4096], [2, "keygen", "RSA", 4096],
+    [3, "sign", "unknown", null],
+  ]);
+});
+
 test("cert inspection and key fingerprints are not issuance or key generation", () => {
   const text = [
     "openssl x509 -noout -subject -nameopt RFC2253",
