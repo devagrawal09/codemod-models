@@ -355,6 +355,28 @@ function opensslSubcommand(args: readonly string[]): string | null {
   return args.find((arg) => !arg.startsWith("-")) ?? null;
 }
 
+/** Value-bearing x509 options: a filename or another operand can look like a flag. */
+const X509_VALUE_OPTIONS = new Set([
+  "-in", "-passin", "-copy_extensions", "-inform", "-vfyopt", "-key", "-keyform", "-signkey",
+  "-out", "-outform", "-dateopt", "-certopt", "-nameopt", "-ext", "-checkend", "-checkhost",
+  "-checkemail", "-checkip", "-set_serial", "-not_before", "-not_after", "-days", "-set_issuer",
+  "-set_subject", "-subj", "-force_pubkey", "-extfile", "-extensions", "-sigopt", "-CA", "-CAform",
+  "-CAkey", "-CAkeyform", "-CAserial", "-setalias", "-addtrust", "-addreject", "-rand", "-writerand",
+  "-engine", "-provider", "-provider-path", "-provparam", "-propquery",
+]);
+
+function x509Options(args: readonly string[]): Set<string> {
+  const options = new Set<string>();
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "--") break;
+    const option = arg.split("=", 1)[0]!;
+    options.add(option);
+    if (option === arg && X509_VALUE_OPTIONS.has(option)) i++;
+  }
+  return options;
+}
+
 function classifyOpenssl(args: readonly string[]): Classified | null {
   const sub = opensslSubcommand(args);
   if (sub && OPENSSL_NOT_PUBLIC_KEY.has(sub)) return null;
@@ -400,7 +422,17 @@ function classifyOpenssl(args: readonly string[]): Classified | null {
     }
     return { operation: "sign", family: "unknown", algorithm: null, parameters: null, key_bits: null, function: "signature", blockers: ["certificate request: the key passed with -key or -newkey decides the algorithm"] };
   }
-  if (sub === "ca" || sub === "x509") {
+  if (sub === "x509") {
+    const options = x509Options(rest);
+    if (options.has("-help")) return null;
+    // x509 also reads, inspects and converts existing certificates. Only a signing
+    // input requests issuance; printing flags can be combined with signing.
+    if (!["-key", "-signkey", "-CA"].some((option) => options.has(option))) {
+      return unknown(options.has("-pubkey") ? "key-export" : "cert-parse");
+    }
+    return { ...unknown("sign"), function: "signature", blockers: ["certificate issuance: the signing key decides the algorithm"] };
+  }
+  if (sub === "ca") {
     return { operation: "sign", family: "unknown", algorithm: null, parameters: null, key_bits: null, function: "signature", blockers: ["certificate issuance: the CA key decides the algorithm"] };
   }
   if (sub === "dgst") {
@@ -492,7 +524,26 @@ function usesSigning(file: string, text: string): CommandUse[] {
   return out;
 }
 
+/** The argument-taking short options from OpenSSH's ssh-keygen getopt string. */
+const SSH_KEYGEN_VALUE_OPTIONS = "CDEFIMNOPRVYZabfgmnrstwz";
+
 function classifySsh(args: readonly string[]): Classified {
+  // OpenSSH accepts bundled short options (e.g. -lf). A value-bearing option
+  // consumes the rest of its bundle or the next argument, even if it looks like a flag.
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (!/^-[A-Za-z]/.test(arg)) break;
+    for (let j = 1; j < arg.length; j++) {
+      const opt = arg[j]!;
+      if (opt === "l" || opt === "B") {
+        return { operation: "other", family: "unknown", algorithm: null, parameters: null, key_bits: null, function: "other", blockers: ["fingerprints an existing key; does not generate one"] };
+      }
+      if (SSH_KEYGEN_VALUE_OPTIONS.includes(opt)) {
+        if (j === arg.length - 1) i++;
+        break;
+      }
+    }
+  }
   const type = flag(args, "-t")?.toLowerCase() ?? null;
   const bits = flag(args, "-b");
   const n = bits && /^\d+$/.test(bits) ? Number(bits) : null;

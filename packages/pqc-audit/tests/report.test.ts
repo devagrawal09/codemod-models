@@ -226,16 +226,17 @@ test("wrapper call sites are findings linked to the inner call; the inner call i
     { name: "tooDeep", file: "lib/deep.js", line: 1 },
   ];
   const sites: WrapperSite[] = [
-    { file: "src/login.js", line: 6, chain, inner: { file: "src/tokens.js", line: 4, api: "jose.CompactSign" }, scope: "quantum-vulnerable", resolved: { family: "ECDSA", algorithm: "ECDSA P-256 with SHA-256", parameters: "P-256", key_bits: 256 } },
-    { file: "src/login.js", line: 6, chain, inner: { file: "src/tokens.js", line: 4, api: "jose.CompactSign" }, scope: "unknown", resolved: null },
+    { file: "src/login.js", line: 6, chain, inner: { file: "src/tokens.js", line: 4, api: "jsonwebtoken.sign" }, scope: "quantum-vulnerable", resolved: { family: "ECDSA", algorithm: "ECDSA P-256 with SHA-256", parameters: "P-256", key_bits: 256 } },
+    { file: "src/login.js", line: 6, chain, inner: { file: "src/tokens.js", line: 4, api: "jsonwebtoken.sign" }, scope: "unknown", resolved: null },
     { file: "src/auth.ts", line: 4, chain: [{ name: "JWT.encode", file: "src/jwt.ts", line: 8 }], inner: { file: "src/tokens.js", line: 9, api: "jsonwebtoken.sign" }, scope: "unknown", resolved: null },
-    { file: "tests/auth.ts", line: 8, chain, inner: { file: "src/tokens.js", line: 4, api: "jose.CompactSign" }, scope: "symmetric-safe", resolved: null },
+    { file: "tests/auth.ts", line: 8, chain, inner: { file: "src/tokens.js", line: 4, api: "jsonwebtoken.sign" }, scope: "symmetric-safe", resolved: null },
   ];
   const view = applyWrappers(built.view, sites);
   const login = view.filter((f) => f.file === "src/login.js" && f.line === 6 && f.wrapper?.role === "call-site");
   assert.equal(login.length, 1, "same call site and inner call once");
   assert.equal(login[0]!.wrapper!.via, "via wrapper issue at lib/issue.js:4");
   assert.equal(login[0]!.wrapper!.chain.length, 2, "depth cap");
+  assert.equal(login[0]!.operation, "jwt-sign");
   assert.equal(login[0]!.asset.family, "ECDSA");
   assert.equal(login[0]!.asset.key_bits, 256);
   const encode = view.find((f) => f.wrapper?.via === "via wrapper JWT.encode at src/jwt.ts:8");

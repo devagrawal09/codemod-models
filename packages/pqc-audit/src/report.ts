@@ -282,7 +282,7 @@ export function countedFindings(view: readonly ViewFinding[]): ViewFinding[] {
 /**
  * Call sites of local wrappers, as findings linked to the library call inside. The library call
  * stays in the list (so the link has a target) but is marked `implementation` and left out of
- * summary counts. Chain depth is capped at 2. Same call site and inner call are reported once.
+ * summary counts. Chain depth is capped at 2. Distinct sink APIs on a line stay distinct.
  */
 export function applyWrappers(view: readonly ViewFinding[], sites: readonly WrapperSite[]): ViewFinding[] {
   const capped = sites
@@ -290,28 +290,41 @@ export function applyWrappers(view: readonly ViewFinding[], sites: readonly Wrap
     .filter((site) => site.chain.length > 0 && site.scope !== "symmetric-safe");
   const deduped: WrapperSite[] = [];
   const seen = new Set<string>();
+  const innerId = ({ file, line, api }: WrapperSite["inner"]) => JSON.stringify([file, line, api]);
+  const namesByInner = new Map<string, Set<string>>();
   for (const site of capped) {
-    const key = `${site.file}:${site.line}:${site.inner.file}:${site.inner.line}`;
+    const id = innerId(site.inner);
+    const key = JSON.stringify([site.file, site.line, id]);
     if (seen.has(key)) continue;
     seen.add(key);
     deduped.push(site);
+    const names = namesByInner.get(id) ?? new Set<string>();
+    names.add(site.chain[0]!.name);
+    namesByInner.set(id, names);
   }
-  const inners = new Set(deduped.map((site) => `${site.inner.file}:${site.inner.line}`));
+  const byInner = new Map<string, ViewFinding>();
   const marked = view.map((finding): ViewFinding => {
-    if (finding.verdict === "rejected" || !inners.has(`${finding.file}:${finding.line}`)) return finding;
-    const names = [...new Set(deduped.filter((site) => site.inner.file === finding.file && site.inner.line === finding.line).map((site) => site.chain[0]!.name))].sort();
+    const id = innerId(finding);
+    const names = namesByInner.get(id);
+    if (finding.verdict === "rejected" || !names) return finding;
+    if (!byInner.has(id)) byInner.set(id, finding);
     return {
       ...finding,
       wrapper: {
         role: "implementation",
-        via: `implementation of ${names.join(", ")}; call sites are reported separately`,
+        via: `implementation of ${[...names].sort().join(", ")}; call sites are reported separately`,
         chain: [],
         inner: { file: finding.file, line: finding.line, api: finding.api },
       },
     };
   });
-  const added = deduped.map((site): ViewFinding => {
-    const inner = marked.find((finding) => finding.file === site.inner.file && finding.line === site.inner.line && finding.wrapper?.role === "implementation");
+  // Keep existing fingerprints for unique locations and disambiguate collisions in API order.
+  const fingerprints = new Map<string, number>();
+  const added = deduped.sort((a, b) => a.inner.api.localeCompare(b.inner.api)).map((site): ViewFinding => {
+    const inner = byInner.get(innerId(site.inner));
+    const base = `wrapper:${site.file}:${site.line}:${site.inner.file}:${site.inner.line}`.replace(/[^A-Za-z0-9._:/@+-]/g, "-");
+    const index = (fingerprints.get(base) ?? 0) + 1;
+    fingerprints.set(base, index);
     const via = viaText(site.chain);
     const asset = {
       family: site.resolved?.family ?? inner?.asset.family ?? "unknown",
@@ -324,7 +337,7 @@ export function applyWrappers(view: readonly ViewFinding[], sites: readonly Wrap
     };
     const where = `${site.file}:${site.line}`;
     return {
-      fingerprint: `wrapper:${site.file}:${site.line}:${site.inner.file}:${site.inner.line}`.replace(/[^A-Za-z0-9._:/@+-]/g, "-"),
+      fingerprint: index === 1 ? base : `${base}:${index}`,
       verdict: "needs_validation",
       title: `${asset.algorithm ?? site.inner.api} at ${where} ${via}`,
       file: site.file,
