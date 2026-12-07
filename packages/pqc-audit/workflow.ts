@@ -287,7 +287,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
           crates.push(...ed25519Compact().security(), ...opensk().security());
           const scan = await cryptoInventory().scanRust(root, crates, reexports, versions);
           // Curve on a wrapper type, Shared::new / shared as key-agreement, public / export as key-export.
-          return await enrichRust(root, scan, file.text, crates, file.path);
+          return await enrichRust(root, scan, file.text, crates, file.path, versions);
         }),
       )
     : { outputs: [] as RustFileScan[], failures: [] as { path: string; error: string }[] };
