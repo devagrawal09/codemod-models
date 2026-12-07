@@ -113,6 +113,8 @@ for as long as the file and line still match. The confirming entry is copied ont
 | `crypto-inventory-1` (concept) | Classifies each call from its facts, walks its callers for reach, assembles the output, makes the Factory forms. |
 | `express-4`, `express-5`, `hono-4`, `next-16` (frameworks) | Their route handlers and server actions, as entry points for reach only. |
 | `src/report.ts` (this package) | The `pqc-report/` files, the summary and the counts. Pure: tested without the engine (`tests/report.test.ts`). |
+| `src/embedded-scripts.ts` | `<script>` blocks in `.svelte` and `.vue`: parsed with the TypeScript grammar, matched on literal arguments. Not in the semantic index (coverage: syntactic). |
+| `src/commands.ts` | `openssl` and `ssh-keygen` in shell scripts, Dockerfile `RUN`, Makefiles and CI YAML `run:` steps. Findings with `evidence_level` `command`. |
 
 A function or method of the repository that passes a parameter into a modeled crypto call (the algorithm, the key,
 or the options) is a wrapper. Each call site is a finding, `via wrapper X at file:line`, linked to the library call
