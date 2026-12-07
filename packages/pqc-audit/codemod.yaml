@@ -7,7 +7,7 @@ author: "Dev Agrawal"
 license: "Apache-2.0"
 
 targets:
-  languages: ["typescript", "tsx", "javascript", "rust"]
+  languages: ["typescript", "tsx", "javascript", "rust", "python"]
 
 keywords: ["security", "audit", "post-quantum", "cbom", "crypto"]
 

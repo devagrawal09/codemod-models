@@ -1,0 +1,749 @@
+/**
+ * The Python pass of the public-key inventory. Pure: a `.py` source and the PyPI models' crypto
+ * facts in, uses out, in the same shape the JavaScript pass gives `finalize`. No `codemod/*`
+ * import, so the fixture tests run without the engine.
+ *
+ * Imports are matched the way the facts are written (security-facts-1): an Api path is the import
+ * path without its top-level name, so `import jwt as j` / `from jwt import encode` /
+ * `rsa.generate_private_key` reach the same path. `{ arg, option }` is the parameter, by keyword or
+ * by position (`arg: -1` is keyword-only); an option list walks into a dict literal. `{ absent,
+ * default }` applies only when none of those arguments is passed. An omitted argument is the
+ * library default. A passed value that is not a literal does not take it.
+ *
+ * Reach is unknown here. The workflow's scan (`python-scan.ts`) fills it when `callGraph("python")`
+ * and `entryPoints("python")` answer, and leaves it unknown when they do not.
+ */
+import { ALGORITHM_ALLOWLIST, CURVES, JWA, KEY_TYPES, WEBCRYPTO } from "../../crypto-inventory/1/src/vocab.ts";
+import type { AlgorithmRule, Arg, Asset, AssetTable, CryptoOp, LibrarySecurity, Vocabulary } from "../../security-facts/1/src/types.ts";
+
+/** One argument of a call, as written. */
+export interface PyValue {
+  kind: "string" | "number" | "name" | "list" | "dict" | "none" | "other";
+  text?: string;
+  items?: PyValue[];
+  entries?: { key: string; value: PyValue }[];
+}
+
+export interface PyArg {
+  /** Keyword name, or null for a positional argument. */
+  name: string | null;
+  /** Position among positional arguments, or null for a keyword. */
+  index: number | null;
+  value: PyValue;
+}
+
+/** A call the reader found, before facts are applied. The engine scan may fill unresolved values. */
+export interface ExtractedCall {
+  line: number;
+  /** Callee text, `jwt.encode` or `key.sign`. */
+  callee: string;
+  args: PyArg[];
+  /** Function around the call, or null at module level. */
+  inFunction: string | null;
+  /** Import the callee resolved through, when the reader could. */
+  importLine: number | null;
+  /** Full import path (`jwt.encode`, `cryptography.hazmat...generate_private_key`), or null. */
+  fullPath: string | null;
+  /** Api of the call that made the receiver (`...generate_private_key`), for `receiver.method`. */
+  makerPath: string | null;
+  makerLine: number | null;
+}
+
+export interface Extracted {
+  file: string;
+  calls: ExtractedCall[];
+}
+
+/** One classified call. The fields `finalize` reads off a JavaScript use. */
+export interface PyUse {
+  file: string;
+  line: number;
+  api: string;
+  operation: string;
+  callee: string | null;
+  resolution: { status: string; module?: string; imported?: string; via?: string; definedAt?: { file: string; line: number } };
+  function: string | null;
+  family: string;
+  algorithm: string | null;
+  parameters: string | null;
+  key_bits: number | null;
+  protocol: string | null;
+  algorithmSource: { how: string; keyOrigin?: { file: string; line: number; api: string } };
+  proposed: "confirmable" | "needs_validation" | "rejected" | "out_of_scope";
+  blockers: string[];
+  reach: { status: string; from: string; functions: unknown[]; entries: unknown[] };
+}
+
+export interface PyScan {
+  file: string;
+  uses: PyUse[];
+  notInApiTable: { api: string; file: string; line: number }[];
+  models: string[];
+}
+
+const DEFAULT_FUNCTION: Record<string, string> = {
+  sign: "signature", verify: "signature", "jwt-sign": "signature", "jwt-verify": "signature", "cert-verify": "signature",
+  "key-agreement": "key_exchange", kem: "key_exchange", encrypt: "public_key_encryption", decrypt: "public_key_encryption",
+};
+
+const curveTable = (): AssetTable => Object.fromEntries(Object.entries(CURVES).map(([name, curve]) => [name, { family: "ECDH", algorithm: `ECDH ${curve.parameters}`, ...curve, function: "key_exchange" as const }]));
+
+function tableOf(names: Vocabulary): AssetTable {
+  if (typeof names !== "string") return names;
+  if (names === "jwa") return JWA;
+  if (names === "webcrypto") return WEBCRYPTO;
+  if (names === "node-key-type") return KEY_TYPES;
+  return curveTable();
+}
+
+function lookup(table: AssetTable, value: string): Asset | "symmetric" | null {
+  if (value in table) return table[value]!;
+  const lower = value.toLowerCase();
+  for (const [key, entry] of Object.entries(table)) if (key.toLowerCase() === lower) return entry;
+  return null;
+}
+
+function apiMatches(pattern: string, api: string): boolean {
+  if (pattern === api) return true;
+  if (!pattern.includes("*")) return false;
+  const want = pattern.split(".");
+  const got = api.split(".");
+  return want.length === got.length && want.every((segment, index) => segment === "*" || segment === got[index]);
+}
+
+const allow = (value: string | null): string | null => (value === null ? null : ALGORITHM_ALLOWLIST.test(value) ? value : "[not allowlisted]");
+
+/* ------------------------------------------------------------------------------------------------ */
+/* Reader: imports, calls, assignments. Enough for aliases, from-imports and attribute access.      */
+/* ------------------------------------------------------------------------------------------------ */
+
+interface Stmt {
+  line: number;
+  indent: number;
+  text: string;
+}
+
+/** Statements, joining a parenthesized or backslash-continued line. Comments and strings stay intact. */
+function statements(source: string): Stmt[] {
+  const out: Stmt[] = [];
+  let i = 0;
+  let line = 1;
+  let start = 1;
+  let indent = 0;
+  let counting = true;
+  let buf = "";
+  let depth = 0;
+  let quote: "'" | '"' | null = null;
+  let triple = false;
+  let comment = false;
+  const flush = () => {
+    const text = buf.trim();
+    if (text) out.push({ line: start, indent, text });
+    buf = "";
+    counting = true;
+    indent = 0;
+  };
+  while (i < source.length) {
+    const c = source[i]!;
+    if (c === "\n") {
+      line += 1;
+      if (comment) comment = false;
+      if (!quote && depth === 0 && !buf.endsWith("\\")) flush();
+      else buf += "\n";
+      start = buf ? start : line;
+      i += 1;
+      continue;
+    }
+    if (comment) {
+      i += 1;
+      continue;
+    }
+    if (counting && (c === " " || c === "\t")) {
+      indent += c === "\t" ? 8 : 1;
+      i += 1;
+      continue;
+    }
+    if (counting) {
+      counting = false;
+      if (!buf) start = line;
+    }
+    if (!quote && c === "#") {
+      comment = true;
+      i += 1;
+      continue;
+    }
+    if (quote) {
+      if (c === "\\" && !triple) {
+        buf += c + (source[i + 1] ?? "");
+        i += 2;
+        continue;
+      }
+      if (triple && source.startsWith(quote + quote + quote, i)) {
+        buf += quote + quote + quote;
+        i += 3;
+        quote = null;
+        triple = false;
+        continue;
+      }
+      if (!triple && c === quote) quote = null;
+      buf += c;
+      i += 1;
+      continue;
+    }
+    const prefixed = /[rRuUbBfF]/.test(source[i - 1] ?? "") && /[A-Za-z0-9_]/.test(source[i - 2] ?? " ") ? false : /^[rRuUbBfF]{0,2}['"]/.test(source.slice(Math.max(0, i - 2), i + 1));
+    if ((c === "'" || c === '"') && (i === 0 || !/[A-Za-z0-9_]/.test(source[i - 1] ?? "") || prefixed)) {
+      // A prefix sits before the quote; the quote is `c` only when we are on it.
+    }
+    if (c === "'" || c === '"') {
+      const prev = source[i - 1] ?? "";
+      if (!/[A-Za-z0-9_]/.test(prev) || /[rRuUbBfF]/.test(prev)) {
+        quote = c;
+        triple = source.startsWith(c + c + c, i);
+        buf += triple ? c + c + c : c;
+        i += triple ? 3 : 1;
+        continue;
+      }
+    }
+    if (c === "(" || c === "[" || c === "{") depth += 1;
+    else if (c === ")" || c === "]" || c === "}") depth = Math.max(0, depth - 1);
+    buf += c;
+    i += 1;
+  }
+  flush();
+  return out;
+}
+
+interface Binding {
+  module: string;
+  /** `"*"` for `import m` / `import m as x`: attributes extend the module path. Else the exported name. */
+  exported: string;
+  line: number;
+}
+
+interface Assignment {
+  name: string;
+  line: number;
+  inFunction: string | null;
+  /** The call this name was assigned from, when the right-hand side is a call. */
+  call: number | null;
+  value: PyValue;
+}
+
+function splitTop(text: string, sep: string): string[] {
+  const parts: string[] = [];
+  let buf = "";
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (quote) {
+      buf += c;
+      if (c === "\\" ) { buf += text[i + 1] ?? ""; i += 1; continue; }
+      if (c === quote) quote = null;
+      continue;
+    }
+    if (c === "'" || c === '"') { quote = c; buf += c; continue; }
+    if (c === "(" || c === "[" || c === "{") depth += 1;
+    else if (c === ")" || c === "]" || c === "}") depth = Math.max(0, depth - 1);
+    if (c === sep && depth === 0) { parts.push(buf.trim()); buf = ""; continue; }
+    buf += c;
+  }
+  if (buf.trim()) parts.push(buf.trim());
+  return parts;
+}
+
+function unquote(text: string): string | null {
+  const body = text.trim().replace(/^[rRuUbBfF]+/, "");
+  const q = body[0];
+  if ((q !== "'" && q !== '"') || !body.endsWith(q) || body.length < 2) return null;
+  const triple = body.startsWith(q + q + q);
+  const inner = triple ? body.slice(3, -3) : body.slice(1, -1);
+  if (!triple && inner.includes(q)) return null;
+  return inner.replace(/\\n/g, "\n").replace(/\\t/g, "\t").replace(/\\'/g, "'").replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+}
+
+function parseValue(text: string): PyValue {
+  const raw = text.trim();
+  if (!raw || raw === "..." ) return { kind: "other" };
+  if (raw === "None") return { kind: "none" };
+  if (/^-?\d+$/.test(raw)) return { kind: "number", text: raw };
+  const str = unquote(raw);
+  if (str !== null && !raw.replace(/^[rRuUbBfF]+/, "").startsWith(raw.trim()[0] + raw.trim()[0] + raw.trim()[0])) return { kind: "string", text: str };
+  if (str !== null && !str.includes("{")) return { kind: "string", text: str };
+  if (raw.startsWith("[") && raw.endsWith("]")) return { kind: "list", items: splitTop(raw.slice(1, -1), ",").filter(Boolean).map(parseValue) };
+  if (raw.startsWith("{") && raw.endsWith("}") && raw.includes(":")) {
+    const entries = splitTop(raw.slice(1, -1), ",").filter(Boolean).flatMap((pair) => {
+      const cut = splitTop(pair, ":");
+      if (cut.length < 2) return [];
+      const key = unquote(cut[0]!) ?? (/^[A-Za-z_]\w*$/.test(cut[0]!) ? cut[0]! : null);
+      if (key === null) return [];
+      return [{ key, value: parseValue(cut.slice(1).join(":")) }];
+    });
+    return { kind: "dict", entries };
+  }
+  if (/^[A-Za-z_]\w*$/.test(raw)) return { kind: "name", text: raw };
+  const attr = /^(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*)\(\s*\)$/.exec(raw) ?? /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$/.exec(raw);
+  if (attr) return { kind: "name", text: attr[1] ?? raw.split(".").pop()! };
+  return { kind: "other", text: raw.slice(0, 80) };
+}
+
+function parseArgs(inner: string): PyArg[] {
+  const args: PyArg[] = [];
+  let positional = 0;
+  for (const part of splitTop(inner, ",")) {
+    if (!part || part === "*" || part === "/") continue;
+    const kw = /^([A-Za-z_]\w*)\s*=\s*([\s\S]+)$/.exec(part);
+    if (kw && !part.startsWith("**")) args.push({ name: kw[1]!, index: null, value: parseValue(kw[2]!) });
+    else args.push({ name: null, index: positional++, value: parseValue(part) });
+  }
+  return args;
+}
+
+/** The `(` of a call, and the callee text before it. Skips a `def` / `class` header. */
+function callsIn(text: string, baseLine: number): { callee: string; args: string; line: number }[] {
+  const out: { callee: string; args: string; line: number }[] = [];
+  let quote: string | null = null;
+  let triple = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (quote) {
+      if (c === "\\" && !triple) { i += 1; continue; }
+      if (triple && text.startsWith(quote + quote + quote, i)) { i += 2; quote = null; triple = false; continue; }
+      if (!triple && c === quote) quote = null;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      const prev = text[i - 1] ?? "";
+      if (!/[A-Za-z0-9_]/.test(prev) || /[rRuUbBfF]/.test(prev)) {
+        quote = c;
+        triple = text.startsWith(c + c + c, i);
+        if (triple) i += 2;
+      }
+      continue;
+    }
+    if (c !== "(") continue;
+    let j = i - 1;
+    while (j >= 0 && /\s/.test(text[j]!)) j -= 1;
+    const end = j + 1;
+    while (j >= 0 && /[A-Za-z0-9_.]/.test(text[j]!)) j -= 1;
+    // `name().method`: the callee includes a prior `()`.
+    if (text[j] === ")" ) {
+      let depth = 1;
+      j -= 1;
+      while (j >= 0 && depth) {
+        if (text[j] === ")") depth += 1;
+        else if (text[j] === "(") depth -= 1;
+        j -= 1;
+      }
+      while (j >= 0 && /[A-Za-z0-9_.]/.test(text[j]!)) j -= 1;
+    }
+    const callee = text.slice(j + 1, end).replace(/\s/g, "");
+    if (!callee || /^(if|while|for|with|return|assert|elif|except)$/.test(callee)) continue;
+    let depth = 1;
+    let k = i + 1;
+    let q: string | null = null;
+    let t3 = false;
+    for (; k < text.length && depth; k++) {
+      const d = text[k]!;
+      if (q) {
+        if (d === "\\" && !t3) { k += 1; continue; }
+        if (t3 && text.startsWith(q + q + q, k)) { k += 2; q = null; t3 = false; continue; }
+        if (!t3 && d === q) q = null;
+        continue;
+      }
+      if (d === "'" || d === '"') { q = d; t3 = text.startsWith(d + d + d, k); if (t3) k += 2; continue; }
+      if (d === "(") depth += 1;
+      else if (d === ")") depth -= 1;
+    }
+    if (depth) continue;
+    const line = baseLine + text.slice(0, i).split("\n").length - 1;
+    out.push({ callee, args: text.slice(i + 1, k - 1), line });
+    i = k - 1;
+  }
+  return out;
+}
+
+interface Scope {
+  bindings: Map<string, Binding>;
+  assigns: Assignment[];
+}
+
+function bindingOf(name: string, scope: Scope, line: number, fn: string | null): Assignment | Binding | null {
+  const local = [...scope.assigns].reverse().find((item) => item.name === name && item.line < line && item.inFunction === fn);
+  if (local) return local;
+  return scope.bindings.get(name) ?? [...scope.assigns].reverse().find((item) => item.name === name && item.line < line && item.inFunction === null) ?? null;
+}
+
+/** Read imports, assignments and calls. Assignments of a name to a call are linked after the calls exist. */
+export function extractPython(file: string, source: string): Extracted & { scope: Scope & { callPaths: Map<number, string> } } {
+  const bindings = new Map<string, Binding>();
+  const assigns: Assignment[] = [];
+  const calls: ExtractedCall[] = [];
+  const fns: { name: string; indent: number }[] = [];
+  const fnAt = (indent: number) => {
+    while (fns.length && fssafe(fns, indent)) fns.pop();
+    return fns.at(-1)?.name ?? null;
+  };
+  const fssafe = (stack: { indent: number }[], indent: number) => stack.length > 0 && indent <= stack.at(-1)!.indent;
+  let callId = 0;
+  const pending: { id: number; callee: string; line: number; fn: string | null }[] = [];
+  for (const stmt of statements(source)) {
+    const head = stmt.text.replace(/\s+/g, " ").trim();
+    const fn = fnAt(stmt.indent);
+    const def = /^(?:async\s+)?def\s+([A-Za-z_]\w*)/.exec(head);
+    if (def) {
+      while (fns.length && fns.at(-1)!.indent >= stmt.indent) fns.pop();
+      fns.push({ name: def[1]!, indent: stmt.indent });
+      continue;
+    }
+    if (/^class\s+/.test(head)) continue;
+    const imported = /^import\s+(.+)$/.exec(head);
+    const from = /^from\s+(\.*)([\w.]+)\s+import\s+(.+)$/.exec(head);
+    if (imported) {
+      for (const item of splitTop(imported[1]!, ",")) {
+        const alias = /^(.*?)\s+as\s+([A-Za-z_]\w*)$/.exec(item);
+        const module = (alias ? alias[1]! : item).trim();
+        if (!module || module.startsWith(".")) continue;
+        const local = alias ? alias[2]! : module.split(".")[0]!;
+        bindings.set(local, { module: alias ? module : local, exported: "*", line: stmt.line });
+      }
+      continue;
+    }
+    if (from) {
+      if (from[1]) continue;
+      const module = from[2]!;
+      for (const item of splitTop(from[3]!, ",")) {
+        if (item === "*") continue;
+        const alias = /^(.*?)\s+as\s+([A-Za-z_]\w*)$/.exec(item);
+        const exported = (alias ? alias[1]! : item).trim();
+        const local = alias ? alias[2]! : exported;
+        if (!/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(exported) || !/^[A-Za-z_]\w*$/.test(local)) continue;
+        bindings.set(local, { module, exported, line: stmt.line });
+      }
+      continue;
+    }
+    const assign = /^([A-Za-z_]\w*)\s*=\s*([\s\S]+)$/.exec(stmt.text);
+    const found = callsIn(stmt.text, stmt.line);
+    const ids = found.map(() => callId++);
+    found.forEach((call, index) => pending.push({ id: ids[index]!, callee: call.callee, line: call.line, fn }));
+    if (assign && !assign[2]!.trim().startsWith("=")) {
+      const rhs = assign[2]!.trim();
+      const compact = rhs.replace(/\s/g, "");
+      const match = found.find((call) => compact.startsWith(`${call.callee}(`));
+      assigns.push({ name: assign[1]!, line: stmt.line, inFunction: fn, call: match ? ids[found.indexOf(match)]! : null, value: parseValue(rhs) });
+    }
+    found.forEach((call, index) => {
+      calls.push({ line: call.line, callee: call.callee, args: parseArgs(call.args), inFunction: fn, importLine: null, fullPath: null, makerPath: null, makerLine: null, });
+      (calls.at(-1) as ExtractedCall & { id?: number }).id = ids[index];
+    });
+  }
+  const scope = { bindings, assigns, callPaths: new Map<number, string>() };
+  // Resolve in source order so an assignment can see the call it names.
+  const byId = new Map<number, ExtractedCall>();
+  for (const call of calls) byId.set((call as ExtractedCall & { id: number }).id, call);
+  for (const item of pending) {
+    const call = byId.get(item.id);
+    if (!call) continue;
+    const resolved = resolveCallee(item.callee, scope, item.line, item.fn, byId);
+    if (!resolved) continue;
+    call.fullPath = resolved.full;
+    call.importLine = resolved.importLine;
+    call.makerPath = resolved.makerPath;
+    call.makerLine = resolved.makerLine;
+    scope.callPaths.set(item.id, resolved.full);
+  }
+  return { file, calls, scope };
+}
+
+function resolveCallee(expr: string, scope: Scope & { callPaths: Map<number, string> }, line: number, fn: string | null, byId: Map<number, ExtractedCall>): { full: string; importLine: number | null; makerPath: string | null; makerLine: number | null } | null {
+  const chained = /^(.*)\(\)\.([A-Za-z_]\w*)$/.exec(expr);
+  if (chained) {
+    const made = resolveCallee(chained[1]!, scope, line, fn, byId);
+    if (!made) return null;
+    const maker = made.full.replace(/\(\)\.[A-Za-z_]\w*$/, "");
+    return { full: `${maker}().${chained[2]}`, importLine: made.importLine, makerPath: maker, makerLine: line };
+  }
+  const parts = expr.split(".");
+  if (!parts[0] || parts.some((part) => !/^[A-Za-z_]\w*$/.test(part))) return null;
+  const bound = bindingOf(parts[0], scope, line, fn);
+  if (!bound) return null;
+  if ("value" in bound) {
+    if (bound.call === null || parts.length < 2) return null;
+    const made = scope.callPaths.get(bound.call);
+    if (!made) return null;
+    const maker = made.replace(/\(\)\.[A-Za-z_]\w*$/, "");
+    const method = parts.slice(1).join(".");
+    return { full: `${maker}().${method}`, importLine: null, makerPath: maker, makerLine: bound.line };
+  }
+  const rest = bound.exported === "*" ? parts.slice(1) : [bound.exported, ...parts.slice(1)];
+  const full = [bound.module, ...rest.filter(Boolean)].join(".");
+  return { full, importLine: bound.line, makerPath: null, makerLine: null };
+}
+
+/* ------------------------------------------------------------------------------------------------ */
+/* Facts                                                                                            */
+/* ------------------------------------------------------------------------------------------------ */
+
+function libraryFor(full: string, libraries: readonly LibrarySecurity[]): { library: LibrarySecurity; api: string } | null {
+  let best: { library: LibrarySecurity; module: string } | null = null;
+  for (const library of libraries) {
+    for (const module of library.library.modules) {
+      if (full === module || full.startsWith(`${module}.`)) {
+        if (!best || module.length > best.module.length) best = { library, module };
+      }
+    }
+  }
+  if (!best) return null;
+  const top = best.module.split(".")[0]!;
+  const api = full.startsWith(`${top}.`) ? full.slice(top.length + 1) : full;
+  // A method on a maker is `generate_private_key().sign`: the `()` stays, the top name is already gone.
+  return api ? { library: best.library, api } : null;
+}
+
+function argValue(call: ExtractedCall, arg: Arg, scope: Scope, fn: string | null): PyValue | undefined {
+  if (typeof arg === "number" || !("option" in arg)) return undefined;
+  const names = [arg.option].flat();
+  const head = names[0];
+  if (!head) return undefined;
+  const keyword = call.args.find((item) => item.name === head);
+  const positional = arg.arg >= 0 ? call.args.find((item) => item.index === arg.arg) : undefined;
+  let value = keyword?.value ?? positional?.value;
+  if (!value) return undefined;
+  if (value.kind === "name" && value.text) {
+    const bound = bindingOf(value.text, scope, call.line, fn);
+    if (bound && "value" in bound && bound.value.kind !== "name") value = bound.value;
+    else if (bound && "value" in bound && bound.value.kind === "string") value = bound.value;
+  }
+  for (const key of names.slice(1)) {
+    if (value.kind !== "dict") return { kind: "other" };
+    const entry = value.entries?.find((item) => item.key === key);
+    if (!entry) return undefined;
+    value = entry.value;
+  }
+  return value;
+}
+
+function argPassed(call: ExtractedCall, arg: Arg): boolean {
+  if (typeof arg === "number") return call.args.some((item) => item.index === arg);
+  if (!("option" in arg)) return false;
+  const name = [arg.option].flat()[0];
+  if (!name) return false;
+  if (call.args.some((item) => item.name === name)) return true;
+  return arg.arg >= 0 && call.args.some((item) => item.index === arg.arg);
+}
+
+function stringsOf(value: PyValue | undefined): string[] | null {
+  if (!value) return null;
+  if (value.kind === "string" && value.text !== undefined) return [value.text];
+  if (value.kind === "number" && value.text !== undefined) return [value.text];
+  if (value.kind === "name" && value.text) return [value.text];
+  if (value.kind === "list" && value.items) {
+    const items = value.items.map((item) => (item.kind === "string" || item.kind === "number" || item.kind === "name" ? item.text ?? null : null));
+    return items.every((item) => item !== null) ? items as string[] : null;
+  }
+  return null;
+}
+
+const describe = (arg: Arg): string => (typeof arg === "number" ? `argument ${arg + 1}` : "chain" in arg ? arg.chain : `${[arg.option].flat().join(".")}`);
+
+interface Draft {
+  family: string;
+  algorithm: string | null;
+  parameters: string | null;
+  key_bits: number | null;
+  function: string | null;
+  how: string;
+  proposed: PyUse["proposed"];
+  blockers: string[];
+  keyOrigin?: { file: string; line: number; api: string };
+}
+
+function applyAsset(draft: Draft, asset: Asset) {
+  draft.family = asset.family;
+  draft.algorithm = asset.algorithm;
+  draft.parameters = asset.parameters ?? draft.parameters;
+  draft.key_bits = asset.key_bits ?? draft.key_bits;
+  if (asset.function) draft.function = asset.function;
+}
+
+function classifyOne(call: ExtractedCall, op: CryptoOp, library: string, maker: Draft | null, scope: Scope): Draft {
+  const draft: Draft = {
+    family: "unknown", algorithm: null, parameters: null, key_bits: null,
+    function: op.function ?? DEFAULT_FUNCTION[op.operation] ?? null,
+    how: "none", proposed: "needs_validation", blockers: [],
+  };
+  if (op.scope === "symmetric") {
+    draft.proposed = "out_of_scope";
+    draft.family = "symmetric";
+    draft.how = op.note ?? "hash / MAC / symmetric / random API: outside a public-key inventory";
+    return draft;
+  }
+  let decided = false;
+  let dynamic: string | null = null;
+  for (const rule of op.algorithm ?? []) {
+    if ("fixed" in rule) {
+      applyAsset(draft, rule.fixed);
+      draft.how = `${library} fixes the algorithm`;
+      decided = true;
+    } else if ("protocol" in rule) {
+      applyAsset(draft, rule.protocol);
+      draft.how = rule.why;
+      decided = true;
+    } else if ("from" in rule) {
+      const value = argValue(call, rule.from, scope, call.inFunction);
+      if (value === undefined) continue;
+      const table = tableOf(rule.names);
+      const known = (item: string) => lookup(table, item) !== null;
+      const values = stringsOf(value);
+      if (!values) {
+        dynamic = `algorithm is not a literal at the call (${describe(rule.from)})`;
+        continue;
+      }
+      if (rule.list || values.length > 1 && value.kind === "list") {
+        const entries = values.map((item) => lookup(table, item));
+        if (values.length && entries.every((entry) => entry === "symmetric")) {
+          draft.family = "symmetric";
+          draft.algorithm = `symmetric (${values.join(", ")})`;
+          draft.how = `${describe(rule.from)} of ${op.api}`;
+          draft.proposed = "out_of_scope";
+          return draft;
+        }
+        const assets = entries.filter((entry): entry is Asset => entry !== null && entry !== "symmetric");
+        if (assets.length === entries.length && assets.length) {
+          const sameFamily = new Set(assets.map((asset) => asset.family)).size === 1;
+          const sameSize = new Set(assets.map((asset) => `${asset.family}/${asset.key_bits}`)).size === 1;
+          if (assets.length === 1) applyAsset(draft, assets[0]!);
+          else if (sameFamily) applyAsset(draft, { family: assets[0]!.family, algorithm: values.join(" or "), key_bits: sameSize ? assets[0]!.key_bits : null, function: assets[0]!.function });
+          else draft.blockers.push(`the allow-list names several algorithm families (${values.join(", ")}): the token header and the key decide`);
+          draft.how = `${describe(rule.from)} of ${op.api} (list of ${values.length})`;
+          decided = true;
+          break;
+        }
+        dynamic = `the allow-list names several algorithm families (${values.map((item) => allow(item) ?? "?").join(", ")})`;
+        continue;
+      }
+      const entry = lookup(table, values[0]!);
+      if (entry === "symmetric") {
+        draft.family = "symmetric";
+        draft.algorithm = `symmetric (${values[0]})`;
+        draft.how = `${describe(rule.from)} of ${op.api}`;
+        draft.proposed = "out_of_scope";
+        return draft;
+      }
+      if (entry) {
+        applyAsset(draft, entry);
+        draft.how = `${describe(rule.from)} of ${op.api}`;
+        decided = true;
+        break;
+      }
+      if (value.kind !== "none") dynamic = `value ${JSON.stringify(allow(values[0]!))} is not a public-key algorithm identifier this model knows`;
+    } else if ("fromMaker" in rule) {
+      if (!maker || maker.proposed === "out_of_scope" || maker.family === "unknown") continue;
+      applyAsset(draft, { family: maker.family, algorithm: maker.algorithm ?? maker.family, parameters: maker.parameters ?? undefined, key_bits: maker.key_bits, function: draft.function ?? maker.function ?? undefined });
+      if (!maker.algorithm) draft.algorithm = null;
+      draft.how = `method of the value made by ${call.makerPath} at ${call.file ?? ""}:${call.makerLine}`;
+      draft.keyOrigin = call.makerLine ? { file: "", line: call.makerLine, api: call.makerPath ?? "" } : undefined;
+      draft.blockers.push(...maker.blockers);
+      decided = maker.family !== "unknown";
+      if (decided) break;
+    } else if ("absent" in rule) {
+      if (rule.absent.some((arg) => argPassed(call, arg))) continue;
+      if (rule.default === "symmetric") {
+        draft.family = "symmetric";
+        draft.algorithm = "symmetric";
+        draft.how = rule.note ?? "argument omitted: the library default is symmetric";
+        draft.proposed = "out_of_scope";
+        return draft;
+      }
+      applyAsset(draft, rule.default);
+      draft.how = rule.note ?? "argument omitted: the library default";
+      decided = true;
+      break;
+    }
+  }
+  if (op.keySize !== undefined && draft.key_bits === null) {
+    const value = argValue(call, op.keySize, scope, call.inFunction);
+    const bits = value?.kind === "number" ? Number(value.text) : null;
+    if (bits !== null && Number.isFinite(bits)) draft.key_bits = bits;
+    else if (draft.family === "RSA" || draft.family === "DSA" || draft.family === "DH") draft.blockers.push("the key size is not a number literal at the call");
+  }
+  if (op.curve !== undefined && draft.key_bits === null) {
+    const value = argValue(call, op.curve, scope, call.inFunction);
+    const name = stringsOf(value)?.[0];
+    const named = name ? CURVES[name] ?? CURVES[name.toLowerCase()] : undefined;
+    if (named) {
+      draft.parameters = named.parameters;
+      draft.key_bits = named.key_bits;
+      if (draft.algorithm && !draft.algorithm.includes(named.parameters)) draft.algorithm = `${draft.algorithm} ${named.parameters}`;
+    }
+  }
+  if (!decided && dynamic) draft.blockers.push(dynamic);
+  if (!decided && !dynamic && draft.family === "unknown" && op.note) draft.blockers.push(op.note);
+  if (!decided && !dynamic && draft.family === "unknown" && !op.note && !draft.blockers.length) draft.blockers.push("the algorithm is not fixed at this call: the key or a value from outside decides");
+  if (draft.proposed === "needs_validation" && draft.family !== "unknown" && draft.algorithm && draft.function && typeof draft.key_bits === "number") draft.proposed = "confirmable";
+  else if (draft.proposed === "needs_validation" && draft.family !== "unknown" && draft.key_bits === null && !draft.blockers.some((item) => item.startsWith("key size"))) draft.blockers.push("key size is not shown in code (decided by the key material, which is not read)");
+  return draft;
+}
+
+function opOf(library: LibrarySecurity, api: string): CryptoOp | null {
+  return library.crypto?.find((fact) => apiMatches(fact.api, api)) ?? null;
+}
+
+/** Classify extracted calls against the libraries' crypto facts. */
+export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libraries: readonly LibrarySecurity[]): PyScan {
+  const scope = extracted.scope ?? { bindings: new Map(), assigns: [] };
+  const uses: PyUse[] = [];
+  const notInApiTable: PyScan["notInApiTable"] = [];
+  const models = new Set<string>();
+  const drafts = new Map<ExtractedCall, Draft>();
+  // Makers first, so a method on the next line can read the call that made its receiver.
+  const ordered = [...extracted.calls].sort((a, b) => a.line - b.line || (a.makerPath ? 1 : 0) - (b.makerPath ? 1 : 0));
+  for (const call of ordered) {
+    if (!call.fullPath) continue;
+    const hit = libraryFor(call.fullPath, libraries);
+    if (!hit) continue;
+    models.add(hit.library.library.name);
+    if ((hit.library.inert ?? []).some((api) => apiMatches(api, hit.api))) continue;
+    const op = opOf(hit.library, hit.api);
+    if (!op) {
+      notInApiTable.push({ api: `${hit.library.library.name}.${hit.api}`, file: extracted.file, line: call.line });
+      continue;
+    }
+    const makerCall = call.makerLine ? ordered.find((item) => item.line === call.makerLine && item.fullPath === call.makerPath) : undefined;
+    const maker = makerCall ? drafts.get(makerCall) ?? null : null;
+    const draft = classifyOne({ ...call, file: extracted.file } as ExtractedCall & { file: string }, op, hit.library.library.name, maker, scope);
+    drafts.set(call, draft);
+    if (draft.keyOrigin) draft.keyOrigin.file = extracted.file;
+    const reachStatus = call.inFunction ? "unknown" : "top-level";
+    uses.push({
+      file: extracted.file,
+      line: call.line,
+      api: `${hit.library.library.name}.${hit.api}`,
+      operation: op.operation,
+      callee: call.callee.split(".").pop() ?? call.callee,
+      resolution: { status: "module", module: hit.library.library.modules[0], imported: hit.api, via: "import", definedAt: { file: extracted.file, line: call.importLine ?? call.line } },
+      function: draft.function,
+      family: draft.family,
+      algorithm: draft.algorithm,
+      parameters: draft.parameters,
+      key_bits: draft.key_bits,
+      protocol: op.protocol ?? null,
+      algorithmSource: { how: draft.how, ...(draft.keyOrigin ? { keyOrigin: { ...draft.keyOrigin, file: extracted.file } } : {}) },
+      proposed: draft.proposed,
+      blockers: [...new Set(draft.blockers)],
+      reach: { status: reachStatus, from: call.inFunction ?? "<module>", functions: [], entries: [] },
+    });
+  }
+  uses.sort((a, b) => a.line - b.line || a.api.localeCompare(b.api));
+  return { file: extracted.file, uses, notInApiTable, models: [...models].sort() };
+}
+
+/** Python source → classified uses. The fixture tests call this. */
+export function auditSource(file: string, source: string, libraries: readonly LibrarySecurity[]): PyScan {
+  return classifyExtracted(extractPython(file, source), libraries);
+}
+
+/** Uses a report counts: `out_of_scope` is not a finding, same as the JavaScript pass. */
+export function liveUses(scan: PyScan): PyUse[] {
+  return scan.uses.filter((use) => use.proposed !== "out_of_scope");
+}

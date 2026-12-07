@@ -47,6 +47,8 @@ import { type FrameworkSecurity, type JsLanguage, type LibrarySecurity, type Man
 import { webPlatform } from "@codemod-models/web-platform-1";
 import { REPORT_DIR, REVIEW_FILE, type ReviewLoad, buildReport, gitignoreFailMessage, gitignoreHides, languageCoverage, nameOf, reviewOverlay, staleReportFiles, unitOf } from "./src/report.ts";
 import { wrapperSites } from "./src/wrappers.ts";
+import { pyModels } from "./src/py-models.ts";
+import { scanPython } from "./src/python-scan.ts";
 
 /** Parameters, all optional: `npx codemod @codemod/pqc-audit` with none audits the current directory. */
 type Params = {
@@ -68,6 +70,8 @@ type Params = {
   tsx?: string | string[];
   js?: string | string[];
   rust?: string | string[];
+  /** Python files. `[]` turns the Python pass off. */
+  py?: string | string[];
   walk?: string | string[];
   /** 2.0-era alias: `formats=true` is `output=full`. */
   formats?: string | boolean;
@@ -84,7 +88,7 @@ const TEXT_GLOBS = [
   "**/{yarn.lock,bun.lock,poetry.lock,uv.lock,Pipfile.lock,Gemfile.lock,build.gradle,build.gradle.kts}",
   "**/requirements*.txt",
 ];
-/** Languages the candidate scan reads but no semantic pass classifies. */
+/** Languages the candidate scan reads but no semantic pass classifies. Python is covered when the Python pass runs. */
 const NOT_COVERED: Record<string, string> = { py: "Python", go: "Go", java: "Java", kt: "Kotlin", rb: "Ruby", php: "PHP", cs: "C#", swift: "Swift", scala: "Scala", jsx: "JSX (JavaScript)" };
 /** Source languages the candidate scan does not read at all. */
 const NOT_READ_SOURCE: Record<string, string> = { c: "C", h: "C/C++ header", cc: "C++", cpp: "C++", hpp: "C++", m: "Objective-C", mm: "Objective-C++", ex: "Elixir", exs: "Elixir", erl: "Erlang", hs: "Haskell", lua: "Lua", pl: "Perl", dart: "Dart", zig: "Zig", sol: "Solidity", vue: "Vue", svelte: "Svelte", ps1: "PowerShell", sql: "SQL", gradle: "Gradle", tpl: "template", mdx: "MDX", html: "HTML", txt: "text", patch: "patch", lock: "lockfile" };
@@ -122,7 +126,10 @@ const NOT_RUN = [
  * route handlers and server actions of the Express, Hono and Next.js models. A function of the
  * repository that forwards an argument into a modeled crypto call is a wrapper: each of its call
  * sites is a finding (`via wrapper X at file:line`), linked to the library call, and that library
- * call is not counted again. The chain is at most 2 wrappers deep. No network, no AI,
+ * call is not counted again. The chain is at most 2 wrappers deep. Python files are read the same
+ * way against the PyPI crypto models (`pyModels`): import aliases, `from` imports and attribute
+ * access, including a library default when the argument is omitted. Reach for a Python finding is
+ * the call graph when it answers, otherwise unknown. No network, no AI,
  * no key material, no text of the target in the output beyond allow-listed algorithm identifiers.
  */
 export default async function pqcAudit(ctx: WorkflowContext<Params>) {
@@ -142,6 +149,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
   const tsxGlobs = list(p.tsx, ["**/*.tsx"]);
   const jsGlobs = list(p.js, ["**/*.js", "**/*.cjs", "**/*.mjs"]);
   const rustGlobs = list(p.rust, ["**/*.rs"]);
+  const pyGlobs = list(p.py, ["**/*.py"]);
   const walkRoots = list(p.walk, ["."]);
   const full = p.output === "full" || p.formats === true || p.formats === "true";
   const asOf = typeof p.asOf === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.asOf) ? p.asOf : null;
@@ -256,13 +264,27 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
       )
     : { outputs: [] as RustFileScan[], failures: [] as { path: string; error: string }[] };
 
+  const python = pyGlobs.length
+    ? await step(
+        "3e · Python: PyPI crypto facts by symbols, dataflow and callGraph",
+        forEachFile({ include: pyGlobs, exclude, language: "python" }, async (file) => {
+          // Inside the step: the engine rejects a model call outside one.
+          const libraries = pyModels.flatMap((model) => model().security());
+          const root = parse(file, { language: "python" }).root();
+          return (await scanPython(root, file.text, libraries)) ?? undefined;
+        }),
+      )
+    : { outputs: [] as { file: string; uses: unknown[]; notInApiTable: { api: string; file: string; line: number }[]; models: string[] }[], failures: [] as { path: string; error: string }[] };
+
   const output = await step("4 · Assemble the inventory, the observations and the coverage", () => {
     const inventory = cryptoInventory();
     const scan = scanCrypto();
+    const notCovered = { ...(rustGlobs.length ? NOT_COVERED : { ...NOT_COVERED, rs: "Rust" }) };
+    if (pyGlobs.length) delete notCovered.py;
     const assembled = inventory.assemble({
       scanner: scan.scanner,
       scope,
-      params: { include, ts: tsGlobs, tsx: tsxGlobs, js: jsGlobs, rust: rustGlobs, walk: walkRoots },
+      params: { include, ts: tsGlobs, tsx: tsxGlobs, js: jsGlobs, rust: rustGlobs, walk: walkRoots, py: pyGlobs },
       listing: { all: listing.all, found: listing.found },
       text,
       typescript: { outputs: scripts.outputs.filter((output) => output.language === "typescript"), failures: scripts.failures.filter((failure) => /\.[cm]?ts$/.test(failure.path)) },
@@ -271,19 +293,36 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
       rust,
       ignoredDir: IGNORED_DIR,
       secretOrKey: (path) => scan.isSecretFile(path) || scan.isKeyFile(path),
-      notCovered: rustGlobs.length ? NOT_COVERED : { ...NOT_COVERED, rs: "Rust" },
+      notCovered,
       notRead: NOT_READ_SOURCE,
       notRun: NOT_RUN,
     });
     const jsFiles = scripts.outputs.map((item) => item.file);
     const rustFiles = rust.outputs.map((item) => item.file);
+    const pyFiles = python.outputs.map((item) => item.file);
+    const pyUses = python.outputs.flatMap((item) => item.uses as { file: string; line: number }[]);
+    assembled.observations.uses = [...assembled.observations.uses, ...pyUses].sort((a, b) => (a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1));
+    const used = new Set(assembled.coverage.models.used);
+    for (const item of python.outputs) for (const name of item.models) used.add(name);
+    assembled.coverage.models.used = [...used].sort();
+    for (const entry of python.outputs.flatMap((item) => item.notInApiTable)) {
+      const found = assembled.coverage.models.notInApiTable.find((row) => row.api === entry.api);
+      if (found) {
+        found.count += 1;
+        if (found.sample.length < 5) found.sample.push({ file: entry.file, line: entry.line });
+      } else assembled.coverage.models.notInApiTable.push({ api: entry.api, count: 1, sample: [{ file: entry.file, line: entry.line }] });
+    }
+    assembled.coverage.models.notInApiTable.sort((a, b) => (a.api < b.api ? -1 : a.api > b.api ? 1 : 0));
+    (assembled.coverage.files.withSemanticFacts as { python?: number }).python = python.outputs.length;
+    if (python.failures.length) (assembled.coverage.failures as { python?: unknown }).python = python.failures;
     (assembled.coverage as { languages?: unknown }).languages = languageCoverage({
       files: listing.all.filter((file) => !IGNORED_DIR.test(file)),
       read: text.outputs.map((item) => item.file),
-      semantic: [...jsFiles, ...rustFiles],
+      semantic: [...jsFiles, ...rustFiles, ...pyFiles],
       candidates: text.outputs.flatMap((item) => item.candidates),
       jsSemantic: scriptGlobs.length > 0,
       rustSemantic: rustGlobs.length > 0,
+      pythonSemantic: pyGlobs.length > 0,
     });
     // Call sites of local wrappers. The report counts these instead of the library call inside.
     (assembled as { wrappers?: unknown }).wrappers = scripts.outputs.flatMap((item) => (item as { wrappers?: unknown[] }).wrappers ?? []);

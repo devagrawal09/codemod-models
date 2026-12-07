@@ -111,6 +111,7 @@ export function reachView(use: any, kind: "js" | "rust" | "command"): ReachView 
   const reach = use?.reach;
   if (!reach) return none("Not computed for this finding.");
   const fn: string | null = reach.from ?? null;
+  if (reach.status === "unknown") return none(`Not computed: reach is unknown${fn && fn !== "<module>" ? ` (the use is in \`${fn}\`)` : ""}.`, { function: fn && fn !== "<module>" ? fn : null });
   const functions: any[] = reach.functions ?? [];
   const callers = Math.max(0, functions.length - 1);
   const entries: ReachView["entries"] = (reach.entries ?? []).map((entry: any) => ({ reason: [...(entry.reason ?? [])], chain: (entry.chain ?? []).map((link: any) => ({ file: link.file, line: link.line, name: link.name, callSite: link.callSite ?? null })) }));
@@ -234,7 +235,7 @@ export function viewFindings(output: any, findings: any[], overlay: ReviewOverla
       file: first.ref,
       line: first.line,
       kind,
-      language: kind === "command" ? "command line" : kind === "rust" ? "Rust" : /\.tsx$/.test(first.ref) ? "TSX" : /\.[cm]?ts$/.test(first.ref) ? "TypeScript" : "JavaScript",
+      language: kind === "command" ? "command line" : kind === "rust" ? "Rust" : /\.py$/.test(first.ref ?? "") ? "Python" : /\.tsx$/.test(first.ref) ? "TSX" : /\.[cm]?ts$/.test(first.ref) ? "TypeScript" : "JavaScript",
       api: item.api ?? "",
       operation: item.operation ?? null,
       callee: item.callee ?? item.what ?? null,
@@ -447,7 +448,8 @@ const COVERAGE_OF: Record<string, { language: string; coverage: LanguageRow["cov
   js: { language: "JavaScript", coverage: "semantic" }, cjs: { language: "JavaScript", coverage: "semantic" }, mjs: { language: "JavaScript", coverage: "semantic" },
   jsx: { language: "JSX", coverage: "not covered" },
   rs: { language: "Rust", coverage: "semantic" },
-  py: { language: "Python", coverage: "not covered" }, go: { language: "Go", coverage: "not covered" }, java: { language: "Java", coverage: "not covered" },
+  py: { language: "Python", coverage: "semantic" },
+  go: { language: "Go", coverage: "not covered" }, java: { language: "Java", coverage: "not covered" },
   kt: { language: "Kotlin", coverage: "not covered" }, rb: { language: "Ruby", coverage: "not covered" }, php: { language: "PHP", coverage: "not covered" },
   cs: { language: "C#", coverage: "not covered" }, swift: { language: "Swift", coverage: "not covered" }, scala: { language: "Scala", coverage: "not covered" },
   json: { language: "JSON", coverage: "config" }, yaml: { language: "YAML", coverage: "config" }, yml: { language: "YAML", coverage: "config" },
@@ -461,8 +463,8 @@ const extOf = (file: string) => (/\.([A-Za-z0-9]+)$/.exec(file.split("/").pop() 
 
 /**
  * Per-language coverage from the file listing. `read` is files the candidate scan opened.
- * `semantic` is files a semantic pass returned. `jsSemantic` / `rustSemantic` false turns that
- * language's row into "not covered" (the pass was not run).
+ * `semantic` is files a semantic pass returned. `jsSemantic` / `rustSemantic` / `pythonSemantic`
+ * false (or omitted, for Python) turns that language's row into "not covered" (the pass was not run).
  */
 export function languageCoverage(input: {
   files: readonly string[];
@@ -471,6 +473,8 @@ export function languageCoverage(input: {
   candidates: readonly { file: string }[];
   jsSemantic?: boolean;
   rustSemantic?: boolean;
+  /** The Python pass ran. Omitted means it did not: `.py` stays "not covered". */
+  pythonSemantic?: boolean;
 }): LanguageRow[] {
   const read = new Set(input.read);
   const semantic = new Set(input.semantic);
@@ -481,8 +485,9 @@ export function languageCoverage(input: {
     const known = COVERAGE_OF[extOf(file)];
     if (!known) continue;
     let coverage = known.coverage;
+    if (known.language === "Python" && input.pythonSemantic !== true) coverage = "not covered";
     if (coverage === "semantic" && known.language === "Rust" && input.rustSemantic === false) coverage = "not covered";
-    if (coverage === "semantic" && known.language !== "Rust" && input.jsSemantic === false) coverage = "not covered";
+    if (coverage === "semantic" && known.language !== "Rust" && known.language !== "Python" && input.jsSemantic === false) coverage = "not covered";
     const key = `${known.language}|${coverage}`;
     const row = rows.get(key) ?? { language: known.language, coverage, files: 0, read: 0, semantic: 0, candidates: 0 };
     row.files += 1;
@@ -566,7 +571,7 @@ export function renderMarkdown(input: { output: any; view: ViewFinding[]; summar
   L.push(`Read-only audit by the \`@codemod/pqc-audit\` workflow on Codemod 2.1, based on Factory-AI/migrate-post-quantum @ 6f636d23 (MIT). Code and configuration in this repository only: nothing was observed on a running system, no key material was read, and this is not a certification.${asOf ? ` As of ${asOf}.` : ""}`, "");
   L.push("## Summary", "", "| | count |", "|---|---|");
   L.push(`| Findings: confirmed | ${s.findings.confirmed} |`, `| Findings: needs validation | ${s.findings.needs_validation} |`, `| of which the code fixes algorithm and key size | ${s.codeDetermined} |`);
-  L.push(`| Reachable from an entry point | ${s.reach.entryPoint} |`, `| Called only inside the code (no entry point within 6 calls) | ${s.reach.called} |`, `| No callers found | ${s.reach.noCallers} |`, `| Run at module load | ${s.reach.topLevel} |`, `| Reach not computed (Rust, command lines) | ${s.reach.notComputed} |`);
+  L.push(`| Reachable from an entry point | ${s.reach.entryPoint} |`, `| Called only inside the code (no entry point within 6 calls) | ${s.reach.called} |`, `| No callers found | ${s.reach.noCallers} |`, `| Run at module load | ${s.reach.topLevel} |`, `| Reach not computed (Rust, command lines, or unknown) | ${s.reach.notComputed} |`);
   L.push(`| Rejected (looked like crypto, resolved to repository code) | ${s.findings.rejected} |`, `| Candidate lines not classified (text match, not verified) | ${s.unclassifiedCandidates} |`);
   L.push(`| Lookalikes listed (not resolved) | ${s.lookalikes} |`, `| Algorithm identifiers outside a classified call | ${s.markers} |`, `| Imports of libraries no model covers | ${s.notModeledImports} |`, `| Crypto libraries in manifests | ${s.dependencies} |`, `| Post-quantum identifiers (text match, not verified) | ${s.postQuantum} |`, `| Key and secret files (by name only) | ${s.keyAndSecretFiles} |`);
   L.push("", `By family: ${Object.entries(s.byFamily).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}.`, "");
@@ -682,7 +687,7 @@ export function renderMarkdown(input: { output: any; view: ViewFinding[]; summar
   L.push("", "What this audit does not do:", "");
   for (const item of output.coverage.notRun) L.push(`- ${item}`);
   if (output.coverage.languagesSkipped.length) L.push(`- semantic pass turned off for: ${output.coverage.languagesSkipped.join(", ")}`);
-  L.push("- Reach: callers are followed up to 6 calls; entry points are package exports and the route handlers and server actions of Express, Hono and Next.js; Rust and command lines get no reach");
+  L.push("- Reach: callers are followed up to 6 calls; entry points are package exports and the route handlers and server actions of Express, Hono and Next.js; Rust, command lines, and a Python finding whose call graph did not answer get no reach");
   L.push("- Live systems, infrastructure and vendors: out of scope, code and configuration in this repository only");
   L.push("", "Coverage ledger (Factory format, `factory/coverage-ledger.json`):", "");
   for (const unit of input.ledger) L.push(`- \`${unit.coverage_id}\` ${unit.status}${unit.unresolved.length ? `: ${unit.unresolved.length} unresolved item(s)` : ""}`);

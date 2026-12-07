@@ -9,6 +9,8 @@
     "src/report.ts",
     "src/wrappers.ts",
     "src/py-models.ts",
+    "src/python.ts",
+    "src/python-scan.ts",
     "codemod.yaml",
     "README.md",
     "LICENSE.migrate-post-quantum"

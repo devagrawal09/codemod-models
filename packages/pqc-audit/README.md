@@ -54,7 +54,7 @@ Parameters, all optional (`--param key=value`):
 | `reviewJson` | the review entries inline, as JSON |
 | `asOf` | a date (`YYYY-MM-DD`) for the CBOM timestamps (left out by default so two runs are byte-identical) |
 | `output=full` | make the run's output the whole result instead of the counts (`formats=true` is an alias) |
-| `include`, `ts`, `tsx`, `js`, `rust`, `walk` | narrow the scan (globs; JSON arrays as text); `rust='[]'` turns the Rust pass off |
+| `include`, `ts`, `tsx`, `js`, `rust`, `py`, `walk` | narrow the scan (globs; JSON arrays as text); `rust='[]'` or `py='[]'` turns that pass off |
 
 ## Reach
 
@@ -70,7 +70,7 @@ Each JavaScript and TypeScript finding has `reach`: the callers of the function 
 | `called` | the function has callers, but none within 6 calls is a known entry point |
 | `no-callers` | no caller found: dead code, or a call the analysis cannot see (dynamic dispatch, a convention-based framework) |
 | `top-level` | runs when its module loads |
-| `not-computed` | Rust and command-line findings, or the lookup failed (`error`) |
+| `not-computed` | Rust and command-line findings, a Python finding whose call graph did not answer, or the lookup failed (`error`) |
 
 Reach never changes a verdict: it orders the work.
 

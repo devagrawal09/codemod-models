@@ -1,0 +1,157 @@
+/**
+ * The engine half of the Python pass. `extractPython` reads the source; this fills a value the
+ * reader left as a name (`algorithm=ALG` assigned in another function) from `symbols("python")`
+ * and `dataflow("python")`, then asks `callGraph("python")` and `entryPoints("python")` for reach.
+ * If those lookups throw, reach stays unknown. Called from a workflow step, where the lookups exist.
+ */
+import type { SgNode } from "codemod/ast-grep";
+import { callGraph, crawl, dataflow, entryPoints, symbols } from "codemod/semantic";
+import type { LibrarySecurity } from "@codemod-models/security-facts-1";
+import { type Extracted, type PyScan, type PyUse, classifyExtracted, extractPython } from "./python.ts";
+
+const unquote = (text: string): string | null => {
+  const body = text.trim();
+  const q = body[0];
+  if ((q !== "'" && q !== '"') || body.length < 2 || !body.endsWith(q)) return null;
+  return body.slice(1, -1);
+};
+
+/** A string or integer a dataflow hop lands on, or null. */
+function literalOf(node: SgNode): { kind: "string" | "number"; text: string } | null {
+  const kind = node.kind();
+  if (kind === "string" || kind === "string_content") {
+    const text = unquote(node.text()) ?? (kind === "string_content" ? node.text() : null);
+    return text === null ? null : { kind: "string", text };
+  }
+  if (kind === "integer" && /^-?\d+$/.test(node.text())) return { kind: "number", text: node.text() };
+  const child = node.children().find((item) => item.isNamed() && (item.kind() === "string" || item.kind() === "integer"));
+  return child ? literalOf(child) : null;
+}
+
+/**
+ * Where a name's value is a literal the reader did not see: the definition, then one dataflow
+ * crawl. A failure leaves the reader’s value. Installed packages are not followed.
+ */
+async function enrich(root: SgNode, extracted: Extracted): Promise<void> {
+  let definition: ReturnType<typeof symbols>["definition"] | null = null;
+  let sources: ReturnType<typeof dataflow>["sources"] | null = null;
+  try {
+    definition = symbols("python").definition;
+    sources = dataflow("python").sources;
+  } catch {
+    return;
+  }
+  const calls = root.findAll({ rule: { kind: "call" } });
+  for (const call of extracted.calls) {
+    const node = calls.find((item) => item.range().start.line + 1 === call.line && item.text().replace(/\s/g, "").startsWith(call.callee.replace(/\s/g, "")));
+    if (!node) continue;
+    const args = node.field("arguments")?.children().filter((child) => child.isNamed()) ?? [];
+    for (const arg of call.args) {
+      if (arg.value.kind !== "name") continue;
+      const slot = arg.name
+        ? args.find((child) => child.kind() === "keyword_argument" && child.field("name")?.text() === arg.name)
+        : args.filter((child) => child.kind() !== "keyword_argument")[arg.index ?? -1];
+      const value = slot?.kind() === "keyword_argument" ? slot.field("value") : slot;
+      if (!value) continue;
+      try {
+        const reached = await crawl(sources!, value, { maxDepth: 8, maxSteps: 2_000 });
+        for (const [reachedNode, edge] of reached) {
+          if (edge && edge.kind !== "literal" && reachedNode.kind() !== "string" && reachedNode.kind() !== "integer") continue;
+          const literal = literalOf(reachedNode);
+          if (literal) {
+            arg.value = literal;
+            break;
+          }
+        }
+        if (arg.value.kind === "name" && definition) {
+          const def = definition.get(value.kind() === "identifier" ? value : value.find({ rule: { kind: "identifier" } }) ?? value)?.[0];
+          const parent = def?.node.parent();
+          if (parent?.kind() === "assignment") {
+            const literal = literalOf(parent.field("right") ?? parent);
+            if (literal) arg.value = literal;
+          }
+        }
+      } catch {
+        // The reader’s value stands.
+      }
+    }
+  }
+}
+
+function fnName(fn: SgNode): string {
+  return fn.field("name")?.text() ?? "<anonymous>";
+}
+
+/** Callers of the function around each use, when the Python call graph answers. Otherwise unknown. */
+async function attachReach(root: SgNode, scan: PyScan): Promise<void> {
+  let callers: ReturnType<typeof callGraph>["callers"] | null = null;
+  try {
+    callers = callGraph("python").callers;
+  } catch {
+    return;
+  }
+  let outside: ReturnType<typeof entryPoints> | null = null;
+  try {
+    outside = entryPoints("python");
+  } catch {
+    outside = null;
+  }
+  const nodes = root.findAll({ rule: { kind: "call" } });
+  for (const use of scan.uses) {
+    if (use.proposed === "out_of_scope" || use.reach.status === "top-level") continue;
+    const call = nodes.find((node) => node.range().start.line + 1 === use.line);
+    const fn = call?.ancestors().find((node) => node.is("function_definition"));
+    if (!fn) {
+      use.reach = { status: "top-level", from: "<module>", functions: [], entries: [] };
+      continue;
+    }
+    try {
+      const reached = await crawl(callers!, fn, { maxDepth: 6, maxSteps: 5_000 });
+      const reasonsOf = (node: SgNode) => (outside ? (outside.get(node) ?? []).map((reason) => `${reason.kind} ${reason.label}`) : []);
+      const functions = [...reached].map(([node, edge]) => ({
+        file: node.getRoot().relativeFilename(),
+        line: node.range().start.line + 1,
+        name: fnName(node),
+        via: edge ? (edge as { via?: string }).via ?? null : null,
+        root: !callers!.get(node)?.length,
+        entryPoint: reasonsOf(node),
+      }));
+      const entries: PyUse["reach"]["entries"] = [];
+      for (const [node] of reached) {
+        const reason = reasonsOf(node);
+        if (!reason.length) continue;
+        const chain: { file: string; line: number; name: string; callSite: { file: string; line: number } | null }[] = [];
+        let at: SgNode | null = node;
+        for (let hops = 0; at && hops < 8; hops++) {
+          const edge = reached.get(at) as { from?: SgNode; site?: SgNode } | null | undefined;
+          chain.push({
+            file: at.getRoot().relativeFilename(),
+            line: at.range().start.line + 1,
+            name: fnName(at),
+            callSite: edge?.site ? { file: edge.site.getRoot().relativeFilename(), line: edge.site.range().start.line + 1 } : null,
+          });
+          at = edge?.from ?? null;
+        }
+        entries.push({ reason, chain });
+        if (entries.length >= 5) break;
+      }
+      use.reach = { status: functions.length > 1 ? "callers-found" : "no-callers", from: fnName(fn), functions: functions.slice(0, 40), entries };
+    } catch {
+      use.reach = { status: "unknown", from: fnName(fn), functions: [], entries: [] };
+    }
+  }
+}
+
+/**
+ * One Python file against the PyPI models. `root` is `parse(file, { language: "python" }).root()`.
+ * Returns null when the file has no modeled call and no call into a model the facts do not cover.
+ */
+export async function scanPython(root: SgNode, source: string, libraries: readonly LibrarySecurity[]): Promise<PyScan | null> {
+  const file = root.getRoot().relativeFilename();
+  const extracted = extractPython(file, source);
+  await enrich(root, extracted);
+  const scan = classifyExtracted(extracted, libraries);
+  await attachReach(root, scan);
+  if (!scan.uses.length && !scan.notInApiTable.length) return null;
+  return JSON.parse(JSON.stringify(scan)) as PyScan;
+}

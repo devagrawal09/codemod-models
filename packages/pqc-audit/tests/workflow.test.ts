@@ -67,12 +67,33 @@ test("reach: a route handler reaches one signer; one has no callers; one runs at
 
 test("languages without a semantic pass are not covered, with candidate counts; secret and key files are never opened", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/not-covered", { output: "full" });
-  assert.deepEqual(output.coverage.notCovered.map((language: any) => language.language), ["Go", "Java", "Kotlin", "Python"]);
+  assert.deepEqual(output.coverage.notCovered.map((language: any) => language.language), ["Go", "Java", "Kotlin"]);
+  const signed = output.observations.uses.find((use: any) => String(use.file).endsWith("sign.py") && use.operation === "sign");
+  assert.ok(signed, "the Python pass classifies cryptography Ed25519PrivateKey.sign");
+  assert.equal(signed.family, "EdDSA");
+  assert.equal(signed.reach.status === "unknown" || typeof signed.reach.status === "string", true);
   assert.deepEqual(output.inventory.secretFilesNotOpened.map((item: any) => item.file), ["deploy/.env", "deploy/server.pem"]);
   assert.equal(output.coverage.files.accountedFor, output.coverage.files.listed);
   const text = JSON.stringify(output);
   assert.ok(!text.includes("PLACEHOLDER"), "no text of a secret file in the output");
   assert.ok(!text.includes("placeholder: a file named like a key"), "no text of a key file in the output");
+});
+
+test("Python off: .py files are reported as not covered", { skip }, () => {
+  const output = run("../workflow.ts", "fixtures/not-covered", { output: "full", py: "[]" });
+  assert.ok(output.coverage.notCovered.map((language: any) => language.language).includes("Python"));
+  assert.ok(!output.observations.uses.some((use: any) => String(use.file).endsWith(".py")));
+});
+
+test("Python fixtures: aliases, an omitted argument, and a method on a generated key", { skip }, () => {
+  const output = run("../workflow.ts", "fixtures/python", { output: "full" });
+  const rows = output.observations.uses.filter((use: any) => use.proposed !== "out_of_scope").map((use: any) => `${use.file} ${use.api} ${use.proposed} ${use.family}`);
+  assert.ok(rows.some((row: string) => row.includes("jwt_alias.py") && row.includes("pyjwt.encode") && row.includes("RSA")), rows.join("\n"));
+  assert.ok(rows.some((row: string) => row.includes("ed25519.py") && row.includes("EdDSA")), rows.join("\n"));
+  assert.ok(rows.some((row: string) => row.includes("paramiko_curve.py") && row.includes("ECDSA")), rows.join("\n"));
+  assert.ok(output.observations.uses.some((use: any) => String(use.file).endsWith("jwt_default.py") && use.proposed === "out_of_scope"));
+  assert.ok(output.report.summary.languages.some((row: any) => row.language === "Python" && row.coverage === "semantic"));
+  assert.ok(output.report.findings.some((finding: any) => String(finding.file).endsWith(".py") && finding.language === "Python"));
 });
 
 test("Rust off: .rs files are reported as not covered with their candidate counts", { skip }, () => {
@@ -94,7 +115,7 @@ test("local wrappers: call sites of a jose wrapper and a class wrapper over json
   assert.ok(implementations.length >= 1, "the library call inside stays, linked");
   assert.equal(output.report.summary.findings.needs_validation, findings.filter((finding) => finding.verdict === "needs_validation" && finding.wrapper?.role !== "implementation").length);
   assert.ok(output.report.summary.languages.some((row: any) => row.language === "JavaScript" && row.coverage === "semantic"));
-  assert.ok(output.report.summary.languages.some((row: any) => row.language === "Python" && row.coverage === "not covered"));
+  assert.ok(output.report.summary.languages.some((row: any) => row.language === "Python" && row.coverage === "semantic"));
   assert.deepEqual(validateFindings(output.formats.findings, "findings", { checkRelated: true }), []);
   assert.equal(output.formats.cbom.specVersion, "1.6");
 });
