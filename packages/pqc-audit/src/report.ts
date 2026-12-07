@@ -346,7 +346,9 @@ export function applyWrappers(view: readonly ViewFinding[], sites: readonly Wrap
         { file: site.inner.file, line: site.inner.line, what: `library call ${site.inner.api}` },
         ...(inner?.how ?? []),
       ],
-      reach: { status: "not-computed", summary: `Not computed for a wrapper call site. ${via}.`, function: site.chain[0]!.name, callers: 0, entries: [] },
+      reach: inner?.reach
+        ? { ...inner.reach, summary: `${inner.reach.summary} Counted at this call site (${via}).` }
+        : { status: "not-computed", summary: `Not computed for a wrapper call site. ${via}.`, function: site.chain[0]!.name, callers: 0, entries: [] },
       related: inner ? [inner.fingerprint] : [],
       wrapper: { role: "call-site", via, chain: site.chain, inner: site.inner },
     };

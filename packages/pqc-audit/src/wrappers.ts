@@ -1,8 +1,8 @@
 /**
- * Local crypto wrappers: a function or method of the repository that calls a modeled crypto API
- * and passes a parameter through to that call. Each call site of the wrapper is a finding, linked
- * to the library call inside. Same shape as `taint().helperSinks` (dataflow `returns` to the
- * callee, a per-function summary of which parameter reaches the inner call), capped at 2 wrappers.
+ * Local crypto wrappers: a function or method of the repository that calls a modeled crypto API.
+ * A parameter that reaches that call makes each call site a finding. So does a body that holds the
+ * sink itself (the key is read inside, not passed in): `callGraph(lang).callers` of that function
+ * are the findings. Linked to the library call inside. Capped at 2 wrappers.
  *
  * No repo names. The report layer (`applyWrappers`) turns these records into findings.
  */
@@ -29,6 +29,8 @@ interface Forward {
   algorithm: boolean;
   chain: WrapperLink[];
   inner: Inner;
+  /** The sink is in the body. No parameter carries the key, so callers of the function are the findings. */
+  body?: boolean;
 }
 
 function knownAlgorithm(value: string): WrapperSite["resolved"] {
@@ -202,8 +204,12 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
             const qualifying = [...new Set([...alg, ...any])].filter((index) => alg.has(index) || index !== payload);
             const at = loc(call);
             const known = uses.find((use) => use.file === at.file && use.line === at.line);
-            for (const index of qualifying) {
-              found.push({ param: index, algorithm: alg.has(index), chain: [here], inner: { file: at.file, line: at.line, api: known?.api ?? modeled.api } });
+            const inner = { file: at.file, line: at.line, api: known?.api ?? modeled.api };
+            if (qualifying.length) {
+              for (const index of qualifying) found.push({ param: index, algorithm: alg.has(index), chain: [here], inner });
+            } else {
+              // Payload alone is not a choice. The body still holds the sink (the key was read here).
+              found.push({ param: -1, algorithm: false, chain: [here], inner, body: true });
             }
             continue;
           }
@@ -213,6 +219,7 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
           if (!deeper.length) continue;
           const callArgs = args(call);
           for (const forward of deeper) {
+            if (forward.body) continue;
             const value = callArgs[forward.param];
             if (!value) continue;
             const hit = await reachedParams([unwrap(value) ?? value], params);
@@ -285,8 +292,32 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
         if (!prev || (forward.algorithm && !prev.algorithm)) best.set(id, forward);
       }
       for (const forward of best.values()) {
-        const literal = forward.algorithm ? await literalOf(args(hit.call)[forward.param]) : null;
+        const literal = forward.algorithm && forward.param >= 0 ? await literalOf(args(hit.call)[forward.param]) : null;
         sites.push({ file: at.file, line: at.line, chain: forward.chain, inner: forward.inner, resolved: literal ? knownAlgorithm(literal) : null });
+      }
+    }
+    // A wrapper whose body holds the sink: its callers are the findings, including ones in other files.
+    const seen = new Set(sites.map((site) => `${site.file}:${site.line}:${site.inner.file}:${site.inner.line}`));
+    const held = new Map<string, { fn: SgNode; forwards: Forward[] }>();
+    for (const call of calls) {
+      const callee = calleeOf(call);
+      if (!callee || held.has(callee.key())) continue;
+      const forwards = (await summarize(callee, 0, new Set())).filter((forward) => forward.body);
+      if (forwards.length) held.set(callee.key(), { fn: callee, forwards });
+    }
+    for (const { fn, forwards } of held.values()) {
+      for (const edge of callers?.get(fn) ?? []) {
+        const site = edge.site;
+        if (!site) continue;
+        const parent = enclosingFn(site);
+        if (parent && (await summarize(parent, 0, new Set())).some((forward) => !forward.body) && (await hasExternalCaller(parent))) continue;
+        const at = loc(site);
+        for (const forward of forwards) {
+          const key = `${at.file}:${at.line}:${forward.inner.file}:${forward.inner.line}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          sites.push({ file: at.file, line: at.line, chain: forward.chain, inner: forward.inner, resolved: null });
+        }
       }
     }
   } catch {

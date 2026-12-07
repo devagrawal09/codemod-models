@@ -130,6 +130,18 @@ test("local wrappers: call sites of a jose wrapper and a class wrapper over json
   assert.equal(output.formats.cbom.specVersion, "1.6");
 });
 
+test("a wrapper that reads the key inside reports its call sites; a direct sign is still a finding", { skip }, () => {
+  const output = run("../workflow.ts", "fixtures/body-sink", { output: "full" });
+  const findings = output.report.findings as { file: string; line: number; api: string; asset: { family: string }; wrapper?: { role: string; via: string } }[];
+  const row = (finding: { file: string; line: number; api: string; wrapper?: { role: string; via: string }; asset: { family: string } }) => `${finding.file}:${finding.line} ${finding.api} ${finding.asset.family} ${finding.wrapper?.role ?? "use"} ${finding.wrapper?.via ?? ""}`;
+  const shown = findings.map(row).join("\n");
+  const sites = findings.filter((finding) => finding.wrapper?.role === "call-site" && finding.wrapper.via.includes("via wrapper JWT.encode"));
+  assert.ok(sites.some((finding) => finding.file === "src/app.ts" && finding.asset.family === "RSA"), shown);
+  assert.ok(sites.some((finding) => finding.file === "src/jwt.ts" && finding.asset.family === "RSA"), shown);
+  assert.ok(findings.some((finding) => finding.file === "src/jwt.ts" && finding.api.includes("jsonwebtoken.sign") && finding.wrapper?.role === "implementation"), shown);
+  assert.ok(findings.some((finding) => finding.file === "src/jwt.ts" && finding.api.includes("jsonwebtoken.sign") && finding.wrapper?.role !== "implementation" && finding.wrapper?.role !== "call-site"), shown);
+});
+
 test("TryFrom on a non-key type, a local crate-name function, an HMAC secret, and openssl version/rand are not findings", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/precision", { output: "full" });
   const uses = (output.observations.rustUses as any[]).map((use) => `${use.file}:${use.line} ${use.api} ${use.operation} ${use.proposed} ${use.family}`);
