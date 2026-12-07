@@ -367,7 +367,11 @@ export function applyWrappers(view: readonly ViewFinding[], sites: readonly Wrap
       protocol: inner?.asset.protocol ?? null,
       quantum_status: site.scope === "quantum-vulnerable" ? "vulnerable" : inherited?.quantum_status ?? "unknown",
     };
-    const codeDetermined = asset.family !== "unknown" && asset.algorithm !== null && typeof asset.key_bits === "number";
+    const missing = [
+      asset.algorithm === null ? "algorithm" : asset.family === "unknown" ? "algorithm family" : null,
+      asset.key_bits === null ? "key size" : null,
+    ].filter(Boolean).join(" and ");
+    const codeDetermined = !missing;
     // Rate this invocation only. The review of another invocation or the implementation
     // does not confirm it, and review cannot replace missing algorithm/key-size evidence.
     const entry = codeDetermined && review ? reviewAt(review.overlay, review.unit, site.file, site.line) : null;
@@ -382,6 +386,9 @@ export function applyWrappers(view: readonly ViewFinding[], sites: readonly Wrap
       quantum_status: rated.quantum_status ?? asset.quantum_status,
     } : asset;
     const where = `${site.file}:${site.line}`;
+    // Keep the callee resolution, but not the implementation's key/algorithm
+    // evidence when it doesn't establish this invocation's asset.
+    const innerHow = !codeDetermined || site.resolved || site.algorithmForwarded || site.keyKind ? inner?.how.slice(0, 1) : inner?.how;
     return {
       fingerprint: index === 1 ? base : `${base}:${index}`,
       verdict: entry ? "confirmed" : "needs_validation",
@@ -398,9 +405,9 @@ export function applyWrappers(view: readonly ViewFinding[], sites: readonly Wrap
       codeDetermined,
       kms: /^KMS/.test(finalAsset.protocol ?? ""),
       blockers: entry ? [] : codeDetermined ? ["severity, exposure and blast radius are not rated for this call site"] :
-        inner?.blockers?.length ? inner.blockers : ["the algorithm or key size is not established at this call site"],
+        [`not established at this call site: ${missing}`],
       validation_plan: entry ? [] : codeDetermined ? ["Rate severity, exposure and blast radius; add a review entry for this call site"] :
-        inner?.validation_plan ?? [],
+        [`Trace the inputs to this call site to establish ${missing}; use only public key or certificate metadata, never private key material.`],
       reason: null,
       severity: entry?.severity?.level ?? null,
       evidence_level: "code",
@@ -410,7 +417,11 @@ export function applyWrappers(view: readonly ViewFinding[], sites: readonly Wrap
         ...(site.validation ? [{ file: site.file, line: site.line, what: "successful wrapper completion requires verification; rejection propagates here" }] : []),
         ...(site.keyKind ? [{ file: site.file, line: site.line, what: `key resolver: ${site.keyKind} key kind` }] : []),
         { file: site.inner.file, line: site.inner.line, what: `library call ${site.inner.api}` },
-        ...(inner?.how ?? []),
+        ...(innerHow ?? []),
+        ...(site.resolved?.algorithm ? [{
+          file: site.file, line: site.line,
+          what: `algorithm resolved for this call: ${site.resolved.algorithm}${site.resolved.key_bits === null ? "" : ` (${site.resolved.key_bits} bits)`}`,
+        }] : []),
       ],
       reach: reachView(site, "js"),
       related: inner ? [inner.fingerprint] : [],

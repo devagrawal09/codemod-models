@@ -302,6 +302,31 @@ test("wrapper call sites are findings linked to the inner call; the inner call i
   assert.deepEqual(validateFindings(JSON.parse(again.files[`${REPORT_DIR}/factory/findings.json`]!), "findings", { checkRelated: true }), []);
 });
 
+test("wrapper explanations use the invocation's evidence, not a sibling's or the implementation's", () => {
+  const { built } = build();
+  const inner = { file: "src/tokens.js", line: 4, api: "jsonwebtoken.sign" };
+  const shared = built.view.find((f) => f.file === inner.file && f.line === inner.line)!;
+  shared.how.push({ file: "src/app.js", line: 6, what: 'algorithm value "RS256" from another invocation' });
+  const unknown: WrapperSite = {
+    file: "src/app.js", line: 10, inner,
+    chain: [{ name: "issue", file: "src/tokens.js", line: 3 }],
+    scope: "unknown", algorithmForwarded: true, resolved: null,
+  };
+  const known: WrapperSite = {
+    ...unknown, line: 14, scope: "quantum-vulnerable",
+    resolved: { family: "ECDSA", algorithm: "ES256", parameters: "P-256", key_bits: 256 },
+  };
+  const [open, resolved] = applyWrappers(built.view, [unknown, known]).filter((f) => f.wrapper?.role === "call-site");
+  assert.deepEqual(open!.blockers, ["not established at this call site: algorithm and key size"]);
+  assert.match(open!.validation_plan.join(" "), /Trace the inputs to this call site/);
+  assert.ok(open!.how.some((h) => /callee.*resolved/.test(h.what)), "keep resolution of the inner API");
+  assert.ok(!open!.how.some((h) => h.file === "src/app.js" && h.line === 6));
+  assert.ok(!resolved!.how.some((h) => h.file === "src/app.js" && h.line === 6));
+  assert.ok(resolved!.how.some((h) => h.file === "src/app.js" && h.line === 14 && h.what.includes("ES256 (256 bits)")));
+  assert.match(resolved!.blockers.join(" "), /not rated for this call site/);
+  assert.ok(shared.how.some((h) => h.what.includes("another invocation")), "implementation record keeps its evidence");
+});
+
 test("per-language coverage table, in the report and the summary", () => {
   const rows = languageCoverage({
     files: ["src/a.ts", "src/b.js", "main.py", "note.rs", "README.md", "src/c.c"],

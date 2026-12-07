@@ -130,8 +130,10 @@ Fields follow upstream's `findings-schema.json`; `unit` is optional (default: th
 only an entry with a `severity` confirms a finding: entries without one are ignored, and the summary and `REPORT.md`
 say how many. The workflow only reads the review file (it never writes it), so the same entries apply on every run
 for as long as the file and line still match. To rate a wrapper call, use the call site's file and line,
-not the shared implementation's. The confirming entry is copied onto the finding in `findings.json`
-(`review`). The Factory exports describe the underlying inventory, not the separate wrapper call-site rows.
+not the shared implementation's. If the call site doesn't establish the algorithm or key size,
+trace that site's inputs first; a review entry cannot supply missing evidence. The confirming entry
+is copied onto the finding in `findings.json` (`review`). The Factory exports describe the underlying
+inventory, not the separate wrapper call-site rows.
 
 ## Changes from 0.1 (2.0-era invocation)
 
