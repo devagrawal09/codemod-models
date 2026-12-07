@@ -1,0 +1,3139 @@
+{
+  "fetched": "2026-12-04T19:54:04.655Z",
+  "sources": {
+    "npm": "registry.npmjs.org search, dependents of the exact match",
+    "crates": "crates.io reverse_dependencies meta.total",
+    "pypi": "deps.dev v3alpha: the largest directDependentCount among the 8 most recent stable versions",
+    "npmFallback": "deps.dev, the same way, for packages the registry search does not return"
+  },
+  "ecosystems": {
+    "npm": {
+      "jose": {
+        "dependents": 7789
+      },
+      "jsonwebtoken": {
+        "dependents": 37324
+      },
+      "jws": {
+        "dependents": 475
+      },
+      "jwa": {
+        "dependents": 149
+      },
+      "jwks-rsa": {
+        "dependents": 1617
+      },
+      "node-forge": {
+        "dependents": 3697
+      },
+      "tweetnacl": {
+        "dependents": 4111
+      },
+      "libsodium-wrappers": {
+        "dependents": 812
+      },
+      "@noble/curves": {
+        "dependents": 3879
+      },
+      "@noble/ed25519": {
+        "dependents": 1421
+      },
+      "@noble/secp256k1": {
+        "dependents": 777
+      },
+      "@noble/post-quantum": {
+        "dependents": 491
+      },
+      "elliptic": {
+        "dependents": 3093
+      },
+      "node-rsa": {
+        "dependents": 1100
+      },
+      "jsrsasign": {
+        "dependents": 277,
+        "version": "10.9.0",
+        "source": "deps.dev"
+      },
+      "ssh2": {
+        "dependents": 2685
+      },
+      "sshpk": {
+        "dependents": 574
+      },
+      "openpgp": {
+        "dependents": 489
+      },
+      "@node-saml/node-saml": {
+        "dependents": 58
+      },
+      "passport-saml": {
+        "dependents": 48,
+        "version": "3.2.4",
+        "source": "deps.dev"
+      },
+      "samlify": {
+        "dependents": 91
+      },
+      "xml-crypto": {
+        "dependents": 562
+      },
+      "secp256k1": {
+        "dependents": 1673
+      },
+      "@octokit/auth-app": {
+        "dependents": 269
+      },
+      "openid-client": {
+        "dependents": 1241
+      },
+      "pkijs": {
+        "dependents": 295
+      },
+      "@peculiar/x509": {
+        "dependents": 307
+      },
+      "@peculiar/webcrypto": {
+        "dependents": 275
+      },
+      "asn1.js": {
+        "dependents": 586
+      },
+      "ecdsa-sig-formatter": {
+        "dependents": 158
+      },
+      "paseto": {
+        "dependents": 30
+      },
+      "eccrypto": {
+        "dependents": 117
+      },
+      "ethers": {
+        "dependents": 17032
+      },
+      "viem": {
+        "dependents": 16504
+      },
+      "@solana/web3.js": {
+        "dependents": 6646
+      },
+      "google-auth-library": {
+        "dependents": 3437
+      },
+      "node-jose": {
+        "dependents": 444
+      },
+      "@simplewebauthn/server": {
+        "dependents": 567
+      },
+      "fido2-lib": {
+        "dependents": 23
+      },
+      "sigstore": {
+        "dependents": 113
+      },
+      "@sigstore/sign": {
+        "dependents": 20
+      },
+      "@sigstore/verify": {
+        "dependents": 55
+      },
+      "tuf-js": {
+        "dependents": 36
+      },
+      "selfsigned": {
+        "dependents": 1101
+      },
+      "pem": {
+        "dependents": 412
+      },
+      "acme-client": {
+        "dependents": 121
+      },
+      "hpke-js": {
+        "dependents": 13
+      },
+      "age-encryption": {
+        "dependents": 136
+      },
+      "crypto-js": {
+        "dependents": 12507,
+        "version": "4.2.0",
+        "source": "deps.dev"
+      },
+      "@aws-crypto/client-node": {
+        "dependents": 72
+      },
+      "passport-jwt": {
+        "dependents": 1963
+      },
+      "express-jwt": {
+        "dependents": 1065
+      },
+      "@nestjs/jwt": {
+        "dependents": 1160
+      },
+      "oauth4webapi": {
+        "dependents": 348
+      },
+      "web-push": {
+        "dependents": 767
+      },
+      "jwt-decode": {
+        "dependents": 6167
+      },
+      "@aws-sdk/client-kms": {
+        "dependents": 535
+      },
+      "@azure/keyvault-keys": {
+        "dependents": 67
+      },
+      "@google-cloud/kms": {
+        "dependents": 180
+      },
+      "@azure/keyvault-secrets": {
+        "dependents": 317
+      },
+      "@aws-sdk/client-secrets-manager": {
+        "dependents": 1762
+      },
+      "@google-cloud/secret-manager": {
+        "dependents": 531
+      },
+      "node-vault": {
+        "dependents": 232
+      },
+      "aws-sdk": {
+        "dependents": 14538,
+        "version": "2.1693.0",
+        "source": "deps.dev"
+      },
+      "pg": {
+        "dependents": 17070
+      },
+      "mysql": {
+        "dependents": 7829
+      },
+      "mysql2": {
+        "dependents": 7795
+      },
+      "sqlite3": {
+        "dependents": 5035
+      },
+      "better-sqlite3": {
+        "dependents": 10737
+      },
+      "mssql": {
+        "dependents": 1936
+      },
+      "tedious": {
+        "dependents": 863
+      },
+      "oracledb": {
+        "dependents": 708
+      },
+      "sequelize": {
+        "dependents": 7045
+      },
+      "knex": {
+        "dependents": 5012
+      },
+      "typeorm": {
+        "dependents": 5224
+      },
+      "@prisma/client": {
+        "dependents": 2997
+      },
+      "drizzle-orm": {
+        "dependents": 4146
+      },
+      "kysely": {
+        "dependents": 1137
+      },
+      "@mikro-orm/core": {
+        "dependents": 308
+      },
+      "postgres": {
+        "dependents": 1529
+      },
+      "@neondatabase/serverless": {
+        "dependents": 293
+      },
+      "@libsql/client": {
+        "dependents": 821
+      },
+      "@vercel/postgres": {
+        "dependents": 20,
+        "version": "0.10.0",
+        "source": "deps.dev"
+      },
+      "slonik": {
+        "dependents": 115
+      },
+      "pg-promise": {
+        "dependents": 791
+      },
+      "objection": {
+        "dependents": 455
+      },
+      "bookshelf": {
+        "dependents": 346
+      },
+      "@databases/pg": {
+        "dependents": 19
+      },
+      "sql.js": {
+        "dependents": 1271
+      },
+      "duckdb": {
+        "dependents": 95
+      },
+      "@clickhouse/client": {
+        "dependents": 312
+      },
+      "snowflake-sdk": {
+        "dependents": 262
+      },
+      "@planetscale/database": {
+        "dependents": 48
+      },
+      "mongodb": {
+        "dependents": 14900
+      },
+      "mongoose": {
+        "dependents": 20683
+      },
+      "redis": {
+        "dependents": 11355
+      },
+      "ioredis": {
+        "dependents": 9484
+      },
+      "@elastic/elasticsearch": {
+        "dependents": 1411
+      },
+      "dynamoose": {
+        "dependents": 212
+      },
+      "@aws-sdk/client-dynamodb": {
+        "dependents": 2406
+      },
+      "@aws-sdk/lib-dynamodb": {
+        "dependents": 1514
+      },
+      "firebase-admin": {
+        "dependents": 3537
+      },
+      "@google-cloud/firestore": {
+        "dependents": 623
+      },
+      "couchbase": {
+        "dependents": 250
+      },
+      "nano": {
+        "dependents": 425
+      },
+      "cassandra-driver": {
+        "dependents": 378
+      },
+      "neo4j-driver": {
+        "dependents": 654
+      },
+      "execa": {
+        "dependents": 20945
+      },
+      "shelljs": {
+        "dependents": 18169
+      },
+      "cross-spawn": {
+        "dependents": 12420
+      },
+      "zx": {
+        "dependents": 862
+      },
+      "node-pty": {
+        "dependents": 2612
+      },
+      "tinyexec": {
+        "dependents": 525
+      },
+      "nano-spawn": {
+        "dependents": 95
+      },
+      "exec-sh": {
+        "dependents": 465
+      },
+      "spawn-command": {
+        "dependents": 80
+      },
+      "simple-git": {
+        "dependents": 8667
+      },
+      "dockerode": {
+        "dependents": 1508
+      },
+      "node-cmd": {
+        "dependents": 662
+      },
+      "child-process-promise": {
+        "dependents": 835
+      },
+      "cross-spawn-async": {
+        "dependents": 218,
+        "version": "2.2.5",
+        "source": "deps.dev"
+      },
+      "spawn-sync": {
+        "dependents": 104
+      },
+      "foreground-child": {
+        "dependents": 727
+      },
+      "npm-run-all": {
+        "dependents": 1584
+      },
+      "open": {
+        "dependents": 19174
+      },
+      "sudo-prompt": {
+        "dependents": 663,
+        "version": "9.2.1",
+        "source": "deps.dev"
+      },
+      "shell-exec": {
+        "dependents": 71
+      },
+      "shell-quote": {
+        "dependents": 2493
+      },
+      "shell-escape": {
+        "dependents": 289
+      },
+      "shescape": {
+        "dependents": 23
+      },
+      "any-shell-escape": {
+        "dependents": 51
+      },
+      "shlex": {
+        "dependents": 52
+      },
+      "fs-extra": {
+        "dependents": 82732
+      },
+      "graceful-fs": {
+        "dependents": 4966
+      },
+      "rimraf": {
+        "dependents": 22426
+      },
+      "glob": {
+        "dependents": 42002
+      },
+      "fast-glob": {
+        "dependents": 12493
+      },
+      "globby": {
+        "dependents": 9090
+      },
+      "send": {
+        "dependents": 2093
+      },
+      "serve-static": {
+        "dependents": 4120
+      },
+      "multer": {
+        "dependents": 6812
+      },
+      "formidable": {
+        "dependents": 1806
+      },
+      "busboy": {
+        "dependents": 1782
+      },
+      "archiver": {
+        "dependents": 7024
+      },
+      "adm-zip": {
+        "dependents": 5890
+      },
+      "tar": {
+        "dependents": 8196
+      },
+      "unzipper": {
+        "dependents": 1962
+      },
+      "extract-zip": {
+        "dependents": 1859
+      },
+      "yauzl": {
+        "dependents": 2143
+      },
+      "decompress": {
+        "dependents": 1207
+      },
+      "mkdirp": {
+        "dependents": 23666
+      },
+      "del": {
+        "dependents": 5414
+      },
+      "cpy": {
+        "dependents": 434
+      },
+      "tmp": {
+        "dependents": 6011
+      },
+      "jsonfile": {
+        "dependents": 4061
+      },
+      "write-file-atomic": {
+        "dependents": 1857
+      },
+      "make-dir": {
+        "dependents": 2614
+      },
+      "memfs": {
+        "dependents": 860
+      },
+      "express-fileupload": {
+        "dependents": 941
+      },
+      "koa-send": {
+        "dependents": 667
+      },
+      "@fastify/static": {
+        "dependents": 1668
+      },
+      "serve-handler": {
+        "dependents": 480
+      },
+      "tar-fs": {
+        "dependents": 1245
+      },
+      "jszip": {
+        "dependents": 8034
+      },
+      "sanitize-filename": {
+        "dependents": 1453
+      },
+      "filenamify": {
+        "dependents": 514
+      },
+      "resolve-path": {
+        "dependents": 78
+      },
+      "path-is-inside": {
+        "dependents": 407
+      },
+      "is-path-inside": {
+        "dependents": 1364
+      },
+      "secure-filename": {
+        "missing": true
+      },
+      "valid-filename": {
+        "dependents": 114
+      },
+      "axios": {
+        "dependents": 180010
+      },
+      "node-fetch": {
+        "dependents": 44616
+      },
+      "got": {
+        "dependents": 9202
+      },
+      "undici": {
+        "dependents": 9941
+      },
+      "superagent": {
+        "dependents": 10188
+      },
+      "request": {
+        "dependents": 51120,
+        "version": "2.88.2",
+        "source": "deps.dev"
+      },
+      "needle": {
+        "dependents": 1006
+      },
+      "ky": {
+        "dependents": 1443
+      },
+      "cross-fetch": {
+        "dependents": 5855
+      },
+      "isomorphic-fetch": {
+        "dependents": 6520
+      },
+      "phin": {
+        "dependents": 192,
+        "version": "3.7.1",
+        "source": "deps.dev"
+      },
+      "bent": {
+        "dependents": 306
+      },
+      "wretch": {
+        "dependents": 152
+      },
+      "ofetch": {
+        "dependents": 1164
+      },
+      "@actions/http-client": {
+        "dependents": 46
+      },
+      "puppeteer": {
+        "dependents": 10021
+      },
+      "playwright": {
+        "dependents": 6367
+      },
+      "urllib": {
+        "dependents": 865
+      },
+      "make-fetch-happen": {
+        "dependents": 341
+      },
+      "follow-redirects": {
+        "dependents": 1922
+      },
+      "http-proxy": {
+        "dependents": 3365
+      },
+      "http-proxy-middleware": {
+        "dependents": 4539
+      },
+      "request-promise": {
+        "dependents": 6662,
+        "version": "4.2.6",
+        "source": "deps.dev"
+      },
+      "request-promise-native": {
+        "dependents": 3670,
+        "version": "1.0.9",
+        "source": "deps.dev"
+      },
+      "node-fetch-native": {
+        "dependents": 249
+      },
+      "isomorphic-unfetch": {
+        "dependents": 1668
+      },
+      "whatwg-fetch": {
+        "dependents": 6750
+      },
+      "@octokit/request": {
+        "dependents": 194
+      },
+      "ws": {
+        "dependents": 41521
+      },
+      "socket.io-client": {
+        "dependents": 12449
+      },
+      "puppeteer-core": {
+        "dependents": 2205
+      },
+      "ssrf-req-filter": {
+        "dependents": 1
+      },
+      "request-filtering-agent": {
+        "dependents": 30
+      },
+      "ipaddr.js": {
+        "dependents": 2206
+      },
+      "private-ip": {
+        "dependents": 47
+      },
+      "is-ip": {
+        "dependents": 224
+      },
+      "ip": {
+        "dependents": 3444
+      },
+      "validator": {
+        "dependents": 7477
+      },
+      "dompurify": {
+        "dependents": 6055
+      },
+      "isomorphic-dompurify": {
+        "dependents": 585
+      },
+      "sanitize-html": {
+        "dependents": 2863
+      },
+      "xss": {
+        "dependents": 1580
+      },
+      "he": {
+        "dependents": 2737
+      },
+      "escape-html": {
+        "dependents": 3178
+      },
+      "handlebars": {
+        "dependents": 17150
+      },
+      "ejs": {
+        "dependents": 15659
+      },
+      "pug": {
+        "dependents": 4394
+      },
+      "mustache": {
+        "dependents": 5738
+      },
+      "nunjucks": {
+        "dependents": 2912
+      },
+      "marked": {
+        "dependents": 15915
+      },
+      "markdown-it": {
+        "dependents": 7169
+      },
+      "showdown": {
+        "dependents": 1325
+      },
+      "lodash.template": {
+        "dependents": 1185,
+        "version": "4.18.1",
+        "source": "deps.dev"
+      },
+      "jquery": {
+        "dependents": 21820
+      },
+      "cheerio": {
+        "dependents": 21659
+      },
+      "jsdom": {
+        "dependents": 9841
+      },
+      "react-dom": {
+        "dependents": 172144
+      },
+      "vue": {
+        "dependents": 85113
+      },
+      "lit-html": {
+        "dependents": 1927
+      },
+      "dot": {
+        "dependents": 569
+      },
+      "eta": {
+        "dependents": 485
+      },
+      "hbs": {
+        "dependents": 497
+      },
+      "express-handlebars": {
+        "dependents": 801
+      },
+      "serialize-javascript": {
+        "dependents": 2334
+      },
+      "html-entities": {
+        "dependents": 2565
+      },
+      "entities": {
+        "dependents": 1933
+      },
+      "striptags": {
+        "dependents": 937
+      },
+      "vm2": {
+        "dependents": 896
+      },
+      "isolated-vm": {
+        "dependents": 288
+      },
+      "safe-eval": {
+        "dependents": 224
+      },
+      "node-serialize": {
+        "dependents": 20
+      },
+      "serialize-to-js": {
+        "dependents": 57
+      },
+      "js-yaml": {
+        "dependents": 30188
+      },
+      "yaml": {
+        "dependents": 31417
+      },
+      "xml2js": {
+        "dependents": 10924
+      },
+      "fast-xml-parser": {
+        "dependents": 6033
+      },
+      "libxmljs": {
+        "dependents": 324
+      },
+      "libxmljs2": {
+        "dependents": 86
+      },
+      "xmldom": {
+        "dependents": 2323
+      },
+      "@xmldom/xmldom": {
+        "dependents": 1803
+      },
+      "funcster": {
+        "dependents": 5
+      },
+      "cryo": {
+        "dependents": 7
+      },
+      "notevil": {
+        "dependents": 22,
+        "version": "1.3.3",
+        "source": "deps.dev"
+      },
+      "static-eval": {
+        "dependents": 266
+      },
+      "mathjs": {
+        "dependents": 2694
+      },
+      "expr-eval": {
+        "dependents": 296
+      },
+      "jsonpath": {
+        "dependents": 1496
+      },
+      "lodash": {
+        "dependents": 197530
+      },
+      "passport": {
+        "dependents": 6777
+      },
+      "passport-local": {
+        "dependents": 2450
+      },
+      "express-session": {
+        "dependents": 5444
+      },
+      "cookie-session": {
+        "dependents": 10751
+      },
+      "express-basic-auth": {
+        "dependents": 489
+      },
+      "next-auth": {
+        "dependents": 614
+      },
+      "@auth/core": {
+        "dependents": 159
+      },
+      "better-auth": {
+        "dependents": 980
+      },
+      "@clerk/nextjs": {
+        "dependents": 86
+      },
+      "@clerk/express": {
+        "dependents": 25
+      },
+      "@clerk/clerk-sdk-node": {
+        "dependents": 19,
+        "version": "5.1.6",
+        "source": "deps.dev"
+      },
+      "lucia": {
+        "dependents": 46,
+        "version": "3.2.2",
+        "source": "deps.dev"
+      },
+      "iron-session": {
+        "dependents": 121
+      },
+      "express-oauth2-jwt-bearer": {
+        "dependents": 36
+      },
+      "express-openid-connect": {
+        "dependents": 57
+      },
+      "connect-ensure-login": {
+        "dependents": 172
+      },
+      "keycloak-connect": {
+        "dependents": 13,
+        "version": "26.1.1",
+        "source": "deps.dev"
+      },
+      "@okta/jwt-verifier": {
+        "dependents": 57
+      },
+      "@casl/ability": {
+        "dependents": 610
+      },
+      "accesscontrol": {
+        "dependents": 110
+      },
+      "casbin": {
+        "dependents": 143
+      },
+      "@supabase/supabase-js": {
+        "dependents": 3290
+      },
+      "@supabase/ssr": {
+        "dependents": 227
+      },
+      "@nestjs/passport": {
+        "dependents": 1253
+      },
+      "@kinde-oss/kinde-auth-nextjs": {
+        "dependents": 3
+      },
+      "@auth0/nextjs-auth0": {
+        "dependents": 41
+      },
+      "@workos-inc/node": {
+        "dependents": 54
+      },
+      "koa-jwt": {
+        "dependents": 395
+      },
+      "@fastify/jwt": {
+        "dependents": 160
+      },
+      "@fastify/auth": {
+        "dependents": 43
+      },
+      "basic-auth": {
+        "dependents": 1283
+      },
+      "http-auth": {
+        "dependents": 174
+      },
+      "csurf": {
+        "dependents": 470,
+        "version": "1.11.0",
+        "source": "deps.dev"
+      },
+      "csrf": {
+        "dependents": 209
+      },
+      "lusca": {
+        "dependents": 163
+      },
+      "express-rate-limit": {
+        "dependents": 2915
+      },
+      "cookie": {
+        "dependents": 5191
+      },
+      "cookie-parser": {
+        "dependents": 9929
+      },
+      "cookies": {
+        "dependents": 726
+      },
+      "tough-cookie": {
+        "dependents": 3564
+      },
+      "cookie-signature": {
+        "dependents": 1281
+      },
+      "js-cookie": {
+        "dependents": 9598
+      },
+      "universal-cookie": {
+        "dependents": 1024
+      },
+      "@hapi/iron": {
+        "dependents": 85
+      },
+      "koa-session": {
+        "dependents": 428
+      },
+      "connect-redis": {
+        "dependents": 1021
+      },
+      "client-sessions": {
+        "dependents": 107
+      },
+      "cors": {
+        "dependents": 25203
+      },
+      "helmet": {
+        "dependents": 7311
+      },
+      "@fastify/cors": {
+        "dependents": 1615
+      },
+      "@koa/cors": {
+        "dependents": 1039
+      },
+      "hpp": {
+        "dependents": 238
+      },
+      "https-proxy-agent": {
+        "dependents": 5818
+      },
+      "socks-proxy-agent": {
+        "dependents": 1366
+      },
+      "tunnel": {
+        "dependents": 455
+      },
+      "agentkeepalive": {
+        "dependents": 1228
+      },
+      "winston": {
+        "dependents": 27533
+      },
+      "pino": {
+        "dependents": 13352
+      },
+      "bunyan": {
+        "dependents": 5133
+      },
+      "morgan": {
+        "dependents": 9747
+      },
+      "log4js": {
+        "dependents": 4353
+      },
+      "debug": {
+        "dependents": 57327
+      },
+      "loglevel": {
+        "dependents": 2629
+      },
+      "signale": {
+        "dependents": 1144
+      },
+      "consola": {
+        "dependents": 4746
+      },
+      "npmlog": {
+        "dependents": 5182,
+        "version": "4.1.2",
+        "source": "deps.dev"
+      },
+      "tracer": {
+        "dependents": 546
+      },
+      "roarr": {
+        "dependents": 156
+      },
+      "tslog": {
+        "dependents": 923
+      },
+      "@sentry/node": {
+        "dependents": 3248
+      },
+      "@sentry/nextjs": {
+        "dependents": 151
+      },
+      "@sentry/browser": {
+        "dependents": 1440
+      },
+      "bugsnag": {
+        "dependents": 49,
+        "version": "2.4.3",
+        "source": "deps.dev"
+      },
+      "@bugsnag/js": {
+        "dependents": 289
+      },
+      "rollbar": {
+        "dependents": 538
+      },
+      "newrelic": {
+        "dependents": 935
+      },
+      "dd-trace": {
+        "dependents": 632
+      },
+      "@opentelemetry/api": {
+        "dependents": 5901
+      },
+      "pino-http": {
+        "dependents": 848
+      },
+      "express-winston": {
+        "dependents": 590
+      },
+      "posthog-node": {
+        "dependents": 941
+      },
+      "posthog-js": {
+        "dependents": 409
+      },
+      "@segment/analytics-node": {
+        "dependents": 150
+      },
+      "analytics-node": {
+        "dependents": 384
+      },
+      "mixpanel": {
+        "dependents": 277
+      },
+      "mixpanel-browser": {
+        "dependents": 450
+      },
+      "@amplitude/analytics-node": {
+        "dependents": 71
+      },
+      "@amplitude/analytics-browser": {
+        "dependents": 138
+      },
+      "@vercel/analytics": {
+        "dependents": 366
+      },
+      "react-ga4": {
+        "dependents": 186
+      },
+      "@datadog/browser-rum": {
+        "dependents": 178
+      },
+      "@datadog/browser-logs": {
+        "dependents": 184
+      },
+      "logrocket": {
+        "dependents": 193
+      },
+      "@fullstory/browser": {
+        "dependents": 56
+      },
+      "@hotjar/browser": {
+        "dependents": 19
+      },
+      "@intercom/messenger-js-sdk": {
+        "dependents": 22
+      },
+      "rudder-sdk-js": {
+        "dependents": 8,
+        "version": "2.53.4",
+        "source": "deps.dev"
+      },
+      "@rudderstack/rudder-sdk-node": {
+        "dependents": 38
+      },
+      "launchdarkly-node-server-sdk": {
+        "dependents": 14,
+        "version": "6.4.3",
+        "source": "deps.dev"
+      },
+      "heap-api": {
+        "dependents": 0
+      },
+      "stripe": {
+        "dependents": 2732
+      },
+      "nodemailer": {
+        "dependents": 11421
+      },
+      "@sendgrid/mail": {
+        "dependents": 1462
+      },
+      "resend": {
+        "dependents": 588
+      },
+      "twilio": {
+        "dependents": 1613
+      },
+      "@aws-sdk/client-s3": {
+        "dependents": 7601
+      },
+      "@aws-sdk/client-ses": {
+        "dependents": 639
+      },
+      "@aws-sdk/client-iam": {
+        "dependents": 422
+      },
+      "@aws-sdk/client-sts": {
+        "dependents": 1201
+      },
+      "@aws-sdk/client-lambda": {
+        "dependents": 1444
+      },
+      "@google-cloud/storage": {
+        "dependents": 2331
+      },
+      "@azure/storage-blob": {
+        "dependents": 1057
+      },
+      "bullmq": {
+        "dependents": 1360
+      },
+      "bull": {
+        "dependents": 1056
+      },
+      "amqplib": {
+        "dependents": 5242
+      },
+      "kafkajs": {
+        "dependents": 1837
+      },
+      "@slack/web-api": {
+        "dependents": 1381
+      },
+      "octokit": {
+        "dependents": 996
+      },
+      "@octokit/rest": {
+        "dependents": 4179
+      },
+      "paypal-rest-sdk": {
+        "dependents": 85,
+        "version": "1.8.1",
+        "source": "deps.dev"
+      },
+      "braintree": {
+        "dependents": 132
+      },
+      "mailgun.js": {
+        "dependents": 241
+      },
+      "postmark": {
+        "dependents": 238
+      },
+      "openai": {
+        "dependents": 13418
+      },
+      "@anthropic-ai/sdk": {
+        "dependents": 8802
+      }
+    },
+    "pypi": {
+      "cryptography": {
+        "dependents": 12967,
+        "version": "50.0.2",
+        "source": "deps.dev"
+      },
+      "pyjwt": {
+        "dependents": 5606,
+        "version": "2.15.1",
+        "source": "deps.dev"
+      },
+      "python-jose": {
+        "dependents": 1226,
+        "version": "3.5.0",
+        "source": "deps.dev"
+      },
+      "pycryptodome": {
+        "dependents": 3078,
+        "version": "4.4.0",
+        "source": "deps.dev"
+      },
+      "pycryptodomex": {
+        "dependents": 914,
+        "version": "3.24.2",
+        "source": "deps.dev"
+      },
+      "rsa": {
+        "dependents": 501,
+        "version": "4.9.1",
+        "source": "deps.dev"
+      },
+      "ecdsa": {
+        "dependents": 424,
+        "version": "0.19.2",
+        "source": "deps.dev"
+      },
+      "pynacl": {
+        "dependents": 1119,
+        "version": "1.6.2",
+        "source": "deps.dev"
+      },
+      "paramiko": {
+        "dependents": 1933,
+        "version": "5.1.0",
+        "source": "deps.dev"
+      },
+      "pyopenssl": {
+        "dependents": 1032,
+        "version": "26.4.0",
+        "source": "deps.dev"
+      },
+      "authlib": {
+        "dependents": 761,
+        "version": "1.9.5",
+        "source": "deps.dev"
+      },
+      "josepy": {
+        "dependents": 32,
+        "version": "2.3.0",
+        "source": "deps.dev"
+      },
+      "jwcrypto": {
+        "dependents": 168,
+        "version": "1.6.1",
+        "source": "deps.dev"
+      },
+      "m2crypto": {
+        "dependents": 32,
+        "version": "0.51.0",
+        "source": "deps.dev"
+      },
+      "ed25519": {
+        "dependents": 51,
+        "version": "1.5.0",
+        "source": "deps.dev"
+      },
+      "securesystemslib": {
+        "dependents": 13,
+        "version": "1.6.0",
+        "source": "deps.dev"
+      },
+      "sigstore": {
+        "dependents": 50,
+        "version": "4.5.1",
+        "source": "deps.dev"
+      },
+      "tuf": {
+        "dependents": 8,
+        "version": "7.0.1",
+        "source": "deps.dev"
+      },
+      "google-auth": {
+        "dependents": 1923,
+        "version": "2.62.2",
+        "source": "deps.dev"
+      },
+      "oauthlib": {
+        "dependents": 365,
+        "version": "4.0.1",
+        "source": "deps.dev"
+      },
+      "python3-saml": {
+        "dependents": 35,
+        "version": "1.16.0",
+        "source": "deps.dev"
+      },
+      "xmlsec": {
+        "dependents": 28,
+        "version": "1.3.18",
+        "source": "deps.dev"
+      },
+      "signxml": {
+        "dependents": 54,
+        "version": "5.2.0",
+        "source": "deps.dev"
+      },
+      "pgpy": {
+        "dependents": 50,
+        "version": "0.6.0",
+        "source": "deps.dev"
+      },
+      "python-gnupg": {
+        "dependents": 174,
+        "version": "0.5.7",
+        "source": "deps.dev"
+      },
+      "asyncssh": {
+        "dependents": 354,
+        "version": "2.24.1",
+        "source": "deps.dev"
+      },
+      "tlslite-ng": {
+        "dependents": 9,
+        "version": "0.8.2",
+        "source": "deps.dev"
+      },
+      "oscrypto": {
+        "dependents": 59,
+        "version": "1.3.0",
+        "source": "deps.dev"
+      },
+      "asn1crypto": {
+        "dependents": 335,
+        "version": "1.5.1",
+        "source": "deps.dev"
+      },
+      "coincurve": {
+        "dependents": 152,
+        "version": "21.0.0",
+        "source": "deps.dev"
+      },
+      "eth-keys": {
+        "dependents": 79,
+        "version": "0.4.0",
+        "source": "deps.dev"
+      },
+      "eth-account": {
+        "dependents": 579,
+        "version": "0.14.0",
+        "source": "deps.dev"
+      },
+      "certvalidator": {
+        "dependents": 23,
+        "version": "0.11.1",
+        "source": "deps.dev"
+      },
+      "pysaml2": {
+        "dependents": 34,
+        "version": "7.5.5",
+        "source": "deps.dev"
+      },
+      "webauthn": {
+        "dependents": 59,
+        "version": "3.0.1",
+        "source": "deps.dev"
+      },
+      "fido2": {
+        "dependents": 55,
+        "version": "2.2.1",
+        "source": "deps.dev"
+      },
+      "acme": {
+        "dependents": 169,
+        "version": "5.10.0",
+        "source": "deps.dev"
+      },
+      "liboqs-python": {
+        "dependents": 28,
+        "version": "0.16.0.2",
+        "source": "deps.dev"
+      },
+      "pqcrypto": {
+        "dependents": 27,
+        "version": "1.0.0",
+        "source": "deps.dev"
+      },
+      "itsdangerous": {
+        "dependents": 952,
+        "version": "2.2.0",
+        "source": "deps.dev"
+      },
+      "passlib": {
+        "dependents": 1117,
+        "version": "1.7.4",
+        "source": "deps.dev"
+      },
+      "bcrypt": {
+        "dependents": 1163,
+        "version": "5.0.0",
+        "source": "deps.dev"
+      },
+      "boto3": {
+        "missing": true
+      },
+      "azure-keyvault-keys": {
+        "dependents": 11,
+        "version": "4.11.3",
+        "source": "deps.dev"
+      },
+      "google-cloud-kms": {
+        "dependents": 31,
+        "version": "3.18.0",
+        "source": "deps.dev"
+      },
+      "azure-keyvault-secrets": {
+        "dependents": 180,
+        "version": "4.12.0",
+        "source": "deps.dev"
+      },
+      "google-cloud-secret-manager": {
+        "dependents": 214,
+        "version": "2.32.0",
+        "source": "deps.dev"
+      },
+      "hvac": {
+        "dependents": 223,
+        "version": "2.4.0",
+        "source": "deps.dev"
+      },
+      "aws-encryption-sdk": {
+        "dependents": 10,
+        "version": "4.0.7",
+        "source": "deps.dev"
+      },
+      "sqlalchemy": {
+        "dependents": 10528,
+        "version": "2.1.8",
+        "source": "deps.dev"
+      },
+      "psycopg2": {
+        "dependents": 1775,
+        "version": "2.9.13",
+        "source": "deps.dev"
+      },
+      "psycopg2-binary": {
+        "dependents": 3330,
+        "version": "2.9.13",
+        "source": "deps.dev"
+      },
+      "psycopg": {
+        "dependents": 1855,
+        "version": "3.3.8",
+        "source": "deps.dev"
+      },
+      "pymysql": {
+        "dependents": 1953,
+        "version": "1.2.4",
+        "source": "deps.dev"
+      },
+      "mysqlclient": {
+        "dependents": 298,
+        "version": "2.3.1",
+        "source": "deps.dev"
+      },
+      "mysql-connector-python": {
+        "dependents": 820,
+        "version": "26.10.0",
+        "source": "deps.dev"
+      },
+      "asyncpg": {
+        "dependents": 1464,
+        "version": "0.32.0",
+        "source": "deps.dev"
+      },
+      "aiomysql": {
+        "dependents": 283,
+        "version": "0.3.2",
+        "source": "deps.dev"
+      },
+      "aiosqlite": {
+        "dependents": 2679,
+        "version": "0.22.1",
+        "source": "deps.dev"
+      },
+      "django": {
+        "dependents": 10301,
+        "version": "6.1.3",
+        "source": "deps.dev"
+      },
+      "peewee": {
+        "dependents": 472,
+        "version": "4.5.3",
+        "source": "deps.dev"
+      },
+      "pyodbc": {
+        "dependents": 728,
+        "version": "5.5.0",
+        "source": "deps.dev"
+      },
+      "cx-oracle": {
+        "dependents": 197,
+        "version": "8.3.0",
+        "source": "deps.dev"
+      },
+      "oracledb": {
+        "dependents": 185,
+        "version": "26.1.0",
+        "source": "deps.dev"
+      },
+      "databases": {
+        "dependents": 60,
+        "version": "0.9.0",
+        "source": "deps.dev"
+      },
+      "tortoise-orm": {
+        "dependents": 135,
+        "version": "1.1.9",
+        "source": "deps.dev"
+      },
+      "pony": {
+        "dependents": 70,
+        "version": "0.7.20",
+        "source": "deps.dev"
+      },
+      "records": {
+        "dependents": 16,
+        "version": "0.6.0",
+        "source": "deps.dev"
+      },
+      "snowflake-connector-python": {
+        "dependents": 256,
+        "version": "5.2.0",
+        "source": "deps.dev"
+      },
+      "clickhouse-driver": {
+        "dependents": 129,
+        "version": "0.2.11",
+        "source": "deps.dev"
+      },
+      "clickhouse-connect": {
+        "dependents": 189,
+        "version": "1.12.0",
+        "source": "deps.dev"
+      },
+      "duckdb": {
+        "dependents": 1959,
+        "version": "2.0.0",
+        "source": "deps.dev"
+      },
+      "pymssql": {
+        "dependents": 228,
+        "version": "2.4.6",
+        "source": "deps.dev"
+      },
+      "sqlmodel": {
+        "dependents": 869,
+        "version": "0.0.48",
+        "source": "deps.dev"
+      },
+      "pandas": {
+        "dependents": 58301,
+        "version": "3.1.1",
+        "source": "deps.dev"
+      },
+      "google-cloud-bigquery": {
+        "dependents": 601,
+        "version": "3.47.0",
+        "source": "deps.dev"
+      },
+      "redshift-connector": {
+        "dependents": 53,
+        "version": "2.2.0",
+        "source": "deps.dev"
+      },
+      "trino": {
+        "dependents": 64,
+        "version": "0.340.0",
+        "source": "deps.dev"
+      },
+      "pyhive": {
+        "dependents": 70,
+        "version": "0.7.0",
+        "source": "deps.dev"
+      },
+      "pymongo": {
+        "dependents": 2579,
+        "version": "4.19.0",
+        "source": "deps.dev"
+      },
+      "motor": {
+        "dependents": 447,
+        "version": "3.7.1",
+        "source": "deps.dev"
+      },
+      "redis": {
+        "dependents": 3822,
+        "version": "8.1.0",
+        "source": "deps.dev"
+      },
+      "elasticsearch": {
+        "dependents": 430,
+        "version": "9.5.1",
+        "source": "deps.dev"
+      },
+      "cassandra-driver": {
+        "dependents": 92,
+        "version": "3.30.1",
+        "source": "deps.dev"
+      },
+      "mongoengine": {
+        "dependents": 159,
+        "version": "0.29.3",
+        "source": "deps.dev"
+      },
+      "google-cloud-firestore": {
+        "dependents": 156,
+        "version": "2.34.1",
+        "source": "deps.dev"
+      },
+      "neo4j": {
+        "dependents": 455,
+        "version": "6.4.1",
+        "source": "deps.dev"
+      },
+      "couchbase": {
+        "dependents": 33,
+        "version": "4.6.4",
+        "source": "deps.dev"
+      },
+      "sh": {
+        "dependents": 319,
+        "version": "2.4.0",
+        "source": "deps.dev"
+      },
+      "plumbum": {
+        "dependents": 142,
+        "version": "2.0.2",
+        "source": "deps.dev"
+      },
+      "pexpect": {
+        "dependents": 901,
+        "version": "4.9.0",
+        "source": "deps.dev"
+      },
+      "invoke": {
+        "dependents": 176,
+        "version": "3.0.3",
+        "source": "deps.dev"
+      },
+      "fabric": {
+        "dependents": 294,
+        "version": "3.2.3",
+        "source": "deps.dev"
+      },
+      "delegator-py": {
+        "dependents": 51,
+        "version": "0.1.1",
+        "source": "deps.dev"
+      },
+      "ptyprocess": {
+        "dependents": 426,
+        "version": "0.7.0",
+        "source": "deps.dev"
+      },
+      "docker": {
+        "dependents": 2251,
+        "version": "7.2.0",
+        "source": "deps.dev"
+      },
+      "ansible-runner": {
+        "dependents": 81,
+        "version": "2.4.3",
+        "source": "deps.dev"
+      },
+      "sarge": {
+        "dependents": 23,
+        "version": "0.1.8",
+        "source": "deps.dev"
+      },
+      "envoy": {
+        "dependents": 11,
+        "version": "0.0.3",
+        "source": "deps.dev"
+      },
+      "psutil": {
+        "dependents": 11438,
+        "version": "7.2.2",
+        "source": "deps.dev"
+      },
+      "gitpython": {
+        "dependents": 4549,
+        "version": "3.2.1",
+        "source": "deps.dev"
+      },
+      "shellescape": {
+        "dependents": 38,
+        "version": "3.8.1",
+        "source": "deps.dev"
+      },
+      "aiofiles": {
+        "dependents": 3571,
+        "version": "25.1.0",
+        "source": "deps.dev"
+      },
+      "werkzeug": {
+        "dependents": 1392,
+        "version": "3.1.9",
+        "source": "deps.dev"
+      },
+      "flask": {
+        "dependents": 8313,
+        "version": "3.1.3",
+        "source": "deps.dev"
+      },
+      "pathvalidate": {
+        "dependents": 334,
+        "version": "3.3.1",
+        "source": "deps.dev"
+      },
+      "send2trash": {
+        "dependents": 251,
+        "version": "2.1.0",
+        "source": "deps.dev"
+      },
+      "py7zr": {
+        "dependents": 272,
+        "version": "1.1.4",
+        "source": "deps.dev"
+      },
+      "rarfile": {
+        "dependents": 143,
+        "version": "4.5.0",
+        "source": "deps.dev"
+      },
+      "patool": {
+        "dependents": 93,
+        "version": "4.1.0",
+        "source": "deps.dev"
+      },
+      "pyunpack": {
+        "dependents": 31,
+        "version": "0.3.0",
+        "source": "deps.dev"
+      },
+      "smart-open": {
+        "dependents": 192,
+        "version": "9.0.3",
+        "source": "deps.dev"
+      },
+      "fsspec": {
+        "dependents": 1449,
+        "version": "2026.9.0",
+        "source": "deps.dev"
+      },
+      "starlette": {
+        "dependents": 3238,
+        "version": "1.10.0",
+        "source": "deps.dev"
+      },
+      "sanitize-filename": {
+        "dependents": 13,
+        "version": "1.2.1",
+        "source": "deps.dev"
+      },
+      "requests": {
+        "dependents": 92758,
+        "version": "2.34.2",
+        "source": "deps.dev"
+      },
+      "httpx": {
+        "dependents": 46035,
+        "version": "0.28.1",
+        "source": "deps.dev"
+      },
+      "urllib3": {
+        "dependents": 9117,
+        "version": "2.8.0",
+        "source": "deps.dev"
+      },
+      "aiohttp": {
+        "dependents": 16301,
+        "version": "3.14.5",
+        "source": "deps.dev"
+      },
+      "pycurl": {
+        "dependents": 177,
+        "version": "7.49.0",
+        "source": "deps.dev"
+      },
+      "httplib2": {
+        "dependents": 349,
+        "version": "0.32.1",
+        "source": "deps.dev"
+      },
+      "treq": {
+        "dependents": 32,
+        "version": "26.7.0",
+        "source": "deps.dev"
+      },
+      "grequests": {
+        "dependents": 61,
+        "version": "0.7.0",
+        "source": "deps.dev"
+      },
+      "tornado": {
+        "dependents": 1267,
+        "version": "6.6.1",
+        "source": "deps.dev"
+      },
+      "requests-futures": {
+        "dependents": 141,
+        "version": "1.1.0",
+        "source": "deps.dev"
+      },
+      "selenium": {
+        "dependents": 3095,
+        "version": "4.52.0",
+        "source": "deps.dev"
+      },
+      "playwright": {
+        "dependents": 2803,
+        "version": "1.65.0",
+        "source": "deps.dev"
+      },
+      "httpcore": {
+        "dependents": 752,
+        "version": "1.0.9",
+        "source": "deps.dev"
+      },
+      "requests-toolbelt": {
+        "dependents": 1678,
+        "version": "1.0.0",
+        "source": "deps.dev"
+      },
+      "websockets": {
+        "dependents": 5894,
+        "version": "17.4.0",
+        "source": "deps.dev"
+      },
+      "websocket-client": {
+        "dependents": 2134,
+        "version": "1.9.2",
+        "source": "deps.dev"
+      },
+      "mechanize": {
+        "dependents": 40,
+        "version": "0.4.10",
+        "source": "deps.dev"
+      },
+      "scrapy": {
+        "dependents": 477,
+        "version": "2.20.0",
+        "source": "deps.dev"
+      },
+      "beautifulsoup4": {
+        "dependents": 12783,
+        "version": "4.15.0",
+        "source": "deps.dev"
+      },
+      "advocate": {
+        "dependents": 4,
+        "version": "1.0.0",
+        "source": "deps.dev"
+      },
+      "ssrf-protect": {
+        "missing": true
+      },
+      "validators": {
+        "dependents": 858,
+        "version": "0.36.0",
+        "source": "deps.dev"
+      },
+      "ipaddress": {
+        "dependents": 266,
+        "version": "1.0.23",
+        "source": "deps.dev"
+      },
+      "jinja2": {
+        "dependents": 16700,
+        "version": "3.1.6",
+        "source": "deps.dev"
+      },
+      "markupsafe": {
+        "dependents": 874,
+        "version": "3.0.4",
+        "source": "deps.dev"
+      },
+      "mako": {
+        "dependents": 511,
+        "version": "1.4.3",
+        "source": "deps.dev"
+      },
+      "bleach": {
+        "dependents": 416,
+        "version": "6.4.0",
+        "source": "deps.dev"
+      },
+      "nh3": {
+        "dependents": 262,
+        "version": "0.3.7",
+        "source": "deps.dev"
+      },
+      "markdown": {
+        "dependents": 3183,
+        "version": "3.11.3",
+        "source": "deps.dev"
+      },
+      "mistune": {
+        "dependents": 474,
+        "version": "3.4.0",
+        "source": "deps.dev"
+      },
+      "lxml": {
+        "dependents": 9436,
+        "version": "6.1.3",
+        "source": "deps.dev"
+      },
+      "html-sanitizer": {
+        "dependents": 21,
+        "version": "2.7.0",
+        "source": "deps.dev"
+      },
+      "chameleon": {
+        "dependents": 49,
+        "version": "4.6.0",
+        "source": "deps.dev"
+      },
+      "genshi": {
+        "dependents": 30,
+        "version": "0.7.12",
+        "source": "deps.dev"
+      },
+      "pyyaml": {
+        "dependents": 52642,
+        "version": "6.0.3",
+        "source": "deps.dev"
+      },
+      "ruamel-yaml": {
+        "dependents": 2837,
+        "version": "0.19.1",
+        "source": "deps.dev"
+      },
+      "dill": {
+        "dependents": 1704,
+        "version": "0.4.1",
+        "source": "deps.dev"
+      },
+      "cloudpickle": {
+        "dependents": 1174,
+        "version": "3.1.2",
+        "source": "deps.dev"
+      },
+      "jsonpickle": {
+        "dependents": 543,
+        "version": "4.1.4",
+        "source": "deps.dev"
+      },
+      "joblib": {
+        "dependents": 5329,
+        "version": "1.6.0",
+        "source": "deps.dev"
+      },
+      "numpy": {
+        "dependents": 107927,
+        "version": "2.5.4",
+        "source": "deps.dev"
+      },
+      "torch": {
+        "dependents": 19399,
+        "version": "2.15.0",
+        "source": "deps.dev"
+      },
+      "defusedxml": {
+        "dependents": 1897,
+        "version": "0.7.1",
+        "source": "deps.dev"
+      },
+      "xmltodict": {
+        "dependents": 1585,
+        "version": "1.0.4",
+        "source": "deps.dev"
+      },
+      "simpleeval": {
+        "dependents": 190,
+        "version": "1.0.8",
+        "source": "deps.dev"
+      },
+      "asteval": {
+        "dependents": 100,
+        "version": "1.0.10",
+        "source": "deps.dev"
+      },
+      "numexpr": {
+        "dependents": 540,
+        "version": "2.14.2",
+        "source": "deps.dev"
+      },
+      "sympy": {
+        "dependents": 3052,
+        "version": "1.14.0",
+        "source": "deps.dev"
+      },
+      "flask-login": {
+        "dependents": 373,
+        "version": "0.6.3",
+        "source": "deps.dev"
+      },
+      "flask-jwt-extended": {
+        "dependents": 95,
+        "version": "4.7.4",
+        "source": "deps.dev"
+      },
+      "djangorestframework": {
+        "dependents": 2240,
+        "version": "3.18.3",
+        "source": "deps.dev"
+      },
+      "fastapi": {
+        "missing": true
+      },
+      "flask-httpauth": {
+        "dependents": 96,
+        "version": "4.8.1",
+        "source": "deps.dev"
+      },
+      "flask-principal": {
+        "dependents": 43,
+        "version": "0.4.0",
+        "source": "deps.dev"
+      },
+      "django-guardian": {
+        "dependents": 39,
+        "version": "3.5.2",
+        "source": "deps.dev"
+      },
+      "fastapi-users": {
+        "dependents": 53,
+        "version": "15.0.5",
+        "source": "deps.dev"
+      },
+      "djangorestframework-simplejwt": {
+        "dependents": 226,
+        "version": "5.5.1",
+        "source": "deps.dev"
+      },
+      "django-allauth": {
+        "dependents": 114,
+        "version": "65.21.1",
+        "source": "deps.dev"
+      },
+      "flask-security-too": {
+        "dependents": 10,
+        "version": "5.9.2",
+        "source": "deps.dev"
+      },
+      "social-auth-app-django": {
+        "dependents": 45,
+        "version": "8.0.0",
+        "source": "deps.dev"
+      },
+      "casbin": {
+        "dependents": 58,
+        "version": "1.43.0",
+        "source": "deps.dev"
+      },
+      "oso": {
+        "dependents": 4,
+        "version": "0.27.3",
+        "source": "deps.dev"
+      },
+      "flask-wtf": {
+        "dependents": 344,
+        "version": "1.3.0",
+        "source": "deps.dev"
+      },
+      "django-rest-knox": {
+        "dependents": 12,
+        "version": "5.1.1",
+        "source": "deps.dev"
+      },
+      "python-keycloak": {
+        "dependents": 103,
+        "version": "7.1.1",
+        "source": "deps.dev"
+      },
+      "okta-jwt-verifier": {
+        "dependents": 11,
+        "version": "0.3.0",
+        "source": "deps.dev"
+      },
+      "pyramid": {
+        "dependents": 295,
+        "version": "2.1.0",
+        "source": "deps.dev"
+      },
+      "flask-session": {
+        "dependents": 120,
+        "version": "0.8.0",
+        "source": "deps.dev"
+      },
+      "beaker": {
+        "dependents": 41,
+        "version": "1.14.1",
+        "source": "deps.dev"
+      },
+      "aiohttp-session": {
+        "dependents": 34,
+        "version": "2.12.1",
+        "source": "deps.dev"
+      },
+      "starsessions": {
+        "dependents": 11,
+        "version": "2.2.1",
+        "source": "deps.dev"
+      },
+      "flask-cors": {
+        "dependents": 1015,
+        "version": "6.0.5",
+        "source": "deps.dev"
+      },
+      "django-cors-headers": {
+        "dependents": 201,
+        "version": "4.9.0",
+        "source": "deps.dev"
+      },
+      "secure": {
+        "dependents": 10,
+        "version": "2.0.1",
+        "source": "deps.dev"
+      },
+      "flask-talisman": {
+        "dependents": 45,
+        "version": "1.1.0",
+        "source": "deps.dev"
+      },
+      "django-csp": {
+        "dependents": 19,
+        "version": "3.8.0",
+        "source": "deps.dev"
+      },
+      "loguru": {
+        "dependents": 8603,
+        "version": "0.7.3",
+        "source": "deps.dev"
+      },
+      "structlog": {
+        "dependents": 2870,
+        "version": "26.1.0",
+        "source": "deps.dev"
+      },
+      "sentry-sdk": {
+        "dependents": 896,
+        "version": "2.74.0",
+        "source": "deps.dev"
+      },
+      "python-json-logger": {
+        "dependents": 549,
+        "version": "4.2.0",
+        "source": "deps.dev"
+      },
+      "logbook": {
+        "dependents": 121,
+        "version": "1.10.1",
+        "source": "deps.dev"
+      },
+      "eliot": {
+        "dependents": 39,
+        "version": "1.18.0",
+        "source": "deps.dev"
+      },
+      "rollbar": {
+        "dependents": 20,
+        "version": "1.5.0",
+        "source": "deps.dev"
+      },
+      "bugsnag": {
+        "dependents": 17,
+        "version": "4.9.2",
+        "source": "deps.dev"
+      },
+      "newrelic": {
+        "dependents": 11,
+        "version": "14.2.0",
+        "source": "deps.dev"
+      },
+      "ddtrace": {
+        "dependents": 51,
+        "version": "4.16.4",
+        "source": "deps.dev"
+      },
+      "opentelemetry-api": {
+        "dependents": 2379,
+        "version": "1.45.2",
+        "source": "deps.dev"
+      },
+      "colorlog": {
+        "dependents": 1394,
+        "version": "6.12.0",
+        "source": "deps.dev"
+      },
+      "rich": {
+        "dependents": 31528,
+        "version": "15.0.0",
+        "source": "deps.dev"
+      },
+      "posthog": {
+        "missing": true
+      },
+      "segment-analytics-python": {
+        "dependents": 92,
+        "version": "2.4.0",
+        "source": "deps.dev"
+      },
+      "mixpanel": {
+        "dependents": 37,
+        "version": "5.4.1",
+        "source": "deps.dev"
+      },
+      "amplitude-analytics": {
+        "dependents": 13,
+        "version": "1.3.0",
+        "source": "deps.dev"
+      },
+      "rudder-sdk-python": {
+        "dependents": 8,
+        "version": "2.2.1",
+        "source": "deps.dev"
+      },
+      "launchdarkly-server-sdk": {
+        "dependents": 9,
+        "version": "9.20.0",
+        "source": "deps.dev"
+      },
+      "statsd": {
+        "dependents": 65,
+        "version": "4.0.1",
+        "source": "deps.dev"
+      },
+      "datadog": {
+        "dependents": 63,
+        "version": "0.56.0",
+        "source": "deps.dev"
+      },
+      "stripe": {
+        "dependents": 209,
+        "version": "16.1.0",
+        "source": "deps.dev"
+      },
+      "sendgrid": {
+        "dependents": 96,
+        "version": "6.12.5",
+        "source": "deps.dev"
+      },
+      "twilio": {
+        "dependents": 208,
+        "version": "9.13.0",
+        "source": "deps.dev"
+      },
+      "google-cloud-storage": {
+        "dependents": 913,
+        "version": "3.17.1",
+        "source": "deps.dev"
+      },
+      "azure-storage-blob": {
+        "dependents": 611,
+        "version": "12.31.1",
+        "source": "deps.dev"
+      },
+      "celery": {
+        "dependents": 1173,
+        "version": "5.7.0",
+        "source": "deps.dev"
+      },
+      "kombu": {
+        "dependents": 146,
+        "version": "5.7.0",
+        "source": "deps.dev"
+      },
+      "pika": {
+        "dependents": 641,
+        "version": "1.4.4",
+        "source": "deps.dev"
+      },
+      "kafka-python": {
+        "dependents": 267,
+        "version": "3.0.13",
+        "source": "deps.dev"
+      },
+      "confluent-kafka": {
+        "dependents": 383,
+        "version": "2.16.1",
+        "source": "deps.dev"
+      },
+      "slack-sdk": {
+        "dependents": 485,
+        "version": "3.46.0",
+        "source": "deps.dev"
+      },
+      "pygithub": {
+        "dependents": 1120,
+        "version": "2.10.0",
+        "source": "deps.dev"
+      },
+      "paypalrestsdk": {
+        "dependents": 20,
+        "version": "1.13.3",
+        "source": "deps.dev"
+      },
+      "braintree": {
+        "dependents": 9,
+        "version": "4.48.0",
+        "source": "deps.dev"
+      },
+      "mailgun": {
+        "dependents": 1,
+        "version": "1.10.0",
+        "source": "deps.dev"
+      },
+      "postmarker": {
+        "dependents": 8,
+        "version": "1.0.0",
+        "source": "deps.dev"
+      },
+      "openai": {
+        "missing": true
+      },
+      "anthropic": {
+        "missing": true
+      },
+      "resend": {
+        "missing": true
+      },
+      "flask-mail": {
+        "dependents": 96,
+        "version": "0.10.0",
+        "source": "deps.dev"
+      },
+      "yagmail": {
+        "dependents": 77,
+        "version": "0.16.0",
+        "source": "deps.dev"
+      }
+    },
+    "crates": {
+      "ring": {
+        "dependents": 2376
+      },
+      "rsa": {
+        "dependents": 1398
+      },
+      "ed25519-dalek": {
+        "dependents": 3978
+      },
+      "x25519-dalek": {
+        "dependents": 1037
+      },
+      "curve25519-dalek": {
+        "dependents": 721
+      },
+      "p256": {
+        "dependents": 1485
+      },
+      "p384": {
+        "dependents": 475
+      },
+      "p521": {
+        "dependents": 181
+      },
+      "k256": {
+        "dependents": 877
+      },
+      "ecdsa": {
+        "dependents": 283
+      },
+      "rustls": {
+        "dependents": 6859
+      },
+      "openssl": {
+        "dependents": 1936
+      },
+      "native-tls": {
+        "dependents": 896
+      },
+      "jsonwebtoken": {
+        "dependents": 2183
+      },
+      "josekit": {
+        "dependents": 43
+      },
+      "aws-lc-rs": {
+        "dependents": 697
+      },
+      "webpki": {
+        "dependents": 160
+      },
+      "rustls-webpki": {
+        "dependents": 371
+      },
+      "x509-parser": {
+        "dependents": 978
+      },
+      "rcgen": {
+        "dependents": 2929
+      },
+      "ssh-key": {
+        "dependents": 256
+      },
+      "russh": {
+        "dependents": 298
+      },
+      "minisign-verify": {
+        "dependents": 134
+      },
+      "minisign": {
+        "dependents": 88
+      },
+      "sequoia-openpgp": {
+        "dependents": 99
+      },
+      "pgp": {
+        "dependents": 108
+      },
+      "secp256k1": {
+        "dependents": 651
+      },
+      "ed25519": {
+        "dependents": 83
+      },
+      "signature": {
+        "dependents": 465
+      },
+      "x509-cert": {
+        "dependents": 467
+      },
+      "biscuit": {
+        "dependents": 22
+      },
+      "jwt-simple": {
+        "dependents": 43
+      },
+      "sigstore": {
+        "dependents": 22
+      },
+      "tough": {
+        "dependents": 9
+      },
+      "pqcrypto": {
+        "dependents": 6
+      },
+      "ml-kem": {
+        "dependents": 227
+      },
+      "ml-dsa": {
+        "dependents": 215
+      },
+      "tokio-rustls": {
+        "dependents": 3113
+      },
+      "hyper-rustls": {
+        "dependents": 1413
+      },
+      "snow": {
+        "dependents": 152
+      },
+      "age": {
+        "dependents": 327
+      },
+      "hpke": {
+        "dependents": 106
+      },
+      "dsa": {
+        "dependents": 28
+      },
+      "elliptic-curve": {
+        "dependents": 262
+      },
+      "sodiumoxide": {
+        "dependents": 141
+      },
+      "libsodium-sys": {
+        "dependents": 25
+      },
+      "ed25519-compact": {
+        "dependents": 84
+      },
+      "boring": {
+        "dependents": 81
+      },
+      "tokio-native-tls": {
+        "dependents": 321
+      },
+      "rustls-pemfile": {
+        "dependents": 1413
+      },
+      "webauthn-rs": {
+        "dependents": 95
+      },
+      "openidconnect": {
+        "dependents": 146
+      },
+      "oauth2": {
+        "dependents": 409
+      },
+      "jwt": {
+        "dependents": 57
+      },
+      "frank_jwt": {
+        "dependents": 6
+      },
+      "aws-sigv4": {
+        "dependents": 165
+      },
+      "orion": {
+        "dependents": 21
+      },
+      "dryoc": {
+        "dependents": 19
+      },
+      "crypto_box": {
+        "dependents": 116
+      },
+      "libp2p-identity": {
+        "dependents": 136
+      },
+      "pkcs1": {
+        "dependents": 82
+      },
+      "pkcs8": {
+        "dependents": 424
+      },
+      "sec1": {
+        "dependents": 107
+      },
+      "spki": {
+        "dependents": 253
+      },
+      "aws-sdk-kms": {
+        "dependents": 102
+      },
+      "azure_security_keyvault": {
+        "dependents": 10
+      },
+      "google-cloud-kms": {
+        "dependents": 8
+      },
+      "aws-sdk-secretsmanager": {
+        "dependents": 105
+      },
+      "vaultrs": {
+        "dependents": 41
+      },
+      "azure_security_keyvault_keys": {
+        "dependents": 7
+      },
+      "sqlx": {
+        "dependents": 4553
+      },
+      "diesel": {
+        "dependents": 705
+      },
+      "rusqlite": {
+        "dependents": 6632
+      },
+      "tokio-postgres": {
+        "dependents": 968
+      },
+      "postgres": {
+        "dependents": 508
+      },
+      "mysql": {
+        "dependents": 191
+      },
+      "mysql_async": {
+        "dependents": 170
+      },
+      "sea-orm": {
+        "dependents": 586
+      },
+      "sea-query": {
+        "dependents": 176
+      },
+      "tiberius": {
+        "dependents": 135
+      },
+      "deadpool-postgres": {
+        "dependents": 251
+      },
+      "libsql": {
+        "dependents": 156
+      },
+      "duckdb": {
+        "dependents": 304
+      },
+      "clickhouse": {
+        "dependents": 89
+      },
+      "sqlite": {
+        "dependents": 117
+      },
+      "r2d2_postgres": {
+        "dependents": 51
+      },
+      "bb8-postgres": {
+        "dependents": 49
+      },
+      "cornucopia": {
+        "dependents": 0
+      },
+      "refinery": {
+        "dependents": 63
+      },
+      "oracle": {
+        "dependents": 38
+      },
+      "mongodb": {
+        "dependents": 435
+      },
+      "redis": {
+        "dependents": 1691
+      },
+      "elasticsearch": {
+        "dependents": 50
+      },
+      "aws-sdk-dynamodb": {
+        "dependents": 168
+      },
+      "scylla": {
+        "dependents": 86
+      },
+      "sled": {
+        "dependents": 530
+      },
+      "rocksdb": {
+        "dependents": 374
+      },
+      "neo4rs": {
+        "dependents": 75
+      },
+      "fred": {
+        "dependents": 82
+      },
+      "tokio": {
+        "dependents": 86889
+      },
+      "duct": {
+        "dependents": 270
+      },
+      "xshell": {
+        "dependents": 71
+      },
+      "cmd_lib": {
+        "dependents": 48
+      },
+      "subprocess": {
+        "dependents": 169
+      },
+      "async-process": {
+        "dependents": 122
+      },
+      "run_script": {
+        "dependents": 33
+      },
+      "execute": {
+        "dependents": 42
+      },
+      "command-group": {
+        "dependents": 86
+      },
+      "portable-pty": {
+        "dependents": 839
+      },
+      "git2": {
+        "dependents": 2101
+      },
+      "bollard": {
+        "dependents": 369
+      },
+      "shell-words": {
+        "dependents": 939
+      },
+      "assert_cmd": {
+        "dependents": 5742
+      },
+      "which": {
+        "dependents": 2388
+      },
+      "shlex": {
+        "dependents": 873
+      },
+      "shell-escape": {
+        "dependents": 181
+      },
+      "shell-quote": {
+        "dependents": 17
+      },
+      "fs_extra": {
+        "dependents": 749
+      },
+      "walkdir": {
+        "dependents": 7388
+      },
+      "tempfile": {
+        "dependents": 44362
+      },
+      "zip": {
+        "dependents": 4930
+      },
+      "tar": {
+        "dependents": 4050
+      },
+      "path-clean": {
+        "dependents": 244
+      },
+      "camino": {
+        "dependents": 1190
+      },
+      "cap-std": {
+        "dependents": 398
+      },
+      "async-fs": {
+        "dependents": 161
+      },
+      "tower-http": {
+        "dependents": 3998
+      },
+      "actix-files": {
+        "dependents": 247
+      },
+      "fs-err": {
+        "dependents": 499
+      },
+      "glob": {
+        "dependents": 4255
+      },
+      "ignore": {
+        "dependents": 3158
+      },
+      "flate2": {
+        "dependents": 9458
+      },
+      "sevenz-rust": {
+        "dependents": 49
+      },
+      "remove_dir_all": {
+        "dependents": 85
+      },
+      "async-std": {
+        "dependents": 1898
+      },
+      "rust-embed": {
+        "dependents": 1255
+      },
+      "include_dir": {
+        "dependents": 1081
+      },
+      "sanitize-filename": {
+        "dependents": 154
+      },
+      "pathdiff": {
+        "dependents": 681
+      },
+      "safe-path": {
+        "dependents": 5
+      },
+      "soft-canonicalize": {
+        "dependents": 22
+      },
+      "path-absolutize": {
+        "dependents": 239
+      },
+      "reqwest": {
+        "dependents": 34198
+      },
+      "hyper": {
+        "dependents": 6413
+      },
+      "ureq": {
+        "dependents": 5612
+      },
+      "surf": {
+        "dependents": 228
+      },
+      "isahc": {
+        "dependents": 147
+      },
+      "awc": {
+        "dependents": 112
+      },
+      "attohttpc": {
+        "dependents": 78
+      },
+      "curl": {
+        "dependents": 317
+      },
+      "hyper-util": {
+        "dependents": 3758
+      },
+      "reqwest-middleware": {
+        "dependents": 598
+      },
+      "tokio-tungstenite": {
+        "dependents": 4167
+      },
+      "tungstenite": {
+        "dependents": 840
+      },
+      "octocrab": {
+        "dependents": 293
+      },
+      "minreq": {
+        "dependents": 159
+      },
+      "http-req": {
+        "dependents": 31
+      },
+      "chttp": {
+        "dependents": 1
+      },
+      "fantoccini": {
+        "dependents": 65
+      },
+      "headless_chrome": {
+        "dependents": 116
+      },
+      "url": {
+        "dependents": 19088
+      },
+      "ipnet": {
+        "dependents": 910
+      },
+      "ipnetwork": {
+        "dependents": 292
+      },
+      "addr": {
+        "dependents": 46
+      },
+      "askama": {
+        "dependents": 580
+      },
+      "tera": {
+        "dependents": 894
+      },
+      "handlebars": {
+        "dependents": 840
+      },
+      "maud": {
+        "dependents": 259
+      },
+      "ammonia": {
+        "dependents": 192
+      },
+      "html-escape": {
+        "dependents": 492
+      },
+      "minijinja": {
+        "dependents": 909
+      },
+      "yew": {
+        "dependents": 335
+      },
+      "leptos": {
+        "dependents": 738
+      },
+      "pulldown-cmark": {
+        "dependents": 2270
+      },
+      "comrak": {
+        "dependents": 353
+      },
+      "sailfish": {
+        "dependents": 26
+      },
+      "horrorshow": {
+        "dependents": 20
+      },
+      "markup": {
+        "dependents": 3
+      },
+      "v_htmlescape": {
+        "dependents": 49
+      },
+      "htmlescape": {
+        "dependents": 63
+      },
+      "serde_yaml": {
+        "dependents": 7809
+      },
+      "bincode": {
+        "dependents": 5952
+      },
+      "rmp-serde": {
+        "dependents": 1813
+      },
+      "serde_json": {
+        "dependents": 130124
+      },
+      "ron": {
+        "dependents": 1114
+      },
+      "quick-xml": {
+        "dependents": 3216
+      },
+      "xml-rs": {
+        "dependents": 370
+      },
+      "roxmltree": {
+        "dependents": 1212
+      },
+      "rhai": {
+        "dependents": 399
+      },
+      "mlua": {
+        "dependents": 561
+      },
+      "rlua": {
+        "dependents": 44
+      },
+      "wasmtime": {
+        "dependents": 962
+      },
+      "libloading": {
+        "dependents": 1876
+      },
+      "serde-pickle": {
+        "dependents": 88
+      },
+      "postcard": {
+        "dependents": 1915
+      },
+      "ciborium": {
+        "dependents": 1043
+      },
+      "axum-login": {
+        "dependents": 14
+      },
+      "actix-web-httpauth": {
+        "dependents": 56
+      },
+      "axum-extra": {
+        "dependents": 486
+      },
+      "tower-sessions": {
+        "dependents": 103
+      },
+      "axum_session_auth": {
+        "dependents": 7
+      },
+      "actix-identity": {
+        "dependents": 14
+      },
+      "actix-session": {
+        "dependents": 67
+      },
+      "rocket": {
+        "dependents": 637
+      },
+      "casbin": {
+        "dependents": 42
+      },
+      "axum-auth": {
+        "dependents": 13
+      },
+      "biscuit-auth": {
+        "dependents": 54
+      },
+      "oso": {
+        "dependents": 1
+      },
+      "jwt-authorizer": {
+        "dependents": 3
+      },
+      "axum-jwt-auth": {
+        "dependents": 2
+      },
+      "actix-web-grants": {
+        "dependents": 2
+      },
+      "tower-cookies": {
+        "dependents": 48
+      },
+      "cookie": {
+        "dependents": 519
+      },
+      "argon2": {
+        "dependents": 1769
+      },
+      "bcrypt": {
+        "dependents": 369
+      },
+      "password-hash": {
+        "dependents": 112
+      },
+      "axum-sessions": {
+        "dependents": 2
+      },
+      "async-session": {
+        "dependents": 20
+      },
+      "actix-cors": {
+        "dependents": 214
+      },
+      "rocket_cors": {
+        "dependents": 14
+      },
+      "hyper-tls": {
+        "dependents": 477
+      },
+      "log": {
+        "dependents": 33453
+      },
+      "tracing": {
+        "dependents": 50732
+      },
+      "slog": {
+        "dependents": 437
+      },
+      "env_logger": {
+        "dependents": 12457
+      },
+      "log4rs": {
+        "dependents": 402
+      },
+      "fern": {
+        "dependents": 482
+      },
+      "sentry": {
+        "dependents": 150
+      },
+      "tracing-subscriber": {
+        "dependents": 21856
+      },
+      "flexi_logger": {
+        "dependents": 234
+      },
+      "simplelog": {
+        "dependents": 728
+      },
+      "opentelemetry": {
+        "dependents": 2099
+      },
+      "defmt": {
+        "dependents": 1440
+      },
+      "femme": {
+        "dependents": 40
+      },
+      "pretty_env_logger": {
+        "dependents": 1290
+      },
+      "posthog-rs": {
+        "dependents": 9
+      },
+      "segment": {
+        "dependents": 0
+      },
+      "amplitude": {
+        "dependents": 0
+      },
+      "mixpanel": {
+        "dependents": 0
+      },
+      "metrics": {
+        "dependents": 1472
+      },
+      "statsd": {
+        "dependents": 4
+      },
+      "cadence": {
+        "dependents": 28
+      },
+      "dogstatsd": {
+        "dependents": 5
+      },
+      "stripe-rust": {
+        "dependents": 1
+      },
+      "async-stripe": {
+        "dependents": 21
+      },
+      "lettre": {
+        "dependents": 559
+      },
+      "sendgrid": {
+        "dependents": 6
+      },
+      "aws-sdk-s3": {
+        "dependents": 678
+      },
+      "aws-sdk-ses": {
+        "dependents": 2
+      },
+      "aws-sdk-iam": {
+        "dependents": 38
+      },
+      "aws-sdk-sts": {
+        "dependents": 121
+      },
+      "aws-sdk-lambda": {
+        "dependents": 54
+      },
+      "google-cloud-storage": {
+        "dependents": 62
+      },
+      "azure_storage_blobs": {
+        "dependents": 34
+      },
+      "lapin": {
+        "dependents": 222
+      },
+      "rdkafka": {
+        "dependents": 337
+      },
+      "async-openai": {
+        "dependents": 285
+      },
+      "twilio": {
+        "dependents": 4
+      }
+    }
+  },
+  "fetchedDepsDev": "2026-12-04T20:11:01.343Z"
+}

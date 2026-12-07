@@ -1,0 +1,8 @@
+{
+  "name": "fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "cross-spawn": "^7.1.2"
+  }
+}

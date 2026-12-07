@@ -1,0 +1,38 @@
+{
+  "name": "@codemod-models/x509-cert-0.3",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/x509-cert/0.3"
+  },
+  "version": "0.1.0",
+  "description": "x509-cert: certificate and CSR builder. The caller supplies the signer; no default algorithm.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "x509-cert"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "devDependencies": {
+    "@codemod-models/crypto-inventory-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

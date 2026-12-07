@@ -1,0 +1,8 @@
+{
+  "name": "fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "node-rsa": "^1.1.1"
+  }
+}

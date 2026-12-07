@@ -1,0 +1,20 @@
+{
+  "kind": "library",
+  "builtOn": [],
+  "modules": [
+    "node:**",
+    "child_process",
+    "fs",
+    "fs/promises",
+    "path",
+    "http",
+    "https",
+    "http2",
+    "crypto",
+    "tls",
+    "util",
+    "url",
+    "querystring",
+    "buffer"
+  ]
+}

@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "auth-reach-audit"
+version: "0.1.0"
+description: "Audit: routes, server actions and pages that reach a sensitive action with no guard before it. Read-only."
+author: "Dev Agrawal"
+license: "Apache-2.0"
+
+targets:
+  languages: ["typescript", "tsx", "javascript"]
+
+keywords: ["security", "audit", "authorization", "authentication"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

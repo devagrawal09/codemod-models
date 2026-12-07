@@ -1,4 +1,5 @@
-import { code, ensureImport, freshName, insertAfter, insertBefore, remove, replace, type FileChange } from "codemod/ast-edit";
+import { code, ensureImport, freshName, insertAfter, insertBefore, remove, replace } from "codemod/ast-edit";
+import { type FileChange } from "codemod/files";
 import type { Edit, SgNode } from "codemod/ast-grep";
 import { args, requiredModule, where } from "./bindings.ts";
 import { findMiddleware, findMounts, findRoutes, METHODS, type App, type Middleware, type Mount, type Route } from "./app.ts";

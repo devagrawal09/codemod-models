@@ -1,0 +1,308 @@
+// What `vite dev` needs to run the server the way the build does. Start's RSC support inlines every
+// server dependency there (ssr.noExternal), so the page renders with one React, and @vitejs/plugin-rsc
+// turns their CommonJS into ESM in the module runner. The build bundles all of it instead, so none of
+// this applies to it. Written by the Next.js to TanStack Start codemod; vite.config uses it.
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
+import * as nodePath from "node:path";
+import type { Plugin } from "vite";
+
+export interface DevServerOptions {
+  /** The app's directory: its package.json starts the dependency walk. */
+  appDir: string;
+  /** Modules vite.config replaces with another package (server-only): they have to go through Vite. */
+  replacedModules: readonly string[];
+}
+
+export function devServer({ appDir, replacedModules }: DevServerOptions): Plugin[] {
+  return [
+    ...commonJsOnNode(appDir, replacedModules),
+    reexportPrebundledCommonJs(),
+    clientReferencesFromPackageEntry(),
+    workflowJsx(),
+  ];
+}
+
+type PackageJson = {
+  name?: string;
+  type?: string;
+  main?: string;
+  module?: string;
+  exports?: unknown;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+};
+
+type ExportNode = {
+  type: string;
+  start: number;
+  end: number;
+  exported?: { name?: string; value?: string } | null;
+  source?: { value: string } | null;
+  specifiers?: { exported: { name?: string; value?: string } }[];
+  declaration?: {
+    id?: { name: string } | null;
+    declarations?: { id: { type: string; name?: string } }[];
+  } | null;
+};
+
+const exportedName = (name: { name?: string; value?: string }) => name.name ?? name.value ?? "";
+
+/** The names a module exports itself; null when an `export *` hides some and `stars` is "unknown". */
+function exportNames(body: ExportNode[], stars: "unknown" | "skip"): Set<string> | null {
+  const names = new Set<string>();
+  for (const node of body) {
+    if (node.type === "ExportDefaultDeclaration") names.add("default");
+    if (node.type === "ExportAllDeclaration") {
+      if (node.exported) names.add(exportedName(node.exported));
+      else if (stars === "unknown") return null;
+    }
+    if (node.type !== "ExportNamedDeclaration") continue;
+    for (const s of node.specifiers ?? []) names.add(exportedName(s.exported));
+    if (node.declaration?.id) names.add(node.declaration.id.name);
+    for (const d of node.declaration?.declarations ?? [])
+      if (d.id.type === "Identifier" && d.id.name) names.add(d.id.name);
+  }
+  return names;
+}
+
+// plugin-rsc's CommonJS shim hoists a require() made inside a function to a top-level import, which
+// runs the required module early: packages whose modules require each other (samlify's node-rsa,
+// ioredis, ssh2) then read one another half-loaded and throw. Node runs CommonJS as written, so the
+// server loads CommonJS-only packages with Node, as the rsc environment does with every package
+// outside React's. Not those that use React, Preact or Next.js, themselves or through their
+// dependencies: Node's copy of React isn't the one the page renders with, and next/* resolves to the
+// app's stand-ins only through Vite.
+function commonJsOnNode(appDir: string, replacedModules: readonly string[]): Plugin[] {
+  // Node's namespace for a CommonJS module has a "module.exports" key since Node 23, so plugin-rsc's
+  // interop (in CommonJS that stays in Vite and requires one of these) hands over the namespace, and
+  // TypeScript's __importDefault wraps it again. It reads module.exports when Node provides it.
+  const interop = "function __cjs_interop__(m) {";
+  return [
+    {
+      name: "next-to-start:dev-commonjs-on-node",
+      apply: "serve",
+      configEnvironment(name) {
+        if (name === "ssr")
+          return { resolve: { external: commonJsOnlyPackages(appDir, replacedModules) } };
+      },
+    },
+    {
+      name: "next-to-start:dev-commonjs-interop",
+      apply: "serve",
+      enforce: "post",
+      applyToEnvironment: (environment) => environment.config.consumer === "server",
+      transform(code, id) {
+        if (!id.includes("/node_modules/") || !code.includes(interop)) return null;
+        return code.replace(
+          interop,
+          `${interop}if (m && typeof m === "object" && "module.exports" in m) return m["module.exports"];`,
+        );
+      },
+    },
+  ];
+}
+
+/** The app's installed dependencies, all the way down, whose every copy is CommonJS only and safe on Node. */
+export function commonJsOnlyPackages(appDir: string, replacedModules: readonly string[] = []): string[] {
+  const usesUi = (name: string) =>
+    /^(react|react-dom|preact|next)$/.test(name) || /(^|[/-])(react|preact)([/.-]|$)/.test(name);
+  // The entry Vite would load on the server, and whether that file is ESM.
+  const exportTarget = (value: unknown): string | null => {
+    if (typeof value === "string") return value;
+    if (Array.isArray(value)) return exportTarget(value[0]);
+    if (!value || typeof value !== "object") return null;
+    const map = value as Record<string, unknown>;
+    if ("." in map) return exportTarget(map["."]);
+    for (const condition of ["node", "import", "default"])
+      if (condition in map) {
+        const target = exportTarget(map[condition]);
+        if (target) return target;
+      }
+    return null;
+  };
+  const hasEsm = (pkg: PackageJson, dir: string) => {
+    // Bundlers read a "module" field or condition as ESM, whatever the file's extension.
+    if (pkg.module || JSON.stringify(pkg.exports ?? null).includes('"module"')) return true;
+    const entry = pkg.exports ? exportTarget(pkg.exports) : (pkg.main ?? "index.js");
+    if (!entry) return true;
+    const file = nodePath.join(dir, nodePath.extname(entry) ? entry : `${entry}.js`);
+    if (file.endsWith(".mjs")) return true;
+    if (file.endsWith(".cjs")) return false;
+    for (let up = nodePath.dirname(file); up.startsWith(dir); up = nodePath.dirname(up)) {
+      const json = nodePath.join(up, "package.json");
+      if (!existsSync(json)) continue;
+      try {
+        const type = (JSON.parse(readFileSync(json, "utf8")) as PackageJson).type;
+        if (type || up === dir) return type === "module";
+      } catch {
+        return true;
+      }
+    }
+    return true;
+  };
+  // A package that exports something else under react-server (server-only) needs Vite's conditions.
+  const conditional = (pkg: PackageJson) => JSON.stringify(pkg.exports ?? null).includes('"react-server"');
+
+  const packages = new Map<string, { pkg: PackageJson; dir: string }[]>();
+  const find = (name: string, from: string) => {
+    for (let dir = from; ; dir = nodePath.dirname(dir)) {
+      const candidate = nodePath.join(dir, "node_modules", name, "package.json");
+      if (existsSync(candidate)) return candidate;
+      if (nodePath.dirname(dir) === dir) return null;
+    }
+  };
+  const visited = new Set<string>();
+  const visit = (file: string) => {
+    const dir = realpathSync(nodePath.dirname(file));
+    if (visited.has(dir)) return;
+    visited.add(dir);
+    let pkg: PackageJson;
+    try {
+      pkg = JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      return;
+    }
+    const workspace = !dir.includes(`${nodePath.sep}node_modules${nodePath.sep}`);
+    if (pkg.name && !workspace) packages.set(pkg.name, [...(packages.get(pkg.name) ?? []), { pkg, dir }]);
+    const deps = {
+      ...pkg.dependencies,
+      ...pkg.optionalDependencies,
+      ...pkg.peerDependencies,
+      ...(workspace ? pkg.devDependencies : {}),
+    };
+    for (const name of Object.keys(deps)) {
+      const next = find(name, dir);
+      if (next) visit(next);
+    }
+  };
+  visit(nodePath.join(appDir, "package.json"));
+
+  const tainted = new Map<string, boolean>();
+  const isTainted = (name: string, seen = new Set<string>()): boolean => {
+    const known = tainted.get(name);
+    if (known !== undefined) return known;
+    if (usesUi(name)) return true;
+    const copies = packages.get(name);
+    if (!copies || seen.has(name)) return false;
+    seen.add(name);
+    // devDependencies too: a package that builds a React entry (posthog-js/react) lists React there.
+    const result = copies.some(
+      ({ pkg }) =>
+        Object.keys({ ...pkg.peerDependencies, ...pkg.devDependencies }).some(usesUi) ||
+        Object.keys({ ...pkg.dependencies, ...pkg.optionalDependencies }).some((dep) => isTainted(dep, seen)),
+    );
+    tainted.set(name, result);
+    return result;
+  };
+  // By name, as Vite decides: every installed copy has to qualify.
+  return [...packages.entries()]
+    .filter(
+      ([name, copies]) =>
+        !replacedModules.includes(name) &&
+        copies.every(({ pkg, dir }) => !hasEsm(pkg, dir) && !conditional(pkg)) &&
+        !isTainted(name),
+    )
+    .map(([name]) => name);
+}
+
+// The server pre-bundles React as CommonJS, and Vite can't re-export a CommonJS module's names from
+// `export * from "react"` (it warns "Unable to interop"): an ESM package that re-exports React that way
+// (@assistant-ui/tap's react-shim) loses them, and `memo` is undefined. Spelled out as named
+// re-exports, they go through Vite's CommonJS interop.
+function reexportPrebundledCommonJs(): Plugin {
+  const keys = new Map<string, string[] | null>();
+  const namesOf = (spec: string, importer: string) => {
+    const key = `${spec}\0${nodePath.dirname(importer)}`;
+    if (!keys.has(key)) {
+      try {
+        const mod = createRequire(importer)(spec) as Record<string, unknown>;
+        keys.set(key, Object.keys(mod).filter((name) => name !== "default" && /^[A-Za-z_$][\w$]*$/.test(name)));
+      } catch {
+        keys.set(key, null);
+      }
+    }
+    return keys.get(key);
+  };
+  return {
+    name: "next-to-start:dev-reexport-prebundled-commonjs",
+    apply: "serve",
+    applyToEnvironment: (environment) => environment.config.consumer === "server",
+    transform(code, id) {
+      if (!id.includes("/node_modules/") || !code.includes("export *")) return null;
+      const prebundled = new Set(this.environment.config.optimizeDeps.include ?? []);
+      const file = id.split("?")[0] ?? id;
+      const body = (this.parse(code) as unknown as { body: ExportNode[] }).body;
+      const stars = body.filter(
+        (node) => node.type === "ExportAllDeclaration" && !node.exported && node.source && prebundled.has(node.source.value),
+      );
+      if (!stars.length) return null;
+      // A module's own exports win over `export *`; repeating them as named re-exports would clash.
+      const own = exportNames(body, "skip") ?? new Set<string>();
+      own.add("default");
+      let out = code;
+      for (const node of [...stars].reverse()) {
+        const spec = node.source?.value;
+        if (!spec) continue;
+        const names = namesOf(spec, file)?.filter((name) => !own.has(name));
+        if (!names?.length) continue;
+        for (const name of names) own.add(name);
+        out = `${out.slice(0, node.start)}export { ${names.join(", ")} } from ${JSON.stringify(spec)};${out.slice(node.end)}`;
+      }
+      return out === code ? null : out;
+    },
+  };
+}
+
+// A server component that imports a package whose "use client" modules sit behind its entry
+// (@tanstack/react-query's HydrationBoundary) makes the browser load those modules on their own, beside
+// the copy of the package Vite pre-bundled for the rest of the page: two React contexts, so
+// HydrationBoundary finds no QueryClient. Each export the package's entry also has comes from the entry.
+const clientInServerPackage = "\0virtual:vite-rsc/client-in-server-package-proxy/";
+function clientReferencesFromPackageEntry(): Plugin {
+  return {
+    name: "next-to-start:dev-client-references-from-package-entry",
+    apply: "serve",
+    enforce: "pre",
+    applyToEnvironment: (environment) => environment.config.consumer === "client",
+    async load(id) {
+      if (!id.startsWith(clientInServerPackage)) return null;
+      const file = decodeURIComponent(id.slice(clientInServerPackage.length));
+      const pkg = /\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(file)?.[1];
+      if (!pkg || !existsSync(file)) return null;
+      const entry = await this.resolve(pkg, file);
+      const entryFile = entry && !entry.external ? entry.id.replace(/\?.*$/, "") : null;
+      if (!entryFile || !existsSync(entryFile)) return null;
+      const own = exportNames((this.parse(readFileSync(file, "utf8")) as unknown as { body: ExportNode[] }).body, "unknown");
+      const shared = exportNames((this.parse(readFileSync(entryFile, "utf8")) as unknown as { body: ExportNode[] }).body, "skip") ?? new Set<string>();
+      const fromEntry = [...(own ?? [])].filter((name) => shared.has(name));
+      if (!own || !fromEntry.length) return null;
+      const rest = [...own].filter((name) => !shared.has(name));
+      return [
+        `export { ${fromEntry.join(", ")} } from ${JSON.stringify(pkg)};`,
+        ...(rest.length ? [`export { ${rest.join(", ")} } from ${JSON.stringify(file)};`] : []),
+      ].join("\n");
+    },
+  };
+}
+
+// The Workflow SDK bundles steps and workflows into .nitro/workflow/*.mjs with JSX preserved, for the
+// host bundler to compile. The build does; the dev server compiles JSX only in .jsx and .tsx files, so a
+// step that renders JSX (an email template) fails to parse there.
+function workflowJsx(): Plugin {
+  return {
+    name: "next-to-start:dev-workflow-jsx",
+    apply: "serve",
+    enforce: "pre",
+    applyToEnvironment: (environment) => environment.config.consumer === "server",
+    async transform(code, id) {
+      const file = id.split("?")[0] ?? id;
+      if (!/\/\.nitro\/workflow\/[^/]+\.mjs$/.test(file)) return null;
+      const { transformWithOxc } = await import("vite");
+      const result = await transformWithOxc(code, file, { lang: "jsx", jsx: { runtime: "automatic", development: true } });
+      return { code: result.code, map: result.map };
+    },
+  };
+}

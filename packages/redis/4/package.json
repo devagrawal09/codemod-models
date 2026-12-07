@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/redis-4",
+  "version": "0.1.0",
+  "description": "node-redis 4: commands that write keys and commands that delete them.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "redis"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

@@ -1,0 +1,1873 @@
+{
+  "rule": {
+    "weight": {
+      "dependents": 2,
+      "downloads": 1
+    },
+    "tier": "10 per pool, 3 for sanitizer pools"
+  },
+  "ecosystems": {
+    "npm": {
+      "crypto": {
+        "tier1": [
+          "jsonwebtoken",
+          "jose",
+          "crypto-js",
+          "tweetnacl",
+          "google-auth-library",
+          "jwt-decode",
+          "@noble/curves",
+          "node-forge",
+          "viem",
+          "ethers"
+        ],
+        "modeled": [
+          "jsonwebtoken",
+          "jose",
+          "crypto-js",
+          "tweetnacl",
+          "google-auth-library",
+          "jwt-decode",
+          "@noble/curves",
+          "node-forge",
+          "viem",
+          "ethers"
+        ],
+        "roundOneTier1": [
+          "jose",
+          "google-auth-library",
+          "jws",
+          "jwa",
+          "ecdsa-sig-formatter",
+          "jsonwebtoken",
+          "node-forge",
+          "tweetnacl",
+          "@noble/curves",
+          "asn1.js"
+        ],
+        "entered": [
+          "crypto-js",
+          "jwt-decode",
+          "viem",
+          "ethers"
+        ],
+        "left": [
+          "jws",
+          "jwa",
+          "ecdsa-sig-formatter",
+          "asn1.js"
+        ],
+        "tier2": [
+          {
+            "name": "elliptic",
+            "modeled": true
+          },
+          {
+            "name": "ssh2",
+            "modeled": true
+          },
+          {
+            "name": "jwks-rsa",
+            "modeled": true
+          },
+          {
+            "name": "openid-client",
+            "modeled": true
+          },
+          {
+            "name": "selfsigned",
+            "modeled": true
+          },
+          {
+            "name": "jws",
+            "modeled": true
+          },
+          {
+            "name": "secp256k1",
+            "modeled": true
+          },
+          {
+            "name": "@noble/ed25519",
+            "modeled": true
+          },
+          {
+            "name": "@nestjs/jwt",
+            "modeled": true
+          },
+          {
+            "name": "web-push",
+            "modeled": true
+          },
+          {
+            "name": "sshpk",
+            "modeled": true
+          },
+          {
+            "name": "node-rsa",
+            "modeled": true
+          },
+          {
+            "name": "libsodium-wrappers",
+            "modeled": true
+          },
+          {
+            "name": "@simplewebauthn/server",
+            "modeled": true
+          },
+          {
+            "name": "@peculiar/x509",
+            "modeled": true
+          },
+          {
+            "name": "xml-crypto",
+            "modeled": true
+          },
+          {
+            "name": "node-jose",
+            "modeled": true
+          },
+          {
+            "name": "openpgp",
+            "modeled": true
+          },
+          {
+            "name": "jsrsasign",
+            "modeled": true
+          },
+          {
+            "name": "@noble/post-quantum",
+            "modeled": true
+          }
+        ]
+      },
+      "kms": {
+        "tier1": [
+          "aws-sdk",
+          "@aws-sdk/client-secrets-manager",
+          "@aws-sdk/client-kms",
+          "@google-cloud/secret-manager",
+          "@azure/keyvault-secrets",
+          "node-vault",
+          "@azure/keyvault-keys",
+          "@google-cloud/kms"
+        ],
+        "modeled": [
+          "aws-sdk",
+          "@aws-sdk/client-secrets-manager",
+          "@aws-sdk/client-kms",
+          "@google-cloud/secret-manager",
+          "@azure/keyvault-secrets",
+          "node-vault",
+          "@azure/keyvault-keys",
+          "@google-cloud/kms"
+        ],
+        "roundOneTier1": [
+          "@aws-sdk/client-secrets-manager",
+          "@aws-sdk/client-kms",
+          "aws-sdk",
+          "@azure/keyvault-keys",
+          "@google-cloud/secret-manager",
+          "@azure/keyvault-secrets",
+          "@google-cloud/kms",
+          "node-vault"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "sql": {
+        "tier1": [
+          "pg",
+          "better-sqlite3",
+          "mysql2",
+          "drizzle-orm",
+          "typeorm",
+          "mysql",
+          "sequelize",
+          "@prisma/client",
+          "knex",
+          "postgres"
+        ],
+        "modeled": [
+          "pg",
+          "better-sqlite3",
+          "mysql2",
+          "drizzle-orm",
+          "typeorm",
+          "mysql",
+          "sequelize",
+          "@prisma/client",
+          "knex",
+          "postgres"
+        ],
+        "roundOneTier1": [
+          "pg",
+          "drizzle-orm",
+          "postgres",
+          "kysely",
+          "mysql2",
+          "@prisma/client",
+          "better-sqlite3",
+          "@neondatabase/serverless",
+          "tedious",
+          "typeorm"
+        ],
+        "entered": [
+          "mysql",
+          "sequelize",
+          "knex"
+        ],
+        "left": [
+          "kysely",
+          "@neondatabase/serverless",
+          "tedious"
+        ]
+      },
+      "nosql": {
+        "tier1": [
+          "mongodb",
+          "redis",
+          "ioredis",
+          "mongoose",
+          "firebase-admin",
+          "@aws-sdk/client-dynamodb",
+          "@aws-sdk/lib-dynamodb",
+          "@elastic/elasticsearch",
+          "@google-cloud/firestore",
+          "neo4j-driver"
+        ],
+        "modeled": [
+          "mongodb",
+          "redis",
+          "ioredis",
+          "mongoose",
+          "firebase-admin",
+          "@aws-sdk/client-dynamodb",
+          "@aws-sdk/lib-dynamodb",
+          "@elastic/elasticsearch",
+          "@google-cloud/firestore",
+          "neo4j-driver"
+        ],
+        "roundOneTier1": [
+          "ioredis",
+          "mongodb",
+          "redis",
+          "@aws-sdk/client-dynamodb",
+          "@google-cloud/firestore",
+          "firebase-admin",
+          "@aws-sdk/lib-dynamodb",
+          "mongoose",
+          "@elastic/elasticsearch",
+          "neo4j-driver"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "command": {
+        "tier1": [
+          "execa",
+          "open",
+          "cross-spawn",
+          "shelljs",
+          "simple-git",
+          "node-pty",
+          "dockerode",
+          "npm-run-all",
+          "foreground-child",
+          "tinyexec"
+        ],
+        "modeled": [
+          "execa",
+          "open",
+          "cross-spawn",
+          "shelljs",
+          "simple-git"
+        ],
+        "roundOneTier1": [
+          "cross-spawn",
+          "execa",
+          "tinyexec",
+          "open",
+          "foreground-child",
+          "simple-git",
+          "dockerode",
+          "shelljs",
+          "spawn-command",
+          "node-pty"
+        ],
+        "entered": [
+          "npm-run-all"
+        ],
+        "left": [
+          "spawn-command"
+        ]
+      },
+      "command-sanitizer": {
+        "tier1": [
+          "shell-quote",
+          "shell-escape",
+          "shlex"
+        ],
+        "modeled": [
+          "shell-quote",
+          "shell-escape",
+          "shlex"
+        ],
+        "roundOneTier1": [
+          "shell-quote",
+          "shlex",
+          "shell-escape"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "path": {
+        "tier1": [
+          "fs-extra",
+          "glob",
+          "rimraf",
+          "mkdirp",
+          "fast-glob",
+          "globby",
+          "tar",
+          "graceful-fs",
+          "jszip",
+          "tmp"
+        ],
+        "modeled": [
+          "fs-extra",
+          "glob",
+          "rimraf",
+          "mkdirp",
+          "fast-glob"
+        ],
+        "roundOneTier1": [
+          "glob",
+          "fs-extra",
+          "graceful-fs",
+          "send",
+          "serve-static",
+          "rimraf",
+          "fast-glob",
+          "jsonfile",
+          "make-dir",
+          "mkdirp"
+        ],
+        "entered": [
+          "globby",
+          "tar",
+          "jszip",
+          "tmp"
+        ],
+        "left": [
+          "send",
+          "serve-static",
+          "jsonfile",
+          "make-dir"
+        ]
+      },
+      "path-sanitizer": {
+        "tier1": [
+          "is-path-inside",
+          "sanitize-filename",
+          "filenamify"
+        ],
+        "modeled": [
+          "is-path-inside",
+          "sanitize-filename",
+          "filenamify"
+        ],
+        "roundOneTier1": [
+          "is-path-inside",
+          "filenamify",
+          "path-is-inside"
+        ],
+        "entered": [
+          "sanitize-filename"
+        ],
+        "left": [
+          "path-is-inside"
+        ]
+      },
+      "http-client": {
+        "tier1": [
+          "axios",
+          "node-fetch",
+          "ws",
+          "undici",
+          "superagent",
+          "got",
+          "request",
+          "socket.io-client",
+          "whatwg-fetch",
+          "playwright"
+        ],
+        "modeled": [
+          "axios",
+          "node-fetch",
+          "ws",
+          "undici",
+          "superagent"
+        ],
+        "roundOneTier1": [
+          "ws",
+          "undici",
+          "node-fetch",
+          "playwright",
+          "axios",
+          "follow-redirects",
+          "@octokit/request",
+          "got",
+          "cross-fetch",
+          "whatwg-fetch"
+        ],
+        "entered": [
+          "superagent",
+          "request",
+          "socket.io-client"
+        ],
+        "left": [
+          "follow-redirects",
+          "@octokit/request",
+          "cross-fetch"
+        ]
+      },
+      "http-client-sanitizer": {
+        "tier1": [
+          "validator",
+          "ip",
+          "ipaddr.js"
+        ],
+        "modeled": [
+          "validator",
+          "ip",
+          "ipaddr.js"
+        ],
+        "roundOneTier1": [
+          "ipaddr.js",
+          "validator",
+          "ip"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "html": {
+        "tier1": [
+          "react-dom",
+          "marked",
+          "vue",
+          "handlebars",
+          "jsdom",
+          "cheerio",
+          "ejs",
+          "jquery",
+          "dompurify",
+          "escape-html"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "entities",
+          "react-dom",
+          "escape-html",
+          "jsdom",
+          "marked",
+          "dompurify",
+          "html-entities",
+          "ejs",
+          "serialize-javascript",
+          "handlebars"
+        ],
+        "entered": [
+          "vue",
+          "cheerio",
+          "jquery"
+        ],
+        "left": [
+          "entities",
+          "html-entities",
+          "serialize-javascript"
+        ]
+      },
+      "code-eval": {
+        "tier1": [
+          "lodash",
+          "yaml",
+          "js-yaml",
+          "xml2js",
+          "fast-xml-parser",
+          "mathjs",
+          "@xmldom/xmldom",
+          "xmldom",
+          "jsonpath",
+          "vm2"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "js-yaml",
+          "yaml",
+          "lodash",
+          "fast-xml-parser",
+          "@xmldom/xmldom",
+          "xml2js",
+          "static-eval",
+          "mathjs",
+          "jsonpath",
+          "xmldom"
+        ],
+        "entered": [
+          "vm2"
+        ],
+        "left": [
+          "static-eval"
+        ]
+      },
+      "auth": {
+        "tier1": [
+          "jsonwebtoken",
+          "jose",
+          "passport",
+          "@supabase/supabase-js",
+          "express-rate-limit",
+          "firebase-admin",
+          "express-session",
+          "basic-auth",
+          "cookie-session",
+          "better-auth"
+        ],
+        "modeled": [
+          "jsonwebtoken",
+          "jose",
+          "passport",
+          "@supabase/supabase-js",
+          "express-rate-limit",
+          "firebase-admin",
+          "express-session",
+          "basic-auth",
+          "cookie-session",
+          "better-auth"
+        ],
+        "roundOneTier1": [
+          "jose",
+          "express-rate-limit",
+          "jsonwebtoken",
+          "@supabase/supabase-js",
+          "basic-auth",
+          "better-auth",
+          "firebase-admin",
+          "@supabase/ssr",
+          "passport",
+          "next-auth"
+        ],
+        "entered": [
+          "express-session",
+          "cookie-session"
+        ],
+        "left": [
+          "@supabase/ssr",
+          "next-auth"
+        ]
+      },
+      "session-cookie": {
+        "tier1": [
+          "cookie-parser",
+          "js-cookie",
+          "cookie",
+          "cookie-session",
+          "express-session",
+          "tough-cookie",
+          "cookie-signature",
+          "universal-cookie",
+          "cookies",
+          "connect-redis"
+        ],
+        "modeled": [
+          "cookie-parser",
+          "js-cookie",
+          "cookie",
+          "cookie-session",
+          "express-session"
+        ],
+        "roundOneTier1": [
+          "cookie",
+          "cookie-signature",
+          "tough-cookie",
+          "js-cookie",
+          "cookie-parser",
+          "cookies",
+          "express-session",
+          "iron-session",
+          "universal-cookie",
+          "@hapi/iron"
+        ],
+        "entered": [
+          "cookie-session",
+          "connect-redis"
+        ],
+        "left": [
+          "iron-session",
+          "@hapi/iron"
+        ]
+      },
+      "tls-config": {
+        "tier1": [
+          "cors",
+          "https-proxy-agent",
+          "helmet",
+          "express-rate-limit",
+          "socks-proxy-agent",
+          "@fastify/cors",
+          "agentkeepalive",
+          "tunnel",
+          "@koa/cors",
+          "hpp"
+        ],
+        "modeled": [
+          "cors",
+          "https-proxy-agent",
+          "helmet",
+          "express-rate-limit",
+          "socks-proxy-agent"
+        ],
+        "roundOneTier1": [
+          "https-proxy-agent",
+          "cors",
+          "express-rate-limit",
+          "socks-proxy-agent",
+          "agentkeepalive",
+          "tunnel",
+          "helmet",
+          "@fastify/cors",
+          "@koa/cors",
+          "hpp"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "log": {
+        "tier1": [
+          "debug",
+          "pino",
+          "winston",
+          "@opentelemetry/api",
+          "morgan",
+          "consola",
+          "npmlog",
+          "@sentry/node",
+          "bunyan",
+          "loglevel"
+        ],
+        "modeled": [
+          "debug",
+          "pino",
+          "winston",
+          "@opentelemetry/api",
+          "morgan"
+        ],
+        "roundOneTier1": [
+          "debug",
+          "@opentelemetry/api",
+          "pino",
+          "consola",
+          "@sentry/node",
+          "@sentry/browser",
+          "winston",
+          "loglevel",
+          "npmlog",
+          "morgan"
+        ],
+        "entered": [
+          "bunyan"
+        ],
+        "left": [
+          "@sentry/browser"
+        ]
+      },
+      "analytics": {
+        "tier1": [
+          "posthog-node",
+          "posthog-js",
+          "mixpanel-browser",
+          "@vercel/analytics",
+          "mixpanel",
+          "analytics-node",
+          "@datadog/browser-logs",
+          "@datadog/browser-rum",
+          "logrocket",
+          "@segment/analytics-node"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "posthog-js",
+          "posthog-node",
+          "@vercel/analytics",
+          "@datadog/browser-rum",
+          "@datadog/browser-logs",
+          "@segment/analytics-node",
+          "mixpanel-browser",
+          "@amplitude/analytics-browser",
+          "@intercom/messenger-js-sdk",
+          "mixpanel"
+        ],
+        "entered": [
+          "analytics-node",
+          "logrocket"
+        ],
+        "left": [
+          "@amplitude/analytics-browser",
+          "@intercom/messenger-js-sdk"
+        ]
+      },
+      "sensitive-action": {
+        "tier1": [
+          "openai",
+          "nodemailer",
+          "@anthropic-ai/sdk",
+          "@aws-sdk/client-s3",
+          "stripe",
+          "@octokit/rest",
+          "@google-cloud/storage",
+          "amqplib",
+          "twilio",
+          "@aws-sdk/client-lambda"
+        ],
+        "modeled": [
+          "openai",
+          "nodemailer",
+          "@anthropic-ai/sdk",
+          "@aws-sdk/client-s3",
+          "stripe"
+        ],
+        "roundOneTier1": [
+          "@aws-sdk/client-s3",
+          "@anthropic-ai/sdk",
+          "openai",
+          "nodemailer",
+          "stripe",
+          "@aws-sdk/client-sts",
+          "@google-cloud/storage",
+          "@octokit/rest",
+          "@slack/web-api",
+          "@aws-sdk/client-lambda"
+        ],
+        "entered": [
+          "amqplib",
+          "twilio"
+        ],
+        "left": [
+          "@aws-sdk/client-sts",
+          "@slack/web-api"
+        ]
+      }
+    },
+    "pypi": {
+      "crypto": {
+        "tier1": [
+          "cryptography",
+          "pyjwt",
+          "google-auth",
+          "pycryptodome",
+          "paramiko",
+          "bcrypt",
+          "pynacl",
+          "pyopenssl",
+          "itsdangerous",
+          "python-jose"
+        ],
+        "modeled": [
+          "cryptography",
+          "pyjwt",
+          "google-auth",
+          "pycryptodome",
+          "paramiko",
+          "bcrypt",
+          "pynacl",
+          "pyopenssl",
+          "itsdangerous",
+          "python-jose"
+        ],
+        "roundOneTier1": [
+          "cryptography",
+          "pyjwt",
+          "google-auth",
+          "oauthlib",
+          "itsdangerous",
+          "rsa",
+          "pyopenssl",
+          "bcrypt",
+          "pynacl",
+          "authlib"
+        ],
+        "entered": [
+          "pycryptodome",
+          "paramiko",
+          "python-jose"
+        ],
+        "left": [
+          "oauthlib",
+          "rsa",
+          "authlib"
+        ]
+      },
+      "kms": {
+        "tier1": [
+          "hvac",
+          "google-cloud-secret-manager",
+          "azure-keyvault-secrets",
+          "google-cloud-kms",
+          "azure-keyvault-keys",
+          "boto3",
+          "aws-encryption-sdk"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "boto3",
+          "google-cloud-secret-manager",
+          "azure-keyvault-secrets",
+          "hvac",
+          "azure-keyvault-keys",
+          "google-cloud-kms",
+          "aws-encryption-sdk"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "sql": {
+        "tier1": [
+          "pandas",
+          "sqlalchemy",
+          "psycopg2-binary",
+          "django",
+          "psycopg",
+          "aiosqlite",
+          "duckdb",
+          "pymysql",
+          "asyncpg",
+          "psycopg2"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "pandas",
+          "sqlalchemy",
+          "psycopg",
+          "psycopg2-binary",
+          "google-cloud-bigquery",
+          "asyncpg",
+          "snowflake-connector-python",
+          "duckdb",
+          "pymysql",
+          "aiosqlite"
+        ],
+        "entered": [
+          "django",
+          "psycopg2"
+        ],
+        "left": [
+          "google-cloud-bigquery",
+          "snowflake-connector-python"
+        ]
+      },
+      "nosql": {
+        "tier1": [
+          "redis",
+          "pymongo",
+          "neo4j",
+          "motor",
+          "elasticsearch",
+          "google-cloud-firestore",
+          "mongoengine",
+          "boto3",
+          "cassandra-driver",
+          "couchbase"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "boto3",
+          "redis",
+          "pymongo",
+          "google-cloud-firestore",
+          "elasticsearch",
+          "neo4j",
+          "motor",
+          "cassandra-driver",
+          "mongoengine",
+          "couchbase"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "command": {
+        "tier1": [
+          "psutil",
+          "gitpython",
+          "docker",
+          "paramiko",
+          "pexpect",
+          "ptyprocess",
+          "sh",
+          "fabric",
+          "invoke",
+          "plumbum"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "psutil",
+          "docker",
+          "gitpython",
+          "ptyprocess",
+          "pexpect",
+          "paramiko",
+          "invoke",
+          "plumbum",
+          "fabric",
+          "sh"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "command-sanitizer": {
+        "tier1": [
+          "shellescape"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "shellescape"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "path": {
+        "tier1": [
+          "flask",
+          "django",
+          "starlette",
+          "aiofiles",
+          "fsspec",
+          "werkzeug",
+          "pathvalidate",
+          "py7zr",
+          "send2trash",
+          "smart-open"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "boto3",
+          "starlette",
+          "fsspec",
+          "werkzeug",
+          "flask",
+          "aiofiles",
+          "smart-open",
+          "django",
+          "send2trash",
+          "pathvalidate"
+        ],
+        "entered": [
+          "py7zr"
+        ],
+        "left": [
+          "boto3"
+        ]
+      },
+      "path-sanitizer": {
+        "tier1": [
+          "werkzeug",
+          "pathvalidate",
+          "sanitize-filename"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "werkzeug",
+          "pathvalidate",
+          "sanitize-filename"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "http-client": {
+        "tier1": [
+          "requests",
+          "httpx",
+          "aiohttp",
+          "urllib3",
+          "beautifulsoup4",
+          "websockets",
+          "playwright",
+          "selenium",
+          "websocket-client",
+          "requests-toolbelt"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "urllib3",
+          "requests",
+          "httpx",
+          "httpcore",
+          "aiohttp",
+          "websockets",
+          "beautifulsoup4",
+          "requests-toolbelt",
+          "websocket-client",
+          "playwright"
+        ],
+        "entered": [
+          "selenium"
+        ],
+        "left": [
+          "httpcore"
+        ]
+      },
+      "http-client-sanitizer": {
+        "tier1": [
+          "validators",
+          "ipaddress",
+          "advocate"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "validators",
+          "ipaddress",
+          "advocate"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "html": {
+        "tier1": [
+          "jinja2",
+          "lxml",
+          "flask",
+          "django",
+          "markupsafe",
+          "markdown",
+          "tornado",
+          "mako",
+          "mistune",
+          "bleach"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "markupsafe",
+          "jinja2",
+          "lxml",
+          "mako",
+          "flask",
+          "tornado",
+          "markdown",
+          "bleach",
+          "mistune",
+          "django"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "code-eval": {
+        "tier1": [
+          "numpy",
+          "pyyaml",
+          "jinja2",
+          "lxml",
+          "torch",
+          "joblib",
+          "sympy",
+          "defusedxml",
+          "ruamel-yaml",
+          "dill"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "pyyaml",
+          "numpy",
+          "jinja2",
+          "lxml",
+          "defusedxml",
+          "cloudpickle",
+          "joblib",
+          "ruamel-yaml",
+          "sympy",
+          "dill"
+        ],
+        "entered": [
+          "torch"
+        ],
+        "left": [
+          "cloudpickle"
+        ]
+      },
+      "auth": {
+        "tier1": [
+          "pyjwt",
+          "django",
+          "starlette",
+          "tornado",
+          "djangorestframework",
+          "authlib",
+          "python-jose",
+          "flask-login",
+          "flask-wtf",
+          "djangorestframework-simplejwt"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "pyjwt",
+          "starlette",
+          "fastapi",
+          "authlib",
+          "tornado",
+          "django",
+          "python-jose",
+          "djangorestframework",
+          "flask-login",
+          "flask-wtf"
+        ],
+        "entered": [
+          "djangorestframework-simplejwt"
+        ],
+        "left": [
+          "fastapi"
+        ]
+      },
+      "session-cookie": {
+        "tier1": [
+          "django",
+          "flask",
+          "starlette",
+          "itsdangerous",
+          "flask-session",
+          "beaker",
+          "aiohttp-session",
+          "starsessions"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "starlette",
+          "itsdangerous",
+          "flask",
+          "django",
+          "flask-session",
+          "starsessions",
+          "beaker",
+          "aiohttp-session"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "tls-config": {
+        "tier1": [
+          "requests",
+          "httpx",
+          "urllib3",
+          "aiohttp",
+          "starlette",
+          "flask-cors",
+          "django-cors-headers",
+          "flask-talisman",
+          "django-csp",
+          "fastapi"
+        ],
+        "modeled": [
+          "requests",
+          "httpx",
+          "urllib3",
+          "aiohttp"
+        ],
+        "roundOneTier1": [
+          "urllib3",
+          "requests",
+          "httpx",
+          "starlette",
+          "aiohttp",
+          "fastapi",
+          "flask-cors",
+          "django-cors-headers",
+          "django-csp",
+          "secure"
+        ],
+        "entered": [
+          "flask-talisman"
+        ],
+        "left": [
+          "secure"
+        ]
+      },
+      "log": {
+        "tier1": [
+          "rich",
+          "opentelemetry-api",
+          "loguru",
+          "structlog",
+          "sentry-sdk",
+          "colorlog",
+          "python-json-logger",
+          "logbook",
+          "ddtrace",
+          "eliot"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "opentelemetry-api",
+          "rich",
+          "sentry-sdk",
+          "structlog",
+          "python-json-logger",
+          "loguru",
+          "colorlog",
+          "ddtrace",
+          "newrelic",
+          "logbook"
+        ],
+        "entered": [
+          "eliot"
+        ],
+        "left": [
+          "newrelic"
+        ]
+      },
+      "analytics": {
+        "tier1": [
+          "datadog",
+          "segment-analytics-python",
+          "statsd",
+          "mixpanel",
+          "amplitude-analytics",
+          "launchdarkly-server-sdk",
+          "posthog",
+          "rudder-sdk-python"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "datadog",
+          "posthog",
+          "launchdarkly-server-sdk",
+          "amplitude-analytics",
+          "statsd",
+          "mixpanel",
+          "segment-analytics-python",
+          "rudder-sdk-python"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "sensitive-action": {
+        "tier1": [
+          "django",
+          "celery",
+          "google-cloud-storage",
+          "azure-storage-blob",
+          "pygithub",
+          "slack-sdk",
+          "pika",
+          "confluent-kafka",
+          "stripe",
+          "kombu"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "boto3",
+          "openai",
+          "anthropic",
+          "google-cloud-storage",
+          "azure-storage-blob",
+          "slack-sdk",
+          "kombu",
+          "celery",
+          "django",
+          "stripe"
+        ],
+        "entered": [
+          "pygithub",
+          "pika",
+          "confluent-kafka"
+        ],
+        "left": [
+          "boto3",
+          "openai",
+          "anthropic"
+        ]
+      }
+    },
+    "crates": {
+      "crypto": {
+        "tier1": [
+          "rustls",
+          "tokio-rustls",
+          "ring",
+          "ed25519-dalek",
+          "hyper-rustls",
+          "openssl",
+          "rcgen",
+          "jsonwebtoken",
+          "p256",
+          "rustls-pemfile"
+        ],
+        "modeled": [
+          "rustls",
+          "tokio-rustls",
+          "ring",
+          "ed25519-dalek",
+          "hyper-rustls",
+          "openssl",
+          "rcgen",
+          "jsonwebtoken",
+          "p256",
+          "rustls-pemfile"
+        ],
+        "roundOneTier1": [
+          "rustls",
+          "rustls-webpki",
+          "tokio-rustls",
+          "ring",
+          "hyper-rustls",
+          "signature",
+          "spki",
+          "pkcs8",
+          "aws-lc-rs",
+          "curve25519-dalek"
+        ],
+        "entered": [
+          "ed25519-dalek",
+          "openssl",
+          "rcgen",
+          "jsonwebtoken",
+          "p256",
+          "rustls-pemfile"
+        ],
+        "left": [
+          "rustls-webpki",
+          "signature",
+          "spki",
+          "pkcs8",
+          "aws-lc-rs",
+          "curve25519-dalek"
+        ],
+        "tier2": [
+          {
+            "name": "rcgen",
+            "modeled": true
+          },
+          {
+            "name": "rsa",
+            "modeled": true
+          },
+          {
+            "name": "opaque-ke",
+            "modeled": true
+          },
+          {
+            "name": "webauthn-rs",
+            "modeled": true
+          },
+          {
+            "name": "russh",
+            "modeled": true
+          },
+          {
+            "name": "ml-kem",
+            "modeled": true
+          },
+          {
+            "name": "ml-dsa",
+            "modeled": true
+          },
+          {
+            "name": "curve25519-dalek",
+            "modeled": true
+          },
+          {
+            "name": "aws-lc-rs",
+            "modeled": true
+          },
+          {
+            "name": "x509-parser",
+            "modeled": true
+          },
+          {
+            "name": "native-tls",
+            "modeled": true
+          },
+          {
+            "name": "x25519-dalek",
+            "modeled": true
+          },
+          {
+            "name": "k256",
+            "modeled": true
+          },
+          {
+            "name": "p384",
+            "modeled": true
+          },
+          {
+            "name": "wasefire",
+            "modeled": true
+          }
+        ]
+      },
+      "kms": {
+        "tier1": [
+          "aws-sdk-secretsmanager",
+          "aws-sdk-kms",
+          "vaultrs",
+          "azure_security_keyvault",
+          "google-cloud-kms",
+          "azure_security_keyvault_keys"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "aws-sdk-kms",
+          "aws-sdk-secretsmanager",
+          "vaultrs",
+          "azure_security_keyvault_keys",
+          "google-cloud-kms",
+          "azure_security_keyvault"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "sql": {
+        "tier1": [
+          "rusqlite",
+          "sqlx",
+          "tokio-postgres",
+          "diesel",
+          "sea-orm",
+          "postgres",
+          "deadpool-postgres",
+          "duckdb",
+          "sea-query",
+          "mysql"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "rusqlite",
+          "sqlx",
+          "tokio-postgres",
+          "diesel",
+          "deadpool-postgres",
+          "sea-query",
+          "postgres",
+          "sea-orm",
+          "clickhouse",
+          "refinery"
+        ],
+        "entered": [
+          "duckdb",
+          "mysql"
+        ],
+        "left": [
+          "clickhouse",
+          "refinery"
+        ]
+      },
+      "nosql": {
+        "tier1": [
+          "redis",
+          "mongodb",
+          "rocksdb",
+          "sled",
+          "aws-sdk-dynamodb",
+          "scylla",
+          "fred",
+          "neo4rs",
+          "elasticsearch"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "redis",
+          "rocksdb",
+          "aws-sdk-dynamodb",
+          "mongodb",
+          "scylla",
+          "fred",
+          "sled",
+          "elasticsearch",
+          "neo4rs"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "command": {
+        "tier1": [
+          "tokio",
+          "which",
+          "assert_cmd",
+          "shell-words",
+          "git2",
+          "portable-pty",
+          "bollard",
+          "async-process",
+          "duct",
+          "subprocess"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "tokio",
+          "which",
+          "shell-words",
+          "async-process",
+          "bollard",
+          "assert_cmd",
+          "portable-pty",
+          "git2",
+          "duct",
+          "xshell"
+        ],
+        "entered": [
+          "subprocess"
+        ],
+        "left": [
+          "xshell"
+        ]
+      },
+      "command-sanitizer": {
+        "tier1": [
+          "shell-words",
+          "shlex",
+          "shell-escape"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "shlex",
+          "shell-words",
+          "shell-escape"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "path": {
+        "tier1": [
+          "tokio",
+          "tempfile",
+          "flate2",
+          "walkdir",
+          "zip",
+          "glob",
+          "tower-http",
+          "tar",
+          "ignore",
+          "camino"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "tokio",
+          "tempfile",
+          "flate2",
+          "tower-http",
+          "walkdir",
+          "glob",
+          "fs_extra",
+          "zip",
+          "camino",
+          "tar"
+        ],
+        "entered": [
+          "ignore"
+        ],
+        "left": [
+          "fs_extra"
+        ]
+      },
+      "path-sanitizer": {
+        "tier1": [
+          "pathdiff",
+          "cap-std",
+          "path-clean"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "pathdiff",
+          "cap-std",
+          "path-clean"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "http-client": {
+        "tier1": [
+          "reqwest",
+          "hyper",
+          "ureq",
+          "tokio-tungstenite",
+          "hyper-util",
+          "tungstenite",
+          "reqwest-middleware",
+          "curl",
+          "octocrab",
+          "minreq"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "hyper",
+          "reqwest",
+          "hyper-util",
+          "tungstenite",
+          "tokio-tungstenite",
+          "ureq",
+          "reqwest-middleware",
+          "attohttpc",
+          "curl",
+          "octocrab"
+        ],
+        "entered": [
+          "minreq"
+        ],
+        "left": [
+          "attohttpc"
+        ]
+      },
+      "http-client-sanitizer": {
+        "tier1": [
+          "url",
+          "ipnet",
+          "ipnetwork"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "url",
+          "ipnet",
+          "ipnetwork"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "html": {
+        "tier1": [
+          "pulldown-cmark",
+          "minijinja",
+          "handlebars",
+          "tera",
+          "askama",
+          "html-escape",
+          "leptos",
+          "comrak",
+          "ammonia",
+          "maud"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "pulldown-cmark",
+          "askama",
+          "handlebars",
+          "minijinja",
+          "html-escape",
+          "ammonia",
+          "tera",
+          "htmlescape",
+          "comrak",
+          "maud"
+        ],
+        "entered": [
+          "leptos"
+        ],
+        "left": [
+          "htmlescape"
+        ]
+      },
+      "code-eval": {
+        "tier1": [
+          "serde_json",
+          "serde_yaml",
+          "quick-xml",
+          "bincode",
+          "libloading",
+          "postcard",
+          "roxmltree",
+          "rmp-serde",
+          "ciborium",
+          "ron"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "serde_json",
+          "quick-xml",
+          "libloading",
+          "serde_yaml",
+          "ciborium",
+          "bincode",
+          "roxmltree",
+          "postcard",
+          "xml-rs",
+          "rmp-serde"
+        ],
+        "entered": [
+          "ron"
+        ],
+        "left": [
+          "xml-rs"
+        ]
+      },
+      "auth": {
+        "tier1": [
+          "tower-http",
+          "jsonwebtoken",
+          "argon2",
+          "cookie",
+          "rocket",
+          "axum-extra",
+          "oauth2",
+          "bcrypt",
+          "password-hash",
+          "openidconnect"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "tower-http",
+          "jsonwebtoken",
+          "cookie",
+          "password-hash",
+          "argon2",
+          "oauth2",
+          "axum-extra",
+          "bcrypt",
+          "openidconnect",
+          "tower-cookies"
+        ],
+        "entered": [
+          "rocket"
+        ],
+        "left": [
+          "tower-cookies"
+        ]
+      },
+      "session-cookie": {
+        "tier1": [
+          "cookie",
+          "axum-extra",
+          "tower-sessions",
+          "actix-session",
+          "tower-cookies",
+          "async-session",
+          "axum-sessions"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "cookie",
+          "axum-extra",
+          "tower-cookies",
+          "tower-sessions",
+          "actix-session",
+          "async-session",
+          "axum-sessions"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "tls-config": {
+        "tier1": [
+          "reqwest",
+          "rustls",
+          "tower-http",
+          "tokio-rustls",
+          "openssl",
+          "hyper-rustls",
+          "native-tls",
+          "hyper-tls",
+          "actix-cors",
+          "rocket_cors"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "rustls",
+          "reqwest",
+          "tokio-rustls",
+          "hyper-rustls",
+          "tower-http",
+          "openssl",
+          "native-tls",
+          "hyper-tls",
+          "actix-cors",
+          "rocket_cors"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "log": {
+        "tier1": [
+          "tracing",
+          "log",
+          "tracing-subscriber",
+          "env_logger",
+          "opentelemetry",
+          "defmt",
+          "pretty_env_logger",
+          "fern",
+          "simplelog",
+          "slog"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "log",
+          "tracing",
+          "tracing-subscriber",
+          "env_logger",
+          "defmt",
+          "opentelemetry",
+          "sentry",
+          "fern",
+          "slog",
+          "flexi_logger"
+        ],
+        "entered": [
+          "pretty_env_logger",
+          "simplelog"
+        ],
+        "left": [
+          "sentry",
+          "flexi_logger"
+        ]
+      },
+      "analytics": {
+        "tier1": [
+          "metrics",
+          "cadence",
+          "posthog-rs",
+          "dogstatsd",
+          "statsd",
+          "segment",
+          "amplitude",
+          "mixpanel"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "metrics",
+          "cadence",
+          "posthog-rs",
+          "dogstatsd",
+          "segment",
+          "statsd",
+          "amplitude",
+          "mixpanel"
+        ],
+        "entered": [],
+        "left": []
+      },
+      "sensitive-action": {
+        "tier1": [
+          "aws-sdk-s3",
+          "lettre",
+          "rdkafka",
+          "octocrab",
+          "aws-sdk-sts",
+          "async-openai",
+          "google-cloud-storage",
+          "lapin",
+          "aws-sdk-lambda",
+          "aws-sdk-iam"
+        ],
+        "modeled": [],
+        "roundOneTier1": [
+          "aws-sdk-sts",
+          "aws-sdk-s3",
+          "google-cloud-storage",
+          "rdkafka",
+          "lettre",
+          "async-openai",
+          "octocrab",
+          "aws-sdk-lambda",
+          "lapin",
+          "aws-sdk-iam"
+        ],
+        "entered": [],
+        "left": []
+      }
+    }
+  }
+}

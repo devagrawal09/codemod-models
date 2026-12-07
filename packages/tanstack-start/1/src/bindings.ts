@@ -1,4 +1,5 @@
-import { symbols, type AnalysisLanguage, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols, type AnalysisLanguage } from "codemod/semantic";
 
 const PACKAGES = ["@tanstack/react-start", "@tanstack/solid-start", "@tanstack/vue-start", "@tanstack/start"];
 /** Start's modules apps import APIs from (the root and its `server` and `api` entries). */

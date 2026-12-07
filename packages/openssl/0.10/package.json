@@ -1,0 +1,41 @@
+{
+  "name": "@codemod-models/openssl-0.10",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/openssl/0.10"
+  },
+  "version": "0.1.0",
+  "description": "openssl: public-key parts of the OpenSSL bindings (rsa, ec, dsa, dh, pkey, sign, derive, encrypt, x509, ssl). The key decides sign, verify, derive and encrypt; the call that makes a key names it.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "rust",
+    "openssl",
+    "tls",
+    "x509"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "devDependencies": {
+    "@codemod-models/crypto-inventory-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

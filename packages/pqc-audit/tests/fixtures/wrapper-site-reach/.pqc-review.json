@@ -1,0 +1,15 @@
+{
+  "reviewer": "fixture",
+  "entries": [
+    {
+      "file": "src/app.js",
+      "line": "6",
+      "severity": { "level": "high", "rationale": "A publicly reachable signing operation." },
+      "exposure": { "harvest_now_decrypt_later": "no", "data_lifetime": "short", "key_lifetime": "unknown", "reachability": "public", "rationale": "It serves a public route." },
+      "blast_radius": { "reach": "single_system", "what_falls_next": [], "stays_isolated": [], "rationale": "The fixture covers one service." },
+      "control": "first_party",
+      "migration": { "target": ["ML-DSA-65"], "approach": "replace_with_pq", "steps": ["Migrate the signing key and verifiers."], "blockers": [], "effort": "small", "references": ["FIPS 204"] }
+    },
+    { "file": "src/app.js", "line": 10, "severity": { "level": "low", "rationale": "A rating cannot supply missing key evidence." } }
+  ]
+}

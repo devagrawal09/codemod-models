@@ -1,0 +1,35 @@
+{
+  "name": "@codemod-models/web-push-4",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/web-push/4"
+  },
+  "version": "0.1.0",
+  "description": "web-push: VAPID keys are ECDSA P-256 and the VAPID JWT ES256; payloads are encrypted with ephemeral ECDH P-256 and AES-128-GCM. The library fixes every algorithm.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "web-push"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

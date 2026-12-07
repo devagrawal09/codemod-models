@@ -1,0 +1,35 @@
+{
+  "name": "@codemod-models/simplewebauthn-server-13",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/simplewebauthn-server/13"
+  },
+  "version": "0.1.0",
+  "description": "@simplewebauthn/server 13: passkey algorithms are COSE ids (options offer EdDSA, ES256 and RS256 by default; verification accepts ten RSA, ECDSA and EdDSA ids); verification follows the credential's COSE key.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "@simplewebauthn/server"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

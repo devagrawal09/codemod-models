@@ -1,0 +1,44 @@
+import * as lib from "@aws-sdk/client-s3";
+
+export async function use(a: any, b: any, c: any) {
+  new lib.PutObjectCommand(a, b, c);
+  new lib.CopyObjectCommand(a, b, c);
+  new lib.CreateBucketCommand(a, b, c);
+  new lib.CreateMultipartUploadCommand(a, b, c);
+  new lib.UploadPartCommand(a, b, c);
+  new lib.UploadPartCopyCommand(a, b, c);
+  new lib.CompleteMultipartUploadCommand(a, b, c);
+  new lib.DeleteObjectCommand(a, b, c);
+  new lib.DeleteObjectsCommand(a, b, c);
+  new lib.DeleteBucketCommand(a, b, c);
+  new lib.PutObjectAclCommand(a, b, c);
+  new lib.PutBucketAclCommand(a, b, c);
+  new lib.PutBucketOwnershipControlsCommand(a, b, c);
+  new lib.PutBucketPolicyCommand(a, b, c);
+  new lib.DeleteBucketPolicyCommand(a, b, c);
+  new lib.PutPublicAccessBlockCommand(a, b, c);
+  new lib.DeletePublicAccessBlockCommand(a, b, c);
+  new lib.PutBucketCorsCommand(a, b, c);
+  const v18_0 = new lib.S3(a);
+  v18_0.putObject(a, b, c);
+  const v19_0 = new lib.S3(a);
+  v19_0.copyObject(a, b, c);
+  const v20_0 = new lib.S3(a);
+  v20_0.createBucket(a, b, c);
+  const v21_0 = new lib.S3(a);
+  v21_0.deleteObject(a, b, c);
+  const v22_0 = new lib.S3(a);
+  v22_0.deleteObjects(a, b, c);
+  const v23_0 = new lib.S3(a);
+  v23_0.deleteBucket(a, b, c);
+  const v24_0 = new lib.S3(a);
+  v24_0.putObjectAcl(a, b, c);
+  const v25_0 = new lib.S3(a);
+  v25_0.putBucketAcl(a, b, c);
+  const v26_0 = new lib.S3(a);
+  v26_0.putBucketPolicy(a, b, c);
+  const v27_0 = new lib.S3(a);
+  v27_0.putPublicAccessBlock(a, b, c);
+  const v28_0 = new lib.S3(a);
+  v28_0.deletePublicAccessBlock(a, b, c);
+}

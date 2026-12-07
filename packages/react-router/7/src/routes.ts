@@ -2,7 +2,8 @@
 // framework mode's routes.ts, flat file routes (`flatRoutes()`), data
 // routers' route objects, and <Route> elements.
 
-import { symbols, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { files } from "codemod/files";
 import { apiOf, calleeApi, isApi } from "./apis.ts";
 import {

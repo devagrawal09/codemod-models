@@ -1,0 +1,38 @@
+{
+  "name": "@codemod-models/python-jose-3",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/python-jose/3"
+  },
+  "version": "0.1.0",
+  "description": "python-jose 3 (import jose): jwt.encode / jws.sign default to HS256, decode / verify read an algorithms allow-list (none given: the header's alg), jwe.encrypt defaults to dir.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "python",
+    "python-jose",
+    "jwt"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

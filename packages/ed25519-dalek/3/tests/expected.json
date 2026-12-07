@@ -1,0 +1,11 @@
+[
+  "src/legacy.rs:1 import ed25519_dalek",
+  "src/legacy.rs:4 ed25519_dalek::Keypair::sign sign confirmable EdDSA/Ed25519/256",
+  "src/legacy.rs:5 ed25519_dalek::PublicKey::verify verify confirmable EdDSA/Ed25519/256",
+  "src/lib.rs:1 import ed25519_dalek",
+  "src/lib.rs:13 ed25519_dalek::VerifyingKey::from_bytes key-import confirmable EdDSA/Ed25519/256",
+  "src/lib.rs:14 ed25519_dalek::VerifyingKey::verify verify confirmable EdDSA/Ed25519/256",
+  "src/lib.rs:18 ed25519_dalek::VerifyingKey::verify_strict verify confirmable EdDSA/Ed25519/256",
+  "src/lib.rs:5 ed25519_dalek::SigningKey::generate keygen confirmable EdDSA/Ed25519/256",
+  "src/lib.rs:9 ed25519_dalek::SigningKey::sign sign confirmable EdDSA/Ed25519/256"
+]

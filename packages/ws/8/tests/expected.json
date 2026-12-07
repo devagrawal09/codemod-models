@@ -1,0 +1,4 @@
+[
+  "src/use.ts:5 WebSocket => action:outbound-request sink:url[1]",
+  "src/use.ts:6 default => action:outbound-request sink:url[1]"
+]

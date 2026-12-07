@@ -13,11 +13,13 @@ import {
   type RouteHook,
 } from "./read.ts";
 import { addRoute, canAddRoute, canRemoveRoute, moveRoute, removeRoute, setRouteOption, type AddRouteOptions, type MoveRouteOptions } from "./write.ts";
-import { symbols } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { routerApiOf, firstArgument, stringValue } from "./bindings.ts";
+import { planFileRoutes } from "./next-compat/plan.ts";
 
+export { ROUTES_DIR, paramsExpression, planFileRoutes, relativeImport } from "./next-compat/plan.ts";
+export type { NextRouteFile, NextSegment, ParamSource, Plan, PlanOptions, PlannedRoute } from "./next-compat/plan.ts";
 export { fullPathOfId, toOfId, paramsOfId, routeIdOfFile, fileForRoutePath } from "./paths.ts";
-// The node-based read helpers need no project, so other models (TanStack Start) can use them directly.
 export { findRouteDefinitions, routeOptionOf, findLoaders, findSearchValidators, findNavigations, findRouteReads } from "./read.ts";
 export { setRouteOption } from "./write.ts";
 export type { Project, RouterConfig, Adapter } from "./project.ts";
@@ -94,7 +96,6 @@ export function tanstackRouter(options: TanstackRouterOptions = {}) {
           if (hit) return hit;
         }
       } catch {
-        // No semantic analysis: fall back to the file the node is in.
       }
     }
     if (!project) return null;
@@ -123,5 +124,9 @@ export function tanstackRouter(options: TanstackRouterOptions = {}) {
     canRemoveRoute: (id: string, opts: { project?: string } = {}) => canRemoveRoute(target(opts.project), id),
     removeRoute: (id: string, opts: { project?: string } = {}): CommitChange[] => removeRoute(target(opts.project), id),
     setRouteOption,
+    /** Places for code that arrives from Next.js's app router. */
+    nextCompat: {
+      planFileRoutes,
+    },
   };
 }

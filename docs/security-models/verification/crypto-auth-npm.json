@@ -1,0 +1,201 @@
+{
+  "group": "crypto-auth-npm",
+  "verified": "2026-12-07",
+  "by": "goblins (M) for T-421, against published npm tarballs checked against registry SHA-512; nothing from the tarballs executed",
+  "countsNote": "One fact per crypto or guard entry. Inert names checked but not counted.",
+  "models": [
+    {
+      "package": "@codemod-models/authkit-nextjs-4",
+      "library": "@workos-inc/authkit-nextjs",
+      "pinned": "4.6.4",
+      "sources": [
+        "https://registry.npmjs.org/@workos-inc/authkit-nextjs/-/authkit-nextjs-4.6.4.tgz",
+        "src/middleware.ts:15,27-28 (proxy delegation and alias)",
+        "src/session.ts:31,105-125,266,530,613-621,673,717-739,965-988 (refresh/save/callback, decode-only helpers, JWT allow-list)",
+        "src/auth.ts:25-53,128-138 (sign-in/out and switch organization)",
+        "src/get-authorization-url.ts:58-71 (sealed PKCE state)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 7,
+        "corrected": 1,
+        "added": 1,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "switchToOrganization",
+          "was": "unlisted",
+          "now": "refreshSession verifies the refreshed WorkOS token",
+          "source": "src/auth.ts:128-138; src/session.ts:530,726-737"
+        },
+        {
+          "fact": "withAuth note",
+          "was": "always already verified by middleware",
+          "now": "unseals the session and decodes claims; does not verify the JWT signature itself",
+          "source": "src/session.ts:673"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "The allow-list is RS256, ES256, ES384, ES512 or EdDSA; it does not prove which algorithm/key a cookie uses. Authorization and sign-out helpers are inert for public-key signature operations, not necessarily for sealing/session handling."
+    },
+    {
+      "package": "@codemod-models/express-jwt-8",
+      "library": "express-jwt",
+      "pinned": "8.5.1",
+      "sources": [
+        "https://registry.npmjs.org/express-jwt/-/express-jwt-8.5.1.tgz",
+        "dist/index.js:55-58 (required algorithms array)",
+        "dist/index.js:73-119 (optional credentials and preflight)",
+        "dist/index.js:134-167 (verify, expiration callback, request result)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 1,
+        "corrected": 1,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "expressjwt guard note",
+          "was": "credentialsRequired: false also permits verify failure",
+          "now": "optional credentials allow missing/unaccepted credential input, not invalid signatures; expiration callback and preflight are separate",
+          "source": "dist/index.js:73-119,134-167"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "The middleware guard models the default required-credentials setting. The schema cannot apply a guard only for certain option values or requests. No key generation or default signing algorithm."
+    },
+    {
+      "package": "@codemod-models/oauth4webapi-3",
+      "library": "oauth4webapi",
+      "pinned": "3.8.9",
+      "sources": [
+        "https://registry.npmjs.org/oauth4webapi/-/oauth4webapi-3.8.9.tgz",
+        "build/index.js:407-419,499-517,543ff,686-735,756-758 (JWS key mapping and signing factories or direct signing)",
+        "build/index.js:1135-1140,1208-1220,1253-1272,1394-1395,1588-1595 (header/claim checks and separate signature validation)",
+        "build/index.js:1681-1700,1854-1874,1918-1922,1939-2003,2028-2062,2348-2380 (verification allow-lists/policies)",
+        "build/index.js:2130-2154,2212-2224 (generateKeyPair vocabulary, RSA 2048 and exponent 65537)",
+        "build/index.d.ts:1372-1380 (public DPoP handle)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 6,
+        "corrected": 15,
+        "added": 1,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "Eight response processors",
+          "was": "jwt-verify",
+          "now": "parse/check headers and claims without verifying a signature; UserInfo needs configured policy and has no fallback, introspection/ID token header policies fall back to RS256",
+          "source": "build/index.js:1135-1140,1253-1272,1394-1395,1588-1595"
+        },
+        {
+          "fact": "Actual verification APIs",
+          "was": "one shared ID token algorithm note; separate verifier absent",
+          "now": "record validateApplicationLevelSignature, JARM and hybrid policies separately; access token uses options.signingAlgorithms or supported asymmetric set",
+          "source": "build/index.js:1208-1220,1854-1874,1918-2003,2348-2380"
+        },
+        {
+          "fact": "generateKeyPair",
+          "was": "shared JWA/JWE vocabulary and only prose RSA size default",
+          "now": "restrict to supported asymmetric signing names and represent the absent RSA modulusLength fallback",
+          "source": "build/index.js:2130-2154,2212-2224"
+        },
+        {
+          "fact": "PrivateKeyJwt and DPoP",
+          "was": "factories marked direct signing",
+          "now": "configuration calls; returned callback or handle is used for signing later",
+          "source": "build/index.js:499-509,686-735,756-758"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "ECDSA ES512 uses P-521; EdDSA keygen aliases Ed25519. ML-DSA and actual algorithms available depend on runtime Web Crypto support."
+    },
+    {
+      "package": "@codemod-models/passport-jwt-4",
+      "library": "passport-jwt",
+      "pinned": "4.0.1",
+      "sources": [
+        "https://registry.npmjs.org/passport-jwt/-/passport-jwt-4.0.1.tgz",
+        "lib/index.js:3-9; lib/extract_jwt.js:53-87,106-127 (exports and extraction helpers)",
+        "lib/strategy.js:33-45,63-67,93-124 (constructor/provider, verifier options, auth callback)",
+        "lib/verify_jwt.js:3-4 (delegates)",
+        "https://registry.npmjs.org/jsonwebtoken/-/jsonwebtoken-9.0.3.tgz (verify.js:11-19,132-141, dependency major 9; default algorithm sets)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 0,
+        "corrected": 1,
+        "added": 1,
+        "removed": 1,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "Strategy",
+          "was": "constructor labeled verification and authentication check",
+          "now": "constructor configures future verification; remove guard and record Strategy().authenticate as verifier",
+          "source": "lib/strategy.js:33-67,93-124"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "Verification uses secretOrKey or secretOrKeyProvider and jsonwebtoken's key-derived default if algorithms is omitted. Successful request authentication also requires the application callback."
+    },
+    {
+      "package": "@codemod-models/solana-web3.js-3",
+      "library": "@solana/web3.js",
+      "pinned": "3.2.1",
+      "sources": [
+        "https://registry.npmjs.org/@solana/web3.js/-/web3.js-3.2.1.tgz",
+        "lib/index.native.js:189-195,6751-6772,6816-6835 (public key verify; seed/import and Keypair signing/verification)",
+        "lib/index.native.js:1441-1493,1518-1553,1906-1917 (legacy and versioned transaction methods)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 7,
+        "corrected": 1,
+        "added": 5,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "Keypair.fromSecretKey",
+          "was": "32-byte private key and 32-byte public key",
+          "now": "64-byte representation holds a 32-byte seed and 32-byte public key",
+          "source": "lib/index.native.js:6760-6772"
+        },
+        {
+          "fact": "Transaction methods",
+          "was": "only Keypair/PublicKey primitives",
+          "now": "also model legacy sign, partialSign, verifySignatures, conditional serialize verification, and versioned sign",
+          "source": "lib/index.native.js:1441-1493,1518-1553,1906-1917"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "Ed25519 only, 256-bit key/seed representation and 64-byte signatures. Legacy serialize checks signatures unless configured otherwise; it is not an unconditional verification operation."
+    }
+  ]
+}

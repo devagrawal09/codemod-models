@@ -1,7 +1,7 @@
 // Which names in a file are SQLAlchemy's: imports, aliases, attribute paths,
 // and names a workspace module re-exports.
 import type { SgNode } from "codemod/ast-grep";
-import { symbols } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { MODULES } from "./modules.ts";
 import { fileOf, perFile, rootOf } from "./syntax.ts";
 

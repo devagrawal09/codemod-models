@@ -1,0 +1,40 @@
+{
+  "name": "@codemod-models/rustls-0.23",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/rustls/0.23"
+  },
+  "version": "0.1.0",
+  "description": "rustls: TLS. Which builder calls set what a connection accepts; the key exchange and certificate algorithms are negotiated.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "rust",
+    "rustls"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0",
+    "@codemod-models/rustls-pki-types-1": "^0.1.0"
+  },
+  "devDependencies": {
+    "@codemod-models/crypto-inventory-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

@@ -5,6 +5,7 @@ import { addColumn, extraConfigToArray, removeColumn, setTableDbName } from "./e
 import { findBuilderQueries, findQueries } from "./queries.ts";
 import { findRelationBlocks, findRelations, oppositeOf } from "./relations.ts";
 import { columnOf, columnsOf, findEnums, findTables, tableOf } from "./schema.ts";
+import { security } from "./security.ts";
 import { findValidators } from "./validators.ts";
 import { checkMajor } from "./version.ts";
 
@@ -51,6 +52,11 @@ export function drizzle(options: DrizzleOptions = {}) {
   };
 
   return {
+    /**
+     * What the security models need: which calls take SQL text as it is, which bind their values,
+     * and which write or delete. It never checks the declared version: an audit reads what is there.
+     */
+    security,
     apiOf: checked(apiOf),
     isApi: checked(isApi),
     findApiCalls: checked(findApiCalls),

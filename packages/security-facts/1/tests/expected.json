@@ -1,0 +1,15 @@
+[
+  "src/fields.ts:14 Client via call",
+  "src/fields.ts:17 Client().run via value",
+  "src/fields.ts:24 Client via call",
+  "src/fields.ts:27 Client().run via value",
+  "src/fields.ts:34 Client via call",
+  "src/fields.ts:37 Client().run via value",
+  "src/fields.ts:44 Client().run via declared-type",
+  "src/fields.ts:5 Client via call",
+  "src/fields.ts:51 Client via call",
+  "src/fields.ts:54 Client().run via value",
+  "src/fields.ts:7 Client().run via value",
+  "src/plain.js:5 Client via call",
+  "src/plain.js:8 Client().run via value"
+]

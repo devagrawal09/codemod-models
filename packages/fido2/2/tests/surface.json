@@ -1,0 +1,3628 @@
+{
+"package": "fido2",
+"names": [
+"arkg",
+"arkg.ECDH",
+"arkg.EllipticCurve",
+"arkg.EllipticCurvePrivateKey",
+"arkg.EllipticCurvePublicKey",
+"arkg.EllipticCurvePublicNumbers",
+"arkg.Encoding",
+"arkg.HKDF",
+"arkg.HMAC",
+"arkg.Hash",
+"arkg.HashAlgorithm",
+"arkg.PublicFormat",
+"arkg.Sequence",
+"arkg.Tuple",
+"arkg.bytes2int",
+"arkg.dataclass",
+"arkg.derive_private_key",
+"arkg.struct",
+"attestation",
+"attestation.AndroidSafetynetAttestation",
+"attestation.AppleAttestation",
+"attestation.Attestation",
+"attestation.AttestationResult",
+"attestation.AttestationType",
+"attestation.AttestationVerifier",
+"attestation.FidoU2FAttestation",
+"attestation.InvalidData",
+"attestation.InvalidSignature",
+"attestation.NoneAttestation",
+"attestation.PackedAttestation",
+"attestation.TpmAttestation",
+"attestation.UnsupportedAttestation",
+"attestation.UnsupportedType",
+"attestation.UntrustedAttestation",
+"attestation.android",
+"attestation.android.AndroidSafetynetAttestation",
+"attestation.android.AndroidSafetynetAttestation.FORMAT",
+"attestation.android.AndroidSafetynetAttestation.verify",
+"attestation.android.Attestation",
+"attestation.android.AttestationResult",
+"attestation.android.AttestationType",
+"attestation.android.CoseKey",
+"attestation.android.InvalidData",
+"attestation.android.annotations",
+"attestation.android.bytes_eq",
+"attestation.android.catch_builtins",
+"attestation.android.default_backend",
+"attestation.android.json",
+"attestation.android.sha256",
+"attestation.android.websafe_decode",
+"attestation.android.x509",
+"attestation.apple",
+"attestation.apple.AppleAttestation",
+"attestation.apple.AppleAttestation.FORMAT",
+"attestation.apple.AppleAttestation.verify",
+"attestation.apple.Attestation",
+"attestation.apple.AttestationResult",
+"attestation.apple.AttestationType",
+"attestation.apple.InvalidData",
+"attestation.apple.OID_APPLE",
+"attestation.apple.annotations",
+"attestation.apple.bytes_eq",
+"attestation.apple.catch_builtins",
+"attestation.apple.default_backend",
+"attestation.apple.sha256",
+"attestation.apple.x509",
+"attestation.base",
+"attestation.base.Any",
+"attestation.base.Attestation",
+"attestation.base.Attestation.for_type",
+"attestation.base.Attestation.verify",
+"attestation.base.AttestationObject",
+"attestation.base.AttestationResult",
+"attestation.base.AttestationResult.attestation_type",
+"attestation.base.AttestationResult.trust_path",
+"attestation.base.AttestationType",
+"attestation.base.AttestationType.ANON_CA",
+"attestation.base.AttestationType.ATT_CA",
+"attestation.base.AttestationType.BASIC",
+"attestation.base.AttestationType.NONE",
+"attestation.base.AttestationType.SELF",
+"attestation.base.AttestationVerifier",
+"attestation.base.AttestationVerifier.ca_lookup",
+"attestation.base.AttestationVerifier.verify_attestation",
+"attestation.base.AuthenticatorData",
+"attestation.base.IntEnum",
+"attestation.base.InvalidAttestation",
+"attestation.base.InvalidData",
+"attestation.base.InvalidSignature",
+"attestation.base.Mapping",
+"attestation.base.NoneAttestation",
+"attestation.base.NoneAttestation.FORMAT",
+"attestation.base.NoneAttestation.verify",
+"attestation.base.Sequence",
+"attestation.base.UnsupportedAttestation",
+"attestation.base.UnsupportedAttestation.verify",
+"attestation.base.UnsupportedType",
+"attestation.base.UntrustedAttestation",
+"attestation.base.abc",
+"attestation.base.annotations",
+"attestation.base.cast",
+"attestation.base.catch_builtins",
+"attestation.base.dataclass",
+"attestation.base.default_backend",
+"attestation.base.ec",
+"attestation.base.padding",
+"attestation.base.rsa",
+"attestation.base.unique",
+"attestation.base.verify_x509_chain",
+"attestation.base.wraps",
+"attestation.base.x509",
+"attestation.packed",
+"attestation.packed.Attestation",
+"attestation.packed.AttestationResult",
+"attestation.packed.AttestationType",
+"attestation.packed.CoseKey",
+"attestation.packed.InvalidData",
+"attestation.packed.InvalidSignature",
+"attestation.packed.OID_AAGUID",
+"attestation.packed.PackedAttestation",
+"attestation.packed.PackedAttestation.FORMAT",
+"attestation.packed.PackedAttestation.verify",
+"attestation.packed.annotations",
+"attestation.packed.catch_builtins",
+"attestation.packed.default_backend",
+"attestation.packed.x509",
+"attestation.tpm",
+"attestation.tpm.ATTRIBUTES",
+"attestation.tpm.ATTRIBUTES.ADMIN_WITH_POLICY",
+"attestation.tpm.ATTRIBUTES.DECRYPT",
+"attestation.tpm.ATTRIBUTES.ENCRYPTED_DUPLICATION",
+"attestation.tpm.ATTRIBUTES.FIXED_PARENT",
+"attestation.tpm.ATTRIBUTES.FIXED_TPM",
+"attestation.tpm.ATTRIBUTES.NO_DA",
+"attestation.tpm.ATTRIBUTES.RESTRICTED",
+"attestation.tpm.ATTRIBUTES.SENSITIVE_DATA_ORIGIN",
+"attestation.tpm.ATTRIBUTES.SHALL_BE_ZERO",
+"attestation.tpm.ATTRIBUTES.SIGN_ENCRYPT",
+"attestation.tpm.ATTRIBUTES.ST_CLEAR",
+"attestation.tpm.ATTRIBUTES.USER_WITH_AUTH",
+"attestation.tpm.Attestation",
+"attestation.tpm.AttestationResult",
+"attestation.tpm.AttestationType",
+"attestation.tpm.ByteBuffer",
+"attestation.tpm.CoseKey",
+"attestation.tpm.IntEnum",
+"attestation.tpm.InvalidData",
+"attestation.tpm.InvalidSignature",
+"attestation.tpm.OID_AIK_CERTIFICATE",
+"attestation.tpm.TPM_ALG_NULL",
+"attestation.tpm.TPM_GENERATED_VALUE",
+"attestation.tpm.TPM_ST_ATTEST_CERTIFY",
+"attestation.tpm.Tpm2bPublicKeyRsa",
+"attestation.tpm.Tpm2bPublicKeyRsa.parse",
+"attestation.tpm.TpmAlgAsym",
+"attestation.tpm.TpmAlgAsym.ECC",
+"attestation.tpm.TpmAlgAsym.RSA",
+"attestation.tpm.TpmAlgHash",
+"attestation.tpm.TpmAlgHash.SHA1",
+"attestation.tpm.TpmAlgHash.SHA256",
+"attestation.tpm.TpmAlgHash.SHA384",
+"attestation.tpm.TpmAlgHash.SHA512",
+"attestation.tpm.TpmAttestation",
+"attestation.tpm.TpmAttestation.FORMAT",
+"attestation.tpm.TpmAttestation.verify",
+"attestation.tpm.TpmAttestationFormat",
+"attestation.tpm.TpmAttestationFormat.attested",
+"attestation.tpm.TpmAttestationFormat.clock_info",
+"attestation.tpm.TpmAttestationFormat.data",
+"attestation.tpm.TpmAttestationFormat.firmware_version",
+"attestation.tpm.TpmAttestationFormat.name",
+"attestation.tpm.TpmAttestationFormat.parse",
+"attestation.tpm.TpmEccCurve",
+"attestation.tpm.TpmEccCurve.BN_P256",
+"attestation.tpm.TpmEccCurve.BN_P638",
+"attestation.tpm.TpmEccCurve.NIST_P192",
+"attestation.tpm.TpmEccCurve.NIST_P224",
+"attestation.tpm.TpmEccCurve.NIST_P256",
+"attestation.tpm.TpmEccCurve.NIST_P384",
+"attestation.tpm.TpmEccCurve.NIST_P521",
+"attestation.tpm.TpmEccCurve.NONE",
+"attestation.tpm.TpmEccCurve.SM2_P256",
+"attestation.tpm.TpmEccCurve.to_curve",
+"attestation.tpm.TpmPublicFormat",
+"attestation.tpm.TpmPublicFormat.attributes",
+"attestation.tpm.TpmPublicFormat.auth_policy",
+"attestation.tpm.TpmPublicFormat.data",
+"attestation.tpm.TpmPublicFormat.name",
+"attestation.tpm.TpmPublicFormat.name_alg",
+"attestation.tpm.TpmPublicFormat.parameters",
+"attestation.tpm.TpmPublicFormat.parse",
+"attestation.tpm.TpmPublicFormat.public_key",
+"attestation.tpm.TpmPublicFormat.sign_alg",
+"attestation.tpm.TpmPublicFormat.unique",
+"attestation.tpm.TpmRsaScheme",
+"attestation.tpm.TpmRsaScheme.OAEP",
+"attestation.tpm.TpmRsaScheme.RSAES",
+"attestation.tpm.TpmRsaScheme.RSAPSS",
+"attestation.tpm.TpmRsaScheme.RSASSA",
+"attestation.tpm.TpmiAlgKdf",
+"attestation.tpm.TpmiAlgKdf.KDF1_SP800_108",
+"attestation.tpm.TpmiAlgKdf.KDF1_SP800_56A",
+"attestation.tpm.TpmiAlgKdf.KDF2",
+"attestation.tpm.TpmiAlgKdf.NULL",
+"attestation.tpm.TpmsCertifyInfo",
+"attestation.tpm.TpmsCertifyInfo.name",
+"attestation.tpm.TpmsCertifyInfo.qualified_name",
+"attestation.tpm.TpmsEccParms",
+"attestation.tpm.TpmsEccParms.curve_id",
+"attestation.tpm.TpmsEccParms.kdf",
+"attestation.tpm.TpmsEccParms.parse",
+"attestation.tpm.TpmsEccParms.scheme",
+"attestation.tpm.TpmsEccParms.symmetric",
+"attestation.tpm.TpmsEccPoint",
+"attestation.tpm.TpmsEccPoint.parse",
+"attestation.tpm.TpmsEccPoint.x",
+"attestation.tpm.TpmsEccPoint.y",
+"attestation.tpm.TpmsRsaParms",
+"attestation.tpm.TpmsRsaParms.exponent",
+"attestation.tpm.TpmsRsaParms.key_bits",
+"attestation.tpm.TpmsRsaParms.parse",
+"attestation.tpm.TpmsRsaParms.scheme",
+"attestation.tpm.TpmsRsaParms.symmetric",
+"attestation.tpm.TypeAlias",
+"attestation.tpm.annotations",
+"attestation.tpm.bytes2int",
+"attestation.tpm.cast",
+"attestation.tpm.catch_builtins",
+"attestation.tpm.dataclass",
+"attestation.tpm.default_backend",
+"attestation.tpm.ec",
+"attestation.tpm.hashes",
+"attestation.tpm.rsa",
+"attestation.tpm.struct",
+"attestation.tpm.unique",
+"attestation.tpm.x509",
+"attestation.u2f",
+"attestation.u2f.Attestation",
+"attestation.u2f.AttestationResult",
+"attestation.u2f.AttestationType",
+"attestation.u2f.ES256",
+"attestation.u2f.FidoU2FAttestation",
+"attestation.u2f.FidoU2FAttestation.FORMAT",
+"attestation.u2f.FidoU2FAttestation.verify",
+"attestation.u2f.FidoU2FAttestation.verify_signature",
+"attestation.u2f.InvalidSignature",
+"attestation.u2f.annotations",
+"attestation.u2f.catch_builtins",
+"attestation.u2f.default_backend",
+"attestation.u2f.x509",
+"attestation.verify_x509_chain",
+"cbor",
+"cbor.Any",
+"cbor.Buffer",
+"cbor.Callable",
+"cbor.CborType",
+"cbor.Mapping",
+"cbor.Sequence",
+"cbor.TypeAlias",
+"cbor.UnionType",
+"cbor.annotations",
+"cbor.decode",
+"cbor.decode_from",
+"cbor.encode",
+"cbor.struct",
+"client",
+"client.APDU",
+"client.Aaguid",
+"client.Any",
+"client.ApduError",
+"client.AssertionResponse",
+"client.AssertionSelection",
+"client.AssertionSelection.get_assertions",
+"client.AssertionSelection.get_response",
+"client.AttestationConveyancePreference",
+"client.AttestationObject",
+"client.AuthenticationExtensionProcessor",
+"client.AuthenticationExtensionsClientOutputs",
+"client.AuthenticationResponse",
+"client.AuthenticatorAssertionResponse",
+"client.AuthenticatorAttachment",
+"client.AuthenticatorAttestationResponse",
+"client.AuthenticatorSelectionCriteria",
+"client.Callable",
+"client.ClientDataCollector",
+"client.ClientDataCollector.collect_client_data",
+"client.ClientError",
+"client.ClientPin",
+"client.CollectedClientData",
+"client.Ctap1",
+"client.Ctap2",
+"client.Ctap2Extension",
+"client.CtapDevice",
+"client.CtapError",
+"client.DefaultClientDataCollector",
+"client.DefaultClientDataCollector.collect_client_data",
+"client.DefaultClientDataCollector.get_request_type",
+"client.DefaultClientDataCollector.get_rp_id",
+"client.DefaultClientDataCollector.verify_rp_id",
+"client.ES256",
+"client.Event",
+"client.Fido2Client",
+"client.Fido2Client.get_assertion",
+"client.Fido2Client.info",
+"client.Fido2Client.make_credential",
+"client.Fido2Client.selection",
+"client.Info",
+"client.IntEnum",
+"client.Mapping",
+"client.PinProtocol",
+"client.PinRequiredError",
+"client.PublicKeyCredentialCreationOptions",
+"client.PublicKeyCredentialDescriptor",
+"client.PublicKeyCredentialRequestOptions",
+"client.PublicKeyCredentialType",
+"client.RegistrationExtensionProcessor",
+"client.RegistrationResponse",
+"client.ResidentKeyRequirement",
+"client.STATUS",
+"client.Sequence",
+"client.Timer",
+"client.UserInteraction",
+"client.UserInteraction.prompt_up",
+"client.UserInteraction.request_pin",
+"client.UserInteraction.request_uv",
+"client.UserVerificationRequirement",
+"client.WebAuthnClient",
+"client.WebAuthnClient.get_assertion",
+"client.WebAuthnClient.make_credential",
+"client.abc",
+"client.annotations",
+"client.logger",
+"client.logging",
+"client.overload",
+"client.replace",
+"client.sha256",
+"client.unique",
+"client.urlparse",
+"client.verify_rp_id",
+"client.win_api",
+"client.win_api.Any",
+"client.win_api.BOOL",
+"client.win_api.BytesProperty",
+"client.win_api.CtapCborHybridStorageLinkedData",
+"client.win_api.CtapCborHybridStorageLinkedData.contact_id",
+"client.win_api.CtapCborHybridStorageLinkedData.link_id",
+"client.win_api.CtapCborHybridStorageLinkedData.link_secret",
+"client.win_api.CtapCborHybridStorageLinkedData.public_key",
+"client.win_api.DWORD",
+"client.win_api.GUID",
+"client.win_api.HRESULT",
+"client.win_api.HWND",
+"client.win_api.IntEnum",
+"client.win_api.LOAD_LIBRARY_SEARCH_SYSTEM32",
+"client.win_api.LONG",
+"client.win_api.LPCWSTR",
+"client.win_api.Mapping",
+"client.win_api.PBYTE",
+"client.win_api.PCWSTR",
+"client.win_api.PVOID",
+"client.win_api.Sequence",
+"client.win_api.WEBAUTHN",
+"client.win_api.WEBAUTHN_API_VERSION",
+"client.win_api.WEBAUTHN_STRUCT_VERSIONS",
+"client.win_api.WORD",
+"client.win_api.WebAuthNAssertion",
+"client.win_api.WebAuthNAssertion.auth_data",
+"client.win_api.WebAuthNAssertion.authentication_response_json",
+"client.win_api.WebAuthNAssertion.client_data_json",
+"client.win_api.WebAuthNAssertion.cred_large_blob",
+"client.win_api.WebAuthNAssertion.signature",
+"client.win_api.WebAuthNAssertion.unsigned_extension_outputs",
+"client.win_api.WebAuthNAssertion.user_id",
+"client.win_api.WebAuthNAttestationConveyancePreference",
+"client.win_api.WebAuthNAttestationConveyancePreference.ANY",
+"client.win_api.WebAuthNAttestationConveyancePreference.DIRECT",
+"client.win_api.WebAuthNAttestationConveyancePreference.INDIRECT",
+"client.win_api.WebAuthNAttestationConveyancePreference.NONE",
+"client.win_api.WebAuthNAuthenticatorAttachment",
+"client.win_api.WebAuthNAuthenticatorAttachment.ANY",
+"client.win_api.WebAuthNAuthenticatorAttachment.CROSS_PLATFORM",
+"client.win_api.WebAuthNAuthenticatorAttachment.CROSS_PLATFORM_U2F_V2",
+"client.win_api.WebAuthNAuthenticatorAttachment.PLATFORM",
+"client.win_api.WebAuthNCTAPTransport",
+"client.win_api.WebAuthNCTAPTransport.ANY",
+"client.win_api.WebAuthNCTAPTransport.BLE",
+"client.win_api.WebAuthNCTAPTransport.FLAGS_MASK",
+"client.win_api.WebAuthNCTAPTransport.HYBRID",
+"client.win_api.WebAuthNCTAPTransport.INTERNAL",
+"client.win_api.WebAuthNCTAPTransport.NFC",
+"client.win_api.WebAuthNCTAPTransport.SMART_CARD",
+"client.win_api.WebAuthNCTAPTransport.TEST",
+"client.win_api.WebAuthNCTAPTransport.USB",
+"client.win_api.WebAuthNClientData",
+"client.win_api.WebAuthNClientData.client_data_json",
+"client.win_api.WebAuthNCoseCredentialParameter",
+"client.win_api.WebAuthNCoseCredentialParameters",
+"client.win_api.WebAuthNCredBlobExtension",
+"client.win_api.WebAuthNCredBlobExtension.cred_blob",
+"client.win_api.WebAuthNCredProtectExtensionIn",
+"client.win_api.WebAuthNCredWithHmacSecretSalt",
+"client.win_api.WebAuthNCredWithHmacSecretSalt.cred_id",
+"client.win_api.WebAuthNCredential",
+"client.win_api.WebAuthNCredential.id",
+"client.win_api.WebAuthNCredentialAttestation",
+"client.win_api.WebAuthNCredentialAttestation.attestation",
+"client.win_api.WebAuthNCredentialAttestation.attestation_object",
+"client.win_api.WebAuthNCredentialAttestation.auth_data",
+"client.win_api.WebAuthNCredentialAttestation.client_data_json",
+"client.win_api.WebAuthNCredentialAttestation.credential_id",
+"client.win_api.WebAuthNCredentialAttestation.registration_response_json",
+"client.win_api.WebAuthNCredentialAttestation.unsigned_extension_outputs",
+"client.win_api.WebAuthNCredentialEx",
+"client.win_api.WebAuthNCredentialEx.id",
+"client.win_api.WebAuthNCredentialList",
+"client.win_api.WebAuthNCredentials",
+"client.win_api.WebAuthNEnterpriseAttestation",
+"client.win_api.WebAuthNEnterpriseAttestation.NONE",
+"client.win_api.WebAuthNEnterpriseAttestation.PLATFORM_MANAGED",
+"client.win_api.WebAuthNEnterpriseAttestation.VENDOR_FACILITATED",
+"client.win_api.WebAuthNExtension",
+"client.win_api.WebAuthNExtensions",
+"client.win_api.WebAuthNGetAssertionOptions",
+"client.win_api.WebAuthNGetAssertionOptions.authenticator_id",
+"client.win_api.WebAuthNGetAssertionOptions.cred_large_blob",
+"client.win_api.WebAuthNGetAssertionOptions.json_ext",
+"client.win_api.WebAuthNGetAssertionOptions.public_key_credential_request_options_json",
+"client.win_api.WebAuthNHmacSecretSalt",
+"client.win_api.WebAuthNHmacSecretSalt.first",
+"client.win_api.WebAuthNHmacSecretSalt.second",
+"client.win_api.WebAuthNHmacSecretSaltValues",
+"client.win_api.WebAuthNLargeBlobOperation",
+"client.win_api.WebAuthNLargeBlobOperation.DELETE",
+"client.win_api.WebAuthNLargeBlobOperation.GET",
+"client.win_api.WebAuthNLargeBlobOperation.NONE",
+"client.win_api.WebAuthNLargeBlobOperation.SET",
+"client.win_api.WebAuthNLargeBlobSupport",
+"client.win_api.WebAuthNLargeBlobSupport.NONE",
+"client.win_api.WebAuthNLargeBlobSupport.PREFERRED",
+"client.win_api.WebAuthNLargeBlobSupport.REQUIRED",
+"client.win_api.WebAuthNMakeCredentialOptions",
+"client.win_api.WebAuthNMakeCredentialOptions.authenticator_id",
+"client.win_api.WebAuthNMakeCredentialOptions.json_ext",
+"client.win_api.WebAuthNMakeCredentialOptions.public_key_credential_creation_options_json",
+"client.win_api.WebAuthNRpEntityInformation",
+"client.win_api.WebAuthNUserEntityInformation",
+"client.win_api.WebAuthNUserEntityInformation.id",
+"client.win_api.WebAuthNUserVerification",
+"client.win_api.WebAuthNUserVerification.ANY",
+"client.win_api.WebAuthNUserVerification.OPTIONAL",
+"client.win_api.WebAuthNUserVerification.OPTIONAL_WITH_CREDENTIAL_ID_LIST",
+"client.win_api.WebAuthNUserVerification.REQUIRED",
+"client.win_api.WebAuthNUserVerificationRequirement",
+"client.win_api.WebAuthNUserVerificationRequirement.ANY",
+"client.win_api.WebAuthNUserVerificationRequirement.DISCOURAGED",
+"client.win_api.WebAuthNUserVerificationRequirement.PREFERRED",
+"client.win_api.WebAuthNUserVerificationRequirement.REQUIRED",
+"client.win_api.annotations",
+"client.win_api.cast",
+"client.win_api.ctypes",
+"client.win_api.get_version",
+"client.win_api.unique",
+"client.windows",
+"client.windows.Any",
+"client.windows.AssertionResponse",
+"client.windows.AssertionSelection",
+"client.windows.AttestationConveyancePreference",
+"client.windows.AttestationObject",
+"client.windows.AuthenticationExtensionsClientOutputs",
+"client.windows.AuthenticatorAttachment",
+"client.windows.AuthenticatorAttestationResponse",
+"client.windows.AuthenticatorData",
+"client.windows.AuthenticatorExtensionsLargeBlobInputs",
+"client.windows.AuthenticatorExtensionsLargeBlobOutputs",
+"client.windows.AuthenticatorExtensionsPRFInputs",
+"client.windows.AuthenticatorExtensionsPRFOutputs",
+"client.windows.AuthenticatorSelectionCriteria",
+"client.windows.BOOL",
+"client.windows.CancelThread",
+"client.windows.CancelThread.complete",
+"client.windows.CancelThread.run",
+"client.windows.ClientDataCollector",
+"client.windows.ClientError",
+"client.windows.CredProtectExtension",
+"client.windows.CredentialPropertiesOutput",
+"client.windows.GUID",
+"client.windows.HMACGetSecretInput",
+"client.windows.HMACGetSecretOutput",
+"client.windows.LOAD_LIBRARY_SEARCH_SYSTEM32",
+"client.windows.Mapping",
+"client.windows.PublicKeyCredentialCreationOptions",
+"client.windows.PublicKeyCredentialRequestOptions",
+"client.windows.PublicKeyCredentialType",
+"client.windows.RegistrationResponse",
+"client.windows.ResidentKeyRequirement",
+"client.windows.Sequence",
+"client.windows.Thread",
+"client.windows.WEBAUTHN",
+"client.windows.WEBAUTHN_API_VERSION",
+"client.windows.WebAuthNAssertion",
+"client.windows.WebAuthNAttestationConveyancePreference",
+"client.windows.WebAuthNAuthenticatorAttachment",
+"client.windows.WebAuthNClientData",
+"client.windows.WebAuthNCoseCredentialParameters",
+"client.windows.WebAuthNCredBlobExtension",
+"client.windows.WebAuthNCredProtectExtensionIn",
+"client.windows.WebAuthNCredWithHmacSecretSalt",
+"client.windows.WebAuthNCredentialAttestation",
+"client.windows.WebAuthNEnterpriseAttestation",
+"client.windows.WebAuthNExtension",
+"client.windows.WebAuthNGetAssertionOptions",
+"client.windows.WebAuthNHmacSecretSalt",
+"client.windows.WebAuthNHmacSecretSaltValues",
+"client.windows.WebAuthNLargeBlobOperation",
+"client.windows.WebAuthNLargeBlobSupport",
+"client.windows.WebAuthNMakeCredentialOptions",
+"client.windows.WebAuthNRpEntityInformation",
+"client.windows.WebAuthNUserEntityInformation",
+"client.windows.WebAuthNUserVerification",
+"client.windows.WebAuthNUserVerificationRequirement",
+"client.windows.WebAuthnClient",
+"client.windows.WindowsClient",
+"client.windows.WindowsClient.get_assertion",
+"client.windows.WindowsClient.is_available",
+"client.windows.WindowsClient.make_credential",
+"client.windows.annotations",
+"client.windows.cast",
+"client.windows.ctypes",
+"client.windows.logger",
+"client.windows.logging",
+"client.windows.user32",
+"client.windows.websafe_decode",
+"cose",
+"cose.ARKG_P256_PLACEHOLDER",
+"cose.ARKG_P256_PLACEHOLDER.ALGORITHM",
+"cose.ARKG_P256_PLACEHOLDER.derive_public_key",
+"cose.ARKG_P256_PLACEHOLDER.pk_bl",
+"cose.ARKG_P256_PLACEHOLDER.pk_kem",
+"cose.Any",
+"cose.CoseKey",
+"cose.CoseKey.ALGORITHM",
+"cose.CoseKey.for_alg",
+"cose.CoseKey.for_name",
+"cose.CoseKey.from_cryptography_key",
+"cose.CoseKey.parse",
+"cose.CoseKey.supported_algorithms",
+"cose.CoseKey.verify",
+"cose.ES256",
+"cose.ES256.ALGORITHM",
+"cose.ES256.from_cryptography_key",
+"cose.ES256.from_ctap1",
+"cose.ES256.verify",
+"cose.ES256K",
+"cose.ES256K.ALGORITHM",
+"cose.ES256K.from_cryptography_key",
+"cose.ES256K.verify",
+"cose.ES384",
+"cose.ES384.ALGORITHM",
+"cose.ES384.from_cryptography_key",
+"cose.ES384.verify",
+"cose.ES512",
+"cose.ES512.ALGORITHM",
+"cose.ES512.from_cryptography_key",
+"cose.ES512.verify",
+"cose.ESP256",
+"cose.ESP256.ALGORITHM",
+"cose.ESP256_SPLIT_ARKG_PLACEHOLDER",
+"cose.ESP384",
+"cose.ESP384.ALGORITHM",
+"cose.ESP512",
+"cose.ESP512.ALGORITHM",
+"cose.Ed25519",
+"cose.Ed25519.ALGORITHM",
+"cose.Ed448",
+"cose.Ed448.ALGORITHM",
+"cose.Ed448.from_cryptography_key",
+"cose.Ed448.verify",
+"cose.EdDSA",
+"cose.EdDSA.ALGORITHM",
+"cose.EdDSA.from_cryptography_key",
+"cose.EdDSA.verify",
+"cose.Mapping",
+"cose.PS256",
+"cose.PS256.ALGORITHM",
+"cose.PS256.from_cryptography_key",
+"cose.PS256.verify",
+"cose.RS1",
+"cose.RS1.ALGORITHM",
+"cose.RS1.from_cryptography_key",
+"cose.RS1.verify",
+"cose.RS256",
+"cose.RS256.ALGORITHM",
+"cose.RS256.from_cryptography_key",
+"cose.RS256.verify",
+"cose.Sequence",
+"cose.TYPE_CHECKING",
+"cose.T_CoseKey",
+"cose.Tuple",
+"cose.TypeVar",
+"cose.UnsupportedKey",
+"cose.annotations",
+"cose.arkg",
+"cose.bytes2int",
+"cose.default_backend",
+"cose.ec",
+"cose.ed25519",
+"cose.ed448",
+"cose.hashes",
+"cose.int2bytes",
+"cose.padding",
+"cose.rsa",
+"cose.serialization",
+"ctap",
+"ctap.Callable",
+"ctap.CtapDevice",
+"ctap.CtapDevice.call",
+"ctap.CtapDevice.capabilities",
+"ctap.CtapDevice.close",
+"ctap.CtapDevice.list_devices",
+"ctap.CtapError",
+"ctap.Event",
+"ctap.IntEnum",
+"ctap.Iterator",
+"ctap.STATUS",
+"ctap.STATUS.PROCESSING",
+"ctap.STATUS.UPNEEDED",
+"ctap.abc",
+"ctap.annotations",
+"ctap.cast",
+"ctap.unique",
+"ctap1",
+"ctap1.APDU",
+"ctap1.APDU.OK",
+"ctap1.APDU.USE_NOT_SATISFIED",
+"ctap1.APDU.WRONG_DATA",
+"ctap1.ApduError",
+"ctap1.ByteBuffer",
+"ctap1.CTAPHID",
+"ctap1.Ctap1",
+"ctap1.Ctap1.authenticate",
+"ctap1.Ctap1.get_version",
+"ctap1.Ctap1.register",
+"ctap1.Ctap1.send_apdu",
+"ctap1.CtapDevice",
+"ctap1.ES256",
+"ctap1.FidoU2FAttestation",
+"ctap1.IntEnum",
+"ctap1.RegistrationData",
+"ctap1.RegistrationData.b64",
+"ctap1.RegistrationData.certificate",
+"ctap1.RegistrationData.from_b64",
+"ctap1.RegistrationData.key_handle",
+"ctap1.RegistrationData.public_key",
+"ctap1.RegistrationData.signature",
+"ctap1.RegistrationData.verify",
+"ctap1.SignatureData",
+"ctap1.SignatureData.b64",
+"ctap1.SignatureData.counter",
+"ctap1.SignatureData.from_b64",
+"ctap1.SignatureData.signature",
+"ctap1.SignatureData.user_presence",
+"ctap1.SignatureData.verify",
+"ctap1.annotations",
+"ctap1.bytes2int",
+"ctap1.dataclass",
+"ctap1.struct",
+"ctap1.unique",
+"ctap1.websafe_decode",
+"ctap1.websafe_encode",
+"ctap2",
+"ctap2.AssertionResponse",
+"ctap2.AttestationResponse",
+"ctap2.CaptureError",
+"ctap2.ClientPin",
+"ctap2.Config",
+"ctap2.CredentialManagement",
+"ctap2.Ctap2",
+"ctap2.FPBioEnrollment",
+"ctap2.Info",
+"ctap2.LargeBlobs",
+"ctap2.PinProtocolV1",
+"ctap2.PinProtocolV2",
+"ctap2.base",
+"ctap2.base.Aaguid",
+"ctap2.base.Any",
+"ctap2.base.AssertionResponse",
+"ctap2.base.AssertionResponse.auth_data",
+"ctap2.base.AssertionResponse.credential",
+"ctap2.base.AssertionResponse.from_ctap1",
+"ctap2.base.AssertionResponse.large_blob_key",
+"ctap2.base.AssertionResponse.number_of_credentials",
+"ctap2.base.AssertionResponse.signature",
+"ctap2.base.AssertionResponse.user",
+"ctap2.base.AssertionResponse.user_selected",
+"ctap2.base.AssertionResponse.verify",
+"ctap2.base.AttestationResponse",
+"ctap2.base.AttestationResponse.att_stmt",
+"ctap2.base.AttestationResponse.auth_data",
+"ctap2.base.AttestationResponse.ep_att",
+"ctap2.base.AttestationResponse.fmt",
+"ctap2.base.AttestationResponse.large_blob_key",
+"ctap2.base.AttestationResponse.unsigned_extension_outputs",
+"ctap2.base.AuthenticatorData",
+"ctap2.base.CAPABILITY",
+"ctap2.base.CTAPHID",
+"ctap2.base.Callable",
+"ctap2.base.Cipher",
+"ctap2.base.CoseKey",
+"ctap2.base.Ctap2",
+"ctap2.base.Ctap2.bio_enrollment",
+"ctap2.base.Ctap2.client_pin",
+"ctap2.base.Ctap2.config",
+"ctap2.base.Ctap2.credential_mgmt",
+"ctap2.base.Ctap2.get_assertion",
+"ctap2.base.Ctap2.get_assertions",
+"ctap2.base.Ctap2.get_info",
+"ctap2.base.Ctap2.get_next_assertion",
+"ctap2.base.Ctap2.info",
+"ctap2.base.Ctap2.large_blobs",
+"ctap2.base.Ctap2.make_credential",
+"ctap2.base.Ctap2.reset",
+"ctap2.base.Ctap2.selection",
+"ctap2.base.Ctap2.send_cbor",
+"ctap2.base.CtapDevice",
+"ctap2.base.CtapError",
+"ctap2.base.Event",
+"ctap2.base.Field",
+"ctap2.base.HKDF",
+"ctap2.base.Info",
+"ctap2.base.Info.aaguid",
+"ctap2.base.Info.algorithms",
+"ctap2.base.Info.attestation_formats",
+"ctap2.base.Info.authenticator_config_commands",
+"ctap2.base.Info.certifications",
+"ctap2.base.Info.enc_cred_store_state",
+"ctap2.base.Info.enc_identifier",
+"ctap2.base.Info.extensions",
+"ctap2.base.Info.firmware_version",
+"ctap2.base.Info.force_pin_change",
+"ctap2.base.Info.get_cred_store_state",
+"ctap2.base.Info.get_identifier",
+"ctap2.base.Info.long_touch_for_reset",
+"ctap2.base.Info.max_cred_blob_length",
+"ctap2.base.Info.max_cred_id_length",
+"ctap2.base.Info.max_creds_in_list",
+"ctap2.base.Info.max_large_blob",
+"ctap2.base.Info.max_msg_size",
+"ctap2.base.Info.max_pin_length",
+"ctap2.base.Info.max_rpids_for_min_pin",
+"ctap2.base.Info.min_pin_length",
+"ctap2.base.Info.options",
+"ctap2.base.Info.pin_complexity_policy",
+"ctap2.base.Info.pin_complexity_policy_url",
+"ctap2.base.Info.pin_uv_protocols",
+"ctap2.base.Info.preferred_platform_uv_attempts",
+"ctap2.base.Info.remaining_disc_creds",
+"ctap2.base.Info.transports",
+"ctap2.base.Info.transports_for_reset",
+"ctap2.base.Info.uv_count_since_pin",
+"ctap2.base.Info.uv_modality",
+"ctap2.base.Info.vendor_prototype_config_commands",
+"ctap2.base.Info.versions",
+"ctap2.base.IntEnum",
+"ctap2.base.Mapping",
+"ctap2.base.algorithms",
+"ctap2.base.annotations",
+"ctap2.base.args",
+"ctap2.base.cast",
+"ctap2.base.cbor",
+"ctap2.base.dataclass",
+"ctap2.base.default_backend",
+"ctap2.base.field",
+"ctap2.base.fields",
+"ctap2.base.hashes",
+"ctap2.base.logger",
+"ctap2.base.logging",
+"ctap2.base.modes",
+"ctap2.base.struct",
+"ctap2.base.unique",
+"ctap2.bio",
+"ctap2.bio.Any",
+"ctap2.bio.BioEnrollment",
+"ctap2.bio.BioEnrollment.get_modality",
+"ctap2.bio.BioEnrollment.is_supported",
+"ctap2.bio.Callable",
+"ctap2.bio.CaptureError",
+"ctap2.bio.Ctap2",
+"ctap2.bio.CtapError",
+"ctap2.bio.Event",
+"ctap2.bio.FPBioEnrollment",
+"ctap2.bio.FPBioEnrollment.enroll",
+"ctap2.bio.FPBioEnrollment.enroll_begin",
+"ctap2.bio.FPBioEnrollment.enroll_cancel",
+"ctap2.bio.FPBioEnrollment.enroll_capture_next",
+"ctap2.bio.FPBioEnrollment.enumerate_enrollments",
+"ctap2.bio.FPBioEnrollment.get_fingerprint_sensor_info",
+"ctap2.bio.FPBioEnrollment.remove_enrollment",
+"ctap2.bio.FPBioEnrollment.set_name",
+"ctap2.bio.FPEnrollmentContext",
+"ctap2.bio.FPEnrollmentContext.cancel",
+"ctap2.bio.FPEnrollmentContext.capture",
+"ctap2.bio.Info",
+"ctap2.bio.IntEnum",
+"ctap2.bio.Mapping",
+"ctap2.bio.PinProtocol",
+"ctap2.bio.annotations",
+"ctap2.bio.cbor",
+"ctap2.bio.logger",
+"ctap2.bio.logging",
+"ctap2.bio.struct",
+"ctap2.bio.unique",
+"ctap2.blob",
+"ctap2.blob.AESGCM",
+"ctap2.blob.Any",
+"ctap2.blob.Ctap2",
+"ctap2.blob.Info",
+"ctap2.blob.InvalidTag",
+"ctap2.blob.LargeBlobs",
+"ctap2.blob.LargeBlobs.delete_blob",
+"ctap2.blob.LargeBlobs.get_blob",
+"ctap2.blob.LargeBlobs.is_supported",
+"ctap2.blob.LargeBlobs.put_blob",
+"ctap2.blob.LargeBlobs.read_blob_array",
+"ctap2.blob.LargeBlobs.write_blob_array",
+"ctap2.blob.Mapping",
+"ctap2.blob.PinProtocol",
+"ctap2.blob.Sequence",
+"ctap2.blob.annotations",
+"ctap2.blob.cast",
+"ctap2.blob.cbor",
+"ctap2.blob.os",
+"ctap2.blob.sha256",
+"ctap2.blob.struct",
+"ctap2.blob.zlib",
+"ctap2.config",
+"ctap2.config.Any",
+"ctap2.config.Config",
+"ctap2.config.Config.enable_enterprise_attestation",
+"ctap2.config.Config.is_supported",
+"ctap2.config.Config.set_min_pin_length",
+"ctap2.config.Config.toggle_always_uv",
+"ctap2.config.Ctap2",
+"ctap2.config.Info",
+"ctap2.config.IntEnum",
+"ctap2.config.PinProtocol",
+"ctap2.config.annotations",
+"ctap2.config.cbor",
+"ctap2.config.struct",
+"ctap2.config.unique",
+"ctap2.credman",
+"ctap2.credman.Any",
+"ctap2.credman.CredentialManagement",
+"ctap2.credman.CredentialManagement.delete_cred",
+"ctap2.credman.CredentialManagement.enumerate_creds",
+"ctap2.credman.CredentialManagement.enumerate_creds_begin",
+"ctap2.credman.CredentialManagement.enumerate_creds_next",
+"ctap2.credman.CredentialManagement.enumerate_rps",
+"ctap2.credman.CredentialManagement.enumerate_rps_begin",
+"ctap2.credman.CredentialManagement.enumerate_rps_next",
+"ctap2.credman.CredentialManagement.get_metadata",
+"ctap2.credman.CredentialManagement.is_readonly_supported",
+"ctap2.credman.CredentialManagement.is_supported",
+"ctap2.credman.CredentialManagement.is_update_supported",
+"ctap2.credman.CredentialManagement.update_user_info",
+"ctap2.credman.Ctap2",
+"ctap2.credman.CtapError",
+"ctap2.credman.Info",
+"ctap2.credman.IntEnum",
+"ctap2.credman.Mapping",
+"ctap2.credman.PinProtocol",
+"ctap2.credman.PublicKeyCredentialDescriptor",
+"ctap2.credman.PublicKeyCredentialUserEntity",
+"ctap2.credman.Sequence",
+"ctap2.credman.annotations",
+"ctap2.credman.cbor",
+"ctap2.credman.logger",
+"ctap2.credman.logging",
+"ctap2.credman.struct",
+"ctap2.credman.unique",
+"ctap2.extensions",
+"ctap2.extensions.Any",
+"ctap2.extensions.AssertionResponse",
+"ctap2.extensions.AttestationObject",
+"ctap2.extensions.AttestationResponse",
+"ctap2.extensions.AuthenticationExtensionProcessor",
+"ctap2.extensions.AuthenticationExtensionProcessor.prepare_inputs",
+"ctap2.extensions.AuthenticationExtensionProcessor.prepare_outputs",
+"ctap2.extensions.AuthenticationExtensionsPaymentInputs",
+"ctap2.extensions.AuthenticationExtensionsPaymentInputs.instrument",
+"ctap2.extensions.AuthenticationExtensionsPaymentInputs.is_payment",
+"ctap2.extensions.AuthenticationExtensionsPaymentInputs.payee_name",
+"ctap2.extensions.AuthenticationExtensionsPaymentInputs.payee_origin",
+"ctap2.extensions.AuthenticationExtensionsPaymentInputs.rp_id",
+"ctap2.extensions.AuthenticationExtensionsPaymentInputs.top_origin",
+"ctap2.extensions.AuthenticationExtensionsPaymentInputs.total",
+"ctap2.extensions.AuthenticatorExtensionsLargeBlobInputs",
+"ctap2.extensions.AuthenticatorExtensionsLargeBlobInputs.read",
+"ctap2.extensions.AuthenticatorExtensionsLargeBlobInputs.support",
+"ctap2.extensions.AuthenticatorExtensionsLargeBlobInputs.write",
+"ctap2.extensions.AuthenticatorExtensionsLargeBlobOutputs",
+"ctap2.extensions.AuthenticatorExtensionsLargeBlobOutputs.blob",
+"ctap2.extensions.AuthenticatorExtensionsLargeBlobOutputs.supported",
+"ctap2.extensions.AuthenticatorExtensionsLargeBlobOutputs.written",
+"ctap2.extensions.AuthenticatorExtensionsPRFInputs",
+"ctap2.extensions.AuthenticatorExtensionsPRFInputs.eval",
+"ctap2.extensions.AuthenticatorExtensionsPRFInputs.eval_by_credential",
+"ctap2.extensions.AuthenticatorExtensionsPRFOutputs",
+"ctap2.extensions.AuthenticatorExtensionsPRFOutputs.enabled",
+"ctap2.extensions.AuthenticatorExtensionsPRFOutputs.results",
+"ctap2.extensions.AuthenticatorExtensionsPRFValues",
+"ctap2.extensions.AuthenticatorExtensionsPRFValues.first",
+"ctap2.extensions.AuthenticatorExtensionsPRFValues.second",
+"ctap2.extensions.AuthenticatorSelectionCriteria",
+"ctap2.extensions.ClientPin",
+"ctap2.extensions.CredBlobExtension",
+"ctap2.extensions.CredBlobExtension.NAME",
+"ctap2.extensions.CredBlobExtension.get_assertion",
+"ctap2.extensions.CredBlobExtension.is_supported",
+"ctap2.extensions.CredBlobExtension.make_credential",
+"ctap2.extensions.CredPropsExtension",
+"ctap2.extensions.CredPropsExtension.NAME",
+"ctap2.extensions.CredPropsExtension.is_supported",
+"ctap2.extensions.CredPropsExtension.make_credential",
+"ctap2.extensions.CredProtectExtension",
+"ctap2.extensions.CredProtectExtension.NAME",
+"ctap2.extensions.CredProtectExtension.is_supported",
+"ctap2.extensions.CredProtectExtension.make_credential",
+"ctap2.extensions.CredentialPropertiesOutput",
+"ctap2.extensions.CredentialPropertiesOutput.rk",
+"ctap2.extensions.Ctap2",
+"ctap2.extensions.Ctap2Extension",
+"ctap2.extensions.Ctap2Extension.get_assertion",
+"ctap2.extensions.Ctap2Extension.is_supported",
+"ctap2.extensions.Ctap2Extension.make_credential",
+"ctap2.extensions.Enum",
+"ctap2.extensions.ExtensionProcessor",
+"ctap2.extensions.HMACGetSecretInput",
+"ctap2.extensions.HMACGetSecretInput.salt1",
+"ctap2.extensions.HMACGetSecretInput.salt2",
+"ctap2.extensions.HMACGetSecretOutput",
+"ctap2.extensions.HMACGetSecretOutput.output1",
+"ctap2.extensions.HMACGetSecretOutput.output2",
+"ctap2.extensions.HmacSecretExtension",
+"ctap2.extensions.HmacSecretExtension.MC_NAME",
+"ctap2.extensions.HmacSecretExtension.NAME",
+"ctap2.extensions.HmacSecretExtension.SALT_LEN",
+"ctap2.extensions.HmacSecretExtension.get_assertion",
+"ctap2.extensions.HmacSecretExtension.is_supported",
+"ctap2.extensions.HmacSecretExtension.make_credential",
+"ctap2.extensions.LargeBlobExtension",
+"ctap2.extensions.LargeBlobExtension.NAME",
+"ctap2.extensions.LargeBlobExtension.get_assertion",
+"ctap2.extensions.LargeBlobExtension.is_supported",
+"ctap2.extensions.LargeBlobExtension.make_credential",
+"ctap2.extensions.LargeBlobs",
+"ctap2.extensions.Mapping",
+"ctap2.extensions.MinPinLengthExtension",
+"ctap2.extensions.MinPinLengthExtension.NAME",
+"ctap2.extensions.MinPinLengthExtension.is_supported",
+"ctap2.extensions.MinPinLengthExtension.make_credential",
+"ctap2.extensions.PaymentCredentialInstrument",
+"ctap2.extensions.PaymentCredentialInstrument.display_name",
+"ctap2.extensions.PaymentCredentialInstrument.icon",
+"ctap2.extensions.PaymentCredentialInstrument.icon_must_be_shown",
+"ctap2.extensions.PaymentCurrencyAmount",
+"ctap2.extensions.PaymentCurrencyAmount.currency",
+"ctap2.extensions.PaymentCurrencyAmount.value",
+"ctap2.extensions.PinComplexityPolicyExtension",
+"ctap2.extensions.PinComplexityPolicyExtension.NAME",
+"ctap2.extensions.PinComplexityPolicyExtension.is_supported",
+"ctap2.extensions.PinComplexityPolicyExtension.make_credential",
+"ctap2.extensions.PinProtocol",
+"ctap2.extensions.PreviewSignExtension",
+"ctap2.extensions.PreviewSignExtension.NAME",
+"ctap2.extensions.PreviewSignExtension.get_assertion",
+"ctap2.extensions.PreviewSignExtension.is_supported",
+"ctap2.extensions.PreviewSignExtension.make_credential",
+"ctap2.extensions.PublicKeyCredentialCreationOptions",
+"ctap2.extensions.PublicKeyCredentialDescriptor",
+"ctap2.extensions.PublicKeyCredentialRequestOptions",
+"ctap2.extensions.RegistrationExtensionProcessor",
+"ctap2.extensions.RegistrationExtensionProcessor.prepare_inputs",
+"ctap2.extensions.RegistrationExtensionProcessor.prepare_outputs",
+"ctap2.extensions.ResidentKeyRequirement",
+"ctap2.extensions.Sequence",
+"ctap2.extensions.ThirdPartyPaymentExtension",
+"ctap2.extensions.ThirdPartyPaymentExtension.NAME",
+"ctap2.extensions.ThirdPartyPaymentExtension.get_assertion",
+"ctap2.extensions.ThirdPartyPaymentExtension.is_supported",
+"ctap2.extensions.ThirdPartyPaymentExtension.make_credential",
+"ctap2.extensions.UserVerificationRequirement",
+"ctap2.extensions.abc",
+"ctap2.extensions.annotations",
+"ctap2.extensions.cast",
+"ctap2.extensions.cbor",
+"ctap2.extensions.dataclass",
+"ctap2.extensions.sha256",
+"ctap2.extensions.unique",
+"ctap2.extensions.websafe_encode",
+"ctap2.pin",
+"ctap2.pin.Any",
+"ctap2.pin.Callable",
+"ctap2.pin.Cipher",
+"ctap2.pin.ClassVar",
+"ctap2.pin.ClientPin",
+"ctap2.pin.ClientPin.PROTOCOLS",
+"ctap2.pin.ClientPin.change_pin",
+"ctap2.pin.ClientPin.get_pin_retries",
+"ctap2.pin.ClientPin.get_pin_token",
+"ctap2.pin.ClientPin.get_uv_retries",
+"ctap2.pin.ClientPin.get_uv_token",
+"ctap2.pin.ClientPin.is_supported",
+"ctap2.pin.ClientPin.is_token_supported",
+"ctap2.pin.ClientPin.set_pin",
+"ctap2.pin.CoseKey",
+"ctap2.pin.Ctap2",
+"ctap2.pin.Event",
+"ctap2.pin.HKDF",
+"ctap2.pin.IntEnum",
+"ctap2.pin.IntFlag",
+"ctap2.pin.Mapping",
+"ctap2.pin.PinProtocol",
+"ctap2.pin.PinProtocol.VERSION",
+"ctap2.pin.PinProtocol.authenticate",
+"ctap2.pin.PinProtocol.decrypt",
+"ctap2.pin.PinProtocol.encapsulate",
+"ctap2.pin.PinProtocol.encrypt",
+"ctap2.pin.PinProtocol.validate_token",
+"ctap2.pin.PinProtocolV1",
+"ctap2.pin.PinProtocolV1.IV",
+"ctap2.pin.PinProtocolV1.VERSION",
+"ctap2.pin.PinProtocolV1.authenticate",
+"ctap2.pin.PinProtocolV1.decrypt",
+"ctap2.pin.PinProtocolV1.encapsulate",
+"ctap2.pin.PinProtocolV1.encrypt",
+"ctap2.pin.PinProtocolV1.kdf",
+"ctap2.pin.PinProtocolV1.validate_token",
+"ctap2.pin.PinProtocolV2",
+"ctap2.pin.PinProtocolV2.HKDF_INFO_AES",
+"ctap2.pin.PinProtocolV2.HKDF_INFO_HMAC",
+"ctap2.pin.PinProtocolV2.HKDF_SALT",
+"ctap2.pin.PinProtocolV2.VERSION",
+"ctap2.pin.PinProtocolV2.authenticate",
+"ctap2.pin.PinProtocolV2.decrypt",
+"ctap2.pin.PinProtocolV2.encrypt",
+"ctap2.pin.PinProtocolV2.kdf",
+"ctap2.pin.PinProtocolV2.validate_token",
+"ctap2.pin.abc",
+"ctap2.pin.algorithms",
+"ctap2.pin.annotations",
+"ctap2.pin.bytes2int",
+"ctap2.pin.dataclass",
+"ctap2.pin.default_backend",
+"ctap2.pin.ec",
+"ctap2.pin.hashes",
+"ctap2.pin.hmac_sha256",
+"ctap2.pin.int2bytes",
+"ctap2.pin.logger",
+"ctap2.pin.logging",
+"ctap2.pin.modes",
+"ctap2.pin.os",
+"ctap2.pin.sha256",
+"ctap2.pin.unique",
+"features",
+"features.FeatureNotEnabledError",
+"features.warnings",
+"hid",
+"hid.CAPABILITY",
+"hid.CAPABILITY.CBOR",
+"hid.CAPABILITY.LOCK",
+"hid.CAPABILITY.NMSG",
+"hid.CAPABILITY.WINK",
+"hid.CAPABILITY.supported",
+"hid.CTAPHID",
+"hid.CTAPHID.CANCEL",
+"hid.CTAPHID.CBOR",
+"hid.CTAPHID.ERROR",
+"hid.CTAPHID.INIT",
+"hid.CTAPHID.KEEPALIVE",
+"hid.CTAPHID.LOCK",
+"hid.CTAPHID.MSG",
+"hid.CTAPHID.PING",
+"hid.CTAPHID.VENDOR_FIRST",
+"hid.CTAPHID.WINK",
+"hid.Callable",
+"hid.ConnectionFailure",
+"hid.CtapDevice",
+"hid.CtapError",
+"hid.CtapHidConnection",
+"hid.CtapHidDevice",
+"hid.CtapHidDevice.call",
+"hid.CtapHidDevice.capabilities",
+"hid.CtapHidDevice.close",
+"hid.CtapHidDevice.device_version",
+"hid.CtapHidDevice.list_devices",
+"hid.CtapHidDevice.lock",
+"hid.CtapHidDevice.ping",
+"hid.CtapHidDevice.product_name",
+"hid.CtapHidDevice.serial_number",
+"hid.CtapHidDevice.version",
+"hid.CtapHidDevice.wink",
+"hid.Event",
+"hid.HidDescriptor",
+"hid.IntEnum",
+"hid.IntFlag",
+"hid.Iterator",
+"hid.LOG_LEVEL_TRAFFIC",
+"hid.STATUS",
+"hid.TYPE_INIT",
+"hid.annotations",
+"hid.base",
+"hid.base.COLLECTION_ITEM",
+"hid.base.CtapHidConnection",
+"hid.base.CtapHidConnection.close",
+"hid.base.CtapHidConnection.read_packet",
+"hid.base.CtapHidConnection.write_packet",
+"hid.base.FIDO_USAGE",
+"hid.base.FIDO_USAGE_PAGE",
+"hid.base.FileCtapHidConnection",
+"hid.base.FileCtapHidConnection.close",
+"hid.base.FileCtapHidConnection.read_packet",
+"hid.base.FileCtapHidConnection.write_packet",
+"hid.base.HidDescriptor",
+"hid.base.HidDescriptor.path",
+"hid.base.HidDescriptor.pid",
+"hid.base.HidDescriptor.product_name",
+"hid.base.HidDescriptor.report_size_in",
+"hid.base.HidDescriptor.report_size_out",
+"hid.base.HidDescriptor.serial_number",
+"hid.base.HidDescriptor.vid",
+"hid.base.INPUT_ITEM",
+"hid.base.OUTPUT_ITEM",
+"hid.base.REPORT_COUNT",
+"hid.base.REPORT_DESCRIPTOR_KEY_MASK",
+"hid.base.REPORT_SIZE",
+"hid.base.SIZE_MASK",
+"hid.base.USAGE",
+"hid.base.USAGE_PAGE",
+"hid.base.abc",
+"hid.base.annotations",
+"hid.base.dataclass",
+"hid.base.os",
+"hid.base.parse_report_descriptor",
+"hid.base.struct",
+"hid.freebsd",
+"hid.freebsd.FileCtapHidConnection",
+"hid.freebsd.HIDIOCGRAWINFO",
+"hid.freebsd.HIDIOCGRAWNAME_128",
+"hid.freebsd.HIDIOCGRAWUNIQ_64",
+"hid.freebsd.HIDIOCGRDESC",
+"hid.freebsd.HIDIOCGRDESCSIZE",
+"hid.freebsd.HidDescriptor",
+"hid.freebsd.HidrawCtapHidConnection",
+"hid.freebsd.HidrawCtapHidConnection.write_packet",
+"hid.freebsd.USB_GET_REPORT_DESC",
+"hid.freebsd.annotations",
+"hid.freebsd.array",
+"hid.freebsd.ctypes",
+"hid.freebsd.dataclass",
+"hid.freebsd.devdir",
+"hid.freebsd.fcntl",
+"hid.freebsd.find_library",
+"hid.freebsd.get_descriptor",
+"hid.freebsd.get_hidraw_descriptor",
+"hid.freebsd.glob",
+"hid.freebsd.libc",
+"hid.freebsd.list_descriptors",
+"hid.freebsd.logger",
+"hid.freebsd.logging",
+"hid.freebsd.open_connection",
+"hid.freebsd.os",
+"hid.freebsd.parse_report_descriptor",
+"hid.freebsd.product_re",
+"hid.freebsd.re",
+"hid.freebsd.sernum_re",
+"hid.freebsd.struct",
+"hid.freebsd.sys",
+"hid.freebsd.usb_gen_descriptor",
+"hid.freebsd.vendor_re",
+"hid.get_descriptor",
+"hid.linux",
+"hid.linux.FileCtapHidConnection",
+"hid.linux.HIDIOCGRAWINFO",
+"hid.linux.HIDIOCGRAWNAME",
+"hid.linux.HIDIOCGRAWUNIQ",
+"hid.linux.HIDIOCGRDESC",
+"hid.linux.HIDIOCGRDESCSIZE",
+"hid.linux.HidDescriptor",
+"hid.linux.LinuxCtapHidConnection",
+"hid.linux.LinuxCtapHidConnection.write_packet",
+"hid.linux.annotations",
+"hid.linux.array",
+"hid.linux.fcntl",
+"hid.linux.get_descriptor",
+"hid.linux.glob",
+"hid.linux.list_descriptors",
+"hid.linux.logger",
+"hid.linux.logging",
+"hid.linux.open_connection",
+"hid.linux.parse_report_descriptor",
+"hid.linux.struct",
+"hid.linux.sys",
+"hid.list_descriptors",
+"hid.list_devices",
+"hid.logger",
+"hid.logging",
+"hid.macos",
+"hid.macos.CF_ALLOCATOR_REF",
+"hid.macos.CF_DICTIONARY_REF",
+"hid.macos.CF_INDEX",
+"hid.macos.CF_MUTABLE_DICTIONARY_REF",
+"hid.macos.CF_RUN_LOOP_REF",
+"hid.macos.CF_RUN_LOOP_RUN_RESULT",
+"hid.macos.CF_SET_REF",
+"hid.macos.CF_STRING_BUILTIN_ENCODINGS_UTF8",
+"hid.macos.CF_STRING_ENCODING",
+"hid.macos.CF_STRING_REF",
+"hid.macos.CF_TIME_INTERVAL",
+"hid.macos.CF_TYPE_ID",
+"hid.macos.CF_TYPE_REF",
+"hid.macos.CtapHidConnection",
+"hid.macos.Empty",
+"hid.macos.FIDO_USAGE",
+"hid.macos.FIDO_USAGE_PAGE",
+"hid.macos.HID_DEVICE_PROPERTY_MAX_INPUT_REPORT_SIZE",
+"hid.macos.HID_DEVICE_PROPERTY_MAX_OUTPUT_REPORT_SIZE",
+"hid.macos.HID_DEVICE_PROPERTY_PRIMARY_USAGE",
+"hid.macos.HID_DEVICE_PROPERTY_PRIMARY_USAGE_PAGE",
+"hid.macos.HID_DEVICE_PROPERTY_PRODUCT",
+"hid.macos.HID_DEVICE_PROPERTY_PRODUCT_ID",
+"hid.macos.HID_DEVICE_PROPERTY_REPORT_ID",
+"hid.macos.HID_DEVICE_PROPERTY_SERIAL_NUMBER",
+"hid.macos.HID_DEVICE_PROPERTY_VENDOR_ID",
+"hid.macos.HidDescriptor",
+"hid.macos.IO_HID_CALLBACK",
+"hid.macos.IO_HID_DEVICE_REF",
+"hid.macos.IO_HID_MANAGER_REF",
+"hid.macos.IO_HID_REPORT_CALLBACK",
+"hid.macos.IO_HID_REPORT_TYPE",
+"hid.macos.IO_OBJECT_T",
+"hid.macos.IO_OPTION_BITS",
+"hid.macos.IO_REGISTRY_ENTRY_T",
+"hid.macos.IO_RETURN",
+"hid.macos.IO_SERVICE_T",
+"hid.macos.K_CF_ALLOCATOR_DEFAULT",
+"hid.macos.K_CF_NUMBER_SINT32_TYPE",
+"hid.macos.K_CF_RUNLOOP_DEFAULT_MODE",
+"hid.macos.K_CF_RUN_LOOP_RUN_HANDLED_SOURCE",
+"hid.macos.K_CF_RUN_LOOP_RUN_STOPPED",
+"hid.macos.K_CF_RUN_LOOP_RUN_TIMED_OUT",
+"hid.macos.K_IO_HID_REPORT_TYPE_OUTPUT",
+"hid.macos.K_IO_MASTER_PORT_DEFAULT",
+"hid.macos.K_IO_RETURN_SUCCESS",
+"hid.macos.MACH_PORT_T",
+"hid.macos.MacCtapHidConnection",
+"hid.macos.MacCtapHidConnection.close",
+"hid.macos.MacCtapHidConnection.read_packet",
+"hid.macos.MacCtapHidConnection.write_packet",
+"hid.macos.Queue",
+"hid.macos.REGISTERED_READ_CALLBACK",
+"hid.macos.REMOVAL_CALLBACK",
+"hid.macos.annotations",
+"hid.macos.cf",
+"hid.macos.ctypes",
+"hid.macos.get_descriptor",
+"hid.macos.get_device_id",
+"hid.macos.get_int_property",
+"hid.macos.get_string_property",
+"hid.macos.iokit",
+"hid.macos.list_descriptors",
+"hid.macos.logger",
+"hid.macos.logging",
+"hid.macos.open_connection",
+"hid.macos.threading",
+"hid.netbsd",
+"hid.netbsd.NetBSDCtapHidConnection",
+"hid.netbsd.Structure",
+"hid.netbsd.USB_GET_DEVICE_INFO",
+"hid.netbsd.USB_GET_REPORT_DESC",
+"hid.netbsd.USB_HID_SET_RAW",
+"hid.netbsd.USB_MAX_DEVNAMELEN",
+"hid.netbsd.USB_MAX_DEVNAMES",
+"hid.netbsd.USB_MAX_ENCODED_STRING_LEN",
+"hid.netbsd.USB_MAX_STRING_LEN",
+"hid.netbsd.absolute_import",
+"hid.netbsd.base",
+"hid.netbsd.c_char",
+"hid.netbsd.c_int",
+"hid.netbsd.c_ubyte",
+"hid.netbsd.c_uint16",
+"hid.netbsd.c_uint32",
+"hid.netbsd.c_uint8",
+"hid.netbsd.errno",
+"hid.netbsd.get_descriptor",
+"hid.netbsd.ioctl",
+"hid.netbsd.list_descriptors",
+"hid.netbsd.logger",
+"hid.netbsd.logging",
+"hid.netbsd.open_connection",
+"hid.netbsd.os",
+"hid.netbsd.select",
+"hid.netbsd.struct",
+"hid.netbsd.sys",
+"hid.netbsd.usb_ctl_report_desc",
+"hid.netbsd.usb_device_info",
+"hid.open_connection",
+"hid.open_device",
+"hid.openbsd",
+"hid.openbsd.FIDO_DEVS",
+"hid.openbsd.FileCtapHidConnection",
+"hid.openbsd.HidDescriptor",
+"hid.openbsd.MAX_U2F_HIDLEN",
+"hid.openbsd.OpenBsdCtapHidConnection",
+"hid.openbsd.Structure",
+"hid.openbsd.USB_GET_DEVICEINFO",
+"hid.openbsd.USB_MAX_DEVNAMELEN",
+"hid.openbsd.USB_MAX_DEVNAMES",
+"hid.openbsd.USB_MAX_STRING_LEN",
+"hid.openbsd.UsbDeviceInfo",
+"hid.openbsd.annotations",
+"hid.openbsd.c_char",
+"hid.openbsd.c_int",
+"hid.openbsd.c_uint16",
+"hid.openbsd.c_uint32",
+"hid.openbsd.c_uint8",
+"hid.openbsd.fcntl",
+"hid.openbsd.get_descriptor",
+"hid.openbsd.list_descriptors",
+"hid.openbsd.logger",
+"hid.openbsd.logging",
+"hid.openbsd.open_connection",
+"hid.openbsd.os",
+"hid.openbsd.select",
+"hid.openbsd.sys",
+"hid.os",
+"hid.struct",
+"hid.sys",
+"hid.unique",
+"hid.windows",
+"hid.windows.CtapHidConnection",
+"hid.windows.DIGCF_DEVICEINTERFACE",
+"hid.windows.DIGCF_PRESENT",
+"hid.windows.DeviceInterfaceData",
+"hid.windows.DeviceInterfaceDetailData",
+"hid.windows.FIDO_USAGE",
+"hid.windows.FIDO_USAGE_PAGE",
+"hid.windows.FILE_SHARE_READ",
+"hid.windows.FILE_SHARE_WRITE",
+"hid.windows.GENERIC_READ",
+"hid.windows.GENERIC_WRITE",
+"hid.windows.GUID",
+"hid.windows.HANDLE",
+"hid.windows.HDEVINFO",
+"hid.windows.HIDP_STATUS_SUCCESS",
+"hid.windows.HidAttributes",
+"hid.windows.HidCapabilities",
+"hid.windows.HidDescriptor",
+"hid.windows.INVALID_HANDLE_VALUE",
+"hid.windows.LOAD_LIBRARY_SEARCH_SYSTEM32",
+"hid.windows.NTSTATUS",
+"hid.windows.OPEN_EXISTING",
+"hid.windows.PHIDP_PREPARSED_DATA",
+"hid.windows.WinCtapHidConnection",
+"hid.windows.WinCtapHidConnection.close",
+"hid.windows.WinCtapHidConnection.read_packet",
+"hid.windows.WinCtapHidConnection.write_packet",
+"hid.windows.WinError",
+"hid.windows.annotations",
+"hid.windows.cast",
+"hid.windows.ctypes",
+"hid.windows.get_descriptor",
+"hid.windows.get_product_name",
+"hid.windows.get_serial",
+"hid.windows.get_vid_pid",
+"hid.windows.hid",
+"hid.windows.kernel32",
+"hid.windows.list_descriptors",
+"hid.windows.logger",
+"hid.windows.logging",
+"hid.windows.open_connection",
+"hid.windows.platform",
+"hid.windows.setupapi",
+"hid.windows.sys",
+"hid.windows.wintypes",
+"mds3",
+"mds3.Aaguid",
+"mds3.Any",
+"mds3.Attestation",
+"mds3.AttestationObject",
+"mds3.AttestationVerifier",
+"mds3.AuthenticatorStatus",
+"mds3.AuthenticatorStatus.ATTESTATION_KEY_COMPROMISE",
+"mds3.AuthenticatorStatus.FIDO_CERTIFIED",
+"mds3.AuthenticatorStatus.FIDO_CERTIFIED_L1",
+"mds3.AuthenticatorStatus.FIDO_CERTIFIED_L1plus",
+"mds3.AuthenticatorStatus.FIDO_CERTIFIED_L2",
+"mds3.AuthenticatorStatus.FIDO_CERTIFIED_L2plus",
+"mds3.AuthenticatorStatus.FIDO_CERTIFIED_L3",
+"mds3.AuthenticatorStatus.FIDO_CERTIFIED_L3plus",
+"mds3.AuthenticatorStatus.FIPS140_CERTIFIED_L1",
+"mds3.AuthenticatorStatus.FIPS140_CERTIFIED_L2",
+"mds3.AuthenticatorStatus.FIPS140_CERTIFIED_L3",
+"mds3.AuthenticatorStatus.FIPS140_CERTIFIED_L4",
+"mds3.AuthenticatorStatus.NOT_FIDO_CERTIFIED",
+"mds3.AuthenticatorStatus.RETIRED",
+"mds3.AuthenticatorStatus.REVOKED",
+"mds3.AuthenticatorStatus.SELF_ASSERTION_SUBMITTED",
+"mds3.AuthenticatorStatus.UPDATE_AVAILABLE",
+"mds3.AuthenticatorStatus.USER_KEY_PHYSICAL_COMPROMISE",
+"mds3.AuthenticatorStatus.USER_KEY_REMOTE_COMPROMISE",
+"mds3.AuthenticatorStatus.USER_VERIFICATION_BYPASS",
+"mds3.BiometricAccuracyDescriptor",
+"mds3.BiometricAccuracyDescriptor.block_slowdown",
+"mds3.BiometricAccuracyDescriptor.iapar_threshold",
+"mds3.BiometricAccuracyDescriptor.max_retries",
+"mds3.BiometricAccuracyDescriptor.max_templates",
+"mds3.BiometricAccuracyDescriptor.self_attested_far",
+"mds3.BiometricAccuracyDescriptor.self_attested_frr",
+"mds3.BiometricStatusReport",
+"mds3.BiometricStatusReport.cert_level",
+"mds3.BiometricStatusReport.certificate_number",
+"mds3.BiometricStatusReport.certification_descriptor",
+"mds3.BiometricStatusReport.certification_policy_version",
+"mds3.BiometricStatusReport.certification_requirements_version",
+"mds3.BiometricStatusReport.effective_date",
+"mds3.BiometricStatusReport.modality",
+"mds3.Callable",
+"mds3.CodeAccuracyDescriptor",
+"mds3.CodeAccuracyDescriptor.base",
+"mds3.CodeAccuracyDescriptor.block_slowdown",
+"mds3.CodeAccuracyDescriptor.max_retries",
+"mds3.CodeAccuracyDescriptor.min_length",
+"mds3.ContextVar",
+"mds3.CoseKey",
+"mds3.DisplayPngCharacteristicsDescriptor",
+"mds3.DisplayPngCharacteristicsDescriptor.bit_depth",
+"mds3.DisplayPngCharacteristicsDescriptor.color_type",
+"mds3.DisplayPngCharacteristicsDescriptor.compression",
+"mds3.DisplayPngCharacteristicsDescriptor.filter",
+"mds3.DisplayPngCharacteristicsDescriptor.height",
+"mds3.DisplayPngCharacteristicsDescriptor.interlace",
+"mds3.DisplayPngCharacteristicsDescriptor.plte",
+"mds3.DisplayPngCharacteristicsDescriptor.width",
+"mds3.EcdaaTrustAnchor",
+"mds3.EcdaaTrustAnchor.c",
+"mds3.EcdaaTrustAnchor.g1_curve",
+"mds3.EcdaaTrustAnchor.sx",
+"mds3.EcdaaTrustAnchor.sy",
+"mds3.EcdaaTrustAnchor.x",
+"mds3.EcdaaTrustAnchor.y",
+"mds3.EntryFilter",
+"mds3.ExtensionDescriptor",
+"mds3.ExtensionDescriptor.data",
+"mds3.ExtensionDescriptor.fail_if_unknown",
+"mds3.ExtensionDescriptor.id",
+"mds3.ExtensionDescriptor.tag",
+"mds3.LookupFilter",
+"mds3.Mapping",
+"mds3.MdsAttestationVerifier",
+"mds3.MdsAttestationVerifier.ca_lookup",
+"mds3.MdsAttestationVerifier.find_entry",
+"mds3.MdsAttestationVerifier.find_entry_by_aaguid",
+"mds3.MdsAttestationVerifier.find_entry_by_chain",
+"mds3.MetadataBlobPayload",
+"mds3.MetadataBlobPayload.entries",
+"mds3.MetadataBlobPayload.legal_header",
+"mds3.MetadataBlobPayload.next_update",
+"mds3.MetadataBlobPayload.no",
+"mds3.MetadataBlobPayloadEntry",
+"mds3.MetadataBlobPayloadEntry.aaguid",
+"mds3.MetadataBlobPayloadEntry.aaid",
+"mds3.MetadataBlobPayloadEntry.attestation_certificate_key_identifiers",
+"mds3.MetadataBlobPayloadEntry.biometric_status_reports",
+"mds3.MetadataBlobPayloadEntry.metadata_statement",
+"mds3.MetadataBlobPayloadEntry.rogue_list_hash",
+"mds3.MetadataBlobPayloadEntry.rogue_list_url",
+"mds3.MetadataBlobPayloadEntry.status_reports",
+"mds3.MetadataBlobPayloadEntry.time_of_last_status_change",
+"mds3.MetadataStatement",
+"mds3.MetadataStatement.aaguid",
+"mds3.MetadataStatement.aaid",
+"mds3.MetadataStatement.alternative_descriptions",
+"mds3.MetadataStatement.attachment_hint",
+"mds3.MetadataStatement.attestation_certificate_key_identifiers",
+"mds3.MetadataStatement.attestation_root_certificates",
+"mds3.MetadataStatement.attestation_types",
+"mds3.MetadataStatement.authentication_algorithms",
+"mds3.MetadataStatement.authenticator_get_info",
+"mds3.MetadataStatement.authenticator_version",
+"mds3.MetadataStatement.crypto_strength",
+"mds3.MetadataStatement.cx_config_url",
+"mds3.MetadataStatement.description",
+"mds3.MetadataStatement.ecdaa_trust_anchors",
+"mds3.MetadataStatement.friendly_names",
+"mds3.MetadataStatement.icon",
+"mds3.MetadataStatement.icon_dark",
+"mds3.MetadataStatement.is_fresh_user_verification_required",
+"mds3.MetadataStatement.is_key_restricted",
+"mds3.MetadataStatement.key_protection",
+"mds3.MetadataStatement.legal_header",
+"mds3.MetadataStatement.matcher_protection",
+"mds3.MetadataStatement.multi_device_credential_support",
+"mds3.MetadataStatement.operating_env",
+"mds3.MetadataStatement.protocol_family",
+"mds3.MetadataStatement.provider_logo_dark",
+"mds3.MetadataStatement.provider_logo_light",
+"mds3.MetadataStatement.public_key_alg_and_encodings",
+"mds3.MetadataStatement.schema",
+"mds3.MetadataStatement.supported_extensions",
+"mds3.MetadataStatement.tc_display",
+"mds3.MetadataStatement.tc_display_content_type",
+"mds3.MetadataStatement.tc_display_png_characteristics",
+"mds3.MetadataStatement.upv",
+"mds3.MetadataStatement.user_verification_details",
+"mds3.PatternAccuracyDescriptor",
+"mds3.PatternAccuracyDescriptor.block_slowdown",
+"mds3.PatternAccuracyDescriptor.max_retries",
+"mds3.PatternAccuracyDescriptor.min_complexity",
+"mds3.RgbPaletteEntry",
+"mds3.RgbPaletteEntry.b",
+"mds3.RgbPaletteEntry.g",
+"mds3.RgbPaletteEntry.r",
+"mds3.RogueListEntry",
+"mds3.RogueListEntry.date",
+"mds3.RogueListEntry.sk",
+"mds3.Sequence",
+"mds3.StatusReport",
+"mds3.StatusReport.authenticator_version",
+"mds3.StatusReport.batch_certificate",
+"mds3.StatusReport.certificate",
+"mds3.StatusReport.certificate_number",
+"mds3.StatusReport.certification_descriptor",
+"mds3.StatusReport.certification_policy_version",
+"mds3.StatusReport.certification_profiles",
+"mds3.StatusReport.certification_requirements_version",
+"mds3.StatusReport.effective_date",
+"mds3.StatusReport.fips_physical_security_level",
+"mds3.StatusReport.fips_revision",
+"mds3.StatusReport.status",
+"mds3.StatusReport.sunset_date",
+"mds3.StatusReport.url",
+"mds3.UntrustedAttestation",
+"mds3.VerificationMethodDescriptor",
+"mds3.VerificationMethodDescriptor.ba_desc",
+"mds3.VerificationMethodDescriptor.ca_desc",
+"mds3.VerificationMethodDescriptor.pa_desc",
+"mds3.VerificationMethodDescriptor.user_verification_method",
+"mds3.Version",
+"mds3.Version.major",
+"mds3.Version.minor",
+"mds3.annotations",
+"mds3.b64decode",
+"mds3.b64encode",
+"mds3.dataclass",
+"mds3.date",
+"mds3.default_backend",
+"mds3.field",
+"mds3.filter_attestation_key_compromised",
+"mds3.filter_revoked",
+"mds3.json",
+"mds3.logger",
+"mds3.logging",
+"mds3.parse_blob",
+"mds3.unique",
+"mds3.verify_x509_chain",
+"mds3.websafe_decode",
+"mds3.x509",
+"payment",
+"payment.AuthenticationExtensionsPaymentInputs",
+"payment.AuthenticatorAttachment",
+"payment.CollectedClientAdditionalPaymentData",
+"payment.CollectedClientAdditionalPaymentData.instrument",
+"payment.CollectedClientAdditionalPaymentData.payee_name",
+"payment.CollectedClientAdditionalPaymentData.payee_origin",
+"payment.CollectedClientAdditionalPaymentData.rp_id",
+"payment.CollectedClientAdditionalPaymentData.top_origin",
+"payment.CollectedClientAdditionalPaymentData.total",
+"payment.CollectedClientData",
+"payment.CollectedClientPaymentData",
+"payment.CollectedClientPaymentData.create",
+"payment.CollectedClientPaymentData.payment",
+"payment.DefaultClientDataCollector",
+"payment.PaymentClientDataCollector",
+"payment.PaymentClientDataCollector.collect_client_data",
+"payment.PaymentCredentialInstrument",
+"payment.PaymentCurrencyAmount",
+"payment.PublicKeyCredentialCreationOptions",
+"payment.PublicKeyCredentialRequestOptions",
+"payment.ResidentKeyRequirement",
+"payment.UserVerificationRequirement",
+"payment.dataclass",
+"pcsc",
+"pcsc.AID_FIDO",
+"pcsc.CAPABILITY",
+"pcsc.CTAPHID",
+"pcsc.Callable",
+"pcsc.CardConnection",
+"pcsc.CardConnectionDecorator",
+"pcsc.CtapDevice",
+"pcsc.CtapError",
+"pcsc.CtapPcscDevice",
+"pcsc.CtapPcscDevice.apdu_exchange",
+"pcsc.CtapPcscDevice.call",
+"pcsc.CtapPcscDevice.capabilities",
+"pcsc.CtapPcscDevice.close",
+"pcsc.CtapPcscDevice.connect",
+"pcsc.CtapPcscDevice.control_exchange",
+"pcsc.CtapPcscDevice.get_atr",
+"pcsc.CtapPcscDevice.list_devices",
+"pcsc.CtapPcscDevice.product_name",
+"pcsc.CtapPcscDevice.serial_number",
+"pcsc.CtapPcscDevice.version",
+"pcsc.Event",
+"pcsc.Iterator",
+"pcsc.LOG_LEVEL_TRAFFIC",
+"pcsc.ListReadersException",
+"pcsc.STATUS",
+"pcsc.SW1_MORE_DATA",
+"pcsc.SW_SUCCESS",
+"pcsc.SW_UPDATE",
+"pcsc.System",
+"pcsc.annotations",
+"pcsc.logger",
+"pcsc.logging",
+"pcsc.struct",
+"rpid",
+"rpid.annotations",
+"rpid.os",
+"rpid.suffixes",
+"rpid.tld_fname",
+"rpid.urlparse",
+"rpid.verify_rp_id",
+"server",
+"server.Any",
+"server.AttestationConveyancePreference",
+"server.AttestationObject",
+"server.AttestedCredentialData",
+"server.AuthenticationResponse",
+"server.AuthenticatorAttachment",
+"server.AuthenticatorData",
+"server.AuthenticatorSelectionCriteria",
+"server.Callable",
+"server.CollectedClientData",
+"server.CoseKey",
+"server.CredentialCreationOptions",
+"server.CredentialRequestOptions",
+"server.Fido2Server",
+"server.Fido2Server.authenticate_begin",
+"server.Fido2Server.authenticate_complete",
+"server.Fido2Server.register_begin",
+"server.Fido2Server.register_complete",
+"server.Mapping",
+"server.PublicKeyCredentialCreationOptions",
+"server.PublicKeyCredentialDescriptor",
+"server.PublicKeyCredentialParameters",
+"server.PublicKeyCredentialRequestOptions",
+"server.PublicKeyCredentialRpEntity",
+"server.PublicKeyCredentialType",
+"server.PublicKeyCredentialUserEntity",
+"server.RegistrationResponse",
+"server.ResidentKeyRequirement",
+"server.Sequence",
+"server.UserVerificationRequirement",
+"server.VerifyAttestation",
+"server.VerifyOrigin",
+"server.annotations",
+"server.constant_time",
+"server.logger",
+"server.logging",
+"server.os",
+"server.to_descriptor",
+"server.verify_rp_id",
+"server.websafe_decode",
+"server.websafe_encode",
+"utils",
+"utils.Any",
+"utils.ByteBuffer",
+"utils.ByteBuffer.read",
+"utils.ByteBuffer.unpack",
+"utils.BytesIO",
+"utils.ClassVar",
+"utils.Field",
+"utils.Hashable",
+"utils.LOG_LEVEL_TRAFFIC",
+"utils.Mapping",
+"utils.Sequence",
+"utils.TYPE_CHECKING",
+"utils.TypeVar",
+"utils.abstractmethod",
+"utils.annotations",
+"utils.bytes2int",
+"utils.default_backend",
+"utils.fields",
+"utils.get_type_hints",
+"utils.hashes",
+"utils.hmac",
+"utils.hmac_sha256",
+"utils.int2bytes",
+"utils.overload",
+"utils.sha256",
+"utils.struct",
+"utils.urlsafe_b64decode",
+"utils.urlsafe_b64encode",
+"utils.websafe_decode",
+"utils.websafe_encode",
+"webauthn",
+"webauthn.Aaguid",
+"webauthn.Aaguid.NONE",
+"webauthn.Aaguid.parse",
+"webauthn.Any",
+"webauthn.AttestationConveyancePreference",
+"webauthn.AttestationConveyancePreference.DIRECT",
+"webauthn.AttestationConveyancePreference.ENTERPRISE",
+"webauthn.AttestationConveyancePreference.INDIRECT",
+"webauthn.AttestationConveyancePreference.NONE",
+"webauthn.AttestationObject",
+"webauthn.AttestationObject.att_stmt",
+"webauthn.AttestationObject.auth_data",
+"webauthn.AttestationObject.create",
+"webauthn.AttestationObject.fmt",
+"webauthn.AttestationObject.from_ctap1",
+"webauthn.AttestedCredentialData",
+"webauthn.AttestedCredentialData.aaguid",
+"webauthn.AttestedCredentialData.create",
+"webauthn.AttestedCredentialData.credential_id",
+"webauthn.AttestedCredentialData.from_ctap1",
+"webauthn.AttestedCredentialData.public_key",
+"webauthn.AttestedCredentialData.unpack_from",
+"webauthn.AuthenticationExtensionsClientOutputs",
+"webauthn.AuthenticationResponse",
+"webauthn.AuthenticationResponse.authenticator_attachment",
+"webauthn.AuthenticationResponse.client_extension_results",
+"webauthn.AuthenticationResponse.id",
+"webauthn.AuthenticationResponse.raw_id",
+"webauthn.AuthenticationResponse.response",
+"webauthn.AuthenticationResponse.type",
+"webauthn.AuthenticatorAssertionResponse",
+"webauthn.AuthenticatorAssertionResponse.authenticator_data",
+"webauthn.AuthenticatorAssertionResponse.client_data",
+"webauthn.AuthenticatorAssertionResponse.signature",
+"webauthn.AuthenticatorAssertionResponse.user_handle",
+"webauthn.AuthenticatorAttachment",
+"webauthn.AuthenticatorAttachment.CROSS_PLATFORM",
+"webauthn.AuthenticatorAttachment.PLATFORM",
+"webauthn.AuthenticatorAttestationResponse",
+"webauthn.AuthenticatorAttestationResponse.attestation_object",
+"webauthn.AuthenticatorAttestationResponse.client_data",
+"webauthn.AuthenticatorData",
+"webauthn.AuthenticatorData.counter",
+"webauthn.AuthenticatorData.create",
+"webauthn.AuthenticatorData.credential_data",
+"webauthn.AuthenticatorData.extensions",
+"webauthn.AuthenticatorData.flags",
+"webauthn.AuthenticatorData.has_extension_data",
+"webauthn.AuthenticatorData.is_attested",
+"webauthn.AuthenticatorData.is_backed_up",
+"webauthn.AuthenticatorData.is_backup_eligible",
+"webauthn.AuthenticatorData.is_user_present",
+"webauthn.AuthenticatorData.is_user_verified",
+"webauthn.AuthenticatorData.rp_id_hash",
+"webauthn.AuthenticatorSelectionCriteria",
+"webauthn.AuthenticatorSelectionCriteria.authenticator_attachment",
+"webauthn.AuthenticatorSelectionCriteria.require_resident_key",
+"webauthn.AuthenticatorSelectionCriteria.resident_key",
+"webauthn.AuthenticatorSelectionCriteria.user_verification",
+"webauthn.AuthenticatorTransport",
+"webauthn.AuthenticatorTransport.BLE",
+"webauthn.AuthenticatorTransport.HYBRID",
+"webauthn.AuthenticatorTransport.INTERNAL",
+"webauthn.AuthenticatorTransport.NFC",
+"webauthn.AuthenticatorTransport.USB",
+"webauthn.ByteBuffer",
+"webauthn.CollectedClientData",
+"webauthn.CollectedClientData.b64",
+"webauthn.CollectedClientData.challenge",
+"webauthn.CollectedClientData.create",
+"webauthn.CollectedClientData.cross_origin",
+"webauthn.CollectedClientData.hash",
+"webauthn.CollectedClientData.origin",
+"webauthn.CollectedClientData.type",
+"webauthn.CoseKey",
+"webauthn.CredentialCreationOptions",
+"webauthn.CredentialCreationOptions.public_key",
+"webauthn.CredentialRequestOptions",
+"webauthn.CredentialRequestOptions.public_key",
+"webauthn.ES256",
+"webauthn.Enum",
+"webauthn.EnumMeta",
+"webauthn.IntFlag",
+"webauthn.Mapping",
+"webauthn.PublicKeyCredentialCreationOptions",
+"webauthn.PublicKeyCredentialCreationOptions.attestation",
+"webauthn.PublicKeyCredentialCreationOptions.attestation_formats",
+"webauthn.PublicKeyCredentialCreationOptions.authenticator_selection",
+"webauthn.PublicKeyCredentialCreationOptions.challenge",
+"webauthn.PublicKeyCredentialCreationOptions.exclude_credentials",
+"webauthn.PublicKeyCredentialCreationOptions.extensions",
+"webauthn.PublicKeyCredentialCreationOptions.hints",
+"webauthn.PublicKeyCredentialCreationOptions.pub_key_cred_params",
+"webauthn.PublicKeyCredentialCreationOptions.rp",
+"webauthn.PublicKeyCredentialCreationOptions.timeout",
+"webauthn.PublicKeyCredentialCreationOptions.user",
+"webauthn.PublicKeyCredentialDescriptor",
+"webauthn.PublicKeyCredentialDescriptor.id",
+"webauthn.PublicKeyCredentialDescriptor.transports",
+"webauthn.PublicKeyCredentialDescriptor.type",
+"webauthn.PublicKeyCredentialHint",
+"webauthn.PublicKeyCredentialHint.CLIENT_DEVICE",
+"webauthn.PublicKeyCredentialHint.HYBRID",
+"webauthn.PublicKeyCredentialHint.SECURITY_KEY",
+"webauthn.PublicKeyCredentialParameters",
+"webauthn.PublicKeyCredentialParameters.alg",
+"webauthn.PublicKeyCredentialParameters.type",
+"webauthn.PublicKeyCredentialRequestOptions",
+"webauthn.PublicKeyCredentialRequestOptions.allow_credentials",
+"webauthn.PublicKeyCredentialRequestOptions.challenge",
+"webauthn.PublicKeyCredentialRequestOptions.extensions",
+"webauthn.PublicKeyCredentialRequestOptions.hints",
+"webauthn.PublicKeyCredentialRequestOptions.rp_id",
+"webauthn.PublicKeyCredentialRequestOptions.timeout",
+"webauthn.PublicKeyCredentialRequestOptions.user_verification",
+"webauthn.PublicKeyCredentialRpEntity",
+"webauthn.PublicKeyCredentialRpEntity.id",
+"webauthn.PublicKeyCredentialRpEntity.id_hash",
+"webauthn.PublicKeyCredentialRpEntity.name",
+"webauthn.PublicKeyCredentialType",
+"webauthn.PublicKeyCredentialType.PUBLIC_KEY",
+"webauthn.PublicKeyCredentialUserEntity",
+"webauthn.PublicKeyCredentialUserEntity.display_name",
+"webauthn.PublicKeyCredentialUserEntity.id",
+"webauthn.PublicKeyCredentialUserEntity.name",
+"webauthn.RegistrationResponse",
+"webauthn.RegistrationResponse.authenticator_attachment",
+"webauthn.RegistrationResponse.client_extension_results",
+"webauthn.RegistrationResponse.id",
+"webauthn.RegistrationResponse.raw_id",
+"webauthn.RegistrationResponse.response",
+"webauthn.RegistrationResponse.type",
+"webauthn.ResidentKeyRequirement",
+"webauthn.ResidentKeyRequirement.DISCOURAGED",
+"webauthn.ResidentKeyRequirement.PREFERRED",
+"webauthn.ResidentKeyRequirement.REQUIRED",
+"webauthn.Sequence",
+"webauthn.UserVerificationRequirement",
+"webauthn.UserVerificationRequirement.DISCOURAGED",
+"webauthn.UserVerificationRequirement.PREFERRED",
+"webauthn.UserVerificationRequirement.REQUIRED",
+"webauthn.annotations",
+"webauthn.cast",
+"webauthn.cbor",
+"webauthn.dataclass",
+"webauthn.field",
+"webauthn.json",
+"webauthn.sha256",
+"webauthn.struct",
+"webauthn.unique",
+"webauthn.websafe_decode",
+"webauthn.websafe_encode"
+],
+"methods": {
+"APDU": [
+"OK",
+"USE_NOT_SATISFIED",
+"WRONG_DATA"
+],
+"ARKG_P256_PLACEHOLDER": [
+"ALGORITHM",
+"derive_public_key",
+"pk_bl",
+"pk_kem"
+],
+"ATTRIBUTES": [
+"ADMIN_WITH_POLICY",
+"DECRYPT",
+"ENCRYPTED_DUPLICATION",
+"FIXED_PARENT",
+"FIXED_TPM",
+"NO_DA",
+"RESTRICTED",
+"SENSITIVE_DATA_ORIGIN",
+"SHALL_BE_ZERO",
+"SIGN_ENCRYPT",
+"ST_CLEAR",
+"USER_WITH_AUTH"
+],
+"Aaguid": [
+"NONE",
+"__init__",
+"parse"
+],
+"AndroidSafetynetAttestation": [
+"FORMAT",
+"__init__",
+"verify"
+],
+"ApduError": [
+"__init__"
+],
+"AppleAttestation": [
+"FORMAT",
+"verify"
+],
+"AssertionResponse": [
+"auth_data",
+"credential",
+"from_ctap1",
+"large_blob_key",
+"number_of_credentials",
+"signature",
+"user",
+"user_selected",
+"verify"
+],
+"AssertionSelection": [
+"__init__",
+"get_assertions",
+"get_response"
+],
+"Attestation": [
+"for_type",
+"verify"
+],
+"AttestationConveyancePreference": [
+"DIRECT",
+"ENTERPRISE",
+"INDIRECT",
+"NONE"
+],
+"AttestationObject": [
+"__init__",
+"att_stmt",
+"auth_data",
+"create",
+"fmt",
+"from_ctap1"
+],
+"AttestationResponse": [
+"att_stmt",
+"auth_data",
+"ep_att",
+"fmt",
+"large_blob_key",
+"unsigned_extension_outputs"
+],
+"AttestationResult": [
+"attestation_type",
+"trust_path"
+],
+"AttestationType": [
+"ANON_CA",
+"ATT_CA",
+"BASIC",
+"NONE",
+"SELF"
+],
+"AttestationVerifier": [
+"__init__",
+"ca_lookup",
+"verify_attestation"
+],
+"AttestedCredentialData": [
+"__init__",
+"aaguid",
+"create",
+"credential_id",
+"from_ctap1",
+"public_key",
+"unpack_from"
+],
+"AuthenticationExtensionProcessor": [
+"prepare_inputs",
+"prepare_outputs"
+],
+"AuthenticationExtensionsClientOutputs": [
+"__init__"
+],
+"AuthenticationExtensionsPaymentInputs": [
+"instrument",
+"is_payment",
+"payee_name",
+"payee_origin",
+"rp_id",
+"top_origin",
+"total"
+],
+"AuthenticationResponse": [
+"authenticator_attachment",
+"client_extension_results",
+"id",
+"raw_id",
+"response",
+"type"
+],
+"AuthenticatorAssertionResponse": [
+"authenticator_data",
+"client_data",
+"signature",
+"user_handle"
+],
+"AuthenticatorAttachment": [
+"CROSS_PLATFORM",
+"PLATFORM"
+],
+"AuthenticatorAttestationResponse": [
+"attestation_object",
+"client_data"
+],
+"AuthenticatorData": [
+"__init__",
+"counter",
+"create",
+"credential_data",
+"extensions",
+"flags",
+"has_extension_data",
+"is_attested",
+"is_backed_up",
+"is_backup_eligible",
+"is_user_present",
+"is_user_verified",
+"rp_id_hash"
+],
+"AuthenticatorExtensionsLargeBlobInputs": [
+"read",
+"support",
+"write"
+],
+"AuthenticatorExtensionsLargeBlobOutputs": [
+"blob",
+"supported",
+"written"
+],
+"AuthenticatorExtensionsPRFInputs": [
+"eval",
+"eval_by_credential"
+],
+"AuthenticatorExtensionsPRFOutputs": [
+"enabled",
+"results"
+],
+"AuthenticatorExtensionsPRFValues": [
+"first",
+"second"
+],
+"AuthenticatorSelectionCriteria": [
+"authenticator_attachment",
+"require_resident_key",
+"resident_key",
+"user_verification"
+],
+"AuthenticatorStatus": [
+"ATTESTATION_KEY_COMPROMISE",
+"FIDO_CERTIFIED",
+"FIDO_CERTIFIED_L1",
+"FIDO_CERTIFIED_L1plus",
+"FIDO_CERTIFIED_L2",
+"FIDO_CERTIFIED_L2plus",
+"FIDO_CERTIFIED_L3",
+"FIDO_CERTIFIED_L3plus",
+"FIPS140_CERTIFIED_L1",
+"FIPS140_CERTIFIED_L2",
+"FIPS140_CERTIFIED_L3",
+"FIPS140_CERTIFIED_L4",
+"NOT_FIDO_CERTIFIED",
+"RETIRED",
+"REVOKED",
+"SELF_ASSERTION_SUBMITTED",
+"UPDATE_AVAILABLE",
+"USER_KEY_PHYSICAL_COMPROMISE",
+"USER_KEY_REMOTE_COMPROMISE",
+"USER_VERIFICATION_BYPASS"
+],
+"AuthenticatorTransport": [
+"BLE",
+"HYBRID",
+"INTERNAL",
+"NFC",
+"USB"
+],
+"BioEnrollment": [
+"__init__",
+"get_modality",
+"is_supported"
+],
+"BiometricAccuracyDescriptor": [
+"block_slowdown",
+"iapar_threshold",
+"max_retries",
+"max_templates",
+"self_attested_far",
+"self_attested_frr"
+],
+"BiometricStatusReport": [
+"cert_level",
+"certificate_number",
+"certification_descriptor",
+"certification_policy_version",
+"certification_requirements_version",
+"effective_date",
+"modality"
+],
+"ByteBuffer": [
+"read",
+"unpack"
+],
+"BytesProperty": [
+"__init__"
+],
+"CAPABILITY": [
+"CBOR",
+"LOCK",
+"NMSG",
+"WINK",
+"supported"
+],
+"CTAPHID": [
+"CANCEL",
+"CBOR",
+"ERROR",
+"INIT",
+"KEEPALIVE",
+"LOCK",
+"MSG",
+"PING",
+"VENDOR_FIRST",
+"WINK"
+],
+"CancelThread": [
+"__init__",
+"complete",
+"run"
+],
+"CaptureError": [
+"__init__"
+],
+"ClientDataCollector": [
+"collect_client_data"
+],
+"ClientError": [
+"__init__"
+],
+"ClientPin": [
+"PROTOCOLS",
+"__init__",
+"change_pin",
+"get_pin_retries",
+"get_pin_token",
+"get_uv_retries",
+"get_uv_token",
+"is_supported",
+"is_token_supported",
+"set_pin"
+],
+"CodeAccuracyDescriptor": [
+"base",
+"block_slowdown",
+"max_retries",
+"min_length"
+],
+"CollectedClientAdditionalPaymentData": [
+"instrument",
+"payee_name",
+"payee_origin",
+"rp_id",
+"top_origin",
+"total"
+],
+"CollectedClientData": [
+"__init__",
+"b64",
+"challenge",
+"create",
+"cross_origin",
+"hash",
+"origin",
+"type"
+],
+"CollectedClientPaymentData": [
+"__init__",
+"create",
+"payment"
+],
+"Config": [
+"__init__",
+"enable_enterprise_attestation",
+"is_supported",
+"set_min_pin_length",
+"toggle_always_uv"
+],
+"CoseKey": [
+"ALGORITHM",
+"for_alg",
+"for_name",
+"from_cryptography_key",
+"parse",
+"supported_algorithms",
+"verify"
+],
+"CredBlobExtension": [
+"NAME",
+"get_assertion",
+"is_supported",
+"make_credential"
+],
+"CredPropsExtension": [
+"NAME",
+"is_supported",
+"make_credential"
+],
+"CredProtectExtension": [
+"NAME",
+"is_supported",
+"make_credential"
+],
+"CredentialCreationOptions": [
+"public_key"
+],
+"CredentialManagement": [
+"__init__",
+"delete_cred",
+"enumerate_creds",
+"enumerate_creds_begin",
+"enumerate_creds_next",
+"enumerate_rps",
+"enumerate_rps_begin",
+"enumerate_rps_next",
+"get_metadata",
+"is_readonly_supported",
+"is_supported",
+"is_update_supported",
+"update_user_info"
+],
+"CredentialPropertiesOutput": [
+"rk"
+],
+"CredentialRequestOptions": [
+"public_key"
+],
+"Ctap1": [
+"__init__",
+"authenticate",
+"get_version",
+"register",
+"send_apdu"
+],
+"Ctap2": [
+"__init__",
+"bio_enrollment",
+"client_pin",
+"config",
+"credential_mgmt",
+"get_assertion",
+"get_assertions",
+"get_info",
+"get_next_assertion",
+"info",
+"large_blobs",
+"make_credential",
+"reset",
+"selection",
+"send_cbor"
+],
+"Ctap2Extension": [
+"get_assertion",
+"is_supported",
+"make_credential"
+],
+"CtapCborHybridStorageLinkedData": [
+"contact_id",
+"link_id",
+"link_secret",
+"public_key"
+],
+"CtapDevice": [
+"call",
+"capabilities",
+"close",
+"list_devices"
+],
+"CtapError": [
+"__init__"
+],
+"CtapHidConnection": [
+"close",
+"read_packet",
+"write_packet"
+],
+"CtapHidDevice": [
+"__init__",
+"call",
+"capabilities",
+"close",
+"device_version",
+"list_devices",
+"lock",
+"ping",
+"product_name",
+"serial_number",
+"version",
+"wink"
+],
+"CtapPcscDevice": [
+"__init__",
+"apdu_exchange",
+"call",
+"capabilities",
+"close",
+"connect",
+"control_exchange",
+"get_atr",
+"list_devices",
+"product_name",
+"serial_number",
+"version"
+],
+"DefaultClientDataCollector": [
+"__init__",
+"collect_client_data",
+"get_request_type",
+"get_rp_id",
+"verify_rp_id"
+],
+"DisplayPngCharacteristicsDescriptor": [
+"bit_depth",
+"color_type",
+"compression",
+"filter",
+"height",
+"interlace",
+"plte",
+"width"
+],
+"ES256": [
+"ALGORITHM",
+"from_cryptography_key",
+"from_ctap1",
+"verify"
+],
+"ES256K": [
+"ALGORITHM",
+"from_cryptography_key",
+"verify"
+],
+"ES384": [
+"ALGORITHM",
+"from_cryptography_key",
+"verify"
+],
+"ES512": [
+"ALGORITHM",
+"from_cryptography_key",
+"verify"
+],
+"ESP256": [
+"ALGORITHM"
+],
+"ESP384": [
+"ALGORITHM"
+],
+"ESP512": [
+"ALGORITHM"
+],
+"EcdaaTrustAnchor": [
+"c",
+"g1_curve",
+"sx",
+"sy",
+"x",
+"y"
+],
+"Ed25519": [
+"ALGORITHM"
+],
+"Ed448": [
+"ALGORITHM",
+"from_cryptography_key",
+"verify"
+],
+"EdDSA": [
+"ALGORITHM",
+"from_cryptography_key",
+"verify"
+],
+"ExtensionDescriptor": [
+"data",
+"fail_if_unknown",
+"id",
+"tag"
+],
+"ExtensionProcessor": [
+"__init__"
+],
+"FPBioEnrollment": [
+"__init__",
+"enroll",
+"enroll_begin",
+"enroll_cancel",
+"enroll_capture_next",
+"enumerate_enrollments",
+"get_fingerprint_sensor_info",
+"remove_enrollment",
+"set_name"
+],
+"FPEnrollmentContext": [
+"__init__",
+"cancel",
+"capture"
+],
+"Fido2Client": [
+"__init__",
+"get_assertion",
+"info",
+"make_credential",
+"selection"
+],
+"Fido2Server": [
+"__init__",
+"authenticate_begin",
+"authenticate_complete",
+"register_begin",
+"register_complete"
+],
+"FidoU2FAttestation": [
+"FORMAT",
+"verify",
+"verify_signature"
+],
+"FileCtapHidConnection": [
+"__init__",
+"close",
+"read_packet",
+"write_packet"
+],
+"HMACGetSecretInput": [
+"salt1",
+"salt2"
+],
+"HMACGetSecretOutput": [
+"output1",
+"output2"
+],
+"HidDescriptor": [
+"path",
+"pid",
+"product_name",
+"report_size_in",
+"report_size_out",
+"serial_number",
+"vid"
+],
+"HidrawCtapHidConnection": [
+"write_packet"
+],
+"HmacSecretExtension": [
+"MC_NAME",
+"NAME",
+"SALT_LEN",
+"__init__",
+"get_assertion",
+"is_supported",
+"make_credential"
+],
+"Info": [
+"aaguid",
+"algorithms",
+"attestation_formats",
+"authenticator_config_commands",
+"certifications",
+"enc_cred_store_state",
+"enc_identifier",
+"extensions",
+"firmware_version",
+"force_pin_change",
+"get_cred_store_state",
+"get_identifier",
+"long_touch_for_reset",
+"max_cred_blob_length",
+"max_cred_id_length",
+"max_creds_in_list",
+"max_large_blob",
+"max_msg_size",
+"max_pin_length",
+"max_rpids_for_min_pin",
+"min_pin_length",
+"options",
+"pin_complexity_policy",
+"pin_complexity_policy_url",
+"pin_uv_protocols",
+"preferred_platform_uv_attempts",
+"remaining_disc_creds",
+"transports",
+"transports_for_reset",
+"uv_count_since_pin",
+"uv_modality",
+"vendor_prototype_config_commands",
+"versions"
+],
+"LargeBlobExtension": [
+"NAME",
+"get_assertion",
+"is_supported",
+"make_credential"
+],
+"LargeBlobs": [
+"__init__",
+"delete_blob",
+"get_blob",
+"is_supported",
+"put_blob",
+"read_blob_array",
+"write_blob_array"
+],
+"LinuxCtapHidConnection": [
+"write_packet"
+],
+"MacCtapHidConnection": [
+"__init__",
+"close",
+"read_packet",
+"write_packet"
+],
+"MdsAttestationVerifier": [
+"__init__",
+"ca_lookup",
+"find_entry",
+"find_entry_by_aaguid",
+"find_entry_by_chain"
+],
+"MetadataBlobPayload": [
+"entries",
+"legal_header",
+"next_update",
+"no"
+],
+"MetadataBlobPayloadEntry": [
+"aaguid",
+"aaid",
+"attestation_certificate_key_identifiers",
+"biometric_status_reports",
+"metadata_statement",
+"rogue_list_hash",
+"rogue_list_url",
+"status_reports",
+"time_of_last_status_change"
+],
+"MetadataStatement": [
+"aaguid",
+"aaid",
+"alternative_descriptions",
+"attachment_hint",
+"attestation_certificate_key_identifiers",
+"attestation_root_certificates",
+"attestation_types",
+"authentication_algorithms",
+"authenticator_get_info",
+"authenticator_version",
+"crypto_strength",
+"cx_config_url",
+"description",
+"ecdaa_trust_anchors",
+"friendly_names",
+"icon",
+"icon_dark",
+"is_fresh_user_verification_required",
+"is_key_restricted",
+"key_protection",
+"legal_header",
+"matcher_protection",
+"multi_device_credential_support",
+"operating_env",
+"protocol_family",
+"provider_logo_dark",
+"provider_logo_light",
+"public_key_alg_and_encodings",
+"schema",
+"supported_extensions",
+"tc_display",
+"tc_display_content_type",
+"tc_display_png_characteristics",
+"upv",
+"user_verification_details"
+],
+"MinPinLengthExtension": [
+"NAME",
+"is_supported",
+"make_credential"
+],
+"NetBSDCtapHidConnection": [
+"__init__"
+],
+"NoneAttestation": [
+"FORMAT",
+"verify"
+],
+"OpenBsdCtapHidConnection": [
+"__init__"
+],
+"PS256": [
+"ALGORITHM",
+"from_cryptography_key",
+"verify"
+],
+"PackedAttestation": [
+"FORMAT",
+"verify"
+],
+"PatternAccuracyDescriptor": [
+"block_slowdown",
+"max_retries",
+"min_complexity"
+],
+"PaymentClientDataCollector": [
+"collect_client_data"
+],
+"PaymentCredentialInstrument": [
+"display_name",
+"icon",
+"icon_must_be_shown"
+],
+"PaymentCurrencyAmount": [
+"currency",
+"value"
+],
+"PinComplexityPolicyExtension": [
+"NAME",
+"is_supported",
+"make_credential"
+],
+"PinProtocol": [
+"VERSION",
+"authenticate",
+"decrypt",
+"encapsulate",
+"encrypt",
+"validate_token"
+],
+"PinProtocolV1": [
+"IV",
+"VERSION",
+"authenticate",
+"decrypt",
+"encapsulate",
+"encrypt",
+"kdf",
+"validate_token"
+],
+"PinProtocolV2": [
+"HKDF_INFO_AES",
+"HKDF_INFO_HMAC",
+"HKDF_SALT",
+"VERSION",
+"authenticate",
+"decrypt",
+"encrypt",
+"kdf",
+"validate_token"
+],
+"PinRequiredError": [
+"__init__"
+],
+"PreviewSignExtension": [
+"NAME",
+"get_assertion",
+"is_supported",
+"make_credential"
+],
+"PublicKeyCredentialCreationOptions": [
+"attestation",
+"attestation_formats",
+"authenticator_selection",
+"challenge",
+"exclude_credentials",
+"extensions",
+"hints",
+"pub_key_cred_params",
+"rp",
+"timeout",
+"user"
+],
+"PublicKeyCredentialDescriptor": [
+"id",
+"transports",
+"type"
+],
+"PublicKeyCredentialHint": [
+"CLIENT_DEVICE",
+"HYBRID",
+"SECURITY_KEY"
+],
+"PublicKeyCredentialParameters": [
+"alg",
+"type"
+],
+"PublicKeyCredentialRequestOptions": [
+"allow_credentials",
+"challenge",
+"extensions",
+"hints",
+"rp_id",
+"timeout",
+"user_verification"
+],
+"PublicKeyCredentialRpEntity": [
+"id",
+"id_hash",
+"name"
+],
+"PublicKeyCredentialType": [
+"PUBLIC_KEY"
+],
+"PublicKeyCredentialUserEntity": [
+"display_name",
+"id",
+"name"
+],
+"RS1": [
+"ALGORITHM",
+"from_cryptography_key",
+"verify"
+],
+"RS256": [
+"ALGORITHM",
+"from_cryptography_key",
+"verify"
+],
+"RegistrationData": [
+"__init__",
+"b64",
+"certificate",
+"from_b64",
+"key_handle",
+"public_key",
+"signature",
+"verify"
+],
+"RegistrationExtensionProcessor": [
+"prepare_inputs",
+"prepare_outputs"
+],
+"RegistrationResponse": [
+"authenticator_attachment",
+"client_extension_results",
+"id",
+"raw_id",
+"response",
+"type"
+],
+"ResidentKeyRequirement": [
+"DISCOURAGED",
+"PREFERRED",
+"REQUIRED"
+],
+"RgbPaletteEntry": [
+"b",
+"g",
+"r"
+],
+"RogueListEntry": [
+"date",
+"sk"
+],
+"STATUS": [
+"PROCESSING",
+"UPNEEDED"
+],
+"SignatureData": [
+"__init__",
+"b64",
+"counter",
+"from_b64",
+"signature",
+"user_presence",
+"verify"
+],
+"StatusReport": [
+"authenticator_version",
+"batch_certificate",
+"certificate",
+"certificate_number",
+"certification_descriptor",
+"certification_policy_version",
+"certification_profiles",
+"certification_requirements_version",
+"effective_date",
+"fips_physical_security_level",
+"fips_revision",
+"status",
+"sunset_date",
+"url"
+],
+"ThirdPartyPaymentExtension": [
+"NAME",
+"get_assertion",
+"is_supported",
+"make_credential"
+],
+"Tpm2bPublicKeyRsa": [
+"parse"
+],
+"TpmAlgAsym": [
+"ECC",
+"RSA"
+],
+"TpmAlgHash": [
+"SHA1",
+"SHA256",
+"SHA384",
+"SHA512"
+],
+"TpmAttestation": [
+"FORMAT",
+"verify"
+],
+"TpmAttestationFormat": [
+"attested",
+"clock_info",
+"data",
+"firmware_version",
+"name",
+"parse"
+],
+"TpmEccCurve": [
+"BN_P256",
+"BN_P638",
+"NIST_P192",
+"NIST_P224",
+"NIST_P256",
+"NIST_P384",
+"NIST_P521",
+"NONE",
+"SM2_P256",
+"to_curve"
+],
+"TpmPublicFormat": [
+"attributes",
+"auth_policy",
+"data",
+"name",
+"name_alg",
+"parameters",
+"parse",
+"public_key",
+"sign_alg",
+"unique"
+],
+"TpmRsaScheme": [
+"OAEP",
+"RSAES",
+"RSAPSS",
+"RSASSA"
+],
+"TpmiAlgKdf": [
+"KDF1_SP800_108",
+"KDF1_SP800_56A",
+"KDF2",
+"NULL"
+],
+"TpmsCertifyInfo": [
+"name",
+"qualified_name"
+],
+"TpmsEccParms": [
+"curve_id",
+"kdf",
+"parse",
+"scheme",
+"symmetric"
+],
+"TpmsEccPoint": [
+"parse",
+"x",
+"y"
+],
+"TpmsRsaParms": [
+"exponent",
+"key_bits",
+"parse",
+"scheme",
+"symmetric"
+],
+"UnsupportedAttestation": [
+"__init__",
+"verify"
+],
+"UnsupportedType": [
+"__init__"
+],
+"UserInteraction": [
+"prompt_up",
+"request_pin",
+"request_uv"
+],
+"UserVerificationRequirement": [
+"DISCOURAGED",
+"PREFERRED",
+"REQUIRED"
+],
+"VerificationMethodDescriptor": [
+"ba_desc",
+"ca_desc",
+"pa_desc",
+"user_verification_method"
+],
+"Version": [
+"major",
+"minor"
+],
+"WebAuthNAssertion": [
+"auth_data",
+"authentication_response_json",
+"client_data_json",
+"cred_large_blob",
+"signature",
+"unsigned_extension_outputs",
+"user_id"
+],
+"WebAuthNAttestationConveyancePreference": [
+"ANY",
+"DIRECT",
+"INDIRECT",
+"NONE"
+],
+"WebAuthNAuthenticatorAttachment": [
+"ANY",
+"CROSS_PLATFORM",
+"CROSS_PLATFORM_U2F_V2",
+"PLATFORM"
+],
+"WebAuthNCTAPTransport": [
+"ANY",
+"BLE",
+"FLAGS_MASK",
+"HYBRID",
+"INTERNAL",
+"NFC",
+"SMART_CARD",
+"TEST",
+"USB"
+],
+"WebAuthNClientData": [
+"__init__",
+"client_data_json"
+],
+"WebAuthNCoseCredentialParameter": [
+"__init__"
+],
+"WebAuthNCoseCredentialParameters": [
+"__init__"
+],
+"WebAuthNCredBlobExtension": [
+"__init__",
+"cred_blob"
+],
+"WebAuthNCredProtectExtensionIn": [
+"__init__"
+],
+"WebAuthNCredWithHmacSecretSalt": [
+"__init__",
+"cred_id"
+],
+"WebAuthNCredential": [
+"__init__",
+"id"
+],
+"WebAuthNCredentialAttestation": [
+"attestation",
+"attestation_object",
+"auth_data",
+"client_data_json",
+"credential_id",
+"registration_response_json",
+"unsigned_extension_outputs"
+],
+"WebAuthNCredentialEx": [
+"__init__",
+"id"
+],
+"WebAuthNCredentialList": [
+"__init__"
+],
+"WebAuthNCredentials": [
+"__init__"
+],
+"WebAuthNEnterpriseAttestation": [
+"NONE",
+"PLATFORM_MANAGED",
+"VENDOR_FACILITATED"
+],
+"WebAuthNExtension": [
+"__init__"
+],
+"WebAuthNExtensions": [
+"__init__"
+],
+"WebAuthNGetAssertionOptions": [
+"__init__",
+"authenticator_id",
+"cred_large_blob",
+"json_ext",
+"public_key_credential_request_options_json"
+],
+"WebAuthNHmacSecretSalt": [
+"__init__",
+"first",
+"second"
+],
+"WebAuthNHmacSecretSaltValues": [
+"__init__"
+],
+"WebAuthNLargeBlobOperation": [
+"DELETE",
+"GET",
+"NONE",
+"SET"
+],
+"WebAuthNLargeBlobSupport": [
+"NONE",
+"PREFERRED",
+"REQUIRED"
+],
+"WebAuthNMakeCredentialOptions": [
+"__init__",
+"authenticator_id",
+"json_ext",
+"public_key_credential_creation_options_json"
+],
+"WebAuthNRpEntityInformation": [
+"__init__"
+],
+"WebAuthNUserEntityInformation": [
+"__init__",
+"id"
+],
+"WebAuthNUserVerification": [
+"ANY",
+"OPTIONAL",
+"OPTIONAL_WITH_CREDENTIAL_ID_LIST",
+"REQUIRED"
+],
+"WebAuthNUserVerificationRequirement": [
+"ANY",
+"DISCOURAGED",
+"PREFERRED",
+"REQUIRED"
+],
+"WebAuthnClient": [
+"get_assertion",
+"make_credential"
+],
+"WinCtapHidConnection": [
+"__init__",
+"close",
+"read_packet",
+"write_packet"
+],
+"WindowsClient": [
+"__init__",
+"get_assertion",
+"is_available",
+"make_credential"
+]
+},
+"bases": {
+"APDU": [
+"IntEnum"
+],
+"ARKG_P256_PLACEHOLDER": [
+"CoseKey"
+],
+"ATTRIBUTES": [
+"IntEnum"
+],
+"Aaguid": [
+"bytes"
+],
+"AndroidSafetynetAttestation": [
+"Attestation"
+],
+"ApduError": [
+"Exception"
+],
+"AppleAttestation": [
+"Attestation"
+],
+"AssertionResponse": [
+"_CborDataObject"
+],
+"Attestation": [
+"ABC"
+],
+"AttestationConveyancePreference": [
+"_StringEnum"
+],
+"AttestationObject": [
+"bytes"
+],
+"AttestationResponse": [
+"_CborDataObject"
+],
+"AttestationType": [
+"IntEnum"
+],
+"AttestationVerifier": [
+"ABC"
+],
+"AttestedCredentialData": [
+"bytes"
+],
+"AuthenticationExtensionProcessor": [
+"ExtensionProcessor"
+],
+"AuthenticationExtensionsClientOutputs": [
+"Mapping"
+],
+"AuthenticationExtensionsPaymentInputs": [
+"_JsonDataObject"
+],
+"AuthenticationResponse": [
+"_JsonDataObject"
+],
+"AuthenticatorAssertionResponse": [
+"_JsonDataObject"
+],
+"AuthenticatorAttachment": [
+"_StringEnum"
+],
+"AuthenticatorAttestationResponse": [
+"_JsonDataObject"
+],
+"AuthenticatorData": [
+"bytes"
+],
+"AuthenticatorExtensionsLargeBlobInputs": [
+"_JsonDataObject"
+],
+"AuthenticatorExtensionsLargeBlobOutputs": [
+"_JsonDataObject"
+],
+"AuthenticatorExtensionsPRFInputs": [
+"_JsonDataObject"
+],
+"AuthenticatorExtensionsPRFOutputs": [
+"_JsonDataObject"
+],
+"AuthenticatorExtensionsPRFValues": [
+"_JsonDataObject"
+],
+"AuthenticatorSelectionCriteria": [
+"_JsonDataObject"
+],
+"AuthenticatorStatus": [
+"_StringEnum"
+],
+"AuthenticatorTransport": [
+"_StringEnum"
+],
+"BiometricAccuracyDescriptor": [
+"_JsonDataObject"
+],
+"BiometricStatusReport": [
+"_JsonDataObject"
+],
+"ByteBuffer": [
+"BytesIO"
+],
+"CAPABILITY": [
+"IntFlag"
+],
+"CTAPHID": [
+"IntEnum"
+],
+"CancelThread": [
+"Thread"
+],
+"CaptureError": [
+"Exception"
+],
+"ClientDataCollector": [
+"ABC"
+],
+"ClientError": [
+"Exception"
+],
+"CodeAccuracyDescriptor": [
+"_JsonDataObject"
+],
+"CollectedClientAdditionalPaymentData": [
+"_JsonDataObject"
+],
+"CollectedClientData": [
+"bytes"
+],
+"CollectedClientPaymentData": [
+"CollectedClientData"
+],
+"ConnectionFailure": [
+"Exception"
+],
+"CoseKey": [
+"dict"
+],
+"CredBlobExtension": [
+"Ctap2Extension"
+],
+"CredPropsExtension": [
+"Ctap2Extension"
+],
+"CredProtectExtension": [
+"Ctap2Extension"
+],
+"CredentialCreationOptions": [
+"_JsonDataObject"
+],
+"CredentialPropertiesOutput": [
+"_JsonDataObject"
+],
+"CredentialRequestOptions": [
+"_JsonDataObject"
+],
+"Ctap2Extension": [
+"ABC"
+],
+"CtapCborHybridStorageLinkedData": [
+"Structure"
+],
+"CtapDevice": [
+"ABC"
+],
+"CtapError": [
+"Exception"
+],
+"CtapHidConnection": [
+"ABC"
+],
+"CtapHidDevice": [
+"CtapDevice"
+],
+"CtapPcscDevice": [
+"CtapDevice"
+],
+"DefaultClientDataCollector": [
+"ClientDataCollector"
+],
+"DeviceInterfaceData": [
+"Structure"
+],
+"DeviceInterfaceDetailData": [
+"Structure"
+],
+"DisplayPngCharacteristicsDescriptor": [
+"_JsonDataObject"
+],
+"ES256": [
+"CoseKey"
+],
+"ES256K": [
+"CoseKey"
+],
+"ES384": [
+"CoseKey"
+],
+"ES512": [
+"CoseKey"
+],
+"ESP256": [
+"ES256"
+],
+"ESP384": [
+"ES384"
+],
+"ESP512": [
+"ES512"
+],
+"EcdaaTrustAnchor": [
+"_JsonDataObject"
+],
+"Ed25519": [
+"EdDSA"
+],
+"Ed448": [
+"CoseKey"
+],
+"EdDSA": [
+"CoseKey"
+],
+"ExtensionDescriptor": [
+"_JsonDataObject"
+],
+"ExtensionProcessor": [
+"ABC"
+],
+"FPBioEnrollment": [
+"BioEnrollment"
+],
+"FeatureNotEnabledError": [
+"Exception"
+],
+"Fido2Client": [
+"WebAuthnClient"
+],
+"FidoU2FAttestation": [
+"Attestation"
+],
+"FileCtapHidConnection": [
+"CtapHidConnection"
+],
+"GUID": [
+"Structure"
+],
+"HMACGetSecretInput": [
+"_JsonDataObject"
+],
+"HMACGetSecretOutput": [
+"_JsonDataObject"
+],
+"HidAttributes": [
+"Structure"
+],
+"HidCapabilities": [
+"Structure"
+],
+"HidrawCtapHidConnection": [
+"FileCtapHidConnection"
+],
+"HmacSecretExtension": [
+"Ctap2Extension"
+],
+"Info": [
+"_CborDataObject"
+],
+"InvalidAttestation": [
+"Exception"
+],
+"InvalidData": [
+"InvalidAttestation"
+],
+"InvalidSignature": [
+"InvalidAttestation"
+],
+"LargeBlobExtension": [
+"Ctap2Extension"
+],
+"LinuxCtapHidConnection": [
+"FileCtapHidConnection"
+],
+"MacCtapHidConnection": [
+"CtapHidConnection"
+],
+"MdsAttestationVerifier": [
+"AttestationVerifier"
+],
+"MetadataBlobPayload": [
+"_JsonDataObject"
+],
+"MetadataBlobPayloadEntry": [
+"_JsonDataObject"
+],
+"MetadataStatement": [
+"_JsonDataObject"
+],
+"MinPinLengthExtension": [
+"Ctap2Extension"
+],
+"NetBSDCtapHidConnection": [
+"FileCtapHidConnection"
+],
+"NoneAttestation": [
+"Attestation"
+],
+"OpenBsdCtapHidConnection": [
+"FileCtapHidConnection"
+],
+"PS256": [
+"CoseKey"
+],
+"PackedAttestation": [
+"Attestation"
+],
+"PatternAccuracyDescriptor": [
+"_JsonDataObject"
+],
+"PaymentClientDataCollector": [
+"DefaultClientDataCollector"
+],
+"PaymentCredentialInstrument": [
+"_JsonDataObject"
+],
+"PaymentCurrencyAmount": [
+"_JsonDataObject"
+],
+"PinComplexityPolicyExtension": [
+"Ctap2Extension"
+],
+"PinProtocol": [
+"ABC"
+],
+"PinProtocolV1": [
+"PinProtocol"
+],
+"PinProtocolV2": [
+"PinProtocolV1"
+],
+"PinRequiredError": [
+"ClientError"
+],
+"PreviewSignExtension": [
+"Ctap2Extension"
+],
+"PublicKeyCredentialCreationOptions": [
+"_JsonDataObject"
+],
+"PublicKeyCredentialDescriptor": [
+"_JsonDataObject"
+],
+"PublicKeyCredentialHint": [
+"_StringEnum"
+],
+"PublicKeyCredentialParameters": [
+"_JsonDataObject"
+],
+"PublicKeyCredentialRequestOptions": [
+"_JsonDataObject"
+],
+"PublicKeyCredentialRpEntity": [
+"_JsonDataObject"
+],
+"PublicKeyCredentialType": [
+"_StringEnum"
+],
+"PublicKeyCredentialUserEntity": [
+"_JsonDataObject"
+],
+"RS1": [
+"CoseKey"
+],
+"RS256": [
+"CoseKey"
+],
+"RegistrationData": [
+"bytes"
+],
+"RegistrationExtensionProcessor": [
+"ExtensionProcessor"
+],
+"RegistrationResponse": [
+"_JsonDataObject"
+],
+"ResidentKeyRequirement": [
+"_StringEnum"
+],
+"RgbPaletteEntry": [
+"_JsonDataObject"
+],
+"RogueListEntry": [
+"_JsonDataObject"
+],
+"STATUS": [
+"IntEnum"
+],
+"SignatureData": [
+"bytes"
+],
+"StatusReport": [
+"_JsonDataObject"
+],
+"ThirdPartyPaymentExtension": [
+"Ctap2Extension"
+],
+"Tpm2bPublicKeyRsa": [
+"bytes"
+],
+"TpmAlgAsym": [
+"IntEnum"
+],
+"TpmAlgHash": [
+"IntEnum"
+],
+"TpmAttestation": [
+"Attestation"
+],
+"TpmEccCurve": [
+"IntEnum"
+],
+"TpmRsaScheme": [
+"IntEnum"
+],
+"TpmiAlgKdf": [
+"IntEnum"
+],
+"UnsupportedAttestation": [
+"Attestation"
+],
+"UnsupportedKey": [
+"CoseKey"
+],
+"UnsupportedType": [
+"InvalidAttestation"
+],
+"UntrustedAttestation": [
+"InvalidAttestation"
+],
+"UsbDeviceInfo": [
+"Structure"
+],
+"UserVerificationRequirement": [
+"_StringEnum"
+],
+"VerificationMethodDescriptor": [
+"_JsonDataObject"
+],
+"Version": [
+"_JsonDataObject"
+],
+"WebAuthNAssertion": [
+"Structure"
+],
+"WebAuthNAttestationConveyancePreference": [
+"IntEnum",
+"_FromString"
+],
+"WebAuthNAuthenticatorAttachment": [
+"IntEnum",
+"_FromString"
+],
+"WebAuthNCTAPTransport": [
+"IntEnum",
+"_FromString"
+],
+"WebAuthNClientData": [
+"Structure"
+],
+"WebAuthNCoseCredentialParameter": [
+"Structure"
+],
+"WebAuthNCoseCredentialParameters": [
+"Structure"
+],
+"WebAuthNCredBlobExtension": [
+"Structure"
+],
+"WebAuthNCredProtectExtensionIn": [
+"Structure"
+],
+"WebAuthNCredWithHmacSecretSalt": [
+"Structure"
+],
+"WebAuthNCredential": [
+"Structure"
+],
+"WebAuthNCredentialAttestation": [
+"Structure"
+],
+"WebAuthNCredentialEx": [
+"Structure"
+],
+"WebAuthNCredentialList": [
+"Structure"
+],
+"WebAuthNCredentials": [
+"Structure"
+],
+"WebAuthNEnterpriseAttestation": [
+"IntEnum",
+"_FromString"
+],
+"WebAuthNExtension": [
+"Structure"
+],
+"WebAuthNExtensions": [
+"Structure"
+],
+"WebAuthNGetAssertionOptions": [
+"Structure"
+],
+"WebAuthNHmacSecretSalt": [
+"Structure"
+],
+"WebAuthNHmacSecretSaltValues": [
+"Structure"
+],
+"WebAuthNLargeBlobOperation": [
+"IntEnum",
+"_FromString"
+],
+"WebAuthNLargeBlobSupport": [
+"IntEnum",
+"_FromString"
+],
+"WebAuthNMakeCredentialOptions": [
+"Structure"
+],
+"WebAuthNRpEntityInformation": [
+"Structure"
+],
+"WebAuthNUserEntityInformation": [
+"Structure"
+],
+"WebAuthNUserVerification": [
+"IntEnum",
+"_FromString"
+],
+"WebAuthNUserVerificationRequirement": [
+"IntEnum",
+"_FromString"
+],
+"WebAuthnClient": [
+"ABC"
+],
+"WinCtapHidConnection": [
+"CtapHidConnection"
+],
+"WindowsClient": [
+"WebAuthnClient"
+],
+"usb_ctl_report_desc": [
+"Structure"
+],
+"usb_device_info": [
+"Structure"
+],
+"usb_gen_descriptor": [
+"Structure"
+]
+}
+}

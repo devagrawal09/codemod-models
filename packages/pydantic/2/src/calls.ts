@@ -1,7 +1,8 @@
 // Calls of Pydantic functions, and the model API used on model classes and
 // instances: `.dict()`, `User.parse_obj(...)`, `user.__fields_set__`.
 
-import { symbols, types, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols, types } from "codemod/semantic";
 
 import { findApiUses } from "./bindings.ts";
 import { classOfName, modelOf, type Model } from "./models.ts";

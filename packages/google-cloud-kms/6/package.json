@@ -1,0 +1,35 @@
+{
+  "name": "@codemod-models/google-cloud-kms-6",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/google-cloud-kms/6"
+  },
+  "version": "0.1.0",
+  "description": "Google Cloud KMS: the calls that make a key version or ask KMS to sign, decrypt or decapsulate with one, and the algorithm the code names.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "@google-cloud/kms"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

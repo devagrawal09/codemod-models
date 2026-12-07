@@ -1,8 +1,10 @@
 // Edit helpers: each returns CommitChange[] and never commits. Strict: when a
 // change can't be made safely, they throw naming the file, line and why.
 
-import { symbols, type SgNode } from "codemod/ast-grep";
-import { code, createFile, deleteFile, ensureImport, insertAfter, moveFile, remove, replace } from "codemod/ast-edit";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
+import { code, ensureImport, insertAfter, remove, replace } from "codemod/ast-edit";
+import { createFile, deleteFile, moveFile } from "codemod/files";
 import { files } from "codemod/files";
 import type { CommitChange } from "codemod/workflow";
 import { calleeApi } from "./apis.ts";

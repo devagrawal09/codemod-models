@@ -1,0 +1,95 @@
+{
+"package": "ed25519",
+"names": [
+"BadPrefixError",
+"BadSignatureError",
+"SigningKey",
+"VerifyingKey",
+"create_keypair",
+"from_ascii",
+"get_versions",
+"keys",
+"keys.BadPrefixError",
+"keys.BadSignatureError",
+"keys.SigningKey",
+"keys.SigningKey.get_verifying_key",
+"keys.SigningKey.sign",
+"keys.SigningKey.to_ascii",
+"keys.SigningKey.to_bytes",
+"keys.SigningKey.to_seed",
+"keys.VerifyingKey",
+"keys.VerifyingKey.to_ascii",
+"keys.VerifyingKey.to_bytes",
+"keys.VerifyingKey.verify",
+"keys.base64",
+"keys.create_keypair",
+"keys.from_ascii",
+"keys.os",
+"keys.remove_prefix",
+"keys.selftest",
+"keys.to_ascii",
+"remove_prefix",
+"test_ed25519",
+"test_ed25519.Basic",
+"test_ed25519.Basic.log",
+"test_ed25519.Basic.test_OOP",
+"test_ed25519.Basic.test_ascii",
+"test_ed25519.Basic.test_constants",
+"test_ed25519.Basic.test_encoding",
+"test_ed25519.Basic.test_keypair",
+"test_ed25519.Basic.test_object_identity",
+"test_ed25519.Basic.test_prefix",
+"test_ed25519.Basic.test_publickey",
+"test_ed25519.Basic.test_raw",
+"test_ed25519.Basic.test_version",
+"test_ed25519.Basic.timer",
+"test_ed25519.ed25519",
+"test_ed25519.flip_bit",
+"test_ed25519.hexlify",
+"test_ed25519.print_function",
+"test_ed25519.raw",
+"test_ed25519.sys",
+"test_ed25519.time",
+"test_ed25519.unhexlify",
+"test_ed25519.unittest",
+"to_ascii"
+],
+"methods": {
+"Basic": [
+"log",
+"test_OOP",
+"test_ascii",
+"test_constants",
+"test_encoding",
+"test_keypair",
+"test_object_identity",
+"test_prefix",
+"test_publickey",
+"test_raw",
+"test_version",
+"timer"
+],
+"SigningKey": [
+"__init__",
+"get_verifying_key",
+"sign",
+"to_ascii",
+"to_bytes",
+"to_seed"
+],
+"VerifyingKey": [
+"__init__",
+"to_ascii",
+"to_bytes",
+"verify"
+]
+},
+"bases": {
+"BadPrefixError": [
+"Exception"
+],
+"Basic": [
+"TestCase"
+]
+}
+}

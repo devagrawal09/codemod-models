@@ -1,0 +1,11 @@
+[package]
+name = "audit-compact"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ed25519-compact = { version = "1", default-features = false, optional = true }
+p256 = "0.14"
+
+[features]
+signing = ["dep:ed25519-compact"]

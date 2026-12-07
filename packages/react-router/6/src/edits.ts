@@ -2,7 +2,8 @@
 // change can't be made safely, they throw naming the file, line and why.
 
 import { type SgNode } from "codemod/ast-grep";
-import { code, deleteFile, ensureImport, insertAfter, remove, replace } from "codemod/ast-edit";
+import { code, ensureImport, insertAfter, remove, replace } from "codemod/ast-edit";
+import { deleteFile } from "codemod/files";
 import { files } from "codemod/files";
 import type { CommitChange } from "codemod/workflow";
 import { calleeApi } from "./apis.ts";

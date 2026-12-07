@@ -1,0 +1,4 @@
+[
+  "src/use.ts:4 spawn => action:exec sink:command/argv[1]",
+  "src/use.ts:5 spawnSync => action:exec sink:command/argv[1]"
+]

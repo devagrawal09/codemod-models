@@ -1,0 +1,11 @@
+[
+  "src/lib.rs:1 import ldap3",
+  "src/lib.rs:10 ldap3::LdapConnAsync::with_settings tls-config needs_validation unknown/null/null",
+  "src/lib.rs:15 ldap3::LdapConnSettings::new other needs_validation unknown/null/null",
+  "src/lib.rs:15 ldap3::LdapConnSettings::set_connector tls-config needs_validation unknown/null/null",
+  "src/lib.rs:16 ldap3::LdapConn::from_url_with_settings tls-config needs_validation unknown/null/null",
+  "src/lib.rs:5 ldap3::LdapConnSettings::new other needs_validation unknown/null/null",
+  "src/lib.rs:6 ldap3::LdapConnSettings::set_starttls tls-config needs_validation unknown/null/null",
+  "src/lib.rs:8 ldap3::LdapConnSettings::set_config tls-config needs_validation unknown/null/null",
+  "src/lib.rs:9 ldap3::LdapConnSettings::set_no_tls_verify tls-config needs_validation unknown/null/null"
+]

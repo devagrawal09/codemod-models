@@ -1,0 +1,9 @@
+name: Build
+jobs:
+  build:
+    steps:
+      - name: Attest build
+        uses: actions/attest@v4.2.2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          subject-path: dist/app

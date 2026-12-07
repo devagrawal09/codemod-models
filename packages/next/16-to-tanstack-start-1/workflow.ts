@@ -1,34 +1,117 @@
-// codemod workflow run -w packages/next/16-to-tanstack-start-1 -t path/to/app
-// Moves one Next.js 16 app router app to TanStack Start. Run it on the app's
-// directory, or on a monorepo root with --param app=apps/web.
-import { dependencyGraph } from "codemod/deps";
-import { forEachFile, step } from "codemod/workflow";
-import { findStartApp, migrateDockerfileAt, planStartRoutes, rewriteAppCode, rewriteAppConfig, writeStartRoutes } from "./src/index.ts";
+import { dependencies, dependencyGraph } from "codemod/deps";
+import { commitChanges, forEachFile, languageServer, step } from "codemod/workflow";
+import { docker } from "@codemod-models/docker-1";
+import { next } from "@codemod-models/next-16";
+import { tanstackRouter } from "@codemod-models/tanstack-router-1";
+import { tanstackStart } from "@codemod-models/tanstack-start-1";
 
-export default async function main({ params }: { params: { app?: string } }) {
-  const app = await step("Find the Next.js app", () => findStartApp(params));
-  const plan = await step("Plan routes", () => planStartRoutes(app));
-  const routes = await step("Write route files", () => writeStartRoutes(app, plan));
-  const code = await step("Rewrite app code", () => rewriteAppCode(app, plan));
-  // Packages that list next as a peer import next/* themselves, so tests have to load them through Vite's aliases.
-  const nextPeers = await step(
+type Params = { app?: string; finalize?: boolean | string; acceptConfigChanges?: boolean | string };
+
+const enabled = (param: unknown) => param === true || param === "true";
+
+/**
+ * Moves one Next.js 16 app router app to TanStack Start. `--param app=<dir>` picks the app in a
+ * monorepo. `--param finalize=true` also refreshes the lockfile, formats what was written and
+ * checks a frozen install.
+ */
+export default async function nextToTanStackStart({ params }: { params: Params }) {
+  const app = await step("Find the Next.js app", () => next().appRouterApp(params.app));
+
+  const sources = await step("List the app's own modules", () => next().sourceFiles(app, { outside: tanstackStart().nextCompat.writtenDirs(app) }));
+
+  const fonts = await step("Read the fonts the app loads", () => next().fonts(app, sources));
+
+  const plan = await step("Plan a file route for each app router file", () =>
+    tanstackRouter().nextCompat.planFileRoutes(next().appRouterFiles(app), { app: app.dir, documentLayouts: next().documentLayouts(app) }),
+  );
+
+  const routes = await step("Write the file routes", () => {
+    const { changes, ...written } = tanstackStart().nextCompat.fileRoutes(next(), app, plan, fonts);
+    commitChanges(changes);
+    return written;
+  });
+
+  const standIns = await step("Write stand-ins for the next/* modules", () => {
+    const { changes, ...written } = tanstackStart().nextCompat.standIns(app, fonts);
+    commitChanges(changes);
+    return written;
+  });
+
+  const code = await step("Point app code at the stand-ins and turn server actions into server functions", () => {
+    const { changes, ...rewritten } = tanstackStart().nextCompat.appCode(next(), app, sources, plan);
+    commitChanges(changes);
+    return rewritten;
+  });
+
+  const tests = await step("Render router tests under TanStack Router", () => {
+    const { changes, ...rewritten } = tanstackStart().nextCompat.routerTests(app, sources);
+    commitChanges(changes);
+    return rewritten;
+  });
+
+  const setup = await step("Replace next.config with app.config, vite.config and Start's entries", () => {
+    const { changes, ...written } = tanstackStart().nextCompat.buildSetup(next(), app, code);
+    commitChanges(changes);
+    return written;
+  });
+
+  const packagesWithNextPeer = await step(
     "Find packages that import Next.js",
     dependencyGraph((graph) => [...new Set(graph.dependents("next", { includeThirdParty: true, kinds: "peer" }).map((edge) => edge.from.name))]),
   );
-  const config = await step("Rewrite app config", () => rewriteAppConfig(app, code, nextPeers));
-  // The app's Dockerfiles and the root's. jssg has no Dockerfile parser: the step edits lines and writes the file whole.
-  const prefix = app.dir === "." ? "" : `${app.dir}/`;
-  const dockerfileGlobs = [`${prefix}**/Dockerfile*`, `${prefix}**/*.Dockerfile`, "Dockerfile*", "*.Dockerfile"];
-  const docker = await step(
-    "Rewrite Dockerfiles",
-    forEachFile({ include: dockerfileGlobs }, (file) => {
-      const migrated = migrateDockerfileAt(file.path, file.text, app.dir);
-      if (migrated?.text !== undefined) file.write(migrated.text, { check: false });
-      return migrated ? { file: file.path, rewritten: migrated.text !== undefined, flagged: migrated.flagged } : undefined;
+
+  const typesAndTests = await step("Alias next/* in tsconfig and the vitest config", () => {
+    const { changes, ...rewritten } = tanstackStart().nextCompat.typeAndTestSetup(next(), app, packagesWithNextPeer);
+    commitChanges(changes);
+    return rewritten;
+  });
+
+  const scripts = await step("Run Vite instead of the Next.js CLI in package.json scripts", () => {
+    const { changes, ...rewritten } = tanstackStart().nextCompat.packageScripts(app);
+    commitChanges(changes);
+    return rewritten;
+  });
+
+  const manifests = await step("Swap Next.js for TanStack Start in the dependencies", () => {
+    const swap = tanstackStart().nextCompat.dependencySwap(app, setup, next().ownPackages());
+    const repository = dependencies();
+    const manifest = repository.package(app.dir)!;
+    for (const { name, range, packages } of swap.raise) repository.bump(name, range, { in: packages });
+    for (const { name, kind } of swap.remove) manifest.remove(name, { kinds: kind });
+    for (const { name, range, kind } of swap.add) manifest.add(name, range, { kind });
+    return { written: [...new Set(repository.edits.map((edit) => edit.file))] };
+  });
+
+  const inApp = app.dir === "." ? "**" : `${app.dir}/**`;
+  const dockerfiles = await step(
+    "Copy and start Nitro's output in Dockerfiles",
+    forEachFile({ include: [`${inApp}/Dockerfile*`, `${inApp}/*.Dockerfile`, "Dockerfile*", "*.Dockerfile"] }, (file) => {
+      const { read, apply } = docker();
+      const image = next().dockerImage(file.path, read(file.text), app.dir);
+      if (!image) return undefined;
+      const rewritten = apply(image.dockerfile, tanstackStart().nitroServer(image.servers));
+      const changed = rewritten.text !== file.text;
+      if (changed) file.write(rewritten.text, { check: false });
+      return { file: file.path, rewritten: changed, flagged: next().leftInImage(image, rewritten) };
     }),
   );
-  const dockerfiles = docker.outputs.filter((d) => d.rewritten).map((d) => d.file);
-  // Left for a person: each with its file, and its line where there is one.
-  const flagged = [...routes.flagged, ...config.flagged, ...docker.outputs.flatMap((d) => d.flagged)];
-  return { app: app.dir, ...routes, ...config, dockerfiles, flagged };
+
+  const migrated = {
+    app: app.dir,
+    routes: routes.routes,
+    skipped: routes.skipped,
+    dropped: setup.dropped,
+    unknown: setup.unknown,
+    inlinedFiles: setup.inlinedFiles,
+    routerTests: tests.routerTests,
+    dockerfiles: dockerfiles.outputs.filter((dockerfile) => dockerfile.rewritten).map((dockerfile) => dockerfile.file),
+    flagged: [...routes.flagged, ...fonts.flagged, ...tests.flagged, ...setup.flagged, ...typesAndTests.flagged, ...dockerfiles.outputs.flatMap((dockerfile) => dockerfile.flagged)],
+  };
+  if (!enabled(params.finalize)) return migrated;
+
+  const written = [routes, standIns, code, tests, setup, typesAndTests, scripts, manifests].flatMap((result) => result.written).concat(migrated.dockerfiles);
+  const lockfile = await step("Refresh the lockfile", dependencies().install({ allowConfigChanges: enabled(params.acceptConfigChanges) }));
+  const formatted = await step("Format what the migration wrote", languageServer("typescript").format(written));
+  const frozenInstall = await step("Check a frozen install", dependencies().install({ frozen: true }));
+  return { ...migrated, finalize: { lockfile, formatted, frozenInstall } };
 }

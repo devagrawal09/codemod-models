@@ -1,0 +1,29 @@
+{
+  "name": "@codemod-models/taint-1",
+  "version": "0.1.0",
+  "description": "Taint analysis for security audits: untrusted input that reaches a sink without a sanitizer, over the engine's dataflow. Takes sources, sinks and sanitizers as facts; knows no library and no framework.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

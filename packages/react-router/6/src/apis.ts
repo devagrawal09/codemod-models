@@ -1,6 +1,7 @@
 // Which nodes are React Router's: through their import binding, never by bare name.
 
-import { symbols, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { stringValue, unwrap } from "./ast.ts";
 
 /** Modules React Router 6 exports its APIs from. */

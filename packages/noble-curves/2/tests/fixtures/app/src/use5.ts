@@ -1,0 +1,40 @@
+import * as lib from "@noble/curves/webcrypto.js";
+
+export async function use(a: any, b: any, c: any) {
+  lib.p256.keygen(a, b, c);
+  lib.p256.getPublicKey(a, b, c);
+  lib.p256.utils.randomSecretKey(a, b, c);
+  lib.p256.sign(a, b, c);
+  lib.p256.verify(a, b, c);
+  lib.p256.getSharedSecret(a, b, c);
+  lib.p384.keygen(a, b, c);
+  lib.p384.getPublicKey(a, b, c);
+  lib.p384.utils.randomSecretKey(a, b, c);
+  lib.p384.sign(a, b, c);
+  lib.p384.verify(a, b, c);
+  lib.p384.getSharedSecret(a, b, c);
+  lib.p521.keygen(a, b, c);
+  lib.p521.getPublicKey(a, b, c);
+  lib.p521.utils.randomSecretKey(a, b, c);
+  lib.p521.sign(a, b, c);
+  lib.p521.verify(a, b, c);
+  lib.p521.getSharedSecret(a, b, c);
+  lib.ed25519.keygen(a, b, c);
+  lib.ed25519.getPublicKey(a, b, c);
+  lib.ed25519.utils.randomSecretKey(a, b, c);
+  lib.ed25519.sign(a, b, c);
+  lib.ed25519.verify(a, b, c);
+  lib.ed448.keygen(a, b, c);
+  lib.ed448.getPublicKey(a, b, c);
+  lib.ed448.utils.randomSecretKey(a, b, c);
+  lib.ed448.sign(a, b, c);
+  lib.ed448.verify(a, b, c);
+  lib.x25519.keygen(a, b, c);
+  lib.x25519.getPublicKey(a, b, c);
+  lib.x25519.utils.randomSecretKey(a, b, c);
+  lib.x25519.getSharedSecret(a, b, c);
+  lib.x448.keygen(a, b, c);
+  lib.x448.getPublicKey(a, b, c);
+  lib.x448.utils.randomSecretKey(a, b, c);
+  lib.x448.getSharedSecret(a, b, c);
+}

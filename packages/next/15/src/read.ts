@@ -1,6 +1,6 @@
 // The read side: what a file is to Next.js and what it declares.
 import type { SgNode } from "codemod/ast-grep";
-import { symbols } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { routeForHref, type RouteFile, type RouteFileKind } from "./paths.ts";
 import {
   appOf,

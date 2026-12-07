@@ -1,7 +1,8 @@
 // The route tree of an app, from every place React Router 6 reads routes:
 // data routers' route objects and <Route> elements.
 
-import { symbols, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { files } from "codemod/files";
 import { apiOf, calleeApi, isApi } from "./apis.ts";
 import { asFunction, attributeValue, exportOf, fileOf, jsxAttribute, jsxChildren, property, rootOf, stringValue, unwrap, where } from "./ast.ts";

@@ -1,0 +1,94 @@
+{
+  "note": "Candidate pools per ecosystem and concept, written from general knowledge of each ecosystem BEFORE any evaluation repository was chosen and before any usage number was fetched. fetch-usage.mjs ranks each pool by registry downloads; LIBRARIES.md records the cut. Platform built-ins have no download count and are always in scope.",
+  "builtins": {
+    "npm": {
+      "crypto": ["node:crypto", "WebCrypto (crypto.subtle)", "node:tls", "node:https"],
+      "sql": ["node:sqlite"],
+      "command": ["node:child_process"],
+      "path": ["node:fs", "node:fs/promises", "node:path"],
+      "http-client": ["fetch (global)", "node:http", "node:https"],
+      "html": ["DOM innerHTML/outerHTML/document.write"],
+      "code-eval": ["eval", "Function", "node:vm"],
+      "deserialize": ["node:v8 deserialize"],
+      "log": ["console"]
+    },
+    "pypi": {
+      "crypto": ["ssl", "hashlib (out of scope marker)", "hmac (out of scope marker)"],
+      "sql": ["sqlite3"],
+      "command": ["subprocess", "os.system/os.popen/os.exec*"],
+      "path": ["open", "os", "pathlib", "shutil", "zipfile", "tarfile"],
+      "http-client": ["urllib.request", "http.client"],
+      "code-eval": ["eval", "exec", "compile"],
+      "deserialize": ["pickle", "marshal", "shelve"],
+      "log": ["logging", "print"]
+    },
+    "crates": {
+      "command": ["std::process"],
+      "path": ["std::fs", "std::path"],
+      "log": ["println!/eprintln!"]
+    }
+  },
+  "pools": {
+    "npm": {
+      "crypto": ["jose", "jsonwebtoken", "jws", "jwa", "jwks-rsa", "node-forge", "tweetnacl", "libsodium-wrappers", "@noble/curves", "@noble/ed25519", "@noble/secp256k1", "@noble/post-quantum", "elliptic", "node-rsa", "jsrsasign", "ssh2", "sshpk", "openpgp", "@node-saml/node-saml", "passport-saml", "samlify", "xml-crypto", "secp256k1", "@octokit/auth-app", "openid-client", "pkijs", "@peculiar/x509", "@peculiar/webcrypto", "asn1.js", "ecdsa-sig-formatter", "paseto", "eccrypto", "ethers", "viem", "@solana/web3.js", "google-auth-library", "node-jose", "@simplewebauthn/server", "fido2-lib", "sigstore", "@sigstore/sign", "@sigstore/verify", "tuf-js", "selfsigned", "pem", "acme-client", "hpke-js", "age-encryption", "crypto-js", "@aws-crypto/client-node", "passport-jwt", "express-jwt", "@nestjs/jwt", "oauth4webapi", "web-push", "jwt-decode"],
+      "kms": ["@aws-sdk/client-kms", "@azure/keyvault-keys", "@google-cloud/kms", "@azure/keyvault-secrets", "@aws-sdk/client-secrets-manager", "@google-cloud/secret-manager", "node-vault", "aws-sdk"],
+      "sql": ["pg", "mysql", "mysql2", "sqlite3", "better-sqlite3", "mssql", "tedious", "oracledb", "sequelize", "knex", "typeorm", "@prisma/client", "drizzle-orm", "kysely", "@mikro-orm/core", "postgres", "@neondatabase/serverless", "@libsql/client", "@vercel/postgres", "slonik", "pg-promise", "objection", "bookshelf", "@databases/pg", "sql.js", "duckdb", "@clickhouse/client", "snowflake-sdk", "@planetscale/database"],
+      "nosql": ["mongodb", "mongoose", "redis", "ioredis", "@elastic/elasticsearch", "dynamoose", "@aws-sdk/client-dynamodb", "@aws-sdk/lib-dynamodb", "firebase-admin", "@google-cloud/firestore", "couchbase", "nano", "cassandra-driver", "neo4j-driver"],
+      "command": ["execa", "shelljs", "cross-spawn", "zx", "node-pty", "tinyexec", "nano-spawn", "exec-sh", "spawn-command", "simple-git", "dockerode", "node-cmd", "child-process-promise", "cross-spawn-async", "spawn-sync", "foreground-child", "npm-run-all", "open", "sudo-prompt", "shell-exec"],
+      "command-sanitizer": ["shell-quote", "shell-escape", "shescape", "any-shell-escape", "shlex"],
+      "path": ["fs-extra", "graceful-fs", "rimraf", "glob", "fast-glob", "globby", "send", "serve-static", "multer", "formidable", "busboy", "archiver", "adm-zip", "tar", "unzipper", "extract-zip", "yauzl", "decompress", "mkdirp", "del", "cpy", "tmp", "jsonfile", "write-file-atomic", "make-dir", "memfs", "express-fileupload", "koa-send", "@fastify/static", "serve-handler", "tar-fs", "jszip"],
+      "path-sanitizer": ["sanitize-filename", "filenamify", "resolve-path", "path-is-inside", "is-path-inside", "secure-filename", "valid-filename"],
+      "http-client": ["axios", "node-fetch", "got", "undici", "superagent", "request", "needle", "ky", "cross-fetch", "isomorphic-fetch", "phin", "bent", "wretch", "ofetch", "@actions/http-client", "puppeteer", "playwright", "urllib", "make-fetch-happen", "follow-redirects", "http-proxy", "http-proxy-middleware", "request-promise", "request-promise-native", "node-fetch-native", "isomorphic-unfetch", "whatwg-fetch", "@octokit/request", "ws", "socket.io-client", "puppeteer-core"],
+      "http-client-sanitizer": ["ssrf-req-filter", "request-filtering-agent", "ipaddr.js", "private-ip", "is-ip", "ip", "validator"],
+      "html": ["dompurify", "isomorphic-dompurify", "sanitize-html", "xss", "he", "escape-html", "handlebars", "ejs", "pug", "mustache", "nunjucks", "marked", "markdown-it", "showdown", "lodash.template", "jquery", "cheerio", "jsdom", "react-dom", "vue", "lit-html", "dot", "eta", "hbs", "express-handlebars", "serialize-javascript", "html-entities", "entities", "striptags"],
+      "code-eval": ["vm2", "isolated-vm", "safe-eval", "node-serialize", "serialize-to-js", "js-yaml", "yaml", "xml2js", "fast-xml-parser", "libxmljs", "libxmljs2", "xmldom", "@xmldom/xmldom", "funcster", "cryo", "notevil", "static-eval", "mathjs", "expr-eval", "jsonpath", "lodash"],
+      "auth": ["passport", "passport-jwt", "passport-local", "express-jwt", "express-session", "cookie-session", "express-basic-auth", "next-auth", "@auth/core", "better-auth", "@clerk/nextjs", "@clerk/express", "@clerk/clerk-sdk-node", "lucia", "iron-session", "express-oauth2-jwt-bearer", "express-openid-connect", "connect-ensure-login", "keycloak-connect", "@okta/jwt-verifier", "@casl/ability", "accesscontrol", "casbin", "@supabase/supabase-js", "@supabase/ssr", "firebase-admin", "@nestjs/passport", "@kinde-oss/kinde-auth-nextjs", "@auth0/nextjs-auth0", "@workos-inc/node", "koa-jwt", "@fastify/jwt", "@fastify/auth", "basic-auth", "http-auth", "csurf", "csrf", "lusca", "express-rate-limit", "jsonwebtoken", "jose"],
+      "session-cookie": ["cookie", "cookie-parser", "cookies", "tough-cookie", "cookie-signature", "js-cookie", "universal-cookie", "express-session", "cookie-session", "iron-session", "@hapi/iron", "koa-session", "connect-redis", "client-sessions"],
+      "tls-config": ["cors", "helmet", "@fastify/cors", "@koa/cors", "hpp", "express-rate-limit", "https-proxy-agent", "socks-proxy-agent", "tunnel", "agentkeepalive"],
+      "log": ["winston", "pino", "bunyan", "morgan", "log4js", "debug", "loglevel", "signale", "consola", "npmlog", "tracer", "roarr", "tslog", "@sentry/node", "@sentry/nextjs", "@sentry/browser", "bugsnag", "@bugsnag/js", "rollbar", "newrelic", "dd-trace", "@opentelemetry/api", "pino-http", "express-winston"],
+      "analytics": ["posthog-node", "posthog-js", "@segment/analytics-node", "analytics-node", "mixpanel", "mixpanel-browser", "@amplitude/analytics-node", "@amplitude/analytics-browser", "@vercel/analytics", "react-ga4", "@datadog/browser-rum", "@datadog/browser-logs", "logrocket", "@fullstory/browser", "@hotjar/browser", "@intercom/messenger-js-sdk", "rudder-sdk-js", "@rudderstack/rudder-sdk-node", "launchdarkly-node-server-sdk", "heap-api"],
+      "sensitive-action": ["stripe", "nodemailer", "@sendgrid/mail", "resend", "twilio", "@aws-sdk/client-s3", "@aws-sdk/client-ses", "@aws-sdk/client-iam", "@aws-sdk/client-sts", "@aws-sdk/client-lambda", "@google-cloud/storage", "@azure/storage-blob", "bullmq", "bull", "amqplib", "kafkajs", "@slack/web-api", "octokit", "@octokit/rest", "paypal-rest-sdk", "braintree", "mailgun.js", "postmark", "openai", "@anthropic-ai/sdk"],
+      "redirect": []
+    },
+    "pypi": {
+      "crypto": ["cryptography", "pyjwt", "python-jose", "pycryptodome", "pycryptodomex", "rsa", "ecdsa", "pynacl", "paramiko", "pyopenssl", "authlib", "josepy", "jwcrypto", "m2crypto", "ed25519", "securesystemslib", "sigstore", "tuf", "google-auth", "oauthlib", "python3-saml", "xmlsec", "signxml", "pgpy", "python-gnupg", "asyncssh", "tlslite-ng", "oscrypto", "asn1crypto", "coincurve", "eth-keys", "eth-account", "certvalidator", "pysaml2", "webauthn", "fido2", "acme", "josepy", "liboqs-python", "pqcrypto", "itsdangerous", "passlib", "bcrypt"],
+      "kms": ["boto3", "azure-keyvault-keys", "google-cloud-kms", "azure-keyvault-secrets", "google-cloud-secret-manager", "hvac", "aws-encryption-sdk"],
+      "sql": ["sqlalchemy", "psycopg2", "psycopg2-binary", "psycopg", "pymysql", "mysqlclient", "mysql-connector-python", "asyncpg", "aiomysql", "aiosqlite", "django", "peewee", "pyodbc", "cx-oracle", "oracledb", "databases", "tortoise-orm", "pony", "records", "snowflake-connector-python", "clickhouse-driver", "clickhouse-connect", "duckdb", "pymssql", "sqlmodel", "pandas", "google-cloud-bigquery", "redshift-connector", "trino", "pyhive"],
+      "nosql": ["pymongo", "motor", "redis", "elasticsearch", "cassandra-driver", "mongoengine", "boto3", "google-cloud-firestore", "neo4j", "couchbase"],
+      "command": ["sh", "plumbum", "pexpect", "invoke", "fabric", "paramiko", "delegator-py", "ptyprocess", "docker", "ansible-runner", "sarge", "envoy", "psutil", "gitpython"],
+      "command-sanitizer": ["shellescape"],
+      "path": ["aiofiles", "werkzeug", "flask", "pathvalidate", "send2trash", "py7zr", "rarfile", "patool", "pyunpack", "smart-open", "fsspec", "starlette", "django", "boto3"],
+      "path-sanitizer": ["werkzeug", "pathvalidate", "sanitize-filename"],
+      "http-client": ["requests", "httpx", "urllib3", "aiohttp", "pycurl", "httplib2", "treq", "grequests", "tornado", "requests-futures", "selenium", "playwright", "httpcore", "requests-toolbelt", "websockets", "websocket-client", "mechanize", "scrapy", "beautifulsoup4"],
+      "http-client-sanitizer": ["advocate", "ssrf-protect", "validators", "ipaddress"],
+      "html": ["jinja2", "markupsafe", "mako", "bleach", "nh3", "django", "flask", "markdown", "mistune", "lxml", "html-sanitizer", "chameleon", "genshi", "tornado"],
+      "code-eval": ["pyyaml", "ruamel-yaml", "dill", "cloudpickle", "jsonpickle", "joblib", "numpy", "torch", "lxml", "defusedxml", "xmltodict", "simpleeval", "asteval", "numexpr", "sympy", "jinja2"],
+      "auth": ["flask-login", "flask-jwt-extended", "django", "djangorestframework", "fastapi", "authlib", "python-jose", "pyjwt", "flask-httpauth", "flask-principal", "django-guardian", "starlette", "fastapi-users", "djangorestframework-simplejwt", "django-allauth", "flask-security-too", "social-auth-app-django", "casbin", "oso", "flask-wtf", "django-rest-knox", "python-keycloak", "okta-jwt-verifier", "pyramid", "tornado"],
+      "session-cookie": ["flask", "django", "starlette", "itsdangerous", "flask-session", "beaker", "aiohttp-session", "starsessions"],
+      "tls-config": ["flask-cors", "django-cors-headers", "starlette", "fastapi", "requests", "urllib3", "httpx", "aiohttp", "secure", "flask-talisman", "django-csp"],
+      "log": ["loguru", "structlog", "sentry-sdk", "python-json-logger", "logbook", "eliot", "rollbar", "bugsnag", "newrelic", "ddtrace", "opentelemetry-api", "colorlog", "rich"],
+      "analytics": ["posthog", "segment-analytics-python", "mixpanel", "amplitude-analytics", "rudder-sdk-python", "launchdarkly-server-sdk", "statsd", "datadog"],
+      "sensitive-action": ["stripe", "sendgrid", "twilio", "boto3", "google-cloud-storage", "azure-storage-blob", "celery", "kombu", "pika", "kafka-python", "confluent-kafka", "slack-sdk", "pygithub", "paypalrestsdk", "braintree", "mailgun", "postmarker", "openai", "anthropic", "resend", "django", "flask-mail", "yagmail"]
+    },
+    "crates": {
+      "crypto": ["ring", "rsa", "ed25519-dalek", "x25519-dalek", "curve25519-dalek", "p256", "p384", "p521", "k256", "ecdsa", "rustls", "openssl", "native-tls", "jsonwebtoken", "josekit", "aws-lc-rs", "webpki", "rustls-webpki", "x509-parser", "rcgen", "ssh-key", "russh", "minisign-verify", "minisign", "sequoia-openpgp", "pgp", "secp256k1", "ed25519", "signature", "x509-cert", "biscuit", "jwt-simple", "sigstore", "tough", "pqcrypto", "ml-kem", "ml-dsa", "tokio-rustls", "hyper-rustls", "snow", "age", "hpke", "dsa", "elliptic-curve", "sodiumoxide", "libsodium-sys", "ed25519-compact", "boring", "tokio-native-tls", "rustls-pemfile", "webauthn-rs", "openidconnect", "oauth2", "jwt", "frank_jwt", "aws-sigv4", "orion", "dryoc", "crypto_box", "libp2p-identity", "pkcs1", "pkcs8", "sec1", "spki"],
+      "kms": ["aws-sdk-kms", "azure_security_keyvault", "google-cloud-kms", "aws-sdk-secretsmanager", "vaultrs", "azure_security_keyvault_keys"],
+      "sql": ["sqlx", "diesel", "rusqlite", "tokio-postgres", "postgres", "mysql", "mysql_async", "sea-orm", "sea-query", "tiberius", "deadpool-postgres", "libsql", "duckdb", "clickhouse", "sqlite", "r2d2_postgres", "bb8-postgres", "cornucopia", "refinery", "oracle"],
+      "nosql": ["mongodb", "redis", "elasticsearch", "aws-sdk-dynamodb", "scylla", "sled", "rocksdb", "neo4rs", "fred"],
+      "command": ["tokio", "duct", "xshell", "cmd_lib", "subprocess", "async-process", "run_script", "execute", "command-group", "portable-pty", "git2", "bollard", "shell-words", "assert_cmd", "which"],
+      "command-sanitizer": ["shlex", "shell-escape", "shell-words", "shell-quote"],
+      "path": ["tokio", "fs_extra", "walkdir", "tempfile", "zip", "tar", "path-clean", "camino", "cap-std", "async-fs", "tower-http", "actix-files", "fs-err", "glob", "ignore", "flate2", "sevenz-rust", "remove_dir_all", "async-std", "rust-embed", "include_dir"],
+      "path-sanitizer": ["sanitize-filename", "path-clean", "cap-std", "pathdiff", "safe-path", "soft-canonicalize", "path-absolutize"],
+      "http-client": ["reqwest", "hyper", "ureq", "surf", "isahc", "awc", "attohttpc", "curl", "hyper-util", "reqwest-middleware", "tokio-tungstenite", "tungstenite", "octocrab", "minreq", "http-req", "chttp", "fantoccini", "headless_chrome"],
+      "http-client-sanitizer": ["url", "ipnet", "ipnetwork", "addr"],
+      "html": ["askama", "tera", "handlebars", "maud", "ammonia", "html-escape", "minijinja", "yew", "leptos", "pulldown-cmark", "comrak", "sailfish", "horrorshow", "markup", "v_htmlescape", "htmlescape"],
+      "code-eval": ["serde_yaml", "bincode", "rmp-serde", "serde_json", "ron", "quick-xml", "xml-rs", "roxmltree", "rhai", "mlua", "rlua", "wasmtime", "libloading", "serde-pickle", "postcard", "ciborium"],
+      "auth": ["axum-login", "tower-http", "jsonwebtoken", "actix-web-httpauth", "axum-extra", "tower-sessions", "oauth2", "axum_session_auth", "actix-identity", "actix-session", "rocket", "casbin", "openidconnect", "axum-auth", "biscuit-auth", "oso", "jwt-authorizer", "axum-jwt-auth", "actix-web-grants", "tower-cookies", "cookie", "argon2", "bcrypt", "password-hash"],
+      "session-cookie": ["cookie", "tower-cookies", "tower-sessions", "actix-session", "axum-extra", "axum-sessions", "async-session"],
+      "tls-config": ["tower-http", "actix-cors", "rocket_cors", "reqwest", "rustls", "native-tls", "openssl", "hyper-rustls", "hyper-tls", "tokio-rustls"],
+      "log": ["log", "tracing", "slog", "env_logger", "log4rs", "fern", "sentry", "tracing-subscriber", "flexi_logger", "simplelog", "opentelemetry", "defmt", "femme", "pretty_env_logger"],
+      "analytics": ["posthog-rs", "segment", "amplitude", "mixpanel", "metrics", "statsd", "cadence", "dogstatsd"],
+      "sensitive-action": ["stripe-rust", "async-stripe", "lettre", "sendgrid", "aws-sdk-s3", "aws-sdk-ses", "aws-sdk-iam", "aws-sdk-sts", "aws-sdk-lambda", "google-cloud-storage", "azure_storage_blobs", "lapin", "rdkafka", "octocrab", "async-openai", "twilio"]
+    }
+  }
+}

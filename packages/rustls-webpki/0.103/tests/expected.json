@@ -1,0 +1,7 @@
+[
+  "src/lib.rs:1 import webpki",
+  "src/lib.rs:13 webpki::EndEntityCert::verify_signature verify confirmable ECDSA/ECDSA P-256 with SHA-256/256",
+  "src/lib.rs:17 webpki::EndEntityCert::verify_signature verify needs_validation RSA/RSA PKCS1 with SHA-256/null",
+  "src/lib.rs:4 webpki::EndEntityCert::try_from cert-parse needs_validation unknown/null/null",
+  "src/lib.rs:9 webpki::EndEntityCert::verify_signature verify needs_validation ML-DSA/ML-DSA-44/null"
+]

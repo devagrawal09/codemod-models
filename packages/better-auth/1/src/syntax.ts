@@ -1,4 +1,5 @@
-import { symbols, type AnalysisLanguage, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols, type AnalysisLanguage } from "codemod/semantic";
 
 export function languageOf(path: string): AnalysisLanguage {
   if (path.endsWith(".tsx")) return "tsx";

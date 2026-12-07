@@ -39,7 +39,8 @@ export async function run(body: string, files: FileTree, options: RunOptions = {
     ${body}
   }`;
   const source = `
-import { parse, symbols } from "codemod/ast-grep";
+import { parse } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { commitChanges${options.workflow ? ", forEachFile, step" : ""} } from "codemod/workflow";
 import { react } from ${JSON.stringify(model)};
 

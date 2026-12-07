@@ -1,0 +1,26 @@
+{
+  "name": "@codemod-models/security-facts-1",
+  "version": "0.1.0",
+  "description": "The shared vocabulary of the security models: what a library or framework model says about sinks, sanitizers, guards, sensitive actions and crypto operations, plus the generic API-call resolver, value tracing and the coverage ledger. No library or framework knowledge.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security"
+  ],
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

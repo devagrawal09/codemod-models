@@ -1,0 +1,261 @@
+{
+"package": "itsdangerous",
+"names": [
+"BadData",
+"BadHeader",
+"BadPayload",
+"BadSignature",
+"BadTimeSignature",
+"HMACAlgorithm",
+"NoneAlgorithm",
+"Serializer",
+"SignatureExpired",
+"Signer",
+"TimedSerializer",
+"TimestampSigner",
+"URLSafeSerializer",
+"URLSafeTimedSerializer",
+"annotations",
+"base64_decode",
+"base64_encode",
+"encoding",
+"encoding.BadData",
+"encoding.annotations",
+"encoding.base64",
+"encoding.base64_decode",
+"encoding.base64_encode",
+"encoding.bytes_to_int",
+"encoding.int_to_bytes",
+"encoding.string",
+"encoding.struct",
+"encoding.t",
+"encoding.want_bytes",
+"exc",
+"exc.BadData",
+"exc.BadHeader",
+"exc.BadPayload",
+"exc.BadSignature",
+"exc.BadTimeSignature",
+"exc.SignatureExpired",
+"exc.annotations",
+"exc.datetime",
+"exc.t",
+"serializer",
+"serializer.BadPayload",
+"serializer.BadSignature",
+"serializer.Serializer",
+"serializer.Serializer.default_fallback_signers",
+"serializer.Serializer.default_serializer",
+"serializer.Serializer.default_signer",
+"serializer.Serializer.dump",
+"serializer.Serializer.dump_payload",
+"serializer.Serializer.dumps",
+"serializer.Serializer.iter_unsigners",
+"serializer.Serializer.load",
+"serializer.Serializer.load_payload",
+"serializer.Serializer.load_unsafe",
+"serializer.Serializer.loads",
+"serializer.Serializer.loads_unsafe",
+"serializer.Serializer.make_signer",
+"serializer.Serializer.secret_key",
+"serializer.Signer",
+"serializer.annotations",
+"serializer.cabc",
+"serializer.is_text_serializer",
+"serializer.json",
+"serializer.t",
+"serializer.want_bytes",
+"signer",
+"signer.BadSignature",
+"signer.HMACAlgorithm",
+"signer.HMACAlgorithm.default_digest_method",
+"signer.HMACAlgorithm.get_signature",
+"signer.NoneAlgorithm",
+"signer.NoneAlgorithm.get_signature",
+"signer.Signer",
+"signer.Signer.default_digest_method",
+"signer.Signer.default_key_derivation",
+"signer.Signer.derive_key",
+"signer.Signer.get_signature",
+"signer.Signer.secret_key",
+"signer.Signer.sign",
+"signer.Signer.unsign",
+"signer.Signer.validate",
+"signer.Signer.verify_signature",
+"signer.SigningAlgorithm",
+"signer.SigningAlgorithm.get_signature",
+"signer.SigningAlgorithm.verify_signature",
+"signer.annotations",
+"signer.base64_decode",
+"signer.base64_encode",
+"signer.cabc",
+"signer.hashlib",
+"signer.hmac",
+"signer.t",
+"signer.want_bytes",
+"t",
+"timed",
+"timed.BadSignature",
+"timed.BadTimeSignature",
+"timed.Serializer",
+"timed.SignatureExpired",
+"timed.Signer",
+"timed.TimedSerializer",
+"timed.TimedSerializer.default_signer",
+"timed.TimedSerializer.iter_unsigners",
+"timed.TimedSerializer.loads",
+"timed.TimedSerializer.loads_unsafe",
+"timed.TimestampSigner",
+"timed.TimestampSigner.get_timestamp",
+"timed.TimestampSigner.sign",
+"timed.TimestampSigner.timestamp_to_datetime",
+"timed.TimestampSigner.unsign",
+"timed.TimestampSigner.validate",
+"timed.annotations",
+"timed.base64_decode",
+"timed.base64_encode",
+"timed.bytes_to_int",
+"timed.cabc",
+"timed.datetime",
+"timed.int_to_bytes",
+"timed.t",
+"timed.time",
+"timed.timezone",
+"timed.want_bytes",
+"url_safe",
+"url_safe.BadPayload",
+"url_safe.Serializer",
+"url_safe.TimedSerializer",
+"url_safe.URLSafeSerializer",
+"url_safe.URLSafeSerializerMixin",
+"url_safe.URLSafeSerializerMixin.default_serializer",
+"url_safe.URLSafeSerializerMixin.dump_payload",
+"url_safe.URLSafeSerializerMixin.load_payload",
+"url_safe.URLSafeTimedSerializer",
+"url_safe.annotations",
+"url_safe.base64_decode",
+"url_safe.base64_encode",
+"url_safe.t",
+"url_safe.zlib",
+"want_bytes"
+],
+"methods": {
+"BadData": [
+"__init__"
+],
+"BadHeader": [
+"__init__"
+],
+"BadPayload": [
+"__init__"
+],
+"BadSignature": [
+"__init__"
+],
+"BadTimeSignature": [
+"__init__"
+],
+"HMACAlgorithm": [
+"__init__",
+"default_digest_method",
+"get_signature"
+],
+"NoneAlgorithm": [
+"get_signature"
+],
+"Serializer": [
+"__init__",
+"default_fallback_signers",
+"default_serializer",
+"default_signer",
+"dump",
+"dump_payload",
+"dumps",
+"iter_unsigners",
+"load",
+"load_payload",
+"load_unsafe",
+"loads",
+"loads_unsafe",
+"make_signer",
+"secret_key"
+],
+"Signer": [
+"__init__",
+"default_digest_method",
+"default_key_derivation",
+"derive_key",
+"get_signature",
+"secret_key",
+"sign",
+"unsign",
+"validate",
+"verify_signature"
+],
+"SigningAlgorithm": [
+"get_signature",
+"verify_signature"
+],
+"TimedSerializer": [
+"default_signer",
+"iter_unsigners",
+"loads",
+"loads_unsafe"
+],
+"TimestampSigner": [
+"get_timestamp",
+"sign",
+"timestamp_to_datetime",
+"unsign",
+"validate"
+],
+"URLSafeSerializerMixin": [
+"default_serializer",
+"dump_payload",
+"load_payload"
+]
+},
+"bases": {
+"BadData": [
+"Exception"
+],
+"BadHeader": [
+"BadSignature"
+],
+"BadPayload": [
+"BadData"
+],
+"BadSignature": [
+"BadData"
+],
+"BadTimeSignature": [
+"BadSignature"
+],
+"HMACAlgorithm": [
+"SigningAlgorithm"
+],
+"NoneAlgorithm": [
+"SigningAlgorithm"
+],
+"SignatureExpired": [
+"BadTimeSignature"
+],
+"TimedSerializer": [
+"Serializer"
+],
+"TimestampSigner": [
+"Signer"
+],
+"URLSafeSerializer": [
+"Serializer",
+"URLSafeSerializerMixin"
+],
+"URLSafeSerializerMixin": [
+"Serializer"
+],
+"URLSafeTimedSerializer": [
+"TimedSerializer",
+"URLSafeSerializerMixin"
+]
+}
+}

@@ -1,0 +1,969 @@
+{
+"package": "sigstore",
+"names": [
+"dsse",
+"dsse.Any",
+"dsse.BaseModel",
+"dsse.ConfigDict",
+"dsse.Digest",
+"dsse.DigestSet",
+"dsse.Envelope",
+"dsse.Envelope.pae",
+"dsse.Envelope.signature",
+"dsse.Envelope.to_json",
+"dsse.Error",
+"dsse.Field",
+"dsse.HashAlgorithm",
+"dsse.Hashed",
+"dsse.InvalidEnvelope",
+"dsse.InvalidSignature",
+"dsse.Literal",
+"dsse.Optional",
+"dsse.RootModel",
+"dsse.Statement",
+"dsse.StatementBuilder",
+"dsse.StatementBuilder.build",
+"dsse.StatementBuilder.predicate",
+"dsse.StatementBuilder.predicate_type",
+"dsse.StatementBuilder.subjects",
+"dsse.StrictStr",
+"dsse.Subject",
+"dsse.Subject.digest",
+"dsse.Subject.name",
+"dsse.ValidationError",
+"dsse.VerificationError",
+"dsse.annotations",
+"dsse.base64",
+"dsse.ec",
+"dsse.ed25519",
+"dsse.hashes",
+"dsse.logging",
+"errors",
+"errors.CertValidationError",
+"errors.Error",
+"errors.Error.diagnostics",
+"errors.Error.log_and_exit",
+"errors.Logger",
+"errors.MetadataError",
+"errors.MetadataError.diagnostics",
+"errors.NetworkError",
+"errors.NetworkError.diagnostics",
+"errors.NoReturn",
+"errors.RootError",
+"errors.RootError.diagnostics",
+"errors.TUFError",
+"errors.TUFError.diagnostics",
+"errors.VerificationError",
+"errors.exceptions",
+"errors.sys",
+"hashes",
+"hashes.BaseModel",
+"hashes.Error",
+"hashes.HashAlgorithm",
+"hashes.Hashed",
+"hashes.Hashed.algorithm",
+"hashes.Hashed.digest",
+"hashes.Prehashed",
+"hashes.hashes",
+"hashes.rekor_types",
+"models",
+"models.Any",
+"models.Bundle",
+"models.Bundle.from_json",
+"models.Bundle.from_parts",
+"models.Bundle.log_entry",
+"models.Bundle.signature",
+"models.Bundle.signing_certificate",
+"models.Bundle.to_json",
+"models.Bundle.verification_material",
+"models.CTKeyring",
+"models.Certificate",
+"models.CertificateAuthority",
+"models.ClientTrustConfig",
+"models.ClientTrustConfig.from_json",
+"models.ClientTrustConfig.from_tuf",
+"models.ClientTrustConfig.production",
+"models.ClientTrustConfig.signing_config",
+"models.ClientTrustConfig.staging",
+"models.ClientTrustConfig.trusted_root",
+"models.DEFAULT_TUF_URL",
+"models.Dsse",
+"models.Encoding",
+"models.Error",
+"models.FULCIO_VERSIONS",
+"models.FulcioClient",
+"models.Hashedrekord",
+"models.IncompatibleEntry",
+"models.IncompatibleEntry.diagnostics",
+"models.InvalidBundle",
+"models.InvalidBundle.diagnostics",
+"models.Iterable",
+"models.KeyID",
+"models.Keyring",
+"models.KeyringPurpose",
+"models.MessageSignature",
+"models.MetadataError",
+"models.OIDC_VERSIONS",
+"models.Path",
+"models.ProposedEntry",
+"models.REKOR_VERSIONS",
+"models.RFC3161SignedTimestamp",
+"models.RekorKeyring",
+"models.RekorLogSubmitter",
+"models.STAGING_TUF_URL",
+"models.SigningConfig",
+"models.SigningConfig.from_file",
+"models.SigningConfig.get_fulcio",
+"models.SigningConfig.get_oidc_url",
+"models.SigningConfig.get_tlogs",
+"models.SigningConfig.get_tsas",
+"models.StrEnum",
+"models.TSA_VERSIONS",
+"models.TimeStampResponse",
+"models.TimestampAuthorityClient",
+"models.TimestampVerificationData",
+"models.TimestampVerificationData.from_json",
+"models.TimestampVerificationData.rfc3161_timestamps",
+"models.TransparencyLogEntry",
+"models.TrustUpdater",
+"models.TrustedRoot",
+"models.TrustedRoot.ct_keyring",
+"models.TrustedRoot.from_file",
+"models.TrustedRoot.get_fulcio_certs",
+"models.TrustedRoot.get_timestamp_authorities",
+"models.TrustedRoot.rekor_keyring",
+"models.TypeAdapter",
+"models.VerificationError",
+"models.VerificationMaterial",
+"models.VerificationMaterial.timestamp_verification_data",
+"models.annotations",
+"models.base64",
+"models.bundle_v1",
+"models.cert_is_leaf",
+"models.cert_is_root_ca",
+"models.common_v1",
+"models.decode_timestamp_response",
+"models.dedent",
+"models.defaultdict",
+"models.dsse",
+"models.is_timerange_valid",
+"models.load_der_x509_certificate",
+"models.logging",
+"models.rekor_v1",
+"models.rfc8785",
+"models.trustroot_v1",
+"models.verify_checkpoint",
+"models.verify_merkle_inclusion",
+"oidc",
+"oidc.BaseModel",
+"oidc.DEFAULT_OIDC_TIMEOUT",
+"oidc.DEFAULT_RETRIES",
+"oidc.Error",
+"oidc.ExpiredIdentity",
+"oidc.IdentityError",
+"oidc.IdentityError.diagnostics",
+"oidc.IdentityError.raise_from_id",
+"oidc.IdentityToken",
+"oidc.IdentityToken.federated_issuer",
+"oidc.IdentityToken.identity",
+"oidc.IdentityToken.in_validity_period",
+"oidc.IdentityToken.issuer",
+"oidc.Issuer",
+"oidc.Issuer.identity_token",
+"oidc.IssuerError",
+"oidc.NetworkError",
+"oidc.NoReturn",
+"oidc.StrictStr",
+"oidc.USER_AGENT",
+"oidc.UTC",
+"oidc.annotations",
+"oidc.datetime",
+"oidc.detect_credential",
+"oidc.id",
+"oidc.jwt",
+"oidc.logging",
+"oidc.sys",
+"oidc.time",
+"oidc.urllib",
+"oidc.urllib3",
+"oidc.webbrowser",
+"sign",
+"sign.Bundle",
+"sign.ClientTrustConfig",
+"sign.EntryRequestBody",
+"sign.ExpiredCertificate",
+"sign.ExpiredIdentity",
+"sign.FulcioClient",
+"sign.HashOutput",
+"sign.IdentityToken",
+"sign.Iterator",
+"sign.KeyringPurpose",
+"sign.MessageSignature",
+"sign.RekorLogSubmitter",
+"sign.Signer",
+"sign.Signer.sign_artifact",
+"sign.Signer.sign_dsse",
+"sign.SigningContext",
+"sign.SigningContext.from_trust_config",
+"sign.SigningContext.signer",
+"sign.TimestampAuthorityClient",
+"sign.TimestampError",
+"sign.TrustedRoot",
+"sign.UTC",
+"sign.annotations",
+"sign.base64",
+"sign.contextmanager",
+"sign.datetime",
+"sign.dsse",
+"sign.ec",
+"sign.hashes",
+"sign.logging",
+"sign.sha256_digest",
+"sign.sigstore_hashes",
+"sign.verify_sct",
+"sign.x509",
+"verify",
+"verify.Verifier",
+"verify.policy",
+"verify.policy.ABC",
+"verify.policy.AllOf",
+"verify.policy.AllOf.verify",
+"verify.policy.AnyOf",
+"verify.policy.AnyOf.verify",
+"verify.policy.Certificate",
+"verify.policy.ExtensionNotFound",
+"verify.policy.GitHubWorkflowName",
+"verify.policy.GitHubWorkflowName.oid",
+"verify.policy.GitHubWorkflowRef",
+"verify.policy.GitHubWorkflowRef.oid",
+"verify.policy.GitHubWorkflowRepository",
+"verify.policy.GitHubWorkflowRepository.oid",
+"verify.policy.GitHubWorkflowSHA",
+"verify.policy.GitHubWorkflowSHA.oid",
+"verify.policy.GitHubWorkflowTrigger",
+"verify.policy.GitHubWorkflowTrigger.oid",
+"verify.policy.Identity",
+"verify.policy.Identity.verify",
+"verify.policy.OIDCBuildConfigDigest",
+"verify.policy.OIDCBuildConfigDigest.oid",
+"verify.policy.OIDCBuildConfigURI",
+"verify.policy.OIDCBuildConfigURI.oid",
+"verify.policy.OIDCBuildSignerDigest",
+"verify.policy.OIDCBuildSignerDigest.oid",
+"verify.policy.OIDCBuildSignerURI",
+"verify.policy.OIDCBuildSignerURI.oid",
+"verify.policy.OIDCBuildTrigger",
+"verify.policy.OIDCBuildTrigger.oid",
+"verify.policy.OIDCIssuer",
+"verify.policy.OIDCIssuer.oid",
+"verify.policy.OIDCIssuerV2",
+"verify.policy.OIDCIssuerV2.oid",
+"verify.policy.OIDCRunInvocationURI",
+"verify.policy.OIDCRunInvocationURI.oid",
+"verify.policy.OIDCRunnerEnvironment",
+"verify.policy.OIDCRunnerEnvironment.oid",
+"verify.policy.OIDCSourceRepositoryDigest",
+"verify.policy.OIDCSourceRepositoryDigest.oid",
+"verify.policy.OIDCSourceRepositoryIdentifier",
+"verify.policy.OIDCSourceRepositoryIdentifier.oid",
+"verify.policy.OIDCSourceRepositoryOwnerIdentifier",
+"verify.policy.OIDCSourceRepositoryOwnerIdentifier.oid",
+"verify.policy.OIDCSourceRepositoryOwnerURI",
+"verify.policy.OIDCSourceRepositoryOwnerURI.oid",
+"verify.policy.OIDCSourceRepositoryRef",
+"verify.policy.OIDCSourceRepositoryRef.oid",
+"verify.policy.OIDCSourceRepositoryURI",
+"verify.policy.OIDCSourceRepositoryURI.oid",
+"verify.policy.OIDCSourceRepositoryVisibility",
+"verify.policy.OIDCSourceRepositoryVisibility.oid",
+"verify.policy.ObjectIdentifier",
+"verify.policy.OtherName",
+"verify.policy.Protocol",
+"verify.policy.RFC822Name",
+"verify.policy.SubjectAlternativeName",
+"verify.policy.UniformResourceIdentifier",
+"verify.policy.UnsafeNoOp",
+"verify.policy.UnsafeNoOp.verify",
+"verify.policy.VerificationError",
+"verify.policy.VerificationPolicy",
+"verify.policy.VerificationPolicy.verify",
+"verify.policy.abstractmethod",
+"verify.policy.annotations",
+"verify.policy.asn1",
+"verify.policy.logging",
+"verify.verifier",
+"verify.verifier.Bundle",
+"verify.verifier.Callable",
+"verify.verifier.CertValidationError",
+"verify.verifier.Certificate",
+"verify.verifier.ClientTrustConfig",
+"verify.verifier.Criticality",
+"verify.verifier.ExtendedKeyUsage",
+"verify.verifier.ExtendedKeyUsageOID",
+"verify.verifier.ExtensionPolicy",
+"verify.verifier.Hashed",
+"verify.verifier.InvalidSignature",
+"verify.verifier.KeyUsage",
+"verify.verifier.KeyringPurpose",
+"verify.verifier.MAX_ALLOWED_TIMESTAMP",
+"verify.verifier.PolicyBuilder",
+"verify.verifier.RekorClient",
+"verify.verifier.Rfc3161VerificationError",
+"verify.verifier.Store",
+"verify.verifier.TimeStampResponse",
+"verify.verifier.TimestampSource",
+"verify.verifier.TimestampVerificationResult",
+"verify.verifier.TrustedRoot",
+"verify.verifier.UTC",
+"verify.verifier.UnsupportedGeneralNameType",
+"verify.verifier.VERIFIED_TIME_THRESHOLD",
+"verify.verifier.ValidationError",
+"verify.verifier.VerificationError",
+"verify.verifier.VerificationPolicy",
+"verify.verifier.Verifier",
+"verify.verifier.Verifier.production",
+"verify.verifier.Verifier.staging",
+"verify.verifier.Verifier.verify_artifact",
+"verify.verifier.Verifier.verify_dsse",
+"verify.verifier.VerifierBuilder",
+"verify.verifier.X509VerificationError",
+"verify.verifier.annotations",
+"verify.verifier.base64",
+"verify.verifier.base64_encode_pem_cert",
+"verify.verifier.datetime",
+"verify.verifier.dsse",
+"verify.verifier.ec",
+"verify.verifier.ed25519",
+"verify.verifier.hashlib",
+"verify.verifier.logging",
+"verify.verifier.rekor_types",
+"verify.verifier.serialization",
+"verify.verifier.sha256_digest",
+"verify.verifier.v1",
+"verify.verifier.v2",
+"verify.verifier.verify_sct"
+],
+"methods": {
+"AlgorithmDetails": [
+"hash_algorithm",
+"hash_func",
+"key_details"
+],
+"AllOf": [
+"__init__",
+"verify"
+],
+"AnyOf": [
+"__init__",
+"verify"
+],
+"BuildDefinition": [
+"build_type",
+"external_parameters",
+"internal_parameters",
+"resolved_dependencies"
+],
+"BuildMetadata": [
+"finished_on",
+"invocation_id",
+"started_on"
+],
+"BuilderV0_1": [
+"id"
+],
+"BuilderV1_0": [
+"builder_dependencies",
+"id",
+"version"
+],
+"Bundle": [
+"__init__",
+"from_json",
+"from_parts",
+"log_entry",
+"signature",
+"signing_certificate",
+"to_json",
+"verification_material"
+],
+"CertificateAuthority": [
+"__init__",
+"certificates",
+"from_json",
+"validity_period_end",
+"validity_period_start"
+],
+"ClientTrustConfig": [
+"__init__",
+"from_json",
+"from_tuf",
+"production",
+"signing_config",
+"staging",
+"trusted_root"
+],
+"Completeness": [
+"environment",
+"materials",
+"parameters"
+],
+"ConfigSource": [
+"digest",
+"entry_point",
+"uri"
+],
+"Envelope": [
+"__init__",
+"pae",
+"signature",
+"to_json"
+],
+"Error": [
+"diagnostics",
+"log_and_exit"
+],
+"FulcioCertificateSigningResponse": [
+"cert",
+"chain"
+],
+"FulcioClient": [
+"__init__",
+"signing_cert",
+"trust_bundle"
+],
+"FulcioSigningCert": [
+"post"
+],
+"FulcioTrustBundle": [
+"get"
+],
+"FulcioTrustBundleResponse": [
+"trust_bundle"
+],
+"GitHubWorkflowName": [
+"oid"
+],
+"GitHubWorkflowRef": [
+"oid"
+],
+"GitHubWorkflowRepository": [
+"oid"
+],
+"GitHubWorkflowSHA": [
+"oid"
+],
+"GitHubWorkflowTrigger": [
+"oid"
+],
+"Hashed": [
+"algorithm",
+"digest"
+],
+"Identity": [
+"__init__",
+"verify"
+],
+"IdentityError": [
+"diagnostics",
+"raise_from_id"
+],
+"IdentityToken": [
+"__init__",
+"federated_issuer",
+"identity",
+"in_validity_period",
+"issuer"
+],
+"IncompatibleEntry": [
+"diagnostics"
+],
+"InvalidBundle": [
+"diagnostics"
+],
+"Invocation": [
+"config_source",
+"environment",
+"parameters"
+],
+"Issuer": [
+"__init__",
+"identity_token"
+],
+"Key": [
+"__init__",
+"hash_algorithm",
+"key",
+"key_id",
+"verify"
+],
+"Keyring": [
+"__init__",
+"verify"
+],
+"KeyringPurpose": [
+"SIGN",
+"VERIFY"
+],
+"LogCheckpoint": [
+"from_text",
+"log_hash",
+"log_size",
+"origin",
+"other_content",
+"to_text"
+],
+"Material": [
+"digest",
+"uri"
+],
+"Metadata": [
+"build_finished_on",
+"build_invocation_id",
+"build_started_on",
+"completeness",
+"reproducible"
+],
+"MetadataError": [
+"diagnostics"
+],
+"NetworkError": [
+"diagnostics"
+],
+"OIDCBuildConfigDigest": [
+"oid"
+],
+"OIDCBuildConfigURI": [
+"oid"
+],
+"OIDCBuildSignerDigest": [
+"oid"
+],
+"OIDCBuildSignerURI": [
+"oid"
+],
+"OIDCBuildTrigger": [
+"oid"
+],
+"OIDCIssuer": [
+"oid"
+],
+"OIDCIssuerV2": [
+"oid"
+],
+"OIDCRunInvocationURI": [
+"oid"
+],
+"OIDCRunnerEnvironment": [
+"oid"
+],
+"OIDCSourceRepositoryDigest": [
+"oid"
+],
+"OIDCSourceRepositoryIdentifier": [
+"oid"
+],
+"OIDCSourceRepositoryOwnerIdentifier": [
+"oid"
+],
+"OIDCSourceRepositoryOwnerURI": [
+"oid"
+],
+"OIDCSourceRepositoryRef": [
+"oid"
+],
+"OIDCSourceRepositoryURI": [
+"oid"
+],
+"OIDCSourceRepositoryVisibility": [
+"oid"
+],
+"PredicateType": [
+"SLSA_v0_2",
+"SLSA_v1_0"
+],
+"RekorClient": [
+"__init__",
+"create_entry",
+"log",
+"production",
+"staging"
+],
+"RekorClientError": [
+"from_http_error",
+"from_response"
+],
+"RekorEntries": [
+"get",
+"post",
+"retrieve"
+],
+"RekorEntriesRetrieve": [
+"post"
+],
+"RekorLog": [
+"entries",
+"get"
+],
+"RekorLogInfo": [
+"from_response",
+"raw_data",
+"root_hash",
+"signed_tree_head",
+"tree_id",
+"tree_size"
+],
+"RekorLogSubmitter": [
+"create_entry"
+],
+"RekorSignature": [
+"name",
+"sig_hash",
+"signature"
+],
+"RekorV2Client": [
+"__init__",
+"create_entry"
+],
+"ResourceDescriptor": [
+"annotations",
+"check_required_fields",
+"content",
+"digest",
+"download_location",
+"media_type",
+"name",
+"uri"
+],
+"RootError": [
+"diagnostics"
+],
+"RunDetails": [
+"builder",
+"byproducts",
+"metadata"
+],
+"SLSAPredicateV0_2": [
+"build_config",
+"build_type",
+"builder",
+"invocation",
+"materials",
+"metadata"
+],
+"SLSAPredicateV1_0": [
+"build_definition",
+"run_details"
+],
+"SignedCheckpoint": [
+"checkpoint",
+"from_text",
+"signed_note"
+],
+"SignedNote": [
+"from_text",
+"note",
+"signatures",
+"verify"
+],
+"Signer": [
+"__init__",
+"sign_artifact",
+"sign_dsse"
+],
+"SigningConfig": [
+"__init__",
+"from_file",
+"get_fulcio",
+"get_oidc_url",
+"get_tlogs",
+"get_tsas"
+],
+"SigningContext": [
+"__init__",
+"from_trust_config",
+"signer"
+],
+"SigningOutputs": [
+"bundle",
+"certificate",
+"signature"
+],
+"Statement": [
+"__init__"
+],
+"StatementBuilder": [
+"__init__",
+"build",
+"predicate",
+"predicate_type",
+"subjects"
+],
+"Subject": [
+"digest",
+"name"
+],
+"TUFError": [
+"__init__",
+"diagnostics"
+],
+"TimestampAuthorityClient": [
+"__init__",
+"request_timestamp"
+],
+"TimestampSource": [
+"TIMESTAMP_AUTHORITY",
+"TRANSPARENCY_SERVICE"
+],
+"TimestampVerificationData": [
+"__init__",
+"from_json",
+"rfc3161_timestamps"
+],
+"TimestampVerificationResult": [
+"source",
+"time"
+],
+"TransparencyLogEntry": [
+"__init__"
+],
+"TrustUpdater": [
+"__init__",
+"get_signing_config_path",
+"get_trusted_root_path"
+],
+"TrustedRoot": [
+"__init__",
+"ct_keyring",
+"from_file",
+"get_fulcio_certs",
+"get_timestamp_authorities",
+"rekor_keyring"
+],
+"UnsafeNoOp": [
+"verify"
+],
+"VerificationBundledMaterials": [
+"bundle"
+],
+"VerificationMaterial": [
+"__init__",
+"timestamp_verification_data"
+],
+"VerificationPolicy": [
+"verify"
+],
+"VerificationUnbundledMaterials": [
+"certificate",
+"signature"
+],
+"Verifier": [
+"__init__",
+"production",
+"staging",
+"verify_artifact",
+"verify_dsse"
+]
+},
+"bases": {
+"BuildDefinition": [
+"_SLSAConfigBase"
+],
+"BuildMetadata": [
+"_SLSAConfigBase"
+],
+"BuilderV0_1": [
+"_SLSAConfigBase"
+],
+"BuilderV1_0": [
+"_SLSAConfigBase"
+],
+"CertValidationError": [
+"VerificationError"
+],
+"Completeness": [
+"_SLSAConfigBase"
+],
+"ConfigSource": [
+"_SLSAConfigBase"
+],
+"Error": [
+"Exception"
+],
+"ExpiredCertificate": [
+"Exception"
+],
+"ExpiredIdentity": [
+"Exception"
+],
+"FulcioClientError": [
+"Exception"
+],
+"FulcioSigningCert": [
+"_Endpoint"
+],
+"FulcioTrustBundle": [
+"_Endpoint"
+],
+"GitHubWorkflowName": [
+"_SingleX509ExtPolicy"
+],
+"GitHubWorkflowRef": [
+"_SingleX509ExtPolicy"
+],
+"GitHubWorkflowRepository": [
+"_SingleX509ExtPolicy"
+],
+"GitHubWorkflowSHA": [
+"_SingleX509ExtPolicy"
+],
+"GitHubWorkflowTrigger": [
+"_SingleX509ExtPolicy"
+],
+"Hashed": [
+"BaseModel"
+],
+"IdentityError": [
+"Error"
+],
+"IncompatibleEntry": [
+"InvalidBundle"
+],
+"InvalidBundle": [
+"Error"
+],
+"InvalidEnvelope": [
+"Error"
+],
+"Invocation": [
+"_SLSAConfigBase"
+],
+"IssuerError": [
+"Exception"
+],
+"KeyringPurpose": [
+"StrEnum"
+],
+"LogCheckpoint": [
+"BaseModel"
+],
+"Material": [
+"_SLSAConfigBase"
+],
+"Metadata": [
+"_SLSAConfigBase"
+],
+"MetadataError": [
+"Error"
+],
+"NetworkError": [
+"Error"
+],
+"OIDCBuildConfigDigest": [
+"_SingleX509ExtPolicyV2"
+],
+"OIDCBuildConfigURI": [
+"_SingleX509ExtPolicyV2"
+],
+"OIDCBuildSignerDigest": [
+"_SingleX509ExtPolicyV2"
+],
+"OIDCBuildSignerURI": [
+"_SingleX509ExtPolicyV2"
+],
+"OIDCBuildTrigger": [
+"_SingleX509ExtPolicyV2"
+],
+"OIDCIssuer": [
+"_SingleX509ExtPolicy"
+],
+"OIDCIssuerV2": [
+"_SingleX509ExtPolicyV2"
+],
+"OIDCRunInvocationURI": [
+"_SingleX509ExtPolicyV2"
+],
+"OIDCRunnerEnvironment": [
+"_SingleX509ExtPolicyV2"
+],
+"OIDCSourceRepositoryDigest": [
+"_SingleX509ExtPolicyV2"
+],
+"OIDCSourceRepositoryIdentifier": [
+"_SingleX509ExtPolicyV2"
+],
+"OIDCSourceRepositoryOwnerIdentifier": [
+"_SingleX509ExtPolicyV2"
+],
+"OIDCSourceRepositoryOwnerURI": [
+"_SingleX509ExtPolicyV2"
+],
+"OIDCSourceRepositoryRef": [
+"_SingleX509ExtPolicyV2"
+],
+"OIDCSourceRepositoryURI": [
+"_SingleX509ExtPolicyV2"
+],
+"OIDCSourceRepositoryVisibility": [
+"_SingleX509ExtPolicyV2"
+],
+"Predicate": [
+"BaseModel"
+],
+"PredicateType": [
+"StrEnum"
+],
+"RekorClient": [
+"RekorLogSubmitter"
+],
+"RekorClientError": [
+"Exception"
+],
+"RekorEntries": [
+"_Endpoint"
+],
+"RekorEntriesRetrieve": [
+"_Endpoint"
+],
+"RekorLog": [
+"_Endpoint"
+],
+"RekorLogSubmitter": [
+"ABC"
+],
+"RekorV2Client": [
+"RekorLogSubmitter"
+],
+"ResourceDescriptor": [
+"_SLSAConfigBase"
+],
+"RootError": [
+"Error"
+],
+"RunDetails": [
+"_SLSAConfigBase"
+],
+"SLSAPredicateV0_2": [
+"Predicate",
+"_SLSAConfigBase"
+],
+"SLSAPredicateV1_0": [
+"Predicate",
+"_SLSAConfigBase"
+],
+"Subject": [
+"BaseModel"
+],
+"TUFError": [
+"Error"
+],
+"TimestampError": [
+"Exception"
+],
+"TimestampSource": [
+"Enum"
+],
+"VerificationError": [
+"Error"
+]
+}
+}

@@ -1,0 +1,10 @@
+[package]
+name = "transport-policy"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+quinn = "0.11"
+rustls = "0.23"
+tonic = { version = "0.14", features = ["tls-webpki-roots"] }
+wtransport = { version = "0.7", features = ["dangerous-configuration"] }

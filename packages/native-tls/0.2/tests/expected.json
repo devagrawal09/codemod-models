@@ -1,0 +1,9 @@
+[
+  "src/lib.rs:1 import native_tls",
+  "src/lib.rs:10 native_tls::TlsConnector::min_protocol_version tls-config needs_validation unknown/null/null",
+  "src/lib.rs:11 native_tls::Certificate::from_pem cert-parse needs_validation unknown/null/null",
+  "src/lib.rs:11 native_tls::TlsConnector::add_root_certificate tls-config needs_validation unknown/null/null",
+  "src/lib.rs:4 native_tls::TlsConnector::new tls-config needs_validation unknown/null/null",
+  "src/lib.rs:8 native_tls::TlsConnector::builder tls-config needs_validation unknown/null/null",
+  "src/lib.rs:9 native_tls::TlsConnector::danger_accept_invalid_certs tls-config needs_validation unknown/null/null"
+]

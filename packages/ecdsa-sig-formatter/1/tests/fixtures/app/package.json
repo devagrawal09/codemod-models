@@ -1,0 +1,8 @@
+{
+  "name": "fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "ecdsa-sig-formatter": "^1.0.11"
+  }
+}

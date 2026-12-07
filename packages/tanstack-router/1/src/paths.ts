@@ -1,7 +1,3 @@
-// Route ids and paths from file names, after TanStack Router's file-based
-// routing conventions (https://tanstack.com/router/latest/docs/framework/react/routing/file-naming-conventions).
-// `tsr generate` stays the source of truth for routeTree.gen.ts; these rules
-// only have to agree with the `createFileRoute('<id>')` literal it writes.
 
 export type RouteKind = "root" | "index" | "layout" | "pathless" | "page" | "lazy";
 
@@ -87,7 +83,6 @@ export function fullPathOfId(id: string): string {
   if (id === ROOT_ID) return "/";
   const index = id.endsWith("/") && id !== "/";
   const own = id.split("/").filter(Boolean).at(-1);
-  // A pathless layout has no path of its own, so the generator gives it none.
   if (!index && own && own.startsWith("_") && !own.startsWith("[")) return "";
   const kept = id
     .split("/")

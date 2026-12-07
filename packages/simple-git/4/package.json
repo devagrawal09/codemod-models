@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/simple-git-4",
+  "version": "0.1.0",
+  "description": "simple-git 4: every method starts `git` with an argv array; `raw`, and the remote and branch of `pull` and `fetch`, put values where git reads options; `clone` passes its paths after `--`.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "simple-git"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

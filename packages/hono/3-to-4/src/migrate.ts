@@ -1,4 +1,5 @@
-import { symbols, type Edit, type SgNode } from "codemod/ast-grep";
+import { type Edit, type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { builders, code, freshName, remove, replace } from "codemod/ast-edit";
 import { hono as hono3, type Adapter, type AppUse, type ContextUse, type Middleware } from "@codemod-models/hono-3";
 import { ADAPTERS, MODULE_OF } from "@codemod-models/hono-4";

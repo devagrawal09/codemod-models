@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "taint-injection"
+version: "0.1.0"
+description: "Audit: untrusted request input that reaches a SQL, command, file-path or outbound-URL sink without a sanitizer. Read-only."
+author: "Dev Agrawal"
+license: "Apache-2.0"
+
+targets:
+  languages: ["typescript", "tsx", "javascript"]
+
+keywords: ["security", "audit", "injection", "taint"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

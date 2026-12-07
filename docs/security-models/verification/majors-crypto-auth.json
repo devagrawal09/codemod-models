@@ -1,0 +1,454 @@
+{
+  "group": "majors-crypto-auth",
+  "verified": "2026-12-04",
+  "by": "goblin (M) for T-188: the most-used (older) major of each library, against the published package vendored at the exact version in docs/security-models/data/most-used-majors.json (E/vendor/npm/<name>@<version>/package/)",
+  "countsNote": "One fact is one entry of types, callbacks, sinks, sanitizers, checks, propagators, actions, guards, crypto or switches (inert lists are not counted), counted against the latest major's model. verified: the latest fact holds at the older major as it is. corrected: the fact exists at the older major under another path or with a changed argument, rule or note (say what). removed: a latest fact with no counterpart at the older major. added: a fact of the older model the latest model does not have.",
+  "probes": "none: every library of this group is a crypto implementation, a cloud or HTTP client, or (cookie) has no sanitizer or check fact to probe.",
+  "generators": {
+    "gen/gen-crypto.mjs": "@noble/curves 1, tweetnacl 0.14, google-auth-library 10, @google-cloud/kms 5, @google-cloud/secret-manager 6, node-vault 0.10",
+    "gen/gen-auth.mjs": "cookie 0.7, https-proxy-agent 7, socks-proxy-agent 8, openai 6, stripe 22"
+  },
+  "latestCorrections": [
+    {
+      "package": "@codemod-models/google-cloud-kms-6",
+      "fact": "crypto: KeyManagementServiceClient().importTrustedKeyWrappedCryptoKeyVersion",
+      "was": "absent",
+      "now": "added: `key-import`, algorithm from `request.algorithm` (a `CryptoKeyVersionAlgorithm`, the GCP table), managed",
+      "source": "vendor/npm/@google-cloud/kms/package/build/src/v1/key_management_service_client.d.ts:570-600"
+    },
+    {
+      "package": "@codemod-models/google-cloud-kms-6",
+      "fact": "crypto: KeyManagementServiceClient().exportTrustedKeyWrappedCryptoKeyVersion",
+      "was": "absent (an unlisted call)",
+      "now": "added: `scope: symmetric` (the wrapping key must be an AES_256_KWP key version)",
+      "source": "vendor/npm/@google-cloud/kms/package/build/src/v1/key_management_service_client.d.ts:603-630"
+    },
+    {
+      "package": "@codemod-models/node-vault-0.13",
+      "fact": "switches: default `rpDefaults.strictSSL`",
+      "was": "absent: only `requestOptions.strictSSL` and `requestOptions.agentOptions.rejectUnauthorized`",
+      "now": "added: `tls-verify`, unsafe `false`: `config.rpDefaults` is copied over the defaults, and `strictSSL === false` sets `rejectUnauthorized: false` on the base https agent (README 'Custom SSL/TLS Configuration' names `rpDefaults`)",
+      "source": "vendor/npm/node-vault/package/src/index.js:30-50; README.md:276-279"
+    },
+    {
+      "package": "@codemod-models/cookie-2",
+      "fact": "switches: stringifySetCookie `sameSite`",
+      "was": "unsafe [\"none\"]",
+      "now": "unsafe [\"none\", \"None\"]: `stringifySetCookie` lower-cases a string `sameSite` before the switch, so any case writes `SameSite=None`",
+      "source": "vendor/npm/cookie/package/dist/index.js:203-219"
+    },
+    {
+      "package": "@codemod-models/stripe-23",
+      "fact": "actions: `${root}.*.*.*.*.<method>` (22 methods x 2 roots)",
+      "was": "patterns one to three resource levels deep (`*.m`, `*.*.m`, `*.*.*.m`)",
+      "now": "added a four-level pattern: `v2.core.accounts.persons.create/update/del`, `v2.core.vault.usBankAccounts.*`, `v2.core.vault.gbBankAccounts.*`, `v2.commerce.productCatalog.imports.create` and `v2.moneyManagement.testHelpers.financialAddresses.*` are four levels under the client and were not matched",
+      "source": "vendor/npm/stripe/package/esm/resources/V2/Core/Accounts/Persons.d.ts:16-31; V2/Core/Vault/*.d.ts; V2/Commerce/ProductCatalog/Imports.d.ts"
+    }
+  ],
+  "models": [
+    {
+      "package": "@codemod-models/noble-curves-1",
+      "library": "@noble/curves",
+      "version": "1.9.7",
+      "latest": "@codemod-models/noble-curves-2",
+      "sources": [
+        "vendor/npm/@noble/curves@1.9.7/package/package.json (exports)",
+        "vendor/npm/@noble/curves@1.9.7/package/index.js:15",
+        "vendor/npm/@noble/curves@1.9.7/package/nist.d.ts",
+        "vendor/npm/@noble/curves@1.9.7/package/p256.d.ts",
+        "vendor/npm/@noble/curves@1.9.7/package/secp256k1.d.ts:22-63",
+        "vendor/npm/@noble/curves@1.9.7/package/ed25519.d.ts",
+        "vendor/npm/@noble/curves@1.9.7/package/ed448.d.ts",
+        "vendor/npm/@noble/curves@1.9.7/package/misc.d.ts",
+        "vendor/npm/@noble/curves@1.9.7/package/abstract/weierstrass.d.ts:156-176,269-277,386-400",
+        "vendor/npm/@noble/curves@1.9.7/package/abstract/edwards.d.ts:109-165,223-235",
+        "vendor/npm/@noble/curves@1.9.7/package/abstract/montgomery.d.ts:10-27",
+        "vendor/npm/@noble/curves@1.9.7/package/esm/abstract/weierstrass.js:1042,1305-1322,1399-1412",
+        "vendor/npm/@noble/curves@1.9.7/package/esm/abstract/edwards.js:556-572",
+        "vendor/npm/@noble/curves@1.9.7/package/README.md:93-135"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 78,
+        "corrected": 0,
+        "added": 162,
+        "removed": 63,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "modules",
+          "was": "2: `@noble/curves/<sub>.js` and `@noble/curves/<sub>` for nist, secp256k1, ed25519, ed448, misc, webcrypto",
+          "now": "1: the exports map has every subpath with and without `.js`; groups for nist, p256, p384, p521, secp256k1, ed25519, ed448 (the root module throws on import, as in 2)",
+          "source": "package.json exports; index.js:15"
+        },
+        {
+          "fact": "crypto: p256/p384/p521 (nist), secp256k1 + schnorr, ed25519/ed25519ctx/ed25519ph/x25519, ed448/ed448ph/x448: sign, verify, recoverPublicKey, getPublicKey, getSharedSecret, keygen, utils.randomSecretKey, Signature.fromBytes/fromHex, scalarMult, scalarMultBase",
+          "was": "78 facts of the 2 model",
+          "now": "verified at 1.9.7: all exist at run time (`ecdsa()` returns recoverPublicKey and keygen; `CurveFn` omits recoverPublicKey from its type but `weierstrass()` returns the `ecdsa()` object). keygen, randomSecretKey, fromBytes and the curve-level recoverPublicKey are new in 1.9; earlier 1.x lack them (README notes it)",
+          "source": "abstract/weierstrass.d.ts:156-176,386-400; esm/abstract/weierstrass.js:1305-1322,1407-1412"
+        },
+        {
+          "fact": "crypto: secp256r1, secp384r1, secp521r1 (nist)",
+          "was": "absent (2 removed the aliases)",
+          "now": "added: aliases of p256/p384/p521, each with the full ECDSA/ECDH fact list",
+          "source": "nist.d.ts:10-12"
+        },
+        {
+          "fact": "crypto: one-curve subpaths `@noble/curves/p256`, `p384`, `p521` (each exports the curve and its `secp*r1` alias)",
+          "was": "absent",
+          "now": "added: three groups with the same facts as the nist curves",
+          "source": "p256.d.ts, p384.d.ts, p521.d.ts"
+        },
+        {
+          "fact": "crypto: utils.randomPrivateKey (every curve, schnorr, x25519, x448)",
+          "was": "absent (2 has only utils.randomSecretKey)",
+          "now": "added: keygen, the 1.x name (deprecated alias of randomSecretKey in 1.9)",
+          "source": "abstract/weierstrass.d.ts:168-169; abstract/edwards.d.ts:160; abstract/montgomery.d.ts:17-18; secp256k1.d.ts:57-58"
+        },
+        {
+          "fact": "crypto: Signature.fromCompact, Signature.fromDER (Weierstrass curves)",
+          "was": "absent",
+          "now": "added: `other` with the curve's ECDSA asset",
+          "source": "abstract/weierstrass.d.ts:273-276"
+        },
+        {
+          "fact": "crypto: sign().recoverPublicKey, Signature.fromCompact().addRecoveryBit().recoverPublicKey (Weierstrass curves)",
+          "was": "absent",
+          "now": "added: `verify` (public-key recovery), the 1.x idiom of the README",
+          "source": "esm/abstract/weierstrass.js:1042; README.md:107-110"
+        },
+        {
+          "fact": "crypto: edwardsToMontgomeryPub, edwardsToMontgomery, edwardsToMontgomeryPriv (ed25519), edwardsToMontgomeryPub, edwardsToMontgomery (ed448), ed25519.utils.toMontgomery/toMontgomerySecret, ed448.utils.toMontgomery",
+          "was": "absent",
+          "now": "added: `key-export` with the X25519 / X448 asset (Edwards key to Montgomery key)",
+          "source": "ed25519.d.ts; ed448.d.ts; esm/abstract/edwards.js:556-572"
+        },
+        {
+          "fact": "crypto: brainpoolP256r1/P384r1/P512r1 (misc.js)",
+          "was": "27 facts",
+          "now": "removed: 1.9.7's `misc` exports jubjub, babyjubjub, pallas, vesta; no brainpool curves",
+          "source": "misc.d.ts"
+        },
+        {
+          "fact": "crypto: webcrypto.js wrappers (p256/p384/p521/ed25519/ed448/x25519/x448)",
+          "was": "36 facts",
+          "now": "removed: no `webcrypto` subpath in 1.9.7's exports map",
+          "source": "package.json exports"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Crypto implementation: not probed. Not modeled in either major: pairing curves (bls12-381, bn254), jubjub/babyjubjub/pallas/vesta (misc, pasta), custom curves built with abstract/weierstrass and abstract/edwards, hash-to-curve. ed448ctx does not exist in 1.9.7 (ed448 takes a context itself)."
+    },
+    {
+      "package": "@codemod-models/tweetnacl-0.14",
+      "library": "tweetnacl",
+      "version": "0.14.5",
+      "latest": "@codemod-models/tweetnacl-1",
+      "sources": [
+        "vendor/npm/tweetnacl@0.14.5/package/nacl.d.ts",
+        "vendor/npm/tweetnacl@0.14.5/package/nacl-fast.js:2093-2360",
+        "vendor/npm/tweetnacl@0.14.5/package/CHANGELOG.md",
+        "vendor/npm/tweetnacl@0.14.5/package/README.md"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 22,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as tweetnacl 1. The 0.14.5 `nacl` object has the same members (`nacl-fast.js:2168-2360`); its `.d.ts` differs from 1.0.3 only in the `open` return types (`false` vs `null`) and internal namespace names. `nacl.util` is a stub that throws (moved to tweetnacl-util); `nacl.lowlevel` is modeled by neither major."
+    },
+    {
+      "package": "@codemod-models/google-auth-library-10",
+      "library": "google-auth-library",
+      "version": "10.9.1",
+      "latest": "@codemod-models/google-auth-library-11",
+      "sources": [
+        "vendor/npm/google-auth-library@10.9.1/package/build/src/index.d.ts",
+        "vendor/npm/google-auth-library@10.9.1/package/build/src/auth/oauth2client.d.ts:556-596",
+        "vendor/npm/google-auth-library@10.9.1/package/build/src/auth/googleauth.d.ts:522",
+        "vendor/npm/google-auth-library@10.9.1/package/build/src/auth/jwtaccess.js:20",
+        "vendor/npm/google-auth-library@10.9.1/package/build/src/auth/gdchclient.js:197",
+        "vendor/npm/google-auth-library@10.9.1/package/build/src/gtoken/jwsSign.js:20,49",
+        "vendor/npm/google-auth-library@10.9.1/package/build/src/gtoken/googleToken.d.ts:20"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 11,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as google-auth-library 11: every `build/src/**/*.d.ts` is identical, and the signing and verifying code (jwtaccess.js, jwtclient.js, gdchclient.js, gtoken/*.js, oauth2client.js) is the same; googleauth.js differs only by deprecation warnings. 11 raises the Node.js floor (>=22 vs >=18)."
+    },
+    {
+      "package": "@codemod-models/google-cloud-kms-5",
+      "library": "@google-cloud/kms",
+      "version": "5.7.0",
+      "latest": "@codemod-models/google-cloud-kms-6",
+      "sources": [
+        "vendor/npm/@google-cloud/kms@5.7.0/package/build/protos/protos.json (CryptoKeyVersion.CryptoKeyVersionAlgorithm, ImportJob.ImportMethod)",
+        "vendor/npm/@google-cloud/kms@5.7.0/package/build/src/v1/key_management_service_client.d.ts",
+        "vendor/npm/@google-cloud/kms@5.7.0/package/build/src/index.d.ts"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 15,
+        "corrected": 0,
+        "added": 2,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "crypto: importTrustedKeyWrappedCryptoKeyVersion (key-import, `algorithm`), exportTrustedKeyWrappedCryptoKeyVersion (symmetric)",
+          "was": "absent",
+          "now": "added, and added to the 6 model too (both versions have the methods; see latestCorrections)",
+          "source": "build/src/v1/key_management_service_client.d.ts:570-630"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as 6 (after the correction): 5.7.0 has the same KeyManagementServiceClient methods and exactly the same CryptoKeyVersionAlgorithm (46 values plus UNSPECIFIED, ML-KEM, X-Wing, ML-DSA, SLH-DSA included) and ImportMethod values as 6.4.0, so the shared GCP table lists only values 5.7.0 has. Earlier 5.x releases have fewer values (not vendored). The `v1.KeyManagementServiceClient` path is reachable in both majors and modeled in neither."
+    },
+    {
+      "package": "@codemod-models/google-cloud-secret-manager-6",
+      "library": "@google-cloud/secret-manager",
+      "version": "6.3.0",
+      "latest": "@codemod-models/google-cloud-secret-manager-8",
+      "sources": [
+        "vendor/npm/@google-cloud/secret-manager@6.3.0/package/build/src/index.d.ts",
+        "vendor/npm/@google-cloud/secret-manager@6.3.0/package/build/src/v1/secret_manager_service_client.d.ts"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as 8 (`none`: no public-key operation; every call inert). 6.3.0's index.d.ts and SecretManagerServiceClient method list are identical to 8.0.0's."
+    },
+    {
+      "package": "@codemod-models/node-vault-0.10",
+      "library": "node-vault",
+      "version": "0.10.10",
+      "latest": "@codemod-models/node-vault-0.13",
+      "sources": [
+        "vendor/npm/node-vault@0.10.10/package/src/index.js:22-90",
+        "vendor/npm/node-vault@0.10.10/package/src/commands.js:446-453",
+        "vendor/npm/node-vault@0.10.10/package/index.d.ts:43-50,125-145"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 2,
+        "corrected": 0,
+        "added": 1,
+        "removed": 4,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "crypto: default().encryptData, default().decryptData",
+          "was": "2 facts",
+          "now": "verified: `POST /transit/encrypt/{{name}}`, `/transit/decrypt/{{name}}`",
+          "source": "src/commands.js:446-453"
+        },
+        {
+          "fact": "crypto: default().transitCreateKey, default().rewrapData",
+          "was": "2 facts",
+          "now": "removed: no such commands in 0.10.10 (commands.js has only encryptData and decryptData for transit)",
+          "source": "src/commands.js"
+        },
+        {
+          "fact": "switches: default `requestOptions.strictSSL`, `requestOptions.agentOptions.rejectUnauthorized`",
+          "was": "2 facts (tls-verify, unsafe false)",
+          "now": "removed: the 0.10.10 axios wrapper builds each request from `method`, `uri`, `headers` and `json` only; `requestOptions` (typed as AxiosRequestConfig) is merged into the options and then dropped, so neither reaches the https agent",
+          "source": "src/index.js:42-80"
+        },
+        {
+          "fact": "switches: default `rpDefaults.strictSSL`",
+          "was": "absent",
+          "now": "added: `rpDefaults.strictSSL === false` makes the axios instance's https agent `rejectUnauthorized: false` (also added to 0.13; see latestCorrections)",
+          "source": "src/index.js:29-48"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "HTTP client: not probed. `rpDefaults` is not in 0.10.10's index.d.ts (a JavaScript caller or a cast reaches it); the source decides. 0.10 releases before the switch to axios used request-promise, where per-request `strictSSL` worked; they are not vendored and this model follows 0.10.10."
+    },
+    {
+      "package": "@codemod-models/cookie-0.7",
+      "library": "cookie",
+      "version": "0.7.2",
+      "latest": "@codemod-models/cookie-2",
+      "sources": [
+        "vendor/npm/cookie@0.7.2/package/index.js:15-16,185-300",
+        "vendor/npm/cookie@0.7.2/package/README.md:93-99,156-162"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 0,
+        "corrected": 3,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "switches: httpOnly, secure, sameSite",
+          "was": "`stringifySetCookie` arg 0 (`{ name, value, httpOnly, secure, sameSite }`)",
+          "now": "`serialize` arg 2 (`serialize(name, value, { httpOnly, secure, sameSite })`); unsafe `false`, `false`, `\"none\"`/`\"None\"` (the value is lower-cased, `index.js:272-290`)",
+          "source": "index.js:16,185,241-290"
+        },
+        {
+          "fact": "inert",
+          "was": "parseCookie, stringifyCookie, parseSetCookie, stringifySetCookie",
+          "now": "parse, serialize (the only exports of 0.7.2)",
+          "source": "index.js:15-16"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "No types ship with 0.7.2 (none vendored under @types either); the source and README decide. `HttpOnly` and `Secure` are written only when truthy (README: 'By default, the HttpOnly attribute is not set', same for Secure). No sanitizer or check facts, so nothing to probe."
+    },
+    {
+      "package": "@codemod-models/https-proxy-agent-7",
+      "library": "https-proxy-agent",
+      "version": "7.0.6",
+      "latest": "@codemod-models/https-proxy-agent-9",
+      "sources": [
+        "vendor/npm/https-proxy-agent@7.0.6/package/dist/index.d.ts:12-39",
+        "vendor/npm/https-proxy-agent@7.0.6/package/dist/index.js:75-100"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 1,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as 9: `new HttpsProxyAgent(proxy, opts)`, `opts` (minus `headers`) spread into `connectOpts`, which `tls.connect` gets for an https proxy. 9 adds only `onProxyAuth` and `negotiate`."
+    },
+    {
+      "package": "@codemod-models/socks-proxy-agent-8",
+      "library": "socks-proxy-agent",
+      "version": "8.0.5",
+      "latest": "@codemod-models/socks-proxy-agent-10",
+      "sources": [
+        "vendor/npm/socks-proxy-agent@8.0.5/package/dist/index.d.ts:9-19",
+        "vendor/npm/socks-proxy-agent@8.0.5/package/dist/index.js:160-167"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as 10 (`none`): `SocksProxyAgentOptions` takes no TLS setting, and the TLS upgrade to the target uses the request's options. The .d.ts differs from 10 only by the `proxyUrl` field."
+    },
+    {
+      "package": "@codemod-models/openai-6",
+      "library": "openai",
+      "version": "6.49.0",
+      "latest": "@codemod-models/openai-7",
+      "sources": [
+        "vendor/npm/openai@6.49.0/package/index.d.ts:1-8",
+        "vendor/npm/openai@6.49.0/package/client.d.ts:272-321",
+        "vendor/npm/openai@6.49.0/package/resources/responses/responses.d.ts:78-82",
+        "vendor/npm/openai@6.49.0/package/resources/chat/completions/completions.d.ts:108-131",
+        "vendor/npm/openai@6.49.0/package/resources/files.d.ts",
+        "vendor/npm/openai@6.49.0/package/resources/webhooks/webhooks.d.ts:8-19",
+        "vendor/npm/openai@6.49.0/package/resources/webhooks/webhooks.js:18-97"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 100,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Same facts as 7: every listed method exists on the same resource path, `OpenAI` (also the default export), `AzureOpenAI` and `BedrockOpenAI` are exported, and `webhooks.unwrap`/`verifySignature` are async and throw `InvalidWebhookSignatureError` on a mismatch. 7 only adds resources the model does not list (contentProvenanceChecks, decisions, live, safety). `files.del` is 4.x, not 6."
+    },
+    {
+      "package": "@codemod-models/stripe-22",
+      "library": "stripe",
+      "version": "22.6.2",
+      "latest": "@codemod-models/stripe-23",
+      "sources": [
+        "vendor/npm/stripe@22.6.2/package/package.json (exports)",
+        "vendor/npm/stripe@22.6.2/package/esm/stripe.esm.node.d.ts",
+        "vendor/npm/stripe@22.6.2/package/esm/stripe.core.d.ts:142-152,342-364",
+        "vendor/npm/stripe@22.6.2/package/esm/Webhooks.d.ts:30-74",
+        "vendor/npm/stripe@22.6.2/package/esm/Webhooks.js:15-40,60-100,170-210",
+        "vendor/npm/stripe@22.6.2/package/esm/resources/**/*.d.ts",
+        "vendor/npm/stripe@22.6.2/package/cjs/stripe.cjs.node.js (module.exports = StripeConstructor)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 146,
+        "corrected": 8,
+        "added": 44,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "actions: the 22 method names on `${root}.*`, `.*.*`, `.*.*.*`",
+          "was": "132 facts",
+          "now": "verified: every one of the 22 names is a method of some 22.6.2 resource; 23 adds only acknowledge, confirmMicrodeposits, credit, pause, recipientVerifications, refreshFxQuote, refreshRecipientVerification, refreshRegulatoryReceipt, renewOnboardingLink, sendMicrodeposits, uninstall (none in the list)",
+          "source": "esm/resources/**/*.d.ts"
+        },
+        {
+          "fact": "actions: `${root}.*.*.*.*.<method>`",
+          "was": "absent",
+          "now": "added (also to 23): `v2.core.accounts.persons.create/update/del` and `v2.commerce.productCatalog.imports.create` are four levels deep in 22.6.2",
+          "source": "esm/resources/V2/Core/Accounts/Persons.d.ts; V2/Commerce/ProductCatalog/Imports.d.ts"
+        },
+        {
+          "fact": "guards: webhooks.signature.verifyHeader, verifyHeaderAsync (default(), Stripe(), Stripe, default)",
+          "was": "note: throws (or rejects) when the signature does not match",
+          "now": "note adds: called directly without `tolerance`, 22 passes `tolerance || 0` and skips the timestamp check (23 defaults to `DEFAULT_TOLERANCE`); `constructEvent*` pass the default tolerance in both",
+          "source": "esm/Webhooks.js:20,36,73-81,91-99,203-207"
+        },
+        {
+          "fact": "inert: `${root}.constructEventWithoutVerification`",
+          "was": "absent",
+          "now": "added to inert: the deprecated instance method of 22 (removed in 23)",
+          "source": "esm/stripe.core.d.ts:352-355"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Payment SDK: not probed. Same exports as 23 (ESM `Stripe` class, default export; CJS `module.exports = StripeConstructor`), the same webhook guard set (`parseEventNotification(Async)` included), and the same throwing behavior on a signature mismatch."
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+[
+  "src/use.ts:5 rateLimit => guard:middleware/rate-limit",
+  "src/use.ts:6 default => guard:middleware/rate-limit"
+]

@@ -5,6 +5,7 @@ import { apiOf, findApiCalls, isApi } from "./bindings.ts";
 import * as client from "./client.ts";
 import * as context from "./context.ts";
 import * as edits from "./edits.ts";
+import { security } from "./security.ts";
 import { checkMajor } from "./version.ts";
 
 export type { Adapter } from "./adapters.ts";
@@ -102,6 +103,13 @@ export function hono(options: HonoOptions = {}) {
 
     /** Platform `handle()` calls, `export default app` and `app.fetch` passed on. */
     findAdapters: checked(findAdapters),
+
+    /**
+     * What the security models need: untrusted inputs, entry points with the middleware before each,
+     * the guards Hono's own modules ship, and the shape of a hand-written guard. It never checks the
+     * declared version: an audit reads what is there.
+     */
+    security,
 
     /** Change a route's, `use()`'s or `route()`'s path. */
     setPath: checked(edits.setPath),

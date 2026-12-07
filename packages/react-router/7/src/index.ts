@@ -1,6 +1,7 @@
 // @codemod-models/react-router-7: React Router 7 for jssg codemods.
 
-import type { EntryPointRule, Lookup, SgNode } from "codemod/ast-grep";
+import type { SgNode } from "codemod/ast-grep";
+import type { EntryPointRule, Lookup } from "codemod/semantic";
 import type { CommitChange } from "codemod/workflow";
 import { apiOf, type Api } from "./apis.ts";
 import { fileOf } from "./ast.ts";

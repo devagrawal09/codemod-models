@@ -3,7 +3,8 @@
 // `import pydantic as pd`, `pydantic.v1` on packages that serve Pydantic 1
 // there, workspace re-exports and module-level aliases. Never by bare name.
 
-import { symbols, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 
 import { namedChildren, perFile, strip } from "./syntax.ts";
 

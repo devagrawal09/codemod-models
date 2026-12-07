@@ -1,0 +1,18 @@
+{
+  "name": "@codemod-models/fido2-2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/fido2/2"
+  },
+  "version": "0.1.0",
+  "description": "fido2 2: Fido2Server offers supported_algorithms, ES256 first, plus ML-DSA when cryptography has it. PinProtocolV1 is P-256 ECDH.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src", "README.md", "LICENSE"],
+  "keywords": ["codemod", "jssg", "security", "python", "fido2"],
+  "dependencies": { "@codemod-models/security-facts-1": "^0.1.0" },
+  "peerDependencies": { "codemod": ">=2.1.0-0" },
+  "scripts": { "test": "node --test tests/*.test.ts", "typecheck": "tsc -p tsconfig.json" }
+}

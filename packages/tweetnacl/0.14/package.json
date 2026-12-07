@@ -1,0 +1,35 @@
+{
+  "name": "@codemod-models/tweetnacl-0.14",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/tweetnacl/0.14"
+  },
+  "version": "0.1.0",
+  "description": "TweetNaCl 0.14: `sign` is Ed25519 and `box` is X25519 with XSalsa20-Poly1305; `secretbox`, `hash` and `randomBytes` are not public-key operations.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "tweetnacl"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

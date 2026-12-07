@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/kysely-0.29",
+  "version": "0.1.0",
+  "description": "Kysely: the query builder and the `sql` tag bind values; `sql.raw`, `sql.lit` and dynamic references take text as it is.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "kysely"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

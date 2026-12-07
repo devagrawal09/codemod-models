@@ -1,0 +1,3 @@
+[workspace]
+members = ["credential", "lookalike"]
+resolver = "2"

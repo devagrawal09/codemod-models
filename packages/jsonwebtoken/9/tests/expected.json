@@ -1,0 +1,5 @@
+[
+  "src/use.ts:4 verify => crypto:jwt-verify guard:check/authentication",
+  "src/use.ts:5 sign => crypto:jwt-sign",
+  "src/use.ts:6 decode => crypto:other/symmetric"
+]

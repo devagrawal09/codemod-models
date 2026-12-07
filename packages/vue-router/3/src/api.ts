@@ -3,7 +3,8 @@
 // in-component guards, and reads of the current route. In .js/.ts files, in
 // .vue <script> blocks, and in template expressions (`$router`, `$route`).
 
-import { symbols, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 
 import {
   apiOf,

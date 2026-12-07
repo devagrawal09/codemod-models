@@ -1,0 +1,13 @@
+[
+  "src/lib.rs:1 import p384",
+  "src/lib.rs:11 p384::ecdsa::VerifyingKey::from_sec1_bytes key-import confirmable ECDSA/ECDSA P-384/384",
+  "src/lib.rs:12 p384::ecdsa::VerifyingKey::verify verify confirmable ECDSA/ECDSA P-384 with SHA-384/384",
+  "src/lib.rs:16 p384::ecdh::EphemeralSecret::generate keygen confirmable ECDH/ECDH P-384/384",
+  "src/lib.rs:17 p384::PublicKey::from_sec1_bytes key-import needs_validation unknown/null/384",
+  "src/lib.rs:18 p384::ecdh::EphemeralSecret::diffie_hellman key-agreement confirmable ECDH/ECDH P-384/384",
+  "src/lib.rs:2 import p384",
+  "src/lib.rs:22 p384::ecdsa::SigningKey::generate keygen confirmable ECDSA/ECDSA P-384/384",
+  "src/lib.rs:3 import p384",
+  "src/lib.rs:4 import p384",
+  "src/lib.rs:7 p384::ecdsa::SigningKey::sign sign confirmable ECDSA/ECDSA P-384 with SHA-384/384"
+]

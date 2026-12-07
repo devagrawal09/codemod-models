@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/next-auth-4",
+  "version": "0.1.0",
+  "description": "Auth.js for Next.js (next-auth): `auth()` and `getServerSession()` say who is calling; the `auth` middleware export rejects by its `authorized` callback.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "next-auth"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

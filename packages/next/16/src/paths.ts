@@ -1,5 +1,3 @@
-// What a file's path means to Next.js: which router, which special file, which URL.
-// Pure string work, no jssg calls, so it is the same in every step and in plain Node.
 
 export type Router = "app" | "pages";
 

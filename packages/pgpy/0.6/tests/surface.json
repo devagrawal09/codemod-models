@@ -1,0 +1,2357 @@
+{
+"package": "pgpy",
+"names": [
+"PGPKey",
+"PGPKeyring",
+"PGPMessage",
+"PGPSignature",
+"PGPUID",
+"constants",
+"constants.Backend",
+"constants.Backend.OpenSSL",
+"constants.BrainpoolP256R1",
+"constants.BrainpoolP384R1",
+"constants.BrainpoolP512R1",
+"constants.CompressionAlgorithm",
+"constants.CompressionAlgorithm.BZ2",
+"constants.CompressionAlgorithm.Uncompressed",
+"constants.CompressionAlgorithm.ZIP",
+"constants.CompressionAlgorithm.ZLIB",
+"constants.CompressionAlgorithm.compress",
+"constants.CompressionAlgorithm.decompress",
+"constants.ECPointFormat",
+"constants.ECPointFormat.Native",
+"constants.ECPointFormat.OnlyX",
+"constants.ECPointFormat.OnlyY",
+"constants.ECPointFormat.Standard",
+"constants.Ed25519",
+"constants.EllipticCurveOID",
+"constants.EllipticCurveOID.Brainpool_P256",
+"constants.EllipticCurveOID.Brainpool_P384",
+"constants.EllipticCurveOID.Brainpool_P512",
+"constants.EllipticCurveOID.Curve25519",
+"constants.EllipticCurveOID.Ed25519",
+"constants.EllipticCurveOID.Invalid",
+"constants.EllipticCurveOID.NIST_P256",
+"constants.EllipticCurveOID.NIST_P384",
+"constants.EllipticCurveOID.NIST_P521",
+"constants.EllipticCurveOID.SECP256K1",
+"constants.EllipticCurveOID.can_gen",
+"constants.EllipticCurveOID.kdf_halg",
+"constants.EllipticCurveOID.kek_alg",
+"constants.EllipticCurveOID.key_size",
+"constants.Enum",
+"constants.Features",
+"constants.Features.ModificationDetection",
+"constants.Features.pgpy_features",
+"constants.FlagEnum",
+"constants.HashAlgorithm",
+"constants.HashAlgorithm.Invalid",
+"constants.HashAlgorithm.MD5",
+"constants.HashAlgorithm.RIPEMD160",
+"constants.HashAlgorithm.SHA1",
+"constants.HashAlgorithm.SHA224",
+"constants.HashAlgorithm.SHA256",
+"constants.HashAlgorithm.SHA384",
+"constants.HashAlgorithm.SHA512",
+"constants.HashAlgorithm.digest_size",
+"constants.HashAlgorithm.hasher",
+"constants.HashAlgorithm.is_collision_resistant",
+"constants.HashAlgorithm.is_considered_secure",
+"constants.HashAlgorithm.is_second_preimage_resistant",
+"constants.HashAlgorithm.is_supported",
+"constants.HashAlgorithm.tuned_count",
+"constants.ImageEncoding",
+"constants.ImageEncoding.JPEG",
+"constants.ImageEncoding.Unknown",
+"constants.ImageEncoding.encodingof",
+"constants.IntEnum",
+"constants.IntFlag",
+"constants.KeyFlags",
+"constants.KeyFlags.Authentication",
+"constants.KeyFlags.Certify",
+"constants.KeyFlags.EncryptCommunications",
+"constants.KeyFlags.EncryptStorage",
+"constants.KeyFlags.MultiPerson",
+"constants.KeyFlags.Sign",
+"constants.KeyFlags.Split",
+"constants.KeyServerPreferences",
+"constants.KeyServerPreferences.NoModify",
+"constants.MINIMUM_ASYMMETRIC_KEY_LENGTHS",
+"constants.NotationDataFlags",
+"constants.NotationDataFlags.HumanReadable",
+"constants.ObjectIdentifier",
+"constants.PacketTag",
+"constants.PacketTag.CompressedData",
+"constants.PacketTag.Invalid",
+"constants.PacketTag.LiteralData",
+"constants.PacketTag.Marker",
+"constants.PacketTag.ModificationDetectionCode",
+"constants.PacketTag.OnePassSignature",
+"constants.PacketTag.PublicKey",
+"constants.PacketTag.PublicKeyEncryptedSessionKey",
+"constants.PacketTag.PublicSubKey",
+"constants.PacketTag.SecretKey",
+"constants.PacketTag.SecretSubKey",
+"constants.PacketTag.Signature",
+"constants.PacketTag.SymmetricKeyEncryptedSessionKey",
+"constants.PacketTag.SymmetricallyEncryptedData",
+"constants.PacketTag.SymmetricallyEncryptedIntegrityProtectedData",
+"constants.PacketTag.Trust",
+"constants.PacketTag.UserAttribute",
+"constants.PacketTag.UserID",
+"constants.PubKeyAlgorithm",
+"constants.PubKeyAlgorithm.DSA",
+"constants.PubKeyAlgorithm.DiffieHellman",
+"constants.PubKeyAlgorithm.ECDH",
+"constants.PubKeyAlgorithm.ECDSA",
+"constants.PubKeyAlgorithm.EdDSA",
+"constants.PubKeyAlgorithm.ElGamal",
+"constants.PubKeyAlgorithm.FormerlyElGamalEncryptOrSign",
+"constants.PubKeyAlgorithm.Invalid",
+"constants.PubKeyAlgorithm.RSAEncrypt",
+"constants.PubKeyAlgorithm.RSAEncryptOrSign",
+"constants.PubKeyAlgorithm.RSASign",
+"constants.PubKeyAlgorithm.can_encrypt",
+"constants.PubKeyAlgorithm.can_gen",
+"constants.PubKeyAlgorithm.can_sign",
+"constants.PubKeyAlgorithm.deprecated",
+"constants.PubKeyAlgorithm.validate_params",
+"constants.RevocationKeyClass",
+"constants.RevocationKeyClass.Normal",
+"constants.RevocationKeyClass.Sensitive",
+"constants.RevocationReason",
+"constants.RevocationReason.Compromised",
+"constants.RevocationReason.NotSpecified",
+"constants.RevocationReason.Retired",
+"constants.RevocationReason.Superseded",
+"constants.RevocationReason.UserID",
+"constants.S2KGNUExtension",
+"constants.S2KGNUExtension.NoSecret",
+"constants.S2KGNUExtension.Smartcard",
+"constants.SAFE_CURVES",
+"constants.SecurityIssues",
+"constants.SecurityIssues.AsymmetricKeyLengthIsTooShort",
+"constants.SecurityIssues.BrokenAsymmetricFunc",
+"constants.SecurityIssues.Disabled",
+"constants.SecurityIssues.Expired",
+"constants.SecurityIssues.HashFunctionNotCollisionResistant",
+"constants.SecurityIssues.HashFunctionNotSecondPreimageResistant",
+"constants.SecurityIssues.InsecureCurve",
+"constants.SecurityIssues.Invalid",
+"constants.SecurityIssues.NoSelfSignature",
+"constants.SecurityIssues.OK",
+"constants.SecurityIssues.Revoked",
+"constants.SecurityIssues.WrongSig",
+"constants.SecurityIssues.causes_signature_verify_to_fail",
+"constants.SignatureType",
+"constants.SignatureType.Attestation",
+"constants.SignatureType.BinaryDocument",
+"constants.SignatureType.CanonicalDocument",
+"constants.SignatureType.Casual_Cert",
+"constants.SignatureType.CertRevocation",
+"constants.SignatureType.DirectlyOnKey",
+"constants.SignatureType.Generic_Cert",
+"constants.SignatureType.KeyRevocation",
+"constants.SignatureType.Persona_Cert",
+"constants.SignatureType.Positive_Cert",
+"constants.SignatureType.PrimaryKey_Binding",
+"constants.SignatureType.Standalone",
+"constants.SignatureType.SubkeyRevocation",
+"constants.SignatureType.Subkey_Binding",
+"constants.SignatureType.ThirdParty_Confirmation",
+"constants.SignatureType.Timestamp",
+"constants.String2KeyType",
+"constants.String2KeyType.GNUExtension",
+"constants.String2KeyType.Iterated",
+"constants.String2KeyType.Reserved",
+"constants.String2KeyType.Salted",
+"constants.String2KeyType.Simple",
+"constants.SymmetricKeyAlgorithm",
+"constants.SymmetricKeyAlgorithm.AES128",
+"constants.SymmetricKeyAlgorithm.AES192",
+"constants.SymmetricKeyAlgorithm.AES256",
+"constants.SymmetricKeyAlgorithm.Blowfish",
+"constants.SymmetricKeyAlgorithm.CAST5",
+"constants.SymmetricKeyAlgorithm.Camellia128",
+"constants.SymmetricKeyAlgorithm.Camellia192",
+"constants.SymmetricKeyAlgorithm.Camellia256",
+"constants.SymmetricKeyAlgorithm.IDEA",
+"constants.SymmetricKeyAlgorithm.Plaintext",
+"constants.SymmetricKeyAlgorithm.TripleDES",
+"constants.SymmetricKeyAlgorithm.Twofish256",
+"constants.SymmetricKeyAlgorithm.block_size",
+"constants.SymmetricKeyAlgorithm.cipher",
+"constants.SymmetricKeyAlgorithm.gen_iv",
+"constants.SymmetricKeyAlgorithm.gen_key",
+"constants.SymmetricKeyAlgorithm.is_insecure",
+"constants.SymmetricKeyAlgorithm.is_supported",
+"constants.SymmetricKeyAlgorithm.key_size",
+"constants.TrustFlags",
+"constants.TrustFlags.Disabled",
+"constants.TrustFlags.PendingCheck",
+"constants.TrustFlags.Revoked",
+"constants.TrustFlags.SubRevoked",
+"constants.TrustLevel",
+"constants.TrustLevel.Expired",
+"constants.TrustLevel.Fully",
+"constants.TrustLevel.Marginal",
+"constants.TrustLevel.Never",
+"constants.TrustLevel.Ultimate",
+"constants.TrustLevel.Undefined",
+"constants.TrustLevel.Unknown",
+"constants.X25519",
+"constants.algorithms",
+"constants.bz2",
+"constants.classproperty",
+"constants.ec",
+"constants.hashlib",
+"constants.imghdr",
+"constants.namedtuple",
+"constants.openssl",
+"constants.os",
+"constants.warnings",
+"constants.zlib",
+"decorators",
+"decorators.KeyAction",
+"decorators.KeyAction.check_attributes",
+"decorators.KeyAction.usage",
+"decorators.PGPError",
+"decorators.classproperty",
+"decorators.contextlib",
+"decorators.functools",
+"decorators.logging",
+"decorators.sdmethod",
+"decorators.sdproperty",
+"errors",
+"errors.PGPDecryptionError",
+"errors.PGPEncryptionError",
+"errors.PGPError",
+"errors.PGPIncompatibleECPointFormatError",
+"errors.PGPInsecureCipherError",
+"errors.PGPOpenSSLCipherNotSupportedError",
+"errors.WontImplementError",
+"packet",
+"packet.*",
+"packet.Key",
+"packet.Opaque",
+"packet.Packet",
+"packet.Primary",
+"packet.Private",
+"packet.Public",
+"packet.Sub",
+"packet.fields",
+"packet.fields.CipherText",
+"packet.fields.CipherText.decrypt",
+"packet.fields.CipherText.encrypt",
+"packet.fields.ConcatKDFHash",
+"packet.fields.DSAPriv",
+"packet.fields.DSAPriv.decrypt_keyblob",
+"packet.fields.DSAPriv.parse",
+"packet.fields.DSAPriv.sign",
+"packet.fields.DSAPub",
+"packet.fields.DSAPub.parse",
+"packet.fields.DSAPub.verify",
+"packet.fields.DSASignature",
+"packet.fields.DSASignature.from_signer",
+"packet.fields.DSASignature.parse",
+"packet.fields.ECDHCipherText",
+"packet.fields.ECDHCipherText.decrypt",
+"packet.fields.ECDHCipherText.encrypt",
+"packet.fields.ECDHCipherText.parse",
+"packet.fields.ECDHPriv",
+"packet.fields.ECDHPriv.parse",
+"packet.fields.ECDHPriv.publen",
+"packet.fields.ECDHPriv.sign",
+"packet.fields.ECDHPub",
+"packet.fields.ECDHPub.parse",
+"packet.fields.ECDSAPriv",
+"packet.fields.ECDSAPriv.decrypt_keyblob",
+"packet.fields.ECDSAPriv.parse",
+"packet.fields.ECDSAPriv.sign",
+"packet.fields.ECDSAPub",
+"packet.fields.ECDSAPub.parse",
+"packet.fields.ECDSAPub.verify",
+"packet.fields.ECDSASignature",
+"packet.fields.ECDSASignature.from_signer",
+"packet.fields.ECKDF",
+"packet.fields.ECKDF.derive_key",
+"packet.fields.ECKDF.encalg",
+"packet.fields.ECKDF.encalg_int",
+"packet.fields.ECKDF.halg",
+"packet.fields.ECKDF.halg_int",
+"packet.fields.ECKDF.parse",
+"packet.fields.ECPoint",
+"packet.fields.ECPoint.from_values",
+"packet.fields.ECPoint.to_mpibytes",
+"packet.fields.ECPointFormat",
+"packet.fields.EdDSAPriv",
+"packet.fields.EdDSAPriv.decrypt_keyblob",
+"packet.fields.EdDSAPriv.parse",
+"packet.fields.EdDSAPriv.sign",
+"packet.fields.EdDSAPub",
+"packet.fields.EdDSAPub.parse",
+"packet.fields.EdDSAPub.verify",
+"packet.fields.EdDSASignature",
+"packet.fields.EdDSASignature.from_signer",
+"packet.fields.ElGCipherText",
+"packet.fields.ElGCipherText.decrypt",
+"packet.fields.ElGCipherText.encrypt",
+"packet.fields.ElGCipherText.parse",
+"packet.fields.ElGPriv",
+"packet.fields.ElGPriv.decrypt_keyblob",
+"packet.fields.ElGPriv.parse",
+"packet.fields.ElGPub",
+"packet.fields.ElGPub.parse",
+"packet.fields.EllipticCurveOID",
+"packet.fields.Field",
+"packet.fields.HashAlgorithm",
+"packet.fields.Integer",
+"packet.fields.InvalidSignature",
+"packet.fields.MPI",
+"packet.fields.MPIs",
+"packet.fields.NamedType",
+"packet.fields.NamedTypes",
+"packet.fields.OpaquePrivKey",
+"packet.fields.OpaquePrivKey.decrypt_keyblob",
+"packet.fields.OpaquePubKey",
+"packet.fields.OpaquePubKey.parse",
+"packet.fields.OpaqueSignature",
+"packet.fields.OpaqueSignature.from_signer",
+"packet.fields.OpaqueSignature.parse",
+"packet.fields.PGPDecryptionError",
+"packet.fields.PGPError",
+"packet.fields.PGPIncompatibleECPointFormatError",
+"packet.fields.PKCS7",
+"packet.fields.PrivKey",
+"packet.fields.PrivKey.clear",
+"packet.fields.PrivKey.decrypt_keyblob",
+"packet.fields.PrivKey.encrypt_keyblob",
+"packet.fields.PrivKey.publen",
+"packet.fields.PrivKey.sign",
+"packet.fields.PubKey",
+"packet.fields.PubKey.publen",
+"packet.fields.PubKey.verify",
+"packet.fields.PubKeyAlgorithm",
+"packet.fields.RSACipherText",
+"packet.fields.RSACipherText.decrypt",
+"packet.fields.RSACipherText.encrypt",
+"packet.fields.RSACipherText.parse",
+"packet.fields.RSAPriv",
+"packet.fields.RSAPriv.decrypt_keyblob",
+"packet.fields.RSAPriv.parse",
+"packet.fields.RSAPriv.sign",
+"packet.fields.RSAPub",
+"packet.fields.RSAPub.parse",
+"packet.fields.RSAPub.verify",
+"packet.fields.RSASignature",
+"packet.fields.RSASignature.from_signer",
+"packet.fields.RSASignature.parse",
+"packet.fields.S2KGNUExtension",
+"packet.fields.Sequence",
+"packet.fields.Signature",
+"packet.fields.Signature.from_signer",
+"packet.fields.SignatureSP",
+"packet.fields.String2Key",
+"packet.fields.String2Key.count",
+"packet.fields.String2Key.count_int",
+"packet.fields.String2Key.derive_key",
+"packet.fields.String2Key.encalg",
+"packet.fields.String2Key.encalg_int",
+"packet.fields.String2Key.gnuext",
+"packet.fields.String2Key.gnuext_int",
+"packet.fields.String2Key.halg",
+"packet.fields.String2Key.halg_int",
+"packet.fields.String2Key.parse",
+"packet.fields.String2Key.specifier",
+"packet.fields.String2Key.specifier_int",
+"packet.fields.String2KeyType",
+"packet.fields.SubPackets",
+"packet.fields.SubPackets.addnew",
+"packet.fields.SubPackets.parse",
+"packet.fields.SubPackets.update_hlen",
+"packet.fields.SymmetricKeyAlgorithm",
+"packet.fields.UserAttribute",
+"packet.fields.UserAttributeSubPackets",
+"packet.fields.UserAttributeSubPackets.parse",
+"packet.fields.abc",
+"packet.fields.absolute_import",
+"packet.fields.aes_key_unwrap",
+"packet.fields.aes_key_wrap",
+"packet.fields.binascii",
+"packet.fields.collections",
+"packet.fields.copy",
+"packet.fields.decoder",
+"packet.fields.default_backend",
+"packet.fields.division",
+"packet.fields.dsa",
+"packet.fields.ec",
+"packet.fields.ed25519",
+"packet.fields.encoder",
+"packet.fields.hashes",
+"packet.fields.hashlib",
+"packet.fields.itertools",
+"packet.fields.math",
+"packet.fields.os",
+"packet.fields.padding",
+"packet.fields.rsa",
+"packet.fields.sdproperty",
+"packet.fields.serialization",
+"packet.fields.signature",
+"packet.fields.userattribute",
+"packet.fields.x25519",
+"packet.packets",
+"packet.packets.CompressedData",
+"packet.packets.CompressedData.calg",
+"packet.packets.CompressedData.calg_int",
+"packet.packets.CompressedData.parse",
+"packet.packets.CompressionAlgorithm",
+"packet.packets.DSAPriv",
+"packet.packets.DSAPub",
+"packet.packets.DSASignature",
+"packet.packets.ECDHCipherText",
+"packet.packets.ECDHPriv",
+"packet.packets.ECDHPub",
+"packet.packets.ECDSAPriv",
+"packet.packets.ECDSAPub",
+"packet.packets.ECDSASignature",
+"packet.packets.EdDSAPriv",
+"packet.packets.EdDSAPub",
+"packet.packets.EdDSASignature",
+"packet.packets.ElGCipherText",
+"packet.packets.ElGPriv",
+"packet.packets.ElGPub",
+"packet.packets.Fingerprint",
+"packet.packets.HashAlgorithm",
+"packet.packets.IntegrityProtectedSKEData",
+"packet.packets.IntegrityProtectedSKEDataV1",
+"packet.packets.IntegrityProtectedSKEDataV1.decrypt",
+"packet.packets.IntegrityProtectedSKEDataV1.encrypt",
+"packet.packets.IntegrityProtectedSKEDataV1.parse",
+"packet.packets.LiteralData",
+"packet.packets.LiteralData.contents",
+"packet.packets.LiteralData.mtime",
+"packet.packets.LiteralData.mtime_bin",
+"packet.packets.LiteralData.mtime_datetime",
+"packet.packets.LiteralData.mtime_int",
+"packet.packets.LiteralData.parse",
+"packet.packets.MDC",
+"packet.packets.MDC.parse",
+"packet.packets.Marker",
+"packet.packets.Marker.parse",
+"packet.packets.OnePassSignature",
+"packet.packets.OnePassSignatureV3",
+"packet.packets.OnePassSignatureV3.halg",
+"packet.packets.OnePassSignatureV3.halg_int",
+"packet.packets.OnePassSignatureV3.parse",
+"packet.packets.OnePassSignatureV3.pubalg",
+"packet.packets.OnePassSignatureV3.pubalg_int",
+"packet.packets.OnePassSignatureV3.signer",
+"packet.packets.OnePassSignatureV3.signer_bin",
+"packet.packets.OnePassSignatureV3.signer_str",
+"packet.packets.OnePassSignatureV3.sigtype",
+"packet.packets.OnePassSignatureV3.sigtype_int",
+"packet.packets.OpaquePrivKey",
+"packet.packets.OpaquePubKey",
+"packet.packets.OpaqueSignature",
+"packet.packets.PGPDecryptionError",
+"packet.packets.PKESessionKey",
+"packet.packets.PKESessionKey.decrypt_sk",
+"packet.packets.PKESessionKey.encrypt_sk",
+"packet.packets.PKESessionKeyV3",
+"packet.packets.PKESessionKeyV3.decrypt_sk",
+"packet.packets.PKESessionKeyV3.encrypt_sk",
+"packet.packets.PKESessionKeyV3.encrypter",
+"packet.packets.PKESessionKeyV3.encrypter_bin",
+"packet.packets.PKESessionKeyV3.parse",
+"packet.packets.PKESessionKeyV3.pkalg",
+"packet.packets.PKESessionKeyV3.pkalg_int",
+"packet.packets.Packet",
+"packet.packets.Primary",
+"packet.packets.PrivKey",
+"packet.packets.PrivKeyV4",
+"packet.packets.PrivKeyV4.new",
+"packet.packets.PrivKeyV4.protect",
+"packet.packets.PrivKeyV4.protected",
+"packet.packets.PrivKeyV4.pubkey",
+"packet.packets.PrivKeyV4.sign",
+"packet.packets.PrivKeyV4.unlocked",
+"packet.packets.PrivKeyV4.unprotect",
+"packet.packets.PrivSubKey",
+"packet.packets.PrivSubKeyV4",
+"packet.packets.Private",
+"packet.packets.PubKey",
+"packet.packets.PubKey.fingerprint",
+"packet.packets.PubKeyAlgorithm",
+"packet.packets.PubKeyV4",
+"packet.packets.PubKeyV4.created",
+"packet.packets.PubKeyV4.created_bin",
+"packet.packets.PubKeyV4.created_datetime",
+"packet.packets.PubKeyV4.created_int",
+"packet.packets.PubKeyV4.fingerprint",
+"packet.packets.PubKeyV4.parse",
+"packet.packets.PubKeyV4.pkalg",
+"packet.packets.PubKeyV4.pkalg_int",
+"packet.packets.PubKeyV4.public",
+"packet.packets.PubKeyV4.verify",
+"packet.packets.PubSubKey",
+"packet.packets.PubSubKeyV4",
+"packet.packets.Public",
+"packet.packets.RSACipherText",
+"packet.packets.RSAPriv",
+"packet.packets.RSAPub",
+"packet.packets.RSASignature",
+"packet.packets.SKEData",
+"packet.packets.SKEData.decrypt",
+"packet.packets.SKEData.parse",
+"packet.packets.SKESessionKey",
+"packet.packets.SKESessionKey.decrypt_sk",
+"packet.packets.SKESessionKey.encrypt_sk",
+"packet.packets.SKESessionKeyV4",
+"packet.packets.SKESessionKeyV4.decrypt_sk",
+"packet.packets.SKESessionKeyV4.encrypt_sk",
+"packet.packets.SKESessionKeyV4.parse",
+"packet.packets.SKESessionKeyV4.symalg",
+"packet.packets.Signature",
+"packet.packets.SignatureType",
+"packet.packets.SignatureV4",
+"packet.packets.SignatureV4.canonical_bytes",
+"packet.packets.SignatureV4.halg",
+"packet.packets.SignatureV4.halg_int",
+"packet.packets.SignatureV4.parse",
+"packet.packets.SignatureV4.pubalg",
+"packet.packets.SignatureV4.pubalg_int",
+"packet.packets.SignatureV4.signature",
+"packet.packets.SignatureV4.signer",
+"packet.packets.SignatureV4.sigtype",
+"packet.packets.SignatureV4.sigtype_int",
+"packet.packets.SignatureV4.update_hlen",
+"packet.packets.String2Key",
+"packet.packets.Sub",
+"packet.packets.SubPackets",
+"packet.packets.SymmetricKeyAlgorithm",
+"packet.packets.Trust",
+"packet.packets.Trust.parse",
+"packet.packets.Trust.trustflags",
+"packet.packets.Trust.trustflags_int",
+"packet.packets.Trust.trustflags_list",
+"packet.packets.Trust.trustlevel",
+"packet.packets.Trust.trustlevel_int",
+"packet.packets.TrustFlags",
+"packet.packets.TrustLevel",
+"packet.packets.UserAttribute",
+"packet.packets.UserAttribute.image",
+"packet.packets.UserAttribute.parse",
+"packet.packets.UserAttribute.update_hlen",
+"packet.packets.UserAttributeSubPackets",
+"packet.packets.UserID",
+"packet.packets.UserID.parse",
+"packet.packets.VersionedPacket",
+"packet.packets.abc",
+"packet.packets.binascii",
+"packet.packets.calendar",
+"packet.packets.constant_time",
+"packet.packets.copy",
+"packet.packets.datetime",
+"packet.packets.hashlib",
+"packet.packets.os",
+"packet.packets.padding",
+"packet.packets.sdproperty",
+"packet.packets.timezone",
+"packet.packets.warnings",
+"packet.subpackets",
+"packet.subpackets.*",
+"packet.subpackets.Signature",
+"packet.subpackets.UserAttribute",
+"packet.subpackets.signature",
+"packet.subpackets.signature.AttestedCertifications",
+"packet.subpackets.signature.AttestedCertifications.attested_certifications",
+"packet.subpackets.signature.AttestedCertifications.attested_certifications_bytearray",
+"packet.subpackets.signature.AttestedCertifications.parse",
+"packet.subpackets.signature.Boolean",
+"packet.subpackets.signature.Boolean.bflag",
+"packet.subpackets.signature.Boolean.bflag_bool",
+"packet.subpackets.signature.Boolean.bflag_bytearray",
+"packet.subpackets.signature.Boolean.parse",
+"packet.subpackets.signature.ByteFlag",
+"packet.subpackets.signature.ByteFlag.flags",
+"packet.subpackets.signature.ByteFlag.flags_bytearray",
+"packet.subpackets.signature.ByteFlag.flags_int",
+"packet.subpackets.signature.ByteFlag.flags_seq",
+"packet.subpackets.signature.ByteFlag.parse",
+"packet.subpackets.signature.CompressionAlgorithm",
+"packet.subpackets.signature.CreationTime",
+"packet.subpackets.signature.CreationTime.created",
+"packet.subpackets.signature.CreationTime.created_bytearray",
+"packet.subpackets.signature.CreationTime.created_datetime",
+"packet.subpackets.signature.CreationTime.created_int",
+"packet.subpackets.signature.CreationTime.parse",
+"packet.subpackets.signature.EmbeddedSignature",
+"packet.subpackets.signature.EmbeddedSignature.halg",
+"packet.subpackets.signature.EmbeddedSignature.hash2",
+"packet.subpackets.signature.EmbeddedSignature.parse",
+"packet.subpackets.signature.EmbeddedSignature.pubalg",
+"packet.subpackets.signature.EmbeddedSignature.signature",
+"packet.subpackets.signature.EmbeddedSignature.signer",
+"packet.subpackets.signature.EmbeddedSignature.sigtype",
+"packet.subpackets.signature.EmbeddedSignature.subpackets",
+"packet.subpackets.signature.EmbeddedSignatureHeader",
+"packet.subpackets.signature.ExportableCertification",
+"packet.subpackets.signature.Features",
+"packet.subpackets.signature.Fingerprint",
+"packet.subpackets.signature.FlagList",
+"packet.subpackets.signature.FlagList.flags",
+"packet.subpackets.signature.FlagList.flags_bytearray",
+"packet.subpackets.signature.FlagList.flags_int",
+"packet.subpackets.signature.FlagList.flags_list",
+"packet.subpackets.signature.FlagList.parse",
+"packet.subpackets.signature.HashAlgorithm",
+"packet.subpackets.signature.IntendedRecipient",
+"packet.subpackets.signature.IntendedRecipient.intended_recipient",
+"packet.subpackets.signature.IntendedRecipient.intended_recipient_bytearray",
+"packet.subpackets.signature.IntendedRecipient.intended_recipient_str",
+"packet.subpackets.signature.IntendedRecipient.parse",
+"packet.subpackets.signature.IntendedRecipient.version",
+"packet.subpackets.signature.IntendedRecipient.version_bytearray",
+"packet.subpackets.signature.IntendedRecipient.version_int",
+"packet.subpackets.signature.Issuer",
+"packet.subpackets.signature.Issuer.issuer",
+"packet.subpackets.signature.Issuer.issuer_bytearray",
+"packet.subpackets.signature.Issuer.parse",
+"packet.subpackets.signature.IssuerFingerprint",
+"packet.subpackets.signature.IssuerFingerprint.issuer_fingerprint",
+"packet.subpackets.signature.IssuerFingerprint.issuer_fingerprint_bytearray",
+"packet.subpackets.signature.IssuerFingerprint.issuer_fingerprint_str",
+"packet.subpackets.signature.IssuerFingerprint.parse",
+"packet.subpackets.signature.IssuerFingerprint.version",
+"packet.subpackets.signature.IssuerFingerprint.version_bytearray",
+"packet.subpackets.signature.IssuerFingerprint.version_int",
+"packet.subpackets.signature.KeyExpirationTime",
+"packet.subpackets.signature.KeyFlags",
+"packet.subpackets.signature.KeyServerPreferences",
+"packet.subpackets.signature.NotationData",
+"packet.subpackets.signature.NotationData.flags",
+"packet.subpackets.signature.NotationData.flags_bytearray",
+"packet.subpackets.signature.NotationData.flags_int",
+"packet.subpackets.signature.NotationData.flags_list",
+"packet.subpackets.signature.NotationData.name",
+"packet.subpackets.signature.NotationData.name_bytearray",
+"packet.subpackets.signature.NotationData.name_str",
+"packet.subpackets.signature.NotationData.parse",
+"packet.subpackets.signature.NotationData.value",
+"packet.subpackets.signature.NotationData.value_bytearray",
+"packet.subpackets.signature.NotationData.value_str",
+"packet.subpackets.signature.NotationDataFlags",
+"packet.subpackets.signature.Policy",
+"packet.subpackets.signature.PreferredCompressionAlgorithms",
+"packet.subpackets.signature.PreferredHashAlgorithms",
+"packet.subpackets.signature.PreferredKeyServer",
+"packet.subpackets.signature.PreferredSymmetricAlgorithms",
+"packet.subpackets.signature.PrimaryUserID",
+"packet.subpackets.signature.PrimaryUserID.parse",
+"packet.subpackets.signature.PrimaryUserID.primary",
+"packet.subpackets.signature.PrimaryUserID.primary_bool",
+"packet.subpackets.signature.PrimaryUserID.primary_byrearray",
+"packet.subpackets.signature.PubKeyAlgorithm",
+"packet.subpackets.signature.ReasonForRevocation",
+"packet.subpackets.signature.ReasonForRevocation.code",
+"packet.subpackets.signature.ReasonForRevocation.code_bytearray",
+"packet.subpackets.signature.ReasonForRevocation.code_int",
+"packet.subpackets.signature.ReasonForRevocation.parse",
+"packet.subpackets.signature.ReasonForRevocation.string",
+"packet.subpackets.signature.ReasonForRevocation.string_bytearray",
+"packet.subpackets.signature.ReasonForRevocation.string_str",
+"packet.subpackets.signature.RegularExpression",
+"packet.subpackets.signature.RegularExpression.parse",
+"packet.subpackets.signature.RegularExpression.regex",
+"packet.subpackets.signature.RegularExpression.regex_bytearray",
+"packet.subpackets.signature.RegularExpression.regex_str",
+"packet.subpackets.signature.Revocable",
+"packet.subpackets.signature.RevocationKey",
+"packet.subpackets.signature.RevocationKey.algorithm",
+"packet.subpackets.signature.RevocationKey.algorithm_bytearray",
+"packet.subpackets.signature.RevocationKey.algorithm_int",
+"packet.subpackets.signature.RevocationKey.fingerprint",
+"packet.subpackets.signature.RevocationKey.fingerprint_bytearray",
+"packet.subpackets.signature.RevocationKey.fingerprint_str",
+"packet.subpackets.signature.RevocationKey.keyclass",
+"packet.subpackets.signature.RevocationKey.keyclass_bytearray",
+"packet.subpackets.signature.RevocationKey.keyclass_int",
+"packet.subpackets.signature.RevocationKey.keyclass_list",
+"packet.subpackets.signature.RevocationKey.parse",
+"packet.subpackets.signature.RevocationKeyClass",
+"packet.subpackets.signature.RevocationReason",
+"packet.subpackets.signature.Signature",
+"packet.subpackets.signature.SignatureExpirationTime",
+"packet.subpackets.signature.SignatureExpirationTime.expires",
+"packet.subpackets.signature.SignatureExpirationTime.expires_bytearray",
+"packet.subpackets.signature.SignatureExpirationTime.expires_int",
+"packet.subpackets.signature.SignatureExpirationTime.expires_timedelta",
+"packet.subpackets.signature.SignatureExpirationTime.parse",
+"packet.subpackets.signature.SignersUserID",
+"packet.subpackets.signature.SignersUserID.parse",
+"packet.subpackets.signature.SignersUserID.userid",
+"packet.subpackets.signature.SignersUserID.userid_bytearray",
+"packet.subpackets.signature.SignersUserID.userid_str",
+"packet.subpackets.signature.SubkeyBindingSignature",
+"packet.subpackets.signature.SymmetricKeyAlgorithm",
+"packet.subpackets.signature.TrustSignature",
+"packet.subpackets.signature.TrustSignature.amount",
+"packet.subpackets.signature.TrustSignature.amount_bytearray",
+"packet.subpackets.signature.TrustSignature.amount_int",
+"packet.subpackets.signature.TrustSignature.level",
+"packet.subpackets.signature.TrustSignature.level_bytearray",
+"packet.subpackets.signature.TrustSignature.level_int",
+"packet.subpackets.signature.TrustSignature.parse",
+"packet.subpackets.signature.URI",
+"packet.subpackets.signature.URI.parse",
+"packet.subpackets.signature.URI.uri",
+"packet.subpackets.signature.URI.uri_bytearray",
+"packet.subpackets.signature.URI.uri_str",
+"packet.subpackets.signature.binascii",
+"packet.subpackets.signature.calendar",
+"packet.subpackets.signature.datetime",
+"packet.subpackets.signature.sdproperty",
+"packet.subpackets.signature.timedelta",
+"packet.subpackets.signature.timezone",
+"packet.subpackets.signature.warnings",
+"packet.subpackets.types",
+"packet.subpackets.types.Dispatchable",
+"packet.subpackets.types.EmbeddedSignatureHeader",
+"packet.subpackets.types.EmbeddedSignatureHeader.parse",
+"packet.subpackets.types.Header",
+"packet.subpackets.types.Header.critical",
+"packet.subpackets.types.Header.critical_bool",
+"packet.subpackets.types.Header.parse",
+"packet.subpackets.types.Header.typeid",
+"packet.subpackets.types.Header.typeid_bin",
+"packet.subpackets.types.Header.typeid_int",
+"packet.subpackets.types.Opaque",
+"packet.subpackets.types.Opaque.parse",
+"packet.subpackets.types.Opaque.payload",
+"packet.subpackets.types.Opaque.payload_bin",
+"packet.subpackets.types.Signature",
+"packet.subpackets.types.SubPacket",
+"packet.subpackets.types.SubPacket.parse",
+"packet.subpackets.types.SubPacket.update_hlen",
+"packet.subpackets.types.UserAttribute",
+"packet.subpackets.types.VersionedHeader",
+"packet.subpackets.types.abc",
+"packet.subpackets.types.sdproperty",
+"packet.subpackets.userattribute",
+"packet.subpackets.userattribute.Image",
+"packet.subpackets.userattribute.Image.iencoding",
+"packet.subpackets.userattribute.Image.iencoding_int",
+"packet.subpackets.userattribute.Image.image",
+"packet.subpackets.userattribute.Image.image_bin",
+"packet.subpackets.userattribute.Image.parse",
+"packet.subpackets.userattribute.Image.version",
+"packet.subpackets.userattribute.Image.version_int",
+"packet.subpackets.userattribute.ImageEncoding",
+"packet.subpackets.userattribute.UserAttribute",
+"packet.subpackets.userattribute.sdproperty",
+"packet.subpackets.userattribute.struct",
+"packet.types",
+"packet.types.Dispatchable",
+"packet.types.Field",
+"packet.types.Header",
+"packet.types.Header.parse",
+"packet.types.Header.tag",
+"packet.types.Header.tag_int",
+"packet.types.Header.typeid",
+"packet.types.Key",
+"packet.types.MPI",
+"packet.types.MPI.byte_length",
+"packet.types.MPI.to_mpibytes",
+"packet.types.MPIs",
+"packet.types.Opaque",
+"packet.types.Opaque.parse",
+"packet.types.Opaque.payload",
+"packet.types.Opaque.payload_bin",
+"packet.types.Packet",
+"packet.types.Packet.parse",
+"packet.types.Packet.update_hlen",
+"packet.types.PacketTag",
+"packet.types.Primary",
+"packet.types.Private",
+"packet.types.Public",
+"packet.types.Sub",
+"packet.types.VersionedHeader",
+"packet.types.VersionedHeader.parse",
+"packet.types.VersionedHeader.version",
+"packet.types.VersionedHeader.version_int",
+"packet.types.VersionedPacket",
+"packet.types.abc",
+"packet.types.copy",
+"packet.types.division",
+"packet.types.long",
+"packet.types.sdproperty",
+"pgp",
+"pgp.Armorable",
+"pgp.CompressedData",
+"pgp.CompressionAlgorithm",
+"pgp.Features",
+"pgp.Fingerprint",
+"pgp.HashAlgorithm",
+"pgp.ImageEncoding",
+"pgp.IntegrityProtectedSKEData",
+"pgp.IntegrityProtectedSKEDataV1",
+"pgp.Key",
+"pgp.KeyAction",
+"pgp.KeyFlags",
+"pgp.LiteralData",
+"pgp.MDC",
+"pgp.Marker",
+"pgp.NotationDataFlags",
+"pgp.OnePassSignature",
+"pgp.OnePassSignatureV3",
+"pgp.Opaque",
+"pgp.PGPDecryptionError",
+"pgp.PGPError",
+"pgp.PGPKey",
+"pgp.PGPKey.add_subkey",
+"pgp.PGPKey.add_uid",
+"pgp.PGPKey.bind",
+"pgp.PGPKey.certify",
+"pgp.PGPKey.check_management",
+"pgp.PGPKey.check_primitives",
+"pgp.PGPKey.check_soundness",
+"pgp.PGPKey.created",
+"pgp.PGPKey.decrypt",
+"pgp.PGPKey.del_uid",
+"pgp.PGPKey.encrypt",
+"pgp.PGPKey.expires_at",
+"pgp.PGPKey.fingerprint",
+"pgp.PGPKey.get_uid",
+"pgp.PGPKey.hashdata",
+"pgp.PGPKey.is_considered_insecure",
+"pgp.PGPKey.is_expired",
+"pgp.PGPKey.is_primary",
+"pgp.PGPKey.is_protected",
+"pgp.PGPKey.is_public",
+"pgp.PGPKey.is_unlocked",
+"pgp.PGPKey.key_algorithm",
+"pgp.PGPKey.key_size",
+"pgp.PGPKey.magic",
+"pgp.PGPKey.new",
+"pgp.PGPKey.parse",
+"pgp.PGPKey.protect",
+"pgp.PGPKey.pubkey",
+"pgp.PGPKey.revocation_keys",
+"pgp.PGPKey.revocation_signatures",
+"pgp.PGPKey.revoke",
+"pgp.PGPKey.revoker",
+"pgp.PGPKey.self_signatures",
+"pgp.PGPKey.self_verified",
+"pgp.PGPKey.self_verify",
+"pgp.PGPKey.sign",
+"pgp.PGPKey.signers",
+"pgp.PGPKey.subkeys",
+"pgp.PGPKey.unlock",
+"pgp.PGPKey.userattributes",
+"pgp.PGPKey.userids",
+"pgp.PGPKey.verify",
+"pgp.PGPKeyring",
+"pgp.PGPKeyring.fingerprints",
+"pgp.PGPKeyring.key",
+"pgp.PGPKeyring.load",
+"pgp.PGPKeyring.unload",
+"pgp.PGPMessage",
+"pgp.PGPMessage.dash_escape",
+"pgp.PGPMessage.dash_unescape",
+"pgp.PGPMessage.decrypt",
+"pgp.PGPMessage.encrypt",
+"pgp.PGPMessage.encrypters",
+"pgp.PGPMessage.filename",
+"pgp.PGPMessage.is_compressed",
+"pgp.PGPMessage.is_encrypted",
+"pgp.PGPMessage.is_sensitive",
+"pgp.PGPMessage.is_signed",
+"pgp.PGPMessage.issuers",
+"pgp.PGPMessage.magic",
+"pgp.PGPMessage.message",
+"pgp.PGPMessage.new",
+"pgp.PGPMessage.parse",
+"pgp.PGPMessage.signatures",
+"pgp.PGPMessage.signers",
+"pgp.PGPMessage.type",
+"pgp.PGPObject",
+"pgp.PGPSignature",
+"pgp.PGPSignature.attested_certifications",
+"pgp.PGPSignature.attests_to",
+"pgp.PGPSignature.check_primitives",
+"pgp.PGPSignature.check_soundness",
+"pgp.PGPSignature.cipherprefs",
+"pgp.PGPSignature.compprefs",
+"pgp.PGPSignature.created",
+"pgp.PGPSignature.embedded",
+"pgp.PGPSignature.expires_at",
+"pgp.PGPSignature.exportable",
+"pgp.PGPSignature.features",
+"pgp.PGPSignature.hash2",
+"pgp.PGPSignature.hash_algorithm",
+"pgp.PGPSignature.hashdata",
+"pgp.PGPSignature.hashprefs",
+"pgp.PGPSignature.intended_recipients",
+"pgp.PGPSignature.is_expired",
+"pgp.PGPSignature.key_algorithm",
+"pgp.PGPSignature.key_expiration",
+"pgp.PGPSignature.key_flags",
+"pgp.PGPSignature.keyserver",
+"pgp.PGPSignature.keyserverprefs",
+"pgp.PGPSignature.magic",
+"pgp.PGPSignature.make_onepass",
+"pgp.PGPSignature.new",
+"pgp.PGPSignature.notation",
+"pgp.PGPSignature.parse",
+"pgp.PGPSignature.policy_uri",
+"pgp.PGPSignature.revocable",
+"pgp.PGPSignature.revocation_key",
+"pgp.PGPSignature.revocation_reason",
+"pgp.PGPSignature.signer",
+"pgp.PGPSignature.signer_fingerprint",
+"pgp.PGPSignature.target_signature",
+"pgp.PGPSignature.type",
+"pgp.PGPUID",
+"pgp.PGPUID.attested_third_party_certifications",
+"pgp.PGPUID.attested_to",
+"pgp.PGPUID.comment",
+"pgp.PGPUID.email",
+"pgp.PGPUID.hashdata",
+"pgp.PGPUID.image",
+"pgp.PGPUID.is_primary",
+"pgp.PGPUID.is_ua",
+"pgp.PGPUID.is_uid",
+"pgp.PGPUID.name",
+"pgp.PGPUID.new",
+"pgp.PGPUID.selfsig",
+"pgp.PGPUID.signers",
+"pgp.PGPUID.third_party_certifications",
+"pgp.PGPUID.userid",
+"pgp.PKESessionKey",
+"pgp.PKESessionKeyV3",
+"pgp.Packet",
+"pgp.PacketTag",
+"pgp.ParentRef",
+"pgp.Primary",
+"pgp.PrivKeyV4",
+"pgp.PrivSubKeyV4",
+"pgp.Private",
+"pgp.PubKeyAlgorithm",
+"pgp.PubKeyV4",
+"pgp.Public",
+"pgp.RevocationKeyClass",
+"pgp.RevocationReason",
+"pgp.SKEData",
+"pgp.SKESessionKey",
+"pgp.SKESessionKeyV4",
+"pgp.SecurityIssues",
+"pgp.Signature",
+"pgp.SignatureType",
+"pgp.SignatureV4",
+"pgp.SignatureVerification",
+"pgp.SorteDeque",
+"pgp.Sub",
+"pgp.SymmetricKeyAlgorithm",
+"pgp.UserAttribute",
+"pgp.UserID",
+"pgp.binascii",
+"pgp.collections",
+"pgp.contextlib",
+"pgp.copy",
+"pgp.datetime",
+"pgp.functools",
+"pgp.hashes",
+"pgp.itertools",
+"pgp.operator",
+"pgp.os",
+"pgp.re",
+"pgp.timezone",
+"pgp.warnings",
+"pgp.weakref",
+"symenc",
+"symenc.Cipher",
+"symenc.PGPDecryptionError",
+"symenc.PGPEncryptionError",
+"symenc.PGPInsecureCipherError",
+"symenc.UnsupportedAlgorithm",
+"symenc.default_backend",
+"symenc.modes",
+"types",
+"types.Armorable",
+"types.Armorable.ascii_unarmor",
+"types.Armorable.charset",
+"types.Armorable.crc24",
+"types.Armorable.from_blob",
+"types.Armorable.from_file",
+"types.Armorable.is_armor",
+"types.Armorable.is_ascii",
+"types.Armorable.magic",
+"types.Dispatchable",
+"types.EnumMeta",
+"types.Field",
+"types.Fingerprint",
+"types.Fingerprint.keyid",
+"types.Fingerprint.shortid",
+"types.FlagEnum",
+"types.FlagEnumMeta",
+"types.Header",
+"types.Header.encode_length",
+"types.Header.length",
+"types.Header.length_bin",
+"types.Header.length_int",
+"types.Header.llen",
+"types.Header.llen_int",
+"types.IntEnum",
+"types.MetaDispatchable",
+"types.PGPError",
+"types.PGPObject",
+"types.PGPObject.bytes_to_int",
+"types.PGPObject.bytes_to_text",
+"types.PGPObject.int_byte_len",
+"types.PGPObject.int_to_bytes",
+"types.PGPObject.parse",
+"types.PGPObject.text_to_bytes",
+"types.ParentRef",
+"types.ParentRef.parent",
+"types.SignatureVerification",
+"types.SignatureVerification.add_sigsubj",
+"types.SignatureVerification.bad_signatures",
+"types.SignatureVerification.good_signatures",
+"types.SorteDeque",
+"types.SorteDeque.check",
+"types.SorteDeque.insort",
+"types.SorteDeque.resort",
+"types.abc",
+"types.base64",
+"types.binascii",
+"types.bisect",
+"types.codecs",
+"types.collections",
+"types.division",
+"types.namespace",
+"types.operator",
+"types.os",
+"types.re",
+"types.sdproperty",
+"types.warnings",
+"types.weakref"
+],
+"methods": {
+"Armorable": [
+"__init__",
+"ascii_unarmor",
+"charset",
+"crc24",
+"from_blob",
+"from_file",
+"is_armor",
+"is_ascii",
+"magic"
+],
+"AttestedCertifications": [
+"__init__",
+"attested_certifications",
+"attested_certifications_bytearray",
+"parse"
+],
+"Backend": [
+"OpenSSL"
+],
+"Boolean": [
+"__init__",
+"bflag",
+"bflag_bool",
+"bflag_bytearray",
+"parse"
+],
+"ByteFlag": [
+"__init__",
+"flags",
+"flags_bytearray",
+"flags_int",
+"flags_seq",
+"parse"
+],
+"CipherText": [
+"__init__",
+"decrypt",
+"encrypt"
+],
+"CompressedData": [
+"__init__",
+"calg",
+"calg_int",
+"parse"
+],
+"CompressionAlgorithm": [
+"BZ2",
+"Uncompressed",
+"ZIP",
+"ZLIB",
+"compress",
+"decompress"
+],
+"CreationTime": [
+"__init__",
+"created",
+"created_bytearray",
+"created_datetime",
+"created_int",
+"parse"
+],
+"DSAPriv": [
+"decrypt_keyblob",
+"parse",
+"sign"
+],
+"DSAPub": [
+"parse",
+"verify"
+],
+"DSASignature": [
+"from_signer",
+"parse"
+],
+"ECDHCipherText": [
+"__init__",
+"decrypt",
+"encrypt",
+"parse"
+],
+"ECDHPriv": [
+"parse",
+"publen",
+"sign"
+],
+"ECDHPub": [
+"__init__",
+"parse"
+],
+"ECDSAPriv": [
+"decrypt_keyblob",
+"parse",
+"sign"
+],
+"ECDSAPub": [
+"__init__",
+"parse",
+"verify"
+],
+"ECDSASignature": [
+"from_signer"
+],
+"ECKDF": [
+"__init__",
+"derive_key",
+"encalg",
+"encalg_int",
+"halg",
+"halg_int",
+"parse"
+],
+"ECPoint": [
+"__init__",
+"from_values",
+"to_mpibytes"
+],
+"ECPointFormat": [
+"Native",
+"OnlyX",
+"OnlyY",
+"Standard"
+],
+"EdDSAPriv": [
+"decrypt_keyblob",
+"parse",
+"sign"
+],
+"EdDSAPub": [
+"__init__",
+"parse",
+"verify"
+],
+"EdDSASignature": [
+"from_signer"
+],
+"ElGCipherText": [
+"decrypt",
+"encrypt",
+"parse"
+],
+"ElGPriv": [
+"decrypt_keyblob",
+"parse"
+],
+"ElGPub": [
+"parse"
+],
+"EllipticCurveOID": [
+"Brainpool_P256",
+"Brainpool_P384",
+"Brainpool_P512",
+"Curve25519",
+"Ed25519",
+"Invalid",
+"NIST_P256",
+"NIST_P384",
+"NIST_P521",
+"SECP256K1",
+"can_gen",
+"kdf_halg",
+"kek_alg",
+"key_size"
+],
+"EmbeddedSignature": [
+"__init__",
+"halg",
+"hash2",
+"parse",
+"pubalg",
+"signature",
+"signer",
+"sigtype",
+"subpackets"
+],
+"EmbeddedSignatureHeader": [
+"parse"
+],
+"Features": [
+"ModificationDetection",
+"pgpy_features"
+],
+"Fingerprint": [
+"keyid",
+"shortid"
+],
+"FlagList": [
+"__init__",
+"flags",
+"flags_bytearray",
+"flags_int",
+"flags_list",
+"parse"
+],
+"HashAlgorithm": [
+"Invalid",
+"MD5",
+"RIPEMD160",
+"SHA1",
+"SHA224",
+"SHA256",
+"SHA384",
+"SHA512",
+"__init__",
+"digest_size",
+"hasher",
+"is_collision_resistant",
+"is_considered_secure",
+"is_second_preimage_resistant",
+"is_supported",
+"tuned_count"
+],
+"Header": [
+"__init__",
+"critical",
+"critical_bool",
+"encode_length",
+"length",
+"length_bin",
+"length_int",
+"llen",
+"llen_int",
+"parse",
+"tag",
+"tag_int",
+"typeid",
+"typeid_bin",
+"typeid_int"
+],
+"Image": [
+"__init__",
+"iencoding",
+"iencoding_int",
+"image",
+"image_bin",
+"parse",
+"version",
+"version_int"
+],
+"ImageEncoding": [
+"JPEG",
+"Unknown",
+"encodingof"
+],
+"IntegrityProtectedSKEDataV1": [
+"__init__",
+"decrypt",
+"encrypt",
+"parse"
+],
+"IntendedRecipient": [
+"__init__",
+"intended_recipient",
+"intended_recipient_bytearray",
+"intended_recipient_str",
+"parse",
+"version",
+"version_bytearray",
+"version_int"
+],
+"Issuer": [
+"__init__",
+"issuer",
+"issuer_bytearray",
+"parse"
+],
+"IssuerFingerprint": [
+"__init__",
+"issuer_fingerprint",
+"issuer_fingerprint_bytearray",
+"issuer_fingerprint_str",
+"parse",
+"version",
+"version_bytearray",
+"version_int"
+],
+"KeyAction": [
+"__init__",
+"check_attributes",
+"usage"
+],
+"KeyFlags": [
+"Authentication",
+"Certify",
+"EncryptCommunications",
+"EncryptStorage",
+"MultiPerson",
+"Sign",
+"Split"
+],
+"KeyServerPreferences": [
+"NoModify"
+],
+"LiteralData": [
+"__init__",
+"contents",
+"mtime",
+"mtime_bin",
+"mtime_datetime",
+"mtime_int",
+"parse"
+],
+"MDC": [
+"__init__",
+"parse"
+],
+"MPI": [
+"byte_length",
+"to_mpibytes"
+],
+"Marker": [
+"__init__",
+"parse"
+],
+"NotationData": [
+"__init__",
+"flags",
+"flags_bytearray",
+"flags_int",
+"flags_list",
+"name",
+"name_bytearray",
+"name_str",
+"parse",
+"value",
+"value_bytearray",
+"value_str"
+],
+"NotationDataFlags": [
+"HumanReadable"
+],
+"OnePassSignatureV3": [
+"__init__",
+"halg",
+"halg_int",
+"parse",
+"pubalg",
+"pubalg_int",
+"signer",
+"signer_bin",
+"signer_str",
+"sigtype",
+"sigtype_int"
+],
+"Opaque": [
+"__init__",
+"parse",
+"payload",
+"payload_bin"
+],
+"OpaquePrivKey": [
+"decrypt_keyblob"
+],
+"OpaquePubKey": [
+"__init__",
+"parse"
+],
+"OpaqueSignature": [
+"__init__",
+"from_signer",
+"parse"
+],
+"PGPKey": [
+"__init__",
+"add_subkey",
+"add_uid",
+"bind",
+"certify",
+"check_management",
+"check_primitives",
+"check_soundness",
+"created",
+"decrypt",
+"del_uid",
+"encrypt",
+"expires_at",
+"fingerprint",
+"get_uid",
+"hashdata",
+"is_considered_insecure",
+"is_expired",
+"is_primary",
+"is_protected",
+"is_public",
+"is_unlocked",
+"key_algorithm",
+"key_size",
+"magic",
+"new",
+"parse",
+"protect",
+"pubkey",
+"revocation_keys",
+"revocation_signatures",
+"revoke",
+"revoker",
+"self_signatures",
+"self_verified",
+"self_verify",
+"sign",
+"signers",
+"subkeys",
+"unlock",
+"userattributes",
+"userids",
+"verify"
+],
+"PGPKeyring": [
+"__init__",
+"fingerprints",
+"key",
+"load",
+"unload"
+],
+"PGPMessage": [
+"__init__",
+"dash_escape",
+"dash_unescape",
+"decrypt",
+"encrypt",
+"encrypters",
+"filename",
+"is_compressed",
+"is_encrypted",
+"is_sensitive",
+"is_signed",
+"issuers",
+"magic",
+"message",
+"new",
+"parse",
+"signatures",
+"signers",
+"type"
+],
+"PGPObject": [
+"bytes_to_int",
+"bytes_to_text",
+"int_byte_len",
+"int_to_bytes",
+"parse",
+"text_to_bytes"
+],
+"PGPSignature": [
+"__init__",
+"attested_certifications",
+"attests_to",
+"check_primitives",
+"check_soundness",
+"cipherprefs",
+"compprefs",
+"created",
+"embedded",
+"expires_at",
+"exportable",
+"features",
+"hash2",
+"hash_algorithm",
+"hashdata",
+"hashprefs",
+"intended_recipients",
+"is_expired",
+"key_algorithm",
+"key_expiration",
+"key_flags",
+"keyserver",
+"keyserverprefs",
+"magic",
+"make_onepass",
+"new",
+"notation",
+"parse",
+"policy_uri",
+"revocable",
+"revocation_key",
+"revocation_reason",
+"signer",
+"signer_fingerprint",
+"target_signature",
+"type"
+],
+"PGPUID": [
+"__init__",
+"attested_third_party_certifications",
+"attested_to",
+"comment",
+"email",
+"hashdata",
+"image",
+"is_primary",
+"is_ua",
+"is_uid",
+"name",
+"new",
+"selfsig",
+"signers",
+"third_party_certifications",
+"userid"
+],
+"PKESessionKey": [
+"decrypt_sk",
+"encrypt_sk"
+],
+"PKESessionKeyV3": [
+"__init__",
+"decrypt_sk",
+"encrypt_sk",
+"encrypter",
+"encrypter_bin",
+"parse",
+"pkalg",
+"pkalg_int"
+],
+"Packet": [
+"__init__",
+"parse",
+"update_hlen"
+],
+"PacketTag": [
+"CompressedData",
+"Invalid",
+"LiteralData",
+"Marker",
+"ModificationDetectionCode",
+"OnePassSignature",
+"PublicKey",
+"PublicKeyEncryptedSessionKey",
+"PublicSubKey",
+"SecretKey",
+"SecretSubKey",
+"Signature",
+"SymmetricKeyEncryptedSessionKey",
+"SymmetricallyEncryptedData",
+"SymmetricallyEncryptedIntegrityProtectedData",
+"Trust",
+"UserAttribute",
+"UserID"
+],
+"ParentRef": [
+"__init__",
+"parent"
+],
+"PrimaryUserID": [
+"__init__",
+"parse",
+"primary",
+"primary_bool",
+"primary_byrearray"
+],
+"PrivKey": [
+"__init__",
+"clear",
+"decrypt_keyblob",
+"encrypt_keyblob",
+"publen",
+"sign"
+],
+"PrivKeyV4": [
+"new",
+"protect",
+"protected",
+"pubkey",
+"sign",
+"unlocked",
+"unprotect"
+],
+"PubKey": [
+"__init__",
+"fingerprint",
+"publen",
+"verify"
+],
+"PubKeyAlgorithm": [
+"DSA",
+"DiffieHellman",
+"ECDH",
+"ECDSA",
+"EdDSA",
+"ElGamal",
+"FormerlyElGamalEncryptOrSign",
+"Invalid",
+"RSAEncrypt",
+"RSAEncryptOrSign",
+"RSASign",
+"can_encrypt",
+"can_gen",
+"can_sign",
+"deprecated",
+"validate_params"
+],
+"PubKeyV4": [
+"__init__",
+"created",
+"created_bin",
+"created_datetime",
+"created_int",
+"fingerprint",
+"parse",
+"pkalg",
+"pkalg_int",
+"public",
+"verify"
+],
+"RSACipherText": [
+"decrypt",
+"encrypt",
+"parse"
+],
+"RSAPriv": [
+"decrypt_keyblob",
+"parse",
+"sign"
+],
+"RSAPub": [
+"parse",
+"verify"
+],
+"RSASignature": [
+"from_signer",
+"parse"
+],
+"ReasonForRevocation": [
+"__init__",
+"code",
+"code_bytearray",
+"code_int",
+"parse",
+"string",
+"string_bytearray",
+"string_str"
+],
+"RegularExpression": [
+"__init__",
+"parse",
+"regex",
+"regex_bytearray",
+"regex_str"
+],
+"RevocationKey": [
+"__init__",
+"algorithm",
+"algorithm_bytearray",
+"algorithm_int",
+"fingerprint",
+"fingerprint_bytearray",
+"fingerprint_str",
+"keyclass",
+"keyclass_bytearray",
+"keyclass_int",
+"keyclass_list",
+"parse"
+],
+"RevocationKeyClass": [
+"Normal",
+"Sensitive"
+],
+"RevocationReason": [
+"Compromised",
+"NotSpecified",
+"Retired",
+"Superseded",
+"UserID"
+],
+"S2KGNUExtension": [
+"NoSecret",
+"Smartcard"
+],
+"SKEData": [
+"__init__",
+"decrypt",
+"parse"
+],
+"SKESessionKey": [
+"decrypt_sk",
+"encrypt_sk"
+],
+"SKESessionKeyV4": [
+"__init__",
+"decrypt_sk",
+"encrypt_sk",
+"parse",
+"symalg"
+],
+"SecurityIssues": [
+"AsymmetricKeyLengthIsTooShort",
+"BrokenAsymmetricFunc",
+"Disabled",
+"Expired",
+"HashFunctionNotCollisionResistant",
+"HashFunctionNotSecondPreimageResistant",
+"InsecureCurve",
+"Invalid",
+"NoSelfSignature",
+"OK",
+"Revoked",
+"WrongSig",
+"causes_signature_verify_to_fail"
+],
+"Signature": [
+"__init__",
+"from_signer"
+],
+"SignatureExpirationTime": [
+"__init__",
+"expires",
+"expires_bytearray",
+"expires_int",
+"expires_timedelta",
+"parse"
+],
+"SignatureType": [
+"Attestation",
+"BinaryDocument",
+"CanonicalDocument",
+"Casual_Cert",
+"CertRevocation",
+"DirectlyOnKey",
+"Generic_Cert",
+"KeyRevocation",
+"Persona_Cert",
+"Positive_Cert",
+"PrimaryKey_Binding",
+"Standalone",
+"SubkeyRevocation",
+"Subkey_Binding",
+"ThirdParty_Confirmation",
+"Timestamp"
+],
+"SignatureV4": [
+"__init__",
+"canonical_bytes",
+"halg",
+"halg_int",
+"parse",
+"pubalg",
+"pubalg_int",
+"signature",
+"signer",
+"sigtype",
+"sigtype_int",
+"update_hlen"
+],
+"SignatureVerification": [
+"__init__",
+"add_sigsubj",
+"bad_signatures",
+"good_signatures"
+],
+"SignersUserID": [
+"__init__",
+"parse",
+"userid",
+"userid_bytearray",
+"userid_str"
+],
+"SorteDeque": [
+"check",
+"insort",
+"resort"
+],
+"String2Key": [
+"__init__",
+"count",
+"count_int",
+"derive_key",
+"encalg",
+"encalg_int",
+"gnuext",
+"gnuext_int",
+"halg",
+"halg_int",
+"parse",
+"specifier",
+"specifier_int"
+],
+"String2KeyType": [
+"GNUExtension",
+"Iterated",
+"Reserved",
+"Salted",
+"Simple"
+],
+"SubPacket": [
+"__init__",
+"parse",
+"update_hlen"
+],
+"SubPackets": [
+"__init__",
+"addnew",
+"parse",
+"update_hlen"
+],
+"SymmetricKeyAlgorithm": [
+"AES128",
+"AES192",
+"AES256",
+"Blowfish",
+"CAST5",
+"Camellia128",
+"Camellia192",
+"Camellia256",
+"IDEA",
+"Plaintext",
+"TripleDES",
+"Twofish256",
+"block_size",
+"cipher",
+"gen_iv",
+"gen_key",
+"is_insecure",
+"is_supported",
+"key_size"
+],
+"Trust": [
+"__init__",
+"parse",
+"trustflags",
+"trustflags_int",
+"trustflags_list",
+"trustlevel",
+"trustlevel_int"
+],
+"TrustFlags": [
+"Disabled",
+"PendingCheck",
+"Revoked",
+"SubRevoked"
+],
+"TrustLevel": [
+"Expired",
+"Fully",
+"Marginal",
+"Never",
+"Ultimate",
+"Undefined",
+"Unknown"
+],
+"TrustSignature": [
+"__init__",
+"amount",
+"amount_bytearray",
+"amount_int",
+"level",
+"level_bytearray",
+"level_int",
+"parse"
+],
+"URI": [
+"__init__",
+"parse",
+"uri",
+"uri_bytearray",
+"uri_str"
+],
+"UserAttribute": [
+"__init__",
+"image",
+"parse",
+"update_hlen"
+],
+"UserAttributeSubPackets": [
+"parse"
+],
+"UserID": [
+"__init__",
+"parse"
+],
+"VersionedHeader": [
+"__init__",
+"parse",
+"version",
+"version_int"
+],
+"VersionedPacket": [
+"__init__"
+]
+},
+"bases": {
+"AttestedCertifications": [
+"Signature"
+],
+"Backend": [
+"Enum"
+],
+"Boolean": [
+"Signature"
+],
+"ByteFlag": [
+"Signature"
+],
+"CipherText": [
+"MPIs"
+],
+"CompressedData": [
+"Packet"
+],
+"CompressionAlgorithm": [
+"IntEnum"
+],
+"CreationTime": [
+"Signature"
+],
+"DSAPriv": [
+"DSAPub",
+"PrivKey"
+],
+"DSAPub": [
+"PubKey"
+],
+"DSASignature": [
+"Signature"
+],
+"Dispatchable": [
+"PGPObject"
+],
+"ECDHCipherText": [
+"CipherText"
+],
+"ECDHPriv": [
+"ECDHPub",
+"ECDSAPriv"
+],
+"ECDHPub": [
+"PubKey"
+],
+"ECDSAPriv": [
+"ECDSAPub",
+"PrivKey"
+],
+"ECDSAPub": [
+"PubKey"
+],
+"ECDSASignature": [
+"DSASignature"
+],
+"ECKDF": [
+"Field"
+],
+"ECPointFormat": [
+"IntEnum"
+],
+"EdDSAPriv": [
+"EdDSAPub",
+"PrivKey"
+],
+"EdDSAPub": [
+"PubKey"
+],
+"EdDSASignature": [
+"DSASignature"
+],
+"ElGCipherText": [
+"CipherText"
+],
+"ElGPriv": [
+"ElGPub",
+"PrivKey"
+],
+"ElGPub": [
+"PubKey"
+],
+"EllipticCurveOID": [
+"Enum"
+],
+"EmbeddedSignature": [
+"Signature"
+],
+"EmbeddedSignatureHeader": [
+"VersionedHeader"
+],
+"ExportableCertification": [
+"Boolean"
+],
+"Features": [
+"ByteFlag",
+"FlagEnum"
+],
+"Field": [
+"PGPObject"
+],
+"Fingerprint": [
+"str"
+],
+"FlagEnumMeta": [
+"EnumMeta"
+],
+"FlagList": [
+"Signature"
+],
+"HashAlgorithm": [
+"IntEnum"
+],
+"Header": [
+"Field",
+"_Header"
+],
+"Image": [
+"UserAttribute"
+],
+"ImageEncoding": [
+"IntEnum"
+],
+"IntegrityProtectedSKEData": [
+"VersionedPacket"
+],
+"IntegrityProtectedSKEDataV1": [
+"IntegrityProtectedSKEData"
+],
+"IntendedRecipient": [
+"Signature"
+],
+"Issuer": [
+"Signature"
+],
+"IssuerFingerprint": [
+"Signature"
+],
+"KeyExpirationTime": [
+"SignatureExpirationTime"
+],
+"KeyFlags": [
+"ByteFlag",
+"FlagEnum"
+],
+"KeyServerPreferences": [
+"ByteFlag",
+"FlagEnum"
+],
+"LiteralData": [
+"Packet"
+],
+"MDC": [
+"Packet"
+],
+"MPI": [
+"long"
+],
+"MPIs": [
+"Field"
+],
+"Marker": [
+"Packet"
+],
+"MetaDispatchable": [
+"ABCMeta"
+],
+"NotationData": [
+"Signature"
+],
+"NotationDataFlags": [
+"FlagEnum"
+],
+"OnePassSignature": [
+"VersionedPacket"
+],
+"OnePassSignatureV3": [
+"OnePassSignature"
+],
+"Opaque": [
+"Packet",
+"Signature",
+"UserAttribute"
+],
+"OpaquePrivKey": [
+"OpaquePubKey",
+"PrivKey"
+],
+"OpaquePubKey": [
+"PubKey"
+],
+"OpaqueSignature": [
+"Signature"
+],
+"PGPDecryptionError": [
+"Exception"
+],
+"PGPEncryptionError": [
+"Exception"
+],
+"PGPError": [
+"Exception"
+],
+"PGPIncompatibleECPointFormatError": [
+"Exception"
+],
+"PGPInsecureCipherError": [
+"Exception"
+],
+"PGPKey": [
+"Armorable",
+"PGPObject",
+"ParentRef"
+],
+"PGPKeyring": [
+"Container",
+"Iterable",
+"Sized"
+],
+"PGPMessage": [
+"Armorable",
+"PGPObject"
+],
+"PGPOpenSSLCipherNotSupportedError": [
+"Exception"
+],
+"PGPSignature": [
+"Armorable",
+"PGPObject",
+"ParentRef"
+],
+"PGPUID": [
+"ParentRef"
+],
+"PKESessionKey": [
+"VersionedPacket"
+],
+"PKESessionKeyV3": [
+"PKESessionKey"
+],
+"Packet": [
+"Dispatchable"
+],
+"PacketTag": [
+"IntEnum"
+],
+"Policy": [
+"URI"
+],
+"PreferredCompressionAlgorithms": [
+"FlagList"
+],
+"PreferredHashAlgorithms": [
+"FlagList"
+],
+"PreferredKeyServer": [
+"URI"
+],
+"PreferredSymmetricAlgorithms": [
+"FlagList"
+],
+"Primary": [
+"Key"
+],
+"PrimaryUserID": [
+"SubkeyBindingSignature"
+],
+"PrivKey": [
+"Primary",
+"Private",
+"PubKey",
+"VersionedPacket"
+],
+"PrivKeyV4": [
+"PrivKey",
+"PubKeyV4"
+],
+"PrivSubKey": [
+"Private",
+"Sub",
+"VersionedPacket"
+],
+"PrivSubKeyV4": [
+"PrivKeyV4",
+"PrivSubKey"
+],
+"Private": [
+"Key"
+],
+"PubKey": [
+"MPIs",
+"Primary",
+"Public",
+"VersionedPacket"
+],
+"PubKeyAlgorithm": [
+"IntEnum"
+],
+"PubKeyV4": [
+"PubKey"
+],
+"PubSubKey": [
+"Public",
+"Sub",
+"VersionedPacket"
+],
+"PubSubKeyV4": [
+"PubKeyV4",
+"PubSubKey"
+],
+"Public": [
+"Key"
+],
+"RSACipherText": [
+"CipherText"
+],
+"RSAPriv": [
+"PrivKey",
+"RSAPub"
+],
+"RSAPub": [
+"PubKey"
+],
+"RSASignature": [
+"Signature"
+],
+"ReasonForRevocation": [
+"Signature"
+],
+"RegularExpression": [
+"Signature"
+],
+"Revocable": [
+"Boolean"
+],
+"RevocationKey": [
+"Signature"
+],
+"RevocationKeyClass": [
+"FlagEnum"
+],
+"RevocationReason": [
+"IntEnum"
+],
+"S2KGNUExtension": [
+"IntEnum"
+],
+"SKEData": [
+"Packet"
+],
+"SKESessionKey": [
+"VersionedPacket"
+],
+"SKESessionKeyV4": [
+"SKESessionKey"
+],
+"SecurityIssues": [
+"IntFlag"
+],
+"Signature": [
+"MPIs",
+"SubPacket",
+"VersionedPacket"
+],
+"SignatureExpirationTime": [
+"Signature"
+],
+"SignatureType": [
+"IntEnum"
+],
+"SignatureV4": [
+"Signature"
+],
+"SignersUserID": [
+"Signature"
+],
+"SorteDeque": [
+"deque"
+],
+"String2Key": [
+"Field"
+],
+"String2KeyType": [
+"IntEnum"
+],
+"Sub": [
+"Key"
+],
+"SubPacket": [
+"Dispatchable"
+],
+"SubPackets": [
+"Field",
+"MutableMapping"
+],
+"SubkeyBindingSignature": [
+"Signature"
+],
+"SymmetricKeyAlgorithm": [
+"IntEnum"
+],
+"Trust": [
+"Packet"
+],
+"TrustFlags": [
+"FlagEnum"
+],
+"TrustLevel": [
+"IntEnum"
+],
+"TrustSignature": [
+"Signature"
+],
+"URI": [
+"Signature"
+],
+"UserAttribute": [
+"Packet",
+"SubPacket"
+],
+"UserAttributeSubPackets": [
+"SubPackets"
+],
+"UserID": [
+"Packet"
+],
+"VersionedHeader": [
+"Header"
+],
+"VersionedPacket": [
+"Packet"
+],
+"WontImplementError": [
+"NotImplementedError"
+]
+}
+}

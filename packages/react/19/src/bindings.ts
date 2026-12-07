@@ -1,4 +1,5 @@
-import { symbols, type AnalysisLanguage, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols, type AnalysisLanguage } from "codemod/semantic";
 
 /** The modules whose exports are React's. */
 export const REACT_MODULES = [

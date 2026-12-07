@@ -1,0 +1,8 @@
+[package]
+name = "rust-receiver-facts"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+webauthn-rs = "0.6"
+opaque-ke = "4"

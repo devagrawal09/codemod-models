@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/firebase-admin-13",
+  "version": "0.1.0",
+  "description": "firebase-admin 13: `verifyIdToken` and `verifySessionCookie` reject an invalid caller, through `getAuth()` or the namespaced `admin.auth()`; Firestore, user and storage calls write and delete.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "firebase-admin"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

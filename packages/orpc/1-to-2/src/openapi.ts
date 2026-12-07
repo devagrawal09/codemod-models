@@ -1,5 +1,6 @@
 import { replace } from "codemod/ast-edit";
-import { symbols, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { orpc as orpc1 } from "@codemod-models/orpc-1";
 import { errorStatusesProperty } from "./errors.ts";
 import { argumentsOf, empty, insertAt, isFunction, note, objectArgument, propertiesOf, renameKey, unwrap, type Migration, type Property } from "./syntax.ts";

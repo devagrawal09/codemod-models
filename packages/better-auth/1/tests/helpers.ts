@@ -25,7 +25,7 @@ export async function inStep(target: Tree, body: string): Promise<WorkflowRun> {
     `import { step, commitChanges } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
 import { files } from "codemod/files";
-import { symbols } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { betterAuth } from ${JSON.stringify(join(PACKAGE, "src/index.ts"))};
 export default async function main() {
   return await step("model", () => {

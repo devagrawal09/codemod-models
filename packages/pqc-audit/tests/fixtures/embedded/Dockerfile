@@ -1,0 +1,2 @@
+FROM alpine
+RUN openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out key.pem

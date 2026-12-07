@@ -1,0 +1,11 @@
+[
+  "src/use.ts:10 execa => action:exec sink:command/argv[1]",
+  "src/use.ts:11 execa()() => action:exec sink:command/argv[1]",
+  "src/use.ts:12 parseCommandString => propagator",
+  "src/use.ts:4 execa => action:exec sink:command/argv[1]",
+  "src/use.ts:5 execaSync => action:exec sink:command/argv[1]",
+  "src/use.ts:6 execaNode => action:exec sink:command/argv[1]",
+  "src/use.ts:7 $ => action:exec sink:command/argv[1]",
+  "src/use.ts:8 $.sync => action:exec sink:command/argv[1]",
+  "src/use.ts:9 $.s => action:exec sink:command/argv[1]"
+]

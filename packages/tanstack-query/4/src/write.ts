@@ -1,5 +1,6 @@
 import { code, ensureImport, insertBefore, replace } from "codemod/ast-edit";
-import { symbols, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import type { CommitChange } from "codemod/workflow";
 import {
   argumentsOf, describeKey, insertAt, keyMatches, languageOf, propertyOf, removeProperty, renameProperty, setProperty, where, type KeyValue, type QueryKey,

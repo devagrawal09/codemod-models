@@ -1,4 +1,5 @@
-import { symbols, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 
 import { apiOf, languageOf, namedChildren, strip } from "./bindings.ts";
 import { argsOf, findMethodCalls, findSchemas, PARAMS_INDEX, schemaOf } from "./schemas.ts";

@@ -1,0 +1,5 @@
+[
+  "src/use.ts:4 quote => sanitizer:command",
+  "src/use.ts:5 join => sanitizer:command",
+  "src/use.ts:6 split => propagator"
+]

@@ -1,4 +1,5 @@
-import { symbols, type AnalysisLanguage, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols, type AnalysisLanguage } from "codemod/semantic";
 import { freshName } from "codemod/ast-edit";
 
 /** `src/card.tsx:12`, for error messages. */

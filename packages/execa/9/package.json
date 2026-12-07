@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/execa-9",
+  "version": "0.1.0",
+  "description": "execa 9: `execa(file, args, options)`, `execaSync`, `execaNode`, `$` and `execaCommand(text)` start a program; `shell: true` makes a shell string.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "execa"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

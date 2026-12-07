@@ -1,0 +1,123 @@
+import type { LibrarySecurity, RustCrate } from "@codemod-models/security-facts-1";
+
+/** The crate's crypto facts. It re-exports rustls (`pub use rustls`), so rustls' builder methods and group constants are reached through `tokio_rustls::rustls` too. */
+const RUST: RustCrate = {
+  "crate": "tokio_rustls",
+  "kind": "tls",
+  "note": "tokio-rustls TLS streams over rustls (re-exported as tokio_rustls::rustls): the key exchange and certificate algorithms are negotiated with the peer. Default features use rustls' aws-lc-rs provider (X25519MLKEM768 first)",
+  "constants": [
+    {
+      "pattern": "X25519MLKEM768",
+      "asset": {
+        "family": "ML-KEM",
+        "algorithm": "X25519MLKEM768",
+        "parameters": "X25519+ML-KEM-768",
+        "key_bits": null,
+        "function": "key_exchange"
+      },
+      "note": "hybrid post-quantum group; first in the aws-lc-rs provider's DEFAULT_KX_GROUPS (crypto/aws_lc_rs/mod.rs:254-259); not offered by the ring provider"
+    },
+    {
+      "pattern": "SECP256R1MLKEM768",
+      "asset": {
+        "family": "ML-KEM",
+        "algorithm": "SecP256r1MLKEM768",
+        "parameters": "P-256+ML-KEM-768",
+        "key_bits": null,
+        "function": "key_exchange"
+      },
+      "note": "aws-lc-rs provider; in ALL_KX_GROUPS, not in the defaults"
+    },
+    {
+      "pattern": "\\bMLKEM1024\\b",
+      "asset": {
+        "family": "ML-KEM",
+        "algorithm": "ML-KEM-1024",
+        "parameters": "ML-KEM-1024",
+        "key_bits": null,
+        "function": "key_exchange"
+      },
+      "note": "aws-lc-rs provider; not in the defaults"
+    },
+    {
+      "pattern": "\\bMLKEM768\\b",
+      "asset": {
+        "family": "ML-KEM",
+        "algorithm": "ML-KEM-768",
+        "parameters": "ML-KEM-768",
+        "key_bits": null,
+        "function": "key_exchange"
+      },
+      "note": "aws-lc-rs provider; not in the defaults (only offered in hybrid with X25519)"
+    },
+    {
+      "pattern": "\\bSECP384R1\\b",
+      "asset": {
+        "family": "ECDH",
+        "algorithm": "ECDH P-384",
+        "parameters": "P-384",
+        "key_bits": 384,
+        "function": "key_exchange"
+      }
+    },
+    {
+      "pattern": "\\bSECP256R1\\b",
+      "asset": {
+        "family": "ECDH",
+        "algorithm": "ECDH P-256",
+        "parameters": "P-256",
+        "key_bits": 256,
+        "function": "key_exchange"
+      }
+    },
+    {
+      "pattern": "\\bX25519\\b",
+      "asset": {
+        "family": "X25519",
+        "algorithm": "X25519",
+        "parameters": "X25519",
+        "key_bits": 256,
+        "function": "key_exchange"
+      }
+    }
+  ],
+  "tlsMethods": [
+    "with_root_certificates",
+    "with_webpki_verifier",
+    "with_custom_certificate_verifier",
+    "with_client_cert_verifier",
+    "with_client_auth_cert",
+    "with_no_client_auth",
+    "with_single_cert",
+    "with_single_cert_with_ocsp",
+    "with_cert_resolver",
+    "with_client_cert_resolver",
+    "with_protocol_versions",
+    "with_safe_default_protocol_versions",
+    "set_certificate_verifier",
+    "add_parsable_certificates",
+    "dangerous",
+    "with_ech",
+    "allow_unauthenticated",
+    "allow_unknown_revocation_status",
+    "with_crls",
+    "install_default"
+  ]
+};
+
+/**
+ * tokio-rustls: async TLS streams over rustls. Negotiated algorithms.
+ *
+ * ```ts
+ * const crates = [...tokioRustls().security()];
+ * const scan = await cryptoInventory().scanRust(root, crates, reexports);
+ * ```
+ */
+export function tokioRustls() {
+  return {
+    /** The crate's security facts, for the crypto inventory's Rust pass. */
+    security: (): LibrarySecurity[] => [{ library: { name: "tokio-rustls", ecosystem: "crates", modules: ["tokio_rustls"], modeledFor: "0.26.x" }, rust: RUST }],
+  };
+}
+
+export default tokioRustls;

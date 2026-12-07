@@ -1,4 +1,5 @@
-import { symbols, type Edit, type SgNode } from "codemod/ast-grep";
+import { type Edit, type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { ensureImport, replace } from "codemod/ast-edit";
 import { drizzle as drizzle0, type Client } from "@codemod-models/drizzle-0";
 import type { RelationsPart } from "./relations.ts";

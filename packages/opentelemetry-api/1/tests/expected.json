@@ -1,0 +1,19 @@
+[
+  "src/use.ts:10 diag.createComponentLogger().error => sink:log[3]",
+  "src/use.ts:11 diag.createComponentLogger => inert",
+  "src/use.ts:12 diag.createComponentLogger().warn => sink:log[3]",
+  "src/use.ts:13 diag.createComponentLogger => inert",
+  "src/use.ts:14 diag.createComponentLogger().info => sink:log[3]",
+  "src/use.ts:15 diag.createComponentLogger => inert",
+  "src/use.ts:16 diag.createComponentLogger().debug => sink:log[3]",
+  "src/use.ts:17 diag.createComponentLogger => inert",
+  "src/use.ts:18 diag.createComponentLogger().verbose => sink:log[3]",
+  "src/use.ts:19 logs.getLogger => inert",
+  "src/use.ts:20 logs.getLogger().emit => sink:log[0]",
+  "src/use.ts:4 diag.error => sink:log[3]",
+  "src/use.ts:5 diag.warn => sink:log[3]",
+  "src/use.ts:6 diag.info => sink:log[3]",
+  "src/use.ts:7 diag.debug => sink:log[3]",
+  "src/use.ts:8 diag.verbose => sink:log[3]",
+  "src/use.ts:9 diag.createComponentLogger => inert"
+]

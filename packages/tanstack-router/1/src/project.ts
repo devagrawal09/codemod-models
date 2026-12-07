@@ -242,7 +242,6 @@ export function findProjectsIn(options: ProjectOptions): Project[] {
     const { config, source, bundler, unreadable } = configFor(pkg.dir, options.config);
     out.push({ dir: pkg.dir, ...found, config, configSource: source, bundlerOptions: bundler, unreadableOptions: unreadable });
   }
-  // Deepest first, so a file belongs to its nearest package.
   return out.sort((a, b) => b.dir.length - a.dir.length);
 }
 

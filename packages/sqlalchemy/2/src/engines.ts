@@ -1,7 +1,7 @@
 // Engines, connections and sessions: where they are made, and what an
 // expression holds.
 import type { SgNode } from "codemod/ast-grep";
-import { symbols } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { apiOf, calleeOf } from "./bindings.ts";
 import {
   annotationCore,

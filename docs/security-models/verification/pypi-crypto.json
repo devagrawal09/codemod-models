@@ -1,0 +1,402 @@
+{
+  "group": "pypi-crypto",
+  "verified": "2026-12-06",
+  "by": "goblin (M) for T-367, against the published wheels (pip download --no-deps, latest on 2026-12-06), unpacked and read statically; docs/security-models/verification/py-surface.py extracted each package's public surface into the model's tests/surface.json",
+  "countsNote": "One fact is: each crypto entry, each switch, each guard, and `none`. All models are new, so every fact is `added`. AssetTables (curves, parameter sets, alg names) are not counted separately.",
+  "models": [
+    {
+      "package": "@codemod-models/cryptography-51",
+      "library": "cryptography",
+      "pinned": "51.0.1",
+      "sources": [
+        "cryptography-51.0.1-cp311-abi3-macosx_11_0_arm64.whl from PyPI, unpacked, read statically (nothing imported or run)",
+        "cryptography/hazmat/primitives/asymmetric/rsa.py:18-182",
+        "cryptography/hazmat/primitives/asymmetric/ec.py:18-390 (curve classes 222-288, generate_private_key 344, derive_private_key 347)",
+        "cryptography/hazmat/primitives/asymmetric/dsa.py:16-200 (DeprecatedIn51)",
+        "cryptography/hazmat/primitives/asymmetric/dh.py:13-173 (DeprecatedIn50)",
+        "cryptography/hazmat/primitives/asymmetric/ed25519.py, ed448.py, x25519.py, x448.py",
+        "cryptography/hazmat/primitives/asymmetric/mlkem.py, mldsa.py",
+        "cryptography/hazmat/primitives/hpke.py; hazmat/bindings/_rust/openssl/hpke.pyi:8-84",
+        "cryptography/hazmat/primitives/serialization/__init__.py, base.py, ssh.py:600-666,856-1424,1688, pkcs12.py:23-113, pkcs7.py:56-314",
+        "cryptography/x509/base.py:170-182,258,524,725; hazmat/bindings/_rust/x509.pyi:131,182,212-305",
+        "hazmat/bindings/_rust/openssl/ec.pyi:38, dh.pyi:43, mlkem.pyi, mldsa.pyi"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 558,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "RSA/EC/DSA/DH/Ed25519/Ed448/X25519/X448/ML-KEM-768/1024/ML-DSA-44/65/87 key classes with their makers and methods (fromMaker, else the family), loaders (fromKey), X.509/SSH/PKCS7 signing, HPKE suites (HPKE_KEMS), symmetric APIs out of scope",
+          "source": "files above"
+        },
+        {
+          "fact": "defaults",
+          "was": "absent",
+          "now": "no key size or curve default: rsa.generate_private_key(public_exponent, key_size), dsa.generate_private_key(key_size), dh.generate_parameters(generator, key_size), ec.generate_private_key(curve) all require them; recorded as keySize / curve-table rules with notes",
+          "source": "rsa.py:164-182, dsa.py:172-192, dh.pyi:43, ec.pyi:38"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "tests/surface.json: every Api path, declared type, guard, switch and inert name checked against the wheel's public surface (py-surface.py)"
+      ],
+      "notes": "CertificateSigningRequest.is_signature_valid is a property, not a call: not modeled as an operation. Methods are modeled on the key classes (types) and on each call that makes a key, so a method call on a key made in reach reads its size or curve."
+    },
+    {
+      "package": "@codemod-models/pyjwt-2",
+      "library": "pyjwt",
+      "pinned": "2.15.1",
+      "sources": [
+        "pyjwt-2.15.1-py3-none-any.whl from PyPI, unpacked, read statically (nothing imported or run)",
+        "jwt/__init__.py",
+        "jwt/api_jwt.py:50-90 (options), 92-160 (encode), 176-200 (decode_complete), 305-325 (decode), 593-595",
+        "jwt/api_jws.py:123-160 (encode: HS256 when algorithm is unset, the PyJWK's algorithm for a PyJWK key, headers['alg'] wins), 222-250 (algorithms required while verifying)",
+        "jwt/api_jwk.py:20-88",
+        "jwt/jwks_client.py:34-316",
+        "jwt/algorithms.py:142-172 (get_default_algorithms)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 47,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "encode/decode/decode_complete on the module, PyJWT() and PyJWS(); PyJWK, PyJWKSet, PyJWKClient; PYJWT_ALGORITHMS (ES521 alias); decode guards; verify_signature switch",
+          "source": "files above"
+        },
+        {
+          "fact": "defaults",
+          "was": "absent",
+          "now": "encode without algorithm and without headers['alg'] signs HS256: the `absent` rule (default symmetric)",
+          "source": "jwt/api_jws.py:136-140"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "tests/surface.json: every Api path, declared type, guard, switch and inert name checked against the wheel's public surface (py-surface.py)"
+      ],
+      "notes": "The `absent` rule is a vocabulary addition in security-facts-1 (types only); the crypto inventory does not read it yet."
+    },
+    {
+      "package": "@codemod-models/google-auth-2",
+      "library": "google-auth",
+      "pinned": "2.63.3",
+      "sources": [
+        "google_auth-2.63.3-py3-none-any.whl from PyPI, unpacked, read statically (nothing imported or run)",
+        "google/auth/crypt/__init__.py:42-90",
+        "google/auth/crypt/rsa.py, _cryptography_rsa.py:33-34,53,111",
+        "google/auth/crypt/es.py:39-216, es256.py",
+        "google/auth/crypt/base.py:27-120",
+        "google/auth/jwt.py:70-118,234-300,333-990",
+        "google/auth/_service_account_info.py:23-80",
+        "google/auth/iam.py:152",
+        "google/auth/impersonated_credentials.py:198-523",
+        "google/auth/compute_engine/credentials.py:313-582",
+        "google/oauth2/id_token.py:70-216",
+        "google/oauth2/service_account.py:99-897",
+        "google/oauth2/gdch_credentials.py:28-222"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 109,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "RSASigner/RSAVerifier (RS256), EsSigner/EsVerifier (ES256 or ES384 by curve), verify_signature (RSA by default), jwt.encode/decode, id_token verify_* guards, service-account RS256, GDCH ES256, IAM signBlob as managed",
+          "source": "files above"
+        },
+        {
+          "fact": "defaults",
+          "was": "absent",
+          "now": "crypt.verify_signature(verifier_cls=RSAVerifier): the `absent` rule; EsSigner picks ES256 for any curve but P-384",
+          "source": "crypt/__init__.py:56, crypt/es.py:59-68"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "tests/surface.json: every Api path, declared type, guard, switch and inert name checked against the wheel's public surface (py-surface.py)"
+      ],
+      "notes": "Two module roots (google.auth, google.oauth2) under the google namespace: Api paths leave out `google`."
+    },
+    {
+      "package": "@codemod-models/pycryptodome-4",
+      "library": "pycryptodome",
+      "pinned": "4.7.0",
+      "sources": [
+        "pycryptodome-4.7.0-cp39-abi3-macosx_10_9_universal2.whl from PyPI, unpacked, read statically (nothing imported or run)",
+        "Crypto/PublicKey/RSA.py:577-1067",
+        "Crypto/PublicKey/ECC.py:684-1300",
+        "Crypto/PublicKey/_point.py:110-135 (curve names)",
+        "Crypto/PublicKey/DSA.py:452-788",
+        "Crypto/PublicKey/ElGamal.py:41-99",
+        "Crypto/PublicKey/MLKEM.py, MLDSA.py, SLHDSA.py (ParamSet, generate, construct, import_key)",
+        "Crypto/PublicKey/Hybrid.py:22-258",
+        "Crypto/Signature/pkcs1_15.py, pss.py, DSS.py, eddsa.py, mldsa.py, slhdsa.py, PKCS1_v1_5.py, PKCS1_PSS.py",
+        "Crypto/Cipher/PKCS1_OAEP.py:60-90, oaep.py:197, PKCS1_v1_5.py:274",
+        "Crypto/Protocol/DH.py:26-145, HPKE.py:65-445, KDF.py"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 120,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "RSA/DSA/ElGamal generate (bits), ECC generate/construct (curve keyword, ECC_CURVES from _point.py), ML-KEM/ML-DSA/SLH-DSA (param_set keyword), X-Wing hybrid, import_key/construct, new(key) schemes with fromMaker methods, DH.key_agreement, HPKE, symmetric rest",
+          "source": "files above"
+        },
+        {
+          "fact": "defaults",
+          "was": "absent",
+          "now": "no default size, curve or parameter set; PKCS1_OAEP hashes with SHA-1 unless hashAlgo (noted); RSA e=65537 (noted)",
+          "source": "RSA.py:577, ECC.py:684, PKCS1_OAEP.py:79-83"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "tests/surface.json: every Api path, declared type, guard, switch and inert name checked against the wheel's public surface (py-surface.py)"
+      ],
+      "notes": "pycryptodomex (module Cryptodome) is below the cut. Protocol.KDF argon2 names are argon2 / argon2_hash / argon2_check (re-exported from Protocol._argon2)."
+    },
+    {
+      "package": "@codemod-models/paramiko-5",
+      "library": "paramiko",
+      "pinned": "5.1.0",
+      "sources": [
+        "paramiko-5.1.0-py3-none-any.whl from PyPI, unpacked, read statically (nothing imported or run)",
+        "paramiko/__init__.py",
+        "paramiko/rsakey.py:35-48 (HASHES), 134-153 (sign_ssh_data default rsa-sha2-512), 179 (generate)",
+        "paramiko/ecdsakey.py:97-109 (curves), 223-275 (generate: curve=ec.SECP256R1())",
+        "paramiko/ed25519key.py:30-210",
+        "paramiko/pkey.py:118-930",
+        "paramiko/transport.py:195-226 (preferred kex: mlkem768x25519-sha256 first when available), 320-340",
+        "paramiko/kex_mlkem.py:71-79",
+        "paramiko/client.py:216-236"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 87,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "RSAKey/ECDSAKey/Ed25519Key import and sign_ssh_data/verify_ssh_sig, PKey.from_path, SSHClient().connect and Transport as negotiated key agreement",
+          "source": "files above"
+        },
+        {
+          "fact": "defaults",
+          "was": "absent",
+          "now": "ECDSAKey.generate defaults to P-256 and RSAKey.sign_ssh_data to rsa-sha2-512: `absent` rules; RSAKey.generate(bits) has no default",
+          "source": "ecdsakey.py:254, rsakey.py:134-140,179"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "tests/surface.json: every Api path, declared type, guard, switch and inert name checked against the wheel's public surface (py-surface.py)"
+      ],
+      "notes": "No Ed25519Key.generate in paramiko 5. SHA-1 ssh-rsa signing is not in RSAKey.HASHES."
+    },
+    {
+      "package": "@codemod-models/bcrypt-5",
+      "library": "bcrypt",
+      "pinned": "5.1.0",
+      "sources": [
+        "bcrypt-5.1.0-cp39-abi3-macosx_11_0_arm64.whl from PyPI, unpacked, read statically (nothing imported or run)",
+        "bcrypt/__init__.py",
+        "bcrypt/__init__.pyi"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 4,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "`none` (password hashing) and hashpw/checkpw/kdf out of scope",
+          "source": "bcrypt/__init__.pyi:1-10"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "tests/surface.json: every Api path, declared type, guard, switch and inert name checked against the wheel's public surface (py-surface.py)"
+      ],
+      "notes": "Rule 7: a tier-1 library with no public-key API."
+    },
+    {
+      "package": "@codemod-models/pynacl-1",
+      "library": "pynacl",
+      "pinned": "1.6.2",
+      "sources": [
+        "pynacl-1.6.2-cp38-abi3-macosx_10_10_universal2.whl from PyPI, unpacked, read statically (nothing imported or run)",
+        "nacl/signing.py:26-250",
+        "nacl/public.py:23-400",
+        "nacl/bindings/__init__.py:60-82,123-131,189-200,241-259",
+        "nacl/secret.py, nacl/hash.py, nacl/hashlib.py, nacl/pwhash/"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 62,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "Ed25519 (signing, crypto_sign*), X25519 (public, Box, SealedBox, crypto_box*, crypto_kx*, crypto_scalarmult), symmetric rest",
+          "source": "files above"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "tests/surface.json: every Api path, declared type, guard, switch and inert name checked against the wheel's public surface (py-surface.py)"
+      ],
+      "notes": "SigningKey().verify_key is an attribute; its verify is reached through the VerifyKey type."
+    },
+    {
+      "package": "@codemod-models/pyopenssl-26",
+      "library": "pyopenssl",
+      "pinned": "26.5.1",
+      "sources": [
+        "pyopenssl-26.5.1-py3-none-any.whl from PyPI, unpacked, read statically (nothing imported or run)",
+        "OpenSSL/crypto.py:112-115 (TYPE_*), 252-450 (PKey, generate_key RSA/DSA only), 796-930 (X509.sign), 1492-1650, 1650-1940 (load/dump)",
+        "OpenSSL/SSL.py:181-259, 842-1470 (Context, set_verify)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 14,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "PKey().generate_key(type, bits) with KEY_TYPES, loaders, X509.sign, X509StoreContext.verify_certificate, SSL.Context (tls-config) and the set_verify VERIFY_NONE switch",
+          "source": "files above"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "tests/surface.json: every Api path, declared type, guard, switch and inert name checked against the wheel's public surface (py-surface.py)"
+      ],
+      "notes": "That a new Context verifies nothing is OpenSSL's SSL_CTX default (verify mode none); pyOpenSSL's Context.__init__ does not change it (SSL.py:868-917)."
+    },
+    {
+      "package": "@codemod-models/itsdangerous-2",
+      "library": "itsdangerous",
+      "pinned": "2.2.0",
+      "sources": [
+        "itsdangerous-2.2.0-py3-none-any.whl from PyPI, unpacked, read statically (nothing imported or run)",
+        "itsdangerous/__init__.py:1-21",
+        "itsdangerous/signer.py:15-60 (HMAC, SHA-1 default)",
+        "itsdangerous/serializer.py, timed.py, url_safe.py"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 25,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "`none` (HMAC tokens), signers and serializers out of scope, unsign/loads as checks",
+          "source": "files above"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "tests/surface.json: every Api path, declared type, guard, switch and inert name checked against the wheel's public surface (py-surface.py)"
+      ],
+      "notes": "Rule 7: a tier-1 library with no public-key API."
+    },
+    {
+      "package": "@codemod-models/python-jose-3",
+      "library": "python-jose",
+      "pinned": "3.5.0",
+      "sources": [
+        "python_jose-3.5.0-py2.py3-none-any.whl from PyPI, unpacked, read statically (nothing imported or run)",
+        "jose/jwt.py:24-160",
+        "jose/jws.py:16-82,132-146,253-270",
+        "jose/jwe.py:14-60",
+        "jose/jwk.py:31-80",
+        "jose/constants.py:6-72"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 18,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "jwt.encode/jws.sign (algorithm, HS256 default), jwt.decode/jws.verify (algorithms allow-list, guards, switches), jwe.encrypt (dir default)/decrypt, jwk.construct",
+          "source": "files above"
+        },
+        {
+          "fact": "defaults",
+          "was": "absent",
+          "now": "encode/sign default HS256 and jwe.encrypt default dir: `absent` rules (symmetric); algorithms=None on decode accepts the header's alg (noted)",
+          "source": "jwt.py:24, jws.py:16,253-259, jwe.py:14"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "tests/surface.json: every Api path, declared type, guard, switch and inert name checked against the wheel's public surface (py-surface.py)"
+      ],
+      "notes": "ECDH-ES key management is in ALGORITHMS.ALL but not SUPPORTED: jwe.encrypt rejects it."
+    }
+  ],
+  "gaps": [
+    "No Python pass reads these facts yet: crypto-inventory-1 has JS and Rust passes only, and pqc-audit reports .py files as not covered. The facts follow the Python conventions written in security-facts-1/src/types.ts (Arg as parameter name and position, arg -1 for keyword-only, option lists into dict literals, Api paths without the top-level package name).",
+    "The `absent` algorithm rule (a library default that applies only when the argument is not passed) is new in security-facts-1; the JS pass ignores it today.",
+    "Only the latest major of each library is modeled. PyPI per-major usage was not fetched (data/major-usage.json covers npm), so the most-used major may be older (e.g. cryptography < 46 has no ML-KEM/ML-DSA/HPKE, paramiko < 4 has DSSKey).",
+    "Key-type guards (isinstance(key, rsa.RSAPrivateKey)) are not facts: KeyTypeGuard reads a property comparison, not isinstance."
+  ]
+}

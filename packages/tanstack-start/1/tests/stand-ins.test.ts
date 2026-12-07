@@ -1,0 +1,214 @@
+// The stand-in modules the model writes into an app, run as the app runs them.
+import { registerHooks } from "node:module";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+// The stand-ins import each other without extensions, as the app's bundler allows.
+registerHooks({
+  resolve(specifier, context, next) {
+    try {
+      return next(specifier, context);
+    } catch (error) {
+      if (specifier.startsWith(".") && !/\.tsx?$/.test(specifier)) return next(`${specifier}.ts`, context);
+      throw error;
+    }
+  },
+});
+
+const { metadataToHead } = await import("../stand-ins/metadata.ts");
+const { NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
+const { runNextPipeline } = await import("../stand-ins/next/request.ts");
+const { clientStylesheetNames } = await import("../stand-ins/client-stylesheets.ts");
+
+test("an icons list in metadata becomes link tags with their own rel", () => {
+  const { links } = metadataToHead({ icons: [{ rel: "apple-touch-icon", url: "/apple.png" }, { rel: "icon", type: "image/png", sizes: "32x32", url: "/32.png" }] });
+  assert.deepEqual(links, [
+    { rel: "apple-touch-icon", href: "/apple.png" },
+    { rel: "icon", href: "/32.png", type: "image/png", sizes: "32x32" },
+  ]);
+});
+
+test("a cookie set on a NextResponse is a Set-Cookie header", () => {
+  const response = NextResponse.next();
+  response.cookies.set("NEXT_LOCALE", "fr", { sameSite: "lax", maxAge: 60 });
+  assert.deepEqual(response.headers.getSetCookie(), ["NEXT_LOCALE=fr; Path=/; Max-Age=60; SameSite=Lax"]);
+});
+
+test("nextUrl.clone() is a copy the proxy can change", () => {
+  const request = new NextRequest("https://example.com/en/about");
+  const url = request.nextUrl.clone();
+  url.pathname = "/fr/about";
+  assert.equal(request.nextUrl.pathname, "/en/about");
+});
+
+test("a cookie the proxy sets reaches the route's request and the response", async () => {
+  const proxy = () => {
+    const response = NextResponse.next();
+    response.cookies.set("NEXT_LOCALE", "fr");
+    return response;
+  };
+  let seen: string | null = null;
+  const response = await runNextPipeline(new Request("https://example.com/", { headers: { cookie: "a=1" } }), { config: {}, proxy }, (request) => {
+    seen = request.headers.get("cookie");
+    return new Response("ok", { headers: { "set-cookie": "b=2" } });
+  });
+  assert.equal(seen, "a=1; NEXT_LOCALE=fr");
+  assert.deepEqual(response.headers.getSetCookie().sort(), ["NEXT_LOCALE=fr; Path=/", "b=2"]);
+});
+
+test("a proxy rewrite that prefixes the whole path keeps the URL and tells the router the prefix", async () => {
+  let routed: Request | undefined;
+  const proxy = (request: InstanceType<typeof NextRequest>) => {
+    const url = request.nextUrl.clone();
+    url.pathname = `/en${url.pathname}`;
+    return NextResponse.rewrite(url);
+  };
+  const response = await runNextPipeline(new Request("https://example.com/", { headers: { accept: "text/html" } }), { config: {}, proxy }, (request) => {
+    routed = request;
+    return new Response("ok");
+  });
+  assert.equal(new URL(routed!.url).pathname, "/");
+  assert.equal(routed!.headers.get("x-next-path-prefix"), "/en");
+  assert.deepEqual(response.headers.getSetCookie(), ["__next_path_prefix=%2Fen; Path=/; SameSite=Lax"]);
+});
+
+test("server function calls skip the proxy", async () => {
+  let routed: Request | undefined;
+  const proxy = () => NextResponse.rewrite(new URL("https://example.com/en/_serverFn/abc"));
+  await runNextPipeline(new Request("https://example.com/_serverFn/abc", { method: "POST" }), { config: {}, proxy }, (request) => {
+    routed = request;
+    return new Response("ok");
+  });
+  assert.equal(new URL(routed!.url).pathname, "/_serverFn/abc");
+});
+
+test("headers() and cookies() can be read without await, as libraries written for Next.js 14 do", async () => {
+  const { syncable } = await import("../stand-ins/next/syncable.ts");
+  const headers = syncable(new Headers({ "x-id": "1" }));
+  assert.equal(headers.get("x-id"), "1");
+  assert.equal(new Request("https://example.com", { headers }).headers.get("x-id"), "1");
+  assert.equal((await headers).get("x-id"), "1");
+});
+
+test("a folder's opengraph-image wins over the image its metadata names", () => {
+  const { meta } = metadataToHead({ openGraph: { images: "/old.png" } }, undefined, { openGraph: "/opengraph-image" });
+  assert.deepEqual(meta.filter((m) => m.property === "og:image"), [{ property: "og:image", content: "/opengraph-image" }]);
+});
+
+test("a folder's icon becomes an icon link beside the metadata's apple icon", () => {
+  const { links } = metadataToHead({ icons: { apple: "/apple.png" } }, undefined, { icon: "/icon" });
+  assert.deepEqual(links, [
+    { rel: "icon", href: "/icon" },
+    { rel: "apple-touch-icon", href: "/apple.png" },
+  ]);
+});
+
+test("a syncable keeps the status React's use() sets on the promise", async () => {
+  const { syncable } = await import("../stand-ins/next/syncable.ts");
+  const params = syncable({ slug: "intro" }) as Promise<{ slug: string }> & { slug: string; status?: string };
+  params.status = "fulfilled";
+  assert.equal(params.status, "fulfilled");
+  assert.equal(params.slug, "intro");
+  assert.deepEqual(await params, { slug: "intro" });
+});
+
+test("the server links a stylesheet under the name the client build wrote", () => {
+  const plugin = clientStylesheetNames();
+  const generateBundle = (environment: string, bundle: Record<string, unknown>) =>
+    (plugin.generateBundle as { handler: Function }).handler.call({ environment: { name: environment } }, {}, bundle);
+  generateBundle("client", { "assets/globals-client.css": { type: "asset", fileName: "assets/globals-client.css", originalFileNames: ["/app/globals.css"] } });
+  const router = { type: "chunk", fileName: "assets/router.js", code: 'const css = "/assets/globals-server.css";' };
+  generateBundle("ssr", { "assets/globals-server.css": { type: "asset", fileName: "assets/globals-server.css", originalFileNames: ["/app/globals.css"] }, "assets/router.js": router });
+  assert.equal(router.code, 'const css = "/assets/globals-client.css";');
+});
+
+test("NextResponse.rewrite and next mark the response with Next.js's own headers, which a proxy's tests read", () => {
+  assert.equal(NextResponse.rewrite(new URL("https://example.com/invite/abc")).headers.get("x-middleware-rewrite"), "https://example.com/invite/abc");
+  assert.equal(NextResponse.next().headers.get("x-middleware-next"), "1");
+});
+
+test("the response to the browser carries none of the proxy's x-middleware headers", async () => {
+  const proxy = () => NextResponse.rewrite(new URL("https://example.com/b"));
+  const response = await runNextPipeline(new Request("https://example.com/a"), { config: {}, proxy }, (request) => new Response(new URL(request.url).pathname));
+  assert.equal(await response.text(), "/b");
+  assert.deepEqual([...response.headers.keys()].filter((key) => key.startsWith("x-middleware-")), []);
+});
+
+/** Status, Location and Refresh of the response to `path`, as a TLS proxy forwards it to the app over http. */
+async function redirected(path: string, config: Parameters<typeof runNextPipeline>[1]["config"]) {
+  const request = new Request(`http://app.internal:3000${path}`, { headers: { "x-forwarded-proto": "https", "x-forwarded-host": "example.com" } });
+  const response = await runNextPipeline(request, { config }, () => new Response("page"));
+  return [response.status, response.headers.get("location"), response.headers.get("refresh")];
+}
+
+test("a next.config redirect to a path sends that path as Location, with the request's query, not an http:// URL of the request", async () => {
+  const redirects = () => [
+    { source: "/agent", destination: "/", permanent: false },
+    { source: "/old/:slug", destination: "/new/:slug?tab=a", permanent: true },
+    { source: "/gone", destination: "/", statusCode: 301 },
+  ];
+  assert.deepEqual(await redirected("/agent", { redirects }), [307, "/", null]);
+  assert.deepEqual(await redirected("/agent?ref=x&ref=y", { redirects }), [307, "/?ref=x&ref=y", null]);
+  // The destination's own query wins; Next.js sends Refresh with a 308.
+  assert.deepEqual(await redirected("/old/post?tab=b&page=2", { redirects }), [308, "/new/post?tab=a&page=2", "0;url=/new/post?tab=a&page=2"]);
+  assert.deepEqual(await redirected("/gone", { redirects }), [301, "/", null]);
+  assert.deepEqual(await redirected("/elsewhere", { redirects }), [200, null, null]);
+});
+
+test("a redirect to another origin keeps its absolute URL", async () => {
+  const redirects = () => [{ source: "/docs/:path*", destination: "https://docs.example.org/:path*", permanent: false }];
+  assert.deepEqual(await redirected("/docs/a/b?q=1", { redirects }), [307, "https://docs.example.org/a/b?q=1", null]);
+});
+
+test("a path Location can't become a scheme-relative URL through what a param matched", async () => {
+  const redirects = () => [{ source: "/go/:rest(.*)", destination: "/:rest", permanent: false }];
+  assert.deepEqual(await redirected("/go//evil.example/x", { redirects }), [307, "/evil.example/x", null]);
+  assert.deepEqual(await redirected("/go/%5Cevil.example", { redirects }), [307, "/%5Cevil.example", null]);
+});
+
+test("with basePath, a redirect matches under it and a path destination goes under it, unless the rule sets basePath: false", async () => {
+  const redirects = () => [
+    { source: "/old", destination: "/new", permanent: false },
+    { source: "/home", destination: "/", permanent: false },
+    { source: "/legacy", destination: "/elsewhere", permanent: false, basePath: false as const },
+  ];
+  const config = { basePath: "/docs", redirects };
+  assert.deepEqual(await redirected("/docs/old?x=1", config), [307, "/docs/new?x=1", null]);
+  assert.deepEqual(await redirected("/docs/home", config), [307, "/docs", null]);
+  assert.deepEqual(await redirected("/old", config), [200, null, null]);
+  assert.deepEqual(await redirected("/legacy", config), [307, "/elsewhere", null]);
+});
+
+test("vite dev loads on Node only the CommonJS packages that leave React, Next.js and Vite's conditions alone", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { commonJsOnlyPackages } = await import("../stand-ins/dev-server.ts");
+  const app = mkdtempSync(join(tmpdir(), "dev-server-"));
+  const pkg = (dir: string, json: object, files: Record<string, string> = { "index.js": "module.exports = {};" }) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify(json));
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  };
+  const dep = (name: string, json: object = {}, files?: Record<string, string>) => pkg(join(app, "node_modules", name), { name, ...json }, files);
+  pkg(app, {
+    dependencies: Object.fromEntries(
+      ["cjs", "cjs-import-condition", "esm", "module-field", "react-peer", "on-react-peer", "react-dev", "react-server-export", "server-only"].map((name) => [name, "1"]),
+    ),
+  });
+  dep("cjs", { dependencies: { "cjs-dep": "1" } });
+  dep("cjs-dep");
+  // An "import" condition pointing at CommonJS is still CommonJS.
+  dep("cjs-import-condition", { exports: { ".": { import: "./index.js", require: "./index.js" } } });
+  dep("esm", { type: "module" });
+  dep("module-field", { main: "index.js", module: "esm.js" });
+  dep("react-peer", { peerDependencies: { react: "*" } });
+  dep("on-react-peer", { dependencies: { "react-peer": "1" } });
+  dep("react-dev", { devDependencies: { "@testing-library/preact": "*" } });
+  dep("react-server-export", { exports: { ".": { "react-server": "./empty.js", default: "./index.js" } } });
+  dep("server-only");
+  // A nested copy that is ESM keeps the name in Vite.
+  pkg(join(app, "node_modules", "esm", "node_modules", "cjs-dep"), { name: "cjs-dep", type: "module" });
+  writeFileSync(join(app, "node_modules", "esm", "package.json"), JSON.stringify({ name: "esm", type: "module", dependencies: { "cjs-dep": "1" } }));
+  assert.deepEqual(commonJsOnlyPackages(app, ["server-only"]).sort(), ["cjs", "cjs-import-condition"]);
+});

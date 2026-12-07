@@ -1,0 +1,47 @@
+import libDefault from "axios";
+import * as lib from "axios";
+
+export async function use(a: any, b: any, c: any) {
+  libDefault(a, b, c);
+  lib.get(a, b, c);
+  lib.delete(a, b, c);
+  lib.head(a, b, c);
+  lib.options(a, b, c);
+  lib.post(a, b, c);
+  lib.put(a, b, c);
+  lib.patch(a, b, c);
+  lib.postForm(a, b, c);
+  lib.putForm(a, b, c);
+  lib.patchForm(a, b, c);
+  lib.query(a, b, c);
+  lib.request(a, b, c);
+  const v13_0 = lib.create(a);
+  v13_0(a);
+  const v14_0 = lib.create(a);
+  v14_0.get(a, b, c);
+  const v15_0 = lib.create(a);
+  v15_0.delete(a, b, c);
+  const v16_0 = lib.create(a);
+  v16_0.head(a, b, c);
+  const v17_0 = lib.create(a);
+  v17_0.options(a, b, c);
+  const v18_0 = lib.create(a);
+  v18_0.post(a, b, c);
+  const v19_0 = lib.create(a);
+  v19_0.put(a, b, c);
+  const v20_0 = lib.create(a);
+  v20_0.patch(a, b, c);
+  const v21_0 = lib.create(a);
+  v21_0.postForm(a, b, c);
+  const v22_0 = lib.create(a);
+  v22_0.putForm(a, b, c);
+  const v23_0 = lib.create(a);
+  v23_0.patchForm(a, b, c);
+  const v24_0 = lib.create(a);
+  v24_0.query(a, b, c);
+  const v25_0 = lib.create(a);
+  v25_0.request(a, b, c);
+  lib.getUri(a, b, c);
+  const v27_0 = lib.create(a);
+  v27_0.getUri(a, b, c);
+}

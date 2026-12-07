@@ -1,0 +1,35 @@
+{
+  "name": "@codemod-models/openid-client-6",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/openid-client/6"
+  },
+  "version": "0.1.0",
+  "description": "openid-client 6: OpenID Connect and OAuth 2 client; which calls verify ID tokens, sign client assertions, DPoP proofs and request objects, and what fixes their algorithm.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "openid-client"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

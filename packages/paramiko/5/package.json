@@ -1,0 +1,38 @@
+{
+  "name": "@codemod-models/paramiko-5",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/paramiko/5"
+  },
+  "version": "0.1.0",
+  "description": "paramiko 5: SSH keys (RSA, ECDSA, Ed25519) and their signatures; SSH connections, whose key exchange is negotiated (ML-KEM-768 + X25519 first when available).",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "python",
+    "paramiko",
+    "ssh"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

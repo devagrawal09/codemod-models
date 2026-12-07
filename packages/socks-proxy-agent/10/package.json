@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/socks-proxy-agent-10",
+  "version": "0.1.0",
+  "description": "socks-proxy-agent: an HTTP agent that connects through a SOCKS proxy; it has no security switch of its own.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "socks-proxy-agent"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

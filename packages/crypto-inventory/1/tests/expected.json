@@ -1,0 +1,9 @@
+[
+  "src/keys.ts:10 node:crypto.createHash other out_of_scope symmetric/null/null",
+  "src/keys.ts:10 node:crypto.createHash().update other out_of_scope symmetric/null/null",
+  "src/keys.ts:16 local:signToken none rejected unknown/null/null",
+  "src/keys.ts:17 marker ES256",
+  "src/keys.ts:3 node:crypto.generateKeyPairSync keygen confirmable RSA/RSA key pair/3072",
+  "src/keys.ts:6 node:crypto.sign sign needs_validation unknown/null/null",
+  "src/keys.ts:9 node:crypto.sign sign confirmable RSA/RSA key pair/3072"
+]

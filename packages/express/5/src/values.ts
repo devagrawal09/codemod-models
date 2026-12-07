@@ -1,4 +1,5 @@
-import { parse, symbols, type SgNode } from "codemod/ast-grep";
+import { parse, type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { files } from "codemod/files";
 import { definitionOf, langOf, requiredModule, unquote, unwrap } from "./bindings.ts";
 

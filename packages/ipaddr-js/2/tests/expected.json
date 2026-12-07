@@ -1,0 +1,15 @@
+[
+  "src/use.ts:10 process().match => check:url",
+  "src/use.ts:11 IPv4.parse => inert",
+  "src/use.ts:12 IPv4.parse().range => check:url",
+  "src/use.ts:13 IPv6.parse => inert",
+  "src/use.ts:14 IPv6.parse().range => check:url",
+  "src/use.ts:15 parse => inert",
+  "src/use.ts:16 parse().range => check:url",
+  "src/use.ts:4 process => inert",
+  "src/use.ts:5 process().range => check:url",
+  "src/use.ts:6 subnetMatch => check:url",
+  "src/use.ts:7 parse => inert",
+  "src/use.ts:8 parse().match => check:url",
+  "src/use.ts:9 process => inert"
+]

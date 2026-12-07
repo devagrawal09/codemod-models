@@ -1,4 +1,5 @@
-import { symbols, type SgNode } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { languageOf, unquote } from "./syntax.ts";
 
 /** The export of an oRPC module a name or `ns.name` means. */

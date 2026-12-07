@@ -1,7 +1,8 @@
 // Every place code names a URL or route pattern React Router navigates to,
 // and the route each one reaches.
 
-import { lookup, symbols, type Lookup, type SgNode } from "codemod/ast-grep";
+import type { SgNode } from "codemod/ast-grep";
+import { lookup, symbols, type Lookup } from "codemod/semantic";
 import { files } from "codemod/files";
 import { apiOf, calleeApi, mentionsRouterModule } from "./apis.ts";
 import { attributeValue, jsxAttribute, property, rootOf, unwrap, urlText } from "./ast.ts";

@@ -1,0 +1,6 @@
+{
+  "name": "wrapper-site-reach",
+  "private": true,
+  "type": "module",
+  "dependencies": { "express": "^5", "jsonwebtoken": "^9" }
+}

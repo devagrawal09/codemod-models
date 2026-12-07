@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/better-sqlite3-13",
+  "version": "0.1.0",
+  "description": "better-sqlite3: `prepare`, `exec` and `pragma` take SQL text; values are bound when a statement runs.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "better-sqlite3"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

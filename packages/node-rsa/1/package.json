@@ -1,0 +1,35 @@
+{
+  "name": "@codemod-models/node-rsa-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/node-rsa/1"
+  },
+  "version": "0.1.0",
+  "description": "node-rsa 1: every key is RSA (2048 bits when generated without a size); encrypt defaults to RSA-OAEP, sign to RSASSA-PKCS1-v1_5 with SHA-256.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "node-rsa"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

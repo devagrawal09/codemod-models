@@ -1,0 +1,4 @@
+[
+  "src/use.ts:5 foregroundChild => action:exec sink:command/argv[1]",
+  "src/use.ts:6 default => action:exec sink:command/argv[1]"
+]

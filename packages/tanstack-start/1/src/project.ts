@@ -3,6 +3,10 @@ import { files } from "codemod/files";
 import { parse, type SgNode } from "codemod/ast-grep";
 import type { Project as RouterProject, RouterConfig } from "@codemod-models/tanstack-router-1";
 import { stringValue } from "./bindings.ts";
+import { apisOf, eraOf, parseVersion, type Era, type StartApis } from "./apis.ts";
+
+export { apisOf, eraOf } from "./apis.ts";
+export type { Era, StartApis } from "./apis.ts";
 
 /** The Start packages, one per UI library. `@tanstack/start` is the React package of the vinxi era (to 1.120). */
 export const ADAPTERS = {
@@ -19,23 +23,6 @@ const ROUTER_PACKAGES: Record<Adapter, string> = {
   solid: "@tanstack/solid-router",
   vue: "@tanstack/vue-router",
 };
-
-/**
- * Start 1.x changed its app structure twice inside the major:
- * - `vinxi` (to 1.120): `app.config.ts`, an `app/` directory, `createAPIFileRoute`.
- * - `vite-beta` (1.121 to 1.131): the Vite plugin, `src/`, `createServerFileRoute`.
- * - `v1` (1.132 on): server handlers in `createFileRoute`, `getRouter`, `start.ts`.
- */
-export type Era = "vinxi" | "vite-beta" | "v1";
-
-/** The API shapes the installed version expects, for codemods that write Start code. */
-export interface StartApis {
-  serverRoutes: "createAPIFileRoute" | "createServerFileRoute" | "server.handlers";
-  /** The builder method a server function or middleware takes its validator with. */
-  validator: "validator" | "inputValidator";
-  /** What `createMiddleware()` makes without a `type`: function middleware to 1.131, request middleware from 1.132. */
-  middlewareDefault: "function" | "request";
-}
 
 export interface StartEntries {
   router: string | null;
@@ -93,32 +80,6 @@ export function contains(dir: string, path: string): boolean {
   return dir === "." || path === dir || path.startsWith(dir + "/");
 }
 
-function parseVersion(version: string): [number, number, number] {
-  const [major, minor, patch] = version.split(/[.-]/).map((n) => Number(n));
-  return [major ?? NaN, minor ?? 0, patch ?? 0];
-}
-
-export function eraOf(packageName: string, version: string): Era {
-  if (packageName === LEGACY) return "vinxi";
-  const [, minor] = parseVersion(version);
-  if (minor < 121) return "vinxi";
-  if (minor < 132) return "vite-beta";
-  return "v1";
-}
-
-/** `.inputValidator()` from 1.132; `.validator()` again from 1.170.15 (and `inputValidator` gone at 1.170.37). */
-export function apisOf(era: Era, version: string): StartApis {
-  const [, minor, patch] = parseVersion(version);
-  const serverRoutes = era === "vinxi" ? "createAPIFileRoute" : era === "vite-beta" ? "createServerFileRoute" : "server.handlers";
-  const renamedBack = minor > 170 || (minor === 170 && patch >= 15);
-  return {
-    serverRoutes,
-    validator: era === "v1" && !renamedBack ? "inputValidator" : "validator",
-    middlewareDefault: era === "v1" ? "request" : "function",
-  };
-}
-
-// --- reading the Start options in a bundler or app config ---------------------------------
 
 type Values = Record<string, unknown>;
 
@@ -273,12 +234,22 @@ function startFooter(adapter: Adapter, tree: string, entries: StartEntries): str
   return [lines.join("\n")];
 }
 
+/** The `@tanstack/start-client-core` the lockfile installs for an adapter; null when it doesn't resolve one. */
+function installedCore(adapter: { installed(): { dependencies(): { name: string; to: { version: string } | null }[] } | null }): string | null {
+  try {
+    return adapter.installed()?.dependencies().find((edge) => edge.name === "@tanstack/start-client-core")?.to?.version ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function projectAt(pkg: NonNullable<ReturnType<ReturnType<typeof dependencies>["packageOf"]>>, options: ProjectOptions): StartProject | null {
   const candidates: [Adapter, string][] = [...(Object.entries(ADAPTERS) as [Adapter, string][]), ["react", LEGACY]];
   for (const [adapter, packageName] of candidates) {
     const decl = pkg.declaration(packageName);
     if (!decl) continue;
     const version = decl.installed()?.version ?? decl.minVersion() ?? "";
+    const coreVersion = installedCore(decl);
     const declared = parseVersion(version)[0];
     if (options.checkVersion !== false && declared !== MAJOR) {
       throw new Error(
@@ -313,7 +284,6 @@ function projectAt(pkg: NonNullable<ReturnType<ReturnType<typeof dependencies>["
       entryOptions.client = str(obj(values, "client"), "entry");
       entryOptions.server = str(obj(values, "server"), "entry");
     } else {
-      // vite-beta and vinxi keep router options under `tsr`, with directories relative to the package.
       router = obj(values, "tsr");
       const srcKey = era === "vinxi" ? "appDirectory" : "srcDirectory";
       blocked([`tsr.${srcKey}`, "tsr.routesDirectory", "tsr.generatedRouteTree"]);
@@ -339,8 +309,6 @@ function projectAt(pkg: NonNullable<ReturnType<ReturnType<typeof dependencies>["
       routeFileIgnorePrefix: str(router, "routeFileIgnorePrefix") ?? "-",
       routeFilePrefix: str(router, "routeFilePrefix") ?? "",
     };
-    // What `tsr generate` needs to write the tree Start's plugin would: its options,
-    // the framework target, and the footer (kept from the current tree, or Start's).
     const generatorOptions: Values = {};
     for (const key of ROUTER_KEYS) if (router[key] !== undefined) generatorOptions[key] = router[key];
     Object.assign(generatorOptions, {
@@ -353,7 +321,7 @@ function projectAt(pkg: NonNullable<ReturnType<ReturnType<typeof dependencies>["
     const routerVersion = routerDecl?.installed()?.version ?? routerDecl?.minVersion() ?? "1";
     const prefix = era === "v1" ? "router." : "tsr.";
     return {
-      dir, adapter, packageName, version, major: MAJOR, era, apis: apisOf(era, effective), srcDirectory, configSource, entries, routerConfig,
+      dir, adapter, packageName, version, major: MAJOR, era, apis: apisOf(era, effective, declared === MAJOR ? coreVersion : null), srcDirectory, configSource, entries, routerConfig,
       router: {
         dir,
         adapter,
