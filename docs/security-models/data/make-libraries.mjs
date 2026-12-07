@@ -20,7 +20,7 @@ const TIER = (concept) => (concept.endsWith("-sanitizer") ? 3 : 10);
 const ROUND_TWO = {
   npm: { crypto: 10, kms: 10, sql: 10, auth: 10, nosql: 10, command: 5, "command-sanitizer": 3, path: 5, "path-sanitizer": 3, "http-client": 5, "http-client-sanitizer": 3, "sensitive-action": 5, "session-cookie": 5, "tls-config": 5, log: 5 },
   crates: { crypto: 10 },
-  pypi: {},
+  pypi: { crypto: 10 },
 };
 const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
 
@@ -76,7 +76,8 @@ const lines = [
   "6. **Round two models** tier 1 of npm for the concepts its three workflows need: all 10 for `crypto`, `kms`, `sql`, `auth`",
   "   and `nosql`; the top 5 for `command`, `path`, `http-client`, `sensitive-action`, `session-cookie`, `tls-config` and `log`",
   "   (the last three because their middleware runs before routes, so an auth audit must know it is not a guard); the top 3 of",
-  "   the sanitizer pools; and tier 1 of crates.io `crypto`. PyPI is listed only.",
+  "   the sanitizer pools; and tier 1 of crates.io `crypto`. For 2.1's Python pass, tier 1 of PyPI `crypto` is modeled too;",
+  "   the other PyPI pools are listed only.",
   "7. A tier-1 library with no API of its pool's concept still gets a model that says so.",
   "8. A library below the cut is not modeled, whatever a test repository uses. A workflow lists an import of one as",
   "   `not modeled`; it never reports it as safe. Models written in round one for libraries that left the cut stay in",
@@ -112,7 +113,7 @@ for (const [ecosystem, label] of [["npm", "npm"], ["pypi", "PyPI"], ["crates", "
     const entered = now.filter((name) => !before.includes(name));
     const left = before.filter((name) => !now.includes(name));
     tiers.ecosystems[ecosystem][concept] = { tier1: now, modeled: now.slice(0, modeled), roundOneTier1: before, entered, left };
-    if (modeled) summary.push({ ecosystem, concept, modeled: now.slice(0, modeled), entered: now.slice(0, modeled).filter((name) => !roundOne.slice(0, ecosystem === "npm" && ["crypto", "kms", "sql", "auth"].includes(concept) ? 10 : ecosystem === "crates" ? 10 : concept.endsWith("-sanitizer") ? 3 : 5).map((entry) => entry.name).includes(name)) });
+    if (modeled) summary.push({ ecosystem, concept, modeled: now.slice(0, modeled), entered: now.slice(0, modeled).filter((name) => !roundOne.slice(0, ecosystem === "npm" && ["crypto", "kms", "sql", "auth"].includes(concept) ? 10 : ecosystem === "crates" || ecosystem === "pypi" ? 10 : concept.endsWith("-sanitizer") ? 3 : 5).map((entry) => entry.name).includes(name)) });
     lines.push(`### ${concept}`, "", "| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |", "| --- | --- | --- | --- | --- | --- |");
     combined.slice(0, cut).forEach((entry, index) => {
       lines.push(`| ${index + 1} | \`${entry.name}\` | ${entry.known ? short(entry.dependents) : "n/a"} (${entry.rankDependents}) | ${short(entry.downloads)} (${entry.rankDownloads}) | ${entry.score.toFixed(2)} | ${index < modeled ? "modeled" : "listed"} |`);

@@ -1,0 +1,32 @@
+{
+  "name": "@codemod-models/pycryptodome-4",
+  "version": "0.1.0",
+  "description": "pycryptodome 4 (import Crypto): RSA, DSA, ECC, ElGamal, ML-KEM, ML-DSA, SLH-DSA and X-Wing keys; signature and encryption schemes made by new(key); ECDH and HPKE. No size, curve or parameter set has a default.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "python",
+    "pycryptodome"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}
