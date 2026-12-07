@@ -1,7 +1,7 @@
 import type { Asset, AssetTable, CryptoOp, LibrarySecurity, RustCrate } from "@codemod-models/security-facts-1";
 
 /** rcgen's `SignatureAlgorithm` constants (`sign_algo.rs`). */
-const SIGNATURE_ALGORITHMS: AssetTable = {
+const SIGNATURE_ALGORITHMS = {
   "PKCS_ED25519": {
     "family": "EdDSA",
     "algorithm": "Ed25519",
@@ -83,7 +83,7 @@ const SIGNATURE_ALGORITHMS: AssetTable = {
     "key_bits": null,
     "function": "signature"
   }
-};
+} satisfies AssetTable;
 
 /** The crate's crypto facts for the Rust pass: the `PKCS_*` constant at the call decides; `KeyPair::generate()` and `generate_simple_self_signed` default to ECDSA P-256 before 0.14.11 and P-384 from it. */
 const RUST: RustCrate = {
@@ -263,8 +263,8 @@ const RUST: RustCrate = {
   "versions": "<0.14.11"
 };
 
-/** The crate's calls, by Rust path. Documentation of the API the Rust pass reaches through `rust`; it does not read this list. */
-const CRYPTO: CryptoOp[] = [
+/** The crate's calls, by Rust path. The default also appears in the versioned Rust constants. */
+const crypto = (defaultKey: Asset): CryptoOp[] => [
   {
     "api": "KeyPair::generate",
     "operation": "keygen",
@@ -272,17 +272,11 @@ const CRYPTO: CryptoOp[] = [
     "algorithm": [
       {
         "absent": [],
-        "default": {
-          "family": "ECDSA",
-          "algorithm": "ECDSA P-256 with SHA-256",
-          "parameters": "P-256",
-          "key_bits": 256,
-          "function": "signature"
-        },
+        "default": defaultKey,
         "note": "KeyPair::generate() takes no algorithm: PKCS_ECDSA_P256_SHA256 before 0.14.11 (0.14.10 key_pair.rs:85-87); PKCS_ECDSA_P384_SHA384 from 0.14.11 (key_pair.rs:83-87)"
       }
     ],
-    "note": "library default, not an option: PKCS_ECDSA_P256_SHA256 from 0.13.0 to 0.14.10 (0.14.10 key_pair.rs:85-87); PKCS_ECDSA_P384_SHA384 from 0.14.11 (key_pair.rs:83-87). The Rust pass reads rust.constants; this rule is the same fact"
+    "note": "library default, not an option: PKCS_ECDSA_P256_SHA256 from 0.13.0 to 0.14.10 (0.14.10 key_pair.rs:85-87); PKCS_ECDSA_P384_SHA384 from 0.14.11 (key_pair.rs:83-87)"
   },
   {
     "api": "KeyPair::generate_for",
@@ -398,13 +392,7 @@ const CRYPTO: CryptoOp[] = [
     "algorithm": [
       {
         "absent": [],
-        "default": {
-          "family": "ECDSA",
-          "algorithm": "ECDSA P-256 with SHA-256",
-          "parameters": "P-256",
-          "key_bits": 256,
-          "function": "signature"
-        },
+        "default": defaultKey,
         "note": "generate_simple_self_signed calls KeyPair::generate() (lib.rs:128-134): ECDSA P-256 before 0.14.11, P-384 from 0.14.11"
       }
     ],
@@ -526,8 +514,8 @@ export function rcgen() {
   return {
     /** The crate's security facts, for the crypto inventory's Rust pass. Two facts: P-256 before 0.14.11, P-384 from it. The inventory picks by Cargo.lock. */
     security: (): LibrarySecurity[] => [
-      { library: { name: "rcgen", ecosystem: "crates", modules: ["rcgen"], modeledFor: "<0.14.11" }, rust: RUST, crypto: CRYPTO },
-      { library: { name: "rcgen", ecosystem: "crates", modules: ["rcgen"], modeledFor: ">=0.14.11" }, rust: RUST_P384, crypto: CRYPTO },
+      { library: { name: "rcgen", ecosystem: "crates", modules: ["rcgen"], modeledFor: "<0.14.11" }, rust: RUST, crypto: crypto(SIGNATURE_ALGORITHMS.PKCS_ECDSA_P256_SHA256) },
+      { library: { name: "rcgen", ecosystem: "crates", modules: ["rcgen"], modeledFor: ">=0.14.11" }, rust: RUST_P384, crypto: crypto(P384) },
     ],
   };
 }
