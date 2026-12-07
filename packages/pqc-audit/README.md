@@ -73,11 +73,12 @@ fixtures as key material. Standalone JWK literals in JS/TS test files require `i
 
 ## Reach
 
-Each JavaScript and TypeScript finding has `reach`: the callers of the function around the use, walked with
-`callGraph(...).callers` up to 6 calls, stopping at what calls in from outside the code:
+JavaScript, TypeScript, Python and Rust findings can have `reach`: the callers of the function around the use, walked with
+`callGraph(...).callers` up to 6 calls, looking for what calls in from outside the code:
 
 - package exports (`entryPoints(lang)`),
-- the route handlers and server actions of the Express 4/5, Hono 4 and Next.js 16 models (`security().entryPoints`).
+- the route handlers and server actions of the Express 4/5, Hono 4 and Next.js 16 models (`security().entryPoints`),
+- Rust binary `main`, public library API, and other roots recognized by `entryPoints("rust")`, plus modeled Axum routes and explicitly qualified Actix Web and Poem handler attributes. Test roots are kept separate from production roots. Registration or a known entry point is not proof that the application takes the path at runtime.
 
 | `reach.status` | Meaning |
 | --- | --- |
@@ -85,15 +86,16 @@ Each JavaScript and TypeScript finding has `reach`: the callers of the function 
 | `test-only` | the use is in test code, or all known caller roots are in tests and no non-test entry point was found. Test path conventions include the JS/TS patterns above and `test_*.py` / `*_test.py`; Rust also recognizes `#[test]` and `#[cfg(test)]` on the enclosing code. This count (`testOnly`) is separate from `reachableFromEntryPoint`. |
 | `called` | the function has callers, but none within 6 calls is a known entry point |
 | `no-callers` | no caller found: dead code, or a call the analysis cannot see (dynamic dispatch, a convention-based framework) |
-| `top-level` | runs when its module loads |
-| `not-computed` | Rust and command-line findings, a Python finding whose call graph did not answer, or the lookup failed (`error`) |
+| `top-level` | outside a function (for example, at module load or in a Rust initializer) |
+| `not-computed` | a command-line finding, a use the analysis could not locate in a call graph, or the lookup failed (`error`) |
 
 Reach never changes a verdict: it orders the work.
 
 Rust method findings point to the method in the chain. When the call graph uniquely resolves a
 call to a local helper with a classified crypto operation, the report also lists the call with
-links to the operation in the helper body. This follows one hop only and does not establish
-entry-point reach, which branch runs, or which algorithm is used at the call site.
+links to the operation in the helper body. This evidence link follows one hop only; it does not
+prove which branch runs or which algorithm is used at the call site. Reach is computed separately
+from the function containing each site.
 
 Receiver methods use the declared type or a resolved constructor or return type, including local
 type aliases and common Rust `Result`/`Option` unwrapping. Imports or arguments alone do not make a

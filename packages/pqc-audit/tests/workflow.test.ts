@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { CLI, run } from "./harness.ts";
@@ -73,7 +73,9 @@ test("reach: a route handler reaches one signer; one has no callers; one runs at
 });
 
 test("test reach is separate from production reach, including test calls of a shared wrapper", { skip }, () => {
-  const { observations, report } = run("../workflow.ts", "fixtures/test-reach", { output: "full", includeJsTests: "true" });
+  const { observations, report } = run("../workflow.ts", "fixtures/test-reach", { output: "full", includeJsTests: "true" }, {
+    RUSTUP_HOME: process.env.RUSTUP_HOME ?? join(homedir(), ".rustup"),
+  });
   const reach = (file: string, line: number) => report.findings.find((f: any) => f.file === file && f.line === line)?.reach;
   assert.equal(reach("src/tokens.js", 4)?.status, "test-only");
   assert.equal(reach("src/tokens.js", 8)?.status, "entry-point");
@@ -83,10 +85,10 @@ test("test reach is separate from production reach, including test calls of a sh
   assert.equal(reach("src/check_test.py", 4)?.status, "test-only");
   assert.equal(reach("src/keys.rs", 5)?.status, "test-only");
   assert.equal(reach("src/keys.rs", 11)?.status, "test-only");
-  assert.notEqual(reach("src/keys.rs", 16)?.status, "test-only");
+  assert.equal(reach("src/keys.rs", 16)?.status, "entry-point");
   assert.ok(observations.rustUses.some((use: any) => use.file === "src/keys.rs" && use.line === 16));
   assert.ok(report.summary.reach.testOnly >= 5);
-  assert.equal(report.summary.reach.entryPoint, 1);
+  assert.equal(report.summary.reach.entryPoint, 2);
 });
 
 test("languages without a semantic pass are not covered, with candidate counts; secret and key files are never opened", { skip }, () => {

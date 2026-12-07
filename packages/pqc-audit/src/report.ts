@@ -85,7 +85,7 @@ export interface ReachView {
    * - `no-callers`: the call graph has no caller for the function around the use (dead code, or a
    *   call the analysis cannot see: dynamic dispatch, a convention-based framework).
    * - `top-level`: the use runs when its module loads.
-   * - `not-computed`: no call-graph reach for this kind of finding (Rust, command lines) or the
+   * - `not-computed`: no call-graph reach for this kind of finding (such as command lines) or the
    *   lookup failed (`error` says why).
    */
   status: "entry-point" | "test-only" | "called" | "no-callers" | "top-level" | "not-computed";
@@ -119,12 +119,11 @@ export function reachView(use: any, kind: "js" | "rust" | "command", file: strin
   if (kind === "command") return none("Not computed: a command line in a script or CI file, not a function call.");
   const reach = use?.reach;
   const atTestSite = isTestPath(file) || use?.testContext === true;
-  if (kind === "rust" && !reach && !atTestSite) return none(`Not computed: entry-point reach is not run for Rust${use?.inFunction ? ` (the use is in \`${use.inFunction}\`)` : ""}.${use?.localCaller ? " One resolved local call links this site to a modeled operation in the helper body." : ""}`, { function: use?.inFunction ?? null });
   if (atTestSite && reach?.status !== "test-only") {
     const fn = reach?.from ?? use?.inFunction;
     return testOnlyReach(fn && fn !== "<module>" ? fn : null, Math.max(0, (reach?.functions?.length ?? 0) - 1), [], true);
   }
-  if (!reach) return none("Not computed for this finding.");
+  if (!reach) return none("Not computed for this finding.", { function: kind === "rust" && use?.inFunction !== "<module>" ? use?.inFunction ?? null : null });
   const fn: string | null = reach.from ?? null;
   if (reach.status === "unknown") return none(`Not computed: reach is unknown${fn && fn !== "<module>" ? ` (the use is in \`${fn}\`)` : ""}.`, { function: fn && fn !== "<module>" ? fn : null });
   const functions: any[] = reach.functions ?? [];
@@ -132,7 +131,7 @@ export function reachView(use: any, kind: "js" | "rust" | "command", file: strin
   const entries: ReachView["entries"] = (reach.entries ?? []).map((entry: any) => ({ reason: [...(entry.reason ?? [])], chain: (entry.chain ?? []).map((link: any) => ({ file: link.file, line: link.line, name: link.name, callSite: link.callSite ?? null })) }));
   if (reach.status === "test-only") return testOnlyReach(fn, callers, entries, atTestSite);
   if (String(reach.status).startsWith("error")) return none(`Not computed: the call-graph lookup failed (${String(reach.status).replace(/^error:\s*/, "").slice(0, 120)}).`, { function: fn, error: String(reach.status) });
-  if (reach.status === "top-level") return { status: "top-level", summary: "Runs when its module loads (top level of the file).", function: null, callers: 0, entries: [] };
+  if (reach.status === "top-level") return { status: "top-level", summary: kind === "rust" ? "Outside a Rust function, such as in an initializer." : "Runs when its module loads (top level of the file).", function: null, callers: 0, entries: [] };
   if (entries.length) {
     const first = entries[0]!;
     const more = entries.length > 1 ? ` (${entries.length - 1} more entry point${entries.length > 2 ? "s" : ""})` : "";

@@ -33,7 +33,8 @@ test("Rust TLS findings use the method token and receiver crate, with one resolv
   ]);
   const report = out.report.findings.find((f: any) => f.file === "src/lib.rs" && f.line === 5);
   assert.equal(report.api, "policy");
-  assert.equal(report.reach.status, "not-computed");
+  assert.equal(report.reach.status, "entry-point");
+  assert.equal(report.reach.function, "boot");
   assert.ok(report.how.some((e: any) => e.file === helper && e.line === 7 && /with_client_cert_verifier/.test(e.what)));
   const sameLine = out.report.findings.filter((f: any) => f.file === helper && f.line === 9);
   assert.deepEqual(sameLine.map((f: any) => f.api).sort(), ["tokio_rustls::rustls::ServerConfig::builder", "tokio_rustls::rustls::ServerConfig::with_no_client_auth"]);

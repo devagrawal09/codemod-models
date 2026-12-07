@@ -41,7 +41,7 @@ import { parse, type NodeType } from "codemod/ast-grep";
 import { createFile, files } from "codemod/files";
 import { commitChanges, forEachFile, step, type WorkflowContext } from "codemod/workflow";
 import { cryptoCli } from "@codemod-models/crypto-cli-1";
-import { cryptoInventory, rustCallToken, type EntryAt, type JsFile, type RustFileScan, type RustReexport, type Use } from "@codemod-models/crypto-inventory-1";
+import { cryptoInventory, type EntryAt, type JsFile, type RustFileScan, type RustReexport, type Use } from "@codemod-models/crypto-inventory-1";
 import { express as express4 } from "@codemod-models/express-4";
 import { express as express5 } from "@codemod-models/express-5";
 import { hono } from "@codemod-models/hono-4";
@@ -58,7 +58,8 @@ import { scanPython } from "./src/python-scan.ts";
 import { applyJsReceivers } from "./src/receiver-scan.ts";
 import { enrichRust } from "./src/rust-scan.ts";
 import { scopedRustScans } from "./src/rust-callers.ts";
-import { isRustTestContext, isTestPath, TEST_SCRIPT_GLOBS } from "./src/test-context.ts";
+import { isTestPath, TEST_SCRIPT_GLOBS } from "./src/test-context.ts";
+import { attachRustReach } from "./src/rust-reach.ts";
 
 /** Parameters, all optional: `npx codemod @codemod/pqc-audit` with none audits the current directory. */
 type Params = {
@@ -151,7 +152,9 @@ const NOT_RUN = [
  * (`key.sign()`, `x.encrypt()`) whose receiver is a class or interface of this repository is not
  * a finding and not a lookalike. A parameter annotated with a modeled library type is classified
  * from that type; a receiver whose type does not resolve is left as it was. Reach for a Python finding is
- * the call graph when it answers, otherwise unknown. Inline `<script>` blocks in `.svelte` and `.vue` are parsed as JavaScript or TypeScript and matched on literal arguments (coverage: syntactic, not in the semantic index). `openssl` and `ssh-keygen` in shell scripts, Dockerfile `RUN`, Makefiles and CI `run:` steps, keyless `cosign sign` and signing `uses:` steps, and Sprig calls in Helm `templates/*.yaml` and `templates/*.tpl` are findings with `evidence_level` `command`. No network, no AI,
+ * the call graph when it answers, otherwise unknown. Rust walks resolved callers to known
+ * entry points, including binary main, public library API and modeled route handlers. Test-only
+ * paths are reported separately. Inline `<script>` blocks in `.svelte` and `.vue` are parsed as JavaScript or TypeScript and matched on literal arguments (coverage: syntactic, not in the semantic index). `openssl` and `ssh-keygen` in shell scripts, Dockerfile `RUN`, Makefiles and CI `run:` steps, keyless `cosign sign` and signing `uses:` steps, and Sprig calls in Helm `templates/*.yaml` and `templates/*.tpl` are findings with `evidence_level` `command`. No network, no AI,
  * no key material, no text of the target in the output beyond allow-listed algorithm identifiers.
  */
 export default async function pqcAudit(ctx: WorkflowContext<Params>) {
@@ -274,23 +277,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
           const root = parse(file).root();
           const scan = await cryptoInventory().scanRust(root, crates, reexports, versions);
           // Curve on a wrapper type, Shared::new / shared as key-agreement, public / export as key-export.
-          const enriched = await enrichRust(root, scan, file.text, crates, file.path);
-          const uses = enriched.uses.filter((use) => use.file === file.path);
-          if (!uses.length || !/#!?\[\s*(?:test|cfg\s*\(\s*test\s*\))\s*\]/.test(file.text)) return enriched;
-          const wantedLines = new Set(uses.map((use) => use.line));
-          const calls = new Map<string, boolean>();
-          const lines = new Map<number, boolean>();
-          for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
-            const { line, column } = rustCallToken(call).range().start;
-            if (!wantedLines.has(line + 1)) continue;
-            const inTest = isRustTestContext(call);
-            calls.set(`${line + 1}:${column + 1}`, inTest);
-            lines.set(line + 1, (lines.get(line + 1) ?? true) && inTest);
-          }
-          for (const use of uses) {
-            if (use.column ? calls.get(`${use.line}:${use.column}`) : lines.get(use.line)) Object.assign(use, { testContext: true });
-          }
-          return enriched;
+          return await enrichRust(root, scan, file.text, crates, file.path);
         }),
       )
     : { outputs: [] as RustFileScan[], failures: [] as { path: string; error: string }[] };
@@ -356,11 +343,13 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
       )
     : { outputs: [] as { file: string; uses: ReturnType<typeof matchScript> }[], failures: [] as { path: string; error: string }[] };
 
-  const output = await step("4 · Assemble the inventory, the observations and the coverage", () => {
+  const output = await step("4 · Rust entry-point reach; assemble the inventory, observations and coverage", () => {
     const inventory = cryptoInventory();
     const scan = scanCrypto();
     const notCovered = { ...(rustGlobs.length ? NOT_COVERED : { ...NOT_COVERED, rs: "Rust" }) };
     if (pyGlobs.length) delete notCovered.py;
+    const rustScans = scopedRustScans(rust.outputs).map((scan) => ({ ...scan, uses: scan.uses.map((use) => ({ ...use })) }));
+    attachRustReach(rustScans);
     const assembled = inventory.assemble({
       scanner: scan.scanner,
       scope,
@@ -370,7 +359,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
       typescript: { outputs: scripts.outputs.filter((output) => output.language === "typescript"), failures: scripts.failures.filter((failure) => /\.[cm]?ts$/.test(failure.path)) },
       tsx: { outputs: scripts.outputs.filter((output) => output.language === "tsx"), failures: scripts.failures.filter((failure) => /\.tsx$/.test(failure.path)) },
       javascript: { outputs: scripts.outputs.filter((output) => output.language === "javascript"), failures: scripts.failures.filter((failure) => !/\.([cm]?ts|tsx)$/.test(failure.path)) },
-      rust: { ...rust, outputs: scopedRustScans(rust.outputs) },
+      rust: { ...rust, outputs: rustScans },
       ignoredDir: IGNORED_DIR,
       secretOrKey: (path) => scan.isSecretFile(path) || scan.isKeyFile(path),
       notCovered,

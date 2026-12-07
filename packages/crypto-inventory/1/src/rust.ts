@@ -2,6 +2,7 @@ import type { SgNode } from "codemod/ast-grep";
 import { callGraph, crawl, symbols, types } from "codemod/semantic";
 import type { CryptoOp, LibrarySecurity, Loc, RustCrate } from "@codemod-models/security-facts-1";
 import { namesFromGlob, useBindings } from "./globs.ts";
+import type { Reach } from "./js.ts";
 import { pickRust } from "./versions.ts";
 import { PUBLIC_KEY_LITERAL, SIGNATURE_HEADER } from "./vocab.ts";
 
@@ -78,6 +79,10 @@ export type RustUse = Loc & {
   localCaller?: { target: Loc & { column: number }; sinks: (Loc & { column?: number; api: string })[] };
   /** Modeled operations in possible workspace implementations of a resolved trait call. */
   traitSinks?: (Loc & { api: string })[];
+  /** Backward call-graph walk from this call site, when requested by the audit. */
+  reach?: Reach;
+  /** The call site itself is in test code, independently of its callers. */
+  testContext?: boolean;
   proposed: "confirmable" | "needs_validation" | "rejected" | "out_of_scope";
   blockers: string[];
 };

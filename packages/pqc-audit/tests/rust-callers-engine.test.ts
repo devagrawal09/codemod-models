@@ -32,6 +32,7 @@ test("one exact Rust hop links operations to aliases and method tokens, not look
   assert.ok(uses.some((use: any) => use.file === "src/helpers.rs" && use.line === 14 && use.typeEvidence.crate === "p384"));
   assert.ok(callers.every((use: any) => use.family === "unknown" && use.algorithm === null && use.key_bits === null && use.proposed === "needs_validation"));
   const finding = out.report.findings.find((item: any) => item.file === "src/lib.rs" && item.line === 7);
-  assert.equal(finding.reach.status, "not-computed");
+  assert.equal(finding.reach.status, "entry-point");
+  assert.equal(finding.reach.function, "outer");
   assert.ok(finding.how.some((e: any) => e.file === "src/helpers.rs" && e.line === 14 && /VerifyingKey::verify/.test(e.what)));
 });

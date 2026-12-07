@@ -99,7 +99,7 @@ test("joins each finalized finding to its own observation, even with identical l
   assert.equal(new Set(view.map((row) => row.fingerprint)).size, 2);
 });
 
-test("reach per finding: entry point with its chain, internal callers, no callers, module load, not computed for Rust and commands", () => {
+test("reach per finding: chains, internal callers, no callers, module load, and missing reach", () => {
   const { built } = build();
   const byPlace = Object.fromEntries(built.view.map((f) => [`${f.file}:${f.line}`, f.reach]));
   assert.equal(byPlace["src/tokens.js:4"].status, "entry-point");
