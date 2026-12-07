@@ -1,6 +1,6 @@
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph, crawl, symbols, types } from "codemod/semantic";
-import type { CryptoOp, LibrarySecurity, Loc, RustCrate } from "@codemod-models/security-facts-1";
+import type { AssetTable, CryptoOp, LibrarySecurity, Loc, RustCrate } from "@codemod-models/security-facts-1";
 import { namesFromGlob, useBindings } from "./globs.ts";
 import type { Reach } from "./js.ts";
 import { rustWorkspace } from "./rust-workspace.ts";
@@ -767,6 +767,114 @@ export function rustInventory() {
       return outer ? typePath(outer, node, 0, false, false) : null;
     };
 
+    // Managed-key requests have independent fields: a key id or message might
+    // itself contain another algorithm-looking value. Only read the selected
+    // expression, not the whole statement (the legacy constant matcher).
+    const requestValue = (node: SgNode | null | undefined, depth = 0): SgNode | null => {
+      if (!node || depth >= 8) return null;
+      if (node.kind() === "identifier") {
+        const binding = receiverBinding(node);
+        const pattern = binding?.field("pattern");
+        if (binding?.kind() === "let_declaration" && pattern?.text() === node.text()
+            && !binding.children().some((part) => part.kind() === "mutable_specifier")
+            && binding.range().end.index < node.range().start.index) {
+          return requestValue(binding.field("value"), depth + 1);
+        }
+      }
+      if (node.kind() === "reference_expression" || node.kind() === "type_cast_expression"
+          || node.kind() === "parenthesized_expression" || node.kind() === "try_expression") {
+        return requestValue(node.field("value") ?? node.children().find((part) => part.isNamed()), depth + 1);
+      }
+      if (node.kind() === "call_expression") {
+        const callee = node.field("function");
+        const args = callArgs(node);
+        if (callee?.text() === "Some" && args.length === 1) return requestValue(args[0], depth + 1);
+        if (callee?.kind() === "field_expression" && !args.length) {
+          const method = callee.field("field")?.text();
+          const receiver = callee.field("value");
+          if (method === "into" || method === "try_into") return requestValue(receiver, depth + 1);
+          if (method === "unwrap" && receiver?.kind() === "call_expression"
+              && receiver.field("function")?.field("field")?.text() === "try_into") {
+            return requestValue(receiver, depth + 1);
+          }
+        }
+      }
+      return node;
+    };
+    const requestField = (node: SgNode | null | undefined, name: string): SgNode | null => {
+      const value = requestValue(node);
+      if (value?.kind() !== "struct_expression") return null;
+      const field = value.field("body")?.children().find((part) => part.kind() === "field_initializer" && part.field("field")?.text() === name);
+      return field?.field("value") ?? null;
+    };
+    const requestAsset = (node: SgNode | null | undefined, enums: string[], names: AssetTable) => {
+      const value = requestValue(node);
+      if (!value) return undefined;
+      if (value.kind() === "integer_literal") {
+        return Object.hasOwn(names, value.text()) ? names[value.text()] : undefined;
+      }
+      if (value.kind() !== "identifier" && value.kind() !== "scoped_identifier") return undefined;
+      const text = value.text().replace(/\s*::\s*/g, "::").replace(/^::/, "");
+      const path = text.split("::");
+      const imported = scopedImport(path[0]!, value);
+      if (imported) path.splice(0, 1, ...imported.path);
+      const variant = path.at(-1)!;
+      return enums.includes(path.at(-2) ?? "") && Object.hasOwn(names, variant) ? names[variant] : undefined;
+    };
+    const explicitOperation = (op: CryptoOp, call: SgNode, receiverArg = 0): AssetPart => {
+      const selector = op.rustAlgorithm;
+      let asset = op.algorithm?.find((rule) => "fixed" in rule)?.fixed;
+      if (selector) {
+        const source = selector.from;
+        let selected: AssetTable[string] | undefined;
+        if ("arg" in source) {
+          const arg = callArgs(call)[source.arg + receiverArg];
+          selected = requestAsset(source.fields.reduce<SgNode | null>((node, field) => requestField(node, field), arg ?? null), selector.enums, selector.names);
+          const refine = selector.refine;
+          if (refine && selected && selected !== "symmetric" && selected.family === refine.family) {
+            selected = requestAsset(requestField(arg, refine.field), refine.enums, refine.names) ?? selected;
+          }
+          const size = selector.size;
+          if (size && selected && selected !== "symmetric" && selected.family === size.family) {
+            const bits = requestValue(requestField(arg, size.field));
+            const n = bits?.kind() === "integer_literal" && /^\d+$/.test(bits.text()) ? Number(bits.text()) : 0;
+            if (Number.isSafeInteger(n) && n > 0) selected = { ...selected, key_bits: n };
+          }
+        } else {
+          let current = call;
+          const fields = new Map<string, AssetTable[string] | undefined>();
+          for (let i = 0; i < 24; i++) {
+            const field = current.parent();
+            const next = field?.parent();
+            if (field?.kind() !== "field_expression" || !field.field("value")?.equals(current)
+                || next?.kind() !== "call_expression" || !next.field("function")?.equals(field)) break;
+            const method = field.field("field")?.text() ?? "";
+            if (source.setters.includes(method)) {
+              // Last setter wins for the same field, including unresolved
+              // values. Two distinct fields must agree (e.g. a legacy alias).
+              fields.set(method.replace(/^set_/, ""), requestAsset(callArgs(next)[0], selector.enums, selector.names));
+            }
+            if (method === "send") {
+              if (!fields.size) selected = selector.defaultOnSend;
+              break;
+            }
+            current = next;
+          }
+          const values = [...fields.values()];
+          if (values.length && values.every((value) => value === values[0])) selected = values[0];
+        }
+        if (selected === "symmetric") return { family: "symmetric", protocol: op.protocol ?? null, proposed: "out_of_scope" };
+        asset = selected;
+      }
+      if (op.scope === "symmetric") return { family: "symmetric", protocol: op.protocol ?? null, proposed: "out_of_scope" };
+      return {
+        ...(asset ? { family: asset.family, algorithm: asset.algorithm, parameters: asset.parameters ?? null, key_bits: asset.key_bits } : {}),
+        protocol: op.protocol ?? null,
+        function: asset?.function ?? op.function ?? "other",
+        ...(op.managed ? { proposed: "needs_validation", blockers: [op.managed, ...(!asset && op.note ? [op.note] : [])] } : {}),
+      };
+    };
+
     const uses: RustUse[] = [];
     const lookalikes: RustFileScan["lookalikes"] = [];
     const make = (call: SgNode, part: Partial<RustUse>, token = rustCallToken(call)): RustUse => {
@@ -791,7 +899,7 @@ export function rustInventory() {
       };
       if (use.proposed === "needs_validation" && use.libraryDefault) {
         if (!use.blockers.some((blocker) => /default/i.test(blocker))) use.blockers.push("library default, not an explicit choice in this code");
-      } else if (use.proposed === "needs_validation" && use.family !== "unknown" && use.algorithm && typeof use.key_bits === "number") use.proposed = "confirmable";
+      } else if (use.proposed === "needs_validation" && !part.proposed && use.family !== "unknown" && use.algorithm && typeof use.key_bits === "number") use.proposed = "confirmable";
       else if (use.proposed === "needs_validation" && use.family !== "unknown" && use.key_bits === null && !use.blockers.length) use.blockers.push("key size is not shown in code (decided by the key material, which is not read)");
       else if (use.proposed === "needs_validation" && use.family === "unknown" && !use.blockers.length) use.blockers.push("the algorithm is not fixed by this call");
       return use;
@@ -866,12 +974,17 @@ export function rustInventory() {
        */
       const emitPath = (hit: PathHit, leaf: string, what: string, method: string | null = null) => {
         const security = table.get(hit.crate)?.security;
-        const { skip, ...rest } = assetOf(factOf(hit.crate), hit.path, around, call.text());
-        if (skip || !security) return;
+        const fact = factOf(hit.crate);
+        if (!security) return;
         const type = hit.path.length >= 2 ? hit.path[hit.path.length - 2]! : null;
         const api = hit.path.join("::").replace(/^::/, "");
-        const op = pathFacts.get(api) ?? (hit.workspace ? workspaceMethods.get(api) : undefined);
-        if (hit.workspace && !op) return;
+        const methodFact = workspaceMethods.get(api);
+        const op = pathFacts.get(api) ?? (hit.workspace || fact.exactOps ? methodFact : undefined);
+        if ((hit.workspace || fact.exactOps) && !op) return;
+        const { skip, ...rest } = fact.exactOps && op
+          ? explicitOperation(op, call, !method && op === methodFact ? 1 : 0)
+          : assetOf(fact, hit.path, around, call.text());
+        if (skip) return;
         const operation = op?.operation ?? pathOperation(leaf, type);
         // A binary decoding call may construct key material (e.g. a compressed
         // curve point) even when its type isn't a named key in the model.
@@ -948,17 +1061,18 @@ export function rustInventory() {
         const tls = factOf(origin.crate).tlsMethods?.includes(method);
         const type = origin.path.at(-1) ?? null;
         const security = table.get(origin.crate)!.security;
+        const fact = factOf(origin.crate);
         // A module/type being modeled does not make every .verify() a signature operation.
-        if (!op && origin.workspace) continue;
+        if (!op && (origin.workspace || fact.exactOps)) continue;
         if (!op && !tls && (!heuristic || !isModeledKeyType(security, type))) continue;
         const path = [...origin.path, method];
-        const { skip, ...rest } = assetOf(factOf(origin.crate), path, around + "\n" + origin.at.text().slice(0, 400), call.text());
+        const { skip, ...rest } = op && fact.exactOps ? explicitOperation(op, call) : assetOf(fact, path, around + "\n" + origin.at.text().slice(0, 400), call.text());
         if (skip && !op && !tls) continue;
         const fixed = op?.algorithm?.find((rule) => "fixed" in rule)?.fixed;
         uses.push(make(call, {
           ...rest,
           ...(fixed ? { family: fixed.family, algorithm: fixed.algorithm, parameters: fixed.parameters ?? null, key_bits: fixed.key_bits } : {}),
-          ...(op ? { function: fixed?.function ?? op.function ?? rest.function ?? "other", protocol: op.protocol ?? rest.protocol ?? null } : {}),
+          ...(op && !fact.exactOps ? { function: fixed?.function ?? op.function ?? rest.function ?? "other", protocol: op.protocol ?? rest.protocol ?? null } : {}),
           ...(tls ? { function: "key_exchange", protocol: "TLS", blockers: ["TLS setting: the key exchange and certificate algorithms are negotiated at connection time, not fixed in this code"] } : {}),
           ...(op?.scope === "symmetric" ? { proposed: "out_of_scope" as const } : {}),
           api: path.join("::"), what: "." + method + "()", method, operation: op?.operation ?? (tls ? "tls-config" : heuristic!),
