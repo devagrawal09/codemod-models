@@ -31,10 +31,11 @@ test("fixture cases: classified uses, lookalikes, markers, and libraries no mode
     "src/release-signer.ts:9 node:crypto.sign confirmable EdDSA/Ed25519/256",
     "src/unguarded.ts:4 node:crypto.sign needs_validation unknown/null/null",
   ]);
-  assert.deepEqual(output.observations.lookalikes.map((item: any) => `${item.file}:${item.line} ${item.name}`), ["rust/verify.rs:13 verify"]);
+  assert.deepEqual(output.observations.lookalikes, []);
+  assert.ok((output.observations.rustUses as any[]).some((use) => use.file === "rust/verify.rs" && use.api === "k256::ecdsa::VerifyingKey::verify" && use.family === "ECDSA"));
   assert.deepEqual(output.observations.markers.map((item: any) => `${item.file}:${item.line} ${item.value}`), ["src/aliased-signer.js:5 ES256", "src/settings.js:3 RS256"]);
-  assert.deepEqual(output.coverage.models.used, ["jsonwebtoken", "node:crypto"]);
-  assert.deepEqual(output.coverage.models.notModeled.map((entry: any) => entry.module), ["crate k256"]);
+  assert.deepEqual(output.coverage.models.used, ["jsonwebtoken", "k256", "node:crypto"]);
+  assert.deepEqual(output.coverage.models.notModeled, []);
   assert.equal(output.coverage.files.accountedFor, output.coverage.files.listed);
 });
 
@@ -43,7 +44,7 @@ test("findings and the coverage ledger pass the pinned upstream validators; the 
   const { findings, coverageLedger, cbom } = output.formats;
   assert.deepEqual(validateFindings(findings, "findings", { checkRelated: true }), []);
   assert.deepEqual(validateLedger(coverageLedger, findings, { requireAllAreas: true }), []);
-  assert.deepEqual(findings.map((finding: any) => finding.verdict).sort(), ["needs_validation", "needs_validation", "needs_validation", "needs_validation", "needs_validation", "rejected"]);
+  assert.deepEqual(findings.map((finding: any) => finding.verdict).sort(), ["needs_validation", "needs_validation", "needs_validation", "needs_validation", "needs_validation", "needs_validation", "rejected"]);
   assert.equal(cbom.bomFormat, "CycloneDX");
   assert.equal(cbom.specVersion, "1.6");
   assert.deepEqual(cbom.components, []);
@@ -134,6 +135,25 @@ test("own-class sign/encrypt is not a finding; a modeled type is; an unresolved 
   assert.ok(!output.report.findings.some((finding: any) => String(finding.file).startsWith("local.")));
   assert.ok(output.report.findings.some((finding: any) => String(finding.file) === "modeled.ts"));
   assert.ok(output.report.findings.some((finding: any) => String(finding.file) === "modeled.py"));
+});
+
+test("tier-2 npm, tier-2 PyPI, and an absent default each become a finding", { skip }, () => {
+  const output = run("../workflow.ts", "fixtures/tier2", { output: "full" });
+  const findings = output.report.findings as any[];
+  const hit = (file: string, api: string) => findings.find((finding) => String(finding.file).endsWith(file) && String(finding.api).includes(api));
+  const curve = hit("use.ts", "elliptic.ec");
+  const omitted = hit("use.ts", "node-jose.JWK.createKey");
+  const py = hit("use.py", "rsa.newkeys");
+  assert.ok(curve, findings.map((finding) => `${finding.file} ${finding.api}`).join("\n"));
+  assert.equal(curve.asset.family, "ECDSA");
+  assert.equal(curve.asset.parameters, "P-256");
+  assert.ok(omitted, findings.map((finding) => `${finding.file} ${finding.api} ${finding.asset.key_bits}`).join("\n"));
+  assert.equal(omitted.asset.family, "RSA");
+  assert.equal(omitted.asset.key_bits, 2048);
+  assert.ok(omitted.blockers.some((blocker: string) => /library default/i.test(blocker)));
+  assert.ok(py, findings.map((finding) => `${finding.file} ${finding.api}`).join("\n"));
+  assert.equal(py.language, "Python");
+  assert.equal(py.asset.family, "RSA");
 });
 
 test("two runs give the same output", { skip }, () => {

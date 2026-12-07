@@ -17,6 +17,7 @@
  * the model declares and that name is imported from the library. A class defined in this file is
  * not. A receiver with no annotation is left unmatched.
  */
+import { absentFillsSize, sizeDefault } from "../../crypto-inventory/1/src/defaults.ts";
 import { ALGORITHM_ALLOWLIST, CURVES, JWA, KEY_TYPES, WEBCRYPTO } from "../../crypto-inventory/1/src/vocab.ts";
 import type { AlgorithmRule, Arg, Asset, AssetTable, CryptoOp, LibrarySecurity, Vocabulary } from "../../security-facts/1/src/types.ts";
 import { annotationNames, isReceiverMethod, matchDeclared } from "./receivers.ts";
@@ -86,7 +87,7 @@ export interface PyUse {
   parameters: string | null;
   key_bits: number | null;
   protocol: string | null;
-  algorithmSource: { how: string; keyOrigin?: { file: string; line: number; api: string } };
+  algorithmSource: { how: string; libraryDefault?: string; keyOrigin?: { file: string; line: number; api: string } };
   proposed: "confirmable" | "needs_validation" | "rejected" | "out_of_scope";
   blockers: string[];
   reach: { status: string; from: string; functions: unknown[]; entries: unknown[] };
@@ -597,6 +598,7 @@ interface Draft {
   key_bits: number | null;
   function: string | null;
   how: string;
+  libraryDefault: string | null;
   proposed: PyUse["proposed"];
   blockers: string[];
   keyOrigin?: { file: string; line: number; api: string };
@@ -614,7 +616,16 @@ function classifyOne(call: ExtractedCall & { file?: string }, op: CryptoOp, libr
   const draft: Draft = {
     family: "unknown", algorithm: null, parameters: null, key_bits: null,
     function: op.function ?? DEFAULT_FUNCTION[op.operation] ?? null,
-    how: "none", proposed: "needs_validation", blockers: [],
+    how: "none", libraryDefault: null, proposed: "needs_validation", blockers: [],
+  };
+  const rules = op.algorithm ?? [];
+  const fromArgs = rules.flatMap((other) => ("from" in other ? [other.from] : []));
+  const pinDefault = (note: string) => {
+    draft.libraryDefault = draft.libraryDefault ? `${draft.libraryDefault}; ${note}` : note;
+    draft.how = `library default: ${draft.libraryDefault}`;
+  };
+  const clearDefault = () => {
+    draft.libraryDefault = null;
   };
   if (op.scope === "symmetric") {
     draft.proposed = "out_of_scope";
@@ -624,12 +635,14 @@ function classifyOne(call: ExtractedCall & { file?: string }, op: CryptoOp, libr
   }
   let decided = false;
   let dynamic: string | null = null;
-  for (const rule of op.algorithm ?? []) {
+  for (const rule of rules) {
     if ("fixed" in rule) {
+      clearDefault();
       applyAsset(draft, rule.fixed);
       draft.how = `${library} fixes the algorithm`;
       decided = true;
     } else if ("protocol" in rule) {
+      clearDefault();
       applyAsset(draft, rule.protocol);
       draft.how = rule.why;
       decided = true;
@@ -656,6 +669,7 @@ function classifyOne(call: ExtractedCall & { file?: string }, op: CryptoOp, libr
         if (assets.length === entries.length && assets.length) {
           const sameFamily = new Set(assets.map((asset) => asset.family)).size === 1;
           const sameSize = new Set(assets.map((asset) => `${asset.family}/${asset.key_bits}`)).size === 1;
+          clearDefault();
           if (assets.length === 1) applyAsset(draft, assets[0]!);
           else if (sameFamily) applyAsset(draft, { family: assets[0]!.family, algorithm: values.join(" or "), key_bits: sameSize ? assets[0]!.key_bits : null, function: assets[0]!.function });
           else draft.blockers.push(`the allow-list names several algorithm families (${values.join(", ")}): the token header and the key decide`);
@@ -675,6 +689,7 @@ function classifyOne(call: ExtractedCall & { file?: string }, op: CryptoOp, libr
         return draft;
       }
       if (entry) {
+        clearDefault();
         applyAsset(draft, entry);
         draft.how = `${describe(rule.from)} of ${op.api}`;
         decided = true;
@@ -692,17 +707,18 @@ function classifyOne(call: ExtractedCall & { file?: string }, op: CryptoOp, libr
       if (decided) break;
     } else if ("absent" in rule) {
       if (rule.absent.some((arg) => argPassed(call, arg))) continue;
+      // A size or curve fill does not choose the family. It runs after a from rule has named one.
+      if (absentFillsSize(rule.absent, fromArgs)) continue;
       if (rule.default === "symmetric") {
         draft.family = "symmetric";
         draft.algorithm = "symmetric";
-        draft.how = rule.note ?? "argument omitted: the library default is symmetric";
+        pinDefault(rule.note ?? "argument omitted: the library default is symmetric");
         draft.proposed = "out_of_scope";
         return draft;
       }
       applyAsset(draft, rule.default);
-      draft.how = rule.note ?? "argument omitted: the library default";
+      pinDefault(rule.note ?? "none of the listed arguments is passed");
       decided = true;
-      break;
     }
   }
   if (op.keySize !== undefined && draft.key_bits === null) {
@@ -721,10 +737,31 @@ function classifyOne(call: ExtractedCall & { file?: string }, op: CryptoOp, libr
       if (draft.algorithm && !draft.algorithm.includes(named.parameters)) draft.algorithm = `${draft.algorithm} ${named.parameters}`;
     }
   }
+  if (!draft.libraryDefault && draft.family !== "unknown" && draft.family !== "symmetric") {
+    const fill = sizeDefault(
+      { family: draft.family, key_bits: draft.key_bits, parameters: draft.parameters },
+      rules.flatMap((rule) =>
+        "absent" in rule && rule.default !== "symmetric" && absentFillsSize(rule.absent, fromArgs)
+          ? [{ family: rule.default.family, key_bits: rule.default.key_bits, parameters: rule.default.parameters, note: rule.note, passed: rule.absent.some((arg) => argPassed(call, arg)) }]
+          : [],
+      ),
+    );
+    if (fill) {
+      if (fill.key_bits !== null) draft.key_bits = fill.key_bits;
+      if (fill.parameters) {
+        draft.parameters = fill.parameters;
+        if (draft.algorithm && !draft.algorithm.includes(fill.parameters)) draft.algorithm = `${draft.algorithm} ${fill.parameters}`;
+      }
+      pinDefault(fill.note);
+      decided = true;
+    }
+  }
   if (!decided && dynamic) draft.blockers.push(dynamic);
   if (!decided && !dynamic && draft.family === "unknown" && op.note) draft.blockers.push(op.note);
   if (!decided && !dynamic && draft.family === "unknown" && !op.note && !draft.blockers.length) draft.blockers.push("the algorithm is not fixed at this call: the key or a value from outside decides");
-  if (draft.proposed === "needs_validation" && draft.family !== "unknown" && draft.algorithm && draft.function && typeof draft.key_bits === "number") draft.proposed = "confirmable";
+  if (draft.libraryDefault && draft.proposed === "needs_validation") {
+    if (!draft.blockers.some((item) => /library default/i.test(item))) draft.blockers.push("library default, not an explicit choice in this code");
+  } else if (draft.proposed === "needs_validation" && draft.family !== "unknown" && draft.algorithm && draft.function && typeof draft.key_bits === "number") draft.proposed = "confirmable";
   else if (draft.proposed === "needs_validation" && draft.family !== "unknown" && draft.key_bits === null && !draft.blockers.some((item) => item.startsWith("key size"))) draft.blockers.push("key size is not shown in code (decided by the key material, which is not read)");
   return draft;
 }
@@ -813,7 +850,7 @@ export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libr
       parameters: draft.parameters,
       key_bits: draft.key_bits,
       protocol: op.protocol ?? null,
-      algorithmSource: { how: draft.how, ...(draft.keyOrigin ? { keyOrigin: { ...draft.keyOrigin, file: extracted.file } } : {}) },
+      algorithmSource: { how: draft.how, ...(draft.libraryDefault ? { libraryDefault: draft.libraryDefault } : {}), ...(draft.keyOrigin ? { keyOrigin: { ...draft.keyOrigin, file: extracted.file } } : {}) },
       proposed: draft.proposed,
       blockers: [...new Set(draft.blockers)],
       reach: { status: reachStatus, from: call.inFunction ?? "<module>", functions: [], entries: [] },

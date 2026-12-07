@@ -1,8 +1,8 @@
 // Every place code names a URL or route pattern Remix navigates to,
 // and the route each one reaches.
 
-import { type Lookup, type SgNode } from "codemod/ast-grep";
-import { lookup, symbols } from "codemod/semantic";
+import type { SgNode } from "codemod/ast-grep";
+import { lookup, symbols, type Lookup } from "codemod/semantic";
 import { files } from "codemod/files";
 import { apiOf, calleeApi, mentionsRouterModule } from "./apis.ts";
 import { attributeValue, jsxAttribute, property, rootOf, unwrap, urlText } from "./ast.ts";

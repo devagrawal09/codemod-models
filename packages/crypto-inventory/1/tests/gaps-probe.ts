@@ -12,21 +12,20 @@ import { webauthnRs } from "@codemod-models/webauthn-rs-0.6";
 import { x509Parser } from "@codemod-models/x509-parser-0.18";
 import { cryptoInventory } from "../src/index.ts";
 
-const read = (path: string): string | null => {
-  try {
-    return files.exists(path) ? files.read(path) : null;
-  } catch {
-    return null;
-  }
-};
-
 /** Classifies the gap fixtures: Rust method, glob, and bare calls, plus a WebAuthn allow-list. */
 export default async function probe() {
-  const inventory = cryptoInventory();
   const crates = [...mlKem().security(), ...rsa().security(), ...opaqueKe().security(), ...webauthnRs().security(), ...x509Parser().security(), ...russh().security(), ...rcgen().security()];
   const rust = await step(
     "Rust gap fixtures",
     forEachFile({ include: ["src/**/*.rs"], language: "rust" }, async (file) => {
+      const inventory = cryptoInventory();
+      const read = (path: string): string | null => {
+        try {
+          return files.exists(path) ? files.read(path) : null;
+        } catch {
+          return null;
+        }
+      };
       const versions = inventory.crateVersions(file.path, read);
       const scan = await inventory.scanRust(parse(file).root(), crates, [], versions);
       if (!scan) return [];
@@ -39,6 +38,7 @@ export default async function probe() {
   const js = await step(
     "Allow-list fixture",
     forEachFile({ include: ["src/**/*.ts"], language: "typescript" }, async (file) => {
+      const inventory = cryptoInventory();
       const facts = securityFacts();
       const ctx = facts.context(simplewebauthnServer().security(), "typescript");
       const scan = await inventory.scan(parse(file).root(), ctx, { reach: false });

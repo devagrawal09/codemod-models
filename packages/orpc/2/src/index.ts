@@ -1,5 +1,5 @@
-import { parse, type Lookup, type SgNode } from "codemod/ast-grep";
-import { lookup } from "codemod/semantic";
+import { parse, type SgNode } from "codemod/ast-grep";
+import { lookup, type Lookup } from "codemod/semantic";
 import { files } from "codemod/files";
 import type { CommitChange } from "codemod/workflow";
 import { apiOf, findApiUses, importsOrpc } from "./bindings.ts";

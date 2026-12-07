@@ -49,7 +49,7 @@ const pathOperation = (leaf: string, type: string | null) => {
 const patternBinds = (pattern: SgNode | null | undefined, name: string): boolean => {
   if (!pattern) return false;
   if (pattern.text().replace(/^(?:mut|ref)\s+/, "") === name) return true;
-  return pattern.findAll({ rule: { kind: "identifier" } }).some((id) => id.text() === name && !/type/.test(id.parent()?.kind() ?? ""));
+  return pattern.findAll({ rule: { kind: "identifier" } }).some((id) => id.text() === name && !/type/.test(String(id.parent()?.kind() ?? "")));
 };
 
 /** One use of a modeled crate. JSON. */

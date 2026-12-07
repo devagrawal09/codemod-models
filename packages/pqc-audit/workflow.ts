@@ -72,7 +72,6 @@ import { viem } from "@codemod-models/viem-2";
 import { wasefire } from "@codemod-models/wasefire-0.8";
 import { webPush as webPush3 } from "@codemod-models/web-push-3";
 import { webPush as webPush4 } from "@codemod-models/web-push-4";
-import { wasefire } from "@codemod-models/wasefire-0.8";
 import { webauthnRs } from "@codemod-models/webauthn-rs-0.6";
 import { x25519Dalek } from "@codemod-models/x25519-dalek-3";
 import { x509Parser } from "@codemod-models/x509-parser-0.18";

@@ -55,7 +55,7 @@ test("module attribute access: rsa.generate_private_key key_size is the key size
 test("omitted curve is the default; a passed bits does not take the default", () => {
   const uses = liveUses(scan("paramiko_curve.py"));
   assert.deepEqual(uses.map(row), [
-    "5 paramiko.ECDSAKey.generate confirmable ECDSA/ECDSA P-256/256",
+    "5 paramiko.ECDSAKey.generate needs_validation ECDSA/ECDSA P-256/256",
     "8 paramiko.ECDSAKey.generate confirmable ECDSA/ECDSA P-384/384",
   ]);
   assert.match(uses[0]!.algorithmSource.how, /SECP256R1|P-256|default/);

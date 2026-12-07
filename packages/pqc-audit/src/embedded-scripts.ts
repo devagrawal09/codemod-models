@@ -11,6 +11,7 @@ import { awsSdkClientSecretsManager } from "../../aws-sdk-client-secrets-manager
 import { azureKeyvaultKeys } from "../../azure-keyvault-keys/4/src/index.ts";
 import { azureKeyvaultSecrets } from "../../azure-keyvault-secrets/4/src/index.ts";
 import { cryptoJs } from "../../crypto-js/4/src/index.ts";
+import { elliptic } from "../../elliptic/6/src/index.ts";
 import { ethers } from "../../ethers/6/src/index.ts";
 import { googleAuthLibrary as googleAuthLibrary10 } from "../../google-auth-library/10/src/index.ts";
 import { googleAuthLibrary as googleAuthLibrary11 } from "../../google-auth-library/11/src/index.ts";
@@ -19,18 +20,47 @@ import { googleCloudKms as googleCloudKms6 } from "../../google-cloud-kms/6/src/
 import { googleCloudSecretManager as googleCloudSecretManager6 } from "../../google-cloud-secret-manager/6/src/index.ts";
 import { googleCloudSecretManager as googleCloudSecretManager8 } from "../../google-cloud-secret-manager/8/src/index.ts";
 import { jose } from "../../jose/6/src/index.ts";
+import { jsrsasign } from "../../jsrsasign/11/src/index.ts";
+import { jwksRsa as jwksRsa3 } from "../../jwks-rsa/3/src/index.ts";
+import { jwksRsa as jwksRsa4 } from "../../jwks-rsa/4/src/index.ts";
+import { jws } from "../../jws/4/src/index.ts";
 import { jsonwebtoken } from "../../jsonwebtoken/9/src/index.ts";
 import { jwtDecode } from "../../jwt-decode/4/src/index.ts";
+import { libsodiumWrappers as libsodiumWrappers07 } from "../../libsodium-wrappers/0.7/src/index.ts";
+import { libsodiumWrappers as libsodiumWrappers08 } from "../../libsodium-wrappers/0.8/src/index.ts";
+import { nestjsJwt as nestjsJwt11 } from "../../nestjs-jwt/11/src/index.ts";
+import { nestjsJwt as nestjsJwt12 } from "../../nestjs-jwt/12/src/index.ts";
 import { nobleCurves as nobleCurves1 } from "../../noble-curves/1/src/index.ts";
 import { nobleCurves as nobleCurves2 } from "../../noble-curves/2/src/index.ts";
+import { nobleEd25519 } from "../../noble-ed25519/3/src/index.ts";
+import { noblePostQuantum as noblePostQuantum05 } from "../../noble-post-quantum/0.5/src/index.ts";
+import { noblePostQuantum as noblePostQuantum07 } from "../../noble-post-quantum/0.7/src/index.ts";
 import { node } from "../../node/24/src/index.ts";
 import { nodeForge } from "../../node-forge/1/src/index.ts";
+import { nodeJose } from "../../node-jose/2/src/index.ts";
+import { nodeRsa as nodeRsa1 } from "../../node-rsa/1/src/index.ts";
+import { nodeRsa as nodeRsa2 } from "../../node-rsa/2/src/index.ts";
 import { nodeVault as nodeVault010 } from "../../node-vault/0.10/src/index.ts";
 import { nodeVault as nodeVault013 } from "../../node-vault/0.13/src/index.ts";
+import { openidClient } from "../../openid-client/6/src/index.ts";
+import { openpgp } from "../../openpgp/6/src/index.ts";
+import { peculiarX509 as peculiarX5091 } from "../../peculiar-x509/1/src/index.ts";
+import { peculiarX509 as peculiarX5093 } from "../../peculiar-x509/3/src/index.ts";
+import { secp256k1 as secp256k14 } from "../../secp256k1/4/src/index.ts";
+import { secp256k1 as secp256k15 } from "../../secp256k1/5/src/index.ts";
+import { selfsigned as selfsigned2 } from "../../selfsigned/2/src/index.ts";
+import { selfsigned as selfsigned5 } from "../../selfsigned/5/src/index.ts";
+import { simplewebauthnServer as simplewebauthnServer13 } from "../../simplewebauthn-server/13/src/index.ts";
+import { simplewebauthnServer as simplewebauthnServer14 } from "../../simplewebauthn-server/14/src/index.ts";
+import { ssh2 } from "../../ssh2/1/src/index.ts";
+import { sshpk } from "../../sshpk/1/src/index.ts";
 import { tweetnacl as tweetnacl014 } from "../../tweetnacl/0.14/src/index.ts";
 import { tweetnacl as tweetnacl1 } from "../../tweetnacl/1/src/index.ts";
 import { viem } from "../../viem/2/src/index.ts";
 import { webPlatform } from "../../web-platform/1/src/index.ts";
+import { webPush as webPush3 } from "../../web-push/3/src/index.ts";
+import { webPush as webPush4 } from "../../web-push/4/src/index.ts";
+import { xmlCrypto } from "../../xml-crypto/6/src/index.ts";
 import { CURVES, lookup, tableOf } from "../../crypto-inventory/1/src/vocab.ts";
 import type { Arg, Asset, CryptoOp, LibrarySecurity } from "../../security-facts/1/src/types.ts";
 
@@ -182,6 +212,26 @@ export function librariesFor(manifests: readonly ManifestLike[], file: string): 
     ...nodeForge().security(),
     ...viem().security(),
     ...ethers().security(),
+    ...jws().security(),
+    ...(major(versions["secp256k1"], ["4", "5"], "4") === "4" ? secp256k14() : secp256k15()).security(),
+    ...nobleEd25519().security(),
+    ...(major(versions["@nestjs/jwt"], ["11", "12"], "11") === "11" ? nestjsJwt11() : nestjsJwt12()).security(),
+    ...(major(versions["web-push"], ["3", "4"], "3") === "3" ? webPush3() : webPush4()).security(),
+    ...elliptic().security(),
+    ...ssh2().security(),
+    ...(major(versions["jwks-rsa"], ["3", "4"], "3") === "3" ? jwksRsa3() : jwksRsa4()).security(),
+    ...openidClient().security(),
+    ...(major(versions["selfsigned"], ["2", "5"], "2") === "2" ? selfsigned2() : selfsigned5()).security(),
+    ...(major(versions["@noble/post-quantum"], ["0.5", "0.7"], "0.5") === "0.5" ? noblePostQuantum05() : noblePostQuantum07()).security(),
+    ...xmlCrypto().security(),
+    ...nodeJose().security(),
+    ...openpgp().security(),
+    ...jsrsasign().security(),
+    ...sshpk().security(),
+    ...(major(versions["node-rsa"], ["1", "2"], "1") === "1" ? nodeRsa1() : nodeRsa2()).security(),
+    ...(major(versions["libsodium-wrappers"], ["0.7", "0.8"], "0.7") === "0.7" ? libsodiumWrappers07() : libsodiumWrappers08()).security(),
+    ...(major(versions["@simplewebauthn/server"], ["13", "14"], "13") === "13" ? simplewebauthnServer13() : simplewebauthnServer14()).security(),
+    ...(major(versions["@peculiar/x509"], ["1", "3"], "1") === "1" ? peculiarX5091() : peculiarX5093()).security(),
     ...awsSdk().security(),
     ...awsSdkClientSecretsManager().security(),
     ...awsSdkClientKms().security(),
