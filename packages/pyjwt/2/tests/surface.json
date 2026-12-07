@@ -422,5 +422,88 @@
 "enforce_minimum_key_length",
 "verify_signature"
 ]
+},
+"bases": {
+"Algorithm": [
+"ABC"
+],
+"DecodeError": [
+"InvalidTokenError"
+],
+"ExpiredSignatureError": [
+"InvalidTokenError"
+],
+"FullOptions": [
+"TypedDict"
+],
+"HMACAlgorithm": [
+"Algorithm"
+],
+"ImmatureSignatureError": [
+"InvalidTokenError"
+],
+"InsecureKeyLengthWarning": [
+"UserWarning"
+],
+"InvalidAlgorithmError": [
+"InvalidTokenError"
+],
+"InvalidAudienceError": [
+"InvalidTokenError"
+],
+"InvalidIssuedAtError": [
+"InvalidTokenError"
+],
+"InvalidIssuerError": [
+"InvalidTokenError"
+],
+"InvalidJTIError": [
+"InvalidTokenError"
+],
+"InvalidKeyError": [
+"PyJWTError"
+],
+"InvalidSignatureError": [
+"DecodeError"
+],
+"InvalidSubjectError": [
+"InvalidTokenError"
+],
+"InvalidTokenError": [
+"PyJWTError"
+],
+"MissingCryptographyError": [
+"PyJWKError"
+],
+"MissingRequiredClaimError": [
+"InvalidTokenError"
+],
+"NoneAlgorithm": [
+"Algorithm"
+],
+"Options": [
+"TypedDict"
+],
+"PyJWKClientConnectionError": [
+"PyJWKClientError"
+],
+"PyJWKClientError": [
+"PyJWTError"
+],
+"PyJWKError": [
+"PyJWTError"
+],
+"PyJWKSetError": [
+"PyJWTError"
+],
+"PyJWTError": [
+"Exception"
+],
+"RemovedInPyjwt3Warning": [
+"DeprecationWarning"
+],
+"SigOptions": [
+"TypedDict"
+]
 }
 }

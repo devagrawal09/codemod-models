@@ -30,8 +30,9 @@ export type Api = string;
  * Python (`ecosystem: "pypi"`): `{ arg, option }` is the parameter named `option`, passed by that
  * keyword or at position `arg` (counting after `self`); `arg: -1` for a keyword-only parameter. A
  * list (`["headers", "alg"]`) is the parameter, then keys of a dict passed there. An
- * Api path is dotted from the top package (`hazmat.primitives.asymmetric.rsa.generate_private_key`
- * for `cryptography`), so `from a.b import c` and `import a.b as m` reach the same path.
+ * Api path is the dotted import path without its top-level name
+ * (`hazmat.primitives.asymmetric.rsa.generate_private_key` for `cryptography`, `auth.jwt.encode`
+ * for `google.auth.jwt.encode`), so `from a.b import c` and `import a.b as m` reach the same path.
  */
 export type Arg = number | { arg: number; option: string | string[] } | { chain: string; arg: number; option?: string | string[] };
 

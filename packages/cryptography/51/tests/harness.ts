@@ -9,6 +9,7 @@ export interface Surface {
   package: string;
   names: string[];
   methods: Record<string, string[]>;
+  bases?: Record<string, string[]>;
 }
 
 /** A lookup of the crypto facts by Api that fails on a missing one. */
@@ -29,18 +30,25 @@ export function opsByApi(facts: LibrarySecurity): (api: string) => CryptoOp {
 export function checkSurface(facts: LibrarySecurity, surface: Surface): string[] {
   const names = new Set(surface.names);
   const anyMember = new Set(Object.values(surface.methods).flat());
+  const membersOf = (cls: string, seen = new Set<string>()): string[] | undefined => {
+    if (seen.has(cls)) return [];
+    seen.add(cls);
+    const own = surface.methods[cls];
+    const inherited = (surface.bases?.[cls] ?? []).flatMap((base) => membersOf(base, seen) ?? []);
+    return own || inherited.length ? [...(own ?? []), ...inherited] : undefined;
+  };
   const problems: string[] = [];
   const check = (api: string, where: string) => {
     const [head, ...rest] = api.split("()");
     // a class's own member reached on the class (`Fernet.generate_key`, a classmethod of a Rust-bound class)
     const parent = head!.slice(0, head!.lastIndexOf("."));
-    const ownMember = names.has(parent) && (surface.methods[parent.split(".").pop()!] ?? []).includes(head!.split(".").pop()!);
+    const ownMember = names.has(parent) && (membersOf(parent.split(".").pop()!) ?? []).includes(head!.split(".").pop()!);
     if (!names.has(head!) && !ownMember) return problems.push(`${where} ${api}: ${head} is not in the package`);
     const cls = head!.split(".").pop()!;
     rest.forEach((segment, i) => {
       if (!segment) return;
       const member = segment.replace(/^\./, "");
-      const own = i === 0 ? surface.methods[cls] : undefined;
+      const own = i === 0 ? membersOf(cls) : undefined;
       if (own ? !own.includes(member) : !anyMember.has(member)) problems.push(`${where} ${api}: ${member} is not a member${own ? ` of ${cls}` : ""}`);
     });
   };

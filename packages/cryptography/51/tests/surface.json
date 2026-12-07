@@ -3700,5 +3700,439 @@
 "tweak",
 "validate_for_algorithm"
 ]
+},
+"bases": {
+"AEADCipherContext": [
+"CipherContext"
+],
+"AEADDecryptionContext": [
+"AEADCipherContext"
+],
+"AEADEncryptionContext": [
+"AEADCipherContext"
+],
+"AES": [
+"BlockCipherAlgorithm"
+],
+"AES128": [
+"BlockCipherAlgorithm"
+],
+"AES256": [
+"BlockCipherAlgorithm"
+],
+"ANSIX923PaddingContext": [
+"PaddingContext"
+],
+"ANSIX923UnpaddingContext": [
+"PaddingContext"
+],
+"ARC4": [
+"CipherAlgorithm"
+],
+"Admissions": [
+"ExtensionType"
+],
+"AlreadyFinalized": [
+"Exception"
+],
+"AlreadyUpdated": [
+"Exception"
+],
+"AttributeNotFound": [
+"Exception"
+],
+"AuthorityInformationAccess": [
+"ExtensionType"
+],
+"AuthorityKeyIdentifier": [
+"ExtensionType"
+],
+"BLAKE2b": [
+"HashAlgorithm"
+],
+"BLAKE2s": [
+"HashAlgorithm"
+],
+"BasicConstraints": [
+"ExtensionType"
+],
+"BestAvailableEncryption": [
+"KeySerializationEncryption"
+],
+"BlockCipherAlgorithm": [
+"CipherAlgorithm"
+],
+"Blowfish": [
+"BlockCipherAlgorithm"
+],
+"BrainpoolP224R1": [
+"EllipticCurve"
+],
+"BrainpoolP256R1": [
+"EllipticCurve"
+],
+"BrainpoolP320R1": [
+"EllipticCurve"
+],
+"BrainpoolP384R1": [
+"EllipticCurve"
+],
+"BrainpoolP512R1": [
+"EllipticCurve"
+],
+"CAST5": [
+"BlockCipherAlgorithm"
+],
+"CBC": [
+"ModeWithInitializationVector"
+],
+"CFB": [
+"ModeWithInitializationVector"
+],
+"CFB8": [
+"ModeWithInitializationVector"
+],
+"CRLDistributionPoints": [
+"ExtensionType"
+],
+"CRLNumber": [
+"ExtensionType"
+],
+"CRLReason": [
+"ExtensionType"
+],
+"CTR": [
+"ModeWithNonce"
+],
+"Camellia": [
+"BlockCipherAlgorithm"
+],
+"CertificateIssuer": [
+"ExtensionType"
+],
+"CertificatePolicies": [
+"ExtensionType"
+],
+"ChaCha20": [
+"CipherAlgorithm"
+],
+"CounterLocation": [
+"Enum"
+],
+"CryptographyDeprecationWarning": [
+"UserWarning"
+],
+"CustomExtensionType": [
+"ExtensionType"
+],
+"DNSName": [
+"GeneralName"
+],
+"DeltaCRLIndicator": [
+"ExtensionType"
+],
+"DirectoryName": [
+"GeneralName"
+],
+"DuplicateExtension": [
+"Exception"
+],
+"ECB": [
+"Mode"
+],
+"ECDSA": [
+"EllipticCurveSignatureAlgorithm"
+],
+"Enum": [
+"Enum"
+],
+"ExtendedKeyUsage": [
+"ExtensionType"
+],
+"ExtensionNotFound": [
+"Exception"
+],
+"FreshestCRL": [
+"ExtensionType"
+],
+"GCM": [
+"ModeWithAuthenticationTag",
+"ModeWithInitializationVector"
+],
+"HMAC": [
+"HashContext"
+],
+"Hash": [
+"HashContext"
+],
+"IDEA": [
+"BlockCipherAlgorithm"
+],
+"IPAddress": [
+"GeneralName"
+],
+"InhibitAnyPolicy": [
+"ExtensionType"
+],
+"InterfaceNotImplemented": [
+"Exception"
+],
+"InternalError": [
+"Exception"
+],
+"InvalidKey": [
+"Exception"
+],
+"InvalidSignature": [
+"Exception"
+],
+"InvalidTag": [
+"Exception"
+],
+"InvalidToken": [
+"Exception"
+],
+"InvalidUnwrap": [
+"Exception"
+],
+"InvalidVersion": [
+"Exception"
+],
+"InvalidityDate": [
+"ExtensionType"
+],
+"IssuerAlternativeName": [
+"ExtensionType"
+],
+"IssuingDistributionPoint": [
+"ExtensionType"
+],
+"KeyUsage": [
+"ExtensionType"
+],
+"LogEntryType": [
+"Enum"
+],
+"MD5": [
+"HashAlgorithm"
+],
+"MGF1": [
+"MGF"
+],
+"MSCertificateTemplate": [
+"ExtensionType"
+],
+"Mode": [
+"Enum"
+],
+"ModeWithAuthenticationTag": [
+"Mode"
+],
+"ModeWithInitializationVector": [
+"Mode"
+],
+"ModeWithNonce": [
+"Mode"
+],
+"ModeWithTweak": [
+"Mode"
+],
+"NameConstraints": [
+"ExtensionType"
+],
+"NoEncryption": [
+"KeySerializationEncryption"
+],
+"NotYetFinalized": [
+"Exception"
+],
+"OAEP": [
+"AsymmetricPadding"
+],
+"OCSPAcceptableResponses": [
+"ExtensionType"
+],
+"OCSPCertStatus": [
+"Enum"
+],
+"OCSPNoCheck": [
+"ExtensionType"
+],
+"OCSPNonce": [
+"ExtensionType"
+],
+"OCSPResponderEncoding": [
+"Enum"
+],
+"OCSPResponseStatus": [
+"Enum"
+],
+"OFB": [
+"ModeWithInitializationVector"
+],
+"OpenSSLMimePart": [
+"MIMEPart"
+],
+"OtherName": [
+"GeneralName"
+],
+"PBES": [
+"Enum"
+],
+"PKCS1v15": [
+"AsymmetricPadding"
+],
+"PKCS7Options": [
+"Enum"
+],
+"PKCS7PaddingContext": [
+"PaddingContext"
+],
+"PKCS7UnpaddingContext": [
+"PaddingContext"
+],
+"PSS": [
+"AsymmetricPadding"
+],
+"PolicyConstraints": [
+"ExtensionType"
+],
+"PrecertPoison": [
+"ExtensionType"
+],
+"PrecertificateSignedCertificateTimestamps": [
+"ExtensionType"
+],
+"PrivateKeyUsagePeriod": [
+"ExtensionType"
+],
+"RC2": [
+"BlockCipherAlgorithm"
+],
+"RFC822Name": [
+"GeneralName"
+],
+"ReasonFlags": [
+"Enum"
+],
+"RegisteredID": [
+"GeneralName"
+],
+"SECP192R1": [
+"EllipticCurve"
+],
+"SECP224R1": [
+"EllipticCurve"
+],
+"SECP256K1": [
+"EllipticCurve"
+],
+"SECP256R1": [
+"EllipticCurve"
+],
+"SECP384R1": [
+"EllipticCurve"
+],
+"SECP521R1": [
+"EllipticCurve"
+],
+"SEED": [
+"BlockCipherAlgorithm"
+],
+"SHA1": [
+"HashAlgorithm"
+],
+"SHA224": [
+"HashAlgorithm"
+],
+"SHA256": [
+"HashAlgorithm"
+],
+"SHA384": [
+"HashAlgorithm"
+],
+"SHA3_224": [
+"HashAlgorithm"
+],
+"SHA3_256": [
+"HashAlgorithm"
+],
+"SHA3_384": [
+"HashAlgorithm"
+],
+"SHA3_512": [
+"HashAlgorithm"
+],
+"SHA512": [
+"HashAlgorithm"
+],
+"SHA512_224": [
+"HashAlgorithm"
+],
+"SHA512_256": [
+"HashAlgorithm"
+],
+"SHAKE128": [
+"ExtendableOutputFunction",
+"HashAlgorithm"
+],
+"SHAKE256": [
+"ExtendableOutputFunction",
+"HashAlgorithm"
+],
+"SM3": [
+"HashAlgorithm"
+],
+"SM4": [
+"BlockCipherAlgorithm"
+],
+"SSHCertificateType": [
+"Enum"
+],
+"SignatureAlgorithm": [
+"Enum"
+],
+"SignedCertificateTimestamps": [
+"ExtensionType"
+],
+"SubjectAlternativeName": [
+"ExtensionType"
+],
+"SubjectInformationAccess": [
+"ExtensionType"
+],
+"SubjectKeyIdentifier": [
+"ExtensionType"
+],
+"TLSFeature": [
+"ExtensionType"
+],
+"TLSFeatureType": [
+"Enum"
+],
+"TripleDES": [
+"BlockCipherAlgorithm"
+],
+"UniformResourceIdentifier": [
+"GeneralName"
+],
+"UnrecognizedExtension": [
+"ExtensionType"
+],
+"UnsupportedAlgorithm": [
+"Exception"
+],
+"UnsupportedGeneralNameType": [
+"Exception"
+],
+"VerificationError": [
+"Exception"
+],
+"Version": [
+"Enum"
+],
+"XTS": [
+"ModeWithTweak"
+]
 }
 }
