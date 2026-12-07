@@ -635,8 +635,19 @@ const RUST: RustCrate = {
     "set_ca_file",
     "set_default_verify_paths"
   ],
-  // SslConnector::builder and SslAcceptor builder factories return Result<Builder, ErrorStack>.
-  "tlsBuilderPassthrough": ["unwrap", "expect"]
+  "returns": {
+    "ssl::SslContext::builder": { "type": "ssl::SslContextBuilder", "fallible": true },
+    "ssl::SslContextBuilder::new": { "type": "ssl::SslContextBuilder", "fallible": true },
+    "ssl::SslConnector::builder": { "type": "ssl::SslConnectorBuilder", "fallible": true },
+    "ssl::SslConnectorBuilder::build": { "type": "ssl::SslConnector" },
+    "ssl::SslConnector::configure": { "type": "ssl::ConnectConfiguration", "fallible": true },
+    "ssl::SslAcceptor::mozilla_intermediate": { "type": "ssl::SslAcceptorBuilder", "fallible": true },
+    "ssl::SslAcceptor::mozilla_intermediate_v5": { "type": "ssl::SslAcceptorBuilder", "fallible": true },
+    "ssl::SslAcceptor::mozilla_modern": { "type": "ssl::SslAcceptorBuilder", "fallible": true },
+    "ssl::SslAcceptor::mozilla_modern_v5": { "type": "ssl::SslAcceptorBuilder", "fallible": true },
+    "ssl::SslAcceptorBuilder::build": { "type": "ssl::SslAcceptor" },
+    "ssl::SslContextBuilder::build": { "type": "ssl::SslContext" }
+  }
 };
 
 /** The crate's calls, by Rust path (`module::Type::fn`, `module::Type().method`). Documentation of the API; the Rust pass reads `rust`, not this list. `fromKey` means the key passed decides. */
@@ -1502,6 +1513,13 @@ const CRYPTO: CryptoOp[] = [
     "note": "hash, sha, md, md_ctx, kdf and memcmp are hashes and KDFs: not enumerated"
   }
 ];
+
+// The connector and acceptor builders expose the context methods via DerefMut.
+for (const op of CRYPTO.filter(({ api }) => api.startsWith("ssl::SslContextBuilder()."))) {
+  for (const builder of ["SslConnectorBuilder", "SslAcceptorBuilder"]) {
+    CRYPTO.push({ ...op, api: op.api.replace("SslContextBuilder", builder) });
+  }
+}
 
 /** TLS settings that weaken verification or the protocol version. `SslConnectorBuilder` and `SslAcceptorBuilder` deref to `SslContextBuilder`. */
 const SWITCHES: ConfigSwitch[] = [

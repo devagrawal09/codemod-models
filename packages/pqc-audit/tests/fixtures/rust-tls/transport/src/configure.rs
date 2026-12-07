@@ -26,3 +26,28 @@ pub fn not_tls() {
 }
 
 pub async fn same_file() { trust_policy(()).await; }
+
+mod fallible_builders {
+    use anyhow::Context as _;
+    use openssl::ssl::{SslAcceptor, SslConnector, SslContext, SslMethod};
+
+    pub fn policy() -> anyhow::Result<()> {
+        let mut connector = SslConnector::builder(SslMethod::tls()).context("connector")?;
+        connector.set_cipher_list("DEFAULT")?;
+        let mut acceptor = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls())
+            .with_context(|| "acceptor")?;
+        acceptor.set_groups_list("X25519")?;
+        SslContext::builder(SslMethod::tls()).context("context")?
+            .set_ciphersuites("TLS_AES_128_GCM_SHA256")?;
+        Ok(())
+    }
+
+    struct Other;
+    impl Other {
+        fn context(self, _: &str) -> Self { self }
+        fn set_cipher_list(&self, _: &str) {}
+    }
+    fn other() {
+        Other.context("not anyhow").set_cipher_list("not TLS");
+    }
+}

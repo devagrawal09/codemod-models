@@ -369,7 +369,7 @@ export function rustInventory() {
     };
     const typeItems = ["type_item", "struct_item", "enum_item", "union_item", "trait_item", "mod_item", "type_parameter"];
     const scopeImports = new Map<string, ReturnType<typeof useBindings>>();
-    const scopedImport = (name: string, at: SgNode) => {
+    function* importScopes(at: SgNode) {
       for (const scope of at.ancestors()) {
         if (!["source_file", "block", "declaration_list"].includes(kind(scope))) continue;
         let imports = scopeImports.get(scope.key());
@@ -377,11 +377,23 @@ export function rustInventory() {
           imports = scope.children().filter((node) => node.kind() === "use_declaration").flatMap((node) => useBindings(node.text()));
           scopeImports.set(scope.key(), imports);
         }
-        const binding = imports.find((item) => item.local === name && !item.wildcard);
-        if (binding) return binding;
+        yield imports;
         if (scope.parent()?.kind() === "mod_item") break;
       }
+    }
+    const scopedImport = (name: string, at: SgNode) => {
+      for (const imports of importScopes(at)) {
+        const binding = imports.find((item) => item.local === name && !item.wildcard);
+        if (binding) return binding;
+      }
       return undefined;
+    };
+    const hasAnyhowContext = (at: SgNode) => {
+      if (lexicalItem("anyhow", at, typeItems)) return false;
+      for (const imports of importScopes(at)) {
+        if (imports.some((item) => !item.wildcard && item.path.join("::") === "anyhow::Context")) return true;
+      }
+      return false;
     };
     const builtinPaths: Record<string, readonly string[]> = {
       Arc: ["std::sync::Arc", "alloc::sync::Arc"],
@@ -590,6 +602,16 @@ export function rustInventory() {
           if (["unwrap", "expect", "map_err"].includes(method)) {
             // map_err preserves the success type, but does not itself unwrap it.
             return originOf(receiver, depth + 1, unwrap || method === "unwrap" || method === "expect");
+          }
+          if (!fn && (method === "context" || method === "with_context") && callArgs(node).length === 1
+              && hasAnyhowContext(node)) {
+            // anyhow::Context changes the error, not the success type. Require a
+            // known Result/Option receiver and a separate `?`/unwrap to extract it.
+            const wrapper = originOf(receiver, depth + 1);
+            if (wrapper && "local" in wrapper && (wrapper.local === "Result" || wrapper.local === "Option")
+                && !wrapper.struct) {
+              return unwrap ? originOf(receiver, depth + 1, true) : { local: "Result" };
+            }
           }
           if (method === "or_else" && unwrap && !fn) {
             // Joining fallible results is safe only if both success paths resolve to

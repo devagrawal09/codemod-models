@@ -13,6 +13,8 @@ Who decides the algorithm: the call that makes a key (`rsa`, `ec`, `dsa`, `dh`, 
 
 `switches`: `set_verify(SslVerifyMode::NONE)` (and `set_verify_callback`) on `SslContextBuilder`, `SslConnectorBuilder`, `SslAcceptorBuilder` and `Ssl`; `verify_hostname(false)`; `set_min_proto_version(None)` or an SSL3 / TLS 1.0 / TLS 1.1 floor.
 
+The TLS factories declare their actual result types, including the fallible context, connector, and acceptor builders. Connector and acceptor builders expose the context's group, signature, and cipher list setters through `DerefMut`. TLS 1.3 cipher suite lists only select symmetric algorithms; unlike the TLS 1.2 cipher list they do not set key exchange or signature algorithms.
+
 Symmetric and hash modules (`symm`, `aes`, `cipher`, `hash`, `sha`, `md`, `kdf`, `pkcs5`, ...) are one `scope: "symmetric"` fact each, not enumerated.
 
 Verified against openssl 0.10.82 (`src/lib.rs`, `src/rsa.rs`, `src/ec.rs`, `src/ecdsa.rs`, `src/dsa.rs`, `src/dh.rs`, `src/pkey.rs`, `src/sign.rs`, `src/derive.rs`, `src/encrypt.rs`, `src/x509/mod.rs`, `src/ssl/mod.rs`, `src/ssl/connector.rs`, `src/nid.rs`). The record is `docs/security-models/verification/crates.json`.

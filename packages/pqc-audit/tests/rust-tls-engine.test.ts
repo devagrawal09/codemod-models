@@ -46,3 +46,14 @@ test("a Rust caller outside the selector isn't reported", { skip }, () => {
   assert.ok(out.observations.rustUses.length > 0);
   assert.ok(out.observations.rustUses.every((use: any) => use.file === helper));
 });
+
+test("anyhow context preserves an exact fallible OpenSSL builder's success type", { skip }, () => {
+  const out = scan({ rust: JSON.stringify([helper]) });
+  const uses = out.observations.rustUses.filter((use: any) => use.file === helper && use.inFunction === "policy" && use.method);
+  assert.deepEqual(uses.map((use: any) => [use.api, use.operation, use.proposed]), [
+    ["openssl::ssl::SslConnectorBuilder::set_cipher_list", "tls-config", "needs_validation"],
+    ["openssl::ssl::SslAcceptorBuilder::set_groups_list", "tls-config", "needs_validation"],
+    ["openssl::ssl::SslContextBuilder::set_ciphersuites", "tls-config", "out_of_scope"],
+  ]);
+  assert.ok(!out.observations.rustUses.some((use: any) => use.inFunction === "other"));
+});

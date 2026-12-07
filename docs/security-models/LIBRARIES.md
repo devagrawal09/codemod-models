@@ -772,7 +772,7 @@ Platform built-ins, always in scope:
 | 3 | `ring` | 2k (5) | 265.5M (4) | 4.67 | modeled |
 | 4 | `ed25519-dalek` | 4k (2) | 100.8M (15) | 6.33 | modeled |
 | 5 | `hyper-rustls` | 1k (9) | 257.1M (5) | 7.67 | modeled |
-| 6 | `openssl` | 2k (7) | 95.4M (16) | 10.00 | modeled |
+| 6 | `openssl` | 2k (7) | 95.4M (16) | 10.00 | modeled: `openssl-0.10` (public-key APIs and typed TLS context, connector, and acceptor builders, including inherited policy setters) |
 | 7 | `rcgen` | 3k (4) | 72.7M (24) | 10.67 | modeled |
 | 8 | `jsonwebtoken` | 2k (6) | 84.6M (20) | 10.67 | modeled |
 | 9 | `p256` | 1k (8) | 90.4M (18) | 11.33 | modeled: `p256-0.14` (ECDSA, ECDH, and SEC1 public-key export) |
