@@ -1,5 +1,5 @@
 import type { SgNode } from "codemod/ast-grep";
-import { callGraph, dataflow } from "codemod/semantic";
+import { callGraph, dataflow, symbols } from "codemod/semantic";
 import { rustCallToken, type RustUse } from "@codemod-models/crypto-inventory-1";
 
 const MAX_CALLERS = 32;
@@ -32,6 +32,25 @@ function forwardsResult(call: SgNode, owner: SgNode, uses: ReturnType<typeof dat
     }
   }
   return false;
+}
+
+/** A parsed certificate cannot be the success value of a text-returning helper. */
+function returnsText(owner: SgNode): boolean {
+  try {
+    let type = owner.field("return_type");
+    while (type?.kind() === "generic_type") {
+      const container = type.field("type");
+      if (!container || !/^(?:(?:std|core)::(?:result::Result|option::Option)|Result|Option)$/.test(container.text())) return false;
+      if (!container.text().includes("::") && symbols("rust").definition.get(container)?.length) return false; // May be locally redefined.
+      type = type.field("type_arguments")?.children().find((node) => node.isNamed()) ?? null;
+    }
+    if (type?.kind() === "reference_type") type = type.field("type");
+    if (!type) return false;
+    if (/^(?:str|(?:std|alloc)::string::String)$/.test(type.text())) return true;
+    return type.text() === "String" && !symbols("rust").definition.get(type)?.length;
+  } catch {
+    return false;
+  }
 }
 
 /** Exact local calls into modeled operations, including bounded chains of result-forwarding helpers. */
@@ -108,6 +127,7 @@ export function rustCallers(root: SgNode, uses: readonly RustUse[], projections:
     if (seeds.length > MAX_SINKS) continue;
     const operations: Work["operations"] = new Map();
     for (const { use } of seeds) {
+      if (use.operation === "cert-parse" && returnsText(fn)) continue;
       const group = operations.get(use.operation) ?? { uses: [], sinks: [] };
       // Prefer direct evidence and otherwise keep one trace through a particular dispatch.
       if (use.traitSinks && group.uses.length) continue;
@@ -160,8 +180,13 @@ export function rustCallers(root: SgNode, uses: readonly RustUse[], projections:
       // value carried out of the intermediate helper; don't lift discarded calls or callbacks.
       if (remaining > 0 && via.length + 1 < MAX_HOPS && caller?.kind() === "function_item"
           && callersOf(caller).length && forwarded(site, caller)) {
+        // Dataflow can cross a call that transforms the value (e.g. a certificate
+        // hash). Keep the parse at its actual site, not callers of the text helper.
+        const forwardedOperations = operations.has("cert-parse") && returnsText(caller) ? new Map(operations) : operations;
+        if (forwardedOperations !== operations) forwardedOperations.delete("cert-parse");
+        if (!forwardedOperations.size) continue;
         remaining--;
-        work.push({ fn: caller, operations, via: [{ ...at, api: called }, ...via], visited: new Set([...visited, caller.key()]) });
+        work.push({ fn: caller, operations: forwardedOperations, via: [{ ...at, api: called }, ...via], visited: new Set([...visited, caller.key()]) });
       }
     }
   }

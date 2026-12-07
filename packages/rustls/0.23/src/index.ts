@@ -5,6 +5,14 @@ const RUST: RustCrate = {
   "crate": "rustls",
   "kind": "tls",
   "note": "rustls TLS: the key exchange and certificate signature algorithms are negotiated with the peer. Default provider (default features) is aws-lc-rs: groups X25519MLKEM768, SECP384R1, X25519, SECP256R1 in that order; with only the `ring` feature the provider offers SECP384R1, X25519, SECP256R1 (no post-quantum group; ring::default_provider is deprecated since 0.23.48)",
+  // A provider factory doesn't install anything; assertion() constructs a status
+  // marker without checking a signature. From only wraps already-encoded DER bytes.
+  notPublicKey: "^(?:::)?rustls::(?:crypto::(?:aws_lc_rs|ring)::default_provider|client::danger::ServerCertVerified::assertion|pki_types::PrivatePkcs8KeyDer::from)$",
+  returns: {
+    "crypto::aws_lc_rs::default_provider": { type: "crypto::CryptoProvider" },
+    "crypto::ring::default_provider": { type: "crypto::CryptoProvider" },
+  },
+  tlsGroupFields: { "crypto::CryptoProvider": "kx_groups" },
   "constants": [
     {
       "pattern": "X25519MLKEM768",

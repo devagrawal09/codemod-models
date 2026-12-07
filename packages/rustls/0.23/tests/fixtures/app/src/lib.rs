@@ -38,3 +38,14 @@ pub fn client_resolver(
         .with_root_certificates(roots)
         .with_client_cert_resolver(resolver)
 }
+
+pub fn plumbing(bytes: Vec<u8>) {
+    use rustls::client::danger::ServerCertVerified as Verified;
+    use rustls::crypto::aws_lc_rs::default_provider as provider;
+    use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer as Pkcs8};
+    let _ = ClientConfig::builder_with_provider(Arc::new(provider()));
+    let _ = Verified::assertion();
+    let _ = Pkcs8::from(bytes);
+    let _ = PrivateKeyDer::from_pem_slice(b"key");
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}

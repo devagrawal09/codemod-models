@@ -205,6 +205,8 @@ export interface RustCrate {
   tlsMethods?: string[];
   /** Fluent TLS builder steps that preserve the builder's crate but aren't findings themselves. */
   tlsBuilderPassthrough?: string[];
+  /** Exact crate-relative struct types and their fields that select TLS key-exchange groups. */
+  tlsGroupFields?: Record<string, string>;
   /**
    * Cargo range these facts cover (`>=0.14.11`, `<0.14.11`). Absent: any version. When several facts name one
    * crate, the version in Cargo.lock (else the Cargo.toml requirement) picks.

@@ -64,5 +64,14 @@ test("Rust result-forwarding chains and projected trait operations retain their 
     { file: "src/operations.rs", line: 26, column: 52, api: "wasefire::crypto::ecdh::Private::public" },
   ]);
   assert.equal(at(43).length, 0); // Does not lift the call out of the deferred closure.
+  assert.deepEqual(callers.filter((use: any) => use.operation === "cert-parse")
+    .map((use: any) => [use.inFunction, use.api]), [
+    ["label", "read_certificate"], // The actual parse is still reachable inside the hashing helper.
+    ["decoded", "read_certificate"],
+    ["get_certificate", "decoded"], // A wrapper returning the parsed certificate does forward it.
+    ["decoded_alias", "read_certificate"],
+    ["get_certificate_alias", "decoded_alias"], // A local type alias named String isn't text.
+  ]);
+  assert.ok(out.observations.rustUses.some((use: any) => use.inFunction === "direct_label" && use.api === "x509_cert::Certificate::from_der"));
   assert.ok(callers.every((use: any) => use.family === "unknown" && use.algorithm === null && use.proposed === "needs_validation"));
 });

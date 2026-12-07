@@ -710,8 +710,7 @@ export function rustInventory() {
 
     const uses: RustUse[] = [];
     const lookalikes: RustFileScan["lookalikes"] = [];
-    const make = (call: SgNode, part: Partial<RustUse>): RustUse => {
-      const token = rustCallToken(call);
+    const make = (call: SgNode, part: Partial<RustUse>, token = rustCallToken(call)): RustUse => {
       const use: RustUse = {
         ...loc(token),
         column: token.range().start.column + 1,
@@ -738,6 +737,31 @@ export function rustInventory() {
       else if (use.proposed === "needs_validation" && use.family === "unknown" && !use.blockers.length) use.blockers.push("the algorithm is not fixed by this call");
       return use;
     };
+
+    const groupFields = new Set([...table.values()].flatMap(({ fact }) => Object.values(fact.tlsGroupFields ?? {})));
+    if (groupFields.size) {
+      for (const field of root.findAll({ rule: { kind: "field_initializer" } })) {
+        const token = field.field("field");
+        const value = field.field("value");
+        if (!token || !value || !groupFields.has(token.text())) continue;
+        const literal = field.parent()?.parent();
+        if (literal?.kind() !== "struct_expression") continue;
+        const hit = fromType(literal.field("name"), 0);
+        if (!hit || "local" in hit) continue;
+        const type = relativePath(hit);
+        const fact = factOf(hit.crate);
+        const groupField = fact.tlsGroupFields?.[type];
+        if (groupField !== token.text()) continue;
+        const path = [...hit.path, groupField];
+        const { skip, ...asset } = assetOf(fact, path, value.text());
+        if (skip) continue;
+        uses.push(make(literal, {
+          ...asset, api: path.join("::"), what: `${groupField}: ${value.text().slice(0, 120)}`,
+          operation: "tls-config", protocol: "TLS", function: "key_exchange",
+          typeEvidence: { how: `group configuration field on a type resolved through ${hit.via}`, type, crate: hit.crate, probes: { path: "resolved" } },
+        }, token));
+      }
+    }
 
     for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
       let callee = call.field("function");
