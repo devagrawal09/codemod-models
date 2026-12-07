@@ -1,0 +1,11 @@
+[package]
+name = "pqc-rust-kms-fixture"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+aws-sdk-kms = "=1.134.0"
+google-cloud-kms = "=0.6.0"
+google-cloud-googleapis = { version = "=0.16.0", features = ["kms"] }
+azure_security_keyvault_keys = "=1.0.1"
+tonic = "=0.12.3"
