@@ -834,11 +834,11 @@ Below the cut, between the first and the last tier-2 library, and not in Dev's l
 | # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `aws-sdk-secretsmanager` | 105 (1) | 10.7M (2) | 1.33 | listed: secret storage, not asymmetric key operations |
-| 2 | `aws-sdk-kms` | 102 (2) | 12.8M (1) | 1.67 | listed |
+| 2 | `aws-sdk-kms` | 102 (2) | 12.8M (1) | 1.67 | modeled: `aws-sdk-kms-1` (1.134.0; fluent asymmetric key specs, sign/verify, public-key retrieval, RSA encryption and ML-KEM) |
 | 3 | `vaultrs` | 41 (3) | 3.8M (3) | 3.00 | modeled: `vaultrs-0.8` (0.8.0; remote Vault Transit, PKI and SSH CA; reqwest TLS builder and environment defaults) |
 | 4 | `azure_security_keyvault` | 10 (4) | 72k (6) | 4.67 | listed |
-| 5 | `google-cloud-kms` | 8 (5) | 239k (5) | 5.00 | listed |
-| 6 | `azure_security_keyvault_keys` | 7 (6) | 1.1M (4) | 5.33 | listed |
+| 5 | `google-cloud-kms` | 8 (5) | 239k (5) | 5.00 | modeled: `google-cloud-kms-crate-0.6` (0.6.0; key version templates, signing, public-key retrieval and raw gRPC asymmetric decryption) |
+| 6 | `azure_security_keyvault_keys` | 7 (6) | 1.1M (4) | 5.33 | modeled: `azure-security-keyvault-keys-1` (1.0.1; RSA/EC key creation, sign/verify, RSA encryption and wrapping) |
 
 Against round one: the same libraries.
 
