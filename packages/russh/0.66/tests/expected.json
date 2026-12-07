@@ -20,10 +20,9 @@
   "src/lib.rs:24 russh::keys::load_secret_key key-import needs_validation unknown/null/null",
   "src/lib.rs:25 russh::keys::PrivateKeyWithHashAlg::new other needs_validation unknown/null/null",
   "src/lib.rs:29 russh::client::Config::default tls-config needs_validation unknown/SSH defaults (kex mlkem768x25519-sha256 first; negotiated)/null",
-  "src/lib.rs:33 russh::Preferred::default other confirmable X25519/curve25519-sha256/256",
-  "src/lib.rs:38 russh::client::GexParams::new other confirmable DH/diffie-hellman-group-exchange (min 2048)/2048",
+  "src/lib.rs:33 russh::Preferred::default tls-config confirmable X25519/curve25519-sha256/256",
+  "src/lib.rs:38 russh::client::GexParams::new tls-config confirmable DH/diffie-hellman-group-exchange (min 2048)/2048",
   "src/lib.rs:4 import russh",
   "src/lib.rs:5 import russh",
-  "src/lib.rs:50 local:Ticket::verify none rejected unknown/null/null",
   "src/lib.rs:8 russh::keys::PrivateKey::random keygen confirmable EdDSA/Ed25519/256"
 ]

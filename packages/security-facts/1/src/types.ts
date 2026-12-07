@@ -211,6 +211,8 @@ export interface RustCrate {
    * `use crate::module::*` binds the names under that module.
    */
   exports?: string[];
+  /** Exact crate-relative call paths whose returned tuple slots name specific receiver types. */
+  tupleReturns?: Record<string, string[]>;
 }
 
 /**

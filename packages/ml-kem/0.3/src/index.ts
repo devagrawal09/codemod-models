@@ -15,6 +15,11 @@ const RUST: RustCrate = {
   "kind": "multi",
   "note": "ml-kem (RustCrypto): ML-KEM (FIPS 203) only; the parameter set is the type parameter (MlKem512, MlKem768, MlKem1024)",
   "notPublicKey": "(^|::)(array|Array|ArraySize|B32|Seed|SharedKey|InvalidKey|Ciphertext|ParameterSet)(::|$)",
+  // kem 0.3, Kem::generate_keypair[_from_rng]: (DecapsulationKey<Self>, EncapsulationKey<Self>).
+  "tupleReturns": Object.fromEntries([512, 768, 1024].flatMap((size) =>
+    ["generate_keypair", "generate_keypair_from_rng", "generate"].map((maker) =>
+      [`MlKem${size}::${maker}`, ["DecapsulationKey", "EncapsulationKey"]]),
+  )),
   "constants": [
     { "pattern": "MlKem512\\b|ml_kem_512\\b|(Dec|Enc)apsulationKey512\\b", "asset": MLKEM512, "note": "security category 1 (lib.rs:98-142)" },
     { "pattern": "MlKem768\\b|ml_kem_768\\b|(Dec|Enc)apsulationKey768\\b", "asset": MLKEM768, "note": "security category 3 (lib.rs:144-190)" },

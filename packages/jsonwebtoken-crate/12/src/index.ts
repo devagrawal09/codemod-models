@@ -229,7 +229,7 @@ const RUST: RustCrate = {
   ]
 };
 
-/** The crate's calls, by Rust path. Documentation of the API the Rust pass reaches through `rust`; it does not read this list. */
+/** Exact Rust call operations. The Rust scanner uses `RUST` for algorithm evidence. */
 const CRYPTO: CryptoOp[] = [
   {
     "function": "signature",

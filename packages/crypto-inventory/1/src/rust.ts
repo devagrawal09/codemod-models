@@ -146,13 +146,6 @@ function isModeledKeyType(security: LibrarySecurity, type: string | null): boole
   return /Key|Private|Public|Secret|Pair/.test(type);
 }
 
-/** A crypto fact marked symmetric (`EncodingKey::from_secret`). The tail of the resolved path is the API. */
-function symmetricPath(security: LibrarySecurity, path: string[]): boolean {
-  const tail = path.slice(1).join("::");
-  const full = path.join("::");
-  return (security.crypto ?? []).some((op) => op.scope === "symmetric" && (op.api === tail || op.api === full || tail.endsWith(`::${op.api}`) || full.endsWith(`::${op.api}`)));
-}
-
 /** The crates given, by the name a `use` path writes. */
 function crateTable(libraries: readonly LibrarySecurity[]) {
   const table = new Map<string, { fact: RustCrate; library: string; security: LibrarySecurity }>();
@@ -207,8 +200,13 @@ export function rustInventory() {
   async function scan(root: SgNode, crates: readonly LibrarySecurity[], reexportList: readonly RustReexport[], versions: Record<string, string> = {}): Promise<RustFileScan | null> {
     const table = crateTable(pickRust(crates, versions));
     const modeledMethods = new Map<string, { crate: string; receiver: string; op: CryptoOp }[]>();
+    const pathFacts = new Map<string, CryptoOp>();
     for (const [crate, { security }] of table) {
       for (const op of security.crypto ?? []) {
+        if (op.access !== "property" && IDENT.test(op.api)) {
+          const api = op.api.startsWith(`${crate}::`) ? op.api : `${crate}::${op.api}`;
+          if (!pathFacts.has(api)) pathFacts.set(api, op);
+        }
         const match = /^([\w:]+)\(\)\.(\w+)$/.exec(op.api);
         if (!match || op.access === "property") continue;
         const receiver = match[1]!;
@@ -344,7 +342,7 @@ export function rustInventory() {
     };
 
     type PathHit = NonNullable<ReturnType<typeof expand>>;
-    type Origin = (PathHit & { at: SgNode }) | { local: string };
+    type Origin = (PathHit & { at: SgNode; trait?: true }) | { local: string };
     const child = (node: SgNode | null | undefined) => node?.children().find((item) => item.isNamed()) ?? null;
     const kind = (node: SgNode | null | undefined) => String(node?.kind() ?? "");
     const findDef = (node: SgNode | null) => {
@@ -406,7 +404,8 @@ export function rustInventory() {
             !lexicalItem(wrapper, node, typeItems) && !bindings.has(wrapper)) {
           return fromType(child(node.field("type_arguments")), depth + 1, false);
         }
-        return fromType(head, depth + 1);
+        const hit = fromType(head, depth + 1);
+        return hit && "path" in hit ? { ...hit, at: node } : hit;
       }
       const text = node.text().trim().replace(/\s*::\s*/g, "::");
       return typePath(text.replace(/^::/, ""), node, depth, unwrap);
@@ -438,6 +437,36 @@ export function rustInventory() {
       if (fn && def && (fn.equals(def) || fn.field("name")?.equals(def))) return fn;
       if (callee.kind() === "identifier") return lexicalItem(callee.text(), callee, ["function_item"]);
       return undefined;
+    };
+    const fromTuple = (binding: SgNode, receiver: SgNode, depth: number): Origin | null => {
+      const pattern = binding.field("pattern");
+      const value = binding.field("value");
+      if (pattern?.kind() !== "tuple_pattern" || value?.kind() !== "call_expression") return null;
+      const slots = pattern.children().filter((item) => item.isNamed() || item.kind() === "_");
+      if (slots.some((item) => !["identifier", "_"].includes(kind(item)))) return null;
+      const index = slots.findIndex((item) => item.text() === receiver.text());
+      let callee = value.field("function");
+      if (callee?.kind() === "generic_function") callee = callee.field("function");
+      if (index < 0 || callee?.kind() !== "scoped_identifier") return null;
+      const maker = fromType(callee.field("path"), depth + 1);
+      if (!maker || !("path" in maker)) return null;
+      const api = [...maker.path.slice(maker.path.indexOf(maker.crate) + 1), callee.field("name")?.text()].join("::");
+      const tuple = factOf(maker.crate).tupleReturns?.[api];
+      if (!tuple || tuple.length !== slots.length || !tuple[index]) return null;
+      return { crate: maker.crate, path: [maker.crate, ...tuple[index]!.split("::")], at: value, via: `tuple slot ${index} of modeled ${api}` };
+    };
+    const fromBound = (annotation: SgNode, depth: number): Origin | null => {
+      const type = annotation.kind() === "reference_type" ? annotation.field("type") : annotation;
+      if (type?.kind() !== "type_identifier") return null;
+      const fn = enclosingFn(annotation);
+      const param = fn?.field("type_parameters")?.children().find((item) => item.field("name")?.text() === type.text() || child(item)?.text() === type.text());
+      if (!param) return null;
+      const bounds = param.field("bounds") ?? param.children().find((item) => item.kind() === "trait_bounds");
+      const hits = (bounds?.children() ?? []).filter((node) => node.isNamed()).flatMap((node) => {
+        const hit = fromType(node, depth + 1);
+        return hit && "path" in hit && factOf(hit.crate).traits?.includes(hit.path.at(-1)!) ? [hit] : [];
+      });
+      return hits.length === 1 ? { ...hits[0]!, trait: true, via: "explicit modeled trait bound through " + hits[0]!.via } : null;
     };
 
     // Follow the result, never a constructor found by searching an argument or a closure.
@@ -488,7 +517,7 @@ export function rustInventory() {
           if (!/^[A-Z]\w*$/.test(type)) return null;
           const security = table.get(hit.crate)!.security;
           const constructor = /^(new|default|builder(?:_\w+)?)$/.test(leaf);
-          const keyMaker = /^(from_\w+|try_from|generate(?:_\w+)?|random|new_random)$/.test(leaf) && isModeledKeyType(security, type);
+          const keyMaker = /^(from_\w+|try_from|import|generate(?:_\w+)?|random(?:_\w+)?|new_random)$/.test(leaf) && isModeledKeyType(security, type);
           if (constructor || keyMaker) return { ...hit, at: node, via: "constructor " + leaf + " through " + hit.via };
         }
         return null;
@@ -497,8 +526,11 @@ export function rustInventory() {
       if (node.kind() === "self") return fromType(lookupItem(node, ["impl_item"])?.field("type"), depth + 1);
       const binding = receiverBinding(node);
       const annotation = binding?.field("type");
-      if (annotation) return fromType(annotation, depth + 1, unwrap);
-      if (binding?.kind() === "let_declaration" && binding.field("pattern")?.text() === node.text()) return originOf(binding.field("value"), depth + 1, unwrap);
+      if (annotation) return fromType(annotation, depth + 1, unwrap) ?? (binding?.kind() === "parameter" ? fromBound(annotation, depth + 1) : null);
+      if (binding?.kind() === "let_declaration") {
+        if (binding.field("pattern")?.text() === node.text()) return originOf(binding.field("value"), depth + 1, unwrap);
+        return fromTuple(binding, node, depth + 1);
+      }
 
       // Same-file self fields when rust-analyzer cannot resolve a crate or its fields.
       if (node.kind() === "field_expression" && node.field("value")?.text() === "self") {
@@ -563,19 +595,21 @@ export function rustInventory() {
       const around = (call.ancestors().find((ancestor) => ancestor.kind() === "let_declaration" || ancestor.kind() === "expression_statement") ?? call).text().slice(0, 600);
 
       /**
-       * A path call into a modeled crate. `Type::try_from` / `Type::from_*` is key-import only when
-       * `Type` is a key the model names. HMAC (`family` HMAC, or a fact with `scope: "symmetric"`)
-       * is out of scope: not a public-key finding.
+       * Classify the resolved path by its exact call fact first, never by a bare/suffix match.
+       * Crate exclusions and algorithm evidence still come from the Rust model. For calls
+       * without a fact, keep the name heuristic and its key-type guard on conversions.
        */
       const emitPath = (hit: { crate: string; path: string[]; via: string }, leaf: string, what: string) => {
         const security = table.get(hit.crate)?.security;
         const { skip, ...rest } = assetOf(factOf(hit.crate), hit.path, around, call.text());
         if (skip || !security) return;
         const type = hit.path.length >= 2 ? hit.path[hit.path.length - 2]! : null;
-        const operation = pathOperation(leaf, type);
-        if (operation === "key-import" && /^(from_|try_from)$/.test(leaf) && !isModeledKeyType(security, type)) return;
-        const symmetric = rest.family === "HMAC" || symmetricPath(security, hit.path);
-        uses.push(make(call, { ...rest, api: hit.path.join("::"), what, operation, ...(symmetric ? { proposed: "out_of_scope" as const } : {}), typeEvidence: { how: `path resolved through ${hit.via}`, type, crate: hit.crate, probes: { path: "resolved" } } }));
+        const api = hit.path.join("::").replace(/^::/, "");
+        const op = pathFacts.get(api);
+        const operation = op?.operation ?? pathOperation(leaf, type);
+        if (!op && operation === "key-import" && /^(from_|try_from)$/.test(leaf) && !isModeledKeyType(security, type)) return;
+        const symmetric = rest.family === "HMAC" || op?.scope === "symmetric";
+        uses.push(make(call, { ...rest, api, what, operation, ...(symmetric ? { proposed: "out_of_scope" as const } : {}), typeEvidence: { how: `path resolved through ${hit.via}`, type, crate: hit.crate, probes: { path: "resolved" } } }));
       };
 
       if (callee.kind() === "scoped_identifier") {
@@ -609,6 +643,17 @@ export function rustInventory() {
       catch { /* an unavailable probe is not evidence */ }
       if (origin && "local" in origin) continue;
       if (origin) {
+        if (origin.trait) {
+          const trait = origin.path.at(-1) ?? "";
+          if ((heuristic === "sign" && trait.endsWith("Signer")) || (heuristic === "verify" && trait.endsWith("Verifier"))) {
+            uses.push(make(call, {
+              api: [...origin.path, method].join("::"), what: `.${method}()`, method, operation: heuristic, function: "signature",
+              typeEvidence: { how: origin.via, type: trait, crate: origin.crate, probes: {} },
+              blockers: ["The bound fixes the operation, but the implementing type decides the algorithm"],
+            }));
+          }
+          continue;
+        }
         const op = factFor(origin, method);
         const tls = factOf(origin.crate).tlsMethods?.includes(method);
         const type = origin.path.at(-1) ?? null;

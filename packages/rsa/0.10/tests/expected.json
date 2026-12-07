@@ -1,7 +1,7 @@
 [
   "src/lib.rs:1 import rsa",
-  "src/lib.rs:10 rsa::RsaPrivateKey::new other confirmable RSA/RSA/2048",
-  "src/lib.rs:14 rsa::RsaPrivateKey::new other needs_validation RSA/RSA/null",
+  "src/lib.rs:10 rsa::RsaPrivateKey::new keygen confirmable RSA/RSA/2048",
+  "src/lib.rs:14 rsa::RsaPrivateKey::new keygen needs_validation RSA/RSA/null",
   "src/lib.rs:18 rsa::RsaPrivateKey::from_pkcs8_pem key-import needs_validation RSA/RSA/null",
   "src/lib.rs:2 import rsa",
   "src/lib.rs:23 rsa::Pkcs1v15Sign::new other needs_validation RSA/RSASSA-PKCS1-v1_5/null",
@@ -20,7 +20,6 @@
   "src/lib.rs:5 import rsa",
   "src/lib.rs:52 rsa::pss::BlindedSigningKey::random keygen confirmable RSA/RSASSA-PSS/3072",
   "src/lib.rs:6 import rsa",
-  "src/lib.rs:64 local:Ballot::verify none rejected unknown/null/null",
   "src/lookalike.rs:1 import rsa",
   "src/lookalike.rs:9 lookalike verify",
   "src/v010.rs:1 import rsa",
