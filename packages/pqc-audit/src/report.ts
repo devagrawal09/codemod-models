@@ -129,6 +129,49 @@ export function reachView(use: any, kind: "js" | "rust" | "command"): ReachView 
 const REACH_LABEL: Record<ReachView["status"], string> = { "entry-point": "entry point", called: "called internally", "no-callers": "no callers found", "top-level": "module load", "not-computed": "not computed" };
 
 /* ================================================================================================ */
+/* Local wrappers: a function of the repository around a modeled crypto call                        */
+/* ================================================================================================ */
+
+/** One function in a wrapper chain, outermost first. */
+export interface WrapperLink {
+  name: string;
+  file: string;
+  line: number;
+}
+
+/** A call site of a local wrapper, linked to the library call inside. JSON, no syntax nodes. */
+export interface WrapperSite {
+  file: string;
+  line: number;
+  /** Outermost wrapper first, then the one that contains the library call. At most 2. */
+  chain: WrapperLink[];
+  inner: { file: string; line: number; api: string };
+  /** Algorithm resolved from a literal or constant at this call site, or null to keep the inner call's family. */
+  resolved: { family: string; algorithm: string | null; parameters: string | null; key_bits: number | null } | null;
+}
+
+/** How a finding relates to a local wrapper. Absent on findings that are not part of one. */
+export interface WrapperView {
+  /**
+   * - `call-site`: this finding is a call to the wrapper. Counted.
+   * - `implementation`: the library call inside the wrapper. Not counted when call sites were found.
+   */
+  role: "call-site" | "implementation";
+  /** `via wrapper X at file:line` for a call site. */
+  via: string;
+  chain: WrapperLink[];
+  inner: { file: string; line: number; api: string };
+}
+
+/** `via wrapper sign at lib/jwt.js:4`. */
+export function viaText(chain: readonly WrapperLink[]): string {
+  const first = chain[0];
+  return first ? `via wrapper ${first.name} at ${first.file}:${first.line}` : "via wrapper";
+}
+
+const WRAPPER_DEPTH = 2;
+
+/* ================================================================================================ */
 /* The view: one record per finding, for the report files                                           */
 /* ================================================================================================ */
 
@@ -162,6 +205,8 @@ export interface ViewFinding {
   how: (Loc & { what: string })[];
   reach: ReachView;
   related: string[];
+  /** Set when this finding is a call to a local wrapper, or the library call that wrapper contains. */
+  wrapper: WrapperView | null;
 }
 
 /** The findings of `finalize`, joined back to their observations for the report. */
@@ -214,8 +259,94 @@ export function viewFindings(output: any, findings: any[], overlay: ReviewOverla
       how: (record.evidence ?? []).map((evidence: any) => ({ file: evidence.repository ? `${evidence.repository}:${evidence.ref}` : evidence.ref, line: evidence.line ?? 0, what: evidence.description })),
       reach: record.verdict === "rejected" ? { status: "not-computed", summary: "Not computed: not cryptography.", function: null, callers: 0, entries: [] } : reachView(item, kind),
       related: record.related ?? [],
+      wrapper: null,
     };
   });
+}
+
+const langOf = (file: string) => (/\.tsx$/.test(file) ? "TSX" : /\.[cm]?ts$/.test(file) ? "TypeScript" : "JavaScript");
+
+/** Findings the summary counts. The library call inside a wrapper is not counted again once its call sites are. */
+export function countedFindings(view: readonly ViewFinding[]): ViewFinding[] {
+  return view.filter((finding) => finding.wrapper?.role !== "implementation");
+}
+
+/**
+ * Call sites of local wrappers, as findings linked to the library call inside. The library call
+ * stays in the list (so the link has a target) but is marked `implementation` and left out of
+ * summary counts. Chain depth is capped at 2. Same call site and inner call are reported once.
+ */
+export function applyWrappers(view: readonly ViewFinding[], sites: readonly WrapperSite[]): ViewFinding[] {
+  const capped = sites
+    .map((site) => ({ ...site, chain: site.chain.slice(0, WRAPPER_DEPTH) }))
+    .filter((site) => site.chain.length > 0);
+  const deduped: WrapperSite[] = [];
+  const seen = new Set<string>();
+  for (const site of capped) {
+    const key = `${site.file}:${site.line}:${site.inner.file}:${site.inner.line}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(site);
+  }
+  const inners = new Set(deduped.map((site) => `${site.inner.file}:${site.inner.line}`));
+  const marked = view.map((finding): ViewFinding => {
+    if (finding.verdict === "rejected" || !inners.has(`${finding.file}:${finding.line}`)) return finding;
+    const names = [...new Set(deduped.filter((site) => site.inner.file === finding.file && site.inner.line === finding.line).map((site) => site.chain[0]!.name))].sort();
+    return {
+      ...finding,
+      wrapper: {
+        role: "implementation",
+        via: `implementation of ${names.join(", ")}; call sites are reported separately`,
+        chain: [],
+        inner: { file: finding.file, line: finding.line, api: finding.api },
+      },
+    };
+  });
+  const added = deduped.map((site): ViewFinding => {
+    const inner = marked.find((finding) => finding.file === site.inner.file && finding.line === site.inner.line && finding.wrapper?.role === "implementation");
+    const via = viaText(site.chain);
+    const asset = {
+      family: site.resolved?.family ?? inner?.asset.family ?? "unknown",
+      algorithm: site.resolved?.algorithm ?? inner?.asset.algorithm ?? null,
+      parameters: site.resolved?.parameters ?? inner?.asset.parameters ?? null,
+      key_bits: site.resolved?.key_bits ?? inner?.asset.key_bits ?? null,
+      function: inner?.asset.function ?? "other",
+      protocol: inner?.asset.protocol ?? null,
+      quantum_status: inner?.asset.quantum_status ?? (site.resolved && site.resolved.family !== "unknown" ? "vulnerable" : "unknown"),
+    };
+    const where = `${site.file}:${site.line}`;
+    return {
+      fingerprint: `wrapper:${site.file}:${site.line}:${site.inner.file}:${site.inner.line}`.replace(/[^A-Za-z0-9._:/@+-]/g, "-"),
+      verdict: "needs_validation",
+      title: `${asset.algorithm ?? site.inner.api} at ${where} ${via}`,
+      file: site.file,
+      line: site.line,
+      kind: "js",
+      language: langOf(site.file),
+      api: site.inner.api,
+      operation: inner?.operation ?? null,
+      callee: site.chain[0]!.name,
+      asset,
+      code_fixes: { algorithm: asset.algorithm !== null, key_bits: typeof asset.key_bits === "number" },
+      codeDetermined: asset.family !== "unknown" && asset.algorithm !== null && typeof asset.key_bits === "number",
+      kms: inner?.kms ?? false,
+      blockers: inner?.blockers?.length ? inner.blockers : ["the algorithm is not a literal at this call site; the wrapper's own call decides, or it is not shown in code"],
+      validation_plan: inner?.validation_plan ?? [],
+      reason: null,
+      severity: null,
+      evidence_level: "code",
+      review: null,
+      how: [
+        { file: site.file, line: site.line, what: `${via} (${site.chain.map((link) => `${link.name} at ${link.file}:${link.line}`).join(" → ")})` },
+        { file: site.inner.file, line: site.inner.line, what: `library call ${site.inner.api}` },
+        ...(inner?.how ?? []),
+      ],
+      reach: { status: "not-computed", summary: `Not computed for a wrapper call site. ${via}.`, function: site.chain[0]!.name, callers: 0, entries: [] },
+      related: inner ? [inner.fingerprint] : [],
+      wrapper: { role: "call-site", via, chain: site.chain, inner: site.inner },
+    };
+  });
+  return [...marked, ...added].sort((a, b) => (a.file === b.file ? a.line - b.line || a.fingerprint.localeCompare(b.fingerprint) : a.file < b.file ? -1 : 1));
 }
 
 /* ================================================================================================ */
@@ -271,11 +402,23 @@ export function unclassifiedCandidates(output: any): { pattern: string; family: 
   return (output.inventory.candidates ?? []).filter((candidate: any) => !LISTED_APART.has(candidate.pattern) && !explained.has(`${candidate.file}:${candidate.line}`));
 }
 
+/** One row of the per-language coverage table (1.0.1's table, for what this workflow actually runs). */
+export interface LanguageRow {
+  language: string;
+  coverage: "semantic" | "config" | "not covered" | "not read";
+  files: number;
+  read: number;
+  semantic: number;
+  candidates: number;
+}
+
 /** The counts the report, the summary and the run's output share. */
 export function summaryOf(output: any, view: ViewFinding[], review: { source: string | null; entries: number; ignored: number; error: string | null }) {
-  const live = view.filter((finding) => finding.verdict !== "rejected");
+  const counted = countedFindings(view);
+  const live = counted.filter((finding) => finding.verdict !== "rejected");
+  const wrapperSites = view.filter((finding) => finding.wrapper?.role === "call-site").length;
   return {
-    findings: { confirmed: view.filter((f) => f.verdict === "confirmed").length, needs_validation: view.filter((f) => f.verdict === "needs_validation").length, rejected: view.filter((f) => f.verdict === "rejected").length },
+    findings: { confirmed: counted.filter((f) => f.verdict === "confirmed").length, needs_validation: counted.filter((f) => f.verdict === "needs_validation").length, rejected: counted.filter((f) => f.verdict === "rejected").length },
     codeDetermined: live.filter((f) => f.codeDetermined && !f.kms).length,
     byFamily: countBy(live, (f) => f.asset.family),
     reach: { entryPoint: live.filter((f) => f.reach.status === "entry-point").length, called: live.filter((f) => f.reach.status === "called").length, noCallers: live.filter((f) => f.reach.status === "no-callers").length, topLevel: live.filter((f) => f.reach.status === "top-level").length, notComputed: live.filter((f) => f.reach.status === "not-computed").length },
@@ -289,10 +432,119 @@ export function summaryOf(output: any, view: ViewFinding[], review: { source: st
     postQuantum: postQuantumOf(output).length,
     notModeledImports: (output.coverage.models?.notModeled ?? []).length,
     notCovered: (output.coverage.notCovered ?? []).map((language: any) => language.language),
+    /** Call sites of the repository's own wrappers. The library call inside is not counted again. */
+    wrapperSites,
+    languages: (output.coverage.languages ?? []) as LanguageRow[],
     review,
   };
 }
 export type Summary = ReturnType<typeof summaryOf>;
+
+/** Extensions this workflow classifies, and how far it goes. Rust and JS/TS are semantic unless that pass is off. */
+const COVERAGE_OF: Record<string, { language: string; coverage: LanguageRow["coverage"] }> = {
+  ts: { language: "TypeScript", coverage: "semantic" }, mts: { language: "TypeScript", coverage: "semantic" }, cts: { language: "TypeScript", coverage: "semantic" },
+  tsx: { language: "TSX", coverage: "semantic" },
+  js: { language: "JavaScript", coverage: "semantic" }, cjs: { language: "JavaScript", coverage: "semantic" }, mjs: { language: "JavaScript", coverage: "semantic" },
+  jsx: { language: "JSX", coverage: "not covered" },
+  rs: { language: "Rust", coverage: "semantic" },
+  py: { language: "Python", coverage: "not covered" }, go: { language: "Go", coverage: "not covered" }, java: { language: "Java", coverage: "not covered" },
+  kt: { language: "Kotlin", coverage: "not covered" }, rb: { language: "Ruby", coverage: "not covered" }, php: { language: "PHP", coverage: "not covered" },
+  cs: { language: "C#", coverage: "not covered" }, swift: { language: "Swift", coverage: "not covered" }, scala: { language: "Scala", coverage: "not covered" },
+  json: { language: "JSON", coverage: "config" }, yaml: { language: "YAML", coverage: "config" }, yml: { language: "YAML", coverage: "config" },
+  toml: { language: "TOML", coverage: "config" }, xml: { language: "XML", coverage: "config" }, tf: { language: "Terraform", coverage: "config" },
+  sh: { language: "shell", coverage: "config" }, bash: { language: "shell", coverage: "config" }, md: { language: "Markdown", coverage: "config" },
+  c: { language: "C", coverage: "not read" }, h: { language: "C/C++ header", coverage: "not read" }, cc: { language: "C++", coverage: "not read" },
+  cpp: { language: "C++", coverage: "not read" }, hpp: { language: "C++", coverage: "not read" }, svelte: { language: "Svelte", coverage: "not read" }, vue: { language: "Vue", coverage: "not read" },
+};
+const COVERAGE_ORDER: LanguageRow["coverage"][] = ["semantic", "config", "not covered", "not read"];
+const extOf = (file: string) => (/\.([A-Za-z0-9]+)$/.exec(file.split("/").pop() ?? "")?.[1] ?? "").toLowerCase();
+
+/**
+ * Per-language coverage from the file listing. `read` is files the candidate scan opened.
+ * `semantic` is files a semantic pass returned. `jsSemantic` / `rustSemantic` false turns that
+ * language's row into "not covered" (the pass was not run).
+ */
+export function languageCoverage(input: {
+  files: readonly string[];
+  read: readonly string[];
+  semantic: readonly string[];
+  candidates: readonly { file: string }[];
+  jsSemantic?: boolean;
+  rustSemantic?: boolean;
+}): LanguageRow[] {
+  const read = new Set(input.read);
+  const semantic = new Set(input.semantic);
+  const candidates = new Map<string, number>();
+  for (const item of input.candidates) candidates.set(item.file, (candidates.get(item.file) ?? 0) + 1);
+  const rows = new Map<string, LanguageRow>();
+  for (const file of input.files) {
+    const known = COVERAGE_OF[extOf(file)];
+    if (!known) continue;
+    let coverage = known.coverage;
+    if (coverage === "semantic" && known.language === "Rust" && input.rustSemantic === false) coverage = "not covered";
+    if (coverage === "semantic" && known.language !== "Rust" && input.jsSemantic === false) coverage = "not covered";
+    const key = `${known.language}|${coverage}`;
+    const row = rows.get(key) ?? { language: known.language, coverage, files: 0, read: 0, semantic: 0, candidates: 0 };
+    row.files += 1;
+    if (read.has(file)) row.read += 1;
+    if (semantic.has(file)) row.semantic += 1;
+    row.candidates += candidates.get(file) ?? 0;
+    rows.set(key, row);
+  }
+  return [...rows.values()].sort((a, b) => (a.coverage === b.coverage ? (a.language < b.language ? -1 : 1) : COVERAGE_ORDER.indexOf(a.coverage) - COVERAGE_ORDER.indexOf(b.coverage)));
+}
+
+/**
+ * Whether a `.gitignore` hides `path`. Last matching line wins, including `!` negations.
+ * Enough for the 1.0.1 case (`pqc-report/`, `pqc-report/**`, a `*` that covers it): a later run
+ * cannot rewrite a report file the walker does not see.
+ */
+export function gitignoreHides(gitignore: string, path: string): boolean {
+  const target = path.replace(/^\.\//, "").replace(/\/$/, "");
+  let hidden = false;
+  for (const raw of gitignore.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const negated = line.startsWith("!");
+    const pattern = (negated ? line.slice(1) : line).trim().replace(/^\//, "");
+    if (!pattern || pattern.startsWith("!")) continue;
+    if (gitignoreMatch(pattern, target)) hidden = !negated;
+  }
+  return hidden;
+}
+
+/** A gitignore pattern against a repo-relative path. Directory patterns (`pqc-report/`) cover the tree. */
+function gitignoreMatch(pattern: string, path: string): boolean {
+  const dir = pattern.endsWith("/");
+  const body = pattern.replace(/\/+$/, "").replace(/^\.\//, "");
+  if (!body) return false;
+  const asRegex = (text: string) => text.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*/g, "§").replace(/\*/g, "[^/]*").replace(/§/g, ".*").replace(/\?/g, "[^/]");
+  const re = new RegExp(`^${asRegex(body)}$`);
+  if (re.test(path)) return true;
+  if (dir || !pattern.includes("*")) {
+    const prefix = body.replace(/\/\*\*$/, "");
+    if (path === prefix || path.startsWith(`${prefix}/`)) return true;
+  }
+  if (pattern.includes("**") && new RegExp(`^${asRegex(body)}(/|$)`).test(path)) return true;
+  return false;
+}
+
+/**
+ * Report files that already exist, differ from what this run would write, and the file walker
+ * cannot see. That is the 1.0.1 `.gitignore` case: a later run cannot replace them.
+ */
+export function staleReportFiles(input: { wanted: Record<string, string>; onDisk: Record<string, string | null>; visible: readonly string[] }): string[] {
+  const seen = new Set(input.visible);
+  return Object.keys(input.wanted).filter((path) => {
+    const disk = input.onDisk[path];
+    return disk != null && disk !== input.wanted[path] && !seen.has(path);
+  }).sort();
+}
+
+/** The 1.0.1 message: take `pqc-report/` out of `.gitignore`, or delete it, and run again. */
+export function gitignoreFailMessage(paths: readonly string[]): string {
+  return `could not update ${paths.join(", ")}: is ${REPORT_DIR}/ in your .gitignore? A workflow cannot rewrite files .gitignore hides: take it out of .gitignore, or delete ${REPORT_DIR}/, and run again`;
+}
 
 /* ================================================================================================ */
 /* REPORT.md                                                                                        */
@@ -308,7 +560,7 @@ const md = (text: unknown) => String(text ?? "").replace(/\|/g, "\\|").replace(/
 /** The readable markdown report. */
 export function renderMarkdown(input: { output: any; view: ViewFinding[]; summary: Summary; ledger: any[]; asOf: string | null }): string {
   const { output, view, summary: s, asOf } = input;
-  const live = view.filter((f) => f.verdict !== "rejected");
+  const live = countedFindings(view).filter((f) => f.verdict !== "rejected");
   const L: string[] = [];
   L.push(`# Public-key crypto audit: ${output.scope.name}`, "");
   L.push(`Read-only audit by the \`@codemod/pqc-audit\` workflow on Codemod 2.1, based on Factory-AI/migrate-post-quantum @ 6f636d23 (MIT). Code and configuration in this repository only: nothing was observed on a running system, no key material was read, and this is not a certification.${asOf ? ` As of ${asOf}.` : ""}`, "");
@@ -318,6 +570,7 @@ export function renderMarkdown(input: { output: any; view: ViewFinding[]; summar
   L.push(`| Rejected (looked like crypto, resolved to repository code) | ${s.findings.rejected} |`, `| Candidate lines not classified (text match, not verified) | ${s.unclassifiedCandidates} |`);
   L.push(`| Lookalikes listed (not resolved) | ${s.lookalikes} |`, `| Algorithm identifiers outside a classified call | ${s.markers} |`, `| Imports of libraries no model covers | ${s.notModeledImports} |`, `| Crypto libraries in manifests | ${s.dependencies} |`, `| Post-quantum identifiers (text match, not verified) | ${s.postQuantum} |`, `| Key and secret files (by name only) | ${s.keyAndSecretFiles} |`);
   L.push("", `By family: ${Object.entries(s.byFamily).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}.`, "");
+  if (s.wrapperSites) L.push(`${s.wrapperSites} of the findings ${s.wrapperSites === 1 ? "is a call" : "are calls"} to a function of this repository that wraps a modeled crypto API. The library call inside is not counted again.`, "");
   if (s.review.source) L.push(`Review file: \`${s.review.source}\`${s.review.error ? ` (${s.review.error})` : `, ${s.review.entries} entr${s.review.entries === 1 ? "y" : "ies"} with a severity${s.review.ignored ? `; ${s.review.ignored} without a severity, ignored (only a rated entry confirms a finding)` : ""}`}.`, "");
 
   L.push("## Findings", "");
@@ -340,6 +593,21 @@ export function renderMarkdown(input: { output: any; view: ViewFinding[]; summar
     L.push("");
     L.push("### How each call was resolved", "");
     for (const f of live) L.push(`- ${f.file}:${f.line} \`${md(f.callee ?? f.api)}\`: ${f.how.map((h) => `${h.what} (${h.file}:${h.line})`).join(" → ")}`);
+    L.push("");
+    const wrapped = live.filter((f) => f.wrapper?.role === "call-site");
+    if (wrapped.length) {
+      L.push("### Wrapper chain", "", "A call to a function of this repository that forwards an argument to a modeled crypto API. The library call inside is not counted again.", "");
+      for (const f of wrapped) {
+        const chain = f.wrapper!.chain.map((link) => `${link.name} (${link.file}:${link.line})`).join(" → ");
+        L.push(`- ${f.file}:${f.line} ${f.wrapper!.via}: ${chain} → ${f.wrapper!.inner.api} (${f.wrapper!.inner.file}:${f.wrapper!.inner.line})`);
+      }
+      L.push("");
+    }
+  }
+  const implementations = view.filter((f) => f.wrapper?.role === "implementation");
+  if (implementations.length) {
+    L.push("## Wrapper implementations (not counted)", "", "The library call inside a wrapper. Its call sites are the findings above; this line is not added to the counts.", "");
+    for (const f of implementations) L.push(`- ${f.file}:${f.line} \`${md(f.api)}\`: ${f.wrapper!.via}`);
     L.push("");
   }
   const rejected = view.filter((f) => f.verdict === "rejected");
@@ -385,6 +653,15 @@ export function renderMarkdown(input: { output: any; view: ViewFinding[]; summar
   L.push("");
 
   L.push("## Coverage", "");
+  const languages: LanguageRow[] = s.languages.length ? s.languages : (output.coverage.languages ?? []);
+  if (languages.length) {
+    L.push("| Language | Coverage | Files | Read | Semantic | Line candidates |", "|---|---|---|---|---|---|");
+    for (const row of languages) {
+      const label = row.coverage === "semantic" ? "semantic (symbols, dataflow, call graph)" : row.coverage === "config" ? "config: text match, not verified" : row.coverage === "not read" ? "not read" : "**not covered**";
+      L.push(`| ${row.language} | ${label} | ${row.files} | ${row.read} | ${row.semantic} | ${row.candidates} |`);
+    }
+    L.push("");
+  }
   const files = output.coverage.files;
   L.push(`Files: ${files.listed} listed, ${files.scannedForCandidates} scanned, ${files.accountedFor} accounted for. Semantic facts in: ${Object.entries(files.withSemanticFacts).map(([k, n]) => `${k} ${n}`).join(", ")}.`, "");
   const skipped = Object.entries(files.skipped as Record<string, { count: number }>);
@@ -432,7 +709,7 @@ const CBOM_FUNCTION: Record<string, string> = {
 
 /** A CycloneDX 1.6 cryptography bill of materials: one component per distinct algorithm, with every place it is used, whatever the verdict. */
 export function renderCbom(input: { name: string; unit: string; view: ViewFinding[]; asOf: string | null }) {
-  const live = input.view.filter((f) => f.verdict !== "rejected");
+  const live = countedFindings(input.view).filter((f) => f.verdict !== "rejected");
   const groups = new Map<string, ViewFinding[]>();
   for (const f of live) {
     const key = `${f.asset.family}|${f.asset.algorithm ?? "unknown"}|${f.asset.key_bits ?? ""}|${f.asset.function}`;
@@ -563,20 +840,21 @@ const HTML_SCRIPT = `
 /** The HTML report: counts, then the findings, filterable by text, verdict and reach, each with its reach, resolution and blockers. */
 export function renderHtml(input: { name: string; view: ViewFinding[]; summary: Summary }): string {
   const s = input.summary;
-  const findings = input.view;
+  const findings = countedFindings(input.view);
   const verdictLabel: Record<string, string> = { confirmed: "confirmed", needs_validation: "needs validation", rejected: "rejected" };
   const card = (n: unknown, label: string) => `<div class="card"><div class="n">${esc(n)}</div><div class="l">${esc(label)}</div></div>`;
   const families = Object.entries(s.byFamily);
   const rows = findings.map((f) => {
     const a = f.asset;
     const where = `${f.file}:${f.line}`;
-    const text = [where, f.api, f.callee, a.family, a.algorithm, a.parameters, a.key_bits, verdictLabel[f.verdict], REACH_LABEL[f.reach.status], ...f.reach.entries.flatMap((entry) => [...entry.reason, ...entry.chain.map((link) => link.name)])].filter((x) => x !== null && x !== undefined).join(" ").toLowerCase();
+    const text = [where, f.api, f.callee, f.wrapper?.via, a.family, a.algorithm, a.parameters, a.key_bits, verdictLabel[f.verdict], REACH_LABEL[f.reach.status], ...f.reach.entries.flatMap((entry) => [...entry.reason, ...entry.chain.map((link) => link.name)])].filter((x) => x !== null && x !== undefined).join(" ").toLowerCase();
     const chains = f.reach.entries.map((entry) => `<ul class="chain"><li><strong>${esc(entry.reason.join(", "))}</strong></li>${entry.chain.map((link, i) => `<li><code>${esc(link.name)}</code> <span class="muted">·</span> <code>${esc(at(link))}</code>${link.callSite && i < entry.chain.length - 1 ? ` <span class="muted">calls at</span> <code>${esc(at(link.callSite))}</code>` : ""}</li>`).join("")}<li><code>${esc(f.api)}</code> <span class="muted">·</span> <code>${esc(where)}</code></li></ul>`).join("");
     const more = [
       `<h3>Reach</h3>`,
       `<p>${esc(f.reach.summary)}</p>`,
       chains,
       `<h3>How it was resolved</h3>`,
+      f.wrapper?.role === "call-site" ? `<p>${esc(f.wrapper.via)}. Chain: ${esc(f.wrapper.chain.map((link) => `${link.name} (${at(link)})`).join(" → "))} → <code>${esc(f.wrapper.inner.api)}</code> at <code>${esc(at(f.wrapper.inner))}</code>.</p>` : "",
       f.how.length ? `<ol>${f.how.map((h) => `<li><code>${esc(at(h))}</code> <span class="muted">·</span> ${esc(h.what)}</li>`).join("")}</ol>` : `<p class="muted">No hops recorded.</p>`,
       f.verdict === "rejected" ? `<h3>Why rejected</h3><p>${esc(f.reason)}</p>` : `<h3>Blockers</h3>${f.blockers.length ? `<ul>${f.blockers.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : `<p class="muted">None: the code fixes what this finding needs.</p>`}`,
       f.validation_plan.length ? `<h3>Next</h3><ol>${f.validation_plan.map((step) => `<li>${esc(step)}</li>`).join("")}</ol>` : "",
@@ -620,7 +898,7 @@ export function renderHtml(input: { name: string; view: ViewFinding[]; summary: 
 /** The readable summary the run prints, one string per line. The first line is the one-line summary. */
 export function renderSummaryText(input: { name: string; view: ViewFinding[]; summary: Summary }): string[] {
   const s = input.summary;
-  const live = input.view.filter((f) => f.verdict !== "rejected");
+  const live = countedFindings(input.view).filter((f) => f.verdict !== "rejected");
   const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   const byCount = (a: [string, number], b: [string, number]) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1);
   const tally = (items: ViewFinding[], key: (f: ViewFinding) => string): [string, number][] => {
@@ -661,7 +939,9 @@ export function renderSummaryText(input: { name: string; view: ViewFinding[]; su
     s.privateKeyBlocks ? `${plural(s.privateKeyBlocks, "private key block")} inside other files (location only)` : "",
   ].filter(Boolean);
   if (also.length) L.push(`  Listed, not verified: ${also.join(", ")}`);
-  if (s.notCovered.length) L.push(`  Not covered: ${s.notCovered.join(", ")} (candidate lines only)`);
+  if (s.languages.length) L.push(`  Languages: ${s.languages.map((row) => `${row.language} ${row.coverage} ${row.files}`).join(", ")}`);
+  else if (s.notCovered.length) L.push(`  Not covered: ${s.notCovered.join(", ")} (candidate lines only)`);
+  if (s.wrapperSites) L.push(`  Wrappers:   ${s.wrapperSites} call site${s.wrapperSites === 1 ? "" : "s"} of a function of this repository (the library call inside is not counted again)`);
   if (s.review.error) L.push(`  Review file: ${s.review.error}`);
   else if (s.review.ignored) L.push(`  Review file: ${plural(s.review.ignored, "entry", "entries")} without a severity ignored (only a rated entry confirms a finding)`);
 
@@ -690,7 +970,7 @@ export function renderSummaryText(input: { name: string; view: ViewFinding[]; su
  */
 export function buildReport(input: { output: any; done: { findings: any[]; ledger: any[]; cbom: any }; review: ReviewLoad; overlay: ReviewOverlay; asOf: string | null }) {
   const { output, done, asOf } = input;
-  const view = viewFindings(output, done.findings, input.overlay);
+  const view = applyWrappers(viewFindings(output, done.findings, input.overlay), output.wrappers ?? []);
   const summary = summaryOf(output, view, { source: input.review.source, entries: input.overlay.entries.length, ignored: reviewIgnored(input.review, output.scope.unit), error: input.review.error });
   const name = output.scope.name;
   const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;

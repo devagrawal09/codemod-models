@@ -45,7 +45,8 @@ import { node } from "@codemod-models/node-24";
 import { scanCrypto } from "@codemod-models/scan-crypto-1";
 import { type FrameworkSecurity, type JsLanguage, type LibrarySecurity, type Manifest, securityFacts } from "@codemod-models/security-facts-1";
 import { webPlatform } from "@codemod-models/web-platform-1";
-import { REPORT_DIR, REVIEW_FILE, type ReviewLoad, buildReport, nameOf, reviewOverlay, unitOf } from "./src/report.ts";
+import { REPORT_DIR, REVIEW_FILE, type ReviewLoad, buildReport, gitignoreFailMessage, gitignoreHides, languageCoverage, nameOf, reviewOverlay, staleReportFiles, unitOf } from "./src/report.ts";
+import { wrapperSites } from "./src/wrappers.ts";
 
 /** Parameters, all optional: `npx codemod @codemod/pqc-audit` with none audits the current directory. */
 type Params = {
@@ -118,7 +119,10 @@ const NOT_RUN = [
  * modeled library that no fact covers is listed (`coverage.models.notInApiTable`). Each
  * JavaScript and TypeScript finding has its reach: the callers of the function around it,
  * walked with `callGraph` up to the entry points `entryPoints` knows (package exports) and the
- * route handlers and server actions of the Express, Hono and Next.js models. No network, no AI,
+ * route handlers and server actions of the Express, Hono and Next.js models. A function of the
+ * repository that forwards an argument into a modeled crypto call is a wrapper: each of its call
+ * sites is a finding (`via wrapper X at file:line`), linked to the library call, and that library
+ * call is not counted again. The chain is at most 2 wrappers deep. No network, no AI,
  * no key material, no text of the target in the output beyond allow-listed algorithm identifiers.
  */
 export default async function pqcAudit(ctx: WorkflowContext<Params>) {
@@ -223,8 +227,10 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
           const root = parse(file, { language }).root();
           const scan = await cryptoInventory().scan(root, ctx, { entries });
           const notModeled = facts.unmodeled(root, ctx.index);
-          if (!scan && !notModeled.length) return undefined;
-          return JSON.parse(JSON.stringify({ ...(scan ?? { file: file.path }), language, notModeled })) as JsFile;
+          // A file that only calls a local wrapper has no modeled import. Its call sites are still findings.
+          const wrappers = await wrapperSites(root, ctx, scan?.uses ?? []);
+          if (!scan && !notModeled.length && !wrappers.length) return undefined;
+          return JSON.parse(JSON.stringify({ ...(scan ?? { file: file.path, uses: [] }), language, notModeled, wrappers })) as JsFile;
         }),
       )
     : { outputs: [] as JsFile[], failures: [] as { path: string; error: string }[] };
@@ -253,7 +259,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
   const output = await step("4 · Assemble the inventory, the observations and the coverage", () => {
     const inventory = cryptoInventory();
     const scan = scanCrypto();
-    return inventory.assemble({
+    const assembled = inventory.assemble({
       scanner: scan.scanner,
       scope,
       params: { include, ts: tsGlobs, tsx: tsxGlobs, js: jsGlobs, rust: rustGlobs, walk: walkRoots },
@@ -269,6 +275,19 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
       notRead: NOT_READ_SOURCE,
       notRun: NOT_RUN,
     });
+    const jsFiles = scripts.outputs.map((item) => item.file);
+    const rustFiles = rust.outputs.map((item) => item.file);
+    (assembled.coverage as { languages?: unknown }).languages = languageCoverage({
+      files: listing.all.filter((file) => !IGNORED_DIR.test(file)),
+      read: text.outputs.map((item) => item.file),
+      semantic: [...jsFiles, ...rustFiles],
+      candidates: text.outputs.flatMap((item) => item.candidates),
+      jsSemantic: scriptGlobs.length > 0,
+      rustSemantic: rustGlobs.length > 0,
+    });
+    // Call sites of local wrappers. The report counts these instead of the library call inside.
+    (assembled as { wrappers?: unknown }).wrappers = scripts.outputs.flatMap((item) => (item as { wrappers?: unknown[] }).wrappers ?? []);
+    return assembled;
   });
 
   const review: ReviewLoad = await step(`5 · Read the optional review file (${reviewPath}) that rates code-determined findings`, () => {
@@ -297,18 +316,26 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
     return JSON.parse(JSON.stringify({ files: built.files, counts: built.counts, lines: built.lines, summary: built.summary, findings: built.view, factory: { findings: done.findings, coverageLedger: done.ledger, cbom: done.cbom } }));
   });
 
+  // 1.0.1: a file `.gitignore` hides cannot be rewritten. Say so, instead of leaving a stale report.
   // Only paths under pqc-report/ are written: missing ones are created, changed ones replaced.
   const written = await step(`7 · Write ${REPORT_DIR}/`, () => {
+    const wanted = report.files as Record<string, string>;
+    const gitignore = files.exists(".gitignore") ? files.read(".gitignore") : "";
+    const visible = Object.keys(wanted).filter((path) => !gitignoreHides(gitignore, path));
+    const onDisk: Record<string, string | null> = {};
+    for (const path of Object.keys(wanted)) onDisk[path] = files.exists(path) ? files.read(path) : null;
+    const stale = staleReportFiles({ wanted, onDisk, visible });
+    if (stale.length) throw new Error(gitignoreFailMessage(stale));
     const changes = [];
     const paths: string[] = [];
-    for (const [path, text] of Object.entries(report.files as Record<string, string>)) {
+    for (const [path, text] of Object.entries(wanted)) {
       if (!files.exists(path)) changes.push(createFile(path, text));
       else if (files.read(path) !== text) changes.push(deleteFile(path), createFile(path, text));
       else continue;
       paths.push(path);
     }
     if (changes.length) commitChanges(changes);
-    return { written: paths, unchanged: Object.keys(report.files).length - paths.length };
+    return { written: paths, unchanged: Object.keys(wanted).length - paths.length };
   });
 
   for (const line of report.lines as string[]) console.log(line);

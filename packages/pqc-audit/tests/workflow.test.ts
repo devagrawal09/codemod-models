@@ -81,6 +81,24 @@ test("Rust off: .rs files are reported as not covered with their candidate count
   assert.deepEqual(output.coverage.notCovered.map((language: any) => language.language), ["Rust"]);
 });
 
+test("local wrappers: call sites of a jose wrapper and a class wrapper over jsonwebtoken, chain capped at 2", { skip }, () => {
+  const output = run("../workflow.ts", "fixtures/wrappers", { output: "full" });
+  const findings = output.report.findings as any[];
+  const sites = findings.filter((finding) => finding.wrapper?.role === "call-site");
+  const via = (finding: any) => finding.wrapper.via as string;
+  assert.ok(sites.some((finding) => via(finding).includes("via wrapper sign at") && finding.asset.family === "RSA"), JSON.stringify(sites.map((finding) => `${finding.file}:${finding.line} ${via(finding)} ${finding.asset.family}`)));
+  assert.ok(sites.some((finding) => via(finding).includes("via wrapper issue at") && finding.asset.family === "ECDSA"), "ES256 at an issue() call site");
+  assert.ok(sites.some((finding) => via(finding).includes("via wrapper JWT.encode at") && finding.asset.family === "RSA"), "class wrapper keeps the inner RS256 family");
+  assert.ok(sites.every((finding) => finding.wrapper.chain.length <= 2 && finding.wrapper.chain.length >= 1));
+  const implementations = findings.filter((finding) => finding.wrapper?.role === "implementation");
+  assert.ok(implementations.length >= 1, "the library call inside stays, linked");
+  assert.equal(output.report.summary.findings.needs_validation, findings.filter((finding) => finding.verdict === "needs_validation" && finding.wrapper?.role !== "implementation").length);
+  assert.ok(output.report.summary.languages.some((row: any) => row.language === "JavaScript" && row.coverage === "semantic"));
+  assert.ok(output.report.summary.languages.some((row: any) => row.language === "Python" && row.coverage === "not covered"));
+  assert.deepEqual(validateFindings(output.formats.findings, "findings", { checkRelated: true }), []);
+  assert.equal(output.formats.cbom.specVersion, "1.6");
+});
+
 test("two runs give the same output", { skip }, () => {
   const a = run("../workflow.ts", "fixtures/pqc-cases", { output: "full" });
   const b = run("../workflow.ts", "fixtures/pqc-cases", { output: "full" });

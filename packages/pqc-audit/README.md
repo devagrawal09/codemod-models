@@ -28,11 +28,13 @@ PQC audit of my-app: 6 public-key uses found in code, 1 reachable from an entry 
 ## Outputs
 
 All in `pqc-report/`. Two runs on the same commit write the same bytes; a later run replaces the files whose content
-changed and never scans `pqc-report/`.
+changed and never scans `pqc-report/`. If `pqc-report/` is in `.gitignore` and a report file already exists with
+different content, the run stops: a workflow cannot rewrite files `.gitignore` hides. Take it out of `.gitignore`,
+or delete `pqc-report/`, and run again.
 
 | File | What |
 | --- | --- |
-| `report.html` | one self-contained page (works offline): counts, and the findings in a table you can filter by text, verdict and reach; click a row for its reach chain, how the call was resolved, what blocks a confirmed verdict and what to check next |
+| `report.html` | one self-contained page (works offline): counts, and the findings in a table you can filter by text, verdict and reach; click a row for its reach chain, how the call was resolved, the wrapper chain when the call goes through a function of this repository, what blocks a confirmed verdict and what to check next |
 | `REPORT.md` | the same as Markdown, plus candidate lines, lookalikes, markers, libraries no model covers, post-quantum identifiers, crypto libraries in dependency manifests, key and secret files (names only), private key blocks inside other files (location only) and coverage |
 | `findings.json` | `pqc-audit-report/2`: `summary`, `findings` (one record per finding, with `reach`, `evidence_level` and the confirming `review` entry), `dependencies`, `privateKeyBlocks`, `postQuantum` and `audit` (the whole `pqc-audit/2` output) |
 | `cbom.json` | a CycloneDX 1.6 CBOM of every finding that is not rejected (verdict and reach as properties) |
@@ -111,6 +113,11 @@ for as long as the file and line still match. The confirming entry is copied ont
 | `crypto-inventory-1` (concept) | Classifies each call from its facts, walks its callers for reach, assembles the output, makes the Factory forms. |
 | `express-4`, `express-5`, `hono-4`, `next-16` (frameworks) | Their route handlers and server actions, as entry points for reach only. |
 | `src/report.ts` (this package) | The `pqc-report/` files, the summary and the counts. Pure: tested without the engine (`tests/report.test.ts`). |
+
+A function or method of the repository that passes a parameter into a modeled crypto call (the algorithm, the key,
+or the options) is a wrapper. Each call site is a finding, `via wrapper X at file:line`, linked to the library call
+inside. The algorithm is read at the call site when it is a literal or a constant; otherwise the inner call's family
+is kept. The chain stops at 2 wrappers. The library call is still listed, and it is not counted again.
 
 Library coverage is fixed by `docs/security-models/LIBRARIES.md`: npm `crypto` tier 1, npm `kms`, crates.io `crypto`
 tier 1, and the platform built-ins. Python and the other languages the candidate scan reads are reported as not covered,

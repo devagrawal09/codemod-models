@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 import { assemble } from "../../crypto-inventory/1/src/assemble.ts";
 import { finalize } from "../../crypto-inventory/1/src/formats.ts";
-import { REPORT_DIR, buildReport, nameOf, reachView, reviewOverlay, unitOf } from "../src/report.ts";
+import { REPORT_DIR, applyWrappers, buildReport, gitignoreFailMessage, gitignoreHides, languageCoverage, nameOf, reachView, reviewOverlay, staleReportFiles, unitOf, viaText } from "../src/report.ts";
 
 const require = createRequire(import.meta.url);
 const { validateFindings } = require("./upstream-6f636d23/validate-findings.cjs");
@@ -202,4 +202,84 @@ test("defaults: name from the target directory, unit from the name; review lists
   assert.deepEqual(reviewOverlay({ source: null, data: null, error: null }, "repo/x"), { reviewer: null, entries: [] });
   assert.equal(reachView({ reach: { status: "error: boom", from: "f", functions: [], entries: [] } }, "js").status, "not-computed");
   assert.equal(reachView({}, "js").status, "not-computed");
+});
+
+test("wrapper call sites are findings linked to the inner call; the inner call is not counted again", () => {
+  const { out, done, built } = build();
+  const chain = [
+    { name: "issue", file: "lib/issue.js", line: 4 },
+    { name: "sign", file: "lib/jwt.js", line: 5 },
+    { name: "tooDeep", file: "lib/deep.js", line: 1 },
+  ];
+  const sites = [
+    { file: "src/login.js", line: 6, chain, inner: { file: "src/tokens.js", line: 4, api: "jose.CompactSign" }, resolved: { family: "ECDSA", algorithm: "ECDSA P-256 with SHA-256", parameters: "P-256", key_bits: 256 } },
+    { file: "src/login.js", line: 6, chain, inner: { file: "src/tokens.js", line: 4, api: "jose.CompactSign" }, resolved: null },
+    { file: "src/auth.ts", line: 4, chain: [{ name: "JWT.encode", file: "src/jwt.ts", line: 8 }], inner: { file: "src/tokens.js", line: 9, api: "jsonwebtoken.sign" }, resolved: null },
+  ];
+  const view = applyWrappers(built.view, sites);
+  const login = view.filter((f) => f.file === "src/login.js" && f.line === 6 && f.wrapper?.role === "call-site");
+  assert.equal(login.length, 1, "same call site and inner call once");
+  assert.equal(login[0]!.wrapper!.via, "via wrapper issue at lib/issue.js:4");
+  assert.equal(login[0]!.wrapper!.chain.length, 2, "depth cap");
+  assert.equal(login[0]!.asset.family, "ECDSA");
+  assert.equal(login[0]!.asset.key_bits, 256);
+  const encode = view.find((f) => f.wrapper?.via === "via wrapper JWT.encode at src/jwt.ts:8");
+  assert.equal(encode?.asset.family, "unknown", "no literal at the call site: keep the inner call's family");
+  assert.ok(view.some((f) => f.file === "src/tokens.js" && f.line === 4 && f.wrapper?.role === "implementation"));
+  const again = buildReport({ output: { ...out, wrappers: sites }, done, review: { source: null, data: null, error: null }, overlay: { reviewer: null, entries: [] }, asOf: null });
+  assert.equal(again.summary.wrapperSites, 2);
+  assert.equal(again.summary.findings.needs_validation, again.view.filter((f) => f.verdict === "needs_validation" && f.wrapper?.role !== "implementation").length);
+  assert.ok(!again.summary.byFamily["RSA"] || again.summary.findings.needs_validation < again.view.filter((f) => f.verdict !== "rejected").length);
+  const md = again.files[`${REPORT_DIR}/REPORT.md`]!;
+  assert.match(md, /### Wrapper chain/);
+  assert.match(md, /src\/login\.js:6 via wrapper issue at lib\/issue\.js:4/);
+  assert.match(md, /## Wrapper implementations \(not counted\)/);
+  const html = again.files[`${REPORT_DIR}/report.html`]!;
+  assert.match(html, /via wrapper issue at lib\/issue\.js:4/);
+  const findings = JSON.parse(again.files[`${REPORT_DIR}/findings.json`]!);
+  assert.equal(findings.findings.find((f: any) => f.file === "src/login.js").wrapper.role, "call-site");
+  const cbom = JSON.parse(again.files[`${REPORT_DIR}/cbom.json`]!);
+  assert.equal(cbom.bomFormat, "CycloneDX");
+  assert.equal(cbom.specVersion, "1.6");
+  const places = cbom.components.flatMap((c: any) => c.evidence.occurrences.map((o: any) => `${o.location}:${o.line}`));
+  assert.ok(places.includes("src/login.js:6"));
+  assert.ok(!places.includes("src/tokens.js:4"), "the library call inside the wrapper is not a second CBOM occurrence");
+  assert.equal(viaText(chain.slice(0, 1)), "via wrapper issue at lib/issue.js:4");
+  assert.deepEqual(validateFindings(JSON.parse(again.files[`${REPORT_DIR}/factory/findings.json`]!), "findings", { checkRelated: true }), []);
+});
+
+test("per-language coverage table, in the report and the summary", () => {
+  const rows = languageCoverage({
+    files: ["src/a.ts", "src/b.js", "main.py", "note.rs", "README.md", "src/c.c"],
+    read: ["src/a.ts", "src/b.js", "main.py", "README.md"],
+    semantic: ["src/a.ts", "src/b.js"],
+    candidates: [{ file: "main.py" }, { file: "main.py" }, { file: "README.md" }],
+    jsSemantic: true,
+    rustSemantic: false,
+  });
+  assert.deepEqual(rows.map((row) => `${row.language} ${row.coverage} ${row.files}/${row.read}/${row.semantic}/${row.candidates}`), [
+    "JavaScript semantic 1/1/1/0",
+    "TypeScript semantic 1/1/1/0",
+    "Markdown config 1/1/0/1",
+    "Python not covered 1/1/0/2",
+    "Rust not covered 1/0/0/0",
+    "C not read 1/0/0/0",
+  ]);
+  const { out, done } = build();
+  out.coverage.languages = rows;
+  const built = buildReport({ output: out, done, review: { source: null, data: null, error: null }, overlay: { reviewer: null, entries: [] }, asOf: null });
+  assert.match(built.files[`${REPORT_DIR}/REPORT.md`]!, /\| Language \| Coverage \| Files \| Read \| Semantic \| Line candidates \|/);
+  assert.match(built.files[`${REPORT_DIR}/REPORT.md`]!, /\| Python \| \*\*not covered\*\* \| 1 \| 1 \| 0 \| 2 \|/);
+  assert.ok(built.lines.some((line) => line.startsWith("  Languages: ") && line.includes("Python not covered 1") && line.includes("TypeScript semantic 1")));
+});
+
+test("1.0.1 .gitignore: a report file that exists, differs, and is hidden cannot be rewritten", () => {
+  assert.equal(gitignoreHides("pqc-report/\n", "pqc-report/REPORT.md"), true);
+  assert.equal(gitignoreHides("pqc-report/\n!pqc-report/REPORT.md\n", "pqc-report/REPORT.md"), false);
+  assert.equal(gitignoreHides("# comment\npqc-report/**\n", "pqc-report/cbom.json"), true);
+  assert.equal(gitignoreHides("node_modules/\n", "pqc-report/REPORT.md"), false);
+  const wanted = { "pqc-report/REPORT.md": "new\n", "pqc-report/cbom.json": "same\n" };
+  assert.deepEqual(staleReportFiles({ wanted, onDisk: { "pqc-report/REPORT.md": "old\n", "pqc-report/cbom.json": "same\n" }, visible: ["pqc-report/cbom.json"] }), ["pqc-report/REPORT.md"]);
+  assert.deepEqual(staleReportFiles({ wanted, onDisk: { "pqc-report/REPORT.md": null, "pqc-report/cbom.json": "same\n" }, visible: [] }), [], "a missing file is created, not a failure");
+  assert.match(gitignoreFailMessage(["pqc-report/REPORT.md"]), /is pqc-report\/ in your \.gitignore\?/);
 });
