@@ -1,0 +1,227 @@
+{
+  "group": "crypto-protocol-crates",
+  "verified": "2026-12-07",
+  "by": "goblins (M) for T-421, against published crates.io archives; registry SHA-256 matched; nothing compiled or executed from the archives",
+  "countsNote": "One fact per CryptoOp, Rust constant or explicit none assertion; note corrections count as corrected.",
+  "models": [
+    {
+      "package": "@codemod-models/ldap3-0.12",
+      "library": "ldap3",
+      "pinned": "0.12.1",
+      "sources": [
+        "https://static.crates.io/crates/ldap3/ldap3-0.12.1.crate",
+        "Cargo.toml:52-89 (native TLS default, rustls optional)",
+        "src/sync.rs:40-47 (new uses defaults)",
+        "src/conn.rs:69-116,250-274,475-537,553-620 (transport, StartTLS and TLS verification)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 0,
+        "corrected": 3,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new, set_starttls and set_no_tls_verify",
+          "was": "TLS wording did not distinguish URI modes or caller-provided settings",
+          "now": "ldaps negotiates TLS; ldap is cleartext unless upgraded before LDAP bind. The verification switch affects only crate-built config.",
+          "source": "src/sync.rs:40-47; src/conn.rs:475-620"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "The connector negotiates algorithms; ldap3 fixes no cipher, curve or key size."
+    },
+    {
+      "package": "@codemod-models/lettre-0.11",
+      "library": "lettre",
+      "pinned": "0.11.25",
+      "sources": [
+        "https://static.crates.io/crates/lettre/lettre-0.11.25.crate",
+        "Cargo.toml:87-99 (native-tls default)",
+        "src/transport/smtp/client/tls.rs:226-236,331-337,616-618 (TLS ≥1.2 by default; rustls/native/boring precedence)",
+        "src/message/mod.rs:636-639 (dkim-gated sign)",
+        "src/message/dkim.rs:114-145,410-423 (PKCS#1 PEM for RSA; base64 raw Ed25519 private key; signatures)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 5,
+        "corrected": 1,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "DkimSigningAlgorithm::Ed25519 note",
+          "was": "32-byte key, not PEM",
+          "now": "base64 of a 32-byte private key; signs the SHA-256 header digest",
+          "source": "src/message/dkim.rs:114-145,410-423"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "DKIM is optional and picks the caller's signing key. RSA modulus size is not fixed."
+    },
+    {
+      "package": "@codemod-models/oauth2-5",
+      "library": "oauth2",
+      "pinned": "5.0.0",
+      "sources": [
+        "https://static.crates.io/crates/oauth2/oauth2-5.0.0.crate",
+        "Cargo.toml:122-130 (pkce-plain off by default)",
+        "src/types.rs:435-455,471-534 (S256 hashes encoded verifier; plain copies it)",
+        "src/endpoint.rs:110-134 (Basic/body auth; JWT methods not implemented)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 2,
+        "corrected": 1,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "PkceCodeChallenge::new_random_sha256 note",
+          "was": "SHA-256 of a 32-byte random verifier",
+          "now": "SHA-256 of the base64url verifier string made from 32 random bytes",
+          "source": "src/types.rs:435-455,471-498"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "Neither method is a public-key operation."
+    },
+    {
+      "package": "@codemod-models/openidconnect-4",
+      "library": "openidconnect",
+      "pinned": "4.1.0",
+      "sources": [
+        "https://static.crates.io/crates/openidconnect/openidconnect-4.1.0.crate",
+        "src/client.rs:197,272-276,642-661 (baseline and discovery allow-lists)",
+        "src/verification/mod.rs:136-143,381-451,555-605 (verifier construction, policy, JWKS or secret)",
+        "src/id_token/mod.rs:113-135 (claims calls verifier)",
+        "src/core/jwk/mod.rs:185-342,457-500,545-647 (supported algorithms, imports, signing)",
+        "src/core/crypto.rs:111-172 (P-256/P-384 and Ed25519; P-521 unsupported)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 13,
+        "corrected": 8,
+        "added": 0,
+        "removed": 3,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "Verifier constructors and Client().id_token_verifier",
+          "was": "Operations labeled as verification with fixed RS256",
+          "now": "Construct/configure a verifier. Core initial allow-list is RS256; discovery replaces it with issuer metadata.",
+          "source": "src/client.rs:272-276,642-661; src/verification/mod.rs:555-605"
+        },
+        {
+          "fact": "IdToken().claims",
+          "was": "Verifier arg reported as key",
+          "now": "Verifier selects key and algorithm using policy, JWT header and issuer JWKS or client secret.",
+          "source": "src/id_token/mod.rs:113-123; src/verification/mod.rs:387-451"
+        },
+        {
+          "fact": "RSA and Ed25519 import",
+          "was": "RSA key import marked RS256; Ed25519 format not specified",
+          "now": "PKCS#1 PEM RSA key with unknown modulus; Ed25519 uses PKCS#8 PEM.",
+          "source": "src/core/jwk/mod.rs:457-500,545-647"
+        },
+        {
+          "fact": "P-521, none and verifier default constants",
+          "was": "Positive inventory mappings",
+          "now": "Removed unsupported P-521 and none variants and the blanket RS256 constructor mapping; kept explicit bypass marker.",
+          "source": "src/core/jwk/mod.rs:308-342; src/client.rs:642-661"
+        },
+        {
+          "fact": "PKCE and insecure verifier",
+          "was": "Ambiguous verifier bytes and insecure constructor labeled verify",
+          "now": "S256 hashes the encoded verifier; insecure method constructs a verifier with checks disabled.",
+          "source": "src/lib.rs re-export of oauth2; src/verification/mod.rs:563-575"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "An enum variant is not proof of signature support. HS* requires the client secret; RSA modulus is determined by key material."
+    },
+    {
+      "package": "@codemod-models/tokio-native-tls-0.3",
+      "library": "tokio-native-tls",
+      "pinned": "0.3.1",
+      "sources": [
+        "https://static.crates.io/crates/tokio-native-tls/tokio-native-tls-0.3.1.crate",
+        "src/lib.rs:294-355 (async connector/acceptor delegate; From wrappers)",
+        "src/lib.rs:381-384 (native-tls re-export)"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 3,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "The wrapper chooses no cipher, protocol version, certificate or verification setting."
+    },
+    {
+      "package": "@codemod-models/vaultrs-0.8",
+      "library": "vaultrs",
+      "pinned": "0.8.0",
+      "sources": [
+        "https://static.crates.io/crates/vaultrs/vaultrs-0.8.0.crate",
+        "src/api/transit.rs:6-39,51-71 (key names, sizes and signature options)",
+        "src/api/transit/requests.rs:23-57,300-319,710-738,757-781 (optional key type, exportability, sign/verify padding/hash)",
+        "src/transit.rs:142-158 (export)",
+        "src/pki.rs:13-29; src/api/pki/requests.rs:240-284; src/api/pki/responses.rs:8-15 (role, issuance, returned leaf private key)",
+        "src/ssh.rs:93-112 (SSH CA signing)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 1,
+        "corrected": 14,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "Transit operations and non-AES KeyType notes",
+          "was": "Key always stays in Vault",
+          "now": "Service-held keys may be exportable; RSA key type doesn't fix signature padding/hash; the client has no assigned KeyType default.",
+          "source": "src/api/transit/requests.rs:23-57,710-781"
+        },
+        {
+          "fact": "PKI and SSH issuance",
+          "was": "Common Transit key note",
+          "now": "PKI CA signs and returns the generated leaf private key; SSH CA signs a supplied public key.",
+          "source": "src/pki.rs:13-29; src/api/pki/responses.rs:8-15; src/ssh.rs:93-112"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "Aes256Gcm96 is the KeyType enum's Rust default, not a client request default."
+    }
+  ]
+}

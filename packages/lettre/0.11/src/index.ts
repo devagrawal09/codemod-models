@@ -15,7 +15,7 @@ const RUST: RustCrate = {
   "tlsMethods": ["dangerous_accept_invalid_certs", "dangerous_accept_invalid_hostnames", "set_min_tls_version", "add_root_certificate"],
   "constants": [
     { "pattern": "DkimSigningAlgorithm::Rsa\\b", "asset": RSA, "note": "dkim feature (not default). PKCS#1 PEM only (src/message/dkim.rs:57-61, 114-131). Signs with Pkcs1v15Sign::<Sha256> (dkim.rs:414-418). The modulus is the key's. No key generation" },
-    { "pattern": "DkimSigningAlgorithm::Ed25519\\b", "asset": ED, "note": "dkim feature. 32-byte key, not PEM (dkim.rs:121-123, 420-422)" }
+    { "pattern": "DkimSigningAlgorithm::Ed25519\\b", "asset": ED, "note": "dkim feature. Import takes base64 of a 32-byte private key, not PEM; signing uses the SHA-256 header digest (dkim.rs:114-145,410-423)" }
   ]
 };
 
