@@ -1113,6 +1113,15 @@ Against round one: the same libraries.
 
 Below the cut (6): `azure_storage_blobs` 11.0, `async-stripe` 12.0, `sendgrid` 13.3, `twilio` 14.3, `aws-sdk-ses` 14.3, `stripe-rust` 16.0.
 
+## Framework continuation models
+
+These describe middleware execution, not crypto APIs; they do not change the library ranks.
+
+| Framework | API covered | Model |
+| --- | --- | --- |
+| `koa` 2.x/3.x | Ordered `app.use` middleware | `koa-3` |
+| `koa-router` 14.x, `@koa/router` 15.x | Same-route verb middleware in registration order | `koa-3` |
+
 ## Dev-approved exceptions
 
 Below the cut, modeled because Dev approved it (rule 10). Scores that depend on one are not blind.

@@ -240,7 +240,14 @@ for (const [ecosystem, label] of [["npm", "npm"], ["pypi", "PyPI"], ["crates", "
     }
   }
 }
-lines.push("## Dev-approved exceptions", "", "Below the cut, modeled because Dev approved it (rule 10). Scores that depend on one are not blind.", "", "| Ecosystem | Pool | Library | Score | Model | Approved | Reason | Note |", "| --- | --- | --- | --- | --- | --- | --- | --- |");
+lines.push(
+  "## Framework continuation models", "",
+  "These describe middleware execution, not crypto APIs; they do not change the library ranks.", "",
+  "| Framework | API covered | Model |", "| --- | --- | --- |",
+  "| `koa` 2.x/3.x | Ordered `app.use` middleware | `koa-3` |",
+  "| `koa-router` 14.x, `@koa/router` 15.x | Same-route verb middleware in registration order | `koa-3` |", "",
+  "## Dev-approved exceptions", "", "Below the cut, modeled because Dev approved it (rule 10). Scores that depend on one are not blind.", "", "| Ecosystem | Pool | Library | Score | Model | Approved | Reason | Note |", "| --- | --- | --- | --- | --- | --- | --- | --- |",
+);
 for (const entry of EXCEPTIONS) lines.push(`| ${entry.ecosystem} | \`${entry.pool}\` | \`${entry.name}\` | ${entry.score} | ${entry.model} | ${entry.approved} | ${entry.reason} | ${entry.note} |`);
 lines.push("");
 writeFileSync(new URL("../LIBRARIES.md", here), lines.join("\n"));
