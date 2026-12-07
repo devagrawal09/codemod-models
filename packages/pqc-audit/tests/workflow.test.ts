@@ -15,7 +15,7 @@ const FILES = ["REPORT.md", "cbom.json", "factory/cbom.json", "factory/coverage-
 
 test("no parameters: the output is the counts, and the name and unit come from the target directory", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/pqc-cases");
-  assert.deepEqual(Object.keys(output).sort(), ["byFamily", "candidateLines", "confirmed", "needsValidation", "reachableFromEntryPoint", "rejected", "report", "textMatches"]);
+  assert.deepEqual(Object.keys(output).sort(), ["byFamily", "candidateLines", "confirmed", "needsValidation", "reachableFromEntryPoint", "rejected", "report", "testOnly", "textMatches"]);
   assert.equal(output.report, "pqc-report/report.html");
   assert.equal(output.rejected, 1);
   const full = run("../workflow.ts", "fixtures/pqc-cases", { output: "full" });
@@ -70,6 +70,23 @@ test("reach: a route handler reaches one signer; one has no callers; one runs at
   assert.equal(reach["src/tokens.js:10"].status, "no-callers");
   assert.equal(reach["src/tokens.js:13"].status, "top-level");
   assert.equal(output.report.summary.reach.entryPoint, 1);
+});
+
+test("test reach is separate from production reach, including test calls of a shared wrapper", { skip }, () => {
+  const { observations, report } = run("../workflow.ts", "fixtures/test-reach", { output: "full", includeJsTests: "true" });
+  const reach = (file: string, line: number) => report.findings.find((f: any) => f.file === file && f.line === line)?.reach;
+  assert.equal(reach("src/tokens.js", 4)?.status, "test-only");
+  assert.equal(reach("src/tokens.js", 8)?.status, "entry-point");
+  assert.ok(reach("src/tokens.js", 8).entries.every((entry: any) => entry.chain[0].file === "src/app.js"));
+  assert.equal(reach("tests/route.spec.js", 6)?.status, "test-only");
+  assert.equal(reach("tests/route.spec.js", 7)?.status, "test-only");
+  assert.equal(reach("src/check_test.py", 4)?.status, "test-only");
+  assert.equal(reach("src/keys.rs", 5)?.status, "test-only");
+  assert.equal(reach("src/keys.rs", 11)?.status, "test-only");
+  assert.notEqual(reach("src/keys.rs", 16)?.status, "test-only");
+  assert.ok(observations.rustUses.some((use: any) => use.file === "src/keys.rs" && use.line === 16));
+  assert.ok(report.summary.reach.testOnly >= 5);
+  assert.equal(report.summary.reach.entryPoint, 1);
 });
 
 test("languages without a semantic pass are not covered, with candidate counts; secret and key files are never opened", { skip }, () => {
@@ -175,7 +192,7 @@ test("JS/TS tests keep syntax-only findings by default, with full analysis on re
     const found = findings.find((finding) => finding.file === file);
     assert.ok(found, file);
     assert.equal(found.line, 4);
-    assert.equal(found.reach.status, "not-computed");
+    assert.equal(found.reach.status, "test-only");
     assert.match(found.how[0].what, /syntactic match in a JS\/TS test/);
   }
   assert.ok(findings.some((finding) => finding.file === "src/issue.js" && finding.reach.status !== "not-computed"));
@@ -260,7 +277,7 @@ test("guarded wrappers lift modeled inputs and scope each exact invocation", { s
   assert.ok(!at("spec.test.js", 4).length, shown);
   assert.equal(at("spec.test.js", 5)[0]?.asset.family, "RSA", shown);
   assert.ok(at("spec.test.js", 6).some((f: any) => f.wrapper?.role === "call-site"), shown);
-  for (const line of [7, 8]) assert.ok(at("spec.test.js", line).some((f: any) => !f.wrapper && f.reach.status === "not-computed"), shown);
+  for (const line of [7, 8]) assert.ok(at("spec.test.js", line).some((f: any) => !f.wrapper && f.reach.status === "test-only"), shown);
 });
 
 test("key resolver return paths must agree at each wrapper invocation", { skip }, () => {

@@ -10,6 +10,7 @@ import type { LibrarySecurity } from "@codemod-models/security-facts-1";
 import { type Extracted, type ExtractedCall, type PyScan, type PyUse, classifyExtracted, extractPython } from "./python.ts";
 import { applyPyReceivers } from "./receiver-scan.ts";
 import { applyPythonResults } from "./python-results.ts";
+import { isTestPath } from "./test-context.ts";
 
 /** Match the reader's opening-paren location, including multi-line chains. */
 function callNodes(root: SgNode, extracted: Extracted): Map<ExtractedCall, SgNode> {
@@ -138,6 +139,7 @@ async function attachReach(root: SgNode, scan: PyScan): Promise<void> {
         entryPoint: reasonsOf(node),
       }));
       const entries: PyUse["reach"]["entries"] = [];
+      const tests: PyUse["reach"]["entries"] = [];
       for (const [node] of reached) {
         const reason = reasonsOf(node);
         if (!reason.length) continue;
@@ -153,10 +155,18 @@ async function attachReach(root: SgNode, scan: PyScan): Promise<void> {
           });
           at = edge?.from ?? null;
         }
+        if (chain.some((link) => isTestPath(link.file) || (link.callSite && isTestPath(link.callSite.file)))) {
+          if (tests.length < 5) tests.push({ reason, chain });
+          continue;
+        }
         entries.push({ reason, chain });
         if (entries.length >= 5) break;
       }
-      use.reach = { status: functions.length > 1 ? "callers-found" : "no-callers", from: fnName(fn), functions: functions.slice(0, 40), entries };
+      const callersFound = functions.slice(1);
+      const roots = callersFound.filter((item) => item.root);
+      const boundaries = roots.length ? roots : callersFound;
+      const testOnly = !entries.length && boundaries.length > 0 && boundaries.every((item) => isTestPath(item.file));
+      use.reach = { status: testOnly ? "test-only" : functions.length > 1 ? "callers-found" : "no-callers", from: fnName(fn), functions: functions.slice(0, 40), entries: testOnly ? tests : entries };
     } catch {
       use.reach = { status: "unknown", from: fnName(fn), functions: [], entries: [] };
     }

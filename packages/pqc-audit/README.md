@@ -41,7 +41,7 @@ or delete `pqc-report/`, and run again.
 | `factory/findings.json`, `factory/coverage-ledger.json`, `factory/cbom.json` | the findings, coverage ledger and confirmed-only CBOM in the schema of Factory-AI/migrate-post-quantum; they pass its pinned validators (`tests/upstream-6f636d23/`) |
 
 The run's output (`run_finished.output` with `--format jsonl`) is the counts: `confirmed`, `needsValidation`,
-`rejected`, `reachableFromEntryPoint`, `byFamily`, `candidateLines` (also as `textMatches`, its 1.0.x name), `report`. `--param output=full` returns the
+`rejected`, `reachableFromEntryPoint`, `testOnly`, `byFamily`, `candidateLines` (also as `textMatches`, its 1.0.x name), `report`. `--param output=full` returns the
 `pqc-audit/2` output with `report` (summary, findings with reach, files written) and `formats` (the Factory forms).
 
 Parameters, all optional (`--param key=value`):
@@ -57,9 +57,9 @@ Parameters, all optional (`--param key=value`):
 | `include`, `ts`, `tsx`, `js`, `rust`, `py`, `walk` | narrow the scan (globs; JSON arrays as text); `rust='[]'` or `py='[]'` turns that pass off |
 | `includeJsTests=true` | run full semantic analysis on JavaScript and TypeScript test files |
 
-By default, `test/`, `tests/`, `__tests__/`, `*.test.*`, and `*.spec.*` JS/TS files get text scanning and a
+By default, JS/TS files named `*.test.*` or `*.spec.*`, or under test and spec directories, get text scanning and a
 syntax-only pass for direct modeled crypto calls. This keeps direct findings, but does not follow cross-file
-values or discover wrappers starting in tests, and does not compute reach for their syntax-only matches.
+values or discover wrappers starting in tests, and labels the syntax-only matches `test-only` without a call-graph walk.
 The coverage section records that limit. The 2.1 engine's shared workspace index can still include tests
 when resolving production code. A test can therefore appear as a caller of a production wrapper.
 Calls proven to use only symmetric crypto are omitted; unknown and mixed calls remain.
@@ -75,6 +75,7 @@ Each JavaScript and TypeScript finding has `reach`: the callers of the function 
 | `reach.status` | Meaning |
 | --- | --- |
 | `entry-point` | an entry point calls down to this use; `entries[]` holds each one (nearest first, up to 5) with its `chain`: entry point first, the function around the use last, each link with the `callSite` where it calls the next |
+| `test-only` | the use is in test code, or all known caller roots are in tests and no non-test entry point was found. Test path conventions include `test/`, `tests/`, `__tests__/`, `spec/`, `*.test.*`, `*.spec.*`, and `test_*.py` / `*_test.py`; Rust also recognizes `#[test]` and `#[cfg(test)]` on the enclosing code. This count (`testOnly`) is separate from `reachableFromEntryPoint`. |
 | `called` | the function has callers, but none within 6 calls is a known entry point |
 | `no-callers` | no caller found: dead code, or a call the analysis cannot see (dynamic dispatch, a convention-based framework) |
 | `top-level` | runs when its module loads |

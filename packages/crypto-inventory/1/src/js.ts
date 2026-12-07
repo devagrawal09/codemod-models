@@ -109,7 +109,7 @@ export function jsInventory() {
   const resolutionOf = (hit: ApiHit): Use["resolution"] => ({ status: "module", module: hit.library.library.modules[0] ?? hit.library.library.name, imported: hit.api, via: hit.via === "call" ? "import" : hit.via, definedAt: hit.definedAt ?? loc(hit.node) });
   const opOf = (hit: ApiHit): CryptoOp | null => hit.library.crypto?.find((fact) => facts.apiMatches(fact.api, hit.api)) ?? null;
 
-  async function reachOf(call: SgNode, ctx: ApiContext, extra: readonly EntryAt[] = []): Promise<Reach> {
+  async function reachOf(call: SgNode, ctx: ApiContext, extra: readonly EntryAt[] = [], isTestPath?: (file: string) => boolean): Promise<Reach> {
     const fn = enclosingFn(call);
     if (!fn) return { status: "top-level", from: "<module>", functions: [], entries: [] };
     try {
@@ -135,6 +135,7 @@ export function jsInventory() {
       }));
       // Breadth first: the nearest entry points come first. Each chain walks the edges back to `fn`.
       const entries: Reach["entries"] = [];
+      const tests: Reach["entries"] = [];
       for (const [node] of reached) {
         const reason = reasonsOf(node).filter((item) => item !== "entryPoints error");
         if (!reason.length) continue;
@@ -145,10 +146,20 @@ export function jsInventory() {
           chain.push({ ...loc(at), name: fnLabel(at), callSite: edge?.site ? loc(edge.site) : null });
           at = edge?.from ?? null;
         }
+        if (isTestPath && chain.some((link) => isTestPath(link.file) || (link.callSite && isTestPath(link.callSite.file)))) {
+          if (tests.length < 5) tests.push({ reason, chain });
+          continue;
+        }
         entries.push({ reason, chain });
         if (entries.length >= 5) break;
       }
-      return { status: functions.length > 1 ? "callers-found" : "no-callers", from: fnLabel(fn), functions: functions.sort(byLoc).slice(0, 40), entries };
+      const callersFound = functions.slice(1);
+      const roots = callersFound.filter((item) => item.root);
+      // Some test-framework callbacks are represented by two caller nodes with edges in both
+      // directions. They can have no graph root, even when all the observed callers are tests.
+      const boundaries = roots.length ? roots : callersFound;
+      const testOnly = isTestPath && !entries.length && boundaries.length > 0 && boundaries.every((item) => isTestPath(item.file));
+      return { status: testOnly ? "test-only" : functions.length > 1 ? "callers-found" : "no-callers", from: fnLabel(fn), functions: functions.sort(byLoc).slice(0, 40), entries: testOnly ? tests : entries };
     } catch (error) {
       return { status: `error: ${String(error).slice(0, 160)}`, from: fnLabel(fn), functions: [], entries: [] };
     }
@@ -646,7 +657,7 @@ export function jsInventory() {
 
   return {
     /** Every call in a file that reaches a crypto library, classified by that library's facts. */
-    async scan(root: SgNode, ctx: ApiContext, options: { reach?: boolean; entries?: readonly EntryAt[] } = {}): Promise<FileScan | null> {
+    async scan(root: SgNode, ctx: ApiContext, options: { reach?: boolean; entries?: readonly EntryAt[]; isTestPath?: (file: string) => boolean } = {}): Promise<FileScan | null> {
       const file = root.getRoot().relativeFilename();
       const hits = await facts.apiCalls(root, ctx);
       const uses: Use[] = [];
@@ -668,7 +679,7 @@ export function jsInventory() {
         for (const key of result.chain) claimed.add(key);
         if (result.marker) markers.push(result.marker);
         if (!result.use) continue;
-        if (options.reach !== false && result.use.proposed !== "out_of_scope") result.use.reach = await reachOf(hit.node, ctx, options.entries);
+        if (options.reach !== false && result.use.proposed !== "out_of_scope") result.use.reach = await reachOf(hit.node, ctx, options.entries, options.isTestPath);
         uses.push(result.use);
       }
       for (const call of root.findAll({ rule: { any: [{ kind: "call_expression" }, { kind: "new_expression" }] } })) {

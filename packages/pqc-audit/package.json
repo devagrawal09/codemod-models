@@ -21,6 +21,7 @@
     "src/rust-scan.ts",
     "src/rust-callers.ts",
     "src/rust-trait-callers.ts",
+    "src/test-context.ts",
     "codemod.yaml",
     "README.md",
     "LICENSE.migrate-post-quantum"

@@ -9,6 +9,7 @@
  */
 
 import type { FindingSites } from "@codemod-models/crypto-inventory-1";
+import { isTestPath } from "./test-context.ts";
 
 /** Where the report goes, in the target. Never scanned. */
 export const REPORT_DIR = "pqc-report";
@@ -78,6 +79,7 @@ export interface ReachView {
   /**
    * - `entry-point`: a function something outside the code calls (a package export, a route
    *   handler, a server action) calls down to this use, within 6 calls.
+   * - `test-only`: the use is in test code, or the only caller roots found are tests.
    * - `called`: the function around the use has callers, and none of them within 6 calls is an
    *   entry point the analysis knows.
    * - `no-callers`: the call graph has no caller for the function around the use (dead code, or a
@@ -86,14 +88,14 @@ export interface ReachView {
    * - `not-computed`: no call-graph reach for this kind of finding (Rust, command lines) or the
    *   lookup failed (`error` says why).
    */
-  status: "entry-point" | "called" | "no-callers" | "top-level" | "not-computed";
+  status: "entry-point" | "test-only" | "called" | "no-callers" | "top-level" | "not-computed";
   /** One sentence for people. */
   summary: string;
   /** The function around the use. */
   function: string | null;
   /** Functions found calling it, directly or not (up to 6 calls away). */
   callers: number;
-  /** Entry points in reach, nearest first, each with the calls from it down to the use. */
+  /** Entry points (or test roots for `test-only`) in reach, nearest first. */
   entries: { reason: string[]; chain: (Loc & { name: string; callSite: Loc | null })[] }[];
   error?: string;
 }
@@ -105,18 +107,30 @@ export function chainText(entry: ReachView["entries"][number]): string {
   return [entry.reason.join(", "), ...entry.chain.map((link) => `${link.name} (${at(link)})`)].join(" → ");
 }
 
+function testOnlyReach(fn: string | null, callers = 0, entries: ReachView["entries"] = [], atTestSite = false): ReachView {
+  const first = entries[0];
+  const summary = atTestSite ? "This use is in test code." : "Only test callers were found; no non-test entry point was found.";
+  return { status: "test-only", summary: first ? `${summary} ${chainText(first)}.` : summary, function: fn, callers, entries };
+}
+
 /** The reach of one finding from its observation (`use.reach`), or why there is none. */
-export function reachView(use: any, kind: "js" | "rust" | "command"): ReachView {
+export function reachView(use: any, kind: "js" | "rust" | "command", file: string = use?.file ?? ""): ReachView {
   const none = (summary: string, extra: Partial<ReachView> = {}): ReachView => ({ status: "not-computed", summary, function: null, callers: 0, entries: [], ...extra });
-  if (kind === "rust") return none(`Not computed: entry-point reach is not run for Rust${use?.inFunction ? ` (the use is in \`${use.inFunction}\`)` : ""}.${use?.localCaller ? " One resolved local call links this site to a modeled operation in the helper body." : ""}`, { function: use?.inFunction ?? null });
   if (kind === "command") return none("Not computed: a command line in a script or CI file, not a function call.");
   const reach = use?.reach;
+  const atTestSite = isTestPath(file) || use?.testContext === true;
+  if (kind === "rust" && !reach && !atTestSite) return none(`Not computed: entry-point reach is not run for Rust${use?.inFunction ? ` (the use is in \`${use.inFunction}\`)` : ""}.${use?.localCaller ? " One resolved local call links this site to a modeled operation in the helper body." : ""}`, { function: use?.inFunction ?? null });
+  if (atTestSite && reach?.status !== "test-only") {
+    const fn = reach?.from ?? use?.inFunction;
+    return testOnlyReach(fn && fn !== "<module>" ? fn : null, Math.max(0, (reach?.functions?.length ?? 0) - 1), [], true);
+  }
   if (!reach) return none("Not computed for this finding.");
   const fn: string | null = reach.from ?? null;
   if (reach.status === "unknown") return none(`Not computed: reach is unknown${fn && fn !== "<module>" ? ` (the use is in \`${fn}\`)` : ""}.`, { function: fn && fn !== "<module>" ? fn : null });
   const functions: any[] = reach.functions ?? [];
   const callers = Math.max(0, functions.length - 1);
   const entries: ReachView["entries"] = (reach.entries ?? []).map((entry: any) => ({ reason: [...(entry.reason ?? [])], chain: (entry.chain ?? []).map((link: any) => ({ file: link.file, line: link.line, name: link.name, callSite: link.callSite ?? null })) }));
+  if (reach.status === "test-only") return testOnlyReach(fn, callers, entries, atTestSite);
   if (String(reach.status).startsWith("error")) return none(`Not computed: the call-graph lookup failed (${String(reach.status).replace(/^error:\s*/, "").slice(0, 120)}).`, { function: fn, error: String(reach.status) });
   if (reach.status === "top-level") return { status: "top-level", summary: "Runs when its module loads (top level of the file).", function: null, callers: 0, entries: [] };
   if (entries.length) {
@@ -129,7 +143,7 @@ export function reachView(use: any, kind: "js" | "rust" | "command"): ReachView 
   return { status: "no-callers", summary: `No caller of \`${fn}\` was found: dead code, or called in a way the call graph does not see (dynamic dispatch, a framework convention, another package).`, function: fn, callers: 0, entries };
 }
 
-const REACH_LABEL: Record<ReachView["status"], string> = { "entry-point": "entry point", called: "called internally", "no-callers": "no callers found", "top-level": "module load", "not-computed": "not computed" };
+const REACH_LABEL: Record<ReachView["status"], string> = { "entry-point": "entry point", "test-only": "test only", called: "called internally", "no-callers": "no callers found", "top-level": "module load", "not-computed": "not computed" };
 
 /* ================================================================================================ */
 /* Local wrappers: a function of the repository around a modeled crypto call                        */
@@ -271,7 +285,7 @@ export function viewFindings(output: any, findings: any[], sites: FindingSites, 
       evidence_level: item.evidence_level === "command" ? "command" : "code",
       review: record.verdict === "confirmed" ? reviewAt(first.ref, first.line) : null,
       how: (record.evidence ?? []).map((evidence: any) => ({ file: evidence.repository ? `${evidence.repository}:${evidence.ref}` : evidence.ref, line: evidence.line ?? 0, what: evidence.description })),
-      reach: record.verdict === "rejected" ? { status: "not-computed", summary: "Not computed: not cryptography.", function: null, callers: 0, entries: [] } : reachView(item, kind),
+      reach: record.verdict === "rejected" ? { status: "not-computed", summary: "Not computed: not cryptography.", function: null, callers: 0, entries: [] } : reachView(item, kind, first.ref),
       related: record.related ?? [],
       wrapper: null,
     };
@@ -372,9 +386,11 @@ export function applyWrappers(view: readonly ViewFinding[], sites: readonly Wrap
         { file: site.inner.file, line: site.inner.line, what: `library call ${site.inner.api}` },
         ...(inner?.how ?? []),
       ],
-      reach: inner?.reach
-        ? { ...inner.reach, summary: `${inner.reach.summary} Counted at this call site (${via}).` }
-        : { status: "not-computed", summary: `Not computed for a wrapper call site. ${via}.`, function: site.chain[0]!.name, callers: 0, entries: [] },
+      reach: isTestPath(site.file)
+        ? testOnlyReach(site.chain[0]!.name, 0, [], true)
+        : inner?.reach
+          ? { ...inner.reach, summary: `${inner.reach.summary} Counted at this call site (${via}).` }
+          : { status: "not-computed", summary: `Not computed for a wrapper call site. ${via}.`, function: site.chain[0]!.name, callers: 0, entries: [] },
       related: inner ? [inner.fingerprint] : [],
       wrapper: { role: "call-site", via, chain: site.chain, inner: site.inner, ...(site.keyKind ? { keyKind: site.keyKind } : {}) },
     };
@@ -454,7 +470,7 @@ export function summaryOf(output: any, view: ViewFinding[], review: { source: st
     findings: { confirmed: counted.filter((f) => f.verdict === "confirmed").length, needs_validation: counted.filter((f) => f.verdict === "needs_validation").length, rejected: counted.filter((f) => f.verdict === "rejected").length },
     codeDetermined: live.filter((f) => f.codeDetermined && !f.kms).length,
     byFamily: countBy(live, (f) => f.asset.family),
-    reach: { entryPoint: live.filter((f) => f.reach.status === "entry-point").length, called: live.filter((f) => f.reach.status === "called").length, noCallers: live.filter((f) => f.reach.status === "no-callers").length, topLevel: live.filter((f) => f.reach.status === "top-level").length, notComputed: live.filter((f) => f.reach.status === "not-computed").length },
+    reach: { entryPoint: live.filter((f) => f.reach.status === "entry-point").length, testOnly: live.filter((f) => f.reach.status === "test-only").length, called: live.filter((f) => f.reach.status === "called").length, noCallers: live.filter((f) => f.reach.status === "no-callers").length, topLevel: live.filter((f) => f.reach.status === "top-level").length, notComputed: live.filter((f) => f.reach.status === "not-computed").length },
     candidates: (output.inventory.candidates ?? []).length,
     unclassifiedCandidates: unclassifiedCandidates(output).length,
     lookalikes: (output.observations.lookalikes ?? []).length,
@@ -609,7 +625,7 @@ export function renderMarkdown(input: { output: any; view: ViewFinding[]; summar
   L.push(`Read-only audit by the \`@codemod/pqc-audit\` workflow on Codemod 2.1, based on Factory-AI/migrate-post-quantum @ 6f636d23 (MIT). Code and configuration in this repository only: nothing was observed on a running system, no key material was read, and this is not a certification.${asOf ? ` As of ${asOf}.` : ""}`, "");
   L.push("## Summary", "", "| | count |", "|---|---|");
   L.push(`| Findings: confirmed | ${s.findings.confirmed} |`, `| Findings: needs validation | ${s.findings.needs_validation} |`, `| of which the code fixes algorithm and key size | ${s.codeDetermined} |`);
-  L.push(`| Reachable from an entry point | ${s.reach.entryPoint} |`, `| Called only inside the code (no entry point within 6 calls) | ${s.reach.called} |`, `| No callers found | ${s.reach.noCallers} |`, `| Run at module load | ${s.reach.topLevel} |`, `| Reach not computed (Rust, command lines, or unknown) | ${s.reach.notComputed} |`);
+  L.push(`| Reachable from an entry point | ${s.reach.entryPoint} |`, `| Test only | ${s.reach.testOnly} |`, `| Called only inside the code (no entry point within 6 calls) | ${s.reach.called} |`, `| No callers found | ${s.reach.noCallers} |`, `| Run at module load | ${s.reach.topLevel} |`, `| Reach not computed (Rust, command lines, or unknown) | ${s.reach.notComputed} |`);
   L.push(`| Rejected (looked like crypto, resolved to repository code) | ${s.findings.rejected} |`, `| Candidate lines not classified (text match, not verified) | ${s.unclassifiedCandidates} |`);
   L.push(`| Lookalikes listed (not resolved) | ${s.lookalikes} |`, `| Algorithm identifiers outside a classified call | ${s.markers} |`, `| Imports of libraries no model covers | ${s.notModeledImports} |`, `| Crypto libraries in manifests | ${s.dependencies} |`, `| Post-quantum identifiers (text match, not verified) | ${s.postQuantum} |`, `| Key and secret files (by name only) | ${s.keyAndSecretFiles} |`);
   L.push("", `By family: ${Object.entries(s.byFamily).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}.`, "");
@@ -725,7 +741,7 @@ export function renderMarkdown(input: { output: any; view: ViewFinding[]; summar
   L.push("", "What this audit does not do:", "");
   for (const item of output.coverage.notRun) L.push(`- ${item}`);
   if (output.coverage.languagesSkipped.length) L.push(`- semantic pass turned off for: ${output.coverage.languagesSkipped.join(", ")}`);
-  L.push("- Reach: callers are followed up to 6 calls; entry points are package exports and the route handlers and server actions of Express, Hono and Next.js; Rust, command lines, and a Python finding whose call graph did not answer get no reach");
+  L.push("- Reach: callers are followed up to 6 calls; entry points are non-test package exports and the route handlers and server actions of Express, Hono and Next.js. Test code and uses whose only known caller roots are tests are reported separately. Rust uses outside test code, command lines, and a Python finding whose call graph did not answer get no reach");
   L.push("- Live systems, infrastructure and vendors: out of scope, code and configuration in this repository only");
   L.push("", "Coverage ledger (Factory format, `factory/coverage-ledger.json`):", "");
   for (const unit of input.ledger) L.push(`- \`${unit.coverage_id}\` ${unit.status}${unit.unresolved.length ? `: ${unit.unresolved.length} unresolved item(s)` : ""}`);
@@ -925,7 +941,7 @@ export function renderHtml(input: { name: string; view: ViewFinding[]; summary: 
   L.push(`<div class="brand"><span class="dot"></span><span>@codemod/pqc-audit</span></div>`);
   L.push(`<h1>Public-key crypto audit: ${esc(input.name)}</h1>`);
   L.push(`<p class="sub">Where this repository uses RSA, ECDSA, EdDSA, ECDH, DH or DSA, the algorithms a large quantum computer breaks, how much of each use the code itself decides, and whether an entry point (a package export, a route handler, a server action) reaches it. Code only: nothing was observed on a running system and no key material was read. This is not a certification.</p>`);
-  L.push(`<div class="cards">`, card(s.findings.needs_validation, "needs validation"), card(s.findings.confirmed, "confirmed"), card(s.reach.entryPoint, "reachable from an entry point"), card(s.codeDetermined, "code fixes algorithm and key size"), card(s.findings.rejected, "rejected (not crypto)"), card(s.unclassifiedCandidates, "candidate lines, not verified"), `</div>`);
+  L.push(`<div class="cards">`, card(s.findings.needs_validation, "needs validation"), card(s.findings.confirmed, "confirmed"), card(s.reach.entryPoint, "reachable from an entry point"), card(s.reach.testOnly, "test only"), card(s.codeDetermined, "code fixes algorithm and key size"), card(s.findings.rejected, "rejected (not crypto)"), card(s.unclassifiedCandidates, "candidate lines, not verified"), `</div>`);
   L.push(`<div class="fams"><span>By family</span>${families.length ? families.map(([k, n]) => `<span class="chip">${esc(k)} ${esc(n)}</span>`).join("") : `<span>none</span>`}</div>`);
   if (!findings.length) {
     L.push(`<div class="empty">No public-key use was found by the semantic checks. Read the candidate lines and coverage in <a href="REPORT.md">REPORT.md</a> before concluding anything.</div>`);
@@ -965,7 +981,7 @@ export function renderSummaryText(input: { name: string; view: ViewFinding[]; su
   if (live.length) {
     const levels = tally(live.filter((f) => f.verdict === "confirmed"), (f) => f.severity ?? "unrated");
     L.push(`  Severity:   ${levels.length ? list(levels) : `none rated yet (severity comes from ${REVIEW_FILE}, see the README)`}`);
-    L.push(`  Reach:      ${[[s.reach.entryPoint, "from an entry point"], [s.reach.called, "called internally only"], [s.reach.noCallers, "no callers found"], [s.reach.topLevel, "at module load"], [s.reach.notComputed, "not computed"]].filter(([n]) => n).map(([n, label]) => `${n} ${label}`).join(", ")}`);
+    L.push(`  Reach:      ${[[s.reach.entryPoint, "from an entry point"], [s.reach.testOnly, "test only"], [s.reach.called, "called internally only"], [s.reach.noCallers, "no callers found"], [s.reach.topLevel, "at module load"], [s.reach.notComputed, "not computed"]].filter(([n]) => n).map(([n, label]) => `${n} ${label}`).join(", ")}`);
     L.push(`  Families:   ${list((Object.entries(s.byFamily) as [string, number][]).sort(byCount))}`);
     L.push(`  Algorithms: ${list(tally(live, algorithm))}`);
     const files = tally(live, (f) => f.file);
@@ -1050,6 +1066,7 @@ export function buildReport(input: { output: any; done: { findings: any[]; sites
     needsValidation: summary.findings.needs_validation,
     rejected: summary.findings.rejected,
     reachableFromEntryPoint: summary.reach.entryPoint,
+    testOnly: summary.reach.testOnly,
     byFamily: summary.byFamily,
     candidateLines: summary.unclassifiedCandidates,
     /** 1.0.x name for `candidateLines`, kept for scripts that read the 1.0.x counts. */

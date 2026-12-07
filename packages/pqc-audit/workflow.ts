@@ -41,7 +41,7 @@ import { parse, type NodeType } from "codemod/ast-grep";
 import { createFile, files } from "codemod/files";
 import { commitChanges, forEachFile, step, type WorkflowContext } from "codemod/workflow";
 import { cryptoCli } from "@codemod-models/crypto-cli-1";
-import { cryptoInventory, type EntryAt, type JsFile, type RustFileScan, type RustReexport, type Use } from "@codemod-models/crypto-inventory-1";
+import { cryptoInventory, rustCallToken, type EntryAt, type JsFile, type RustFileScan, type RustReexport, type Use } from "@codemod-models/crypto-inventory-1";
 import { express as express4 } from "@codemod-models/express-4";
 import { express as express5 } from "@codemod-models/express-5";
 import { hono } from "@codemod-models/hono-4";
@@ -58,6 +58,7 @@ import { scanPython } from "./src/python-scan.ts";
 import { applyJsReceivers } from "./src/receiver-scan.ts";
 import { enrichRust } from "./src/rust-scan.ts";
 import { scopedRustScans } from "./src/rust-callers.ts";
+import { isRustTestContext, isTestPath, TEST_SCRIPT_GLOBS } from "./src/test-context.ts";
 
 /** Parameters, all optional: `npx codemod @codemod/pqc-audit` with none audits the current directory. */
 type Params = {
@@ -105,18 +106,7 @@ const NOT_COVERED: Record<string, string> = { py: "Python", go: "Go", java: "Jav
 const NOT_READ_SOURCE: Record<string, string> = { c: "C", h: "C/C++ header", cc: "C++", cpp: "C++", hpp: "C++", m: "Objective-C", mm: "Objective-C++", ex: "Elixir", exs: "Elixir", erl: "Erlang", hs: "Haskell", lua: "Lua", pl: "Perl", dart: "Dart", zig: "Zig", sol: "Solidity", ps1: "PowerShell", sql: "SQL", gradle: "Gradle", mdx: "MDX", html: "HTML", txt: "text", patch: "patch", lock: "lockfile" };
 /** Dependencies, build output and VCS directories. */
 const IGNORED_DIR = /(^|\/)(node_modules|\.git|target|dist|build|out|\.next|\.turbo|vendor|coverage|\.venv|venv|__pycache__|\.terraform|\.tox|\.mypy_cache|\.pytest_cache)\//;
-const TEST_DIRECTORIES = ["test", "tests", "__tests__"];
-const TEST_SUFFIXES = ["test", "spec"];
-const isTestScript = (path: string) => {
-  const parts = path.split("/");
-  const name = parts.pop()!;
-  return parts.some((part) => TEST_DIRECTORIES.includes(part)) || TEST_SUFFIXES.some((suffix) => name.includes(`.${suffix}.`));
-};
-const TEST_SCRIPT_GLOBS = [
-  ...TEST_DIRECTORIES.map((name) => `**/${name}/**`),
-  ...TEST_SUFFIXES.map((name) => `**/*.${name}.*`),
-];
-const TEST_SCAN_LIMIT = "JavaScript and TypeScript tests: direct library calls matched syntactically; cross-file resolution, wrapper discovery starting in a test, and reach for these matches are not run. Use --param includeJsTests=true for full test analysis.";
+const TEST_SCAN_LIMIT = "JavaScript and TypeScript tests: direct library calls matched syntactically; cross-file resolution, wrapper discovery starting in a test, and call-graph reach for these matches are not run. Use --param includeJsTests=true for full test analysis.";
 const jsLanguage = (path: string): JsLanguage => /\.tsx$/.test(path) ? "tsx" : /\.[cm]?ts$/.test(path) ? "typescript" : "javascript";
 type SyntaxKinds = Record<string, NodeType>;
 /** What this workflow does not run, with the reason. */
@@ -245,7 +235,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
           const facts = securityFacts();
           const ctx = facts.context(libraries, language);
           const root = parse(file, { language }).root();
-          const scan = await cryptoInventory().scan(root, ctx, { entries }) ??
+          const scan = await cryptoInventory().scan(root, ctx, { entries, isTestPath }) ??
             { file: file.path, uses: [], headers: [], lookalikes: [], markers: [], notInApiTable: [], models: [] };
           // A repository-defined receiver is not a crypto lookalike. A modeled type can add uses.
           try {
@@ -284,7 +274,23 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
           const root = parse(file).root();
           const scan = await cryptoInventory().scanRust(root, crates, reexports, versions);
           // Curve on a wrapper type, Shared::new / shared as key-agreement, public / export as key-export.
-          return await enrichRust(root, scan, file.text, crates, file.path);
+          const enriched = await enrichRust(root, scan, file.text, crates, file.path);
+          const uses = enriched.uses.filter((use) => use.file === file.path);
+          if (!uses.length || !/#!?\[\s*(?:test|cfg\s*\(\s*test\s*\))\s*\]/.test(file.text)) return enriched;
+          const wantedLines = new Set(uses.map((use) => use.line));
+          const calls = new Map<string, boolean>();
+          const lines = new Map<number, boolean>();
+          for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
+            const { line, column } = rustCallToken(call).range().start;
+            if (!wantedLines.has(line + 1)) continue;
+            const inTest = isRustTestContext(call);
+            calls.set(`${line + 1}:${column + 1}`, inTest);
+            lines.set(line + 1, (lines.get(line + 1) ?? true) && inTest);
+          }
+          for (const use of uses) {
+            if (use.column ? calls.get(`${use.line}:${use.column}`) : lines.get(use.line)) Object.assign(use, { testContext: true });
+          }
+          return enriched;
         }),
       )
     : { outputs: [] as RustFileScan[], failures: [] as { path: string; error: string }[] };
@@ -343,7 +349,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
   const tests = !fullTestScan && scriptGlobs.length
     ? await step("3g · JavaScript and TypeScript tests: direct calls, syntax only",
         forEachFile({ include: scriptGlobs, exclude }, (file) => {
-          if (!isTestScript(file.path)) return;
+          if (!isTestPath(file.path)) return;
           const root = parse<SyntaxKinds>(file, { language: jsLanguage(file.path) }).root();
           return { file: file.path, uses: matchScript(root, librariesFor(listing.manifests, file.path), { file: file.path, lineOffset: 1 }) };
         }),

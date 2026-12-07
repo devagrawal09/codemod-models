@@ -72,8 +72,7 @@ const output = (extraText = false) => assemble({
   notRun: ["nothing"],
 });
 
-const build = (reviewData: unknown = null, asOf: string | null = null, extraText = false) => {
-  const out = output(extraText);
+const build = (reviewData: unknown = null, asOf: string | null = null, extraText = false, out = output(extraText)) => {
   const review = { source: reviewData ? ".pqc-review.json" : null, data: reviewData, error: null };
   const overlay = reviewOverlay(review, out.scope.unit);
   const done = finalize([{ name: out.scope.name, output: out }], { review: overlay, ...(asOf ? { asOf } : {}) });
@@ -112,7 +111,7 @@ test("reach per finding: entry point with its chain, internal callers, no caller
   assert.equal(byPlace["rust/sign.rs:9"].status, "not-computed");
   assert.equal(byPlace["rust/sign.rs:9"].function, "sign_release");
   assert.equal(byPlace["scripts/cert.sh:2"].status, "not-computed");
-  assert.deepEqual(built.summary.reach, { entryPoint: 1, called: 1, noCallers: 1, topLevel: 1, notComputed: 2 });
+  assert.deepEqual(built.summary.reach, { entryPoint: 1, testOnly: 0, called: 1, noCallers: 1, topLevel: 1, notComputed: 2 });
 
   const findings = JSON.parse(built.files[`${REPORT_DIR}/findings.json`]!);
   assert.equal(findings.schema, "pqc-audit-report/2");
@@ -137,7 +136,20 @@ test("the terminal summary: one-line headline with reach, then counts and next s
   assert.ok(built.lines.includes("  Reach:      1 from an entry point, 1 called internally only, 1 no callers found, 1 at module load, 2 not computed"));
   assert.ok(built.lines.some((line) => /Start with the 1 finding an entry point reaches/.test(line)));
   assert.ok(built.lines.some((line) => /3 findings are fully fixed in code: rate severity/.test(line)));
-  assert.deepEqual(built.counts, { confirmed: 0, needsValidation: 6, rejected: 0, reachableFromEntryPoint: 1, byFamily: { EdDSA: 1, RSA: 2, unknown: 3 }, candidateLines: 2, textMatches: 2, report: `${REPORT_DIR}/report.html` });
+  assert.deepEqual(built.counts, { confirmed: 0, needsValidation: 6, rejected: 0, reachableFromEntryPoint: 1, testOnly: 0, byFamily: { EdDSA: 1, RSA: 2, unknown: 3 }, candidateLines: 2, textMatches: 2, report: `${REPORT_DIR}/report.html` });
+});
+
+test("test-only counts and labels appear in every report format without counting as an entry point", () => {
+  const audit = output();
+  audit.observations.uses[0]!.reach!.status = "test-only";
+  audit.observations.uses[0]!.reach!.entries = [];
+  const { built } = build(null, null, false, audit);
+  assert.equal(built.counts.testOnly, 1);
+  assert.equal(built.counts.reachableFromEntryPoint, 0);
+  assert.match(built.lines.join("\n"), /1 test only/);
+  assert.match(built.files[`${REPORT_DIR}/REPORT.md`]!, /\| Test only \| 1 \|/);
+  assert.match(built.files[`${REPORT_DIR}/report.html`]!, /data-reach="test-only"/);
+  assert.equal(JSON.parse(built.files[`${REPORT_DIR}/findings.json`]!).findings.find((f: any) => f.line === 4).reach.status, "test-only");
 });
 
 test("1.0.x lists: crypto dependencies, post-quantum identifiers and private key blocks, out of the candidate lines", () => {
