@@ -820,7 +820,7 @@ Below the cut, between the first and the last tier-2 library, and not in Dev's l
 | --- | --- | --- | --- | --- | --- |
 | 1 | `aws-sdk-secretsmanager` | 105 (1) | 10.7M (2) | 1.33 | listed |
 | 2 | `aws-sdk-kms` | 102 (2) | 12.8M (1) | 1.67 | listed |
-| 3 | `vaultrs` | 41 (3) | 3.8M (3) | 3.00 | modeled: `vaultrs-0.8` (0.8.0; Vault holds the key, no client-side default alg) |
+| 3 | `vaultrs` | 41 (3) | 3.8M (3) | 3.00 | modeled: `vaultrs-0.8` (0.8.0; remote Vault Transit, PKI and SSH CA; reqwest TLS builder and environment defaults) |
 | 4 | `azure_security_keyvault` | 10 (4) | 72k (6) | 4.67 | listed |
 | 5 | `google-cloud-kms` | 8 (5) | 239k (5) | 5.00 | listed |
 | 6 | `azure_security_keyvault_keys` | 7 (6) | 1.1M (4) | 5.33 | listed |

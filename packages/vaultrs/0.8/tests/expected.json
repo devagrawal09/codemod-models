@@ -1,1 +1,15 @@
-[]
+[
+  "src/lib.rs:1 import vaultrs",
+  "src/lib.rs:10 vaultrs::client::VaultClient::new other needs_validation unknown/null/null",
+  "src/lib.rs:10 vaultrs::client::VaultClientSettingsBuilder::build tls-config needs_validation unknown/null/null",
+  "src/lib.rs:14 vaultrs::ssh::ca::generate keygen needs_validation unknown/null/null",
+  "src/lib.rs:15 vaultrs::ssh::ca::sign sign needs_validation unknown/null/null",
+  "src/lib.rs:17 vaultrs::pki::cert::ca::sign_self_issued sign needs_validation unknown/null/null",
+  "src/lib.rs:2 import vaultrs",
+  "src/lib.rs:26 local:Checker::verify none rejected unknown/null/null",
+  "src/lib.rs:5 vaultrs::client::VaultClientSettingsBuilder::address tls-config needs_validation unknown/null/null",
+  "src/lib.rs:6 vaultrs::client::VaultClientSettingsBuilder::verify tls-config needs_validation unknown/null/null",
+  "src/lib.rs:7 vaultrs::client::VaultClientSettingsBuilder::ca_certs tls-config needs_validation unknown/null/null",
+  "src/lib.rs:8 vaultrs::client::VaultClientSettingsBuilder::identity tls-config needs_validation unknown/null/null",
+  "src/lib.rs:9 vaultrs::client::VaultClientSettingsBuilder::proxy tls-config needs_validation unknown/null/null"
+]

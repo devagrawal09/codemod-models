@@ -1,7 +1,7 @@
 {
   "name": "@codemod-models/vaultrs-0.8",
   "version": "0.1.0",
-  "description": "vaultrs: Vault client. Transit and PKI use a key Vault holds. No client-side default algorithm.",
+  "description": "vaultrs: reqwest TLS settings and remote Vault Transit, PKI, and SSH CA operations.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {
