@@ -154,7 +154,12 @@ for as long as the file and line still match. The confirming entry is copied ont
 In JavaScript and TypeScript, a function or method of the repository around a modeled crypto call is a wrapper, even when it reads the key
 inside instead of taking it as a parameter. Resolved call sites are findings, `via wrapper X at file:line`, linked
 to the library call inside. When a forwarded argument supplies the algorithm as a literal or a constant, the
-finding uses that algorithm; otherwise it keeps the inner call's family. The chain stops at 2 wrappers.
+finding uses that algorithm; otherwise it keeps the inner call's family. Resolved object methods
+also work when selected from a factory result or called through a destructured binding. For
+`.bind`, a visible bound argument (including one in a returned helper field) must have a semantic
+edge to the same wrapper parameter before it supplies evidence. If only the shifted invocation
+arguments are known, the unproven bound slots are left unknown. This does not resolve dynamic
+dispatch or discover callbacks missing from the call graph. The chain stops at 2 wrappers.
 A second function must either directly delegate or forward a modeled key or algorithm input at the
 exact call. A guard on a different input, a caller that only forwards the payload, or a callback
 registration does not qualify. Key makers, literal JWK types, and local algorithm guards can rule

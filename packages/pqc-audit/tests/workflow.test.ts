@@ -279,6 +279,23 @@ test("returned IIFE results preserve crypto wrapper attribution", { skip }, () =
   assert.ok(!findings.some((f: any) => f.line >= 41), shown);
 });
 
+test("helper-object calls keep their exact target and bound algorithm", { skip }, () => {
+  const { report } = run("../workflow.ts", "fixtures/helper-objects", { output: "full" });
+  const sites = report.findings.filter((f: any) => f.wrapper?.role === "call-site");
+  assert.deepEqual(sites.map((f: any) => [f.line, f.operation, f.asset.family, f.asset.algorithm]), [
+    [27, "jwt-sign", "ECDSA", "ECDSA P-256 with SHA-256"],
+    [29, "jwt-sign", "ECDSA", "ECDSA P-256 with SHA-256"],
+    [31, "jwt-sign", "RSA", "RSASSA-PKCS1-v1_5 with SHA-256"],
+    [33, "jwt-sign", "RSA", "RSASSA-PSS with SHA-256"],
+    // RS256 is the payload, not the algorithm. The callback-bound slot is unresolved.
+    [40, "jwt-sign", "unknown", null],
+    // A reused factory object can be overwritten; don't use its initializer as evidence.
+    [51, "jwt-sign", "unknown", null],
+  ]);
+  assert.ok(!report.findings.some((f: any) => f.file === "index.js" &&
+    [34, 35, 36, 37, 41].includes(f.line) && f.verdict !== "rejected"));
+});
+
 test("guarded wrappers lift modeled inputs and scope each exact invocation", { skip }, () => {
   const { report } = run("../workflow.ts", "fixtures/guarded-wrappers", { output: "full" });
   const at = (file: string, line: number) => report.findings.filter((f: any) => f.file === file && f.line === line);

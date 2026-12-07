@@ -47,6 +47,7 @@ interface Forward {
   }[];
   chain: WrapperLink[];
   inner: Inner;
+  fn: SgNode;
 }
 interface Frame { fn: SgNode; call: SgNode; parent?: Frame }
 
@@ -321,6 +322,102 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
       .filter((node) => enclosingFn(node)?.equals(fn)).map(valueReturned);
     return values.every((value): value is SgNode => value !== null) ? values : null;
   };
+  const destructuredConst = (node: SgNode) => {
+    const reads = (flow.sources.get(node) ?? []).filter(({ via }) => via === "read");
+    const binding = reads.length === 1 ? reads[0]!.node : null;
+    const property = binding?.parent()?.kind() === "pair_pattern" ? binding.parent() : binding;
+    const pattern = property?.parent();
+    const decl = pattern?.parent();
+    const key = property?.kind() === "shorthand_property_identifier_pattern" ? property.text() :
+      property?.field("value")?.kind() === "identifier" && property.field("key")?.kind() === "property_identifier"
+        ? property.field("key")?.text() : null;
+    if (key && pattern?.kind() === "object_pattern" && decl?.kind() === "variable_declarator" &&
+        loc(decl).file === loc(node).file && decl.range().start.index < node.range().start.index &&
+        /^const\b/.test(decl.parent()?.text() ?? "")) return { key, value: decl.field("value") };
+  };
+
+  // This does not resolve a callee. Start with the engine's exact target and
+  // recover the origin of a partial application when its binding is visible.
+  // Arbitrary callback pipelines, mutable containers and alternate returns
+  // are not proofs of the selected field.
+  const boundAt = (value: SgNode | null, path: readonly string[] = [], depth = 0): SgNode | null => {
+    const node = unwrap(value);
+    if (!node || depth > 8 || node.field("optional_chain")) return null;
+    if (node.kind() === "member_expression" && node.field("property")?.kind() === "property_identifier") {
+      return boundAt(node.field("object"), [node.field("property")!.text(), ...path], depth + 1);
+    }
+    if (node.kind() === "identifier" || node.kind() === "shorthand_property_identifier") {
+      const decl = constDeclaration(node);
+      const name = decl?.field("name");
+      if (decl && name && loc(decl).file === loc(node).file && decl.range().start.index < node.range().start.index) {
+        const uses = (references.get(name) ?? []).filter(({ node: use }) => !use.equals(name));
+        if (path.length && (decl.parent()?.parent()?.kind() === "export_statement" ||
+            uses.length !== 1 || !uses[0]!.node.equals(node))) return null;
+        return boundAt(decl.field("value"), path, depth + 1);
+      }
+      const selected = destructuredConst(node);
+      return selected ? boundAt(selected.value, [selected.key, ...path], depth + 1) : null;
+    }
+    if (node.kind() === "object" && path.length) {
+      // Escaped property names can alias another key after JS decodes them.
+      if (path[0] === "__proto__" || stepsNamed(node).some((part) => part.field("key")?.text().includes("\\"))) return null;
+      const selected = project(node, [path[0]!]);
+      if (!selected || selected.path.length) return null;
+      // Don't follow a shared nested object through a field of a fresh outer one.
+      if (path.length > 1 && !["object", "call_expression"].includes(String(selected.node.kind()))) return null;
+      return boundAt(selected.node, path.slice(1), depth + 1);
+    }
+    if (node.kind() !== "call_expression") return null;
+    const callee = unwrap(node.field("function"));
+    if (!callee || callee.field("optional_chain")) return null;
+    if (!path.length && callee.kind() === "member_expression" && callee.field("property")?.text() === "bind") return node;
+    const edges = graph.callees.get(node) ?? [];
+    const edge = edges[0];
+    if (edges.length !== 1 || !edge || !["direct", "method"].includes(edge.via) ||
+        edge.node.children().some((part) => part.kind() === "async")) return null;
+    const returned = returnValues(edge.node);
+    const origins = (flow.returns.get(node) ?? []).filter(({ crossing }) => crossing === "into");
+    const result = returned?.length === 1 ? unwrap(returned[0]) : null;
+    if (!result || origins.length !== 1 || !unwrap(origins[0]!.node)?.equals(result)) return null;
+    // A shared object returned through an alias may have escaped on an earlier call.
+    if (path.length && result.kind() !== "object") return null;
+    return boundAt(result, path, depth + 1);
+  };
+
+  const passedTo = (call: SgNode, fn: SgNode): (SgNode | undefined)[] => {
+    const written = args(call);
+    const params = paramNodes(fn);
+    const indexOf = (arg: SgNode) => {
+      const targets = (flow.calls.get(arg) ?? []).flatMap(({ node, crossing }) => {
+        if (crossing !== "into") return [];
+        const index = params.findIndex((param) => param?.equals(node));
+        return index < 0 ? [] : [index];
+      });
+      return new Set(targets).size === 1 ? targets[0] : undefined;
+    };
+    const invocation = unwrap(call.field("function"));
+    const binding = invocation && !invocation.field("optional_chain") && !call.field("optional_chain") ? boundAt(invocation) : null;
+    const bound = binding ? args(binding).slice(1) : [];
+    const spread = written.findIndex((arg) => arg.kind() === "spread_element");
+    const positional = spread < 0 ? written : written.slice(0, spread);
+    const mapped = positional.map(indexOf);
+    // A user-defined .bind is not Function.prototype.bind. Require semantic
+    // parameter edges from its prefix arguments to the very function invoked.
+    if (bound.length && mapped.every((index, i) => index === undefined || index === bound.length + i) &&
+        bound.every((arg, index) => arg.kind() !== "spread_element" && indexOf(arg) === index)) {
+      const targets = graph.callees.get(call) ?? [];
+      if (targets.length === 1 && targets[0]!.node.equals(fn)) return [...bound, ...written];
+    }
+    if (!mapped.some((index, writtenIndex) => index !== undefined && index !== writtenIndex)) return written;
+    // The graph can know about partial application without exposing the
+    // origin of the bound slots (e.g. a collection callback). Never shift an
+    // ordinary written argument into one of those slots.
+    const proven: (SgNode | undefined)[] = [];
+    for (const [writtenIndex, index] of mapped.entries()) {
+      if (index !== undefined && mapped.indexOf(index) === mapped.lastIndexOf(index)) proven[index] = positional[writtenIndex];
+    }
+    return proven;
+  };
   const provenance = (result: Evidence): Evidence => result.scope === "symmetric-safe" ? result :
     { ...result, keyKind: isAsymmetric(result) ? "asymmetric" : "unknown" };
 
@@ -371,27 +468,16 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
       const reads = (flow.sources.get(node) ?? []).filter((edge) => edge.via === "read");
       if (frame && reads.length === 1 && reads[0]!.kind === "parameter") {
         const input = forwardInput({ node, path }, paramNodes(frame.fn), role);
-        const passed = args(frame.call);
-        if (input && !passed.slice(0, input.param + 1).some((arg) => arg.kind() === "spread_element")) {
+        const passed = passedTo(frame.call, frame.fn);
+        if (input && !passed.slice(0, input.param + 1).some((arg) => arg?.kind() === "spread_element")) {
           const origin = project(passed[input.param], input.path);
           if (origin) return evaluate(frame.call, origin, role, depth + 1, frame.parent, budget);
         }
         return guard;
       }
       // Simple const destructuring is a projection, not the pair object.
-      if (reads.length === 1) {
-        const binding = reads[0]!.node;
-        const property = binding.kind() === "pair_pattern" ? binding :
-          binding.parent()?.kind() === "pair_pattern" ? binding.parent() : binding;
-        if (!property) return guard;
-        const pattern = property.parent();
-        const destructure = pattern?.parent();
-        const key = property.kind() === "shorthand_property_identifier_pattern" ? property.text() :
-          property.field("value")?.kind() === "identifier" && property.field("key")?.kind() === "property_identifier"
-            ? property.field("key")?.text() : null;
-        if (key && pattern?.kind() === "object_pattern" && destructure?.kind() === "variable_declarator" &&
-            /^const\b/.test(destructure.parent()?.text() ?? "")) return follow(destructure.field("value"), [key, ...path]);
-      }
+      const selected = destructuredConst(node);
+      if (selected) return follow(selected.value, [selected.key, ...path]);
       return guard;
     }
     if (node.kind() === "member_expression" && !node.field("optional_chain")) {
@@ -507,15 +593,15 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
       if ("from" in rule) await add(rule.from, { kind: "algorithm", names: rule.names, list: rule.list });
     }
     if (op.key !== undefined) await add(op.key, { kind: "key" });
-    return { sources, chain: [linkOf(fn)], inner };
+    return { sources, chain: [linkOf(fn)], inner, fn };
   };
 
   const sites = new Map<string, WrapperSite>();
   const innerId = (inner: Inner) => `${inner.file}:${inner.line}:${inner.api}`;
   const evaluateCall = async (call: SgNode, forward: Forward, parent?: SgNode | null): Promise<Forward["sources"]> => {
     const params = parent ? paramNodes(parent) : [];
-    const passed = args(call);
-    const spread = passed.findIndex((node) => node.kind() === "spread_element");
+    const passed = forward.sources.some(({ input }) => input) ? passedTo(call, forward.fn) : [];
+    const spread = passed.findIndex((node) => node?.kind() === "spread_element");
     return (await Promise.all(forward.sources.map(async ({ role, input, evidence, deferred }) => {
       if (deferred) {
         const bind = (outer?: Frame) => {
@@ -664,7 +750,7 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
       ? callerSites(parent).filter((site) => !enclosingFn(site)?.equals(callee))
       : [];
     if (!simple || !outer.length || hasCallbackCaller.has(parent.key())) record(call, forward, evidence);
-    const next: Forward = { ...forward, sources, chain: [linkOf(parent), ...forward.chain] };
+    const next: Forward = { ...forward, sources, chain: [linkOf(parent), ...forward.chain], fn: parent };
     for (const site of outer) {
       const actual = scopeOf(await evaluateCall(site, next));
       if (forwards || actual.keyKind === "asymmetric" || actual.scope === "symmetric-safe") record(site, next, actual);
