@@ -24,6 +24,12 @@ const ROUND_TWO = {
 };
 // Added for the 2.1 PQC audit, not part of the blind round-two coverage.
 const PYPI_TLS_2_1 = { requests: "2.32.5", httpx: "0.28.1", urllib3: "2.6.3", aiohttp: "3.13.3" };
+const PYPI_AUTH_2_1 = {
+  pyjwt: "`pyjwt-2` (2.15.1; JWT signing, verification and JWK loading)",
+  authlib: "`authlib-1` (1.9.11; JOSE headers, JWS/JWT, JWE and key import)",
+  "python-jose": "`python-jose-3` (3.5.0; JWS/JWT, JWE and JWK construction)",
+  "djangorestframework-simplejwt": "`djangorestframework-simplejwt-5` (5.5.1; explicit TokenBackend algorithms, signing, verification and key loading)",
+};
 const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
 
 /** Ranks of a list by a number, 1 for the largest; equal numbers share a rank. */
@@ -170,17 +176,21 @@ for (const [ecosystem, label] of [["npm", "npm"], ["pypi", "PyPI"], ["crates", "
     const cut = TIER(concept);
     const modeled = ROUND_TWO[ecosystem][concept] ?? 0;
     const pypiTls = ecosystem === "pypi" && concept === "tls-config";
+    const pypiAuth = ecosystem === "pypi" && concept === "auth";
     const now = combined.slice(0, cut).map((entry) => entry.name);
     const before = roundOne.slice(0, cut).map((entry) => entry.name);
     const entered = now.filter((name) => !before.includes(name));
     const left = before.filter((name) => !now.includes(name));
-    const modeledNames = pypiTls ? now.filter((name) => Object.hasOwn(PYPI_TLS_2_1, name)) : now.slice(0, modeled);
+    const modeledNames = pypiTls ? now.filter((name) => Object.hasOwn(PYPI_TLS_2_1, name))
+      : pypiAuth ? now.filter((name) => Object.hasOwn(PYPI_AUTH_2_1, name))
+      : now.slice(0, modeled);
     tiers.ecosystems[ecosystem][concept] = { tier1: now, modeled: modeledNames, roundOneTier1: before, entered, left };
     if (modeled) summary.push({ ecosystem, concept, modeled: now.slice(0, modeled), entered: now.slice(0, modeled).filter((name) => !roundOne.slice(0, ecosystem === "npm" && ["crypto", "kms", "sql", "auth"].includes(concept) ? 10 : ecosystem === "crates" || ecosystem === "pypi" ? 10 : concept.endsWith("-sanitizer") ? 3 : 5).map((entry) => entry.name).includes(name)) });
     lines.push(`### ${concept}`, "", "| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |", "| --- | --- | --- | --- | --- | --- |");
     combined.slice(0, cut).forEach((entry, index) => {
       const tlsVersion = pypiTls && Object.hasOwn(PYPI_TLS_2_1, entry.name) && PYPI_TLS_2_1[entry.name];
-      const status = tlsVersion ? `modeled in 2.1 (${tlsVersion})` : index < modeled ? "modeled" : "listed";
+      const authModel = pypiAuth && Object.hasOwn(PYPI_AUTH_2_1, entry.name) && PYPI_AUTH_2_1[entry.name];
+      const status = authModel ? `modeled: ${authModel}` : tlsVersion ? `modeled in 2.1 (${tlsVersion})` : index < modeled ? "modeled" : "listed";
       lines.push(`| ${index + 1} | \`${entry.name}\` | ${entry.known ? short(entry.dependents) : "n/a"} (${entry.rankDependents}) | ${short(entry.downloads)} (${entry.rankDownloads}) | ${entry.score.toFixed(2)} | ${status} |`);
     });
     lines.push("");

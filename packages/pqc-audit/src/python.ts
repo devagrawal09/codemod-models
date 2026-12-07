@@ -755,11 +755,15 @@ function classifyOne(call: ExtractedCall, op: CryptoOp, library: string, maker: 
       }
       if (value.kind !== "none") dynamic = `value ${JSON.stringify(allow(values[0]!))} is not a public-key algorithm identifier this model knows`;
     } else if ("fromMaker" in rule) {
+      const how = makerAt ? `method of the value made by ${makerAt.api} at ${makerAt.file}:${makerAt.line}` : `method of the value made by ${call.makerPath}`;
+      if (rule.configuration && maker?.family === "symmetric" && maker.proposed === "out_of_scope") {
+        return { ...draft, family: maker.family, algorithm: maker.algorithm, how, proposed: "out_of_scope" };
+      }
       if (!maker || maker.proposed === "out_of_scope" || maker.family === "unknown") continue;
       applyAsset(draft, { family: maker.family, algorithm: maker.algorithm ?? maker.family, parameters: maker.parameters ?? undefined, key_bits: maker.key_bits, function: draft.function ?? maker.function ?? undefined });
       if (!maker.algorithm) draft.algorithm = null;
-      draft.how = makerAt ? `method of the value made by ${makerAt.api} at ${makerAt.file}:${makerAt.line}` : `method of the value made by ${call.makerPath}`;
-      draft.keyOrigin = makerAt;
+      draft.how = how;
+      if (!rule.configuration) draft.keyOrigin = makerAt;
       draft.blockers.push(...maker.blockers);
       decided = maker.family !== "unknown";
       if (decided) break;

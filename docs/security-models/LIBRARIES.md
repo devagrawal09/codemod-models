@@ -654,16 +654,16 @@ Below the cut (6): `cloudpickle` 10.0, `xmltodict` 11.0, `jsonpickle` 13.0, `num
 
 | # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `pyjwt` | 6k (2) | 762.3M (1) | 1.67 | listed |
+| 1 | `pyjwt` | 6k (2) | 762.3M (1) | 1.67 | modeled: `pyjwt-2` (2.15.1; JWT signing, verification and JWK loading) |
 | 2 | `django` | 10k (1) | 52.7M (6) | 2.67 | listed |
 | 3 | `starlette` | 3k (3) | 740.8M (2) | 2.67 | listed |
 | 4 | `tornado` | 1k (5) | 127.0M (5) | 5.00 | listed |
 | 5 | `djangorestframework` | 2k (4) | 30.3M (8) | 5.33 | listed |
-| 6 | `authlib` | 761 (7) | 161.4M (4) | 6.00 | listed |
-| 7 | `python-jose` | 1k (6) | 30.4M (7) | 6.33 | listed |
+| 6 | `authlib` | 761 (7) | 161.4M (4) | 6.00 | modeled: `authlib-1` (1.9.11; JOSE headers, JWS/JWT, JWE and key import) |
+| 7 | `python-jose` | 1k (6) | 30.4M (7) | 6.33 | modeled: `python-jose-3` (3.5.0; JWS/JWT, JWE and JWK construction) |
 | 8 | `flask-login` | 373 (8) | 18.7M (9) | 8.33 | listed |
 | 9 | `flask-wtf` | 344 (9) | 9.3M (10) | 9.33 | listed |
-| 10 | `djangorestframework-simplejwt` | 226 (11) | 8.3M (11) | 11.00 | listed |
+| 10 | `djangorestframework-simplejwt` | 226 (11) | 8.3M (11) | 11.00 | modeled: `djangorestframework-simplejwt-5` (5.5.1; explicit TokenBackend algorithms, signing, verification and key loading) |
 
 Against round one: entered `djangorestframework-simplejwt`; left `fastapi`.
 

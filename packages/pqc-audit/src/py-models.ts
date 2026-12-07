@@ -7,6 +7,7 @@ import { bcrypt } from "@codemod-models/bcrypt-5";
 import { coincurve } from "@codemod-models/coincurve-21";
 import { certvalidator } from "@codemod-models/certvalidator-0.11";
 import { cryptography } from "@codemod-models/cryptography-51";
+import { simpleJwt } from "@codemod-models/djangorestframework-simplejwt-5";
 import { ecdsa } from "@codemod-models/ecdsa-0.19";
 import { fido2 } from "@codemod-models/fido2-2";
 import { ed25519 } from "@codemod-models/ed25519-1";
@@ -47,7 +48,7 @@ import { urllib3 } from "@codemod-models/urllib3-2";
 import { websocketClient } from "@codemod-models/websocket-client-1";
 
 /**
- * The Python models: PyPI crypto tiers in score order, then TLS clients and platform facts
+ * The Python models: PyPI crypto tiers in score order, then auth, TLS clients and platform facts
  * (docs/security-models/LIBRARIES.md). Factories, not facts: call them inside a step, as the npm
  * and crate lists in workflow.ts are, e.g. `pyModels.flatMap((model) => model().security())`.
  * workflow.ts reads `.py` files against these in the Python pass (`src/python-scan.ts`).
@@ -55,7 +56,7 @@ import { websocketClient } from "@codemod-models/websocket-client-1";
 export const pyModels = [
   cryptography, pyjwt, googleAuth, pycryptodome, paramiko, bcrypt, pynacl, pyopenssl, itsdangerous, pythonJose,
   passlib, authlib, rsa, pycryptodomex, oauthlib, ecdsa, asn1crypto, ethAccount, asyncssh, jwcrypto, pythonGnupg, oscrypto, webauthn, ethKeys, acme, coincurve, pgpy, fido2, signxml, python3Saml, sigstore, ed25519, pysaml2, josepy, m2crypto, securesystemslib, liboqsPython, pqcrypto, tuf, certvalidator, tlsliteNg,
-  websocketClient,
+  websocketClient, simpleJwt,
   requests, httpx, urllib3, aiohttp,
   pythonSsl,
 ] as const;

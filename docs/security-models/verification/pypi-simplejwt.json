@@ -1,0 +1,14 @@
+{
+  "package": "@codemod-models/djangorestframework-simplejwt-5",
+  "library": "djangorestframework-simplejwt",
+  "pinned": "5.5.1",
+  "sdist": "https://files.pythonhosted.org/packages/a8/27/2874a325c11112066139769f7794afae238a07ce6adf96259f08fd37a9d7/djangorestframework_simplejwt-5.5.1.tar.gz",
+  "sha256": "e72c5572f51d7803021288e2057afcbd03f17fe11d484096f40a460abc76e87f",
+  "sources": [
+    "rest_framework_simplejwt/backends.py:27-81,117-177",
+    "rest_framework_simplejwt/settings.py:18-25",
+    "rest_framework_simplejwt/state.py:4-13",
+    "PyJWT 2.15.1 jwt/algorithms.py:126-172"
+  ],
+  "notes": "Extracted tests/surface.json from the sdist with py-surface.py. TokenBackend requires an algorithm; Django's default config is HS256. Key preparation is delegated to PyJWT and deferred until use."
+}
