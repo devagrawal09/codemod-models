@@ -1,7 +1,7 @@
 {
   "name": "@codemod-models/rustls-webpki-0.103",
   "version": "0.1.0",
-  "description": "rustls-webpki (`webpki` in paths): X.509 certificate path validation. The certificates carry the algorithms.",
+  "description": "rustls-webpki (`webpki` in paths): X.509 path validation. A SignatureVerificationAlgorithm constant next to the call names the algorithm; otherwise the certificates carry it.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {

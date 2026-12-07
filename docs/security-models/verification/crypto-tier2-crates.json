@@ -591,6 +591,50 @@
       "unverifiable": [],
       "probes": [],
       "notes": "OpenSK (develop) calls wasefire::crypto::{ecdsa,ecdh,ed25519,hash,cbc} from trait impls in src/env/crypto/. Private::generate() does not name P256 in the statement; the curve sits on the wrapper struct. facts.test.ts checks the classifiers without a codemod binary. The probe (tests/security.test.ts) needs CODEMOD_BIN and was not run."
+    },
+    {
+      "package": "@codemod-models/rustls-webpki-0.103",
+      "library": "rustls-webpki",
+      "pinned": "0.103.17",
+      "sources": [
+        "rustls-webpki 0.103.17 Cargo.toml:15 (package rustls-webpki), 104-105 ([lib] name = webpki)",
+        "rustls-webpki 0.103.17 src/lib.rs:15-27 (X.509 path validation; ring and aws-lc-rs features)",
+        "rustls-webpki 0.103.17 src/end_entity.rs:103,158 (verify_for_usage, verify_signature)",
+        "rustls-webpki 0.103.17 src/lib.rs:108-122 (pub mod ring), 125-137 (pub mod aws_lc_rs)",
+        "rustls-webpki 0.103.17 src/ring_algs.rs:48,55,62,69 (ECDSA_P256/P384_SHA256/SHA384), 77,85,93,111,132,153,164,175,187,199,207 (RSA_PKCS1_* including ABSENT_PARAMS, RSA_PSS_*_LEGACY_KEY, ED25519; RSA behind alloc)",
+        "rustls-webpki 0.103.17 src/aws_lc_rs_algs.rs:58,65,72 (ML_DSA_44/65/87), 79,86,93,100,107,114,121,128,135 (ECDSA_P256/P384/P521_SHA256/SHA384/SHA512), 142,149,156,173,193,213,223,233,244,255,263 (RSA_PKCS1_* including ABSENT_PARAMS, RSA_PSS_*_LEGACY_KEY, ED25519)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 1,
+        "corrected": 0,
+        "added": 20,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "rust.constants ML_DSA_44, ML_DSA_65, ML_DSA_87",
+          "was": "absent (pki fallback)",
+          "now": "ML-DSA-44/65/87, family ML-DSA, function signature. aws_lc_rs module only",
+          "source": "rustls-webpki 0.103.17 src/aws_lc_rs_algs.rs:58,65,72; src/lib.rs:131"
+        },
+        {
+          "fact": "rust.constants ED25519, ECDSA_P256/P384/P521_SHA256/SHA384/SHA512",
+          "was": "absent (pki fallback)",
+          "now": "Ed25519 and ECDSA P-256/P-384/P-521 with SHA-256/384/512. P-521 and the SHA-512 ECDSA names are aws_lc_rs only; ring has P-256/P-384 SHA-256/SHA-384",
+          "source": "rustls-webpki 0.103.17 src/ring_algs.rs:48,55,62,69,207; src/aws_lc_rs_algs.rs:79-138,263"
+        },
+        {
+          "fact": "rust.constants RSA_PKCS1_2048_8192_SHA256/SHA384/SHA512, RSA_PKCS1_3072_8192_SHA384, RSA_PSS_2048_8192_SHA256/SHA384/SHA512",
+          "was": "absent (pki fallback)",
+          "now": "RSA PKCS1 and RSA PSS with the hash in the name. Substring match covers _ABSENT_PARAMS and _LEGACY_KEY",
+          "source": "rustls-webpki 0.103.17 src/ring_algs.rs:77-199; src/aws_lc_rs_algs.rs:142-259"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Brought from f7fd95e. aws-lc-rs ML-DSA and SHA3 constants were already on this branch (d5f0f71), so that half was not reapplied. The use path is webpki, not rustls_webpki. Kind pki holds for path validation: a call that does not name a SignatureVerificationAlgorithm constant still has the certificate carry the algorithm. A call that passes one is named. Patterns match by substring: RSA_PKCS1_2048_8192_SHA256 also matches _ABSENT_PARAMS, and RSA_PSS_2048_8192_SHA256 also matches _LEGACY_KEY. ML-DSA-44/65/87, ECDSA P-521 and the SHA-512 ECDSA constants are aws_lc_rs only (src/lib.rs:125-137). ring has ECDSA P-256/P-384 SHA-256/SHA-384, the RSA constants (feature alloc) and ED25519 (src/lib.rs:108-122). No SHA3 signature constant in 0.103.17. Family ML-DSA is what the inventory marks post_quantum. 0.104 is alpha and was not checked."
     }
   ]
 }
