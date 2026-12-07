@@ -53,4 +53,5 @@ export async function use(a: any, b: any, c: any) {
   const config = await discover(a, b, { id_token_signed_response_alg: "ES256" }, auth);
   const keyPair = await randomDPoPKeyPair();
   getDPoPHandle(config, keyPair);
+  await discover(a, b);
 }

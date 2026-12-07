@@ -79,7 +79,7 @@ const SECURITY: LibrarySecurity = {
         { fromMaker: true }
       ],
       payload: 0,
-      note: "no algorithm at the call: the module's signOptions apply; with none there either, jsonwebtoken signs HS256 (symmetric) and rejects an asymmetric key"
+      note: "no algorithm at the call: sign() merges call options over this.options.signOptions (jwt.service.js:23-38,83-94). Those options are injected as JWT_MODULE_OPTIONS (jwt.service.js:116-120), not visible from JwtModule.register. This call does not take HS256 from here"
     },
     {
       api: "JwtService().signAsync",
@@ -92,7 +92,7 @@ const SECURITY: LibrarySecurity = {
         { fromMaker: true }
       ],
       payload: 0,
-      note: "no algorithm at the call: the module's signOptions apply; with none there either, jsonwebtoken signs HS256 (symmetric) and rejects an asymmetric key"
+      note: "no algorithm at the call: signAsync() merges call options over this.options.signOptions (jwt.service.js:40-56,83-94), injected as JWT_MODULE_OPTIONS. This call does not take HS256 from here"
     },
     {
       api: "JwtService().verify",

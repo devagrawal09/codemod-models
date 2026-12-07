@@ -409,6 +409,16 @@ const SECURITY: LibrarySecurity = {
         {
           from: 0,
           names: "jwa"
+        },
+        {
+          absent: [{ arg: 1, option: "modulusLength" }],
+          default: { family: "RSA", algorithm: "RSA key pair", key_bits: 2048, function: "other" },
+          note: "an RSA alg and no modulusLength: 2048 (jose 6.2.19 dist/webapi/key/generate_key_pair.js:5-8,25)"
+        },
+        {
+          absent: [{ arg: 1, option: "crv" }],
+          default: { family: "ECDH", algorithm: "ECDH-ES", parameters: "P-256", key_bits: 256, function: "key_exchange" },
+          note: "ECDH-ES and no crv: P-256 (generate_key_pair.js:15; resolve is set for ECDH-ES*)"
         }
       ],
       keySize: {
@@ -419,7 +429,7 @@ const SECURITY: LibrarySecurity = {
         arg: 1,
         option: "crv"
       },
-      note: "the alg argument is not a literal in reach"
+      note: "the alg argument is not a literal in reach. ES256/384/512 and Ed25519 fix the curve from the alg; only ECDH-ES* takes the P-256 crv default, and only RSA algs take modulusLength 2048"
     },
     {
       api: "generateSecret",

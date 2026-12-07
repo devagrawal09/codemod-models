@@ -14,6 +14,47 @@ export function absentApplies(anyPassed: boolean): boolean {
   return !anyPassed;
 }
 
+/**
+ * An absent rule whose arguments are not also `from` arguments does not choose the algorithm.
+ * It fills a missing size or curve once a `from` rule has named the same family
+ * (`createKey("RSA")` with no size is 2048; `createKey()` is not RSA). An empty list is the
+ * algorithm default, not a size fill.
+ */
+export function absentFillsSize(absent: unknown[], fromArgs: unknown[]): boolean {
+  if (!absent.length) return false;
+  const from = new Set(fromArgs.map((arg) => JSON.stringify(arg)));
+  return !absent.some((arg) => from.has(JSON.stringify(arg)));
+}
+
+/** A size or curve an absent rule can fill in, and whether any of its arguments was passed. */
+export interface SizeFill {
+  family: string;
+  key_bits: number | null;
+  parameters?: string;
+  note?: string;
+  passed: boolean;
+}
+
+/**
+ * After the family is known, the first size-fill rule of that family whose arguments were not
+ * passed supplies a missing size or curve. It does not replace a size or curve already set, and
+ * it does not apply when the family is still unknown.
+ */
+export function sizeDefault(
+  decided: { family: string; key_bits: number | null; parameters: string | null },
+  rules: SizeFill[],
+): { key_bits: number | null; parameters: string | null; note: string } | null {
+  if (!decided.family || decided.family === "unknown" || decided.family === "symmetric") return null;
+  for (const rule of rules) {
+    if (rule.passed || rule.family !== decided.family) continue;
+    const key_bits = decided.key_bits === null && typeof rule.key_bits === "number" ? rule.key_bits : null;
+    const parameters = decided.parameters ? null : rule.parameters ?? null;
+    if (key_bits === null && !parameters) continue;
+    return { key_bits, parameters, note: rule.note ?? "none of the listed arguments is passed" };
+  }
+  return null;
+}
+
 /** A node reduced to the fields a vocabulary key is read from. No syntax tree. */
 export interface LiteralShape {
   kind: string;

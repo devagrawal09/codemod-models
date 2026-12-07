@@ -43,4 +43,7 @@ export async function use(a: any, b: any, c: any) {
   lib.util.utf8.decode(a);
   jose.JWK.createKey("oct", 256, { alg: "HS256" });
   Jws.createSign({ format: "compact" }, { key: a, header: { alg: "RS256" } });
+  lib.JWK.createKey("RSA");
+  const bare = lib.JWK.createKeyStore();
+  bare.generate("RSA");
 }

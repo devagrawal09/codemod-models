@@ -1,7 +1,7 @@
 import type { CryptoOp, LibrarySecurity } from "@codemod-models/security-facts-1";
 
 const ID_TOKEN_ALG =
-  "no `id_token_signed_response_alg` literal in the client metadata: the expected ID token `alg` is then the issuer's `id_token_signing_alg_values_supported`, else RS256 (oauth4webapi 3.8.9 build/index.js:1395,2028-2063); the issuer's JWKS keys decide the key. A back-channel ID token's signature is checked only after `enableNonRepudiationChecks` (openid-client build/index.js:711,767-781); supported JWS algorithms are PS/RS/ES 256/384/512, Ed25519/EdDSA and ML-DSA-44/65/87 (oauth4webapi build/index.js:1681-1700)";
+  "no `id_token_signed_response_alg` literal in the client metadata: checkSigningAlgorithm uses the client alg, else the issuer's `id_token_signing_alg_values_supported`, else RS256 (oauth4webapi 3.8.9 build/index.js:1395,2028-2063). RS256 is not the value when the issuer advertises a list, so it is not a rule. The issuer's JWKS keys decide the key. A back-channel ID token's signature is checked only after `enableNonRepudiationChecks` (openid-client build/index.js:711,767-781); supported JWS algorithms are PS/RS/ES 256/384/512, Ed25519/EdDSA and ML-DSA-44/65/87 (oauth4webapi build/index.js:1681-1700)";
 
 const ISSUER_KEYS = "the issuer's JWKS (`jwks_uri`) keys and the response's `alg` decide; checked against the client's `*_signed_response_alg` or the issuer's advertised list, else RS256 (oauth4webapi build/index.js:1395,1590,1867,2028-2063)";
 

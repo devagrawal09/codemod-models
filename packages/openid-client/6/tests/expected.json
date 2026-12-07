@@ -48,6 +48,7 @@
   "src/use.ts:53 discovery => crypto:jwt-verify",
   "src/use.ts:54 randomDPoPKeyPair => crypto:keygen",
   "src/use.ts:55 getDPoPHandle => crypto:sign",
+  "src/use.ts:56 discovery => crypto:jwt-verify",
   "src/use.ts:6 Configuration => crypto:jwt-verify",
   "src/use.ts:7 dynamicClientRegistration => crypto:jwt-verify",
   "src/use.ts:8 enableNonRepudiationChecks => crypto:jwt-verify",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { absentApplies, fixedApplies, literalKey } from "../src/defaults.ts";
+import { absentApplies, absentFillsSize, fixedApplies, literalKey, sizeDefault } from "../src/defaults.ts";
 import { finalize } from "../src/formats.ts";
 import { lookup } from "../src/vocab.ts";
 import selfsigned5 from "../../../selfsigned/5/src/index.ts";
@@ -15,6 +15,7 @@ import jsrsasign from "../../../jsrsasign/11/src/index.ts";
 import rcgen from "../../../rcgen/0.14/src/index.ts";
 import openpgp from "../../../openpgp/6/src/index.ts";
 import nodeJose from "../../../node-jose/2/src/index.ts";
+import jose from "../../../jose/6/src/index.ts";
 
 const cose = {
   ES256: { family: "ECDSA", algorithm: "ECDSA P-256 with SHA-256", parameters: "P-256", key_bits: 256, function: "signature" as const },
@@ -28,6 +29,22 @@ test("a fixed rule does not apply when an option was passed; an absent rule appl
   assert.equal(fixedApplies(true), false);
   assert.equal(absentApplies(false), true);
   assert.equal(absentApplies(true), false);
+});
+
+test("a size default fills only a matching family, and only when that option was not passed", () => {
+  assert.equal(absentFillsSize([1], [0]), true);
+  assert.equal(absentFillsSize([{ arg: 1, option: "modulusLength" }], [0]), true);
+  assert.equal(absentFillsSize([{ arg: 0, option: "type" }, { arg: 0, option: "curve" }], [{ arg: 0, option: "curve" }, { arg: 0, option: "type" }]), false);
+  assert.equal(absentFillsSize([], [0]), false);
+
+  const rsa = { family: "RSA", key_bits: 2048, note: "2048", passed: false };
+  const ecdh = { family: "ECDH", key_bits: 256, parameters: "P-256", note: "P-256", passed: false };
+  assert.equal(sizeDefault({ family: "unknown", key_bits: null, parameters: null }, [rsa])?.key_bits ?? null, null);
+  assert.equal(sizeDefault({ family: "ECDSA", key_bits: null, parameters: null }, [rsa])?.key_bits ?? null, null);
+  assert.equal(sizeDefault({ family: "RSA", key_bits: null, parameters: null }, [rsa])?.key_bits, 2048);
+  assert.equal(sizeDefault({ family: "RSA", key_bits: null, parameters: null }, [{ ...rsa, passed: true }]), null);
+  assert.equal(sizeDefault({ family: "RSA", key_bits: 4096, parameters: null }, [rsa]), null);
+  assert.equal(sizeDefault({ family: "ECDH", key_bits: null, parameters: null }, [rsa, ecdh])?.parameters, "P-256");
 });
 
 test("an allow-list item may be a number or an enum member, not only a string", () => {
@@ -102,7 +119,9 @@ test("verified library defaults are absent rules; a conditional or unverified de
   for (const model of [nestjs11(), nestjs12()]) {
     const register = absentOf(model.security()[0]!, "JwtModule.register");
     assert.equal(register!.default, "symmetric");
-    assert.equal(model.security()[0]!.crypto?.find((op) => op.api === "JwtService().sign")?.algorithm?.some((rule) => "absent" in rule), false);
+    const sign = model.security()[0]!.crypto?.find((op) => op.api === "JwtService().sign");
+    assert.equal(sign?.algorithm?.some((rule) => "absent" in rule), false);
+    assert.match(sign?.note ?? "", /JWT_MODULE_OPTIONS/);
   }
 
   assert.equal((absentOf(nodeRsa1().security()[0]!, "default().generateKeyPair")!.default as { key_bits: number }).key_bits, 2048);
@@ -115,6 +134,27 @@ test("verified library defaults are absent rules; a conditional or unverified de
   assert.equal((generate?.algorithm?.find((rule) => "absent" in rule)?.default as { parameters: string }).parameters, "P-256");
   assert.equal(generate?.algorithm?.some((rule) => "fixed" in rule), false);
 
-  assert.equal(openpgp().security()[0]!.crypto?.find((op) => op.api === "generateKey")?.algorithm?.some((rule) => "absent" in rule), false);
-  assert.equal(nodeJose().security()[0]!.crypto?.some((op) => op.algorithm?.some((rule) => "absent" in rule)), false);
+  const pgp = openpgp().security()[0]!.crypto?.find((op) => op.api === "generateKey")?.algorithm ?? [];
+  const pgpDefault = pgp.find((rule) => "absent" in rule && "default" in rule && rule.default !== "symmetric" && rule.default.parameters === "Curve25519");
+  assert.ok(pgpDefault && "note" in pgpDefault);
+  assert.match(pgpDefault.note ?? "", /v6Keys/);
+  const pgpRsa = pgp.find((rule) => "absent" in rule && "default" in rule && rule.default !== "symmetric" && rule.default.key_bits === 4096);
+  assert.equal((pgpRsa && "default" in pgpRsa && pgpRsa.default !== "symmetric" ? pgpRsa.default.key_bits : null), 4096);
+
+  for (const api of ["JWK.createKey", "JWK.createKeyStore().generate"]) {
+    const size = absentOf(nodeJose().security()[0]!, api);
+    assert.equal((size!.default as { key_bits: number }).key_bits, 2048);
+    assert.equal((size!.default as { family: string }).family, "RSA");
+  }
+
+  const pair = jose().security()[0]!.crypto?.find((op) => op.api === "generateKeyPair")?.algorithm ?? [];
+  const modulus = pair.find((rule) => "absent" in rule && (rule.default as { family?: string }).family === "RSA");
+  const crv = pair.find((rule) => "absent" in rule && (rule.default as { family?: string }).family === "ECDH");
+  assert.equal((modulus as { default: { key_bits: number } }).default.key_bits, 2048);
+  assert.equal((crv as { default: { parameters: string } }).default.parameters, "P-256");
+
+  const discovery = openid().security()[0]!.crypto?.find((op) => op.api === "discovery");
+  assert.equal(discovery?.algorithm?.some((rule) => "absent" in rule), false);
+  assert.match(discovery?.note ?? "", /id_token_signing_alg_values_supported/);
+  assert.match(discovery?.note ?? "", /not a rule/);
 });

@@ -1,7 +1,7 @@
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph, crawl, entryPoints } from "codemod/semantic";
 import { type AlgorithmRule, type ApiContext, type ApiHit, type Arg, type Asset, type CryptoOp, type KeyTypeGuard, type LibrarySecurity, type Loc, type Resolution, type ValueTrace, securityFacts } from "@codemod-models/security-facts-1";
-import { type LiteralShape, absentApplies, fixedApplies, literalKey } from "./defaults.ts";
+import { type LiteralShape, absentApplies, absentFillsSize, fixedApplies, literalKey, sizeDefault } from "./defaults.ts";
 import { ALGORITHM_ALLOWLIST, CURVES, PUBLIC_KEY_LITERAL, SIGNATURE_HEADER, lookup, tableOf } from "./vocab.ts";
 
 /** One step of a trace or a reach, by place. */
@@ -299,6 +299,8 @@ export function jsInventory() {
         const listed = new Set(rule.absent.map((arg) => JSON.stringify(arg)));
         const otherOption = rules.some((other) => "from" in other && !listed.has(JSON.stringify(other.from)) && !!facts.argNode(call, other.from, definition));
         if (otherOption) continue;
+        const fromArgs = rules.flatMap((other) => ("from" in other ? [other.from] : []));
+        if (absentFillsSize(rule.absent, fromArgs)) continue;
         const note = rule.note ?? "none of the listed arguments is passed";
         if (rule.default === "symmetric") {
           use.family = "symmetric";
@@ -464,6 +466,26 @@ export function jsInventory() {
           use.algorithmSource.keyOrigin = { file: made.file, line: made.line, api: made.api };
           use.algorithmSource.how += `; key generated in code at ${made.file}:${made.line} (dataflow from the key argument)`;
         }
+      }
+    }
+    if (!use.algorithmSource.libraryDefault && use.family !== "unknown" && use.family !== "symmetric") {
+      const fromArgs = rules.flatMap((other) => ("from" in other ? [other.from] : []));
+      const fill = sizeDefault(
+        { family: use.family, key_bits: use.key_bits, parameters: use.parameters },
+        rules.flatMap((rule) =>
+          "absent" in rule && rule.default !== "symmetric" && absentFillsSize(rule.absent, fromArgs)
+            ? [{ family: rule.default.family, key_bits: rule.default.key_bits, parameters: rule.default.parameters, note: rule.note, passed: rule.absent.some((arg) => !!facts.argNode(call, arg, definition)) }]
+            : [],
+        ),
+      );
+      if (fill) {
+        if (fill.key_bits !== null) use.key_bits = fill.key_bits;
+        if (fill.parameters) {
+          use.parameters = fill.parameters;
+          if (use.algorithm && !use.algorithm.includes(fill.parameters)) use.algorithm = `${use.algorithm} ${fill.parameters}`;
+        }
+        pinDefault(fill.note);
+        decided = true;
       }
     }
     if (op.managed && !decided) {
