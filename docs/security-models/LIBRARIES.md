@@ -803,7 +803,7 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | `webauthn-rs` | 49 | 47.00 | modeled: `webauthn-rs-0.6` (0.6.2; ES256, ES384, RS256 allowed by default; passkey start/finish methods are facts) |
 | `opensk` | not in the pool | n/a | modeled: `opensk-0.1` (0.1.0 path crate; public credential-key and COSE key boundaries; no assumed provider or family for a dynamic algorithm tag) |
 | `pem` | not in the pool | n/a | modeled: `pem-3` (3.0.5; `parse` is key or certificate material when the tag says so) |
-| `russh` | 31 | 32.33 | modeled: `russh-0.66` (0.65.4/0.66.1, also `russh_keys`; mlkem768x25519 first in the default kex; SSH key import/export, certificate auth, and CA signing through the `ssh-key` builder re-export) |
+| `russh` | 31 | 32.33 | modeled: `russh-0.66` (0.65.4/0.66.1, also `russh_keys`; mlkem768x25519 first in the default kex; SSH key import/export, key-kind inspection, certificate auth, and CA signing through the `ssh-key` builder re-export) |
 | `ml-kem` | 33 | 33.00 | modeled: `ml-kem-0.3` (0.3.4; PQ-safe) |
 | `ml-dsa` | 37 | 37.33 | modeled: `ml-dsa-0.1` (0.1.2; PQ-safe) |
 | `curve25519-dalek` | 11 | 14.00 | modeled: `curve25519-dalek-4` (round one, verified for 2.1 against 4.1.3 and 5.1.0) |

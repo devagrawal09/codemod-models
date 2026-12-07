@@ -96,9 +96,15 @@ const RUST: RustCrate = {
     { "pattern": "(Preferred|Config)::default\\(", "asset": DEFAULTS, "note": DEFAULTS_NOTE }
   ],
   "traits": ["Signer", "Verifier"],
-  "returns": Object.fromEntries(["keys::ssh_key::certificate", "keys::ssh_key::certificate::builder"].flatMap((module) =>
-    ["new", "new_with_validity_times", "new_with_random_nonce"].map((method) =>
-      [`${module}::Builder::${method}`, { type: `${module}::Builder`, fallible: true }] as const))),
+  "returns": {
+    ...Object.fromEntries(["keys::ssh_key::certificate", "keys::ssh_key::certificate::builder"].flatMap((module) =>
+      ["new", "new_with_validity_times", "new_with_random_nonce"].map((method) =>
+        [`${module}::Builder::${method}`, { type: `${module}::Builder`, fallible: true }] as const))),
+    ...Object.fromEntries(["keys", "keys::ssh_key"].flatMap((module) => [
+      [`${module}::PrivateKey::key_data`, { type: "keys::ssh_key::private::KeypairData" }],
+      [`${module}::PublicKey::key_data`, { type: "keys::ssh_key::public::KeyData" }],
+    ])),
+  },
   "exports": [
     "keys::decode_secret_key", "keys::load_secret_key", "keys::load_public_key", "keys::load_openssh_certificate",
     "keys::parse_public_key_base64", "keys::check_known_hosts", "keys::check_known_hosts_path",
@@ -141,6 +147,13 @@ const PUBLIC_KEY_EXPORT: CryptoOp[] = ["keys", "keys::ssh_key"].flatMap((module)
 /** The crate's calls, by Rust path. The Rust pass consumes typed receiver facts and documents path operations here. */
 const CRYPTO: CryptoOp[] = [
   ...PUBLIC_KEY_EXPORT,
+  ...["private::KeypairData", "public::KeyData"].map((receiver): CryptoOp => ({
+    api: `keys::ssh_key::${receiver}().is_rsa`,
+    operation: "other",
+    protocol: "SSH",
+    algorithm: [],
+    note: "ssh-key 0.7 key-data enum predicate, re-exported by russh::keys::ssh_key. Checks the RSA variant; does not establish the result, key size or negotiated signature algorithm.",
+  })),
   { "api": "keys::PrivateKey::random", "operation": "keygen", "function": "signature", "algorithm": [{ "from": 1, "names": { "Ed25519": ED25519, "MlDsa44Ed25519": MLDSA44_ED25519, "MlDsa87P384": MLDSA87_P384, "Rsa": RSA(4096) } }], "note": "ssh-key PrivateKey::random(rng, Algorithm): Ed25519, Ecdsa { curve }, Rsa { hash } (4096 bits), Dsa, MlDsa44Ed25519, MlDsa87P384 (ssh-key 0.7.0-rc.13 private.rs:623-653)" },
   { "api": "keys::load_secret_key", "operation": "key-import", "algorithm": [{ "fromKey": true }], "key": 0, "note": "reads a key file (keys/mod.rs:256)" },
   { "api": "keys::decode_secret_key", "operation": "key-import", "algorithm": [{ "fromKey": true }], "key": 0, "note": "OpenSSH, PKCS#5 or PKCS#8 text (keys/format/mod.rs:51)" },

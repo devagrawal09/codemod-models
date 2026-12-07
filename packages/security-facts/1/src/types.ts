@@ -145,6 +145,8 @@ export interface CryptoOp {
   api: Api;
   /** Python only: one of these arguments must be supplied and not known to be None. First matching operation wins. */
   whenArg?: Arg[];
+  /** Rust path overload: this positional operand must resolve to the exact crate-relative type (owned or borrowed). */
+  rustArgType?: { arg: number; type: string };
   /** This receiver API is a property read or write rather than a call. */
   access?: "property" | "property-write";
   /**
@@ -158,6 +160,7 @@ export interface CryptoOp {
   function?: CryptoFunction;
   protocol?: string;
   scope?: "public-key" | "symmetric";
+  /** In a Rust receiver fact, an explicit empty list suppresses algorithm inference from nearby crate constants. */
   algorithm?: AlgorithmRule[];
   /** Rust only: read an enum from a request or its fluent setter, not other constants in that statement. */
   rustAlgorithm?: {

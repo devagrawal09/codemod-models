@@ -39,6 +39,13 @@ const SEC1_EXPORT: CryptoOp[] = ["ecdsa::VerifyingKey", "PublicKey"].flatMap((re
 const CRYPTO: CryptoOp[] = [
   ...SEC1_EXPORT,
   {
+    api: "ecdsa::VerifyingKey::from",
+    rustArgType: { arg: 0, type: "ecdsa::SigningKey" },
+    operation: "key-export",
+    function: "signature",
+    note: "ecdsa 0.17 signing.rs implements From<SigningKey<C>> and From<&SigningKey<C>> by exposing the signing key's verifying key. Other From overloads are not this operation.",
+  },
+  {
     api: "ecdsa::SigningKey().to_bytes",
     operation: "key-export",
     function: "signature",

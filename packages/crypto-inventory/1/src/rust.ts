@@ -362,7 +362,8 @@ export function rustInventory() {
     };
 
     type PathHit = NonNullable<ReturnType<typeof expand>> & { workspace?: true };
-    type Origin = (PathHit & { at: SgNode; trait?: true }) | { local: string; struct?: SgNode };
+    type Origin = (PathHit & { at: SgNode; trait?: true; smartPointer?: true }) | { local: string; struct?: SgNode };
+    const smartPointer = (hit: Origin | null): Origin | null => hit && "path" in hit ? { ...hit, smartPointer: true } : hit;
     const child = (node: SgNode | null | undefined) => node?.children().find((item) => item.isNamed()) ?? null;
     const kind = (node: SgNode | null | undefined) => String(node?.kind() ?? "");
     const findDef = (node: SgNode | null) => {
@@ -519,7 +520,7 @@ export function rustInventory() {
           return unwrap ? fromType(child(node.field("type_arguments")), depth + 1) : { local: wrapper };
         }
         if (wrapper === "Arc" || wrapper === "Box" || wrapper === "Rc") {
-          return unwrap ? null : fromType(child(node.field("type_arguments")), depth + 1);
+          return unwrap ? null : smartPointer(fromType(child(node.field("type_arguments")), depth + 1));
         }
         const hit = fromType(head, depth + 1);
         return hit && "path" in hit ? { ...hit, at: node } : hit;
@@ -641,7 +642,8 @@ export function rustInventory() {
         });
         const first = results[0];
         const key = (hit: Origin) => "path" in hit ? hit.path.join("::") : hit.local;
-        return first && results.every((hit) => hit && key(hit) === key(first)) ? first : null;
+        if (!first || !results.every((hit) => hit && key(hit) === key(first))) return null;
+        return results.some((hit) => hit && "path" in hit && hit.smartPointer) ? smartPointer(first) : first;
       }
       if (node.kind() === "call_expression") {
         let callee = node.field("function");
@@ -704,7 +706,7 @@ export function rustInventory() {
           const head = callee.field("path");
           const leaf = callee.field("name")?.text() ?? "";
           if (leaf === "new" && ["Arc", "Box", "Rc"].includes(stdType(head) ?? "") && callArgs(node).length === 1) {
-            return originOf(callArgs(node)[0]!, depth + 1, unwrap);
+            return smartPointer(originOf(callArgs(node)[0]!, depth + 1, unwrap));
           }
           const hit = fromType(head, depth + 1);
           if (!hit) return null;
@@ -993,8 +995,9 @@ export function rustInventory() {
         const symmetric = rest.family === "HMAC" || op?.scope === "symmetric";
         const fixed = hit.workspace ? op?.algorithm?.find((rule) => "fixed" in rule)?.fixed : undefined;
         uses.push(make(call, { ...rest, ...(fixed ? { family: fixed.family, algorithm: fixed.algorithm, parameters: fixed.parameters ?? null, key_bits: fixed.key_bits } : {}),
-          ...(hit.workspace && op ? { function: fixed?.function ?? op.function ?? rest.function, protocol: op.protocol ?? rest.protocol ?? null } : {}),
-          api, what, method, operation, ...(symmetric ? { proposed: "out_of_scope" as const } : {}), typeEvidence: { how: `path resolved through ${hit.via}`, type, crate: hit.crate, probes: hit.workspace ? { path: "resolved", workspace: "resolved" } : { path: "resolved" } } }));
+          ...(hit.workspace && op ? { function: fixed?.function ?? op.function ?? rest.function } : {}),
+          ...(op?.protocol ? { protocol: op.protocol } : {}),
+          api, what, method, operation, ...(symmetric ? { proposed: "out_of_scope" as const } : {}), typeEvidence: { how: `path resolved through ${hit.via}${operandEvidence}`, type, crate: hit.crate, probes: hit.workspace ? { path: "resolved", workspace: "resolved" } : { path: "resolved" } } }));
       };
 
       if (callee.kind() === "scoped_identifier") {
