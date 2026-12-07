@@ -266,6 +266,19 @@ test("wrapper attribution stays inside callbacks, IIFEs and broad handlers", { s
   }
 });
 
+test("returned IIFE results preserve crypto wrapper attribution", { skip }, () => {
+  const { report, coverage } = run("../workflow.ts", "fixtures/inline-wrapper-results", { output: "full" });
+  for (const errors of Object.values(coverage.failures)) assert.deepEqual(errors, []);
+  const findings = report.findings.filter((f: any) => f.operation === "jwt-sign");
+  const shown = JSON.stringify(findings.map((f: any) => [f.line, f.api, f.wrapper?.chain.map((link: any) => link.name)]));
+  for (const [line, chain] of [[39, ["Session.issue", "sign"]], [40, ["Session.direct"]]] as const) {
+    const site = findings.find((f: any) => f.line === line && f.wrapper?.role === "call-site");
+    assert.deepEqual(site?.wrapper.chain.map((f: any) => f.name), chain, shown);
+    assert.equal(site?.asset.family, "RSA", shown);
+  }
+  assert.ok(!findings.some((f: any) => f.line >= 41), shown);
+});
+
 test("guarded wrappers lift modeled inputs and scope each exact invocation", { skip }, () => {
   const { report } = run("../workflow.ts", "fixtures/guarded-wrappers", { output: "full" });
   const at = (file: string, line: number) => report.findings.filter((f: any) => f.file === file && f.line === line);

@@ -605,9 +605,48 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     if (value?.kind() === "await_expression") value = unwrap(named(value)[0]);
     return Boolean(value?.equals(call));
   };
+  // An immediately invoked expression is not itself a wrapper site. When it
+  // returns the crypto result and the owning function returns that same value,
+  // discover callers of the owner instead. A callback registration, a dropped
+  // value or a computed callee with no exact edge is not this shape.
+  const inlineResultOwner = (fn: SgNode, result: SgNode): SgNode | null => {
+    if (!["arrow_function", "function_expression", "function"].includes(String(fn.kind())) ||
+        fn.field("name") || paramNodes(fn).length) return null;
+    const ancestors = fn.ancestors();
+    const invocation = ancestors.find((ancestor) => {
+      if (ancestor.kind() !== "call_expression" || ancestor.field("optional_chain") || args(ancestor).length) return false;
+      const callee = ancestor.field("function");
+      if (!callee || (!fn.equals(callee) && !ancestors.some((part) => part.equals(callee)))) return false;
+      const edges = graph.callees.get(ancestor) ?? [];
+      return edges.length === 1 && edges[0]!.via === "direct" && edges[0]!.node.equals(fn);
+    });
+    if (!invocation) return null;
+    const owner = enclosingFn(invocation);
+    if (!owner || fnName(owner) === "<anonymous>") return null;
+    const returned = returnValues(fn);
+    if (returned?.length !== 1 || !unwrap(returned[0])?.equals(result)) return null;
+    const returnedByOwner = (node: SgNode): boolean => {
+      if (!enclosingFn(node)?.equals(owner)) return false;
+      for (const parent of node.ancestors()) {
+        if (parent.equals(owner)) return false;
+        if (parent.kind() === "return_statement") return Boolean(unwrap(valueReturned(parent))?.equals(node));
+      }
+      return false;
+    };
+    if (returnedByOwner(invocation) || unwrap(owner.field("body"))?.equals(invocation)) return owner;
+    const binding = invocation.ancestors().find((part) => part.kind() === "variable_declarator");
+    const name = binding?.field("name");
+    if (!binding || !name || name.kind() !== "identifier" || !/^const\b/.test(binding.parent()?.text() ?? "") ||
+        !unwrap(binding.field("value"))?.equals(invocation) || !enclosingFn(binding)?.equals(owner)) return null;
+    return (flow.uses.get(name) ?? []).some(({ node }) => returnedByOwner(node)) ? owner : null;
+  };
   const recordCall = async (call: SgNode, callee: SgNode, forward: Forward) => {
-    const parent = enclosingFn(call);
-    const sources = await evaluateCall(call, forward, parent);
+    const enclosing = enclosingFn(call);
+    const inlineOwner = enclosing && inlineResultOwner(enclosing, call);
+    const parent = inlineOwner ?? enclosing;
+    // The intermediate function has no formals. Don't bind its lexical reads
+    // as if they were arguments at the outer invocation.
+    const sources = await evaluateCall(call, forward, inlineOwner ? null : parent);
     const evidence = scopeOf(sources);
     if (evidence.scope === "symmetric-safe") {
       record(call, forward, evidence);
@@ -620,7 +659,7 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     const simple = delegates(parent, call);
     // Forwarding an entire context object that happens to contain a key is reach
     // evidence, not a second crypto wrapper. An algorithm option is explicitly modeled.
-    const forwards = simple || sources.some(({ input }) => input && (input.role.kind === "algorithm" || !input.path.length));
+    const forwards = Boolean(inlineOwner) || simple || sources.some(({ input }) => input && (input.role.kind === "algorithm" || !input.path.length));
     const outer = forwards || sources.some(({ deferred }) => deferred)
       ? callerSites(parent).filter((site) => !enclosingFn(site)?.equals(callee))
       : [];
@@ -639,8 +678,9 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     const useLines = new Set(uses.map(({ line }) => line));
     for (const call of calls) {
       if (!useLines.has(call.range().start.line + 1)) continue;
-      const fn = enclosingFn(call);
-      if (!fn) continue;
+      const enclosing = enclosingFn(call);
+      if (!enclosing) continue;
+      const fn = inlineResultOwner(enclosing, call) ?? enclosing;
       const callers = callerSites(fn);
       if (!callers.length) continue;
       const modeled = await opOf(call);
