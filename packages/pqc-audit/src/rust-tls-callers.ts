@@ -78,7 +78,16 @@ export function rustTlsCallers(root: SgNode, uses: readonly RustUse[]): RustUse[
 }
 
 /** Cross-file callers must also be inside the Rust pass selector. */
-export function scopedRustScans<T extends { readonly file: string; readonly uses: readonly { readonly file: string }[] }>(scans: readonly T[]) {
+export function scopedRustScans<T extends {
+  readonly file: string;
+  readonly uses: readonly { readonly file: string; readonly line: number; readonly column?: number; readonly traitSinks?: readonly unknown[] }[];
+  readonly lookalikes: readonly { readonly file: string; readonly line: number; readonly column?: number }[];
+}>(scans: readonly T[]) {
   const scanned = new Set(scans.map(({ file }) => file));
-  return scans.map((scan) => ({ ...scan, uses: scan.uses.filter((use) => scanned.has(use.file)) as T["uses"] }));
+  const traitSites = new Set(scans.flatMap(({ uses }) => uses.filter((use) => use.traitSinks).map((use) => `${use.file}:${key(use)}`)));
+  return scans.map((scan) => ({
+    ...scan,
+    uses: scan.uses.filter((use) => scanned.has(use.file)) as T["uses"],
+    lookalikes: scan.lookalikes.filter((item) => !traitSites.has(`${item.file}:${key(item)}`)) as T["lookalikes"],
+  }));
 }

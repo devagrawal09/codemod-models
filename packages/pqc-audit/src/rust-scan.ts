@@ -10,6 +10,7 @@ import { rustCallToken, type RustFileScan } from "@codemod-models/crypto-invento
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
 import { applyRustGaps, curveIn, type CurveHint } from "./rust-pass.ts";
 import { rustTlsCallers } from "./rust-tls-callers.ts";
+import { rustTraitCallers } from "./rust-trait-callers.ts";
 
 function blank(file: string): RustFileScan {
   return { file, imports: [], uses: [], headers: [], lookalikes: [], markers: [], probes: {}, models: [], notModeled: [] };
@@ -80,6 +81,12 @@ export async function enrichRust(root: SgNode, scan: RustFileScan | null, source
     next.uses.push(...rustTlsCallers(root, next.uses));
   } catch (error) {
     next.probes["TLS callers"] = `unavailable: ${String(error).slice(0, 120)}`;
+  }
+  try {
+    const dispatched = rustTraitCallers(root, next.uses);
+    next.uses.push(...dispatched);
+  } catch (error) {
+    next.probes["trait callers"] = `unavailable: ${String(error).slice(0, 120)}`;
   }
   return next;
 }
