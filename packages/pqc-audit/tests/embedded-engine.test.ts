@@ -6,6 +6,7 @@
 // From a checkout of this package, the same target the test uses:
 //   codemod workflow run -w workflow.ts --target tests/fixtures/embedded --param output=full
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { CLI, run } from "./harness.ts";
 
@@ -24,4 +25,30 @@ test("svelte/vue script blocks and openssl command lines are findings", { skip }
   assert.ok(output.report.summary.languages.some((row: { language: string; coverage: string }) => row.language === "Vue" && row.coverage === "syntactic"));
   const svelte = (output.report.findings as { file: string; how: { what: string }[] }[]).find((finding) => finding.file === "App.svelte");
   assert.match(svelte?.how[0]?.what ?? "", /not in the semantic index/);
+});
+
+test("JOSE script evidence comes from the matched receiver or local JWK shape, not the identifier", { skip }, () => {
+  const output = run("../workflow.ts", "fixtures/embedded", { output: "full" });
+  const lines = readFileSync(new URL("./fixtures/embedded/Jose.vue", import.meta.url), "utf8").split("\n");
+  const uses = (output.observations.uses as { file: string; line: number; family: string; algorithm: string | null; resolution: { via: string } }[]).filter((use) => use.file === "Jose.vue");
+  const actual = uses.map((use) => [lines[use.line - 1]?.split("// ")[1], use.family, use.algorithm, use.resolution.via]).sort();
+  assert.deepEqual(actual, [
+    ["ec-builder", "ECDSA", "ECDSA P-256 with SHA-256", "syntactic"],
+    ["ec-jwk", "ECDSA", "ECDSA P-256 with SHA-256", "syntactic"],
+    ["rsa-builder", "RSA", "RSASSA-PKCS1-v1_5 with SHA-256", "syntactic"],
+    ["rsa-jwk", "RSA", null, "syntactic"],
+    ["rsa-jwk-conflict", "RSA", null, "syntactic"],
+    ["rsa-name-irrelevant", "RSA", "RSASSA-PKCS1-v1_5 with SHA-256", "syntactic"],
+    ["unknown-builder", "unknown", null, "syntactic"],
+    ["unknown-header-spread", "unknown", null, "syntactic"],
+    ["unknown-jwk-override", "unknown", null, "syntactic"],
+    ["unknown-jwk-spread", "unknown", null, "syntactic"],
+    ["unknown-local-escape", "unknown", null, "syntactic"],
+    ["unknown-multiple", "unknown", null, "syntactic"],
+    ["unknown-name-irrelevant", "unknown", null, "syntactic"],
+    ["unknown-other-receiver", "unknown", null, "syntactic"],
+  ]);
+  const findings = (output.report.findings as { file: string; line: number; asset: { family: string }; how: { what: string }[] }[]).filter((finding) => finding.file === "Jose.vue");
+  assert.deepEqual(findings.map((finding) => [lines[finding.line - 1]?.split("// ")[1], finding.asset.family]).sort(), actual.map(([label, family]) => [label, family]));
+  assert.ok(findings.every((finding) => finding.how.some((part) => /not in the semantic index/.test(part.what))));
 });
