@@ -788,7 +788,7 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | --- | --- | --- | --- |
 | `rcgen` | 7 | 10.67 | modeled: `rcgen-0.14` (tier 1; versioned P-256/P-384 default, PKCS#8 and SPKI serialization, typed generated signing key, issuer and CSR operations) |
 | `rsa` | 12 | 14.33 | modeled: `rsa-0.10` (0.10.0; 0.9 read too; 3072-bit Generate default in 0.10) |
-| `opaque-ke` | not in the pool | n/a | modeled: `opaque-ke-4` (4.0.1; the cipher suite type decides; `state.finish` and deserialize are facts) |
+| `opaque-ke` | not in the pool | n/a | modeled: `opaque-ke-4` (4.0.1 / 4.1.0-pre.2; suite-dependent operation facts include authenticated login and registration public-key deserialization) |
 | `webauthn-rs` | 49 | 47.00 | modeled: `webauthn-rs-0.6` (0.6.2; ES256, ES384, RS256 allowed by default; passkey start/finish methods are facts) |
 | `pem` | not in the pool | n/a | modeled: `pem-3` (3.0.5; `parse` is key or certificate material when the tag says so) |
 | `russh` | 31 | 32.33 | modeled: `russh-0.66` (0.65.4/0.66.1, also `russh_keys`; mlkem768x25519 first in the default kex; SSH public-key import/export and PKCS#8 PEM private-key export) |

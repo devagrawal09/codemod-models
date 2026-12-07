@@ -20,7 +20,8 @@ const RUST: RustCrate = {
   "returns": {
     "ClientRegistration::start": { "type": "ClientRegistrationStartResult", "fallible": true },
     "ClientLogin::start": { "type": "ClientLoginStartResult", "fallible": true },
-    "ServerLogin::start": { "type": "ServerLoginStartResult", "fallible": true }
+    "ServerLogin::start": { "type": "ServerLoginStartResult", "fallible": true },
+    "ServerLogin::deserialize": { "type": "ServerLogin", "fallible": true }
   },
   "fields": {
     "ClientRegistrationStartResult": { "state": "ClientRegistration" },
@@ -31,6 +32,7 @@ const RUST: RustCrate = {
   "notPublicKey": "(^|::)(errors|ProtocolError|ksf|Identity|hash|generic_array|rand|argon2|Identifiers|ClientRegistrationFinishParameters|ClientLoginFinishParameters|ServerLoginParameters)(::|$)",
   "exports": [
     "ServerSetup", "ClientRegistration", "ServerRegistration", "ClientLogin", "ServerLogin",
+    "RegistrationResponse", "RegistrationUpload",
     "ClientRegistrationFinishParameters", "ClientLoginFinishParameters", "ServerLoginParameters",
     "Ristretto255", "Curve25519", "TripleDh", "CipherSuite"
   ],
@@ -52,20 +54,23 @@ const CRYPTO: CryptoOp[] = [
   { "api": "ServerSetup::new_with_key_pair", "operation": "key-import", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "key": 1 },
   { "api": "ServerSetup::deserialize", "operation": "key-import", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "key": 0, "note": "restores the persisted server key pair and OPRF seed" },
   { "api": "ClientRegistration::start", "operation": "other", "protocol": "OPAQUE", "note": "OPRF blind of the password (opaque.rs:308)" },
-  { "api": "ClientRegistration().finish", "operation": "keygen", "function": "key_exchange", "protocol": "OPAQUE", "note": "derives the client's key pair from the OPRF output and builds the envelope (opaque.rs:328). Also reached as `start.state.finish`: ServerRegistrationStartResult / ClientRegistrationStartResult store the state (opaque.rs)." },
+  { "api": "ClientRegistration().finish", "operation": "keygen", "function": "key_exchange", "protocol": "OPAQUE", "note": "derives the client's key pair from the OPRF output and builds the envelope (opaque.rs:328). `ClientRegistrationStartResult.state.finish` is this method." },
   { "api": "ClientRegistration::deserialize", "operation": "other", "protocol": "OPAQUE", "note": "restores the OPRF blind state and blinded element, not a key pair or key-exchange state (opaque.rs:294)" },
+  { "api": "RegistrationResponse::deserialize", "operation": "key-import", "function": "key_exchange", "protocol": "OPAQUE", "key": 0, "note": "parses the server's static public key (server_s_pk) using the suite's KeyExchange group (messages.rs:262-270). " + SUITE },
+  { "api": "RegistrationUpload::deserialize", "operation": "key-import", "function": "key_exchange", "protocol": "OPAQUE", "key": 0, "note": "parses the client's static public key (client_s_pk) using the suite's KeyExchange group (messages.rs:307-313). " + SUITE },
   { "api": "ServerRegistration::start", "operation": "other", "protocol": "OPAQUE", "note": "OPRF evaluation with the server setup (opaque.rs:431)" },
   { "api": "ServerRegistration::finish", "operation": "other", "protocol": "OPAQUE", "note": "wraps the already-parsed client upload (public key + envelope) as the password file (opaque.rs:447)" },
-  { "api": "ServerRegistration::deserialize", "operation": "key-import", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "note": "restores a password file (opaque.rs:401)" },
+  { "api": "ServerRegistration::deserialize", "operation": "key-import", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "key": 0, "note": "restores a password file via RegistrationUpload::deserialize, including the client's static public key (opaque.rs:401). " + SUITE },
   { "api": "ClientLogin::start", "operation": "key-agreement", "function": "key_exchange", "protocol": "OPAQUE", "note": "OPRF blind + KE1 (opaque.rs:507)" },
   { "api": "ClientLogin().finish", "operation": "key-agreement", "function": "key_exchange", "protocol": "OPAQUE", "note": "KE3; authenticates the server (opaque.rs:531). `ClientLoginStartResult.state.finish` is this method." },
   { "api": "ClientLogin::deserialize", "operation": "key-import", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "note": "restores a login state (opaque.rs:488)" },
-  { "api": "ServerLogin::start", "operation": "key-agreement", "function": "key_exchange", "protocol": "OPAQUE", "note": "KE2 with the server's long-term key (opaque.rs:771). Returns ServerLoginStartResult { message, state }; `state` is a ServerLogin" },
-  { "api": "ServerLogin().finish", "operation": "key-agreement", "function": "key_exchange", "protocol": "OPAQUE", "note": "completes the authenticated key exchange: checks the client's KE3 MAC before releasing the agreed session key (opaque.rs:798-816). `ServerLoginStartResult.state.finish` is this method." },
-  { "api": "ServerLogin::deserialize", "operation": "key-import", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "note": "restores the KE2 state, which holds the server's key-exchange state (opaque.rs:626)" },
+  { "api": "ServerLogin::start", "operation": "key-agreement", "function": "key_exchange", "protocol": "OPAQUE", "note": "generates and builds KE2 with the server's long-term private key via the suite's KeyExchange (opaque.rs:771-794). Returns the challenge and ServerLogin state; the client is not yet authenticated." },
+  { "api": "ServerLogin().finish", "operation": "key-agreement", "function": "key_exchange", "protocol": "OPAQUE", "note": "completes the authenticated key exchange via KeyExchange::finish_ke (opaque.rs:798-816). The built-in exchanges verify the KE3 MAC (SigmaI also verifies the client's signature) before releasing the session key. Authentication still happens when the result's key is unused." },
+  { "api": "ServerLogin::deserialize", "operation": "key-import", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "key": 0, "note": "restores KE2 state, not a new handshake or verification (opaque.rs:626). TripleDh and TripleDhKem restore session key material and an expected MAC; SigmaI also restores the client's public key." },
   { "api": "ServerSetup().serialize", "operation": "key-export", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "note": "persists the server key pair and OPRF seed (opaque.rs:208)." },
   { "api": "keypair::PrivateKey::serialize", "operation": "key-export", "function": "key_exchange", "algorithm": [{ "fromKey": true }], "note": "the group is the type parameter (keypair.rs:109)." },
   { "api": "keypair::PrivateKey::deserialize", "operation": "key-import", "function": "key_exchange", "algorithm": [{ "fromKey": true }], "note": "the group is the type parameter (PrivateKey::<Ristretto255>)" },
+  { "api": "keypair::PublicKey::deserialize", "operation": "key-import", "function": "key_exchange", "algorithm": [{ "fromKey": true }], "key": 0, "note": "deserializes a public key in the type parameter's group (keypair.rs:197-205)" },
   { "api": "TripleDhKem", "operation": "kem", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fixed": { "family": "ML-KEM", "algorithm": "OPAQUE-3DH + ML-KEM-768", "parameters": "ML-KEM-768 + the 3DH group", "key_bits": null, "function": "key_exchange" } }], "note": "a KeyExchange type, not a call: 4.1.0-pre.1+ and 5.0.0-pre.0 with the `kem` feature (key_exchange/tripledh_kem.rs:1-19,236). Absent from 4.0.1, the latest stable release" }
 ];
 

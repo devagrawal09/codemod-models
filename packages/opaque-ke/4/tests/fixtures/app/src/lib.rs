@@ -67,3 +67,42 @@ impl SessionCache {
 pub fn cache() -> SessionCache {
     SessionCache::start()
 }
+
+pub fn receive_upload(bytes: &[u8]) -> Result<ServerRegistration<Suite>, opaque_ke::errors::ProtocolError> {
+    use opaque_ke::RegistrationUpload as Upload;
+    let record = Upload::<Suite>::deserialize(bytes)?;
+    Ok(ServerRegistration::finish(record))
+}
+
+pub fn receive_response(bytes: &[u8]) -> RegistrationResponse<Suite> {
+    opaque_ke::RegistrationResponse::<Suite>::deserialize(bytes).unwrap()
+}
+
+pub fn receive_server_key(bytes: &[u8]) -> opaque_ke::keypair::PublicKey<Ristretto255> {
+    opaque_ke::keypair::PublicKey::<Ristretto255>::deserialize(bytes).unwrap()
+}
+
+pub fn check_client(bytes: &[u8], message: CredentialFinalization<Suite>) -> Result<(), ()> {
+    let server = ServerLogin::<Suite>::deserialize(bytes).map_err(|_| ())?;
+    server.finish(message, ServerLoginParameters::default()).map_err(|_| ())?;
+    Ok(())
+}
+
+pub fn decode_blind(bytes: &[u8]) -> RegistrationRequest<Suite> {
+    RegistrationRequest::<Suite>::deserialize(bytes).unwrap()
+}
+
+pub fn decode_finalization(bytes: &[u8]) -> CredentialFinalization<Suite> {
+    CredentialFinalization::<Suite>::deserialize(bytes).unwrap()
+}
+
+mod app_record {
+    pub struct RegistrationUpload;
+    impl RegistrationUpload {
+        pub fn deserialize(_: &[u8]) -> Self { Self }
+    }
+}
+
+pub fn local_record(bytes: &[u8]) -> app_record::RegistrationUpload {
+    app_record::RegistrationUpload::deserialize(bytes)
+}
