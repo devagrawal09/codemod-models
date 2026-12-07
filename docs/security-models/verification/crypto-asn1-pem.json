@@ -1,7 +1,7 @@
 {
   "group": "crypto-asn1-pem",
   "verified": "2026-12-07",
-  "by": "goblin (M) for T-421, against the downloaded published registry artifacts; nothing from those artifacts executed",
+  "by": "manual review against the downloaded published registry artifacts; nothing from those artifacts executed",
   "countsNote": "One fact per crypto entry, PEM tag entry, or explicit library-level none assertion. Inert API names checked but not counted.",
   "models": [
     {

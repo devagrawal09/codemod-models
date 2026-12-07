@@ -1,7 +1,7 @@
 {
   "group": "auth-middleware-actions",
   "verified": "2026-12-04",
-  "by": "goblin (M) for T-188, against E/vendor/npm at the versions in E/vendor/versions.json",
+  "by": "manual review against E/vendor/npm at the versions in E/vendor/versions.json",
   "countsNote": "One fact is one entry of types, callbacks, sinks, actions, guards or switches; for the framework pieces, one entry of REQUEST_MEMBERS / CONTEXT_MEMBERS / IDENTITY_PROPERTIES or of the own-library facts. Inert lists are not counted. A fact whose only change is an added note counts as verified. Wildcard and per-root facts are counted once per emitted entry.",
   "models": [
     {

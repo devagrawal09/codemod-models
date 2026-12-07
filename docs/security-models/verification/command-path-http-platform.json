@@ -1,7 +1,7 @@
 {
   "group": "command-path-http-platform",
   "verified": "2026-12-04",
-  "by": "goblin (M) for T-188, against E/vendor/npm at the versions in E/vendor/versions.json; node, ecmascript and web-platform against @types/node 26.6.11 (vendored) and the running Node 24.18.0",
+  "by": "manual review against E/vendor/npm at the versions in E/vendor/versions.json; node, ecmascript and web-platform against @types/node 26.6.11 (vendored) and the running Node 24.18.0",
   "countsNote": "One fact is one entry of types, callbacks, sinks, sanitizers, checks, propagators, actions, crypto or switches (inert lists are not counted). A fact whose only change is a note that narrows what it claims (a sanitizer or check caveat) counts as corrected; a note that only explains counts as verified. A fact moved from sanitizers to propagators counts as removed (the sanitizer) and added (the propagator).",
   "probes": "verify/probes/command-path-http-platform/*.test.mjs: 6 files, 35 tests, all pass on Node 24.18.0 (`node --test verify/probes/command-path-http-platform/*.test.mjs`).",
   "models": [

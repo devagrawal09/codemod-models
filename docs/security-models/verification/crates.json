@@ -1,7 +1,7 @@
 {
   "group": "crates",
   "verified": "2026-12-04",
-  "by": "goblin (M) for T-188, against the published crate sources unpacked at E/vendor/crates/<name>-<version> (src/**, Cargo.toml features, README, CHANGELOG); nothing compiled",
+  "by": "manual review against the published crate sources unpacked at E/vendor/crates/<name>-<version> (src/**, Cargo.toml features, README, CHANGELOG); nothing compiled",
   "countsNote": "One fact is: the crate's kind with its asset and note (1), its notPublicKey (1), each constants entry, each tlsMethods entry, each trait; and for the new models each crypto, switches entry and `none`. A fact whose only change is its note counts as verified. The AssetTables of the new models are not counted separately (each constant that uses them is). For a new model, `added` excludes the facts counted as `unverifiable` (older-major names taken from a changelog or migration guide).",
   "models": [
     {

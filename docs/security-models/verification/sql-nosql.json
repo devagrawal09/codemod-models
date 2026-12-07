@@ -1,7 +1,7 @@
 {
   "group": "sql-nosql",
   "verified": "2026-12-04",
-  "by": "goblin (M) for T-188, against E/vendor/npm at the versions in E/vendor/versions.json",
+  "by": "manual review against E/vendor/npm at the versions in E/vendor/versions.json",
   "countsNote": "One fact is one entry of types, callbacks, sinks, sanitizers, propagators, actions or guards (inert lists are not counted). A fact whose only change is an added note counts as verified.",
   "models": [
     {

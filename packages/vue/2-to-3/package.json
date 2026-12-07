@@ -30,6 +30,6 @@
     "@codemod-models/vue-3": "^0.1.0"
   },
   "peerDependencies": {
-    "codemod": ">=2.1.0-0"
+    "codemod": ">=2.2.0-0"
   }
 }

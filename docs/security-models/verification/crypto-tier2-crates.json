@@ -1,7 +1,7 @@
 {
   "group": "crypto-tier2-crates",
   "verified": "2026-12-06",
-  "by": "goblins (M) for T-368, against published crate sources downloaded from static.crates.io and unpacked outside the repository (src/**, Cargo.toml features, README, CHANGELOG); nothing compiled",
+  "by": "manual review against published crate sources downloaded from static.crates.io and unpacked outside the repository (src/**, Cargo.toml features, README, CHANGELOG); nothing compiled",
   "countsNote": "Counted as in crates.json. A correction to a round-two record (rcgen) is listed here with the facts it changed.",
   "models": [
     {

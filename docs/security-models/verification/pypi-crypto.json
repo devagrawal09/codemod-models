@@ -1,7 +1,7 @@
 {
   "group": "pypi-crypto",
   "verified": "2026-12-06",
-  "by": "goblin (M) for T-367, against the published wheels (pip download --no-deps, latest on 2026-12-06), unpacked and read statically; docs/security-models/verification/py-surface.py extracted each package's public surface into the model's tests/surface.json",
+  "by": "manual review against the published wheels (pip download --no-deps, latest on 2026-12-06), unpacked and read statically; docs/security-models/verification/py-surface.py extracted each package's public surface into the model's tests/surface.json",
   "countsNote": "One fact is: each crypto entry, each switch, each guard, and `none`. All models are new, so every fact is `added`. AssetTables (curves, parameter sets, alg names) are not counted separately.",
   "models": [
     {

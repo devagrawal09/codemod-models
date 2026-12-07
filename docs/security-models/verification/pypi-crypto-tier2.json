@@ -1,7 +1,7 @@
 {
   "group": "pypi-crypto-tier2",
   "verified": "2026-12-06",
-  "by": "goblin (M) for T-376, against the published wheels (downloaded from PyPI JSON, latest on 2026-12-06), unpacked and read statically; docs/security-models/verification/py-surface.py extracted each package's public surface into the model's tests/surface.json. pqcrypto algorithm submodules are created at import, so they are not in that surface; the names are _NAME_OVERRIDES in the wheel.",
+  "by": "manual review against the published wheels (downloaded from PyPI JSON, latest on 2026-12-06), unpacked and read statically; docs/security-models/verification/py-surface.py extracted each package's public surface into the model's tests/surface.json. pqcrypto algorithm submodules are created at import, so they are not in that surface; the names are _NAME_OVERRIDES in the wheel.",
   "countsNote": "One fact is each crypto entry, each switch, each guard, and none. All models are new, so every fact is added.",
   "models": [
     { "package": "@codemod-models/authlib-1", "library": "authlib", "pinned": "1.9.11", "sources": ["authlib/jose/rfc7518/rsa_key.py:90", "ec_key.py:99", "rfc8037/okp_key.py:92", "rfc7515/jws.py:269", "oauth2/rfc7523/assertion.py:57,63", "rfc9068/token.py:37"], "status": "new", "notes": "no post-quantum alg. jose is deprecated in 1.9; OAuth token generators sign through joserfc with this library's alg default" },

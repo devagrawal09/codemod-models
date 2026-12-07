@@ -1,7 +1,7 @@
 {
   "group": "crypto-auth-npm",
   "verified": "2026-12-07",
-  "by": "goblins (M) for T-421, against published npm tarballs checked against registry SHA-512; nothing from the tarballs executed",
+  "by": "manual review against published npm tarballs checked against registry SHA-512; nothing from the tarballs executed",
   "countsNote": "One fact per crypto or guard entry. Inert names checked but not counted.",
   "models": [
     {

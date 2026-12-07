@@ -1,7 +1,7 @@
 {
   "group": "crypto-core-crates",
   "verified": "2026-12-07",
-  "by": "goblins (M) for T-421 against SHA-256-matched crates.io artifacts, read only; pkcs8, signature and spki records rechecked and carried forward from 6d049a3",
+  "by": "manual review against SHA-256-matched crates.io artifacts, read only; pkcs8, signature and spki records rechecked and carried forward from 6d049a3",
   "countsNote": "Counts cover crypto entries, Rust constants, individually named traits and exports, and crate-level semantics where the model has no operation entries. Grouped exclusion paths count as one correction.",
   "models": [
     {

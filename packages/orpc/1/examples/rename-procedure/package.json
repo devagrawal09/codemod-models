@@ -6,6 +6,6 @@
     "@codemod-models/orpc-1": "file:../.."
   },
   "devDependencies": {
-    "codemod": ">=2.1.0-0"
+    "codemod": ">=2.2.0-0"
   }
 }

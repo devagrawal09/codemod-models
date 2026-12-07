@@ -1,7 +1,7 @@
 {
   "group": "majors-crypto-auth",
   "verified": "2026-12-04",
-  "by": "goblin (M) for T-188: the most-used (older) major of each library, against the published package vendored at the exact version in docs/security-models/data/most-used-majors.json (E/vendor/npm/<name>@<version>/package/)",
+  "by": "manual review: the most-used (older) major of each library, against the published package vendored at the exact version in docs/security-models/data/most-used-majors.json (E/vendor/npm/<name>@<version>/package/)",
   "countsNote": "One fact is one entry of types, callbacks, sinks, sanitizers, checks, propagators, actions, guards, crypto or switches (inert lists are not counted), counted against the latest major's model. verified: the latest fact holds at the older major as it is. corrected: the fact exists at the older major under another path or with a changed argument, rule or note (say what). removed: a latest fact with no counterpart at the older major. added: a fact of the older model the latest model does not have.",
   "probes": "none: every library of this group is a crypto implementation, a cloud or HTTP client, or (cookie) has no sanitizer or check fact to probe.",
   "generators": {

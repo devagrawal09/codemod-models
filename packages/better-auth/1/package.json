@@ -17,7 +17,7 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tests/tsconfig.json"
   },
   "peerDependencies": {
-    "codemod": ">=2.1.0-0"
+    "codemod": ">=2.2.0-0"
   },
   "dependencies": {
     "@codemod-models/security-facts-1": "^0.1.0"

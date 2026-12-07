@@ -16,6 +16,6 @@
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
   },
   "peerDependencies": {
-    "codemod": ">=2.1.0-0"
+    "codemod": ">=2.2.0-0"
   }
 }

@@ -117,7 +117,7 @@
     "@codemod-models/ws-8": "*"
   },
   "peerDependencies": {
-    "codemod": ">=2.1.0-0"
+    "codemod": ">=2.2.0-0"
   },
   "scripts": {
     "test": "node --test tests/*.test.ts",

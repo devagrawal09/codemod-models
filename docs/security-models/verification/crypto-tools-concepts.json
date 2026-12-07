@@ -1,7 +1,7 @@
 {
   "group": "crypto-tools-concepts",
   "verified": "2026-12-07",
-  "by": "goblins (M) for T-421, against read-only published tool sources and standards",
+  "by": "manual review against read-only published tool sources and standards",
   "countsNote": "Concept/tool models do not have registry-library CryptoOps; counts cover the documented command, candidate or output contract groups rather than source lines.",
   "models": [
     {

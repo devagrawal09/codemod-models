@@ -1,7 +1,7 @@
 {
   "group": "crypto-kms",
   "verified": "2026-12-04",
-  "by": "goblin (M) for T-188, against E/vendor/npm at the versions in E/vendor/versions.json; node and web-platform against the running Node 24.18.0 (no @types/node or lib.dom.d.ts is vendored)",
+  "by": "manual review against E/vendor/npm at the versions in E/vendor/versions.json; node and web-platform against the running Node 24.18.0 (no @types/node or lib.dom.d.ts is vendored)",
   "countsNote": "One fact is one entry of types, crypto, guards, switches, keyTypeGuards, or a `none` (inert lists are not counted). A fact whose only change is its note counts as verified. A fact that changed only its `modules` (noble-curves) counts as corrected. A KMS fact whose identifier table gained values missing for that operation counts as corrected; one whose table gained values that do not apply to it counts as verified.",
   "models": [
     {

@@ -22,6 +22,6 @@
     "@codemod-models/express-5": "*"
   },
   "peerDependencies": {
-    "codemod": ">=2.1.0-0"
+    "codemod": ">=2.2.0-0"
   }
 }

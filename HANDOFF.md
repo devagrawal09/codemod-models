@@ -107,7 +107,7 @@ export default async function workflow() {
 
 ## What's not done
 
-1. **Publishing.** Nothing is on npm. The `@codemod-models` scope hasn't been claimed. Every package `peerDepends` on `codemod >=2.1.0-0`, and jssg 2.1 is still unreleased: it's draft PR #2533 on branch `engine/2.1` in codemod/codemod.
+1. **Publishing.** Nothing is on npm. The `@codemod-models` scope hasn't been claimed. Every package `peerDepends` on `codemod >=2.2.0-0`, and codemod 2.2 is still unreleased.
 2. **The rest of codemod-app's libraries.** Covered so far: next, react, zod, drizzle-orm, hono, oRPC, better-auth, TanStack Query, nuqs. These codemod-app dependencies with real APIs have no model yet: `ai` and `@ai-sdk/*`, `@opentelemetry/*`, `ioredis`, `stripe`, `react-hook-form`, `framer-motion`/`motion`, `@tanstack/react-table`, `octokit`, `superjson`, `neverthrow`, `date-fns`, `@t3-oss/env-nextjs`, `recharts`, `next-themes`, `vitest`, `tailwindcss`, `@modelcontextprotocol/*`, `workflow`, `bullmq`, `@radix-ui/*`, `dockerode`, `shiki`. To get a fresh list, run the dependency scan under "Resume" below.
 3. **No React Router 6-to-7 migration and no TanStack Router 2 model.** The old combined model had no cross-major helpers. Solid's TanStack Router 2.x adapter was still a release candidate.
 4. **The SMA / React-to-Solid rewrite on top of the models** is a separate task that was waiting on the models. It hasn't started.

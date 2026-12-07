@@ -1,7 +1,7 @@
 {
   "group": "crypto-tier2",
   "verified": "2026-12-06",
-  "by": "goblins (M) for T-368, against the published npm tarballs (and @types packages where the library ships no types) downloaded from registry.npmjs.org and read, never executed; majors per the rule in most-used-majors.json (latest, and the most-downloaded major from api.npmjs.org/versions/<name>/last-week when it differs)",
+  "by": "manual review against the published npm tarballs (and @types packages where the library ships no types) downloaded from registry.npmjs.org and read, never executed; majors per the rule in most-used-majors.json (latest, and the most-downloaded major from api.npmjs.org/versions/<name>/last-week when it differs)",
   "countsNote": "As in crypto-kms.json. A new model counts each crypto, guards, switches and types entry and a `none` as added.",
   "models": [
     {

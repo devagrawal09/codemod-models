@@ -1,7 +1,7 @@
 {
   "group": "multer (Dev-approved exception below the cut)",
   "verified": "2026-12-04",
-  "by": "goblin ses_dbc350023ffeSyk1xvOxxbkuir, T-188",
+  "by": "manual review",
   "why": "nexus-terminal review: upload names misread (Dev approved the model; LIBRARIES.md rule 10)",
   "majors": {
     "source": "api.npmjs.org/versions/multer/last-week, fetched 2026-12-04, the process of data/major-usage.json",

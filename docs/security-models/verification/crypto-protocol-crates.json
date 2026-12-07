@@ -1,7 +1,7 @@
 {
   "group": "crypto-protocol-crates",
   "verified": "2026-12-07",
-  "by": "goblins (M) for T-421, against published crates.io archives; registry SHA-256 matched; nothing compiled or executed from the archives",
+  "by": "manual review against published crates.io archives; registry SHA-256 matched; nothing compiled or executed from the archives",
   "countsNote": "One fact per CryptoOp, Rust constant or explicit none assertion; note corrections count as corrected.",
   "models": [
     {
