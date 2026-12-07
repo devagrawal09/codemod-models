@@ -222,6 +222,11 @@ What is never silently dropped: a name that looks like crypto and does not resol
 algorithm identifier outside a classified call is a **marker**; a language without a semantic pass is **not covered**
 with its candidate counts; every listed file is scanned or counted as skipped with a reason.
 
+Rust can attribute an SSH public-key export to a cross-file function that explicitly returns
+`Result<Vec<russh::keys::PrivateKey>, E>`. It follows the successful result to a `for` element
+(including `Arc::new`) or `into_iter().next().ok_or_else(...)?`, then checks
+`public_key().to_openssh()`. This does not infer the key's algorithm or match local lookalikes.
+
 ## Attribution
 
 Based on [Factory-AI/migrate-post-quantum](https://github.com/Factory-AI/migrate-post-quantum) at `6f636d23` (MIT, see

@@ -11,6 +11,7 @@ import { pickRust, rustCallToken, type RustFileScan } from "@codemod-models/cryp
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
 import { applyRustGaps, curveIn, type CurveHint } from "./rust-pass.ts";
 import { rustCallers } from "./rust-callers.ts";
+import { rustPrivateKeyExports } from "./rust-privatekey-provenance.ts";
 import { rustTraitCallers, type TraitSink } from "./rust-trait-callers.ts";
 import { rustResultReceivers } from "./rust-result-receivers.ts";
 
@@ -80,6 +81,11 @@ export async function enrichRust(root: SgNode, scan: RustFileScan | null, source
   if (scan?.uses.length) base.uses.push(...rustResultReceivers(root, scan.uses, pickRust(libraries, versions)));
   const next = applyRustGaps(base, source, libraries, hints);
   next.probes["rust-pass"] = hints.size ? "types/symbols where the type names a curve, else syntax" : "syntax: declared type in this file";
+  try {
+    next.uses.push(...rustPrivateKeyExports(root, file, next.uses, libraries));
+  } catch (error) {
+    next.probes["rust SSH key origins"] = `unavailable: ${String(error).slice(0, 120)}`;
+  }
   try {
     next.uses.push(...rustCallers(root, next.uses));
   } catch (error) {
