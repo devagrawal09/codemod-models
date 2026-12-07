@@ -25,7 +25,7 @@ export interface Run {
 const FOUND_BY = "codemod-pqc-workflow";
 const fp = (...parts: string[]) => parts.join(":").replace(/[^A-Za-z0-9._:/@+-]/g, "-").replace(/^[^A-Za-z0-9]+/, "");
 const slug = (text: string | null | undefined) => (text ?? "unknown").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const QUANTUM = (family: string) => (family === "unknown" ? "unknown" : /^(ML-KEM|ML-DSA|SLH-DSA|FN-DSA|LMS-XMSS|NTRU-Prime)$/.test(family) ? "post_quantum" : "vulnerable");
+const QUANTUM = (family: string) => (family === "unknown" ? "unknown" : /^(ML-KEM|ML-DSA|SLH-DSA|FN-DSA|LMS-XMSS|NTRU-Prime|HQC|Classic-McEliece|OQS)$/.test(family) ? "post_quantum" : "vulnerable");
 const describeResolution = (resolution: any) =>
   resolution.status === "module" ? `${resolution.via} of \`${resolution.imported}\` from "${resolution.module}" at ${resolution.definedAt.file}:${resolution.definedAt.line}` : resolution.status === "local" ? `local ${resolution.declKind} at ${resolution.definedAt.file}:${resolution.definedAt.line}` : `unresolved (${resolution.reason})`;
 

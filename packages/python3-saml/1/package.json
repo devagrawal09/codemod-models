@@ -1,0 +1,13 @@
+{
+  "name": "@codemod-models/python3-saml-1",
+  "version": "0.1.0",
+  "description": "python3-saml 1: signing defaults to RSA-SHA256. A missing redirect SigAlg is RSA-SHA1. Fingerprints default to SHA-1.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src", "README.md", "LICENSE"],
+  "keywords": ["codemod", "jssg", "security", "python", "python3-saml", "saml"],
+  "dependencies": { "@codemod-models/security-facts-1": "^0.1.0" },
+  "peerDependencies": { "codemod": ">=2.1.0-0" },
+  "scripts": { "test": "node --test tests/*.test.ts", "typecheck": "tsc -p tsconfig.json" }
+}

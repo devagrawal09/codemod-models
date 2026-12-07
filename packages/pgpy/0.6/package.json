@@ -1,0 +1,13 @@
+{
+  "name": "@codemod-models/pgpy-0.6",
+  "version": "0.1.0",
+  "description": "pgpy 0.6: PGPKey.new requires an algorithm and size. sign hashes SHA256 by default. Public-key encrypt session cipher defaults to TripleDES. No post-quantum algorithm.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src", "README.md", "LICENSE"],
+  "keywords": ["codemod", "jssg", "security", "python", "pgpy"],
+  "dependencies": { "@codemod-models/security-facts-1": "^0.1.0" },
+  "peerDependencies": { "codemod": ">=2.1.0-0" },
+  "scripts": { "test": "node --test tests/*.test.ts", "typecheck": "tsc -p tsconfig.json" }
+}

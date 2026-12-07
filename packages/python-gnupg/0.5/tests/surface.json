@@ -1,0 +1,315 @@
+{
+"package": "gnupg",
+"names": [
+"AddSubkey",
+"AddSubkey.handle_status",
+"AddSubkey.returncode",
+"AutoLocateKey",
+"AutoLocateKey.fpr",
+"AutoLocateKey.handle_status",
+"AutoLocateKey.pub",
+"AutoLocateKey.sub",
+"AutoLocateKey.uid",
+"BASIC_ESCAPES",
+"Crypt",
+"Crypt.handle_status",
+"DeleteResult",
+"DeleteResult.handle_status",
+"DeleteResult.problem_reason",
+"DeleteResult.returncode",
+"ESCAPE_PATTERN",
+"ExportResult",
+"ExportResult.handle_status",
+"GPG",
+"GPG.add_subkey",
+"GPG.auto_locate_key",
+"GPG.buffer_size",
+"GPG.decode_errors",
+"GPG.decrypt",
+"GPG.decrypt_file",
+"GPG.delete_keys",
+"GPG.encrypt",
+"GPG.encrypt_file",
+"GPG.error_map",
+"GPG.export_keys",
+"GPG.gen_key",
+"GPG.gen_key_input",
+"GPG.get_recipients",
+"GPG.get_recipients_file",
+"GPG.import_keys",
+"GPG.import_keys_file",
+"GPG.is_valid_file",
+"GPG.is_valid_passphrase",
+"GPG.list_keys",
+"GPG.make_args",
+"GPG.quick_sign_key",
+"GPG.recv_keys",
+"GPG.result_map",
+"GPG.scan_keys",
+"GPG.scan_keys_mem",
+"GPG.search_keys",
+"GPG.send_keys",
+"GPG.set_output_without_confirmation",
+"GPG.sign",
+"GPG.sign_file",
+"GPG.trust_keys",
+"GPG.verify",
+"GPG.verify_data",
+"GPG.verify_file",
+"GenKey",
+"GenKey.handle_status",
+"GenKey.returncode",
+"HEX_DIGITS_RE",
+"ImportResult",
+"ImportResult.counts",
+"ImportResult.handle_status",
+"ImportResult.ok_reason",
+"ImportResult.problem_reason",
+"ImportResult.returncode",
+"ImportResult.summary",
+"ListKeys",
+"ListKeys.FIELDS",
+"ListKeys.UID_INDEX",
+"ListKeys.fpr",
+"ListKeys.grp",
+"ListKeys.key",
+"ListKeys.pub",
+"ListKeys.sec",
+"ListKeys.sig",
+"ListKeys.ssb",
+"ListKeys.sub",
+"PIPE",
+"PUBLIC_KEY_RE",
+"Popen",
+"STARTUPINFO",
+"ScanKeys",
+"ScanKeys.sub",
+"SearchKeys",
+"SearchKeys.FIELDS",
+"SearchKeys.UID_INDEX",
+"SearchKeys.get_fields",
+"SearchKeys.handle_status",
+"SearchKeys.pub",
+"SearchKeys.returncode",
+"SearchKeys.uid",
+"SendResult",
+"SendResult.handle_status",
+"SendResult.returncode",
+"Sign",
+"Sign.handle_status",
+"Sign.returncode",
+"StatusHandler",
+"StatusHandler.handle_status",
+"StatusHandler.on_data_failure",
+"StringIO",
+"TextHandler",
+"TrustResult",
+"VERSION_RE",
+"Verify",
+"Verify.GPG_ERROR_CODES",
+"Verify.GPG_SYSTEM_ERROR_CODES",
+"Verify.TRUST_EXPIRED",
+"Verify.TRUST_FULLY",
+"Verify.TRUST_LEVELS",
+"Verify.TRUST_MARGINAL",
+"Verify.TRUST_NEVER",
+"Verify.TRUST_ULTIMATE",
+"Verify.TRUST_UNDEFINED",
+"Verify.handle_status",
+"Verify.returncode",
+"codecs",
+"datetime",
+"fsencoding",
+"log_everything",
+"logger",
+"logging",
+"no_quote",
+"os",
+"parseaddr",
+"re",
+"socket",
+"sys",
+"threading"
+],
+"methods": {
+"AddSubkey": [
+"__init__",
+"handle_status",
+"returncode"
+],
+"AutoLocateKey": [
+"__init__",
+"fpr",
+"handle_status",
+"pub",
+"sub",
+"uid"
+],
+"Crypt": [
+"__init__",
+"handle_status"
+],
+"DeleteResult": [
+"__init__",
+"handle_status",
+"problem_reason",
+"returncode"
+],
+"ExportResult": [
+"handle_status"
+],
+"GPG": [
+"__init__",
+"add_subkey",
+"auto_locate_key",
+"buffer_size",
+"decode_errors",
+"decrypt",
+"decrypt_file",
+"delete_keys",
+"encrypt",
+"encrypt_file",
+"error_map",
+"export_keys",
+"gen_key",
+"gen_key_input",
+"get_recipients",
+"get_recipients_file",
+"import_keys",
+"import_keys_file",
+"is_valid_file",
+"is_valid_passphrase",
+"list_keys",
+"make_args",
+"quick_sign_key",
+"recv_keys",
+"result_map",
+"scan_keys",
+"scan_keys_mem",
+"search_keys",
+"send_keys",
+"set_output_without_confirmation",
+"sign",
+"sign_file",
+"trust_keys",
+"verify",
+"verify_data",
+"verify_file"
+],
+"GenKey": [
+"__init__",
+"handle_status",
+"returncode"
+],
+"ImportResult": [
+"__init__",
+"counts",
+"handle_status",
+"ok_reason",
+"problem_reason",
+"returncode",
+"summary"
+],
+"ListKeys": [
+"FIELDS",
+"UID_INDEX",
+"__init__",
+"fpr",
+"grp",
+"key",
+"pub",
+"sec",
+"sig",
+"ssb",
+"sub"
+],
+"ScanKeys": [
+"sub"
+],
+"SearchKeys": [
+"FIELDS",
+"UID_INDEX",
+"__init__",
+"get_fields",
+"handle_status",
+"pub",
+"returncode",
+"uid"
+],
+"SendResult": [
+"handle_status",
+"returncode"
+],
+"Sign": [
+"__init__",
+"handle_status",
+"returncode"
+],
+"StatusHandler": [
+"__init__",
+"handle_status",
+"on_data_failure"
+],
+"Verify": [
+"GPG_ERROR_CODES",
+"GPG_SYSTEM_ERROR_CODES",
+"TRUST_EXPIRED",
+"TRUST_FULLY",
+"TRUST_LEVELS",
+"TRUST_MARGINAL",
+"TRUST_NEVER",
+"TRUST_ULTIMATE",
+"TRUST_UNDEFINED",
+"__init__",
+"handle_status",
+"returncode"
+]
+},
+"bases": {
+"AddSubkey": [
+"StatusHandler"
+],
+"AutoLocateKey": [
+"StatusHandler"
+],
+"Crypt": [
+"TextHandler",
+"Verify"
+],
+"DeleteResult": [
+"StatusHandler"
+],
+"ExportResult": [
+"GenKey"
+],
+"GenKey": [
+"StatusHandler"
+],
+"ImportResult": [
+"StatusHandler"
+],
+"ListKeys": [
+"SearchKeys"
+],
+"ScanKeys": [
+"ListKeys"
+],
+"SearchKeys": [
+"StatusHandler",
+"list"
+],
+"SendResult": [
+"StatusHandler"
+],
+"Sign": [
+"StatusHandler",
+"TextHandler"
+],
+"TrustResult": [
+"DeleteResult"
+],
+"Verify": [
+"StatusHandler"
+]
+}
+}

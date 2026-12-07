@@ -1,0 +1,46 @@
+{
+"package": "pqcrypto",
+"names": [
+"HashAlgorithm",
+"InvalidSignatureError",
+"kem",
+"sign"
+],
+"methods": {
+"KEMEncapsulation": [
+"__init__"
+],
+"KEMPublicKey": [
+"encaps"
+],
+"KEMSecretKey": [
+"decaps"
+],
+"SignPublicKey": [
+"verify"
+],
+"SignSecretKey": [
+"sign"
+],
+"Signature": [
+"__init__"
+]
+},
+"bases": {
+"KEMPublicKey": [
+"_KeyMixin"
+],
+"KEMSecretKey": [
+"_KeyMixin"
+],
+"SignPublicKey": [
+"_KeyMixin"
+],
+"SignSecretKey": [
+"_KeyMixin"
+],
+"Signature": [
+"_KeyMixin"
+]
+}
+}

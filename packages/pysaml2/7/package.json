@@ -1,0 +1,13 @@
+{
+  "name": "@codemod-models/pysaml2-7",
+  "version": "0.1.0",
+  "description": "pysaml2 7: signature and digest default to RSA-SHA1 and SHA-1. Assertion encryption defaults to TripleDES and RSA-OAEP with SHA-1.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src", "README.md", "LICENSE"],
+  "keywords": ["codemod", "jssg", "security", "python", "pysaml2", "saml"],
+  "dependencies": { "@codemod-models/security-facts-1": "^0.1.0" },
+  "peerDependencies": { "codemod": ">=2.1.0-0" },
+  "scripts": { "test": "node --test tests/*.test.ts", "typecheck": "tsc -p tsconfig.json" }
+}

@@ -27,8 +27,8 @@ commit `cd07954`; `tiers.json` also holds it, and each pool below says what chan
 6. **Round two models** tier 1 of npm for the concepts its three workflows need: all 10 for `crypto`, `kms`, `sql`, `auth`
    and `nosql`; the top 5 for `command`, `path`, `http-client`, `sensitive-action`, `session-cookie`, `tls-config` and `log`
    (the last three because their middleware runs before routes, so an auth audit must know it is not a guard); the top 3 of
-   the sanitizer pools; and tier 1 of crates.io `crypto`. For 2.1's Python pass, tier 1 of PyPI `crypto` is modeled too;
-   the other PyPI pools are listed only.
+   the sanitizer pools; and tier 1 of crates.io `crypto`. For 2.1's Python pass, tier 1 and tier 2 of PyPI `crypto`
+   are modeled too; the other PyPI pools are listed only.
 7. A tier-1 library with no API of its pool's concept still gets a model that says so.
 8. A library below the cut is not modeled, whatever a test repository uses. A workflow lists an import of one as
    `not modeled`; it never reports it as safe. Models written in round one for libraries that left the cut stay in
@@ -37,7 +37,7 @@ commit `cd07954`; `tiers.json` also holds it, and each pool below says what chan
 10. **Exceptions.** Dev may approve a model for a library below the cut. Each one is listed under "Dev-approved
     exceptions" at the end, with the reason. It does not move the cut, and every score that depends on it is marked
     as not blind.
-11. **Tier 2 (2.1 PQC).** Dev raised the tiers for Codemod 2.1, whose scope is the PQC audit: the npm and crates.io
+11. **Tier 2 (2.1 PQC).** Dev raised the tiers for Codemod 2.1, whose scope is the PQC audit: the npm, PyPI and crates.io
     `crypto` pools get a tier 2, a list Dev wrote (rule 9 does not produce it). npm tier 2 is the libraries below the cut
     in score order from `elliptic` to `jsrsasign`, skipping some (each pool says which). crates.io tier 2 is the crates
     the audit miss classification named (`rcgen`, already tier 1, `rsa`, `opaque-ke`, `webauthn-rs`, `russh`), the
@@ -432,6 +432,44 @@ Platform built-ins, always in scope:
 Against round one: entered `pycryptodome`, `paramiko`, `python-jose`; left `oauthlib`, `rsa`, `authlib`.
 
 Below the cut (32): `passlib` 11.3, `authlib` 12.0, `rsa` 12.0, `pycryptodomex` 12.7, `oauthlib` 12.7, `ecdsa` 15.7, `asn1crypto` 16.3, `eth-account` 18.3, `asyncssh` 18.7, `python-gnupg` 20.7, `jwcrypto` 20.7, `oscrypto` 23.0, `webauthn` 23.7, `eth-keys` 24.7, `acme` 26.0, `coincurve` 26.3, `pgpy` 28.0, `fido2` 28.3, `signxml` 28.3, `python3-saml` 29.7, `sigstore` 30.7, `xmlsec` 31.7, `ed25519` 33.3, `pysaml2` 33.7, `josepy` 34.0, `m2crypto` 35.7, `securesystemslib` 36.0, `liboqs-python` 37.7, `pqcrypto` 38.0, `tuf` 38.0, `certvalidator` 38.3, `tlslite-ng` 40.7.
+
+Tier 2 (rule 11, Codemod 2.1 PQC; the same raise as npm and crates.io `crypto` on `dev/crypto-models-tier2`):
+
+| Library | Pool rank | Score | 2.1 |
+| --- | --- | --- | --- |
+| `passlib` | 11 | 11.33 | modeled: `passlib-1` (1.9.6; password hashing, no public-key API) |
+| `authlib` | 12 | 12.00 | modeled: `authlib-1` (1.9.11; RSA 2048, EC P-256, OKP Ed25519; client JWT HS256/RS256) |
+| `rsa` | 13 | 12.00 | modeled: `rsa-4` (4.9.1; nbits required, exponent 65537, PKCS#1 v1.5) |
+| `pycryptodomex` | 14 | 12.67 | modeled: `pycryptodomex-3` (3.24.2; Cryptodome alias of the pycryptodome API, no ML-KEM) |
+| `oauthlib` | 15 | 12.67 | modeled: `oauthlib-4` (4.0.1; Client defaults to HMAC-SHA1; JWT helpers are RS256) |
+| `ecdsa` | 16 | 15.67 | modeled: `ecdsa-0.19` (0.19.2; generate defaults to NIST192p and SHA-1) |
+| `asn1crypto` | 17 | 16.33 | modeled: `asn1crypto-1` (1.5.1; ASN.1 parsing, no public-key operation) |
+| `eth-account` | 18 | 18.33 | modeled: `eth-account-0.14` (0.14.0; secp256k1) |
+| `asyncssh` | 19 | 18.67 | modeled: `asyncssh-2` (2.24.2; default kex prefers mlkem768x25519-sha256; ssh-rsa keygen 2048) |
+| `jwcrypto` | 21 | 20.67 | modeled: `jwcrypto-1` (1.6.3; RSA 2048 and EC P-256 defaults; ML-DSA-44/65/87) |
+| `python-gnupg` | 21 | 20.67 | modeled: `python-gnupg-0.5` (0.5.7; gen_key_input defaults to RSA 2048) |
+| `oscrypto` | 22 | 23.00 | modeled: `oscrypto-1` (1.3.0; no default key size; OAEP is SHA-1; TLSSession allows TLS 1.0) |
+| `webauthn` | 23 | 23.67 | modeled: `webauthn-3` (3.0.1; registration defaults to EdDSA, ES256, RS256; ML-DSA not default) |
+| `eth-keys` | 24 | 24.67 | modeled: `eth-keys-0.8` (0.8.0; secp256k1) |
+| `acme` | 25 | 26.00 | modeled: `acme-5` (5.10.0; ClientNetwork and DNS validation default to RS256) |
+| `coincurve` | 26 | 26.33 | modeled: `coincurve-21` (21.0.0; secp256k1) |
+| `pgpy` | 27 | 28.00 | modeled: `pgpy-0.6` (0.6.0; new requires algorithm and size; sign hash SHA256; encrypt session cipher TripleDES) |
+| `fido2` | 28 | 28.33 | modeled: `fido2-2` (2.2.1; Fido2Server offers ES256 first, plus ML-DSA when cryptography has it) |
+| `signxml` | 29 | 28.33 | modeled: `signxml-5` (5.4.0; XMLSigner defaults to RSA-SHA256; ML-DSA opt-in) |
+| `python3-saml` | 30 | 29.70 | modeled: `python3-saml-1` (1.16.0; signing defaults to RSA-SHA256; missing SigAlg is RSA-SHA1; fingerprint SHA-1) |
+| `sigstore` | 31 | 30.67 | modeled: `sigstore-4` (4.6.0; sign_artifact is ECDSA P-256 SHA-256) |
+| `ed25519` | 33 | 33.33 | modeled: `ed25519-1` (1.5; Ed25519 only) |
+| `pysaml2` | 34 | 33.70 | modeled: `pysaml2-7` (7.5.5; signature and digest default to RSA-SHA1 and SHA-1; encrypt TripleDES) |
+| `josepy` | 35 | 34.00 | modeled: `josepy-2` (2.3.0; JWS alg required; no post-quantum alg) |
+| `m2crypto` | 36 | 35.67 | modeled: `m2crypto-0.51` (0.51.0; RSA.sign defaults to SHA-256; gen_key size required) |
+| `securesystemslib` | 37 | 36.00 | modeled: `securesystemslib-1` (1.6.0; RSA 3072 PSS, ECDSA P-256, ML-DSA-65 defaults) |
+| `liboqs-python` | 38 | 37.67 | modeled: `liboqs-python-0.16` (0.16.0.2; every mechanism is post-quantum) |
+| `pqcrypto` | 39 | 38.00 | modeled: `pqcrypto-1` (1.0.0; ML-KEM, ML-DSA, SLH-DSA, Classic McEliece, NTRU-Prime, HQC) |
+| `tuf` | 40 | 38.00 | modeled: `tuf-7` (7.0.1; Metadata.sign uses a securesystemslib Signer) |
+| `certvalidator` | 41 | 38.33 | modeled: `certvalidator-0.11` (0.11.1; chain validation, algorithm from the certificate) |
+| `tlslite-ng` | 42 | 40.67 | modeled: `tlslite-ng-0.8` (0.8.2; TLS 1.0 floor; defaultCurve secp256r1; ML-KEM hybrids when kyber_py is installed) |
+
+Below the cut, not modeled: `xmlsec`. `xmlsec` 1.3.18 sdist has no library source (C extension; tests only).
 
 ### kms
 

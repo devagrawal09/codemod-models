@@ -1,0 +1,1364 @@
+{
+"package": "acme",
+"names": [
+"challenges",
+"challenges.Any",
+"challenges.Challenge",
+"challenges.Challenge.TYPES",
+"challenges.Challenge.from_json",
+"challenges.ChallengeResponse",
+"challenges.ChallengeResponse.TYPES",
+"challenges.ChallengeResponse.to_partial_json",
+"challenges.DNS",
+"challenges.DNS.LABEL",
+"challenges.DNS.check_validation",
+"challenges.DNS.gen_response",
+"challenges.DNS.gen_validation",
+"challenges.DNS.typ",
+"challenges.DNS.validation_domain_name",
+"challenges.DNS01",
+"challenges.DNS01.LABEL",
+"challenges.DNS01.response_cls",
+"challenges.DNS01.typ",
+"challenges.DNS01.validation",
+"challenges.DNS01.validation_domain_name",
+"challenges.DNS01Response",
+"challenges.DNS01Response.simple_verify",
+"challenges.DNS01Response.typ",
+"challenges.DNSResponse",
+"challenges.DNSResponse.check_validation",
+"challenges.DNSResponse.typ",
+"challenges.DNSResponse.validation",
+"challenges.GenericChallenge",
+"challenges.HTTP01",
+"challenges.HTTP01.URI_ROOT_PATH",
+"challenges.HTTP01.path",
+"challenges.HTTP01.response_cls",
+"challenges.HTTP01.typ",
+"challenges.HTTP01.uri",
+"challenges.HTTP01.validation",
+"challenges.HTTP01Response",
+"challenges.HTTP01Response.PORT",
+"challenges.HTTP01Response.WHITESPACE_CUTSET",
+"challenges.HTTP01Response.simple_verify",
+"challenges.HTTP01Response.typ",
+"challenges.KeyAuthorizationChallenge",
+"challenges.KeyAuthorizationChallenge.key_authorization",
+"challenges.KeyAuthorizationChallenge.response",
+"challenges.KeyAuthorizationChallenge.response_and_validation",
+"challenges.KeyAuthorizationChallenge.response_cls",
+"challenges.KeyAuthorizationChallenge.thumbprint_hash_function",
+"challenges.KeyAuthorizationChallenge.typ",
+"challenges.KeyAuthorizationChallenge.validation",
+"challenges.KeyAuthorizationChallengeResponse",
+"challenges.KeyAuthorizationChallengeResponse.key_authorization",
+"challenges.KeyAuthorizationChallengeResponse.thumbprint_hash_function",
+"challenges.KeyAuthorizationChallengeResponse.to_partial_json",
+"challenges.KeyAuthorizationChallengeResponse.verify",
+"challenges.Mapping",
+"challenges.Optional",
+"challenges.TypeVar",
+"challenges.Union",
+"challenges.UnrecognizedChallenge",
+"challenges.UnrecognizedChallenge.from_json",
+"challenges.UnrecognizedChallenge.jobj",
+"challenges.UnrecognizedChallenge.to_partial_json",
+"challenges.abc",
+"challenges.cast",
+"challenges.functools",
+"challenges.hashes",
+"challenges.hashlib",
+"challenges.ipaddress",
+"challenges.jose",
+"challenges.logger",
+"challenges.logging",
+"challenges.requests",
+"client",
+"client.Any",
+"client.ClientNetwork",
+"client.ClientNetwork.JOSE_CONTENT_TYPE",
+"client.ClientNetwork.JSON_CONTENT_TYPE",
+"client.ClientNetwork.JSON_ERROR_CONTENT_TYPE",
+"client.ClientNetwork.REPLAY_NONCE_HEADER",
+"client.ClientNetwork.get",
+"client.ClientNetwork.head",
+"client.ClientNetwork.post",
+"client.ClientV2",
+"client.ClientV2.answer_challenge",
+"client.ClientV2.begin_finalization",
+"client.ClientV2.deactivate_authorization",
+"client.ClientV2.deactivate_registration",
+"client.ClientV2.external_account_required",
+"client.ClientV2.finalize_order",
+"client.ClientV2.get_directory",
+"client.ClientV2.new_account",
+"client.ClientV2.new_order",
+"client.ClientV2.poll",
+"client.ClientV2.poll_and_finalize",
+"client.ClientV2.poll_authorizations",
+"client.ClientV2.poll_finalization",
+"client.ClientV2.query_registration",
+"client.ClientV2.renewal_time",
+"client.ClientV2.retry_after",
+"client.ClientV2.revoke",
+"client.ClientV2.update_registration",
+"client.DEFAULT_NETWORK_TIMEOUT",
+"client.HTTPAdapter",
+"client.Mapping",
+"client.Optional",
+"client.Union",
+"client.base64",
+"client.cast",
+"client.challenges",
+"client.crypto_util",
+"client.datetime",
+"client.errors",
+"client.http_client",
+"client.jose",
+"client.jws",
+"client.logger",
+"client.logging",
+"client.math",
+"client.messages",
+"client.parse_header_links",
+"client.parsedate_tz",
+"client.random",
+"client.requests",
+"client.time",
+"client.x509",
+"crypto_util",
+"crypto_util.Any",
+"crypto_util.CertificateIssuerPrivateKeyTypesTpl",
+"crypto_util.Encoding",
+"crypto_util.Format",
+"crypto_util.Format.DER",
+"crypto_util.Format.PEM",
+"crypto_util.Format.to_cryptography_encoding",
+"crypto_util.ModuleType",
+"crypto_util.Optional",
+"crypto_util.Union",
+"crypto_util.crypto",
+"crypto_util.datetime",
+"crypto_util.dsa",
+"crypto_util.dump_cryptography_chain",
+"crypto_util.ec",
+"crypto_util.ed25519",
+"crypto_util.ed448",
+"crypto_util.enum",
+"crypto_util.get_identifiers_from_x509",
+"crypto_util.get_names_from_subject_and_extensions",
+"crypto_util.hashes",
+"crypto_util.ipaddress",
+"crypto_util.logger",
+"crypto_util.logging",
+"crypto_util.make_csr",
+"crypto_util.make_self_signed_cert",
+"crypto_util.rsa",
+"crypto_util.serialization",
+"crypto_util.sys",
+"crypto_util.timedelta",
+"crypto_util.timezone",
+"crypto_util.types",
+"crypto_util.typing",
+"crypto_util.warnings",
+"crypto_util.x509",
+"errors",
+"errors.ARIError",
+"errors.Any",
+"errors.BadNonce",
+"errors.ClientError",
+"errors.ConflictError",
+"errors.DependencyError",
+"errors.Error",
+"errors.IssuanceError",
+"errors.Mapping",
+"errors.MissingNonce",
+"errors.NonceError",
+"errors.PollError",
+"errors.PollError.timeout",
+"errors.SchemaValidationError",
+"errors.TimeoutError",
+"errors.UnexpectedUpdate",
+"errors.ValidationError",
+"errors.WildcardUnsupportedError",
+"errors.datetime",
+"errors.jose_errors",
+"errors.requests",
+"errors.typing",
+"fields",
+"fields.Any",
+"fields.Fixed",
+"fields.Fixed.decode",
+"fields.Fixed.encode",
+"fields.RFC3339Field",
+"fields.RFC3339Field.default_decoder",
+"fields.RFC3339Field.default_encoder",
+"fields.datetime",
+"fields.fixed",
+"fields.jose",
+"fields.logger",
+"fields.logging",
+"fields.pyrfc3339",
+"fields.rfc3339",
+"jose",
+"jws",
+"jws.Header",
+"jws.Header.kid",
+"jws.Header.nonce",
+"jws.Header.url",
+"jws.JWS",
+"jws.JWS.sign",
+"jws.JWS.signature_cls",
+"jws.Optional",
+"jws.Signature",
+"jws.Signature.header",
+"jws.Signature.header_cls",
+"jws.jose",
+"messages",
+"messages.Any",
+"messages.Authorization",
+"messages.Authorization.challenges",
+"messages.Authorization.expires",
+"messages.Authorization.identifier",
+"messages.Authorization.status",
+"messages.Authorization.wildcard",
+"messages.AuthorizationResource",
+"messages.AuthorizationResource.body",
+"messages.AuthorizationResource.new_cert_uri",
+"messages.CertificateRequest",
+"messages.CertificateRequest.csr",
+"messages.CertificateResource",
+"messages.CertificateResource.authzrs",
+"messages.CertificateResource.cert_chain_uri",
+"messages.ChallengeBody",
+"messages.ChallengeBody.encode",
+"messages.ChallengeBody.error",
+"messages.ChallengeBody.fields_from_json",
+"messages.ChallengeBody.status",
+"messages.ChallengeBody.to_partial_json",
+"messages.ChallengeBody.uri",
+"messages.ChallengeBody.validated",
+"messages.ChallengeResource",
+"messages.ChallengeResource.authzr_uri",
+"messages.ChallengeResource.body",
+"messages.ChallengeResource.uri",
+"messages.Directory",
+"messages.Directory.from_json",
+"messages.Directory.to_partial_json",
+"messages.ERROR_CODES",
+"messages.ERROR_PREFIX",
+"messages.ERROR_TYPE_DESCRIPTIONS",
+"messages.Error",
+"messages.Error.code",
+"messages.Error.description",
+"messages.Error.detail",
+"messages.Error.identifier",
+"messages.Error.subproblems",
+"messages.Error.title",
+"messages.Error.typ",
+"messages.Error.with_code",
+"messages.ExternalAccountBinding",
+"messages.ExternalAccountBinding.from_data",
+"messages.GenericRegistration",
+"messages.Hashable",
+"messages.IDENTIFIER_FQDN",
+"messages.IDENTIFIER_IP",
+"messages.Identifier",
+"messages.Identifier.typ",
+"messages.Identifier.value",
+"messages.IdentifierType",
+"messages.IdentifierType.POSSIBLE_NAMES",
+"messages.Iterator",
+"messages.Mapping",
+"messages.MutableMapping",
+"messages.NewAuthorization",
+"messages.NewOrder",
+"messages.NewRegistration",
+"messages.Order",
+"messages.Order.authorizations",
+"messages.Order.certificate",
+"messages.Order.error",
+"messages.Order.expires",
+"messages.Order.finalize",
+"messages.Order.identifiers",
+"messages.Order.profile",
+"messages.Order.status",
+"messages.OrderResource",
+"messages.OrderResource.alternative_fullchains_pem",
+"messages.OrderResource.authorizations",
+"messages.OrderResource.body",
+"messages.OrderResource.csr_pem",
+"messages.OrderResource.fullchain_pem",
+"messages.Registration",
+"messages.Registration.agreement",
+"messages.Registration.contact",
+"messages.Registration.email_prefix",
+"messages.Registration.emails",
+"messages.Registration.external_account_binding",
+"messages.Registration.fields_to_partial_json",
+"messages.Registration.from_data",
+"messages.Registration.key",
+"messages.Registration.only_return_existing",
+"messages.Registration.phone_prefix",
+"messages.Registration.phones",
+"messages.Registration.status",
+"messages.Registration.terms_of_service_agreed",
+"messages.Registration.to_partial_json",
+"messages.RegistrationResource",
+"messages.RegistrationResource.body",
+"messages.RegistrationResource.new_authzr_uri",
+"messages.RegistrationResource.terms_of_service",
+"messages.RenewalInfo",
+"messages.RenewalInfo.suggested_window",
+"messages.Resource",
+"messages.Resource.body",
+"messages.ResourceBody",
+"messages.ResourceWithURI",
+"messages.ResourceWithURI.uri",
+"messages.Revocation",
+"messages.Revocation.certificate",
+"messages.Revocation.reason",
+"messages.STATUS_DEACTIVATED",
+"messages.STATUS_INVALID",
+"messages.STATUS_PENDING",
+"messages.STATUS_PROCESSING",
+"messages.STATUS_READY",
+"messages.STATUS_REVOKED",
+"messages.STATUS_UNKNOWN",
+"messages.STATUS_VALID",
+"messages.Status",
+"messages.Status.POSSIBLE_NAMES",
+"messages.TypeVar",
+"messages.UpdateAuthorization",
+"messages.UpdateRegistration",
+"messages.challenges",
+"messages.datetime",
+"messages.errors",
+"messages.fields",
+"messages.is_acme_error",
+"messages.jose",
+"messages.json",
+"messages.jws",
+"messages.util",
+"messages.x509",
+"standalone",
+"standalone.ACMEServerMixin",
+"standalone.ACMEServerMixin.allow_reuse_address",
+"standalone.ACMEServerMixin.server_version",
+"standalone.Any",
+"standalone.BaseDualNetworkedServers",
+"standalone.BaseDualNetworkedServers.getsocknames",
+"standalone.BaseDualNetworkedServers.serve_forever",
+"standalone.BaseDualNetworkedServers.shutdown_and_server_close",
+"standalone.BaseHTTPServer",
+"standalone.HTTP01DualNetworkedServers",
+"standalone.HTTP01RequestHandler",
+"standalone.HTTP01RequestHandler.HTTP01Resource",
+"standalone.HTTP01RequestHandler.do_GET",
+"standalone.HTTP01RequestHandler.handle",
+"standalone.HTTP01RequestHandler.handle_404",
+"standalone.HTTP01RequestHandler.handle_index",
+"standalone.HTTP01RequestHandler.handle_simple_http_resource",
+"standalone.HTTP01RequestHandler.log_message",
+"standalone.HTTP01RequestHandler.partial_init",
+"standalone.HTTP01RequestHandler.timeout",
+"standalone.HTTP01Server",
+"standalone.HTTPServer",
+"standalone.Optional",
+"standalone.annotations",
+"standalone.challenges",
+"standalone.collections",
+"standalone.functools",
+"standalone.http_client",
+"standalone.logger",
+"standalone.logging",
+"standalone.socket",
+"standalone.socketserver",
+"standalone.threading",
+"sys",
+"util",
+"util.Any",
+"util.Callable",
+"util.Mapping",
+"util.map_keys",
+"warnings"
+],
+"methods": {
+"ACMEServerMixin": [
+"allow_reuse_address",
+"server_version"
+],
+"ARIError": [
+"__init__"
+],
+"Authorization": [
+"challenges",
+"expires",
+"identifier",
+"status",
+"wildcard"
+],
+"AuthorizationResource": [
+"body",
+"new_cert_uri"
+],
+"AuthorizationResourceTest": [
+"test_json_de_serializable"
+],
+"AuthorizationTest": [
+"setUp",
+"test_from_json",
+"test_from_json_hashable"
+],
+"BadNonce": [
+"__init__"
+],
+"BadNonceTest": [
+"setUp",
+"test_str"
+],
+"BaseDualNetworkedServers": [
+"__init__",
+"getsocknames",
+"serve_forever",
+"shutdown_and_server_close"
+],
+"BaseDualNetworkedServersTest": [
+"test_fail_to_bind",
+"test_ports_equal"
+],
+"CertificateRequest": [
+"csr"
+],
+"CertificateRequestTest": [
+"setUp",
+"test_json_de_serializable"
+],
+"CertificateResource": [
+"authzrs",
+"cert_chain_uri"
+],
+"CertificateResourceTest": [
+"setUp",
+"test_json_de_serializable"
+],
+"Challenge": [
+"TYPES",
+"from_json"
+],
+"ChallengeBody": [
+"__init__",
+"encode",
+"error",
+"fields_from_json",
+"status",
+"to_partial_json",
+"uri",
+"validated"
+],
+"ChallengeBodyTest": [
+"setUp",
+"test_encode",
+"test_from_json",
+"test_from_json_hashable",
+"test_proxy",
+"test_to_partial_json"
+],
+"ChallengeResource": [
+"authzr_uri",
+"body",
+"uri"
+],
+"ChallengeResourceTest": [
+"test_uri"
+],
+"ChallengeResponse": [
+"TYPES",
+"to_partial_json"
+],
+"ChallengeTest": [
+"test_from_json_unrecognized"
+],
+"ClientNetwork": [
+"JOSE_CONTENT_TYPE",
+"JSON_CONTENT_TYPE",
+"JSON_ERROR_CONTENT_TYPE",
+"REPLAY_NONCE_HEADER",
+"__init__",
+"get",
+"head",
+"post"
+],
+"ClientNetworkTest": [
+"setUp",
+"test_check_response_conflict",
+"test_check_response_jobj",
+"test_check_response_not_ok_jobj_error",
+"test_check_response_not_ok_jobj_no_error",
+"test_check_response_not_ok_no_jobj",
+"test_check_response_ok_bad_ct",
+"test_check_response_ok_ct_with_charset",
+"test_check_response_ok_no_jobj_ct_required",
+"test_check_response_ok_no_jobj_no_ct",
+"test_del",
+"test_del_error",
+"test_init",
+"test_requests_error_passthrough",
+"test_send_request",
+"test_send_request_get_der",
+"test_send_request_post",
+"test_send_request_timeout",
+"test_send_request_user_agent",
+"test_send_request_verify_ssl",
+"test_wrap_in_jws",
+"test_wrap_in_jws_v2"
+],
+"ClientNetworkWithMockedResponseTest": [
+"check_response",
+"setUp",
+"test_get",
+"test_head",
+"test_head_get_post_error_passthrough",
+"test_head_v2",
+"test_new_nonce_uri_removed",
+"test_no_key_error",
+"test_post",
+"test_post_bad_nonce_head",
+"test_post_failed_retry",
+"test_post_no_content_type",
+"test_post_not_retried",
+"test_post_successful_retry",
+"test_post_wrong_initial_nonce",
+"test_post_wrong_post_response_nonce"
+],
+"ClientV2": [
+"__init__",
+"answer_challenge",
+"begin_finalization",
+"deactivate_authorization",
+"deactivate_registration",
+"external_account_required",
+"finalize_order",
+"get_directory",
+"new_account",
+"new_order",
+"poll",
+"poll_and_finalize",
+"poll_authorizations",
+"poll_finalization",
+"query_registration",
+"renewal_time",
+"retry_after",
+"revoke",
+"update_registration"
+],
+"ClientV2Test": [
+"setUp",
+"test_answer_challege",
+"test_answer_challenge_missing_next",
+"test_deactivate_account",
+"test_deactivate_authorization",
+"test_external_account_required_default",
+"test_external_account_required_false",
+"test_external_account_required_true",
+"test_finalize_order_alt_chains",
+"test_finalize_order_error",
+"test_finalize_order_invalid_status",
+"test_finalize_order_orderNotReady",
+"test_finalize_order_otherErrorCode",
+"test_finalize_order_ready",
+"test_finalize_order_success",
+"test_finalize_order_timeout",
+"test_get_directory",
+"test_new_account",
+"test_new_account_conflict",
+"test_new_account_tos_link",
+"test_new_order",
+"test_poll_and_finalize",
+"test_poll_authorizations_failure",
+"test_poll_authorizations_success",
+"test_poll_authorizations_timeout",
+"test_poll_unexpected_update",
+"test_post_as_get",
+"test_query_registration_client",
+"test_renewal_time_expired_cert",
+"test_renewal_time_invalid_window",
+"test_renewal_time_no_renewal_info",
+"test_renewal_time_renewal_info_errors",
+"test_renewal_time_returns_retry_after",
+"test_renewal_time_with_renewal_info",
+"test_retry_after_date",
+"test_retry_after_invalid",
+"test_retry_after_missing",
+"test_retry_after_overflow",
+"test_retry_after_seconds",
+"test_revoke",
+"test_revoke_bad_status_raises_error",
+"test_update_registration"
+],
+"ConflictError": [
+"__init__"
+],
+"ConstantTest": [
+"setUp",
+"test_equality",
+"test_from_json",
+"test_from_json_hashable",
+"test_repr",
+"test_to_partial_json"
+],
+"CryptographyCertOrReqSANTest": [
+"test_cert_hundred_sans",
+"test_cert_idn_sans",
+"test_cert_no_sans",
+"test_cert_two_sans",
+"test_critical_san",
+"test_csr_hundred_sans",
+"test_csr_idn_sans",
+"test_csr_no_sans",
+"test_csr_one_san",
+"test_csr_six_sans",
+"test_csr_two_sans"
+],
+"DNS": [
+"LABEL",
+"check_validation",
+"gen_response",
+"gen_validation",
+"typ",
+"validation_domain_name"
+],
+"DNS01": [
+"LABEL",
+"response_cls",
+"typ",
+"validation",
+"validation_domain_name"
+],
+"DNS01Response": [
+"simple_verify",
+"typ"
+],
+"DNS01ResponseTest": [
+"setUp",
+"test_from_json",
+"test_from_json_hashable",
+"test_simple_verify_failure",
+"test_simple_verify_success",
+"test_to_partial_json"
+],
+"DNS01Test": [
+"setUp",
+"test_from_json",
+"test_from_json_hashable",
+"test_to_partial_json",
+"test_validation",
+"test_validation_domain_name"
+],
+"DNSResponse": [
+"check_validation",
+"typ",
+"validation"
+],
+"DNSResponseTest": [
+"setUp",
+"test_check_validation",
+"test_from_json",
+"test_from_json_hashable",
+"test_to_partial_json"
+],
+"Directory": [
+"__init__",
+"from_json",
+"to_partial_json"
+],
+"DirectoryTest": [
+"setUp",
+"test_from_json_deserialization_unknown_key_success",
+"test_getattr",
+"test_getattr_fails_with_attribute_error",
+"test_getitem",
+"test_getitem_fails_with_key_error",
+"test_init_wrong_key_value_success",
+"test_iter_meta",
+"test_to_json"
+],
+"Error": [
+"code",
+"description",
+"detail",
+"identifier",
+"subproblems",
+"title",
+"typ",
+"with_code"
+],
+"ErrorTest": [
+"setUp",
+"test_code",
+"test_default_typ",
+"test_description",
+"test_from_json_empty",
+"test_from_json_hashable",
+"test_from_json_with_subproblems",
+"test_is_acme_error",
+"test_setting_traceback",
+"test_str",
+"test_unicode_error",
+"test_with_code"
+],
+"ExternalAccountBinding": [
+"from_data"
+],
+"ExternalAccountBindingTest": [
+"setUp",
+"test_from_data",
+"test_from_data_default_hmac_alg",
+"test_from_data_invalid_hmac_alg"
+],
+"Fixed": [
+"__init__",
+"decode",
+"encode"
+],
+"FixedTest": [
+"setUp",
+"test_decode",
+"test_decode_bad",
+"test_encode",
+"test_encode_override"
+],
+"Format": [
+"DER",
+"PEM",
+"to_cryptography_encoding"
+],
+"FormatTest": [
+"test_to_cryptography_encoding"
+],
+"GenMakeSelfSignedCertTest": [
+"setUp",
+"test_expiry_times",
+"test_extensions",
+"test_no_ips",
+"test_no_name",
+"test_sn_collisions"
+],
+"HTTP01": [
+"URI_ROOT_PATH",
+"path",
+"response_cls",
+"typ",
+"uri",
+"validation"
+],
+"HTTP01DualNetworkedServers": [
+"__init__"
+],
+"HTTP01DualNetworkedServersTest": [
+"setUp",
+"tearDown",
+"test_404",
+"test_http01_found",
+"test_http01_not_found",
+"test_index"
+],
+"HTTP01RequestHandler": [
+"HTTP01Resource",
+"__init__",
+"do_GET",
+"handle",
+"handle_404",
+"handle_index",
+"handle_simple_http_resource",
+"log_message",
+"partial_init",
+"timeout"
+],
+"HTTP01Response": [
+"PORT",
+"WHITESPACE_CUTSET",
+"simple_verify",
+"typ"
+],
+"HTTP01ResponseTest": [
+"setUp",
+"test_from_json",
+"test_from_json_hashable",
+"test_simple_verify_bad_key_authorization",
+"test_simple_verify_bad_validation",
+"test_simple_verify_connection_error",
+"test_simple_verify_good_validation",
+"test_simple_verify_port",
+"test_simple_verify_timeout",
+"test_simple_verify_whitespace_validation",
+"test_to_partial_json"
+],
+"HTTP01Server": [
+"__init__"
+],
+"HTTP01ServerTest": [
+"setUp",
+"tearDown",
+"test_404",
+"test_http01_found",
+"test_http01_not_found",
+"test_index",
+"test_timely_shutdown"
+],
+"HTTP01Test": [
+"setUp",
+"test_from_json",
+"test_from_json_hashable",
+"test_good_token",
+"test_path",
+"test_to_partial_json",
+"test_uri"
+],
+"HTTPServer": [
+"__init__"
+],
+"Header": [
+"kid",
+"nonce",
+"url"
+],
+"HeaderTest": [
+"good_nonce",
+"test_nonce_decoder",
+"wrong_nonce"
+],
+"Identifier": [
+"typ",
+"value"
+],
+"IdentifierType": [
+"POSSIBLE_NAMES"
+],
+"IssuanceError": [
+"__init__"
+],
+"JWS": [
+"sign",
+"signature_cls"
+],
+"JWSPayloadRFC8555Compliant": [
+"test_challenge_payload",
+"test_message_payload"
+],
+"JWSTest": [
+"setUp",
+"test_jwk_serialize",
+"test_kid_serialize"
+],
+"KeyAuthorizationChallenge": [
+"key_authorization",
+"response",
+"response_and_validation",
+"response_cls",
+"thumbprint_hash_function",
+"typ",
+"validation"
+],
+"KeyAuthorizationChallengeResponse": [
+"key_authorization",
+"thumbprint_hash_function",
+"to_partial_json",
+"verify"
+],
+"KeyAuthorizationChallengeResponseTest": [
+"setUp",
+"test_verify_ok",
+"test_verify_wrong_form",
+"test_verify_wrong_thumbprint",
+"test_verify_wrong_token"
+],
+"MakeCSRTest": [
+"test_make_csr",
+"test_make_csr_invalid_key_type",
+"test_make_csr_ip",
+"test_make_csr_must_staple",
+"test_make_csr_without_hostname"
+],
+"MiscTests": [
+"test_dump_cryptography_chain",
+"test_dump_cryptography_chain_wrong_encoding"
+],
+"MissingNonce": [
+"__init__"
+],
+"MissingNonceTest": [
+"setUp",
+"test_str"
+],
+"MockJSONDeSerializable": [
+"__init__",
+"from_json",
+"to_partial_json"
+],
+"NewOrderTest": [
+"setUp",
+"test_default_profile_empty",
+"test_non_empty_profile",
+"test_to_partial_json"
+],
+"Order": [
+"authorizations",
+"certificate",
+"error",
+"expires",
+"finalize",
+"identifiers",
+"profile",
+"status"
+],
+"OrderResource": [
+"alternative_fullchains_pem",
+"authorizations",
+"body",
+"csr_pem",
+"fullchain_pem"
+],
+"OrderResourceTest": [
+"setUp",
+"test_json_de_serializable",
+"test_to_partial_json"
+],
+"PollError": [
+"__init__",
+"timeout"
+],
+"PollErrorTest": [
+"setUp",
+"test_repr",
+"test_timeout"
+],
+"RFC3339Field": [
+"default_decoder",
+"default_encoder"
+],
+"RFC3339FieldTest": [
+"setUp",
+"test_default_decoder",
+"test_default_decoder_raises_deserialization_error",
+"test_default_encoder",
+"test_default_encoder_naive_fails"
+],
+"Registration": [
+"__init__",
+"agreement",
+"contact",
+"email_prefix",
+"emails",
+"external_account_binding",
+"fields_to_partial_json",
+"from_data",
+"key",
+"only_return_existing",
+"phone_prefix",
+"phones",
+"status",
+"terms_of_service_agreed",
+"to_partial_json"
+],
+"RegistrationResource": [
+"body",
+"new_authzr_uri",
+"terms_of_service"
+],
+"RegistrationResourceTest": [
+"setUp",
+"test_to_partial_json"
+],
+"RegistrationTest": [
+"setUp",
+"test_default_not_transmitted",
+"test_emails",
+"test_from_data",
+"test_from_json",
+"test_from_json_hashable",
+"test_new_registration_from_data_with_eab",
+"test_phones",
+"test_to_partial_json"
+],
+"RenewalInfo": [
+"suggested_window"
+],
+"Resource": [
+"body"
+],
+"ResourceWithURI": [
+"uri"
+],
+"Revocation": [
+"certificate",
+"reason"
+],
+"RevocationTest": [
+"setUp",
+"test_from_json_hashable"
+],
+"Signature": [
+"header",
+"header_cls"
+],
+"Status": [
+"POSSIBLE_NAMES"
+],
+"TestDNS": [
+"jmsg",
+"msg",
+"test_check_validation_wrong_fields",
+"test_check_validation_wrong_payload",
+"test_from_json",
+"test_from_json_hashable",
+"test_gen_check_validation",
+"test_gen_check_validation_wrong_key",
+"test_gen_response",
+"test_to_partial_json",
+"test_validation_domain_name",
+"test_validation_domain_name_ecdsa"
+],
+"UnrecognizedChallenge": [
+"__init__",
+"from_json",
+"jobj",
+"to_partial_json"
+],
+"UnrecognizedChallengeTest": [
+"setUp",
+"test_from_json",
+"test_to_partial_json"
+],
+"UpdateRegistrationTest": [
+"test_empty"
+],
+"ValidationError": [
+"__init__"
+],
+"ValidationErrorTest": [
+"setUp",
+"test_repr"
+]
+},
+"bases": {
+"ARIError": [
+"ClientError"
+],
+"Authorization": [
+"ResourceBody"
+],
+"AuthorizationResource": [
+"ResourceWithURI"
+],
+"AuthorizationResourceTest": [
+"TestCase"
+],
+"AuthorizationTest": [
+"TestCase"
+],
+"BadNonce": [
+"NonceError"
+],
+"BadNonceTest": [
+"TestCase"
+],
+"BaseDualNetworkedServersTest": [
+"TestCase"
+],
+"CertificateRequest": [
+"JSONObjectWithFields"
+],
+"CertificateRequestTest": [
+"TestCase"
+],
+"CertificateResource": [
+"ResourceWithURI"
+],
+"CertificateResourceTest": [
+"TestCase"
+],
+"Challenge": [
+"TypedJSONObjectWithFields"
+],
+"ChallengeBody": [
+"ResourceBody"
+],
+"ChallengeBodyTest": [
+"TestCase"
+],
+"ChallengeResource": [
+"Resource"
+],
+"ChallengeResourceTest": [
+"TestCase"
+],
+"ChallengeResponse": [
+"TypedJSONObjectWithFields"
+],
+"ChallengeTest": [
+"TestCase"
+],
+"ClientError": [
+"Error"
+],
+"ClientNetworkTest": [
+"TestCase"
+],
+"ClientNetworkWithMockedResponseTest": [
+"TestCase"
+],
+"ClientV2Test": [
+"TestCase"
+],
+"ConflictError": [
+"ClientError"
+],
+"ConstantTest": [
+"TestCase"
+],
+"CryptographyCertOrReqSANTest": [
+"TestCase"
+],
+"DNS": [
+"_TokenChallenge"
+],
+"DNS01": [
+"KeyAuthorizationChallenge"
+],
+"DNS01Response": [
+"KeyAuthorizationChallengeResponse"
+],
+"DNS01ResponseTest": [
+"TestCase"
+],
+"DNS01Test": [
+"TestCase"
+],
+"DNSResponse": [
+"ChallengeResponse"
+],
+"DNSResponseTest": [
+"TestCase"
+],
+"DependencyError": [
+"Error"
+],
+"Directory": [
+"JSONDeSerializable"
+],
+"DirectoryTest": [
+"TestCase"
+],
+"Error": [
+"Error",
+"Exception",
+"JSONObjectWithFields"
+],
+"ErrorTest": [
+"TestCase"
+],
+"ExternalAccountBindingTest": [
+"TestCase"
+],
+"Fixed": [
+"Field"
+],
+"FixedTest": [
+"TestCase"
+],
+"Format": [
+"IntEnum"
+],
+"FormatTest": [
+"TestCase"
+],
+"GenMakeSelfSignedCertTest": [
+"TestCase"
+],
+"HTTP01": [
+"KeyAuthorizationChallenge"
+],
+"HTTP01DualNetworkedServers": [
+"BaseDualNetworkedServers"
+],
+"HTTP01DualNetworkedServersTest": [
+"TestCase"
+],
+"HTTP01RequestHandler": [
+"BaseHTTPRequestHandler"
+],
+"HTTP01Response": [
+"KeyAuthorizationChallengeResponse"
+],
+"HTTP01ResponseTest": [
+"TestCase"
+],
+"HTTP01Server": [
+"ACMEServerMixin",
+"HTTPServer"
+],
+"HTTP01ServerTest": [
+"TestCase"
+],
+"HTTP01Test": [
+"TestCase"
+],
+"HTTPServer": [
+"HTTPServer"
+],
+"Header": [
+"Header"
+],
+"HeaderTest": [
+"TestCase"
+],
+"Identifier": [
+"JSONObjectWithFields"
+],
+"IdentifierType": [
+"_Constant"
+],
+"IssuanceError": [
+"Error"
+],
+"JWS": [
+"JWS"
+],
+"JWSPayloadRFC8555Compliant": [
+"TestCase"
+],
+"JWSTest": [
+"TestCase"
+],
+"KeyAuthorizationChallenge": [
+"_TokenChallenge"
+],
+"KeyAuthorizationChallengeResponse": [
+"ChallengeResponse"
+],
+"KeyAuthorizationChallengeResponseTest": [
+"TestCase"
+],
+"MakeCSRTest": [
+"TestCase"
+],
+"MiscTests": [
+"TestCase"
+],
+"MissingNonce": [
+"NonceError"
+],
+"MissingNonceTest": [
+"TestCase"
+],
+"MockJSONDeSerializable": [
+"JSONDeSerializable"
+],
+"NewAuthorization": [
+"Authorization"
+],
+"NewOrder": [
+"Order"
+],
+"NewOrderTest": [
+"TestCase"
+],
+"NewRegistration": [
+"Registration"
+],
+"NonceError": [
+"ClientError"
+],
+"Order": [
+"ResourceBody"
+],
+"OrderResource": [
+"ResourceWithURI"
+],
+"OrderResourceTest": [
+"TestCase"
+],
+"PollError": [
+"ClientError"
+],
+"PollErrorTest": [
+"TestCase"
+],
+"RFC3339Field": [
+"Field"
+],
+"RFC3339FieldTest": [
+"TestCase"
+],
+"Registration": [
+"ResourceBody"
+],
+"RegistrationResource": [
+"ResourceWithURI"
+],
+"RegistrationResourceTest": [
+"TestCase"
+],
+"RegistrationTest": [
+"TestCase"
+],
+"RenewalInfo": [
+"ResourceBody"
+],
+"Resource": [
+"JSONObjectWithFields"
+],
+"ResourceBody": [
+"JSONObjectWithFields"
+],
+"ResourceWithURI": [
+"Resource"
+],
+"Revocation": [
+"JSONObjectWithFields"
+],
+"RevocationTest": [
+"TestCase"
+],
+"SchemaValidationError": [
+"DeserializationError"
+],
+"Signature": [
+"Signature"
+],
+"Status": [
+"_Constant"
+],
+"TimeoutError": [
+"Error"
+],
+"UnexpectedUpdate": [
+"ClientError"
+],
+"UnrecognizedChallenge": [
+"Challenge"
+],
+"UnrecognizedChallengeTest": [
+"TestCase"
+],
+"UpdateAuthorization": [
+"Authorization"
+],
+"UpdateRegistration": [
+"Registration"
+],
+"UpdateRegistrationTest": [
+"TestCase"
+],
+"ValidationError": [
+"Error"
+],
+"ValidationErrorTest": [
+"TestCase"
+],
+"WildcardUnsupportedError": [
+"Error"
+]
+}
+}
