@@ -1,0 +1,13 @@
+{
+  "name": "@codemod-models/websocket-client-1",
+  "version": "0.1.0",
+  "description": "websocket-client 1.x: TLS configuration and connection sites, with certificate and hostname verification switches.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src", "README.md", "VERIFICATION.md"],
+  "keywords": ["codemod", "jssg", "security", "python", "websocket", "tls"],
+  "dependencies": { "@codemod-models/security-facts-1": "^0.1.0" },
+  "peerDependencies": { "codemod": ">=2.1.0-0" },
+  "scripts": { "test": "node --test --test-concurrency=1 tests/*.test.ts", "typecheck": "tsc -p tsconfig.json" }
+}
