@@ -421,10 +421,12 @@ Tier 2 (rule 11, Codemod 2.1 PQC; the same raise as npm and crates.io `crypto` o
 | `signxml` | 29 | 28.33 | modeled: `signxml-5` (5.4.0; XMLSigner defaults to RSA-SHA256; ML-DSA opt-in) |
 | `ed25519` | 33 | 33.33 | modeled: `ed25519-1` (1.5; Ed25519 only) |
 | `josepy` | 35 | 34.00 | modeled: `josepy-2` (2.3.0; JWS alg required; no post-quantum alg) |
+| `m2crypto` | 36 | 35.67 | modeled: `m2crypto-0.51` (0.51.0; RSA.sign defaults to SHA-256; gen_key size required) |
 | `liboqs-python` | 38 | 37.67 | modeled: `liboqs-python-0.16` (0.16.0.2; every mechanism is post-quantum) |
 | `pqcrypto` | 39 | 38.00 | modeled: `pqcrypto-1` (1.0.0; ML-KEM, ML-DSA, SLH-DSA, Classic McEliece, NTRU-Prime, HQC) |
+| `tlslite-ng` | 42 | 40.67 | modeled: `tlslite-ng-0.8` (0.8.2; TLS 1.0 floor; defaultCurve secp256r1; ML-KEM hybrids when kyber_py is installed) |
 
-Below the cut, in the requested list, and not modeled yet: `m2crypto`, `tlslite-ng`. Not in that list: `asn1crypto`, `eth-account`, `oscrypto`, `python3-saml`, `sigstore`, `xmlsec`, `pysaml2`, `securesystemslib`, `tuf`, `certvalidator`.
+Below the cut, requested list done. Not modeled yet: `asn1crypto`, `eth-account`, `oscrypto`, `python3-saml`, `sigstore`, `xmlsec`, `pysaml2`, `securesystemslib`, `tuf`, `certvalidator`.
 
 ### kms
 

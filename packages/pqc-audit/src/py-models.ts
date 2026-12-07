@@ -13,6 +13,7 @@ import { itsdangerous } from "@codemod-models/itsdangerous-2";
 import { josepy } from "@codemod-models/josepy-2";
 import { jwcrypto } from "@codemod-models/jwcrypto-1";
 import { liboqsPython } from "@codemod-models/liboqs-python-0.16";
+import { m2crypto } from "@codemod-models/m2crypto-0.51";
 import { oauthlib } from "@codemod-models/oauthlib-4";
 import { paramiko } from "@codemod-models/paramiko-5";
 import { passlib } from "@codemod-models/passlib-1";
@@ -25,6 +26,7 @@ import { pynacl } from "@codemod-models/pynacl-1";
 import { pythonGnupg } from "@codemod-models/python-gnupg-0.5";
 import { pyopenssl } from "@codemod-models/pyopenssl-26";
 import { signxml } from "@codemod-models/signxml-5";
+import { tlsliteNg } from "@codemod-models/tlslite-ng-0.8";
 import { webauthn } from "@codemod-models/webauthn-3";
 import { pythonJose } from "@codemod-models/python-jose-3";
 import { rsa } from "@codemod-models/rsa-4";
@@ -38,5 +40,5 @@ import { rsa } from "@codemod-models/rsa-4";
  */
 export const pyModels = [
   cryptography, pyjwt, googleAuth, pycryptodome, paramiko, bcrypt, pynacl, pyopenssl, itsdangerous, pythonJose,
-  passlib, authlib, rsa, pycryptodomex, oauthlib, ecdsa, asyncssh, jwcrypto, pythonGnupg, webauthn, ethKeys, acme, coincurve, pgpy, fido2, signxml, ed25519, josepy, liboqsPython, pqcrypto,
+  passlib, authlib, rsa, pycryptodomex, oauthlib, ecdsa, asyncssh, jwcrypto, pythonGnupg, webauthn, ethKeys, acme, coincurve, pgpy, fido2, signxml, ed25519, josepy, m2crypto, liboqsPython, pqcrypto, tlsliteNg,
 ] as const;

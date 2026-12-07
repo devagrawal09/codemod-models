@@ -1,0 +1,13 @@
+{
+  "name": "@codemod-models/tlslite-ng-0.8",
+  "version": "0.1.0",
+  "description": "tlslite-ng 0.8: HandshakeSettings allows TLS 1.0 and defaults the curve to secp256r1. ML-KEM hybrid groups are on when kyber_py is installed. hashAndSign defaults to SHA-1.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src", "README.md", "LICENSE"],
+  "keywords": ["codemod", "jssg", "security", "python", "tlslite"],
+  "dependencies": { "@codemod-models/security-facts-1": "^0.1.0" },
+  "peerDependencies": { "codemod": ">=2.1.0-0" },
+  "scripts": { "test": "node --test tests/*.test.ts", "typecheck": "tsc -p tsconfig.json" }
+}

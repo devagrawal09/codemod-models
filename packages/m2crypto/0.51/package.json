@@ -1,0 +1,13 @@
+{
+  "name": "@codemod-models/m2crypto-0.51",
+  "version": "0.1.0",
+  "description": "m2crypto 0.51: RSA.sign defaults to SHA-256. gen_key requires bits and e. Context tls floors at TLS 1.2. No post-quantum algorithm.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src", "README.md", "LICENSE"],
+  "keywords": ["codemod", "jssg", "security", "python", "m2crypto"],
+  "dependencies": { "@codemod-models/security-facts-1": "^0.1.0" },
+  "peerDependencies": { "codemod": ">=2.1.0-0" },
+  "scripts": { "test": "node --test tests/*.test.ts", "typecheck": "tsc -p tsconfig.json" }
+}
