@@ -14,7 +14,7 @@ export default async function probe() {
       const scan = await cryptoInventory().scanRust(root, model().security(), [], versions);
       if (!scan) return [];
       return [
-        ...scan.uses.map((use) => `${use.file}:${use.line} ${use.api} ${use.operation} ${use.proposed} ${use.family}/${use.algorithm}/${use.key_bits}`),
+        ...scan.uses.map((use) => `${use.file}:${use.line} ${use.api} ${use.operation} ${use.protocol} ${use.proposed} ${use.family}/${use.algorithm}/${use.key_bits}`),
         ...scan.lookalikes.map((item) => `${item.file}:${item.line} lookalike ${item.name}`),
         ...scan.imports.map((item) => `${item.file}:${item.line} import ${item.crate}`),
       ];

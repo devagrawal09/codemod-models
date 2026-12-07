@@ -21,3 +21,20 @@ pub fn insecure(verifier: Arc<dyn ServerCertVerifier>) -> ClientConfig {
         .with_custom_certificate_verifier(verifier)
         .with_no_client_auth()
 }
+
+pub fn server_resolver(
+    resolver: Arc<dyn rustls::server::ResolvesServerCert>,
+) -> rustls::ServerConfig {
+    rustls::ServerConfig::builder()
+        .with_no_client_auth()
+        .with_cert_resolver(resolver)
+}
+
+pub fn client_resolver(
+    roots: RootCertStore,
+    resolver: Arc<dyn rustls::client::ResolvesClientCert>,
+) -> ClientConfig {
+    ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_client_cert_resolver(resolver)
+}

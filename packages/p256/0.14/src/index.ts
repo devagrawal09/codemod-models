@@ -23,8 +23,18 @@ const RUST: RustCrate = {
   ]
 };
 
-/** The crate's calls, by Rust path. Documentation of the API the Rust pass reaches through `rust`; it does not read this list. */
+/** SEC1 exports an existing public key, not a signature or a key agreement. `PublicKey` does not fix the key's role. */
+const SEC1_EXPORT: CryptoOp[] = ["ecdsa::VerifyingKey", "PublicKey"].flatMap((receiver) =>
+  ["to_sec1_point", "to_sec1_bytes"].map((method): CryptoOp => ({
+    api: `${receiver}().${method}`,
+    operation: "key-export",
+    ...(receiver === "ecdsa::VerifyingKey" ? { function: "signature" as const } : {}),
+    note: "SEC1 point or octet encoding of an existing public key; no private key, signature or shared secret is produced.",
+  })));
+
+/** The crate's calls, by Rust path. The Rust pass consumes typed receiver facts and documents path operations here. */
 const CRYPTO: CryptoOp[] = [
+  ...SEC1_EXPORT,
   {
     "api": "ecdsa::SigningKey::generate",
     "operation": "keygen",

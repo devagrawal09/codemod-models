@@ -1,13 +1,16 @@
 [
   "src/lib.rs:1 import p256",
   "src/lib.rs:11 p256::ecdsa::VerifyingKey::from_sec1_bytes key-import confirmable ECDSA/ECDSA P-256/256",
-  "src/lib.rs:12 p256::ecdsa::VerifyingKey::verify verify confirmable ECDSA/ECDSA P-256/256",
+  "src/lib.rs:12 p256::ecdsa::VerifyingKey::verify verify confirmable ECDSA/ECDSA P-256 with SHA-256/256",
   "src/lib.rs:16 p256::ecdh::EphemeralSecret::generate keygen confirmable ECDH/ECDH P-256/256",
   "src/lib.rs:17 p256::PublicKey::from_sec1_bytes key-import needs_validation unknown/null/256",
   "src/lib.rs:18 p256::ecdh::EphemeralSecret::diffie_hellman key-agreement confirmable ECDH/ECDH P-256/256",
   "src/lib.rs:2 import p256",
   "src/lib.rs:22 p256::ecdsa::SigningKey::random keygen confirmable ECDSA/ECDSA P-256/256",
+  "src/lib.rs:27 p256::ecdsa::VerifyingKey::to_sec1_point key-export confirmable ECDSA/ECDSA P-256/256",
   "src/lib.rs:3 import p256",
+  "src/lib.rs:32 p256::ecdsa::VerifyingKey::to_sec1_bytes key-export confirmable ECDSA/ECDSA P-256/256",
+  "src/lib.rs:36 p256::PublicKey::to_sec1_bytes key-export needs_validation unknown/null/256",
   "src/lib.rs:4 import p256",
-  "src/lib.rs:7 p256::ecdsa::SigningKey::sign sign confirmable ECDSA/ECDSA P-256/256"
+  "src/lib.rs:7 p256::ecdsa::SigningKey::sign sign confirmable ECDSA/ECDSA P-256 with SHA-256/256"
 ]
