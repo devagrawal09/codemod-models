@@ -10,6 +10,15 @@ const key = (node: SgNode) => `${node.getRoot().filename()}:${node.range().start
 const identifier = /^[A-Za-z_]\w*$/;
 type Origin = NonNullable<ExtractedCall["returned"]>;
 
+// These setters return a new builder of the same nominal type, not a crypto operation.
+// Keep this restricted to exact, modeled constructors; arbitrary fluent calls can change type.
+const fluentBuilders: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["cryptography.x509.CertificateBuilder", new Set([
+    "subject_name", "issuer_name", "public_key", "serial_number", "not_valid_before", "not_valid_after", "add_extension",
+  ])],
+  ["cryptography.x509.CertificateSigningRequestBuilder", new Set(["subject_name", "add_extension", "add_attribute"])],
+]);
+
 /** Confirm that the lexical import actually binds this callee, not a local namesake. */
 export function importedFrom(call: SgNode, line: number | null): boolean {
   let part = call.field("function");
@@ -148,6 +157,7 @@ export function applyPythonResults(root: SgNode, calls: Map<ExtractedCall, SgNod
       const member = callee.field("attribute")?.text();
       if (object && member) {
         const maker = origin(object, fuel - 1);
+        if (maker && fluentBuilders.get(maker.path)?.has(member)) return maker;
         path = modeledMethod(maker?.path ?? null, member, narrowed(object), libraries, maker?.args);
       }
     }

@@ -43,6 +43,8 @@ function tsRecord(scope: any, use: any) {
     : `${use.api} call (callee \`${use.callee ?? "?"}\` resolved by symbols().definition: ${describeResolution(use.resolution)})`;
   const evidence: any[] = [{ kind: "source", ref: use.file, line: use.line, description }];
   if (forwarded) evidence.push({ kind: "source", ref: forwarded.file, line: forwarded.line, description: `Modeled receiver call in the wrapper body: ${use.api}` });
+  const keyOrigin = use.operation === "sign" ? use.algorithmSource?.keyOrigin : null;
+  if (keyOrigin) evidence.push({ kind: "source", ref: keyOrigin.file, line: keyOrigin.line, description: `Signing key from ${keyOrigin.api}` });
   if (use.algorithmSource?.libraryDefault) evidence.push({ kind: "source", ref: use.file, line: use.line, description: `library default: ${use.algorithmSource.libraryDefault}` });
   const guard = use.algorithmSource.guard;
   if (guard) evidence.push({ kind: "source", ref: guard.at.file, line: guard.at.line, description: `key type ${guard.operator} "${guard.keyType}" on the same key binding (${guard.matchedBy}): the key type is enforced` });
@@ -199,6 +201,9 @@ export function finalize(runs: readonly Run[], options: { review?: Review; asOf?
       if (!/\(\)\.[A-Za-z]+$/.test(use.api) || !use.algorithmSource.keyOrigin) return false;
       const origin = at.get(`${use.algorithmSource.keyOrigin.file}:${use.algorithmSource.keyOrigin.line}`);
       if (!origin || origin === use) return false;
+      // Importing a key does not account for a signature made with it. Keep
+      // the signing site (and its reach) as its own finding.
+      if (use.operation === "sign" && origin.operation === "key-import") return false;
       // Serializing a key is a separate use of the key. In particular, an
       // asymmetric import doesn't account for a later export of that key.
       return use.operation !== "key-export" || origin.operation === "key-export";
