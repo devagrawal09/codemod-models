@@ -1,0 +1,37 @@
+{
+  "name": "@codemod-models/azure-security-keyvault-keys-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/azure-security-keyvault-keys/1"
+  },
+  "version": "0.1.0",
+  "description": "Azure Key Vault Keys for Rust: key creation, public-key retrieval, signing, and RSA encryption.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "rust",
+    "pqc",
+    "kms"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

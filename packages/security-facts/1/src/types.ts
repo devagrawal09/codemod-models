@@ -159,6 +159,17 @@ export interface CryptoOp {
   protocol?: string;
   scope?: "public-key" | "symmetric";
   algorithm?: AlgorithmRule[];
+  /** Rust only: read an enum from a request or its fluent setter, not other constants in that statement. */
+  rustAlgorithm?: {
+    from: { arg: number; fields: string[] } | { setters: string[] };
+    enums: string[];
+    names: AssetTable;
+    /** Symmetric default, only when this fluent expression ends in `.send()` without a setter. */
+    defaultOnSend?: "symmetric";
+    /** Refine a matched asset with an explicit field in the same request. */
+    size?: { field: string; family: string };
+    refine?: { field: string; family: string; enums: string[]; names: AssetTable };
+  };
   /** A number in code that is the key size (`modulusLength`). */
   keySize?: Arg;
   /** A curve name in code (`namedCurve`). */
@@ -174,8 +185,8 @@ export interface CryptoOp {
   /** Why the code cannot fix the algorithm, when no rule does. */
   note?: string;
   /**
-   * The key is held by a service (a KMS), so its size and rotation are not code: the record never
-   * becomes confirmable, and an algorithm that is not a literal in reach is a marker, not a record.
+   * The key is held by a service (a KMS), so a record about it never becomes confirmable.
+   * JS records an unresolved algorithm as a marker; Rust exact operations retain it for validation.
    */
   managed?: string;
 }
@@ -210,6 +221,8 @@ export interface RustCrate {
   constants?: { pattern: string; asset: Asset; note?: string }[];
   /** A regex source of paths in the crate that are hash, MAC, random or other non-public-key APIs. */
   notPublicKey?: string;
+  /** This crate inventories only exact crypto facts, not name heuristics on other paths. */
+  exactOps?: true;
   note: string;
   /** Traits of the crate whose `sign` / `verify` methods are public-key operations (`Verifier`, `Signer`). */
   traits?: string[];
