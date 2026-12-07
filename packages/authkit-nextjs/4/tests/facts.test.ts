@@ -9,14 +9,21 @@ test("security() names a library", () => {
   assert.ok(facts[0].library.name.length > 0);
 });
 
-test("withAuth and authkitProxy are covered (authkit-nextjs 4.6.4)", () => {
+test("4.6.4 verification paths retain the allow-list", () => {
   const [facts] = model().security();
   const byApi = new Map((facts!.crypto ?? []).map((op) => [op.api, op]));
   assert.equal(byApi.get("authkitProxy")!.operation, "jwt-verify");
   assert.equal(byApi.get("switchToOrganization")!.operation, "jwt-verify");
-  assert.equal(byApi.get("withAuth")!.scope, "symmetric");
-  assert.match(byApi.get("withAuth")!.note!, /decodeJwt/);
   const allow = byApi.get("authkitProxy")!.algorithm![0]!;
   assert.ok("fixed" in allow);
   assert.match(allow.fixed.parameters!, /RS256, ES256, ES384, ES512, EdDSA/);
+});
+
+test("withAuth is not JWT verification (4.3.0 and 4.6.4)", () => {
+  const [facts] = model().security();
+  const withAuth = facts!.crypto!.filter((op) => op.api === "withAuth");
+  assert.deepEqual(withAuth.map(({ operation, scope, algorithm }) => [operation, scope, algorithm]), [
+    ["other", "symmetric", undefined],
+  ]);
+  assert.match(withAuth[0]!.note!, /decodeJwt.*does not verify.*4\.3\.0/);
 });

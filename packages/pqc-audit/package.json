@@ -87,6 +87,7 @@
     "@codemod-models/jose-6": "*",
     "@codemod-models/josepy-2": "*",
     "@codemod-models/jsonwebtoken-9": "*",
+    "@codemod-models/jsonwebtoken-crate-11": "*",
     "@codemod-models/jsonwebtoken-crate-12": "*",
     "@codemod-models/jsrsasign-11": "*",
     "@codemod-models/jwcrypto-1": "*",

@@ -107,7 +107,7 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | `passport-jwt` | 17 | 20.67 | modeled: `passport-jwt-4` (4.0.1; `algorithms` option, else jsonwebtoken's key-type list) |
 | `oauth4webapi` | 27 | 27.33 | modeled: `oauth4webapi-3` (3.8.9; ID token fallback RS256, RSA keygen 2048) |
 | `express-jwt` | 33 | 30.67 | modeled: `express-jwt-8` (8.5.1; `algorithms` required, no default) |
-| `@workos-inc/authkit-nextjs` | not in the pool | n/a | modeled: `authkit-nextjs-4` (4.6.4; fixed allow-list RS256, ES256, ES384, ES512, EdDSA) |
+| `@workos-inc/authkit-nextjs` | not in the pool | n/a | modeled: `authkit-nextjs-4` (4.6.4 verification allow-list; `withAuth` unseals and reads claims, not JWT verification, also checked in 4.3.0) |
 
 Below the cut, between the first and the last tier-2 library, and not in Dev's list: `asn1.js`, `ecdsa-sig-formatter`, `jwa`, `@noble/secp256k1`, `pkijs`, `@peculiar/webcrypto`, `@octokit/auth-app`, `pem`.
 
@@ -775,7 +775,7 @@ Platform built-ins, always in scope:
 | 5 | `hyper-rustls` | 1k (9) | 257.1M (5) | 7.67 | modeled |
 | 6 | `openssl` | 2k (7) | 95.4M (16) | 10.00 | modeled: `openssl-0.10` (public-key APIs and typed TLS context, connector, and acceptor builders, including inherited policy setters) |
 | 7 | `rcgen` | 3k (4) | 72.7M (24) | 10.67 | modeled |
-| 8 | `jsonwebtoken` | 2k (6) | 84.6M (20) | 10.67 | modeled: `jsonwebtoken-crate-12` (signing, verification, key imports; `decode_header` inventories header inspection, not verification, also checked in 10.4.0) |
+| 8 | `jsonwebtoken` | 2k (6) | 84.6M (20) | 10.67 | modeled: `jsonwebtoken-crate-11` (11.1.0) and `jsonwebtoken-crate-12` (12.0.0): signing, verification and key imports; `decode_header` inventories header inspection, not verification |
 | 9 | `p256` | 1k (8) | 90.4M (18) | 11.33 | modeled: `p256-0.14` (ECDSA, ECDH, and SEC1 public-key export) |
 | 10 | `rustls-pemfile` | 1k (9) | 93.3M (17) | 11.67 | modeled |
 

@@ -1,0 +1,5 @@
+{
+  "name": "round9-jwt-fixture",
+  "private": true,
+  "dependencies": { "@workos-inc/authkit-nextjs": "4.3.0" }
+}
