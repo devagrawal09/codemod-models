@@ -31,11 +31,11 @@ const topLevel = { status: "top-level", from: "<module>", functions: [], entries
 const rustUse = { file: "rust/sign.rs", line: 9, api: "ring::signature::Ed25519KeyPair::sign", operation: "sign", what: "Ed25519KeyPair::sign", method: "sign", inFunction: "sign_release", family: "EdDSA", algorithm: "Ed25519", parameters: null, key_bits: 256, function: "signature", protocol: null, typeEvidence: { how: "types.typeOf: Ed25519KeyPair", type: "Ed25519KeyPair", crate: "ring", probes: {} }, proposed: "confirmable", blockers: [] };
 const command = { file: "scripts/cert.sh", line: 2, tool: "openssl", api: "openssl genrsa", operation: "keygen", family: "RSA", algorithm: "RSA", parameters: null, key_bits: 2048, function: "signature", proposed: "confirmable", blockers: [] };
 
-const output = () => assemble({
+const output = (extraText = false) => assemble({
   scanner: "test",
   scope: { kind: "repository", name: "app", unit: "repo/app" },
   params: { include: ["**/*"], ts: ["**/*.ts"], tsx: [], js: ["**/*.js"], rust: ["**/*.rs"], walk: ["."] },
-  listing: { all: ["README.md", "main.py", "rust/sign.rs", "scripts/cert.sh", "src/app.js", "src/jobs.js", "src/tokens.js", "deploy/.env"], found: [{ file: "deploy/.env", reason: "secret-file name" }] },
+  listing: { all: ["README.md", "main.py", "rust/sign.rs", "scripts/cert.sh", "src/app.js", "src/jobs.js", "src/tokens.js", "deploy/.env", ...(extraText ? ["docs/pq.md", "package.json", "test/fixture.txt.js", "yarn.lock"] : [])].sort(), found: [{ file: "deploy/.env", reason: "secret-file name" }] },
   text: {
     outputs: [
       { file: "README.md", candidates: [{ pattern: "rsa-mention", family: "RSA", file: "README.md", line: 3 }], suppressed: 0, commands: [] },
@@ -45,6 +45,12 @@ const output = () => assemble({
       { file: "src/app.js", candidates: [], suppressed: 0, commands: [] },
       { file: "src/jobs.js", candidates: [], suppressed: 0, commands: [] },
       { file: "src/tokens.js", candidates: [{ pattern: "jwt", family: "unknown", file: "src/tokens.js", line: 4 }], suppressed: 0, commands: [] },
+      ...(extraText ? [
+        { file: "package.json", candidates: [{ pattern: "crypto-library", family: "unknown", file: "package.json", line: 5, library: "jsonwebtoken", ecosystem: "npm" }], suppressed: 0, commands: [] },
+        { file: "yarn.lock", candidates: [{ pattern: "crypto-library", family: "unknown", file: "yarn.lock", line: 40, library: "node-forge", ecosystem: "npm" }], suppressed: 0, commands: [] },
+        { file: "docs/pq.md", candidates: [{ pattern: "post-quantum", family: "post-quantum", file: "docs/pq.md", line: 2 }], suppressed: 0, commands: [] },
+        { file: "test/fixture.txt.js", candidates: [{ pattern: "private-key-material", family: "unknown", file: "test/fixture.txt.js", line: 7 }], suppressed: 0, commands: [] },
+      ] : []),
     ],
     failures: [],
   },
@@ -66,8 +72,8 @@ const output = () => assemble({
   notRun: ["nothing"],
 });
 
-const build = (reviewData: unknown = null, asOf: string | null = null) => {
-  const out = output();
+const build = (reviewData: unknown = null, asOf: string | null = null, extraText = false) => {
+  const out = output(extraText);
   const review = { source: reviewData ? ".pqc-review.json" : null, data: reviewData, error: null };
   const overlay = reviewOverlay(review, out.scope.unit);
   const done = finalize([{ name: out.scope.name, output: out }], { review: overlay, ...(asOf ? { asOf } : {}) });
@@ -117,7 +123,32 @@ test("the terminal summary: one-line headline with reach, then counts and next s
   assert.ok(built.lines.includes("  Reach:      1 from an entry point, 1 called internally only, 1 no callers found, 1 at module load, 2 not computed"));
   assert.ok(built.lines.some((line) => /Start with the 1 finding an entry point reaches/.test(line)));
   assert.ok(built.lines.some((line) => /3 findings are fully fixed in code: rate severity/.test(line)));
-  assert.deepEqual(built.counts, { confirmed: 0, needsValidation: 6, rejected: 0, reachableFromEntryPoint: 1, byFamily: { EdDSA: 1, RSA: 2, unknown: 3 }, candidateLines: 2, report: `${REPORT_DIR}/report.html` });
+  assert.deepEqual(built.counts, { confirmed: 0, needsValidation: 6, rejected: 0, reachableFromEntryPoint: 1, byFamily: { EdDSA: 1, RSA: 2, unknown: 3 }, candidateLines: 2, textMatches: 2, report: `${REPORT_DIR}/report.html` });
+});
+
+test("1.0.x lists: crypto dependencies, post-quantum identifiers and private key blocks, out of the candidate lines", () => {
+  const { built } = build(null, null, true);
+  const s = built.summary;
+  assert.deepEqual({ dependencies: s.dependencies, postQuantum: s.postQuantum, privateKeyBlocks: s.privateKeyBlocks, candidates: s.unclassifiedCandidates }, { dependencies: 2, postQuantum: 1, privateKeyBlocks: 1, candidates: 2 });
+  const md = built.files[`${REPORT_DIR}/REPORT.md`]!;
+  assert.match(md, /\| Crypto libraries in manifests \| 2 \|/);
+  assert.match(md, /## Dependencies\n\n- package\.json:5 npm jsonwebtoken\n- lock files name node-forge\n/);
+  assert.match(md, /Post-quantum identifiers \(text match, not verified\): \n- docs\/pq\.md: 2\n/);
+  assert.match(md, /- private key blocks inside other files \(location only\): test\/fixture\.txt\.js:7/);
+  assert.ok(!/## Candidate lines, not verified[\s\S]*package\.json[\s\S]*## Listed for a human/.test(md), "dependencies are not candidate lines");
+  const findings = JSON.parse(built.files[`${REPORT_DIR}/findings.json`]!);
+  assert.deepEqual(findings.dependencies, [{ file: "package.json", line: 5, ecosystem: "npm", library: "jsonwebtoken", lockFile: false }, { file: "yarn.lock", line: 40, ecosystem: "npm", library: "node-forge", lockFile: true }]);
+  assert.deepEqual(findings.privateKeyBlocks, [{ file: "test/fixture.txt.js", line: 7 }]);
+  assert.deepEqual(findings.postQuantum, [{ file: "docs/pq.md", line: 2 }]);
+  assert.ok(built.lines.some((line) => line.startsWith("  Listed, not verified:") && line.includes("2 crypto dependencies") && line.includes("1 post-quantum identifier") && line.includes("1 private key block inside other files (location only)")));
+  const empty = build().built.files[`${REPORT_DIR}/REPORT.md`]!;
+  assert.match(empty, /## Dependencies\n\nNo crypto library in a dependency manifest\.\n/);
+});
+
+test("findings.json records: evidence_level code; review null until a review entry confirms", () => {
+  const { built } = build();
+  const findings = JSON.parse(built.files[`${REPORT_DIR}/findings.json`]!).findings;
+  assert.ok(findings.every((f: any) => f.evidence_level === "code" && f.review === null));
 });
 
 test("Factory output passes the pinned upstream validators; the CBOMs are CycloneDX 1.6 with no clock in them", () => {
@@ -148,12 +179,26 @@ test(".pqc-review.json: an entry without a unit is for this repository and confi
   assert.ok(built.lines.includes("  Severity:   high 1"));
   assert.deepEqual(validateFindings(JSON.parse(built.files[`${REPORT_DIR}/factory/findings.json`]!), "findings", { checkRelated: true }), []);
   assert.equal(JSON.parse(built.files[`${REPORT_DIR}/factory/cbom.json`]!).components.length, 1);
+  const record = JSON.parse(built.files[`${REPORT_DIR}/findings.json`]!).findings.find((f: any) => f.verdict === "confirmed");
+  assert.equal(record.review.severity.level, "high", "the confirming entry is carried on the finding, as in 1.0.x");
+  assert.match(built.files[`${REPORT_DIR}/REPORT.md`]!, /Review file: `\.pqc-review\.json`, 1 entry with a severity\./);
+});
+
+test(".pqc-review.json: as in 1.0.x, an entry without a severity confirms nothing and is reported as ignored", () => {
+  const { built } = build({ reviewer: "dev", entries: [{ file: "src/tokens.js", line: 4, control: "first_party" }] });
+  assert.equal(built.summary.findings.confirmed, 0);
+  assert.deepEqual(built.summary.review, { source: ".pqc-review.json", entries: 0, ignored: 1, error: null });
+  assert.ok(built.lines.includes("  Review file: 1 entry without a severity ignored (only a rated entry confirms a finding)"));
+  assert.match(built.files[`${REPORT_DIR}/REPORT.md`]!, /0 entries with a severity; 1 without a severity, ignored/);
+  assert.deepEqual(validateFindings(JSON.parse(built.files[`${REPORT_DIR}/factory/findings.json`]!), "findings", { checkRelated: true }), []);
+  const bad = buildReport(((out) => ({ output: out, done: finalize([{ name: "app", output: out }]), review: { source: ".pqc-review.json", data: null, error: "not JSON: x" }, overlay: { reviewer: null, entries: [] }, asOf: null }))(output()));
+  assert.ok(bad.lines.includes("  Review file: not JSON: x"));
 });
 
 test("defaults: name from the target directory, unit from the name; review lists accept a bare array", () => {
   assert.equal(nameOf("/home/me/src/My Repo/"), "My Repo");
   assert.equal(unitOf("My Repo"), "repo/my-repo");
-  assert.equal(reviewOverlay({ source: "x", data: [{ file: "a.ts", line: 3 }], error: null }, "repo/x").entries[0]!.unit, "repo/x");
+  assert.equal(reviewOverlay({ source: "x", data: [{ file: "a.ts", line: 3, severity: { level: "low" } }], error: null }, "repo/x").entries[0]!.unit, "repo/x");
   assert.deepEqual(reviewOverlay({ source: null, data: null, error: null }, "repo/x"), { reviewer: null, entries: [] });
   assert.equal(reachView({ reach: { status: "error: boom", from: "f", functions: [], entries: [] } }, "js").status, "not-computed");
   assert.equal(reachView({}, "js").status, "not-computed");

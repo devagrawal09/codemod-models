@@ -31,18 +31,31 @@ export interface ReviewOverlay {
   entries: ({ unit: string; file: string; line: number } & Record<string, any>)[];
 }
 
+/** The review file's entries that name a place (`file` and `line`), with `unit` defaulted and `line` a number. */
+function reviewPlaces(load: ReviewLoad, unit: string): ReviewOverlay["entries"] {
+  const data = load.data as any;
+  const raw: any[] = Array.isArray(data?.entries) ? data.entries : Array.isArray(data) ? data : [];
+  return raw
+    .filter((entry) => entry && typeof entry === "object" && typeof entry.file === "string" && Number.isFinite(Number(entry.line)))
+    .map((entry) => ({ ...entry, unit: typeof entry.unit === "string" ? entry.unit : unit, line: Number(entry.line) }));
+}
+
 /**
  * The review overlay from a review file's JSON: `{ reviewer, note, entries }` or a bare array of
  * entries. An entry without `unit` is for this repository; entries for another unit are kept and
- * match nothing. Lines given as strings are read as numbers.
+ * match nothing. Lines given as strings are read as numbers. As in 1.0.x, only an entry with a
+ * `severity` can confirm a finding: entries without one are left out (and counted, see
+ * `reviewIgnored`).
  */
 export function reviewOverlay(load: ReviewLoad, unit: string): ReviewOverlay {
   const data = load.data as any;
-  const raw: any[] = Array.isArray(data?.entries) ? data.entries : Array.isArray(data) ? data : [];
-  const entries = raw
-    .filter((entry) => entry && typeof entry === "object" && typeof entry.file === "string" && Number.isFinite(Number(entry.line)))
-    .map((entry) => ({ ...entry, unit: typeof entry.unit === "string" ? entry.unit : unit, line: Number(entry.line) }));
+  const entries = reviewPlaces(load, unit).filter((entry) => entry.severity);
   return { reviewer: typeof data?.reviewer === "string" ? data.reviewer : null, ...(typeof data?.note === "string" ? { note: data.note } : {}), entries };
+}
+
+/** Review entries that name a place but have no `severity`: they confirm nothing. */
+export function reviewIgnored(load: ReviewLoad, unit: string): number {
+  return reviewPlaces(load, unit).filter((entry) => !entry.severity).length;
 }
 
 /** Repository name from the target's path: its last directory name. */
@@ -141,6 +154,10 @@ export interface ViewFinding {
   validation_plan: string[];
   reason: string | null;
   severity: string | null;
+  /** Always `code`: nothing was observed on a running system. */
+  evidence_level: "code";
+  /** The review file's entry that confirmed this finding (as in 1.0.x), else null. */
+  review: Record<string, unknown> | null;
   /** How the call was resolved: the evidence, in order. */
   how: (Loc & { what: string })[];
   reach: ReachView;
@@ -148,7 +165,8 @@ export interface ViewFinding {
 }
 
 /** The findings of `finalize`, joined back to their observations for the report. */
-export function viewFindings(output: any, findings: any[]): ViewFinding[] {
+export function viewFindings(output: any, findings: any[], overlay: ReviewOverlay = { reviewer: null, entries: [] }): ViewFinding[] {
+  const reviewAt = (file: string, line: number) => overlay.entries.find((entry) => entry.unit === output.scope.unit && entry.file === file && entry.line === line) ?? null;
   const index = new Map<string, { kind: ViewFinding["kind"]; item: any }[]>();
   const add = (kind: ViewFinding["kind"], item: any) => index.set(`${item.file}:${item.line}`, [...(index.get(`${item.file}:${item.line}`) ?? []), { kind, item }]);
   for (const use of output.observations.uses ?? []) add("js", use);
@@ -191,6 +209,8 @@ export function viewFindings(output: any, findings: any[]): ViewFinding[] {
       validation_plan: record.validation_plan ?? [],
       reason: record.reason ?? null,
       severity: record.severity?.level ?? null,
+      evidence_level: "code",
+      review: record.verdict === "confirmed" ? reviewAt(first.ref, first.line) : null,
       how: (record.evidence ?? []).map((evidence: any) => ({ file: evidence.repository ? `${evidence.repository}:${evidence.ref}` : evidence.ref, line: evidence.line ?? 0, what: evidence.description })),
       reach: record.verdict === "rejected" ? { status: "not-computed", summary: "Not computed: not cryptography.", function: null, callers: 0, entries: [] } : reachView(item, kind),
       related: record.related ?? [],
@@ -208,7 +228,38 @@ const countBy = <T,>(items: readonly T[], key: (item: T) => string): Record<stri
   return Object.fromEntries(Object.entries(map).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 };
 
-/** Candidate lines that no observation explains: places to read, not findings. */
+/** Candidate patterns the report lists in their own sections, not as candidate lines. */
+const LISTED_APART = new Set(["crypto-library", "private-key-material", "post-quantum"]);
+const byPlace = (a: Loc, b: Loc) => (a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1);
+
+/** A crypto library named in a dependency manifest (1.0.x `dependencies`). Lock files only give the name. */
+export interface Dependency {
+  file: string;
+  line: number;
+  ecosystem: string;
+  library: string;
+  lockFile: boolean;
+}
+
+/** Crypto libraries in dependency manifests: the scanner's `crypto-library` candidates. */
+export function dependenciesOf(output: any): Dependency[] {
+  return (output.inventory.candidates ?? [])
+    .filter((candidate: any) => candidate.pattern === "crypto-library")
+    .map((candidate: any) => ({ file: candidate.file, line: candidate.line, ecosystem: candidate.ecosystem ?? "unknown", library: candidate.library ?? "unknown", lockFile: /lock|\.sum$|shrinkwrap/.test(candidate.file.split("/").pop() ?? "") }))
+    .sort(byPlace);
+}
+
+/** Private key blocks inside files not named like keys: location only, the block is never read. */
+export function privateKeyBlocksOf(output: any): Loc[] {
+  return (output.inventory.candidates ?? []).filter((candidate: any) => candidate.pattern === "private-key-material").map((candidate: any) => ({ file: candidate.file, line: candidate.line })).sort(byPlace);
+}
+
+/** Lines naming a post-quantum algorithm or library (ML-KEM, ML-DSA, liboqs, ...): text match, not verified. */
+export function postQuantumOf(output: any): Loc[] {
+  return (output.inventory.candidates ?? []).filter((candidate: any) => candidate.pattern === "post-quantum").map((candidate: any) => ({ file: candidate.file, line: candidate.line })).sort(byPlace);
+}
+
+/** Candidate lines that no observation explains: places to read, not findings. Dependencies, private key blocks and post-quantum lines have their own lists. */
 export function unclassifiedCandidates(output: any): { pattern: string; family: string; file: string; line: number }[] {
   const explained = new Set<string>();
   const add = (item: Loc) => explained.add(`${item.file}:${item.line}`);
@@ -217,11 +268,11 @@ export function unclassifiedCandidates(output: any): { pattern: string; family: 
   (output.observations.commands ?? []).forEach(add);
   (output.observations.rustImports ?? []).forEach(add);
   (output.headers ?? []).forEach(add);
-  return (output.inventory.candidates ?? []).filter((candidate: any) => !explained.has(`${candidate.file}:${candidate.line}`));
+  return (output.inventory.candidates ?? []).filter((candidate: any) => !LISTED_APART.has(candidate.pattern) && !explained.has(`${candidate.file}:${candidate.line}`));
 }
 
 /** The counts the report, the summary and the run's output share. */
-export function summaryOf(output: any, view: ViewFinding[], review: { source: string | null; entries: number; error: string | null }) {
+export function summaryOf(output: any, view: ViewFinding[], review: { source: string | null; entries: number; ignored: number; error: string | null }) {
   const live = view.filter((finding) => finding.verdict !== "rejected");
   return {
     findings: { confirmed: view.filter((f) => f.verdict === "confirmed").length, needs_validation: view.filter((f) => f.verdict === "needs_validation").length, rejected: view.filter((f) => f.verdict === "rejected").length },
@@ -233,6 +284,9 @@ export function summaryOf(output: any, view: ViewFinding[], review: { source: st
     lookalikes: (output.observations.lookalikes ?? []).length,
     markers: (output.observations.markers ?? []).length,
     keyAndSecretFiles: (output.inventory.secretFilesNotOpened ?? []).length,
+    dependencies: dependenciesOf(output).length,
+    privateKeyBlocks: privateKeyBlocksOf(output).length,
+    postQuantum: postQuantumOf(output).length,
     notModeledImports: (output.coverage.models?.notModeled ?? []).length,
     notCovered: (output.coverage.notCovered ?? []).map((language: any) => language.language),
     review,
@@ -262,9 +316,9 @@ export function renderMarkdown(input: { output: any; view: ViewFinding[]; summar
   L.push(`| Findings: confirmed | ${s.findings.confirmed} |`, `| Findings: needs validation | ${s.findings.needs_validation} |`, `| of which the code fixes algorithm and key size | ${s.codeDetermined} |`);
   L.push(`| Reachable from an entry point | ${s.reach.entryPoint} |`, `| Called only inside the code (no entry point within 6 calls) | ${s.reach.called} |`, `| No callers found | ${s.reach.noCallers} |`, `| Run at module load | ${s.reach.topLevel} |`, `| Reach not computed (Rust, command lines) | ${s.reach.notComputed} |`);
   L.push(`| Rejected (looked like crypto, resolved to repository code) | ${s.findings.rejected} |`, `| Candidate lines not classified (text match, not verified) | ${s.unclassifiedCandidates} |`);
-  L.push(`| Lookalikes listed (not resolved) | ${s.lookalikes} |`, `| Algorithm identifiers outside a classified call | ${s.markers} |`, `| Imports of libraries no model covers | ${s.notModeledImports} |`, `| Key and secret files (by name only) | ${s.keyAndSecretFiles} |`);
+  L.push(`| Lookalikes listed (not resolved) | ${s.lookalikes} |`, `| Algorithm identifiers outside a classified call | ${s.markers} |`, `| Imports of libraries no model covers | ${s.notModeledImports} |`, `| Crypto libraries in manifests | ${s.dependencies} |`, `| Post-quantum identifiers (text match, not verified) | ${s.postQuantum} |`, `| Key and secret files (by name only) | ${s.keyAndSecretFiles} |`);
   L.push("", `By family: ${Object.entries(s.byFamily).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}.`, "");
-  if (s.review.source) L.push(`Review file: \`${s.review.source}\`${s.review.error ? ` (${s.review.error})` : `, ${s.review.entries} entr${s.review.entries === 1 ? "y" : "ies"}`}.`, "");
+  if (s.review.source) L.push(`Review file: \`${s.review.source}\`${s.review.error ? ` (${s.review.error})` : `, ${s.review.entries} entr${s.review.entries === 1 ? "y" : "ies"} with a severity${s.review.ignored ? `; ${s.review.ignored} without a severity, ignored (only a rated entry confirms a finding)` : ""}`}.`, "");
 
   L.push("## Findings", "");
   if (!live.length) L.push("No public-key use was found by the semantic checks. Read the candidate lines and coverage below before concluding anything.", "");
@@ -310,11 +364,24 @@ export function renderMarkdown(input: { output: any; view: ViewFinding[]; summar
   for (const entry of models.notModeled) L.push(`- ${entry.module}: ${entry.files} file(s), e.g. ${entry.sample.map(at).join(", ")}`);
   L.push("", `Calls into a modeled library that no fact covers: ${models.notInApiTable.length ? "" : "none."}`);
   for (const entry of models.notInApiTable) L.push(`- ${entry.api}: ${entry.count}×, e.g. ${entry.sample.map(at).join(", ")}`);
+  const pq = postQuantumOf(output);
+  L.push("", `Post-quantum identifiers (text match, not verified): ${pq.length ? "" : "none."}`);
+  for (const [file, items] of groupByFile(pq)) L.push(`- ${file}: ${items.map((x) => x.line).join(", ")}`);
+  L.push("");
+
+  L.push("## Dependencies", "");
+  const dependencies = dependenciesOf(output);
+  if (!dependencies.length) L.push("No crypto library in a dependency manifest.");
+  for (const d of dependencies.filter((x) => !x.lockFile)) L.push(`- ${d.file}:${d.line} ${d.ecosystem} ${d.library}`);
+  const locks = dependencies.filter((x) => x.lockFile);
+  if (locks.length) L.push(`- lock files name ${[...new Set(locks.map((d) => d.library))].sort().join(", ")}`);
   L.push("");
 
   L.push("## Key and secret files (names only, never opened)", "");
-  if (!output.inventory.secretFilesNotOpened.length) L.push("None.");
+  const keyBlocks = privateKeyBlocksOf(output);
+  if (!output.inventory.secretFilesNotOpened.length && !keyBlocks.length) L.push("None.");
   for (const item of output.inventory.secretFilesNotOpened) L.push(`- ${item.file}: ${item.reason}`);
+  if (keyBlocks.length) L.push(`- private key blocks inside other files (location only): ${keyBlocks.map(at).join(", ")}`);
   L.push("");
 
   L.push("## Coverage", "");
@@ -541,7 +608,7 @@ export function renderHtml(input: { name: string; view: ViewFinding[]; summary: 
     L.push(`<div class="bar"><input id="q" type="search" placeholder="Filter by file, library, algorithm, route…" aria-label="Filter findings"><select id="v" aria-label="Verdict"><option value="">All verdicts</option>${["needs_validation", "confirmed", "rejected"].map((v) => `<option value="${v}">${verdictLabel[v]}</option>`).join("")}</select><select id="r" aria-label="Reach"><option value="">Any reach</option>${reachOptions}</select><span class="muted" id="shown" style="align-self:center"></span></div>`);
     L.push(`<table>`, `<thead><tr><th>Where</th><th>Library / API</th><th>Algorithm</th><th>Key size</th><th>Reach</th><th>Verdict</th></tr></thead>`, `<tbody>`, ...rows, `</tbody>`, `</table>`);
   }
-  L.push(`<footer>Click a row for how it is reached, how the call was resolved and what blocks a confirmed verdict. Candidate lines, lookalikes and coverage are in <a href="REPORT.md">REPORT.md</a>; everything is in <a href="findings.json">findings.json</a> and <a href="cbom.json">cbom.json</a>; the Factory-format findings and coverage ledger are in <code>factory/</code>. Made by <code>@codemod/pqc-audit</code>, based on Factory-AI/migrate-post-quantum @ 6f636d23 (MIT).</footer>`);
+  L.push(`<footer>Click a row for how it is reached, how the call was resolved and what blocks a confirmed verdict. Candidate lines, lookalikes, dependencies and coverage are in <a href="REPORT.md">REPORT.md</a>; everything is in <a href="findings.json">findings.json</a> and <a href="cbom.json">cbom.json</a>; the Factory-format findings and coverage ledger are in <code>factory/</code>. Made by <code>@codemod/pqc-audit</code>, based on Factory-AI/migrate-post-quantum @ 6f636d23 (MIT).</footer>`);
   L.push(`</main>`, findings.length ? `<script>${HTML_SCRIPT}</script>` : "", `</body>`, `</html>`, "");
   return L.join("\n");
 }
@@ -588,11 +655,15 @@ export function renderSummaryText(input: { name: string; view: ViewFinding[]; su
     s.unclassifiedCandidates ? `${plural(s.unclassifiedCandidates, "candidate line")} (config, prose, other languages)` : "",
     s.lookalikes ? plural(s.lookalikes, "lookalike") : "",
     s.notModeledImports ? `${plural(s.notModeledImports, "library", "libraries")} no model covers` : "",
+    s.dependencies ? plural(s.dependencies, "crypto dependency", "crypto dependencies") : "",
+    s.postQuantum ? plural(s.postQuantum, "post-quantum identifier") : "",
     s.keyAndSecretFiles ? `${plural(s.keyAndSecretFiles, "key or secret file")} (by name, never opened)` : "",
+    s.privateKeyBlocks ? `${plural(s.privateKeyBlocks, "private key block")} inside other files (location only)` : "",
   ].filter(Boolean);
   if (also.length) L.push(`  Listed, not verified: ${also.join(", ")}`);
   if (s.notCovered.length) L.push(`  Not covered: ${s.notCovered.join(", ")} (candidate lines only)`);
   if (s.review.error) L.push(`  Review file: ${s.review.error}`);
+  else if (s.review.ignored) L.push(`  Review file: ${plural(s.review.ignored, "entry", "entries")} without a severity ignored (only a rated entry confirms a finding)`);
 
   const next: string[] = [live.length ? `Open ${REPORT_DIR}/report.html: click a finding for how it is reached, how it was resolved and what blocks a confirmed verdict.` : `Open ${REPORT_DIR}/report.html for the full inventory.`];
   if (s.reach.entryPoint) next.push(`Start with the ${plural(s.reach.entryPoint, "finding")} an entry point reaches (filter Reach: entry point).`);
@@ -619,8 +690,8 @@ export function renderSummaryText(input: { name: string; view: ViewFinding[]; su
  */
 export function buildReport(input: { output: any; done: { findings: any[]; ledger: any[]; cbom: any }; review: ReviewLoad; overlay: ReviewOverlay; asOf: string | null }) {
   const { output, done, asOf } = input;
-  const view = viewFindings(output, done.findings);
-  const summary = summaryOf(output, view, { source: input.review.source, entries: input.overlay.entries.length, error: input.review.error });
+  const view = viewFindings(output, done.findings, input.overlay);
+  const summary = summaryOf(output, view, { source: input.review.source, entries: input.overlay.entries.length, ignored: reviewIgnored(input.review, output.scope.unit), error: input.review.error });
   const name = output.scope.name;
   const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
   const factoryCbom = JSON.parse(JSON.stringify(done.cbom));
@@ -632,6 +703,9 @@ export function buildReport(input: { output: any; done: { findings: any[]; ledge
     ...(asOf ? { asOf } : {}),
     summary,
     findings: view,
+    dependencies: dependenciesOf(output),
+    privateKeyBlocks: privateKeyBlocksOf(output),
+    postQuantum: postQuantumOf(output),
     audit: output,
   };
   const files: Record<string, string> = {
@@ -650,6 +724,8 @@ export function buildReport(input: { output: any; done: { findings: any[]; ledge
     reachableFromEntryPoint: summary.reach.entryPoint,
     byFamily: summary.byFamily,
     candidateLines: summary.unclassifiedCandidates,
+    /** 1.0.x name for `candidateLines`, kept for scripts that read the 1.0.x counts. */
+    textMatches: summary.unclassifiedCandidates,
     report: `${REPORT_DIR}/report.html`,
   };
   return { files, view, summary, counts, lines: renderSummaryText({ name, view, summary }) };

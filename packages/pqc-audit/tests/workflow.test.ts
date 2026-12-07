@@ -12,7 +12,7 @@ const FILES = ["REPORT.md", "cbom.json", "factory/cbom.json", "factory/coverage-
 
 test("no parameters: the output is the counts, and the name and unit come from the target directory", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/pqc-cases");
-  assert.deepEqual(Object.keys(output).sort(), ["byFamily", "candidateLines", "confirmed", "needsValidation", "reachableFromEntryPoint", "rejected", "report"]);
+  assert.deepEqual(Object.keys(output).sort(), ["byFamily", "candidateLines", "confirmed", "needsValidation", "reachableFromEntryPoint", "rejected", "report", "textMatches"]);
   assert.equal(output.report, "pqc-report/report.html");
   assert.equal(output.rejected, 1);
   const full = run("../workflow.ts", "fixtures/pqc-cases", { output: "full" });

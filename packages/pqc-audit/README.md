@@ -33,13 +33,13 @@ changed and never scans `pqc-report/`.
 | File | What |
 | --- | --- |
 | `report.html` | one self-contained page (works offline): counts, and the findings in a table you can filter by text, verdict and reach; click a row for its reach chain, how the call was resolved, what blocks a confirmed verdict and what to check next |
-| `REPORT.md` | the same as Markdown, plus candidate lines, lookalikes, markers, libraries no model covers, key and secret files (names only) and coverage |
-| `findings.json` | `pqc-audit-report/2`: `summary`, `findings` (one record per finding, with `reach`) and `audit` (the whole `pqc-audit/2` output) |
+| `REPORT.md` | the same as Markdown, plus candidate lines, lookalikes, markers, libraries no model covers, post-quantum identifiers, crypto libraries in dependency manifests, key and secret files (names only), private key blocks inside other files (location only) and coverage |
+| `findings.json` | `pqc-audit-report/2`: `summary`, `findings` (one record per finding, with `reach`, `evidence_level` and the confirming `review` entry), `dependencies`, `privateKeyBlocks`, `postQuantum` and `audit` (the whole `pqc-audit/2` output) |
 | `cbom.json` | a CycloneDX 1.6 CBOM of every finding that is not rejected (verdict and reach as properties) |
 | `factory/findings.json`, `factory/coverage-ledger.json`, `factory/cbom.json` | the findings, coverage ledger and confirmed-only CBOM in the schema of Factory-AI/migrate-post-quantum; they pass its pinned validators (`tests/upstream-6f636d23/`) |
 
 The run's output (`run_finished.output` with `--format jsonl`) is the counts: `confirmed`, `needsValidation`,
-`rejected`, `reachableFromEntryPoint`, `byFamily`, `candidateLines`, `report`. `--param output=full` returns the
+`rejected`, `reachableFromEntryPoint`, `byFamily`, `candidateLines` (also as `textMatches`, its 1.0.x name), `report`. `--param output=full` returns the
 `pqc-audit/2` output with `report` (summary, findings with reach, files written) and `formats` (the Factory forms).
 
 Parameters, all optional (`--param key=value`):
@@ -83,7 +83,11 @@ judge severity, exposure or blast radius. An entry for a `confirmable` place tur
   "control": "first_party", "migration": { ... } } ] }
 ```
 
-Fields follow upstream's `findings-schema.json`; `unit` is optional (default: this repository's unit).
+Fields follow upstream's `findings-schema.json`; `unit` is optional (default: this repository's unit). As in 1.0.x,
+only an entry with a `severity` confirms a finding: entries without one are ignored, and the summary and `REPORT.md`
+say how many. The workflow only reads the review file (it never writes it), so the same entries apply on every run
+for as long as the file and line still match. The confirming entry is copied onto the finding in `findings.json`
+(`review`) and into the Factory record.
 
 ## Changes from 0.1 (2.0-era invocation)
 

@@ -79,6 +79,9 @@ const TEXT_GLOBS = [
   "**/{Dockerfile,Cargo.lock,go.sum,Gemfile,Gemfile.lock,Pipfile,sshd_config,ssh_config,nginx.conf,Makefile,makefile,GNUmakefile,justfile,Justfile}",
   "**/*.{mk,zsh,ps1,dockerfile}",
   "**/Dockerfile.*",
+  // Dependency manifests the scanner matches crypto libraries in (REPORT.md "Dependencies"); lock files give names only.
+  "**/{yarn.lock,bun.lock,poetry.lock,uv.lock,Pipfile.lock,Gemfile.lock,build.gradle,build.gradle.kts}",
+  "**/requirements*.txt",
 ];
 /** Languages the candidate scan reads but no semantic pass classifies. */
 const NOT_COVERED: Record<string, string> = { py: "Python", go: "Go", java: "Java", kt: "Kotlin", rb: "Ruby", php: "PHP", cs: "C#", swift: "Swift", scala: "Scala", jsx: "JSX (JavaScript)" };
