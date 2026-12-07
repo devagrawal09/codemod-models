@@ -3,6 +3,7 @@ import { callGraph, crawl, entryPoints, type FlowMeta } from "codemod/semantic";
 import { type AlgorithmRule, type ApiContext, type ApiHit, type Arg, type Asset, type CryptoOp, type KeyTypeGuard, type LibrarySecurity, type Loc, type Resolution, type ValueTrace, securityFacts } from "@codemod-models/security-facts-1";
 import { type LiteralShape, absentApplies, absentFillsSize, fixedApplies, literalKey, sizeDefault } from "./defaults.ts";
 import { type Lit, literalKeys } from "./literals.ts";
+import { jwkLiteral } from "./jwk.ts";
 import { ALGORITHM_ALLOWLIST, CURVES, PUBLIC_KEY_LITERAL, SIGNATURE_HEADER, lookup, tableOf } from "./vocab.ts";
 
 /** One step of a trace or a reach, by place. */
@@ -31,7 +32,7 @@ export interface EntryAt extends Loc {
   label: string;
 }
 
-/** One classified call into a crypto library. */
+/** One classified call or key-material site. */
 export interface Use extends Loc {
   api: string;
   operation: string;
@@ -656,7 +657,7 @@ export function jsInventory() {
   }
 
   return {
-    /** Every call in a file that reaches a crypto library, classified by that library's facts. */
+    /** Modeled crypto calls and asymmetric JWK object literals. */
     async scan(root: SgNode, ctx: ApiContext, options: { reach?: boolean; entries?: readonly EntryAt[]; isTestPath?: (file: string) => boolean } = {}): Promise<FileScan | null> {
       const file = root.getRoot().relativeFilename();
       const hits = await facts.apiCalls(root, ctx);
@@ -702,6 +703,12 @@ export function jsInventory() {
         } else lookalikes.push({ ...loc(call), name, reason: `callee did not resolve: ${resolution?.status === "unresolved" ? resolution.reason : "not a plain name"}` });
       }
       const headers = await headerFacts(root, uses, ctx);
+      for (const node of root.findAll({ rule: { kind: "object" } })) {
+        const use = jwkLiteral(node);
+        if (!use) continue;
+        if (options.reach !== false) use.reach = await reachOf(node, ctx, options.entries, options.isTestPath);
+        uses.push(use);
+      }
       markers.push(...markersOf(root, uses, hits, ctx));
       const models = [...new Set(hits.filter((hit) => hit.library.crypto?.length).map((hit) => hit.library.library.name))];
       if (!uses.length && !headers.length && !lookalikes.length && !markers.length && !notInApiTable.length) return null;

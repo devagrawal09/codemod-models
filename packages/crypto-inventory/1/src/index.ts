@@ -38,7 +38,7 @@ export function cryptoInventory() {
   const rust = rustInventory();
   const runs = (output: AuditOutput | readonly Run[]): readonly Run[] => (Array.isArray(output) ? (output as readonly Run[]) : [{ name: (output as AuditOutput).scope.name, output: output as AuditOutput }]);
   return {
-    /** Every call in a JavaScript or TypeScript file that reaches a crypto library, classified. */
+    /** Modeled crypto calls and asymmetric JWK object literals in JavaScript or TypeScript. */
     scan: js.scan,
     /** The `pub use` lines of one Rust file that re-export a modeled crate. `versions` is the crate versions Cargo.lock installs for this file. */
     rustReexports: (root: SgNode, path: string, crates: readonly LibrarySecurity[], versions: Record<string, string> = {}): RustReexport | null => rust.reexports(root, path, crates, versions),

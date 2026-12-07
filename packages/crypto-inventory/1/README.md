@@ -1,8 +1,9 @@
 # @codemod-models/crypto-inventory-1
 
 Concept model: a public-key crypto inventory for post-quantum audits. It holds standards (JWA, Web Crypto, curve and key
-type names, the verdicts, the output formats) and generic logic, and names no library: every classification comes from
-the facts it is given.
+type names, the verdicts, the output formats) and generic logic, and names no library: each call is classified from
+the facts it is given. The JS/TS scan also inventories asymmetric JWK object literals without needing a library
+call or an import; it reports public algorithm metadata, never the key bytes.
 
 ```ts
 const facts = securityFacts();

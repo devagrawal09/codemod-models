@@ -34,7 +34,10 @@ const describeResolution = (resolution: any) =>
 
 function tsRecord(scope: any, use: any) {
   const where = `${use.file}:${use.line}`;
-  const evidence: any[] = [{ kind: "source", ref: use.file, line: use.line, description: `${use.api} call (callee \`${use.callee ?? "?"}\` resolved by symbols().definition: ${describeResolution(use.resolution)})` }];
+  const description = use.resolution.status === "literal"
+    ? "Asymmetric JWK object literal (key material in code, not an observed import call)"
+    : `${use.api} call (callee \`${use.callee ?? "?"}\` resolved by symbols().definition: ${describeResolution(use.resolution)})`;
+  const evidence: any[] = [{ kind: "source", ref: use.file, line: use.line, description }];
   if (use.algorithmSource?.libraryDefault) evidence.push({ kind: "source", ref: use.file, line: use.line, description: `library default: ${use.algorithmSource.libraryDefault}` });
   const guard = use.algorithmSource.guard;
   if (guard) evidence.push({ kind: "source", ref: guard.at.file, line: guard.at.line, description: `key type ${guard.operator} "${guard.keyType}" on the same key binding (${guard.matchedBy}): the key type is enforced` });

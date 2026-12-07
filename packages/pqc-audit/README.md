@@ -2,7 +2,7 @@
 
 An audit-only public-key inventory of one repository, for a post-quantum migration: where the code uses RSA, ECDSA,
 EdDSA, ECDH, DH or DSA, how much of each use the code itself decides, and whether an entry point reaches it. No
-network, no AI, no key material read. It never changes your existing files; it adds its report under `pqc-report/`.
+network, no AI, and no key or secret files opened. It never changes your existing files; it adds its report under `pqc-report/`.
 
 ```sh
 cd your-repo
@@ -63,6 +63,12 @@ values or discover wrappers starting in tests, and labels the syntax-only matche
 The coverage section records that limit. The 2.1 engine's shared workspace index can still include tests
 when resolving production code. A test can therefore appear as a caller of a production wrapper.
 Calls proven to use only symmetric crypto are omitted; unknown and mixed calls remain.
+
+In the full JS/TS pass, embedded asymmetric JWK objects (RSA, EC, OKP) are findings at the literal,
+even if they sit in an array or exported config. They use the `key-import` category for key material,
+not as evidence of an executed import. The audit reports the algorithm and size it can read from
+the literal's public fields, never the key bytes. It does not follow config references or read JSON
+fixtures as key material. Standalone JWK literals in JS/TS test files require `includeJsTests=true`.
 
 ## Reach
 
