@@ -56,3 +56,18 @@ test("findings: confirmable stays needs_validation without a review entry and be
   assert.equal(reviewed.cbom.components[0].name, "RSA");
   assert.equal(JSON.stringify(finalize([{ name: "t", output: out }], { review }).cbom), JSON.stringify(reviewed.cbom));
 });
+
+test("hybrid key exchange is neither a classical finding nor a pure FIPS parameter set", () => {
+  const out = output();
+  Object.assign(out.observations.uses[0], {
+    family: "hybrid", algorithm: "X25519MLKEM768", function: "key_exchange",
+  });
+  const review = { reviewer: "test", entries: [{ unit: "repo/t", file: "src/a.ts", line: 3,
+    severity: { level: "informational", rationale: "hybrid" },
+  }] };
+  const reviewed = finalize([{ name: "t", output: out }], { review });
+  assert.equal(reviewed.findings.find((finding) => finding.verdict === "confirmed")!.asset.quantum_status, "hybrid");
+  const { algorithmProperties } = reviewed.cbom.components[0].cryptoProperties;
+  assert.equal(algorithmProperties.primitive, "combiner");
+  assert.ok(!("nistQuantumSecurityLevel" in algorithmProperties));
+});

@@ -63,7 +63,7 @@ export const CURVES: Record<string, { parameters: string; key_bits: number }> = 
 
 const curveTable = (): AssetTable => Object.fromEntries(Object.entries(CURVES).map(([name, curve]) => [name, { family: "ECDH", algorithm: `ECDH ${curve.parameters}`, ...curve, function: "key_exchange" as const }]));
 
-/** Web Crypto algorithm names (W3C Web Cryptography API). A curve or modulus length in the same object completes them. */
+/** Web Crypto algorithm names, including documented Node extensions and WICG proposals. Not a runtime support list. */
 export const WEBCRYPTO: AssetTable = {
   "RSASSA-PKCS1-v1_5": rsa("RSASSA-PKCS1-v1_5"),
   "RSA-PSS": rsa("RSA-PSS"),
