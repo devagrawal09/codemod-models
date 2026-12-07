@@ -44,7 +44,7 @@ export function isReceiverMethod(name: string, libraries: readonly LibrarySecuri
   for (const library of libraries) {
     for (const op of library.crypto ?? []) {
       const cut = op.api.lastIndexOf(").");
-      if (cut >= 0 && op.api.endsWith(`.${name}`)) return true;
+      if (op.access !== "property-write" && cut >= 0 && op.api.endsWith(`.${name}`)) return true;
     }
   }
   return false;
@@ -97,7 +97,7 @@ export function matchDeclared(libraries: readonly LibrarySecurity[], typeName: s
     const path = api.replace(/\(\)(\.[A-Za-z_][\w]*)*$/, "");
     if (rest && !path.startsWith(rest) && !rest.endsWith(path.split(".").pop()!)) continue;
     const methodApi = `${api}.${method}`;
-    const op = (library.crypto ?? []).find((fact) => fact.api === methodApi || apiMatches(fact.api, methodApi));
+    const op = (library.crypto ?? []).find((fact) => fact.access !== "property-write" && apiMatches(fact.api, methodApi));
     if (!op) continue;
     return { library, api: methodApi, fullPath: `${top}.${methodApi}`, op };
   }

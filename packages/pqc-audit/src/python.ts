@@ -20,7 +20,7 @@
 import { absentFillsSize, sizeDefault } from "../../crypto-inventory/1/src/defaults.ts";
 import { ALGORITHM_ALLOWLIST, CURVES, JWA, KEY_TYPES, WEBCRYPTO } from "../../crypto-inventory/1/src/vocab.ts";
 import type { AlgorithmRule, Arg, Asset, AssetTable, CryptoOp, LibrarySecurity, Vocabulary } from "../../security-facts/1/src/types.ts";
-import { annotationNames, isReceiverMethod, matchDeclared } from "./receivers.ts";
+import { annotationNames, isReceiverMethod, matchDeclared, type DeclaredHit } from "./receivers.ts";
 
 /** One argument of a call, as written. */
 export interface PyValue {
@@ -578,6 +578,16 @@ export function modeledMethod(made: string | null, method: string, narrowed: str
   return canonical && modeledOperation(canonical, libraries) ? canonical : null;
 }
 
+/** A property write is only a modeled API on the proven result of a modeled maker. */
+export function modeledPropertyWrite(made: string, member: string, libraries: readonly LibrarySecurity[]): DeclaredHit | null {
+  const shape = modeledResult(made, libraries);
+  if (!shape) return null;
+  const fullPath = `${shape}.${member}`;
+  const hit = libraryFor(fullPath, libraries);
+  const op = hit?.library.crypto?.find((fact) => fact.access === "property-write" && apiMatches(fact.api, hit.api));
+  return hit && op ? { library: hit.library, api: hit.api, fullPath, op } : null;
+}
+
 function argValue(call: ExtractedCall, arg: Arg, scope: Scope, fn: string | null): PyValue | undefined {
   if (typeof arg === "number" || !("option" in arg)) return undefined;
   const names = [arg.option].flat();
@@ -815,7 +825,7 @@ function classifyOne(call: ExtractedCall, op: CryptoOp, library: string, maker: 
 }
 
 function opOf(library: LibrarySecurity, api: string, accepts: (op: CryptoOp) => boolean = () => true): CryptoOp | null {
-  return library.crypto?.find((fact) => apiMatches(fact.api, api) && accepts(fact)) ?? null;
+  return library.crypto?.find((fact) => fact.access !== "property-write" && apiMatches(fact.api, api) && accepts(fact)) ?? null;
 }
 
 function callOp(library: LibrarySecurity, api: string, call: ExtractedCall, scope: Scope): CryptoOp | null {

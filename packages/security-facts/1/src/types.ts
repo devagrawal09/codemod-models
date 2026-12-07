@@ -142,8 +142,15 @@ export interface CryptoOp {
   api: Api;
   /** Python only: one of these arguments must be supplied and not known to be None. First matching operation wins. */
   whenArg?: Arg[];
-  /** This receiver API is a property access rather than a call. */
-  access?: "property";
+  /** This receiver API is a property read or write rather than a call. */
+  access?: "property" | "property-write";
+  /**
+   * Python property-write control values. Keys are qualified, imported constant paths, not
+   * the spelling at the write site; values are safe labels for the report.
+   * An enum assignment is observed even when its value is unresolved. Flags require a known
+   * bitmask: direct replacement, `|=` to set flags, or `&= ~` to clear flags.
+   */
+  writeValue?: { kind: "enum" | "flags"; names: Record<string, string> };
   operation: CryptoOperation;
   function?: CryptoFunction;
   protocol?: string;

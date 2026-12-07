@@ -411,7 +411,7 @@ Below the cut (15): `@slack/web-api` 11.7, `kafkajs` 12.0, `@aws-sdk/client-sts`
 
 Platform built-ins, always in scope:
 
-- `crypto`: `ssl` (modeled: `python-ssl-3`, TLS context construction), `hashlib (out of scope marker)`, `hmac (out of scope marker)`
+- `crypto`: `ssl` (modeled: `python-ssl-3`, TLS context construction, identity, cipher list, version bounds and protocol-disable flag edits), `hashlib (out of scope marker)`, `hmac (out of scope marker)`
 - `sql`: `sqlite3`
 - `command`: `subprocess` (modeled narrowly by `crypto-cli-1`: direct `ssh-keygen` and `openssl genpkey` argv at imported CPython launchers; no shell strings or dynamic commands), `os.system/os.popen/os.exec*`
 - `path`: `open`, `os`, `pathlib`, `shutil`, `zipfile`, `tarfile`

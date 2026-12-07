@@ -213,7 +213,7 @@ function subprocessUses(root: SgNode, file: string, calls: Map<ExtractedCall, Sg
 }
 
 /** Callers of the function around each use, when the Python call graph answers. Otherwise unknown. */
-async function attachReach(root: SgNode, scan: PyScan): Promise<void> {
+async function attachReach(root: SgNode, scan: PyScan, writeSites: Map<PyUse, SgNode>): Promise<void> {
   let callers: ReturnType<typeof callGraph>["callers"] | null = null;
   try {
     callers = callGraph("python").callers;
@@ -240,12 +240,12 @@ async function attachReach(root: SgNode, scan: PyScan): Promise<void> {
   for (const use of scan.uses) {
     if (use.proposed === "out_of_scope" || use.reach.status === "top-level") continue;
     const sites = byLine.get(use.line) ?? [];
-    const call = sites.find((node) => {
+    const site = writeSites.get(use) ?? sites.find((node) => {
       const target = node.field("function");
       return (target?.field("attribute") ?? target)?.text() === use.callee;
     }) ?? sites[0];
-    if (!call) continue;
-    const fn = call.ancestors().find((node) => node.is("function_definition"));
+    if (!site) continue;
+    const fn = site.ancestors().find((node) => node.is("function_definition"));
     if (!fn) {
       use.reach = { status: "top-level", from: "<module>", functions: [], entries: [] };
       continue;
@@ -302,21 +302,22 @@ async function attachReach(root: SgNode, scan: PyScan): Promise<void> {
 
 /**
  * One Python file against the PyPI models. `root` is `parse(file, { language: "python" }).root()`.
- * Returns null when the file has no call into a modeled library. Inert calls still count as
- * model coverage, without adding a finding or an API gap.
+ * Returns null when the file has no use of a modeled library. Inert calls still count as model
+ * coverage, without adding a finding or an API gap.
  */
 export async function scanPython(root: SgNode, source: string, libraries: readonly LibrarySecurity[]): Promise<PyScan | null> {
   const file = root.getRoot().relativeFilename();
   const extracted = extractPython(file, source);
   const nodes = callNodes(root, extracted);
   await enrich(nodes);
+  let writeSites = new Map<PyUse, SgNode>();
   try {
-    applyPythonResults(nodes, libraries);
+    writeSites = applyPythonResults(root, nodes, libraries);
   } catch {
     // A lookup without semantic analysis leaves lexical results in place.
   }
   const scan = classifyExtracted(extracted, libraries);
-  const extra = [...vaultSshUses(file, nodes), ...subprocessUses(root, file, nodes)];
+  const extra = [...vaultSshUses(file, nodes), ...subprocessUses(root, file, nodes), ...writeSites.keys()];
   scan.uses.push(...extra);
   if (extra.length) {
     scan.uses.sort((a, b) => a.line - b.line || a.api.localeCompare(b.api));
@@ -329,7 +330,7 @@ export async function scanPython(root: SgNode, source: string, libraries: readon
   } catch {
     // The reader's result stands.
   }
-  await attachReach(root, scan);
+  await attachReach(root, scan, writeSites);
   if (!scan.models.length) return null;
   return JSON.parse(JSON.stringify(scan)) as PyScan;
 }

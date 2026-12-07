@@ -1,8 +1,8 @@
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph, dataflow, symbols, types } from "codemod/semantic";
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
-import { modeledArgumentDependent, modeledControls, modeledMethod, modeledOperation, modeledReceiver, modeledResult, pythonCallArgs, type ExtractedCall } from "./python.ts";
-import { isReceiverMethod } from "./receivers.ts";
+import { modeledArgumentDependent, modeledControls, modeledMethod, modeledOperation, modeledPropertyWrite, modeledReceiver, modeledResult, pythonCallArgs, type ExtractedCall, type PyUse } from "./python.ts";
+import { buildDeclaredUse, isReceiverMethod } from "./receivers.ts";
 import { pyDeclaredMethod } from "./receiver-scan.ts";
 
 const children = (node: SgNode | null) => node?.children().filter((item) => item.isNamed() && item.kind() !== "comment") ?? [];
@@ -26,7 +26,7 @@ export function importedFrom(call: SgNode, line: number | null): boolean {
 }
 
 /** One semantic pass per file. Never infer an owner from a callee or method name alone. */
-export function applyPythonResults(calls: Map<ExtractedCall, SgNode>, libraries: readonly LibrarySecurity[]): void {
+export function applyPythonResults(root: SgNode, calls: Map<ExtractedCall, SgNode>, libraries: readonly LibrarySecurity[]): Map<PyUse, SgNode> {
   const definitions = symbols("python").definition;
   const { callees, callers } = callGraph("python");
   const typeOf = types("python").typeOf;
@@ -54,6 +54,8 @@ export function applyPythonResults(calls: Map<ExtractedCall, SgNode>, libraries:
     return !!block && assign.range().end.index <= use.range().start.index &&
       use.ancestors().some((ancestor) => ancestor.equals(block));
   };
+  const importStatement = (node: SgNode) => [node, ...node.ancestors()].find((n) =>
+    n.kind() === "import_statement" || n.kind() === "import_from_statement");
 
   const importedPath = (node: SgNode): string | null => {
     if (node.kind() === "attribute") {
@@ -63,10 +65,18 @@ export function applyPythonResults(calls: Map<ExtractedCall, SgNode>, libraries:
       return path && member ? `${path}.${member}` : null;
     }
     if (node.kind() !== "identifier") return null;
-    const def = definition(node);
+    const edges = sources.get(node) ?? [];
+    const declared = definitions.get(node) ?? [];
+    // Older Python analysis can keep the import as the source of a rebound module name.
+    // Don't treat that edge as proof when symbols resolves this use to a preceding local.
+    if (declared.some((edge) => edge.node.range().start.index <= node.range().start.index && !importStatement(edge.node))) return null;
+    // External imports need not have a workspace definition. Their reaching import binding
+    // still provides the path, whereas a reassignment or parameter does not.
+    const def = edges.length === 0 ? definition(node) :
+      edges.length === 1 && edges[0]!.kind === "import" ? edges[0]!.node : null;
     if (!def) return null;
     const alias = [def, ...def.ancestors()].find((n) => n.kind() === "aliased_import");
-    const stmt = [def, ...def.ancestors()].find((n) => n.kind() === "import_statement" || n.kind() === "import_from_statement");
+    const stmt = importStatement(def);
     if (stmt?.kind() === "import_statement") return alias?.field("name")?.text() ?? node.text();
     const module = stmt?.field("module_name")?.text();
     const name = alias?.field("name")?.text() ?? node.text();
@@ -349,6 +359,66 @@ export function applyPythonResults(calls: Map<ExtractedCall, SgNode>, libraries:
     }));
   }
 
+  function controlValue(node: SgNode, names: Record<string, string>, flags: boolean, fuel: number): string[] | null {
+    if (fuel <= 0) return null;
+    const path = importedPath(node);
+    if (path) return Object.hasOwn(names, path) ? [names[path]!] : null;
+    const value = valueAt(node, null, 16)?.node;
+    if (!value) return null;
+    if (!value.equals(node)) return controlValue(value, names, flags, fuel - 1);
+    if (!flags || value.kind() !== "binary_operator" || value.field("operator")?.text() !== "|") return null;
+    const left = value.field("left");
+    const right = value.field("right");
+    const a = left && controlValue(left, names, flags, fuel - 1);
+    const b = right && controlValue(right, names, flags, fuel - 1);
+    return a && b ? [...new Set([...a, ...b])] : null;
+  }
+
+  function propertyWrites(): Map<PyUse, SgNode> {
+    const sites = new Map<PyUse, SgNode>();
+    const names = new Set(libraries.flatMap((lib) => (lib.crypto ?? [])
+      .filter((op) => op.access === "property-write").map((op) => op.api.split(".").at(-1))));
+    if (!names.size) return sites;
+    for (const node of root.findAll({ rule: { any: [{ kind: "assignment" }, { kind: "augmented_assignment" }] } })) {
+      const target = node.field("left");
+      if (target?.kind() !== "attribute") continue;
+      const member = target.field("attribute")?.text();
+      const object = target.field("object");
+      let value = node.field("right");
+      while (value?.kind() === "assignment") value = value.field("right"); // chained assignments
+      if (!member || !names.has(member) || !object || !value) continue;
+      const maker = origin(object, 18);
+      const hit = maker && modeledPropertyWrite(maker.path, member, libraries);
+      if (!maker || !hit) continue;
+      const operator = node.kind() === "assignment" ? "=" : node.field("operator")?.text();
+      const control = hit.op.writeValue;
+      const flags = control?.kind === "flags";
+      let action = "sets";
+      if (flags && operator === "&=") {
+        const mask = valueAt(value, null, 16)?.node;
+        if (mask?.kind() !== "unary_operator" || mask.field("operator")?.text() !== "~") continue;
+        value = mask.field("argument");
+        if (!value) continue;
+        action = "clears flags on";
+      } else if (flags && operator === "|=") action = "sets flags on";
+      else if (operator !== "=") continue;
+      else if (flags) action = "replaces";
+      const labels = control && controlValue(value, control.names, flags, 12);
+      if (flags && !labels) continue; // e.g. OP_NO_COMPRESSION is not a protocol-version control.
+      const fn = node.ancestors().find((parent) => parent.kind() === "function_definition");
+      const line = target.range().start.line + 1;
+      const use = buildDeclaredUse(root.getRoot().relativeFilename(), line, member, hit, fn?.field("name")?.text() ?? null, line);
+      const setting = labels ? labels.join(" | ") : "a value not resolved here";
+      sites.set({
+        ...use,
+        resolution: { ...use.resolution, via: "modeled-property-write", definedAt: { file: maker.file, line: maker.line } },
+        algorithmSource: { how: `Assignment ${action} ${member}: ${setting}; receiver from ${maker.path} at ${maker.file}:${maker.line}` },
+        reach: fn ? use.reach : { status: "top-level", from: "<module>", functions: [], entries: [] },
+      }, node);
+    }
+    return sites;
+  }
+
   for (const [call, node] of calls) {
     const callee = node.field("function");
     if (!callee) continue;
@@ -396,4 +466,5 @@ export function applyPythonResults(calls: Map<ExtractedCall, SgNode>, libraries:
       }
     }
   }
+  return propertyWrites();
 }

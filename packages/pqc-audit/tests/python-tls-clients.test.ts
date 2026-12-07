@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pyModels } from "../src/py-models.ts";
 import { auditSource } from "../src/python.ts";
+import { CLI, run } from "./harness.ts";
 
 const libraries = pyModels.flatMap((model) => model().security());
 function check(source: string, expected: Array<[number, string, string]>) {
@@ -144,4 +145,37 @@ ClientSession().get(url, ssl=False)
     [3, "aiohttp.request", "tls-config"],
     [5, "aiohttp.client.ClientSession().get", "tls-config"],
   ]);
+});
+
+test("SSLContext protocol writes use the receiver's resolved factory and not lookalike fields", { skip: !CLI }, () => {
+  const out = run("../workflow.ts", "fixtures/python-ssl-property-writes", { output: "full" });
+  assert.deepEqual(out.coverage.failures.python ?? [], []);
+  const writes = out.observations.uses.filter((use: any) => use.resolution.via === "modeled-property-write");
+  assert.deepEqual(writes.map((use: any) => [use.line, use.callee, use.resolution.definedAt]), [
+    [8, "minimum_version", { file: "contexts.py", line: 7 }],
+    [11, "maximum_version", { file: "contexts.py", line: 9 }],
+    [12, "minimum_version", { file: "contexts.py", line: 12 }],
+    [14, "maximum_version", { file: "contexts.py", line: 13 }],
+    [15, "options", { file: "contexts.py", line: 13 }],
+    [16, "options", { file: "contexts.py", line: 9 }],
+    [17, "options", { file: "contexts.py", line: 9 }],
+    [33, "minimum_version", { file: "contexts.py", line: 32 }],
+  ]);
+  assert.ok(writes.every((use: any) => use.api === `ssl.SSLContext().${use.callee}` &&
+    use.operation === "tls-config" && use.protocol === "TLS" && use.algorithm === null &&
+    use.proposed === "needs_validation"));
+  assert.deepEqual(writes.map((use: any) => use.algorithmSource.how.split(";")[0]), [
+    "Assignment sets minimum_version: TLS 1.2",
+    "Assignment sets maximum_version: TLS 1.3",
+    "Assignment sets minimum_version: TLS 1.3",
+    "Assignment sets maximum_version: a value not resolved here",
+    "Assignment sets flags on options: OP_NO_TLSv1 | OP_NO_TLSv1_1",
+    "Assignment clears flags on options: OP_NO_TLSv1_3",
+    "Assignment replaces options: OP_NO_TLSv1_1",
+    "Assignment sets minimum_version: TLS 1.2",
+  ]);
+  assert.match(writes[2].algorithmSource.how, /receiver from httpx\.create_ssl_context/);
+  assert.match(writes[3].algorithmSource.how, /receiver from urllib3\.util\.create_urllib3_context/);
+  assert.equal(writes.at(-1).reach.functions[0]?.name, "setup");
+  assert.ok(out.report.findings.some((finding: any) => finding.api === "ssl.SSLContext().minimum_version"));
 });
