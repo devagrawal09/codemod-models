@@ -120,23 +120,23 @@
           },
           {
             "name": "xml-crypto",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "node-jose",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "openpgp",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "jsrsasign",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "@noble/post-quantum",
-            "modeled": false
+            "modeled": true
           }
         ]
       },

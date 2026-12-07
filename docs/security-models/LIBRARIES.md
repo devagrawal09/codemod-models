@@ -96,11 +96,11 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | `libsodium-wrappers` | 26 | 25.67 | not modeled yet |
 | `@simplewebauthn/server` | 28 | 27.67 | not modeled yet |
 | `@peculiar/x509` | 29 | 29.00 | not modeled yet |
-| `xml-crypto` | 31 | 29.33 | not modeled yet |
-| `node-jose` | 40 | 37.33 | not modeled yet |
-| `openpgp` | 37 | 34.33 | not modeled yet |
-| `jsrsasign` | 42 | 38.67 | not modeled yet |
-| `@noble/post-quantum` | 36 | 34.33 | not modeled yet |
+| `xml-crypto` | 31 | 29.33 | modeled: `xml-crypto-6` (6.4.0) |
+| `node-jose` | 40 | 37.33 | modeled: `node-jose-2` (2.2.0) |
+| `openpgp` | 37 | 34.33 | modeled: `openpgp-6` (6.3.3; 5.x not modeled) |
+| `jsrsasign` | 42 | 38.67 | modeled: `jsrsasign-11` (11.1.5) |
+| `@noble/post-quantum` | 36 | 34.33 | modeled: `noble-post-quantum-0.5` (0.5.4), `noble-post-quantum-0.7` (0.7.1): ML-KEM, ML-DSA, SLH-DSA, FN-DSA and ML-KEM hybrids, all PQ-safe |
 
 Below the cut, between the first and the last tier-2 library, and not in Dev's list: `@solana/web3.js`, `passport-jwt`, `asn1.js`, `oauth4webapi`, `ecdsa-sig-formatter`, `jwa`, `express-jwt`, `@noble/secp256k1`, `pkijs`, `@peculiar/webcrypto`, `@octokit/auth-app`, `pem`.
 

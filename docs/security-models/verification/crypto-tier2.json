@@ -529,6 +529,177 @@
       "unverifiable": [],
       "probes": [],
       "notes": "Most-used major. RSA only, so the family is fixed; the size default (1024) and SHA-1 default are in the note (keySize is read from options.keySize). The client certificate's digest is node-forge's default for cert.sign without md; node-forge is not vendored here, so the README does not name it."
+    },
+    {
+      "package": "@codemod-models/noble-post-quantum-0.7",
+      "library": "@noble/post-quantum",
+      "pinned": "0.7.1",
+      "sources": [
+        "vendor/npm/@noble/post-quantum/package/package.json (exports: '.', './ml-kem.js', './ml-dsa.js', './slh-dsa.js', './falcon.js', './hybrid.js', './webcrypto.js', './utils.js', './_crystals.js'; no extensionless subpaths)",
+        "vendor/npm/@noble/post-quantum/package/index.d.ts:1 (export {})",
+        "vendor/npm/@noble/post-quantum/package/utils.d.ts:86,101,113,141-166 (CryptoKeys keygen/getPublicKey),250-276 (Signer sign/verify),278-302 (KEM encapsulate/decapsulate)",
+        "vendor/npm/@noble/post-quantum/package/ml-kem.d.ts:36-59 (KEMPrepared, MLKEM.prepare),61,75,77,80,82,85 (ml_kem512/768/1024; ek sizes 800/1184/1568)",
+        "vendor/npm/@noble/post-quantum/package/ml-dsa.d.ts:13-17 (internal),19-28 (DSA.prehash),76-80 (ml_dsa44/65/87)",
+        "vendor/npm/@noble/post-quantum/package/slh-dsa.d.ts:93-97 (SphincsSigner internal/prehash),99-186 (twelve sets; publicKey 32/48/64)",
+        "vendor/npm/@noble/post-quantum/package/falcon.d.ts:7-33 (attached seal/open),45-81 (falcon512, falcon512padded, falcon1024, falcon1024padded)",
+        "vendor/npm/@noble/post-quantum/package/hybrid.d.ts:113,135,155,189-191,217,244-290",
+        "vendor/npm/@noble/post-quantum/package/hybrid.js:432 (combineKEMS splits the public key by component lengths),647,649 (QSF presets: _ecdhKem, compressed curve keys),705,711-713 (ml_kem768_x25519 = X-Wing),776 (NIST curve keys uncompressed),805,807",
+        "vendor/npm/@noble/post-quantum/package/webcrypto.d.ts:36-90",
+        "vendor/npm/@noble/post-quantum/package/README.md:268-298 (ml_kem768_x25519 implements X-Wing)",
+        "vendor/npm/@noble/curves/package/abstract/weierstrass.js:645-646 (2.4.0, the pinned dependency: publicKey 1+Fp.BYTES, publicKeyUncompressed 1+2*Fp.BYTES)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 272,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "New. Hybrids are recorded as family ML-KEM with both parts in algorithm and parameters (X-Wing (ML-KEM-768 + X25519), ML-KEM-768+X25519): a hybrid KEM is as strong as its stronger part, so it is post-quantum safe while ML-KEM holds; crypto-inventory's QUANTUM test (formats.ts:28) marks only ML-KEM/ML-DSA/SLH-DSA/LMS-XMSS as post_quantum and would mark a separate 'hybrid' family vulnerable. key_bits of every post-quantum asset is null (the repository's convention: the parameter set is named in algorithm and parameters), so a fixed call is needs_validation until crypto-inventory treats a named post-quantum parameter set as a fixed size. The draft used public key sizes in bits; the parent set them to null for consistency. Falcon is family FN-DSA (FIPS 206 draft name); the parent added FN-DSA to formats.ts:28, so Falcon records are post_quantum. The composite builders (combineKEMS, combineSigners, QSF, createKitchenSink, _ecdhKem, ecSigner) have no algorithm rule: the components passed in decide. Module subpaths are listed with '.js' only, as the exports map allows. The latest major (0.7) is not the most-used one (0.5)."
+    },
+    {
+      "package": "@codemod-models/noble-post-quantum-0.5",
+      "library": "@noble/post-quantum",
+      "pinned": "0.5.4",
+      "sources": [
+        "vendor/npm/@noble/post-quantum/package/package.json (exports: '.', './ml-kem.js', './ml-dsa.js', './slh-dsa.js', './hybrid.js', './utils.js', './_crystals.js'; no falcon.js, no webcrypto.js)",
+        "vendor/npm/@noble/post-quantum/package/index.d.ts:1 (export {})",
+        "vendor/npm/@noble/post-quantum/package/utils.d.ts:9-55 (randomBytes, CryptoKeys, Signer, KEM)",
+        "vendor/npm/@noble/post-quantum/package/ml-kem.d.ts:16-20 (KEM only: no prepare)",
+        "vendor/npm/@noble/post-quantum/package/ml-dsa.d.ts:5-12 (DSA = Signer & internal: no prehash),28-32",
+        "vendor/npm/@noble/post-quantum/package/slh-dsa.d.ts:34-38 (internal, prehash),40-62",
+        "vendor/npm/@noble/post-quantum/package/hybrid.d.ts:83-109 (ecdhKem without underscore; XWing, MLKEM768X25519, MLKEM768P256, MLKEM1024P384, QSFMLKEM768P256, QSFMLKEM1024P384, KitchenSinkMLKEM768X25519)",
+        "vendor/npm/@noble/post-quantum/package/hybrid.js:261-262,278,280,344-353 (aliases are the same objects)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 234,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "New; the most-used version line (api.npmjs.org last-week downloads 2026-12-06: 0.5.x 1,079,898; 0.7.x 758,316). Same conventions as the 0.7 record. Differences from 0.7: no falcon.js, no webcrypto.js, no ML-KEM prepare(), no ML-DSA prehash(); hybrid.js has the alias exports (XWing, MLKEM768X25519, ...) and names the curve wrapper ecdhKem."
+    },
+    {
+      "package": "@codemod-models/xml-crypto-6",
+      "library": "xml-crypto",
+      "pinned": "6.4.0",
+      "sources": [
+        "vendor/npm/xml-crypto/package/lib/index.d.ts:3-71",
+        "vendor/npm/xml-crypto/package/lib/signed-xml.d.ts:3-29 (privateKey, publicCert, signatureAlgorithm),75,81 (enableHMAC),90,98,106-129 (checkSignature, checkSignatureAsync),154,173,187-231 (computeSignature, computeSignatureAsync),270-286",
+        "vendor/npm/xml-crypto/package/lib/types.d.ts:14 (SignatureAlgorithmType),45",
+        "vendor/npm/xml-crypto/package/lib/signed-xml.js:68 (signatureAlgorithm = undefined),130-137 (registered: rsa-sha1, rsa-sha256, sha256-rsa-MGF1, rsa-sha512),147,169-174 (enableHMAC: hmac-sha1 only),357,440,467-470 (throws 'signatureAlgorithm is required'),610-612 (checkSignature takes SignatureMethod from the document)",
+        "vendor/npm/xml-crypto/package/lib/signature-algorithms.d.ts:3-57"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 7,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "New. 6.x has no default signatureAlgorithm (2.x and 3.x defaulted to rsa-sha1; not modeled: 6 is both the latest and the most-used major). checkSignature is fixed RSA (the registered table) with the key size from the certificate. A signatureAlgorithm assigned as a property after construction is not read (the note says so). The library's URI table is the model's own AssetTable; the URIs are not in crypto-inventory's ALGORITHM_ALLOWLIST, so traces print '[not allowlisted]' for them while the lookup still resolves."
+    },
+    {
+      "package": "@codemod-models/node-jose-2",
+      "library": "node-jose",
+      "pinned": "2.2.0",
+      "sources": [
+        "vendor/npm/node-jose/package/lib/index.js:26-34 (JWA, JWE, JWK, JWS, util, parse, canYouSee = JWS.createVerify)",
+        "vendor/npm/node-jose/package/lib/jwk/index.js:22-24 (oct, RSA, EC only)",
+        "vendor/npm/node-jose/package/lib/jwk/keystore.js:222-268 (generate; documented defaults P-256 / 2048 / 256),282 (add),591,630,671-673 (createKey),686 (asKey)",
+        "vendor/npm/node-jose/package/lib/jwk/rsakey.js:17-29 (SIG_ALGS RS256 first, WRAP_ALGS RSA-OAEP first),259-277 (generate passes bits: size to node-forge)",
+        "vendor/npm/node-jose/package/lib/jwk/eckey.js:17-27 (ES*, ECDH-ES*),263-266 (generate(size) uses size as the curve)",
+        "vendor/npm/node-jose/package/lib/deps/ecc/index.js:45-49 (unsupported named curve throws)",
+        "vendor/npm/node-jose/package/lib/jwk/octkey.js:204-206",
+        "vendor/npm/node-jose/package/lib/jws/sign.js:224-252,307-308 (alg defaults to key.algorithms(MODE_SIGN)[0])",
+        "vendor/npm/node-jose/package/lib/jws/verify.js:14-17 (algorithms '*'),56,262-264",
+        "vendor/npm/node-jose/package/lib/jwe/encrypt.js:497-525,616-618 (alg defaults to key.algorithms(MODE_WRAP)[0])",
+        "vendor/npm/node-jose/package/lib/jwe/defaults.js:31-36 (contentAlg A128CBC-HS256)",
+        "vendor/npm/node-jose/package/lib/jwe/decrypt.js:14-16,67,364-367",
+        "vendor/npm/node-jose/package/lib/algorithms/index.js:58-110 (digest, derive, sign, verify, encrypt, decrypt)",
+        "vendor/npm/node-forge/package/lib/rsa.js:950-951 (1.4.4: bits = options.bits || 2048)",
+        "vendor/npm/@types/node-jose/node-jose/index.d.ts:3,87-100,132-163,243,256,262-280,343-357"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 28,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [
+        "The 2048-bit RSA default is node-forge's: node-jose 2.2.0 depends on node-forge ^1.2.1 and the record read 1.4.4; an older 1.x in a lockfile was not checked."
+      ],
+      "probes": [],
+      "notes": "New. Corrections to the published documentation: keystore.js:226-233 and @types say EC defaults to P-256, but eckey.js passes the size straight to the curve table, which throws on undefined; @types SignOptions.alg is not read by sign.js (only fields.alg and the signatory header.alg). createSign/createEncrypt without an alg take the key's first algorithm; createVerify/createDecrypt accept every algorithm the key supports without `algorithms`."
+    },
+    {
+      "package": "@codemod-models/openpgp-6",
+      "library": "openpgp",
+      "pinned": "6.3.3",
+      "sources": [
+        "vendor/npm/openpgp/package/package.json (exports '.', './lightweight')",
+        "vendor/npm/openpgp/package/dist/types/index.d.ts:33-57,163,182-184,214-271,575-655,677 (EllipticCurveName),679-691 (GenerateKeyOptions type: 'ecc' | 'rsa' | 'curve25519' | 'curve448')",
+        "vendor/npm/openpgp/package/dist/types/enums.d.ts:77,93-94 (pqc_mlkem_x25519 105, pqc_mldsa_ed25519 107: types only)",
+        "vendor/npm/openpgp/package/dist/node/openpgp.mjs:1051-1080 (enums.curve),1566 (v6Keys false),1654 (minRSABits 2047),15630-15673 (sanitizeKeyOptions; other types throw),18740-18750 (generateKey defaults)",
+        "vendor/npm/openpgp@5.11.3/package/dist/node/openpgp.mjs:30911 (5.x defaults type 'ecc', curve 'curve25519', rsaBits 4096; for the README comparison only)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 16,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "New. PQC: enums.d.ts names pqc_mlkem_x25519 and pqc_mldsa_ed25519, but no ML-KEM or ML-DSA code is in dist/node/openpgp.mjs, dist/openpgp.mjs or dist/openpgp.min.mjs (grep 'mlkem|mldsa|pqc' finds nothing), and generateKey rejects other types, so no post-quantum fact is listed. A generateKey call with neither type nor curve stays needs_validation: its key type depends on config.v6Keys, which may be set elsewhere (the note states both defaults). The curve table is the model's own (openpgp names: nistP256, curve25519Legacy, ...). 6 is both the latest and the most-used major (5.x is second)."
+    },
+    {
+      "package": "@codemod-models/jsrsasign-11",
+      "library": "jsrsasign",
+      "pinned": "11.1.5",
+      "sources": [
+        "vendor/npm/jsrsasign/package/lib/jsrsasign.js:217 (RSAGenerate; RSAKey.prototype.* sign/verify/PSS, no encrypt/decrypt),229 (KJUR.asn1.x509.Certificate: sigalg, cakey, sign, getPEM),230 (KJUR.asn1.cms.SignedData),233 (KJUR.asn1.csr.CertificationRequest),236 (KJUR.crypto.MessageDigest, Mac, Signature alg '<md>with<rsa|rsaandmgf1|ecdsa|dsa>', Cipher.encrypt/decrypt CBC only),237 (KJUR.crypto.ECDSA default curve secp256r1),240 (KEYUTIL.getKey, generateKeypair RSA|EC, getPEM, getJWK, getJWKFromKey),243 (X509, verifySignature, getPublicKeyFromCertPEM/Hex),245 (KJUR.jws.JWS.sign, verify, verifyJWT, parse, jwsalg2sigalg),247-262,340-343 (exports: RSAKey, ECDSA, KEYUTIL, X509, KJUR, crypto, asn1, jws)",
+        "vendor/npm/@types/jsrsasign/jsrsasign/modules/KEYUTIL.d.ts:450-470 (generateKeypair overloads),594",
+        "vendor/npm/@types/jsrsasign/jsrsasign/modules/KJUR/crypto/Signature.d.ts:79-160",
+        "vendor/npm/@types/jsrsasign/jsrsasign/modules/KJUR/crypto/ECDSA.d.ts:19-90",
+        "vendor/npm/@types/jsrsasign/jsrsasign/modules/KJUR/crypto/Util.d.ts:74-210",
+        "vendor/npm/@types/jsrsasign/jsrsasign/modules/KJUR/asn1/x509/Certificate.d.ts:3-12,92-109",
+        "vendor/npm/@types/jsrsasign/jsrsasign/modules/KJUR/asn1/x509/X509Util.d.ts:71",
+        "vendor/npm/@types/jsrsasign/jsrsasign/modules/KJUR/asn1/csr/CertificationRequest.d.ts:6-7,67; CSRUtil.d.ts:17,40-57",
+        "vendor/npm/@types/jsrsasign/jsrsasign/modules/RSAKey.d.ts:58-154",
+        "vendor/npm/@types/jsrsasign/jsrsasign/modules/X509.d.ts:617,677,1954,1969,2349,2362"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 103,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "New. Every KJUR.crypto/jws/asn1 fact is listed again under the crypto/jws/asn1 exports (same objects). Corrections to @types/jsrsasign 10.5.15: KJUR.crypto.Cipher.encrypt/decrypt do only DES-EDE3-CBC and AES-CBC in 11.x (RSA is gone), so they are symmetric; RSAKey has no encrypt/decrypt. KEYUTIL.getJWK is in the source though not declared in @types. Defaults: ECDSA and generateKeypair('EC') use secp256r1; generateKeypair('RSA') has no default size; JWS.verify without acceptAlgs accepts the header's alg. 11 is both the latest and the most-used major."
     }
   ]
 }

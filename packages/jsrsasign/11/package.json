@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/jsrsasign-11",
+  "version": "0.1.0",
+  "description": "jsrsasign: RSA, ECDSA and DSA signatures, JWS and X.509 in JavaScript; the `alg`/`sigalg` name or the key fixes the algorithm.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "jsrsasign"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

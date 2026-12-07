@@ -42,6 +42,7 @@
     "@codemod-models/jose-6": "*",
     "@codemod-models/jsonwebtoken-9": "*",
     "@codemod-models/jsonwebtoken-crate-12": "*",
+    "@codemod-models/jsrsasign-11": "*",
     "@codemod-models/jwks-rsa-3": "*",
     "@codemod-models/jwks-rsa-4": "*",
     "@codemod-models/jws-4": "*",
@@ -51,11 +52,15 @@
     "@codemod-models/noble-curves-1": "*",
     "@codemod-models/noble-curves-2": "*",
     "@codemod-models/noble-ed25519-3": "*",
+    "@codemod-models/noble-post-quantum-0.5": "*",
+    "@codemod-models/noble-post-quantum-0.7": "*",
     "@codemod-models/node-24": "*",
     "@codemod-models/node-forge-1": "*",
+    "@codemod-models/node-jose-2": "*",
     "@codemod-models/node-vault-0.10": "*",
     "@codemod-models/node-vault-0.13": "*",
     "@codemod-models/openid-client-6": "*",
+    "@codemod-models/openpgp-6": "*",
     "@codemod-models/openssl-0.10": "*",
     "@codemod-models/p256-0.14": "*",
     "@codemod-models/rcgen-0.14": "*",
@@ -75,7 +80,8 @@
     "@codemod-models/viem-2": "*",
     "@codemod-models/web-platform-1": "*",
     "@codemod-models/web-push-3": "*",
-    "@codemod-models/web-push-4": "*"
+    "@codemod-models/web-push-4": "*",
+    "@codemod-models/xml-crypto-6": "*"
   },
   "peerDependencies": {
     "codemod": ">=2.1.0-0"

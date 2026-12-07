@@ -19,6 +19,7 @@ import { hyperRustls } from "@codemod-models/hyper-rustls-0.27";
 import { jose } from "@codemod-models/jose-6";
 import { jsonwebtoken } from "@codemod-models/jsonwebtoken-9";
 import { jsonwebtokenCrate } from "@codemod-models/jsonwebtoken-crate-12";
+import { jsrsasign } from "@codemod-models/jsrsasign-11";
 import { jwksRsa as jwksRsa3 } from "@codemod-models/jwks-rsa-3";
 import { jwksRsa as jwksRsa4 } from "@codemod-models/jwks-rsa-4";
 import { jws } from "@codemod-models/jws-4";
@@ -28,10 +29,14 @@ import { nestjsJwt as nestjsJwt12 } from "@codemod-models/nestjs-jwt-12";
 import { nobleCurves as nobleCurves1 } from "@codemod-models/noble-curves-1";
 import { nobleCurves as nobleCurves2 } from "@codemod-models/noble-curves-2";
 import { nobleEd25519 } from "@codemod-models/noble-ed25519-3";
+import { noblePostQuantum as noblePostQuantum0_5 } from "@codemod-models/noble-post-quantum-0.5";
+import { noblePostQuantum as noblePostQuantum0_7 } from "@codemod-models/noble-post-quantum-0.7";
 import { nodeForge } from "@codemod-models/node-forge-1";
+import { nodeJose } from "@codemod-models/node-jose-2";
 import { nodeVault as nodeVault0_10 } from "@codemod-models/node-vault-0.10";
 import { nodeVault as nodeVault0_13 } from "@codemod-models/node-vault-0.13";
 import { openidClient } from "@codemod-models/openid-client-6";
+import { openpgp } from "@codemod-models/openpgp-6";
 import { openssl } from "@codemod-models/openssl-0.10";
 import { p256 } from "@codemod-models/p256-0.14";
 import { rcgen } from "@codemod-models/rcgen-0.14";
@@ -49,6 +54,7 @@ import { tweetnacl as tweetnacl1 } from "@codemod-models/tweetnacl-1";
 import { viem } from "@codemod-models/viem-2";
 import { webPush as webPush3 } from "@codemod-models/web-push-3";
 import { webPush as webPush4 } from "@codemod-models/web-push-4";
+import { xmlCrypto } from "@codemod-models/xml-crypto-6";
 import { parse } from "codemod/ast-grep";
 import { files } from "codemod/files";
 import { forEachFile, step } from "codemod/workflow";
@@ -183,6 +189,11 @@ export default async function pqcAudit({ params }: { params?: Params }) {
             ...(major(versions["jwks-rsa"], ["3", "4"], "3") === "3" ? jwksRsa3() : jwksRsa4()).security(),
             ...openidClient().security(),
             ...(major(versions["selfsigned"], ["2", "5"], "2") === "2" ? selfsigned2() : selfsigned5()).security(),
+            ...(major(versions["@noble/post-quantum"], ["0.5", "0.7"], "0.5") === "0.5" ? noblePostQuantum0_5() : noblePostQuantum0_7()).security(),
+            ...xmlCrypto().security(),
+            ...nodeJose().security(),
+            ...openpgp().security(),
+            ...jsrsasign().security(),
             ...awsSdk().security(),
             ...awsSdkClientSecretsManager().security(),
             ...awsSdkClientKms().security(),
