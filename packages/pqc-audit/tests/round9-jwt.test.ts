@@ -16,7 +16,7 @@ test("a pinned v11.1 Rust manifest selects the v11 facts, leaving v12 and unknow
   assert.equal(pickRust(models)[0], models[1]);
 });
 
-test("the audit separates Rust JWT inspection/import/verification and does not assert withAuth verifies", { skip: !CLI }, () => {
+test("JWT audit separates inspection from verification and follows exact Rust callers", { skip: !CLI }, () => {
   const out = run("../workflow.ts", "fixtures/round9-jwt", { output: "full" });
   assert.deepEqual(out.coverage.failures.rust, []);
   assert.deepEqual(out.coverage.failures.typescript ?? [], []);
@@ -26,6 +26,20 @@ test("the audit separates Rust JWT inspection/import/verification and does not a
     [8, "jsonwebtoken::DecodingKey::from_jwk", "key-import", "unknown", "needs_validation"],
     [9, "jsonwebtoken::decode", "jwt-verify", "unknown", "needs_validation"],
   ]);
+  const provider = out.observations.rustUses.filter((use: any) => use.file === "src/provider.rs");
+  const wrappers = provider.filter((use: any) => use.operation === "jwt-verify" && use.localCaller);
+  assert.deepEqual(wrappers.sort((a: any, b: any) => a.line - b.line)
+    .map((use: any) => [use.line, use.api, use.localCaller.via?.map((hop: any) => hop.api) ?? []]), [
+    [11, "validate", ["decode_one"]],
+    [18, "decode_one", []],
+    [20, "decode_any", ["try_keys", "decode_one"]],
+    [25, "try_keys", ["decode_one"]],
+    [28, "try_keys", ["decode_one"]],
+    [32, "decode_one", []],
+  ]);
+  assert.ok(wrappers.every((use: any) => use.family === "unknown" && use.proposed === "needs_validation"
+    && use.localCaller.sinks.some((sink: any) => sink.line === 41 && sink.api === "jsonwebtoken::decode")));
+  assert.ok(!provider.some((use: any) => use.line >= 46));
   const sessionUses = out.observations.uses.filter((use: any) => use.file === "src/session.tsx");
   assert.deepEqual(sessionUses.map((use: any) => [use.api, use.operation, use.proposed]), [
     ["@workos-inc/authkit-nextjs.withAuth", "other", "out_of_scope"],
