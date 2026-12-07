@@ -48,3 +48,8 @@ impl MaybeSigning for Noop {
 fn ambiguous(key: &dyn MaybeSigning, msg: &[u8]) {
     key.sign(msg);
 }
+
+struct SoftwareEnv;
+impl Env for SoftwareEnv {
+    type Key = Software;
+}
