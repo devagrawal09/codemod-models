@@ -39,6 +39,7 @@ import { tuf } from "@codemod-models/tuf-7";
 import { webauthn } from "@codemod-models/webauthn-3";
 import { pythonJose } from "@codemod-models/python-jose-3";
 import { rsa } from "@codemod-models/rsa-4";
+import { websocketClient } from "@codemod-models/websocket-client-1";
 
 /**
  * The PyPI `crypto` models for the Python pass: tier 1 in score order, then the tier-2 models
@@ -49,4 +50,5 @@ import { rsa } from "@codemod-models/rsa-4";
 export const pyModels = [
   cryptography, pyjwt, googleAuth, pycryptodome, paramiko, bcrypt, pynacl, pyopenssl, itsdangerous, pythonJose,
   passlib, authlib, rsa, pycryptodomex, oauthlib, ecdsa, asn1crypto, ethAccount, asyncssh, jwcrypto, pythonGnupg, oscrypto, webauthn, ethKeys, acme, coincurve, pgpy, fido2, signxml, python3Saml, sigstore, ed25519, pysaml2, josepy, m2crypto, securesystemslib, liboqsPython, pqcrypto, tuf, certvalidator, tlsliteNg,
+  websocketClient,
 ] as const;

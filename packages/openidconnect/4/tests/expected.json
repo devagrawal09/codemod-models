@@ -1,1 +1,11 @@
-[]
+[
+  "src/token_claims.rs:1 import openidconnect",
+  "src/token_claims.rs:10 openidconnect::core::CoreIdToken::claims jwt-verify OIDC needs_validation unknown/null/null",
+  "src/token_claims.rs:16 openidconnect::core::CoreIdToken::into_claims jwt-verify OIDC needs_validation unknown/null/null",
+  "src/token_claims.rs:2 import openidconnect",
+  "src/token_claims.rs:24 openidconnect::IdToken::claims jwt-verify OIDC needs_validation unknown/null/null",
+  "src/token_claims.rs:32 openidconnect::core::CoreUserInfoJsonWebToken::claims jwt-verify OIDC needs_validation unknown/null/null",
+  "src/token_claims.rs:33 openidconnect::UserInfoJsonWebToken::claims jwt-verify OIDC needs_validation unknown/null/null",
+  "src/token_claims.rs:51 openidconnect::IdToken::into_claims jwt-verify OIDC needs_validation unknown/null/null",
+  "src/token_claims.rs:7 import openidconnect"
+]

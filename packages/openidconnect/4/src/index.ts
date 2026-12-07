@@ -26,7 +26,7 @@ const RUST: RustCrate = {
   "crate": "openidconnect",
   "kind": "jwt",
   "note": "openidconnect: ID token signatures are checked against an allow-list (default RS256); the token's alg and the issuer JWKS key decide which of RS*, PS*, ES256, ES384, Ed25519 or HS* it is",
-  "notPublicKey": "(^|::)(PkceCodeChallenge|PkceCodeVerifier|CsrfToken|Nonce|AccessToken|AccessTokenHash|RefreshToken|AuthorizationCode|ClientSecret|ClientId|RedirectUrl|Scope|AuthType|http|url|reqwest|ureq|curl|EndpointSet|EndpointNotSet|EndpointMaybeSet|DeviceCode|UserCode)(::|$)",
+  "notPublicKey": "(^|::)(PkceCodeChallenge|PkceCodeVerifier|CsrfToken|Nonce|AccessToken|AccessTokenHash|RefreshToken|AuthorizationCode|AuthorizationCodeHash|ClientSecret|ClientId|RedirectUrl|Scope|AuthType|http|url|reqwest|ureq|curl|EndpointSet|EndpointNotSet|EndpointMaybeSet|DeviceCode|UserCode|CoreHmacKey)(::|$)",
   "constants": [
     { "pattern": "RsaSsaPkcs1V15Sha256\\b", "asset": RS256, "note": "verify and CoreRsaPrivateSigningKey::sign (core/jwk/mod.rs:185-196, 569-580). The modulus is the key's" },
     { "pattern": "RsaSsaPkcs1V15Sha384\\b", "asset": RS384, "note": "the modulus is the key's" },
@@ -43,17 +43,56 @@ const RUST: RustCrate = {
     { "pattern": "insecure_disable_signature_check|new_insecure_without_verification", "asset": { "family": "none", "algorithm": "signature check disabled", "key_bits": null, "function": "signature" }, "note": "IdTokenVerifier::insecure_disable_signature_check / new_insecure_without_verification skip the signature (verification/mod.rs:381-382, 563-575). Expiration is still checked" }
   ],
   "exports": [
-    "Client", "IdToken", "IdTokenClaims", "IdTokenVerifier",
+    "Client", "IdToken", "IdTokenClaims", "IdTokenVerifier", "UserInfoJsonWebToken", "UserInfoVerifier",
+    "core::CoreClient", "core::CoreIdToken", "core::CoreIdTokenVerifier",
+    "core::CoreUserInfoJsonWebToken", "core::CoreUserInfoVerifier",
     "core::CoreJwsSigningAlgorithm", "core::CoreJsonWebKey", "core::CoreRsaPrivateSigningKey", "core::CoreEdDsaPrivateSigningKey",
     "PkceCodeChallenge", "CsrfToken", "Nonce"
   ]
 };
 
+// The public generic token types and the built-in aliases have the same verification entry points.
+const TOKEN_CLAIMS: CryptoOp[] = [
+  ...["IdToken", "core::CoreIdToken"].flatMap((receiver) =>
+    ["claims", "into_claims"].map((method): CryptoOp => ({
+      api: `${receiver}().${method}`,
+      operation: "jwt-verify",
+      function: "signature",
+      protocol: "OIDC",
+      note: "Takes a verifier, not a key. Unless disabled, signature verification depends on the token alg, verifier allow-list, and issuer JWKS or client secret (id_token/mod.rs:113-123; verification/mod.rs:387-451).",
+    }))),
+  ...["UserInfoJsonWebToken", "core::CoreUserInfoJsonWebToken"].map((receiver): CryptoOp => ({
+    api: `${receiver}().claims`,
+    operation: "jwt-verify",
+    function: "signature",
+    protocol: "OIDC",
+    note: "Verifies the signed UserInfo JWT with the supplied UserInfoVerifier.",
+  })),
+];
+
+const TOKEN_SIGNING: CryptoOp[] = ["IdToken", "core::CoreIdToken", "UserInfoJsonWebToken", "core::CoreUserInfoJsonWebToken"].map(
+  (receiver): CryptoOp => ({
+    api: `${receiver}::new`,
+    operation: "jwt-sign",
+    function: "signature",
+    protocol: "OIDC",
+    payload: 0,
+    key: 1,
+    algorithm: [{ from: 2, names: {
+      RsaSsaPkcs1V15Sha256: RS256, RsaSsaPkcs1V15Sha384: RS384, RsaSsaPkcs1V15Sha512: RS512,
+      RsaSsaPssSha256: PS256, RsaSsaPssSha384: PS384, RsaSsaPssSha512: PS512, EdDsa: ED,
+      HmacSha256: "symmetric", HmacSha384: "symmetric", HmacSha512: "symmetric",
+    } }, { fromKey: true }],
+    note: "Signs the claims with the supplied PrivateSigningKey and the selected algorithm. Built-in signers cover RSA, Ed25519 and HMAC; implementations supplied by callers can differ.",
+  }),
+);
+
 const CRYPTO: CryptoOp[] = [
+  ...TOKEN_CLAIMS,
+  ...TOKEN_SIGNING,
   { "api": "Client().id_token_verifier", "operation": "other", "function": "signature", "protocol": "OIDC", "note": DEFAULT_NOTE },
   { "api": "IdTokenVerifier::new_public_client", "operation": "other", "function": "signature", "protocol": "OIDC", "note": "constructs a verifier, not a verification. The core initial allow-list is RS256 and can be changed (verification/mod.rs:555-560,598-605)" },
   { "api": "IdTokenVerifier::new_confidential_client", "operation": "other", "function": "signature", "protocol": "OIDC", "note": "constructs a verifier with a client secret for HS*; core initial allow-list is RS256 and can be changed (verification/mod.rs:583-605)" },
-  { "api": "IdToken().claims", "operation": "jwt-verify", "function": "signature", "protocol": "OIDC", "note": "takes a verifier, not a key. Unless disabled, verification depends on the token alg, verifier allow-list and issuer JWKS or client secret (id_token/mod.rs:113-123; verification/mod.rs:387-451)" },
   { "api": "CoreRsaPrivateSigningKey::from_pem", "operation": "key-import", "function": "signature", "algorithm": [{ "fixed": RSA }], "key": 0, "note": "PKCS#1 PEM (core/jwk/mod.rs:545-557). No signature algorithm or modulus size fixed by import; signing can select RS* or PS*" },
   { "api": "CoreEdDsaPrivateSigningKey::from_ed25519_pem", "operation": "key-import", "function": "signature", "algorithm": [{ "fixed": ED }], "key": 0, "note": "PKCS#8 PEM (core/jwk/mod.rs:457-460,484-500)" },
   { "api": "PkceCodeChallenge::new_random_sha256", "operation": "other", "scope": "symmetric", "note": "re-exported from oauth2. SHA-256 of the base64url verifier string, not a public key" },

@@ -176,6 +176,7 @@
     "@codemod-models/webauthn-3": "*",
     "@codemod-models/webauthn-rs-0.6": "*",
     "@codemod-models/webrtc-0.21": "*",
+    "@codemod-models/websocket-client-1": "*",
     "@codemod-models/x25519-dalek-3": "*",
     "@codemod-models/x509-cert-0.3": "*",
     "@codemod-models/x509-parser-0.18": "*",
