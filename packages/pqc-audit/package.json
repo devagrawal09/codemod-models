@@ -1,11 +1,12 @@
 {
   "name": "@codemod-models/pqc-audit",
-  "version": "0.1.0",
-  "description": "Post-quantum crypto audit: an audit-only public-key inventory of one repository. One workflow.ts built from the upstream candidate scanner (scan-crypto-1), crypto command lines (crypto-cli-1), the crypto inventory concept and the library and crate models' crypto facts. Read-only.",
+  "version": "0.2.0",
+  "description": "Post-quantum crypto audit: an audit-only public-key inventory of one repository, with reach per finding. Runs with no parameters and writes pqc-report/ (report.html, REPORT.md, findings.json, cbom.json, factory/). Built from the upstream candidate scanner (scan-crypto-1), crypto command lines (crypto-cli-1), the crypto inventory concept, the library and crate models' crypto facts, and the Express, Hono and Next.js models' entry points.",
   "type": "module",
   "license": "Apache-2.0",
   "files": [
     "workflow.ts",
+    "src/report.ts",
     "codemod.yaml",
     "README.md",
     "LICENSE.migrate-post-quantum"
@@ -29,17 +30,21 @@
     "@codemod-models/crypto-js-4": "*",
     "@codemod-models/ed25519-dalek-3": "*",
     "@codemod-models/ethers-6": "*",
+    "@codemod-models/express-4": "*",
+    "@codemod-models/express-5": "*",
     "@codemod-models/google-auth-library-10": "*",
     "@codemod-models/google-auth-library-11": "*",
     "@codemod-models/google-cloud-kms-5": "*",
     "@codemod-models/google-cloud-kms-6": "*",
     "@codemod-models/google-cloud-secret-manager-6": "*",
     "@codemod-models/google-cloud-secret-manager-8": "*",
+    "@codemod-models/hono-4": "*",
     "@codemod-models/hyper-rustls-0.27": "*",
     "@codemod-models/jose-6": "*",
     "@codemod-models/jsonwebtoken-9": "*",
     "@codemod-models/jsonwebtoken-crate-12": "*",
     "@codemod-models/jwt-decode-4": "*",
+    "@codemod-models/next-16": "*",
     "@codemod-models/noble-curves-1": "*",
     "@codemod-models/noble-curves-2": "*",
     "@codemod-models/node-24": "*",
@@ -66,5 +71,6 @@
   "scripts": {
     "test": "node --test tests/*.test.ts",
     "typecheck": "tsc -p tsconfig.json"
-  }
+  },
+  "unread": "[notes] 2 new notes: 2 on T-188. Read with task.notes({ task: \"T-188\" })."
 }

@@ -33,25 +33,42 @@ import { tweetnacl as tweetnacl0_14 } from "@codemod-models/tweetnacl-0.14";
 import { tweetnacl as tweetnacl1 } from "@codemod-models/tweetnacl-1";
 import { viem } from "@codemod-models/viem-2";
 import { parse } from "codemod/ast-grep";
-import { files } from "codemod/files";
-import { forEachFile, step } from "codemod/workflow";
+import { createFile, deleteFile, files } from "codemod/files";
+import { commitChanges, forEachFile, step, type WorkflowContext } from "codemod/workflow";
 import { cryptoCli } from "@codemod-models/crypto-cli-1";
-import { cryptoInventory, type JsFile, type RustFileScan, type RustReexport } from "@codemod-models/crypto-inventory-1";
+import { cryptoInventory, type EntryAt, type JsFile, type RustFileScan, type RustReexport } from "@codemod-models/crypto-inventory-1";
+import { express as express4 } from "@codemod-models/express-4";
+import { express as express5 } from "@codemod-models/express-5";
+import { hono } from "@codemod-models/hono-4";
+import { next } from "@codemod-models/next-16";
 import { node } from "@codemod-models/node-24";
 import { scanCrypto } from "@codemod-models/scan-crypto-1";
-import { type JsLanguage, type LibrarySecurity, type Manifest, securityFacts } from "@codemod-models/security-facts-1";
+import { type FrameworkSecurity, type JsLanguage, type LibrarySecurity, type Manifest, securityFacts } from "@codemod-models/security-facts-1";
 import { webPlatform } from "@codemod-models/web-platform-1";
+import { REPORT_DIR, REVIEW_FILE, type ReviewLoad, buildReport, nameOf, reviewOverlay, unitOf } from "./src/report.ts";
 
+/** Parameters, all optional: `npx codemod @codemod/pqc-audit` with none audits the current directory. */
 type Params = {
+  /** Repository name in the report and the findings' scope. Default: the target directory's name. */
   name?: string;
+  /** Coverage unit id in the Factory format. Default: `repo/<name>`. */
   unit?: string;
+  /** Path, inside the target, of a review file that rates code-determined findings. Default: `.pqc-review.json` when present. */
+  review?: string;
+  /** Review entries given inline, as JSON, instead of a file. */
+  reviewJson?: unknown;
+  /** Date (YYYY-MM-DD) recorded in the CBOMs and the report. Left out by default so two runs are byte-identical. */
+  asOf?: string;
+  /** `summary` (default): the run's output is the counts. `full`: the `pqc-audit/2` output plus the report data, for scripts and tests. */
+  output?: string;
+  /** Narrow the scan (globs, JSON arrays as text are read). Defaults cover the whole repository. */
   include?: string | string[];
   ts?: string | string[];
   tsx?: string | string[];
   js?: string | string[];
   rust?: string | string[];
   walk?: string | string[];
-  /** `true` adds the upstream-schema findings, coverage ledger, CBOM and report to the output. */
+  /** 2.0-era alias: `formats=true` is `output=full`. */
   formats?: string | boolean;
 };
 
@@ -79,22 +96,30 @@ const NOT_RUN = [
  * Post-quantum crypto audit: an audit-only public-key inventory of one repository.
  *
  * ```sh
- * codemod workflow run -w workflow.ts --target <repo> --dry-run --no-interactive --format jsonl \
- *   --param name=<repo name> --param unit=repo/<name> \
- *   [--param include='["src/**"]'] [--param ts='[...]'] [--param tsx='[...]'] [--param js='[...]'] [--param rust='[...]']
+ * cd <repo> && npx codemod@next @codemod/pqc-audit          # then open pqc-report/report.html
+ * codemod workflow run -w workflow.ts --target <repo>        # from a checkout of this package
  * ```
+ *
+ * No parameter is needed (see `Params` for the optional ones). The run writes `pqc-report/`
+ * (`report.html`, `REPORT.md`, `findings.json`, `cbom.json`, and `factory/` with the findings,
+ * coverage ledger and CBOM in the schema of Factory-AI/migrate-post-quantum), prints a short
+ * summary, and returns the counts as its output (`--param output=full`: everything). It changes
+ * no other file, reads `.pqc-review.json` when present, and never scans `pqc-report/` or the
+ * review file.
  *
  * Based on Factory-AI/migrate-post-quantum @ 6f636d23 (MIT): its line scanner and pattern file
  * (`scan-crypto-1`) give the candidate locations; the library and crate models' crypto facts,
  * read by `crypto-inventory-1` with Codemod's semantic lookups, say what a call really is. A
  * candidate is a place to read, never a finding. Library coverage is the model set: an import
  * of a library no model covers is listed (`coverage.models.notModeled`), and a call into a
- * modeled library that no fact covers is listed (`coverage.models.notInApiTable`). No network,
- * no AI, nothing written to the target, no key material, no text of the target in the output
- * beyond allow-listed algorithm identifiers.
+ * modeled library that no fact covers is listed (`coverage.models.notInApiTable`). Each
+ * JavaScript and TypeScript finding has its reach: the callers of the function around it,
+ * walked with `callGraph` up to the entry points `entryPoints` knows (package exports) and the
+ * route handlers and server actions of the Express, Hono and Next.js models. No network, no AI,
+ * no key material, no text of the target in the output beyond allow-listed algorithm identifiers.
  */
-export default async function pqcAudit({ params }: { params?: Params }) {
-  const p = params ?? {};
+export default async function pqcAudit(ctx: WorkflowContext<Params>) {
+  const p: Params = ctx.params ?? {};
   const list = (value: string | string[] | undefined, fallback: string[]) => (value === undefined ? fallback : Array.isArray(value) ? value : (() => {
     try {
       const parsed = JSON.parse(value) as unknown;
@@ -103,19 +128,23 @@ export default async function pqcAudit({ params }: { params?: Params }) {
       return [value];
     }
   })());
-  const scope = { kind: "repository", name: p.name ?? "target", unit: p.unit ?? `repo/${(p.name ?? "target").toLowerCase()}` };
+  const name = String(p.name ?? nameOf(ctx.target));
+  const scope = { kind: "repository", name, unit: String(p.unit ?? unitOf(name)) };
   const include = list(p.include, TEXT_GLOBS);
   const tsGlobs = list(p.ts, ["**/*.ts", "**/*.mts", "**/*.cts"]);
   const tsxGlobs = list(p.tsx, ["**/*.tsx"]);
   const jsGlobs = list(p.js, ["**/*.js", "**/*.cjs", "**/*.mjs"]);
   const rustGlobs = list(p.rust, ["**/*.rs"]);
   const walkRoots = list(p.walk, ["."]);
-  const formats = p.formats === true || p.formats === "true";
+  const full = p.output === "full" || p.formats === true || p.formats === "true";
+  const asOf = typeof p.asOf === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.asOf) ? p.asOf : null;
+  // The workflow's own files (its report, its review input) are never scanned or counted.
+  const reviewPath = String(p.review ?? REVIEW_FILE);
 
   const listing = await step("1 · File names; secret and key files (names only, not opened)", () => {
     const scan = scanCrypto();
     const names = new Set<string>();
-    for (const root of walkRoots) for (const file of files.list(root === "." ? "**/*" : `${root.replace(/\/$/, "")}/**/*`)) names.add(file);
+    for (const root of walkRoots) for (const file of files.list(root === "." ? "**/*" : `${root.replace(/\/$/, "")}/**/*`)) if (file !== reviewPath && !file.startsWith(`${REPORT_DIR}/`)) names.add(file);
     const all = [...names].sort();
     const found = all.filter((file) => !IGNORED_DIR.test(file) && (scan.isSecretFile(file) || scan.isKeyFile(file))).map((file) => ({ file, reason: scan.isSecretFile(file) ? "secret-file name" : "key-or-certificate file name" }));
     const manifests: Manifest[] = [];
@@ -123,7 +152,7 @@ export default async function pqcAudit({ params }: { params?: Params }) {
       const read = securityFacts().manifest(path, files.read(path));
       if (read) manifests.push(read);
     }
-    return { found, all, manifests, exclude: [...scan.secretGlobs, ...scan.ignoredDirGlobs] };
+    return { found, all, manifests, exclude: [...scan.secretGlobs, ...scan.ignoredDirGlobs, `${REPORT_DIR}/**`, reviewPath] };
   });
   const exclude = listing.exclude;
 
@@ -136,6 +165,27 @@ export default async function pqcAudit({ params }: { params?: Params }) {
   );
 
   const scriptGlobs = [...tsGlobs, ...tsxGlobs, ...jsGlobs];
+  // Reach only: where the frameworks call in. A handler function's place (file, first line) marks
+  // it as an entry point when a finding's callers are walked; it changes no verdict.
+  const entries: EntryAt[] = scriptGlobs.length
+    ? (
+        await step(
+          "3-pre · Framework entry points: Express, Hono and Next.js route handlers and server actions (for reach)",
+          forEachFile({ include: scriptGlobs, exclude }, (file) => {
+            const language: JsLanguage = /\.tsx$/.test(file.path) ? "tsx" : /\.[cm]?ts$/.test(file.path) ? "typescript" : "javascript";
+            const versions = securityFacts().declaredFor(listing.manifests, file.path);
+            const express = securityFacts().modeledMajor(versions.express, ["4", "5"]) === "4" ? express4({ checkVersion: false, inferApps: true }) : express5({ checkVersion: false, inferApps: true });
+            const frameworks: FrameworkSecurity[] = [express.security(), hono({ checkVersion: false }).security(), next({ checkVersion: false }).security()];
+            const root = parse(file, { language }).root();
+            const { loc } = securityFacts().syntax;
+            const found: EntryAt[] = [];
+            for (const framework of frameworks) for (const hit of framework.entryPoints(root)) if (hit.fn) found.push({ ...loc(hit.fn), kind: hit.kind, label: hit.label });
+            return found.length ? found : undefined;
+          }),
+        )
+      ).outputs.flat()
+    : [];
+
   const scripts = scriptGlobs.length
     ? await step(
         "3 · TypeScript, TSX, JavaScript: library crypto facts by symbols, dataflow, callGraph, entryPoints",
@@ -168,7 +218,7 @@ export default async function pqcAudit({ params }: { params?: Params }) {
           const facts = securityFacts();
           const ctx = facts.context(libraries, language);
           const root = parse(file, { language }).root();
-          const scan = await cryptoInventory().scan(root, ctx);
+          const scan = await cryptoInventory().scan(root, ctx, { entries });
           const notModeled = facts.unmodeled(root, ctx.index);
           if (!scan && !notModeled.length) return undefined;
           return JSON.parse(JSON.stringify({ ...(scan ?? { file: file.path }), language, notModeled })) as JsFile;
@@ -197,10 +247,10 @@ export default async function pqcAudit({ params }: { params?: Params }) {
       )
     : { outputs: [] as RustFileScan[], failures: [] as { path: string; error: string }[] };
 
-  return await step("4 · Assemble the inventory, the observations and the coverage", () => {
+  const output = await step("4 · Assemble the inventory, the observations and the coverage", () => {
     const inventory = cryptoInventory();
     const scan = scanCrypto();
-    const output = inventory.assemble({
+    return inventory.assemble({
       scanner: scan.scanner,
       scope,
       params: { include, ts: tsGlobs, tsx: tsxGlobs, js: jsGlobs, rust: rustGlobs, walk: walkRoots },
@@ -216,8 +266,48 @@ export default async function pqcAudit({ params }: { params?: Params }) {
       notRead: NOT_READ_SOURCE,
       notRun: NOT_RUN,
     });
-    if (!formats) return output;
-    const done = inventory.finalize(output);
-    return { ...output, formats: { findings: done.findings, coverageLedger: done.ledger, cbom: done.cbom, report: done.report } };
   });
+
+  const review: ReviewLoad = await step(`5 · Read the optional review file (${reviewPath}) that rates code-determined findings`, () => {
+    if (p.reviewJson !== undefined) {
+      if (typeof p.reviewJson !== "string") return { source: "--param reviewJson", data: p.reviewJson, error: null };
+      try {
+        return { source: "--param reviewJson", data: JSON.parse(p.reviewJson), error: null };
+      } catch (error) {
+        return { source: "--param reviewJson", data: null, error: `not JSON: ${String(error).slice(0, 120)}` };
+      }
+    }
+    const scan = scanCrypto();
+    if (scan.isSecretFile(reviewPath) || scan.isKeyFile(reviewPath)) return { source: reviewPath, data: null, error: "refused: named like a key or secret file" };
+    if (!files.exists(reviewPath)) return { source: p.review === undefined ? null : reviewPath, data: null, error: p.review === undefined ? null : "not found" };
+    try {
+      return { source: reviewPath, data: JSON.parse(files.read(reviewPath)), error: null };
+    } catch (error) {
+      return { source: reviewPath, data: null, error: `not JSON: ${String(error).slice(0, 120)}` };
+    }
+  });
+
+  const report = await step("6 · Findings, coverage ledger, CBOM and reach per finding", () => {
+    const overlay = reviewOverlay(review, scope.unit);
+    const done = cryptoInventory().finalize(output, { review: overlay, ...(asOf ? { asOf } : {}) });
+    const built = buildReport({ output, done, review, overlay, asOf });
+    return JSON.parse(JSON.stringify({ files: built.files, counts: built.counts, lines: built.lines, summary: built.summary, findings: built.view, factory: { findings: done.findings, coverageLedger: done.ledger, cbom: done.cbom } }));
+  });
+
+  // Only paths under pqc-report/ are written: missing ones are created, changed ones replaced.
+  const written = await step(`7 · Write ${REPORT_DIR}/`, () => {
+    const changes = [];
+    const paths: string[] = [];
+    for (const [path, text] of Object.entries(report.files as Record<string, string>)) {
+      if (!files.exists(path)) changes.push(createFile(path, text));
+      else if (files.read(path) !== text) changes.push(deleteFile(path), createFile(path, text));
+      else continue;
+      paths.push(path);
+    }
+    if (changes.length) commitChanges(changes);
+    return { written: paths, unchanged: Object.keys(report.files).length - paths.length };
+  });
+
+  for (const line of report.lines as string[]) console.log(line);
+  return full ? { ...output, report: { summary: report.summary, findings: report.findings, written: written.written }, formats: report.factory } : report.counts;
 }

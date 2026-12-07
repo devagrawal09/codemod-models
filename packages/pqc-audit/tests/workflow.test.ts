@@ -8,9 +8,20 @@ const { validateFindings } = require("./upstream-6f636d23/validate-findings.cjs"
 const { validateLedger } = require("./upstream-6f636d23/validate-coverage-ledger.cjs");
 const skip = CLI ? false : "set CODEMOD_BIN to a codemod 2.1 CLI";
 const row = (item: any) => `${item.file}:${item.line} ${item.api} ${item.proposed} ${item.family}/${item.algorithm}/${item.key_bits}`;
+const FILES = ["REPORT.md", "cbom.json", "factory/cbom.json", "factory/coverage-ledger.json", "factory/findings.json", "findings.json", "report.html"].map((name) => `pqc-report/${name}`);
+
+test("no parameters: the output is the counts, and the name and unit come from the target directory", { skip }, () => {
+  const output = run("../workflow.ts", "fixtures/pqc-cases");
+  assert.deepEqual(Object.keys(output).sort(), ["byFamily", "candidateLines", "confirmed", "needsValidation", "reachableFromEntryPoint", "rejected", "report"]);
+  assert.equal(output.report, "pqc-report/report.html");
+  assert.equal(output.rejected, 1);
+  const full = run("../workflow.ts", "fixtures/pqc-cases", { output: "full" });
+  assert.deepEqual(full.scope, { kind: "repository", name: "pqc-cases", unit: "repo/pqc-cases" });
+  assert.deepEqual([...full.report.written].sort(), FILES);
+});
 
 test("fixture cases: classified uses, lookalikes, markers, and libraries no model covers", { skip }, () => {
-  const output = run("../workflow.ts", "fixtures/pqc-cases", { name: "pqc-cases", unit: "repo/pqc-cases" });
+  const output = run("../workflow.ts", "fixtures/pqc-cases", { output: "full" });
   assert.equal(output.schema, "pqc-audit/2");
   assert.deepEqual(output.observations.uses.map(row), [
     "src/aliased-signer.js:8 jsonwebtoken.sign confirmable ECDSA/ECDSA P-256 with SHA-256/256",
@@ -28,19 +39,34 @@ test("fixture cases: classified uses, lookalikes, markers, and libraries no mode
 });
 
 test("findings and the coverage ledger pass the pinned upstream validators; the CBOM is CycloneDX 1.6", { skip }, () => {
-  const output = run("../workflow.ts", "fixtures/pqc-cases", { name: "pqc-cases", unit: "repo/pqc-cases", formats: "true" });
-  const { findings, coverageLedger, cbom, report } = output.formats;
+  const output = run("../workflow.ts", "fixtures/pqc-cases", { output: "full" });
+  const { findings, coverageLedger, cbom } = output.formats;
   assert.deepEqual(validateFindings(findings, "findings", { checkRelated: true }), []);
   assert.deepEqual(validateLedger(coverageLedger, findings, { requireAllAreas: true }), []);
   assert.deepEqual(findings.map((finding: any) => finding.verdict).sort(), ["needs_validation", "needs_validation", "needs_validation", "needs_validation", "needs_validation", "rejected"]);
   assert.equal(cbom.bomFormat, "CycloneDX");
   assert.equal(cbom.specVersion, "1.6");
   assert.deepEqual(cbom.components, []);
-  assert.match(report, /^# Public-key inventory: pqc-cases/);
+  assert.ok(output.report.findings.filter((finding: any) => finding.verdict !== "rejected").every((finding: any) => typeof finding.reach?.status === "string"));
+  const signer = output.report.findings.find((finding: any) => finding.file === "src/release-signer.ts");
+  assert.equal(signer.reach.function, "signRelease");
+  assert.ok(signer.reach.callers >= 1, "serveRelease calls signRelease");
+});
+
+test("reach: a route handler reaches one signer; one has no callers; one runs at module load", { skip }, () => {
+  const output = run("../workflow.ts", "fixtures/reach-cases", { output: "full" });
+  const reach = Object.fromEntries(output.report.findings.map((finding: any) => [`${finding.file}:${finding.line}`, finding.reach]));
+  assert.equal(reach["src/tokens.js:6"].status, "entry-point");
+  const route = reach["src/tokens.js:6"].entries.find((entry: any) => entry.reason.includes("http GET /token"));
+  assert.ok(route, JSON.stringify(reach["src/tokens.js:6"]));
+  assert.deepEqual(route.chain.map((link: any) => `${link.file}:${link.line}`), ["src/app.js:6", "src/tokens.js:5"]);
+  assert.equal(reach["src/tokens.js:10"].status, "no-callers");
+  assert.equal(reach["src/tokens.js:13"].status, "top-level");
+  assert.equal(output.report.summary.reach.entryPoint, 1);
 });
 
 test("languages without a semantic pass are not covered, with candidate counts; secret and key files are never opened", { skip }, () => {
-  const output = run("../workflow.ts", "fixtures/not-covered", { name: "not-covered", unit: "repo/not-covered" });
+  const output = run("../workflow.ts", "fixtures/not-covered", { output: "full" });
   assert.deepEqual(output.coverage.notCovered.map((language: any) => language.language), ["Go", "Java", "Kotlin", "Python"]);
   assert.deepEqual(output.inventory.secretFilesNotOpened.map((item: any) => item.file), ["deploy/.env", "deploy/server.pem"]);
   assert.equal(output.coverage.files.accountedFor, output.coverage.files.listed);
@@ -50,13 +76,13 @@ test("languages without a semantic pass are not covered, with candidate counts; 
 });
 
 test("Rust off: .rs files are reported as not covered with their candidate counts", { skip }, () => {
-  const output = run("../workflow.ts", "fixtures/pqc-cases", { name: "pqc-cases", rust: "[]" });
+  const output = run("../workflow.ts", "fixtures/pqc-cases", { output: "full", rust: "[]" });
   assert.deepEqual(output.coverage.languagesSkipped, ["rust"]);
   assert.deepEqual(output.coverage.notCovered.map((language: any) => language.language), ["Rust"]);
 });
 
 test("two runs give the same output", { skip }, () => {
-  const a = run("../workflow.ts", "fixtures/pqc-cases", { name: "pqc-cases" });
-  const b = run("../workflow.ts", "fixtures/pqc-cases", { name: "pqc-cases" });
+  const a = run("../workflow.ts", "fixtures/pqc-cases", { output: "full" });
+  const b = run("../workflow.ts", "fixtures/pqc-cases", { output: "full" });
   assert.equal(JSON.stringify(a), JSON.stringify(b));
 });

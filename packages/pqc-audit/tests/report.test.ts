@@ -1,0 +1,160 @@
+// The pqc-report/ output layer without the engine: synthetic observations through
+// crypto-inventory-1's assemble and finalize, then src/report.ts.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { test } from "node:test";
+import { assemble } from "../../crypto-inventory/1/src/assemble.ts";
+import { finalize } from "../../crypto-inventory/1/src/formats.ts";
+import { REPORT_DIR, buildReport, nameOf, reachView, reviewOverlay, unitOf } from "../src/report.ts";
+
+const require = createRequire(import.meta.url);
+const { validateFindings } = require("./upstream-6f636d23/validate-findings.cjs");
+const { validateLedger } = require("./upstream-6f636d23/validate-coverage-ledger.cjs");
+
+const fn = (file: string, line: number, name: string, entryPoint: string[] = []) => ({ file, line, name, via: null, root: false, entryPoint });
+const use = (file: string, line: number, proposed: string, algorithm: string | null, key_bits: number | null, reach: any) => ({
+  file, line, api: "jsonwebtoken.sign", operation: "jwt-sign", callee: "sign",
+  resolution: { status: "module", module: "jsonwebtoken", imported: "sign", via: "import", definedAt: { file, line: 1 } },
+  function: "signature", family: algorithm ? "RSA" : "unknown", algorithm, parameters: null, key_bits, protocol: null, algorithmSource: { how: "test" }, proposed,
+  blockers: proposed === "confirmable" ? [] : ["algorithm is not shown in code"], reach,
+});
+const fromRoute = {
+  status: "callers-found",
+  from: "signToken",
+  functions: [fn("src/app.js", 4, "<callback of get>", ["http GET /token"]), fn("src/tokens.js", 3, "signToken")],
+  entries: [{ reason: ["http GET /token"], chain: [{ file: "src/app.js", line: 4, name: "<callback of get>", callSite: { file: "src/app.js", line: 5 } }, { file: "src/tokens.js", line: 3, name: "signToken", callSite: null }] }],
+};
+const orphan = { status: "no-callers", from: "unused", functions: [fn("src/tokens.js", 8, "unused")], entries: [] };
+const internal = { status: "callers-found", from: "helper", functions: [fn("src/tokens.js", 12, "helper"), fn("src/jobs.js", 2, "nightly")], entries: [] };
+const topLevel = { status: "top-level", from: "<module>", functions: [], entries: [] };
+
+const rustUse = { file: "rust/sign.rs", line: 9, api: "ring::signature::Ed25519KeyPair::sign", operation: "sign", what: "Ed25519KeyPair::sign", method: "sign", inFunction: "sign_release", family: "EdDSA", algorithm: "Ed25519", parameters: null, key_bits: 256, function: "signature", protocol: null, typeEvidence: { how: "types.typeOf: Ed25519KeyPair", type: "Ed25519KeyPair", crate: "ring", probes: {} }, proposed: "confirmable", blockers: [] };
+const command = { file: "scripts/cert.sh", line: 2, tool: "openssl", api: "openssl genrsa", operation: "keygen", family: "RSA", algorithm: "RSA", parameters: null, key_bits: 2048, function: "signature", proposed: "confirmable", blockers: [] };
+
+const output = () => assemble({
+  scanner: "test",
+  scope: { kind: "repository", name: "app", unit: "repo/app" },
+  params: { include: ["**/*"], ts: ["**/*.ts"], tsx: [], js: ["**/*.js"], rust: ["**/*.rs"], walk: ["."] },
+  listing: { all: ["README.md", "main.py", "rust/sign.rs", "scripts/cert.sh", "src/app.js", "src/jobs.js", "src/tokens.js", "deploy/.env"], found: [{ file: "deploy/.env", reason: "secret-file name" }] },
+  text: {
+    outputs: [
+      { file: "README.md", candidates: [{ pattern: "rsa-mention", family: "RSA", file: "README.md", line: 3 }], suppressed: 0, commands: [] },
+      { file: "main.py", candidates: [{ pattern: "py-rsa", family: "RSA", file: "main.py", line: 2 }], suppressed: 0, commands: [] },
+      { file: "rust/sign.rs", candidates: [], suppressed: 0, commands: [] },
+      { file: "scripts/cert.sh", candidates: [], suppressed: 0, commands: [command as any] },
+      { file: "src/app.js", candidates: [], suppressed: 0, commands: [] },
+      { file: "src/jobs.js", candidates: [], suppressed: 0, commands: [] },
+      { file: "src/tokens.js", candidates: [{ pattern: "jwt", family: "unknown", file: "src/tokens.js", line: 4 }], suppressed: 0, commands: [] },
+    ],
+    failures: [],
+  },
+  typescript: { outputs: [], failures: [] },
+  tsx: { outputs: [], failures: [] },
+  javascript: {
+    outputs: [{
+      file: "src/tokens.js",
+      uses: [use("src/tokens.js", 4, "confirmable", "RS256", 2048, fromRoute), use("src/tokens.js", 9, "needs_validation", null, null, orphan), use("src/tokens.js", 13, "needs_validation", null, null, internal), use("src/tokens.js", 20, "needs_validation", null, null, topLevel)] as any,
+      headers: [], lookalikes: [{ file: "src/tokens.js", line: 30, name: "verify", reason: "callee did not resolve" }], markers: [], notInApiTable: [], models: ["jsonwebtoken"], notModeled: [{ module: "jsrsasign", line: 2 }],
+    }],
+    failures: [],
+  },
+  rust: { outputs: [{ file: "rust/sign.rs", imports: [], uses: [rustUse as any], headers: [], lookalikes: [], markers: [], probes: {}, models: ["ring"], notModeled: [] }], failures: [] },
+  ignoredDir: /(^|\/)node_modules\//,
+  secretOrKey: (path) => /\.env$/.test(path),
+  notCovered: { py: "Python" },
+  notRead: {},
+  notRun: ["nothing"],
+});
+
+const build = (reviewData: unknown = null, asOf: string | null = null) => {
+  const out = output();
+  const review = { source: reviewData ? ".pqc-review.json" : null, data: reviewData, error: null };
+  const overlay = reviewOverlay(review, out.scope.unit);
+  const done = finalize([{ name: out.scope.name, output: out }], { review: overlay, ...(asOf ? { asOf } : {}) });
+  return { out, done, built: buildReport({ output: out, done, review, overlay, asOf }) };
+};
+
+test("writes the 1.0.x file set under pqc-report/, plus the Factory CBOM", () => {
+  const { built } = build();
+  assert.deepEqual(Object.keys(built.files).sort(), ["REPORT.md", "cbom.json", "factory/cbom.json", "factory/coverage-ledger.json", "factory/findings.json", "findings.json", "report.html"].map((name) => `${REPORT_DIR}/${name}`));
+  assert.ok(Object.values(built.files).every((text) => text.endsWith("\n")));
+});
+
+test("reach per finding: entry point with its chain, internal callers, no callers, module load, not computed for Rust and commands", () => {
+  const { built } = build();
+  const byPlace = Object.fromEntries(built.view.map((f) => [`${f.file}:${f.line}`, f.reach]));
+  assert.equal(byPlace["src/tokens.js:4"].status, "entry-point");
+  assert.equal(byPlace["src/tokens.js:4"].summary, "Reachable from http GET /token, 1 call away: http GET /token → <callback of get> (src/app.js:4) → signToken (src/tokens.js:3).");
+  assert.equal(byPlace["src/tokens.js:9"].status, "no-callers");
+  assert.equal(byPlace["src/tokens.js:13"].status, "called");
+  assert.equal(byPlace["src/tokens.js:13"].callers, 1);
+  assert.equal(byPlace["src/tokens.js:20"].status, "top-level");
+  assert.equal(byPlace["rust/sign.rs:9"].status, "not-computed");
+  assert.equal(byPlace["rust/sign.rs:9"].function, "sign_release");
+  assert.equal(byPlace["scripts/cert.sh:2"].status, "not-computed");
+  assert.deepEqual(built.summary.reach, { entryPoint: 1, called: 1, noCallers: 1, topLevel: 1, notComputed: 2 });
+
+  const findings = JSON.parse(built.files[`${REPORT_DIR}/findings.json`]!);
+  assert.equal(findings.schema, "pqc-audit-report/2");
+  assert.equal(findings.findings.find((f: any) => f.line === 4).reach.entries[0].chain[1].name, "signToken");
+  assert.equal(findings.audit.schema, "pqc-audit/2");
+
+  const md = built.files[`${REPORT_DIR}/REPORT.md`]!;
+  assert.match(md, /### Reach: how each finding is reached from outside the code/);
+  assert.match(md, /- src\/tokens\.js:4 \(jsonwebtoken\.sign\): \*\*entry point\*\*\. Reachable from http GET \/token/);
+  assert.match(md, /\| needs_validation \| src\/tokens\.js:4 \| jsonwebtoken\.sign \| jwt-sign \| RSA \| RS256 \| 2048 \| alg\+size \| entry point \| - \|/);
+
+  const html = built.files[`${REPORT_DIR}/report.html`]!;
+  assert.match(html, /data-reach="entry-point"/);
+  assert.match(html, /<span class="r r-entry-point">entry point<\/span>/);
+  assert.match(html, /<select id="r" aria-label="Reach">/);
+  assert.ok(!/<script[^>]+src=|<link[^>]+href=/.test(html), "self-contained: no external assets");
+});
+
+test("the terminal summary: one-line headline with reach, then counts and next steps", () => {
+  const { built } = build();
+  assert.equal(built.lines[0], "PQC audit of app: 6 public-key uses found in code, 1 reachable from an entry point");
+  assert.ok(built.lines.includes("  Reach:      1 from an entry point, 1 called internally only, 1 no callers found, 1 at module load, 2 not computed"));
+  assert.ok(built.lines.some((line) => /Start with the 1 finding an entry point reaches/.test(line)));
+  assert.ok(built.lines.some((line) => /3 findings are fully fixed in code: rate severity/.test(line)));
+  assert.deepEqual(built.counts, { confirmed: 0, needsValidation: 6, rejected: 0, reachableFromEntryPoint: 1, byFamily: { EdDSA: 1, RSA: 2, unknown: 3 }, candidateLines: 2, report: `${REPORT_DIR}/report.html` });
+});
+
+test("Factory output passes the pinned upstream validators; the CBOMs are CycloneDX 1.6 with no clock in them", () => {
+  const { built } = build();
+  const findings = JSON.parse(built.files[`${REPORT_DIR}/factory/findings.json`]!);
+  const ledger = JSON.parse(built.files[`${REPORT_DIR}/factory/coverage-ledger.json`]!);
+  assert.deepEqual(validateFindings(findings, "findings", { checkRelated: true }), []);
+  assert.deepEqual(validateLedger(ledger, findings, { requireAllAreas: true }), []);
+  const cbom = JSON.parse(built.files[`${REPORT_DIR}/cbom.json`]!);
+  assert.equal(cbom.specVersion, "1.6");
+  assert.equal(cbom.metadata.timestamp, undefined);
+  assert.deepEqual(cbom.components.map((c: any) => c.name), ["Ed25519 256", "RS256 2048", "RSA 2048", "unknown (algorithm not fixed in code)"]);
+  assert.equal(JSON.parse(built.files[`${REPORT_DIR}/factory/cbom.json`]!).metadata.timestamp, undefined);
+  const dated = build(null, "2026-12-06").built;
+  assert.equal(JSON.parse(dated.files[`${REPORT_DIR}/cbom.json`]!).metadata.timestamp, "2026-12-06T00:00:00Z");
+});
+
+test("same input, same bytes", () => {
+  assert.deepEqual(build().built.files, build().built.files);
+});
+
+test(".pqc-review.json: an entry without a unit is for this repository and confirms a code-determined finding", () => {
+  const entry = { file: "src/tokens.js", line: "4", blast_radius: { reach: "single_system", what_falls_next: [], stays_isolated: [], rationale: "t" }, exposure: { harvest_now_decrypt_later: "no", data_lifetime: "short", key_lifetime: "unknown", reachability: "public", rationale: "t" }, control: "first_party", severity: { level: "high", rationale: "t" }, migration: { target: ["ML-DSA-65"], approach: "replace_with_pq", steps: ["t"], blockers: [], effort: "small", references: ["FIPS 204"] } };
+  const { built } = build({ reviewer: "dev", entries: [entry] });
+  const confirmed = built.view.filter((f) => f.verdict === "confirmed");
+  assert.deepEqual(confirmed.map((f) => `${f.file}:${f.line} ${f.severity} ${f.reach.status}`), ["src/tokens.js:4 high entry-point"]);
+  assert.equal(built.summary.review.entries, 1);
+  assert.ok(built.lines.includes("  Severity:   high 1"));
+  assert.deepEqual(validateFindings(JSON.parse(built.files[`${REPORT_DIR}/factory/findings.json`]!), "findings", { checkRelated: true }), []);
+  assert.equal(JSON.parse(built.files[`${REPORT_DIR}/factory/cbom.json`]!).components.length, 1);
+});
+
+test("defaults: name from the target directory, unit from the name; review lists accept a bare array", () => {
+  assert.equal(nameOf("/home/me/src/My Repo/"), "My Repo");
+  assert.equal(unitOf("My Repo"), "repo/my-repo");
+  assert.equal(reviewOverlay({ source: "x", data: [{ file: "a.ts", line: 3 }], error: null }, "repo/x").entries[0]!.unit, "repo/x");
+  assert.deepEqual(reviewOverlay({ source: null, data: null, error: null }, "repo/x"), { reviewer: null, entries: [] });
+  assert.equal(reachView({ reach: { status: "error: boom", from: "f", functions: [], entries: [] } }, "js").status, "not-computed");
+  assert.equal(reachView({}, "js").status, "not-computed");
+});

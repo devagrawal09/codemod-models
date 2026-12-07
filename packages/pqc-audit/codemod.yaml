@@ -1,8 +1,8 @@
 schema_version: "1.0"
 
 name: "pqc-audit"
-version: "0.1.0"
-description: "Audit: an audit-only public-key inventory of one repository for post-quantum migration (findings, coverage ledger, CBOM). Read-only."
+version: "0.2.0"
+description: "Inventory of public-key crypto (RSA, ECDSA, EdDSA, ECDH, ...) for post-quantum migration, with whether an entry point reaches each use: an HTML report, findings and a CBOM. Runs with no parameters; never changes your existing files, adds its report under pqc-report/"
 author: "Dev Agrawal"
 license: "Apache-2.0"
 

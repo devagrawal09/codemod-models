@@ -1,20 +1,99 @@
 # pqc-audit
 
-An audit-only public-key inventory of one repository, for a post-quantum migration. Detection and reporting only: no
-network, no AI, nothing written to the target, no key material read.
+An audit-only public-key inventory of one repository, for a post-quantum migration: where the code uses RSA, ECDSA,
+EdDSA, ECDH, DH or DSA, how much of each use the code itself decides, and whether an entry point reaches it. No
+network, no AI, no key material read. It never changes your existing files; it adds its report under `pqc-report/`.
 
 ```sh
-codemod workflow run -w workflow.ts --target <repo> --dry-run --no-interactive --format jsonl \
-  --param name=<repo name> --param unit=repo/<name> \
-  [--param include='["src/**"]'] [--param ts='[...]'] [--param tsx='[...]'] [--param js='[...]'] [--param rust='[...]'] \
-  [--param walk='["."]'] [--param formats=true]
+cd your-repo
+npx codemod@next @codemod/pqc-audit      # then open pqc-report/report.html
 ```
 
-The output (`run_finished.output` in `--format jsonl`) is the `pqc-audit/2` schema: the candidate inventory, the
-observations (`uses`, `rustUses`, `commands`, `rustImports`, `lookalikes`, `markers`), signature headers, and the
-coverage, including `coverage.models` (models used, imports of libraries no model covers, calls into a modeled library
-that no fact covers). `--param formats=true` adds `formats`: upstream-schema findings, a coverage ledger, a CycloneDX 1.6
-CBOM and a Markdown report, all made by `crypto-inventory-1`.
+No parameter is needed. From a checkout of this package: `codemod workflow run -w workflow.ts --target <repo>`.
+
+The terminal shows a short summary; the first line is the one-line answer:
+
+```
+PQC audit of my-app: 6 public-key uses found in code, 1 reachable from an entry point
+  Verdicts:   0 confirmed, 6 need validation, 0 rejected (named like crypto, not crypto)
+  Severity:   none rated yet (severity comes from .pqc-review.json, see the README)
+  Reach:      1 from an entry point, 1 called internally only, 1 no callers found, 1 at module load, 2 not computed
+  ...
+  Next:
+    1. Open pqc-report/report.html: click a finding for how it is reached, how it was resolved and what blocks a confirmed verdict.
+    2. Start with the 1 finding an entry point reaches (filter Reach: entry point).
+    ...
+```
+
+## Outputs
+
+All in `pqc-report/`. Two runs on the same commit write the same bytes; a later run replaces the files whose content
+changed and never scans `pqc-report/`.
+
+| File | What |
+| --- | --- |
+| `report.html` | one self-contained page (works offline): counts, and the findings in a table you can filter by text, verdict and reach; click a row for its reach chain, how the call was resolved, what blocks a confirmed verdict and what to check next |
+| `REPORT.md` | the same as Markdown, plus candidate lines, lookalikes, markers, libraries no model covers, key and secret files (names only) and coverage |
+| `findings.json` | `pqc-audit-report/2`: `summary`, `findings` (one record per finding, with `reach`) and `audit` (the whole `pqc-audit/2` output) |
+| `cbom.json` | a CycloneDX 1.6 CBOM of every finding that is not rejected (verdict and reach as properties) |
+| `factory/findings.json`, `factory/coverage-ledger.json`, `factory/cbom.json` | the findings, coverage ledger and confirmed-only CBOM in the schema of Factory-AI/migrate-post-quantum; they pass its pinned validators (`tests/upstream-6f636d23/`) |
+
+The run's output (`run_finished.output` with `--format jsonl`) is the counts: `confirmed`, `needsValidation`,
+`rejected`, `reachableFromEntryPoint`, `byFamily`, `candidateLines`, `report`. `--param output=full` returns the
+`pqc-audit/2` output with `report` (summary, findings with reach, files written) and `formats` (the Factory forms).
+
+Parameters, all optional (`--param key=value`):
+
+| Param | What |
+| --- | --- |
+| `name` | repository name in the report (default: the target directory's name) |
+| `unit` | coverage unit id (default `repo/<name>`) |
+| `review` | path, inside the target, of a review file (default `.pqc-review.json` when present) |
+| `reviewJson` | the review entries inline, as JSON |
+| `asOf` | a date (`YYYY-MM-DD`) for the CBOM timestamps (left out by default so two runs are byte-identical) |
+| `output=full` | make the run's output the whole result instead of the counts (`formats=true` is an alias) |
+| `include`, `ts`, `tsx`, `js`, `rust`, `walk` | narrow the scan (globs; JSON arrays as text); `rust='[]'` turns the Rust pass off |
+
+## Reach
+
+Each JavaScript and TypeScript finding has `reach`: the callers of the function around the use, walked with
+`callGraph(...).callers` up to 6 calls, stopping at what calls in from outside the code:
+
+- package exports (`entryPoints(lang)`),
+- the route handlers and server actions of the Express 4/5, Hono 4 and Next.js 16 models (`security().entryPoints`).
+
+| `reach.status` | Meaning |
+| --- | --- |
+| `entry-point` | an entry point calls down to this use; `entries[]` holds each one (nearest first, up to 5) with its `chain`: entry point first, the function around the use last, each link with the `callSite` where it calls the next |
+| `called` | the function has callers, but none within 6 calls is a known entry point |
+| `no-callers` | no caller found: dead code, or a call the analysis cannot see (dynamic dispatch, a convention-based framework) |
+| `top-level` | runs when its module loads |
+| `not-computed` | Rust and command-line findings, or the lookup failed (`error`) |
+
+Reach never changes a verdict: it orders the work.
+
+## Review file
+
+`.pqc-review.json` in the target (or `--param review=...`) rates findings the code fully fixes; a scan does not
+judge severity, exposure or blast radius. An entry for a `confirmable` place turns `needs_validation` into `confirmed`:
+
+```json
+{ "reviewer": "name", "entries": [ { "file": "src/a.ts", "line": 8,
+  "severity": { "level": "high", "rationale": "..." }, "exposure": { ... }, "blast_radius": { ... },
+  "control": "first_party", "migration": { ... } } ] }
+```
+
+Fields follow upstream's `findings-schema.json`; `unit` is optional (default: this repository's unit).
+
+## Changes from 0.1 (2.0-era invocation)
+
+- Runs with no parameters: `name` defaults to the target directory's name, `unit` to `repo/<name>`.
+- Writes `pqc-report/` (no longer read-only toward the target; nothing outside `pqc-report/` changes).
+- The run's output is the counts by default, not the `pqc-audit/2` object: pass `--param output=full` for it.
+- `formats` in the full output no longer has `report` (the Markdown): it is `pqc-report/REPORT.md` now.
+- `pqc-report/**` and the review file are left out of the scan and of `coverage.files`.
+- `crypto-inventory-1`: `Reach` has `entries` (entry points with call chains); `scan()` takes `entries` (framework
+  entry points by place). Verdicts and blockers are unchanged.
 
 ## How it is built
 
@@ -25,7 +104,9 @@ CBOM and a Markdown report, all made by `crypto-inventory-1`.
 | library models (`node-24`, `web-platform-1`, `jose-6`, `jsonwebtoken-9`, `node-forge-1`, KMS SDKs, ...) | Each library's `crypto` facts: how each API fixes its algorithm. |
 | crate models (`rustls-0.23`, `ring-0.17`, `aws-lc-rs-1`, ...) | Each crate's `rust` facts: what a call into it fixes. |
 | `security-facts-1` (concept) | Resolves which calls reach a modeled library. |
-| `crypto-inventory-1` (concept) | Classifies each call from its facts, assembles the output, writes the formats. |
+| `crypto-inventory-1` (concept) | Classifies each call from its facts, walks its callers for reach, assembles the output, makes the Factory forms. |
+| `express-4`, `express-5`, `hono-4`, `next-16` (frameworks) | Their route handlers and server actions, as entry points for reach only. |
+| `src/report.ts` (this package) | The `pqc-report/` files, the summary and the counts. Pure: tested without the engine (`tests/report.test.ts`). |
 
 Library coverage is fixed by `docs/security-models/LIBRARIES.md`: npm `crypto` tier 1, npm `kms`, crates.io `crypto`
 tier 1, and the platform built-ins. Python and the other languages the candidate scan reads are reported as not covered,

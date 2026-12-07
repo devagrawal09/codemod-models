@@ -15,7 +15,14 @@ export function run(workflow: string, target: string, params: Record<string, str
   const args = ["--disable-analytics", "workflow", "run", "-w", join(here, workflow), "--target", join(here, target), "--dry-run", "--no-interactive", "--format", "jsonl"];
   for (const [key, value] of Object.entries(params)) args.push("--param", `${key}=${value}`);
   const result = spawnSync(CLI, args, { env, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
-  const events = result.stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  // The workflow prints its summary with console.log: keep only the JSON event lines.
+  const events = result.stdout.split("\n").filter((line) => line.startsWith("{")).flatMap((line) => {
+    try {
+      return [JSON.parse(line)];
+    } catch {
+      return [];
+    }
+  });
   const finished = events.find((event) => event.event === "run_finished");
   if (result.status !== 0 || !finished) throw new Error(`workflow failed (exit ${result.status}): ${result.stderr.slice(-2000)}${JSON.stringify(events.at(-1) ?? {}).slice(0, 2000)}`);
   return finished.output;
