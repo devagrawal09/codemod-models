@@ -1,9 +1,19 @@
 /**
  * openssl and ssh-keygen command lines in shell scripts, Dockerfile RUN instructions, Makefile
- * recipes and CI YAML `run:` steps. A text match: these files are not in the semantic index.
+ * recipes and CI YAML `run:` steps. Also `cosign sign` / `sign-blob` / `attest` in those same
+ * lines, and signing `uses:` steps (`actions/attest`, `actions/attest-sbom`,
+ * `actions/attest-build-provenance`, `sigstore/gh-action-sigstore-python`,
+ * `slsa-framework/slsa-github-generator`). A text match: these files are not in the semantic index.
  * Unknown subcommands are still findings (`family: "unknown"`) and the command is kept on the
  * record. `evidence_level` is `"command"` for the report; the Factory schema only allows
  * live/code/stated, so `crypto-inventory-1`'s command record stays `code`.
+ *
+ * Keyless `cosign sign`, `sign-blob` and `attest` (no `--key`, no `--sk`) generate an ephemeral
+ * ECDSA P-256 key: `signerFromNewKey("")` calls `ParseSignatureAlgorithmFlag`, which fills an
+ * empty algorithm with `PKIX_ECDSA_P256_SHA_256` (sigstore/cosign `signcommon/common.go`).
+ * `sign-blob --signing-algorithm` is that flag's documented names (`ecdsa-sha2-256-nistp256`
+ * and the other rows in sigstore `pkg/signature/algorithm_registry.go`). A `--key` or `--sk`
+ * decides the algorithm, and it stays unknown. A signing action's algorithm is not fixed here.
  */
 import { CURVES } from "../../crypto-inventory/1/src/vocab.ts";
 
@@ -29,6 +39,12 @@ export interface CommandUse {
 /** Tools this pass replaces, so the generic command-line scan does not report them twice. */
 export const REPLACED_TOOLS = new Set(["openssl", "ssh-keygen"]);
 
+/** cosign subcommands and signing actions this pass classifies, so the generic scan does not report them twice. */
+function replacedSigning(command: { tool: string; api: string }): boolean {
+  if (command.tool === "cosign" && /^cosign (sign-blob|sign|attest)$/.test(command.api)) return true;
+  return command.tool === "github-action" && /^uses: (actions\/attest(?:-build-provenance|-sbom)?|sigstore\/gh-action-sigstore-python|slsa-framework\/slsa-github-generator)/.test(command.api);
+}
+
 const SHELL = /\.(sh|bash)$/i;
 const DOCKER = /(^|\/)Dockerfile(\.[^/]*)?$|\.dockerfile$/i;
 const MAKE = /(^|\/)(GNU)?[Mm]akefile$|\.mk$/i;
@@ -45,13 +61,13 @@ export function isCommandFile(file: string): boolean {
  * are not reported twice. Other files (a justfile, a `.zsh` script) keep the generic hits.
  */
 export function withoutReplacedCommands<T extends { file: string; commands: { tool: string }[] }>(outputs: readonly T[]): T[] {
-  return outputs.map((item) => (isCommandFile(item.file) ? { ...item, commands: item.commands.filter((command) => !REPLACED_TOOLS.has(command.tool)) } : item));
+  return outputs.map((item) => (isCommandFile(item.file) ? { ...item, commands: item.commands.filter((command) => !REPLACED_TOOLS.has(command.tool) && !replacedSigning(command)) } : item));
 }
 
 const WRAPPERS = new Set(["sudo", "command", "exec", "time", "nice", "nohup", "env"]);
 
 interface Hit {
-  tool: "openssl" | "ssh-keygen";
+  tool: "openssl" | "ssh-keygen" | "cosign";
   args: string[];
   command: string;
 }
@@ -78,6 +94,10 @@ function isSshKeygen(token: string): boolean {
   if (/(^|\/)ssh-keygen$/i.test(bare)) return true;
   const name = varName(token);
   return name !== null && /ssh-?keygen/i.test(name);
+}
+
+function isCosign(token: string): boolean {
+  return /(^|\/)cosign$/i.test(stripQuotes(token));
 }
 
 /** Words of one shell segment, quotes kept on the token. */
@@ -166,9 +186,13 @@ function invocation(segment: string): Hit | null {
   }
   const head = tokens[i];
   if (!head) return null;
-  const tool = isSshKeygen(head) ? "ssh-keygen" : isOpenssl(head) ? "openssl" : null;
+  const tool = isSshKeygen(head) ? "ssh-keygen" : isOpenssl(head) ? "openssl" : isCosign(head) ? "cosign" : null;
   if (!tool) return null;
   const args = tokens.slice(i + 1).map(stripQuotes);
+  if (tool === "cosign") {
+    const sub = args.find((arg) => !arg.startsWith("-"));
+    if (sub !== "sign" && sub !== "sign-blob" && sub !== "attest") return null;
+  }
   const command = [stripQuotes(head), ...args].join(" ").replace(/\s+/g, " ").slice(0, 180);
   return { tool, args, command };
 }
@@ -378,6 +402,79 @@ function classifyOpenssl(args: readonly string[]): Classified {
   return unknown();
 }
 
+/** sigstore flag name → curve or RSA size. From `algorithm_registry.go`. */
+const COSIGN_ALGORITHMS: Record<string, { family: string; algorithm: string; parameters: string | null; key_bits: number }> = {
+  "ecdsa-sha2-256-nistp256": { family: "ECDSA", algorithm: "ECDSA P-256", parameters: "P-256", key_bits: 256 },
+  "ecdsa-sha2-384-nistp384": { family: "ECDSA", algorithm: "ECDSA P-384", parameters: "P-384", key_bits: 384 },
+  "ecdsa-sha2-256-nistp384": { family: "ECDSA", algorithm: "ECDSA P-384", parameters: "P-384", key_bits: 384 },
+  "ecdsa-sha2-512-nistp521": { family: "ECDSA", algorithm: "ECDSA P-521", parameters: "P-521", key_bits: 521 },
+  "ecdsa-sha2-256-nistp521": { family: "ECDSA", algorithm: "ECDSA P-521", parameters: "P-521", key_bits: 521 },
+  "rsa-sign-pkcs1-2048-sha256": { family: "RSA", algorithm: "RSA", parameters: null, key_bits: 2048 },
+  "rsa-sign-pkcs1-3072-sha256": { family: "RSA", algorithm: "RSA", parameters: null, key_bits: 3072 },
+  "rsa-sign-pkcs1-4096-sha256": { family: "RSA", algorithm: "RSA", parameters: null, key_bits: 4096 },
+  "rsa-sign-pss-2048-sha256": { family: "RSA", algorithm: "RSA", parameters: null, key_bits: 2048 },
+  "rsa-sign-pss-3072-sha256": { family: "RSA", algorithm: "RSA", parameters: null, key_bits: 3072 },
+  "rsa-sign-pss-4096-sha256": { family: "RSA", algorithm: "RSA", parameters: null, key_bits: 4096 },
+};
+
+const P256: Classified = { operation: "sign", family: "ECDSA", algorithm: "ECDSA P-256", parameters: "P-256", key_bits: 256, function: "signature", blockers: [] };
+
+/**
+ * Keyless cosign (no `--key`, no `--sk`) is ECDSA P-256. `--signing-algorithm` is read only
+ * then: with a key, the key wins and the algorithm stays unknown.
+ */
+function classifyCosign(args: readonly string[]): Classified {
+  if (hasFlag(args, "--key") || hasFlag(args, "--sk")) {
+    return { operation: "sign", family: "unknown", algorithm: null, parameters: null, key_bits: null, function: "signature", blockers: [hasFlag(args, "--sk") ? "a hardware security key decides the algorithm" : "the key named with --key decides the algorithm"] };
+  }
+  const named = flag(args, "--signing-algorithm");
+  if (named) {
+    const known = COSIGN_ALGORITHMS[named.toLowerCase()];
+    if (!known) return { operation: "sign", family: "unknown", algorithm: null, parameters: null, key_bits: null, function: "signature", blockers: ["--signing-algorithm is not a name this pass knows"] };
+    return { operation: "sign", family: known.family, algorithm: known.algorithm, parameters: known.parameters, key_bits: known.key_bits, function: "signature", blockers: [] };
+  }
+  return P256;
+}
+
+const SIGNING_USES: { test: (action: string) => boolean; api: string }[] = [
+  { test: (action) => action.startsWith("actions/attest-build-provenance@"), api: "uses: actions/attest-build-provenance" },
+  { test: (action) => action.startsWith("actions/attest-sbom@"), api: "uses: actions/attest-sbom" },
+  { test: (action) => action.startsWith("actions/attest@"), api: "uses: actions/attest" },
+  { test: (action) => action.startsWith("sigstore/gh-action-sigstore-python@"), api: "uses: sigstore/gh-action-sigstore-python" },
+  { test: (action) => /^slsa-framework\/slsa-github-generator(?:\/|@)/.test(action), api: "uses: slsa-framework/slsa-github-generator" },
+];
+
+/** Signing `uses:` steps. Installers (`sigstore/cosign-installer`) are not signing. Algorithm stays unknown. */
+function usesSigning(file: string, text: string): CommandUse[] {
+  const out: CommandUse[] = [];
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const match = /^\s*(?:-\s+)?uses:\s*(.*)$/.exec(lines[i] ?? "");
+    if (!match) continue;
+    let action = match[1]!.trim();
+    if ((action.startsWith('"') && action.endsWith('"')) || (action.startsWith("'") && action.endsWith("'"))) action = action.slice(1, -1);
+    action = action.replace(/\s+#.*$/, "").trim();
+    const known = SIGNING_USES.find((item) => item.test(action));
+    if (!known) continue;
+    out.push({
+      file,
+      line: i + 1,
+      tool: "github-action",
+      api: known.api,
+      operation: "sign",
+      family: "unknown",
+      algorithm: null,
+      parameters: null,
+      key_bits: null,
+      function: "signature",
+      proposed: "needs_validation",
+      blockers: ["the action signs; its algorithm is not fixed in this repository"],
+      evidence_level: "command",
+    });
+  }
+  return out;
+}
+
 function classifySsh(args: readonly string[]): Classified {
   const type = flag(args, "-t")?.toLowerCase() ?? null;
   const bits = flag(args, "-b");
@@ -414,8 +511,9 @@ function finish(file: string, line: number, hit: Hit, classified: Classified): C
 }
 
 /**
- * openssl and ssh-keygen invocations in one file. Empty when the path is not a shell script,
- * Dockerfile, Makefile or YAML file. YAML is limited to `run:` steps.
+ * openssl, ssh-keygen and cosign invocations in one file, plus signing `uses:` steps in YAML.
+ * Empty when the path is not a shell script, Dockerfile, Makefile or YAML file. YAML command
+ * lines are `run:` steps; `uses:` is read on its own line. `cosign verify` is not a finding here.
  */
 export function commandUses(file: string, text: string): CommandUse[] {
   if (!isCommandFile(file) || text.length > 1_000_000) return [];
@@ -427,9 +525,10 @@ export function commandUses(file: string, text: string): CommandUse[] {
       const key = `${row.line}:${hit.command}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const classified = hit.tool === "ssh-keygen" ? classifySsh(hit.args) : classifyOpenssl(hit.args);
+      const classified = hit.tool === "ssh-keygen" ? classifySsh(hit.args) : hit.tool === "cosign" ? classifyCosign(hit.args) : classifyOpenssl(hit.args);
       out.push(finish(file, row.line, hit, classified));
     }
   }
-  return out;
+  if (YAML.test(file.split("/").pop() ?? file)) out.push(...usesSigning(file, text));
+  return out.sort((a, b) => a.line - b.line || (a.api < b.api ? -1 : 1));
 }

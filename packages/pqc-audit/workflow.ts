@@ -46,6 +46,7 @@ import { scanCrypto } from "@codemod-models/scan-crypto-1";
 import { type FrameworkSecurity, type JsLanguage, type LibrarySecurity, type Manifest, securityFacts } from "@codemod-models/security-facts-1";
 import { webPlatform } from "@codemod-models/web-platform-1";
 import { commandUses, isCommandFile, withoutReplacedCommands } from "./src/commands.ts";
+import { helmUses, isHelmTemplate } from "./src/helm.ts";
 import { annotateSyntactic, extractScriptBlocks, isComponentFile, librariesFor, matchScript, mergeObservations } from "./src/embedded-scripts.ts";
 import { REPORT_DIR, REVIEW_FILE, type ReviewLoad, buildReport, gitignoreFailMessage, gitignoreHides, languageCoverage, nameOf, reviewOverlay, staleReportFiles, unitOf } from "./src/report.ts";
 import { wrapperSites } from "./src/wrappers.ts";
@@ -85,7 +86,7 @@ const TEXT_GLOBS = [
   "**/*.{js,cjs,mjs,jsx,ts,tsx,mts,cts,py,go,rs,java,kt,rb,php,cs,swift,scala,svelte,vue}",
   "**/*.{json,yaml,yml,toml,ini,cfg,conf,properties,xml,tf,hcl,sh,bash,md}",
   "**/{Dockerfile,Cargo.lock,go.sum,Gemfile,Gemfile.lock,Pipfile,sshd_config,ssh_config,nginx.conf,Makefile,makefile,GNUmakefile,justfile,Justfile}",
-  "**/*.{mk,zsh,ps1,dockerfile}",
+  "**/*.{mk,zsh,ps1,dockerfile,tpl}",
   "**/Dockerfile.*",
   // Dependency manifests the scanner matches crypto libraries in (REPORT.md "Dependencies"); lock files give names only.
   "**/{yarn.lock,bun.lock,poetry.lock,uv.lock,Pipfile.lock,Gemfile.lock,build.gradle,build.gradle.kts}",
@@ -94,7 +95,7 @@ const TEXT_GLOBS = [
 /** Languages the candidate scan reads but no semantic pass classifies. Python is covered when the Python pass runs. */
 const NOT_COVERED: Record<string, string> = { py: "Python", go: "Go", java: "Java", kt: "Kotlin", rb: "Ruby", php: "PHP", cs: "C#", swift: "Swift", scala: "Scala", jsx: "JSX (JavaScript)" };
 /** Source languages the candidate scan does not read at all. */
-const NOT_READ_SOURCE: Record<string, string> = { c: "C", h: "C/C++ header", cc: "C++", cpp: "C++", hpp: "C++", m: "Objective-C", mm: "Objective-C++", ex: "Elixir", exs: "Elixir", erl: "Erlang", hs: "Haskell", lua: "Lua", pl: "Perl", dart: "Dart", zig: "Zig", sol: "Solidity", ps1: "PowerShell", sql: "SQL", gradle: "Gradle", tpl: "template", mdx: "MDX", html: "HTML", txt: "text", patch: "patch", lock: "lockfile" };
+const NOT_READ_SOURCE: Record<string, string> = { c: "C", h: "C/C++ header", cc: "C++", cpp: "C++", hpp: "C++", m: "Objective-C", mm: "Objective-C++", ex: "Elixir", exs: "Elixir", erl: "Erlang", hs: "Haskell", lua: "Lua", pl: "Perl", dart: "Dart", zig: "Zig", sol: "Solidity", ps1: "PowerShell", sql: "SQL", gradle: "Gradle", mdx: "MDX", html: "HTML", txt: "text", patch: "patch", lock: "lockfile" };
 /** Dependencies, build output and VCS directories. */
 const IGNORED_DIR = /(^|\/)(node_modules|\.git|target|dist|build|out|\.next|\.turbo|vendor|coverage|\.venv|venv|__pycache__|\.terraform|\.tox|\.mypy_cache|\.pytest_cache)\//;
 /** What this workflow does not run, with the reason. */
@@ -102,7 +103,8 @@ const NOT_RUN = [
   "types(\"typescript\") — tried for a method receiver; if the target has no typescript@7, symbols().definition and the annotation stand in, and an unresolved receiver is left as it was",
   "runtime/live probes — out of scope: code and config only",
   "Svelte and Vue script blocks are parsed with the TypeScript grammar and matched on literal arguments; they are not in the semantic index (coverage: syntactic)",
-  "openssl and ssh-keygen command lines are findings with evidence_level command; no call-graph reach",
+  "openssl, ssh-keygen, keyless cosign and signing actions are findings with evidence_level command; no call-graph reach",
+  "Helm templates: Sprig genPrivateKey / genCA / genSelfSignedCert / genSignedCert (and WithKey) are findings with evidence_level command; sizes from Sprig crypto.go",
 ];
 
 /**
@@ -137,7 +139,7 @@ const NOT_RUN = [
  * (`key.sign()`, `x.encrypt()`) whose receiver is a class or interface of this repository is not
  * a finding and not a lookalike. A parameter annotated with a modeled library type is classified
  * from that type; a receiver whose type does not resolve is left as it was. Reach for a Python finding is
- * the call graph when it answers, otherwise unknown. `<script>` blocks in `.svelte` and `.vue` are parsed with the TypeScript grammar and matched on literal arguments (coverage: syntactic, not in the semantic index). `openssl` and `ssh-keygen` in shell scripts, Dockerfile `RUN`, Makefiles and CI `run:` steps are findings with `evidence_level` `command`. No network, no AI,
+ * the call graph when it answers, otherwise unknown. `<script>` blocks in `.svelte` and `.vue` are parsed with the TypeScript grammar and matched on literal arguments (coverage: syntactic, not in the semantic index). `openssl` and `ssh-keygen` in shell scripts, Dockerfile `RUN`, Makefiles and CI `run:` steps, keyless `cosign sign` and signing `uses:` steps, and Sprig calls in Helm `templates/*.yaml` and `templates/*.tpl` are findings with `evidence_level` `command`. No network, no AI,
  * no key material, no text of the target in the output beyond allow-listed algorithm identifiers.
  */
 export default async function pqcAudit(ctx: WorkflowContext<Params>) {
@@ -295,14 +297,15 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
     : { outputs: [] as { file: string; uses: unknown[]; notInApiTable: { api: string; file: string; line: number }[]; models: string[] }[], failures: [] as { path: string; error: string }[] };
 
   // Svelte/Vue are not in the semantic index: parse each <script> with the TypeScript grammar and
-  // match literal arguments. openssl / ssh-keygen lines are findings (evidence_level command).
-  const extra = await step("3f · Svelte and Vue script blocks (syntactic) and openssl/ssh-keygen command lines", () => {
+  // match literal arguments. openssl / ssh-keygen / cosign lines, signing actions and Sprig calls
+  // in Helm templates are findings (evidence_level command).
+  const extra = await step("3f · Svelte and Vue script blocks (syntactic), command lines and Helm templates", () => {
     const uses: ReturnType<typeof matchScript> = [];
     const commands: ReturnType<typeof commandUses> = [];
     const failures: { path: string; error: string }[] = [];
     for (const file of listing.all) {
       if (IGNORED_DIR.test(file) || file === reviewPath || file.startsWith(`${REPORT_DIR}/`)) continue;
-      if (!isComponentFile(file) && !isCommandFile(file)) continue;
+      if (!isComponentFile(file) && !isCommandFile(file) && !isHelmTemplate(file)) continue;
       let text: string;
       try {
         text = files.read(file);
@@ -322,6 +325,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
         }
       }
       if (isCommandFile(file)) commands.push(...commandUses(file, text));
+      if (isHelmTemplate(file)) commands.push(...helmUses(file, text));
     }
     return { uses, commands, failures };
   });

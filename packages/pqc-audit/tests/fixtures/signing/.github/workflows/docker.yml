@@ -1,0 +1,39 @@
+name: Docker
+jobs:
+  merge:
+    steps:
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v4.1.3
+
+      - name: Sign the image (keyless)
+        env:
+          IMAGE: ghcr.io/example/app
+          DIGEST: sha256:abc
+        run: cosign sign --yes --recursive "${IMAGE}@${DIGEST}"
+
+      - name: Sign with a key
+        run: cosign sign --key cosign.key img
+
+      - name: Sign a blob
+        run: cosign sign-blob --yes blob.bin
+
+      - name: Sign a blob with a named algorithm
+        run: cosign sign-blob --signing-algorithm ecdsa-sha2-384-nistp384 --yes blob.bin
+
+      - name: Verify is not a signing step
+        run: cosign verify img
+
+      - name: Attest
+        run: cosign attest --yes --predicate predicate.json img
+
+      - name: Attest SBOM
+        uses: actions/attest-sbom@v4.1.0
+        with:
+          subject-name: ghcr.io/example/app
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4.2.2
+
+      - name: Block scalar
+        run: |
+          cosign sign --yes image@sha256:def

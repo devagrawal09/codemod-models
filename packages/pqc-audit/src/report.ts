@@ -199,8 +199,9 @@ export interface ViewFinding {
   reason: string | null;
   severity: string | null;
   /**
-   * `code`: read in source. `command`: an openssl or ssh-keygen line in a script, Dockerfile,
-   * Makefile or CI `run:` step. Nothing was observed on a running system.
+   * `code`: read in source. `command`: an openssl, ssh-keygen, cosign or signing-action line in a
+   * script, Dockerfile, Makefile or CI step, or a Sprig call in a Helm template. Nothing was
+   * observed on a running system.
    */
   evidence_level: "code" | "command";
   /** The review file's entry that confirmed this finding (as in 1.0.x), else null. */
@@ -458,6 +459,7 @@ const COVERAGE_OF: Record<string, { language: string; coverage: LanguageRow["cov
   json: { language: "JSON", coverage: "config" }, yaml: { language: "YAML", coverage: "config" }, yml: { language: "YAML", coverage: "config" },
   toml: { language: "TOML", coverage: "config" }, xml: { language: "XML", coverage: "config" }, tf: { language: "Terraform", coverage: "config" },
   sh: { language: "shell", coverage: "config" }, bash: { language: "shell", coverage: "config" }, md: { language: "Markdown", coverage: "config" },
+  tpl: { language: "template", coverage: "config" },
   c: { language: "C", coverage: "not read" }, h: { language: "C/C++ header", coverage: "not read" }, cc: { language: "C++", coverage: "not read" },
   cpp: { language: "C++", coverage: "not read" }, hpp: { language: "C++", coverage: "not read" }, svelte: { language: "Svelte", coverage: "syntactic" }, vue: { language: "Vue", coverage: "syntactic" },
 };

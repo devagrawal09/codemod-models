@@ -15,6 +15,7 @@
     "src/receiver-scan.ts",
     "src/embedded-scripts.ts",
     "src/commands.ts",
+    "src/helm.ts",
     "codemod.yaml",
     "README.md",
     "LICENSE.migrate-post-quantum"
