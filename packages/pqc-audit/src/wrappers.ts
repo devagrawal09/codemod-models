@@ -22,15 +22,16 @@ interface Inner {
   api: string;
 }
 
-/** One parameter of a wrapper, and the library call it reaches. */
+/** The library call inside a wrapper, with the parameter that reaches it (if any). */
 interface Forward {
+  /** -1 when the wrapper supplies the relevant arguments itself. */
   param: number;
-  /** The parameter reaches the algorithm (or options) argument, so a literal at the call site can name it. */
-  algorithm: boolean;
+  /** Option path in this parameter that selects the algorithm; [] selects the argument itself. */
+  algorithm?: readonly string[];
   chain: WrapperLink[];
   inner: Inner;
-  /** The sink is in the body. No parameter carries the key, so callers of the function are the findings. */
-  body?: boolean;
+  /** An algorithm supplied by an intermediate wrapper. */
+  resolved?: WrapperSite["resolved"];
 }
 
 function knownAlgorithm(value: string): WrapperSite["resolved"] {
@@ -40,15 +41,21 @@ function knownAlgorithm(value: string): WrapperSite["resolved"] {
 }
 
 /**
- * Call sites in this file of the repository's own crypto wrappers. `uses` are the classified
- * library calls in this file (the inner call's family is joined back by file:line in the report).
+ * Call sites of the repository's own crypto wrappers. `uses` are the classified library calls
+ * in this file; their callers can also be in other files.
  */
-export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly { file: string; line: number; api: string }[] = []): Promise<WrapperSite[]> {
+export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly Inner[] = []): Promise<WrapperSite[]> {
   const facts = securityFacts();
-  const { loc, ident, args, named, unwrap, enclosingFn, strVal, optionValue } = facts.syntax;
+  const { loc, ident, args, named, unwrap, enclosingFn, strVal, optionValue, constValue } = facts.syntax;
   const definition = ctx.lookups.definition;
   const limits = { maxDepth: 40, maxSteps: 4_000 };
   const cache = new Map<string, Promise<Forward[]>>();
+  let graph: ReturnType<typeof callGraph> | undefined;
+  try {
+    graph = callGraph(ctx.lookups.language);
+  } catch {
+    // Return flow and definitions can still resolve individual calls.
+  }
 
   const fnName = (fn: SgNode): string => {
     const own = ident(fn.field("name")?.text());
@@ -124,24 +131,27 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     return found;
   };
 
-  const algorithmNodes = (call: SgNode, op: CryptoOp): SgNode[] => {
-    const out: SgNode[] = [];
+  // Stop at a dynamic options object and carry the unread part of the path to its caller.
+  const project = (value: SgNode | null | undefined, path: readonly string[]) => {
+    let node = unwrap(value);
+    for (let i = 0; node && i < path.length; i++) {
+      const next = optionValue(node, path[i]!, definition);
+      if (!next) return constValue(node, definition) ? null : { node, path: path.slice(i) };
+      node = unwrap(next);
+    }
+    return node ? { node, path: [] as readonly string[] } : null;
+  };
+
+  const algorithmNodes = (call: SgNode, op: CryptoOp) => {
+    const out: { node: SgNode; path: readonly string[] }[] = [];
     for (const rule of op.algorithm ?? []) {
       if (!("from" in rule)) continue;
-      const node = facts.argNode(call, rule.from, definition);
-      if (node) out.push(node);
-    }
-    if (op.curve !== undefined) {
-      const node = facts.argNode(call, op.curve, definition);
-      if (node) out.push(node);
-    }
-    if (op.keySize !== undefined) {
-      const node = facts.argNode(call, op.keySize, definition);
-      if (node) out.push(node);
-    }
-    if (op.key !== undefined) {
-      const node = facts.argNode(call, op.key, definition);
-      if (node) out.push(node);
+      const from = rule.from;
+      const source = typeof from === "object" && "chain" in from ? facts.syntax.chainCalls(call, from.chain).call : call;
+      if (!source) continue;
+      const option = typeof from === "object" ? from.option : undefined;
+      const input = project(args(source)[typeof from === "number" ? from : from.arg], typeof option === "string" ? [option] : option ?? []);
+      if (input) out.push(input);
     }
     return out;
   };
@@ -162,10 +172,16 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     }
   };
   /** Arguments of the call, plus a chained `setProtectedHeader(...)` (jose), followed to parameters. */
-  const carried = (call: SgNode): SgNode[] => {
+  const carried = (call: SgNode, op: CryptoOp): SgNode[] => {
     const out: SgNode[] = [];
     const seen = new Set<string>();
-    for (const arg of args(call)) expand(arg, out, seen);
+    for (const [index, arg] of args(call).entries()) {
+      // Compare the payload's index at the library call, not at the wrapper.
+      if (index !== op.payload) expand(arg, out, seen);
+    }
+    for (const input of [op.key, op.keySize, op.curve]) {
+      if (input !== undefined) expand(facts.argNode(call, input, definition), out, seen);
+    }
     const header = facts.syntax.chainCalls(call, "setProtectedHeader").call;
     if (header) for (const arg of args(header)) expand(arg, out, seen);
     return out;
@@ -177,6 +193,40 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     const op = ref.library.crypto?.find((fact) => facts.apiMatches(fact.api, ref.api));
     if (!op || op.scope === "symmetric") return null;
     return { op, api: `${ref.library.library.name}.${ref.api}` };
+  };
+
+  const literalOf = async (node: SgNode | null | undefined): Promise<string | null> => {
+    const value = unwrap(node);
+    if (!value) return null;
+    const direct = strVal(value);
+    if (direct) return direct;
+    try {
+      const trace = await facts.traceValue(value, ctx.lookups);
+      if ((trace.status === "literal" || trace.status === "dataflow") && trace.values.length === 1) return trace.values[0] ?? null;
+    } catch {
+      return null;
+    }
+    return null;
+  };
+
+  const resolveAlgorithm = async (value: SgNode | undefined, path: readonly string[]): Promise<WrapperSite["resolved"]> => {
+    const input = project(value, path);
+    const literal = input && !input.path.length ? await literalOf(input.node) : null;
+    return literal ? knownAlgorithm(literal) : null;
+  };
+
+  const extend = async (forward: Forward, call: SgNode, params: (SgNode | null)[], here: WrapperLink): Promise<Forward[]> => {
+    const chain = [here, ...forward.chain];
+    const value = args(call)[forward.param];
+    const input = project(value, forward.algorithm ?? []);
+    if (input) {
+      const starts: SgNode[] = [];
+      expand(input.node, starts, new Set());
+      const hit = await reachedParams(starts, params);
+      if (hit.size) return [...hit].map((param) => ({ ...forward, param, chain, algorithm: forward.algorithm && input.path }));
+    }
+    const resolved = forward.algorithm ? await resolveAlgorithm(value, forward.algorithm) : forward.resolved;
+    return [{ chain, inner: forward.inner, param: -1, resolved }];
   };
 
   const summarize = (fn: SgNode, depth: number, visiting: Set<string>): Promise<Forward[]> => {
@@ -194,38 +244,28 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
           if (enclosingFn(call)?.key() !== key) continue;
           const modeled = await opOf(call);
           if (modeled) {
-            const algStarts: SgNode[] = [];
-            const algSeen = new Set<string>();
-            for (const node of algorithmNodes(call, modeled.op)) expand(node, algStarts, algSeen);
-            const alg = await reachedParams(algStarts, params);
-            const any = await reachedParams(carried(call), params);
-            // Payload alone does not make a wrapper: the caller is not choosing the algorithm or the key.
-            const payload = typeof modeled.op.payload === "number" ? modeled.op.payload : null;
-            const qualifying = [...new Set([...alg, ...any])].filter((index) => alg.has(index) || index !== payload);
-            const at = loc(call);
-            const known = uses.find((use) => use.file === at.file && use.line === at.line);
-            const inner = { file: at.file, line: at.line, api: known?.api ?? modeled.api };
-            if (qualifying.length) {
-              for (const index of qualifying) found.push({ param: index, algorithm: alg.has(index), chain: [here], inner });
-            } else {
-              // Payload alone is not a choice. The body still holds the sink (the key was read here).
-              found.push({ param: -1, algorithm: false, chain: [here], inner, body: true });
+            const inner = { ...loc(call), api: modeled.api };
+            const carriedParams = await reachedParams(carried(call, modeled.op), params);
+            let forwarded = carriedParams.size > 0;
+            for (const { node, path } of algorithmNodes(call, modeled.op)) {
+              const starts: SgNode[] = [];
+              expand(node, starts, new Set());
+              for (const param of await reachedParams(starts, params)) {
+                found.push({ param, algorithm: path, chain: [here], inner });
+                carriedParams.delete(param);
+                forwarded = true;
+              }
             }
+            for (const param of carriedParams) found.push({ param, chain: [here], inner });
+            if (!forwarded) found.push({ param: -1, chain: [here], inner });
             continue;
           }
           const callee = calleeOf(call);
           if (!callee || callee.key() === key) continue;
           const deeper = await summarize(callee, depth + 1, visiting);
           if (!deeper.length) continue;
-          const callArgs = args(call);
           for (const forward of deeper) {
-            if (forward.body) continue;
-            const value = callArgs[forward.param];
-            if (!value) continue;
-            const hit = await reachedParams([unwrap(value) ?? value], params);
-            for (const index of hit) {
-              found.push({ param: index, algorithm: forward.algorithm, chain: [here, ...forward.chain].slice(0, MAX_DEPTH), inner: forward.inner });
-            }
+            found.push(...await extend(forward, call, params, here));
           }
         }
       } catch {
@@ -238,90 +278,69 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     return run;
   };
 
-  const literalOf = async (node: SgNode | null | undefined): Promise<string | null> => {
-    const value = unwrap(node);
-    if (!value) return null;
-    const direct = strVal(value) ?? strVal(optionValue(value, "algorithm", definition)) ?? strVal(optionValue(value, "alg", definition));
-    if (direct) return direct;
-    try {
-      const trace = await facts.traceValue(value, ctx.lookups);
-      if ((trace.status === "literal" || trace.status === "dataflow") && trace.values.length === 1) return trace.values[0] ?? null;
-    } catch {
-      return null;
-    }
-    return null;
+  const sites = new Map<string, WrapperSite>();
+  const innerId = (inner: Inner) => `${inner.file}:${inner.line}:${inner.api}`;
+  const record = async (call: SgNode, forward: Forward) => {
+    const at = loc(call);
+    const key = `${at.file}:${at.line}:${innerId(forward.inner)}`;
+    if (sites.get(key)?.resolved) return;
+    const resolved = forward.algorithm ? await resolveAlgorithm(args(call)[forward.param], forward.algorithm) : forward.resolved ?? null;
+    if (!sites.has(key) || resolved) sites.set(key, { file: at.file, line: at.line, chain: forward.chain, inner: forward.inner, resolved });
   };
-
-  const sites: WrapperSite[] = [];
-  let callers: { get(node: SgNode): ReadonlyArray<{ site?: SgNode }> | undefined } | null = null;
-  try {
-    callers = callGraph(ctx.lookups.language).callers;
-  } catch {
-    callers = null;
-  }
-  /** A wrapper that something outside a wrapper calls. Its inner call is the chain, not a second use. */
-  const hasExternalCaller = async (fn: SgNode): Promise<boolean> => {
-    const edges = callers?.get(fn) ?? [];
-    if (!edges.length) return false;
-    for (const edge of edges) {
-      const site = edge.site;
-      if (!site) return true;
-      const parent = enclosingFn(site);
-      if (!parent || !(await summarize(parent, 0, new Set())).length) return true;
+  const callersByFn = new Map<string, SgNode[]>();
+  const callerSites = (fn: SgNode): SgNode[] => {
+    const key = fn.key();
+    let sites = callersByFn.get(key);
+    if (!sites) {
+      try {
+        sites = (graph?.callers.get(fn) ?? []).map(({ site }) => site)
+          .filter((site) => site && !enclosingFn(site)?.equals(fn));
+      } catch {
+        sites = [];
+      }
+      callersByFn.set(key, sites);
     }
-    return false;
+    return sites;
   };
-  try {
-    const calls = root.findAll({ rule: { kind: "call_expression" } });
-    const hits: { call: SgNode; callee: SgNode; forwards: Forward[] }[] = [];
-    for (const call of calls) {
-      const callee = calleeOf(call);
-      if (!callee) continue;
-      const forwards = await summarize(callee, 0, new Set());
-      if (forwards.length) hits.push({ call, callee, forwards });
-    }
-    for (const hit of hits) {
-      const parent = enclosingFn(hit.call);
-      const parentIsWrapper = !!parent && (await summarize(parent, 0, new Set())).length > 0;
-      if (parentIsWrapper && (await hasExternalCaller(parent))) continue;
-      const at = loc(hit.call);
-      const best = new Map<string, Forward>();
-      for (const forward of hit.forwards) {
-        const id = `${forward.inner.file}:${forward.inner.line}`;
-        const prev = best.get(id);
-        if (!prev || (forward.algorithm && !prev.algorithm)) best.set(id, forward);
-      }
-      for (const forward of best.values()) {
-        const literal = forward.algorithm && forward.param >= 0 ? await literalOf(args(hit.call)[forward.param]) : null;
-        sites.push({ file: at.file, line: at.line, chain: forward.chain, inner: forward.inner, resolved: literal ? knownAlgorithm(literal) : null });
-      }
-    }
-    // A wrapper whose body holds the sink: its callers are the findings, including ones in other files.
-    const seen = new Set(sites.map((site) => `${site.file}:${site.line}:${site.inner.file}:${site.inner.line}`));
-    const held = new Map<string, { fn: SgNode; forwards: Forward[] }>();
-    for (const call of calls) {
-      const callee = calleeOf(call);
-      if (!callee || held.has(callee.key())) continue;
-      const forwards = (await summarize(callee, 0, new Set())).filter((forward) => forward.body);
-      if (forwards.length) held.set(callee.key(), { fn: callee, forwards });
-    }
-    for (const { fn, forwards } of held.values()) {
-      for (const edge of callers?.get(fn) ?? []) {
-        const site = edge.site;
-        if (!site) continue;
-        const parent = enclosingFn(site);
-        if (parent && (await summarize(parent, 0, new Set())).some((forward) => !forward.body) && (await hasExternalCaller(parent))) continue;
-        const at = loc(site);
-        for (const forward of forwards) {
-          const key = `${at.file}:${at.line}:${forward.inner.file}:${forward.inner.line}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          sites.push({ file: at.file, line: at.line, chain: forward.chain, inner: forward.inner, resolved: null });
+  const recordCall = async (call: SgNode, callee: SgNode, forwards: readonly Forward[]) => {
+    if (!forwards.length) return;
+    const parent = enclosingFn(call);
+    const outer = parent && forwards.some(({ chain }) => chain.length < MAX_DEPTH)
+      ? callerSites(parent).filter((site) => !enclosingFn(site)?.equals(callee))
+      : [];
+    for (const forward of forwards) {
+      if (!parent || !outer.length || forward.chain.length >= MAX_DEPTH) {
+        await record(call, forward);
+      } else {
+        for (const next of await extend(forward, call, paramNodes(parent), linkOf(parent))) {
+          for (const site of outer) await record(site, next);
         }
       }
     }
+  };
+  try {
+    const calls = root.findAll({ rule: { any: [{ kind: "call_expression" }, { kind: "new_expression" }] } });
+    // Start at observed sinks. Unlike resolving calls one by one, this can find a caller
+    // in another file even when there is no return-flow or definition edge for that call.
+    const useLines = new Set(uses.map(({ line }) => line));
+    const seeds = new Map<string, SgNode>();
+    for (const call of calls) {
+      if (!useLines.has(call.range().start.line + 1)) continue;
+      const fn = enclosingFn(call);
+      if (fn && !seeds.has(fn.key())) seeds.set(fn.key(), fn);
+    }
+    for (const fn of seeds.values()) {
+      const callers = callerSites(fn);
+      if (!callers.length) continue;
+      const direct = (await summarize(fn, 0, new Set())).filter(({ chain }) => chain.length === 1);
+      for (const site of callers) await recordCall(site, fn, direct);
+    }
+    for (const call of calls) {
+      const callee = calleeOf(call);
+      if (callee) await recordCall(call, callee, await summarize(callee, 0, new Set()));
+    }
   } catch {
-    return sites;
+    // Keep the sites found before an unsupported lookup.
   }
-  return sites;
+  return [...sites.values()];
 }

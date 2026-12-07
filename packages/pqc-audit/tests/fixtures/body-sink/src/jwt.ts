@@ -21,3 +21,8 @@ export function issueHere(user: string): string {
 export function direct(payload: { sub: string }, key: string): string {
   return sign(payload, key, { algorithm: "RS256" });
 }
+
+// Nothing returns from this wrapper, but the header argument reaches the signer.
+export function signForAudit(header: { alg?: string }, payload: { sub: string }): void {
+  sign(payload, readPrivateKey(), { algorithm: "RS256", header });
+}

@@ -117,10 +117,11 @@ for as long as the file and line still match. The confirming entry is copied ont
 | `src/commands.ts` | `openssl` and `ssh-keygen` in shell scripts, Dockerfile `RUN`, Makefiles and CI YAML `run:` steps. `cosign sign` / `sign-blob` / `attest` and signing `uses:` steps. Findings with `evidence_level` `command`. |
 | `src/helm.ts` | Sprig `genPrivateKey`, `genCA`, `genSelfSignedCert`, `genSignedCert` and the `WithKey` forms in `templates/*.yaml` and `templates/*.tpl`. Sizes from Sprig's `crypto.go`. Findings with `evidence_level` `command`. |
 
-A function or method of the repository that passes a parameter into a modeled crypto call (the algorithm, the key,
-or the options) is a wrapper. Each call site is a finding, `via wrapper X at file:line`, linked to the library call
-inside. The algorithm is read at the call site when it is a literal or a constant; otherwise the inner call's family
-is kept. The chain stops at 2 wrappers. The library call is still listed, and it is not counted again.
+A function or method of the repository around a modeled crypto call is a wrapper, even when it reads the key
+inside instead of taking it as a parameter. Resolved call sites are findings, `via wrapper X at file:line`, linked
+to the library call inside. When a forwarded argument supplies the algorithm as a literal or a constant, the
+finding uses that algorithm; otherwise it keeps the inner call's family. The chain stops at 2 wrappers. The
+library call stays in the report but is not counted again when call sites are found.
 
 Library coverage is fixed by `docs/security-models/LIBRARIES.md`: npm `crypto` tier 1 and tier 2, npm `kms`, crates.io
 `crypto` tier 1 and tier 2 (rule 11: Dev raised the crypto tiers for 2.1), the PyPI crypto models, and the platform
