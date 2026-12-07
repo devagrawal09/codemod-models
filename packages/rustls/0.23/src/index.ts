@@ -8,7 +8,7 @@ const RUST: RustCrate = {
   "note": "rustls TLS: the key exchange and certificate signature algorithms are negotiated with the peer. Default provider (default features) is aws-lc-rs: groups X25519MLKEM768, SECP384R1, X25519, SECP256R1 in that order; with only the `ring` feature the provider offers SECP384R1, X25519, SECP256R1 (no post-quantum group; ring::default_provider is deprecated since 0.23.48)",
   // A provider factory doesn't install anything; assertion() constructs a status
   // marker without checking a signature. From only wraps already-encoded DER bytes.
-  notPublicKey: "^(?:::)?rustls::(?:crypto::(?:aws_lc_rs|ring)::default_provider|client::danger::ServerCertVerified::assertion|pki_types::PrivatePkcs8KeyDer::from)$",
+  notPublicKey: "^(?:::)?rustls::(?:crypto::(?:aws_lc_rs|ring)::default_provider|client::danger::(?:ServerCertVerified|HandshakeSignatureValid)::assertion|server::danger::ClientCertVerified::assertion|pki_types::PrivatePkcs8KeyDer::from)$",
   returns: {
     "crypto::aws_lc_rs::default_provider": { type: "crypto::CryptoProvider" },
     "crypto::ring::default_provider": { type: "crypto::CryptoProvider" },
@@ -114,16 +114,28 @@ const RUST: RustCrate = {
   ]
 };
 
-// The WebPKI implementations of the rustls verifier traits check the peer's
-// handshake signature with its end-entity certificate and offered signature scheme.
-const HANDSHAKE_VERIFY: CryptoOp[] = ["client::WebPkiServerVerifier", "server::WebPkiClientVerifier"]
-  .flatMap((receiver) => ["verify_tls12_signature", "verify_tls13_signature"].map((method): CryptoOp => ({
+// The traits also allow custom implementations (including assertion-only
+// callbacks). Model verification only on the concrete WebPKI receivers.
+const WEBPKI_VERIFIERS: CryptoOp[] = [
+  ["client::WebPkiServerVerifier", "verify_server_cert"],
+  ["server::WebPkiClientVerifier", "verify_client_cert"],
+].flatMap(([receiver, verifyCert]): CryptoOp[] => [
+  ...["builder", "builder_with_provider"].map((method): CryptoOp => ({
+    api: `${receiver}::${method}`, operation: "tls-config", function: "signature", protocol: "TLS",
+    note: "Supplies trusted roots and the provider's signature verification algorithms to the verifier builder; does not verify a certificate.",
+  })),
+  ...[`${receiver}().${verifyCert}`, `${receiver}::${verifyCert}`].map((api): CryptoOp => ({
+    api, operation: "cert-verify", function: "signature", protocol: "TLS",
+    note: "Validates the peer's X.509 certification path. The chain and provider determine the signature algorithms.",
+  })),
+  ...["verify_tls12_signature", "verify_tls13_signature"].map((method): CryptoOp => ({
     api: `${receiver}().${method}`, operation: "verify", function: "signature", protocol: "TLS",
-    note: "The peer certificate and negotiated signature scheme determine the algorithm.",
-  })));
+    note: "The peer certificate and negotiated signature scheme determine the handshake signature algorithm.",
+  })),
+]);
 
 const CRYPTO: CryptoOp[] = [
-  ...HANDSHAKE_VERIFY,
+  ...WEBPKI_VERIFIERS,
   ...certificatePemIterators.map((fact) => ({ ...fact, api: `pki_types::${fact.api}` })),
   {
     api: "crypto::aws_lc_rs::sign::any_supported_type",

@@ -768,7 +768,7 @@ Platform built-ins, always in scope:
 
 | # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `rustls` | 7k (1) | 322.0M (1) | 1.00 | modeled (including re-exported `CertificateDer` PEM iterators and AWS-LC signing-key import) |
+| 1 | `rustls` | 7k (1) | 322.0M (1) | 1.00 | modeled (including concrete WebPKI verifier setup, certificate-chain and handshake-signature verification, re-exported `CertificateDer` PEM iterators, and AWS-LC signing-key import) |
 | 2 | `tokio-rustls` | 3k (3) | 275.3M (3) | 3.00 | modeled |
 | 3 | `ring` | 2k (5) | 265.5M (4) | 4.67 | modeled |
 | 4 | `ed25519-dalek` | 4k (2) | 100.8M (15) | 6.33 | modeled |
@@ -825,8 +825,9 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | `poem` | not in the crypto pool | n/a | modeled: `poem-3` (Rustls listener certificate and private-key configuration) |
 | `rustls-pki-types` | not in the crypto pool | n/a | modeled: `rustls-pki-types-1` (1.16.0; decodes PEM certificate blocks, not verification) |
 | `rustls-native-certs` | not in the crypto pool | n/a | modeled: `rustls-native-certs-0.8` (loads trust certificates; does not install roots or verify peers) |
+| `rustls-webpki` | below the round-two cut | n/a | modeled: `rustls-webpki-0.103` (`webpki` in Rust paths; `EndEntityCert` message-signature verification, distinct from certification-path validation) |
 
-Below the cut, between the first and the last tier-2 library, and not in Dev's list: `signature`, `rustls-webpki`, `pkcs8`, `secp256k1`, `spki`, `age`, `aws-sigv4`, `ssh-key` (targets call `to_openssh` on `russh::keys`, which re-exports ssh-key; russh is `russh-0.66`), `sec1`, `p521`, `webpki`, `snow`, `ed25519`, `minisign-verify`, `crypto_box`, `hpke`, `pkcs1`, `libp2p-identity`, `sodiumoxide`, `pgp`, `ed25519-compact`.
+Below the cut, between the first and the last tier-2 library, and not in Dev's list: `signature`, `pkcs8`, `secp256k1`, `spki`, `age`, `aws-sigv4`, `ssh-key` (targets call `to_openssh` on `russh::keys`, which re-exports ssh-key; russh is `russh-0.66`), `sec1`, `p521`, `webpki`, `snow`, `ed25519`, `minisign-verify`, `crypto_box`, `hpke`, `pkcs1`, `libp2p-identity`, `sodiumoxide`, `pgp`, `ed25519-compact`.
 
 ### kms
 
