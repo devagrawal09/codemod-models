@@ -11,6 +11,7 @@ import { type Extracted, type ExtractedCall, type PyScan, type PyUse, classifyEx
 import { applyPyReceivers } from "./receiver-scan.ts";
 import { applyPythonResults } from "./python-results.ts";
 import { isTestPath } from "./test-context.ts";
+import { vaultSshUses } from "./vault-ssh.ts";
 
 /** Match the reader's opening-paren location, including multi-line chains. */
 function callNodes(root: SgNode, extracted: Extracted): Map<ExtractedCall, SgNode> {
@@ -188,6 +189,12 @@ export async function scanPython(root: SgNode, source: string, libraries: readon
     // A lookup without semantic analysis leaves lexical results in place.
   }
   const scan = classifyExtracted(extracted, libraries);
+  const remote = vaultSshUses(file, nodes);
+  scan.uses.push(...remote);
+  if (remote.length) {
+    scan.uses.sort((a, b) => a.line - b.line || a.api.localeCompare(b.api));
+    scan.models = [...new Set([...scan.models, ...remote.map((use) => use.resolution.module!)])].sort();
+  }
   // symbols/types: a class of this repository is not a finding; a modeled type the reader missed is.
   // A lookup that does not resolve leaves the reader's result.
   try {

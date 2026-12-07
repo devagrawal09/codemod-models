@@ -1103,3 +1103,4 @@ Below the cut, modeled because Dev approved it (rule 10). Scores that depend on 
 | Ecosystem | Pool | Library | Score | Model | Approved | Reason | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | npm | `path` | `multer` | 14.7 | `multer-2` (2.5.0) | 2026-12-04 | nexus-terminal review: upload names misread | results on nexus-terminal's upload flows after this model are not blind |
+| Vault REST / PyPI | `crypto` | Vault SSH CA / `hvac` | — | `vault-ssh-1` | round 7 follow-up | Versioned SSH CA remote key generation | Exact route and JSON flag (or the typed SDK operation); no generic HTTP or Vault write classification. |
