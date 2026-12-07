@@ -981,9 +981,24 @@ export function rustInventory() {
         const type = hit.path.length >= 2 ? hit.path[hit.path.length - 2]! : null;
         const api = hit.path.join("::").replace(/^::/, "");
         const methodFact = workspaceMethods.get(api);
-        const op = pathFacts.get(api) ?? (hit.workspace || fact.exactOps ? methodFact : undefined);
+        let op = pathFacts.get(api) ?? (hit.workspace || fact.exactOps ? methodFact : undefined);
+        const guard = op?.rustArgType;
+        let operandEvidence = "";
+        if (guard) {
+          /** Nominal provenance only: a checker display name alone does not establish an overload. */
+          const operand = originOf(callArgs(call)[guard.arg] ?? null);
+          const fromImport = leaf === "from" && scopedImport("From", call);
+          const shadowsFrom = leaf === "from" && (lexicalItem("From", call, typeItems)
+            || (fromImport && !["core::convert::From", "std::convert::From"].includes(fromImport.path.filter(Boolean).join("::"))));
+          if (shadowsFrom || !operand || !("path" in operand) || operand.trait || operand.smartPointer
+              || operand.crate !== hit.crate || relativePath(operand) !== guard.type
+              || /\bas\b/.test(callee?.field("path")?.text() ?? "")) op = undefined;
+          else operandEvidence = `; argument ${guard.arg} resolves to ${operand.crate}::${guard.type} through ${operand.via}`;
+        }
         if ((hit.workspace || fact.exactOps) && !op) return;
-        const { skip, ...rest } = fact.exactOps && op
+        const { skip, ...rest } = op?.algorithm?.length === 0
+          ? { skip: false, family: "unknown", algorithm: null, key_bits: null, function: "other" as const, blockers: op.note ? [op.note] : [] }
+          : fact.exactOps && op
           ? explicitOperation(op, call, !method && op === methodFact ? 1 : 0)
           : assetOf(fact, hit.path, around, call.text());
         if (skip) return;
@@ -995,7 +1010,7 @@ export function rustInventory() {
         const symmetric = rest.family === "HMAC" || op?.scope === "symmetric";
         const fixed = hit.workspace ? op?.algorithm?.find((rule) => "fixed" in rule)?.fixed : undefined;
         uses.push(make(call, { ...rest, ...(fixed ? { family: fixed.family, algorithm: fixed.algorithm, parameters: fixed.parameters ?? null, key_bits: fixed.key_bits } : {}),
-          ...(hit.workspace && op ? { function: fixed?.function ?? op.function ?? rest.function } : {}),
+          ...(hit.workspace && op ? { function: fixed?.function ?? op.function ?? rest.function, protocol: op.protocol ?? rest.protocol ?? null } : {}),
           ...(op?.protocol ? { protocol: op.protocol } : {}),
           api, what, method, operation, ...(symmetric ? { proposed: "out_of_scope" as const } : {}), typeEvidence: { how: `path resolved through ${hit.via}${operandEvidence}`, type, crate: hit.crate, probes: hit.workspace ? { path: "resolved", workspace: "resolved" } : { path: "resolved" } } }));
       };
@@ -1069,7 +1084,9 @@ export function rustInventory() {
         if (!op && (origin.workspace || fact.exactOps)) continue;
         if (!op && !tls && (!heuristic || !isModeledKeyType(security, type))) continue;
         const path = [...origin.path, method];
-        const { skip, ...rest } = op && fact.exactOps ? explicitOperation(op, call) : assetOf(fact, path, around + "\n" + origin.at.text().slice(0, 400), call.text());
+        const { skip, ...rest } = op?.algorithm?.length === 0
+          ? { skip: false, family: "unknown", algorithm: null, key_bits: null, function: "other" as const, blockers: op.note ? [op.note] : [] }
+          : op && fact.exactOps ? explicitOperation(op, call) : assetOf(fact, path, around + "\n" + origin.at.text().slice(0, 400), call.text());
         if (skip && !op && !tls) continue;
         const fixed = op?.algorithm?.find((rule) => "fixed" in rule)?.fixed;
         uses.push(make(call, {
