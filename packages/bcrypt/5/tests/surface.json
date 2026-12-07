@@ -1,0 +1,11 @@
+{
+"package": "bcrypt",
+"names": [
+"checkpw",
+"gensalt",
+"hashpw",
+"kdf"
+],
+"methods": {},
+"bases": {}
+}

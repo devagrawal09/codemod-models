@@ -51,6 +51,8 @@ for path, _ in entries:
             if not node.name.startswith("_"):  # a skipped module's classes still lend their members (Rust bindings' .pyi)
                 ms = methods.setdefault(node.name, set())
                 for b in node.bases:
+                    if isinstance(b, ast.Subscript):  # Serializer[str]
+                        b = b.value
                     base = b.attr if isinstance(b, ast.Attribute) else b.id if isinstance(b, ast.Name) else None
                     if base and base not in ("object", "Generic", "Protocol"):
                         bases.setdefault(node.name, set()).add(base)
