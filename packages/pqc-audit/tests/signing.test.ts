@@ -39,6 +39,50 @@ test("workflow run steps and uses:: keyless cosign is ECDSA P-256, a key stays u
   assert.match(attest.blockers[0] ?? "", /not fixed in this repository/);
 });
 
+test("Docker reusable workflows report possible signing only on their own job inputs", () => {
+  const text = [
+    "jobs:",
+    "  conditional:",
+    "    uses: docker/github-builder/.github/workflows/build.yml@v1",
+    "    with:",
+    "      output: image",
+    "      push: ${{ github.ref == 'refs/heads/main' }}",
+    "      sign: ${{ github.ref == 'refs/heads/main' && 'auto' || 'false' }}",
+    "  upload:",
+    "    with:",
+    "      artifact-upload: true",
+    "      output: local",
+    "    uses: 'docker/github-builder/.github/workflows/bake.yml@v1' # default auto",
+    "  opted_in:",
+    "    uses: docker/github-builder/.github/workflows/bake.yml@v1",
+    "    with:",
+    "      output: local",
+    "      sign: 'true'",
+    "  disabled:",
+    "    uses: docker/github-builder/.github/workflows/build.yml@v1",
+    "    with:",
+    "      output: image",
+    "      push: true",
+    "      sign: false",
+    "  no_publish:",
+    "    uses: docker/github-builder/.github/workflows/build.yml@v1",
+    "    with:",
+    "      output: image",
+    "      push: ${{ false }}",
+    "      sign: auto",
+    "  lookalike:",
+    "    uses: example/other/.github/workflows/build.yml@v1",
+    "    with:",
+    "      script: |",
+    "        uses: docker/github-builder/.github/workflows/build.yml@v1",
+    "        sign: true",
+    "      sign: true",
+  ].join("\n");
+  const file = ".github/workflows/build.yml";
+  assert.deepEqual(at(file, text), [7, 12, 17].map((line) => `${line} github-action sign unknown/null/null needs_validation`));
+  assert.deepEqual(commandUses("fixtures/example.yaml", text), []);
+});
+
 test("a signing finding has the same shape as a shell finding, and the generic scan is not reported twice", () => {
   const file = ".github/workflows/docker.yml";
   const commands = commandUses(file, source(file)).filter((use) => use.line === 12);

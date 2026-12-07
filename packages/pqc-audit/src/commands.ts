@@ -3,7 +3,8 @@
  * recipes and CI YAML `run:` steps. Also `cosign sign` / `sign-blob` / `attest` in those same
  * lines, and signing `uses:` steps (`actions/attest`, `actions/attest-sbom`,
  * `actions/attest-build-provenance`, `sigstore/gh-action-sigstore-python`,
- * `slsa-framework/slsa-github-generator`). A text match: these files are not in the semantic index.
+ * `slsa-framework/slsa-github-generator`), plus conditional Docker GitHub Builder signing.
+ * A text match: these files are not in the semantic index.
  * Unknown subcommands are still findings (`family: "unknown"`) and the command is kept on the
  * record. `version`, `rand` and the other non-public-key subcommands are not. `evidence_level` is `"command"` for the report; the Factory schema only allows
  * live/code/stated, so `crypto-inventory-1`'s command record stays `code`.
@@ -524,6 +525,71 @@ function usesSigning(file: string, text: string): CommandUse[] {
   return out;
 }
 
+const DOCKER_BUILDER = /^(docker\/github-builder\/\.github\/workflows\/(?:build|bake)\.yml)@v1(?:\.\d+\.\d+)?$/;
+
+/** Direct properties in a block YAML mapping; do not read nested steps or block scalars as inputs. */
+function yamlProperties(lines: readonly string[], start: number, end: number, parentIndent: number) {
+  const entries: { key: string; value: string; index: number; end: number; indent: number }[] = [];
+  let indent: number | undefined;
+  for (let i = start; i < end; i++) {
+    const line = lines[i]!;
+    if (!line.trim() || line.trimStart().startsWith("#")) continue;
+    const depth = /^ */.exec(line)![0].length;
+    if (depth <= parentIndent) {
+      if (entries.length) entries.at(-1)!.end = i;
+      break;
+    }
+    indent ??= depth;
+    if (depth !== indent) continue;
+    if (entries.length) entries.at(-1)!.end = i;
+    const match = /^([\w-]+):(?:\s+(.*)|$)/.exec(line.slice(indent));
+    if (match) entries.push({ key: match[1]!, value: stripQuotes((match[2] ?? "").replace(/\s+#.*$/, "").trim()), index: i, end, indent });
+  }
+  return entries;
+}
+
+/** Known sign modes, including the common Actions conditional with two literal string branches. */
+function signModes(value: string): string[] {
+  if (/^(true|false|auto)$/.test(value)) return [value];
+  const branch = /^\$\{\{\s*[\w.]+(?:\s*(?:==|!=)\s*'[^']*')?\s*&&\s*'(true|false|auto)'\s*\|\|\s*'(true|false|auto)'\s*\}\}$/.exec(value);
+  return branch ? [branch[1]!, branch[2]!] : [];
+}
+
+function possiblyPublishes(value: string | undefined): boolean {
+  // Static true, or a runtime reference/test (not a constant-false expression).
+  return value === "true" || /^\$\{\{\s*(?:true|[\w-]+(?:\.[\w-]+)+(?:\s*(?:==|!=)\s*'[^']*')?)\s*\}\}$/.test(value ?? "");
+}
+
+/** https://github.com/docker/github-builder/tree/v1 — build/bake sign true, or auto on publish. */
+function builderSigning(file: string, text: string): CommandUse[] {
+  if (!/(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/i.test(file) || !text.includes("docker/github-builder/")) return [];
+  const lines = text.split(/\r?\n/);
+  const jobs = yamlProperties(lines, 0, lines.length, -1).find(({ key, value }) => key === "jobs" && !value);
+  if (!jobs) return [];
+  return yamlProperties(lines, jobs.index + 1, jobs.end, jobs.indent).flatMap((job): CommandUse[] => {
+    const props = yamlProperties(lines, job.index + 1, job.end, job.indent);
+    const uses = props.find(({ key }) => key === "uses");
+    const workflow = DOCKER_BUILDER.exec(uses?.value ?? "")?.[1];
+    if (!workflow || !uses) return [];
+    const withProp = props.find(({ key, value }) => key === "with" && !value);
+    if (!withProp) return [];
+    const inputs = yamlProperties(lines, withProp.index + 1, withProp.end, withProp.indent);
+    const input = (name: string) => inputs.find(({ key }) => key === name);
+    const sign = input("sign");
+    const modes = signModes(sign?.value ?? "auto");
+    const output = input("output")?.value;
+    const publish = input(output === "image" ? "push" : "artifact-upload")?.value;
+    const auto = (output === "image" || output === "local") && possiblyPublishes(publish);
+    if (!modes.includes("true") && !(modes.includes("auto") && auto)) return [];
+    return [{
+      file, line: (sign ?? uses).index + 1, tool: "github-action", api: `uses: ${workflow}`,
+      operation: "sign", function: "signature", family: "unknown", algorithm: null,
+      parameters: null, key_bits: null, proposed: "needs_validation", evidence_level: "command",
+      blockers: ["reusable workflow signing may depend on runtime inputs; its algorithm is not fixed here"],
+    }];
+  });
+}
+
 /** The argument-taking short options from OpenSSH's ssh-keygen getopt string. */
 const SSH_KEYGEN_VALUE_OPTIONS = "CDEFIMNOPRVYZabfgmnrstwz";
 
@@ -581,7 +647,7 @@ function finish(file: string, line: number, hit: Hit, classified: Classified): C
 /**
  * openssl, ssh-keygen and cosign invocations in one file, plus signing `uses:` steps in YAML.
  * Empty when the path is not a shell script, Dockerfile, Makefile or YAML file. YAML command
- * lines are `run:` steps; `uses:` is read on its own line. `cosign verify` is not a finding here.
+ * lines are `run:` steps; reusable workflow signing also reads the job inputs. `cosign verify` is not a finding here.
  */
 export function commandUses(file: string, text: string): CommandUse[] {
   if (!isCommandFile(file) || text.length > 1_000_000) return [];
@@ -598,6 +664,6 @@ export function commandUses(file: string, text: string): CommandUse[] {
       out.push(finish(file, row.line, hit, classified));
     }
   }
-  if (YAML.test(file.split("/").pop() ?? file)) out.push(...usesSigning(file, text));
+  if (YAML.test(file.split("/").pop() ?? file)) out.push(...usesSigning(file, text), ...builderSigning(file, text));
   return out.sort((a, b) => a.line - b.line || (a.api < b.api ? -1 : 1));
 }
