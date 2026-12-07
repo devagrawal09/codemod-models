@@ -44,7 +44,10 @@ test("findings and the coverage ledger pass the pinned upstream validators; the 
   const { findings, coverageLedger, cbom } = output.formats;
   assert.deepEqual(validateFindings(findings, "findings", { checkRelated: true }), []);
   assert.deepEqual(validateLedger(coverageLedger, findings, { requireAllAreas: true }), []);
-  assert.deepEqual(findings.map((finding: any) => finding.verdict).sort(), ["needs_validation", "needs_validation", "needs_validation", "needs_validation", "needs_validation", "needs_validation", "rejected"]);
+  assert.deepEqual(findings.map((finding: any) => finding.verdict).sort(), [...Array(7).fill("needs_validation"), "rejected"]);
+  const verifyCaller = output.report.findings.find((finding: any) => finding.api === "verify_body");
+  assert.equal(verifyCaller.line, 9);
+  assert.ok(verifyCaller.how.some((e: any) => e.line === 13 && /VerifyingKey::verify/.test(e.what)));
   assert.equal(cbom.bomFormat, "CycloneDX");
   assert.equal(cbom.specVersion, "1.6");
   assert.deepEqual(cbom.components, []);
