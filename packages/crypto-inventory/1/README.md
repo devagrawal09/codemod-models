@@ -18,6 +18,8 @@ const { findings, ledger, cbom, report } = cryptoInventory().finalize(output, { 
 | --- | --- |
 | `confirmable` | code fixes family, algorithm and key size; becomes `confirmed` only with a review overlay entry |
 | `needs_validation` | the algorithm or size is not in code (config, key material, library default, a parameter) |
+
+A `{ absent, default }` rule applies only when none of those arguments is passed, and the finding's evidence says `library default`. An explicit option, even one whose value is not a literal, wins over a `fixed` rule. An allow-list item may be a string, a number (`-7`) or an enum member (`COSEALG.ES256`).
 | `rejected` | the name resolves to repository code, not a crypto library |
 | `out_of_scope` | hash, MAC, symmetric or random API |
 

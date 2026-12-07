@@ -1,6 +1,7 @@
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph, crawl, entryPoints } from "codemod/semantic";
 import { type AlgorithmRule, type ApiContext, type ApiHit, type Arg, type Asset, type CryptoOp, type KeyTypeGuard, type LibrarySecurity, type Loc, type Resolution, type ValueTrace, securityFacts } from "@codemod-models/security-facts-1";
+import { type LiteralShape, absentApplies, fixedApplies, literalKey } from "./defaults.ts";
 import { ALGORITHM_ALLOWLIST, CURVES, PUBLIC_KEY_LITERAL, SIGNATURE_HEADER, lookup, tableOf } from "./vocab.ts";
 
 /** One step of a trace or a reach, by place. */
@@ -29,7 +30,7 @@ export interface Use extends Loc {
   parameters: string | null;
   key_bits: number | null;
   protocol: string | null;
-  algorithmSource: { how: string; trace?: ValueTrace; guard?: { keyType: string | null; operator: string; at: Loc; matchedBy: string } | null; keyOrigin?: Loc & { api: string } };
+  algorithmSource: { how: string; libraryDefault?: string; trace?: ValueTrace; guard?: { keyType: string | null; operator: string; at: Loc; matchedBy: string } | null; keyOrigin?: Loc & { api: string } };
   proposed: "confirmable" | "needs_validation" | "rejected" | "out_of_scope";
   blockers: string[];
   payload?: { status: string; origins: Hop[] };
@@ -199,7 +200,9 @@ export function jsInventory() {
       if (!use.blockers.includes(op.managed)) use.blockers.push(op.managed);
       return;
     }
-    if (use.family !== "unknown" && use.algorithm && use.function && typeof use.key_bits === "number") use.proposed = "confirmable";
+    if (use.algorithmSource.libraryDefault) {
+      if (!use.blockers.some((blocker) => /library default/i.test(blocker))) use.blockers.push("library default, not an explicit choice in this code");
+    } else if (use.family !== "unknown" && use.algorithm && use.function && typeof use.key_bits === "number") use.proposed = "confirmable";
     else if (use.family !== "unknown" && use.key_bits === null) use.blockers.push("key size is not shown in code (decided by the key material, which is not read)");
   };
 
@@ -209,9 +212,44 @@ export function jsInventory() {
     use.parameters = asset.parameters ?? use.parameters;
     use.key_bits = asset.key_bits ?? use.key_bits;
     if (asset.function) use.function = asset.function;
+    if (use.proposed === "out_of_scope") use.proposed = "needs_validation";
   };
 
   const describe = (arg: Arg): string => (typeof arg === "number" ? `argument ${arg + 1}` : "chain" in arg ? `${arg.chain}() ${[arg.option ?? []].flat().join(".") || `argument ${arg.arg + 1}`}` : `${[arg.option].flat().join(".")} of argument ${arg.arg + 1}`);
+
+  /** A node as the fields `literalKey` reads: a string, a number, a unary minus, or an enum member. A `const` is followed, including one `constValue` drops (a member or a unary). */
+  function shapeOf(node: SgNode | null | undefined, definition: ApiContext["lookups"]["definition"], depth = 0): LiteralShape | null {
+    const current = unwrap(node);
+    if (!current || depth > 4) return null;
+    if (current.kind() === "identifier" || current.kind() === "shorthand_property_identifier") {
+      const followed = constValue(current, definition);
+      if (followed) return shapeOf(followed, definition, depth + 1);
+      const def = definition.get(current)?.[0];
+      const decl = def ? [def.node, ...def.node.ancestors()].find((ancestor) => ancestor.kind() === "variable_declarator") : null;
+      const lexical = decl?.parent();
+      if (decl && lexical?.kind() === "lexical_declaration" && /^const\b/.test(lexical.text()) && decl.field("name")?.kind() === "identifier") {
+        const value = unwrap(decl.field("value"));
+        if (value) return shapeOf(value, definition, depth + 1);
+      }
+      return null;
+    }
+    if (current.kind() === "string" || current.kind() === "template_string") return { kind: "string", text: strVal(current) ?? "" };
+    if (current.kind() === "number") return { kind: "number", text: current.text() };
+    if (current.kind() === "unary_expression") {
+      const operator = current.field("operator")?.text() ?? current.children().find((child) => !child.isNamed())?.text();
+      const argument = current.field("argument") ?? named(current)[0] ?? null;
+      return { kind: "unary_expression", operator, argument: argument ? shapeOf(argument, definition, depth + 1) : null };
+    }
+    if (current.kind() === "member_expression") return { kind: "member_expression", property: current.field("property")?.text() };
+    if (current.kind() === "subscript_expression") {
+      const index = current.field("index");
+      return { kind: "subscript_expression", index: index ? shapeOf(index, definition, depth + 1) : null };
+    }
+    return null;
+  }
+
+  /** A string literal, or a number / enum member when the string read misses it (`-7`, `COSEALG.ES256`). */
+  const itemId = (item: SgNode, definition: ApiContext["lookups"]["definition"]): string | null => strVal(constValue(item, definition)) ?? literalKey(shapeOf(item, definition));
 
   /** Classify one hit by its fact. `marker` is set instead of a use when a managed key's algorithm is not a literal in reach. */
   async function classify(hit: ApiHit, op: CryptoOp, ctx: ApiContext, depth = 0): Promise<{ use: Use | null; chain: string[]; marker: Marker | null }> {
@@ -246,14 +284,43 @@ export function jsInventory() {
     const keyValue = keyNode?.kind() === "object" ? facts.syntax.optionValue(keyNode, "key", definition) ?? keyNode : keyNode;
     let decided = false;
     let dynamic: string | null = null;
-    for (const rule of op.algorithm ?? []) {
-      if ("fixed" in rule) {
+    const rules = op.algorithm ?? [];
+    const optionPassed = rules.some((rule) => "from" in rule && !!facts.argNode(call, rule.from, definition));
+    const dropDefault = () => {
+      delete use.algorithmSource.libraryDefault;
+    };
+    const pinDefault = (note: string) => {
+      const text = use.algorithmSource.libraryDefault ? `${use.algorithmSource.libraryDefault}; ${note}` : note;
+      use.algorithmSource = { ...use.algorithmSource, how: `library default: ${text}`, libraryDefault: text };
+    };
+    for (const rule of rules) {
+      if ("absent" in rule) {
+        if (!absentApplies(rule.absent.some((arg) => !!facts.argNode(call, arg, definition)))) continue;
+        const listed = new Set(rule.absent.map((arg) => JSON.stringify(arg)));
+        const otherOption = rules.some((other) => "from" in other && !listed.has(JSON.stringify(other.from)) && !!facts.argNode(call, other.from, definition));
+        if (otherOption) continue;
+        const note = rule.note ?? "none of the listed arguments is passed";
+        if (rule.default === "symmetric") {
+          use.family = "symmetric";
+          use.algorithm = "symmetric";
+          use.proposed = "out_of_scope";
+          pinDefault(note);
+          decided = true;
+          continue;
+        }
+        apply(use, rule.default);
+        pinDefault(note);
+        decided = true;
+      } else if ("fixed" in rule) {
+        if (!fixedApplies(optionPassed) || use.algorithmSource.libraryDefault) continue;
+        dropDefault();
         apply(use, rule.fixed);
-        use.algorithmSource = { how: `${library} fixes the algorithm` };
+        use.algorithmSource = { ...use.algorithmSource, how: `${library} fixes the algorithm` };
         decided = true;
       } else if ("protocol" in rule) {
+        dropDefault();
         apply(use, rule.protocol);
-        use.algorithmSource = { how: rule.why };
+        use.algorithmSource = { ...use.algorithmSource, how: rule.why };
         decided = true;
       } else if ("from" in rule) {
         const table = tableOf(rule.names);
@@ -264,7 +331,7 @@ export function jsInventory() {
         const how = `${describe(rule.from)} of ${hit.api}`;
         const resolved = constValue(node, definition);
         if (resolved?.kind() === "array") {
-          const values = named(resolved).map((item) => strVal(constValue(item, definition)));
+          const values = named(resolved).map((item) => itemId(item, definition));
           const entries = values.map((value) => (value ? lookup(table, value) : null));
           use.algorithmSource = { how: `${how} (list of ${values.length})`, trace: { status: values.every((value) => value !== null) ? "literal" : "unresolved", values: values.map((value) => (value !== null && known(value) ? value : allow(value))), hops: [{ ...loc(resolved), kind: "array" }], terminals: [] } };
           if (values.length && entries.every((entry) => entry === "symmetric")) {
@@ -283,6 +350,25 @@ export function jsInventory() {
           } else use.blockers.push(values.length ? `the allow-list names several algorithm families (${values.map((value) => value ?? "?").join(", ")}): the token header and the key decide` : "empty algorithm list");
           decided = true;
           break;
+        }
+        const direct = strVal(resolved ?? node) !== null ? null : literalKey(shapeOf(resolved ?? node, definition));
+        if (direct !== null) {
+          const directEntry = lookup(table, direct);
+          use.algorithmSource = { how, trace: { status: "literal", values: [known(direct) ? direct : allow(direct)], hops: [{ ...loc(node), kind: "literal" }], terminals: [] } };
+          if (directEntry === "symmetric") {
+            use.family = "symmetric";
+            use.algorithm = `symmetric (${direct})`;
+            use.proposed = "out_of_scope";
+            return { use, chain, marker: null };
+          }
+          if (directEntry) {
+            apply(use, directEntry);
+            if (op.managed) use.algorithmSource.how = `public-key algorithm identifier ${JSON.stringify(direct)} sent to a key-management service (literal at the call)`;
+            decided = true;
+            break;
+          }
+          dynamic = `value ${JSON.stringify(allow(direct))} is not a public-key algorithm identifier this model knows`;
+          continue;
         }
         const trace = await facts.traceValue(node, ctx.lookups);
         use.algorithmSource = { how, trace: allowTrace(trace, known) };
@@ -307,8 +393,19 @@ export function jsInventory() {
         const makerOp = makerHit ? opOf({ ...makerHit, node: hit.origin! }) : null;
         if (!makerHit || !makerOp || depth > 3) continue;
         const made = (await classify({ ...makerHit, node: hit.origin! }, makerOp, ctx, depth + 1)).use;
-        if (!made || made.proposed === "out_of_scope") continue;
-        use.algorithmSource = { how: `method of the value made by ${made.api} at ${made.file}:${made.line}`, keyOrigin: { file: made.file, line: made.line, api: made.api } };
+        if (!made) continue;
+        if (made.proposed === "out_of_scope") {
+          if (made.algorithmSource.libraryDefault && made.family === "symmetric") {
+            use.family = "symmetric";
+            use.algorithm = made.algorithm;
+            use.proposed = "out_of_scope";
+            use.algorithmSource = { how: `library default from ${made.api}: ${made.algorithmSource.libraryDefault}`, libraryDefault: made.algorithmSource.libraryDefault, keyOrigin: { file: made.file, line: made.line, api: made.api } };
+            decided = true;
+            break;
+          }
+          continue;
+        }
+        use.algorithmSource = { how: `method of the value made by ${made.api} at ${made.file}:${made.line}`, keyOrigin: { file: made.file, line: made.line, api: made.api }, ...(made.algorithmSource.libraryDefault ? { libraryDefault: made.algorithmSource.libraryDefault } : {}) };
         use.protocol ??= made.protocol;
         if (hit.interprocedural) use.blockers.push(`the value reaches this call through a parameter; one caller passes ${made.algorithm ?? "a value"} made at ${made.file}:${made.line}, other callers may pass a different one`);
         else {
@@ -327,6 +424,7 @@ export function jsInventory() {
         const guarded = guard && guard.operator.startsWith("!") && guard.keyType && guardTable ? lookup(guardTable, guard.keyType) : null;
         if (guarded && guarded !== "symmetric") {
           apply(use, guarded);
+          dropDefault();
           use.algorithmSource.how = "key-type guard on the same binding";
           decided = true;
           break;
@@ -343,6 +441,7 @@ export function jsInventory() {
               use.blockers.push("the key reaches this call through a parameter: one caller's key does not fix the algorithm for all callers");
             } else {
               apply(use, { family: made.family, algorithm: use.function === "signature" && made.family === "ECDSA" && made.parameters ? `ECDSA ${made.parameters}` : made.algorithm ?? made.family, parameters: made.parameters ?? undefined, key_bits: made.key_bits });
+              dropDefault();
               use.algorithmSource.how = `key generated in code at ${made.file}:${made.line} (dataflow from the key argument)`;
               decided = true;
               break;
@@ -372,18 +471,29 @@ export function jsInventory() {
       return { use: null, chain, marker: { ...loc(call), value: `kms:${hit.api.split(".").pop()}`, context: `key-management call: ${why}. Listed, not a finding: only an exact public-key identifier reaching the call is one (policy)` } };
     }
     if (op.curve !== undefined) {
-      const curve = strVal(constValue(facts.argNode(call, op.curve, definition), definition));
+      const curveNode = facts.argNode(call, op.curve, definition);
+      const curve = strVal(constValue(curveNode, definition));
       const named_ = curve ? CURVES[curve] : undefined;
       if (named_) {
         use.parameters = named_.parameters;
         use.key_bits = named_.key_bits;
         if (use.algorithm && !use.algorithm.includes(named_.parameters)) use.algorithm = `${use.algorithm} ${named_.parameters}`;
+        dropDefault();
+      } else if (curveNode && use.algorithmSource.libraryDefault && (use.family === "ECDSA" || use.family === "ECDH")) {
+        use.parameters = null;
+        use.key_bits = null;
+        dropDefault();
+        if (!use.blockers.length) use.blockers.push("the curve is not a known name in code");
       } else if (use.family === "ECDSA" && use.key_bits === null && !use.blockers.length) use.blockers.push("the curve is not a known name in code");
     }
-    if (op.keySize !== undefined && use.key_bits === null) {
-      const bits = numVal(constValue(facts.argNode(call, op.keySize, definition), definition));
+    if (op.keySize !== undefined) {
+      const sizeNode = facts.argNode(call, op.keySize, definition);
+      const bits = numVal(constValue(sizeNode, definition));
       if (bits !== null) use.key_bits = bits;
-      else if (use.family === "RSA" || use.family === "DSA" || use.family === "DH") use.blockers.push("the key size is not a number literal at the call");
+      else if (sizeNode && use.key_bits !== null && use.algorithmSource.libraryDefault) {
+        use.key_bits = null;
+        if (use.family === "RSA" || use.family === "DSA" || use.family === "DH") use.blockers.push("the key size is not a number literal at the call");
+      } else if (use.key_bits === null && (use.family === "RSA" || use.family === "DSA" || use.family === "DH")) use.blockers.push("the key size is not a number literal at the call");
     }
     if (!decided && dynamic) use.blockers.push(dynamic);
     if (!decided && !dynamic && use.family === "unknown" && op.note) use.blockers.push(op.note);

@@ -30,6 +30,11 @@ const SECURITY: LibrarySecurity = {
             key_bits: null,
             function: "signature"
           }
+        },
+        {
+          absent: [{ arg: 0, option: "curve" }],
+          default: { family: "ECDSA", algorithm: "ECDSA P-256", parameters: "P-256", key_bits: 256, function: "signature" },
+          note: "no curve option: KJUR.crypto.ECDSA uses secp256r1 (P-256) (jsrsasign.js:237)"
         }
       ],
       curve: {
@@ -802,6 +807,11 @@ const SECURITY: LibrarySecurity = {
             key_bits: null,
             function: "signature"
           }
+        },
+        {
+          absent: [{ arg: 0, option: "curve" }],
+          default: { family: "ECDSA", algorithm: "ECDSA P-256", parameters: "P-256", key_bits: 256, function: "signature" },
+          note: "no curve option: KJUR.crypto.ECDSA uses secp256r1 (P-256) (jsrsasign.js:237)"
         }
       ],
       curve: {
@@ -822,6 +832,11 @@ const SECURITY: LibrarySecurity = {
             key_bits: null,
             function: "signature"
           }
+        },
+        {
+          absent: [{ arg: 0, option: "curve" }],
+          default: { family: "ECDSA", algorithm: "ECDSA P-256", parameters: "P-256", key_bits: 256, function: "signature" },
+          note: "no curve option: KJUR.crypto.ECDSA uses secp256r1 (P-256) (jsrsasign.js:237)"
         }
       ],
       curve: {

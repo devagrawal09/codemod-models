@@ -49,9 +49,16 @@ const SECURITY: LibrarySecurity = {
       operation: "keygen",
       function: "signature",
       protocol: "DPoP",
-      algorithm: [{ from: 0, names: "jwa" }],
+      algorithm: [
+        { from: 0, names: "jwa" },
+        {
+          absent: [0],
+          default: { family: "ECDSA", algorithm: "ECDSA P-256 with SHA-256", parameters: "P-256", key_bits: 256, function: "signature" },
+          note: "no alg argument: randomDPoPKeyPair makes an ES256 key (build/index.js:166-172)",
+        },
+      ],
       keySize: { arg: 1, option: "modulusLength" },
-      note: "no alg argument literal in reach. Default: ES256 when the argument is absent (build/index.js:166-172); RS*/PS* keys default to modulusLength 2048 (oauth4webapi build/index.js:2212-2224)",
+      note: "a passed alg that is not a literal is not ES256. RS*/PS* keys default to modulusLength 2048 (oauth4webapi build/index.js:2212-2224). The ID token default is not one value (the issuer's list, else RS256) and is not a rule",
     },
     {
       api: "getDPoPHandle",

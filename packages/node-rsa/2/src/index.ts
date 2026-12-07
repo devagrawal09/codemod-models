@@ -17,9 +17,12 @@ function instanceMethods(maker: string): CryptoOp[] {
     {
       api: `${value}.generateKeyPair`,
       operation: "keygen",
-      algorithm: [{ fixed: RSA }],
+      algorithm: [
+        { fixed: RSA },
+        { absent: [0], default: { ...RSA, key_bits: 2048 }, note: "no bits argument: 2048 bits, public exponent 65537 (generateKeyPair(bits = 2048, exp = 65537), dist/index.node.js:3779)" },
+      ],
       keySize: 0,
-      note: "no bits argument: 2048 bits, public exponent 65537 (`generateKeyPair(bits = 2048, exp = 65537)`, dist/index.node.js:3779)",
+      note: "a passed bits argument that is not a number is not 2048",
     },
     { api: `${value}.importKey`, operation: "key-import", function: "other", algorithm: [{ fixed: RSA }], note: "an RSA key; its size is in the key data" },
     { api: `${value}.exportKey`, operation: "key-export", function: "other", algorithm: [{ fromMaker: true }, { fixed: RSA }], note: "an RSA key; its size is the instance's" },
