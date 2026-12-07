@@ -46,7 +46,8 @@ const pathOperation = (leaf: string, type: string | null) => {
   if (/^encrypt|^seal/.test(leaf)) return "encrypt";
   if (/^decrypt|^open/.test(leaf)) return "decrypt";
   if (/^(from_|try_from|decode|parse|read_|load_)/.test(leaf)) return type && /Signature/.test(type) ? "other" : /Cert|certs|X509/i.test(`${type}${leaf}`) ? "cert-parse" : "key-import";
-  if (/builder|dangerous/.test(leaf) || /Config|Connector|Acceptor|RootCertStore/.test(type ?? "")) return "tls-config";
+  if (/Config|Connector|Acceptor|RootCertStore/.test(type ?? "")
+      || (/builder|dangerous/.test(leaf) && /Tls|Ssl|Verifier|SmtpTransport/.test(type ?? ""))) return "tls-config";
   return "other";
 };
 
@@ -113,7 +114,7 @@ type Binding = { local: string; crate: string; path: string[]; via: "use" | "pub
 type AssetPart = Partial<RustUse> & { skip?: boolean };
 
 /** Operations whose receiver, in the crate's crypto facts, is a key type. */
-const KEY_TYPE_OPS = new Set(["key-import", "keygen", "key-export", "sign", "verify", "key-agreement"]);
+const KEY_TYPE_OPS = new Set(["key-import", "keygen", "key-export", "sign", "verify", "encrypt", "decrypt", "key-agreement"]);
 
 /** The type a crypto API is a method of: `ecdsa::Private::import` → `Private`. A free function has none. */
 function receiverType(api: string): string | null {
@@ -414,17 +415,25 @@ export function rustInventory() {
       const key = node.kind() === "field_expression" ? node.field("field") : node;
       const def = findDef(key);
       const binding = lookupItem(def, ["let_declaration", "parameter", "field_declaration"]);
-      if (binding || def || node.kind() !== "identifier") return binding;
+      if (node.kind() !== "identifier") return binding;
+      const owner = binding?.kind() === "parameter" && binding.parent()?.kind() === "parameters" ? enclosingFn(node) : null;
+      const parameter = owner && binding && enclosingFn(binding)?.equals(owner);
+      if (def && !parameter) return binding;
       for (const scope of node.ancestors()) {
         if (scope.kind() === "block") {
           const prior = scope.children().filter((n) => n.kind() === "let_declaration" && n.range().end.index <= node.range().start.index);
-          const binding = prior.reverse().find((n) => patternBinds(n.field("pattern"), node.text()));
-          if (binding) return binding;
+          // The fallback definition probe can return a parameter even after a
+          // same-name let shadows it. Only an already-visible lexical binding wins.
+          const shadow = prior.reverse().find((n) => patternBinds(n.field("pattern"), node.text()));
+          if (shadow) return shadow;
         } else if (scope.kind() === "function_item") {
-          return scope.field("parameters")?.children().find((n) => n.field("pattern")?.text() === node.text());
+          return binding ?? scope.field("parameters")?.children().find((n) => n.field("pattern")?.text() === node.text());
+        } else if (parameter && scope.kind() === "closure_expression"
+            && patternBinds(scope.field("parameters"), node.text())) {
+          return binding;
         }
       }
-      return undefined;
+      return binding;
     };
     const factFor = (path: PathHit, method: string) =>
       modeledMethods.get(method)?.find(({ crate, receiver }) => {
@@ -501,6 +510,23 @@ export function rustInventory() {
           if (["unwrap", "expect", "map_err"].includes(method)) {
             // map_err preserves the success type, but does not itself unwrap it.
             return originOf(callee.field("value"), depth + 1, unwrap || method !== "map_err");
+          }
+          if (method === "or_else" && unwrap && !fn) {
+            // Joining fallible results is safe only if both success paths resolve to
+            // the same modeled type. Read the closure's result, not calls in its arguments.
+            const args = callArgs(node);
+            const closure = args.length === 1 && args[0]?.kind() === "closure_expression" ? args[0] : null;
+            const body = closure?.field("body");
+            const items = body?.kind() === "block" ? body.children().filter((item) => item.isNamed()) : null;
+            const fallback = items ? (items.length === 1 ? items[0]! : null) : (body ?? null);
+            if (!fallback) return null;
+            const primary = originOf(callee.field("value"), depth + 1, true);
+            const alternate = originOf(fallback, depth + 1, true);
+            if (primary && "path" in primary && alternate && "path" in alternate
+                && primary.path.join("::") === alternate.path.join("::")) {
+              return { ...primary, via: `or_else success paths agree → ${primary.via}` };
+            }
+            return null;
           }
           const hit = originOf(callee.field("value"), depth + 1);
           // Builder configuration methods preserve the builder for fluent chains.
@@ -607,7 +633,10 @@ export function rustInventory() {
         const api = hit.path.join("::").replace(/^::/, "");
         const op = pathFacts.get(api);
         const operation = op?.operation ?? pathOperation(leaf, type);
-        if (!op && operation === "key-import" && /^(from_|try_from)$/.test(leaf) && !isModeledKeyType(security, type)) return;
+        // A binary decoding call may construct key material (e.g. a compressed
+        // curve point) even when its type isn't a named key in the model.
+        if (!op && operation === "key-import" && /^(from_|try_from$)/.test(leaf) && !/^from_(slice|bytes)$/.test(leaf)
+            && type && /^[A-Z]/.test(type) && !isModeledKeyType(security, type)) return;
         const symmetric = rest.family === "HMAC" || op?.scope === "symmetric";
         uses.push(make(call, { ...rest, api, what, operation, ...(symmetric ? { proposed: "out_of_scope" as const } : {}), typeEvidence: { how: `path resolved through ${hit.via}`, type, crate: hit.crate, probes: { path: "resolved" } } }));
       };

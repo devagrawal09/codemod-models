@@ -53,3 +53,28 @@ fn other_config(settings: vaultrs::client::VaultClientSettings) {
 
 type RingSigner = ring::signature::Ed25519KeyPair;
 fn ring_sign(key: &RingSigner, message: &[u8]) { key.sign(message); }
+
+use rsa::{Pkcs1v15Encrypt, RsaPublicKey};
+use rsa::pkcs1::DecodeRsaPublicKey;
+use rsa::pkcs8::DecodePublicKey;
+
+struct Envelope;
+impl Envelope {
+    fn encrypt_with_fallback(&self, key: &str, msg: &[u8]) -> Result<Vec<u8>, Error> {
+        let key = RsaPublicKey::from_public_key_pem(key)
+            .or_else(|_| RsaPublicKey::from_pkcs1_pem(key))
+            .map_err(|error| Error::new(error.to_string()))?;
+        let ciphertext = key
+            .encrypt(&mut rsa::rand_core::OsRng, Pkcs1v15Encrypt, msg)
+            .map_err(|error| Error::new(error.to_string()))?;
+        Ok(ciphertext)
+    }
+}
+
+fn unresolved_fallback(pem: &str, msg: &[u8]) -> Result<Vec<u8>, Error> {
+    let key = RsaPublicKey::from_public_key_pem(pem)
+        .or_else(|_| external::fallback(RsaPublicKey::from_pkcs1_pem(pem)))
+        .map_err(Error::from)?;
+    key.encrypt(&mut rsa::rand_core::OsRng, Pkcs1v15Encrypt, msg)
+        .map_err(Error::from)
+}

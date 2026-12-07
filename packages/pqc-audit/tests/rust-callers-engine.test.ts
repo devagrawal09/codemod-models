@@ -18,6 +18,8 @@ test("one exact Rust hop links operations to aliases and method tokens, not look
   const uses = out.observations.rustUses;
   const callers = uses.filter((use: any) => use.localCaller);
   assert.deepEqual(callers.map((use: any) => `${use.file}:${use.line}:${use.column}:${use.api}:${use.operation}`).sort(), [
+    "src/lib.rs:23:5:read_key:key-import",
+    "src/lib.rs:24:5:build_tls:tls-config",
     "src/lib.rs:5:5:make:cert-parse",
     "src/lib.rs:5:5:make:keygen",
     "src/lib.rs:7:10:verify:verify",

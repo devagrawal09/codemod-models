@@ -32,8 +32,11 @@ test("Rust receiver identity follows aliases, fallible values and builder return
     [34, "vaultrs::client::VaultClientSettingsBuilder::verify", "tls-config"],
     [46, "russh::keys::PublicKey::to_openssh", "key-export"],
     [55, "ring::signature::Ed25519KeyPair::sign", "sign"],
+    [68, "rsa::RsaPublicKey::encrypt", "encrypt"],
   ]);
-  assert.ok(!out.observations.lookalikes.some((item: any) => item.file === "rust.rs"));
+  const encrypt = out.observations.rustUses.find((use: any) => use.line === 68);
+  assert.equal(encrypt.algorithm, "RSAES-PKCS1-v1_5");
+  assert.deepEqual(out.observations.lookalikes.filter((item: any) => item.file === "rust.rs").map((item: any) => [item.line, item.name]), [[78, "encrypt"]]);
 });
 
 test("JS/TS and Python follow typed aliases and receiver results without treating local methods as crypto", { skip }, () => {
