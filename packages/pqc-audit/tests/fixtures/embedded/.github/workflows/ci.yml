@@ -1,0 +1,9 @@
+name: ci
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: openssl genrsa 2048
+      - name: cert
+        run: |
+          openssl ecparam -name prime256v1 -genkey -out ec.pem

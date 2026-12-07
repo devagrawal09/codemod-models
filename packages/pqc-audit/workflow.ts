@@ -45,6 +45,8 @@ import { node } from "@codemod-models/node-24";
 import { scanCrypto } from "@codemod-models/scan-crypto-1";
 import { type FrameworkSecurity, type JsLanguage, type LibrarySecurity, type Manifest, securityFacts } from "@codemod-models/security-facts-1";
 import { webPlatform } from "@codemod-models/web-platform-1";
+import { commandUses, isCommandFile, withoutReplacedCommands } from "./src/commands.ts";
+import { annotateSyntactic, extractScriptBlocks, isComponentFile, librariesFor, matchScript, mergeObservations } from "./src/embedded-scripts.ts";
 import { REPORT_DIR, REVIEW_FILE, type ReviewLoad, buildReport, gitignoreFailMessage, gitignoreHides, languageCoverage, nameOf, reviewOverlay, staleReportFiles, unitOf } from "./src/report.ts";
 import { wrapperSites } from "./src/wrappers.ts";
 import { pyModels } from "./src/py-models.ts";
@@ -80,7 +82,7 @@ type Params = {
 
 /** Text files the candidate scan reads. */
 const TEXT_GLOBS = [
-  "**/*.{js,cjs,mjs,jsx,ts,tsx,mts,cts,py,go,rs,java,kt,rb,php,cs,swift,scala}",
+  "**/*.{js,cjs,mjs,jsx,ts,tsx,mts,cts,py,go,rs,java,kt,rb,php,cs,swift,scala,svelte,vue}",
   "**/*.{json,yaml,yml,toml,ini,cfg,conf,properties,xml,tf,hcl,sh,bash,md}",
   "**/{Dockerfile,Cargo.lock,go.sum,Gemfile,Gemfile.lock,Pipfile,sshd_config,ssh_config,nginx.conf,Makefile,makefile,GNUmakefile,justfile,Justfile}",
   "**/*.{mk,zsh,ps1,dockerfile}",
@@ -92,13 +94,15 @@ const TEXT_GLOBS = [
 /** Languages the candidate scan reads but no semantic pass classifies. Python is covered when the Python pass runs. */
 const NOT_COVERED: Record<string, string> = { py: "Python", go: "Go", java: "Java", kt: "Kotlin", rb: "Ruby", php: "PHP", cs: "C#", swift: "Swift", scala: "Scala", jsx: "JSX (JavaScript)" };
 /** Source languages the candidate scan does not read at all. */
-const NOT_READ_SOURCE: Record<string, string> = { c: "C", h: "C/C++ header", cc: "C++", cpp: "C++", hpp: "C++", m: "Objective-C", mm: "Objective-C++", ex: "Elixir", exs: "Elixir", erl: "Erlang", hs: "Haskell", lua: "Lua", pl: "Perl", dart: "Dart", zig: "Zig", sol: "Solidity", vue: "Vue", svelte: "Svelte", ps1: "PowerShell", sql: "SQL", gradle: "Gradle", tpl: "template", mdx: "MDX", html: "HTML", txt: "text", patch: "patch", lock: "lockfile" };
+const NOT_READ_SOURCE: Record<string, string> = { c: "C", h: "C/C++ header", cc: "C++", cpp: "C++", hpp: "C++", m: "Objective-C", mm: "Objective-C++", ex: "Elixir", exs: "Elixir", erl: "Erlang", hs: "Haskell", lua: "Lua", pl: "Perl", dart: "Dart", zig: "Zig", sol: "Solidity", ps1: "PowerShell", sql: "SQL", gradle: "Gradle", tpl: "template", mdx: "MDX", html: "HTML", txt: "text", patch: "patch", lock: "lockfile" };
 /** Dependencies, build output and VCS directories. */
 const IGNORED_DIR = /(^|\/)(node_modules|\.git|target|dist|build|out|\.next|\.turbo|vendor|coverage|\.venv|venv|__pycache__|\.terraform|\.tox|\.mypy_cache|\.pytest_cache)\//;
 /** What this workflow does not run, with the reason. */
 const NOT_RUN = [
   "types(\"typescript\") — tried for a method receiver; if the target has no typescript@7, symbols().definition and the annotation stand in, and an unresolved receiver is left as it was",
   "runtime/live probes — out of scope: code and config only",
+  "Svelte and Vue script blocks are parsed with the TypeScript grammar and matched on literal arguments; they are not in the semantic index (coverage: syntactic)",
+  "openssl and ssh-keygen command lines are findings with evidence_level command; no call-graph reach",
 ];
 
 /**
@@ -133,7 +137,7 @@ const NOT_RUN = [
  * (`key.sign()`, `x.encrypt()`) whose receiver is a class or interface of this repository is not
  * a finding and not a lookalike. A parameter annotated with a modeled library type is classified
  * from that type; a receiver whose type does not resolve is left as it was. Reach for a Python finding is
- * the call graph when it answers, otherwise unknown. No network, no AI,
+ * the call graph when it answers, otherwise unknown. `<script>` blocks in `.svelte` and `.vue` are parsed with the TypeScript grammar and matched on literal arguments (coverage: syntactic, not in the semantic index). `openssl` and `ssh-keygen` in shell scripts, Dockerfile `RUN`, Makefiles and CI `run:` steps are findings with `evidence_level` `command`. No network, no AI,
  * no key material, no text of the target in the output beyond allow-listed algorithm identifiers.
  */
 export default async function pqcAudit(ctx: WorkflowContext<Params>) {
@@ -290,6 +294,38 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
       )
     : { outputs: [] as { file: string; uses: unknown[]; notInApiTable: { api: string; file: string; line: number }[]; models: string[] }[], failures: [] as { path: string; error: string }[] };
 
+  // Svelte/Vue are not in the semantic index: parse each <script> with the TypeScript grammar and
+  // match literal arguments. openssl / ssh-keygen lines are findings (evidence_level command).
+  const extra = await step("3f · Svelte and Vue script blocks (syntactic) and openssl/ssh-keygen command lines", () => {
+    const uses: ReturnType<typeof matchScript> = [];
+    const commands: ReturnType<typeof commandUses> = [];
+    const failures: { path: string; error: string }[] = [];
+    for (const file of listing.all) {
+      if (IGNORED_DIR.test(file) || file === reviewPath || file.startsWith(`${REPORT_DIR}/`)) continue;
+      if (!isComponentFile(file) && !isCommandFile(file)) continue;
+      let text: string;
+      try {
+        text = files.read(file);
+      } catch (error) {
+        failures.push({ path: file, error: String(error).slice(0, 160) });
+        continue;
+      }
+      if (text.length > 1_000_000) continue;
+      if (isComponentFile(file)) {
+        for (const block of extractScriptBlocks(text)) {
+          try {
+            const root = parse({ path: file, text: block.source }, { language: "typescript" }).root();
+            uses.push(...matchScript(root as never, librariesFor(listing.manifests, file), { file, lineOffset: block.line }));
+          } catch (error) {
+            failures.push({ path: file, error: String(error).slice(0, 160) });
+          }
+        }
+      }
+      if (isCommandFile(file)) commands.push(...commandUses(file, text));
+    }
+    return { uses, commands, failures };
+  });
+
   const output = await step("4 · Assemble the inventory, the observations and the coverage", () => {
     const inventory = cryptoInventory();
     const scan = scanCrypto();
@@ -300,7 +336,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
       scope,
       params: { include, ts: tsGlobs, tsx: tsxGlobs, js: jsGlobs, rust: rustGlobs, walk: walkRoots, py: pyGlobs },
       listing: { all: listing.all, found: listing.found },
-      text,
+      text: { ...text, outputs: withoutReplacedCommands(text.outputs) },
       typescript: { outputs: scripts.outputs.filter((output) => output.language === "typescript"), failures: scripts.failures.filter((failure) => /\.[cm]?ts$/.test(failure.path)) },
       tsx: { outputs: scripts.outputs.filter((output) => output.language === "tsx"), failures: scripts.failures.filter((failure) => /\.tsx$/.test(failure.path)) },
       javascript: { outputs: scripts.outputs.filter((output) => output.language === "javascript"), failures: scripts.failures.filter((failure) => !/\.([cm]?ts|tsx)$/.test(failure.path)) },
@@ -311,6 +347,8 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
       notRead: NOT_READ_SOURCE,
       notRun: NOT_RUN,
     });
+    mergeObservations(assembled, extra);
+    if (extra.failures.length) (assembled.coverage as { failures: Record<string, { path: string; error: string }[]> }).failures.embedded = extra.failures;
     const jsFiles = scripts.outputs.map((item) => item.file);
     const rustFiles = rust.outputs.map((item) => item.file);
     const pyFiles = python.outputs.map((item) => item.file);
@@ -365,6 +403,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
   const report = await step("6 · Findings, coverage ledger, CBOM and reach per finding", () => {
     const overlay = reviewOverlay(review, scope.unit);
     const done = cryptoInventory().finalize(output, { review: overlay, ...(asOf ? { asOf } : {}) });
+    annotateSyntactic(done.findings, extra.uses);
     const built = buildReport({ output, done, review, overlay, asOf });
     return JSON.parse(JSON.stringify({ files: built.files, counts: built.counts, lines: built.lines, summary: built.summary, findings: built.view, factory: { findings: done.findings, coverageLedger: done.ledger, cbom: done.cbom } }));
   });

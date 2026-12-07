@@ -1,0 +1,435 @@
+/**
+ * openssl and ssh-keygen command lines in shell scripts, Dockerfile RUN instructions, Makefile
+ * recipes and CI YAML `run:` steps. A text match: these files are not in the semantic index.
+ * Unknown subcommands are still findings (`family: "unknown"`) and the command is kept on the
+ * record. `evidence_level` is `"command"` for the report; the Factory schema only allows
+ * live/code/stated, so `crypto-inventory-1`'s command record stays `code`.
+ */
+import { CURVES } from "../../crypto-inventory/1/src/vocab.ts";
+
+/** One command line that generates, signs or otherwise uses a public key. */
+export interface CommandUse {
+  file: string;
+  line: number;
+  tool: string;
+  /** The command, collapsed, so the finding title shows what was run. */
+  api: string;
+  operation: string;
+  family: string;
+  algorithm: string | null;
+  parameters: string | null;
+  key_bits: number | null;
+  function: string;
+  proposed: "confirmable" | "needs_validation";
+  blockers: string[];
+  /** Report layer. Factory records keep `code` (their schema has no `command`). */
+  evidence_level: "command";
+}
+
+/** Tools this pass replaces, so the generic command-line scan does not report them twice. */
+export const REPLACED_TOOLS = new Set(["openssl", "ssh-keygen"]);
+
+const SHELL = /\.(sh|bash)$/i;
+const DOCKER = /(^|\/)Dockerfile(\.[^/]*)?$|\.dockerfile$/i;
+const MAKE = /(^|\/)(GNU)?[Mm]akefile$|\.mk$/i;
+const YAML = /\.ya?ml$/i;
+
+/** A shell script, Dockerfile, Makefile or YAML file this pass reads. */
+export function isCommandFile(file: string): boolean {
+  const base = file.split("/").pop() ?? file;
+  return SHELL.test(base) || DOCKER.test(file) || MAKE.test(base) || MAKE.test(file) || YAML.test(base);
+}
+
+/**
+ * Drop openssl and ssh-keygen hits from the generic command scan on files this pass reads, so they
+ * are not reported twice. Other files (a justfile, a `.zsh` script) keep the generic hits.
+ */
+export function withoutReplacedCommands<T extends { file: string; commands: { tool: string }[] }>(outputs: readonly T[]): T[] {
+  return outputs.map((item) => (isCommandFile(item.file) ? { ...item, commands: item.commands.filter((command) => !REPLACED_TOOLS.has(command.tool)) } : item));
+}
+
+const WRAPPERS = new Set(["sudo", "command", "exec", "time", "nice", "nohup", "env"]);
+
+interface Hit {
+  tool: "openssl" | "ssh-keygen";
+  args: string[];
+  command: string;
+}
+
+function stripQuotes(token: string): string {
+  if (token.length >= 2 && ((token.startsWith('"') && token.endsWith('"')) || (token.startsWith("'") && token.endsWith("'")))) return token.slice(1, -1);
+  return token;
+}
+
+function varName(token: string): string | null {
+  const bare = stripQuotes(token);
+  return /^\$\{([A-Za-z_][\w]*)\}$/.exec(bare)?.[1] ?? /^\$([A-Za-z_][\w]*)$/.exec(bare)?.[1] ?? null;
+}
+
+function isOpenssl(token: string): boolean {
+  const bare = stripQuotes(token);
+  if (/(^|\/)openssl$/i.test(bare)) return true;
+  const name = varName(token);
+  return name !== null && /openssl/i.test(name);
+}
+
+function isSshKeygen(token: string): boolean {
+  const bare = stripQuotes(token);
+  if (/(^|\/)ssh-keygen$/i.test(bare)) return true;
+  const name = varName(token);
+  return name !== null && /ssh-?keygen/i.test(name);
+}
+
+/** Words of one shell segment, quotes kept on the token. */
+function tokenize(segment: string): string[] {
+  const out: string[] = [];
+  let i = 0;
+  while (i < segment.length) {
+    if (/\s/.test(segment[i]!)) {
+      i += 1;
+      continue;
+    }
+    const quote = segment[i] === '"' || segment[i] === "'" ? segment[i] : null;
+    if (quote) {
+      let j = i + 1;
+      while (j < segment.length && segment[j] !== quote) {
+        if (segment[j] === "\\" && quote === '"') j += 1;
+        j += 1;
+      }
+      out.push(segment.slice(i, Math.min(j + 1, segment.length)));
+      i = j + 1;
+      continue;
+    }
+    let j = i;
+    while (j < segment.length && !/\s/.test(segment[j]!)) j += 1;
+    out.push(segment.slice(i, j));
+    i = j;
+  }
+  return out;
+}
+
+/** `&&`, `||`, `;` and `|` outside quotes. A `#` outside quotes ends the segment. */
+function splitSegments(line: string): string[] {
+  const parts: string[] = [];
+  let cur = "";
+  let quote: string | null = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    if (quote) {
+      cur += c;
+      if (c === "\\" && quote === '"' && i + 1 < line.length) {
+        cur += line[++i];
+        continue;
+      }
+      if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      cur += c;
+      continue;
+    }
+    if (c === "#") break;
+    const two = c + (line[i + 1] ?? "");
+    if (two === "&&" || two === "||") {
+      parts.push(cur);
+      cur = "";
+      i += 1;
+      continue;
+    }
+    if (c === ";" || c === "|") {
+      parts.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += c;
+  }
+  if (cur.trim()) parts.push(cur);
+  return parts.map((part) => part.trim()).filter(Boolean);
+}
+
+/** The openssl or ssh-keygen invocation in command position, if this segment is one. */
+function invocation(segment: string): Hit | null {
+  const tokens = tokenize(segment);
+  let i = 0;
+  while (i < tokens.length) {
+    const token = tokens[i]!;
+    if (/^[A-Za-z_][\w]*=/.test(stripQuotes(token))) {
+      i += 1;
+      continue;
+    }
+    if (WRAPPERS.has(stripQuotes(token))) {
+      i += 1;
+      continue;
+    }
+    break;
+  }
+  const head = tokens[i];
+  if (!head) return null;
+  const tool = isSshKeygen(head) ? "ssh-keygen" : isOpenssl(head) ? "openssl" : null;
+  if (!tool) return null;
+  const args = tokens.slice(i + 1).map(stripQuotes);
+  const command = [stripQuotes(head), ...args].join(" ").replace(/\s+/g, " ").slice(0, 180);
+  return { tool, args, command };
+}
+
+/** Also look inside `$(...)` and backticks, so a substitution that runs the tool is not dropped. */
+function hitsIn(line: string): Hit[] {
+  const out: Hit[] = [];
+  const seen = new Set<string>();
+  const add = (segment: string) => {
+    const hit = invocation(segment);
+    if (!hit || seen.has(hit.command)) return;
+    seen.add(hit.command);
+    out.push(hit);
+  };
+  for (const segment of splitSegments(line)) add(segment);
+  const nested = /\$\(([^)]*)\)|`([^`]*)`/g;
+  let match: RegExpExecArray | null;
+  while ((match = nested.exec(line))) for (const segment of splitSegments(match[1] ?? match[2] ?? "")) add(segment);
+  return out;
+}
+
+function joinContinuations(text: string): { line: number; text: string }[] {
+  const raw = text.split(/\r?\n/);
+  const out: { line: number; text: string }[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const start = i;
+    let line = raw[i] ?? "";
+    while (/\\\s*$/.test(line) && i + 1 < raw.length && i - start < 30) line = line.replace(/\\\s*$/, " ") + (raw[++i] ?? "").trim();
+    out.push({ line: start + 1, text: line });
+  }
+  return out;
+}
+
+function dockerRuns(text: string): { line: number; text: string }[] {
+  const out: { line: number; text: string }[] = [];
+  for (const row of joinContinuations(text)) {
+    const match = /^\s*RUN\s+([\s\S]*)$/i.exec(row.text);
+    if (!match) continue;
+    let body = match[1]!.trim();
+    if (body.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(body) as unknown;
+        if (Array.isArray(parsed)) body = parsed.map((part) => String(part)).join(" ");
+      } catch {
+        /* a shell form that happens to start with `[` */
+      }
+    }
+    out.push({ line: row.line, text: body });
+  }
+  return out;
+}
+
+function makeLines(text: string): { line: number; text: string }[] {
+  const out: { line: number; text: string }[] = [];
+  for (const row of joinContinuations(text)) {
+    const trimmed = row.text.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const recipe = /^\t/.test(row.text);
+    const assignment = /^[A-Za-z_][\w]*\s*[:?+]?=/.test(trimmed);
+    if (recipe || !assignment || /\$\(shell\s/.test(row.text)) out.push(row);
+  }
+  return out;
+}
+
+function yamlRuns(text: string): { line: number; text: string }[] {
+  const lines = text.split(/\r?\n/);
+  const out: { line: number; text: string }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const match = /^(\s*)(?:-\s+)?run:\s*(.*)$/.exec(lines[i] ?? "");
+    if (!match) continue;
+    let rest = match[2]!.trim();
+    if ((rest.startsWith('"') && rest.endsWith('"') && rest.length >= 2) || (rest.startsWith("'") && rest.endsWith("'") && rest.length >= 2)) rest = rest.slice(1, -1);
+    if (/^[|>][+-]?$/.test(rest)) {
+      let bodyIndent = -1;
+      for (let j = i + 1; j < lines.length; j++) {
+        const row = lines[j] ?? "";
+        if (!row.trim()) continue;
+        const indent = /^\s*/.exec(row)?.[0].length ?? 0;
+        if (bodyIndent < 0) bodyIndent = indent;
+        if (indent < bodyIndent) break;
+        const body = row.slice(bodyIndent);
+        if (body.trim() && !body.trim().startsWith("#")) out.push({ line: j + 1, text: body });
+      }
+      continue;
+    }
+    if (rest && !rest.startsWith("#")) out.push({ line: i + 1, text: rest });
+  }
+  return out;
+}
+
+function shellLines(text: string): { line: number; text: string }[] {
+  return joinContinuations(text).filter((row) => {
+    const trimmed = row.text.trim();
+    return trimmed.length > 0 && !trimmed.startsWith("#");
+  });
+}
+
+function linesOf(file: string, text: string): { line: number; text: string }[] {
+  const base = file.split("/").pop() ?? file;
+  if (DOCKER.test(file)) return dockerRuns(text);
+  if (MAKE.test(base) || MAKE.test(file)) return makeLines(text);
+  if (YAML.test(base)) return yamlRuns(text);
+  return shellLines(text);
+}
+
+function flag(args: readonly string[], name: string): string | null {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === name) return args[i + 1] ?? null;
+    if (arg.startsWith(`${name}=`)) return arg.slice(name.length + 1);
+  }
+  return null;
+}
+
+function hasFlag(args: readonly string[], name: string): boolean {
+  return args.some((arg) => arg === name || arg.startsWith(`${name}=`));
+}
+
+function curveOf(name: string | null | undefined): { parameters: string; key_bits: number } | null {
+  if (!name) return null;
+  if (CURVES[name]) return CURVES[name]!;
+  const lower = name.toLowerCase();
+  const found = Object.entries(CURVES).find(([key]) => key.toLowerCase() === lower);
+  return found ? found[1]! : null;
+}
+
+function pkeyopt(args: readonly string[], key: string): string | null {
+  for (const arg of args) {
+    const match = new RegExp(`(?:^|:)${key}:(\\S+)`).exec(arg);
+    if (match) return match[1]!;
+  }
+  const opt = flag(args, "-pkeyopt");
+  if (!opt) return null;
+  return new RegExp(`^${key}:(.+)$`).exec(opt)?.[1] ?? null;
+}
+
+interface Classified {
+  operation: string;
+  family: string;
+  algorithm: string | null;
+  parameters: string | null;
+  key_bits: number | null;
+  function: string;
+  blockers: string[];
+}
+
+function classifyOpenssl(args: readonly string[]): Classified {
+  const sub = args.find((arg) => !arg.startsWith("-")) ?? null;
+  const rest = sub ? args.slice(args.indexOf(sub) + 1) : args;
+  const unknown = (operation = "other"): Classified => ({ operation, family: "unknown", algorithm: null, parameters: null, key_bits: null, function: "other", blockers: [] });
+  if (sub === "genrsa") {
+    const bits = [...rest].reverse().find((arg) => /^\d{3,5}$/.test(arg));
+    return { operation: "keygen", family: "RSA", algorithm: "RSA", parameters: null, key_bits: bits ? Number(bits) : null, function: "other", blockers: [] };
+  }
+  if (sub === "genpkey") {
+    const alg = flag(rest, "-algorithm")?.toLowerCase() ?? null;
+    const bits = pkeyopt(rest, "rsa_keygen_bits");
+    const curve = curveOf(pkeyopt(rest, "ec_paramgen_curve"));
+    if (alg === "rsa" || alg === "rsa-pss") return { operation: "keygen", family: "RSA", algorithm: "RSA", parameters: null, key_bits: bits ? Number(bits) : null, function: "other", blockers: [] };
+    if (alg === "ec") return { operation: "keygen", family: "ECDSA", algorithm: curve ? `ECDSA ${curve.parameters}` : "ECDSA", parameters: curve?.parameters ?? null, key_bits: curve?.key_bits ?? null, function: "other", blockers: curve ? [] : ["curve is not a known name on the command line"] };
+    if (alg === "ed25519" || alg === "ed448") {
+      const bits = alg === "ed25519" ? 256 : 448;
+      return { operation: "keygen", family: "EdDSA", algorithm: alg === "ed25519" ? "Ed25519" : "Ed448", parameters: alg === "ed25519" ? "Ed25519" : "Ed448", key_bits: bits, function: "signature", blockers: [] };
+    }
+    if (alg === "x25519" || alg === "x448") {
+      const bits = alg === "x25519" ? 256 : 448;
+      return { operation: "keygen", family: alg === "x25519" ? "X25519" : "X448", algorithm: alg === "x25519" ? "X25519" : "X448", parameters: alg.toUpperCase(), key_bits: bits, function: "key_exchange", blockers: [] };
+    }
+    return { ...unknown("keygen"), blockers: ["the -algorithm value is not a public-key algorithm this pass knows"] };
+  }
+  if (sub === "ecparam") {
+    const curve = curveOf(flag(rest, "-name"));
+    if (!curve && !hasFlag(rest, "-name") && !hasFlag(rest, "-genkey")) return unknown("keygen");
+    return { operation: "keygen", family: "ECDSA", algorithm: curve ? `ECDSA ${curve.parameters}` : "ECDSA", parameters: curve?.parameters ?? null, key_bits: curve?.key_bits ?? null, function: "other", blockers: curve ? [] : ["curve is not a known name on the command line"] };
+  }
+  if (sub === "req") {
+    const nk = /-newkey(?:=|\s+)(rsa|ec)(?::(\S+))?/i.exec(rest.join(" ")) ?? null;
+    const kind = flag(rest, "-newkey") ?? nk?.[1] ?? null;
+    const extra = kind?.includes(":") ? kind.split(":")[1]! : nk?.[2] ?? null;
+    const type = kind?.split(":")[0]?.toLowerCase() ?? null;
+    if (type === "rsa") {
+      const bits = extra && /^\d+$/.test(extra) ? Number(extra) : null;
+      return { operation: hasFlag(rest, "-x509") ? "sign" : "keygen", family: "RSA", algorithm: "RSA", parameters: null, key_bits: bits, function: "signature", blockers: [] };
+    }
+    if (type === "ec") {
+      const curve = curveOf(extra) ?? curveOf(pkeyopt(rest, "ec_paramgen_curve"));
+      return { operation: hasFlag(rest, "-x509") ? "sign" : "keygen", family: "ECDSA", algorithm: curve ? `ECDSA ${curve.parameters}` : "ECDSA", parameters: curve?.parameters ?? null, key_bits: curve?.key_bits ?? null, function: "signature", blockers: curve ? [] : ["curve is not a known name on the command line"] };
+    }
+    return { operation: "sign", family: "unknown", algorithm: null, parameters: null, key_bits: null, function: "signature", blockers: ["certificate request: the key passed with -key or -newkey decides the algorithm"] };
+  }
+  if (sub === "ca" || sub === "x509") {
+    return { operation: "sign", family: "unknown", algorithm: null, parameters: null, key_bits: null, function: "signature", blockers: ["certificate issuance: the CA key decides the algorithm"] };
+  }
+  if (sub === "dgst") {
+    const digest = rest.find((arg) => /^-sha\d+$/i.test(arg) || arg.toLowerCase() === "-sha1" || arg.toLowerCase() === "-md5");
+    const op = hasFlag(rest, "-sign") ? "sign" : hasFlag(rest, "-verify") || hasFlag(rest, "-prverify") ? "verify" : "other";
+    const body = digest?.replace(/^-/, "") ?? "";
+    const sha = /^sha(\d+)$/i.exec(body);
+    const name = digest ? (sha ? `SHA-${sha[1]}` : body.toUpperCase()) : null;
+    return { operation: op, family: "unknown", algorithm: null, parameters: name, key_bits: null, function: op === "other" ? "other" : "signature", blockers: [op === "other" ? "digest command: the hash is named, the key algorithm is not" : "the key passed with -sign or -verify decides the algorithm"] };
+  }
+  if (sub === "dhparam") {
+    const bits = [...rest].reverse().find((arg) => /^\d{3,5}$/.test(arg));
+    return { operation: "keygen", family: "DH", algorithm: "Diffie-Hellman", parameters: null, key_bits: bits ? Number(bits) : null, function: "key_exchange", blockers: [] };
+  }
+  if (sub === "gendsa") return { operation: "keygen", family: "DSA", algorithm: "DSA", parameters: null, key_bits: null, function: "signature", blockers: ["key size is not on the command line"] };
+  return unknown();
+}
+
+function classifySsh(args: readonly string[]): Classified {
+  const type = flag(args, "-t")?.toLowerCase() ?? null;
+  const bits = flag(args, "-b");
+  const n = bits && /^\d+$/.test(bits) ? Number(bits) : null;
+  if (type === "rsa") return { operation: "keygen", family: "RSA", algorithm: "RSA", parameters: null, key_bits: n, function: "signature", blockers: [] };
+  if (type === "ecdsa") {
+    const known = n === 384 ? { parameters: "P-384", key_bits: 384 } : n === 521 ? { parameters: "P-521", key_bits: 521 } : n === 256 ? { parameters: "P-256", key_bits: 256 } : null;
+    return { operation: "keygen", family: "ECDSA", algorithm: known ? `ECDSA ${known.parameters}` : "ECDSA", parameters: known?.parameters ?? null, key_bits: known?.key_bits ?? null, function: "signature", blockers: n !== null && !known ? ["curve size is not a known -b value"] : [] };
+  }
+  if (type === "ed25519") return { operation: "keygen", family: "EdDSA", algorithm: "Ed25519", parameters: "Ed25519", key_bits: 256, function: "signature", blockers: [] };
+  if (type === "dsa") return { operation: "keygen", family: "DSA", algorithm: "DSA", parameters: null, key_bits: n, function: "signature", blockers: [] };
+  return { operation: "keygen", family: "unknown", algorithm: null, parameters: null, key_bits: null, function: "other", blockers: ["ssh-keygen does not name a known -t type"] };
+}
+
+function finish(file: string, line: number, hit: Hit, classified: Classified): CommandUse {
+  const blockers = [...classified.blockers];
+  const known = classified.family !== "unknown" && classified.algorithm !== null && typeof classified.key_bits === "number";
+  if (!known && !blockers.length) blockers.push(classified.family === "unknown" ? "the command does not name the algorithm" : "key size is not on the command line");
+  return {
+    file,
+    line,
+    tool: hit.tool,
+    api: hit.command,
+    operation: classified.operation,
+    family: classified.family,
+    algorithm: classified.algorithm,
+    parameters: classified.parameters,
+    key_bits: classified.key_bits,
+    function: classified.function,
+    proposed: known ? "confirmable" : "needs_validation",
+    blockers,
+    evidence_level: "command",
+  };
+}
+
+/**
+ * openssl and ssh-keygen invocations in one file. Empty when the path is not a shell script,
+ * Dockerfile, Makefile or YAML file. YAML is limited to `run:` steps.
+ */
+export function commandUses(file: string, text: string): CommandUse[] {
+  if (!isCommandFile(file) || text.length > 1_000_000) return [];
+  const out: CommandUse[] = [];
+  const seen = new Set<string>();
+  for (const row of linesOf(file, text)) {
+    if (row.text.length > 4000) continue;
+    for (const hit of hitsIn(row.text)) {
+      const key = `${row.line}:${hit.command}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const classified = hit.tool === "ssh-keygen" ? classifySsh(hit.args) : classifyOpenssl(hit.args);
+      out.push(finish(file, row.line, hit, classified));
+    }
+  }
+  return out;
+}

@@ -198,8 +198,11 @@ export interface ViewFinding {
   validation_plan: string[];
   reason: string | null;
   severity: string | null;
-  /** Always `code`: nothing was observed on a running system. */
-  evidence_level: "code";
+  /**
+   * `code`: read in source. `command`: an openssl or ssh-keygen line in a script, Dockerfile,
+   * Makefile or CI `run:` step. Nothing was observed on a running system.
+   */
+  evidence_level: "code" | "command";
   /** The review file's entry that confirmed this finding (as in 1.0.x), else null. */
   review: Record<string, unknown> | null;
   /** How the call was resolved: the evidence, in order. */
@@ -235,7 +238,7 @@ export function viewFindings(output: any, findings: any[], overlay: ReviewOverla
       file: first.ref,
       line: first.line,
       kind,
-      language: kind === "command" ? "command line" : kind === "rust" ? "Rust" : /\.py$/.test(first.ref ?? "") ? "Python" : /\.tsx$/.test(first.ref) ? "TSX" : /\.[cm]?ts$/.test(first.ref) ? "TypeScript" : "JavaScript",
+      language: kind === "command" ? "command line" : kind === "rust" ? "Rust" : /\.py$/.test(first.ref ?? "") ? "Python" : /\.svelte$/i.test(first.ref ?? "") ? "Svelte" : /\.vue$/i.test(first.ref ?? "") ? "Vue" : /\.tsx$/.test(first.ref) ? "TSX" : /\.[cm]?ts$/.test(first.ref) ? "TypeScript" : "JavaScript",
       api: item.api ?? "",
       operation: item.operation ?? null,
       callee: item.callee ?? item.what ?? null,
@@ -255,7 +258,7 @@ export function viewFindings(output: any, findings: any[], overlay: ReviewOverla
       validation_plan: record.validation_plan ?? [],
       reason: record.reason ?? null,
       severity: record.severity?.level ?? null,
-      evidence_level: "code",
+      evidence_level: item.evidence_level === "command" ? "command" : "code",
       review: record.verdict === "confirmed" ? reviewAt(first.ref, first.line) : null,
       how: (record.evidence ?? []).map((evidence: any) => ({ file: evidence.repository ? `${evidence.repository}:${evidence.ref}` : evidence.ref, line: evidence.line ?? 0, what: evidence.description })),
       reach: record.verdict === "rejected" ? { status: "not-computed", summary: "Not computed: not cryptography.", function: null, callers: 0, entries: [] } : reachView(item, kind),
@@ -406,7 +409,7 @@ export function unclassifiedCandidates(output: any): { pattern: string; family: 
 /** One row of the per-language coverage table (1.0.1's table, for what this workflow actually runs). */
 export interface LanguageRow {
   language: string;
-  coverage: "semantic" | "config" | "not covered" | "not read";
+  coverage: "semantic" | "syntactic" | "config" | "not covered" | "not read";
   files: number;
   read: number;
   semantic: number;
@@ -456,15 +459,16 @@ const COVERAGE_OF: Record<string, { language: string; coverage: LanguageRow["cov
   toml: { language: "TOML", coverage: "config" }, xml: { language: "XML", coverage: "config" }, tf: { language: "Terraform", coverage: "config" },
   sh: { language: "shell", coverage: "config" }, bash: { language: "shell", coverage: "config" }, md: { language: "Markdown", coverage: "config" },
   c: { language: "C", coverage: "not read" }, h: { language: "C/C++ header", coverage: "not read" }, cc: { language: "C++", coverage: "not read" },
-  cpp: { language: "C++", coverage: "not read" }, hpp: { language: "C++", coverage: "not read" }, svelte: { language: "Svelte", coverage: "not read" }, vue: { language: "Vue", coverage: "not read" },
+  cpp: { language: "C++", coverage: "not read" }, hpp: { language: "C++", coverage: "not read" }, svelte: { language: "Svelte", coverage: "syntactic" }, vue: { language: "Vue", coverage: "syntactic" },
 };
-const COVERAGE_ORDER: LanguageRow["coverage"][] = ["semantic", "config", "not covered", "not read"];
+const COVERAGE_ORDER: LanguageRow["coverage"][] = ["semantic", "syntactic", "config", "not covered", "not read"];
 const extOf = (file: string) => (/\.([A-Za-z0-9]+)$/.exec(file.split("/").pop() ?? "")?.[1] ?? "").toLowerCase();
 
 /**
  * Per-language coverage from the file listing. `read` is files the candidate scan opened.
  * `semantic` is files a semantic pass returned. `jsSemantic` / `rustSemantic` / `pythonSemantic`
  * false (or omitted, for Python) turns that language's row into "not covered" (the pass was not run).
+ * Svelte and Vue are `syntactic`: their script blocks are parsed, and they are not in the semantic index.
  */
 export function languageCoverage(input: {
   files: readonly string[];
@@ -662,7 +666,7 @@ export function renderMarkdown(input: { output: any; view: ViewFinding[]; summar
   if (languages.length) {
     L.push("| Language | Coverage | Files | Read | Semantic | Line candidates |", "|---|---|---|---|---|---|");
     for (const row of languages) {
-      const label = row.coverage === "semantic" ? "semantic (symbols, dataflow, call graph)" : row.coverage === "config" ? "config: text match, not verified" : row.coverage === "not read" ? "not read" : "**not covered**";
+      const label = row.coverage === "semantic" ? "semantic (symbols, dataflow, call graph)" : row.coverage === "syntactic" ? "syntactic (script block parsed; not in the semantic index)" : row.coverage === "config" ? "config: text match, not verified" : row.coverage === "not read" ? "not read" : "**not covered**";
       L.push(`| ${row.language} | ${label} | ${row.files} | ${row.read} | ${row.semantic} | ${row.candidates} |`);
     }
     L.push("");
@@ -742,7 +746,7 @@ export function renderCbom(input: { name: string; unit: string; view: ViewFindin
         { name: "pqc-audit:quantum_status", value: a.quantum_status },
         { name: "pqc-audit:verdicts", value: [...new Set(fs.map((x) => x.verdict))].sort().join(",") },
         { name: "pqc-audit:reach", value: [...new Set(fs.map((x) => x.reach.status))].sort().join(",") },
-        { name: "pqc-audit:evidence_level", value: "code" },
+        { name: "pqc-audit:evidence_level", value: [...new Set(fs.map((x) => x.evidence_level))].sort().join(",") },
       ],
     };
   });
