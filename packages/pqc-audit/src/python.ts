@@ -559,8 +559,8 @@ function argValue(call: ExtractedCall, arg: Arg, scope: Scope, fn: string | null
     else if (bound && "value" in bound && bound.value.kind === "string") value = bound.value;
   }
   for (const key of names.slice(1)) {
-    if (value.kind !== "dict") return { kind: "other" };
-    const entry = value.entries?.find((item) => item.key === key);
+    if (!value || value.kind !== "dict") return { kind: "other" };
+    const entry: { key: string; value: PyValue } | undefined = value.entries?.find((item) => item.key === key);
     if (!entry) return undefined;
     value = entry.value;
   }
@@ -602,7 +602,7 @@ interface Draft {
   keyOrigin?: { file: string; line: number; api: string };
 }
 
-function applyAsset(draft: Draft, asset: Asset) {
+function applyAsset(draft: Draft, asset: { family: string; algorithm: string | null; parameters?: string | null; key_bits: number | null; function?: string | null }) {
   draft.family = asset.family;
   draft.algorithm = asset.algorithm;
   draft.parameters = asset.parameters ?? draft.parameters;
@@ -610,7 +610,7 @@ function applyAsset(draft: Draft, asset: Asset) {
   if (asset.function) draft.function = asset.function;
 }
 
-function classifyOne(call: ExtractedCall, op: CryptoOp, library: string, maker: Draft | null, scope: Scope): Draft {
+function classifyOne(call: ExtractedCall & { file?: string }, op: CryptoOp, library: string, maker: Draft | null, scope: Scope): Draft {
   const draft: Draft = {
     family: "unknown", algorithm: null, parameters: null, key_bits: null,
     function: op.function ?? DEFAULT_FUNCTION[op.operation] ?? null,

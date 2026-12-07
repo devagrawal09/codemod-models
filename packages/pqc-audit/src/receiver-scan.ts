@@ -5,7 +5,7 @@
  * the facts), and a type that does not resolve is left as the inventory already reported it.
  * A lookup that throws is "not resolved".
  */
-import type { SgNode } from "codemod/ast-grep";
+import type { SgNode, SgRoot } from "codemod/ast-grep";
 import { resolveExport, symbols, types } from "codemod/semantic";
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
 import type { PyScan } from "./python.ts";
@@ -27,7 +27,7 @@ interface Resolved {
 const unknown = (typeName = ""): Resolved => ({ kind: "unknown", typeName, module: null });
 
 function typeDecl(node: SgNode): SgNode | null {
-  return [node, ...node.ancestors()].find((item) => TYPE_DECL.has(item.kind())) ?? null;
+  return [node, ...node.ancestors()].find((item) => TYPE_DECL.has(String(item.kind()))) ?? null;
 }
 
 /** The definition is the class, interface or type alias itself, not a use inside one. */
@@ -40,7 +40,7 @@ function definesType(node: SgNode): boolean {
 }
 
 function moduleText(node: SgNode): string | null {
-  const stmt = [node, ...node.ancestors()].find((item) => /import_statement|import_from_statement|import_declaration/.test(item.kind()));
+  const stmt = [node, ...node.ancestors()].find((item) => /import_statement|import_from_statement|import_declaration/.test(String(item.kind())));
   if (!stmt) return null;
   const source = stmt.field("source") ?? stmt.field("module_name");
   if (source) {
@@ -83,7 +83,8 @@ function declKinds(language: Lang): string[] {
     : ["class_declaration", "abstract_class_declaration", "interface_declaration", "enum_declaration"];
 }
 
-function sameFileClass(root: SgNode, name: string, language: Lang): boolean {
+function sameFileClass(tree: SgRoot, name: string, language: Lang): boolean {
+  const root = tree.root();
   return declKinds(language).some((kind) => {
     try {
       return root.findAll({ rule: { kind } }).some((node) => node.field("name")?.text() === name);
@@ -142,7 +143,7 @@ function typeStringKind(text: string, libraries: readonly LibrarySecurity[]): Re
 /** The receiver of one method call. Unknown when neither the checker nor the definition says. */
 function resolveObject(object: SgNode, libraries: readonly LibrarySecurity[], language: Lang): Resolved {
   if (object.kind() === "this" || object.text() === "self" || object.text() === "this") {
-    const cls = object.ancestors().find((node) => TYPE_DECL.has(node.kind()));
+    const cls = object.ancestors().find((node) => TYPE_DECL.has(String(node.kind())));
     return cls ? { kind: "local", typeName: cls.field("name")?.text() ?? "this", module: null } : unknown("this");
   }
   if (object.kind() === "new_expression") {
@@ -168,7 +169,7 @@ function resolveObject(object: SgNode, libraries: readonly LibrarySecurity[], la
   if (!def) return sameFileClass(ident.getRoot(), ident.text(), language) ? { kind: "local", typeName: ident.text(), module: null } : unknown(ident.text());
   if (def.kind !== "import" && definesType(def.node)) return { kind: "local", typeName: ident.text(), module: null };
   const chain = [def.node, ...def.node.ancestors()];
-  const annotated = chain.find((node) => /parameter|typed_parameter|typed_default_parameter|variable_declarator|assignment/.test(node.kind()));
+  const annotated = chain.find((node) => /parameter|typed_parameter|typed_default_parameter|variable_declarator|assignment/.test(String(node.kind())));
   const named = typeIdent(annotated);
   if (named) {
     const kind = kindOfName(named, libraries, language);
@@ -191,7 +192,7 @@ function resolveObject(object: SgNode, libraries: readonly LibrarySecurity[], la
     }
   }
   // The definition did not say. Read the parameter annotation in the enclosing function.
-  const fn = ident.ancestors().find((node) => /function_declaration|function_definition|function|method_definition|arrow_function/.test(node.kind()));
+  const fn = ident.ancestors().find((node) => /function_declaration|function_definition|function|method_definition|arrow_function/.test(String(node.kind())));
   const params = fn?.field("parameters");
   for (const param of params?.children() ?? []) {
     const pattern = param.field("pattern") ?? param.field("name");
@@ -269,7 +270,7 @@ async function apply(root: SgNode, scan: MethodScan, libraries: readonly Library
     }
     dropLookalike(scan, line, parts.method);
     if (!hit || hasUse(scan, line, parts.method)) continue;
-    const fn = call.ancestors().find((node) => /function_declaration|function_definition|function|method_definition|arrow_function/.test(node.kind()));
+    const fn = call.ancestors().find((node) => /function_declaration|function_definition|function|method_definition|arrow_function/.test(String(node.kind())));
     scan.uses.push(buildDeclaredUse(file, line, parts.method, hit, fn?.field("name")?.text() ?? null, line));
     if (scan.models && !scan.models.includes(hit.library.library.name)) scan.models.push(hit.library.library.name);
   }

@@ -1,6 +1,6 @@
 import type { SgNode } from "codemod/ast-grep";
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
-import { type AuditOutput, type Parts, assemble } from "./assemble.ts";
+import { type AuditOutput, type Parts, type ReadonlyDeep, assemble } from "./assemble.ts";
 import { type Review, type Run, cbomOf, finalize } from "./formats.ts";
 import { jsInventory } from "./js.ts";
 import { type RustReexport, rustInventory } from "./rust.ts";
@@ -39,9 +39,9 @@ export function cryptoInventory() {
     /** The `pub use` lines of one Rust file that re-export a modeled crate. */
     rustReexports: (root: SgNode, path: string, crates: readonly LibrarySecurity[]): RustReexport | null => rust.reexports(root, path, crates),
     /** Every use of a modeled crate in one Rust file, classified by the crate's facts. */
-    scanRust: (root: SgNode, crates: readonly LibrarySecurity[], reexports: readonly RustReexport[]) => rust.scan(root, crates, reexports),
+    scanRust: (root: SgNode, crates: readonly LibrarySecurity[], reexports: readonly ReadonlyDeep<RustReexport>[]) => rust.scan(root, crates, reexports as readonly RustReexport[]),
     /** The `pqc-audit/2` output from what the passes gave. */
-    assemble: (parts: Parts): AuditOutput => assemble(parts),
+    assemble: (parts: ReadonlyDeep<Parts>): AuditOutput => assemble(parts as Parts),
     /** Upstream-schema findings (migrate-post-quantum @ 6f636d23) of one output, or of several named runs joined on signature headers. */
     findings: (output: AuditOutput | readonly Run[], review?: Review): any[] => finalize(runs(output), { review }).findings,
     /** The upstream-schema coverage ledger. */
@@ -51,7 +51,7 @@ export function cryptoInventory() {
     /** A human report in Markdown. */
     report: (output: AuditOutput | readonly Run[], options: { review?: Review; asOf?: string } = {}): string => finalize(runs(output), options).report,
     /** All of the above at once, plus the cross-repository header contract. */
-    finalize: (output: AuditOutput | readonly Run[], options: { review?: Review; asOf?: string } = {}) => finalize(runs(output), options),
+    finalize: (output: ReadonlyDeep<AuditOutput> | readonly ReadonlyDeep<Run>[], options: { review?: Review; asOf?: string } = {}) => finalize(runs(output as AuditOutput | readonly Run[]), options),
     /** A CBOM from findings already made. */
     cbomOf,
   };

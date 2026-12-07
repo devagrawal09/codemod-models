@@ -37,7 +37,7 @@ import { parse } from "codemod/ast-grep";
 import { createFile, deleteFile, files } from "codemod/files";
 import { commitChanges, forEachFile, step, type WorkflowContext } from "codemod/workflow";
 import { cryptoCli } from "@codemod-models/crypto-cli-1";
-import { cryptoInventory, type EntryAt, type JsFile, type RustFileScan, type RustReexport } from "@codemod-models/crypto-inventory-1";
+import { cryptoInventory, type EntryAt, type JsFile, type RustFileScan, type RustReexport, type Use } from "@codemod-models/crypto-inventory-1";
 import { express as express4 } from "@codemod-models/express-4";
 import { express as express5 } from "@codemod-models/express-5";
 import { hono } from "@codemod-models/hono-4";
@@ -358,11 +358,11 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
       notRun: NOT_RUN,
     });
     mergeObservations(assembled, extra);
-    if (extra.failures.length) (assembled.coverage as { failures: Record<string, { path: string; error: string }[]> }).failures.embedded = extra.failures;
+    if (extra.failures.length) (assembled.coverage as { failures: Record<string, readonly { path: string; error: string }[]> }).failures.embedded = extra.failures;
     const jsFiles = scripts.outputs.map((item) => item.file);
     const rustFiles = rust.outputs.map((item) => item.file);
     const pyFiles = python.outputs.map((item) => item.file);
-    const pyUses = python.outputs.flatMap((item) => item.uses as { file: string; line: number }[]);
+    const pyUses = python.outputs.flatMap((item) => item.uses as Use[]);
     assembled.observations.uses = [...assembled.observations.uses, ...pyUses].sort((a, b) => (a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1));
     const used = new Set(assembled.coverage.models.used);
     for (const item of python.outputs) for (const name of item.models) used.add(name);
@@ -410,7 +410,16 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
     }
   });
 
-  const report = await step("6 · Findings, coverage ledger, CBOM and reach per finding", () => {
+  // JSON.parse is `any`, and a 2.1 function step treats `any` as a promise and records null. Name the result.
+  type ReportStep = {
+    files: Record<string, string>;
+    counts: ReturnType<typeof buildReport>["counts"];
+    lines: string[];
+    summary: ReturnType<typeof buildReport>["summary"];
+    findings: ReturnType<typeof buildReport>["view"];
+    factory: { findings: unknown; coverageLedger: unknown; cbom: unknown };
+  };
+  const report = await step("6 · Findings, coverage ledger, CBOM and reach per finding", (): ReportStep => {
     const overlay = reviewOverlay(review, scope.unit);
     const done = cryptoInventory().finalize(output, { review: overlay, ...(asOf ? { asOf } : {}) });
     annotateSyntactic(done.findings, extra.uses);

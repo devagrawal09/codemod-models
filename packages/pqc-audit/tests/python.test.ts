@@ -92,7 +92,7 @@ test("Python uses are findings in REPORT.md, findings.json and cbom.json, and th
     notRun: [],
   });
   out.observations.uses.push(...(liveUses(py) as never[]));
-  out.coverage.languages = languageCoverage({ files: ["ed25519.py"], read: ["ed25519.py"], semantic: ["ed25519.py"], candidates: [], pythonSemantic: true });
+  (out.coverage as { languages?: ReturnType<typeof languageCoverage> }).languages = languageCoverage({ files: ["ed25519.py"], read: ["ed25519.py"], semantic: ["ed25519.py"], candidates: [], pythonSemantic: true });
   const review = { source: null, data: null, error: null };
   const overlay = reviewOverlay(review, out.scope.unit);
   const done = finalize([{ name: out.scope.name, output: out }], { review: overlay });

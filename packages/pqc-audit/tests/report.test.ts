@@ -266,7 +266,7 @@ test("per-language coverage table, in the report and the summary", () => {
     "C not read 1/0/0/0",
   ]);
   const { out, done } = build();
-  out.coverage.languages = rows;
+  (out.coverage as { languages?: typeof rows }).languages = rows;
   const built = buildReport({ output: out, done, review: { source: null, data: null, error: null }, overlay: { reviewer: null, entries: [] }, asOf: null });
   assert.match(built.files[`${REPORT_DIR}/REPORT.md`]!, /\| Language \| Coverage \| Files \| Read \| Semantic \| Line candidates \|/);
   assert.match(built.files[`${REPORT_DIR}/REPORT.md`]!, /\| Python \| \*\*not covered\*\* \| 1 \| 1 \| 0 \| 2 \|/);

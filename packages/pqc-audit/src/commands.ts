@@ -40,7 +40,8 @@ export interface CommandUse {
 export const REPLACED_TOOLS = new Set(["openssl", "ssh-keygen"]);
 
 /** cosign subcommands and signing actions this pass classifies, so the generic scan does not report them twice. */
-function replacedSigning(command: { tool: string; api: string }): boolean {
+function replacedSigning(command: { tool: string; api?: string }): boolean {
+  if (!command.api) return false;
   if (command.tool === "cosign" && /^cosign (sign-blob|sign|attest)$/.test(command.api)) return true;
   return command.tool === "github-action" && /^uses: (actions\/attest(?:-build-provenance|-sbom)?|sigstore\/gh-action-sigstore-python|slsa-framework\/slsa-github-generator)/.test(command.api);
 }
@@ -60,8 +61,8 @@ export function isCommandFile(file: string): boolean {
  * Drop openssl and ssh-keygen hits from the generic command scan on files this pass reads, so they
  * are not reported twice. Other files (a justfile, a `.zsh` script) keep the generic hits.
  */
-export function withoutReplacedCommands<T extends { file: string; commands: { tool: string }[] }>(outputs: readonly T[]): T[] {
-  return outputs.map((item) => (isCommandFile(item.file) ? { ...item, commands: item.commands.filter((command) => !REPLACED_TOOLS.has(command.tool) && !replacedSigning(command)) } : item));
+export function withoutReplacedCommands<T extends { file: string; commands: readonly { tool: string; api?: string }[] }>(outputs: readonly T[]): T[] {
+  return outputs.map((item) => (isCommandFile(item.file) ? { ...item, commands: item.commands.filter((command) => !REPLACED_TOOLS.has(command.tool) && !replacedSigning(command)) } : item)) as T[];
 }
 
 const WRAPPERS = new Set(["sudo", "command", "exec", "time", "nice", "nohup", "env"]);

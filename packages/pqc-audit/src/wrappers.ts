@@ -72,15 +72,15 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
 
   const calleeOf = (call: SgNode): SgNode | null => {
     for (const edge of ctx.lookups.flow.returns.get(call) ?? []) {
-      const fn = FN_KINDS.has(edge.node.kind()) ? edge.node : enclosingFn(edge.node);
-      if (fn && FN_KINDS.has(fn.kind())) return fn;
+      const fn = FN_KINDS.has(String(edge.node.kind())) ? edge.node : enclosingFn(edge.node);
+      if (fn && FN_KINDS.has(String(fn.kind()))) return fn;
     }
     const fnNode = unwrap(call.kind() === "new_expression" ? call.field("constructor") : call.field("function"));
     const target = fnNode?.kind() === "member_expression" ? fnNode.field("property") : fnNode;
     if (!target) return null;
     for (const edge of definition.get(target) ?? []) {
-      const fn = FN_KINDS.has(edge.node.kind()) ? edge.node : enclosingFn(edge.node);
-      if (fn && FN_KINDS.has(fn.kind())) return fn;
+      const fn = FN_KINDS.has(String(edge.node.kind())) ? edge.node : enclosingFn(edge.node);
+      if (fn && FN_KINDS.has(String(fn.kind()))) return fn;
     }
     return null;
   };
@@ -229,7 +229,7 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
   };
 
   const sites: WrapperSite[] = [];
-  let callers: { get(node: SgNode): { site?: SgNode }[] | undefined } | null = null;
+  let callers: { get(node: SgNode): ReadonlyArray<{ site?: SgNode }> | undefined } | null = null;
   try {
     callers = callGraph(ctx.lookups.language).callers;
   } catch {

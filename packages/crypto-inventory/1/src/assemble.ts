@@ -50,11 +50,20 @@ export interface Pass<T> {
   failures: readonly Failure[];
 }
 
+/** A step result is deeply frozen. Readers take this; they do not write the input. */
+export type ReadonlyDeep<T> = T extends (...args: never[]) => unknown
+  ? T
+  : T extends readonly (infer U)[]
+    ? readonly ReadonlyDeep<U>[]
+    : T extends object
+      ? { readonly [K in keyof T]: ReadonlyDeep<T[K]> }
+      : T;
+
 /** Everything the workflow gathered, for `assemble`. */
 export interface Parts {
   scanner: string;
   scope: { kind: string; name: string; unit: string };
-  params: { include: string[]; ts: string[]; tsx: string[]; js: string[]; rust: string[]; walk: string[] };
+  params: { include: string[]; ts: string[]; tsx: string[]; js: string[]; rust: string[]; walk: string[]; py?: string[] };
   /** Every listed file, and the secret and key files among them (names only). */
   listing: { all: string[]; found: { file: string; reason: string }[] };
   text: Pass<TextFile>;

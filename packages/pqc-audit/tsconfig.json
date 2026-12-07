@@ -15,5 +15,8 @@
     "workflow.ts",
     "src",
     "tests"
+  ],
+  "exclude": [
+    "tests/fixtures"
   ]
 }

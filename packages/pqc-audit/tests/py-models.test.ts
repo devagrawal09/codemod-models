@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 test("pyModels is PyPI crypto tier 1, in order, one pypi library each", async (t) => {
-  let pyModels: { (): { security: () => { library: { name: string; ecosystem: string } }[] } }[];
+  let pyModels: readonly { (): { security: () => { library: { name: string; ecosystem: string } }[] } }[];
   try {
     pyModels = (await import("../src/py-models.ts")).pyModels;
   } catch {

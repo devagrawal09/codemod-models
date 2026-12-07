@@ -345,7 +345,7 @@ function assetOf(fact: RustCrate, path: string, around: string): { family: strin
     const asset = constant.asset;
     return { family: asset.family, algorithm: asset.algorithm, parameters: asset.parameters ?? null, key_bits: asset.key_bits, function: asset.function ?? "other", note: constant.note ?? null };
   }
-  if (fact.kind === "multi" || fact.constants?.length) return { family: "unknown", algorithm: null, key_bits: null, function: "other", note: fact.note };
+  if (fact.kind === "multi" || fact.constants?.length) return { family: "unknown", algorithm: null, parameters: null, key_bits: null, function: "other", note: fact.note };
   return null;
 }
 
