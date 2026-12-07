@@ -23,6 +23,7 @@ export type CurveName = "P-256" | "P-384";
 export interface RustGapUse {
   file: string;
   line: number;
+  column: number;
   api: string;
   operation: string;
   what: string;
@@ -352,6 +353,7 @@ function assetOf(fact: RustCrate, path: string, around: string): { family: strin
 interface FoundCall {
   at: number;
   line: number;
+  token: number;
   callee: string;
   method: string | null;
   receiver: string | null;
@@ -388,7 +390,8 @@ function callsOf(masked: string, fns: FnDef[]): FoundCall[] {
     const open = at + match[0].length - 1;
     const close = matchDelim(masked, open, "(", ")");
     const statement = masked.slice(at, close < 0 ? Math.min(masked.length, at + 200) : close + 1).replace(/\s+/g, " ");
-    found.push({ at, line: lineAt(masked, at), callee, method, receiver, leaf, segments, statement, fn });
+    const token = method ? at + match[1]!.lastIndexOf(method) : at;
+    found.push({ at, line: lineAt(masked, token), token, callee, method, receiver, leaf, segments, statement, fn });
   }
   return found;
 }
@@ -540,6 +543,8 @@ export function classifyRustSource(file: string, source: string, libraries: read
     uses.push({
       file,
       line: call.line,
+      // SgNode.range() columns count Unicode scalars, not JS code units or UTF-8 bytes.
+      column: [...source.slice(source.lastIndexOf("\n", call.token - 1) + 1, call.token)].length + 1,
       api: path,
       operation,
       what: call.method ? `.${call.method}()` : `${call.callee}(..)`,
@@ -561,15 +566,15 @@ export function classifyRustSource(file: string, source: string, libraries: read
 
 const FILLABLE = new Set(["unknown", "ECDSA", "ECDH", "EC"]);
 
-function sameCall(use: { line: number; api: string; method: string | null }, hit: RustGapUse): boolean {
-  if (use.line !== hit.line) return false;
+function sameCall(use: { line: number; column?: number; api: string; method: string | null }, hit: RustGapUse): boolean {
+  if (use.line !== hit.line || (use.column !== undefined && use.column !== hit.column)) return false;
   if (use.method && hit.method) return use.method === hit.method;
   const leaf = use.api.split("::").pop();
   return Boolean(leaf) && hit.api.endsWith(`::${leaf}`);
 }
 
 /** Patches a `scanRust` result: curve from the declared type, key-agreement, and the methods the inventory dropped. */
-export function applyRustGaps<T extends { file: string; uses: Array<{ line: number; api: string; operation: string; method: string | null; family: string; algorithm: string | null; parameters: string | null; key_bits: number | null; function: string; proposed: string; blockers: string[]; typeEvidence: { how: string; type: string | null; crate: string | null; probes: Record<string, string> } }> }>(
+export function applyRustGaps<T extends { file: string; uses: Array<{ line: number; column?: number; api: string; operation: string; method: string | null; family: string; algorithm: string | null; parameters: string | null; key_bits: number | null; function: string; proposed: string; blockers: string[]; typeEvidence: { how: string; type: string | null; crate: string | null; probes: Record<string, string> } }> }>(
   scan: T,
   source: string,
   libraries: readonly LibrarySecurity[],

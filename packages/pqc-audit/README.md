@@ -93,9 +93,10 @@ Reach never changes a verdict: it orders the work.
 
 Rust method findings point to the method in the chain. When the call graph uniquely resolves a
 call to a local helper with a classified crypto operation, the report also lists the call with
-links to the operation in the helper body. This evidence link follows one hop only; it does not
-prove which branch runs or which algorithm is used at the call site. Reach is computed separately
-from the function containing each site.
+links to the original operation and any intervening call sites. This follows up to four exact
+local hops; after the first, dataflow must link each intermediate call's result to its helper's
+return. This evidence does not show which branch runs or which algorithm is used at the call site.
+Reach is computed separately from the function containing each site.
 
 Receiver methods use the declared type or a resolved constructor or return type, including local
 type aliases and common Rust `Result`/`Option` unwrapping. Imports or arguments alone do not make a

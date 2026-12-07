@@ -75,8 +75,12 @@ export type RustUse = Loc & {
   typeEvidence: { how: string; type: string | null; crate: string | null; probes: Record<string, string> };
   /** Set when the algorithm is the crate's default, not an explicit choice in this code. */
   libraryDefault?: string;
-  /** A resolved local call whose body contains this operation; not runtime reach. */
-  localCaller?: { target: Loc & { column: number }; sinks: (Loc & { column?: number; api: string })[] };
+  /** A resolved local call linked to a modeled operation; not runtime reach. */
+  localCaller?: {
+    target: Loc & { column: number };
+    via?: (Loc & { column?: number; api: string })[];
+    sinks: (Loc & { column?: number; api: string })[];
+  };
   /** Modeled operations in possible workspace implementations of a resolved trait call. */
   traitSinks?: (Loc & { api: string })[];
   /** Backward call-graph walk from this call site, when requested by the audit. */

@@ -59,9 +59,10 @@ function rustRecord(scope: any, use: any) {
   const semantic = !/syntax fallback|receiver type unresolved/.test(use.typeEvidence.how);
   const evidence = [{ kind: "source", ref: use.file, line: use.line, description: `${use.what} in ${use.inFunction}: ${use.api}; decided by: ${use.typeEvidence.how}${use.typeEvidence.crate ? ` (${use.typeEvidence.type ?? "path"} from crate ${use.typeEvidence.crate})` : ""}. Probes: ${probes || "none"}` }];
   if (use.localCaller) {
-    const { target, sinks } = use.localCaller;
+    const { target, via, sinks } = use.localCaller;
     evidence.push({ kind: "source", ref: target.file, line: target.line, description: "Resolved local helper definition (one call-graph hop)" });
-    for (const sink of sinks) evidence.push({ kind: "source", ref: sink.file, line: sink.line, description: `${use.operation} in the helper body: ${sink.api}` });
+    for (const hop of via ?? []) evidence.push({ kind: "source", ref: hop.file, line: hop.line, description: `Intermediate call: ${hop.api}` });
+    for (const sink of sinks) evidence.push({ kind: "source", ref: sink.file, line: sink.line, description: `${use.operation} ${via?.length ? "at the end of the resolved chain" : "in the helper body"}: ${sink.api}` });
   }
   for (const sink of use.traitSinks ?? []) {
     evidence.push({ kind: "source", ref: sink.file, line: sink.line, description: `Modeled operation in a workspace trait implementation: ${sink.api}` });

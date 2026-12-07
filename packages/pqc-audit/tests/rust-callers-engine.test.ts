@@ -36,3 +36,33 @@ test("one exact Rust hop links operations to aliases and method tokens, not look
   assert.equal(finding.reach.function, "outer");
   assert.ok(finding.how.some((e: any) => e.file === "src/helpers.rs" && e.line === 14 && /VerifyingKey::verify/.test(e.what)));
 });
+
+test("Rust result-forwarding chains and projected trait operations retain their exact call sites", { skip }, () => {
+  const out = run("../workflow.ts", "fixtures/rust-wrapper-chain", { output: "full" });
+  assert.deepEqual(out.coverage.failures.rust, []);
+  assert.deepEqual(validateFindings(out.formats.findings, "findings", { checkRelated: true }), []);
+
+  const callers = out.observations.rustUses.filter((use: any) => use.localCaller && use.file === "src/lib.rs");
+  const at = (line: number) => callers.filter((use: any) => use.line === line);
+  assert.equal(at(10).length, 1);
+  assert.equal(at(10)[0].api, "relay");
+  assert.equal(at(10)[0].operation, "keygen");
+  assert.deepEqual(at(10)[0].localCaller, {
+    target: { file: "src/lib.rs", line: 4, column: 1 },
+    via: [{ file: "src/lib.rs", line: 5, column: 15, api: "generate" }],
+    sinks: [{ file: "src/operations.rs", line: 2, column: 5, api: "rcgen::KeyPair::generate" }],
+  });
+  assert.equal(at(18).length, 0); // The inner result was discarded.
+  assert.equal(at(23).length, 0); // The same name resolves to the local non-crypto function.
+  assert.equal(at(35).length, 1);
+  assert.equal(at(35)[0].api, "refresh");
+  assert.equal(at(35)[0].operation, "keygen");
+  assert.deepEqual(at(35)[0].localCaller.via.map((hop: any) => [hop.line, hop.api]), [[31, "Rotation::rotate"]]);
+  assert.equal(at(39).length, 1);
+  assert.equal(at(39)[0].api, "public_key");
+  assert.deepEqual(at(39)[0].localCaller.sinks, [
+    { file: "src/operations.rs", line: 26, column: 52, api: "wasefire::crypto::ecdh::Private::public" },
+  ]);
+  assert.equal(at(43).length, 0); // Does not lift the call out of the deferred closure.
+  assert.ok(callers.every((use: any) => use.family === "unknown" && use.algorithm === null && use.proposed === "needs_validation"));
+});

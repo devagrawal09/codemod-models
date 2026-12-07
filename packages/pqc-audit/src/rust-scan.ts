@@ -6,7 +6,7 @@
  */
 import type { SgNode } from "codemod/ast-grep";
 import { symbols, types } from "codemod/semantic";
-import { rustCallToken, type RustFileScan } from "@codemod-models/crypto-inventory-1";
+import { rustCallToken, type RustFileScan, type RustUse } from "@codemod-models/crypto-inventory-1";
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
 import { applyRustGaps, curveIn, type CurveHint } from "./rust-pass.ts";
 import { rustCallers } from "./rust-callers.ts";
@@ -77,16 +77,18 @@ export async function enrichRust(root: SgNode, scan: RustFileScan | null, source
   const base = scan ?? blank(file);
   const next = applyRustGaps(base, source, libraries, hints);
   next.probes["rust-pass"] = hints.size ? "types/symbols where the type names a curve, else syntax" : "syntax: declared type in this file";
+  const projections: { use: RustUse; site: SgNode }[] = [];
+  const direct = next.uses.slice();
   try {
-    next.uses.push(...rustCallers(root, next.uses));
-  } catch (error) {
-    next.probes["local callers"] = `unavailable: ${String(error).slice(0, 120)}`;
-  }
-  try {
-    const dispatched = rustTraitCallers(root, next.uses);
+    const dispatched = rustTraitCallers(root, direct, (use, site) => projections.push({ use, site }));
     next.uses.push(...dispatched);
   } catch (error) {
     next.probes["trait callers"] = `unavailable: ${String(error).slice(0, 120)}`;
+  }
+  try {
+    next.uses.push(...rustCallers(root, direct, projections));
+  } catch (error) {
+    next.probes["local callers"] = `unavailable: ${String(error).slice(0, 120)}`;
   }
   return next;
 }

@@ -15,7 +15,7 @@ const operations = new Set(["sign", "verify", "keygen", "key-import", "key-expor
  * target, not the actual impl or a concrete receiver type. Only report the operation if all
  * returned targets have the same classified operation; never copy the impl's algorithm.
  */
-export function rustTraitCallers(root: SgNode, uses: readonly RustUse[]): RustUse[] {
+export function rustTraitCallers(root: SgNode, uses: readonly RustUse[], onProjection?: (use: RustUse, site: SgNode) => void): RustUse[] {
   const sinks = new Map(uses.filter((use) => operations.has(use.operation) && use.typeEvidence.crate
     && use.proposed !== "rejected" && use.proposed !== "out_of_scope").map((use) => [siteKey(use), use]));
   if (!sinks.size) return [];
@@ -59,7 +59,7 @@ export function rustTraitCallers(root: SgNode, uses: readonly RustUse[]): RustUs
       const owner = site.ancestors().find((node) => node.kind() === "function_item");
       if (edges.some((edge) => edge.node.equals(owner ?? site))) continue;
       seen.add(key);
-      extra.push({
+      const use: RustUse = {
         ...at, api: `${trait}::${method}`, operation: representative.operation, what: `${method}(..)`,
         method, inFunction: owner?.field("name")?.text() ?? "<module>", function: representative.function,
         family: "unknown", algorithm: null, parameters: null, key_bits: null, protocol: null,
@@ -67,7 +67,9 @@ export function rustTraitCallers(root: SgNode, uses: readonly RustUse[]): RustUs
         proposed: "needs_validation",
         blockers: ["A workspace implementation contains this operation; dispatch does not prove the runtime implementation, algorithm or branch taken"],
         traitSinks: evidence.map(({ file, line, api }) => ({ file, line, api })),
-      });
+      };
+      extra.push(use);
+      onProjection?.(use, site);
     }
   }
   return extra;
