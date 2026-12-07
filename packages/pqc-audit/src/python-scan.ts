@@ -8,6 +8,7 @@ import type { SgNode } from "codemod/ast-grep";
 import { callGraph, crawl, dataflow, entryPoints, symbols } from "codemod/semantic";
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
 import { type Extracted, type PyScan, type PyUse, classifyExtracted, extractPython } from "./python.ts";
+import { applyPyReceivers } from "./receiver-scan.ts";
 
 const unquote = (text: string): string | null => {
   const body = text.trim();
@@ -151,6 +152,13 @@ export async function scanPython(root: SgNode, source: string, libraries: readon
   const extracted = extractPython(file, source);
   await enrich(root, extracted);
   const scan = classifyExtracted(extracted, libraries);
+  // symbols/types: a class of this repository is not a finding; a modeled type the reader missed is.
+  // A lookup that does not resolve leaves the reader's result.
+  try {
+    await applyPyReceivers(root, scan, libraries);
+  } catch {
+    // The reader's result stands.
+  }
   await attachReach(root, scan);
   if (!scan.uses.length && !scan.notInApiTable.length) return null;
   return JSON.parse(JSON.stringify(scan)) as PyScan;

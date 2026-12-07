@@ -120,6 +120,22 @@ test("local wrappers: call sites of a jose wrapper and a class wrapper over json
   assert.equal(output.formats.cbom.specVersion, "1.6");
 });
 
+test("own-class sign/encrypt is not a finding; a modeled type is; an unresolved receiver is unchanged", { skip }, () => {
+  const output = run("../workflow.ts", "fixtures/receivers", { output: "full" });
+  const uses = (output.observations.uses as any[]).map((use) => `${use.file} ${use.api} ${use.proposed}`);
+  assert.ok(!uses.some((row: string) => row.startsWith("local.")), uses.join("\n"));
+  assert.ok(uses.some((row: string) => row.includes("modeled.py") && row.includes("Ed25519PrivateKey().sign")), uses.join("\n"));
+  assert.ok(uses.some((row: string) => row.includes("modeled.ts") && row.includes("signMessage")), uses.join("\n"));
+  assert.ok(!uses.some((row: string) => row.startsWith("unknown.")), uses.join("\n"));
+  const lookalikes = (output.observations.lookalikes as any[]).map((item) => `${item.file}:${item.name}`);
+  assert.ok(!lookalikes.some((row: string) => row.startsWith("local.")), lookalikes.join("\n"));
+  assert.ok(lookalikes.some((row: string) => row.startsWith("unknown.js:sign")), lookalikes.join("\n"));
+  assert.ok(lookalikes.some((row: string) => row.startsWith("unknown.js:encrypt")), lookalikes.join("\n"));
+  assert.ok(!output.report.findings.some((finding: any) => String(finding.file).startsWith("local.")));
+  assert.ok(output.report.findings.some((finding: any) => String(finding.file) === "modeled.ts"));
+  assert.ok(output.report.findings.some((finding: any) => String(finding.file) === "modeled.py"));
+});
+
 test("two runs give the same output", { skip }, () => {
   const a = run("../workflow.ts", "fixtures/pqc-cases", { output: "full" });
   const b = run("../workflow.ts", "fixtures/pqc-cases", { output: "full" });

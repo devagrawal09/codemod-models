@@ -11,6 +11,8 @@
     "src/py-models.ts",
     "src/python.ts",
     "src/python-scan.ts",
+    "src/receivers.ts",
+    "src/receiver-scan.ts",
     "codemod.yaml",
     "README.md",
     "LICENSE.migrate-post-quantum"

@@ -12,9 +12,14 @@
  *
  * Reach is unknown here. The workflow's scan (`python-scan.ts`) fills it when `callGraph("python")`
  * and `entryPoints("python")` answer, and leaves it unknown when they do not.
+ *
+ * A method on a parameter (`key.sign()`) is a library call only when the annotation names a type
+ * the model declares and that name is imported from the library. A class defined in this file is
+ * not. A receiver with no annotation is left unmatched.
  */
 import { ALGORITHM_ALLOWLIST, CURVES, JWA, KEY_TYPES, WEBCRYPTO } from "../../crypto-inventory/1/src/vocab.ts";
 import type { AlgorithmRule, Arg, Asset, AssetTable, CryptoOp, LibrarySecurity, Vocabulary } from "../../security-facts/1/src/types.ts";
+import { annotationNames, isReceiverMethod, matchDeclared } from "./receivers.ts";
 
 /** One argument of a call, as written. */
 export interface PyValue {
@@ -47,11 +52,24 @@ export interface ExtractedCall {
   /** Api of the call that made the receiver (`...generate_private_key`), for `receiver.method`. */
   makerPath: string | null;
   makerLine: number | null;
+  /** `declared-type` when the receiver's annotation names a modeled library type. */
+  via?: string;
+}
+
+/** A name's annotation (`key: Ed25519PrivateKey`), for a method on that name. */
+export interface PyAnnotation {
+  name: string;
+  type: string;
+  inFunction: string | null;
+  line: number;
 }
 
 export interface Extracted {
   file: string;
   calls: ExtractedCall[];
+  /** Classes defined in this file. A receiver annotated with one is not a library key. */
+  classes?: string[];
+  annotations?: PyAnnotation[];
 }
 
 /** One classified call. The fields `finalize` reads off a JavaScript use. */
@@ -374,11 +392,30 @@ function bindingOf(name: string, scope: Scope, line: number, fn: string | null):
   return scope.bindings.get(name) ?? [...scope.assigns].reverse().find((item) => item.name === name && item.line < line && item.inFunction === null) ?? null;
 }
 
+/** Parameter annotations on a `def` header (`key: Ed25519PrivateKey`). */
+function paramTypes(header: string): { name: string; type: string }[] {
+  const open = header.indexOf("(");
+  const close = header.lastIndexOf(")");
+  if (open < 0 || close <= open) return [];
+  const out: { name: string; type: string }[] = [];
+  for (const part of splitTop(header.slice(open + 1, close), ",")) {
+    const trimmed = part.trim();
+    if (!trimmed || trimmed === "*" || trimmed === "/" || trimmed.startsWith("*")) continue;
+    const match = /^([A-Za-z_]\w*)\s*:\s*(.+)$/.exec(trimmed);
+    if (!match) continue;
+    const type = match[2]!.replace(/\s*=\s*[\s\S]*$/, "").trim();
+    if (type) out.push({ name: match[1]!, type });
+  }
+  return out;
+}
+
 /** Read imports, assignments and calls. Assignments of a name to a call are linked after the calls exist. */
 export function extractPython(file: string, source: string): Extracted & { scope: Scope & { callPaths: Map<number, string> } } {
   const bindings = new Map<string, Binding>();
   const assigns: Assignment[] = [];
   const calls: ExtractedCall[] = [];
+  const classes: string[] = [];
+  const annotations: PyAnnotation[] = [];
   const fns: { name: string; indent: number }[] = [];
   const fnAt = (indent: number) => {
     while (fns.length && fssafe(fns, indent)) fns.pop();
@@ -394,9 +431,14 @@ export function extractPython(file: string, source: string): Extracted & { scope
     if (def) {
       while (fns.length && fns.at(-1)!.indent >= stmt.indent) fns.pop();
       fns.push({ name: def[1]!, indent: stmt.indent });
+      for (const param of paramTypes(head)) annotations.push({ name: param.name, type: param.type, inFunction: def[1]!, line: stmt.line });
       continue;
     }
-    if (/^class\s+/.test(head)) continue;
+    const cls = /^class\s+([A-Za-z_]\w*)/.exec(head);
+    if (cls) {
+      classes.push(cls[1]!);
+      continue;
+    }
     const imported = /^import\s+(.+)$/.exec(head);
     const from = /^from\s+(\.*)([\w.]+)\s+import\s+(.+)$/.exec(head);
     if (imported) {
@@ -422,7 +464,9 @@ export function extractPython(file: string, source: string): Extracted & { scope
       }
       continue;
     }
-    const assign = /^([A-Za-z_]\w*)\s*=\s*([\s\S]+)$/.exec(stmt.text);
+    const annotated = /^([A-Za-z_]\w*)\s*:\s*([^=]+?)(?:\s*=\s*[\s\S]+)?$/.exec(stmt.text.trim());
+    if (annotated) annotations.push({ name: annotated[1]!, type: annotated[2]!.trim(), inFunction: fn, line: stmt.line });
+    const assign = /^([A-Za-z_]\w*)\s*(?::\s*[^=]+?)?\s*=\s*([\s\S]+)$/.exec(stmt.text);
     const found = callsIn(stmt.text, stmt.line);
     const ids = found.map(() => callId++);
     found.forEach((call, index) => pending.push({ id: ids[index]!, callee: call.callee, line: call.line, fn }));
@@ -452,7 +496,7 @@ export function extractPython(file: string, source: string): Extracted & { scope
     call.makerLine = resolved.makerLine;
     scope.callPaths.set(item.id, resolved.full);
   }
-  return { file, calls, scope };
+  return { file, calls, classes, annotations, scope };
 }
 
 function resolveCallee(expr: string, scope: Scope & { callPaths: Map<number, string> }, line: number, fn: string | null, byId: Map<number, ExtractedCall>): { full: string; importLine: number | null; makerPath: string | null; makerLine: number | null } | null {
@@ -689,9 +733,50 @@ function opOf(library: LibrarySecurity, api: string): CryptoOp | null {
   return library.crypto?.find((fact) => apiMatches(fact.api, api)) ?? null;
 }
 
+function nearestAnnotation(items: readonly PyAnnotation[], name: string, fn: string | null, line: number): PyAnnotation | null {
+  const same = items.filter((item) => item.name === name && item.line <= line && item.inFunction === fn);
+  if (same.length) return same[same.length - 1]!;
+  const outer = items.filter((item) => item.name === name && item.line <= line && item.inFunction === null);
+  return outer.at(-1) ?? null;
+}
+
+/**
+ * A method whose receiver is a typed parameter of a modeled library type
+ * (`key: Ed25519PrivateKey` then `key.sign`). A class defined in this file is left unmatched.
+ * No annotation, or a type that is not an import of a modeled library, is left unmatched.
+ */
+function fillDeclared(extracted: Extracted & { scope?: Scope }, libraries: readonly LibrarySecurity[]) {
+  const classes = new Set(extracted.classes ?? []);
+  const scope = extracted.scope;
+  if (!scope) return;
+  for (const call of extracted.calls) {
+    if (call.fullPath || call.callee.includes("(")) continue;
+    const dot = call.callee.indexOf(".");
+    if (dot <= 0) continue;
+    const recv = call.callee.slice(0, dot);
+    const method = call.callee.slice(dot + 1);
+    if (!/^[A-Za-z_]\w*$/.test(recv) || !/^[A-Za-z_]\w*$/.test(method) || method.includes(".") || !isReceiverMethod(method, libraries)) continue;
+    const ann = nearestAnnotation(extracted.annotations ?? [], recv, call.inFunction, call.line);
+    if (!ann) continue;
+    const names = annotationNames(ann.type);
+    if (names.some((name) => classes.has(name))) continue;
+    for (const name of names) {
+      const bound = bindingOf(name, scope, call.line + 1, call.inFunction);
+      if (!bound || !("module" in bound) || bound.exported === "*") continue;
+      const hit = matchDeclared(libraries, bound.exported, method, bound.module);
+      if (!hit) continue;
+      call.fullPath = hit.fullPath;
+      call.importLine = bound.line;
+      call.via = "declared-type";
+      break;
+    }
+  }
+}
+
 /** Classify extracted calls against the libraries' crypto facts. */
 export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libraries: readonly LibrarySecurity[]): PyScan {
   const scope = extracted.scope ?? { bindings: new Map(), assigns: [] };
+  fillDeclared(extracted, libraries);
   const uses: PyUse[] = [];
   const notInApiTable: PyScan["notInApiTable"] = [];
   const models = new Set<string>();
@@ -721,7 +806,7 @@ export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libr
       api: `${hit.library.library.name}.${hit.api}`,
       operation: op.operation,
       callee: call.callee.split(".").pop() ?? call.callee,
-      resolution: { status: "module", module: hit.library.library.modules[0], imported: hit.api, via: "import", definedAt: { file: extracted.file, line: call.importLine ?? call.line } },
+      resolution: { status: "module", module: hit.library.library.modules[0], imported: hit.api, via: call.via ?? "import", definedAt: { file: extracted.file, line: call.importLine ?? call.line } },
       function: draft.function,
       family: draft.family,
       algorithm: draft.algorithm,

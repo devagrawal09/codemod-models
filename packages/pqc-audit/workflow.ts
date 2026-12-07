@@ -49,6 +49,7 @@ import { REPORT_DIR, REVIEW_FILE, type ReviewLoad, buildReport, gitignoreFailMes
 import { wrapperSites } from "./src/wrappers.ts";
 import { pyModels } from "./src/py-models.ts";
 import { scanPython } from "./src/python-scan.ts";
+import { applyJsReceivers } from "./src/receiver-scan.ts";
 
 /** Parameters, all optional: `npx codemod @codemod/pqc-audit` with none audits the current directory. */
 type Params = {
@@ -96,7 +97,7 @@ const NOT_READ_SOURCE: Record<string, string> = { c: "C", h: "C/C++ header", cc:
 const IGNORED_DIR = /(^|\/)(node_modules|\.git|target|dist|build|out|\.next|\.turbo|vendor|coverage|\.venv|venv|__pycache__|\.terraform|\.tox|\.mypy_cache|\.pytest_cache)\//;
 /** What this workflow does not run, with the reason. */
 const NOT_RUN = [
-  "types(\"typescript\") — needs typescript@7 in the target's node_modules; not installed, not used",
+  "types(\"typescript\") — tried for a method receiver; if the target has no typescript@7, symbols().definition and the annotation stand in, and an unresolved receiver is left as it was",
   "runtime/live probes — out of scope: code and config only",
 ];
 
@@ -128,7 +129,10 @@ const NOT_RUN = [
  * sites is a finding (`via wrapper X at file:line`), linked to the library call, and that library
  * call is not counted again. The chain is at most 2 wrappers deep. Python files are read the same
  * way against the PyPI crypto models (`pyModels`): import aliases, `from` imports and attribute
- * access, including a library default when the argument is omitted. Reach for a Python finding is
+ * access, including a library default when the argument is omitted. A method named like crypto
+ * (`key.sign()`, `x.encrypt()`) whose receiver is a class or interface of this repository is not
+ * a finding and not a lookalike. A parameter annotated with a modeled library type is classified
+ * from that type; a receiver whose type does not resolve is left as it was. Reach for a Python finding is
  * the call graph when it answers, otherwise unknown. No network, no AI,
  * no key material, no text of the target in the output beyond allow-listed algorithm identifiers.
  */
@@ -233,7 +237,17 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
           const facts = securityFacts();
           const ctx = facts.context(libraries, language);
           const root = parse(file, { language }).root();
-          const scan = await cryptoInventory().scan(root, ctx, { entries });
+          let scan = await cryptoInventory().scan(root, ctx, { entries });
+          if (scan) {
+            // key.sign() / x.encrypt() on a class of this repository is not a lookalike. A modeled type stays.
+            try {
+              await applyJsReceivers(root, scan, libraries, language);
+            } catch {
+              // Unresolved: the inventory's lookalikes stand.
+            }
+            const kept = scan.uses.length + scan.headers.length + scan.lookalikes.length + scan.markers.length + scan.notInApiTable.length;
+            if (!kept) scan = null;
+          }
           const notModeled = facts.unmodeled(root, ctx.index);
           // A file that only calls a local wrapper has no modeled import. Its call sites are still findings.
           const wrappers = await wrapperSites(root, ctx, scan?.uses ?? []);
