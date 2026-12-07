@@ -700,6 +700,225 @@
       "unverifiable": [],
       "probes": [],
       "notes": "New. Every KJUR.crypto/jws/asn1 fact is listed again under the crypto/jws/asn1 exports (same objects). Corrections to @types/jsrsasign 10.5.15: KJUR.crypto.Cipher.encrypt/decrypt do only DES-EDE3-CBC and AES-CBC in 11.x (RSA is gone), so they are symmetric; RSAKey has no encrypt/decrypt. KEYUTIL.getJWK is in the source though not declared in @types. Defaults: ECDSA and generateKeypair('EC') use secp256r1; generateKeypair('RSA') has no default size; JWS.verify without acceptAlgs accepts the header's alg. 11 is both the latest and the most-used major."
+    },
+    {
+      "package": "@codemod-models/sshpk-1",
+      "library": "sshpk",
+      "pinned": "1.18.0",
+      "sources": [
+        "sshpk/lib/index.js:11-40 (the exports: parseKey = Key.parse, parsePrivateKey = PrivateKey.parse, generatePrivateKey = PrivateKey.generate, parseCertificate, createSelfSignedCertificate, createCertificate, parseSignature, parseFingerprint, identity helpers, error classes)",
+        "sshpk/lib/private-key.js:48-56 (toBuffer default 'pkcs1'), 87-124 (derive ed25519 <-> curve25519), 130-170 (createSign: default hash from defaultHashAlgorithm; Ed25519 via ed-compat), 172-200 (parse, format 'auto'), 206-223 (generate: 'ecdsa' with options.curve default 'nistp256', 'ed25519', anything else throws)",
+        "sshpk/lib/key.js:83-97 (toBuffer default 'ssh'), 145-162 (defaultHashAlgorithm: rsa sha256, dsa sha1 or sha256 above 1024 bits, ed25519 sha512, ecdsa by size), 164-224 (createVerify), 226-232 (createDiffieHellman / createDH; RSA throws), 234-263 (parse)",
+        "sshpk/lib/certificate.js:110-121 (isSignedBy), 154-167 (isSignedByKey), 169-184 (signWith), 186-277 (createSelfSigned), 279-370 (create: signs with issuerKey), 372-395 (parse)",
+        "sshpk/lib/dhe.js:25-82 (DiffieHellman: DSA finite-field DH, ECDSA curves via createECDH, curve25519; others throw), 315-330 (generateED25519), 333-395 (generateECDSA)",
+        "sshpk/lib/algs.js:53-121 (curves nistp256, nistp384, nistp521)",
+        "sshpk/lib/formats/x509.js:459-464 (sign: algo = key.type + '-' + key.defaultHashAlgorithm())",
+        "sshpk/lib/formats/openssh-cert.js:189-202 (sign: sha1 for rsa and dsa keys)",
+        "@types/sshpk/index.d.ts:12-16 (AlgorithmType, CurveType), 101-173 (Certificate), 177-190 (DiffieHellman), 642-732 (Key, PrivateKey, parseKey, parsePrivateKey, generatePrivateKey), 751-767 (Signature, parseSignature)",
+        "sshpk/README.md:248-260 (generatePrivateKey, curve default nistp256), 330-340 (derive)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 63,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Defaults recorded in notes: generatePrivateKey('ecdsa') with no curve is nistp256 (P-256); createSign/createVerify with no hash use the key's default hash; X.509 certificates are signed `<type>-<default hash>`, OpenSSH certificates with sha1 for RSA/DSA. sshpk's curve names (nistp256...) are not in the shared `curve` vocabulary, so the model carries its own table (CURVES) and a key-type table (KEY_TYPES). generatePrivateKey reads `options.curve` first, then the type; an 'ecdsa' key with no curve stays at unknown size (the P-256 default is in the note). Key methods are listed on the six calls that make keys (parse*, generate*) and on declared types Key / PrivateKey / Certificate; keys reached through toPublic() or derive() are not followed. parseFingerprint is inert (it parses a hash string)."
+    },
+    {
+      "package": "@codemod-models/node-rsa-2",
+      "library": "node-rsa",
+      "pinned": "2.1.0",
+      "sources": [
+        "node-rsa/dist/index.node.d.ts:283-288 (NodeRSAGenerateOptions b, e), 291-313 (NodeRSAOptions signingScheme, encryptionScheme), 324-365 (class NodeRSA: constructor overloads, generateKeyPair, importKey, exportKey, encrypt, decrypt, encryptPrivate, decryptPublic, sign, verify, isPrivate, isPublic, isEmpty, getKeySize, getMaxMessageSize, setOptions), 367 (export { NodeRSA, NodeRSA as default })",
+        "node-rsa/dist/index.node.js:3267-3268 (DEFAULT_ENCRYPTION_SCHEME 'pkcs1_oaep', DEFAULT_SIGNING_SCHEME 'pss'), 3275-3288 (makeDefaultOptions: signing hash sha256, OAEP hash sha1), 3744-3766 (constructor: a string or bytes is imported, an object generates with gen.b, gen.e), 3779 (generateKeyPair(bits = 2048, exp = 65537)), 4087-4089 (PKCS#1 hash default sha256, PSS hash sha1, salt 20), 4245 (export { NodeRSA, index_node_default as default })",
+        "node-rsa/dist/index.node.cjs:4249-4250 (exports.NodeRSA, exports.default)",
+        "node-rsa/MIGRATION.md:28 and Step 7 (default signing scheme pkcs1 in v1, pss in v2; CJS is require('node-rsa').default)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 23,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Expected defaults from the task brief were checked against source: generateKeyPair 2048 bits / e 65537 and encryptionScheme pkcs1_oaep hold; the signing default is NOT pkcs1-sha256 in 2.x: it is RSASSA-PSS with SHA-256 (makeDefaultOptions sets hash sha256; an explicit 'pss' with no hash uses sha1, salt 20). The constructor is listed as `keygen` with keySize { arg: 0, option: 'b' }: `new NodeRSA({ b })` generates; `new NodeRSA(pem)` imports and then the size stays unknown (the note says so). Methods take the key from the maker (fromMaker), falling back to a fixed RSA asset for a receiver known only by its declared type. The padding scheme options are not read (family and size are)."
+    },
+    {
+      "package": "@codemod-models/node-rsa-1",
+      "library": "node-rsa",
+      "pinned": "1.1.1",
+      "sources": [
+        "node-rsa/src/NodeRSA.js:22,397 (module.exports = NodeRSA), 30-31 (DEFAULT_ENCRYPTION_SCHEME 'pkcs1_oaep', DEFAULT_SIGNING_SCHEME 'pkcs1'), 45-79 (constructor; callable without new; string or Buffer imports, an object generates with key.b, key.e), 55-64 (default hashes: signing sha256, OAEP sha1), 85-147 (setOptions), 156-158 (generateKeyPair: bits || 2048, exp || 65537), 174-356 (importKey, exportKey, isPrivate, isPublic, isEmpty, encrypt, decrypt, encryptPrivate, decryptPublic, sign, verify, getKeySize, getMaxMessageSize)",
+        "node-rsa/src/schemes/oaep.js:25 (DEFAULT_HASH_FUNCTION 'sha1')",
+        "@types/node-rsa/index.d.ts:3-30 (class NodeRSA, constructor overloads, generateKeyPair(bits?, exponent?)), 236 (export = NodeRSA)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 12,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "1.x is the most-downloaded major (7.17M of 7.52M last week; api.npmjs.org/versions/node-rsa/last-week). Defaults: 2048 bits, e 65537, RSA-OAEP with SHA-1, RSASSA-PKCS1-v1_5 with SHA-256 (the brief's pkcs1-sha256 holds for 1.x). Same shape as node-rsa-2 without the named `NodeRSA` export."
+    },
+    {
+      "package": "@codemod-models/libsodium-wrappers-0.8",
+      "library": "libsodium-wrappers",
+      "pinned": "0.8.4",
+      "sources": [
+        "libsodium-wrappers/dist/modules/libsodium-wrappers.d.ts (256 functions: `export function` names; crypto_kem_* at 1437-1534, crypto_kem_PRIMITIVE at 194)",
+        "libsodium-wrappers/dist/modules/libsodium-wrappers.js (minified, one line: the exported-name list holding \"crypto_box_seal\" (245 names; adds the four crypto_pwhash_scryptsalsa208sha256* names the d.ts omits); crypto_kem_keypair and crypto_kem_seed_keypair return keyType \"xwing\", crypto_kem_mlkem768_* \"ml-kem-768\", box/kx \"x25519\", sign \"ed25519\")",
+        "libsodium-wrappers/dist/modules-esm/libsodium-wrappers.d.mts:2743 (export default sodium)",
+        "libsodium-wrappers/README.md:217-229 (multi-output objects, keyType), 231-246 (standard vs sumo)",
+        "libsodium/dist/modules/libsodium.js 0.8.4 (the core exports _crypto_kem_*, _crypto_kem_mlkem768_*, _crypto_kem_xwing_*)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 243,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "0.8 adds post-quantum KEMs: crypto_kem_mlkem768_* (ML-KEM-768) and crypto_kem_xwing_* (X-Wing, the ML-KEM-768 + X25519 hybrid); the generic crypto_kem_* is X-Wing in 0.8.4 (its key pairs are tagged keyType \"xwing\" in the wrappers). Both are family ML-KEM (hybrid parameters 'X25519+ML-KEM-768', as openssl-0.10's X25519MLKEM768). No ML-DSA / signature PQ API. edwards25519 / ristretto255 group operations (crypto_scalarmult_ed25519*, crypto_scalarmult_ristretto255*, crypto_core_ed25519_*, crypto_core_ristretto255_*) are listed as family ECDH with parameters edwards25519 / ristretto255 (discrete-log primitives; the shared vocabulary has no name for them). The table is every name in the build's export list and d.ts; which ones the standard (non-sumo) build provides at run time was not checked (nothing executed), and the facts do not depend on it. libsodium-wrappers-sumo (same API) is not in `modules`."
+    },
+    {
+      "package": "@codemod-models/libsodium-wrappers-0.7",
+      "library": "libsodium-wrappers",
+      "pinned": "0.7.16",
+      "sources": [
+        "libsodium-wrappers/dist/modules/libsodium-wrappers.js 0.7.16 (minified, one line: the exported-name list holding \"crypto_box_seal\", 188 names; output_formats=function(); keyType \"x25519\", \"ed25519\", \"curve25519\"; no crypto_kem)",
+        "@types/libsodium-wrappers 0.7.14 index.d.ts (105 functions, the standard API and the helpers to_base64, from_hex, memcmp, compare, pad ...)",
+        "libsodium-wrappers/README.md 0.7.16"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 189,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "0.7 is the most-downloaded line (6.61M vs 1.93M for 0.8 last week). No crypto_kem_* in 0.7.16 (grep of the build: 0 hits). Same classification rules as 0.8 (one script generated both from the export lists: crypto_sign Ed25519, box/kx/scalarmult X25519, *_afternm and secret-key/hash/MAC/KDF/random symmetric)."
+    },
+    {
+      "package": "@codemod-models/simplewebauthn-server-14",
+      "library": "@simplewebauthn/server",
+      "pinned": "14.1.0",
+      "sources": [
+        "@simplewebauthn/server/package.json (exports '.' and './helpers')",
+        "@simplewebauthn/server/esm/index.d.ts, esm/helpers/index.d.ts (root and /helpers exports)",
+        "@simplewebauthn/server/esm/helpers/cose.d.ts:120-136 (COSEALG: -7 ES256, -8 EdDSA, -35 ES384, -36 ES512, -37..-39 PS*, -47 ES256K, -48..-50 ML_DSA_44/65/87, -257..-259 RS*, -65535 RS1), 95-100 (COSEKTY AKP = 7)",
+        "@simplewebauthn/server/esm/registration/generateRegistrationOptions.js:22-27 (getDefaultSupportedAlgorithmIDs: [-48, -8, -7, -257] when SettingsService.runtimeSupportsPQC(), else [-8, -7, -257]), 48 (supportedAlgorithmIDs = getDefaultSupportedAlgorithmIDs())",
+        "@simplewebauthn/server/esm/registration/verifyRegistrationResponse.js:39 (same default), 131 (rejects a credential alg not in the list)",
+        "@simplewebauthn/server/esm/services/settingsService.js:42-45 (runtimeSupportsPQC: WebCrypto support for ML-DSA-44)",
+        "@simplewebauthn/server/esm/services/metadataService.js:138 (initialize verifies MDS BLOBs with verifyMDSBlob)",
+        "@simplewebauthn/server/esm/metadata/verifyJWT.js:16-23, esm/helpers/mapJWSAlgToCOSEAlg.js (MDS JWT: ES256/384/512, RS256/384/512)",
+        "@simplewebauthn/server/esm/helpers/iso/isoCrypto/verify.js:1-32 (EC2, OKP, RSA, AKP via verifyAKP)",
+        "@simplewebauthn/server/esm/helpers/toHash.js:6 (algorithm = -7: SHA-256)",
+        "@simplewebauthn/server/esm/helpers/isCertRevoked.js, esm/helpers/validateCertificatePath.js"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 19,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "The brief's expected default [-8, -7, -257] holds, but 14 prepends -48 (ML-DSA-44) when the runtime's WebCrypto supports ML-DSA-44, so the default list is a runtime property, not code. 14 is the latest major; 13 is the most-downloaded (8.42M vs 5.49M last week), modeled as simplewebauthn-server-13. Two groups: '@simplewebauthn/server' and '@simplewebauthn/server/helpers' (exact module match picks the helpers group). The COSE table is the library's own (by number and by COSEALG member name). Vocabulary owners: crypto-inventory reads allow-list items with strVal (string literals only, security-facts resolve.ts:39-44), so `supportedAlgorithmIDs: [-7, -257]` or `[COSEALG.ES256]` stays unresolved; reading numeric (unary minus) literals and enum members in lists would let these facts decide."
+    },
+    {
+      "package": "@codemod-models/simplewebauthn-server-13",
+      "library": "@simplewebauthn/server",
+      "pinned": "13.3.3",
+      "sources": [
+        "@simplewebauthn/server/package.json (exports '.' and './helpers')",
+        "@simplewebauthn/server/esm/index.d.ts, esm/helpers/index.d.ts",
+        "@simplewebauthn/server/esm/helpers/cose.d.ts:107-120 (COSEALG without ML-DSA)",
+        "@simplewebauthn/server/esm/registration/generateRegistrationOptions.js:9-30 (supportedCOSEAlgorithmIdentifiers: -8, -7, -36, -37, -38, -39, -257, -258, -259, -65535), 48 (defaultSupportedAlgorithmIDs = [-8, -7, -257]), 69 (supportedAlgorithmIDs = defaultSupportedAlgorithmIDs)",
+        "@simplewebauthn/server/esm/registration/verifyRegistrationResponse.js:35 (supportedAlgorithmIDs = supportedCOSEAlgorithmIdentifiers)",
+        "@simplewebauthn/server/esm/services/metadataService.js:181 (initialize verifies MDS BLOBs)",
+        "@simplewebauthn/server/esm/metadata/verifyJWT.js:16-23",
+        "@simplewebauthn/server/esm/helpers/toHash.js:6"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 18,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "In 13 the two defaults differ: options offer [-8, -7, -257], but verifyRegistrationResponse with no list accepts ten ids, RS1 (RSASSA-PKCS1-v1_5 with SHA-1) included. No ML-DSA, no errors module, no ConvenienceMetadataService, no getDefaultSupportedAlgorithmIDs. Same allow-list reading limit as 14."
+    },
+    {
+      "package": "@codemod-models/peculiar-x509-3",
+      "library": "@peculiar/x509",
+      "pinned": "3.1.0",
+      "sources": [
+        "@peculiar/x509/build/index.d.ts:258-318 (PublicKey: create, export, getThumbprint, getKeyIdentifier), 1092-1205 (Pkcs10CertificateRequest, verify; Pkcs10CertificateRequestGenerator.create, signingAlgorithm required), 1264-1382 (X509Certificate: verify, getThumbprint SHA-1, isSelfSigned), 1387-1436 (X509Certificates), 1517-1539 (X509ChainBuilder: build, buildToAnchor), 1544-1617 (X509CertificateGenerator: signingAlgorithm optional, 'Default is SHA-256 with key algorithm'), 1690-1803 (X509Crl, verify), 1818-1845 (X509CrlGenerator, signingAlgorithm required)",
+        "@peculiar/x509/build/index.js:1937 (MlDsaAlgorithm), 1964-2019 (SlhDsaAlgorithm, SLH-DSA-SHA2/SHAKE-128s..256f), 2161-2167 (Pkcs10 generator: { ...signingAlgorithm, ...keys.privateKey.algorithm }), 2280-2290 (X509Certificate.verify: own public key when params.publicKey is absent), 2347-2348 (isSelfSigned), 2470-2483 (X509ChainBuilder build / buildToAnchor), 2719-2788 (X509CertificateGenerator: createSelfSigned calls create; notAfter + 1 year at 2746; defaultSigningAlgorithm { hash: 'SHA-256' } then signingAlgorithm then signingKey.algorithm at 2765-2773), 3051-3058 (X509CrlGenerator: key algorithm over signingAlgorithm)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 28,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Every generator spreads the signing key's WebCrypto algorithm last, so the key decides family and curve and signingAlgorithm only adds the hash (SHA-256 by default for certificates). The model tries { fromKey } first (key: signingKey or keys) and then a signingAlgorithm.name literal. 3.x supports ML-DSA-44/65/87 and twelve SLH-DSA sets; the shared `webcrypto` vocabulary has no SLH-DSA (vocabulary owners: add them, family SLH-DSA), so this model carries its own SIGNATURE_ALGORITHMS table. 1.x is the most-downloaded major (21.4M vs 0.57M for 3.x; 2.x 6.3M), modeled as peculiar-x509-1. 2.x is not modeled (neither latest nor most-used)."
+    },
+    {
+      "package": "@codemod-models/peculiar-x509-1",
+      "library": "@peculiar/x509",
+      "pinned": "1.14.3",
+      "sources": [
+        "@peculiar/x509/build/index.d.ts (1.14.3: same classes as 3.1.0 minus X509ChainBuildError and buildToAnchor; no MlDsaAlgorithm / SlhDsaAlgorithm; signingAlgorithm optional for certificates at 1461-1463, required for CSRs 1166 and CRLs 1722)",
+        "@peculiar/x509/build/x509.es.js:1302-1333 (PublicKey create, export), 2424-2426 (Pkcs10 generator: key algorithm over signingAlgorithm), 2589-2598 (X509Certificate.verify: own key when no publicKey), 2667-2668 (isSelfSigned), 2797-2804 (X509ChainBuilder.build), 2886-2904 (createSelfSigned calls create), 2922 (notAfter + 1 year), 2947-2953 (default hash SHA-256, key algorithm last), 3324-3326 (X509CrlGenerator)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 27,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Uses the shared `webcrypto` vocabulary for signingAlgorithm.name (1.x has no SLH-DSA or ML-DSA algorithm classes). Same semantics as 3.x otherwise."
     }
   ]
 }

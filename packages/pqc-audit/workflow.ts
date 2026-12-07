@@ -24,6 +24,8 @@ import { jwksRsa as jwksRsa3 } from "@codemod-models/jwks-rsa-3";
 import { jwksRsa as jwksRsa4 } from "@codemod-models/jwks-rsa-4";
 import { jws } from "@codemod-models/jws-4";
 import { jwtDecode } from "@codemod-models/jwt-decode-4";
+import { libsodiumWrappers as libsodiumWrappers0_7 } from "@codemod-models/libsodium-wrappers-0.7";
+import { libsodiumWrappers as libsodiumWrappers0_8 } from "@codemod-models/libsodium-wrappers-0.8";
 import { nestjsJwt as nestjsJwt11 } from "@codemod-models/nestjs-jwt-11";
 import { nestjsJwt as nestjsJwt12 } from "@codemod-models/nestjs-jwt-12";
 import { nobleCurves as nobleCurves1 } from "@codemod-models/noble-curves-1";
@@ -33,12 +35,16 @@ import { noblePostQuantum as noblePostQuantum0_5 } from "@codemod-models/noble-p
 import { noblePostQuantum as noblePostQuantum0_7 } from "@codemod-models/noble-post-quantum-0.7";
 import { nodeForge } from "@codemod-models/node-forge-1";
 import { nodeJose } from "@codemod-models/node-jose-2";
+import { nodeRsa as nodeRsa1 } from "@codemod-models/node-rsa-1";
+import { nodeRsa as nodeRsa2 } from "@codemod-models/node-rsa-2";
 import { nodeVault as nodeVault0_10 } from "@codemod-models/node-vault-0.10";
 import { nodeVault as nodeVault0_13 } from "@codemod-models/node-vault-0.13";
 import { openidClient } from "@codemod-models/openid-client-6";
 import { openpgp } from "@codemod-models/openpgp-6";
 import { openssl } from "@codemod-models/openssl-0.10";
 import { p256 } from "@codemod-models/p256-0.14";
+import { peculiarX509 as peculiarX509_1 } from "@codemod-models/peculiar-x509-1";
+import { peculiarX509 as peculiarX509_3 } from "@codemod-models/peculiar-x509-3";
 import { rcgen } from "@codemod-models/rcgen-0.14";
 import { ring } from "@codemod-models/ring-0.17";
 import { rustls } from "@codemod-models/rustls-0.23";
@@ -47,7 +53,10 @@ import { secp256k1 as secp256k1_4 } from "@codemod-models/secp256k1-4";
 import { secp256k1 as secp256k1_5 } from "@codemod-models/secp256k1-5";
 import { selfsigned as selfsigned2 } from "@codemod-models/selfsigned-2";
 import { selfsigned as selfsigned5 } from "@codemod-models/selfsigned-5";
+import { simplewebauthnServer as simplewebauthnServer13 } from "@codemod-models/simplewebauthn-server-13";
+import { simplewebauthnServer as simplewebauthnServer14 } from "@codemod-models/simplewebauthn-server-14";
 import { ssh2 } from "@codemod-models/ssh2-1";
+import { sshpk } from "@codemod-models/sshpk-1";
 import { tokioRustls } from "@codemod-models/tokio-rustls-0.26";
 import { tweetnacl as tweetnacl0_14 } from "@codemod-models/tweetnacl-0.14";
 import { tweetnacl as tweetnacl1 } from "@codemod-models/tweetnacl-1";
@@ -194,6 +203,11 @@ export default async function pqcAudit({ params }: { params?: Params }) {
             ...nodeJose().security(),
             ...openpgp().security(),
             ...jsrsasign().security(),
+            ...sshpk().security(),
+            ...(major(versions["node-rsa"], ["1", "2"], "1") === "1" ? nodeRsa1() : nodeRsa2()).security(),
+            ...(major(versions["libsodium-wrappers"], ["0.7", "0.8"], "0.7") === "0.7" ? libsodiumWrappers0_7() : libsodiumWrappers0_8()).security(),
+            ...(major(versions["@simplewebauthn/server"], ["13", "14"], "13") === "13" ? simplewebauthnServer13() : simplewebauthnServer14()).security(),
+            ...(major(versions["@peculiar/x509"], ["1", "3"], "1") === "1" ? peculiarX509_1() : peculiarX509_3()).security(),
             ...awsSdk().security(),
             ...awsSdkClientSecretsManager().security(),
             ...awsSdkClientKms().security(),

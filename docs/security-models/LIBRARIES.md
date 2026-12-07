@@ -91,11 +91,11 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | `@noble/ed25519` | 21 | 23.33 | modeled: `noble-ed25519-3` (3.2.0) |
 | `@nestjs/jwt` | 22 | 23.67 | modeled: `nestjs-jwt-11` (11.0.2), `nestjs-jwt-12` (12.0.5) |
 | `web-push` | 23 | 24.00 | modeled: `web-push-3` (3.6.7), `web-push-4` (4.0.0) |
-| `sshpk` | 24 | 24.00 | not modeled yet |
-| `node-rsa` | 25 | 24.67 | not modeled yet |
-| `libsodium-wrappers` | 26 | 25.67 | not modeled yet |
-| `@simplewebauthn/server` | 28 | 27.67 | not modeled yet |
-| `@peculiar/x509` | 29 | 29.00 | not modeled yet |
+| `sshpk` | 24 | 24.00 | modeled: `sshpk-1` (1.18.0) |
+| `node-rsa` | 25 | 24.67 | modeled: `node-rsa-1` (1.1.1), `node-rsa-2` (2.1.0) |
+| `libsodium-wrappers` | 26 | 25.67 | modeled: `libsodium-wrappers-0.7` (0.7.16), `libsodium-wrappers-0.8` (0.8.4; ML-KEM-768 and X-Wing KEMs, PQ-safe) |
+| `@simplewebauthn/server` | 28 | 27.67 | modeled: `simplewebauthn-server-13` (13.3.3), `simplewebauthn-server-14` (14.1.0; ML-DSA-44 first when supported) |
+| `@peculiar/x509` | 29 | 29.00 | modeled: `peculiar-x509-1` (1.14.3), `peculiar-x509-3` (3.1.0; ML-DSA and SLH-DSA) |
 | `xml-crypto` | 31 | 29.33 | modeled: `xml-crypto-6` (6.4.0) |
 | `node-jose` | 40 | 37.33 | modeled: `node-jose-2` (2.2.0) |
 | `openpgp` | 37 | 34.33 | modeled: `openpgp-6` (6.3.3; 5.x not modeled) |

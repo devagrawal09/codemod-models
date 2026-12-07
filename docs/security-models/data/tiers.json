@@ -100,23 +100,23 @@
           },
           {
             "name": "sshpk",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "node-rsa",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "libsodium-wrappers",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "@simplewebauthn/server",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "@peculiar/x509",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "xml-crypto",
