@@ -563,8 +563,8 @@ function classify(call: SyntaxNode, hit: { library: LibrarySecurity; api: string
     if (value === null) continue;
     const entry = lookup(table, value);
     if (entry === "symmetric") {
-      if (!asymmetricJwk) return null;
-      use.blockers.push("the literal algorithm conflicts with the JWK key type");
+      if (!isJwk) return null;
+      use.blockers.push(asymmetricJwk ? "the literal algorithm conflicts with the JWK key type" : "the literal algorithm does not establish the opaque JWK's key type");
       break;
     }
     if (!entry) continue;

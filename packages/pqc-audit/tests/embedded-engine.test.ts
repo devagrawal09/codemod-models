@@ -46,6 +46,7 @@ test("JOSE script evidence comes from the matched receiver or local JWK shape, n
     ["unknown-local-escape", "unknown", null, "syntactic"],
     ["unknown-multiple", "unknown", null, "syntactic"],
     ["unknown-name-irrelevant", "unknown", null, "syntactic"],
+    ["unknown-opaque-hs", "unknown", null, "syntactic"],
     ["unknown-other-receiver", "unknown", null, "syntactic"],
   ]);
   const findings = (output.report.findings as { file: string; line: number; asset: { family: string }; how: { what: string }[] }[]).filter((finding) => finding.file === "Jose.vue");

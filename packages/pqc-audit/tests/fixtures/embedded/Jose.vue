@@ -18,7 +18,7 @@ export async function fixture(payload: object, key: CryptoKey, secretJwk: JsonWe
   await jose.importJWK(publicKey); // rsa-jwk
   await load({ kty: "EC", alg: "ES256" }); // ec-jwk
   await load(secretJwk, "RS256"); // rsa-name-irrelevant
-  await load(secretJwk, "HS256"); // omit-hs-explicit
+  await load(secretJwk, "HS256"); // unknown-opaque-hs
   await load(secretJwk); // unknown-name-irrelevant
   await load({ kty: "oct", ...options }); // unknown-jwk-spread
   await load({ alg: "HS256" }, alg); // unknown-jwk-override
