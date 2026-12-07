@@ -11,6 +11,7 @@ import { callGraph, symbols } from "codemod/semantic";
 import { JWA, KEY_TYPES, WEBCRYPTO } from "@codemod-models/crypto-inventory-1";
 import { type ApiContext, type Arg, type AssetTable, type CryptoOp, type Vocabulary, securityFacts } from "@codemod-models/security-facts-1";
 import { type WrapperLink, type WrapperScope, type WrapperSite } from "./report.ts";
+import { failClosed, propagatesAwait } from "./verify-control.ts";
 
 /** Wrapper functions between a call site and the library call, inclusive. */
 const MAX_DEPTH = 2;
@@ -639,7 +640,7 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     if (keyKind === "unknown" && result.scope === "symmetric-safe") return { ...unknown, keyKind };
     return { ...result, keyKind };
   };
-  const record = (call: SgNode, forward: Forward, evidence: Evidence) => {
+  const record = (call: SgNode, forward: Forward, evidence: Evidence, validation?: true) => {
     const at = loc(call);
     const key = `${at.file}:${at.line}:${innerId(forward.inner)}`;
     const prev = sites.get(key);
@@ -647,9 +648,50 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     // before that line can be dropped.
     const result = prev ? prev.scope !== evidence.scope ? unknown : combine([prev, evidence]) : evidence;
     const keyKind = !prev || prev.keyKind === evidence.keyKind ? evidence.keyKind : "unknown";
-    sites.set(key, { file: at.file, line: at.line, chain: forward.chain, inner: forward.inner, scope: result.scope, resolved: result.resolved, ...(keyKind ? { keyKind } : {}) });
+    sites.set(key, { file: at.file, line: at.line, chain: forward.chain, inner: forward.inner, scope: result.scope, resolved: result.resolved,
+      ...(keyKind ? { keyKind } : {}), ...((validation || prev?.validation) ? { validation: true } : {}) });
   };
   const invocationOf = (call: SgNode) => unwrap(call.kind() === "new_expression" ? call.field("constructor") : call.field("function"));
+  const exactCall = (call: SgNode, fn: SgNode): boolean => {
+    if (call.kind() !== "call_expression" || call.field("optional_chain") || call.field("function")?.field("optional_chain")) return false;
+    // An inline callback argument can add a callback edge at the same AST
+    // node. It is not an alternate target of the invocation itself.
+    const edges = (graph.callees.get(call) ?? []).filter(({ via }) => via !== "callback");
+    return edges.length > 0 && edges.every(({ via, node }) => (via === "direct" || via === "method") && node.equals(fn));
+  };
+  const importsByFile = new Map<string, { named: Set<string>; namespaces: Set<string> }>();
+  const directlyImported = (call: SgNode, fn: SgNode): boolean => {
+    const { file } = loc(call);
+    if (file === loc(fn).file || !exactCall(call, fn)) return false;
+    let imports = importsByFile.get(file);
+    if (!imports) {
+      imports = { named: new Set(), namespaces: new Set() };
+      for (const stmt of call.getRoot().root().findAll({ rule: { kind: "import_statement" } })) {
+        if (/^import\s+type\b/.test(stmt.text())) continue;
+        const clause = stepsNamed(stmt).find((part) => part.kind() === "import_clause");
+        for (const part of stepsNamed(clause ?? null)) {
+          if (part.kind() === "identifier") imports.named.add(part.text());
+          if (part.kind() === "namespace_import") {
+            const name = stepsNamed(part).find((child) => child.kind() === "identifier");
+            if (name) imports.namespaces.add(name.text());
+          }
+          if (part.kind() === "named_imports") {
+            for (const specifier of stepsNamed(part)) {
+              const binding = specifier.field("alias") ?? specifier.field("name");
+              if (binding?.kind() === "identifier") imports.named.add(binding.text());
+            }
+          }
+        }
+      }
+      importsByFile.set(file, imports);
+    }
+    const callee = invocationOf(call);
+    if (callee?.kind() === "identifier") return imports.named.has(callee.text());
+    const base = callee?.field("object");
+    return callee?.kind() === "member_expression" && base?.kind() === "identifier" && imports.namespaces.has(base.text());
+  };
+  const provenGate = (fn: SgNode, call: SgNode, kind: "rejects" | "false") =>
+    failClosed(fn, call, kind, (retry) => exactCall(retry, fn));
   const callersByFn = new Map<string, SgNode[]>();
   const hasCallbackCaller = new Set<string>();
   const callerSites = (fn: SgNode): SgNode[] => {
@@ -726,7 +768,7 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
         !unwrap(binding.field("value"))?.equals(invocation) || !enclosingFn(binding)?.equals(owner)) return null;
     return (flow.uses.get(name) ?? []).some(({ node }) => returnedByOwner(node)) ? owner : null;
   };
-  const recordCall = async (call: SgNode, callee: SgNode, forward: Forward) => {
+  const recordCall = async (call: SgNode, callee: SgNode, forward: Forward, verifies: boolean) => {
     const enclosing = enclosingFn(call);
     const inlineOwner = enclosing && inlineResultOwner(enclosing, call);
     const parent = inlineOwner ?? enclosing;
@@ -734,12 +776,13 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     // as if they were arguments at the outer invocation.
     const sources = await evaluateCall(call, forward, inlineOwner ? null : parent);
     const evidence = scopeOf(sources);
+    const validation = verifies && directlyImported(call, callee) && propagatesAwait(call) ? true : undefined;
     if (evidence.scope === "symmetric-safe") {
       record(call, forward, evidence);
       return;
     }
     if (!parent || fnName(parent) === "<anonymous>" || forward.chain.length >= MAX_DEPTH) {
-      record(call, forward, evidence);
+      record(call, forward, evidence, validation);
       return;
     }
     const simple = delegates(parent, call);
@@ -749,11 +792,19 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     const outer = forwards || sources.some(({ deferred }) => deferred)
       ? callerSites(parent).filter((site) => !enclosingFn(site)?.equals(callee))
       : [];
-    if (!simple || !outer.length || hasCallbackCaller.has(parent.key())) record(call, forward, evidence);
+    if (!simple || !outer.length || hasCallbackCaller.has(parent.key())) record(call, forward, evidence, validation);
     const next: Forward = { ...forward, sources, chain: [linkOf(parent), ...forward.chain], fn: parent };
     for (const site of outer) {
       const actual = scopeOf(await evaluateCall(site, next));
       if (forwards || actual.keyKind === "asymmetric" || actual.scope === "symmetric-safe") record(site, next, actual);
+    }
+    if (verifies && exactCall(call, callee) && provenGate(parent, call, "rejects")) {
+      for (const site of callerSites(parent)) {
+        if (!directlyImported(site, parent) || !propagatesAwait(site)) continue;
+        const actual = scopeOf(await evaluateCall(site, next));
+        // Validation proves the operation, not the key family of this invocation.
+        if (actual.scope !== "symmetric-safe") record(site, next, { ...actual, keyKind: actual.keyKind ?? "unknown" }, true);
+      }
     }
   };
   try {
@@ -774,7 +825,9 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
       const inner = { ...loc(call), api: modeled.api };
       if (!useKeys.has(innerId(inner))) continue;
       const forward = await summarize(call, fn, modeled.op, inner);
-      for (const site of callers) await recordCall(site, fn, forward);
+      const verifies = Boolean(modeled.op.verification && fn.equals(enclosing) &&
+        provenGate(fn, call, modeled.op.verification));
+      for (const site of callers) await recordCall(site, fn, forward, verifies);
     }
   } catch {
     // Keep the sites found before an unsupported lookup.

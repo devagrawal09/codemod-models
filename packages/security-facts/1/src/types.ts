@@ -155,6 +155,8 @@ export interface CryptoOp {
   key?: Arg;
   /** Key provenance of a JS call's result, independent of the operation's algorithm. */
   keyResult?: { from: Arg } | { asymmetric: true; members?: readonly string[] };
+  /** Observable failure contract for JS verification: rejection, or a false result the caller must check. */
+  verification?: "rejects" | "false";
   /** The data signed or encrypted, for the payload trace. */
   payload?: Arg;
   /** Why the code cannot fix the algorithm, when no rule does. */

@@ -135,7 +135,7 @@ const CRYPTO: LibrarySecurity = {
   keyTypeGuards: [{ property: "asymmetricKeyType", names: "node-key-type" }],
   crypto: [
     { api: "sign", operation: "sign", function: "signature", algorithm: [{ fromKey: true }], key: 2, payload: 1, note: "no key generated in code and no asymmetricKeyType guard on the key binding: the runtime key decides (Ed25519/Ed448 with a null algorithm, else RSA or ECDSA with the digest given)" },
-    { api: "verify", operation: "verify", function: "signature", algorithm: [{ fromKey: true }], key: 2, payload: 1, note: "no key generated in code and no asymmetricKeyType guard on the key binding: the runtime key decides (Ed25519/Ed448 with a null algorithm, else RSA or ECDSA with the digest given)" },
+    { api: "verify", operation: "verify", verification: "false", function: "signature", algorithm: [{ fromKey: true }], key: 2, payload: 1, note: "no key generated in code and no asymmetricKeyType guard on the key binding: the runtime key decides (Ed25519/Ed448 with a null algorithm, else RSA or ECDSA with the digest given)" },
     { api: "createSign", operation: "sign", function: "signature", note: KEY_DECIDES },
     { api: "createVerify", operation: "verify", function: "signature", note: KEY_DECIDES },
     { api: "createSign().sign", operation: "sign", function: "signature", algorithm: [{ fromKey: true }], key: 0, note: KEY_DECIDES },

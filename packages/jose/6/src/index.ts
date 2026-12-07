@@ -213,6 +213,7 @@ const SECURITY: LibrarySecurity = {
     {
       api: "jwtVerify",
       operation: "jwt-verify",
+      verification: "rejects",
       function: "signature",
       protocol: "JWT",
       payload: 0,
@@ -232,6 +233,7 @@ const SECURITY: LibrarySecurity = {
     {
       api: "compactVerify",
       operation: "jwt-verify",
+      verification: "rejects",
       function: "signature",
       protocol: "JOSE",
       payload: 0,
@@ -251,6 +253,7 @@ const SECURITY: LibrarySecurity = {
     {
       api: "flattenedVerify",
       operation: "jwt-verify",
+      verification: "rejects",
       function: "signature",
       protocol: "JOSE",
       payload: 0,
@@ -270,6 +273,7 @@ const SECURITY: LibrarySecurity = {
     {
       api: "generalVerify",
       operation: "jwt-verify",
+      verification: "rejects",
       function: "signature",
       protocol: "JOSE",
       payload: 0,

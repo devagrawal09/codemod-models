@@ -165,6 +165,8 @@ export interface WrapperSite {
   chain: WrapperLink[];
   inner: { file: string; line: number; api: string };
   scope: WrapperScope;
+  /** A successful return from this wrapper requires awaited verification. */
+  validation?: true;
   /** Kind proven from the key resolver's result, not the signature algorithm. */
   keyKind?: "asymmetric" | "unknown";
   /** Algorithm resolved from a literal or constant at this call site, or null to keep the inner call's family. */
@@ -381,6 +383,7 @@ export function applyWrappers(view: readonly ViewFinding[], sites: readonly Wrap
       review: null,
       how: [
         { file: site.file, line: site.line, what: `${via} (${site.chain.map((link) => `${link.name} at ${link.file}:${link.line}`).join(" → ")})` },
+        ...(site.validation ? [{ file: site.file, line: site.line, what: "successful wrapper completion requires verification; rejection propagates here" }] : []),
         ...(site.keyKind ? [{ file: site.file, line: site.line, what: `key resolver: ${site.keyKind} key kind` }] : []),
         { file: site.inner.file, line: site.inner.line, what: `library call ${site.inner.api}` },
         ...(inner?.how ?? []),

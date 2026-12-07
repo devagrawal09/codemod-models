@@ -8,6 +8,7 @@
     "workflow.ts",
     "src/report.ts",
     "src/wrappers.ts",
+    "src/verify-control.ts",
     "src/py-models.ts",
     "src/python.ts",
     "src/python-results.ts",

@@ -160,9 +160,12 @@ also work when selected from a factory result or called through a destructured b
 edge to the same wrapper parameter before it supplies evidence. If only the shifted invocation
 arguments are known, the unproven bound slots are left unknown. This does not resolve dynamic
 dispatch or discover callbacks missing from the call graph. The chain stops at 2 wrappers.
-A second function must either directly delegate or forward a modeled key or algorithm input at the
-exact call. A guard on a different input, a caller that only forwards the payload, or a callback
-registration does not qualify. Key makers, literal JWK types, and local algorithm guards can rule
+A second function can directly delegate, forward a modeled key or algorithm input, or require
+successful verification without returning the crypto result. That last form requires an exact
+awaited call, a modeled verification failure contract, and a control-flow proof that no successful
+return bypasses failed verification. It is projected at direct imports where rejection propagates;
+it does not prove a key family. A guard on a different input, a caller that only forwards the
+payload, or a callback registration does not qualify. Key makers, literal JWK types, and local algorithm guards can rule
 out an individual caller as symmetric without hiding its public-key or unknown neighbors. Local key
 resolvers are followed through their return values: every origin must agree to exclude symmetric-only
 calls or report `wrapper.keyKind: "asymmetric"`. Mixed or unresolved results stay unknown. A proven
@@ -173,6 +176,9 @@ In Python, a resolved repository function that returns a modeled key can produce
 caller, linked to the original library call. The Python pass keeps the original observation too.
 Explicit model result types carry through chained calls, and a proven `isinstance` guard can narrow
 the receiver. Mixed or unresolved returns do not establish a key origin.
+For Vault's SSH secrets engine, a POST to the versioned CA configuration endpoint only counts as
+key generation with an explicit true JSON generation flag. The modeled `hvac` client method also
+counts when it sends the flag by default. Neither case implies the remote request succeeded.
 
 Library coverage is fixed by `docs/security-models/LIBRARIES.md`: npm `crypto` tier 1 and tier 2, npm `kms`, crates.io
 `crypto` tier 1 and tier 2 (rule 11: Dev raised the crypto tiers for 2.1), the PyPI crypto models, and the platform
