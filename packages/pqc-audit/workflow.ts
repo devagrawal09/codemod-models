@@ -1,10 +1,13 @@
+import { awsLcRs } from "@codemod-models/aws-lc-rs-1";
 import { awsSdk } from "@codemod-models/aws-sdk-2";
 import { awsSdkClientKms } from "@codemod-models/aws-sdk-client-kms-3";
 import { awsSdkClientSecretsManager } from "@codemod-models/aws-sdk-client-secrets-manager-3";
 import { azureKeyvaultKeys } from "@codemod-models/azure-keyvault-keys-4";
 import { azureKeyvaultSecrets } from "@codemod-models/azure-keyvault-secrets-4";
 import { cryptoJs } from "@codemod-models/crypto-js-4";
+import { curve25519Dalek } from "@codemod-models/curve25519-dalek-4";
 import { ed25519Dalek } from "@codemod-models/ed25519-dalek-3";
+import { elliptic } from "@codemod-models/elliptic-6";
 import { ethers } from "@codemod-models/ethers-6";
 import { googleAuthLibrary as googleAuthLibrary10 } from "@codemod-models/google-auth-library-10";
 import { googleAuthLibrary as googleAuthLibrary11 } from "@codemod-models/google-auth-library-11";
@@ -16,23 +19,63 @@ import { hyperRustls } from "@codemod-models/hyper-rustls-0.27";
 import { jose } from "@codemod-models/jose-6";
 import { jsonwebtoken } from "@codemod-models/jsonwebtoken-9";
 import { jsonwebtokenCrate } from "@codemod-models/jsonwebtoken-crate-12";
+import { jsrsasign } from "@codemod-models/jsrsasign-11";
+import { jwksRsa as jwksRsa3 } from "@codemod-models/jwks-rsa-3";
+import { jwksRsa as jwksRsa4 } from "@codemod-models/jwks-rsa-4";
+import { jws } from "@codemod-models/jws-4";
 import { jwtDecode } from "@codemod-models/jwt-decode-4";
+import { k256 } from "@codemod-models/k256-0.14";
+import { libsodiumWrappers as libsodiumWrappers0_7 } from "@codemod-models/libsodium-wrappers-0.7";
+import { libsodiumWrappers as libsodiumWrappers0_8 } from "@codemod-models/libsodium-wrappers-0.8";
+import { mlDsa } from "@codemod-models/ml-dsa-0.1";
+import { mlKem } from "@codemod-models/ml-kem-0.3";
+import { nativeTls } from "@codemod-models/native-tls-0.2";
+import { nestjsJwt as nestjsJwt11 } from "@codemod-models/nestjs-jwt-11";
+import { nestjsJwt as nestjsJwt12 } from "@codemod-models/nestjs-jwt-12";
 import { nobleCurves as nobleCurves1 } from "@codemod-models/noble-curves-1";
 import { nobleCurves as nobleCurves2 } from "@codemod-models/noble-curves-2";
+import { nobleEd25519 } from "@codemod-models/noble-ed25519-3";
+import { noblePostQuantum as noblePostQuantum0_5 } from "@codemod-models/noble-post-quantum-0.5";
+import { noblePostQuantum as noblePostQuantum0_7 } from "@codemod-models/noble-post-quantum-0.7";
 import { nodeForge } from "@codemod-models/node-forge-1";
+import { nodeJose } from "@codemod-models/node-jose-2";
+import { nodeRsa as nodeRsa1 } from "@codemod-models/node-rsa-1";
+import { nodeRsa as nodeRsa2 } from "@codemod-models/node-rsa-2";
 import { nodeVault as nodeVault0_10 } from "@codemod-models/node-vault-0.10";
 import { nodeVault as nodeVault0_13 } from "@codemod-models/node-vault-0.13";
+import { opaqueKe } from "@codemod-models/opaque-ke-4";
+import { openidClient } from "@codemod-models/openid-client-6";
+import { openpgp } from "@codemod-models/openpgp-6";
 import { openssl } from "@codemod-models/openssl-0.10";
 import { p256 } from "@codemod-models/p256-0.14";
+import { p384 } from "@codemod-models/p384-0.14";
+import { peculiarX509 as peculiarX509_1 } from "@codemod-models/peculiar-x509-1";
+import { peculiarX509 as peculiarX509_3 } from "@codemod-models/peculiar-x509-3";
 import { rcgen } from "@codemod-models/rcgen-0.14";
 import { ring } from "@codemod-models/ring-0.17";
+import { rsa } from "@codemod-models/rsa-0.10";
+import { russh } from "@codemod-models/russh-0.66";
 import { rustls } from "@codemod-models/rustls-0.23";
 import { rustlsPemfile } from "@codemod-models/rustls-pemfile-2";
+import { secp256k1 as secp256k1_4 } from "@codemod-models/secp256k1-4";
+import { secp256k1 as secp256k1_5 } from "@codemod-models/secp256k1-5";
+import { selfsigned as selfsigned2 } from "@codemod-models/selfsigned-2";
+import { selfsigned as selfsigned5 } from "@codemod-models/selfsigned-5";
+import { simplewebauthnServer as simplewebauthnServer13 } from "@codemod-models/simplewebauthn-server-13";
+import { simplewebauthnServer as simplewebauthnServer14 } from "@codemod-models/simplewebauthn-server-14";
+import { ssh2 } from "@codemod-models/ssh2-1";
+import { sshpk } from "@codemod-models/sshpk-1";
 import { tokioRustls } from "@codemod-models/tokio-rustls-0.26";
 import { tweetnacl as tweetnacl0_14 } from "@codemod-models/tweetnacl-0.14";
 import { tweetnacl as tweetnacl1 } from "@codemod-models/tweetnacl-1";
 import { viem } from "@codemod-models/viem-2";
 import { wasefire } from "@codemod-models/wasefire-0.8";
+import { webPush as webPush3 } from "@codemod-models/web-push-3";
+import { webPush as webPush4 } from "@codemod-models/web-push-4";
+import { webauthnRs } from "@codemod-models/webauthn-rs-0.6";
+import { x25519Dalek } from "@codemod-models/x25519-dalek-3";
+import { x509Parser } from "@codemod-models/x509-parser-0.18";
+import { xmlCrypto } from "@codemod-models/xml-crypto-6";
 import { parse } from "codemod/ast-grep";
 import { createFile, deleteFile, files } from "codemod/files";
 import { commitChanges, forEachFile, step, type WorkflowContext } from "codemod/workflow";
@@ -234,6 +277,26 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
             ...nodeForge().security(),
             ...viem().security(),
             ...ethers().security(),
+            ...jws().security(),
+            ...(major(versions["secp256k1"], ["4", "5"], "4") === "4" ? secp256k1_4() : secp256k1_5()).security(),
+            ...nobleEd25519().security(),
+            ...(major(versions["@nestjs/jwt"], ["11", "12"], "11") === "11" ? nestjsJwt11() : nestjsJwt12()).security(),
+            ...(major(versions["web-push"], ["3", "4"], "3") === "3" ? webPush3() : webPush4()).security(),
+            ...elliptic().security(),
+            ...ssh2().security(),
+            ...(major(versions["jwks-rsa"], ["3", "4"], "3") === "3" ? jwksRsa3() : jwksRsa4()).security(),
+            ...openidClient().security(),
+            ...(major(versions["selfsigned"], ["2", "5"], "2") === "2" ? selfsigned2() : selfsigned5()).security(),
+            ...(major(versions["@noble/post-quantum"], ["0.5", "0.7"], "0.5") === "0.5" ? noblePostQuantum0_5() : noblePostQuantum0_7()).security(),
+            ...xmlCrypto().security(),
+            ...nodeJose().security(),
+            ...openpgp().security(),
+            ...jsrsasign().security(),
+            ...sshpk().security(),
+            ...(major(versions["node-rsa"], ["1", "2"], "1") === "1" ? nodeRsa1() : nodeRsa2()).security(),
+            ...(major(versions["libsodium-wrappers"], ["0.7", "0.8"], "0.7") === "0.7" ? libsodiumWrappers0_7() : libsodiumWrappers0_8()).security(),
+            ...(major(versions["@simplewebauthn/server"], ["13", "14"], "13") === "13" ? simplewebauthnServer13() : simplewebauthnServer14()).security(),
+            ...(major(versions["@peculiar/x509"], ["1", "3"], "1") === "1" ? peculiarX509_1() : peculiarX509_3()).security(),
             ...awsSdk().security(),
             ...awsSdkClientSecretsManager().security(),
             ...awsSdkClientKms().security(),
@@ -271,8 +334,9 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
         await step(
           "3d-pre · Rust: pub use re-exports of modeled crates",
           forEachFile({ include: rustGlobs, exclude, language: "rust" }, (file) => {
-            const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...wasefire().security()];
-            return cryptoInventory().rustReexports(parse(file).root(), file.path, crates) ?? undefined;
+            const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...awsLcRs().security(), ...curve25519Dalek().security(), ...k256().security(), ...mlDsa().security(), ...mlKem().security(), ...nativeTls().security(), ...opaqueKe().security(), ...p384().security(), ...rsa().security(), ...russh().security(), ...webauthnRs().security(), ...x25519Dalek().security(), ...x509Parser().security(), ...wasefire().security()];
+            const versions = cryptoInventory().crateVersions(file.path, (path) => { try { return files.exists(path) ? files.read(path) : null; } catch { return null; } });
+            return cryptoInventory().rustReexports(parse(file).root(), file.path, crates, versions) ?? undefined;
           }),
         )
       ).outputs
@@ -281,9 +345,10 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
     ? await step(
         "3d · Rust: modeled crate uses, header reads (types, symbols, callGraph)",
         forEachFile({ include: rustGlobs, exclude, language: "rust" }, async (file) => {
-          const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...wasefire().security()];
+          const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...awsLcRs().security(), ...curve25519Dalek().security(), ...k256().security(), ...mlDsa().security(), ...mlKem().security(), ...nativeTls().security(), ...opaqueKe().security(), ...p384().security(), ...rsa().security(), ...russh().security(), ...webauthnRs().security(), ...x25519Dalek().security(), ...x509Parser().security(), ...wasefire().security()];
+          const versions = cryptoInventory().crateVersions(file.path, (path) => { try { return files.exists(path) ? files.read(path) : null; } catch { return null; } });
           const root = parse(file).root();
-          const scan = await cryptoInventory().scanRust(root, crates, reexports);
+          const scan = await cryptoInventory().scanRust(root, crates, reexports, versions);
           // Curve on a wrapper type, Shared::new / shared as key-agreement, public / export as key-export.
           return (await enrichRust(root, scan, file.text, crates, file.path)) ?? undefined;
         }),

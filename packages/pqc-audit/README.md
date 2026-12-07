@@ -122,9 +122,10 @@ or the options) is a wrapper. Each call site is a finding, `via wrapper X at fil
 inside. The algorithm is read at the call site when it is a literal or a constant; otherwise the inner call's family
 is kept. The chain stops at 2 wrappers. The library call is still listed, and it is not counted again.
 
-Library coverage is fixed by `docs/security-models/LIBRARIES.md`: npm `crypto` tier 1, npm `kms`, crates.io `crypto`
-tier 1, the PyPI crypto models, and the platform built-ins. Python is a semantic pass. Svelte and Vue script blocks
-are syntactic. The other languages the candidate scan reads are reported as not covered, with their candidate counts.
+Library coverage is fixed by `docs/security-models/LIBRARIES.md`: npm `crypto` tier 1 and tier 2, npm `kms`, crates.io
+`crypto` tier 1 and tier 2 (rule 11: Dev raised the crypto tiers for 2.1), the PyPI crypto models, and the platform
+built-ins. Python is a semantic pass. Svelte and Vue script blocks are syntactic. The other languages the candidate
+scan reads are reported as not covered, with their candidate counts.
 
 ## Policy
 

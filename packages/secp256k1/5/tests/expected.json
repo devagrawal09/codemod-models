@@ -1,0 +1,23 @@
+[
+  "src/use.ts:10 privateKeyVerify => crypto:other",
+  "src/use.ts:11 publicKeyVerify => crypto:other",
+  "src/use.ts:12 publicKeyConvert => crypto:other",
+  "src/use.ts:13 privateKeyNegate => crypto:other",
+  "src/use.ts:14 privateKeyTweakAdd => crypto:other",
+  "src/use.ts:15 privateKeyTweakMul => crypto:other",
+  "src/use.ts:16 publicKeyNegate => crypto:other",
+  "src/use.ts:17 publicKeyCombine => crypto:other",
+  "src/use.ts:18 publicKeyTweakAdd => crypto:other",
+  "src/use.ts:19 publicKeyTweakMul => crypto:other",
+  "src/use.ts:20 signatureNormalize => crypto:other",
+  "src/use.ts:21 signatureExport => crypto:other",
+  "src/use.ts:22 signatureImport => crypto:other",
+  "src/use.ts:23 contextRandomize => crypto:other/symmetric",
+  "src/use.ts:24 ecdsaSign => crypto:sign",
+  "src/use.ts:25 ecdh => crypto:key-agreement",
+  "src/use.ts:5 ecdsaSign => crypto:sign",
+  "src/use.ts:6 ecdsaVerify => crypto:verify",
+  "src/use.ts:7 ecdsaRecover => crypto:verify",
+  "src/use.ts:8 ecdh => crypto:key-agreement",
+  "src/use.ts:9 publicKeyCreate => crypto:key-export"
+]

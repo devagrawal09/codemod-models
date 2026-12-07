@@ -1,0 +1,18 @@
+[
+  "src/use.ts:12 JwtService().sign => crypto:jwt-sign",
+  "src/use.ts:13 JwtService().signAsync => crypto:jwt-sign",
+  "src/use.ts:14 JwtService().verify => crypto:jwt-verify guard:check/authentication",
+  "src/use.ts:15 JwtService().verifyAsync => crypto:jwt-verify guard:check/authentication",
+  "src/use.ts:16 JwtService().decode => crypto:other/symmetric",
+  "src/use.ts:21 JwtService => crypto:other",
+  "src/use.ts:22 JwtService().sign => crypto:jwt-sign",
+  "src/use.ts:23 JwtService().verify => crypto:jwt-verify guard:check/authentication",
+  "src/use.ts:24 JwtService => crypto:other",
+  "src/use.ts:25 JwtService().signAsync => crypto:jwt-sign",
+  "src/use.ts:26 JsonWebTokenError => inert",
+  "src/use.ts:26 NotBeforeError => inert",
+  "src/use.ts:26 WrongSecretProviderError => inert",
+  "src/use.ts:27 TokenExpiredError => inert",
+  "src/use.ts:5 JwtModule.register => crypto:other",
+  "src/use.ts:6 JwtModule.registerAsync => crypto:other"
+]

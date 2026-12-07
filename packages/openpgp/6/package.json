@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/openpgp-6",
+  "version": "0.1.0",
+  "description": "OpenPGP.js 6: `generateKey({ type, curve, rsaBits })` fixes the key algorithm; encrypt, decrypt, sign and verify use the keys passed in.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "openpgp"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

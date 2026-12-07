@@ -31,7 +31,7 @@ const SECURITY: LibrarySecurity = {
         arg: 0,
         option: "payload"
       },
-      note: "no header.alg literal at the call"
+      note: "no header.alg literal at the call; jws has no default alg (jwa throws on a missing one)"
     },
     {
       api: "createSign",
@@ -50,7 +50,11 @@ const SECURITY: LibrarySecurity = {
           names: "jwa"
         }
       ],
-      note: "no header.alg literal at the call"
+      payload: {
+        arg: 0,
+        option: "payload"
+      },
+      note: "no header.alg literal at the call; jws has no default alg (jwa throws on a missing one)"
     },
     {
       api: "verify",
@@ -63,7 +67,8 @@ const SECURITY: LibrarySecurity = {
           names: "jwa"
         }
       ],
-      note: "the algorithm argument is not a literal in reach"
+      key: 2,
+      note: "the algorithm argument is not a literal in reach; it is required (jws throws MISSING_ALGORITHM without it)"
     },
     {
       api: "createVerify",
@@ -79,7 +84,7 @@ const SECURITY: LibrarySecurity = {
           names: "jwa"
         }
       ],
-      note: "no algorithm literal at the call"
+      note: "no algorithm literal at the call; it may be piped in later, and verifying without one fails (no default)"
     },
     {
       api: "decode",
@@ -101,7 +106,7 @@ const SECURITY: LibrarySecurity = {
 
 /**
  * jws. `jws.sign({ header: { alg }, payload, privateKey })` signs and `jws.verify(signature, algorithm, key)`
- * verifies. The algorithm is the `alg` of the header, or the `algorithm` argument.
+ * verifies. The algorithm is the `alg` of the header, or the `algorithm` argument; there is no default.
  */
 export function jws() {
   return {

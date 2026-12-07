@@ -1,0 +1,12 @@
+[
+  "src/lib.rs:1 import x509_parser",
+  "src/lib.rs:11 x509_parser::certificate::X509Certificate::from_der cert-parse needs_validation unknown/null/null",
+  "src/lib.rs:15 x509_parser::pem::parse_x509_pem cert-parse needs_validation unknown/null/null",
+  "src/lib.rs:2 import x509_parser",
+  "src/lib.rs:20 x509_parser::certificate::X509Certificate::public_key key-export needs_validation unknown/null/null",
+  "src/lib.rs:20 x509_parser::certificate::X509Certificate::verify_signature verify needs_validation unknown/null/null",
+  "src/lib.rs:3 import x509_parser",
+  "src/lib.rs:6 x509_parser::parse_x509_certificate cert-parse needs_validation unknown/null/null",
+  "src/prelude.rs:1 import x509_parser",
+  "src/prelude.rs:4 x509_parser::prelude::parse_x509_certificate cert-parse needs_validation unknown/null/null"
+]

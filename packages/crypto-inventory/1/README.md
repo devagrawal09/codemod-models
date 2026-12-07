@@ -9,7 +9,7 @@ const facts = securityFacts();
 const ctx = facts.context(libraries, "typescript");
 const scan = await cryptoInventory().scan(root, ctx);                       // JS/TS: uses, headers, lookalikes, markers, notInApiTable
 const reexports = cryptoInventory().rustReexports(root, path, crates);       // Rust: pub use barrels of modeled crates
-const rust = await cryptoInventory().scanRust(root, crates, reexports);     // Rust: uses, imports, headers, notModeled crates
+const rust = await cryptoInventory().scanRust(root, crates, reexports, versions); // Rust: uses, imports, headers; versions from Cargo.lock pick the crate fact
 const output = cryptoInventory().assemble(parts);                            // the pqc-audit/2 output, with coverage.models
 const { findings, ledger, cbom, report } = cryptoInventory().finalize(output, { review });
 ```

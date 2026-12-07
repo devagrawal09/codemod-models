@@ -1,7 +1,7 @@
 {
   "name": "@codemod-models/rcgen-0.14",
   "version": "0.1.0",
-  "description": "rcgen: X.509 certificate, CSR and key generation. A signature algorithm constant decides; without one the key is ECDSA P-384.",
+  "description": "rcgen: X.509 certificate, CSR and key generation. A signature algorithm constant decides; without one the key is ECDSA P-256 (P-384 from 0.14.11).",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {

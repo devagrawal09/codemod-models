@@ -86,8 +86,67 @@ const lines = [
   "10. **Exceptions.** Dev may approve a model for a library below the cut. Each one is listed under \"Dev-approved",
   "    exceptions\" at the end, with the reason. It does not move the cut, and every score that depends on it is marked",
   "    as not blind.",
+  "11. **Tier 2 (2.1 PQC).** Dev raised the tiers for Codemod 2.1, whose scope is the PQC audit: the npm and crates.io",
+  "    `crypto` pools get a tier 2, a list Dev wrote (rule 9 does not produce it). npm tier 2 is the libraries below the cut",
+  "    in score order from `elliptic` to `jsrsasign`, skipping some (each pool says which). crates.io tier 2 is the crates",
+  "    the audit miss classification named (`rcgen`, already tier 1, `rsa`, `opaque-ke`, `webauthn-rs`, `russh`), the",
+  "    RustCrypto post-quantum crates `ml-kem` and `ml-dsa`, and the next crates below the cut. Dev raised it after round",
+  "    two was scored and after reading that classification (63% of PQC misses had no library model), so a score that",
+  "    depends on a tier-2 model is not blind. Each pool lists tier 2 with what is modeled now.",
   "",
 ];
+/**
+ * Tier 2 of the crypto pools (rule 11): Dev's list, in order, with the model packages written for 2.1.
+ * `models` empty means listed in tier 2 and not modeled yet; `why` says why when known. Libraries the list skips are computed.
+ */
+const TIER_TWO = {
+  npm: {
+    crypto: {
+      list: [
+        { name: "elliptic", models: ["`elliptic-6` (6.6.1)"] },
+        { name: "ssh2", models: ["`ssh2-1` (1.17.0; no post-quantum kex in its defaults)"] },
+        { name: "jwks-rsa", models: ["`jwks-rsa-3` (3.2.2)", "`jwks-rsa-4` (4.1.0)"] },
+        { name: "openid-client", models: ["`openid-client-6` (6.9.1; 5.x not modeled)"] },
+        { name: "selfsigned", models: ["`selfsigned-2` (2.4.1; RSA 1024 default)", "`selfsigned-5` (5.5.0; RSA 2048 default)"] },
+        { name: "jws", models: ["`jws-4` (round one, verified for 2.1 against 4.0.1)"] },
+        { name: "secp256k1", models: ["`secp256k1-4` (4.0.5)", "`secp256k1-5` (5.0.2)"] },
+        { name: "@noble/ed25519", models: ["`noble-ed25519-3` (3.2.0)"] },
+        { name: "@nestjs/jwt", models: ["`nestjs-jwt-11` (11.0.2)", "`nestjs-jwt-12` (12.0.5)"] },
+        { name: "web-push", models: ["`web-push-3` (3.6.7)", "`web-push-4` (4.0.0)"] },
+        { name: "sshpk", models: ["`sshpk-1` (1.18.0)"] },
+        { name: "node-rsa", models: ["`node-rsa-1` (1.1.1)", "`node-rsa-2` (2.1.0)"] },
+        { name: "libsodium-wrappers", models: ["`libsodium-wrappers-0.7` (0.7.16)", "`libsodium-wrappers-0.8` (0.8.4; ML-KEM-768 and X-Wing KEMs, PQ-safe)"] },
+        { name: "@simplewebauthn/server", models: ["`simplewebauthn-server-13` (13.3.3)", "`simplewebauthn-server-14` (14.1.0; ML-DSA-44 first when supported)"] },
+        { name: "@peculiar/x509", models: ["`peculiar-x509-1` (1.14.3)", "`peculiar-x509-3` (3.1.0; ML-DSA and SLH-DSA)"] },
+        { name: "xml-crypto", models: ["`xml-crypto-6` (6.4.0)"] },
+        { name: "node-jose", models: ["`node-jose-2` (2.2.0)"] },
+        { name: "openpgp", models: ["`openpgp-6` (6.3.3; 5.x not modeled)"] },
+        { name: "jsrsasign", models: ["`jsrsasign-11` (11.1.5)"] },
+        { name: "@noble/post-quantum", models: ["`noble-post-quantum-0.5` (0.5.4)", "`noble-post-quantum-0.7` (0.7.1): ML-KEM, ML-DSA, SLH-DSA, FN-DSA and ML-KEM hybrids, all PQ-safe"] },
+      ],
+    },
+  },
+  crates: {
+    crypto: {
+      list: [
+        { name: "rcgen", models: ["`rcgen-0.14` (tier 1; default key corrected to P-256)"] },
+        { name: "rsa", models: ["`rsa-0.10` (0.10.0; 0.9 read too; 3072-bit Generate default in 0.10)"] },
+        { name: "opaque-ke", models: ["`opaque-ke-4` (4.0.1; the cipher suite type decides)"] },
+        { name: "webauthn-rs", models: ["`webauthn-rs-0.6` (0.6.2; ES256, ES384, RS256 allowed by default)"] },
+        { name: "russh", models: ["`russh-0.66` (0.66.1, also `russh_keys`; mlkem768x25519 first in the default kex)"] },
+        { name: "ml-kem", models: ["`ml-kem-0.3` (0.3.4; PQ-safe)"] },
+        { name: "ml-dsa", models: ["`ml-dsa-0.1` (0.1.2; PQ-safe)"] },
+        { name: "curve25519-dalek", models: ["`curve25519-dalek-4` (round one, verified for 2.1 against 4.1.3 and 5.1.0)"] },
+        { name: "aws-lc-rs", models: ["`aws-lc-rs-1` (round one, verified for 2.1 against 1.19.0; adds ML-DSA)"] },
+        { name: "x509-parser", models: ["`x509-parser-0.18` (0.18.1)"] },
+        { name: "native-tls", models: ["`native-tls-0.2` (0.2.18)"] },
+        { name: "x25519-dalek", models: ["`x25519-dalek-3` (3.0.0)"] },
+        { name: "k256", models: ["`k256-0.14` (0.14.0)"] },
+        { name: "p384", models: ["`p384-0.14` (0.14.0)"] },
+      ],
+    },
+  },
+};
 /** Libraries below the cut that Dev approved a model for, with the reason. */
 const EXCEPTIONS = [
   { ecosystem: "npm", pool: "path", name: "multer", score: "14.7", model: "`multer-2` (2.5.0)", approved: "2026-12-04", reason: "nexus-terminal review: upload names misread", note: "results on nexus-terminal's upload flows after this model are not blind" },
@@ -122,6 +181,21 @@ for (const [ecosystem, label] of [["npm", "npm"], ["pypi", "PyPI"], ["crates", "
     lines.push(entered.length || left.length ? `Against round one: entered ${entered.map((n) => `\`${n}\``).join(", ") || "none"}; left ${left.map((n) => `\`${n}\``).join(", ") || "none"}.` : "Against round one: the same libraries.", "");
     const below = combined.slice(cut);
     if (below.length) lines.push(`Below the cut (${below.length}): ${below.map((entry) => `\`${entry.name}\` ${entry.score.toFixed(1)}`).join(", ")}.`, "");
+    const two = TIER_TWO[ecosystem]?.[concept];
+    if (two) {
+      const at = (name) => combined.findIndex((entry) => entry.name === name);
+      lines.push("Tier 2 (rule 11, Codemod 2.1 PQC):", "", "| Library | Pool rank | Score | 2.1 |", "| --- | --- | --- | --- |");
+      for (const entry of two.list) {
+        const index = at(entry.name);
+        const status = entry.models.length ? `modeled: ${entry.models.join(", ")}` : entry.why ? `not modeled: ${entry.why}` : "not modeled yet";
+        lines.push(`| \`${entry.name}\` | ${index < 0 ? "not in the pool" : index + 1} | ${index < 0 ? "n/a" : combined[index].score.toFixed(2)} | ${status} |`);
+      }
+      lines.push("");
+      const last = Math.max(...two.list.map((entry) => at(entry.name)));
+      const skipped = combined.slice(cut, last + 1).filter((entry) => !two.list.some((item) => item.name === entry.name));
+      if (skipped.length) lines.push(`Below the cut, between the first and the last tier-2 library, and not in Dev's list: ${skipped.map((entry) => `\`${entry.name}\``).join(", ")}.`, "");
+      tiers.ecosystems[ecosystem][concept].tier2 = two.list.map((entry) => ({ name: entry.name, modeled: entry.models.length > 0 }));
+    }
   }
 }
 lines.push("## Dev-approved exceptions", "", "Below the cut, modeled because Dev approved it (rule 10). Scores that depend on one are not blind.", "", "| Ecosystem | Pool | Library | Score | Model | Approved | Reason | Note |", "| --- | --- | --- | --- | --- | --- | --- | --- |");

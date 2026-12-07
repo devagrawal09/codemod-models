@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/simplewebauthn-server-14",
+  "version": "0.1.0",
+  "description": "@simplewebauthn/server 14: passkey algorithms are COSE ids (EdDSA, ES256 and RS256 by default, ML-DSA-44 first when the runtime supports it); verification follows the credential's COSE key.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "@simplewebauthn/server"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

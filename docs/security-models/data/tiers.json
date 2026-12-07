@@ -56,6 +56,88 @@
           "jwa",
           "ecdsa-sig-formatter",
           "asn1.js"
+        ],
+        "tier2": [
+          {
+            "name": "elliptic",
+            "modeled": true
+          },
+          {
+            "name": "ssh2",
+            "modeled": true
+          },
+          {
+            "name": "jwks-rsa",
+            "modeled": true
+          },
+          {
+            "name": "openid-client",
+            "modeled": true
+          },
+          {
+            "name": "selfsigned",
+            "modeled": true
+          },
+          {
+            "name": "jws",
+            "modeled": true
+          },
+          {
+            "name": "secp256k1",
+            "modeled": true
+          },
+          {
+            "name": "@noble/ed25519",
+            "modeled": true
+          },
+          {
+            "name": "@nestjs/jwt",
+            "modeled": true
+          },
+          {
+            "name": "web-push",
+            "modeled": true
+          },
+          {
+            "name": "sshpk",
+            "modeled": true
+          },
+          {
+            "name": "node-rsa",
+            "modeled": true
+          },
+          {
+            "name": "libsodium-wrappers",
+            "modeled": true
+          },
+          {
+            "name": "@simplewebauthn/server",
+            "modeled": true
+          },
+          {
+            "name": "@peculiar/x509",
+            "modeled": true
+          },
+          {
+            "name": "xml-crypto",
+            "modeled": true
+          },
+          {
+            "name": "node-jose",
+            "modeled": true
+          },
+          {
+            "name": "openpgp",
+            "modeled": true
+          },
+          {
+            "name": "jsrsasign",
+            "modeled": true
+          },
+          {
+            "name": "@noble/post-quantum",
+            "modeled": true
+          }
         ]
       },
       "kms": {
@@ -1250,6 +1332,64 @@
           "pkcs8",
           "aws-lc-rs",
           "curve25519-dalek"
+        ],
+        "tier2": [
+          {
+            "name": "rcgen",
+            "modeled": true
+          },
+          {
+            "name": "rsa",
+            "modeled": true
+          },
+          {
+            "name": "opaque-ke",
+            "modeled": true
+          },
+          {
+            "name": "webauthn-rs",
+            "modeled": true
+          },
+          {
+            "name": "russh",
+            "modeled": true
+          },
+          {
+            "name": "ml-kem",
+            "modeled": true
+          },
+          {
+            "name": "ml-dsa",
+            "modeled": true
+          },
+          {
+            "name": "curve25519-dalek",
+            "modeled": true
+          },
+          {
+            "name": "aws-lc-rs",
+            "modeled": true
+          },
+          {
+            "name": "x509-parser",
+            "modeled": true
+          },
+          {
+            "name": "native-tls",
+            "modeled": true
+          },
+          {
+            "name": "x25519-dalek",
+            "modeled": true
+          },
+          {
+            "name": "k256",
+            "modeled": true
+          },
+          {
+            "name": "p384",
+            "modeled": true
+          }
         ]
       },
       "kms": {

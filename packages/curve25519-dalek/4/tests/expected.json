@@ -1,5 +1,6 @@
 [
   "src/lib.rs:1 import curve25519_dalek",
+  "src/lib.rs:13 curve25519_dalek::edwards::EdwardsPoint::mul_base_clamped other needs_validation unknown/null/null",
   "src/lib.rs:2 import curve25519_dalek",
   "src/lib.rs:5 curve25519_dalek::montgomery::MontgomeryPoint::mul_base_clamped other confirmable X25519/X25519/256",
   "src/lib.rs:9 curve25519_dalek::edwards::CompressedEdwardsY::from_slice key-import needs_validation unknown/null/null"
