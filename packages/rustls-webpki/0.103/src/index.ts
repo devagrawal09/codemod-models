@@ -1,4 +1,4 @@
-import type { LibrarySecurity, RustCrate } from "@codemod-models/security-facts-1";
+import type { CryptoOp, LibrarySecurity, RustCrate } from "@codemod-models/security-facts-1";
 
 /** The crate's crypto facts: what a call into it fixes, as written in its documentation. */
 const RUST: RustCrate = {
@@ -209,6 +209,11 @@ const RUST: RustCrate = {
   ]
 };
 
+const END_ENTITY: CryptoOp[] = ["EndEntityCert().verify_signature", "EndEntityCert::verify_signature"].map((api) => ({
+  api, operation: "verify", function: "signature", protocol: "X.509",
+  note: "Verifies a message signature with the certificate's public key and the requested algorithm; does not validate the certificate chain.",
+}));
+
 /**
  * rustls-webpki (`webpki` in paths): X.509 certificate path validation. A `SignatureVerificationAlgorithm` constant next to the call names the algorithm; otherwise the certificates carry it.
  *
@@ -220,7 +225,7 @@ const RUST: RustCrate = {
 export function rustlsWebpki() {
   return {
     /** The crate's security facts, for the crypto inventory's Rust pass. */
-    security: (): LibrarySecurity[] => [{ library: { name: "rustls-webpki", ecosystem: "crates", modules: ["webpki"], modeledFor: "0.103.x" }, rust: RUST }],
+    security: (): LibrarySecurity[] => [{ library: { name: "rustls-webpki", ecosystem: "crates", modules: ["webpki"], modeledFor: "0.103.x" }, rust: RUST, crypto: END_ENTITY }],
   };
 }
 
