@@ -131,6 +131,13 @@ const CRYPTO: CryptoOp[] = [
     function: "signature",
     note: "Loads a signing key with the AWS-LC provider. The input DER determines the key type; this call does not sign.",
   },
+  ...["from_pem_slice", "from_pem_file", "from_pem_reader", "pem_file_iter"]
+    .map((method): CryptoOp => ({
+      api: `pki_types::CertificateDer::${method}`,
+      operation: "cert-parse",
+      protocol: "X.509",
+      note: "Decodes typed CERTIFICATE PEM sections to DER (lazily for iterator APIs); does not validate the certificate or identify its algorithms.",
+    })),
   {
     api: "pki_types::PrivateKeyDer::from_pem_slice",
     operation: "key-import",

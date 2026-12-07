@@ -43,7 +43,8 @@ commit `cd07954`; `tiers.json` also holds it, and each pool below says what chan
     the audit miss classification named (`rcgen`, already tier 1, `rsa`, `opaque-ke`, `webauthn-rs`, `russh`), the
     RustCrypto post-quantum crates `ml-kem` and `ml-dsa`, the next crates below the cut, and `wasefire` (not in the pool; OpenSK, added after that classification). Dev raised it after round
     two was scored and after reading that classification (63% of PQC misses had no library model), so a score that
-    depends on a tier-2 model is not blind. Each pool lists tier 2 with what is modeled now.
+    depends on a tier-2 model is not blind. Each pool lists tier 2 with what is modeled now. The Rust crypto
+    section also lists unranked PQC transport coverage additions; the same not-blind rule applies to them.
 
 ## npm
 
@@ -777,6 +778,14 @@ Platform built-ins, always in scope:
 | 8 | `jsonwebtoken` | 2k (6) | 84.6M (20) | 10.67 | modeled: `jsonwebtoken-crate-12` (signing, verification, key imports; `decode_header` inventories header inspection, not verification, also checked in 10.4.0) |
 | 9 | `p256` | 1k (8) | 90.4M (18) | 11.33 | modeled: `p256-0.14` (ECDSA, ECDH, and SEC1 public-key export) |
 | 10 | `rustls-pemfile` | 1k (9) | 93.3M (17) | 11.67 | modeled |
+
+Unranked PQC transport coverage additions (do not change the Tier 1/2 ranks; gains from these models are not blind):
+
+| Crate | Model | Scope |
+| --- | --- | --- |
+| `tonic` | `tonic-0.14` | gRPC client/server TLS and root policy, not PEM storage or generic transport |
+| `quinn` | `quinn-0.11` | QUIC crypto config and rustls adapters, not socket or QUIC tuning |
+| `wtransport` | `wtransport-0.7` | WebTransport trust policy and custom crypto config, not bare builders |
 
 Against round one: entered `ed25519-dalek`, `openssl`, `rcgen`, `jsonwebtoken`, `p256`, `rustls-pemfile`; left `rustls-webpki`, `signature`, `spki`, `pkcs8`, `aws-lc-rs`, `curve25519-dalek`.
 
