@@ -65,8 +65,7 @@ function typeIdent(decl: SgNode | null | undefined): SgNode | null {
   return ids.at(-1) ?? null;
 }
 
-function methodCall(call: SgNode): { object: SgNode; method: string } | null {
-  const fn = call.field("function");
+function member(fn: SgNode | null): { object: SgNode; method: string } | null {
   if (!fn) return null;
   if (fn.kind() === "member_expression" || fn.kind() === "attribute") {
     const object = fn.field("object");
@@ -245,14 +244,27 @@ function hasUse(scan: MethodScan, line: number, method: string): boolean {
 async function apply(root: SgNode, scan: MethodScan, libraries: readonly LibrarySecurity[], language: Lang): Promise<void> {
   const file = root.getRoot().relativeFilename();
   let calls: SgNode[] = [];
+  let properties: SgNode[] = [];
   try {
     calls = root.findAll({ rule: { kind: language === "python" ? "call" : "call_expression" } });
+    const names = new Set(libraries.flatMap((lib) => (lib.crypto ?? [])
+      .filter((op) => op.access === "property").map((op) => op.api.split(".").at(-1))));
+    if (language !== "python" && names.size) {
+      properties = root.findAll({ rule: { kind: "member_expression" } })
+        .filter((node) => names.has(node.field("property")?.text()) && !node.parent()?.field("function")?.equals(node));
+    }
   } catch {
     return;
   }
-  for (const call of calls) {
-    const parts = methodCall(call);
-    if (!parts || !isReceiverMethod(parts.method, libraries)) continue;
+  const methods = new Map<string, boolean>();
+  for (const call of [...calls, ...properties]) {
+    const property = call.kind() === "member_expression";
+    const parts = member(property ? call : call.field("function"));
+    if (!parts) continue;
+    if (!property) {
+      if (!methods.has(parts.method)) methods.set(parts.method, isReceiverMethod(parts.method, libraries));
+      if (!methods.get(parts.method)) continue;
+    }
     const line = call.range().start.line + 1;
     let resolved: Resolved;
     try {
@@ -261,6 +273,7 @@ async function apply(root: SgNode, scan: MethodScan, libraries: readonly Library
       continue;
     }
     const hit = resolved.kind === "modeled" ? matchDeclared(libraries, resolved.typeName, parts.method, resolved.module) : null;
+    if (property ? hit?.op.access !== "property" : hit?.op.access === "property") continue;
     const action = receiverAction(resolved.kind, Boolean(hit));
     if (action === "unchanged" || action === "unconfirmed") continue;
     if (action === "drop") {

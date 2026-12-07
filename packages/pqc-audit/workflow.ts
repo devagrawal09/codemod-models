@@ -330,22 +330,20 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
           const facts = securityFacts();
           const ctx = facts.context(libraries, language);
           const root = parse(file, { language }).root();
-          let scan = await cryptoInventory().scan(root, ctx, { entries });
-          if (scan) {
-            // key.sign() / x.encrypt() on a class of this repository is not a lookalike. A modeled type stays.
-            try {
-              await applyJsReceivers(root, scan, libraries, language);
-            } catch {
-              // Unresolved: the inventory's lookalikes stand.
-            }
-            const kept = scan.uses.length + scan.headers.length + scan.lookalikes.length + scan.markers.length + scan.notInApiTable.length;
-            if (!kept) scan = null;
+          const scan = await cryptoInventory().scan(root, ctx, { entries }) ??
+            { file: file.path, uses: [], headers: [], lookalikes: [], markers: [], notInApiTable: [], models: [] };
+          // A repository-defined receiver is not a crypto lookalike. A modeled type can add uses.
+          try {
+            await applyJsReceivers(root, scan, libraries, language);
+          } catch {
+            // Unresolved: the inventory's lookalikes stand.
           }
+          const kept = scan.uses.length + scan.headers.length + scan.lookalikes.length + scan.markers.length + scan.notInApiTable.length;
           const notModeled = facts.unmodeled(root, ctx.index);
           // A file that only calls a local wrapper has no modeled import. Its call sites are still findings.
-          const wrappers = await wrapperSites(root, ctx, scan?.uses ?? []);
-          if (!scan && !notModeled.length && !wrappers.length) return undefined;
-          return JSON.parse(JSON.stringify({ ...(scan ?? { file: file.path, uses: [] }), language, notModeled, wrappers })) as JsFile;
+          const wrappers = await wrapperSites(root, ctx, scan.uses);
+          if (!kept && !notModeled.length && !wrappers.length) return undefined;
+          return JSON.parse(JSON.stringify({ ...scan, language, notModeled, wrappers })) as JsFile;
         }),
       )
     : { outputs: [] as JsFile[], failures: [] as { path: string; error: string }[] };

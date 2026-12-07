@@ -30,3 +30,19 @@ export interface Signer {
 export function viaInterface(key: Signer, data: Buffer): Buffer {
   return key.sign(data);
 }
+
+export class X509Certificate {
+  publicKey = "not a key";
+  export() { return this.publicKey; }
+  verify() { return true; }
+  checkPrivateKey() { return true; }
+  getPeerX509Certificate() { return this; }
+}
+
+export function inspect(cert: X509Certificate) {
+  cert.export();
+  cert.verify();
+  cert.checkPrivateKey();
+  cert.getPeerX509Certificate();
+  return cert.publicKey;
+}

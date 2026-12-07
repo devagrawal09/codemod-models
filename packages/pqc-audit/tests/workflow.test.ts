@@ -188,6 +188,14 @@ test("own-class sign/encrypt is not a finding; a modeled type is; an unresolved 
   assert.ok(!uses.some((row: string) => row.startsWith("local.")), uses.join("\n"));
   assert.ok(uses.some((row: string) => row.includes("modeled.py") && row.includes("Ed25519PrivateKey().sign")), uses.join("\n"));
   assert.ok(uses.some((row: string) => row.includes("modeled.ts") && row.includes("signMessage")), uses.join("\n"));
+  const nodeTypes = output.observations.uses.filter((use: any) => use.file === "node-types.ts").map((use: any) => use.api);
+  assert.deepEqual(nodeTypes.sort(), [
+    "node:crypto.KeyObject().export",
+    "node:crypto.X509Certificate().checkPrivateKey",
+    "node:crypto.X509Certificate().publicKey",
+    "node:crypto.X509Certificate().verify",
+    "node:tls.TLSSocket().getPeerX509Certificate",
+  ]);
   assert.ok(!uses.some((row: string) => row.startsWith("unknown.")), uses.join("\n"));
   const lookalikes = (output.observations.lookalikes as any[]).map((item) => `${item.file}:${item.name}`);
   assert.ok(!lookalikes.some((row: string) => row.startsWith("local.")), lookalikes.join("\n"));

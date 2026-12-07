@@ -140,6 +140,8 @@ export type AlgorithmRule = { fixed: Asset } | { from: Arg; names: Vocabulary; l
 /** A public-key cryptographic operation, or (`scope: "symmetric"`) one explicitly outside it. */
 export interface CryptoOp {
   api: Api;
+  /** This receiver API is a property access rather than a call. */
+  access?: "property";
   operation: CryptoOperation;
   function?: CryptoFunction;
   protocol?: string;

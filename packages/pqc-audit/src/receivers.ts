@@ -13,8 +13,6 @@ export const RECEIVER_METHODS = new Set([
   "signJwt", "verifyJwt", "signToken", "verifyToken", "verifySignature", "createSign", "createVerify",
 ]);
 
-const STEM = /^(sign|verify|encrypt|decrypt|generateKey|generate_key|decapsulate|encapsulate|exchange)/;
-
 const DEFAULT_FUNCTION: Record<string, string> = {
   sign: "signature", verify: "signature", "jwt-sign": "signature", "jwt-verify": "signature", "cert-verify": "signature",
   "key-agreement": "key_exchange", kem: "key_exchange", encrypt: "public_key_encryption", decrypt: "public_key_encryption",
@@ -43,11 +41,10 @@ export function receiverAction(kind: ReceiverKind, matched: boolean): "drop" | "
 /** A method a model lists on a value (`Wallet().signMessage`), or one of the lookalike names. */
 export function isReceiverMethod(name: string, libraries: readonly LibrarySecurity[] = []): boolean {
   if (RECEIVER_METHODS.has(name)) return true;
-  if (!STEM.test(name)) return false;
   for (const library of libraries) {
     for (const op of library.crypto ?? []) {
       const cut = op.api.lastIndexOf(").");
-      if (cut >= 0 && op.api.slice(cut + 2).split(".").at(-1) === name) return true;
+      if (cut >= 0 && op.api.endsWith(`.${name}`)) return true;
     }
   }
   return false;
