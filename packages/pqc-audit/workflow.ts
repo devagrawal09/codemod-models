@@ -54,6 +54,7 @@ import { wrapperSites } from "./src/wrappers.ts";
 import { pyModels } from "./src/py-models.ts";
 import { scanPython } from "./src/python-scan.ts";
 import { applyJsReceivers } from "./src/receiver-scan.ts";
+import { enrichRust } from "./src/rust-scan.ts";
 
 /** Parameters, all optional: `npx codemod @codemod/pqc-audit` with none audits the current directory. */
 type Params = {
@@ -106,6 +107,7 @@ const NOT_RUN = [
   "Svelte and Vue script blocks are parsed with the TypeScript grammar and matched on literal arguments; they are not in the semantic index (coverage: syntactic)",
   "openssl, ssh-keygen, keyless cosign and signing actions are findings with evidence_level command; no call-graph reach",
   "Helm templates: Sprig genPrivateKey / genCA / genSelfSignedCert / genSignedCert (and WithKey) are findings with evidence_level command; sizes from Sprig crypto.go",
+  "trait-impl resolution — a call through Ecdsa, EcSecretKey, Ecdh or Ed25519 in libraries/opensk is not followed to the wasefire impl; the impl's own calls (src/env/crypto) are",
 ];
 
 /**
@@ -280,7 +282,10 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
         "3d · Rust: modeled crate uses, header reads (types, symbols, callGraph)",
         forEachFile({ include: rustGlobs, exclude, language: "rust" }, async (file) => {
           const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...wasefire().security()];
-          return (await cryptoInventory().scanRust(parse(file).root(), crates, reexports)) ?? undefined;
+          const root = parse(file).root();
+          const scan = await cryptoInventory().scanRust(root, crates, reexports);
+          // Curve on a wrapper type, Shared::new / shared as key-agreement, public / export as key-export.
+          return (await enrichRust(root, scan, file.text, crates, file.path)) ?? undefined;
         }),
       )
     : { outputs: [] as RustFileScan[], failures: [] as { path: string; error: string }[] };

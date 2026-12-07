@@ -16,6 +16,8 @@
     "src/embedded-scripts.ts",
     "src/commands.ts",
     "src/helm.ts",
+    "src/rust-pass.ts",
+    "src/rust-scan.ts",
     "codemod.yaml",
     "README.md",
     "LICENSE.migrate-post-quantum"
