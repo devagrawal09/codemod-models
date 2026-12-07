@@ -127,7 +127,9 @@ for as long as the file and line still match. The confirming entry is copied ont
 A function or method of the repository around a modeled crypto call is a wrapper, even when it reads the key
 inside instead of taking it as a parameter. Resolved call sites are findings, `via wrapper X at file:line`, linked
 to the library call inside. When a forwarded argument supplies the algorithm as a literal or a constant, the
-finding uses that algorithm; otherwise it keeps the inner call's family. The chain stops at 2 wrappers. The
+finding uses that algorithm; otherwise it keeps the inner call's family. The chain stops at 2 wrappers and only
+moves through a second function when its body directly delegates to the first. Callback registrations and
+immediately invoked function expressions are not wrapper call sites; the use stays inside that body. The
 library call stays in the report but is not counted again when call sites are found.
 
 Library coverage is fixed by `docs/security-models/LIBRARIES.md`: npm `crypto` tier 1 and tier 2, npm `kms`, crates.io

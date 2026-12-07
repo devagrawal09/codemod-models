@@ -153,7 +153,8 @@ test("local wrappers: call sites of a jose wrapper and a class wrapper over json
   assert.deepEqual(stamp(12), [], `certificateAuthorized stamped ${stamp(12).join("; ")}`);
   assert.ok(!stamp(13).some((row) => row.includes("via wrapper handler")), stamp(13).join("; "));
   assert.deepEqual(stamp(23), [], `validateDpop stamped ${stamp(23).join("; ")}`);
-  assert.ok(stamp(17).some((row) => row.startsWith("jose.calculateJwkThumbprint") && row.includes("via wrapper handler")), stamp(17).join("; "));
+  assert.ok(stamp(13).some((row) => row.startsWith("jose.calculateJwkThumbprint") && row.includes("via wrapper checkBinding")), stamp(13).join("; "));
+  assert.deepEqual(stamp(17), [], "a handler with other work is not a second crypto wrapper");
   assert.ok(stamp(24).some((row) => row.startsWith("jose.calculateJwkThumbprint") && row.includes("via wrapper checkBinding")), stamp(24).join("; "));
   const implementations = findings.filter((finding) => finding.wrapper?.role === "implementation");
   assert.ok(implementations.length >= 1, "the library call inside stays, linked");
@@ -181,6 +182,20 @@ test("body-sink wrappers report calls across two hops, with the algorithm reachi
   assert.equal(implementation(12)?.wrapper?.role, "implementation", shown);
   assert.equal(implementation(27)?.wrapper?.role, "implementation", shown);
   assert.ok(implementation(22) && !implementation(22)?.wrapper, shown);
+});
+
+test("wrapper attribution stays inside callbacks, IIFEs and broad handlers", { skip }, () => {
+  for (const params of [{ output: "full" }, { output: "full", includeJsTests: "true" }] as Record<string, string>[]) {
+    const output = run("../workflow.ts", "fixtures/body-sink", params);
+    const findings = output.report.findings.filter((f: any) => f.file === "tests/registrations.test.ts" && f.wrapper?.role === "call-site");
+    assert.deepEqual(findings.map((f: any) => [f.line, f.wrapper.chain[0].name]), [
+      [6, "JWT.encode"],  // inside an inline callback, not its registration
+      [10, "JWT.encode"], // same callback also has a direct invocation below
+      [15, "JWT.encode"], // inside the IIFE, not at the IIFE
+      [20, "JWT.encode"], // inside a handler with control flow
+      [26, "named"],      // an actual call to a one-hop delegate
+    ]);
+  }
 });
 
 test("TryFrom on a non-key type, a local crate-name function, an HMAC secret, and openssl version/rand are not findings", { skip }, () => {
