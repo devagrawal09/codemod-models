@@ -1,1 +1,12 @@
-[]
+[
+  "src/lib.rs:1 import webrtc",
+  "src/lib.rs:10 webrtc::peer_connection::RTCCertificate::from_pem key-import needs_validation unknown/null/null",
+  "src/lib.rs:11 webrtc::peer_connection::RTCCertificate::get_fingerprints other out_of_scope unknown/null/null",
+  "src/lib.rs:12 webrtc::peer_connection::RTCCertificate::generate_from_signing_key sign confirmable EdDSA/Ed25519/256",
+  "src/lib.rs:15 webrtc::peer_connection::RTCConfigurationBuilder::with_certificates tls-config needs_validation unknown/null/null",
+  "src/lib.rs:18 webrtc::peer_connection::SettingEngineBuilder::with_crypto_provider tls-config needs_validation unknown/null/null",
+  "src/lib.rs:19 webrtc::peer_connection::SettingEngineBuilder::with_dtls_cipher_suites tls-config needs_validation unknown/null/null",
+  "src/lib.rs:22 webrtc::peer_connection::PeerConnectionBuilder::build other needs_validation unknown/null/null",
+  "src/lib.rs:8 webrtc::peer_connection::RTCCertificate::generate keygen confirmable ECDSA/ECDSA P-256 with SHA-256/256",
+  "src/lib.rs:9 webrtc::peer_connection::RTCCertificate::serialize_pem key-export confirmable ECDSA/ECDSA P-256 with SHA-256/256"
+]

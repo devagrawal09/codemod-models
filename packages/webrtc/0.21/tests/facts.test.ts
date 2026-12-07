@@ -13,8 +13,8 @@ test("building a connection does not unconditionally generate a P-256 certificat
   const [facts] = model().security();
   assert.ok(facts.rust!.exports!.includes("peer_connection::RTCCertificate"));
   assert.ok(!facts.rust!.constants!.some((item) => /RTCConfiguration|RTCPeerConnection/.test(item.pattern)));
-  const build = facts.crypto!.find((op) => op.api === "PeerConnectionBuilder().build")!;
+  const build = facts.crypto!.find((op) => op.api === "peer_connection::PeerConnectionBuilder().build")!;
   assert.equal(build.algorithm, undefined);
   assert.match(build.note!, /no certificates/);
-  assert.equal(facts.crypto!.find((op) => op.api === "RTCCertificate::from_pkcs8")!.key, 3);
+  assert.equal(facts.crypto!.find((op) => op.api === "peer_connection::RTCCertificate::from_pkcs8")!.key, 3);
 });
