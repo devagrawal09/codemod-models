@@ -171,7 +171,7 @@ export function rustCallers(root: SgNode, uses: readonly RustUse[], projections:
 /** Cross-file callers must also be inside the Rust pass selector. */
 export function scopedRustScans<T extends {
   readonly file: string;
-  readonly uses: readonly { readonly file: string; readonly line: number; readonly column?: number; readonly operation: string; readonly localCaller?: { readonly via?: readonly { readonly file: string }[] }; readonly traitSinks?: readonly unknown[] }[];
+  readonly uses: readonly { readonly file: string; readonly line: number; readonly column?: number; readonly operation: string; readonly localCaller?: { readonly via?: readonly { readonly file: string }[] }; readonly traitSinks?: readonly unknown[]; readonly typeEvidence?: { readonly probes: Readonly<Record<string, string>> } }[];
   readonly lookalikes: readonly { readonly file: string; readonly line: number; readonly column?: number }[];
 }>(scans: readonly T[]) {
   const scanned = new Set(scans.map(({ file }) => file));
@@ -180,6 +180,7 @@ export function scopedRustScans<T extends {
   const operationKey = (use: Use) => `${siteKey(use)}:${use.operation}`;
   const callSites = new Set<string>();
   const exactOperations = new Set<string>();
+  const modeledWorkspaceOperations = new Set<string>();
   const shortest = new Map<string, Use>();
   const depth = (use: Use) => use.localCaller ? 1 + (use.localCaller.via?.length ?? 0) : 0;
   for (const { uses } of scans) {
@@ -187,6 +188,10 @@ export function scopedRustScans<T extends {
       if (!available(use)) continue;
       if (use.traitSinks || use.localCaller) callSites.add(siteKey(use));
       if (use.localCaller) exactOperations.add(operationKey(use));
+      if (!use.localCaller && !use.traitSinks && use.typeEvidence?.probes.workspace === "resolved") {
+        modeledWorkspaceOperations.add(operationKey(use));
+        callSites.add(siteKey(use));
+      }
       if (!use.traitSinks) {
         const id = operationKey(use);
         const best = shortest.get(id);
@@ -197,6 +202,7 @@ export function scopedRustScans<T extends {
   return scans.map((scan) => ({
     ...scan,
     uses: scan.uses.filter((use) => available(use)
+      && !((use.localCaller || use.traitSinks) && modeledWorkspaceOperations.has(operationKey(use)))
       && !(use.traitSinks && exactOperations.has(operationKey(use)))
       && (!use.localCaller?.via || shortest.get(operationKey(use)) === use)) as T["uses"],
     lookalikes: scan.lookalikes.filter((item) => !callSites.has(siteKey(item))) as T["lookalikes"],

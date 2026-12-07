@@ -3,7 +3,8 @@ import { callGraph, crawl, symbols, types } from "codemod/semantic";
 import type { CryptoOp, LibrarySecurity, Loc, RustCrate } from "@codemod-models/security-facts-1";
 import { namesFromGlob, useBindings } from "./globs.ts";
 import type { Reach } from "./js.ts";
-import { pickRust } from "./versions.ts";
+import { rustWorkspace } from "./rust-workspace.ts";
+import { crateKey, pickRust } from "./versions.ts";
 import { PUBLIC_KEY_LITERAL, SIGNATURE_HEADER } from "./vocab.ts";
 
 export { namesFromGlob, useBindings } from "./globs.ts";
@@ -207,19 +208,30 @@ export function rustInventory() {
 
   /** Every use of a modeled crate in one Rust file, with its signature headers, lookalikes and markers. */
   async function scan(root: SgNode, crates: readonly LibrarySecurity[], reexportList: readonly RustReexport[], versions: Record<string, string> = {}): Promise<RustFileScan | null> {
-    const table = crateTable(pickRust(crates, versions));
+    const file = root.getRoot().relativeFilename();
+    const workspace = rustWorkspace();
+    const own = workspace.library(file);
+    const table = crateTable(pickRust(crates, own?.version ? { ...versions, [own.crate]: own.version } : versions));
     const modeledMethods = new Map<string, { crate: string; receiver: string; op: CryptoOp }[]>();
     const pathFacts = new Map<string, CryptoOp>();
+    const workspaceMethods = new Map<string, CryptoOp>();
+    const workspaceTypes = new Set<string>();
+    const pathLeaves = new Set<string>();
     for (const [crate, { security }] of table) {
       for (const op of security.crypto ?? []) {
         if (op.access !== "property" && IDENT.test(op.api)) {
           const api = op.api.startsWith(`${crate}::`) ? op.api : `${crate}::${op.api}`;
           if (!pathFacts.has(api)) pathFacts.set(api, op);
+          pathLeaves.add(api.split("::").at(-1)!);
+          const owner = api.slice(0, api.lastIndexOf("::"));
+          if (/[A-Z]\w*$/.test(owner.split("::").at(-1) ?? "")) workspaceTypes.add(owner);
         }
         const match = /^([\w:]+)\(\)\.(\w+)$/.exec(op.api);
         if (!match || op.access === "property") continue;
         const receiver = match[1]!;
         const method = match[2]!;
+        workspaceTypes.add(`${crate}::${receiver}`);
+        workspaceMethods.set(`${crate}::${receiver}::${method}`, op);
         const entries = modeledMethods.get(method) ?? [];
         entries.push({ crate, receiver, op });
         modeledMethods.set(method, entries);
@@ -227,7 +239,6 @@ export function rustInventory() {
     }
     const crateOf = (segment: string | undefined) => (segment !== undefined && table.has(segment) ? segment : null);
     const factOf = (crate: string) => table.get(crate)!.fact;
-    const file = root.getRoot().relativeFilename();
     const { definition } = symbols("rust");
     const probes: Record<string, string> = {};
     let typeOf: ReturnType<typeof types>["typeOf"] | null = null;
@@ -350,7 +361,7 @@ export function rustInventory() {
       return sameModuleItem(name, ident, ["function_item", "const_item", "static_item"]);
     };
 
-    type PathHit = NonNullable<ReturnType<typeof expand>>;
+    type PathHit = NonNullable<ReturnType<typeof expand>> & { workspace?: true };
     type Origin = (PathHit & { at: SgNode; trait?: true }) | { local: string; struct?: SgNode };
     const child = (node: SgNode | null | undefined) => node?.children().find((item) => item.isNamed()) ?? null;
     const kind = (node: SgNode | null | undefined) => String(node?.kind() ?? "");
@@ -360,6 +371,24 @@ export function rustInventory() {
     };
     const lookupItem = (node: SgNode | null, kinds: string[]) =>
       node ? [node, ...node.ancestors()].find((item) => kinds.includes(kind(item))) : undefined;
+    const exactDefinition = (token: SgNode | null) => {
+      if (!token) return null;
+      try {
+        const targets = definition.get(token) ?? [];
+        return targets.length === 1 ? targets[0]!.node : null;
+      } catch { return null; }
+    };
+    const declared = (target: SgNode | null, kinds: string[]) => {
+      const item = lookupItem(target, kinds);
+      return item && target && (item.equals(target) || item.field("name")?.equals(target)) ? item : null;
+    };
+    const workspacePath = (item: SgNode): PathHit | null => {
+      const source = workspace.library(item.getRoot().relativeFilename());
+      const model = source && table.get(source.crate);
+      if (!source || !model || crateKey(model.library) !== source.package) return null;
+      const resolved = workspace.item(item);
+      return resolved ? { ...resolved, workspace: true, via: "resolved workspace declaration" } : null;
+    };
 
     // When the engine has no workspace, only these lexical scopes can supply a local item.
     const lexicalItem = (name: string, at: SgNode, kinds: string[]) => {
@@ -430,6 +459,27 @@ export function rustInventory() {
       const found = checkDefinition && headNode ? findDef(headNode) : null;
       const owner = lookupItem(found, typeItems);
       const def = owner && found && (owner.equals(found) || owner.field("name")?.equals(found)) ? owner : null;
+      // Query the terminal type, not the first module or the spelling of an import alias.
+      // A semantic hit on a workspace item cannot be replaced by a same-named external model.
+      const terminal = checkDefinition && at.text().replace(/\s*::\s*/g, "::").replace(/^::/, "") === name
+        ? at.field("name") ?? at : null;
+      const resolved = declared(exactDefinition(terminal), typeItems);
+      if (resolved) {
+        if (resolved.kind() === "type_item") {
+          const hit = fromType(resolved.field("type"), depth + 1, unwrap);
+          return hit && "path" in hit ? { ...hit, via: "resolved type alias → " + hit.via } : hit;
+        }
+        const known = workspacePath(resolved);
+        if (known && workspaceTypes.has(known.path.join("::"))) return { ...known, at };
+        // An actual item of unknown identity must not be treated as a modeled crate by
+        // name. Leave named module imports and generic bound handling to the existing pass.
+        // An installed crate source can resolve outside the target. Let the external
+        // import path handle it; this local guard concerns only workspace declarations.
+        if (workspace.library(resolved.getRoot().relativeFilename()) &&
+            ["struct_item", "enum_item", "union_item"].includes(kind(resolved))) {
+          return { local: head, ...(resolved.kind() === "struct_item" ? { struct: resolved } : {}) };
+        }
+      }
       const item = def ?? lexicalItem(head, at, typeItems);
       if (item?.kind() === "type_item" && head === name) {
         const hit = fromType(item.field("type"), depth + 1, unwrap);
@@ -512,7 +562,7 @@ export function rustInventory() {
       const result = factOf(path.crate).returns?.[api];
       if (!result) return undefined;
       if (Boolean(result.fallible) !== unwrap) return { local: result.fallible ? "Result" : result.type };
-      return { crate: path.crate, path: [path.crate, ...result.type.split("::")], at, via: `modeled return of ${path.crate}::${api}` };
+      return { crate: path.crate, path: [path.crate, ...result.type.split("::")], at, via: `modeled return of ${path.crate}::${api}`, ...(path.workspace ? { workspace: true } : {}) };
     };
     const functionFor = (call: SgNode, callee: SgNode): SgNode | undefined => {
       const def = findDef(call) ?? findDef(callee.field("field") ?? callee);
@@ -599,7 +649,13 @@ export function rustInventory() {
         if (!callee) return null;
         const fn = functionFor(node, callee);
         const annotation = fn?.field("return_type");
-        if (fn && annotation) return (!unwrap ? genericReturn(fn, annotation, node, depth) : null) ?? fromType(annotation, depth + 1, unwrap);
+        if (fn && annotation) {
+          const returned = (!unwrap ? genericReturn(fn, annotation, node, depth) : null) ?? fromType(annotation, depth + 1, unwrap);
+          if (returned) return returned;
+          // A definition can have an opaque or generic Result alias. Fall back
+          // to an exact workspace API's return fact, not a constructor guess.
+          if (callee.kind() !== "scoped_identifier" && callee.kind() !== "field_expression") return null;
+        }
         if (callee.kind() === "field_expression") {
           const method = callee.field("field")?.text() ?? "";
           const receiver = callee.field("value");
@@ -635,10 +691,11 @@ export function rustInventory() {
             return null;
           }
           const hit = originOf(receiver, depth + 1);
-          if (hit && "path" in hit) {
+          if (hit && "path" in hit && (!annotation || hit.workspace)) {
             const result = modeledResult(hit, `${relativePath(hit)}::${method}`, node, unwrap);
             if (result) return result;
           }
+          if (annotation) return null;
           // Builder configuration methods preserve the builder for fluent chains.
           if (hit && "path" in hit && (factOf(hit.crate).tlsMethods?.includes(method) || factOf(hit.crate).tlsBuilderPassthrough?.includes(method))) return hit;
           return null;
@@ -651,9 +708,11 @@ export function rustInventory() {
           }
           const hit = fromType(head, depth + 1);
           if (!hit) return null;
+          if (annotation && (!("path" in hit) || !hit.workspace)) return null;
           if ("local" in hit) return /^(new|default)$/.test(leaf) ? hit : null;
           const result = modeledResult(hit, `${relativePath(hit)}::${leaf}`, node, unwrap);
           if (result) return result;
+          if (annotation) return null;
           const type = hit.path.at(-1) ?? "";
           if (!/^[A-Z]\w*$/.test(type)) return null;
           const security = table.get(hit.crate)!.security;
@@ -738,6 +797,36 @@ export function rustInventory() {
       return use;
     };
 
+    let callees: ReturnType<typeof callGraph>["callees"] | undefined;
+    function resolvedWorkspaceCall(call: SgNode, token: SgNode | null, method: string | null) {
+      let fn: SgNode | null = null;
+      // Avoid launching whole-workspace Rust call-graph resolution in consumers that
+      // already have nominal origin evidence from an import or an annotation.
+      if (own && table.has(own.crate)) {
+        try {
+          const edges = ((callees ??= callGraph("rust").callees).get(call) ?? []).filter(({ site }) => site.equals(call));
+          if (edges.length > 1) return null;
+          if (edges.length === 1 && ["direct", "method"].includes(edges[0]!.via)) fn = declared(edges[0]!.node, ["function_item"]);
+        } catch { /* definition evidence can still stand */ }
+      }
+      fn ??= declared(exactDefinition(token), ["function_item"]);
+      const name = fn?.field("name")?.text();
+      if (!fn || !name) return null;
+      const impl = fn.parent()?.parent();
+      let target: PathHit | null = null;
+      if (impl?.kind() === "impl_item") {
+        if (impl.field("trait")) return null; // no arbitrary trait method based on a familiar receiver
+        const receiver = fromType(impl.field("type"), 0);
+        if (receiver && "path" in receiver && receiver.workspace &&
+            workspace.library(fn.getRoot().relativeFilename())?.crate === receiver.crate) {
+          target = { ...receiver, path: [...receiver.path, name], via: "resolved workspace call and receiver declaration" };
+        }
+      } else if (!method) target = workspacePath(fn);
+      if (!target) return null;
+      const api = target.path.join("::");
+      return workspaceMethods.has(api) || pathFacts.has(api) ? target : null;
+    }
+
     const groupFields = new Set([...table.values()].flatMap(({ fact }) => Object.values(fact.tlsGroupFields ?? {})));
     if (groupFields.size) {
       for (const field of root.findAll({ rule: { kind: "field_initializer" } })) {
@@ -775,33 +864,49 @@ export function rustInventory() {
        * Crate exclusions and algorithm evidence still come from the Rust model. For calls
        * without a fact, keep the name heuristic and its key-type guard on conversions.
        */
-      const emitPath = (hit: { crate: string; path: string[]; via: string }, leaf: string, what: string) => {
+      const emitPath = (hit: PathHit, leaf: string, what: string, method: string | null = null) => {
         const security = table.get(hit.crate)?.security;
         const { skip, ...rest } = assetOf(factOf(hit.crate), hit.path, around, call.text());
         if (skip || !security) return;
         const type = hit.path.length >= 2 ? hit.path[hit.path.length - 2]! : null;
         const api = hit.path.join("::").replace(/^::/, "");
-        const op = pathFacts.get(api);
+        const op = pathFacts.get(api) ?? (hit.workspace ? workspaceMethods.get(api) : undefined);
+        if (hit.workspace && !op) return;
         const operation = op?.operation ?? pathOperation(leaf, type);
         // A binary decoding call may construct key material (e.g. a compressed
         // curve point) even when its type isn't a named key in the model.
         if (!op && operation === "key-import" && /^(from_|try_from$)/.test(leaf) && !/^from_(slice|bytes)$/.test(leaf)
             && type && /^[A-Z]/.test(type) && !isModeledKeyType(security, type)) return;
         const symmetric = rest.family === "HMAC" || op?.scope === "symmetric";
-        uses.push(make(call, { ...rest, api, what, operation, ...(symmetric ? { proposed: "out_of_scope" as const } : {}), typeEvidence: { how: `path resolved through ${hit.via}`, type, crate: hit.crate, probes: { path: "resolved" } } }));
+        const fixed = hit.workspace ? op?.algorithm?.find((rule) => "fixed" in rule)?.fixed : undefined;
+        uses.push(make(call, { ...rest, ...(fixed ? { family: fixed.family, algorithm: fixed.algorithm, parameters: fixed.parameters ?? null, key_bits: fixed.key_bits } : {}),
+          ...(hit.workspace && op ? { function: fixed?.function ?? op.function ?? rest.function, protocol: op.protocol ?? rest.protocol } : {}),
+          api, what, method, operation, ...(symmetric ? { proposed: "out_of_scope" as const } : {}), typeEvidence: { how: `path resolved through ${hit.via}`, type, crate: hit.crate, probes: hit.workspace ? { path: "resolved", workspace: "resolved" } : { path: "resolved" } } }));
       };
 
       if (callee.kind() === "scoped_identifier") {
         const text = callee.text().replace(/\s+/g, " ");
         const leaf = callee.field("name")?.text() ?? "";
         const typed = fromType(callee.field("path"), 0);
-        if (!typed || "local" in typed) continue;
-        emitPath({ ...typed, path: [...typed.path, leaf] }, leaf, `${ident(text) ?? leaf}(..)`);
+        if (typed && !("local" in typed)) {
+          // A qualified trait clause names a different dispatch contract from an
+          // inherent API. The local model does not get to override it.
+          if (!typed.workspace || !/\bas\b/.test(callee.field("path")?.text() ?? "")) {
+            emitPath({ ...typed, path: [...typed.path, leaf] }, leaf, `${ident(text) ?? leaf}(..)`);
+          }
+        }
+        else if (pathLeaves.has(leaf) || modeledMethods.has(leaf)) {
+          const hit = resolvedWorkspaceCall(call, callee.field("name"), null);
+          if (hit) emitPath(hit, leaf, `${ident(text) ?? leaf}(..)`);
+        }
         continue;
       }
 
       if (callee.kind() === "identifier") {
         const name = callee.text();
+        const direct = (own && table.has(own.crate) && pathLeaves.has(name)) || scopedImport(name, callee)
+          ? resolvedWorkspaceCall(call, callee, null) : null;
+        if (direct) { emitPath(direct, name, `${name}(..)`); continue; }
         if (!/^[A-Za-z_]\w*$/.test(name) || (!crateOf(name) && !bindings.has(name))) continue;
         // A local `fn ring()` is not the ring crate. The value namespace only: `ring::…` still is.
         if (valueShadows(callee, name)) continue;
@@ -820,7 +925,13 @@ export function rustInventory() {
       let origin: Origin | null = null;
       try { origin = originOf(receiver) ?? checkedType(receiver); }
       catch { /* an unavailable probe is not evidence */ }
-      if (origin && "local" in origin) continue;
+      if (origin && "local" in origin) {
+        if (modeledMethods.has(method)) {
+          const hit = resolvedWorkspaceCall(call, callee.field("field"), method);
+          if (hit) emitPath(hit, method, `.${method}()`, method);
+        }
+        continue;
+      }
       if (origin) {
         if (origin.trait) {
           const trait = origin.path.at(-1) ?? "";
@@ -838,6 +949,7 @@ export function rustInventory() {
         const type = origin.path.at(-1) ?? null;
         const security = table.get(origin.crate)!.security;
         // A module/type being modeled does not make every .verify() a signature operation.
+        if (!op && origin.workspace) continue;
         if (!op && !tls && (!heuristic || !isModeledKeyType(security, type))) continue;
         const path = [...origin.path, method];
         const { skip, ...rest } = assetOf(factOf(origin.crate), path, around + "\n" + origin.at.text().slice(0, 400), call.text());
@@ -850,9 +962,13 @@ export function rustInventory() {
           ...(tls ? { function: "key_exchange", protocol: "TLS", blockers: ["TLS setting: the key exchange and certificate algorithms are negotiated at connection time, not fixed in this code"] } : {}),
           ...(op?.scope === "symmetric" ? { proposed: "out_of_scope" as const } : {}),
           api: path.join("::"), what: "." + method + "()", method, operation: op?.operation ?? (tls ? "tls-config" : heuristic!),
-          typeEvidence: { how: "receiver resolved through " + origin.via, type: origin.path.slice(1).join("::"), crate: origin.crate, probes: {} },
+          typeEvidence: { how: "receiver resolved through " + origin.via, type: origin.path.slice(1).join("::"), crate: origin.crate, probes: origin.workspace ? { workspace: "resolved" } : {} },
         }));
         continue;
+      }
+      if (modeledMethods.has(method)) {
+        const hit = resolvedWorkspaceCall(call, callee.field("field"), method);
+        if (hit) { emitPath(hit, method, `.${method}()`, method); continue; }
       }
       const target = functionFor(call, callee);
       if (target?.kind() === "function_item") continue;
@@ -952,7 +1068,10 @@ export function rustInventory() {
       const name = item.field("name")?.text() ?? "";
       if (/(PUBLIC_KEY|PUBKEY|PRIVATE_KEY|SIGNING_KEY|VERIFY(ING)?_KEY)/.test(name) && /^[A-Z0-9_]+$/.test(name)) markers.push({ ...loc(item), value: name, context: "constant named like key material (value not read)" });
     }
-    const models = [...new Set(imports.map((entry) => table.get(entry.crate)!.library))].sort();
+    const models = [...new Set([
+      ...imports.map((entry) => table.get(entry.crate)!.library),
+      ...uses.flatMap(({ typeEvidence }) => typeEvidence.crate ? [table.get(typeEvidence.crate)!.library] : []),
+    ])].sort();
     const unmodeled = [...notModeled].map(([crate, line]) => ({ crate, line }));
     if (!imports.length && !uses.length && !headers.length && !lookalikes.length && !markers.length && !unmodeled.length) return null;
     return JSON.parse(JSON.stringify({ file, imports, uses, headers, lookalikes, markers: markers.slice(0, 40), probes, models, notModeled: unmodeled })) as RustFileScan;

@@ -35,3 +35,9 @@ result and its fields. For example, a modeled `Client::start` may return `{ type
 with `fields: { StartResult: { state: "Client" } }`. This lets the scan resolve `Client::start(..)?.state`
 as a `Client` without assuming anything about an unrelated `.state` field. A return or field fact proves
 the receiver type, not an operation or an algorithm. Keep those facts on the exact method, such as `Client().verify`.
+
+In a workspace, the scan can apply the same exact facts to a crate's own API. It starts from a Rust
+symbol or call-graph declaration and checks the owning Cargo library and module chain before using
+the model. Aliases and re-exports do not become new model paths. Unresolved symbols, unrelated
+packages, bin/test targets, and remapped source files without a proven library path are not matched by
+their names.
