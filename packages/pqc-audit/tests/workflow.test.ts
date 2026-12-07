@@ -137,23 +137,37 @@ test("own-class sign/encrypt is not a finding; a modeled type is; an unresolved 
   assert.ok(output.report.findings.some((finding: any) => String(finding.file) === "modeled.py"));
 });
 
-test("tier-2 npm, tier-2 PyPI, and an absent default each become a finding", { skip }, () => {
+test("tier-2 npm, tier-2 PyPI, an absent default, and rust library defaults each become a finding", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/tier2", { output: "full" });
   const findings = output.report.findings as any[];
+  const listed = findings.map((finding) => `${finding.file} ${finding.api} ${finding.asset?.family}/${finding.asset?.parameters}`).join("\n");
   const hit = (file: string, api: string) => findings.find((finding) => String(finding.file).endsWith(file) && String(finding.api).includes(api));
   const curve = hit("use.ts", "elliptic.ec");
   const omitted = hit("use.ts", "node-jose.JWK.createKey");
   const py = hit("use.py", "rsa.newkeys");
-  assert.ok(curve, findings.map((finding) => `${finding.file} ${finding.api}`).join("\n"));
+  const oidc = hit("use.rs", "IdTokenVerifier::new_public_client");
+  const dtls = hit("use.rs", "RTCPeerConnection::new");
+  assert.ok(curve, listed);
   assert.equal(curve.asset.family, "ECDSA");
   assert.equal(curve.asset.parameters, "P-256");
-  assert.ok(omitted, findings.map((finding) => `${finding.file} ${finding.api} ${finding.asset.key_bits}`).join("\n"));
+  assert.ok(omitted, listed);
   assert.equal(omitted.asset.family, "RSA");
   assert.equal(omitted.asset.key_bits, 2048);
   assert.ok(omitted.blockers.some((blocker: string) => /library default/i.test(blocker)));
-  assert.ok(py, findings.map((finding) => `${finding.file} ${finding.api}`).join("\n"));
+  assert.ok(py, listed);
   assert.equal(py.language, "Python");
   assert.equal(py.asset.family, "RSA");
+  assert.ok(oidc, listed);
+  assert.equal(oidc.language, "Rust");
+  assert.equal(oidc.asset.family, "RSA");
+  assert.match(String(oidc.asset.algorithm), /SHA-256/);
+  assert.ok(oidc.blockers.some((blocker: string) => /library default/i.test(blocker)), oidc.blockers);
+  assert.ok(dtls, listed);
+  assert.equal(dtls.language, "Rust");
+  assert.equal(dtls.asset.family, "ECDSA");
+  assert.equal(dtls.asset.parameters, "P-256");
+  assert.equal(dtls.asset.key_bits, 256);
+  assert.ok(dtls.blockers.some((blocker: string) => /library default/i.test(blocker)), dtls.blockers);
 });
 
 test("two runs give the same output", { skip }, () => {
