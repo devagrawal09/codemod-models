@@ -20,6 +20,7 @@
     "src/commands.ts",
     "src/helm.ts",
     "src/rust-pass.ts",
+    "src/rust-privatekey-provenance.ts",
     "src/rust-scan.ts",
     "src/rust-callers.ts",
     "src/rust-trait-callers.ts",
