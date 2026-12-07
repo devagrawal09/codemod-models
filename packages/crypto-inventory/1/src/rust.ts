@@ -1,6 +1,6 @@
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph, crawl, symbols, types } from "codemod/semantic";
-import type { LibrarySecurity, Loc, RustCrate } from "@codemod-models/security-facts-1";
+import type { CryptoOp, LibrarySecurity, Loc, RustCrate } from "@codemod-models/security-facts-1";
 import { namesFromGlob, useBindings } from "./globs.ts";
 import { pickRust } from "./versions.ts";
 import { PUBLIC_KEY_LITERAL, SIGNATURE_HEADER } from "./vocab.ts";
@@ -196,6 +196,18 @@ export function rustInventory() {
   /** Every use of a modeled crate in one Rust file, with its signature headers, lookalikes and markers. */
   async function scan(root: SgNode, crates: readonly LibrarySecurity[], reexportList: readonly RustReexport[], versions: Record<string, string> = {}): Promise<RustFileScan | null> {
     const table = crateTable(pickRust(crates, versions));
+    const modeledMethods = new Map<string, { crate: string; receiver: string; op: CryptoOp }[]>();
+    for (const [crate, { security }] of table) {
+      for (const op of security.crypto ?? []) {
+        const match = /^([\w:]+)\(\)\.(\w+)$/.exec(op.api);
+        if (!match || op.access === "property") continue;
+        const receiver = match[1]!;
+        const method = match[2]!;
+        const entries = modeledMethods.get(method) ?? [];
+        entries.push({ crate, receiver, op });
+        modeledMethods.set(method, entries);
+      }
+    }
     const crateOf = (segment: string | undefined) => (segment !== undefined && table.has(segment) ? segment : null);
     const factOf = (crate: string) => table.get(crate)!.fact;
     const file = root.getRoot().relativeFilename();
@@ -417,13 +429,18 @@ export function rustInventory() {
         uses.push(make(call, { api: `${tlsCrate}::<builder>::${method}`, what: `.${method}()`, method, operation: "tls-config", function: "key_exchange", protocol: "TLS", typeEvidence: { how: `TLS builder method of ${tlsCrate}, which this file imports (receiver not resolved)`, type: null, crate: tlsCrate, probes: {} }, blockers: ["TLS setting: the key exchange and certificate algorithms are negotiated at connection time, not fixed in this code"] }));
         continue;
       }
-      if (!(method in METHOD_OP)) continue;
+      const heuristic = Object.hasOwn(METHOD_OP, method) ? METHOD_OP[method] : undefined;
+      const methodFacts = modeledMethods.get(method);
+      if (!heuristic && !methodFacts) continue;
       const receiver = callee.field("value");
       const probe: Record<string, string> = { typeOf: "not-run", definition: "not-run", fallback: "not-run" };
       let typeName: string | null = null;
       let how = "none";
       const cryptoName = (text: string | null | undefined) => {
         if (!text) return null;
+        const outer = /^(?:&\s*(?:'[\w]+\s*)?(?:mut\s+)?)?(?:::)?([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)/.exec(text.trim())?.[1];
+        if (outer && (outer.includes("::") || !heuristic) && expand(outer.split("::"))) return outer;
+        if (!heuristic) return null;
         const names = typeNames(text);
         return names.find((name) => bindings.has(name)) ?? names.find((name) => crateOf(name)) ?? null;
       };
@@ -458,7 +475,7 @@ export function rustInventory() {
           how = `symbols(rust).definition(receiver) → ${param ? "parameter" : letDecl ? "let" : "field"} type`;
           definedText = (param ?? letDecl ?? field)?.text().slice(0, 400) ?? "";
         }
-        if (!name && letDecl) {
+        if (!name && letDecl && heuristic) {
           const made = letDecl.field("value")?.findAll({ rule: { kind: "scoped_identifier" } }).map((path) => cryptoName(path.text())).find(Boolean) ?? null;
           if (made) {
             name = made;
@@ -532,7 +549,7 @@ export function rustInventory() {
             const item = name ? root.findAll({ rule: { kind: "function_item" } }).find((node) => node.field("name")?.text() === name) : null;
             return cryptoName(item?.field("return_type")?.text());
           };
-          const found = binding ? cryptoName(binding.field("type")?.text()) ?? (binding.field("value") ? builtIn(binding.field("value")!) : null) ?? viaFn() : null;
+          const found = binding ? cryptoName(binding.field("type")?.text()) ?? (heuristic && binding.field("value") ? builtIn(binding.field("value")!) : null) ?? viaFn() : null;
           const parameter = !binding ? fn.field("parameters")?.children().find((child) => child.kind() === "parameter" && child.field("pattern")?.text() === receiverName) : undefined;
           const parameterType = parameter ? cryptoName(parameter.field("type")?.text()) : null;
           if (found ?? parameterType) {
@@ -546,7 +563,7 @@ export function rustInventory() {
             if (last && /^[A-Z]/.test(last)) otherType ??= last;
           }
         }
-        if (!built && !otherType) {
+        if (!built && !otherType && heuristic) {
           for (const argument of callArgs(call)) {
             built = builtIn(argument);
             if (built) {
@@ -574,17 +591,35 @@ export function rustInventory() {
         if (fnItem) localMethod = loc(fnItem);
         probe.method = fnItem ? "resolves to a function of this repository" : found ? `resolved: ${found.kind()}` : "no-edge";
       }
-      const resolved = typeName ? expand([typeName]) : null;
+      const resolved = typeName ? expand(typeName.split("::")) : null;
       if (resolved) {
+        const fact = !how.startsWith("syntax fallback: argument") && methodFacts?.find(({ crate, receiver }) => {
+          const path = resolved.path.slice(resolved.path.indexOf(crate) + 1).join("::");
+          return resolved.crate === crate && (path === receiver || path === `prelude::${receiver}`);
+        });
+        if (!fact && !heuristic) continue;
         if (!definedText && fn && receiver && /^[a-z_]\w*$/.test(receiver.text())) {
           const binding = fn.findAll({ rule: { kind: "let_declaration" } }).filter((node) => patternBinds(node.field("pattern"), receiver.text()) && node.range().start.line < call.range().start.line).pop();
           if (binding) definedText = binding.text().slice(0, 400);
         }
         const { skip, ...rest } = assetOf(factOf(resolved.crate), resolved.path, `${around}\n${definedText}`, call.text());
         if (skip) continue;
-        uses.push(make(call, { ...rest, api: how.startsWith("syntax fallback: argument") ? `${resolved.crate}::<receiver>::${method}` : `${resolved.path.join("::")}::${method}`, what: `.${method}()`, method, operation: METHOD_OP[method]!, typeEvidence: { how, type: typeName, crate: resolved.crate, probes: probe } }));
+        const op = fact ? fact.op : undefined;
+        const fixed = op?.algorithm?.find((rule) => "fixed" in rule);
+        const asset = fixed?.fixed;
+        uses.push(make(call, {
+          ...rest,
+          ...(asset ? { family: asset.family, algorithm: asset.algorithm, parameters: asset.parameters ?? null, key_bits: asset.key_bits } : {}),
+          ...(op ? { function: asset?.function ?? op.function ?? rest.function ?? "other", protocol: op.protocol ?? rest.protocol ?? null } : {}),
+          ...(op?.scope === "symmetric" ? { proposed: "out_of_scope" as const } : {}),
+          api: how.startsWith("syntax fallback: argument") ? `${resolved.crate}::<receiver>::${method}` : `${resolved.path.join("::")}::${method}`,
+          what: `.${method}()`, method, operation: op?.operation ?? heuristic!,
+          typeEvidence: { how, type: typeName, crate: resolved.crate, probes: probe },
+        }));
         continue;
       }
+      // Fact-only names (like `finish`) must not match local or unresolved receivers.
+      if (!heuristic) continue;
       if (!otherType && receiver?.kind() === "identifier" && /^[A-Z]\w*$/.test(receiver.text()) && !bindings.has(receiver.text())) otherType = receiver.text();
       if (otherType) {
         const localType = root.findAll({ rule: { any: [{ kind: "struct_item" }, { kind: "enum_item" }, { kind: "trait_item" }] } }).find((node) => node.field("name")?.text() === otherType);

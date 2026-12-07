@@ -36,25 +36,25 @@ const RUST: RustCrate = {
   ]
 };
 
-/** The crate's calls, by Rust path. Documentation of the API the Rust pass reaches through `rust`; it does not read this list. */
+/** The crate's calls, by Rust path. Receiver methods (written `Type().method`) complement the crate-level facts. */
 const CRYPTO: CryptoOp[] = [
   { "api": "ServerSetup::new", "operation": "keygen", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "note": "generates the server's long-term key-exchange key pair in the suite's KeyExchange group and the OPRF seed (opaque.rs:161-167). " + SUITE },
   { "api": "ServerSetup::new_with_key_pair", "operation": "key-import", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "key": 1 },
   { "api": "ServerSetup::deserialize", "operation": "key-import", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "key": 0, "note": "restores the persisted server key pair and OPRF seed" },
   { "api": "ClientRegistration::start", "operation": "other", "protocol": "OPAQUE", "note": "OPRF blind of the password (opaque.rs:308)" },
-  { "api": "ClientRegistration().finish", "operation": "keygen", "function": "key_exchange", "protocol": "OPAQUE", "note": "derives the client's key pair from the OPRF output and builds the envelope (opaque.rs:328). Also reached as `start.state.finish`: ServerRegistrationStartResult / ClientRegistrationStartResult store the state (opaque.rs). Method call: not reached by the Rust pass (`finish` is not a METHOD_OP name)" },
+  { "api": "ClientRegistration().finish", "operation": "keygen", "function": "key_exchange", "protocol": "OPAQUE", "note": "derives the client's key pair from the OPRF output and builds the envelope (opaque.rs:328). Also reached as `start.state.finish`: ServerRegistrationStartResult / ClientRegistrationStartResult store the state (opaque.rs)." },
   { "api": "ClientRegistration::deserialize", "operation": "key-import", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "note": "restores a registration state (opaque.rs:294)" },
   { "api": "ServerRegistration::start", "operation": "other", "protocol": "OPAQUE", "note": "OPRF evaluation with the server setup (opaque.rs:431)" },
   { "api": "ServerRegistration::finish", "operation": "other", "protocol": "OPAQUE", "note": "stores the client's upload (public key + envelope) as the password file (opaque.rs:447)" },
   { "api": "ServerRegistration::deserialize", "operation": "key-import", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "note": "restores a password file (opaque.rs:401)" },
   { "api": "ClientLogin::start", "operation": "key-agreement", "function": "key_exchange", "protocol": "OPAQUE", "note": "OPRF blind + KE1 (opaque.rs:507)" },
-  { "api": "ClientLogin().finish", "operation": "key-agreement", "function": "key_exchange", "protocol": "OPAQUE", "note": "KE3; authenticates the server (opaque.rs:531). `ClientLoginStartResult.state.finish` is this method. Not reached by the Rust pass" },
+  { "api": "ClientLogin().finish", "operation": "key-agreement", "function": "key_exchange", "protocol": "OPAQUE", "note": "KE3; authenticates the server (opaque.rs:531). `ClientLoginStartResult.state.finish` is this method." },
   { "api": "ClientLogin::deserialize", "operation": "key-import", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "note": "restores a login state (opaque.rs:488)" },
   { "api": "ServerLogin::start", "operation": "key-agreement", "function": "key_exchange", "protocol": "OPAQUE", "note": "KE2 with the server's long-term key (opaque.rs:771). Returns ServerLoginStartResult { message, state }; `state` is a ServerLogin" },
-  { "api": "ServerLogin().finish", "operation": "verify", "function": "key_exchange", "protocol": "OPAQUE", "note": "checks the client's KE3 MAC and returns the session key (opaque.rs:798-816). `ServerLoginStartResult.state.finish` is this method. Not reached by the Rust pass" },
+  { "api": "ServerLogin().finish", "operation": "verify", "function": "key_exchange", "protocol": "OPAQUE", "note": "checks the client's KE3 MAC and returns the session key (opaque.rs:798-816). `ServerLoginStartResult.state.finish` is this method." },
   { "api": "ServerLogin::deserialize", "operation": "key-import", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "note": "restores the KE2 state, which holds the server's key-exchange state (opaque.rs:626)" },
-  { "api": "ServerSetup().serialize", "operation": "key-export", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "note": "persists the server key pair and OPRF seed (opaque.rs:208). Method call: not a METHOD_OP name" },
-  { "api": "keypair::PrivateKey::serialize", "operation": "key-export", "function": "key_exchange", "algorithm": [{ "fromKey": true }], "note": "the group is the type parameter (keypair.rs:109). Method call: not a METHOD_OP name" },
+  { "api": "ServerSetup().serialize", "operation": "key-export", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fromKey": true }], "note": "persists the server key pair and OPRF seed (opaque.rs:208)." },
+  { "api": "keypair::PrivateKey::serialize", "operation": "key-export", "function": "key_exchange", "algorithm": [{ "fromKey": true }], "note": "the group is the type parameter (keypair.rs:109)." },
   { "api": "keypair::PrivateKey::deserialize", "operation": "key-import", "function": "key_exchange", "algorithm": [{ "fromKey": true }], "note": "the group is the type parameter (PrivateKey::<Ristretto255>)" },
   { "api": "TripleDhKem", "operation": "kem", "function": "key_exchange", "protocol": "OPAQUE", "algorithm": [{ "fixed": { "family": "ML-KEM", "algorithm": "OPAQUE-3DH + ML-KEM-768", "parameters": "ML-KEM-768 + the 3DH group", "key_bits": null, "function": "key_exchange" } }], "note": "a KeyExchange type, not a call: 4.1.0-pre.1+ and 5.0.0-pre.0 with the `kem` feature (key_exchange/tripledh_kem.rs:1-19,236). Absent from 4.0.1, the latest stable release" }
 ];

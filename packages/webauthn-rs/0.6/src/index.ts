@@ -51,7 +51,7 @@ const RUST: RustCrate = {
   ]
 };
 
-/** The crate's calls, by Rust path. Documentation of the API the Rust pass reaches through `rust`; it does not read this list. */
+/** The crate's calls, by Rust path. Receiver methods (written `Type().method`) complement the crate-level facts. */
 const CRYPTO: CryptoOp[] = [
   { "api": "WebauthnBuilder::new", "operation": "other", "function": "signature", "protocol": "WebAuthn", "algorithm": [{ "fromKey": true }], "note": DEFAULT_NOTE },
   { "api": "WebauthnBuilder().danger_set_user_presence_only_security_keys", "operation": "other", "protocol": "WebAuthn", "note": "`danger-user-presence-only-security-keys` feature: security keys without user verification (lib.rs:383)" },
@@ -59,12 +59,11 @@ const CRYPTO: CryptoOp[] = [
   ...passkeyMethods(),
 ];
 
-/** Relying-party start/finish methods (lib.rs:537-1576). Method calls: the Rust pass only emits names in its method table. */
+/** Relying-party start/finish methods (lib.rs:537-1576). */
 function passkeyMethods(): CryptoOp[] {
-  const notReached = "Method call: not reached by the Rust pass (not a METHOD_OP name)";
-  const start = (api: string, line: string, extra = ""): CryptoOp => ({ api: `Webauthn().${api}`, operation: "other", function: "signature", protocol: "WebAuthn", note: `sends the allow-list as pubKeyCredParams (${line}). ${extra}${notReached}` });
-  const finishReg = (api: string, line: string, attested = false): CryptoOp => ({ api: `Webauthn().${api}`, operation: attested ? "cert-verify" : "key-import", function: "signature", protocol: "WebAuthn", algorithm: [{ fromKey: true }], note: `stores the authenticator's credential public key${attested ? "; verifies the attestation chain (attestation feature, default)" : ""} (${line}). ${notReached}` });
-  const finishAuth = (api: string, line: string): CryptoOp => ({ api: `Webauthn().${api}`, operation: "verify", function: "signature", protocol: "WebAuthn", algorithm: [{ fromKey: true }], note: `verifies the assertion with the stored credential key: ES256, ES384 or RS256 (webauthn-rs-core crypto.rs:526-567) (${line}). ${notReached}` });
+  const start = (api: string, line: string, extra = ""): CryptoOp => ({ api: `Webauthn().${api}`, operation: "other", function: "signature", protocol: "WebAuthn", note: `sends the allow-list as pubKeyCredParams (${line}). ${extra}` });
+  const finishReg = (api: string, line: string, attested = false): CryptoOp => ({ api: `Webauthn().${api}`, operation: attested ? "cert-verify" : "key-import", function: "signature", protocol: "WebAuthn", algorithm: [{ fromKey: true }], note: `stores the authenticator's credential public key${attested ? "; verifies the attestation chain (attestation feature, default)" : ""} (${line}).` });
+  const finishAuth = (api: string, line: string): CryptoOp => ({ api: `Webauthn().${api}`, operation: "verify", function: "signature", protocol: "WebAuthn", algorithm: [{ fromKey: true }], note: `verifies the assertion with the stored credential key: ES256, ES384 or RS256 (webauthn-rs-core crypto.rs:526-567) (${line}).` });
   return [
     start("start_passkey_registration", "lib.rs:537-576"),
     start("start_google_passkey_in_google_password_manager_only_registration", "lib.rs:601"),

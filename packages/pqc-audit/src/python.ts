@@ -377,7 +377,7 @@ function callsIn(text: string, baseLine: number): { callee: string; args: string
     if (depth) continue;
     const line = baseLine + text.slice(0, i).split("\n").length - 1;
     out.push({ callee, args: text.slice(i + 1, k - 1), line });
-    i = k - 1;
+    // Keep scanning the argument text: any positional or keyword argument may contain a call.
   }
   return out;
 }

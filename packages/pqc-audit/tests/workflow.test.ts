@@ -92,6 +92,11 @@ test("Python fixtures: aliases, an omitted argument, and a method on a generated
   assert.ok(rows.some((row: string) => row.includes("jwt_alias.py") && row.includes("pyjwt.encode") && row.includes("RSA")), rows.join("\n"));
   assert.ok(rows.some((row: string) => row.includes("ed25519.py") && row.includes("EdDSA")), rows.join("\n"));
   assert.ok(rows.some((row: string) => row.includes("paramiko_curve.py") && row.includes("ECDSA")), rows.join("\n"));
+  const nested = output.observations.uses.filter((use: any) => use.file === "nested.py");
+  assert.deepEqual(nested.map((use: any) => [use.line, use.operation, use.family]), [
+    [7, "key-import", "EdDSA"],
+    [8, "keygen", "RSA"],
+  ]);
   assert.ok(output.observations.uses.some((use: any) => String(use.file).endsWith("jwt_default.py") && use.proposed === "out_of_scope"));
   assert.ok(output.report.summary.languages.some((row: any) => row.language === "Python" && row.coverage === "semantic"));
   assert.ok(output.report.findings.some((finding: any) => String(finding.file).endsWith(".py") && finding.language === "Python"));
@@ -101,6 +106,17 @@ test("Rust off: .rs files are reported as not covered with their candidate count
   const output = run("../workflow.ts", "fixtures/pqc-cases", { output: "full", rust: "[]" });
   assert.deepEqual(output.coverage.languagesSkipped, ["rust"]);
   assert.deepEqual(output.coverage.notCovered.map((language: any) => language.language), ["Rust"]);
+});
+
+test("Rust receiver facts classify typed authentication methods, not local namesakes", { skip }, () => {
+  const output = run("../workflow.ts", "fixtures/rust-receiver-facts", { output: "full" });
+  const uses = output.observations.rustUses;
+  const rows = uses.filter((use: any) => use.method).map((use: any) => [use.line, use.api, use.operation, use.protocol]);
+  assert.deepEqual(rows, [
+    [5, "webauthn_rs::prelude::Webauthn::start_passkey_authentication", "other", "WebAuthn"],
+    [6, "webauthn_rs::prelude::Webauthn::finish_passkey_authentication", "verify", "WebAuthn"],
+    [10, "opaque_ke::ServerLogin::finish", "verify", "OPAQUE"],
+  ], JSON.stringify(uses));
 });
 
 test("local wrappers: call sites of a jose wrapper and a class wrapper over jsonwebtoken, chain capped at 2", { skip }, () => {
