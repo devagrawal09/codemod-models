@@ -11,6 +11,6 @@
   "src/lib.rs:43 opaque_ke::ClientLogin::start key-agreement needs_validation unknown/null/null",
   "src/lib.rs:48 opaque_ke::ServerLogin::start key-agreement needs_validation unknown/null/null",
   "src/lib.rs:5 import opaque_ke",
-  "src/lib.rs:52 opaque_ke::ServerLogin::finish verify needs_validation unknown/null/null",
+  "src/lib.rs:52 opaque_ke::ServerLogin::finish key-agreement needs_validation unknown/null/null",
   "src/lib.rs:56 opaque_ke::keypair::PrivateKey::deserialize key-import confirmable ECDH/ristretto255/256"
 ]

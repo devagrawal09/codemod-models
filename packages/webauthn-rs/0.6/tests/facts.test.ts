@@ -2,21 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import model from "../src/index.ts";
 
-test("passkey start and finish methods are facts", () => {
+test("registration starts request new keys; authentication starts request assertions with existing keys", () => {
   const [facts] = model().security();
-  const apis = new Set((facts!.crypto ?? []).map((op) => op.api));
-  for (const name of [
-    "start_passkey_registration",
-    "finish_passkey_registration",
-    "start_passkey_authentication",
-    "finish_passkey_authentication",
-    "start_discoverable_authentication",
-    "finish_discoverable_authentication",
-    "start_securitykey_authentication",
-    "finish_attested_passkey_registration",
-  ]) {
-    assert.equal(apis.has(`Webauthn().${name}`), true, name);
+  const byApi = new Map((facts!.crypto ?? []).map((op) => [op.api, op]));
+  const operation = (method: string) => byApi.get(`Webauthn().${method}`)?.operation;
+  for (const kind of ["passkey", "securitykey", "attested_passkey", "attested_resident_key"]) {
+    assert.equal(operation(`start_${kind}_registration`), "keygen", kind);
+    assert.equal(operation(`finish_${kind}_registration`), kind.startsWith("attested_") ? "cert-verify" : "key-import", kind);
+    assert.equal(operation(`start_${kind}_authentication`), "other", kind);
+    assert.equal(operation(`finish_${kind}_authentication`), "verify", kind);
   }
-  assert.equal((facts!.crypto ?? []).find((op) => op.api === "Webauthn().finish_passkey_authentication")!.operation, "verify");
-  assert.equal((facts!.crypto ?? []).find((op) => op.api === "Webauthn().finish_passkey_registration")!.operation, "key-import");
+  assert.equal(operation("start_google_passkey_in_google_password_manager_only_registration"), "keygen");
+  assert.equal(operation("start_discoverable_authentication"), "other");
+  assert.equal(operation("finish_discoverable_authentication"), "verify");
+  assert.equal(operation("finish_discoverable_authentication_v2"), "verify");
 });

@@ -125,7 +125,7 @@ test("Rust receiver facts classify typed authentication methods, not local names
   assert.deepEqual(rows, [
     [5, "webauthn_rs::prelude::Webauthn::start_passkey_authentication", "other", "WebAuthn"],
     [6, "webauthn_rs::prelude::Webauthn::finish_passkey_authentication", "verify", "WebAuthn"],
-    [10, "opaque_ke::ServerLogin::finish", "verify", "OPAQUE"],
+    [10, "opaque_ke::ServerLogin::finish", "key-agreement", "OPAQUE"],
   ], JSON.stringify(uses));
 });
 
@@ -140,10 +140,10 @@ test("Rust resolves exact receiver types through wrappers, fields, trait objects
     [17, "p256::ecdsa::VerifyingKey::verify", "verify"],
     [18, "p256::ecdsa::VerifyingKey::verify", "verify"],
     [21, "signature::Verifier::verify", "verify"],
-    [25, "opaque_ke::ServerLogin::finish", "verify"],
-    [26, "opaque_ke::ServerLogin::finish", "verify"],
+    [25, "opaque_ke::ServerLogin::finish", "key-agreement"],
+    [26, "opaque_ke::ServerLogin::finish", "key-agreement"],
     [33, "webauthn_rs::prelude::WebauthnBuilder::build", "other"],
-    [34, "webauthn_rs::Webauthn::start_passkey_registration", "other"],
+    [34, "webauthn_rs::Webauthn::start_passkey_registration", "keygen"],
     [64, "rustls::client::WebPkiServerVerifier::verify_tls13_signature", "verify"],
   ], JSON.stringify(rows));
   assert.equal(output.observations.rustUses.find((use: any) => use.line === 21)?.family, "unknown");

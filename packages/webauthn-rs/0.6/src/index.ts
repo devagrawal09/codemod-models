@@ -65,29 +65,30 @@ const CRYPTO: CryptoOp[] = [
 
 /** Relying-party start/finish methods (lib.rs:537-1576). */
 function passkeyMethods(): CryptoOp[] {
-  const start = (api: string, line: string, extra = ""): CryptoOp => ({ api: `Webauthn().${api}`, operation: "other", function: "signature", protocol: "WebAuthn", note: `sends the allow-list as pubKeyCredParams (${line}). ${extra}` });
-  const finishReg = (api: string, line: string, attested = false): CryptoOp => ({ api: `Webauthn().${api}`, operation: attested ? "cert-verify" : "key-import", function: "signature", protocol: "WebAuthn", algorithm: [{ fromKey: true }], note: `stores the authenticator's credential public key${attested ? "; verifies the attestation chain (attestation feature, default)" : ""} (${line}).` });
+  const startReg = (api: string, line: string): CryptoOp => ({ api: `Webauthn().${api}`, operation: "keygen", function: "signature", protocol: "WebAuthn", note: `creates a registration challenge with the pubKeyCredParams allow-list (${line}); the authenticator, not the relying party, generates the new credential key pair.` });
+  const startAuth = (api: string, line: string): CryptoOp => ({ api: `Webauthn().${api}`, operation: "other", function: "signature", protocol: "WebAuthn", note: `creates an authentication challenge for an existing credential (${line}); assertion verification occurs at finish.` });
+  const finishReg = (api: string, line: string, attested = false): CryptoOp => ({ api: `Webauthn().${api}`, operation: attested ? "cert-verify" : "key-import", function: "signature", protocol: "WebAuthn", algorithm: [{ fromKey: true }], note: `returns a credential containing the authenticator's public key${attested ? "; verifies the required attestation chain" : ""} (${line}).` });
   const finishAuth = (api: string, line: string): CryptoOp => ({ api: `Webauthn().${api}`, operation: "verify", function: "signature", protocol: "WebAuthn", algorithm: [{ fromKey: true }], note: `verifies the assertion with the stored credential key: ES256, ES384 or RS256 (webauthn-rs-core crypto.rs:526-567) (${line}).` });
   return [
-    start("start_passkey_registration", "lib.rs:537-576"),
-    start("start_google_passkey_in_google_password_manager_only_registration", "lib.rs:601"),
+    startReg("start_passkey_registration", "lib.rs:537-576"),
+    startReg("start_google_passkey_in_google_password_manager_only_registration", "lib.rs:601"),
     finishReg("finish_passkey_registration", "lib.rs:655-666"),
-    start("start_passkey_authentication", "lib.rs:677"),
+    startAuth("start_passkey_authentication", "lib.rs:677"),
     finishAuth("finish_passkey_authentication", "lib.rs:719"),
-    start("start_securitykey_registration", "lib.rs:840"),
+    startReg("start_securitykey_registration", "lib.rs:840"),
     finishReg("finish_securitykey_registration", "lib.rs:935"),
-    start("start_securitykey_authentication", "lib.rs:957"),
+    startAuth("start_securitykey_authentication", "lib.rs:957"),
     finishAuth("finish_securitykey_authentication", "lib.rs:997"),
-    start("start_attested_passkey_registration", "lib.rs:1142"),
+    startReg("start_attested_passkey_registration", "lib.rs:1142"),
     finishReg("finish_attested_passkey_registration", "lib.rs:1229", true),
-    start("start_attested_passkey_authentication", "lib.rs:1251"),
+    startAuth("start_attested_passkey_authentication", "lib.rs:1251"),
     finishAuth("finish_attested_passkey_authentication", "lib.rs:1304"),
-    start("start_discoverable_authentication", "lib.rs:1320", "`conditional-ui` feature. "),
+    startAuth("start_discoverable_authentication", "lib.rs:1320"),
     finishAuth("finish_discoverable_authentication", "lib.rs:1397"),
     finishAuth("finish_discoverable_authentication_v2", "lib.rs:1437"),
-    start("start_attested_resident_key_registration", "lib.rs:1451"),
+    startReg("start_attested_resident_key_registration", "lib.rs:1451"),
     finishReg("finish_attested_resident_key_registration", "lib.rs:1522", true),
-    start("start_attested_resident_key_authentication", "lib.rs:1544"),
+    startAuth("start_attested_resident_key_authentication", "lib.rs:1544"),
     finishAuth("finish_attested_resident_key_authentication", "lib.rs:1576"),
   ];
 }
