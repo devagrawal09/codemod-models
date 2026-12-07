@@ -13,3 +13,9 @@ pub struct NoOp;
 impl Rotation for NoOp {
     fn rotate(&mut self) {}
 }
+
+impl crate::KeyAction for Default {
+    fn prepare(&mut self) {
+        let _key = rcgen::KeyPair::generate();
+    }
+}

@@ -84,3 +84,20 @@ test("Rust trait dispatch combines cross-file implementation evidence without ma
   assert.ok(uses.some((use: any) => use.file === "src/lib.rs" && use.line === 14 && use.operation === "keygen" && use.localCaller?.via?.[0]?.line === 10));
   assert.ok(!uses.some((use: any) => use.file === "src/lib.rs" && [23, 27].includes(use.line)));
 });
+
+test("Rust trait dispatch does not choose between conflicting modeled operations across files", { skip }, () => {
+  const out = run("../workflow.ts", "fixtures/rust-trait-cross-file", { output: "full" });
+  assert.deepEqual(out.coverage.failures.rust, []);
+  assert.deepEqual(validateFindings(out.formats.findings, "findings", { checkRelated: true }), []);
+
+  const uses = out.observations.rustUses;
+  const sinks = uses.filter((use: any) => use.inFunction === "prepare" && use.typeEvidence.crate);
+  assert.deepEqual(sinks.map((use: any) => [use.file, use.operation]).sort(), [
+    ["src/alternate.rs", "key-import"],
+    ["src/default.rs", "keygen"],
+  ]);
+  // Both direct sinks remain modeled, but projection requires agreement on the operation.
+  assert.ok(sinks.every((use: any) => !["rejected", "out_of_scope"].includes(use.proposed)));
+  assert.ok(!uses.some((use: any) => use.file === "src/lib.rs" && use.inFunction === "prepare_key"));
+  assert.ok(!out.report.findings.some((finding: any) => finding.file === "src/lib.rs" && finding.line === 35));
+});

@@ -8,3 +8,10 @@ impl Rotate for Alternate {
         let _key = p256::SecretKey::generate();
     }
 }
+
+impl crate::KeyAction for Alternate {
+    fn prepare(&mut self) {
+        use rsa::pkcs8::DecodePublicKey;
+        let _key = rsa::PublicKey::from_public_key_pem("");
+    }
+}

@@ -90,9 +90,12 @@ test("resolved Rust trait dispatch can report a possible operation, not the impl
   });
   assert.deepEqual(out.coverage.failures.rust, []);
   const dispatched = out.observations.rustUses.filter((use: any) => use.traitSinks).sort((a: any, b: any) => a.line - b.line);
-  assert.deepEqual(dispatched.map((use: any) => [use.line, use.api, use.operation, use.family, use.algorithm, use.proposed]), [21, 26, 30].map((line) =>
-    [line, "Signing::sign", "sign", "unknown", null, "needs_validation"]));
-  assert.ok(dispatched.every((use: any) => use.traitSinks.length === 1 && use.traitSinks[0].line === 13));
+  assert.deepEqual(dispatched.map((use: any) => [use.line, use.api, use.operation, use.family, use.algorithm, use.proposed]), [
+    ...[21, 26, 30].map((line) => [line, "Signing::sign", "sign", "unknown", null, "needs_validation"]),
+    // The no-op candidate doesn't rule out signing in another reachable implementation.
+    [49, "MaybeSigning::sign", "sign", "unknown", null, "needs_validation"],
+  ]);
+  assert.deepEqual(dispatched.map((use: any) => use.traitSinks.map((sink: any) => sink.line)), [[13], [13], [13], [41]]);
   // The concrete qualified call gets the stronger exact edge, not a second dispatch finding.
   const concrete = out.observations.rustUses.filter((use: any) => use.line === 34);
   assert.equal(concrete.length, 1);
@@ -100,5 +103,5 @@ test("resolved Rust trait dispatch can report a possible operation, not the impl
   assert.equal(concrete[0].operation, "sign");
   assert.equal(concrete[0].family, "unknown");
   assert.ok(out.report.findings.some((finding: any) => finding.line === 21 && finding.how.some((item: any) => item.line === 13)));
-  assert.deepEqual(out.observations.lookalikes.filter((item: any) => item.name === "sign").map((item: any) => item.line), [49]);
+  assert.deepEqual(out.observations.lookalikes.filter((item: any) => item.name === "sign"), []);
 });

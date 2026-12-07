@@ -26,3 +26,11 @@ pub fn rotate_lookalike(key: &mut Lookalike) {
 pub fn rotate_noop(key: &mut default::NoOp) {
     <default::NoOp as Rotation>::rotate(key);
 }
+
+pub trait KeyAction {
+    fn prepare(&mut self);
+}
+
+pub fn prepare_key<K: KeyAction>(key: &mut K) {
+    key.prepare();
+}
