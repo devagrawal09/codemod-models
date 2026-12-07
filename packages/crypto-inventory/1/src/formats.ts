@@ -192,10 +192,17 @@ export function finalize(runs: readonly Run[], options: { review?: Review; asOf?
   for (const { name, output } of runs) {
     const out = output as any;
     const scope = { kind: "repository", name: out.scope.name, unit: out.scope.unit };
-    const live = out.observations.uses.filter((use: any) => use.proposed !== "out_of_scope");
+    const live = output.observations.uses.filter((use) => use.proposed !== "out_of_scope");
     // A literal is its own finding, not an operation or the call that made a key.
-    const at = new Map(live.filter((use: any) => !isKeyMaterial(use)).map((use: any) => [`${use.file}:${use.line}`, use]));
-    const isPart = (use: any) => /\(\)\.[A-Za-z]+$/.test(use.api) && use.algorithmSource.keyOrigin && at.has(`${use.algorithmSource.keyOrigin.file}:${use.algorithmSource.keyOrigin.line}`) && at.get(`${use.algorithmSource.keyOrigin.file}:${use.algorithmSource.keyOrigin.line}`) !== use;
+    const at = new Map(live.filter((use) => !isKeyMaterial(use)).map((use) => [`${use.file}:${use.line}`, use]));
+    const isPart = (use: typeof live[number]) => {
+      if (!/\(\)\.[A-Za-z]+$/.test(use.api) || !use.algorithmSource.keyOrigin) return false;
+      const origin = at.get(`${use.algorithmSource.keyOrigin.file}:${use.algorithmSource.keyOrigin.line}`);
+      if (!origin || origin === use) return false;
+      // Serializing a key is a separate use of the key. In particular, an
+      // asymmetric import doesn't account for a later export of that key.
+      return use.operation !== "key-export" || origin.operation === "key-export";
+    };
     const sources: { record: any; site: FindingSites[string]; material?: boolean }[] = [];
     out.observations.uses.forEach((use: any, index: number) => {
       if (use.proposed !== "out_of_scope" && !isPart(use)) sources.push({ record: tsRecord(scope, use), site: { kind: "js", index }, material: isKeyMaterial(use) });
@@ -209,7 +216,7 @@ export function finalize(runs: readonly Run[], options: { review?: Review; asOf?
     const records = sources.map(({ record }) => record);
     const operationRecords = sources.filter(({ material }) => !material).map(({ record }) => record);
     for (const use of live.filter(isPart)) {
-      const origin = use.algorithmSource.keyOrigin;
+      const origin = use.algorithmSource.keyOrigin!;
       const record = operationRecords.find((item: any) => item.evidence[0].ref === origin.file && item.evidence[0].line === origin.line);
       record?.evidence.push({ kind: "source", ref: use.file, line: use.line, description: `${use.api} (${use.operation}) on the value made at ${origin.file}:${origin.line}` });
     }

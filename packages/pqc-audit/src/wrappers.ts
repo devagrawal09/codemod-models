@@ -421,6 +421,77 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     }
     return proven;
   };
+  // A spread after a named property can override it, but a statically absent
+  // own property in that spread cannot. Resolve only literal objects and
+  // actual arguments of exact wrapper calls; never guess through a dynamic
+  // spread, an accessor or an escaped container.
+  type Property = { kind: "unknown" | "absent" } | { kind: "value"; node: SgNode; frame?: Frame };
+  const propertyAt = (value: SgNode, path: readonly string[], frame?: Frame, depth = 0): Property => {
+    if (depth > 12) return { kind: "unknown" };
+    // Resolve each property independently: once a spread supplies the outer
+    // property, a missing nested property cannot fall back to an earlier one.
+    if (path.length > 1) {
+      const outer = propertyAt(value, path.slice(0, 1), frame, depth + 1);
+      return outer.kind === "value" ? propertyAt(outer.node, path.slice(1), outer.frame, depth + 1) : outer;
+    }
+    const node = unwrap(value);
+    if (!node) return { kind: "unknown" };
+    if (node.kind() === "member_expression" && !node.field("optional_chain")) {
+      const member = node.field("property");
+      const receiver = node.field("object");
+      if (receiver && member?.kind() === "property_identifier") return propertyAt(receiver, [member.text(), ...path], frame, depth + 1);
+    }
+    const binding = frame && paramNodes(frame.fn).findIndex((param) => param && place(node) === place(param));
+    if (frame && binding !== undefined && binding >= 0) {
+      if (!exactCall(frame.call, frame.fn)) return { kind: "unknown" };
+      const param = paramNodes(frame.fn)[binding]!;
+      if (isWritten(frame.fn, [param.key(), ...path].join("."))) return { kind: "unknown" };
+      if (path.length && (references.get(param) ?? []).some(({ node: use }) => {
+        if (use.equals(node) || use.equals(param)) return false;
+        const access = use.parent();
+        const property = access?.field("property");
+        // Reject aliases/escapes and any other access to this same property,
+        // including method calls that could mutate the selected object.
+        return access?.kind() !== "member_expression" || !access.field("object")?.equals(use) ||
+          property?.kind() !== "property_identifier" || property.text() === path[0];
+      })) return { kind: "unknown" };
+      const passed = passedTo(frame.call, frame.fn);
+      const actual = passed[binding];
+      if (!passed.slice(0, binding + 1).some((arg) => arg?.kind() === "spread_element")) {
+        if (actual) return propertyAt(actual, path, frame.parent, depth + 1);
+        if (args(frame.call).length <= binding && passed.length === args(frame.call).length) {
+          const formal = param.parent();
+          const fallback = formal?.kind() === "assignment_pattern" ? formal.field("right") : formal?.field("value");
+          if (fallback) return propertyAt(fallback, path, frame, depth + 1);
+        }
+      }
+      return { kind: "unknown" };
+    }
+    if (!path.length) return { kind: "value", node, frame };
+    const object = literalContainer(node);
+    if (object?.kind() !== "object" || path[0] === "__proto__") return { kind: "unknown" };
+    const parts = stepsNamed(object);
+    if (parts.some((part) => {
+      const key = part.field("key");
+      return !["pair", "shorthand_property_identifier", "spread_element"].includes(String(part.kind())) ||
+        key?.kind() === "computed_property_name" || key?.text().includes("\\") ||
+        key?.text().replace(/^["']|["']$/g, "") === "__proto__";
+    })) return { kind: "unknown" };
+    for (const part of parts.reverse()) {
+      if (part.kind() === "spread_element") {
+        const source = stepsNamed(part)[0];
+        const result = source ? propertyAt(source, path, frame, depth + 1) : { kind: "unknown" as const };
+        if (result.kind !== "absent") return result;
+        continue;
+      }
+      const key = part.field("key") ?? part.field("name");
+      const name = key?.text().replace(/^["']|["']$/g, "") ?? part.text();
+      if (name !== path[0]) continue;
+      const selected = part.kind() === "shorthand_property_identifier" ? part : part.field("value");
+      return selected ? propertyAt(selected, [], frame, depth + 1) : { kind: "unknown" };
+    }
+    return { kind: "absent" };
+  };
   const provenance = (result: Evidence): Evidence => result.scope === "symmetric-safe" ? result :
     { ...result, keyKind: isAsymmetric(result) ? "asymmetric" : "unknown" };
 
@@ -432,7 +503,12 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     if (depth > 12 || --budget.remaining < 0) return mixed;
     const guard = guardEvidence(at, node, path, role);
     if (role.kind === "algorithm") {
-      if (path.length) return guard;
+      if (path.length) {
+        const selected = propertyAt(node, path, frame);
+        return selected.kind === "value"
+          ? combine([guard, await evaluate(at, { node: selected.node, path: [] }, role, depth + 1, selected.frame, budget)])
+          : guard;
+      }
       const value = literalContainer(node);
       if (role.list && value?.kind() === "array") {
         const elements = named(value).filter((item) => item.kind() !== "comment");
@@ -588,7 +664,8 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
       }
       const forwarded = forwardInput(input, params, role);
       const evidence = await evaluate(call, input, role);
-      const deferred = !forwarded && role.kind === "key" && evidence.keyKind === "unknown"
+      const deferred = !forwarded && (role.kind === "key" && evidence.keyKind === "unknown" ||
+        role.kind === "algorithm" && evidence.scope === "unknown" && input.path.length > 0 && literalContainer(input.node)?.kind() === "object")
         ? { at: call, value: input, fn } : undefined;
       sources.push({ role, input: forwarded, evidence, deferred });
     };
@@ -596,7 +673,7 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
       if ("from" in rule) await add(rule.from, { kind: "algorithm", names: rule.names, list: rule.list });
     }
     if (op.key !== undefined) await add(op.key, { kind: "key" });
-    return { sources, chain: [linkOf(fn)], inner, fn, algorithmForwarded: sources.some(({ input }) => input?.role.kind === "algorithm") };
+    return { sources, chain: [linkOf(fn)], inner, fn, algorithmForwarded: sources.some(({ input, role, deferred }) => role.kind === "algorithm" && (input || deferred)) };
   };
 
   const sites = new Map<string, { site: WrapperSite; call: SgNode }>();
@@ -612,7 +689,8 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
           return deferred.bind ? deferred.bind(current) : current;
         };
         const actual = await evaluate(deferred.at, deferred.value, role, 0, bind());
-        return { role, evidence: actual, deferred: parent && actual.keyKind === "unknown" ? { ...deferred, fn: parent, bind } : undefined };
+        const unresolved = role.kind === "key" ? actual.keyKind === "unknown" : actual.scope === "unknown";
+        return { role, evidence: actual, deferred: parent && unresolved ? { ...deferred, fn: parent, bind } : undefined };
       }
       if (!input) return { role, evidence };
       if (spread >= 0 && spread <= input.param) return { role, evidence };
