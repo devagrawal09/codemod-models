@@ -6,7 +6,7 @@
     "directory": "packages/python-ssl/3"
   },
   "version": "0.1.0",
-  "description": "Python standard library ssl context configuration facts.",
+  "description": "Python standard library TLS context and identity configuration facts.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {

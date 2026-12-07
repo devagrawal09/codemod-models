@@ -28,7 +28,7 @@ commit `cd07954`; `tiers.json` also holds it, and each pool below says what chan
    and `nosql`; the top 5 for `command`, `path`, `http-client`, `sensitive-action`, `session-cookie`, `tls-config` and `log`
    (the last three because their middleware runs before routes, so an auth audit must know it is not a guard); the top 3 of
    the sanitizer pools; and tier 1 of crates.io `crypto`. For 2.1's Python pass, tier 1 and tier 2 of PyPI `crypto`
-   are modeled too; the other PyPI pools are listed only.
+   are modeled too, plus the first four PyPI `tls-config` clients for 2.1 (not blind). The other PyPI pools are listed only.
 7. A tier-1 library with no API of its pool's concept still gets a model that says so.
 8. A library below the cut is not modeled, whatever a test repository uses. A workflow lists an import of one as
    `not modeled`; it never reports it as safe. Models written in round one for libraries that left the cut stay in
@@ -688,10 +688,10 @@ Against round one: the same libraries.
 
 | # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `requests` | 93k (1) | 1490.3M (2) | 1.33 | listed |
-| 2 | `httpx` | 46k (2) | 864.3M (3) | 2.33 | listed |
-| 3 | `urllib3` | 9k (4) | 1595.4M (1) | 3.00 | listed |
-| 4 | `aiohttp` | 16k (3) | 570.1M (5) | 3.67 | listed |
+| 1 | `requests` | 93k (1) | 1490.3M (2) | 1.33 | modeled in 2.1 (2.32.5) |
+| 2 | `httpx` | 46k (2) | 864.3M (3) | 2.33 | modeled in 2.1 (0.28.1) |
+| 3 | `urllib3` | 9k (4) | 1595.4M (1) | 3.00 | modeled in 2.1 (2.6.3) |
+| 4 | `aiohttp` | 16k (3) | 570.1M (5) | 3.67 | modeled in 2.1 (3.13.3) |
 | 5 | `starlette` | 3k (5) | 740.8M (4) | 4.67 | listed |
 | 6 | `flask-cors` | 1k (6) | 53.7M (7) | 6.33 | listed |
 | 7 | `django-cors-headers` | 201 (7) | 23.3M (8) | 7.33 | listed |

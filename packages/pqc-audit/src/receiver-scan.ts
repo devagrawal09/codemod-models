@@ -361,6 +361,8 @@ async function apply(root: SgNode, scan: MethodScan, libraries: readonly Library
       continue;
     }
     const hit = resolved.kind === "modeled" ? matchDeclared(libraries, resolved.typeName, parts.method, resolved.module) : null;
+    // Python argument-dependent facts are evaluated by classifyExtracted, not receiver-only fallback.
+    if (language === "python" && hit?.op.whenArg) continue;
     if (property ? hit?.op.access !== "property" : hit?.op.access === "property") continue;
     const action = receiverAction(resolved.kind, Boolean(hit));
     if (action === "unchanged" || action === "unconfirmed") continue;

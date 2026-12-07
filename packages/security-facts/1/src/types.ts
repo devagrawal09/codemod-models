@@ -140,6 +140,8 @@ export type AlgorithmRule = { fixed: Asset } | { from: Arg; names: Vocabulary; l
 /** A public-key cryptographic operation, or (`scope: "symmetric"`) one explicitly outside it. */
 export interface CryptoOp {
   api: Api;
+  /** Python only: one of these arguments must be supplied and not known to be None. First matching operation wins. */
+  whenArg?: Arg[];
   /** This receiver API is a property access rather than a call. */
   access?: "property";
   operation: CryptoOperation;
@@ -277,8 +279,8 @@ export interface LibrarySecurity {
   library: LibraryId;
   /** Declared types a receiver may have when no call made it in reach: `{ "Pool()": ["Pool"] }`. */
   types?: Record<Api, string[]>;
-  /** A call's modeled result receiver, e.g. `{ "PrivateKey().public_key": "PublicKey()" }`. */
-  results?: Record<Api, Api>;
+  /** A call's modeled result receiver. A string is library-relative; Python may explicitly name an external module. */
+  results?: Record<Api, Api | { module: string; api: Api }>;
   sinks?: Sink[];
   /**
    * Functions passed to an API that receive a library value: `{ "Kysely().transaction().execute": { param: 0, is: "Kysely()" } }`

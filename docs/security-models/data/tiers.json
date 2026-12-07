@@ -1163,7 +1163,12 @@
           "django-csp",
           "fastapi"
         ],
-        "modeled": [],
+        "modeled": [
+          "requests",
+          "httpx",
+          "urllib3",
+          "aiohttp"
+        ],
         "roundOneTier1": [
           "urllib3",
           "requests",

@@ -22,6 +22,8 @@ const ROUND_TWO = {
   crates: { crypto: 10 },
   pypi: { crypto: 10 },
 };
+// Added for the 2.1 PQC audit, not part of the blind round-two coverage.
+const PYPI_TLS_2_1 = { requests: "2.32.5", httpx: "0.28.1", urllib3: "2.6.3", aiohttp: "3.13.3" };
 const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
 
 /** Ranks of a list by a number, 1 for the largest; equal numbers share a rank. */
@@ -76,8 +78,8 @@ const lines = [
   "6. **Round two models** tier 1 of npm for the concepts its three workflows need: all 10 for `crypto`, `kms`, `sql`, `auth`",
   "   and `nosql`; the top 5 for `command`, `path`, `http-client`, `sensitive-action`, `session-cookie`, `tls-config` and `log`",
   "   (the last three because their middleware runs before routes, so an auth audit must know it is not a guard); the top 3 of",
-  "   the sanitizer pools; and tier 1 of crates.io `crypto`. For 2.1's Python pass, tier 1 of PyPI `crypto` is modeled too;",
-  "   the other PyPI pools are listed only.",
+  "   the sanitizer pools; and tier 1 of crates.io `crypto`. For 2.1's Python pass, tier 1 and tier 2 of PyPI `crypto`",
+  "   are modeled too, plus the first four PyPI `tls-config` clients for 2.1 (not blind). The other PyPI pools are listed only.",
   "7. A tier-1 library with no API of its pool's concept still gets a model that says so.",
   "8. A library below the cut is not modeled, whatever a test repository uses. A workflow lists an import of one as",
   "   `not modeled`; it never reports it as safe. Models written in round one for libraries that left the cut stay in",
@@ -167,15 +169,19 @@ for (const [ecosystem, label] of [["npm", "npm"], ["pypi", "PyPI"], ["crates", "
     if (!combined.length) continue;
     const cut = TIER(concept);
     const modeled = ROUND_TWO[ecosystem][concept] ?? 0;
+    const pypiTls = ecosystem === "pypi" && concept === "tls-config";
     const now = combined.slice(0, cut).map((entry) => entry.name);
     const before = roundOne.slice(0, cut).map((entry) => entry.name);
     const entered = now.filter((name) => !before.includes(name));
     const left = before.filter((name) => !now.includes(name));
-    tiers.ecosystems[ecosystem][concept] = { tier1: now, modeled: now.slice(0, modeled), roundOneTier1: before, entered, left };
+    const modeledNames = pypiTls ? now.filter((name) => Object.hasOwn(PYPI_TLS_2_1, name)) : now.slice(0, modeled);
+    tiers.ecosystems[ecosystem][concept] = { tier1: now, modeled: modeledNames, roundOneTier1: before, entered, left };
     if (modeled) summary.push({ ecosystem, concept, modeled: now.slice(0, modeled), entered: now.slice(0, modeled).filter((name) => !roundOne.slice(0, ecosystem === "npm" && ["crypto", "kms", "sql", "auth"].includes(concept) ? 10 : ecosystem === "crates" || ecosystem === "pypi" ? 10 : concept.endsWith("-sanitizer") ? 3 : 5).map((entry) => entry.name).includes(name)) });
     lines.push(`### ${concept}`, "", "| # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |", "| --- | --- | --- | --- | --- | --- |");
     combined.slice(0, cut).forEach((entry, index) => {
-      lines.push(`| ${index + 1} | \`${entry.name}\` | ${entry.known ? short(entry.dependents) : "n/a"} (${entry.rankDependents}) | ${short(entry.downloads)} (${entry.rankDownloads}) | ${entry.score.toFixed(2)} | ${index < modeled ? "modeled" : "listed"} |`);
+      const tlsVersion = pypiTls && Object.hasOwn(PYPI_TLS_2_1, entry.name) && PYPI_TLS_2_1[entry.name];
+      const status = tlsVersion ? `modeled in 2.1 (${tlsVersion})` : index < modeled ? "modeled" : "listed";
+      lines.push(`| ${index + 1} | \`${entry.name}\` | ${entry.known ? short(entry.dependents) : "n/a"} (${entry.rankDependents}) | ${short(entry.downloads)} (${entry.rankDownloads}) | ${entry.score.toFixed(2)} | ${status} |`);
     });
     lines.push("");
     lines.push(entered.length || left.length ? `Against round one: entered ${entered.map((n) => `\`${n}\``).join(", ") || "none"}; left ${left.map((n) => `\`${n}\``).join(", ") || "none"}.` : "Against round one: the same libraries.", "");

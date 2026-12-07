@@ -546,12 +546,22 @@ export function modeledResult(path: string, libraries: readonly LibrarySecurity[
   const hit = libraryFor(path, libraries);
   if (!hit) return null;
   const result = hit.library.results?.[hit.api] ?? (hit.library.types?.[`${hit.api}()`] ? `${hit.api}()` : null);
-  return result ? `${hit.top}.${result}` : null;
+  if (!result) return null;
+  if (typeof result === "string") return `${hit.top}.${result}`;
+  const qualified = `${result.module}.${result.api}`;
+  const target = libraryFor(qualified, libraries);
+  return target?.library.types?.[target.api] ? qualified : null;
 }
 
 export function modeledOperation(path: string, libraries: readonly LibrarySecurity[]): boolean {
   const hit = libraryFor(path, libraries);
   return !!hit && !!opOf(hit.library, hit.api);
+}
+
+/** A typed receiver must be classified with its call arguments, not as a bare receiver method. */
+export function modeledArgumentDependent(path: string, libraries: readonly LibrarySecurity[]): boolean {
+  const hit = libraryFor(path, libraries);
+  return !!hit && !!opOf(hit.library, hit.api, (op) => op.whenArg !== undefined);
 }
 
 export function modeledReceiver(path: string, libraries: readonly LibrarySecurity[]): string | null {
@@ -603,11 +613,13 @@ function argPassed(call: ExtractedCall, arg: Arg): boolean {
 /** The arguments that can affect classification, excluding payload and other non-controls. */
 export function modeledControls(origin: PythonOrigin, libraries: readonly LibrarySecurity[]): PyArg[] {
   const hit = libraryFor(origin.path, libraries);
-  const op = hit && opOf(hit.library, hit.api);
-  if (!op) return [];
-  const controls = (op.algorithm ?? []).flatMap((rule) => "from" in rule ? [rule.from] : "absent" in rule ? rule.absent : []);
-  if (op.keySize !== undefined) controls.push(op.keySize);
-  if (op.curve !== undefined) controls.push(op.curve);
+  if (!hit) return [];
+  const controls = (hit.library.crypto ?? []).filter((op) => apiMatches(op.api, hit.api)).flatMap((op) => [
+    ...(op.whenArg ?? []),
+    ...(op.algorithm ?? []).flatMap((rule) => "from" in rule ? [rule.from] : "absent" in rule ? rule.absent : []),
+    ...(op.keySize === undefined ? [] : [op.keySize]),
+    ...(op.curve === undefined ? [] : [op.curve]),
+  ]);
   return origin.args.filter(({ name, index }) => controls.some((arg) =>
     typeof arg === "number" ? index === arg : "option" in arg &&
       (name === [arg.option].flat()[0] || index === arg.arg)));
@@ -802,8 +814,16 @@ function classifyOne(call: ExtractedCall, op: CryptoOp, library: string, maker: 
   return draft;
 }
 
-function opOf(library: LibrarySecurity, api: string): CryptoOp | null {
-  return library.crypto?.find((fact) => apiMatches(fact.api, api)) ?? null;
+function opOf(library: LibrarySecurity, api: string, accepts: (op: CryptoOp) => boolean = () => true): CryptoOp | null {
+  return library.crypto?.find((fact) => apiMatches(fact.api, api) && accepts(fact)) ?? null;
+}
+
+function callOp(library: LibrarySecurity, api: string, call: ExtractedCall, scope: Scope): CryptoOp | null {
+  return opOf(library, api, (op) => !op.whenArg || op.whenArg.some((arg) => {
+    const value = typeof arg === "number" ? call.args.find((a) => a.index === arg)?.value
+      : argValue(call, arg, scope, call.inFunction);
+    return value !== undefined && value.kind !== "none";
+  }));
 }
 
 function nearestAnnotation(items: readonly PyAnnotation[], name: string, fn: string | null, line: number): PyAnnotation | null {
@@ -882,14 +902,18 @@ export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libr
     if (!hit) continue;
     models.add(hit.library.library.name);
     if ((hit.library.inert ?? []).some((api) => apiMatches(api, hit.api))) continue;
-    const op = opOf(hit.library, hit.api);
+    const effective = call.returned ? { ...call, args: call.returned.args } : call;
+    const effectiveScope = call.returned ? emptyScope : scope;
+    const op = callOp(hit.library, hit.api, effective, effectiveScope);
     if (!op) {
+      // The API is covered, but no modeled crypto/TLS control is used on this call.
+      if (opOf(hit.library, hit.api)) continue;
       notInApiTable.push({ api: `${hit.library.library.name}.${hit.api}`, file: extracted.file, line: call.line });
       continue;
     }
     const forwardedMaker = call.returned?.maker;
     const makerHit = forwardedMaker && libraryFor(forwardedMaker.path, libraries);
-    const makerOp = makerHit && opOf(makerHit.library, makerHit.api);
+    const makerOp = forwardedMaker && makerHit && callOp(makerHit.library, makerHit.api, { ...call, args: forwardedMaker.args }, emptyScope);
     const maker = forwardedMaker && makerHit && makerOp
       ? classifyOne({ ...call, args: forwardedMaker.args }, makerOp, makerHit.library.library.name, null, undefined, emptyScope)
       : makerCall && call.makerPath === makerCall.fullPath ? drafts.get(makerCall) ?? null : null;
@@ -899,8 +923,7 @@ export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libr
       line: makerCall?.returned?.line ?? call.makerLine,
       api: call.makerPath,
     } : undefined;
-    const draft = classifyOne({ ...call, args: call.returned?.args ?? call.args }, op, hit.library.library.name, maker, makerAt,
-      call.returned ? emptyScope : scope);
+    const draft = classifyOne(effective, op, hit.library.library.name, maker, makerAt, effectiveScope);
     drafts.set(call, draft);
     const reachStatus = call.inFunction ? "unknown" : "top-level";
     uses.push({

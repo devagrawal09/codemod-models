@@ -1,4 +1,5 @@
 import { acme } from "@codemod-models/acme-5";
+import { aiohttp } from "@codemod-models/aiohttp-3";
 import { asn1crypto } from "@codemod-models/asn1crypto-1";
 import { asyncssh } from "@codemod-models/asyncssh-2";
 import { authlib } from "@codemod-models/authlib-1";
@@ -12,6 +13,7 @@ import { ed25519 } from "@codemod-models/ed25519-1";
 import { ethAccount } from "@codemod-models/eth-account-0.14";
 import { ethKeys } from "@codemod-models/eth-keys-0.8";
 import { googleAuth } from "@codemod-models/google-auth-2";
+import { httpx } from "@codemod-models/httpx-0.28";
 import { itsdangerous } from "@codemod-models/itsdangerous-2";
 import { josepy } from "@codemod-models/josepy-2";
 import { jwcrypto } from "@codemod-models/jwcrypto-1";
@@ -40,10 +42,12 @@ import { webauthn } from "@codemod-models/webauthn-3";
 import { pythonJose } from "@codemod-models/python-jose-3";
 import { pythonSsl } from "@codemod-models/python-ssl-3";
 import { rsa } from "@codemod-models/rsa-4";
+import { requests } from "@codemod-models/requests-2";
+import { urllib3 } from "@codemod-models/urllib3-2";
 import { websocketClient } from "@codemod-models/websocket-client-1";
 
 /**
- * The Python `crypto` models: PyPI tier 1 in score order, then tier 2 and platform facts
+ * The Python models: PyPI crypto tiers in score order, then TLS clients and platform facts
  * (docs/security-models/LIBRARIES.md). Factories, not facts: call them inside a step, as the npm
  * and crate lists in workflow.ts are, e.g. `pyModels.flatMap((model) => model().security())`.
  * workflow.ts reads `.py` files against these in the Python pass (`src/python-scan.ts`).
@@ -52,5 +56,6 @@ export const pyModels = [
   cryptography, pyjwt, googleAuth, pycryptodome, paramiko, bcrypt, pynacl, pyopenssl, itsdangerous, pythonJose,
   passlib, authlib, rsa, pycryptodomex, oauthlib, ecdsa, asn1crypto, ethAccount, asyncssh, jwcrypto, pythonGnupg, oscrypto, webauthn, ethKeys, acme, coincurve, pgpy, fido2, signxml, python3Saml, sigstore, ed25519, pysaml2, josepy, m2crypto, securesystemslib, liboqsPython, pqcrypto, tuf, certvalidator, tlsliteNg,
   websocketClient,
+  requests, httpx, urllib3, aiohttp,
   pythonSsl,
 ] as const;

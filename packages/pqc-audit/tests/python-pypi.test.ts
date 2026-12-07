@@ -50,6 +50,10 @@ const cases = [
   ["certvalidator", 3, "CertificateValidator().validate_tls", "cert-verify", "unknown"],
   ["tlslite-ng", 3, "utils.keyfactory.generateRSAKey", "keygen", "RSA"],
   ["websocket-client", 3, "create_connection", "tls-config", "unknown"],
+  ["requests", 3, "get", "key-import", "unknown"],
+  ["httpx", 3, "AsyncClient", "key-import", "unknown"],
+  ["urllib3", 3, "PoolManager", "key-import", "unknown"],
+  ["aiohttp", 3, "TCPConnector", "tls-config", "unknown"],
   ["ssl", 3, "SSLContext", "tls-config", "unknown"],
 ] as const;
 const fixture = (name: string) => `check_${name.replaceAll("-", "_")}.py`;

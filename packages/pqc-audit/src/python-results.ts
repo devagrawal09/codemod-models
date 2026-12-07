@@ -1,7 +1,7 @@
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph, dataflow, symbols, types } from "codemod/semantic";
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
-import { modeledControls, modeledMethod, modeledOperation, modeledReceiver, modeledResult, pythonCallArgs, type ExtractedCall } from "./python.ts";
+import { modeledArgumentDependent, modeledControls, modeledMethod, modeledOperation, modeledReceiver, modeledResult, pythonCallArgs, type ExtractedCall } from "./python.ts";
 import { isReceiverMethod } from "./receivers.ts";
 import { pyDeclaredMethod } from "./receiver-scan.ts";
 
@@ -388,10 +388,10 @@ export function applyPythonResults(calls: Map<ExtractedCall, SgNode>, libraries:
           call.fullPath = path;
           call.via = call.receiverType ? "guarded-type" : "modeled-result";
           if (modeledResult(path, libraries)) origins.set(key(node), callOrigin(node, path));
-        } else if (typed && modeledResult(typed, libraries)) {
+        } else if (typed && (modeledResult(typed, libraries) || modeledArgumentDependent(typed, libraries))) {
           call.fullPath = typed;
           call.via = "declared-type";
-          origins.set(key(node), callOrigin(node, typed));
+          if (modeledResult(typed, libraries)) origins.set(key(node), callOrigin(node, typed));
         }
       }
     }

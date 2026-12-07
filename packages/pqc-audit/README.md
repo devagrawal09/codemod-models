@@ -196,7 +196,7 @@ counts when it sends the flag by default. Neither case implies the remote reques
 
 Library coverage is fixed by `docs/security-models/LIBRARIES.md`: npm `crypto` tier 1 and tier 2, npm `kms`, crates.io
 `crypto` tier 1 and tier 2 (rule 11: Dev raised the crypto tiers for 2.1), the documented QUIC/WebTransport/gRPC TLS
-coverage additions, the PyPI crypto models, and the platform
+coverage additions, the PyPI crypto and TLS client models, and the platform
 built-ins. Python is a semantic pass. Svelte and Vue inline `<script>` blocks (including Vue `setup` and
 `lang="ts"`) use the same crypto models, matched syntactically without cross-file resolution or reach.
 The findings point to the original component line and column. The other languages the candidate
