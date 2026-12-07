@@ -12,7 +12,7 @@ A tag in the same statement marks the call:
 | Tag in the statement | Record |
 | --- | --- |
 | `RSA PRIVATE KEY` | RSA |
-| `EC PRIVATE KEY` | ECDSA, curve in the bytes |
+| `EC PRIVATE KEY` | EC private key, curve in the bytes, usage not specified |
 | `OPENSSH PRIVATE KEY` | OpenSSH private key, type in the blob |
 | `PRIVATE KEY` | private key, algorithm in the bytes |
 | `PUBLIC KEY` | public key, algorithm in the bytes |

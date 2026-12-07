@@ -1,0 +1,73 @@
+{
+  "group": "crypto-asn1-pem",
+  "verified": "2026-12-07",
+  "by": "goblin (M) for T-421, against the downloaded published registry artifacts; nothing from those artifacts executed",
+  "countsNote": "One fact per crypto entry, PEM tag entry, or explicit library-level none assertion. Inert API names checked but not counted.",
+  "models": [
+    {
+      "package": "@codemod-models/asn1-js-5",
+      "library": "asn1.js",
+      "pinned": "5.4.1",
+      "sources": [
+        "https://registry.npmjs.org/asn1.js/-/asn1.js-5.4.1.tgz",
+        "lib/asn1.js:3-11 (CommonJS object, bignum re-export and define)",
+        "lib/asn1/api.js:9-19,35-57 (define returns Entity; encode/decode use DER by default)",
+        "lib/asn1/encoders/index.js and lib/asn1/decoders/index.js (DER and PEM handlers)"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 1,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI (local checkout fixtures only)."
+      ],
+      "notes": "These APIs describe or encode/decode caller-defined structures; bignum is bn.js, not a key or signature operation. DER is an encoding default, not an algorithm."
+    },
+    {
+      "package": "@codemod-models/pem-3",
+      "library": "pem",
+      "pinned": "3.0.5",
+      "sources": [
+        "https://static.crates.io/crates/pem/pem-3.0.5.crate",
+        "src/lib.rs:241-280 (encode config and Pem tag)",
+        "src/lib.rs:404-415,479-485 (decode one/all blocks)",
+        "src/lib.rs:495-533 (encode writes framing, headers and Base64)",
+        "RFC 5915 §3 (ECPrivateKey), RFC 7468 §§5,9-13 (PEM label conventions); labels are application conventions, not enforced by the crate"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 8,
+        "corrected": 2,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "EC PRIVATE KEY tag",
+          "was": "ECDSA",
+          "now": "EC private key, curve and use not fixed by the label",
+          "source": "RFC 5915 §§1,3; pem src/lib.rs:270-282,404-415"
+        },
+        {
+          "fact": "encode_config note",
+          "was": "line ending",
+          "now": "line ending and wrap width",
+          "source": "src/lib.rs:241-260,509-533"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI (local checkout fixtures only).",
+        "Model unit test checks that the EC tag alone does not assert a signature algorithm."
+      ],
+      "notes": "parse/parse_many do not validate keys, certificates or their algorithm. The other tag hints identify only the nominal PEM container or key type. No algorithm or key-size default."
+    }
+  ]
+}
