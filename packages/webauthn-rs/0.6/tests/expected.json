@@ -3,5 +3,6 @@
   "src/lib.rs:2 import webauthn_rs",
   "src/lib.rs:3 import webauthn_rs",
   "src/lib.rs:7 webauthn_rs::WebauthnBuilder::new other needs_validation unknown/WebAuthn default allow-list (ES256, ES384, RS256)/null",
-  "src/prelude.rs:1 import webauthn_rs"
+  "src/prelude.rs:1 import webauthn_rs",
+  "src/prelude.rs:4 webauthn_rs::prelude::WebauthnBuilder::new other needs_validation unknown/WebAuthn default allow-list (ES256, ES384, RS256)/null"
 ]

@@ -4,13 +4,16 @@ import { type AuditOutput, type Parts, assemble } from "./assemble.ts";
 import { type Review, type Run, cbomOf, finalize } from "./formats.ts";
 import { jsInventory } from "./js.ts";
 import { type RustReexport, rustInventory } from "./rust.ts";
+import { crateVersions, pickRust } from "./versions.ts";
 
 export type { FileScan, HeaderFact, Hop, Lookalike, Marker, Reach, Use } from "./js.ts";
 export type { RustFileScan, RustHeader, RustReexport, RustUse } from "./rust.ts";
 export type { AuditOutput, CandidateLike, CommandLike, Failure, JsFile, NotCovered, Parts, Pass, TextFile } from "./assemble.ts";
 export type { Review, Run } from "./formats.ts";
 export { ALGORITHM_ALLOWLIST, CURVES, JWA, KEY_TYPES, PUBLIC_KEY_LITERAL, SIGNATURE_HEADER, WEBCRYPTO } from "./vocab.ts";
-export { useBindings } from "./rust.ts";
+export { namesFromGlob, useBindings } from "./globs.ts";
+export { literalKeys } from "./literals.ts";
+export { cargoSatisfies, crateVersions, pickRust } from "./versions.ts";
 
 /**
  * The public-key crypto inventory. It classifies calls from the `crypto` facts of the libraries
@@ -36,10 +39,14 @@ export function cryptoInventory() {
   return {
     /** Every call in a JavaScript or TypeScript file that reaches a crypto library, classified. */
     scan: js.scan,
-    /** The `pub use` lines of one Rust file that re-export a modeled crate. */
-    rustReexports: (root: SgNode, path: string, crates: readonly LibrarySecurity[]): RustReexport | null => rust.reexports(root, path, crates),
-    /** Every use of a modeled crate in one Rust file, classified by the crate's facts. */
-    scanRust: (root: SgNode, crates: readonly LibrarySecurity[], reexports: readonly RustReexport[]) => rust.scan(root, crates, reexports),
+    /** The `pub use` lines of one Rust file that re-export a modeled crate. `versions` is the crate versions Cargo.lock installs for this file. */
+    rustReexports: (root: SgNode, path: string, crates: readonly LibrarySecurity[], versions: Record<string, string> = {}): RustReexport | null => rust.reexports(root, path, crates, versions),
+    /** Every use of a modeled crate in one Rust file, classified by the crate's facts. Several facts for one crate are picked by `versions`. */
+    scanRust: (root: SgNode, crates: readonly LibrarySecurity[], reexports: readonly RustReexport[], versions: Record<string, string> = {}) => rust.scan(root, crates, reexports, versions),
+    /** One fact per crate, by the version Cargo.lock installs (else the Cargo.toml requirement). */
+    pickRust,
+    /** Crate versions a file's Cargo.toml / Cargo.lock install. `read` returns a file's text, or null when it is absent. */
+    crateVersions,
     /** The `pqc-audit/2` output from what the passes gave. */
     assemble: (parts: Parts): AuditOutput => assemble(parts),
     /** Upstream-schema findings (migrate-post-quantum @ 6f636d23) of one output, or of several named runs joined on signature headers. */

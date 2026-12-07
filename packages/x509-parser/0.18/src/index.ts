@@ -21,7 +21,12 @@ const RUST: RustCrate = {
   "crate": "x509_parser",
   "kind": "pki",
   "note": "x509-parser: certificates, CRLs and CSRs carry their key and signature algorithms; verify_signature checks RSA PKCS#1 v1.5 / PSS, ECDSA P-256 / P-384 and Ed25519 signatures only",
-  "notPublicKey": "(^|::)(asn1_rs|der_parser|nom|oid_registry|num_bigint|time|error|objects|utils|visitor|extensions|ASN1Time|X509Error|X509Name|GeneralName|ParsedExtension|X509Version|Validity)(::|$)"
+  "notPublicKey": "(^|::)(asn1_rs|der_parser|nom|oid_registry|num_bigint|time|error|objects|utils|visitor|extensions|ASN1Time|X509Error|X509Name|GeneralName|ParsedExtension|X509Version|Validity)(::|$)",
+  "exports": [
+    "parse_x509_certificate", "parse_x509_pem", "X509Certificate", "FromDer", "CertificateRevocationList",
+    "prelude::parse_x509_certificate", "prelude::parse_x509_pem", "prelude::X509Certificate", "prelude::FromDer", "prelude::CertificateRevocationList",
+    "pem::parse_x509_pem", "certificate::X509Certificate"
+  ]
 };
 
 /** The crate's calls, by Rust path. Documentation of the API the Rust pass reaches through `rust`; it does not read this list. */

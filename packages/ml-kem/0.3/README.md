@@ -17,7 +17,7 @@ Calls:
 | from a seed | `DecapsulationKey::<P>::from_seed(seed)` | |
 | encapsulate / decapsulate | `ek.encapsulate()`, `dk.decapsulate(&ct)` | `ek.encapsulate(&mut rng)`, `dk.decapsulate(&ct)` |
 
-Not reached by the Rust pass: `encapsulate` / `decapsulate` / `encapsulate_with_rng` method calls (not in the pass's method table: the pass has no KEM method names; `kem` is a `CryptoOperation` the Rust pass never emits). The key generation next to them is reached and names the parameter set.
+`.encapsulate()` / `.decapsulate()` are recorded when the receiver's type resolves (fixture `lib.rs`; operation `kem`). `encapsulate_with_rng` is still not a method-table name. The key generation next to them is reached and names the parameter set.
 
 Versions: crates.io all-time 0.3 13M, 0.2 7.5M. The generation names differ (above); the parameter-set types are the same, so the constants cover both.
 

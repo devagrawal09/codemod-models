@@ -1,4 +1,6 @@
 [
+  "src/bare.rs:1 import russh",
+  "src/bare.rs:4 russh::keys::decode_secret_key key-import needs_validation unknown/null/null",
   "src/legacy.rs:1 import russh_keys",
   "src/legacy.rs:16 russh_keys::decode_secret_key key-import needs_validation unknown/null/null",
   "src/legacy.rs:4 russh_keys::key::KeyPair::generate_ed25519 keygen confirmable EdDSA/Ed25519/256",

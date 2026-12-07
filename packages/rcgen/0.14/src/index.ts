@@ -1,4 +1,4 @@
-import type { AssetTable, CryptoOp, LibrarySecurity, RustCrate } from "@codemod-models/security-facts-1";
+import type { Asset, AssetTable, CryptoOp, LibrarySecurity, RustCrate } from "@codemod-models/security-facts-1";
 
 /** rcgen's `SignatureAlgorithm` constants (`sign_algo.rs`). */
 const SIGNATURE_ALGORITHMS: AssetTable = {
@@ -257,9 +257,10 @@ const RUST: RustCrate = {
         "key_bits": 256,
         "function": "signature"
       },
-      "note": "the default: KeyPair::generate() and generate_simple_self_signed make a PKCS_ECDSA_P256_SHA256 key in 0.13.0 to 0.14.10 (0.13.2 key_pair.rs:77-79, 0.14.10 key_pair.rs:85-87, lib.rs:128-134), and 0.12 generated it from CertificateParams::default().alg = PKCS_ECDSA_P256_SHA256 (0.12.1 lib.rs:106-110, 552, 1484-1492). 0.14.11 (published 2026-12-04) changed the default to PKCS_ECDSA_P384_SHA384 (key_pair.rs:83-87): a Cargo.lock at 0.14.11 or later means ECDSA P-384. Rust models are chosen by crate name only, so this records the default of every release before 0.14.11"
+      "note": "the default before 0.14.11: KeyPair::generate() and generate_simple_self_signed make a PKCS_ECDSA_P256_SHA256 key in 0.13.0 to 0.14.10 (0.13.2 key_pair.rs:77-79, 0.14.10 key_pair.rs:85-87, lib.rs:128-134), and 0.12 generated it from CertificateParams::default().alg = PKCS_ECDSA_P256_SHA256 (0.12.1 lib.rs:106-110, 552, 1484-1492). This fact covers versions < 0.14.11"
     }
-  ]
+  ],
+  "versions": "<0.14.11"
 };
 
 /** The crate's calls, by Rust path. Documentation of the API the Rust pass reaches through `rust`; it does not read this list. */
@@ -508,10 +509,22 @@ const CRYPTO: CryptoOp[] = [
  * const scan = await cryptoInventory().scanRust(root, crates, reexports);
  * ```
  */
+const P384: Asset = { "family": "ECDSA", "algorithm": "ECDSA P-384 with SHA-384", "parameters": "P-384", "key_bits": 384, "function": "signature" };
+
+/** The same facts for 0.14.11 and later, whose `KeyPair::generate()` default is ECDSA P-384. */
+const RUST_P384: RustCrate = {
+  ...RUST,
+  "versions": ">=0.14.11",
+  "constants": (RUST.constants ?? []).map((constant) => constant.pattern.includes("generate_simple_self_signed") ? { ...constant, "asset": P384, "note": "0.14.11 (published 2026-12-04) changed the default to PKCS_ECDSA_P384_SHA384 (key_pair.rs:83-87). A Cargo.lock at 0.14.11 or later picks this fact" } : constant),
+};
+
 export function rcgen() {
   return {
-    /** The crate's security facts, for the crypto inventory's Rust pass. */
-    security: (): LibrarySecurity[] => [{ library: {name: "rcgen",ecosystem: "crates",modules: ["rcgen"],modeledFor: "0.14.x"}, rust: RUST, crypto: CRYPTO }],
+    /** The crate's security facts, for the crypto inventory's Rust pass. Two facts: P-256 before 0.14.11, P-384 from it. The inventory picks by Cargo.lock. */
+    security: (): LibrarySecurity[] => [
+      { library: { name: "rcgen", ecosystem: "crates", modules: ["rcgen"], modeledFor: "<0.14.11" }, rust: RUST, crypto: CRYPTO },
+      { library: { name: "rcgen", ecosystem: "crates", modules: ["rcgen"], modeledFor: ">=0.14.11" }, rust: RUST_P384, crypto: CRYPTO },
+    ],
   };
 }
 

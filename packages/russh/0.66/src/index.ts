@@ -95,7 +95,8 @@ const RUST: RustCrate = {
     ...KEY_CONSTANTS,
     { "pattern": "(Preferred|Config)::default\\(", "asset": DEFAULTS, "note": DEFAULTS_NOTE }
   ],
-  "traits": ["Signer", "Verifier"]
+  "traits": ["Signer", "Verifier"],
+  "exports": ["keys::decode_secret_key", "keys::load_secret_key", "keys::load_public_key", "keys::PrivateKey", "keys::Algorithm"]
 };
 
 /** The older crate (russh-keys 0.38-0.49, `use russh_keys::...`). 0.46+ re-exports ssh-key's `PrivateKey`; 0.45 and older have `key::KeyPair`. */

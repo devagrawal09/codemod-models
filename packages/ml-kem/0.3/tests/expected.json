@@ -4,5 +4,7 @@
   "src/lib.rs:17 ml_kem::MlKem1024::generate_keypair_from_rng keygen needs_validation ML-KEM/ML-KEM-1024/null",
   "src/lib.rs:2 import ml_kem",
   "src/lib.rs:22 ml_kem::MlKem512::generate keygen needs_validation ML-KEM/ML-KEM-512/null",
-  "src/lib.rs:5 ml_kem::MlKem768::generate_keypair keygen needs_validation ML-KEM/ML-KEM-768/null"
+  "src/lib.rs:5 ml_kem::MlKem768::generate_keypair keygen needs_validation ML-KEM/ML-KEM-768/null",
+  "src/lib.rs:6 ml_kem::MlKem768::encapsulate kem needs_validation ML-KEM/ML-KEM-768/null",
+  "src/lib.rs:7 ml_kem::MlKem768::decapsulate kem needs_validation ML-KEM/ML-KEM-768/null"
 ]

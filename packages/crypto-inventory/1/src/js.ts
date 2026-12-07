@@ -1,6 +1,7 @@
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph, crawl, entryPoints } from "codemod/semantic";
 import { type AlgorithmRule, type ApiContext, type ApiHit, type Arg, type Asset, type CryptoOp, type KeyTypeGuard, type LibrarySecurity, type Loc, type Resolution, type ValueTrace, securityFacts } from "@codemod-models/security-facts-1";
+import { type Lit, literalKeys } from "./literals.ts";
 import { ALGORITHM_ALLOWLIST, CURVES, PUBLIC_KEY_LITERAL, SIGNATURE_HEADER, lookup, tableOf } from "./vocab.ts";
 
 /** One step of a trace or a reach, by place. */
@@ -263,8 +264,13 @@ export function jsInventory() {
         if (!node) continue;
         const how = `${describe(rule.from)} of ${hit.api}`;
         const resolved = constValue(node, definition);
+        const tableKey = (item: SgNode | null | undefined): string | null => {
+          const value = item ? unwrap(constValue(item, definition) ?? item) : null;
+          const keys = literalKeys(value as Lit | null);
+          return keys.find((key) => lookup(table, key) !== null) ?? keys[0] ?? null;
+        };
         if (resolved?.kind() === "array") {
-          const values = named(resolved).map((item) => strVal(constValue(item, definition)));
+          const values = named(resolved).map((item) => tableKey(item));
           const entries = values.map((value) => (value ? lookup(table, value) : null));
           use.algorithmSource = { how: `${how} (list of ${values.length})`, trace: { status: values.every((value) => value !== null) ? "literal" : "unresolved", values: values.map((value) => (value !== null && known(value) ? value : allow(value))), hops: [{ ...loc(resolved), kind: "array" }], terminals: [] } };
           if (values.length && entries.every((entry) => entry === "symmetric")) {
@@ -283,6 +289,23 @@ export function jsInventory() {
           } else use.blockers.push(values.length ? `the allow-list names several algorithm families (${values.map((value) => value ?? "?").join(", ")}): the token header and the key decide` : "empty algorithm list");
           decided = true;
           break;
+        }
+        const directKind = String(resolved?.kind());
+        if (resolved && (directKind === "number" || directKind === "unary_expression" || directKind === "member_expression")) {
+          const key = tableKey(resolved);
+          const entry = key ? lookup(table, key) : null;
+          use.algorithmSource = { how, trace: { status: key ? "literal" : "unresolved", values: [key && known(key) ? key : allow(key)], hops: [{ ...loc(resolved), kind: directKind }], terminals: [] } };
+          if (entry === "symmetric") {
+            use.family = "symmetric";
+            use.algorithm = `symmetric (${key})`;
+            use.proposed = "out_of_scope";
+            return { use, chain, marker: null };
+          }
+          if (entry) {
+            apply(use, entry);
+            decided = true;
+            break;
+          }
         }
         const trace = await facts.traceValue(node, ctx.lookups);
         use.algorithmSource = { how, trace: allowTrace(trace, known) };

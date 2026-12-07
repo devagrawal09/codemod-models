@@ -32,9 +32,9 @@ const CRYPTO: CryptoOp[] = [
   { "api": "DecapsulationKey::generate", "operation": "keygen", "function": "key_exchange", "algorithm": [{ "fromKey": true }], "note": "Generate trait (decapsulation_key.rs:208)" },
   { "api": "DecapsulationKey().encapsulation_key", "operation": "key-export", "function": "key_exchange", "algorithm": [{ "fromKey": true }] },
   { "api": "EncapsulationKey::new", "operation": "key-import", "function": "key_exchange", "algorithm": [{ "fromKey": true }], "note": "encapsulation_key.rs:32" },
-  { "api": "EncapsulationKey().encapsulate", "operation": "kem", "function": "key_exchange", "algorithm": [{ "fromMaker": true }], "note": "kem::Encapsulate (kem 0.3.0 lib.rs:248); 0.2 takes &mut rng. Method call: not reached by the Rust pass (not a METHOD_OP name)" },
-  { "api": "EncapsulationKey().encapsulate_with_rng", "operation": "kem", "function": "key_exchange", "algorithm": [{ "fromMaker": true }], "note": "encapsulation_key.rs:78. Not reached by the Rust pass" },
-  { "api": "DecapsulationKey().decapsulate", "operation": "kem", "function": "key_exchange", "algorithm": [{ "fromMaker": true }], "note": "kem::Decapsulate (kem 0.3.0 lib.rs:180; decapsulation_key.rs:188). Not reached by the Rust pass" }
+  { "api": "EncapsulationKey().encapsulate", "operation": "kem", "function": "key_exchange", "algorithm": [{ "fromMaker": true }], "note": "kem::Encapsulate (kem 0.3.0 lib.rs:248); 0.2 takes &mut rng. The Rust pass records .encapsulate() when the receiver's type resolves" },
+  { "api": "EncapsulationKey().encapsulate_with_rng", "operation": "kem", "function": "key_exchange", "algorithm": [{ "fromMaker": true }], "note": "encapsulation_key.rs:78. Not a METHOD_OP name, so the Rust pass does not record it" },
+  { "api": "DecapsulationKey().decapsulate", "operation": "kem", "function": "key_exchange", "algorithm": [{ "fromMaker": true }], "note": "kem::Decapsulate (kem 0.3.0 lib.rs:180; decapsulation_key.rs:188). The Rust pass records .decapsulate() when the receiver's type resolves" }
 ];
 
 /**

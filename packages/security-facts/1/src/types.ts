@@ -186,6 +186,16 @@ export interface RustCrate {
   traits?: string[];
   /** Builder methods of the crate that set what a TLS connection accepts. */
   tlsMethods?: string[];
+  /**
+   * Cargo range these facts cover (`>=0.14.11`, `<0.14.11`). Absent: any version. When several facts name one
+   * crate, the version in Cargo.lock (else the Cargo.toml requirement) picks.
+   */
+  versions?: string;
+  /**
+   * Paths the crate exports, relative to the crate (`prelude::WebauthnBuilder`, `pem::parse_x509_pem`). A
+   * `use crate::module::*` binds the names under that module.
+   */
+  exports?: string[];
 }
 
 /**

@@ -41,6 +41,13 @@ const RUST: RustCrate = {
     { "pattern": "COSEAlgorithm::EDDSA\\b", "asset": COSE["EDDSA"] as Asset, "note": "Ed25519 or Ed448 by the key's curve" },
     { "pattern": "COSEAlgorithm::INSECURE_RS1\\b", "asset": COSE["INSECURE_RS1"] as Asset },
     { "pattern": "WebauthnBuilder::new\\b", "asset": DEFAULT_LIST, "note": DEFAULT_NOTE }
+  ],
+  "exports": [
+    "Webauthn", "WebauthnBuilder",
+    "prelude::Webauthn", "prelude::WebauthnBuilder", "prelude::COSEAlgorithm",
+    "prelude::Passkey", "prelude::PasskeyAuthentication", "prelude::PasskeyRegistration",
+    "prelude::PublicKeyCredential", "prelude::RegisterPublicKeyCredential",
+    "prelude::Url", "prelude::Uuid", "prelude::WebauthnError"
   ]
 };
 

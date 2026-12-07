@@ -1,7 +1,11 @@
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph, crawl, symbols, types } from "codemod/semantic";
 import type { LibrarySecurity, Loc, RustCrate } from "@codemod-models/security-facts-1";
+import { namesFromGlob, useBindings } from "./globs.ts";
+import { pickRust } from "./versions.ts";
 import { PUBLIC_KEY_LITERAL, SIGNATURE_HEADER } from "./vocab.ts";
+
+export { namesFromGlob, useBindings } from "./globs.ts";
 
 const IDENT = /^[A-Za-z_][\w]*(::[A-Za-z_][\w]*)*$/;
 const loc = (node: SgNode): Loc => ({ file: node.getRoot().relativeFilename(), line: node.range().start.line + 1 });
@@ -13,16 +17,16 @@ const fnName = (fn: SgNode | null) => ident(fn?.field("name")?.text()) ?? "<anon
 /** Identifier-like names in a type or path text, outermost first: `&Option<ed::VerifyingKey>` gives `Option`, `ed`, `VerifyingKey`. */
 const typeNames = (text: string) => text.match(/[A-Za-z_]\w*/g) ?? [];
 
-/** Method names that sign, verify, agree or export a key, when the receiver is a crypto crate's type. */
+/** Method names that sign, verify, agree, encapsulate or export a key, when the receiver is a crypto crate's type. */
 const METHOD_OP: Record<string, string> = {
   verify: "verify", verify_strict: "verify", verify_prehashed: "verify", verify_prehashed_strict: "verify", verify_digest: "verify", verify_stream: "verify", verify_signature: "verify", verify_oneshot: "verify",
   sign: "sign", try_sign: "sign", sign_prehashed: "sign", sign_with_rng: "sign", sign_digest: "sign", sign_oneshot: "sign", sign_oneshot_to_vec: "sign", sign_to_vec: "sign", self_signed: "sign", signed_by: "sign",
-  public_encrypt: "encrypt", private_encrypt: "encrypt", public_decrypt: "decrypt", private_decrypt: "decrypt", derive_to_vec: "key-agreement", compute_key: "key-agreement",
+  public_encrypt: "encrypt", private_encrypt: "encrypt", public_decrypt: "decrypt", private_decrypt: "decrypt", encrypt: "encrypt", decrypt: "decrypt", encapsulate: "kem", decapsulate: "kem", derive_to_vec: "key-agreement", compute_key: "key-agreement",
   diffie_hellman: "key-agreement", agree_ephemeral: "key-agreement", finalize: "verify",
   verifying_key: "key-export", to_public_key: "key-export", public_key: "key-export", to_keypair_bytes: "key-export", to_public_key_der: "key-export", to_public_key_pem: "key-export", to_pkcs8_der: "key-export", to_pkcs8_pem: "key-export",
 };
 /** Methods common enough on other types that only a resolved crypto receiver makes them a use. */
-const NEEDS_TYPE = new Set(["finalize", "public_key", "verifying_key", "to_public_key", "to_keypair_bytes", "to_public_key_der", "to_public_key_pem", "to_pkcs8_der", "to_pkcs8_pem", "verify_signature", "verify_stream", "verify_digest", "sign_digest", "agree_ephemeral", "verify_oneshot", "sign_oneshot", "sign_oneshot_to_vec", "sign_to_vec", "self_signed", "signed_by", "public_encrypt", "private_encrypt", "public_decrypt", "private_decrypt", "derive_to_vec", "compute_key"]);
+const NEEDS_TYPE = new Set(["finalize", "public_key", "verifying_key", "to_public_key", "to_keypair_bytes", "to_public_key_der", "to_public_key_pem", "to_pkcs8_der", "to_pkcs8_pem", "verify_signature", "verify_stream", "verify_digest", "sign_digest", "agree_ephemeral", "verify_oneshot", "sign_oneshot", "sign_oneshot_to_vec", "sign_to_vec", "self_signed", "signed_by", "public_encrypt", "private_encrypt", "public_decrypt", "private_decrypt", "encrypt", "decrypt", "encapsulate", "decapsulate", "derive_to_vec", "compute_key"]);
 /** Names that read as signing or encryption whatever they are. */
 const LOOKALIKE = new Set(["verify", "verify_strict", "sign", "try_sign", "encrypt", "decrypt"]);
 /** Paths that are never a crate: the language's own roots. */
@@ -41,45 +45,12 @@ const pathOperation = (leaf: string, type: string | null) => {
   return "other";
 };
 
-/** Bindings a `use` tree introduces. `use a::b::{C as D, e::F, self}` gives D (a::b::C), F (a::b::e::F) and b (a::b). */
-export function useBindings(text: string): { local: string; path: string[]; wildcard?: boolean }[] {
-  const out: { local: string; path: string[]; wildcard?: boolean }[] = [];
-  const body = text.replace(/\s+/g, " ").replace(/^(pub(\([^)]*\))? )?use /, "").replace(/;$/, "").trim();
-  const walk = (source: string, prefix: string[]) => {
-    const part = source.trim();
-    const brace = part.indexOf("{");
-    if (brace >= 0 && part.endsWith("}")) {
-      const head = part.slice(0, brace).replace(/::$/, "").trim();
-      const pre = [...prefix, ...head.split("::").filter(Boolean)];
-      const inner = part.slice(brace + 1, -1);
-      let depth = 0;
-      let start = 0;
-      for (let i = 0; i <= inner.length; i++) {
-        const ch = inner[i];
-        if (ch === "{") depth++;
-        else if (ch === "}") depth--;
-        else if ((ch === "," && depth === 0) || i === inner.length) {
-          const item = inner.slice(start, i).trim();
-          if (item) walk(item, pre);
-          start = i + 1;
-        }
-      }
-      return;
-    }
-    const match = /^(.*?)(?: as ([A-Za-z_]\w*))?$/.exec(part)!;
-    const segments = match[1]!.split("::").map((segment) => segment.trim()).filter(Boolean);
-    if (!segments.length) return;
-    if (segments[segments.length - 1] === "*") {
-      out.push({ local: "*", path: [...prefix, ...segments.slice(0, -1)], wildcard: true });
-      return;
-    }
-    if (segments[segments.length - 1] === "self") segments.pop();
-    const path = [...prefix, ...segments];
-    out.push({ local: match[2] ?? path[path.length - 1]!, path });
-  };
-  walk(body, []);
-  return out;
-}
+/** Whether a `let` pattern binds `name`, including `let (dk, ek) = ...`. */
+const patternBinds = (pattern: SgNode | null | undefined, name: string): boolean => {
+  if (!pattern) return false;
+  if (pattern.text().replace(/^(?:mut|ref)\s+/, "") === name) return true;
+  return pattern.findAll({ rule: { kind: "identifier" } }).some((id) => id.text() === name && !/type/.test(id.parent()?.kind() ?? ""));
+};
 
 /** One use of a modeled crate. JSON. */
 export type RustUse = Loc & {
@@ -164,8 +135,8 @@ function assetOf(fact: RustCrate, path: string[], around: string): AssetPart {
 /** The Rust pass of the crypto inventory. It reads `use` trees, path calls and method calls against the crate facts it is given. */
 export function rustInventory() {
   /** The `pub use` lines of one file that re-export a modeled crate (so `use crate::keys::VerifyingKey` can be followed). */
-  function reexports(root: SgNode, path: string, crates: readonly LibrarySecurity[]): RustReexport | null {
-    const table = crateTable(crates);
+  function reexports(root: SgNode, path: string, crates: readonly LibrarySecurity[], versions: Record<string, string> = {}): RustReexport | null {
+    const table = crateTable(pickRust(crates, versions));
     const names: { local: string; path: string[] }[] = [];
     for (const declaration of root.findAll({ rule: { kind: "use_declaration" } })) {
       if (!/^pub(\([^)]*\))?\s+use\b/.test(declaration.text())) continue;
@@ -177,8 +148,8 @@ export function rustInventory() {
   }
 
   /** Every use of a modeled crate in one Rust file, with its signature headers, lookalikes and markers. */
-  async function scan(root: SgNode, crates: readonly LibrarySecurity[], reexportList: readonly RustReexport[]): Promise<RustFileScan | null> {
-    const table = crateTable(crates);
+  async function scan(root: SgNode, crates: readonly LibrarySecurity[], reexportList: readonly RustReexport[], versions: Record<string, string> = {}): Promise<RustFileScan | null> {
+    const table = crateTable(pickRust(crates, versions));
     const crateOf = (segment: string | undefined) => (segment !== undefined && table.has(segment) ? segment : null);
     const factOf = (crate: string) => table.get(crate)!.fact;
     const file = root.getRoot().relativeFilename();
@@ -196,18 +167,25 @@ export function rustInventory() {
     const imports: RustFileScan["imports"] = [];
     const notModeled = new Map<string, number>();
     const internal: { local: string; node: SgNode; path: string[] }[] = [];
+    const globs: { crate: string; path: string[] }[] = [];
     for (const declaration of root.findAll({ rule: { kind: "use_declaration" } })) {
       const byCrate = new Map<string, string[]>();
       for (const binding of useBindings(declaration.text())) {
         const head = binding.path[0] === "" ? binding.path[1] : binding.path[0];
         const crate = crateOf(head);
         if (crate) {
-          if (!binding.wildcard) bindings.set(binding.local, { local: binding.local, crate, path: binding.path, via: "use" });
+          if (binding.wildcard) globs.push({ crate, path: binding.path });
+          else bindings.set(binding.local, { local: binding.local, crate, path: binding.path, via: "use" });
           byCrate.set(crate, [...(byCrate.get(crate) ?? []), binding.wildcard ? "*" : binding.path[binding.path.length - 1]!]);
         } else if (["crate", "super", "self"].includes(binding.path[0]!) && !binding.wildcard) internal.push({ local: binding.local, node: declaration, path: binding.path });
         else if (head !== undefined && !NOT_A_CRATE.has(head) && /^[a-z_][a-z0-9_]*$/.test(head) && !notModeled.has(head)) notModeled.set(head, declaration.range().start.line + 1);
       }
       for (const [crate, names] of byCrate) imports.push({ ...loc(declaration), crate, names: names.filter((name) => /^[A-Za-z_*]\w*$/.test(name)) });
+    }
+    for (const glob of globs) {
+      for (const bound of namesFromGlob(glob.path, factOf(glob.crate).exports ?? [])) {
+        if (!bindings.has(bound.local)) bindings.set(bound.local, { local: bound.local, crate: glob.crate, path: bound.path, via: "use" });
+      }
     }
     for (const { local, node, path } of internal) {
       if (bindings.has(local)) continue;
@@ -309,6 +287,17 @@ export function rustInventory() {
         continue;
       }
 
+      if (callee.kind() === "identifier") {
+        const name = callee.text();
+        const hit = /^[A-Za-z_]\w*$/.test(name) ? expand([name]) : null;
+        if (!hit) continue;
+        const { skip, ...rest } = assetOf(factOf(hit.crate), hit.path, around);
+        if (skip) continue;
+        const type = hit.path.length >= 2 ? hit.path[hit.path.length - 2]! : null;
+        uses.push(make(call, { ...rest, api: hit.path.join("::"), what: `${name}(..)`, operation: pathOperation(name, type), typeEvidence: { how: `path resolved through ${hit.via}`, type, crate: hit.crate, probes: { path: "resolved" } } }));
+        continue;
+      }
+
       if (callee.kind() !== "field_expression") continue;
       const method = callee.field("field")?.text() ?? "";
       const tlsCrate = tlsMethods.get(method);
@@ -321,7 +310,12 @@ export function rustInventory() {
       const probe: Record<string, string> = { typeOf: "not-run", definition: "not-run", fallback: "not-run" };
       let typeName: string | null = null;
       let how = "none";
-      const cryptoName = (text: string | null | undefined) => (text ? typeNames(text).find((name) => bindings.has(name) || crateOf(name)) ?? null : null);
+      const cryptoName = (text: string | null | undefined) => {
+        if (!text) return null;
+        const names = typeNames(text);
+        return names.find((name) => bindings.has(name)) ?? names.find((name) => crateOf(name)) ?? null;
+      };
+      let definedText = "";
       if (typeOf && receiver) {
         try {
           const type = typeOf.get(receiver) ?? typeOf.get(receiver, { partial: true });
@@ -348,11 +342,15 @@ export function rustInventory() {
         const annotation = (param ?? letDecl ?? field)?.field("type")?.text() ?? null;
         probe.definition = !def ? "no-edge" : param ? `parameter: ${ident(annotation?.replace(/^&\s*(mut\s+)?/, "")) ?? "typed"}` : letDecl ? "let binding" : field ? "struct field" : `resolved: ${def.node.kind()}`;
         let name = cryptoName(annotation);
-        if (name) how = `symbols(rust).definition(receiver) → ${param ? "parameter" : letDecl ? "let" : "field"} type`;
+        if (name) {
+          how = `symbols(rust).definition(receiver) → ${param ? "parameter" : letDecl ? "let" : "field"} type`;
+          definedText = (param ?? letDecl ?? field)?.text().slice(0, 400) ?? "";
+        }
         if (!name && letDecl) {
           const made = letDecl.field("value")?.findAll({ rule: { kind: "scoped_identifier" } }).map((path) => cryptoName(path.text())).find(Boolean) ?? null;
           if (made) {
             name = made;
+            definedText = letDecl.text().slice(0, 400);
             how = "symbols(rust).definition(receiver) → let initialised by a crypto type's constructor";
           }
         }
@@ -415,7 +413,7 @@ export function rustInventory() {
         }
         const receiverName = built ? "" : receiver?.text() ?? "";
         if (/^[a-z_]\w*$/.test(receiverName)) {
-          const binding = fn.findAll({ rule: { kind: "let_declaration" } }).filter((node) => node.field("pattern")?.text().replace(/^mut\s+/, "") === receiverName && node.range().start.line < call.range().start.line).pop();
+          const binding = fn.findAll({ rule: { kind: "let_declaration" } }).filter((node) => patternBinds(node.field("pattern"), receiverName) && node.range().start.line < call.range().start.line).pop();
           const viaFn = () => {
             const value = binding?.field("value");
             const name = value?.kind() === "call_expression" && value.field("function")?.kind() === "identifier" ? value.field("function")!.text() : null;
@@ -428,6 +426,7 @@ export function rustInventory() {
           if (found ?? parameterType) {
             built = (found ?? parameterType)!;
             builtAt = loc((binding ?? parameter)!);
+            definedText = (binding ?? parameter)!.text().slice(0, 400);
             how = "syntax fallback: receiver's `let`/parameter in the same function names a crypto type";
           } else if (binding ?? parameter) {
             const text = (binding?.field("type") ?? parameter?.field("type"))?.text() ?? ctorOf(binding?.field("value"));
@@ -465,7 +464,11 @@ export function rustInventory() {
       }
       const resolved = typeName ? expand([typeName]) : null;
       if (resolved) {
-        const { skip, ...rest } = assetOf(factOf(resolved.crate), resolved.path, around);
+        if (!definedText && fn && receiver && /^[a-z_]\w*$/.test(receiver.text())) {
+          const binding = fn.findAll({ rule: { kind: "let_declaration" } }).filter((node) => patternBinds(node.field("pattern"), receiver.text()) && node.range().start.line < call.range().start.line).pop();
+          if (binding) definedText = binding.text().slice(0, 400);
+        }
+        const { skip, ...rest } = assetOf(factOf(resolved.crate), resolved.path, `${around}\n${definedText}`);
         if (skip) continue;
         uses.push(make(call, { ...rest, api: how.startsWith("syntax fallback: argument") ? `${resolved.crate}::<receiver>::${method}` : `${resolved.path.join("::")}::${method}`, what: `.${method}()`, method, operation: METHOD_OP[method]!, typeEvidence: { how, type: typeName, crate: resolved.crate, probes: probe } }));
         continue;

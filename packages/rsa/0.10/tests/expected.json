@@ -10,6 +10,8 @@
   "src/lib.rs:27 rsa::RsaPublicKey::verify verify needs_validation RSA/RSASSA-PKCS1-v1_5/null",
   "src/lib.rs:3 import rsa",
   "src/lib.rs:32 rsa::Oaep::new other needs_validation RSA/RSAES-OAEP/null",
+  "src/lib.rs:32 rsa::RsaPublicKey::encrypt encrypt needs_validation RSA/RSAES-OAEP/null",
+  "src/lib.rs:36 rsa::RsaPrivateKey::decrypt decrypt needs_validation RSA/RSAES-PKCS1-v1_5/null",
   "src/lib.rs:4 import rsa",
   "src/lib.rs:40 rsa::pkcs1v15::SigningKey::new other needs_validation RSA/RSASSA-PKCS1-v1_5/null",
   "src/lib.rs:42 rsa::pkcs1v15::SigningKey::sign_with_rng sign needs_validation RSA/RSASSA-PKCS1-v1_5/null",
