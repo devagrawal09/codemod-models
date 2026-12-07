@@ -10,14 +10,15 @@ test("resolved Rust path facts override verb heuristics without matching lookali
   const out = run("../workflow.ts", "fixtures/rust-path-facts", { output: "full" });
   assert.deepEqual(out.coverage.failures.rust, []);
   const uses = out.observations.rustUses as any[];
-  const calls = uses.filter((use) => /::(?:encode|decode|VaultClientSettingsBuilder::default)$/.test(use.api));
+  const calls = uses.filter((use) => /::(?:encode|decode|decode_header|VaultClientSettingsBuilder::default)$/.test(use.api));
   assert.deepEqual(calls.map((use) => [use.line, use.api, use.operation, use.family, use.proposed]), [
     [5, "jsonwebtoken::encode", "jwt-sign", "RSA", "needs_validation"],
     [6, "jsonwebtoken::decode", "jwt-verify", "RSA", "needs_validation"],
     [7, "jsonwebtoken::encode", "jwt-sign", "HMAC", "out_of_scope"],
+    [8, "jsonwebtoken::decode_header", "other", "unknown", "needs_validation"],
     [9, "vaultrs::client::VaultClientSettingsBuilder::default", "tls-config", "unknown", "needs_validation"],
   ]);
-  assert.ok(!uses.some((use) => use.line >= 17 || use.api.endsWith("::decode_header")));
+  assert.ok(!uses.some((use) => use.line >= 17));
 });
 
 test("Rust receiver identity follows aliases, fallible values and builder returns, not nearby crypto calls", { skip }, () => {
