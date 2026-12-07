@@ -422,6 +422,7 @@ const SECURITY: LibrarySecurity = {
       api: "generateKeyPair",
       operation: "keygen",
       function: "other",
+      keyResult: { asymmetric: true, members: ["publicKey", "privateKey"] },
       algorithm: [
         {
           from: 0,

@@ -239,6 +239,11 @@ test("wrapper call sites are findings linked to the inner call; the inner call i
   assert.equal(login[0]!.operation, "jwt-sign");
   assert.equal(login[0]!.asset.family, "ECDSA");
   assert.equal(login[0]!.asset.key_bits, 256);
+  const ambiguous = applyWrappers(built.view, [{ ...sites[0]!, scope: "unknown", keyKind: "unknown", resolved: null }])
+    .find((f) => f.wrapper?.role === "call-site");
+  assert.equal(ambiguous?.asset.family, "unknown", "a mixed resolver must not inherit the implementation's known family");
+  assert.equal(ambiguous?.wrapper?.keyKind, "unknown");
+  assert.equal(ambiguous?.operation, "jwt-sign");
   const encode = view.find((f) => f.wrapper?.via === "via wrapper JWT.encode at src/jwt.ts:8");
   assert.equal(encode?.asset.family, "unknown", "no literal at the call site: keep the inner call's family");
   assert.ok(view.some((f) => f.file === "src/tokens.js" && f.line === 4 && f.wrapper?.role === "implementation"));

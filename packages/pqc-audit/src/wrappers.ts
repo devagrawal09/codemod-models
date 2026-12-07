@@ -35,18 +35,41 @@ interface Evidence {
   mixed?: true;
   /** A public-key maker may support quantum-vulnerable and post-quantum keys. */
   asymmetric?: true;
+  /** A return-flow proof, separate from a signature algorithm or quantum status. */
+  keyKind?: WrapperSite["keyKind"];
 }
 interface Forward {
-  sources: { role: Role; input?: Input; evidence: Evidence }[];
+  sources: {
+    role: Role; input?: Input; evidence: Evidence;
+    // A resolver inside the wrapper may return a value derived from one of
+    // its arguments, rather than the wrapper forwarding the key verbatim.
+    deferred?: { at: SgNode; value: { node: SgNode; path: readonly string[] }; fn: SgNode; bind?: (frame: Frame) => Frame };
+  }[];
   chain: WrapperLink[];
   inner: Inner;
 }
+interface Frame { fn: SgNode; call: SgNode; parent?: Frame }
 
 const unknown: Evidence = { scope: "unknown", resolved: null };
 const symmetric: Evidence = { scope: "symmetric-safe", resolved: null };
 const publicKey: Evidence = { scope: "quantum-vulnerable", resolved: null };
 const asymmetricKey: Evidence = { ...unknown, asymmetric: true };
 const mixed: Evidence = { ...unknown, mixed: true };
+const isAsymmetric = (item: Evidence) => !item.mixed && (item.asymmetric || item.scope === "quantum-vulnerable");
+
+// Unlike combine (independent evidence about one value), alternatives must
+// agree. Missing paths cannot vote for the value on a path we did resolve.
+function agree(origins: readonly Evidence[]): Evidence {
+  if (origins.length && origins.every((item) => item.scope === "symmetric-safe")) return symmetric;
+  if (origins.some((item) => item.mixed || item.scope === "symmetric-safe")) return mixed;
+  if (!origins.length || !origins.every(isAsymmetric)) return unknown;
+  if (origins.every((item) => item.scope === "quantum-vulnerable")) {
+    const asset = origins[0]!.resolved;
+    return asset && origins.every((item) => JSON.stringify(item.resolved) === JSON.stringify(asset))
+      ? { ...publicKey, resolved: asset } : publicKey;
+  }
+  return asymmetricKey;
+}
 
 function tableOf(names: Vocabulary): AssetTable {
   return typeof names !== "string" ? names : names === "jwa" ? JWA : names === "node-key-type" ? KEY_TYPES : names === "webcrypto" ? WEBCRYPTO : {};
@@ -109,10 +132,11 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
   const constDeclaration = (node: SgNode): SgNode | null => {
     if (node.kind() !== "identifier" && node.kind() !== "shorthand_property_identifier") return null;
     const declared = definition.get(node)?.[0]?.node;
-    const binding = declared && [declared, ...declared.ancestors()].find((candidate) => candidate.kind() === "variable_declarator");
-    return binding?.field("name")?.kind() === "identifier" && /^const\b/.test(binding.parent()?.text() ?? "") ? binding : null;
+    const binding = declared?.kind() === "variable_declarator" ? declared : declared?.parent();
+    const name = binding?.kind() === "variable_declarator" ? binding.field("name") : null;
+    return binding && declared && name?.kind() === "identifier" && (declared.equals(binding) || declared.equals(name)) &&
+      /^const\b/.test(binding.parent()?.text() ?? "") ? binding : null;
   };
-  const initializer = (node: SgNode) => unwrap(constDeclaration(node)?.field("value"));
 
   // const freezes the binding, not an array or object's contents. Read a
   // container initializer only through a single local use (including an alias).
@@ -268,23 +292,62 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     return kind === "RSA" || kind === "EC" || kind === "OKP" ? publicKey : unknown;
   }
 
-  const evaluate = async (at: SgNode, input: NonNullable<ReturnType<typeof project>>, role: Role, depth = 0): Promise<Evidence> => {
+  const flow = ctx.lookups.flow;
+  const stepsNamed = (node: SgNode | null) => named(node).filter((part) => part.kind() !== "comment");
+  const valueReturned = (node: SgNode) => stepsNamed(node)[0] ?? null;
+  // Return edges omit implicit undefined and bare returns. Count those as
+  // unresolved alternatives. Don't try to prove completion through loops,
+  // switch or finally; conservatively keep those unproven.
+  const exits = (statement: SgNode | null, depth = 0): boolean => {
+    if (!statement || depth > 16) return false;
+    switch (statement.kind()) {
+      case "return_statement": return !!valueReturned(statement);
+      case "throw_statement": return true;
+      case "statement_block": return stepsNamed(statement).some((part) => exits(part, depth + 1));
+      case "if_statement": {
+        const otherwise = statement.field("alternative");
+        return exits(statement.field("consequence"), depth + 1) &&
+          exits(otherwise?.kind() === "else_clause" ? stepsNamed(otherwise)[0] ?? null : otherwise, depth + 1);
+      }
+      default: return false;
+    }
+  };
+  const returnValues = (fn: SgNode): SgNode[] | null => {
+    const body = fn.field("body");
+    if (!body || String(fn.kind()).startsWith("generator_") || fn.children().some((part) => part.kind() === "*")) return null;
+    if (body.kind() !== "statement_block") return [body];
+    if (!exits(body)) return null;
+    const values = body.findAll({ rule: { kind: "return_statement" } })
+      .filter((node) => enclosingFn(node)?.equals(fn)).map(valueReturned);
+    return values.every((value): value is SgNode => value !== null) ? values : null;
+  };
+  const provenance = (result: Evidence): Evidence => result.scope === "symmetric-safe" ? result :
+    { ...result, keyKind: isAsymmetric(result) ? "asymmetric" : "unknown" };
+
+  const evaluate = async (
+    at: SgNode, input: NonNullable<ReturnType<typeof project>>, role: Role,
+    depth = 0, frame?: Frame, budget = { remaining: 64 },
+  ): Promise<Evidence> => {
     const { node, path } = input;
-    if (depth > 6) return unknown;
+    if (depth > 12 || --budget.remaining < 0) return mixed;
     const guard = guardEvidence(at, node, path, role);
-    if (path.length) return guard;
     if (role.kind === "algorithm") {
+      if (path.length) return guard;
       const value = literalContainer(node);
       if (role.list && value?.kind() === "array") {
         const elements = named(value).filter((item) => item.kind() !== "comment");
-        const entries = await Promise.all(elements.map((item) => evaluate(at, { node: item, path: [] }, { kind: "algorithm", names: role.names }, depth + 1)));
+        const entries = await Promise.all(elements.map((item) => evaluate(at, { node: item, path: [] }, { kind: "algorithm", names: role.names }, depth + 1, frame, budget)));
         return entries.length && entries.every((entry) => entry.scope !== "unknown") ? combine(entries) : mixed;
       }
       const name = role.list ? null : literal(node);
       return name === null ? guard : combine([guard, algorithmEvidence(name, role.names)]);
     }
+    const follow = (next: SgNode | null | undefined, selection = path, inFrame = frame): Promise<Evidence> => {
+      const projected = project(next, selection);
+      return projected ? evaluate(node, projected, role, depth + 1, inFrame, budget) : Promise.resolve(unknown);
+    };
     const object = literalContainer(node);
-    if (object?.kind() === "object") {
+    if (!path.length && object?.kind() === "object") {
       // Spreads and computed/duplicate keys can replace the observed key kind.
       const fields = named(object).filter((part) => part.kind() !== "comment");
       const name = (part: SgNode) => part.field("key")?.text().replace(/^["']|["']$/g, "") ?? part.text();
@@ -292,30 +355,116 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
       return combine([guard, jwkType(literal(project(object, ["kty"])?.node))]);
     }
     if (node.kind() === "ternary_expression") {
-      const branches = await Promise.all(["consequence", "alternative"].map(async (field) => {
-        const branch = project(node.field(field), []);
-        return branch ? evaluate(at, branch, role, depth + 1) : unknown;
-      }));
-      return branches.every((branch) => branch.scope === branches[0]!.scope) ? combine([guard, ...branches]) : mixed;
+      const branches = await Promise.all(["consequence", "alternative"].map((field) => follow(node.field(field))));
+      return combine([guard, agree(branches)]);
     }
-    const next = initializer(node);
-    if (next && ["identifier", "call_expression", "new_expression"].includes(String(next.kind()))) {
-      return combine([guard, await evaluate(at, { node: next, path }, role, depth + 1)]);
+    if (node.kind() === "identifier" || node.kind() === "shorthand_property_identifier") {
+      // Do not trace mutable bindings: sources can report an assignment that
+      // only happens after the use, or omit an uninitialized path.
+      const decl = constDeclaration(node);
+      if (decl) {
+        const init = unwrap(decl.field("value"));
+        if (init && init.kind() !== "object" && loc(decl).file === loc(node).file &&
+            decl.range().start.index < node.range().start.index) return follow(init);
+        return guard;
+      }
+      const reads = (flow.sources.get(node) ?? []).filter((edge) => edge.via === "read");
+      if (frame && reads.length === 1 && reads[0]!.kind === "parameter") {
+        const input = forwardInput({ node, path }, paramNodes(frame.fn), role);
+        const passed = args(frame.call);
+        if (input && !passed.slice(0, input.param + 1).some((arg) => arg.kind() === "spread_element")) {
+          const origin = project(passed[input.param], input.path);
+          if (origin) return evaluate(frame.call, origin, role, depth + 1, frame.parent, budget);
+        }
+        return guard;
+      }
+      // Simple const destructuring is a projection, not the pair object.
+      if (reads.length === 1) {
+        const binding = reads[0]!.node;
+        const property = binding.kind() === "pair_pattern" ? binding :
+          binding.parent()?.kind() === "pair_pattern" ? binding.parent() : binding;
+        if (!property) return guard;
+        const pattern = property.parent();
+        const destructure = pattern?.parent();
+        const key = property.kind() === "shorthand_property_identifier_pattern" ? property.text() :
+          property.field("value")?.kind() === "identifier" && property.field("key")?.kind() === "property_identifier"
+            ? property.field("key")?.text() : null;
+        if (key && pattern?.kind() === "object_pattern" && destructure?.kind() === "variable_declarator" &&
+            /^const\b/.test(destructure.parent()?.text() ?? "")) return follow(destructure.field("value"), [key, ...path]);
+      }
+      return guard;
+    }
+    if (node.kind() === "member_expression" && !node.field("optional_chain")) {
+      const property = node.field("property");
+      const receiver = unwrap(node.field("object"));
+      if (property?.kind() === "property_identifier" && receiver) {
+        // The pinned provider doesn't expose getter edges. A fresh object
+        // literal (or a non-escaping const) still gives an exact own getter.
+        const object = literalContainer(receiver);
+        const members = object?.kind() === "object" ? stepsNamed(object) : [];
+        if (members.length && members.every((part) => ["pair", "method_definition", "shorthand_property_identifier"].includes(String(part.kind())) &&
+            (part.field("key") ?? part.field("name"))?.kind() !== "computed_property_name")) {
+          const candidates = members.filter((part) => ((part.field("key") ?? part.field("name"))?.text() ?? part.text()).replace(/^["']|["']$/g, "") === property.text());
+          const getter = candidates.length === 1 && candidates[0]!.children().some((part) => part.kind() === "get") ? candidates[0]! : null;
+          if (getter) {
+            const values = returnValues(getter) ?? [];
+            return provenance(agree(await Promise.all(values.map((value) => follow(value)))));
+          }
+        }
+        return follow(receiver, [property.text(), ...path]);
+      }
     }
     if (node.kind() !== "call_expression" && node.kind() !== "new_expression") return guard;
     const ref = await facts.apiOfCall(node, ctx);
-    if (!ref || ref.interprocedural) return guard;
-    const maker = ref.library.crypto?.find((fact) => facts.apiMatches(fact.api, ref.api));
-    if (maker?.operation !== "keygen" && maker?.operation !== "key-import") return guard;
+    const maker = ref && !ref.interprocedural ? ref.library.crypto?.find((fact) => facts.apiMatches(fact.api, ref.api)) : undefined;
+    if (!maker) {
+      const callee = unwrap(node.field("function"));
+      if (node.kind() !== "call_expression" || node.field("optional_chain") || callee?.field("optional_chain") ||
+          ["apply", "bind", "call"].includes(callee?.field("property")?.text() ?? "")) return guard;
+      const edges = (graph.callees.get(node) ?? []).filter(({ via }) => via === "direct" || via === "method");
+      // Callback registration, unresolved dispatch and partial target sets
+      // are not evidence that this invocation returns a key.
+      if (edges.length !== 1) return guard;
+      const fn = edges[0]!.node;
+      const expected = returnValues(fn);
+      if (!expected?.length) return provenance(unknown);
+      const returns = (flow.returns.get(node) ?? []).filter(({ crossing }) => crossing === "into");
+      const returnedKeys = new Set(returns.map(({ node: origin }) => unwrap(origin)?.key()));
+      if (expected.some((value) => !returnedKeys.has(unwrap(value)?.key()))) return provenance(unknown);
+      const origins = await Promise.all(returns.map(({ node: origin }) => follow(origin, path, { fn, call: node, parent: frame })));
+      return provenance(agree(origins));
+    }
+    if (maker.operation !== "keygen" && maker.operation !== "key-import") return guard;
+    const result = maker.keyResult;
+    if (result && "asymmetric" in result) {
+      if (result.members ? path.length !== 1 || !result.members.includes(path[0]!) : path.length > 0) return guard;
+    } else if (path.length) return guard;
+    if (result && "from" in result) {
+      const source = modelInput(node, result.from);
+      return source ? evaluate(node, source, role, depth + 1, frame, budget) : guard;
+    }
     if (maker.scope === "symmetric") return combine([guard, symmetric]);
     if (maker.scope === "public-key") return combine([guard, asymmetricKey]);
+    // The import hint does not prove the kind of an opaque key (nor override
+    // an explicit kty). This applies to any key-import model with a key input.
+    const key = maker.key === undefined ? null : modelInput(node, maker.key);
+    if (maker.operation === "key-import" && maker.key !== undefined) {
+      const kind = key ? await evaluate(node, key, role, depth + 1, frame, budget) : unknown;
+      if (kind.scope === "unknown" && !kind.asymmetric) return kind;
+      const evidence = await Promise.all((maker.algorithm ?? []).flatMap((rule) => {
+        if (!("from" in rule)) return [];
+        const source = modelInput(node, rule.from);
+        return source ? [evaluate(node, source, { kind: "algorithm", names: rule.names, list: rule.list }, depth + 1, frame, budget)] : [];
+      }));
+      return evidence.some((other) => (isAsymmetric(kind) && other.scope === "symmetric-safe") ||
+        (kind.scope === "symmetric-safe" && isAsymmetric(other))) ? mixed : combine([kind, ...evidence]);
+    }
     const evidence = await Promise.all((maker.algorithm ?? []).map(async (rule) => {
       if (!("from" in rule)) return unknown;
       const source = modelInput(node, rule.from);
-      return source ? evaluate(node, source, { kind: "algorithm", names: rule.names, list: rule.list }, depth + 1) : unknown;
+      return source ? evaluate(node, source, { kind: "algorithm", names: rule.names, list: rule.list }, depth + 1, frame, budget) : unknown;
     }));
-    const key = maker.key === undefined ? null : modelInput(node, maker.key);
-    if (key) evidence.push(await evaluate(node, key, role, depth + 1));
+    if (result && "asymmetric" in result) return evidence.some(isAsymmetric) ? combine(evidence) : asymmetricKey;
     return combine([guard, ...evidence]);
   };
 
@@ -348,7 +497,11 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
         input = { node: expressions[0]!, path: [] };
         role = { kind: "algorithm", names: role.names };
       }
-      sources.push({ role, input: forwardInput(input, params, role), evidence: await evaluate(call, input, role) });
+      const forwarded = forwardInput(input, params, role);
+      const evidence = await evaluate(call, input, role);
+      const deferred = !forwarded && role.kind === "key" && evidence.keyKind === "unknown"
+        ? { at: call, value: input, fn } : undefined;
+      sources.push({ role, input: forwarded, evidence, deferred });
     };
     for (const rule of op.algorithm ?? []) {
       if ("from" in rule) await add(rule.from, { kind: "algorithm", names: rule.names, list: rule.list });
@@ -359,18 +512,29 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
 
   const sites = new Map<string, WrapperSite>();
   const innerId = (inner: Inner) => `${inner.file}:${inner.line}:${inner.api}`;
-  const evaluateCall = async (call: SgNode, forward: Forward, params: (SgNode | null)[] = []): Promise<Forward["sources"]> => {
+  const evaluateCall = async (call: SgNode, forward: Forward, parent?: SgNode | null): Promise<Forward["sources"]> => {
+    const params = parent ? paramNodes(parent) : [];
     const passed = args(call);
     const spread = passed.findIndex((node) => node.kind() === "spread_element");
-    return (await Promise.all(forward.sources.map(async ({ role, input, evidence }) => {
+    return (await Promise.all(forward.sources.map(async ({ role, input, evidence, deferred }) => {
+      if (deferred) {
+        const bind = (outer?: Frame) => {
+          const current = { fn: deferred.fn, call, parent: outer };
+          return deferred.bind ? deferred.bind(current) : current;
+        };
+        const actual = await evaluate(deferred.at, deferred.value, role, 0, bind());
+        return { role, evidence: actual, deferred: parent && actual.keyKind === "unknown" ? { ...deferred, fn: parent, bind } : undefined };
+      }
       if (!input) return { role, evidence };
       if (spread >= 0 && spread <= input.param) return { role, evidence };
       const projected = project(passed[input.param], input.path);
-      return projected ? {
+      if (!projected) return evidence.scope !== "unknown" ? { role, evidence } : null;
+      const actual = await evaluate(call, projected, role);
+      return {
         role,
         input: forwardInput(projected, params, role),
-        evidence: combine([evidence, await evaluate(call, projected, role)]),
-      } : evidence.scope !== "unknown" ? { role, evidence } : null;
+        evidence: { ...combine([evidence, actual]), keyKind: actual.keyKind ?? evidence.keyKind },
+      };
     }))).filter((source) => source !== null);
   };
   const scopeOf = (sources: Forward["sources"]): Evidence => {
@@ -382,7 +546,12 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     const algorithm = candidate.scope === "symmetric-safe" && index > 0 ? unknown : candidate;
     const keys = sources.filter(({ role }) => role.kind === "key").map(({ evidence }) => evidence);
     const both = combine([algorithm, ...keys]);
-    return both.scope === "quantum-vulnerable" && algorithm.resolved ? algorithm : both;
+    const result = both.scope === "quantum-vulnerable" && algorithm.resolved ? algorithm : both;
+    const keyKind = keys.some((item) => item.keyKind === "unknown") ? "unknown" : keys.find((item) => item.keyKind)?.keyKind;
+    // The explicit signature algorithm remains evidence, but its symmetric
+    // hint cannot exclude a finding when the resolver's key kind is unknown.
+    if (keyKind === "unknown" && result.scope === "symmetric-safe") return { ...unknown, keyKind };
+    return { ...result, keyKind };
   };
   const record = (call: SgNode, forward: Forward, evidence: Evidence) => {
     const at = loc(call);
@@ -391,7 +560,8 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     // Multiple invocations on the same displayed line must all be symmetric
     // before that line can be dropped.
     const result = prev ? prev.scope !== evidence.scope ? unknown : combine([prev, evidence]) : evidence;
-    sites.set(key, { file: at.file, line: at.line, chain: forward.chain, inner: forward.inner, scope: result.scope, resolved: result.resolved });
+    const keyKind = !prev || prev.keyKind === evidence.keyKind ? evidence.keyKind : "unknown";
+    sites.set(key, { file: at.file, line: at.line, chain: forward.chain, inner: forward.inner, scope: result.scope, resolved: result.resolved, ...(keyKind ? { keyKind } : {}) });
   };
   const invocationOf = (call: SgNode) => unwrap(call.kind() === "new_expression" ? call.field("constructor") : call.field("function"));
   const callersByFn = new Map<string, SgNode[]>();
@@ -437,7 +607,7 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
   };
   const recordCall = async (call: SgNode, callee: SgNode, forward: Forward) => {
     const parent = enclosingFn(call);
-    const sources = await evaluateCall(call, forward, parent ? paramNodes(parent) : []);
+    const sources = await evaluateCall(call, forward, parent);
     const evidence = scopeOf(sources);
     if (evidence.scope === "symmetric-safe") {
       record(call, forward, evidence);
@@ -450,12 +620,16 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     const simple = delegates(parent, call);
     // Forwarding an entire context object that happens to contain a key is reach
     // evidence, not a second crypto wrapper. An algorithm option is explicitly modeled.
-    const outer = simple || sources.some(({ input }) => input && (input.role.kind === "algorithm" || !input.path.length))
+    const forwards = simple || sources.some(({ input }) => input && (input.role.kind === "algorithm" || !input.path.length));
+    const outer = forwards || sources.some(({ deferred }) => deferred)
       ? callerSites(parent).filter((site) => !enclosingFn(site)?.equals(callee))
       : [];
     if (!simple || !outer.length || hasCallbackCaller.has(parent.key())) record(call, forward, evidence);
     const next: Forward = { ...forward, sources, chain: [linkOf(parent), ...forward.chain] };
-    for (const site of outer) record(site, next, scopeOf(await evaluateCall(site, next)));
+    for (const site of outer) {
+      const actual = scopeOf(await evaluateCall(site, next));
+      if (forwards || actual.keyKind === "asymmetric" || actual.scope === "symmetric-safe") record(site, next, actual);
+    }
   };
   try {
     const calls = root.findAll({ rule: { any: [{ kind: "call_expression" }, { kind: "new_expression" }] } });

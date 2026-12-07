@@ -152,6 +152,8 @@ export interface WrapperSite {
   chain: WrapperLink[];
   inner: { file: string; line: number; api: string };
   scope: WrapperScope;
+  /** Kind proven from the key resolver's result, not the signature algorithm. */
+  keyKind?: "asymmetric" | "unknown";
   /** Algorithm resolved from a literal or constant at this call site, or null to keep the inner call's family. */
   resolved: { family: string; algorithm: string | null; parameters: string | null; key_bits: number | null } | null;
 }
@@ -167,6 +169,7 @@ export interface WrapperView {
   via: string;
   chain: WrapperLink[];
   inner: { file: string; line: number; api: string };
+  keyKind?: WrapperSite["keyKind"];
 }
 
 /** `via wrapper sign at lib/jwt.js:4`. */
@@ -326,14 +329,17 @@ export function applyWrappers(view: readonly ViewFinding[], sites: readonly Wrap
     const index = (fingerprints.get(base) ?? 0) + 1;
     fingerprints.set(base, index);
     const via = viaText(site.chain);
+    // A resolver is evaluated at this invocation. Don't fill gaps with a
+    // different invocation's key evidence from the shared implementation.
+    const inherited = site.keyKind ? undefined : inner?.asset;
     const asset = {
-      family: site.resolved?.family ?? inner?.asset.family ?? "unknown",
-      algorithm: site.resolved?.algorithm ?? inner?.asset.algorithm ?? null,
-      parameters: site.resolved?.parameters ?? inner?.asset.parameters ?? null,
-      key_bits: site.resolved?.key_bits ?? inner?.asset.key_bits ?? null,
+      family: site.resolved?.family ?? inherited?.family ?? "unknown",
+      algorithm: site.resolved?.algorithm ?? inherited?.algorithm ?? null,
+      parameters: site.resolved?.parameters ?? inherited?.parameters ?? null,
+      key_bits: site.resolved?.key_bits ?? inherited?.key_bits ?? null,
       function: inner?.asset.function ?? "other",
       protocol: inner?.asset.protocol ?? null,
-      quantum_status: site.scope === "quantum-vulnerable" ? "vulnerable" : inner?.asset.quantum_status ?? "unknown",
+      quantum_status: site.scope === "quantum-vulnerable" ? "vulnerable" : inherited?.quantum_status ?? "unknown",
     };
     const where = `${site.file}:${site.line}`;
     return {
@@ -359,6 +365,7 @@ export function applyWrappers(view: readonly ViewFinding[], sites: readonly Wrap
       review: null,
       how: [
         { file: site.file, line: site.line, what: `${via} (${site.chain.map((link) => `${link.name} at ${link.file}:${link.line}`).join(" → ")})` },
+        ...(site.keyKind ? [{ file: site.file, line: site.line, what: `key resolver: ${site.keyKind} key kind` }] : []),
         { file: site.inner.file, line: site.inner.line, what: `library call ${site.inner.api}` },
         ...(inner?.how ?? []),
       ],
@@ -366,7 +373,7 @@ export function applyWrappers(view: readonly ViewFinding[], sites: readonly Wrap
         ? { ...inner.reach, summary: `${inner.reach.summary} Counted at this call site (${via}).` }
         : { status: "not-computed", summary: `Not computed for a wrapper call site. ${via}.`, function: site.chain[0]!.name, callers: 0, entries: [] },
       related: inner ? [inner.fingerprint] : [],
-      wrapper: { role: "call-site", via, chain: site.chain, inner: site.inner },
+      wrapper: { role: "call-site", via, chain: site.chain, inner: site.inner, ...(site.keyKind ? { keyKind: site.keyKind } : {}) },
     };
   });
   return [...marked, ...added].sort((a, b) => (a.file === b.file ? a.line - b.line || a.fingerprint.localeCompare(b.fingerprint) : a.file < b.file ? -1 : 1));

@@ -147,7 +147,10 @@ finding uses that algorithm; otherwise it keeps the inner call's family. The cha
 A second function must either directly delegate or forward a modeled key or algorithm input at the
 exact call. A guard on a different input, a caller that only forwards the payload, or a callback
 registration does not qualify. Key makers, literal JWK types, and local algorithm guards can rule
-out an individual caller as symmetric without hiding its public-key or unknown neighbors. The
+out an individual caller as symmetric without hiding its public-key or unknown neighbors. Local key
+resolvers are followed through their return values: every origin must agree to exclude symmetric-only
+calls or report `wrapper.keyKind: "asymmetric"`. Mixed or unresolved results stay unknown. A proven
+asymmetric key is not necessarily quantum-vulnerable; its algorithm can still be unknown. The
 library call stays in the report but is not counted again when call sites are found.
 
 In Python, a resolved repository function that returns a modeled key can produce a finding at the

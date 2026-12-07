@@ -260,6 +260,29 @@ test("guarded wrappers lift modeled inputs and scope each exact invocation", { s
   for (const line of [7, 8]) assert.ok(at("spec.test.js", line).some((f: any) => !f.wrapper && f.reach.status === "not-computed"), shown);
 });
 
+test("key resolver return paths must agree at each wrapper invocation", { skip }, () => {
+  const { report } = run("../workflow.ts", "fixtures/key-provenance", { output: "full" });
+  const callers = report.findings.filter((f: any) => f.file === "auth.js" && f.line >= 16 &&
+    f.api === "jose.compactVerify" && f.wrapper?.role === "call-site");
+  assert.deepEqual(callers.map((f: any) => [f.line, f.wrapper.keyKind, f.asset.family, f.operation]), [
+    [16, "asymmetric", "unknown", "jwt-verify"],
+    [18, "unknown", "unknown", "jwt-verify"],
+    [19, "unknown", "unknown", "jwt-verify"],
+    [20, "unknown", "unknown", "jwt-verify"],
+    [21, "asymmetric", "ECDSA", "jwt-verify"],
+    [23, "unknown", "unknown", "jwt-verify"],
+    [25, "asymmetric", "unknown", "jwt-verify"],
+    [27, "asymmetric", "unknown", "jwt-verify"],
+    [28, "unknown", "unknown", "jwt-verify"],
+  ]);
+  const internal = report.findings.filter((f: any) => f.file === "inside.ts" &&
+    f.api === "jose.compactVerify" && f.wrapper?.role === "call-site");
+  assert.deepEqual(internal.map((f: any) => [f.line, f.wrapper.keyKind, f.wrapper.chain.map((link: any) => link.name)]), [
+    [12, "unknown", ["verify"]],
+    [17, "asymmetric", ["authorize", "verify"]],
+  ]);
+});
+
 test("TryFrom on a non-key type, a local crate-name function, an HMAC secret, and openssl version/rand are not findings", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/precision", { output: "full" });
   const uses = (output.observations.rustUses as any[]).map((use) => `${use.file}:${use.line} ${use.api} ${use.operation} ${use.proposed} ${use.family}`);
