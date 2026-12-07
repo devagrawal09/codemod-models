@@ -786,6 +786,7 @@ Unranked PQC transport coverage additions (do not change the Tier 1/2 ranks; gai
 | `tonic` | `tonic-0.14` | gRPC client/server TLS and root policy, not PEM storage or generic transport |
 | `quinn` | `quinn-0.11` | QUIC crypto config and rustls adapters, not socket or QUIC tuning |
 | `wtransport` | `wtransport-0.7` | WebTransport trust policy and custom crypto config, not bare builders |
+| `ed25519-compact` | `ed25519-compact-1` | Ed25519 KeyPair generation/raw import, secret-to-public conversion, signing and verification; no blind keys or X25519 |
 
 Against round one: entered `ed25519-dalek`, `openssl`, `rcgen`, `jsonwebtoken`, `p256`, `rustls-pemfile`; left `rustls-webpki`, `signature`, `spki`, `pkcs8`, `aws-lc-rs`, `curve25519-dalek`.
 
