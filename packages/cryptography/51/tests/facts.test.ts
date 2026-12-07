@@ -7,7 +7,7 @@ const [facts] = model().security();
 const ops = opsByApi(facts!);
 const A = "hazmat.primitives.asymmetric";
 
-test("every Api path, declared type and inert name is in the published package's surface (cryptography 51.0.1)", () => {
+test("modeled operations, declared types, results and inert names exist in cryptography 51.0.1", () => {
   assert.deepEqual(checkSurface(facts!, json("surface.json")), []);
 });
 
@@ -69,13 +69,21 @@ test("numbers construction and the methods that read a key's components", () => 
   assert.equal(ops(`${A}.rsa.RSAPrivateKey().private_numbers`).operation, "key-export");
   assert.equal(ops(`${A}.ec.EllipticCurvePublicKey().public_numbers`).operation, "key-export");
   const curve = ops(`${A}.ec.EllipticCurvePublicNumbers`).algorithm![0]!;
-  assert.ok("from" in curve && typeof curve.from !== "number" && curve.from.option === "curve");
+  assert.ok("from" in curve);
+  assert.deepEqual(curve.from, { arg: 2, option: "curve" });
   assert.equal(ops("hazmat.primitives.serialization.load_pem_private_key().private_numbers").operation, "key-export");
   assert.equal(ops("hazmat.primitives.serialization.load_pem_private_key().public_key").operation, "other");
   assert.equal(ops("x509.load_pem_x509_certificate().public_key").operation, "key-export");
   assert.equal(ops("x509.CertificateSigningRequest().public_key").operation, "key-export");
   assert.equal(ops("x509.load_pem_x509_certificate().public_bytes").operation, "cert-parse");
   assert.equal(ops("x509.Certificate().public_bytes").protocol, "X.509");
+});
+
+test("result facts describe the immediate receiver, including a round trip through key numbers", () => {
+  const results = facts!.results!;
+  assert.equal(results[`${A}.ec.EllipticCurvePrivateKey().public_key`], `${A}.ec.EllipticCurvePublicKey()`);
+  assert.equal(results[`${A}.ec.EllipticCurvePublicKey().public_numbers`], `${A}.ec.EllipticCurvePublicNumbers()`);
+  assert.equal(results[`${A}.ec.EllipticCurvePublicNumbers().public_key`], `${A}.ec.EllipticCurvePublicKey()`);
 });
 
 test("loaded keys and certificates: the key material decides", () => {

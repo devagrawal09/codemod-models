@@ -53,6 +53,12 @@ export interface ExtractedCall {
   /** Api of the call that made the receiver (`...generate_private_key`), for `receiver.method`. */
   makerPath: string | null;
   makerLine: number | null;
+  /** A modeled receiver shape established by semantic lookup (e.g. a narrowed type). */
+  receiverType?: string;
+  /** A semantic receiver origin, or null if the value behind the receiver could not be proved. */
+  receiverOrigin?: string | null;
+  /** Exact modeled origin of a workspace function's return, when its returns agree. */
+  returned?: { path: string; args: PyArg[]; file: string; line: number };
   /** `declared-type` when the receiver's annotation names a modeled library type. */
   via?: string;
 }
@@ -319,8 +325,9 @@ function parseArgs(inner: string): PyArg[] {
 }
 
 /** The `(` of a call, and the callee text before it. Skips a `def` / `class` header. */
-function callsIn(text: string, baseLine: number): { callee: string; args: string; line: number }[] {
-  const out: { callee: string; args: string; line: number }[] = [];
+function callsIn(text: string, baseLine: number) {
+  const out: { callee: string; args: string; line: number; start: number; end: number; receiver: number | null }[] = [];
+  const closes = new Map<number, number>();
   let quote: string | null = null;
   let triple = false;
   for (let i = 0; i < text.length; i++) {
@@ -345,16 +352,12 @@ function callsIn(text: string, baseLine: number): { callee: string; args: string
     while (j >= 0 && /\s/.test(text[j]!)) j -= 1;
     const end = j + 1;
     while (j >= 0 && /[A-Za-z0-9_.]/.test(text[j]!)) j -= 1;
-    // `name().method`: the callee includes a prior `()`.
-    if (text[j] === ")" ) {
-      let depth = 1;
-      j -= 1;
-      while (j >= 0 && depth) {
-        if (text[j] === ")") depth += 1;
-        else if (text[j] === "(") depth -= 1;
-        j -= 1;
-      }
-      while (j >= 0 && /[A-Za-z0-9_.]/.test(text[j]!)) j -= 1;
+    const suffix = text.slice(j + 1, end);
+    let receiver: number | null = null;
+    if (/^\.[A-Za-z_]\w*$/.test(suffix)) {
+      while (j >= 0 && /\s/.test(text[j]!)) j -= 1;
+      receiver = closes.get(j) ?? null;
+      if (receiver !== null) j = out[receiver]!.start - 1;
     }
     const callee = text.slice(j + 1, end).replace(/\s/g, "");
     if (!callee || /^(if|while|for|with|return|assert|elif|except)$/.test(callee)) continue;
@@ -376,7 +379,8 @@ function callsIn(text: string, baseLine: number): { callee: string; args: string
     }
     if (depth) continue;
     const line = baseLine + text.slice(0, i).split("\n").length - 1;
-    out.push({ callee, args: text.slice(i + 1, k - 1), line });
+    closes.set(k - 1, out.length);
+    out.push({ callee, args: text.slice(i + 1, k - 1), line, start: j + 1, end: k, receiver });
     // Keep scanning the argument text: any positional or keyword argument may contain a call.
   }
   return out;
@@ -385,6 +389,7 @@ function callsIn(text: string, baseLine: number): { callee: string; args: string
 interface Scope {
   bindings: Map<string, Binding>;
   assigns: Assignment[];
+  makers?: Map<ExtractedCall, ExtractedCall>;
 }
 
 function bindingOf(name: string, scope: Scope, line: number, fn: string | null): Assignment | Binding | null {
@@ -411,7 +416,7 @@ function paramTypes(header: string): { name: string; type: string }[] {
 }
 
 /** Read imports, assignments and calls. Assignments of a name to a call are linked after the calls exist. */
-export function extractPython(file: string, source: string): Extracted & { scope: Scope & { callPaths: Map<number, string> } } {
+export function extractPython(file: string, source: string): Extracted & { scope: Scope } {
   const bindings = new Map<string, Binding>();
   const assigns: Assignment[] = [];
   const calls: ExtractedCall[] = [];
@@ -424,7 +429,7 @@ export function extractPython(file: string, source: string): Extracted & { scope
   };
   const fssafe = (stack: { indent: number }[], indent: number) => stack.length > 0 && indent <= stack.at(-1)!.indent;
   let callId = 0;
-  const pending: { id: number; callee: string; line: number; fn: string | null }[] = [];
+  const chains = new Map<number, number>();
   for (const stmt of statements(source)) {
     const head = stmt.text.replace(/\s+/g, " ").trim();
     const fn = fnAt(stmt.indent);
@@ -474,66 +479,47 @@ export function extractPython(file: string, source: string): Extracted & { scope
     const assign = /^([A-Za-z_]\w*)\s*(?::\s*[^=]+?)?\s*=\s*([\s\S]+)$/.exec(stmt.text);
     const found = callsIn(stmt.text, stmt.line);
     const ids = found.map(() => callId++);
-    found.forEach((call, index) => pending.push({ id: ids[index]!, callee: call.callee, line: call.line, fn }));
     if (assign && !assign[2]!.trim().startsWith("=")) {
       const rhs = assign[2]!.trim();
-      const compact = rhs.replace(/\s/g, "");
-      const match = found.find((call) => compact.startsWith(`${call.callee}(`));
+      const match = found.find((call) => stmt.text.slice(call.start, call.end) === rhs && call.end === stmt.text.length);
       assigns.push({ name: assign[1]!, line: stmt.line, inFunction: fn, call: match ? ids[found.indexOf(match)]! : null, value: parseValue(rhs) });
     }
     found.forEach((call, index) => {
+      if (call.receiver !== null) {
+        chains.set(ids[index]!, ids[call.receiver]!);
+      }
       calls.push({ line: call.line, callee: call.callee, args: parseArgs(call.args), inFunction: fn, importLine: null, fullPath: null, makerPath: null, makerLine: null, });
-      (calls.at(-1) as ExtractedCall & { id?: number }).id = ids[index];
     });
   }
-  const scope = { bindings, assigns, callPaths: new Map<number, string>() };
+  const scope = { bindings, assigns, makers: new Map<ExtractedCall, ExtractedCall>() };
   // Resolve in source order so an assignment can see the call it names.
-  const byId = new Map<number, ExtractedCall>();
-  for (const call of calls) byId.set((call as ExtractedCall & { id: number }).id, call);
-  for (const item of pending) {
-    const call = byId.get(item.id);
-    if (!call) continue;
-    const resolved = resolveCallee(item.callee, scope, item.line, item.fn, byId);
-    if (!resolved) continue;
-    call.fullPath = resolved.full;
-    call.importLine = resolved.importLine;
-    call.makerPath = resolved.makerPath;
-    call.makerLine = resolved.makerLine;
-    scope.callPaths.set(item.id, resolved.full);
+  for (const [id, call] of calls.entries()) {
+    const parts = call.callee.split(".");
+    const bound = bindingOf(parts[0]!, scope, call.line, call.inFunction);
+    const makerId = chains.get(id) ?? (parts.length === 2 && bound && "value" in bound ? bound.call : null);
+    const maker = makerId == null ? null : calls[makerId];
+    if (maker) {
+      scope.makers.set(call, maker);
+      if (maker.fullPath) {
+        call.fullPath = `${maker.fullPath}().${parts.at(-1)}`;
+        call.makerPath = maker.fullPath;
+        call.makerLine = maker.line;
+        if (chains.has(id)) call.importLine = maker.importLine;
+      }
+    } else if (bound && "module" in bound && parts.every((part) => /^[A-Za-z_]\w*$/.test(part))) {
+      const rest = bound.exported === "*" ? parts.slice(1) : [bound.exported, ...parts.slice(1)];
+      call.fullPath = [bound.module, ...rest].join(".");
+      call.importLine = bound.line;
+    }
   }
   return { file, calls, classes, annotations, scope };
-}
-
-function resolveCallee(expr: string, scope: Scope & { callPaths: Map<number, string> }, line: number, fn: string | null, byId: Map<number, ExtractedCall>): { full: string; importLine: number | null; makerPath: string | null; makerLine: number | null } | null {
-  const chained = /^(.*)\(\)\.([A-Za-z_]\w*)$/.exec(expr);
-  if (chained) {
-    const made = resolveCallee(chained[1]!, scope, line, fn, byId);
-    if (!made) return null;
-    const maker = made.full.replace(/\(\)\.[A-Za-z_]\w*$/, "");
-    return { full: `${maker}().${chained[2]}`, importLine: made.importLine, makerPath: maker, makerLine: line };
-  }
-  const parts = expr.split(".");
-  if (!parts[0] || parts.some((part) => !/^[A-Za-z_]\w*$/.test(part))) return null;
-  const bound = bindingOf(parts[0], scope, line, fn);
-  if (!bound) return null;
-  if ("value" in bound) {
-    if (bound.call === null || parts.length < 2) return null;
-    const made = scope.callPaths.get(bound.call);
-    if (!made) return null;
-    const maker = made.replace(/\(\)\.[A-Za-z_]\w*$/, "");
-    const method = parts.slice(1).join(".");
-    return { full: `${maker}().${method}`, importLine: null, makerPath: maker, makerLine: bound.line };
-  }
-  const rest = bound.exported === "*" ? parts.slice(1) : [bound.exported, ...parts.slice(1)];
-  const full = [bound.module, ...rest.filter(Boolean)].join(".");
-  return { full, importLine: bound.line, makerPath: null, makerLine: null };
 }
 
 /* ------------------------------------------------------------------------------------------------ */
 /* Facts                                                                                            */
 /* ------------------------------------------------------------------------------------------------ */
 
-function libraryFor(full: string, libraries: readonly LibrarySecurity[]): { library: LibrarySecurity; api: string } | null {
+function libraryFor(full: string, libraries: readonly LibrarySecurity[]): { library: LibrarySecurity; api: string; top: string } | null {
   let best: { library: LibrarySecurity; module: string } | null = null;
   for (const library of libraries) {
     for (const module of library.library.modules) {
@@ -546,7 +532,33 @@ function libraryFor(full: string, libraries: readonly LibrarySecurity[]): { libr
   const top = best.module.split(".")[0]!;
   const api = full.startsWith(`${top}.`) ? full.slice(top.length + 1) : full;
   // A method on a maker is `generate_private_key().sign`: the `()` stays, the top name is already gone.
-  return api ? { library: best.library, api } : null;
+  return api ? { library: best.library, api, top } : null;
+}
+
+export function modeledResult(path: string, libraries: readonly LibrarySecurity[]): string | null {
+  const hit = libraryFor(path, libraries);
+  if (!hit) return null;
+  const result = hit.library.results?.[hit.api] ?? (hit.library.types?.[`${hit.api}()`] ? `${hit.api}()` : null);
+  return result ? `${hit.top}.${result}` : null;
+}
+
+export function modeledOperation(path: string, libraries: readonly LibrarySecurity[]): boolean {
+  const hit = libraryFor(path, libraries);
+  return !!hit && !!opOf(hit.library, hit.api);
+}
+
+export function modeledReceiver(path: string, libraries: readonly LibrarySecurity[]): string | null {
+  const hit = libraryFor(path, libraries);
+  return hit?.library.types?.[`${hit.api}()`] ? `${path}()` : null;
+}
+
+export function modeledMethod(made: string | null, method: string, narrowed: string | undefined, libraries: readonly LibrarySecurity[]): string | null {
+  const shape = narrowed ?? (made ? modeledResult(made, libraries) : null);
+  const canonical = shape ? `${shape}.${method}` : null;
+  if (narrowed && canonical && modeledOperation(canonical, libraries)) return canonical;
+  const direct = made ? `${made}().${method}` : null;
+  if (direct && modeledOperation(direct, libraries)) return direct;
+  return canonical && modeledOperation(canonical, libraries) ? canonical : null;
 }
 
 function argValue(call: ExtractedCall, arg: Arg, scope: Scope, fn: string | null): PyValue | undefined {
@@ -791,7 +803,7 @@ function fillDeclared(extracted: Extracted & { scope?: Scope }, libraries: reado
   const scope = extracted.scope;
   if (!scope) return;
   for (const call of extracted.calls) {
-    if (call.fullPath || call.callee.includes("(")) continue;
+    if (call.fullPath || call.callee.includes("(") || scope.makers?.has(call)) continue;
     const dot = call.callee.indexOf(".");
     if (dot <= 0) continue;
     const recv = call.callee.slice(0, dot);
@@ -816,15 +828,34 @@ function fillDeclared(extracted: Extracted & { scope?: Scope }, libraries: reado
 
 /** Classify extracted calls against the libraries' crypto facts. */
 export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libraries: readonly LibrarySecurity[]): PyScan {
-  const scope = extracted.scope ?? { bindings: new Map(), assigns: [] };
+  const scope: Scope = extracted.scope ?? { bindings: new Map(), assigns: [] };
   fillDeclared(extracted, libraries);
   const uses: PyUse[] = [];
   const notInApiTable: PyScan["notInApiTable"] = [];
   const models = new Set<string>();
   const drafts = new Map<ExtractedCall, Draft>();
-  // Makers first, so a method on the next line can read the call that made its receiver.
-  const ordered = [...extracted.calls].sort((a, b) => a.line - b.line || (a.makerPath ? 1 : 0) - (b.makerPath ? 1 : 0));
-  for (const call of ordered) {
+  const wrappedResults = new Set<ExtractedCall>();
+  // The extractor visits the receiver call before its member and a RHS before its uses.
+  for (const call of extracted.calls) {
+    const makerCall = scope.makers?.get(call);
+    const method = call.callee.split(".").at(-1)!;
+    if (call.returned) {
+      call.fullPath = call.returned.path;
+      call.via = "wrapper";
+      wrappedResults.add(call);
+    } else if (makerCall?.fullPath || call.receiverType) {
+      const fromWrapper = !!makerCall && wrappedResults.has(makerCall);
+      if (fromWrapper) {
+        if (call.receiverOrigin === null && !call.receiverType) continue;
+        wrappedResults.add(call);
+      }
+      const made = fromWrapper && call.receiverOrigin !== undefined ? call.receiverOrigin : makerCall?.fullPath ?? null;
+      const direct = made ? `${made}().${method}` : null;
+      call.fullPath = modeledMethod(made, method, call.receiverType, libraries) ?? direct;
+      call.makerLine = made === makerCall?.fullPath ? makerCall.line : null;
+      call.makerPath = made;
+      if (call.fullPath && call.fullPath !== direct) call.via = call.receiverType ? "guarded-type" : "modeled-result";
+    }
     if (!call.fullPath) continue;
     const hit = libraryFor(call.fullPath, libraries);
     if (!hit) continue;
@@ -835,9 +866,9 @@ export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libr
       notInApiTable.push({ api: `${hit.library.library.name}.${hit.api}`, file: extracted.file, line: call.line });
       continue;
     }
-    const makerCall = call.makerLine ? ordered.find((item) => item.line === call.makerLine && item.fullPath === call.makerPath) : undefined;
-    const maker = makerCall ? drafts.get(makerCall) ?? null : null;
-    const draft = classifyOne({ ...call, file: extracted.file } as ExtractedCall & { file: string }, op, hit.library.library.name, maker, scope);
+    const maker = makerCall && call.makerPath === makerCall.fullPath ? drafts.get(makerCall) ?? null : null;
+    const draft = classifyOne({ ...call, args: call.returned?.args ?? call.args, file: extracted.file }, op, hit.library.library.name, maker,
+      call.returned ? { bindings: new Map(), assigns: [] } : scope);
     drafts.set(call, draft);
     if (draft.keyOrigin) draft.keyOrigin.file = extracted.file;
     const reachStatus = call.inFunction ? "unknown" : "top-level";
@@ -847,7 +878,8 @@ export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libr
       api: `${hit.library.library.name}.${hit.api}`,
       operation: op.operation,
       callee: call.callee.split(".").pop() ?? call.callee,
-      resolution: { status: "module", module: hit.library.library.modules[0], imported: hit.api, via: call.via ?? "import", definedAt: { file: extracted.file, line: call.importLine ?? call.line } },
+      resolution: { status: "module", module: hit.library.library.modules[0], imported: hit.api, via: call.via ?? "import", definedAt: call.returned
+        ? { file: call.returned.file, line: call.returned.line } : { file: extracted.file, line: call.importLine ?? call.line } },
       function: draft.function,
       family: draft.family,
       algorithm: draft.algorithm,
@@ -862,6 +894,10 @@ export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libr
   }
   uses.sort((a, b) => a.line - b.line || a.api.localeCompare(b.api));
   return { file: extracted.file, uses, notInApiTable, models: [...models].sort() };
+}
+
+export function pythonCallArgs(text: string): PyArg[] {
+  return parseArgs(text.slice(1, -1));
 }
 
 /** Python source → classified uses. The fixture tests call this. */

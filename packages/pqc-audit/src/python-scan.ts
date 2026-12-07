@@ -7,8 +7,31 @@
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph, crawl, dataflow, entryPoints, symbols } from "codemod/semantic";
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
-import { type Extracted, type PyScan, type PyUse, classifyExtracted, extractPython } from "./python.ts";
+import { type Extracted, type ExtractedCall, type PyScan, type PyUse, classifyExtracted, extractPython } from "./python.ts";
 import { applyPyReceivers } from "./receiver-scan.ts";
+import { applyPythonResults } from "./python-results.ts";
+
+/** Match the reader's opening-paren location, including multi-line chains. */
+function callNodes(root: SgNode, extracted: Extracted): Map<ExtractedCall, SgNode> {
+  const nodes = new Map<string, SgNode[]>();
+  const compact = (text: string) => text.replace(/\s/g, "");
+  const key = (line: number, fn: string) => `${line}:${compact(fn)}`;
+  for (const node of root.findAll({ rule: { kind: "call" } })) {
+    const fn = node.field("function");
+    const args = node.field("arguments");
+    if (!fn || !args) continue;
+    const id = key(args.range().start.line + 1, fn.text());
+    const matches = nodes.get(id) ?? [];
+    matches.push(node);
+    nodes.set(id, matches);
+  }
+  const matched = new Map<ExtractedCall, SgNode>();
+  for (const call of extracted.calls) {
+    const node = nodes.get(key(call.line, call.callee))?.shift();
+    if (node) matched.set(call, node);
+  }
+  return matched;
+}
 
 const unquote = (text: string): string | null => {
   const body = text.trim();
@@ -33,7 +56,7 @@ function literalOf(node: SgNode): { kind: "string" | "number"; text: string } | 
  * Where a name's value is a literal the reader did not see: the definition, then one dataflow
  * crawl. A failure leaves the reader’s value. Installed packages are not followed.
  */
-async function enrich(root: SgNode, extracted: Extracted): Promise<void> {
+async function enrich(calls: Map<ExtractedCall, SgNode>): Promise<void> {
   let definition: ReturnType<typeof symbols>["definition"] | null = null;
   let sources: ReturnType<typeof dataflow>["sources"] | null = null;
   try {
@@ -42,10 +65,7 @@ async function enrich(root: SgNode, extracted: Extracted): Promise<void> {
   } catch {
     return;
   }
-  const calls = root.findAll({ rule: { kind: "call" } });
-  for (const call of extracted.calls) {
-    const node = calls.find((item) => item.range().start.line + 1 === call.line && item.text().replace(/\s/g, "").startsWith(call.callee.replace(/\s/g, "")));
-    if (!node) continue;
+  for (const [call, node] of calls) {
     const args = node.field("arguments")?.children().filter((child) => child.isNamed()) ?? [];
     for (const arg of call.args) {
       if (arg.value.kind !== "name") continue;
@@ -150,7 +170,13 @@ async function attachReach(root: SgNode, scan: PyScan): Promise<void> {
 export async function scanPython(root: SgNode, source: string, libraries: readonly LibrarySecurity[]): Promise<PyScan | null> {
   const file = root.getRoot().relativeFilename();
   const extracted = extractPython(file, source);
-  await enrich(root, extracted);
+  const nodes = callNodes(root, extracted);
+  await enrich(nodes);
+  try {
+    applyPythonResults(nodes, libraries);
+  } catch {
+    // A lookup without semantic analysis leaves lexical results in place.
+  }
   const scan = classifyExtracted(extracted, libraries);
   // symbols/types: a class of this repository is not a finding; a modeled type the reader missed is.
   // A lookup that does not resolve leaves the reader's result.

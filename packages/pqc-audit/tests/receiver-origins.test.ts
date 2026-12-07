@@ -42,10 +42,13 @@ test("JS/TS and Python follow typed aliases and receiver results without treatin
   assert.deepEqual(uses.map((use: any) => `${use.file}:${use.line} ${use.api}`).sort(), [
     "plain.js:8 node:crypto.X509Certificate().verify",
     "typed.py:16 cryptography.hazmat.primitives.asymmetric.ed25519.Ed25519PrivateKey().sign",
-    "typed.py:24 cryptography.hazmat.primitives.asymmetric.ed25519.Ed25519PrivateKey().sign",
+    "typed.py:24 cryptography.hazmat.primitives.asymmetric.ed25519.Ed25519PrivateKey.generate().sign",
     "typed.ts:11 node:crypto.X509Certificate().verify",
     "typed.ts:18 node:crypto.X509Certificate().verify",
   ]);
+  assert.ok(out.observations.uses.some((use: any) =>
+    use.file === "typed.py" && use.line === 23 && use.operation === "keygen" &&
+    use.resolution.via === "wrapper" && use.resolution.definedAt.line === 20));
   assert.deepEqual(out.observations.lookalikes, []);
 });
 

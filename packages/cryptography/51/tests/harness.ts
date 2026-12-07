@@ -54,6 +54,10 @@ export function checkSurface(facts: LibrarySecurity, surface: Surface): string[]
   };
   for (const op of facts.crypto ?? []) check(op.api, "crypto");
   for (const key of Object.keys(facts.types ?? {})) check(key, "types");
+  for (const [api, receiver] of Object.entries(facts.results ?? {})) {
+    check(api, "result call");
+    check(receiver, "result receiver");
+  }
   for (const name of facts.inert ?? []) check(name, "inert");
   for (const guard of facts.guards ?? []) check(guard.api, "guards");
   for (const sw of facts.switches ?? []) check(sw.api, "switches");

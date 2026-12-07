@@ -140,7 +140,7 @@ for as long as the file and line still match. The confirming entry is copied ont
 | `src/commands.ts` | `openssl` and `ssh-keygen` in shell scripts, Dockerfile `RUN`, Makefiles and CI YAML `run:` steps. Distinguishes `openssl x509` inspection/conversion from signing, and `ssh-keygen` fingerprinting from key generation. Also `cosign sign` / `sign-blob` / `attest` and signing `uses:` steps. Findings with `evidence_level` `command`. |
 | `src/helm.ts` | Sprig `genPrivateKey`, `genCA`, `genSelfSignedCert`, `genSignedCert` and the `WithKey` forms in `templates/*.yaml` and `templates/*.tpl`. Sizes from Sprig's `crypto.go`. Findings with `evidence_level` `command`. |
 
-A function or method of the repository around a modeled crypto call is a wrapper, even when it reads the key
+In JavaScript and TypeScript, a function or method of the repository around a modeled crypto call is a wrapper, even when it reads the key
 inside instead of taking it as a parameter. Resolved call sites are findings, `via wrapper X at file:line`, linked
 to the library call inside. When a forwarded argument supplies the algorithm as a literal or a constant, the
 finding uses that algorithm; otherwise it keeps the inner call's family. The chain stops at 2 wrappers.
@@ -149,6 +149,11 @@ exact call. A guard on a different input, a caller that only forwards the payloa
 registration does not qualify. Key makers, literal JWK types, and local algorithm guards can rule
 out an individual caller as symmetric without hiding its public-key or unknown neighbors. The
 library call stays in the report but is not counted again when call sites are found.
+
+In Python, a resolved repository function that returns a modeled key can produce a finding at the
+caller, linked to the original library call. The Python pass keeps the original observation too.
+Explicit model result types carry through chained calls, and a proven `isinstance` guard can narrow
+the receiver. Mixed or unresolved returns do not establish a key origin.
 
 Library coverage is fixed by `docs/security-models/LIBRARIES.md`: npm `crypto` tier 1 and tier 2, npm `kms`, crates.io
 `crypto` tier 1 and tier 2 (rule 11: Dev raised the crypto tiers for 2.1), the PyPI crypto models, and the platform

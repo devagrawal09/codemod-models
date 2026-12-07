@@ -257,6 +257,8 @@ export interface LibrarySecurity {
   library: LibraryId;
   /** Declared types a receiver may have when no call made it in reach: `{ "Pool()": ["Pool"] }`. */
   types?: Record<Api, string[]>;
+  /** A call's modeled result receiver, e.g. `{ "PrivateKey().public_key": "PublicKey()" }`. */
+  results?: Record<Api, Api>;
   sinks?: Sink[];
   /**
    * Functions passed to an API that receive a library value: `{ "Kysely().transaction().execute": { param: 0, is: "Kysely()" } }`
