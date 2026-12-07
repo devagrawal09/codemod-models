@@ -20,6 +20,13 @@ const RUST: RustCrate = {
 };
 
 const CRYPTO: CryptoOp[] = [
+  // Both transport types are re-exported at the crate root as well as transport::smtp.
+  ...["SmtpTransport", "AsyncSmtpTransport"].flatMap((transport) =>
+    ["", "transport::smtp::"].flatMap((prefix): CryptoOp[] => [
+      { api: `${prefix}${transport}::relay`, operation: "tls-config", function: "key_exchange", protocol: "TLS", note: "configures implicit TLS on port 465 and uses the relay hostname for certificate validation" },
+      { api: `${prefix}${transport}::starttls_relay`, operation: "tls-config", function: "key_exchange", protocol: "TLS", note: "requires STARTTLS on port 587 and uses the relay hostname for certificate validation" },
+    ]),
+  ),
   { "api": "TlsParameters::new", "operation": "tls-config", "function": "key_exchange", "protocol": "TLS", "note": "builder defaults: CertificateStore::Default, invalid certs and hostnames rejected, min TLS 1.2 (src/transport/smtp/client/tls.rs:226-236)" },
   { "api": "TlsParametersBuilder().build", "operation": "tls-config", "function": "key_exchange", "protocol": "TLS", "note": "rustls if that feature is on, else native-tls, else boring-tls (tls.rs:331-337). Default features enable native-tls, not rustls (Cargo.toml features)" },
   { "api": "Message().sign", "operation": "sign", "function": "signature", "algorithm": [{ "fromKey": true }], "note": "dkim feature. The DkimSigningKey's algorithm decides (message/mod.rs, dkim.rs:414-422). No default algorithm" },

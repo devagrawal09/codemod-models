@@ -63,7 +63,7 @@ const crateFacts = (crate: string, note: string): RustCrate => ({
   constants: CONSTANTS,
 });
 
-/** High-level applet API (`use wasefire::crypto::...`). The Rust pass does not read this list. */
+/** High-level applet API: all paths are relative to the `wasefire::crypto` module. */
 const WASEFIRE_CRYPTO: CryptoOp[] = [
   { api: "ecdsa::Private::<P256>::generate", operation: "keygen", function: "signature", algorithm: [{ fixed: ECDSA_P256 }], note: "ecdsa.rs:80-84. No argument picks the curve: default absent. OpenSK writes Private::generate() and keeps P256 on the wrapper type, which this statement does not name" },
   { api: "ecdsa::Private::<P384>::generate", operation: "keygen", function: "signature", algorithm: [{ fixed: ECDSA_P384 }], note: "ecdsa.rs:47, 171-173. curve default: absent" },
@@ -71,16 +71,16 @@ const WASEFIRE_CRYPTO: CryptoOp[] = [
   { api: "ecdsa::Private::sign_prehash", operation: "sign", function: "signature", algorithm: [{ fromKey: true }], payload: 0, note: "ecdsa.rs:99-105. Digest length is C::SIZE (32 or 48); the hash was applied by the caller" },
   { api: "ecdsa::Public::verify", operation: "verify", function: "signature", algorithm: [{ fromKey: true }], payload: 0, note: "ecdsa.rs:109-113" },
   { api: "ecdsa::Public::verify_prehash", operation: "verify", function: "signature", algorithm: [{ fromKey: true }], payload: 0 },
-  { api: "ecdsa::Private::public", operation: "key-export", function: "signature", algorithm: [{ fromKey: true }], note: "ecdsa.rs:86-88. Not reached by the Rust pass (public is not a METHOD_OP name)" },
-  { api: "ecdsa::Private::export", operation: "key-export", function: "signature", algorithm: [{ fromKey: true }], note: "wrapped private key, not necessarily the scalar (ecdsa.rs:107-114). Not a METHOD_OP name" },
+  { api: "ecdsa::Private().public", operation: "key-export", function: "signature", algorithm: [{ fromKey: true }], note: "ecdsa.rs:86-88" },
+  { api: "ecdsa::Private().export", operation: "key-export", function: "signature", algorithm: [{ fromKey: true }], note: "wrapped private key, not necessarily the scalar (ecdsa.rs:107-114)" },
   { api: "ecdsa::Private::import", operation: "key-import", function: "signature", algorithm: [{ fromKey: true }], key: 0, note: "ecdsa.rs:117-124" },
   { api: "ecdsa::Public::import", operation: "key-import", function: "signature", algorithm: [{ fromKey: true }], note: "ecdsa.rs:132-139. affine x, y of C::SIZE" },
-  { api: "ecdsa::Public::export", operation: "key-export", function: "signature", algorithm: [{ fromKey: true }], note: "not a METHOD_OP name" },
+  { api: "ecdsa::Public().export", operation: "key-export", function: "signature", algorithm: [{ fromKey: true }] },
   { api: "ecdh::Private::<P256>::generate", operation: "keygen", function: "key_exchange", algorithm: [{ fixed: ECDH_P256 }], note: "ecdh.rs:81-85. curve default: absent" },
   { api: "ecdh::Private::<P384>::generate", operation: "keygen", function: "key_exchange", algorithm: [{ fixed: ECDH_P384 }], note: "curve default: absent" },
-  { api: "ecdh::Shared::new", operation: "key-agreement", function: "key_exchange", algorithm: [{ fromKey: true }], note: "ecdh.rs:125-130. The Rust pass names this other (leaf new is not diffie_hellman)" },
+  { api: "ecdh::Shared::new", operation: "key-agreement", function: "key_exchange", algorithm: [{ fromKey: true }], note: "computes the shared secret (ecdh.rs:125-130)" },
   { api: "ecdh::Public::import", operation: "key-import", function: "key_exchange", algorithm: [{ fromKey: true }], note: "ecdh.rs:115-121" },
-  { api: "ecdh::Shared::export", operation: "key-export", function: "key_exchange", algorithm: [{ fromKey: true }], note: "ecdh.rs:133-136, the x coordinate. Not a METHOD_OP name" },
+  { api: "ecdh::Shared().export", operation: "key-export", function: "key_exchange", algorithm: [{ fromKey: true }], note: "exports the x coordinate of an existing shared point (ecdh.rs:133-136)" },
   { api: "ed25519::Private::generate", operation: "keygen", function: "signature", algorithm: [{ fixed: ED25519 }], note: "ed25519.rs:47-52. algorithm default: Ed25519 (the module has no other). quantum-vulnerable" },
   { api: "ed25519::Private::sign", operation: "sign", function: "signature", algorithm: [{ fixed: ED25519 }], payload: 0, note: "ed25519.rs:62-64. Signs the message, no caller hash" },
   { api: "ed25519::Public::verify", operation: "verify", function: "signature", algorithm: [{ fixed: ED25519 }], payload: 0, note: "ed25519.rs:89-91" },
@@ -159,7 +159,7 @@ export function wasefire() {
       {
         library: { name: "wasefire", ecosystem: "crates", modules: ["wasefire"], modeledFor: "0.8.x" },
         rust: crateFacts("wasefire", "wasefire: ECDSA and ECDH on P-256 or P-384 (the type parameter; no library default), or Ed25519. Hash, HMAC, HKDF, CBC, CCM and GCM are not public-key"),
-        crypto: WASEFIRE_CRYPTO,
+        crypto: WASEFIRE_CRYPTO.map((op) => ({ ...op, api: `crypto::${op.api}` })),
       },
       {
         library: { name: "wasefire-applet-api", ecosystem: "crates", modules: ["wasefire_applet_api"], modeledFor: "0.9.x" },

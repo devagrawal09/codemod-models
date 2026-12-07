@@ -136,7 +136,7 @@ for as long as the file and line still match. The confirming entry is copied ont
 | `express-4`, `express-5`, `hono-4`, `next-16` (frameworks) | Their route handlers and server actions, as entry points for reach only. |
 | `src/report.ts` (this package) | The `pqc-report/` files, the summary and the counts. Pure: tested without the engine (`tests/report.test.ts`). |
 | `src/embedded-scripts.ts` | `<script>` blocks in `.svelte` and `.vue`: parsed with the TypeScript grammar, matched on literal arguments. Not in the semantic index (coverage: syntactic). |
-| `src/commands.ts` | `openssl` and `ssh-keygen` in shell scripts, Dockerfile `RUN`, Makefiles and CI YAML `run:` steps. `cosign sign` / `sign-blob` / `attest` and signing `uses:` steps. Findings with `evidence_level` `command`. |
+| `src/commands.ts` | `openssl` and `ssh-keygen` in shell scripts, Dockerfile `RUN`, Makefiles and CI YAML `run:` steps. Distinguishes `openssl x509` inspection/conversion from signing, and `ssh-keygen` fingerprinting from key generation. Also `cosign sign` / `sign-blob` / `attest` and signing `uses:` steps. Findings with `evidence_level` `command`. |
 | `src/helm.ts` | Sprig `genPrivateKey`, `genCA`, `genSelfSignedCert`, `genSignedCert` and the `WithKey` forms in `templates/*.yaml` and `templates/*.tpl`. Sizes from Sprig's `crypto.go`. Findings with `evidence_level` `command`. |
 
 A function or method of the repository around a modeled crypto call is a wrapper, even when it reads the key

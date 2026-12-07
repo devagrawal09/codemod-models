@@ -66,6 +66,26 @@ test("Dockerfile RUN, Makefile recipes and CI YAML run: steps, including a block
   assert.equal(commandUses("README.md", "openssl genrsa 2048\n").length, 0);
 });
 
+test("cert inspection and key fingerprints are not issuance or key generation", () => {
+  const text = [
+    "openssl x509 -noout -subject -nameopt RFC2253",
+    "openssl x509 -in cert.pem -outform DER -out cert.der",
+    "openssl x509 -noout -pubkey -in cert.pem",
+    "openssl x509 -req -in req.pem -CA ca.pem -CAkey ca.key -noout -subject",
+    "openssl x509 -in cert.pem -signkey key.pem",
+    "openssl x509 -in '-key' -noout -text",
+    "openssl x509 -help",
+    "printf '%s\\n' 'openssl x509 -noout -subject'",
+    "ssh-keygen -lf -",
+    "ssh-keygen -lv -E sha256 -f id.pub",
+    "ssh-keygen -t ed25519 -N '-l' -f id",
+  ].join("\n");
+  assert.deepEqual(commandUses("cert.sh", text).map(({ line, operation }) => [line, operation]), [
+    [1, "cert-parse"], [2, "cert-parse"], [3, "key-export"], [4, "sign"], [5, "sign"], [6, "cert-parse"],
+    [9, "other"], [10, "other"], [11, "keygen"],
+  ]);
+});
+
 test("a command finding has the same shape as a code finding, with evidence_level command", () => {
   const commands = commandUses("scripts/cert.sh", "openssl genrsa 2048\nopenssl nosuch -flag\n");
   const output = assemble({
