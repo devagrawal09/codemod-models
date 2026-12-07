@@ -1,3 +1,6 @@
+import { CMD_CURVE } from "./curves.ts";
+export { classifyArgv, classifyProcessArgv, isPythonProcessLauncher, type Classified, type Tool } from "./argv.ts";
+
 /**
  * Ported from the PQC prototype's command-line scan. The tool and option names are the documented
  * command lines of each tool.
@@ -19,17 +22,6 @@ export interface CommandUse {
 }
 /** Build scripts and CI files: the only files whose lines are read as commands. */
 export const COMMAND_FILE = /(^|\/)((GNU)?[Mm]akefile|[Jj]ustfile|Dockerfile(\.[^/]*)?|[^/]*\.(sh|bash|zsh|mk|ya?ml|ps1|dockerfile))$/;
-/** Curve names as these tools spell them. */
-const CMD_CURVE: Record<string, { parameters: string; key_bits: number }> = {
-  prime256v1: { parameters: "P-256", key_bits: 256 },
-  secp256r1: { parameters: "P-256", key_bits: 256 },
-  "P-256": { parameters: "P-256", key_bits: 256 },
-  secp384r1: { parameters: "P-384", key_bits: 384 },
-  "P-384": { parameters: "P-384", key_bits: 384 },
-  secp521r1: { parameters: "P-521", key_bits: 521 },
-  "P-521": { parameters: "P-521", key_bits: 521 },
-  secp256k1: { parameters: "secp256k1", key_bits: 256 },
-};
 /**
  * Signing, key generation and verification done by command-line tools (openssl, ssh-keygen,
  * minisign, cosign, gpg, codesign, GitHub actions) in one build script or CI file. A text match

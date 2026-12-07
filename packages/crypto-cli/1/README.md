@@ -18,3 +18,9 @@ command that signs with `-key F`.
 Tools: `openssl` (genrsa, genpkey, ecparam, req, ca, x509, dgst, pkeyutl, rsautl, dhparam, gendsa, cms, smime, ts),
 `ssh-keygen`, `minisign` / `rsign`, `cosign`, `gpg`, `codesign`, `signtool`, `jarsigner`, `apksigner`, `gitsign`,
 `security import`, `npm publish --provenance`, `gh attestation`, and the GitHub actions that sign or mint app tokens.
+
+`classifyProcessArgv(argv)` handles direct process launches without treating arguments as shell
+text. It recognizes explicit `ssh-keygen` key types and `openssl genpkey` algorithms. A dynamic
+value (`null`) is accepted only for a known non-selector option operand, such as an output path.
+The returned API label never includes those operands. The caller must establish the executable
+and prove a direct launch (for example, a resolved `subprocess.run([...])` with no shell).

@@ -412,7 +412,7 @@ Platform built-ins, always in scope:
 
 - `crypto`: `ssl` (modeled: `python-ssl-3`, TLS context construction), `hashlib (out of scope marker)`, `hmac (out of scope marker)`
 - `sql`: `sqlite3`
-- `command`: `subprocess`, `os.system/os.popen/os.exec*`
+- `command`: `subprocess` (modeled narrowly by `crypto-cli-1`: direct `ssh-keygen` and `openssl genpkey` argv at imported CPython launchers; no shell strings or dynamic commands), `os.system/os.popen/os.exec*`
 - `path`: `open`, `os`, `pathlib`, `shutil`, `zipfile`, `tarfile`
 - `http-client`: `urllib.request`, `http.client`
 - `code-eval`: `eval`, `exec`, `compile`

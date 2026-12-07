@@ -6,10 +6,11 @@
  */
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph, crawl, dataflow, entryPoints, symbols } from "codemod/semantic";
+import { classifyProcessArgv, isPythonProcessLauncher } from "@codemod-models/crypto-cli-1";
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
 import { type Extracted, type ExtractedCall, type PyScan, type PyUse, classifyExtracted, extractPython } from "./python.ts";
 import { applyPyReceivers } from "./receiver-scan.ts";
-import { applyPythonResults } from "./python-results.ts";
+import { applyPythonResults, importedFrom } from "./python-results.ts";
 import { isTestPath } from "./test-context.ts";
 import { vaultSshUses } from "./vault-ssh.ts";
 
@@ -103,6 +104,112 @@ async function enrich(calls: Map<ExtractedCall, SgNode>): Promise<void> {
 
 function fnName(fn: SgNode): string {
   return fn.field("name")?.text() ?? "<anonymous>";
+}
+
+const named = (node: SgNode | null | undefined) =>
+  node?.children().filter((child) => child.isNamed() && child.kind() !== "comment") ?? [];
+
+/** The Python index can omit stdlib definitions. Prove a direct, unshadowed
+ * module import syntactically in that case; do not guess through rebinding.
+ */
+function subprocessImport(root: SgNode, node: SgNode, call: ExtractedCall, references: Map<string, SgNode[]>): boolean {
+  const fn = node.field("function");
+  const local = fn?.kind() === "attribute" ? fn.field("object") : fn;
+  if (local?.kind() !== "identifier" || call.importLine === null) return false;
+  try {
+    const defs = symbols("python").definition.get(local) ?? [];
+    if (defs.length && !importedFrom(node, call.importLine)) return false;
+  } catch {
+    // The syntactic proof below still applies.
+  }
+  const binding = local.text();
+  const launcher = call.fullPath!.split(".")[1];
+  const stmt = named(root).find((item) => item.range().start.line + 1 === call.importLine);
+  if (!stmt || stmt.range().end.index >= node.range().start.index) return false;
+  const direct = fn?.kind() === "identifier";
+  if (direct ? stmt.kind() !== "import_from_statement" || stmt.field("module_name")?.text() !== "subprocess"
+             : stmt.kind() !== "import_statement") return false;
+  const exported = direct ? launcher : "subprocess";
+  if (!named(stmt).some((item) => item.kind() === "aliased_import"
+      ? item.field("name")?.text() === exported && item.field("alias")?.text() === binding
+      : item.text() === exported && binding === exported)) return false;
+  // No rebinding in the call's lexical scopes. A bare use is safe only in
+  // callee position, and a module name is safe only as an attribute read.
+  // This intentionally declines more complex legal uses (e.g. passing the
+  // imported module by value).
+  const scopes = node.ancestors().filter((part) => ["function_definition", "class_definition", "lambda"].includes(String(part.kind())));
+  if (!references.has(binding)) references.set(binding, root.findAll({ rule: { kind: "identifier", regex: `^${binding}$` } }));
+  return references.get(binding)!.every((ref) => {
+    const parents = ref.ancestors();
+    if (parents.some((part) => part.equals(stmt))) return true;
+    if (parents.some((part) => part.kind() === "global_statement" || part.kind() === "nonlocal_statement")) return false;
+    const parent = ref.parent();
+    if (parent?.kind() === "attribute" && parent.field("object")?.equals(ref)) {
+      // A write to a module member doesn't need a global declaration and can
+      // escape even from another function.
+      return !parents.some((part) => {
+        if (part.kind() === "delete_statement" || part.kind() === "as_pattern_target") return true;
+        if (!["assignment", "augmented_assignment", "named_expression", "for_statement", "for_in_clause"].includes(String(part.kind()))) return false;
+        const lhs = part.field("left") ?? part.field("name");
+        return lhs && lhs.range().start.index <= ref.range().start.index && ref.range().end.index <= lhs.range().end.index;
+      });
+    }
+    let ownScope = parents.find((part) => ["function_definition", "class_definition", "lambda"].includes(String(part.kind())));
+    // A def/class name binds in the enclosing scope, unlike its parameters.
+    if (ownScope?.field("name")?.equals(ref)) {
+      ownScope = parents.slice(parents.indexOf(ownScope) + 1)
+        .find((part) => ["function_definition", "class_definition", "lambda"].includes(String(part.kind())));
+    }
+    if (ownScope && !scopes.some((scope) => scope.equals(ownScope!))) return true;
+    if (parent?.kind() === "call" && parent.field("function")?.equals(ref)) return true;
+    if (parent?.kind() === "attribute" && parent.field("attribute")?.equals(ref)) return true;
+    return false;
+  });
+}
+
+function subprocessUses(root: SgNode, file: string, calls: Map<ExtractedCall, SgNode>): PyUse[] {
+  const uses: PyUse[] = [];
+  const references = new Map<string, SgNode[]>();
+  for (const [call, node] of calls) {
+    if (!isPythonProcessLauncher(call.fullPath)) continue;
+    const args = named(node.field("arguments"));
+    // Unpacking can change args, shell or executable. A shell is not direct argv.
+    if (args.some((arg) => arg.kind() === "list_splat" || arg.kind() === "dictionary_splat")) continue;
+    const kwargs = new Map<string, SgNode>();
+    const positional: SgNode[] = [];
+    let ambiguous = false;
+    for (const arg of args) {
+      if (arg.kind() !== "keyword_argument") { positional.push(arg); continue; }
+      const key = arg.field("name")?.text();
+      const value = arg.field("value");
+      if (!key || !value || kwargs.has(key)) { ambiguous = true; break; }
+      kwargs.set(key, value);
+    }
+    // Positional options after argv could supply executable or shell.
+    if (ambiguous || positional.length > 1 || (positional.length && kwargs.has("args")) ||
+        (kwargs.has("shell") && kwargs.get("shell")?.kind() !== "false") ||
+        (kwargs.has("executable") && kwargs.get("executable")?.kind() !== "none")) continue;
+    const sequence = positional[0] ?? kwargs.get("args");
+    if (sequence?.kind() !== "list" && sequence?.kind() !== "tuple") continue;
+    const words = named(sequence);
+    if (words.some((word) => word.kind() === "list_splat")) continue;
+    const argv = words.map((word) => word.kind() === "string" ? /^(['"])([^\\'"\r\n]*)\1$/.exec(word.text())?.[2] ?? null : null);
+    const classified = classifyProcessArgv(argv);
+    if (!classified.length || !subprocessImport(root, node, call, references)) continue;
+    for (const result of classified) {
+      const known = result.family !== "unknown" && result.algorithm !== null && result.key_bits !== null;
+      uses.push({
+        ...result, file, line: call.line, callee: call.callee.split(".").at(-1)!, protocol: null,
+        resolution: { status: "module", module: "subprocess", imported: call.fullPath!, via: "literal-argv",
+          definedAt: { file, line: call.importLine! } },
+        algorithmSource: { how: result.algorithm ? "argument" : "unknown" },
+        proposed: known ? "confirmable" : "needs_validation",
+        blockers: !known && !result.blockers.length ? ["argv does not establish the key algorithm and size"] : result.blockers,
+        reach: { status: call.inFunction ? "unknown" : "top-level", from: call.inFunction ?? "<module>", functions: [], entries: [] },
+      });
+    }
+  }
+  return uses;
 }
 
 /** Callers of the function around each use, when the Python call graph answers. Otherwise unknown. */
@@ -209,11 +316,11 @@ export async function scanPython(root: SgNode, source: string, libraries: readon
     // A lookup without semantic analysis leaves lexical results in place.
   }
   const scan = classifyExtracted(extracted, libraries);
-  const remote = vaultSshUses(file, nodes);
-  scan.uses.push(...remote);
-  if (remote.length) {
+  const extra = [...vaultSshUses(file, nodes), ...subprocessUses(root, file, nodes)];
+  scan.uses.push(...extra);
+  if (extra.length) {
     scan.uses.sort((a, b) => a.line - b.line || a.api.localeCompare(b.api));
-    scan.models = [...new Set([...scan.models, ...remote.map((use) => use.resolution.module!)])].sort();
+    scan.models = [...new Set([...scan.models, ...extra.map((use) => use.resolution.module!)])].sort();
   }
   // symbols/types: a class of this repository is not a finding; a modeled type the reader missed is.
   // A lookup that does not resolve leaves the reader's result.

@@ -180,6 +180,9 @@ library call stays in the report but is not counted again when call sites are fo
 
 In Python, a resolved repository function that returns a modeled key can produce a finding at the
 caller, linked to the original library call. The Python pass keeps the original observation too.
+At resolved `subprocess` launchers, direct list/tuple argv can establish `ssh-keygen` or OpenSSL
+`genpkey` key generation. Shell strings, arbitrary argv expansion and executable overrides
+are not interpreted as direct launches.
 The Python pass also follows exact call and argument edges through local wrappers and local
 assignments to a returned receiver method. All normal returns must agree on the modeled operation,
 receiver provenance and arguments that control the crypto. The model can use the key maker or a

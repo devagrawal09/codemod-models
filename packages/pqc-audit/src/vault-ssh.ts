@@ -2,6 +2,7 @@ import type { SgNode } from "codemod/ast-grep";
 import { symbols } from "codemod/semantic";
 import { vaultSshCa as ca } from "@codemod-models/vault-ssh-1";
 import type { ExtractedCall, PyUse } from "./python.ts";
+import { importedFrom } from "./python-results.ts";
 
 const named = (node: SgNode | null | undefined) => node?.children().filter((part) => part.isNamed() && part.kind() !== "comment") ?? [];
 const string = (node: SgNode | null | undefined) => node?.kind() === "string" ? /^(['"])([^\\'"\r\n]*)\1$/.exec(node.text())?.[2] : undefined;
@@ -76,20 +77,6 @@ function sdkOrigin(call: SgNode): SgNode | null {
   if (assignment?.kind() !== "assignment" || nameOf(assignment.field("left")) !== at.text() ||
       assignment.range().start.index >= at.range().start.index) return null;
   return assignment.field("right");
-}
-
-function importedFrom(call: SgNode, line: number | null): boolean {
-  let part = call.field("function");
-  while (part?.kind() === "attribute") part = part.field("object");
-  if (part?.kind() !== "identifier" || line === null) return false;
-  try {
-    const definitions = symbols("python").definition.get(part) ?? [];
-    return definitions.length === 1 && definitions[0]!.node.ancestors().some((ancestor) =>
-      ["import_statement", "import_from_statement"].includes(String(ancestor.kind())) &&
-      ancestor.getRoot().relativeFilename() === call.getRoot().relativeFilename() && ancestor.range().start.line + 1 === line);
-  } catch {
-    return false;
-  }
 }
 
 export function vaultSshUses(file: string, calls: Map<ExtractedCall, SgNode>): PyUse[] {

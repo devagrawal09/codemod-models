@@ -1,7 +1,33 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CLI, run } from "./harness.ts";
-import { scanCommands } from "../src/index.ts";
+import { classifyProcessArgv, isPythonProcessLauncher, scanCommands } from "../src/index.ts";
+
+test("direct process argv preserves token boundaries and does not disclose operand values", () => {
+  const cases = [
+    ["ssh-keygen", "-t", "ed25519", "-f", null, "-N", "-b 4096"],
+    ["/usr/bin/openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:3072", "-out", null],
+  ];
+  assert.deepEqual(cases.flatMap(classifyProcessArgv).map(({ api, operation, algorithm, key_bits }) => [api, operation, algorithm, key_bits]), [
+    ["ssh-keygen", "keygen", "Ed25519", 256],
+    ["openssl genpkey", "keygen", "RSA", 3072],
+  ]);
+  for (const argv of [
+    ["echo", "ssh-keygen", "-t", "ed25519"],
+    ["ssh-keygen", "-l", "-f", null],
+    ["ssh-keygen", "-f", "-t", "ed25519"],
+    ["ssh-keygen", "-t", "ed25519", null],
+    ["ssh-keygen", "-t", null],
+    ["ssh-keygen", "-t", "rsa", "-b", "0"],
+    ["openssl", "genpkey", "-genparam", "-algorithm", "ec"],
+    ["openssl", "genpkey", "-pass", "-algorithm", "RSA"],
+    ["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:4096 -out file"],
+    ["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:unknown"],
+  ]) assert.deepEqual(classifyProcessArgv(argv), [], JSON.stringify(argv));
+  assert.equal(isPythonProcessLauncher("subprocess.run"), true);
+  assert.equal(isPythonProcessLauncher("my_subprocess.run"), false);
+  assert.equal(isPythonProcessLauncher("subprocess.Custom.Popen"), false);
+});
 
 test("recognizes OpenSSL and ssh-keygen operation selectors rather than key/path flags", () => {
   const observed = scanCommands("audit.sh", [

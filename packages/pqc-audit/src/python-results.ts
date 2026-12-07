@@ -10,6 +10,21 @@ const key = (node: SgNode) => `${node.getRoot().filename()}:${node.range().start
 const identifier = /^[A-Za-z_]\w*$/;
 type Origin = NonNullable<ExtractedCall["returned"]>;
 
+/** Confirm that the lexical import actually binds this callee, not a local namesake. */
+export function importedFrom(call: SgNode, line: number | null): boolean {
+  let part = call.field("function");
+  while (part?.kind() === "attribute") part = part.field("object");
+  if (part?.kind() !== "identifier" || line === null) return false;
+  try {
+    const definitions = symbols("python").definition.get(part) ?? [];
+    return definitions.length === 1 && [definitions[0]!.node, ...definitions[0]!.node.ancestors()].some((ancestor) =>
+      ["import_statement", "import_from_statement"].includes(String(ancestor.kind())) &&
+      ancestor.getRoot().relativeFilename() === call.getRoot().relativeFilename() && ancestor.range().start.line + 1 === line);
+  } catch {
+    return false;
+  }
+}
+
 /** One semantic pass per file. Never infer an owner from a callee or method name alone. */
 export function applyPythonResults(calls: Map<ExtractedCall, SgNode>, libraries: readonly LibrarySecurity[]): void {
   const definitions = symbols("python").definition;
