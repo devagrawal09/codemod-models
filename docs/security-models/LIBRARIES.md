@@ -101,8 +101,13 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | `openpgp` | 37 | 34.33 | modeled: `openpgp-6` (6.3.3; 5.x not modeled) |
 | `jsrsasign` | 42 | 38.67 | modeled: `jsrsasign-11` (11.1.5) |
 | `@noble/post-quantum` | 36 | 34.33 | modeled: `noble-post-quantum-0.5` (0.5.4), `noble-post-quantum-0.7` (0.7.1): ML-KEM, ML-DSA, SLH-DSA, FN-DSA and ML-KEM hybrids, all PQ-safe |
+| `@solana/web3.js` | 14 | 16.33 | modeled: `solana-web3.js-3` (3.2.1; Ed25519, 32-byte seed) |
+| `passport-jwt` | 17 | 20.67 | modeled: `passport-jwt-4` (4.0.1; `algorithms` option, else jsonwebtoken's key-type list) |
+| `oauth4webapi` | 27 | 27.33 | modeled: `oauth4webapi-3` (3.8.9; ID token fallback RS256, RSA keygen 2048) |
+| `express-jwt` | 33 | 30.67 | modeled: `express-jwt-8` (8.5.1; `algorithms` required, no default) |
+| `@workos-inc/authkit-nextjs` | not in the pool | n/a | modeled: `authkit-nextjs-4` (4.6.4; fixed allow-list RS256, ES256, ES384, ES512, EdDSA) |
 
-Below the cut, between the first and the last tier-2 library, and not in Dev's list: `@solana/web3.js`, `passport-jwt`, `asn1.js`, `oauth4webapi`, `ecdsa-sig-formatter`, `jwa`, `express-jwt`, `@noble/secp256k1`, `pkijs`, `@peculiar/webcrypto`, `@octokit/auth-app`, `pem`.
+Below the cut, between the first and the last tier-2 library, and not in Dev's list: `asn1.js`, `ecdsa-sig-formatter`, `jwa`, `@noble/secp256k1`, `pkijs`, `@peculiar/webcrypto`, `@octokit/auth-app`, `pem`.
 
 ### kms
 
@@ -756,8 +761,17 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | `x25519-dalek` | 18 | 17.33 | modeled: `x25519-dalek-3` (3.0.0) |
 | `k256` | 20 | 20.33 | modeled: `k256-0.14` (0.14.0) |
 | `p384` | 21 | 21.67 | modeled: `p384-0.14` (0.14.0) |
+| `x509-cert` | 23 | 23.00 | modeled: `x509-cert-0.3` (0.3.1; the caller-supplied signer decides, no default alg) |
+| `ecdsa` | 24 | 23.00 | modeled: `ecdsa-0.17` (0.17.0; curve is a type parameter, no default) |
+| `elliptic-curve` | 26 | 23.33 | modeled: `elliptic-curve-0.14` (0.14.3; no concrete curve) |
+| `tokio-native-tls` | 27 | 25.67 | modeled: `tokio-native-tls-0.3` (0.3.1; wraps native-tls, sets no cipher or certificate) |
+| `oauth2` | 28 | 26.00 | modeled: `oauth2-5` (5.0.0; no public-key crypto, PKCE SHA-256) |
+| `openidconnect` | 40 | 39.33 | modeled: `openidconnect-4` (4.1.0; default ID-token allow-list RS256) |
+| `lettre` | not in the pool | n/a | modeled: `lettre-0.11` (0.11.25; TLS min 1.2 via native-tls, DKIM caller-picked) |
+| `ldap3` | not in the pool | n/a | modeled: `ldap3-0.12` (0.12.1; no public-key crypto, TLS verify on unless `set_no_tls_verify`) |
+| `webrtc` | not in the pool | n/a | modeled: `webrtc-0.21` (0.21.2; default DTLS cert ECDSA P-256) |
 
-Below the cut, between the first and the last tier-2 library, and not in Dev's list: `signature`, `rustls-webpki`, `pkcs8`, `secp256k1`, `x509-cert`, `ecdsa`, `spki`, `elliptic-curve`, `tokio-native-tls`, `oauth2`, `age`, `aws-sigv4`, `ssh-key`, `sec1`, `p521`, `webpki`, `snow`, `ed25519`, `openidconnect`, `minisign-verify`, `crypto_box`, `hpke`, `pkcs1`, `libp2p-identity`, `sodiumoxide`, `pgp`, `ed25519-compact`.
+Below the cut, between the first and the last tier-2 library, and not in Dev's list: `signature`, `rustls-webpki`, `pkcs8`, `secp256k1`, `spki`, `age`, `aws-sigv4`, `ssh-key`, `sec1`, `p521`, `webpki`, `snow`, `ed25519`, `minisign-verify`, `crypto_box`, `hpke`, `pkcs1`, `libp2p-identity`, `sodiumoxide`, `pgp`, `ed25519-compact`.
 
 ### kms
 
@@ -765,7 +779,7 @@ Below the cut, between the first and the last tier-2 library, and not in Dev's l
 | --- | --- | --- | --- | --- | --- |
 | 1 | `aws-sdk-secretsmanager` | 105 (1) | 10.7M (2) | 1.33 | listed |
 | 2 | `aws-sdk-kms` | 102 (2) | 12.8M (1) | 1.67 | listed |
-| 3 | `vaultrs` | 41 (3) | 3.8M (3) | 3.00 | listed |
+| 3 | `vaultrs` | 41 (3) | 3.8M (3) | 3.00 | modeled: `vaultrs-0.8` (0.8.0; Vault holds the key, no client-side default alg) |
 | 4 | `azure_security_keyvault` | 10 (4) | 72k (6) | 4.67 | listed |
 | 5 | `google-cloud-kms` | 8 (5) | 239k (5) | 5.00 | listed |
 | 6 | `azure_security_keyvault_keys` | 7 (6) | 1.1M (4) | 5.33 | listed |
