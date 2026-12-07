@@ -28,7 +28,8 @@ export type Api = string;
  * (`new SignJWT(p).setProtectedHeader({ alg })`).
  *
  * Python (`ecosystem: "pypi"`): `{ arg, option }` is the parameter named `option`, passed by that
- * keyword or at position `arg` (counting after `self`); `arg: -1` for a keyword-only parameter. An
+ * keyword or at position `arg` (counting after `self`); `arg: -1` for a keyword-only parameter. A
+ * list (`["headers", "alg"]`) is the parameter, then keys of a dict passed there. An
  * Api path is dotted from the top package (`hazmat.primitives.asymmetric.rsa.generate_private_key`
  * for `cryptography`), so `from a.b import c` and `import a.b as m` reach the same path.
  */
@@ -127,9 +128,11 @@ export type Vocabulary = "jwa" | "webcrypto" | "node-key-type" | "curve" | Asset
  * in code (`list` when the argument is an allow-list). `fromKey`: the key decides, so its
  * origin (a key generated in code) or a guard on its type is followed. `fromMaker`: the call
  * that made the receiver decides (`createSign("sha256").sign(key)`). `protocol`: an outside
- * protocol fixes it, not this repository's code.
+ * protocol fixes it, not this repository's code. `absent`: the library's default, which applies
+ * only when the call does not pass that argument at all (PyJWT `encode` without `algorithm` signs
+ * HS256); a passed value that is not in reach does not take it.
  */
-export type AlgorithmRule = { fixed: Asset } | { from: Arg; names: Vocabulary; list?: true } | { fromKey: true } | { fromMaker: true } | { protocol: Asset; why: string };
+export type AlgorithmRule = { fixed: Asset } | { from: Arg; names: Vocabulary; list?: true } | { fromKey: true } | { fromMaker: true } | { protocol: Asset; why: string } | { absent: Arg[]; default: Asset | "symmetric"; note?: string };
 
 /** A public-key cryptographic operation, or (`scope: "symmetric"`) one explicitly outside it. */
 export interface CryptoOp {
