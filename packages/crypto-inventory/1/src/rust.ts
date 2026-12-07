@@ -20,7 +20,6 @@ const callArgs = (call: SgNode) => (call.field("arguments")?.children() ?? []).f
 const enclosingFn = (node: SgNode) => node.ancestors().find((ancestor) => ancestor.kind() === "function_item") ?? null;
 const fnName = (fn: SgNode | null) => ident(fn?.field("name")?.text()) ?? "<anonymous>";
 /** Identifier-like names in a type or path text, outermost first: `&Option<ed::VerifyingKey>` gives `Option`, `ed`, `VerifyingKey`. */
-const typeNames = (text: string) => text.match(/[A-Za-z_]\w*/g) ?? [];
 
 /** Method names that sign, verify, agree, encapsulate or export a key, when the receiver is a crypto crate's type. */
 const METHOD_OP: Record<string, string> = {
@@ -342,7 +341,7 @@ export function rustInventory() {
     };
 
     type PathHit = NonNullable<ReturnType<typeof expand>>;
-    type Origin = (PathHit & { at: SgNode; trait?: true }) | { local: string };
+    type Origin = (PathHit & { at: SgNode; trait?: true }) | { local: string; struct?: SgNode };
     const child = (node: SgNode | null | undefined) => node?.children().find((item) => item.isNamed()) ?? null;
     const kind = (node: SgNode | null | undefined) => String(node?.kind() ?? "");
     const findDef = (node: SgNode | null) => {
@@ -363,6 +362,43 @@ export function rustInventory() {
       return undefined;
     };
     const typeItems = ["type_item", "struct_item", "enum_item", "union_item", "trait_item", "mod_item", "type_parameter"];
+    const scopeImports = new Map<string, ReturnType<typeof useBindings>>();
+    const scopedImport = (name: string, at: SgNode) => {
+      for (const scope of at.ancestors()) {
+        if (!["source_file", "block", "declaration_list"].includes(kind(scope))) continue;
+        let imports = scopeImports.get(scope.key());
+        if (!imports) {
+          imports = scope.children().filter((node) => node.kind() === "use_declaration").flatMap((node) => useBindings(node.text()));
+          scopeImports.set(scope.key(), imports);
+        }
+        const binding = imports.find((item) => item.local === name && !item.wildcard);
+        if (binding) return binding;
+        if (scope.parent()?.kind() === "mod_item") break;
+      }
+      return undefined;
+    };
+    const builtinPaths: Record<string, readonly string[]> = {
+      Arc: ["std::sync::Arc", "alloc::sync::Arc"],
+      Rc: ["std::rc::Rc", "alloc::rc::Rc"],
+      Box: ["std::boxed::Box", "alloc::boxed::Box"],
+      Result: ["std::result::Result", "core::result::Result"],
+      Option: ["std::option::Option", "core::option::Option"],
+    };
+    const stdType = (head: SgNode | null): string | null => {
+      if (!head) return null;
+      const text = head.text().replace(/\s*::\s*/g, "::");
+      const [first] = text.replace(/^::/, "").split("::");
+      const name = first ?? "";
+      if (!text.startsWith("::") && lexicalItem(name, head, typeItems)) return null;
+      const binding = !text.startsWith("::") && scopedImport(name, head);
+      if (binding) {
+        const path = [...binding.path, ...text.split("::").slice(1)].filter(Boolean).join("::");
+        return Object.keys(builtinPaths).find((key) => builtinPaths[key]!.includes(path)) ?? null;
+      }
+      const path = text.replace(/^::/, "");
+      return Object.keys(builtinPaths).find((key) => builtinPaths[key]!.includes(path)) ??
+        (text === path && ["Box", "Result", "Option"].includes(text) ? text : null);
+    };
     const typePath = (name: string, at: SgNode, depth: number, unwrap = false, checkDefinition = true): Origin | null => {
       if (depth >= 12 || !IDENT.test(name)) return null;
       const head = name.split("::")[0]!;
@@ -377,17 +413,27 @@ export function rustInventory() {
         const hit = fromType(item.field("type"), depth + 1, unwrap);
         return hit && "path" in hit ? { ...hit, via: "type alias " + name + " → " + hit.via } : hit;
       }
-      if (item && item.kind() !== "trait_item" && item.kind() !== "type_parameter") return { local: head };
+      if (item && item.kind() !== "type_parameter") return { local: head, ...(item.kind() === "struct_item" && head === name ? { struct: item } : {}) };
       const useDecl = lookupItem(found, ["use_declaration"]);
-      const binding = useDecl && useBindings(useDecl.text()).find((candidate) => candidate.local === head && !candidate.wildcard);
-      const crate = binding && crateOf(binding.path[0]);
-      if (crate && binding) return { crate, path: [...binding.path, ...name.split("::").slice(1)], via: "symbols(rust).definition → use import", at };
+      const semanticImport = useDecl && useBindings(useDecl.text()).find((candidate) => candidate.local === head && !candidate.wildcard);
+      const binding = semanticImport ?? scopedImport(head, at);
+      if (binding) {
+        const crate = crateOf(binding.path.find(Boolean));
+        if (crate) return { crate, path: [...binding.path, ...name.split("::").slice(1)], via: semanticImport ? "symbols(rust).definition → use import" : "scoped use import", at };
+        if (!["crate", "super", "self"].includes(binding.path[0]!)) return { local: head };
+      }
+      if (at.getRoot().relativeFilename() !== file && !crateOf(head)) return null;
       const resolved = expand(name.split("::"));
       return resolved ? { ...resolved, at } : null;
     };
     function fromType(node: SgNode | null | undefined, depth: number, unwrap = false): Origin | null {
       if (!node || depth >= 12) return null;
       if (node.kind() === "reference_type") return fromType(node.field("type"), depth + 1, unwrap);
+      if (node.kind() === "dynamic_type" || node.kind() === "abstract_type" || node.kind() === "bounded_type") {
+        const bound = node.field("trait") ?? child(node);
+        const hit = fromType(bound, depth + 1);
+        return hit && "path" in hit && (hit.trait || modeledTrait(hit)) ? { ...hit, trait: true } : null;
+      }
       if (node.kind() === "bracketed_type") return fromType(child(node), depth + 1, unwrap);
       if (node.kind() === "qualified_type") return fromType(node.field("type"), depth + 1, unwrap);
       if (node.text() === "Self") {
@@ -396,13 +442,12 @@ export function rustInventory() {
       }
       if (node.kind() === "generic_type" || node.kind() === "generic_type_with_turbofish") {
         const head = node.field("type");
-        const leaf = head?.text().split("::").at(-1);
-        const wrapper = head?.text() ?? "";
-        const unwrapFallible = unwrap && (leaf === "Result" || leaf === "Option");
-        if ((unwrapFallible || leaf === "Arc" || leaf === "Box" || leaf === "Rc") &&
-            /^(?:(?:std|core|alloc)::\w+::)?\w+$/.test(wrapper) &&
-            !lexicalItem(wrapper, node, typeItems) && !bindings.has(wrapper)) {
-          return fromType(child(node.field("type_arguments")), depth + 1, false);
+        const wrapper = stdType(head);
+        if (wrapper === "Result" || wrapper === "Option") {
+          return unwrap ? fromType(child(node.field("type_arguments")), depth + 1) : { local: wrapper };
+        }
+        if (wrapper === "Arc" || wrapper === "Box" || wrapper === "Rc") {
+          return unwrap ? null : fromType(child(node.field("type_arguments")), depth + 1);
         }
         const hit = fromType(head, depth + 1);
         return hit && "path" in hit ? { ...hit, at: node } : hit;
@@ -431,6 +476,14 @@ export function rustInventory() {
         const tail = path.path.slice(path.path.indexOf(crate) + 1).join("::");
         return path.crate === crate && (tail === receiver || tail === "prelude::" + receiver);
       })?.op;
+    const relativePath = (path: PathHit) => path.path.slice(path.path.indexOf(path.crate) + 1).join("::");
+    const modeledTrait = (path: PathHit) => factOf(path.crate).traits?.includes(relativePath(path));
+    const modeledResult = (path: PathHit, api: string, at: SgNode, unwrap: boolean): Origin | undefined => {
+      const result = factOf(path.crate).returns?.[api];
+      if (!result) return undefined;
+      if (Boolean(result.fallible) !== unwrap) return { local: result.fallible ? "Result" : result.type };
+      return { crate: path.crate, path: [path.crate, ...result.type.split("::")], at, via: `modeled return of ${path.crate}::${api}` };
+    };
     const functionFor = (call: SgNode, callee: SgNode): SgNode | undefined => {
       const def = findDef(call) ?? findDef(callee.field("field") ?? callee);
       const fn = lookupItem(def, ["function_item", "function_signature_item"]);
@@ -464,9 +517,29 @@ export function rustInventory() {
       const bounds = param.field("bounds") ?? param.children().find((item) => item.kind() === "trait_bounds");
       const hits = (bounds?.children() ?? []).filter((node) => node.isNamed()).flatMap((node) => {
         const hit = fromType(node, depth + 1);
-        return hit && "path" in hit && factOf(hit.crate).traits?.includes(hit.path.at(-1)!) ? [hit] : [];
+        return hit && "path" in hit && modeledTrait(hit) ? [hit] : [];
       });
       return hits.length === 1 ? { ...hits[0]!, trait: true, via: "explicit modeled trait bound through " + hits[0]!.via } : null;
+    };
+    // A uniquely used `Result<T, E>` parameter (or `T` itself) fixes a bare `-> T`.
+    // Don't infer a concrete receiver from a bounded/method generic or multiple inputs.
+    const genericReturn = (fn: SgNode, annotation: SgNode, call: SgNode, depth: number): Origin | null => {
+      if (annotation.kind() !== "type_identifier" || call.field("function")?.kind() !== "identifier") return null;
+      const parameter = fn.field("type_parameters")?.children().find((item) => item.field("name")?.text() === annotation.text());
+      if (!parameter || parameter.field("bounds") || fn.children().some((node) => node.kind() === "where_clause")) return null;
+      const parameters = fn.field("parameters")?.children().filter((node) => node.kind() === "parameter") ?? [];
+      const uses = parameters.flatMap((param, index) => {
+        const type = param.field("type");
+        const words: string[] = type?.text().match(/\b\w+\b/g) ?? [];
+        if (!words.includes(annotation.text())) return [];
+        const wrapper = type?.kind() === "generic_type" ? stdType(type.field("type")) : null;
+        const first = child(type?.field("type_arguments"));
+        const unwrap = wrapper === "Result" || wrapper === "Option";
+        return [{ index, valid: type?.text() === annotation.text() || (unwrap && first?.text() === annotation.text()), unwrap }];
+      });
+      if (uses.length !== 1 || !uses[0]!.valid) return null;
+      const arg = callArgs(call)[uses[0]!.index];
+      return originOf(arg ?? null, depth + 1, uses[0]!.unwrap);
     };
 
     // Follow the result, never a constructor found by searching an argument or a closure.
@@ -495,14 +568,20 @@ export function rustInventory() {
         if (callee?.kind() === "generic_function") callee = callee.field("function");
         if (!callee) return null;
         const fn = functionFor(node, callee);
-        if (fn?.field("return_type")) return fromType(fn.field("return_type"), depth + 1, unwrap);
+        const annotation = fn?.field("return_type");
+        if (fn && annotation) return (!unwrap ? genericReturn(fn, annotation, node, depth) : null) ?? fromType(annotation, depth + 1, unwrap);
         if (callee.kind() === "field_expression") {
           const method = callee.field("field")?.text() ?? "";
+          const receiver = callee.field("value");
           if (["unwrap", "expect", "map_err"].includes(method)) {
             // map_err preserves the success type, but does not itself unwrap it.
-            return originOf(callee.field("value"), depth + 1, unwrap || method !== "map_err");
+            return originOf(receiver, depth + 1, unwrap || method === "unwrap" || method === "expect");
           }
-          const hit = originOf(callee.field("value"), depth + 1);
+          const hit = originOf(receiver, depth + 1);
+          if (hit && "path" in hit) {
+            const result = modeledResult(hit, `${relativePath(hit)}::${method}`, node, unwrap);
+            if (result) return result;
+          }
           // Builder configuration methods preserve the builder for fluent chains.
           if (hit && "path" in hit && (factOf(hit.crate).tlsMethods?.includes(method) || factOf(hit.crate).tlsBuilderPassthrough?.includes(method))) return hit;
           return null;
@@ -510,15 +589,24 @@ export function rustInventory() {
         if (callee.kind() === "scoped_identifier") {
           const head = callee.field("path");
           const leaf = callee.field("name")?.text() ?? "";
+          if (leaf === "new" && ["Arc", "Box", "Rc"].includes(stdType(head) ?? "") && callArgs(node).length === 1) {
+            return originOf(callArgs(node)[0]!, depth + 1, unwrap);
+          }
           const hit = fromType(head, depth + 1);
           if (!hit) return null;
           if ("local" in hit) return /^(new|default)$/.test(leaf) ? hit : null;
+          const result = modeledResult(hit, `${relativePath(hit)}::${leaf}`, node, unwrap);
+          if (result) return result;
           const type = hit.path.at(-1) ?? "";
           if (!/^[A-Z]\w*$/.test(type)) return null;
           const security = table.get(hit.crate)!.security;
           const constructor = /^(new|default|builder(?:_\w+)?)$/.test(leaf);
           const keyMaker = /^(from_\w+|try_from|import|generate(?:_\w+)?|random(?:_\w+)?|new_random)$/.test(leaf) && isModeledKeyType(security, type);
           if (constructor || keyMaker) return { ...hit, at: node, via: "constructor " + leaf + " through " + hit.via };
+        }
+        if (callee.kind() === "identifier" && !valueShadows(callee, callee.text())) {
+          const hit = bound(callee.text());
+          if (hit) return modeledResult(hit, relativePath(hit), node, unwrap) ?? null;
         }
         return null;
       }
@@ -532,18 +620,25 @@ export function rustInventory() {
         return fromTuple(binding, node, depth + 1);
       }
 
-      // Same-file self fields when rust-analyzer cannot resolve a crate or its fields.
-      if (node.kind() === "field_expression" && node.field("value")?.text() === "self") {
-        const implType = lookupItem(node, ["impl_item"])?.field("type");
-        const struct = implType && lexicalItem(typeNames(implType.text())[0] ?? "", implType, ["struct_item"]);
+      if (node.kind() === "field_expression") {
+        const owner = originOf(node.field("value"), depth + 1);
         const field = node.field("field")?.text();
-        const body = struct?.field("body");
+        if (!owner || !field) return null;
+        if ("path" in owner) {
+          const fields = factOf(owner.crate).fields?.[relativePath(owner)];
+          const type = fields && Object.hasOwn(fields, field) ? fields[field] : null;
+          return type && !unwrap ? {
+            crate: owner.crate, path: [owner.crate, ...type.split("::")], at: owner.at,
+            via: `modeled field ${relativePath(owner)}.${field} through ${owner.via}`,
+          } : null;
+        }
+        const body = owner.struct?.field("body");
         if (field && /^\d+$/.test(field)) {
           const slots = body?.children().filter((item) => item.isNamed() && !/attribute|visibility/.test(kind(item)));
           return fromType(slots?.[Number(field)], depth + 1, unwrap);
         }
         const fieldDecl = body?.children().find((item) => item.field("name")?.text() === field);
-        return fromType(fieldDecl?.field("type"), depth + 1, unwrap);
+        return fromType(fieldDecl?.field("type"), depth + 1, unwrap) ?? { local: owner.local };
       }
       return null;
     }

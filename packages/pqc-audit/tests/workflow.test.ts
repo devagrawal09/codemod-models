@@ -129,6 +129,26 @@ test("Rust receiver facts classify typed authentication methods, not local names
   ], JSON.stringify(uses));
 });
 
+test("Rust resolves exact receiver types through wrappers, fields, trait objects and modeled results", { skip }, () => {
+  const output = run("../workflow.ts", "fixtures/rust-type-projection", { output: "full" });
+  const rows = output.observations.rustUses.filter((use: any) => use.method)
+    .map((use: any) => [use.line, use.api, use.operation]);
+  assert.deepEqual(rows, [
+    [11, "p256::ecdsa::VerifyingKey::verify", "verify"],
+    [15, "p256::ecdsa::VerifyingKey::verify", "verify"],
+    [16, "p256::ecdsa::VerifyingKey::verify", "verify"],
+    [17, "p256::ecdsa::VerifyingKey::verify", "verify"],
+    [18, "p256::ecdsa::VerifyingKey::verify", "verify"],
+    [21, "signature::Verifier::verify", "verify"],
+    [25, "opaque_ke::ServerLogin::finish", "verify"],
+    [26, "opaque_ke::ServerLogin::finish", "verify"],
+    [33, "webauthn_rs::prelude::WebauthnBuilder::build", "other"],
+    [34, "webauthn_rs::Webauthn::start_passkey_registration", "other"],
+    [64, "rustls::client::WebPkiServerVerifier::verify_tls13_signature", "verify"],
+  ], JSON.stringify(rows));
+  assert.equal(output.observations.rustUses.find((use: any) => use.line === 21)?.family, "unknown");
+});
+
 test("JS/TS tests keep syntax-only findings by default, with full analysis on request", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/js-tests", { output: "full" });
   const findings = output.report.findings as any[];
