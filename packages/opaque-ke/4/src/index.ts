@@ -28,6 +28,14 @@ const RUST: RustCrate = {
     "ClientLoginStartResult": { "state": "ClientLogin" },
     "ServerLoginStartResult": { "state": "ServerLogin" }
   },
+  "typeSelections": ["ciphersuite::CipherSuite", "CipherSuite"].map((trait) => ({
+    trait,
+    item: "KeyExchange",
+    operation: "key-agreement",
+    function: "key_exchange",
+    protocol: "OPAQUE",
+    groups: { TripleDh: { Ristretto255: RISTRETTO255, Curve25519: X25519 } },
+  })),
   "note": SUITE,
   "notPublicKey": "(^|::)(errors|ProtocolError|ksf|Identity|hash|generic_array|rand|argon2|Identifiers|ClientRegistrationFinishParameters|ClientLoginFinishParameters|ServerLoginParameters)(::|$)",
   "exports": [

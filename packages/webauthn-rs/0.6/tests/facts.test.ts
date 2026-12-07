@@ -14,6 +14,7 @@ test("registration starts request new keys; authentication starts request assert
   }
   assert.equal(operation("start_google_passkey_in_google_password_manager_only_registration"), "keygen");
   assert.equal(operation("start_discoverable_authentication"), "other");
+  assert.equal(operation("identify_discoverable_authentication"), "other");
   assert.equal(operation("finish_discoverable_authentication"), "verify");
   assert.equal(operation("finish_discoverable_authentication_v2"), "verify");
 });

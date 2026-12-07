@@ -106,3 +106,25 @@ mod app_record {
 pub fn local_record(bytes: &[u8]) -> app_record::RegistrationUpload {
     app_record::RegistrationUpload::deserialize(bytes)
 }
+
+mod unrelated {
+    pub trait CipherSuite { type KeyExchange; }
+    pub struct Suite;
+    pub struct TripleDh;
+
+    impl CipherSuite for Suite {
+        type KeyExchange = TripleDh;
+    }
+}
+
+mod alternate {
+    use opaque_ke::ciphersuite::CipherSuite as ProtocolSuite;
+    use opaque_ke::{Curve25519 as Group, TripleDh as Exchange};
+    pub struct Suite;
+
+    impl ProtocolSuite for Suite {
+        type OprfCs = opaque_ke::Ristretto255;
+        type KeyExchange = Exchange<Group, sha2::Sha512>;
+        type Ksf = argon2::Argon2<'static>;
+    }
+}

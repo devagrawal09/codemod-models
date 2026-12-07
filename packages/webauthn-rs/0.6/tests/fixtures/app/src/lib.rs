@@ -24,3 +24,19 @@ pub fn login(webauthn: &Webauthn, keys: &[Passkey]) -> PasskeyAuthentication {
 pub fn finish_login(webauthn: &Webauthn, cred: &PublicKeyCredential, state: &PasskeyAuthentication) -> bool {
     webauthn.finish_passkey_authentication(cred, state).is_ok()
 }
+
+pub fn identify(webauthn: &Webauthn, cred: &PublicKeyCredential) -> bool {
+    webauthn.identify_discoverable_authentication(cred).is_ok()
+}
+
+mod unrelated {
+    pub struct Webauthn;
+
+    impl Webauthn {
+        pub fn identify_discoverable_authentication(&self, _: &str) -> bool { true }
+    }
+
+    pub fn identify(webauthn: &Webauthn) -> bool {
+        webauthn.identify_discoverable_authentication("cached")
+    }
+}

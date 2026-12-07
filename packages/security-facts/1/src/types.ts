@@ -221,6 +221,16 @@ export interface RustCrate {
   returns?: Record<string, { type: string; fallible?: boolean }>;
   /** Exact crate-relative type and field projections (including numeric tuple-struct fields). */
   fields?: Record<string, Record<string, string>>;
+  /** An implementation of this crate-relative trait can choose a cryptographic primitive by associated type. */
+  typeSelections?: {
+    trait: string;
+    item: string;
+    operation: CryptoOperation;
+    function: CryptoFunction;
+    protocol: string;
+    /** Exact constructor paths and the crate-relative group types they accept at generic slot zero. */
+    groups?: Record<string, Record<string, Asset>>;
+  }[];
 }
 
 /**

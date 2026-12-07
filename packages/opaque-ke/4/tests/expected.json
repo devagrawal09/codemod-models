@@ -1,5 +1,9 @@
 [
   "src/lib.rs:1 import opaque_ke",
+  "src/lib.rs:10 opaque_ke::ciphersuite::CipherSuite::KeyExchange key-agreement confirmable ECDH/ristretto255/256",
+  "src/lib.rs:121 import opaque_ke",
+  "src/lib.rs:122 import opaque_ke",
+  "src/lib.rs:125 opaque_ke::ciphersuite::CipherSuite::KeyExchange key-agreement confirmable X25519/X25519/256",
   "src/lib.rs:18 opaque_ke::ServerSetup::new keygen needs_validation unknown/null/null",
   "src/lib.rs:2 import opaque_ke",
   "src/lib.rs:23 opaque_ke::ClientRegistration::start other needs_validation unknown/null/null",

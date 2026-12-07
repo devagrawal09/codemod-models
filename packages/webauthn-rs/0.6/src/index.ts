@@ -84,6 +84,7 @@ function passkeyMethods(): CryptoOp[] {
     startAuth("start_attested_passkey_authentication", "lib.rs:1251"),
     finishAuth("finish_attested_passkey_authentication", "lib.rs:1304"),
     startAuth("start_discoverable_authentication", "lib.rs:1320"),
+    { api: "Webauthn().identify_discoverable_authentication", operation: "other", function: "signature", protocol: "WebAuthn", note: "extracts the user handle and credential ID for lookup; the result is unverified until finish_discoverable_authentication" },
     finishAuth("finish_discoverable_authentication", "lib.rs:1397"),
     finishAuth("finish_discoverable_authentication_v2", "lib.rs:1437"),
     startReg("start_attested_resident_key_registration", "lib.rs:1451"),

@@ -5,6 +5,7 @@
   "src/lib.rs:2 import webauthn_rs",
   "src/lib.rs:21 webauthn_rs::Webauthn::start_passkey_authentication other needs_validation unknown/null/null",
   "src/lib.rs:25 webauthn_rs::Webauthn::finish_passkey_authentication verify needs_validation unknown/null/null",
+  "src/lib.rs:29 webauthn_rs::Webauthn::identify_discoverable_authentication other needs_validation unknown/null/null",
   "src/lib.rs:3 import webauthn_rs",
   "src/lib.rs:7 webauthn_rs::WebauthnBuilder::new other needs_validation unknown/WebAuthn default allow-list (ES256, ES384, RS256)/null",
   "src/prelude.rs:1 import webauthn_rs",

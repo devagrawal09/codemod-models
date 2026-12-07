@@ -838,6 +838,41 @@ export function rustInventory() {
       }
     }
 
+    if ([...table.values()].some(({ fact }) => fact.typeSelections?.length)) {
+      for (const impl of root.findAll({ rule: { kind: "impl_item" } })) {
+        const trait = impl.field("trait");
+        if (!trait) continue;
+        const origin = fromType(trait, 0);
+        if (!origin || !("path" in origin)) continue;
+        for (const selection of factOf(origin.crate).typeSelections ?? []) {
+          if (relativePath(origin) !== selection.trait) continue;
+          const item = impl.field("body")?.children().find((node) =>
+            node.kind() === "type_item" && node.field("name")?.text() === selection.item);
+          const value = item?.field("type");
+          if (!value) continue;
+          const constructor = fromType(value, 0);
+          const arg = constructor && "path" in constructor && constructor.crate === origin.crate
+            ? child(constructor.at.field("type_arguments")) : null;
+          const group = arg && fromType(arg, 0);
+          const constructorPath = constructor && "path" in constructor ? relativePath(constructor) : "";
+          const groups = selection.groups && Object.hasOwn(selection.groups, constructorPath)
+            ? selection.groups[constructorPath] : undefined;
+          const groupPath = group && "path" in group && group.crate === origin.crate ? relativePath(group) : "";
+          const asset = groups && Object.hasOwn(groups, groupPath) ? groups[groupPath] : undefined;
+          uses.push(make(trait, {
+            api: `${origin.path.join("::")}::${selection.item}`,
+            what: `type ${selection.item} = ${value.text().slice(0, 160)}`,
+            operation: selection.operation,
+            function: selection.function,
+            protocol: selection.protocol,
+            ...(asset ? { family: asset.family, algorithm: asset.algorithm, parameters: asset.parameters ?? null, key_bits: asset.key_bits } : {}),
+            typeEvidence: { how: `associated type selected by an implementation of the trait resolved through ${origin.via}`, type: impl.field("type")?.text() ?? null, crate: origin.crate, probes: {} },
+            blockers: [asset ? "This implementation selects an algorithm; it does not execute a key exchange" : "The implementation selects the exchange type; its algorithm was not resolved"],
+          }));
+        }
+      }
+    }
+
     const isVerify = (call: SgNode) => /^(verify|verify_strict)$/.test(call.field("function")?.field("field")?.text() ?? "");
     const headers: RustHeader[] = [];
     for (const item of root.findAll({ rule: { kind: "const_item" } })) {
