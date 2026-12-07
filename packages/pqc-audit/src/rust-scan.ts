@@ -7,11 +7,12 @@
 import { parse, type SgNode } from "codemod/ast-grep";
 import { files } from "codemod/files";
 import { symbols, types } from "codemod/semantic";
-import { rustCallToken, type RustFileScan } from "@codemod-models/crypto-inventory-1";
+import { pickRust, rustCallToken, type RustFileScan } from "@codemod-models/crypto-inventory-1";
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
 import { applyRustGaps, curveIn, type CurveHint } from "./rust-pass.ts";
 import { rustCallers } from "./rust-callers.ts";
 import { rustTraitCallers, type TraitSink } from "./rust-trait-callers.ts";
+import { rustResultReceivers } from "./rust-result-receivers.ts";
 
 function blank(file: string): RustFileScan {
   return { file, imports: [], uses: [], headers: [], lookalikes: [], markers: [], probes: {}, models: [], notModeled: [] };
@@ -72,10 +73,11 @@ async function engineCurves(root: SgNode): Promise<Map<number, CurveHint>> {
  * key-agreement, and `public` / `export` on a modeled key. A file the inventory skipped still
  * gets those method calls when the source has them.
  */
-export async function enrichRust(root: SgNode, scan: RustFileScan | null, source: string, libraries: readonly LibrarySecurity[], path?: string): Promise<RustFileScan> {
+export async function enrichRust(root: SgNode, scan: RustFileScan | null, source: string, libraries: readonly LibrarySecurity[], path?: string, versions?: Record<string, string>): Promise<RustFileScan> {
   const file = scan?.file ?? path ?? root.getRoot().relativeFilename();
   const hints = await engineCurves(root);
   const base = scan ?? blank(file);
+  if (scan?.uses.length) base.uses.push(...rustResultReceivers(root, scan.uses, pickRust(libraries, versions)));
   const next = applyRustGaps(base, source, libraries, hints);
   next.probes["rust-pass"] = hints.size ? "types/symbols where the type names a curve, else syntax" : "syntax: declared type in this file";
   try {

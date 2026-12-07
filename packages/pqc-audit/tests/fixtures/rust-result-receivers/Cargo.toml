@@ -1,0 +1,8 @@
+[package]
+name = "result-receivers"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+rcgen = "0.14.10"
+russh = "0.65.4"
