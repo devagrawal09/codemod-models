@@ -37,7 +37,7 @@ import { webrtc } from "@codemod-models/webrtc-0.21";
 import { x25519Dalek } from "@codemod-models/x25519-dalek-3";
 import { x509Cert } from "@codemod-models/x509-cert-0.3";
 import { x509Parser } from "@codemod-models/x509-parser-0.18";
-import { parse } from "codemod/ast-grep";
+import { parse, type NodeType } from "codemod/ast-grep";
 import { createFile, deleteFile, files } from "codemod/files";
 import { commitChanges, forEachFile, step, type WorkflowContext } from "codemod/workflow";
 import { cryptoCli } from "@codemod-models/crypto-cli-1";
@@ -118,11 +118,12 @@ const TEST_SCRIPT_GLOBS = [
 ];
 const TEST_SCAN_LIMIT = "JavaScript and TypeScript tests: direct library calls matched syntactically; cross-file resolution, wrapper discovery starting in a test, and reach for these matches are not run. Use --param includeJsTests=true for full test analysis.";
 const jsLanguage = (path: string): JsLanguage => /\.tsx$/.test(path) ? "tsx" : /\.[cm]?ts$/.test(path) ? "typescript" : "javascript";
+type SyntaxKinds = Record<string, NodeType>;
 /** What this workflow does not run, with the reason. */
 const NOT_RUN = [
   "types(\"typescript\") — tried for a method receiver; if the target has no typescript@7, symbols().definition and the annotation stand in, and an unresolved receiver is left as it was",
   "runtime/live probes — out of scope: code and config only",
-  "Svelte and Vue script blocks are parsed with the TypeScript grammar and matched on literal arguments; they are not in the semantic index (coverage: syntactic)",
+  "Svelte and Vue inline script blocks are parsed as JavaScript or TypeScript and matched on literal arguments; they are not in the semantic index (coverage: syntactic)",
   "openssl, ssh-keygen, keyless cosign and signing actions are findings with evidence_level command; no call-graph reach",
   "Helm templates: Sprig genPrivateKey / genCA / genSelfSignedCert / genSignedCert (and WithKey) are findings with evidence_level command; sizes from Sprig crypto.go",
   "trait-impl resolution — a call through Ecdsa, EcSecretKey, Ecdh or Ed25519 in libraries/opensk is not followed to the wasefire impl; the impl's own calls (src/env/crypto) are",
@@ -160,7 +161,7 @@ const NOT_RUN = [
  * (`key.sign()`, `x.encrypt()`) whose receiver is a class or interface of this repository is not
  * a finding and not a lookalike. A parameter annotated with a modeled library type is classified
  * from that type; a receiver whose type does not resolve is left as it was. Reach for a Python finding is
- * the call graph when it answers, otherwise unknown. `<script>` blocks in `.svelte` and `.vue` are parsed with the TypeScript grammar and matched on literal arguments (coverage: syntactic, not in the semantic index). `openssl` and `ssh-keygen` in shell scripts, Dockerfile `RUN`, Makefiles and CI `run:` steps, keyless `cosign sign` and signing `uses:` steps, and Sprig calls in Helm `templates/*.yaml` and `templates/*.tpl` are findings with `evidence_level` `command`. No network, no AI,
+ * the call graph when it answers, otherwise unknown. Inline `<script>` blocks in `.svelte` and `.vue` are parsed as JavaScript or TypeScript and matched on literal arguments (coverage: syntactic, not in the semantic index). `openssl` and `ssh-keygen` in shell scripts, Dockerfile `RUN`, Makefiles and CI `run:` steps, keyless `cosign sign` and signing `uses:` steps, and Sprig calls in Helm `templates/*.yaml` and `templates/*.tpl` are findings with `evidence_level` `command`. No network, no AI,
  * no key material, no text of the target in the output beyond allow-listed algorithm identifiers.
  */
 export default async function pqcAudit(ctx: WorkflowContext<Params>) {
@@ -300,7 +301,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
       )
     : { outputs: [] as { file: string; uses: unknown[]; notInApiTable: { api: string; file: string; line: number }[]; models: string[] }[], failures: [] as { path: string; error: string }[] };
 
-  // Svelte/Vue are not in the semantic index: parse each <script> with the TypeScript grammar and
+  // Svelte/Vue are not in the semantic index: parse each inline <script> with its own grammar and
   // match literal arguments. openssl / ssh-keygen / cosign lines, signing actions and Sprig calls
   // in Helm templates are findings (evidence_level command).
   const extra = await step("3f · Svelte and Vue script blocks (syntactic), command lines and Helm templates", () => {
@@ -319,13 +320,18 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
       }
       if (text.length > 1_000_000) continue;
       if (isComponentFile(file)) {
-        for (const block of extractScriptBlocks(text)) {
-          try {
-            const root = parse({ path: file, text: block.source }, { language: "typescript" }).root();
-            uses.push(...matchScript(root as never, librariesFor(listing.manifests, file), { file, lineOffset: block.line }));
-          } catch (error) {
-            failures.push({ path: file, error: String(error).slice(0, 160) });
+        try {
+          const html = parse<SyntaxKinds>({ path: file, text }, { language: "html" }).root();
+          const blocks = extractScriptBlocks(html);
+          if (blocks.length) {
+            const libraries = librariesFor(listing.manifests, file);
+            for (const block of blocks) {
+              const root = parse<SyntaxKinds>({ path: file, text: block.source }, { language: block.language }).root();
+              uses.push(...matchScript(root, libraries, { file, start: block.start }));
+            }
           }
+        } catch (error) {
+          failures.push({ path: file, error: String(error).slice(0, 160) });
         }
       }
       if (isCommandFile(file)) commands.push(...commandUses(file, text));
@@ -338,8 +344,8 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
     ? await step("3g · JavaScript and TypeScript tests: direct calls, syntax only",
         forEachFile({ include: scriptGlobs, exclude }, (file) => {
           if (!isTestScript(file.path)) return;
-          const root = parse(file, { language: jsLanguage(file.path) }).root();
-          return { file: file.path, uses: matchScript(root as never, librariesFor(listing.manifests, file.path), { file: file.path, lineOffset: 1 }) };
+          const root = parse<SyntaxKinds>(file, { language: jsLanguage(file.path) }).root();
+          return { file: file.path, uses: matchScript(root, librariesFor(listing.manifests, file.path), { file: file.path, lineOffset: 1 }) };
         }),
       )
     : { outputs: [] as { file: string; uses: ReturnType<typeof matchScript> }[], failures: [] as { path: string; error: string }[] };

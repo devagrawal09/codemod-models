@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { assemble } from "../../crypto-inventory/1/src/assemble.ts";
 import { finalize } from "../../crypto-inventory/1/src/formats.ts";
-import { annotateSyntactic, extractScriptBlocks, librariesFor, matchScript, mergeObservations, type SyntaxNode } from "../src/embedded-scripts.ts";
+import { annotateSyntactic, librariesFor, matchScript, mergeObservations, type SyntaxNode } from "../src/embedded-scripts.ts";
 import { languageCoverage, buildReport, reviewOverlay } from "../src/report.ts";
 
 class Node implements SyntaxNode {
@@ -44,7 +44,7 @@ class Node implements SyntaxNode {
     return true;
   }
   range() {
-    return { start: { line: this.line, index: this.line } };
+    return { start: { line: this.line, column: 0, index: this.line } };
   }
   findAll(query: { rule: { kind: string } }): SyntaxNode[] {
     const out: Node[] = [];
@@ -75,21 +75,6 @@ const program = (kids: Node[]) => new Node("program", "", {}, kids);
 
 const libs = () => librariesFor([], "App.svelte");
 const row = (use: { line: number; api: string; family: string; algorithm: string | null; key_bits: number | null; proposed: string }) => `${use.line} ${use.api} ${use.proposed} ${use.family}/${use.algorithm}/${use.key_bits}`;
-
-test("extracts script and script lang=ts, maps the block onto the component file, skips json and css", () => {
-  const svelte = "<template>\n</template>\n<script lang=\"ts\">\n  crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-384' }, true, ['sign'])\n</script>\n";
-  const blocks = extractScriptBlocks(svelte);
-  assert.equal(blocks.length, 1);
-  assert.equal(blocks[0]!.lang, "ts");
-  assert.equal(blocks[0]!.line, 3);
-  assert.match(blocks[0]!.source, /generateKey/);
-  const vue = "<script setup lang=\"ts\">\nimport { sign } from \"jsonwebtoken\";\n</script>\n<script type=\"application/json\">\n{ \"name\": \"ECDSA\" }\n</script>\n<script lang=\"css\">\n.a { color: red }\n</script>\n";
-  const vueBlocks = extractScriptBlocks(vue);
-  assert.equal(vueBlocks.length, 1);
-  assert.equal(vueBlocks[0]!.lang, "ts");
-  assert.match(vueBlocks[0]!.source, /jsonwebtoken/);
-  assert.equal(extractScriptBlocks("<script>const n = 1</script>").length, 1);
-});
 
 test("literal crypto.subtle.generateKey in a script block is an ECDSA P-384 finding on the component line", () => {
   const fn = member(member(id("crypto"), "subtle"), "generateKey");
@@ -141,7 +126,7 @@ test("coverage says Svelte: syntactic, and the finding is a normal record on the
   assert.deepEqual(rows.map((row) => `${row.language} ${row.coverage}`), ["TypeScript semantic", "Svelte syntactic", "Vue syntactic"]);
 
   const fn = member(member(id("crypto"), "subtle"), "generateKey");
-  const uses = matchScript(program([call(fn, [obj([pair("name", str("ECDSA")), pair("namedCurve", str("P-384"))])], 1)]), libs(), { file: "App.svelte", lineOffset: 3 });
+  const uses = matchScript(program([call(fn, [obj([pair("name", str("ECDSA")), pair("namedCurve", str("P-384"))])], 1)]), libs(), { file: "App.svelte", start: { line: 2, column: 18, index: 40 } });
   const output = assemble({
     scanner: "test",
     scope: { kind: "repository", name: "app", unit: "repo/app" },
@@ -166,6 +151,7 @@ test("coverage says Svelte: syntactic, and the finding is a normal record on the
   const finding = built.view.find((item) => item.file === "App.svelte");
   assert.ok(finding);
   assert.equal(finding!.line, 4);
+  assert.equal(finding!.column, 1);
   assert.equal(finding!.language, "Svelte");
   assert.equal(finding!.evidence_level, "code");
   assert.equal(finding!.asset.family, "ECDSA");
@@ -173,6 +159,9 @@ test("coverage says Svelte: syntactic, and the finding is a normal record on the
   assert.equal(finding!.reach.status, "not-computed");
   assert.match(finding!.how[0]!.what, /not in the semantic index/);
   assert.equal(built.summary.unclassifiedCandidates, 0, "the candidate line is the finding");
+  assert.match(built.files["pqc-report/report.html"]!, /<code>App\.svelte:4:1<\/code>/);
+  const json = JSON.parse(built.files["pqc-report/findings.json"]!);
+  assert.deepEqual([json.findings[0].file, json.findings[0].line, json.findings[0].column], ["App.svelte", 4, 1]);
   const cbom = JSON.parse(built.files["pqc-report/cbom.json"]!);
-  assert.ok(cbom.components.some((component: { evidence: { occurrences: { location: string; line: number }[] } }) => component.evidence.occurrences.some((item) => item.location === "App.svelte" && item.line === 4)));
+  assert.ok(cbom.components.some((component: { evidence: { occurrences: { location: string; line: number; offset: number }[] } }) => component.evidence.occurrences.some((item) => item.location === "App.svelte" && item.line === 4 && item.offset === 41)));
 });

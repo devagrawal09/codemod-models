@@ -1,9 +1,9 @@
 /**
- * `<script>` blocks in `.svelte` and `.vue` files. The block is parsed with the TypeScript grammar
+ * `<script>` blocks in `.svelte` and `.vue` files. Each block is parsed as JavaScript or TypeScript
  * (`parse()` in the workflow) and matched against the same library crypto facts the JavaScript
  * pass uses, but only on literal arguments: the file is not in the semantic index, so there is
  * no symbols, dataflow or call-graph lookup. Imports inside the block are resolved against the
- * models. Line numbers are mapped back onto the component file.
+ * models. Locations are mapped back onto the component file.
  */
 import { authkitNextjs } from "../../authkit-nextjs/4/src/index.ts";
 import { expressJwt } from "../../express-jwt/8/src/index.ts";
@@ -69,7 +69,7 @@ import { xmlCrypto } from "../../xml-crypto/6/src/index.ts";
 import { CURVES, lookup, tableOf } from "../../crypto-inventory/1/src/vocab.ts";
 import type { Arg, Asset, CryptoOp, LibrarySecurity } from "../../security-facts/1/src/types.ts";
 
-/** A node the TypeScript grammar's `parse().root()` satisfies. Tests build the same shape. */
+/** The part of the ast-grep API used by the syntax-only matcher. */
 export interface SyntaxNode {
   kind(): string;
   text(): string;
@@ -78,21 +78,23 @@ export interface SyntaxNode {
   parent(): SyntaxNode | null;
   equals(other: SyntaxNode): boolean;
   isNamed(): boolean;
-  range(): { start: { line: number; index: number } };
+  range(): { start: { line: number; column: number; index: number } };
   findAll(query: { rule: { kind: string } }): SyntaxNode[];
 }
 
-/** One `<script>` block. `line` is the 1-based file line of `source`'s first character. */
 export interface ScriptBlock {
-  line: number;
   source: string;
-  lang: "ts" | "js";
+  language: "typescript" | "javascript";
+  /** Where the unmodified body starts: zero-based line, character column and byte index. */
+  start: ReturnType<SyntaxNode["range"]>["start"];
 }
 
 /** A modeled call in a script block, shaped so the inventory's JavaScript record can take it. */
 export interface EmbeddedUse {
   file: string;
   line: number;
+  column?: number;
+  offset?: number;
   api: string;
   operation: string;
   callee: string | null;
@@ -112,60 +114,25 @@ export function isComponentFile(file: string): boolean {
   return /\.(svelte|vue)$/i.test(file);
 }
 
-function attr(attrs: string, name: string): string | null {
-  const match = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=/>]+))`, "i").exec(attrs);
-  return match ? (match[1] ?? match[2] ?? match[3] ?? "") : null;
-}
-
-/** `ts` / `js`, or null when the tag is not a script the TypeScript grammar should read. */
-function scriptLang(attrs: string): "ts" | "js" | null {
-  const type = attr(attrs, "type");
-  if (type && /json|ld\+json|importmap/i.test(type)) return null;
-  const lang = (attr(attrs, "lang") ?? "").toLowerCase();
-  if (!lang || lang === "js" || lang === "javascript") return "js";
-  if (lang === "ts" || lang === "typescript") return "ts";
-  return null;
-}
-
-function tagEnd(text: string, from: number): number {
-  let quote: string | null = null;
-  for (let i = from; i < text.length; i++) {
-    const c = text[i]!;
-    if (quote) {
-      if (c === "\\" && quote === '"') {
-        i += 1;
-        continue;
-      }
-      if (c === quote) quote = null;
-      continue;
-    }
-    if (c === '"' || c === "'") {
-      quote = c;
-      continue;
-    }
-    if (c === ">") return i + 1;
-  }
-  return -1;
-}
-
-/** `<script>` and `<script lang="ts">` (also `lang="js"`, `setup`, `context="module"`). Not `<script lang="css">` or JSON. */
-export function extractScriptBlocks(text: string): ScriptBlock[] {
+/** Use the HTML tree to locate top-level component script blocks, not tag text in markup or comments. */
+export function extractScriptBlocks(html: SyntaxNode): ScriptBlock[] {
   const out: ScriptBlock[] = [];
-  const open = /<script\b/gi;
-  let match: RegExpExecArray | null;
-  while ((match = open.exec(text))) {
-    const end = tagEnd(text, match.index + match[0].length);
-    if (end < 0) break;
-    const attrs = text.slice(match.index + match[0].length, end - 1);
-    const lang = scriptLang(attrs);
-    const close = text.slice(end).search(/<\/script\s*>/i);
-    if (close < 0) break;
-    if (lang) {
-      const source = text.slice(end, end + close);
-      const line = text.slice(0, end).split(/\r?\n/).length;
-      out.push({ line, source, lang });
+  for (const element of html.children()) {
+    if (element.kind() !== "script_element") continue;
+    const [tag, raw, end] = named(element);
+    if (tag?.kind() !== "start_tag" || raw?.kind() !== "raw_text" || end?.kind() !== "end_tag" || !end.text()) continue;
+    const attrs = new Map<string, string>();
+    for (const attr of named(tag)) {
+      if (attr.kind() !== "attribute") continue;
+      const [name, value] = named(attr);
+      if (name?.kind() !== "attribute_name") continue;
+      attrs.set(name.text().toLowerCase(), (value?.text() ?? "").replace(/^(['"])([\s\S]*)\1$/, "$2").trim().toLowerCase());
     }
-    open.lastIndex = end + close;
+    const type = (attrs.get("type") ?? "").split(";")[0]!.trim();
+    if (attrs.has("src") || (type && !/^(?:module|(?:text|application)\/(?:java|ecma)script)$/.test(type))) continue;
+    const lang = attrs.get("lang") ?? "";
+    const language = /^(ts|typescript)$/.test(lang) ? "typescript" : /^(js|javascript)?$/.test(lang) ? "javascript" : null;
+    if (language && raw.text().trim()) out.push({ source: raw.text(), language, start: raw.range().start });
   }
   return out;
 }
@@ -603,10 +570,10 @@ function classify(call: SyntaxNode, hit: { library: LibrarySecurity; api: string
 }
 
 /**
- * Modeled calls in one parsed script block. `lineOffset` is the block's `line` (the file line of
- * the source's first character). Local syntax only, without a semantic index.
+ * Modeled calls in a parsed script. Component bodies supply their original position;
+ * standalone JS/TS tests keep their existing line-only reporting.
  */
-export function matchScript(root: SyntaxNode, libraries: readonly LibrarySecurity[], where: { file: string; lineOffset: number }): EmbeddedUse[] {
+export function matchScript(root: SyntaxNode, libraries: readonly LibrarySecurity[], where: { file: string } & ({ lineOffset: number } | { start: ScriptBlock["start"] })): EmbeddedUse[] {
   const bindings = importsOf(root);
   const locals = localNames(root);
   let refs: Map<string, SyntaxNode[]> | undefined;
@@ -624,13 +591,19 @@ export function matchScript(root: SyntaxNode, libraries: readonly LibrarySecurit
     return refs;
   };
   const out: EmbeddedUse[] = [];
+  const lineOffset = "start" in where ? where.start.line + 1 : where.lineOffset;
   const calls = [...root.findAll({ rule: { kind: "call_expression" } }), ...root.findAll({ rule: { kind: "new_expression" } })];
   for (const call of calls) {
     const hit = resolveCallee(call, bindings, locals, libraries);
     if (!hit) continue;
-    const line = where.lineOffset + call.range().start.line;
-    const use = classify(call, hit, where.file, line, references);
-    if (use) out.push(use);
+    const at = call.range().start;
+    const use = classify(call, hit, where.file, lineOffset + at.line, references);
+    if (!use) continue;
+    if ("start" in where) {
+      use.column = 1 + at.column + (at.line === 0 ? where.start.column : 0);
+      use.offset = where.start.index + at.index;
+    }
+    out.push(use);
   }
   return out;
 }

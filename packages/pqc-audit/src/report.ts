@@ -192,6 +192,8 @@ export interface ViewFinding {
   file: string;
   line: number;
   column?: number;
+  /** Zero-based byte offset in the original source, when available. */
+  offset?: number;
   kind: "js" | "rust" | "command";
   language: string;
   api: string;
@@ -244,6 +246,7 @@ export function viewFindings(output: any, findings: any[], sites: FindingSites, 
       file: first.ref,
       line: first.line,
       ...(typeof item.column === "number" ? { column: item.column } : {}),
+      ...(typeof item.offset === "number" ? { offset: item.offset } : {}),
       kind,
       language: kind === "command" ? "command line" : kind === "rust" ? "Rust" : /\.py$/.test(first.ref ?? "") ? "Python" : /\.svelte$/i.test(first.ref ?? "") ? "Svelte" : /\.vue$/i.test(first.ref ?? "") ? "Vue" : /\.tsx$/.test(first.ref) ? "TSX" : /\.[cm]?ts$/.test(first.ref) ? "TypeScript" : "JavaScript",
       api: item.api ?? "",
@@ -771,7 +774,12 @@ export function renderCbom(input: { name: string; unit: string; view: ViewFindin
           ...(a.quantum_status === "vulnerable" ? { nistQuantumSecurityLevel: 0 } : {}),
         },
       },
-      evidence: { occurrences: fs.map((x) => ({ location: x.file, line: x.line, additionalContext: `${x.api} (${x.verdict}; reach: ${REACH_LABEL[x.reach.status]})` })) },
+      evidence: { occurrences: fs.map((x) => ({
+        location: x.file,
+        line: x.line,
+        ...(x.offset === undefined ? {} : { offset: x.offset }),
+        additionalContext: `${x.api} (${x.verdict}; reach: ${REACH_LABEL[x.reach.status]})`,
+      })) },
       properties: [
         { name: "pqc-audit:family", value: a.family },
         { name: "pqc-audit:quantum_status", value: a.quantum_status },
@@ -886,7 +894,7 @@ export function renderHtml(input: { name: string; view: ViewFinding[]; summary: 
   const families = Object.entries(s.byFamily);
   const rows = findings.map((f) => {
     const a = f.asset;
-    const where = `${f.file}:${f.line}`;
+    const where = `${f.file}:${f.line}${f.column === undefined ? "" : `:${f.column}`}`;
     const text = [where, f.api, f.callee, f.wrapper?.via, a.family, a.algorithm, a.parameters, a.key_bits, verdictLabel[f.verdict], REACH_LABEL[f.reach.status], ...f.reach.entries.flatMap((entry) => [...entry.reason, ...entry.chain.map((link) => link.name)])].filter((x) => x !== null && x !== undefined).join(" ").toLowerCase();
     const chains = f.reach.entries.map((entry) => `<ul class="chain"><li><strong>${esc(entry.reason.join(", "))}</strong></li>${entry.chain.map((link, i) => `<li><code>${esc(link.name)}</code> <span class="muted">·</span> <code>${esc(at(link))}</code>${link.callSite && i < entry.chain.length - 1 ? ` <span class="muted">calls at</span> <code>${esc(at(link.callSite))}</code>` : ""}</li>`).join("")}<li><code>${esc(f.api)}</code> <span class="muted">·</span> <code>${esc(where)}</code></li></ul>`).join("");
     const more = [

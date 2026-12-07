@@ -25,6 +25,24 @@ test("svelte/vue script blocks and openssl command lines are findings", { skip }
   assert.ok(output.report.summary.languages.some((row: { language: string; coverage: string }) => row.language === "Vue" && row.coverage === "syntactic"));
   const svelte = (output.report.findings as { file: string; how: { what: string }[] }[]).find((finding) => finding.file === "App.svelte");
   assert.match(svelte?.how[0]?.what ?? "", /not in the semantic index/);
+
+  const componentFiles = ["Blocks.svelte", "Setup.vue", "Lookalike.svelte"];
+  const findings = (output.report.findings as { file: string; line: number; column: number; offset: number; api: string; operation: string; asset: { algorithm: string }; reach: { status: string } }[])
+    .filter((finding) => componentFiles.includes(finding.file));
+  assert.deepEqual(findings.map((f) => [f.file, f.line, f.api, f.operation, f.asset.algorithm]), [
+    ["Blocks.svelte", 2, "WebCrypto.crypto.subtle.generateKey", "keygen", "ECDSA P-256"],
+    ["Blocks.svelte", 7, "WebCrypto.crypto.subtle.generateKey", "keygen", "ECDSA P-384"],
+    ["Setup.vue", 2, "WebCrypto.crypto.subtle.generateKey", "keygen", "ECDSA P-256"],
+  ]);
+  for (const finding of findings) {
+    const text = readFileSync(new URL(`./fixtures/embedded/${finding.file}`, import.meta.url), "utf8");
+    const lines = text.split("\n");
+    const prefix = lines[finding.line - 1]!.split("crypto.subtle")[0]!;
+    assert.equal(finding.column, [...prefix].length + 1);
+    assert.equal(finding.offset, Buffer.byteLength([...lines.slice(0, finding.line - 1), prefix].join("\n")));
+    assert.equal(finding.reach.status, "not-computed");
+  }
+  assert.deepEqual(output.coverage.failures.embedded ?? [], []);
 });
 
 test("JOSE script evidence comes from the matched receiver or local JWK shape, not the identifier", { skip }, () => {
