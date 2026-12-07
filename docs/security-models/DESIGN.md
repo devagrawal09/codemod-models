@@ -459,5 +459,15 @@ target text" properties, and (PQC) the upstream validators.
   `taint-1/src/summary.ts`, meaning from the library models; the shape is proposed as an engine API in
   [`FLOW-SUMMARY.md`](FLOW-SUMMARY.md). A character-class `replace` is also read for command sinks (an allow-list
   with no whitespace and no shell metacharacter) and as a deny-list for paths (a class that removes `/` and `\`).
+- **PyPI crypto tier 1 (for 2.1's Python pass).** `cryptography-51`, `pyjwt-2`, `google-auth-2`, `pycryptodome-4`,
+  `paramiko-5`, `bcrypt-5`, `pynacl-1`, `pyopenssl-26`, `itsdangerous-2`, `python-jose-3`, listed for the port as
+  `pyModels` in `pqc-audit/src/py-models.ts` (no Python pass reads them yet). Python conventions, in
+  `security-facts-1/src/types.ts`: an `Arg` is a parameter by name and position (`{ arg: 1, option: "key_size" }`,
+  `arg: -1` for keyword-only, an option list walks into a dict literal); an `Api` path is the import path without its
+  top-level name (`hazmat.primitives.asymmetric.rsa.generate_private_key`); a key class's method is written on the
+  class (for a declared type) and on each call that makes a key (for `fromMaker`). One new algorithm rule, `{ absent,
+  default }`: a library default that applies only when the argument is not passed (PyJWT signs HS256, paramiko's
+  `ECDSAKey.generate()` is P-256). Each model's tests check every Api path against the wheel's public surface
+  (`verification/py-surface.py` → `tests/surface.json`); the record is `verification/pypi-crypto.json`.
 - **What round two's evaluation says** (`eval/RESULTS-round2.md`): on repositories chosen by rule and labeled blind, the application audits miss almost everything (injection 1 of 34 flows, auth reach 7 of 63 unguarded routes, 64% of routes found) while staying quiet (1 false alarm on 307 guarded routes). The misses are libraries below the list's cut, routes the framework models do not find, and actions behind the repository's own data layer. The design holds together; its coverage is far from useful on real applications.
 

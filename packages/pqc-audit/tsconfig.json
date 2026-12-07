@@ -13,6 +13,7 @@
   },
   "include": [
     "workflow.ts",
+    "src",
     "tests"
   ]
 }

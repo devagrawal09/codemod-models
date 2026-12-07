@@ -690,7 +690,18 @@
           "itsdangerous",
           "python-jose"
         ],
-        "modeled": [],
+        "modeled": [
+          "cryptography",
+          "pyjwt",
+          "google-auth",
+          "pycryptodome",
+          "paramiko",
+          "bcrypt",
+          "pynacl",
+          "pyopenssl",
+          "itsdangerous",
+          "python-jose"
+        ],
         "roundOneTier1": [
           "cryptography",
           "pyjwt",

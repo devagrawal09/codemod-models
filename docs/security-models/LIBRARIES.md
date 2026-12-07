@@ -27,7 +27,8 @@ commit `cd07954`; `tiers.json` also holds it, and each pool below says what chan
 6. **Round two models** tier 1 of npm for the concepts its three workflows need: all 10 for `crypto`, `kms`, `sql`, `auth`
    and `nosql`; the top 5 for `command`, `path`, `http-client`, `sensitive-action`, `session-cookie`, `tls-config` and `log`
    (the last three because their middleware runs before routes, so an auth audit must know it is not a guard); the top 3 of
-   the sanitizer pools; and tier 1 of crates.io `crypto`. PyPI is listed only.
+   the sanitizer pools; and tier 1 of crates.io `crypto`. For 2.1's Python pass, tier 1 of PyPI `crypto` is modeled too;
+   the other PyPI pools are listed only.
 7. A tier-1 library with no API of its pool's concept still gets a model that says so.
 8. A library below the cut is not modeled, whatever a test repository uses. A workflow lists an import of one as
    `not modeled`; it never reports it as safe. Models written in round one for libraries that left the cut stay in
@@ -383,16 +384,16 @@ Platform built-ins, always in scope:
 
 | # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `cryptography` | 13k (1) | 1387.0M (1) | 1.00 | listed |
-| 2 | `pyjwt` | 6k (2) | 762.3M (2) | 2.00 | listed |
-| 3 | `google-auth` | 2k (5) | 448.2M (3) | 4.33 | listed |
-| 4 | `pycryptodome` | 3k (3) | 87.3M (13) | 6.33 | listed |
-| 5 | `paramiko` | 2k (4) | 111.5M (12) | 6.67 | listed |
-| 6 | `bcrypt` | 1k (7) | 174.2M (8) | 7.33 | listed |
-| 7 | `pynacl` | 1k (8) | 169.6M (9) | 8.33 | listed |
-| 8 | `pyopenssl` | 1k (10) | 180.4M (7) | 9.00 | listed |
-| 9 | `itsdangerous` | 952 (11) | 216.1M (5) | 9.00 | listed |
-| 10 | `python-jose` | 1k (6) | 30.4M (17) | 9.67 | listed |
+| 1 | `cryptography` | 13k (1) | 1387.0M (1) | 1.00 | modeled |
+| 2 | `pyjwt` | 6k (2) | 762.3M (2) | 2.00 | modeled |
+| 3 | `google-auth` | 2k (5) | 448.2M (3) | 4.33 | modeled |
+| 4 | `pycryptodome` | 3k (3) | 87.3M (13) | 6.33 | modeled |
+| 5 | `paramiko` | 2k (4) | 111.5M (12) | 6.67 | modeled |
+| 6 | `bcrypt` | 1k (7) | 174.2M (8) | 7.33 | modeled |
+| 7 | `pynacl` | 1k (8) | 169.6M (9) | 8.33 | modeled |
+| 8 | `pyopenssl` | 1k (10) | 180.4M (7) | 9.00 | modeled |
+| 9 | `itsdangerous` | 952 (11) | 216.1M (5) | 9.00 | modeled |
+| 10 | `python-jose` | 1k (6) | 30.4M (17) | 9.67 | modeled |
 
 Against round one: entered `pycryptodome`, `paramiko`, `python-jose`; left `oauthlib`, `rsa`, `authlib`.
 
