@@ -119,6 +119,24 @@ test("Rust receiver facts classify typed authentication methods, not local names
   ], JSON.stringify(uses));
 });
 
+test("JS/TS tests keep syntax-only findings by default, with full analysis on request", { skip }, () => {
+  const output = run("../workflow.ts", "fixtures/js-tests", { output: "full" });
+  const findings = output.report.findings as any[];
+  for (const file of ["__tests__/sign.js", "src/verify.spec.ts"]) {
+    const found = findings.find((finding) => finding.file === file);
+    assert.ok(found, file);
+    assert.equal(found.line, 4);
+    assert.equal(found.reach.status, "not-computed");
+    assert.match(found.how[0].what, /syntactic match in a JS\/TS test/);
+  }
+  assert.ok(findings.some((finding) => finding.file === "src/issue.js" && finding.reach.status !== "not-computed"));
+  assert.ok(output.coverage.notRun.some((note: string) => note.includes("includeJsTests=true")));
+  assert.equal(output.coverage.languages.filter((row: any) => row.coverage === "syntactic").reduce((n: number, row: any) => n + row.files, 0), 2);
+  const full = run("../workflow.ts", "fixtures/js-tests", { output: "full", includeJsTests: "true" });
+  assert.ok(full.coverage.languages.every((row: any) => row.coverage === "semantic"));
+  assert.ok(full.report.findings.every((finding: any) => finding.reach.status !== "not-computed"));
+});
+
 test("local wrappers: call sites of a jose wrapper and a class wrapper over jsonwebtoken, chain capped at 2", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/wrappers", { output: "full" });
   const findings = output.report.findings as any[];

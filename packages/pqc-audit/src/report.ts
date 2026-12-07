@@ -470,7 +470,8 @@ const extOf = (file: string) => (/\.([A-Za-z0-9]+)$/.exec(file.split("/").pop() 
 
 /**
  * Per-language coverage from the file listing. `read` is files the candidate scan opened.
- * `semantic` is files a semantic pass returned. `jsSemantic` / `rustSemantic` / `pythonSemantic`
+ * `semantic` is files a semantic pass returned, `syntactic` is JS/TS files the syntax-only pass read.
+ * `jsSemantic` / `rustSemantic` / `pythonSemantic`
  * false (or omitted, for Python) turns that language's row into "not covered" (the pass was not run).
  * Svelte and Vue are `syntactic`: their script blocks are parsed, and they are not in the semantic index.
  */
@@ -478,6 +479,7 @@ export function languageCoverage(input: {
   files: readonly string[];
   read: readonly string[];
   semantic: readonly string[];
+  syntactic?: readonly string[];
   candidates: readonly { file: string }[];
   jsSemantic?: boolean;
   rustSemantic?: boolean;
@@ -486,6 +488,7 @@ export function languageCoverage(input: {
 }): LanguageRow[] {
   const read = new Set(input.read);
   const semantic = new Set(input.semantic);
+  const syntactic = new Set(input.syntactic);
   const candidates = new Map<string, number>();
   for (const item of input.candidates) candidates.set(item.file, (candidates.get(item.file) ?? 0) + 1);
   const rows = new Map<string, LanguageRow>();
@@ -496,6 +499,7 @@ export function languageCoverage(input: {
     if (known.language === "Python" && input.pythonSemantic !== true) coverage = "not covered";
     if (coverage === "semantic" && known.language === "Rust" && input.rustSemantic === false) coverage = "not covered";
     if (coverage === "semantic" && known.language !== "Rust" && known.language !== "Python" && input.jsSemantic === false) coverage = "not covered";
+    if (syntactic.has(file)) coverage = "syntactic";
     const key = `${known.language}|${coverage}`;
     const row = rows.get(key) ?? { language: known.language, coverage, files: 0, read: 0, semantic: 0, candidates: 0 };
     row.files += 1;
@@ -670,7 +674,7 @@ export function renderMarkdown(input: { output: any; view: ViewFinding[]; summar
   if (languages.length) {
     L.push("| Language | Coverage | Files | Read | Semantic | Line candidates |", "|---|---|---|---|---|---|");
     for (const row of languages) {
-      const label = row.coverage === "semantic" ? "semantic (symbols, dataflow, call graph)" : row.coverage === "syntactic" ? "syntactic (script block parsed; not in the semantic index)" : row.coverage === "config" ? "config: text match, not verified" : row.coverage === "not read" ? "not read" : "**not covered**";
+      const label = row.coverage === "semantic" ? "semantic (symbols, dataflow, call graph)" : row.coverage === "syntactic" ? "syntactic (parsed; no per-file semantic pass)" : row.coverage === "config" ? "config: text match, not verified" : row.coverage === "not read" ? "not read" : "**not covered**";
       L.push(`| ${row.language} | ${label} | ${row.files} | ${row.read} | ${row.semantic} | ${row.candidates} |`);
     }
     L.push("");

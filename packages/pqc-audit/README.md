@@ -55,6 +55,13 @@ Parameters, all optional (`--param key=value`):
 | `asOf` | a date (`YYYY-MM-DD`) for the CBOM timestamps (left out by default so two runs are byte-identical) |
 | `output=full` | make the run's output the whole result instead of the counts (`formats=true` is an alias) |
 | `include`, `ts`, `tsx`, `js`, `rust`, `py`, `walk` | narrow the scan (globs; JSON arrays as text); `rust='[]'` or `py='[]'` turns that pass off |
+| `includeJsTests=true` | run full semantic analysis on JavaScript and TypeScript test files |
+
+By default, `test/`, `tests/`, `__tests__/`, `*.test.*`, and `*.spec.*` JS/TS files get text scanning and a
+syntax-only pass for direct modeled crypto calls. This keeps direct findings, but does not follow cross-file
+values or discover wrappers starting in tests, and does not compute reach for their syntax-only matches.
+The coverage section records that limit. The 2.1 engine's shared workspace index can still include tests
+when resolving production code.
 
 ## Reach
 

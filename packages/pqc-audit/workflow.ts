@@ -1,67 +1,23 @@
-import { authkitNextjs } from "@codemod-models/authkit-nextjs-4";
 import { awsLcRs } from "@codemod-models/aws-lc-rs-1";
-import { awsSdk } from "@codemod-models/aws-sdk-2";
-import { awsSdkClientKms } from "@codemod-models/aws-sdk-client-kms-3";
-import { awsSdkClientSecretsManager } from "@codemod-models/aws-sdk-client-secrets-manager-3";
-import { azureKeyvaultKeys } from "@codemod-models/azure-keyvault-keys-4";
-import { azureKeyvaultSecrets } from "@codemod-models/azure-keyvault-secrets-4";
-import { cryptoJs } from "@codemod-models/crypto-js-4";
 import { curve25519Dalek } from "@codemod-models/curve25519-dalek-4";
 import { ecdsa } from "@codemod-models/ecdsa-0.17";
 import { ed25519Dalek } from "@codemod-models/ed25519-dalek-3";
-import { elliptic } from "@codemod-models/elliptic-6";
 import { ellipticCurve } from "@codemod-models/elliptic-curve-0.14";
-import { ethers } from "@codemod-models/ethers-6";
-import { expressJwt } from "@codemod-models/express-jwt-8";
-import { googleAuthLibrary as googleAuthLibrary10 } from "@codemod-models/google-auth-library-10";
-import { googleAuthLibrary as googleAuthLibrary11 } from "@codemod-models/google-auth-library-11";
-import { googleCloudKms as googleCloudKms5 } from "@codemod-models/google-cloud-kms-5";
-import { googleCloudKms as googleCloudKms6 } from "@codemod-models/google-cloud-kms-6";
-import { googleCloudSecretManager as googleCloudSecretManager6 } from "@codemod-models/google-cloud-secret-manager-6";
-import { googleCloudSecretManager as googleCloudSecretManager8 } from "@codemod-models/google-cloud-secret-manager-8";
 import { hyperRustls } from "@codemod-models/hyper-rustls-0.27";
-import { jose } from "@codemod-models/jose-6";
-import { jsonwebtoken } from "@codemod-models/jsonwebtoken-9";
 import { jsonwebtokenCrate } from "@codemod-models/jsonwebtoken-crate-12";
-import { jsrsasign } from "@codemod-models/jsrsasign-11";
-import { jwksRsa as jwksRsa3 } from "@codemod-models/jwks-rsa-3";
-import { jwksRsa as jwksRsa4 } from "@codemod-models/jwks-rsa-4";
-import { jws } from "@codemod-models/jws-4";
-import { jwtDecode } from "@codemod-models/jwt-decode-4";
 import { k256 } from "@codemod-models/k256-0.14";
 import { ldap3 } from "@codemod-models/ldap3-0.12";
 import { lettre } from "@codemod-models/lettre-0.11";
-import { libsodiumWrappers as libsodiumWrappers0_7 } from "@codemod-models/libsodium-wrappers-0.7";
-import { libsodiumWrappers as libsodiumWrappers0_8 } from "@codemod-models/libsodium-wrappers-0.8";
 import { mlDsa } from "@codemod-models/ml-dsa-0.1";
 import { mlKem } from "@codemod-models/ml-kem-0.3";
 import { nativeTls } from "@codemod-models/native-tls-0.2";
-import { nestjsJwt as nestjsJwt11 } from "@codemod-models/nestjs-jwt-11";
-import { nestjsJwt as nestjsJwt12 } from "@codemod-models/nestjs-jwt-12";
-import { nobleCurves as nobleCurves1 } from "@codemod-models/noble-curves-1";
-import { nobleCurves as nobleCurves2 } from "@codemod-models/noble-curves-2";
-import { nobleEd25519 } from "@codemod-models/noble-ed25519-3";
-import { noblePostQuantum as noblePostQuantum0_5 } from "@codemod-models/noble-post-quantum-0.5";
-import { noblePostQuantum as noblePostQuantum0_7 } from "@codemod-models/noble-post-quantum-0.7";
-import { nodeForge } from "@codemod-models/node-forge-1";
-import { nodeJose } from "@codemod-models/node-jose-2";
-import { nodeRsa as nodeRsa1 } from "@codemod-models/node-rsa-1";
-import { nodeRsa as nodeRsa2 } from "@codemod-models/node-rsa-2";
-import { nodeVault as nodeVault0_10 } from "@codemod-models/node-vault-0.10";
-import { nodeVault as nodeVault0_13 } from "@codemod-models/node-vault-0.13";
 import { oauth2 } from "@codemod-models/oauth2-5";
-import { oauth4webapi } from "@codemod-models/oauth4webapi-3";
 import { opaqueKe } from "@codemod-models/opaque-ke-4";
 import { pem } from "@codemod-models/pem-3";
-import { openidClient } from "@codemod-models/openid-client-6";
 import { openidconnect } from "@codemod-models/openidconnect-4";
-import { openpgp } from "@codemod-models/openpgp-6";
 import { openssl } from "@codemod-models/openssl-0.10";
 import { p256 } from "@codemod-models/p256-0.14";
 import { p384 } from "@codemod-models/p384-0.14";
-import { passportJwt } from "@codemod-models/passport-jwt-4";
-import { peculiarX509 as peculiarX509_1 } from "@codemod-models/peculiar-x509-1";
-import { peculiarX509 as peculiarX509_3 } from "@codemod-models/peculiar-x509-3";
 import { pkcs8 } from "@codemod-models/pkcs8-0.10";
 import { rcgen } from "@codemod-models/rcgen-0.14";
 import { ring } from "@codemod-models/ring-0.17";
@@ -70,32 +26,17 @@ import { russh } from "@codemod-models/russh-0.66";
 import { rustls } from "@codemod-models/rustls-0.23";
 import { rustlsPemfile } from "@codemod-models/rustls-pemfile-2";
 import { rustlsWebpki } from "@codemod-models/rustls-webpki-0.103";
-import { secp256k1 as secp256k1_4 } from "@codemod-models/secp256k1-4";
-import { secp256k1 as secp256k1_5 } from "@codemod-models/secp256k1-5";
-import { selfsigned as selfsigned2 } from "@codemod-models/selfsigned-2";
-import { selfsigned as selfsigned5 } from "@codemod-models/selfsigned-5";
 import { signature } from "@codemod-models/signature-2";
-import { simplewebauthnServer as simplewebauthnServer13 } from "@codemod-models/simplewebauthn-server-13";
-import { simplewebauthnServer as simplewebauthnServer14 } from "@codemod-models/simplewebauthn-server-14";
-import { solanaWeb3 } from "@codemod-models/solana-web3.js-3";
 import { spki } from "@codemod-models/spki-0.7";
-import { ssh2 } from "@codemod-models/ssh2-1";
-import { sshpk } from "@codemod-models/sshpk-1";
 import { tokioNativeTls } from "@codemod-models/tokio-native-tls-0.3";
 import { tokioRustls } from "@codemod-models/tokio-rustls-0.26";
-import { tweetnacl as tweetnacl0_14 } from "@codemod-models/tweetnacl-0.14";
-import { tweetnacl as tweetnacl1 } from "@codemod-models/tweetnacl-1";
 import { vaultrs } from "@codemod-models/vaultrs-0.8";
-import { viem } from "@codemod-models/viem-2";
 import { wasefire } from "@codemod-models/wasefire-0.8";
-import { webPush as webPush3 } from "@codemod-models/web-push-3";
-import { webPush as webPush4 } from "@codemod-models/web-push-4";
 import { webauthnRs } from "@codemod-models/webauthn-rs-0.6";
 import { webrtc } from "@codemod-models/webrtc-0.21";
 import { x25519Dalek } from "@codemod-models/x25519-dalek-3";
 import { x509Cert } from "@codemod-models/x509-cert-0.3";
 import { x509Parser } from "@codemod-models/x509-parser-0.18";
-import { xmlCrypto } from "@codemod-models/xml-crypto-6";
 import { parse } from "codemod/ast-grep";
 import { createFile, deleteFile, files } from "codemod/files";
 import { commitChanges, forEachFile, step, type WorkflowContext } from "codemod/workflow";
@@ -105,10 +46,8 @@ import { express as express4 } from "@codemod-models/express-4";
 import { express as express5 } from "@codemod-models/express-5";
 import { hono } from "@codemod-models/hono-4";
 import { next } from "@codemod-models/next-16";
-import { node } from "@codemod-models/node-24";
 import { scanCrypto } from "@codemod-models/scan-crypto-1";
 import { type FrameworkSecurity, type JsLanguage, type LibrarySecurity, type Manifest, securityFacts } from "@codemod-models/security-facts-1";
-import { webPlatform } from "@codemod-models/web-platform-1";
 import { commandUses, isCommandFile, withoutReplacedCommands } from "./src/commands.ts";
 import { helmUses, isHelmTemplate } from "./src/helm.ts";
 import { annotateSyntactic, extractScriptBlocks, isComponentFile, librariesFor, matchScript, mergeObservations } from "./src/embedded-scripts.ts";
@@ -138,6 +77,8 @@ type Params = {
   ts?: string | string[];
   tsx?: string | string[];
   js?: string | string[];
+  /** Opt back into full per-file semantic scans of JS and TS tests. */
+  includeJsTests?: string | boolean;
   rust?: string | string[];
   /** Python files. `[]` turns the Python pass off. */
   py?: string | string[];
@@ -163,6 +104,19 @@ const NOT_COVERED: Record<string, string> = { py: "Python", go: "Go", java: "Jav
 const NOT_READ_SOURCE: Record<string, string> = { c: "C", h: "C/C++ header", cc: "C++", cpp: "C++", hpp: "C++", m: "Objective-C", mm: "Objective-C++", ex: "Elixir", exs: "Elixir", erl: "Erlang", hs: "Haskell", lua: "Lua", pl: "Perl", dart: "Dart", zig: "Zig", sol: "Solidity", ps1: "PowerShell", sql: "SQL", gradle: "Gradle", mdx: "MDX", html: "HTML", txt: "text", patch: "patch", lock: "lockfile" };
 /** Dependencies, build output and VCS directories. */
 const IGNORED_DIR = /(^|\/)(node_modules|\.git|target|dist|build|out|\.next|\.turbo|vendor|coverage|\.venv|venv|__pycache__|\.terraform|\.tox|\.mypy_cache|\.pytest_cache)\//;
+const TEST_DIRECTORIES = ["test", "tests", "__tests__"];
+const TEST_SUFFIXES = ["test", "spec"];
+const isTestScript = (path: string) => {
+  const parts = path.split("/");
+  const name = parts.pop()!;
+  return parts.some((part) => TEST_DIRECTORIES.includes(part)) || TEST_SUFFIXES.some((suffix) => name.includes(`.${suffix}.`));
+};
+const TEST_SCRIPT_GLOBS = [
+  ...TEST_DIRECTORIES.map((name) => `**/${name}/**`),
+  ...TEST_SUFFIXES.map((name) => `**/*.${name}.*`),
+];
+const TEST_SCAN_LIMIT = "JavaScript and TypeScript tests: direct library calls matched syntactically; cross-file resolution, wrapper discovery starting in a test, and reach for these matches are not run. Use --param includeJsTests=true for full test analysis.";
+const jsLanguage = (path: string): JsLanguage => /\.tsx$/.test(path) ? "tsx" : /\.[cm]?ts$/.test(path) ? "typescript" : "javascript";
 /** What this workflow does not run, with the reason. */
 const NOT_RUN = [
   "types(\"typescript\") — tried for a method receiver; if the target has no typescript@7, symbols().definition and the annotation stand in, and an unresolved receiver is left as it was",
@@ -256,14 +210,17 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
   );
 
   const scriptGlobs = [...tsGlobs, ...tsxGlobs, ...jsGlobs];
+  const fullTestScan = p.includeJsTests === true || p.includeJsTests === "true";
+  // Selectors scope these passes, not the 2.1 engine's shared workspace index.
+  const scriptExclude = fullTestScan ? exclude : [...exclude, ...TEST_SCRIPT_GLOBS];
   // Reach only: where the frameworks call in. A handler function's place (file, first line) marks
   // it as an entry point when a finding's callers are walked; it changes no verdict.
   const entries: EntryAt[] = scriptGlobs.length
     ? (
         await step(
           "3-pre · Framework entry points: Express, Hono and Next.js route handlers and server actions (for reach)",
-          forEachFile({ include: scriptGlobs, exclude }, (file) => {
-            const language: JsLanguage = /\.tsx$/.test(file.path) ? "tsx" : /\.[cm]?ts$/.test(file.path) ? "typescript" : "javascript";
+          forEachFile({ include: scriptGlobs, exclude: scriptExclude }, (file) => {
+            const language = jsLanguage(file.path);
             const versions = securityFacts().declaredFor(listing.manifests, file.path);
             const express = securityFacts().modeledMajor(versions.express, ["4", "5"]) === "4" ? express4({ checkVersion: false, inferApps: true }) : express5({ checkVersion: false, inferApps: true });
             const frameworks: FrameworkSecurity[] = [express.security(), hono({ checkVersion: false }).security(), next({ checkVersion: false }).security()];
@@ -280,53 +237,9 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
   const scripts = scriptGlobs.length
     ? await step(
         "3 · TypeScript, TSX, JavaScript: library crypto facts by symbols, dataflow, callGraph, entryPoints",
-        forEachFile({ include: scriptGlobs, exclude }, async (file): Promise<JsFile | undefined> => {
-          const language: JsLanguage = /\.tsx$/.test(file.path) ? "tsx" : /\.[cm]?ts$/.test(file.path) ? "typescript" : "javascript";
-          const versions = securityFacts().declaredFor(listing.manifests, file.path);
-          const major = securityFacts().modeledMajor;
-          const libraries: LibrarySecurity[] = [
-            ...node().security(),
-            ...webPlatform().security(),
-            ...jsonwebtoken().security(),
-            ...jose().security(),
-            ...cryptoJs().security(),
-            ...(major(versions["tweetnacl"], ["0.14", "1"], "0.14") === "0.14" ? tweetnacl0_14() : tweetnacl1()).security(),
-            ...(major(versions["google-auth-library"], ["10", "11"], "10") === "10" ? googleAuthLibrary10() : googleAuthLibrary11()).security(),
-            ...jwtDecode().security(),
-            ...(major(versions["@noble/curves"], ["1", "2"], "1") === "1" ? nobleCurves1() : nobleCurves2()).security(),
-            ...nodeForge().security(),
-            ...viem().security(),
-            ...ethers().security(),
-            ...jws().security(),
-            ...(major(versions["secp256k1"], ["4", "5"], "4") === "4" ? secp256k1_4() : secp256k1_5()).security(),
-            ...nobleEd25519().security(),
-            ...(major(versions["@nestjs/jwt"], ["11", "12"], "11") === "11" ? nestjsJwt11() : nestjsJwt12()).security(),
-            ...(major(versions["web-push"], ["3", "4"], "3") === "3" ? webPush3() : webPush4()).security(),
-            ...elliptic().security(),
-            ...ssh2().security(),
-            ...(major(versions["jwks-rsa"], ["3", "4"], "3") === "3" ? jwksRsa3() : jwksRsa4()).security(),
-            ...openidClient().security(),
-            ...(major(versions["selfsigned"], ["2", "5"], "2") === "2" ? selfsigned2() : selfsigned5()).security(),
-            ...(major(versions["@noble/post-quantum"], ["0.5", "0.7"], "0.5") === "0.5" ? noblePostQuantum0_5() : noblePostQuantum0_7()).security(),
-            ...xmlCrypto().security(),
-            ...nodeJose().security(),
-            ...openpgp().security(),
-            ...jsrsasign().security(),
-            ...sshpk().security(),
-            ...(major(versions["node-rsa"], ["1", "2"], "1") === "1" ? nodeRsa1() : nodeRsa2()).security(),
-            ...(major(versions["libsodium-wrappers"], ["0.7", "0.8"], "0.7") === "0.7" ? libsodiumWrappers0_7() : libsodiumWrappers0_8()).security(),
-            ...(major(versions["@simplewebauthn/server"], ["13", "14"], "13") === "13" ? simplewebauthnServer13() : simplewebauthnServer14()).security(),
-            ...(major(versions["@peculiar/x509"], ["1", "3"], "1") === "1" ? peculiarX509_1() : peculiarX509_3()).security(),
-            ...awsSdk().security(),
-            ...awsSdkClientSecretsManager().security(),
-            ...awsSdkClientKms().security(),
-            ...(major(versions["@google-cloud/secret-manager"], ["6", "8"], "6") === "6" ? googleCloudSecretManager6() : googleCloudSecretManager8()).security(),
-            ...azureKeyvaultSecrets().security(),
-            ...(major(versions["node-vault"], ["0.10", "0.13"], "0.10") === "0.10" ? nodeVault0_10() : nodeVault0_13()).security(),
-            ...azureKeyvaultKeys().security(),
-            ...(major(versions["@google-cloud/kms"], ["5", "6"], "5") === "5" ? googleCloudKms5() : googleCloudKms6()).security(),
-            ...authkitNextjs().security(), ...expressJwt().security(), ...oauth4webapi().security(), ...passportJwt().security(), ...solanaWeb3().security(),
-          ];
+        forEachFile({ include: scriptGlobs, exclude: scriptExclude }, async (file): Promise<JsFile | undefined> => {
+          const language = jsLanguage(file.path);
+          const libraries = librariesFor(listing.manifests, file.path);
           const facts = securityFacts();
           const ctx = facts.context(libraries, language);
           const root = parse(file, { language }).root();
@@ -420,6 +333,16 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
     return { uses, commands, failures };
   });
 
+  const tests = !fullTestScan && scriptGlobs.length
+    ? await step("3g · JavaScript and TypeScript tests: direct calls, syntax only",
+        forEachFile({ include: scriptGlobs, exclude }, (file) => {
+          if (!isTestScript(file.path)) return;
+          const root = parse(file, { language: jsLanguage(file.path) }).root();
+          return { file: file.path, uses: matchScript(root as never, librariesFor(listing.manifests, file.path), { file: file.path, lineOffset: 1 }) };
+        }),
+      )
+    : { outputs: [] as { file: string; uses: ReturnType<typeof matchScript> }[], failures: [] as { path: string; error: string }[] };
+
   const output = await step("4 · Assemble the inventory, the observations and the coverage", () => {
     const inventory = cryptoInventory();
     const scan = scanCrypto();
@@ -439,10 +362,12 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
       secretOrKey: (path) => scan.isSecretFile(path) || scan.isKeyFile(path),
       notCovered,
       notRead: NOT_READ_SOURCE,
-      notRun: NOT_RUN,
+      notRun: tests.outputs.length || tests.failures.length ? [...NOT_RUN, TEST_SCAN_LIMIT] : NOT_RUN,
     });
     mergeObservations(assembled, extra);
+    mergeObservations(assembled, { uses: tests.outputs.flatMap((test) => test.uses), commands: [] });
     if (extra.failures.length) (assembled.coverage as { failures: Record<string, readonly { path: string; error: string }[]> }).failures.embedded = extra.failures;
+    if (tests.failures.length) (assembled.coverage.failures as { jsTests?: unknown }).jsTests = tests.failures;
     const jsFiles = scripts.outputs.map((item) => item.file);
     const rustFiles = rust.outputs.map((item) => item.file);
     const pyFiles = python.outputs.map((item) => item.file);
@@ -465,6 +390,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
       files: listing.all.filter((file) => !IGNORED_DIR.test(file)),
       read: text.outputs.map((item) => item.file),
       semantic: [...jsFiles, ...rustFiles, ...pyFiles],
+      syntactic: tests.outputs.map((item) => item.file),
       candidates: text.outputs.flatMap((item) => item.candidates),
       jsSemantic: scriptGlobs.length > 0,
       rustSemantic: rustGlobs.length > 0,
@@ -507,6 +433,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
     const overlay = reviewOverlay(review, scope.unit);
     const done = cryptoInventory().finalize(output, { review: overlay, ...(asOf ? { asOf } : {}) });
     annotateSyntactic(done.findings, extra.uses);
+    annotateSyntactic(done.findings, tests.outputs.flatMap((test) => test.uses), "syntactic match in a JS/TS test (direct call, no semantic resolution):");
     const built = buildReport({ output, done, review, overlay, asOf });
     return JSON.parse(JSON.stringify({ files: built.files, counts: built.counts, lines: built.lines, summary: built.summary, findings: built.view, factory: { findings: done.findings, coverageLedger: done.ledger, cbom: done.cbom } }));
   });

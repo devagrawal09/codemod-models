@@ -5,6 +5,11 @@
  * no symbols, dataflow or call-graph lookup. Imports inside the block are resolved against the
  * models. Line numbers are mapped back onto the component file.
  */
+import { authkitNextjs } from "../../authkit-nextjs/4/src/index.ts";
+import { expressJwt } from "../../express-jwt/8/src/index.ts";
+import { oauth4webapi } from "../../oauth4webapi/3/src/index.ts";
+import { passportJwt } from "../../passport-jwt/4/src/index.ts";
+import { solanaWeb3 } from "../../solana-web3.js/3/src/index.ts";
 import { awsSdk } from "../../aws-sdk/2/src/index.ts";
 import { awsSdkClientKms } from "../../aws-sdk-client-kms/3/src/index.ts";
 import { awsSdkClientSecretsManager } from "../../aws-sdk-client-secrets-manager/3/src/index.ts";
@@ -240,6 +245,7 @@ export function librariesFor(manifests: readonly ManifestLike[], file: string): 
     ...(major(versions["node-vault"], ["0.10", "0.13"], "0.10") === "0.10" ? nodeVault010() : nodeVault013()).security(),
     ...azureKeyvaultKeys().security(),
     ...(major(versions["@google-cloud/kms"], ["5", "6"], "5") === "5" ? googleCloudKms5() : googleCloudKms6()).security(),
+    ...authkitNextjs().security(), ...expressJwt().security(), ...oauth4webapi().security(), ...passportJwt().security(), ...solanaWeb3().security(),
   ];
 }
 
@@ -535,13 +541,13 @@ export function matchScript(root: SyntaxNode, libraries: readonly LibrarySecurit
   return out;
 }
 
-/** The inventory says `symbols().definition` for every JavaScript record. These were not in the index. */
-export function annotateSyntactic(findings: readonly { evidence?: { ref?: string; line?: number; description?: string }[] }[], uses: readonly { file: string; line: number }[]) {
+/** Label syntactic evidence explicitly rather than crediting `symbols().definition`. */
+export function annotateSyntactic(findings: readonly { evidence?: { ref?: string; line?: number; description?: string }[] }[], uses: readonly { file: string; line: number }[], description = "syntactic match of a script block (not in the semantic index):") {
   const at = new Set(uses.map((use) => `${use.file}:${use.line}`));
   for (const record of findings) {
     const evidence = record.evidence?.[0];
     if (!evidence || !at.has(`${evidence.ref}:${evidence.line}`) || !evidence.description) continue;
-    evidence.description = evidence.description.replace("resolved by symbols().definition:", "syntactic match of a script block (not in the semantic index):");
+    evidence.description = evidence.description.replace("resolved by symbols().definition:", description);
   }
 }
 
