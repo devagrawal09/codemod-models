@@ -1,0 +1,32 @@
+{
+  "name": "@codemod-models/ecdsa-0.19",
+  "version": "0.1.0",
+  "description": "ecdsa 0.19: SigningKey.generate defaults to NIST192p and SHA-1. ECDH uses the curve set on the object. Ed25519 and Ed448 are also curves.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "python",
+    "ecdsa"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}
