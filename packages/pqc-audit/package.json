@@ -61,6 +61,7 @@
     "@codemod-models/crypto-js-4": "*",
     "@codemod-models/cryptography-51": "*",
     "@codemod-models/curve25519-dalek-4": "*",
+    "@codemod-models/djangorestframework-simplejwt-5": "*",
     "@codemod-models/ecdsa-0.17": "*",
     "@codemod-models/ecdsa-0.19": "*",
     "@codemod-models/ed25519-1": "*",

@@ -1105,7 +1105,12 @@
           "flask-wtf",
           "djangorestframework-simplejwt"
         ],
-        "modeled": [],
+        "modeled": [
+          "pyjwt",
+          "authlib",
+          "python-jose",
+          "djangorestframework-simplejwt"
+        ],
         "roundOneTier1": [
           "pyjwt",
           "starlette",
