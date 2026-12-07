@@ -180,6 +180,10 @@ library call stays in the report but is not counted again when call sites are fo
 
 In Python, a resolved repository function that returns a modeled key can produce a finding at the
 caller, linked to the original library call. The Python pass keeps the original observation too.
+For a plain `return key.method(...)` wrapper, the audit can also follow the invocation's argument
+to the receiver parameter and report the operation there when the modeled receiver fixes the
+algorithm. Each invocation has its own reach; an unresolved or local receiver does not inherit
+the algorithm from another caller.
 Explicit model result types carry through chained calls, and a proven `isinstance` guard can narrow
 the receiver. Mixed or unresolved returns do not establish a key origin.
 For Vault's SSH secrets engine, a POST to the versioned CA configuration endpoint only counts as

@@ -1,7 +1,7 @@
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph, dataflow, symbols, types } from "codemod/semantic";
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
-import { modeledMethod, modeledOperation, modeledReceiver, modeledResult, pythonCallArgs, type ExtractedCall } from "./python.ts";
+import { modeledFixedMethod, modeledMethod, modeledOperation, modeledReceiver, modeledResult, pythonCallArgs, type ExtractedCall } from "./python.ts";
 import { isReceiverMethod } from "./receivers.ts";
 import { pyDeclaredMethod } from "./receiver-scan.ts";
 
@@ -15,7 +15,7 @@ export function applyPythonResults(calls: Map<ExtractedCall, SgNode>, libraries:
   const definitions = symbols("python").definition;
   const callees = callGraph("python").callees;
   const typeOf = types("python").typeOf;
-  const sources = dataflow("python").sources;
+  const { sources, calls: argumentsToParameters } = dataflow("python");
   const source = (node: SgNode) => {
     const edges = sources.get(node) ?? [];
     return edges.length === 1 && !edges[0]!.node.equals(node) ? edges[0]!.node : null;
@@ -225,6 +225,31 @@ export function applyPythonResults(calls: Map<ExtractedCall, SgNode>, libraries:
     return undefined;
   }
 
+  // Specialize a transparent receiver forwarder at each invocation. The receiver in the
+  // body can be untyped, but the argument-to-parameter edge identifies this actual.
+  // Only fixed methods are safe here: we don't substitute any arguments to the inner method.
+  function forwardedReceiver(fn: SgNode, invocation: SgNode): Origin | null {
+    if (fn.text().startsWith("async ") || fn.parent()?.kind() === "decorated_definition") return null;
+    const [stmt, ...rest] = children(fn.field("body"));
+    const inner = stmt?.kind() === "return_statement" ? children(stmt)[0] : null;
+    if (rest.length || inner?.kind() !== "call") return null;
+    const member = inner.field("function");
+    const receiver = member?.field("object");
+    const method = member?.field("attribute");
+    if (receiver?.kind() !== "identifier" || !method) return null;
+    const formal = source(receiver);
+    const params = fn.field("parameters");
+    if (!formal || !params || !formal.ancestors().some((node) => node.equals(params))) return null;
+    const args = children(invocation.field("arguments"));
+    if (args.some((arg) => arg.kind() === "list_splat" || arg.kind() === "dictionary_splat")) return null;
+    const actuals = args.map((arg) => arg.kind() === "keyword_argument" ? arg.field("value") : arg)
+      .filter((arg): arg is SgNode => !!arg && (argumentsToParameters.get(arg) ?? []).some((edge) => edge.node.equals(formal)));
+    if (actuals.length !== 1) return null;
+    const maker = origin(actuals[0]!, 18);
+    const path = maker && modeledFixedMethod(maker.path, method.text(), libraries);
+    return path ? { ...callOrigin(inner, path), via: "forwarded-receiver" } : null;
+  }
+
   for (const [call, node] of calls) {
     const callee = node.field("function");
     if (!callee) continue;
@@ -240,6 +265,10 @@ export function applyPythonResults(calls: Map<ExtractedCall, SgNode>, libraries:
             call.returned = result;
             origins.set(key(node), result);
           } else noResult.add(id);
+        }
+        if (!call.returned) {
+          const forwarded = forwardedReceiver(target, node);
+          if (forwarded) call.returned = forwarded;
         }
         continue;
       }

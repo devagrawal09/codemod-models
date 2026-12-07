@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +21,44 @@ test("no parameters: the output is the counts, and the name and unit come from t
   const full = run("../workflow.ts", "fixtures/pqc-cases", { output: "full" });
   assert.deepEqual(full.scope, { kind: "repository", name: "pqc-cases", unit: "repo/pqc-cases" });
   assert.deepEqual([...full.report.written].sort(), FILES);
+});
+
+test("zero-param Python report specializes a shared receiver wrapper at each invocation", { skip }, (t) => {
+  const target = mkdtempSync(join(tmpdir(), "pqc-python-wrapper-"));
+  t.after(() => rmSync(target, { recursive: true, force: true }));
+  cpSync(new URL("./fixtures/python-wrapper-reach/", import.meta.url), target, { recursive: true });
+  const report = (name: string) => readFileSync(join(target, "pqc-report", name), "utf8");
+  const first = run("../workflow.ts", target, {}, {}, true);
+  assert.deepEqual([first.confirmed, first.needsValidation, first.reachableFromEntryPoint, first.testOnly], [0, 4, 2, 2]);
+  const view = JSON.parse(report("findings.json"));
+  assert.equal(view.summary.review.source, null);
+  const signatures = view.findings.filter((finding: any) => finding.operation === "sign");
+  assert.deepEqual(signatures.map((f: any) => [f.file, f.line, f.language, f.asset.algorithm, f.reach.status]), [
+    ["main.py", 11, "Python", "Ed25519", "entry-point"],
+    ["test_signing.py", 11, "Python", "Ed448", "test-only"],
+  ]);
+  for (const finding of signatures) {
+    assert.ok(finding.how.some((link: any) => link.file === "signing.py" && link.line === 2));
+    assert.equal(finding.reach.entries[0].chain[0].callSite.file, finding.file);
+    assert.equal(finding.reach.entries[0].chain[0].callSite.line, 6);
+  }
+  assert.deepEqual(signatures.map((f: any) => f.reach.entries[0].chain.map((link: any) => link.name)), [
+    ["run", "issue"], ["test_sign", "issue_for_test"],
+  ]);
+
+  const review = JSON.stringify({ entries: [{ file: "main.py", line: 11, severity: { level: "high", rationale: "Fixture rating." } }] });
+  const reviewPath = join(target, ".pqc-review.json");
+  writeFileSync(reviewPath, review);
+  const second = run("../workflow.ts", target, {}, {}, true);
+  assert.deepEqual([second.confirmed, second.needsValidation, second.reachableFromEntryPoint, second.testOnly], [1, 3, 2, 2]);
+  const reviewed = JSON.parse(report("findings.json"));
+  assert.deepEqual(reviewed.findings.filter((f: any) => f.verdict === "confirmed").map((f: any) => f.fingerprint), [signatures[0].fingerprint]);
+  assert.equal(reviewed.summary.review.entries, 1);
+  assert.equal(readFileSync(reviewPath, "utf8"), review);
+  assert.match(report("REPORT.md"), /\| confirmed \| main\.py:11 \|/);
+  const bom = JSON.parse(report("cbom.json"));
+  assert.equal(bom.specVersion, "1.6");
+  assert.equal(bom.components.flatMap((component: any) => component.evidence.occurrences).length, 4);
 });
 
 test("fixture cases: classified uses, lookalikes, markers, and libraries no model covers", { skip }, () => {

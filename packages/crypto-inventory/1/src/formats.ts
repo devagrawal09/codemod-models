@@ -36,10 +36,13 @@ const isKeyMaterial = (use: any) => use.resolution?.status === "literal";
 function tsRecord(scope: any, use: any) {
   const where = `${use.file}:${use.line}`;
   const material = isKeyMaterial(use);
+  const forwarded = use.resolution?.via === "forwarded-receiver" ? use.resolution.definedAt : null;
   const description = material
     ? "Asymmetric JWK object literal (key material in code, not an observed import call)"
+    : forwarded ? `Resolved local wrapper \`${use.callee}\` forwards this invocation's receiver to ${use.api}`
     : `${use.api} call (callee \`${use.callee ?? "?"}\` resolved by symbols().definition: ${describeResolution(use.resolution)})`;
   const evidence: any[] = [{ kind: "source", ref: use.file, line: use.line, description }];
+  if (forwarded) evidence.push({ kind: "source", ref: forwarded.file, line: forwarded.line, description: `Modeled receiver call in the wrapper body: ${use.api}` });
   if (use.algorithmSource?.libraryDefault) evidence.push({ kind: "source", ref: use.file, line: use.line, description: `library default: ${use.algorithmSource.libraryDefault}` });
   const guard = use.algorithmSource.guard;
   if (guard) evidence.push({ kind: "source", ref: guard.at.file, line: guard.at.line, description: `key type ${guard.operator} "${guard.keyType}" on the same key binding (${guard.matchedBy}): the key type is enforced` });

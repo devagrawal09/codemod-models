@@ -1,0 +1,7 @@
+[project]
+name = "pqc-report-example"
+version = "1.0.0"
+dependencies = ["cryptography>=43"]
+
+[project.scripts]
+pqc-report-example = "main:run"

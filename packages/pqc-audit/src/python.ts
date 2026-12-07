@@ -58,7 +58,7 @@ export interface ExtractedCall {
   /** A semantic receiver origin, or null if the value behind the receiver could not be proved. */
   receiverOrigin?: string | null;
   /** Exact modeled origin of a workspace function's return, when its returns agree. */
-  returned?: { path: string; args: PyArg[]; file: string; line: number };
+  returned?: { path: string; args: PyArg[]; file: string; line: number; via?: "forwarded-receiver" };
   /** `declared-type` when the receiver's annotation names a modeled library type. */
   via?: string;
 }
@@ -561,6 +561,14 @@ export function modeledMethod(made: string | null, method: string, narrowed: str
   return canonical && modeledOperation(canonical, libraries) ? canonical : null;
 }
 
+/** A receiver fixes the crypto independently of the wrapper's other arguments. */
+export function modeledFixedMethod(maker: string, method: string, libraries: readonly LibrarySecurity[]): string | null {
+  const path = modeledMethod(maker, method, undefined, libraries);
+  const hit = path && libraryFor(path, libraries);
+  const rules = hit ? opOf(hit.library, hit.api)?.algorithm : undefined;
+  return rules?.length && rules.every((rule) => "fixed" in rule) ? path : null;
+}
+
 function argValue(call: ExtractedCall, arg: Arg, scope: Scope, fn: string | null): PyValue | undefined {
   if (typeof arg === "number" || !("option" in arg)) return undefined;
   const names = [arg.option].flat();
@@ -841,7 +849,7 @@ export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libr
     const method = call.callee.split(".").at(-1)!;
     if (call.returned) {
       call.fullPath = call.returned.path;
-      call.via = "wrapper";
+      call.via = call.returned.via ?? "wrapper";
       wrappedResults.add(call);
     } else if (makerCall?.fullPath || call.receiverType) {
       const fromWrapper = !!makerCall && wrappedResults.has(makerCall);
