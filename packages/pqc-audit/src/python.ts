@@ -58,9 +58,16 @@ export interface ExtractedCall {
   /** A semantic receiver origin, or null if the value behind the receiver could not be proved. */
   receiverOrigin?: string | null;
   /** Exact modeled origin of a workspace function's return, when its returns agree. */
-  returned?: { path: string; args: PyArg[]; file: string; line: number; via?: "forwarded-receiver" };
+  returned?: PythonOrigin & { via?: "forwarded-receiver"; maker?: PythonOrigin };
   /** `declared-type` when the receiver's annotation names a modeled library type. */
   via?: string;
+}
+
+interface PythonOrigin {
+  path: string;
+  args: PyArg[];
+  file: string;
+  line: number;
 }
 
 /** A name's annotation (`key: Ed25519PrivateKey`), for a method on that name. */
@@ -561,14 +568,6 @@ export function modeledMethod(made: string | null, method: string, narrowed: str
   return canonical && modeledOperation(canonical, libraries) ? canonical : null;
 }
 
-/** A receiver fixes the crypto independently of the wrapper's other arguments. */
-export function modeledFixedMethod(maker: string, method: string, libraries: readonly LibrarySecurity[]): string | null {
-  const path = modeledMethod(maker, method, undefined, libraries);
-  const hit = path && libraryFor(path, libraries);
-  const rules = hit ? opOf(hit.library, hit.api)?.algorithm : undefined;
-  return rules?.length && rules.every((rule) => "fixed" in rule) ? path : null;
-}
-
 function argValue(call: ExtractedCall, arg: Arg, scope: Scope, fn: string | null): PyValue | undefined {
   if (typeof arg === "number" || !("option" in arg)) return undefined;
   const names = [arg.option].flat();
@@ -599,6 +598,19 @@ function argPassed(call: ExtractedCall, arg: Arg): boolean {
   if (!name) return false;
   if (call.args.some((item) => item.name === name)) return true;
   return arg.arg >= 0 && call.args.some((item) => item.index === arg.arg);
+}
+
+/** The arguments that can affect classification, excluding payload and other non-controls. */
+export function modeledControls(origin: PythonOrigin, libraries: readonly LibrarySecurity[]): PyArg[] {
+  const hit = libraryFor(origin.path, libraries);
+  const op = hit && opOf(hit.library, hit.api);
+  if (!op) return [];
+  const controls = (op.algorithm ?? []).flatMap((rule) => "from" in rule ? [rule.from] : "absent" in rule ? rule.absent : []);
+  if (op.keySize !== undefined) controls.push(op.keySize);
+  if (op.curve !== undefined) controls.push(op.curve);
+  return origin.args.filter(({ name, index }) => controls.some((arg) =>
+    typeof arg === "number" ? index === arg : "option" in arg &&
+      (name === [arg.option].flat()[0] || index === arg.arg)));
 }
 
 function stringsOf(value: PyValue | undefined): string[] | null {
@@ -843,6 +855,7 @@ export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libr
   const models = new Set<string>();
   const drafts = new Map<ExtractedCall, Draft>();
   const wrappedResults = new Set<ExtractedCall>();
+  const emptyScope: Scope = { bindings: new Map(), assigns: [] };
   // The extractor visits the receiver call before its member and a RHS before its uses.
   for (const call of extracted.calls) {
     const makerCall = scope.makers?.get(call);
@@ -874,14 +887,20 @@ export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libr
       notInApiTable.push({ api: `${hit.library.library.name}.${hit.api}`, file: extracted.file, line: call.line });
       continue;
     }
-    const maker = makerCall && call.makerPath === makerCall.fullPath ? drafts.get(makerCall) ?? null : null;
-    const makerAt = maker && call.makerLine !== null && call.makerPath ? {
+    const forwardedMaker = call.returned?.maker;
+    const makerHit = forwardedMaker && libraryFor(forwardedMaker.path, libraries);
+    const makerOp = makerHit && opOf(makerHit.library, makerHit.api);
+    const maker = forwardedMaker && makerHit && makerOp
+      ? classifyOne({ ...call, args: forwardedMaker.args }, makerOp, makerHit.library.library.name, null, undefined, emptyScope)
+      : makerCall && call.makerPath === makerCall.fullPath ? drafts.get(makerCall) ?? null : null;
+    const makerAt = forwardedMaker ? { file: forwardedMaker.file, line: forwardedMaker.line, api: forwardedMaker.path } :
+      maker && call.makerLine !== null && call.makerPath ? {
       file: makerCall?.returned?.file ?? extracted.file,
       line: makerCall?.returned?.line ?? call.makerLine,
       api: call.makerPath,
     } : undefined;
     const draft = classifyOne({ ...call, args: call.returned?.args ?? call.args }, op, hit.library.library.name, maker, makerAt,
-      call.returned ? { bindings: new Map(), assigns: [] } : scope);
+      call.returned ? emptyScope : scope);
     drafts.set(call, draft);
     const reachStatus = call.inFunction ? "unknown" : "top-level";
     uses.push({

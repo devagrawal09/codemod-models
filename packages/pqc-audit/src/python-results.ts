@@ -1,7 +1,7 @@
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph, dataflow, symbols, types } from "codemod/semantic";
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
-import { modeledFixedMethod, modeledMethod, modeledOperation, modeledReceiver, modeledResult, pythonCallArgs, type ExtractedCall } from "./python.ts";
+import { modeledControls, modeledMethod, modeledOperation, modeledReceiver, modeledResult, pythonCallArgs, type ExtractedCall } from "./python.ts";
 import { isReceiverMethod } from "./receivers.ts";
 import { pyDeclaredMethod } from "./receiver-scan.ts";
 
@@ -13,7 +13,7 @@ type Origin = NonNullable<ExtractedCall["returned"]>;
 /** One semantic pass per file. Never infer an owner from a callee or method name alone. */
 export function applyPythonResults(calls: Map<ExtractedCall, SgNode>, libraries: readonly LibrarySecurity[]): void {
   const definitions = symbols("python").definition;
-  const callees = callGraph("python").callees;
+  const { callees, callers } = callGraph("python");
   const typeOf = types("python").typeOf;
   const { sources, calls: argumentsToParameters } = dataflow("python");
   const source = (node: SgNode) => {
@@ -225,29 +225,113 @@ export function applyPythonResults(calls: Map<ExtractedCall, SgNode>, libraries:
     return undefined;
   }
 
-  // Specialize a transparent receiver forwarder at each invocation. The receiver in the
-  // body can be untyped, but the argument-to-parameter edge identifies this actual.
-  // Only fixed methods are safe here: we don't substitute any arguments to the inner method.
-  function forwardedReceiver(fn: SgNode, invocation: SgNode): Origin | null {
-    if (fn.text().startsWith("async ") || fn.parent()?.kind() === "decorated_definition") return null;
-    const [stmt, ...rest] = children(fn.field("body"));
-    const inner = stmt?.kind() === "return_statement" ? children(stmt)[0] : null;
-    if (rest.length || inner?.kind() !== "call") return null;
-    const member = inner.field("function");
-    const receiver = member?.field("object");
-    const method = member?.field("attribute");
-    if (receiver?.kind() !== "identifier" || !method) return null;
-    const formal = source(receiver);
+  interface Frame {
+    fn: SgNode;
+    params: SgNode;
+    actuals: SgNode[];
+    parent: Frame | null;
+  }
+  const splat = (arg: SgNode) => arg.kind() === "list_splat" || arg.kind() === "dictionary_splat";
+
+  function actualFor(formal: SgNode, frame: Frame): SgNode | null {
+    const matches = frame.actuals.filter((arg) => {
+      const value = arg.kind() === "keyword_argument" ? arg.field("value") : arg;
+      return value && (argumentsToParameters.get(value) ?? []).some((edge) => edge.node.equals(formal));
+    });
+    if (matches.length !== 1) return null;
+    const arg = matches[0]!;
+    return arg.kind() === "keyword_argument" ? arg.field("value") : arg;
+  }
+
+  // Walk backwards only through simple reaching definitions and the exact invocation stack.
+  // Never use callers of a formal as a global pool of possible key makers.
+  function valueAt(node: SgNode, frame: Frame | null, fuel: number, forwarded = false):
+      { node: SgNode; frame: Frame | null; forwarded: boolean } | null {
+    if (fuel <= 0) return null;
+    if (node.kind() === "parenthesized_expression") {
+      const value = children(node)[0];
+      return value ? valueAt(value, frame, fuel - 1, forwarded) : null;
+    }
+    if (node.kind() !== "identifier") return { node, frame, forwarded };
+    if (frame && node.ancestors().some((ancestor) => ancestor.equals(frame.params))) {
+      // A reassigned parameter can still be named as the source of a later read.
+      if (sources.get(node)?.length) return null;
+      const actual = actualFor(node, frame);
+      return actual ? valueAt(actual, frame.parent, fuel - 1, true) : null;
+    }
+    const edges = sources.get(node) ?? [];
+    if (!edges.length) return { node, frame, forwarded };
+    const value = source(node);
+    if (!value || !dominates(value, node)) return null;
+    if (edges[0]!.kind === "parameter" && !frame) {
+      return sources.get(value)?.length ? null : { node, frame, forwarded };
+    }
+    return valueAt(value, frame, fuel - 1, forwarded);
+  }
+
+  /** Specialize a returned receiver method only when every normal return proves the same use. */
+  function forwardedReceiver(fn: SgNode, invocation: SgNode, parent: Frame | null, fuel: number, budget: { left: number }): Origin | null {
+    if (--budget.left < 0 || fuel <= 0 || fn.text().startsWith("async ") || fn.parent()?.kind() === "decorated_definition" ||
+        fn.ancestors().some((node) => node.kind() === "class_definition") || fn.find({ rule: { kind: "yield" } })) return null;
+    for (let frame = parent; frame; frame = frame.parent) if (frame.fn.equals(fn)) return null;
+    if (!(callers.get(fn) ?? []).some((edge) => edge.site?.equals(invocation))) return null;
     const params = fn.field("parameters");
-    if (!formal || !params || !formal.ancestors().some((node) => node.equals(params))) return null;
-    const args = children(invocation.field("arguments"));
-    if (args.some((arg) => arg.kind() === "list_splat" || arg.kind() === "dictionary_splat")) return null;
-    const actuals = args.map((arg) => arg.kind() === "keyword_argument" ? arg.field("value") : arg)
-      .filter((arg): arg is SgNode => !!arg && (argumentsToParameters.get(arg) ?? []).some((edge) => edge.node.equals(formal)));
-    if (actuals.length !== 1) return null;
-    const maker = origin(actuals[0]!, 18);
-    const path = maker && modeledFixedMethod(maker.path, method.text(), libraries);
-    return path ? { ...callOrigin(inner, path), via: "forwarded-receiver" } : null;
+    const actuals = children(invocation.field("arguments"));
+    if (!params || actuals.some(splat)) return null;
+    const frame = { fn, params, actuals, parent };
+
+    function returned(expr: SgNode): Origin | null {
+      if (--budget.left < 0) return null;
+      const inner = valueAt(expr, frame, 24)?.node;
+      if (!inner || !inner.ancestors().some((node) => node.equals(fn))) return null;
+      if (inner.kind() === "conditional_expression") {
+        const [yes, , no] = children(inner);
+        return yes && no ? agreed([returned(yes), returned(no)]) : null;
+      }
+      if (inner.kind() !== "call") return null;
+      const target = directTarget(inner);
+      if (target) return forwardedReceiver(target, inner, frame, fuel - 1, budget);
+      if (callees.get(inner)?.length) return null; // Resolved local dispatch, not a modeled library method.
+      const member = inner.field("function");
+      const receiver = member?.field("object");
+      const method = member?.field("attribute")?.text();
+      if (!receiver || !method) return null;
+      const actual = valueAt(receiver, frame, 24);
+      if (!actual?.forwarded || actual.frame) return null;
+      const maker = origin(actual.node, 18);
+      const path = maker ? modeledMethod(maker.path, method, undefined, libraries) : pyDeclaredMethod(actual.node, method, libraries);
+      if (!path) return null;
+      const args = children(inner.field("arguments"));
+      if (args.some(splat)) return null;
+      // Substitute only literal values reached by exact edges. Keep unknown slots present so a
+      // supplied but unresolved algorithm is not confused with the library's omitted default.
+      const slots = args.map((arg) => {
+        const keyword = arg.kind() === "keyword_argument" ? arg.field("name") : null;
+        const value = valueAt(keyword ? arg.field("value")! : arg, frame, 24)?.node;
+        const text = value && ["string", "integer", "none", "list", "dictionary"].includes(String(value.kind())) &&
+          !value.find({ rule: { any: [{ kind: "identifier" }, { kind: "interpolation" }, { kind: "dictionary_splat" }, { kind: "list_splat" }] } })
+          ? value.text() : "...";
+        return keyword ? `${keyword.text()}=${text}` : text;
+      });
+      return { ...callOrigin(inner, path), args: pythonCallArgs(`(${slots.join(", ")})`), via: "forwarded-receiver", ...(maker ? { maker } : {}) };
+    }
+
+    function agreed(results: (Origin | null)[]): Origin | null {
+      const first = results[0];
+      if (!first) return null;
+      const controls = JSON.stringify(modeledControls(first, libraries));
+      const maker = JSON.stringify(first.maker);
+      if (!results.every((result) => result?.path === first.path &&
+        JSON.stringify(result.maker) === maker &&
+        JSON.stringify(modeledControls(result, libraries)) === controls)) return null;
+      return first;
+    }
+    const flow = exits(fn.field("body"), fuel);
+    if (!flow || flow.falls) return null;
+    return agreed(flow.returns.map((stmt) => {
+      const expr = children(stmt)[0];
+      return expr ? returned(expr) : null;
+    }));
   }
 
   for (const [call, node] of calls) {
@@ -267,7 +351,7 @@ export function applyPythonResults(calls: Map<ExtractedCall, SgNode>, libraries:
           } else noResult.add(id);
         }
         if (!call.returned) {
-          const forwarded = forwardedReceiver(target, node);
+          const forwarded = forwardedReceiver(target, node, null, 18, { left: 256 });
           if (forwarded) call.returned = forwarded;
         }
         continue;
