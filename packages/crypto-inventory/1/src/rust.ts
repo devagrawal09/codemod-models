@@ -397,7 +397,7 @@ export function rustInventory() {
           const implType = typeNames(impl?.field("type")?.text() ?? "")[0] ?? null;
           const struct = implType ? root.findAll({ rule: { kind: "struct_item" } }).find((node) => node.field("name")?.text() === implType) : null;
           const tuple = struct?.find({ rule: { kind: "ordered_field_declaration_list" } });
-          const nth = tuple?.children().filter((child) => child.isNamed() && !/attribute|visibility/.test(child.kind()))[Number(selfField)] ?? null;
+          const nth = tuple?.children().filter((child) => child.isNamed() && !/attribute|visibility/.test(String(child.kind())))[Number(selfField)] ?? null;
           const found = cryptoName(nth?.text());
           if (found) {
             built = found;
@@ -549,7 +549,7 @@ export function rustInventory() {
     for (const literal of root.findAll({ rule: { kind: "string_literal" } })) {
       const value = literal.text().slice(1, -1);
       if (value.length > 24 || !PUBLIC_KEY_LITERAL.test(value) || usedLines.has(loc(literal).line)) continue;
-      markers.push({ ...loc(literal), value, context: literal.parent()?.kind() ?? "?" });
+      markers.push({ ...loc(literal), value, context: String(literal.parent()?.kind() ?? "?") });
     }
     for (const item of root.findAll({ rule: { any: [{ kind: "const_item" }, { kind: "static_item" }] } })) {
       const name = item.field("name")?.text() ?? "";
