@@ -297,6 +297,39 @@ export function jsInventory() {
   /** A string literal, or a number / enum member when the string read misses it (`-7`, `COSEALG.ES256`). */
   const itemId = (item: SgNode, definition: ApiContext["lookups"]["definition"]): string | null => strVal(constValue(item, definition)) ?? literalKey(shapeOf(item, definition));
 
+  function directCryptoImport(call: SgNode, api: string, ctx: ApiContext): boolean {
+    const fn = unwrap(call.field("function"));
+    if (fn?.kind() !== "member_expression" && fn?.kind() !== "identifier") return false;
+    const { definition } = ctx.lookups;
+    const resolved = resolveCall(call, definition, ctx.index.globals);
+    if (resolved?.path !== api || resolved.resolution.status !== "module" || resolved.resolution.via !== "import" ||
+        !["node:crypto", "crypto"].includes(resolved.resolution.module)) return false;
+    const defs = definition.get(resolved.root) ?? [];
+    // Don't use callable values transformed in user code (e.g. promisify(createPrivateKey)).
+    return defs.length === 1 && [defs[0]!.node, ...defs[0]!.node.ancestors()].some((node) => node.kind() === "import_statement");
+  }
+
+  /** Node's createPublicKey overload extracts the public half of a private KeyObject.
+   * Prove that operand without inferring a KeyObject from a name, assertion, mutable binding or caller. */
+  function privateKeyMaker(call: SgNode, ctx: ApiContext): SgNode | null {
+    const file = loc(call).file;
+    let value = unwrap(args(call)[0]);
+    for (let aliases = 0; value && aliases <= 4; aliases++) {
+      if (value.kind() === "call_expression") return directCryptoImport(value, "createPrivateKey", ctx) ? value : null;
+      if (value.kind() !== "identifier") return null;
+      const defs = ctx.lookups.definition.get(value) ?? [];
+      if (defs.length !== 1) return null;
+      const def = defs[0]!.node;
+      const decl = [def, ...def.ancestors()].find((node) => node.kind() === "variable_declarator");
+      const binding = decl?.field("name");
+      const parent = decl?.parent();
+      if (binding?.kind() !== "identifier" || !binding.equals(def) || loc(binding).file !== file ||
+          parent?.kind() !== "lexical_declaration" || parent.children()[0]?.kind() !== "const") return null;
+      value = unwrap(decl?.field("value"));
+    }
+    return null;
+  }
+
   /** Classify one hit by its fact. `marker` is set instead of a use when a managed key's algorithm is not a literal in reach. */
   async function classify(hit: ApiHit, op: CryptoOp, ctx: ApiContext, depth = 0): Promise<{ use: Use | null; chain: string[]; marker: Marker | null }> {
     const call = hit.node;
@@ -576,8 +609,24 @@ export function jsInventory() {
         if (use.family === "RSA" || use.family === "DSA" || use.family === "DH") use.blockers.push("the key size is not a number literal at the call");
       } else if (use.key_bits === null && (use.family === "RSA" || use.family === "DSA" || use.family === "DH")) use.blockers.push("the key size is not a number literal at the call");
     }
+    const extraction = library === "node:crypto" && hit.api === "createPublicKey" && directCryptoImport(call, "createPublicKey", ctx)
+      ? privateKeyMaker(call, ctx)
+      : null;
+    if (extraction) {
+      const origin = loc(extraction);
+      use.operation = "key-export";
+      use.algorithmSource = {
+        ...use.algorithmSource,
+        how: `derives the public key from the private KeyObject created at ${origin.file}:${origin.line}`,
+        keyOrigin: { ...origin, api: "node:crypto.createPrivateKey" },
+      };
+    }
     if (!decided && dynamic) use.blockers.push(dynamic);
-    if (!decided && !dynamic && use.family === "unknown" && op.note) use.blockers.push(op.note);
+    if (!decided && !dynamic && use.family === "unknown" && op.note) {
+      use.blockers.push(extraction
+        ? `${use.algorithmSource.how}; the key material decides the algorithm and size`
+        : op.note);
+    }
     if (!decided && !dynamic && use.family === "unknown" && !op.note && !use.blockers.length) use.blockers.push("the algorithm is not fixed at this call: the key or a value from outside decides");
     if (op.payload !== undefined) use.payload = await payloadOf(facts.argNode(call, op.payload, definition), ctx);
     finish(use, op);
