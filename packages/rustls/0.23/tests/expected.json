@@ -19,6 +19,11 @@
   "src/lib.rs:46 rustls::ClientConfig::builder_with_provider tls-config needs_validation unknown/null/null",
   "src/lib.rs:49 rustls::pki_types::PrivateKeyDer::from_pem_slice key-import needs_validation unknown/null/null",
   "src/lib.rs:50 rustls::crypto::CryptoProvider::install_default tls-config needs_validation unknown/null/null",
+  "src/lib.rs:54 import rustls",
+  "src/lib.rs:55 import rustls",
+  "src/lib.rs:56 rustls::pki_types::CertificateDer::pem_slice_iter cert-parse needs_validation unknown/null/null",
+  "src/lib.rs:57 rustls::pki_types::CertificateDer::pem_reader_iter cert-parse needs_validation unknown/null/null",
+  "src/lib.rs:58 rustls::crypto::aws_lc_rs::sign::any_supported_type key-import needs_validation unknown/null/null",
   "src/lib.rs:7 rustls::ClientConfig::builder tls-config needs_validation unknown/null/null",
   "src/lib.rs:8 rustls::ClientConfig::with_root_certificates tls-config needs_validation unknown/null/null",
   "src/lib.rs:9 rustls::ClientConfig::with_no_client_auth tls-config needs_validation unknown/null/null"

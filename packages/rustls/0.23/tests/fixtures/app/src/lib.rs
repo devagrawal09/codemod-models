@@ -49,3 +49,20 @@ pub fn plumbing(bytes: Vec<u8>) {
     let _ = PrivateKeyDer::from_pem_slice(b"key");
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
+
+fn pem_and_signing_key(key: &rustls::pki_types::PrivateKeyDer<'_>) {
+    use rustls::pki_types::{pem::PemObject, CertificateDer as ExternalCert};
+    use rustls::crypto::aws_lc_rs::sign::any_supported_type as external_load;
+    let _ = ExternalCert::pem_slice_iter(b"sample");
+    let _ = rustls::pki_types::CertificateDer::pem_reader_iter(&b"sample"[..]);
+    let _ = external_load(key);
+    struct CertificateDer;
+    impl CertificateDer {
+        fn pem_slice_iter(_: &[u8]) {}
+        fn pem_reader_iter(_: &[u8]) {}
+    }
+    fn any_supported_type(_: &rustls::pki_types::PrivateKeyDer<'_>) {}
+    CertificateDer::pem_slice_iter(b"sample");
+    CertificateDer::pem_reader_iter(b"sample");
+    any_supported_type(key);
+}

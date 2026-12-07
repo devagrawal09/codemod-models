@@ -157,6 +157,7 @@
     "@codemod-models/rustls-0.23": "*",
     "@codemod-models/rustls-native-certs-0.8": "*",
     "@codemod-models/rustls-pemfile-2": "*",
+    "@codemod-models/rustls-pki-types-1": "*",
     "@codemod-models/rustls-webpki-0.103": "*",
     "@codemod-models/scan-crypto-1": "*",
     "@codemod-models/secp256k1-4": "*",

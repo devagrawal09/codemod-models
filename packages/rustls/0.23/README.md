@@ -1,5 +1,10 @@
 # @codemod-models/rustls-0.23
 
+The re-exported `pki_types::CertificateDer` PEM iterators decode certificate
+blocks without validating the DER or authenticating a peer. The AWS-LC
+`sign::any_supported_type` loader imports a signing key; it does not sign or
+determine the key algorithm from the API alone.
+
 rustls: TLS. Which builder calls set what a connection accepts; the key exchange and certificate algorithms are negotiated.
 
 ```ts

@@ -24,7 +24,8 @@
     "rustls"
   ],
   "dependencies": {
-    "@codemod-models/security-facts-1": "^0.1.0"
+    "@codemod-models/security-facts-1": "^0.1.0",
+    "@codemod-models/rustls-pki-types-1": "^0.1.0"
   },
   "devDependencies": {
     "@codemod-models/crypto-inventory-1": "^0.1.0"

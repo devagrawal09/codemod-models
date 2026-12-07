@@ -1,4 +1,5 @@
 import type { CryptoOp, LibrarySecurity, RustCrate } from "@codemod-models/security-facts-1";
+import { certificatePemIterators } from "@codemod-models/rustls-pki-types-1";
 
 /** TLS builder methods and the key-exchange group constants a provider is built from. */
 const RUST: RustCrate = {
@@ -123,6 +124,13 @@ const HANDSHAKE_VERIFY: CryptoOp[] = ["client::WebPkiServerVerifier", "server::W
 
 const CRYPTO: CryptoOp[] = [
   ...HANDSHAKE_VERIFY,
+  ...certificatePemIterators.map((fact) => ({ ...fact, api: `pki_types::${fact.api}` })),
+  {
+    api: "crypto::aws_lc_rs::sign::any_supported_type",
+    operation: "key-import",
+    function: "signature",
+    note: "Loads a signing key with the AWS-LC provider. The input DER determines the key type; this call does not sign.",
+  },
   {
     api: "pki_types::PrivateKeyDer::from_pem_slice",
     operation: "key-import",
