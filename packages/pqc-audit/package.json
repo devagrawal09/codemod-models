@@ -61,6 +61,7 @@
     "@codemod-models/ecdsa-0.17": "*",
     "@codemod-models/ecdsa-0.19": "*",
     "@codemod-models/ed25519-1": "*",
+    "@codemod-models/ed25519-compact-1": "*",
     "@codemod-models/ed25519-dalek-3": "*",
     "@codemod-models/elliptic-6": "*",
     "@codemod-models/elliptic-curve-0.14": "*",
