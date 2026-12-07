@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/authkit-nextjs-4",
+  "version": "0.1.0",
+  "description": "@workos-inc/authkit-nextjs: verifies access tokens with a fixed allow-list (RS256, ES256, ES384, ES512, EdDSA).",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "authkit-nextjs"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

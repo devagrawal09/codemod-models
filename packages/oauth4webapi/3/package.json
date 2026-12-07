@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/oauth4webapi-3",
+  "version": "0.1.0",
+  "description": "oauth4webapi: JWS sign and verify. ID token checks fall back to RS256; RSA keygen defaults to 2048 bits.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "oauth4webapi"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}
