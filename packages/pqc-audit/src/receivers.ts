@@ -90,7 +90,8 @@ export function matchDeclared(libraries: readonly LibrarySecurity[], typeName: s
   if (!module || !typeName || !method) return null;
   const library = modeledModule(module, libraries);
   if (!library?.types) return null;
-  const top = library.library.modules.find((name) => module === name || module.startsWith(`${name}.`) || module.startsWith(`${name}/`))!;
+  const prefix = library.library.modules.find((name) => module === name || module.startsWith(`${name}.`) || module.startsWith(`${name}/`))!;
+  const top = library.library.ecosystem === "pypi" ? prefix.split(".")[0]! : prefix;
   const rest = module.startsWith(`${top}.`) ? module.slice(top.length + 1) : module.startsWith(`${top}/`) ? module.slice(top.length + 1) : "";
   for (const [api, names] of Object.entries(library.types)) {
     if (!names.includes(typeName)) continue;

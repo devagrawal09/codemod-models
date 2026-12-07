@@ -1,0 +1,37 @@
+{
+  "name": "@codemod-models/google-cloud-kms-py-3",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/google-cloud-kms-py/3"
+  },
+  "version": "0.1.0",
+  "description": "Google Cloud KMS Python 3.19: key creation and server-side public-key operations.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "python",
+    "kms"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

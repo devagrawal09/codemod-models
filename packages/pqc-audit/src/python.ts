@@ -24,7 +24,7 @@ import { annotationNames, isReceiverMethod, matchDeclared, type DeclaredHit } fr
 
 /** One argument of a call, as written. */
 export interface PyValue {
-  kind: "string" | "number" | "name" | "list" | "dict" | "none" | "other";
+  kind: "string" | "number" | "name" | "list" | "dict" | "record" | "none" | "other";
   text?: string;
   items?: PyValue[];
   entries?: { key: string; value: PyValue }[];
@@ -129,7 +129,7 @@ function tableOf(names: Vocabulary): AssetTable {
 }
 
 function lookup(table: AssetTable, value: string): Asset | "symmetric" | null {
-  if (value in table) return table[value]!;
+  if (Object.hasOwn(table, value)) return table[value]!;
   const lower = value.toLowerCase();
   for (const [key, entry] of Object.entries(table)) if (key.toLowerCase() === lower) return entry;
   return null;
@@ -316,6 +316,13 @@ function parseValue(text: string): PyValue {
   if (/^[A-Za-z_]\w*$/.test(raw)) return { kind: "name", text: raw };
   const attr = /^(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*)\(\s*\)$/.exec(raw) ?? /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$/.exec(raw);
   if (attr) return { kind: "name", text: attr[1] ?? raw.split(".").pop()! };
+  const record = /^([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\(([\s\S]+)\)$/.exec(raw);
+  if (record) {
+    const args = parseArgs(record[2]!);
+    if (args.length && args.every(({ name }) => name !== null) &&
+        new Set(args.map(({ name }) => name)).size === args.length)
+      return { kind: "record", text: record[1], entries: args.map(({ name, value }) => ({ key: name!, value })) };
+  }
   return { kind: "other", text: raw.slice(0, 80) };
 }
 
@@ -403,6 +410,13 @@ function bindingOf(name: string, scope: Scope, line: number, fn: string | null):
   const local = [...scope.assigns].reverse().find((item) => item.name === name && item.line < line && item.inFunction === fn);
   if (local) return local;
   return scope.bindings.get(name) ?? [...scope.assigns].reverse().find((item) => item.name === name && item.line < line && item.inFunction === null) ?? null;
+}
+
+/** A local record already available to the reader must not be replaced by one of its scalar fields. */
+export function hasLocalRecord(arg: PyArg, call: ExtractedCall, scope: Scope): boolean {
+  if (arg.value.kind !== "name" || !arg.value.text) return false;
+  const bound = bindingOf(arg.value.text, scope, call.line, call.inFunction);
+  return !!bound && "value" in bound && (bound.value.kind === "dict" || bound.value.kind === "record");
 }
 
 /** Parameter annotations on a `def` header (`key: Ed25519PrivateKey`). */
@@ -542,9 +556,14 @@ function libraryFor(full: string, libraries: readonly LibrarySecurity[]): { libr
   return api ? { library: best.library, api, top } : null;
 }
 
-export function modeledResult(path: string, libraries: readonly LibrarySecurity[]): string | null {
+export function modeledResult(path: string, libraries: readonly LibrarySecurity[], args: readonly PyArg[] = []): string | null {
   const hit = libraryFor(path, libraries);
   if (!hit) return null;
+  const when = hit.library.resultWhen?.[hit.api];
+  if (when) {
+    const value = argAt(args, when.arg);
+    if (value?.kind !== "string" || value.text !== when.equals) return null;
+  }
   const result = hit.library.results?.[hit.api] ?? (hit.library.types?.[`${hit.api}()`] ? `${hit.api}()` : null);
   if (!result) return null;
   if (typeof result === "string") return `${hit.top}.${result}`;
@@ -569,13 +588,17 @@ export function modeledReceiver(path: string, libraries: readonly LibrarySecurit
   return hit?.library.types?.[`${hit.api}()`] ? `${path}()` : null;
 }
 
-export function modeledMethod(made: string | null, method: string, narrowed: string | undefined, libraries: readonly LibrarySecurity[]): string | null {
-  const shape = narrowed ?? (made ? modeledResult(made, libraries) : null);
+export function modeledMethod(made: string | null, method: string, narrowed: string | undefined, libraries: readonly LibrarySecurity[], args: readonly PyArg[] = []): string | null {
+  const modeled = (path: string) => {
+    const hit = libraryFor(path, libraries);
+    return hit && (hit.library.results?.[hit.api] || opOf(hit.library, hit.api));
+  };
+  const shape = narrowed ?? (made ? modeledResult(made, libraries, args) : null);
   const canonical = shape ? `${shape}.${method}` : null;
-  if (narrowed && canonical && modeledOperation(canonical, libraries)) return canonical;
+  if (narrowed && canonical && modeled(canonical)) return canonical;
   const direct = made ? `${made}().${method}` : null;
-  if (direct && modeledOperation(direct, libraries)) return direct;
-  return canonical && modeledOperation(canonical, libraries) ? canonical : null;
+  if (direct && modeled(direct)) return direct;
+  return canonical && modeled(canonical) ? canonical : null;
 }
 
 /** A property write is only a modeled API on the proven result of a modeled maker. */
@@ -588,30 +611,43 @@ export function modeledPropertyWrite(made: string, member: string, libraries: re
   return hit && op ? { library: hit.library, api: hit.api, fullPath, op } : null;
 }
 
-function argValue(call: ExtractedCall, arg: Arg, scope: Scope, fn: string | null): PyValue | undefined {
+function argAt(args: readonly PyArg[], arg: Arg): PyValue | undefined {
+  if (typeof arg === "number") return args.find((item) => item.index === arg)?.value;
+  if (!("option" in arg)) return undefined;
+  const head = [arg.option].flat()[0];
+  const keyword = head && args.find((item) => item.name === head);
+  const positional = arg.arg >= 0 ? args.find((item) => item.index === arg.arg) : undefined;
+  return (keyword || positional)?.value;
+}
+
+function argValue(call: ExtractedCall, arg: Arg, scope: Scope, fn: string | null, library?: LibrarySecurity): PyValue | undefined {
   if (typeof arg === "number" || !("option" in arg)) return undefined;
-  const names = [arg.option].flat();
-  const head = names[0];
-  if (!head) return undefined;
-  const keyword = call.args.find((item) => item.name === head);
-  const positional = arg.arg >= 0 ? call.args.find((item) => item.index === arg.arg) : undefined;
-  let value = keyword?.value ?? positional?.value;
-  if (!value) return undefined;
-  if (value.kind === "name" && value.text) {
+  const literal = (value: PyValue | undefined): PyValue | undefined => {
+    if (value?.kind !== "name" || !value.text) return value;
     const bound = bindingOf(value.text, scope, call.line, fn);
-    if (bound && "value" in bound && bound.value.kind !== "name") value = bound.value;
-    else if (bound && "value" in bound && bound.value.kind === "string") value = bound.value;
-  }
-  for (const key of names.slice(1)) {
-    if (!value || value.kind !== "dict") return { kind: "other" };
+    return bound && "value" in bound && bound.value.kind !== "name" ? bound.value : value;
+  };
+  let value = literal(argAt(call.args, arg));
+  for (const key of [arg.option].flat().slice(1)) {
+    if (!value) return undefined;
+    if (value.kind !== "dict") {
+      if (value.kind !== "record" || !value.text || !library?.recordTypes) return { kind: "other" };
+      const [head, ...suffix] = value.text.split(".");
+      const bound = bindingOf(head!, scope, call.line, fn);
+      if (!bound || !("module" in bound)) return { kind: "other" };
+      const hit = libraryFor([bound.module, ...(bound.exported === "*" ? [] : [bound.exported]), ...suffix].join("."), [library]);
+      if (!hit || !library.recordTypes.includes(hit.api)) return { kind: "other" };
+    }
     const entry: { key: string; value: PyValue } | undefined = value.entries?.find((item) => item.key === key);
     if (!entry) return undefined;
-    value = entry.value;
+    value = literal(entry.value);
   }
   return value;
 }
 
 function argPassed(call: ExtractedCall, arg: Arg): boolean {
+  // A splat can supply the option; do not classify it as an omitted library default.
+  if (call.args.some(({ value }) => value.kind === "other" && value.text?.startsWith("*"))) return true;
   if (typeof arg === "number") return call.args.some((item) => item.index === arg);
   if (!("option" in arg)) return false;
   const name = [arg.option].flat()[0];
@@ -670,7 +706,7 @@ function applyAsset(draft: Draft, asset: { family: string; algorithm: string | n
   if (asset.function) draft.function = asset.function;
 }
 
-function classifyOne(call: ExtractedCall, op: CryptoOp, library: string, maker: Draft | null, makerAt: Draft["keyOrigin"], scope: Scope): Draft {
+function classifyOne(call: ExtractedCall, op: CryptoOp, library: LibrarySecurity, maker: Draft | null, makerAt: Draft["keyOrigin"], scope: Scope): Draft {
   const draft: Draft = {
     family: "unknown", algorithm: null, parameters: null, key_bits: null,
     function: op.function ?? DEFAULT_FUNCTION[op.operation] ?? null,
@@ -697,7 +733,7 @@ function classifyOne(call: ExtractedCall, op: CryptoOp, library: string, maker: 
     if ("fixed" in rule) {
       clearDefault();
       applyAsset(draft, rule.fixed);
-      draft.how = `${library} fixes the algorithm`;
+      draft.how = `${library.library.name} fixes the algorithm`;
       decided = true;
     } else if ("protocol" in rule) {
       clearDefault();
@@ -705,7 +741,7 @@ function classifyOne(call: ExtractedCall, op: CryptoOp, library: string, maker: 
       draft.how = rule.why;
       decided = true;
     } else if ("from" in rule) {
-      const value = argValue(call, rule.from, scope, call.inFunction);
+      const value = argValue(call, rule.from, scope, call.inFunction, library);
       if (value === undefined) continue;
       const table = tableOf(rule.names);
       const known = (item: string) => lookup(table, item) !== null;
@@ -821,7 +857,9 @@ function classifyOne(call: ExtractedCall, op: CryptoOp, library: string, maker: 
   if (!decided && dynamic) draft.blockers.push(dynamic);
   if (!decided && !dynamic && draft.family === "unknown" && op.note) draft.blockers.push(op.note);
   if (!decided && !dynamic && draft.family === "unknown" && !op.note && !draft.blockers.length) draft.blockers.push("the algorithm is not fixed at this call: the key or a value from outside decides");
-  if (draft.libraryDefault && draft.proposed === "needs_validation") {
+  if (op.managed) {
+    draft.blockers.push(`the key is held by ${op.managed}; validate its public metadata without reading key material`);
+  } else if (draft.libraryDefault && draft.proposed === "needs_validation") {
     if (!draft.blockers.some((item) => /library default/i.test(item))) draft.blockers.push("library default, not an explicit choice in this code");
   } else if (draft.proposed === "needs_validation" && draft.family !== "unknown" && draft.algorithm && draft.function && typeof draft.key_bits === "number") draft.proposed = "confirmable";
   else if (draft.proposed === "needs_validation" && draft.family !== "unknown" && draft.key_bits === null && !draft.blockers.some((item) => item.startsWith("key size"))) draft.blockers.push("key size is not shown in code (decided by the key material, which is not read)");
@@ -835,7 +873,7 @@ function opOf(library: LibrarySecurity, api: string, accepts: (op: CryptoOp) => 
 function callOp(library: LibrarySecurity, api: string, call: ExtractedCall, scope: Scope): CryptoOp | null {
   return opOf(library, api, (op) => !op.whenArg || op.whenArg.some((arg) => {
     const value = typeof arg === "number" ? call.args.find((a) => a.index === arg)?.value
-      : argValue(call, arg, scope, call.inFunction);
+      : argValue(call, arg, scope, call.inFunction, library);
     return value !== undefined && value.kind !== "none";
   }));
 }
@@ -906,7 +944,13 @@ export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libr
       }
       const made = fromWrapper && call.receiverOrigin !== undefined ? call.receiverOrigin : makerCall?.fullPath ?? null;
       const direct = made ? `${made}().${method}` : null;
-      call.fullPath = modeledMethod(made, method, call.receiverType, libraries) ?? direct;
+      const makerArgs = makerCall?.returned?.args ?? makerCall?.args.map((arg) => {
+        if (arg.value.kind !== "name" || !arg.value.text) return arg;
+        const bound = bindingOf(arg.value.text, scope, makerCall.line, makerCall.inFunction);
+        return bound && "value" in bound && bound.value.kind === "string" ? { ...arg, value: bound.value } : arg;
+      });
+      call.fullPath = modeledMethod(made, method, call.receiverType, libraries, makerArgs)
+        ?? (call.receiverOrigin === made && call.via === "modeled-result" ? call.fullPath : direct);
       call.makerLine = made === makerCall?.fullPath ? makerCall.line : null;
       call.makerPath = made;
       if (call.fullPath && call.fullPath !== direct) call.via = call.receiverType ? "guarded-type" : "modeled-result";
@@ -929,7 +973,7 @@ export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libr
     const makerHit = forwardedMaker && libraryFor(forwardedMaker.path, libraries);
     const makerOp = forwardedMaker && makerHit && callOp(makerHit.library, makerHit.api, { ...call, args: forwardedMaker.args }, emptyScope);
     const maker = forwardedMaker && makerHit && makerOp
-      ? classifyOne({ ...call, args: forwardedMaker.args }, makerOp, makerHit.library.library.name, null, undefined, emptyScope)
+      ? classifyOne({ ...call, args: forwardedMaker.args }, makerOp, makerHit.library, null, undefined, emptyScope)
       : makerCall && call.makerPath === makerCall.fullPath ? drafts.get(makerCall) ?? null : null;
     const makerAt = forwardedMaker ? { file: forwardedMaker.file, line: forwardedMaker.line, api: forwardedMaker.path } :
       maker && call.makerLine !== null && call.makerPath ? {
@@ -937,7 +981,7 @@ export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libr
       line: makerCall?.returned?.line ?? call.makerLine,
       api: call.makerPath,
     } : undefined;
-    const draft = classifyOne(effective, op, hit.library.library.name, maker, makerAt, effectiveScope);
+    const draft = classifyOne(effective, op, hit.library, maker, makerAt, effectiveScope);
     drafts.set(call, draft);
     const reachStatus = call.inFunction ? "unknown" : "top-level";
     uses.push({

@@ -56,6 +56,10 @@ const cases = [
   ["urllib3", 3, "PoolManager", "key-import", "unknown"],
   ["aiohttp", 3, "TCPConnector", "tls-config", "unknown"],
   ["ssl", 3, "SSLContext", "tls-config", "unknown"],
+  ["google-cloud-kms", 3, "cloud.kms_v1.KeyManagementServiceClient().get_public_key", "key-export", "unknown"],
+  ["azure-keyvault-keys", 3, "keyvault.keys.KeyClient().create_rsa_key", "keygen", "RSA"],
+  ["boto3", 3, "KmsClient().create_key", "keygen", "RSA"],
+  ["aws-encryption-sdk", 3, "internal.crypto.wrapping_keys.WrappingKey", "key-import", "RSA"],
 ] as const;
 const fixture = (name: string) => `check_${name.replaceAll("-", "_")}.py`;
 const operations = (uses: Array<{ file: string; api: string; line: number; operation: string; family: string }>, name: string) =>

@@ -146,10 +146,14 @@ export function applyPythonResults(root: SgNode, calls: Map<ExtractedCall, SgNod
     if (!path && callee.kind() === "attribute") {
       const object = callee.field("object");
       const member = callee.field("attribute")?.text();
-      if (object && member) path = modeledMethod(origin(object, fuel - 1)?.path ?? null, member, narrowed(object), libraries);
+      if (object && member) {
+        const maker = origin(object, fuel - 1);
+        path = modeledMethod(maker?.path ?? null, member, narrowed(object), libraries, maker?.args);
+      }
     }
-    if (!path || !modeledResult(path, libraries) || !modeledOperation(path, libraries)) return null;
-    return callOrigin(node, path);
+    if (!path) return null;
+    const made = callOrigin(node, path);
+    return modeledResult(path, libraries, made.args) ? made : null;
   }
 
   function terminal(node: SgNode, fuel: number): boolean {
@@ -324,7 +328,7 @@ export function applyPythonResults(root: SgNode, calls: Map<ExtractedCall, SgNod
       const actual = valueAt(receiver, frame, 24);
       if (!actual?.forwarded || actual.frame) return null;
       const maker = origin(actual.node, 18);
-      const path = maker ? modeledMethod(maker.path, method, undefined, libraries) : pyDeclaredMethod(actual.node, method, libraries);
+      const path = maker ? modeledMethod(maker.path, method, undefined, libraries, maker.args) : pyDeclaredMethod(actual.node, method, libraries);
       if (!path) return null;
       const args = children(inner.field("arguments"));
       if (args.some(splat)) return null;
@@ -452,12 +456,13 @@ export function applyPythonResults(root: SgNode, calls: Map<ExtractedCall, SgNod
       if (!alreadyModeled) {
         const result = origin(object, 18);
         call.receiverOrigin = result?.path ?? null;
-        const path = modeledMethod(result?.path ?? null, name, call.receiverType, libraries);
+        const path = modeledMethod(result?.path ?? null, name, call.receiverType, libraries, result?.args);
         const typed = path ? null : pyDeclaredMethod(object, name, libraries);
         if (path) {
           call.fullPath = path;
           call.via = call.receiverType ? "guarded-type" : "modeled-result";
-          if (modeledResult(path, libraries)) origins.set(key(node), callOrigin(node, path));
+          const made = callOrigin(node, path);
+          if (modeledResult(path, libraries, made.args)) origins.set(key(node), made);
         } else if (typed && (modeledResult(typed, libraries) || modeledArgumentDependent(typed, libraries))) {
           call.fullPath = typed;
           call.via = "declared-type";

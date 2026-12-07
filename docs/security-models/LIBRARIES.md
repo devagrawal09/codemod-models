@@ -481,13 +481,13 @@ Below the cut, not modeled: `xmlsec`. `xmlsec` 1.3.18 sdist has no library sourc
 
 | # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `hvac` | 223 (1) | 23.0M (4) | 2.00 | listed |
-| 2 | `google-cloud-secret-manager` | 214 (2) | 59.5M (2) | 2.00 | listed |
-| 3 | `azure-keyvault-secrets` | 180 (3) | 44.3M (3) | 3.00 | listed |
-| 4 | `google-cloud-kms` | 31 (4) | 15.5M (6) | 4.67 | listed |
-| 5 | `azure-keyvault-keys` | 11 (5) | 20.8M (5) | 5.00 | listed |
-| 6 | `boto3` | n/a (7) | 2429.3M (1) | 5.00 | listed |
-| 7 | `aws-encryption-sdk` | 10 (6) | 5.3M (7) | 6.33 | listed |
+| 1 | `hvac` | 223 (1) | 23.0M (4) | 2.00 | listed: generic secret storage excluded from this KMS pass; the separate `vault-ssh-1` model covers Vault SSH CA |
+| 2 | `google-cloud-secret-manager` | 214 (2) | 59.5M (2) | 2.00 | listed: secret storage, not asymmetric key operations |
+| 3 | `azure-keyvault-secrets` | 180 (3) | 44.3M (3) | 3.00 | listed: secret storage, not asymmetric key operations |
+| 4 | `google-cloud-kms` | 31 (4) | 15.5M (6) | 4.67 | modeled: `google-cloud-kms-py-3` (3.19.0; asymmetric key specs, signing, decryption, public-key retrieval and decapsulation) |
+| 5 | `azure-keyvault-keys` | 11 (5) | 20.8M (5) | 5.00 | modeled: `azure-keyvault-keys-py-4` (4.12.0; RSA/EC key creation, signing and verification, RSA encryption and wrapping) |
+| 6 | `boto3` | n/a (7) | 2429.3M (1) | 5.00 | modeled: `boto3-1` (1.44.20 with botocore 1.44.20; only the KMS client, including ML-DSA/ML-KEM key specs) |
+| 7 | `aws-encryption-sdk` | 10 (6) | 5.3M (7) | 6.33 | modeled: `aws-encryption-sdk-4` (4.0.7; RSA wrapping in raw master-key providers; RSA keyrings from optional MPL 1.11.3) |
 
 Against round one: the same libraries.
 
@@ -833,7 +833,7 @@ Below the cut, between the first and the last tier-2 library, and not in Dev's l
 
 | # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `aws-sdk-secretsmanager` | 105 (1) | 10.7M (2) | 1.33 | listed |
+| 1 | `aws-sdk-secretsmanager` | 105 (1) | 10.7M (2) | 1.33 | listed: secret storage, not asymmetric key operations |
 | 2 | `aws-sdk-kms` | 102 (2) | 12.8M (1) | 1.67 | listed |
 | 3 | `vaultrs` | 41 (3) | 3.8M (3) | 3.00 | modeled: `vaultrs-0.8` (0.8.0; remote Vault Transit, PKI and SSH CA; reqwest TLS builder and environment defaults) |
 | 4 | `azure_security_keyvault` | 10 (4) | 72k (6) | 4.67 | listed |
