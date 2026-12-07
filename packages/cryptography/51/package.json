@@ -1,0 +1,32 @@
+{
+  "name": "@codemod-models/cryptography-51",
+  "version": "0.1.0",
+  "description": "pyca/cryptography 51: public-key keys, signatures, key agreement, ML-KEM/ML-DSA, loading and X.509. Sizes and curves have no defaults; a key made in code decides its methods.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "python",
+    "cryptography"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

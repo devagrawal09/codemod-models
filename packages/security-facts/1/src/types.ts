@@ -26,6 +26,11 @@ export type Api = string;
  * One argument of a call: by position; a property of an options object at a position (a path
  * for nested options); or an argument of a later call in the same chain
  * (`new SignJWT(p).setProtectedHeader({ alg })`).
+ *
+ * Python (`ecosystem: "pypi"`): `{ arg, option }` is the parameter named `option`, passed by that
+ * keyword or at position `arg` (counting after `self`); `arg: -1` for a keyword-only parameter. An
+ * Api path is dotted from the top package (`hazmat.primitives.asymmetric.rsa.generate_private_key`
+ * for `cryptography`), so `from a.b import c` and `import a.b as m` reach the same path.
  */
 export type Arg = number | { arg: number; option: string | string[] } | { chain: string; arg: number; option?: string | string[] };
 
