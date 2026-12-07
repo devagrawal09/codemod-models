@@ -1,0 +1,512 @@
+{
+"package": "tuf",
+"names": [
+"api",
+"api.dsse",
+"api.dsse.BaseFile",
+"api.dsse.BaseSimpleEnvelope",
+"api.dsse.DelegatedRole",
+"api.dsse.Delegations",
+"api.dsse.DeserializationError",
+"api.dsse.Generic",
+"api.dsse.MetaFile",
+"api.dsse.Role",
+"api.dsse.Root",
+"api.dsse.RootVerificationResult",
+"api.dsse.SPECIFICATION_VERSION",
+"api.dsse.SerializationError",
+"api.dsse.Signed",
+"api.dsse.SimpleEnvelope",
+"api.dsse.SimpleEnvelope.DEFAULT_PAYLOAD_TYPE",
+"api.dsse.SimpleEnvelope.from_bytes",
+"api.dsse.SimpleEnvelope.from_signed",
+"api.dsse.SimpleEnvelope.get_signed",
+"api.dsse.SimpleEnvelope.to_bytes",
+"api.dsse.Snapshot",
+"api.dsse.SuccinctRoles",
+"api.dsse.T",
+"api.dsse.TOP_LEVEL_ROLE_NAMES",
+"api.dsse.TargetFile",
+"api.dsse.Targets",
+"api.dsse.Timestamp",
+"api.dsse.VerificationResult",
+"api.dsse.annotations",
+"api.dsse.cast",
+"api.dsse.json",
+"api.exceptions",
+"api.exceptions.BadVersionNumberError",
+"api.exceptions.DownloadError",
+"api.exceptions.DownloadHTTPError",
+"api.exceptions.DownloadLengthMismatchError",
+"api.exceptions.EqualVersionNumberError",
+"api.exceptions.ExpiredMetadataError",
+"api.exceptions.LengthOrHashMismatchError",
+"api.exceptions.RepositoryError",
+"api.exceptions.SlowRetrievalError",
+"api.exceptions.StorageError",
+"api.exceptions.UnsignedMetadataError",
+"api.metadata",
+"api.metadata.Any",
+"api.metadata.BaseFile",
+"api.metadata.DelegatedRole",
+"api.metadata.Delegations",
+"api.metadata.FilesystemBackend",
+"api.metadata.Generic",
+"api.metadata.Key",
+"api.metadata.LengthOrHashMismatchError",
+"api.metadata.MetaFile",
+"api.metadata.Metadata",
+"api.metadata.Metadata.from_bytes",
+"api.metadata.Metadata.from_dict",
+"api.metadata.Metadata.from_file",
+"api.metadata.Metadata.sign",
+"api.metadata.Metadata.signed_bytes",
+"api.metadata.Metadata.to_bytes",
+"api.metadata.Metadata.to_dict",
+"api.metadata.Metadata.to_file",
+"api.metadata.Metadata.verify_delegate",
+"api.metadata.Role",
+"api.metadata.Root",
+"api.metadata.RootVerificationResult",
+"api.metadata.SPECIFICATION_VERSION",
+"api.metadata.Signature",
+"api.metadata.Signed",
+"api.metadata.Signer",
+"api.metadata.Snapshot",
+"api.metadata.StorageBackendInterface",
+"api.metadata.SuccinctRoles",
+"api.metadata.T",
+"api.metadata.TOP_LEVEL_ROLE_NAMES",
+"api.metadata.TYPE_CHECKING",
+"api.metadata.TargetFile",
+"api.metadata.Targets",
+"api.metadata.Timestamp",
+"api.metadata.UnsignedMetadataError",
+"api.metadata.VerificationResult",
+"api.metadata.annotations",
+"api.metadata.cast",
+"api.metadata.logger",
+"api.metadata.logging",
+"api.metadata.tempfile",
+"api.serialization",
+"api.serialization.DeserializationError",
+"api.serialization.MetadataDeserializer",
+"api.serialization.MetadataDeserializer.deserialize",
+"api.serialization.MetadataSerializer",
+"api.serialization.MetadataSerializer.serialize",
+"api.serialization.RepositoryError",
+"api.serialization.SerializationError",
+"api.serialization.SignedSerializer",
+"api.serialization.SignedSerializer.serialize",
+"api.serialization.TYPE_CHECKING",
+"api.serialization.abc",
+"api.serialization.json",
+"api.serialization.json.CanonicalJSONSerializer",
+"api.serialization.json.CanonicalJSONSerializer.serialize",
+"api.serialization.json.DeserializationError",
+"api.serialization.json.JSONDeserializer",
+"api.serialization.json.JSONDeserializer.deserialize",
+"api.serialization.json.JSONSerializer",
+"api.serialization.json.JSONSerializer.serialize",
+"api.serialization.json.Metadata",
+"api.serialization.json.MetadataDeserializer",
+"api.serialization.json.MetadataSerializer",
+"api.serialization.json.SerializationError",
+"api.serialization.json.Signed",
+"api.serialization.json.SignedSerializer",
+"api.serialization.json.annotations",
+"api.serialization.json.encode_canonical",
+"api.serialization.json.json",
+"ngclient",
+"ngclient.FetcherInterface",
+"ngclient.TargetFile",
+"ngclient.Updater",
+"ngclient.UpdaterConfig",
+"ngclient.Urllib3Fetcher",
+"ngclient.config",
+"ngclient.config.EnvelopeType",
+"ngclient.config.EnvelopeType.METADATA",
+"ngclient.config.EnvelopeType.SIMPLE",
+"ngclient.config.Flag",
+"ngclient.config.UpdaterConfig",
+"ngclient.config.UpdaterConfig.app_user_agent",
+"ngclient.config.UpdaterConfig.envelope_type",
+"ngclient.config.UpdaterConfig.max_delegations",
+"ngclient.config.UpdaterConfig.max_root_rotations",
+"ngclient.config.UpdaterConfig.prefix_targets_with_hash",
+"ngclient.config.UpdaterConfig.root_max_length",
+"ngclient.config.UpdaterConfig.snapshot_max_length",
+"ngclient.config.UpdaterConfig.targets_max_length",
+"ngclient.config.UpdaterConfig.timestamp_max_length",
+"ngclient.config.annotations",
+"ngclient.config.dataclass",
+"ngclient.config.unique",
+"ngclient.fetcher",
+"ngclient.fetcher.FetcherInterface",
+"ngclient.fetcher.FetcherInterface.download_bytes",
+"ngclient.fetcher.FetcherInterface.download_file",
+"ngclient.fetcher.FetcherInterface.fetch",
+"ngclient.fetcher.IO",
+"ngclient.fetcher.Iterator",
+"ngclient.fetcher.abc",
+"ngclient.fetcher.contextmanager",
+"ngclient.fetcher.exceptions",
+"ngclient.fetcher.logger",
+"ngclient.fetcher.logging",
+"ngclient.fetcher.tempfile",
+"ngclient.requests_fetcher",
+"ngclient.requests_fetcher.FetcherInterface",
+"ngclient.requests_fetcher.RequestsFetcher",
+"ngclient.requests_fetcher.TYPE_CHECKING",
+"ngclient.requests_fetcher.annotations",
+"ngclient.requests_fetcher.exceptions",
+"ngclient.requests_fetcher.logger",
+"ngclient.requests_fetcher.logging",
+"ngclient.requests_fetcher.parse",
+"ngclient.requests_fetcher.requests",
+"ngclient.requests_fetcher.tuf",
+"ngclient.updater",
+"ngclient.updater.EnvelopeType",
+"ngclient.updater.Path",
+"ngclient.updater.Root",
+"ngclient.updater.Snapshot",
+"ngclient.updater.TYPE_CHECKING",
+"ngclient.updater.TargetFile",
+"ngclient.updater.Targets",
+"ngclient.updater.Timestamp",
+"ngclient.updater.TrustedMetadataSet",
+"ngclient.updater.Updater",
+"ngclient.updater.Updater.download_target",
+"ngclient.updater.Updater.find_cached_target",
+"ngclient.updater.Updater.get_targetinfo",
+"ngclient.updater.Updater.refresh",
+"ngclient.updater.UpdaterConfig",
+"ngclient.updater.Urllib3Fetcher",
+"ngclient.updater.annotations",
+"ngclient.updater.cast",
+"ngclient.updater.contextlib",
+"ngclient.updater.exceptions",
+"ngclient.updater.logger",
+"ngclient.updater.logging",
+"ngclient.updater.os",
+"ngclient.updater.parse",
+"ngclient.updater.shutil",
+"ngclient.updater.tempfile",
+"ngclient.urllib3_fetcher",
+"ngclient.urllib3_fetcher.FetcherInterface",
+"ngclient.urllib3_fetcher.ProxyEnvironment",
+"ngclient.urllib3_fetcher.TYPE_CHECKING",
+"ngclient.urllib3_fetcher.Urllib3Fetcher",
+"ngclient.urllib3_fetcher.annotations",
+"ngclient.urllib3_fetcher.exceptions",
+"ngclient.urllib3_fetcher.logger",
+"ngclient.urllib3_fetcher.logging",
+"ngclient.urllib3_fetcher.tuf",
+"ngclient.urllib3_fetcher.urllib3",
+"repository",
+"repository.AbortEdit",
+"repository.Repository"
+],
+"methods": {
+"CanonicalJSONSerializer": [
+"serialize"
+],
+"DelegatedRole": [
+"__init__",
+"from_dict",
+"is_delegated_path",
+"to_dict"
+],
+"Delegations": [
+"__init__",
+"from_dict",
+"get_roles_for_target",
+"to_dict"
+],
+"DownloadHTTPError": [
+"__init__"
+],
+"EnvelopeType": [
+"METADATA",
+"SIMPLE"
+],
+"FetcherInterface": [
+"download_bytes",
+"download_file",
+"fetch"
+],
+"JSONDeserializer": [
+"deserialize"
+],
+"JSONSerializer": [
+"__init__",
+"serialize"
+],
+"MetaFile": [
+"__init__",
+"from_data",
+"from_dict",
+"to_dict",
+"verify_length_and_hashes"
+],
+"Metadata": [
+"__init__",
+"from_bytes",
+"from_dict",
+"from_file",
+"sign",
+"signed_bytes",
+"to_bytes",
+"to_dict",
+"to_file",
+"verify_delegate"
+],
+"MetadataDeserializer": [
+"deserialize"
+],
+"MetadataSerializer": [
+"serialize"
+],
+"ProxyEnvironment": [
+"__init__",
+"get_pool_manager",
+"request"
+],
+"Repository": [
+"close",
+"do_snapshot",
+"do_timestamp",
+"edit",
+"edit_root",
+"edit_snapshot",
+"edit_targets",
+"edit_timestamp",
+"open",
+"root",
+"snapshot",
+"snapshot_info",
+"targets",
+"targets_infos",
+"timestamp"
+],
+"RequestsFetcher": [
+"__init__"
+],
+"Role": [
+"__init__",
+"from_dict",
+"to_dict"
+],
+"Root": [
+"__init__",
+"add_key",
+"from_dict",
+"get_delegated_role",
+"get_key",
+"get_root_verification_result",
+"revoke_key",
+"to_dict",
+"type"
+],
+"RootVerificationResult": [
+"first",
+"second",
+"signed",
+"unsigned",
+"verified"
+],
+"Signed": [
+"__init__",
+"expires",
+"from_dict",
+"is_expired",
+"to_dict",
+"type"
+],
+"SignedSerializer": [
+"serialize"
+],
+"SimpleEnvelope": [
+"DEFAULT_PAYLOAD_TYPE",
+"from_bytes",
+"from_signed",
+"get_signed",
+"to_bytes"
+],
+"Snapshot": [
+"__init__",
+"from_dict",
+"to_dict",
+"type"
+],
+"SuccinctRoles": [
+"__init__",
+"from_dict",
+"get_role_for_target",
+"get_roles",
+"is_delegated_role",
+"to_dict"
+],
+"TargetFile": [
+"__init__",
+"custom",
+"from_data",
+"from_dict",
+"from_file",
+"get_prefixed_paths",
+"to_dict",
+"verify_length_and_hashes"
+],
+"Targets": [
+"__init__",
+"add_key",
+"from_dict",
+"get_delegated_role",
+"get_key",
+"revoke_key",
+"to_dict",
+"type"
+],
+"Timestamp": [
+"__init__",
+"from_dict",
+"to_dict",
+"type"
+],
+"TrustedMetadataSet": [
+"__init__",
+"contains",
+"root",
+"snapshot",
+"targets",
+"timestamp",
+"update_delegated_targets",
+"update_root",
+"update_snapshot",
+"update_targets",
+"update_timestamp"
+],
+"Updater": [
+"__init__",
+"download_target",
+"find_cached_target",
+"get_targetinfo",
+"refresh"
+],
+"UpdaterConfig": [
+"app_user_agent",
+"envelope_type",
+"max_delegations",
+"max_root_rotations",
+"prefix_targets_with_hash",
+"root_max_length",
+"snapshot_max_length",
+"targets_max_length",
+"timestamp_max_length"
+],
+"Urllib3Fetcher": [
+"__init__"
+],
+"VerificationResult": [
+"missing",
+"signed",
+"threshold",
+"unsigned",
+"verified"
+]
+},
+"bases": {
+"AbortEdit": [
+"Exception"
+],
+"BadVersionNumberError": [
+"RepositoryError"
+],
+"CanonicalJSONSerializer": [
+"SignedSerializer"
+],
+"DelegatedRole": [
+"Role"
+],
+"DeserializationError": [
+"RepositoryError"
+],
+"DownloadError": [
+"Exception"
+],
+"DownloadHTTPError": [
+"DownloadError"
+],
+"DownloadLengthMismatchError": [
+"DownloadError"
+],
+"EnvelopeType": [
+"Flag"
+],
+"EqualVersionNumberError": [
+"BadVersionNumberError"
+],
+"ExpiredMetadataError": [
+"RepositoryError"
+],
+"JSONDeserializer": [
+"MetadataDeserializer"
+],
+"JSONSerializer": [
+"MetadataSerializer"
+],
+"LengthOrHashMismatchError": [
+"RepositoryError"
+],
+"MetaFile": [
+"BaseFile"
+],
+"Repository": [
+"ABC"
+],
+"RepositoryError": [
+"Exception"
+],
+"RequestsFetcher": [
+"FetcherInterface"
+],
+"Root": [
+"Signed",
+"_DelegatorMixin"
+],
+"SerializationError": [
+"RepositoryError"
+],
+"SimpleEnvelope": [
+"BaseSimpleEnvelope"
+],
+"SlowRetrievalError": [
+"DownloadError"
+],
+"Snapshot": [
+"Signed"
+],
+"SuccinctRoles": [
+"Role"
+],
+"TargetFile": [
+"BaseFile"
+],
+"Targets": [
+"Signed",
+"_DelegatorMixin"
+],
+"Timestamp": [
+"Signed"
+],
+"TrustedMetadataSet": [
+"Mapping"
+],
+"UnsignedMetadataError": [
+"RepositoryError"
+],
+"Urllib3Fetcher": [
+"FetcherInterface"
+]
+}
+}

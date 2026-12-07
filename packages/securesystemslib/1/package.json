@@ -1,0 +1,13 @@
+{
+  "name": "@codemod-models/securesystemslib-1",
+  "version": "0.1.0",
+  "description": "securesystemslib 1: generate_rsa defaults to RSASSA-PSS SHA-256 and 3072 bits. generate_ecdsa defaults to P-256. generate_mldsa defaults to ML-DSA-65.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src", "README.md", "LICENSE"],
+  "keywords": ["codemod", "jssg", "security", "python", "securesystemslib"],
+  "dependencies": { "@codemod-models/security-facts-1": "^0.1.0" },
+  "peerDependencies": { "codemod": ">=2.1.0-0" },
+  "scripts": { "test": "node --test tests/*.test.ts", "typecheck": "tsc -p tsconfig.json" }
+}

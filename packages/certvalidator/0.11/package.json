@@ -1,0 +1,13 @@
+{
+  "name": "@codemod-models/certvalidator-0.11",
+  "version": "0.1.0",
+  "description": "certvalidator 0.11: validates a certificate chain. The certificate's key decides the algorithm.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src", "README.md", "LICENSE"],
+  "keywords": ["codemod", "jssg", "security", "python", "certvalidator"],
+  "dependencies": { "@codemod-models/security-facts-1": "^0.1.0" },
+  "peerDependencies": { "codemod": ">=2.1.0-0" },
+  "scripts": { "test": "node --test tests/*.test.ts", "typecheck": "tsc -p tsconfig.json" }
+}

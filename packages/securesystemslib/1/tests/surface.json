@@ -1,0 +1,352 @@
+{
+"package": "securesystemslib",
+"names": [
+"dsse",
+"dsse.Any",
+"dsse.Envelope",
+"dsse.Envelope.from_dict",
+"dsse.Envelope.pae",
+"dsse.Envelope.sign",
+"dsse.Envelope.to_dict",
+"dsse.Envelope.verify",
+"dsse.Key",
+"dsse.Signature",
+"dsse.Signer",
+"dsse.annotations",
+"dsse.b64dec",
+"dsse.b64enc",
+"dsse.exceptions",
+"dsse.logger",
+"dsse.logging",
+"dsse.make_hashable",
+"exceptions",
+"exceptions.Error",
+"exceptions.FormatError",
+"exceptions.KeyMismatchError",
+"exceptions.StorageError",
+"exceptions.UnsupportedAlgorithmError",
+"exceptions.UnsupportedLibraryError",
+"exceptions.UnverifiedSignatureError",
+"exceptions.VerificationError",
+"formats",
+"formats.Callable",
+"formats.encode_canonical",
+"formats.exceptions",
+"hash",
+"hash.DEFAULT_CHUNK_SIZE",
+"hash.DEFAULT_HASH_ALGORITHM",
+"hash.DEFAULT_HASH_LIBRARY",
+"hash.FilesystemBackend",
+"hash.SUPPORTED_LIBRARIES",
+"hash.digest",
+"hash.digest_filename",
+"hash.digest_fileobject",
+"hash.exceptions",
+"hash.hashlib",
+"logger",
+"logging",
+"signer",
+"signer.AWSSigner",
+"signer.AzureSigner",
+"signer.CryptoSigner",
+"signer.ECDSA_SHA2_NISTP256",
+"signer.ECDSA_SHA2_NISTP384",
+"signer.ECDSA_SHA2_NISTP521",
+"signer.ED25519",
+"signer.GCPSigner",
+"signer.GPGKey",
+"signer.GPGSigner",
+"signer.HSMSigner",
+"signer.KEY_FOR_TYPE_AND_SCHEME",
+"signer.KEY_TYPE_ECDSA",
+"signer.KEY_TYPE_ED25519",
+"signer.KEY_TYPE_MLDSA",
+"signer.KEY_TYPE_RSA",
+"signer.Key",
+"signer.MLDSA_44_1",
+"signer.MLDSA_65_1",
+"signer.MLDSA_87_1",
+"signer.RSASSA_PSS_SHA224",
+"signer.RSASSA_PSS_SHA256",
+"signer.RSASSA_PSS_SHA384",
+"signer.RSASSA_PSS_SHA512",
+"signer.RSA_PKCS1V15_SHA224",
+"signer.RSA_PKCS1V15_SHA256",
+"signer.RSA_PKCS1V15_SHA384",
+"signer.RSA_PKCS1V15_SHA512",
+"signer.SIGNER_FOR_URI_SCHEME",
+"signer.SSlibKey",
+"signer.SecretsHandler",
+"signer.Signature",
+"signer.Signer",
+"signer.SigstoreKey",
+"signer.SigstoreSigner",
+"signer.TKeySigner",
+"signer.VaultSigner",
+"storage",
+"storage.ABCMeta",
+"storage.Any",
+"storage.BinaryIO",
+"storage.FilesystemBackend",
+"storage.FilesystemBackend.create_folder",
+"storage.FilesystemBackend.get",
+"storage.FilesystemBackend.getsize",
+"storage.FilesystemBackend.list_folder",
+"storage.FilesystemBackend.put",
+"storage.FilesystemBackend.remove",
+"storage.IO",
+"storage.Iterator",
+"storage.StorageBackendInterface",
+"storage.StorageBackendInterface.create_folder",
+"storage.StorageBackendInterface.get",
+"storage.StorageBackendInterface.getsize",
+"storage.StorageBackendInterface.list_folder",
+"storage.StorageBackendInterface.put",
+"storage.StorageBackendInterface.remove",
+"storage.abstractmethod",
+"storage.annotations",
+"storage.contextmanager",
+"storage.errno",
+"storage.exceptions",
+"storage.logger",
+"storage.logging",
+"storage.os",
+"storage.shutil",
+"storage.stat"
+],
+"methods": {
+"AWSSigner": [
+"SCHEME",
+"__init__",
+"aws_algos",
+"from_priv_key_uri",
+"import_",
+"public_key",
+"sign"
+],
+"AzureSigner": [
+"SCHEME",
+"__init__",
+"from_priv_key_uri",
+"import_",
+"public_key",
+"sign"
+],
+"CryptoSigner": [
+"PREFIX_ENV_VAR",
+"SCHEME",
+"__init__",
+"from_priv_key_uri",
+"generate_ecdsa",
+"generate_ed25519",
+"generate_mldsa",
+"generate_rsa",
+"private_bytes",
+"public_key",
+"sign"
+],
+"Envelope": [
+"__init__",
+"from_dict",
+"pae",
+"sign",
+"to_dict",
+"verify"
+],
+"FilesystemBackend": [
+"create_folder",
+"get",
+"getsize",
+"list_folder",
+"put",
+"remove"
+],
+"GCPSigner": [
+"SCHEME",
+"__init__",
+"from_priv_key_uri",
+"import_",
+"public_key",
+"sign"
+],
+"GPGKey": [
+"from_dict",
+"to_dict",
+"verify_signature"
+],
+"GPGSigner": [
+"SCHEME",
+"__init__",
+"from_priv_key_uri",
+"import_",
+"public_key",
+"sign"
+],
+"HSMSigner": [
+"SCHEME",
+"SCHEME_KEYID",
+"SECRETS_HANDLER_MSG",
+"__init__",
+"from_priv_key_uri",
+"import_",
+"public_key",
+"sign"
+],
+"Key": [
+"__init__",
+"from_dict",
+"to_dict",
+"verify_signature"
+],
+"KeyExpirationError": [
+"__init__"
+],
+"SSlibKey": [
+"__init__",
+"from_crypto",
+"from_dict",
+"get_hash_algorithm_name",
+"get_padding_name",
+"to_dict",
+"verify_signature"
+],
+"Signature": [
+"__init__",
+"from_dict",
+"to_dict"
+],
+"Signer": [
+"from_priv_key_uri",
+"public_key",
+"sign"
+],
+"SigstoreKey": [
+"DEFAULT_KEY_TYPE",
+"DEFAULT_SCHEME",
+"__init__",
+"from_dict",
+"to_dict",
+"verify_signature"
+],
+"SigstoreSigner": [
+"SCHEME",
+"__init__",
+"from_priv_key_uri",
+"import_",
+"import_github_actions",
+"import_via_auth",
+"public_key",
+"sign"
+],
+"StorageBackendInterface": [
+"create_folder",
+"get",
+"getsize",
+"list_folder",
+"put",
+"remove"
+],
+"TKeySigner": [
+"SCHEME",
+"__init__",
+"from_priv_key_uri",
+"import_",
+"public_key",
+"sign"
+],
+"VaultSigner": [
+"SCHEME",
+"__init__",
+"from_priv_key_uri",
+"import_",
+"public_key",
+"sign"
+]
+},
+"bases": {
+"AWSSigner": [
+"Signer"
+],
+"AzureSigner": [
+"Signer"
+],
+"CryptoSigner": [
+"Signer"
+],
+"Error": [
+"Exception"
+],
+"FilesystemBackend": [
+"StorageBackendInterface"
+],
+"FormatError": [
+"Error"
+],
+"GCPSigner": [
+"Signer"
+],
+"GPGKey": [
+"Key"
+],
+"GPGSigner": [
+"Signer"
+],
+"HSMSigner": [
+"Signer"
+],
+"KeyExpirationError": [
+"Exception"
+],
+"KeyMismatchError": [
+"ValueError"
+],
+"KeyNotFoundError": [
+"Exception"
+],
+"PacketParsingError": [
+"Exception"
+],
+"PacketVersionNotSupportedError": [
+"Exception"
+],
+"SSlibKey": [
+"Key"
+],
+"SignatureAlgorithmNotSupportedError": [
+"Exception"
+],
+"SignatureMismatch": [
+"Exception"
+],
+"SigstoreKey": [
+"Key"
+],
+"SigstoreSigner": [
+"Signer"
+],
+"StorageError": [
+"Error"
+],
+"TKeySigner": [
+"Signer"
+],
+"UnsupportedAlgorithmError": [
+"Error"
+],
+"UnsupportedKeyType": [
+"Exception"
+],
+"UnsupportedLibraryError": [
+"Error"
+],
+"UnverifiedSignatureError": [
+"Error"
+],
+"VaultSigner": [
+"Signer"
+],
+"VerificationError": [
+"UnverifiedSignatureError"
+]
+}
+}

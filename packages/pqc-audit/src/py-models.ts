@@ -1,12 +1,15 @@
 import { acme } from "@codemod-models/acme-5";
+import { asn1crypto } from "@codemod-models/asn1crypto-1";
 import { asyncssh } from "@codemod-models/asyncssh-2";
 import { authlib } from "@codemod-models/authlib-1";
 import { bcrypt } from "@codemod-models/bcrypt-5";
 import { coincurve } from "@codemod-models/coincurve-21";
+import { certvalidator } from "@codemod-models/certvalidator-0.11";
 import { cryptography } from "@codemod-models/cryptography-51";
 import { ecdsa } from "@codemod-models/ecdsa-0.19";
 import { fido2 } from "@codemod-models/fido2-2";
 import { ed25519 } from "@codemod-models/ed25519-1";
+import { ethAccount } from "@codemod-models/eth-account-0.14";
 import { ethKeys } from "@codemod-models/eth-keys-0.8";
 import { googleAuth } from "@codemod-models/google-auth-2";
 import { itsdangerous } from "@codemod-models/itsdangerous-2";
@@ -25,8 +28,11 @@ import { pgpy } from "@codemod-models/pgpy-0.6";
 import { pynacl } from "@codemod-models/pynacl-1";
 import { pythonGnupg } from "@codemod-models/python-gnupg-0.5";
 import { pyopenssl } from "@codemod-models/pyopenssl-26";
+import { securesystemslib } from "@codemod-models/securesystemslib-1";
 import { signxml } from "@codemod-models/signxml-5";
+import { sigstore } from "@codemod-models/sigstore-4";
 import { tlsliteNg } from "@codemod-models/tlslite-ng-0.8";
+import { tuf } from "@codemod-models/tuf-7";
 import { webauthn } from "@codemod-models/webauthn-3";
 import { pythonJose } from "@codemod-models/python-jose-3";
 import { rsa } from "@codemod-models/rsa-4";
@@ -40,5 +46,5 @@ import { rsa } from "@codemod-models/rsa-4";
  */
 export const pyModels = [
   cryptography, pyjwt, googleAuth, pycryptodome, paramiko, bcrypt, pynacl, pyopenssl, itsdangerous, pythonJose,
-  passlib, authlib, rsa, pycryptodomex, oauthlib, ecdsa, asyncssh, jwcrypto, pythonGnupg, webauthn, ethKeys, acme, coincurve, pgpy, fido2, signxml, ed25519, josepy, m2crypto, liboqsPython, pqcrypto, tlsliteNg,
+  passlib, authlib, rsa, pycryptodomex, oauthlib, ecdsa, asn1crypto, ethAccount, asyncssh, jwcrypto, pythonGnupg, webauthn, ethKeys, acme, coincurve, pgpy, fido2, signxml, sigstore, ed25519, josepy, m2crypto, securesystemslib, liboqsPython, pqcrypto, tuf, certvalidator, tlsliteNg,
 ] as const;

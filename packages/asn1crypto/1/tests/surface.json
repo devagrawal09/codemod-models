@@ -1,0 +1,2963 @@
+{
+"package": "asn1crypto",
+"names": [
+"absolute_import",
+"algos",
+"algos.AlgorithmIdentifier",
+"algos.Any",
+"algos.AnyAlgorithmId",
+"algos.AnyAlgorithmIdentifier",
+"algos.CcmParams",
+"algos.Choice",
+"algos.DHParameters",
+"algos.DSASignature",
+"algos.DSASignature.from_p1363",
+"algos.DSASignature.to_p1363",
+"algos.DigestAlgorithm",
+"algos.DigestAlgorithmId",
+"algos.DigestInfo",
+"algos.EncryptionAlgorithm",
+"algos.EncryptionAlgorithm.encryption_block_size",
+"algos.EncryptionAlgorithm.encryption_cipher",
+"algos.EncryptionAlgorithm.encryption_iv",
+"algos.EncryptionAlgorithm.encryption_mode",
+"algos.EncryptionAlgorithm.kdf",
+"algos.EncryptionAlgorithm.kdf_hmac",
+"algos.EncryptionAlgorithm.kdf_iterations",
+"algos.EncryptionAlgorithm.kdf_salt",
+"algos.EncryptionAlgorithm.key_length",
+"algos.EncryptionAlgorithmId",
+"algos.HmacAlgorithm",
+"algos.HmacAlgorithmId",
+"algos.Integer",
+"algos.KdfAlgorithm",
+"algos.KdfAlgorithmId",
+"algos.KeyExchangeAlgorithm",
+"algos.KeyExchangeAlgorithmId",
+"algos.MaskGenAlgorithm",
+"algos.MaskGenAlgorithmId",
+"algos.Null",
+"algos.ObjectIdentifier",
+"algos.OctetString",
+"algos.PSourceAlgorithm",
+"algos.PSourceAlgorithmId",
+"algos.Pbes1Params",
+"algos.Pbes2Params",
+"algos.Pbkdf2Params",
+"algos.Pbkdf2Salt",
+"algos.Pbmac1Params",
+"algos.Pkcs5MacAlgorithm",
+"algos.Pkcs5MacId",
+"algos.RSAESOAEPParams",
+"algos.RSASSAPSSParams",
+"algos.Rc2Params",
+"algos.Rc5ParamVersion",
+"algos.Rc5Params",
+"algos.Sequence",
+"algos.SignedDigestAlgorithm",
+"algos.SignedDigestAlgorithm.hash_algo",
+"algos.SignedDigestAlgorithm.signature_algo",
+"algos.SignedDigestAlgorithmId",
+"algos.TrailerField",
+"algos.Void",
+"algos.absolute_import",
+"algos.division",
+"algos.fill_width",
+"algos.int_from_bytes",
+"algos.int_to_bytes",
+"algos.print_function",
+"algos.unicode_literals",
+"algos.unwrap",
+"cms",
+"cms.Any",
+"cms.AttCertAttribute",
+"cms.AttCertAttributeType",
+"cms.AttCertAttributes",
+"cms.AttCertIssuer",
+"cms.AttCertSubject",
+"cms.AttCertValidityPeriod",
+"cms.AttCertVersion",
+"cms.AttributeCertificateInfoV1",
+"cms.AttributeCertificateInfoV2",
+"cms.AttributeCertificateV1",
+"cms.AttributeCertificateV2",
+"cms.Attributes",
+"cms.AuthEnvelopedData",
+"cms.AuthenticatedData",
+"cms.BigTime",
+"cms.BitString",
+"cms.CMSAlgorithmProtection",
+"cms.CMSAttribute",
+"cms.CMSAttributeType",
+"cms.CMSAttributes",
+"cms.CMSVersion",
+"cms.Certificate",
+"cms.CertificateChoices",
+"cms.CertificateChoices.validate",
+"cms.CertificateList",
+"cms.CertificateRevocationLists",
+"cms.CertificateSet",
+"cms.Choice",
+"cms.ClassList",
+"cms.Clearance",
+"cms.CompressedData",
+"cms.CompressedData.decompressed",
+"cms.CompressionAlgorithm",
+"cms.CompressionAlgorithmId",
+"cms.ContentInfo",
+"cms.ContentType",
+"cms.DigestAlgorithm",
+"cms.DigestAlgorithms",
+"cms.DigestedData",
+"cms.DigestedObjectType",
+"cms.EncapsulatedContentInfo",
+"cms.EncryptedContentInfo",
+"cms.EncryptedData",
+"cms.EncryptionAlgorithm",
+"cms.EncryptionAlgorithmId",
+"cms.Enumerated",
+"cms.EnvelopedData",
+"cms.ExtendedCertificate",
+"cms.ExtendedCertificateInfo",
+"cms.Extensions",
+"cms.GeneralName",
+"cms.GeneralNames",
+"cms.GeneralizedTime",
+"cms.HmacAlgorithm",
+"cms.Holder",
+"cms.IetfAttrSyntax",
+"cms.IetfAttrValue",
+"cms.IetfAttrValues",
+"cms.Integer",
+"cms.IssuerAndSerialNumber",
+"cms.IssuerSerial",
+"cms.KEKIdentifier",
+"cms.KEKRecipientInfo",
+"cms.KdfAlgorithm",
+"cms.KeyAgreeRecipientInfo",
+"cms.KeyAgreementRecipientIdentifier",
+"cms.KeyEncryptionAlgorithm",
+"cms.KeyEncryptionAlgorithmId",
+"cms.KeyTransRecipientInfo",
+"cms.LeapData",
+"cms.Name",
+"cms.OCSPResponse",
+"cms.ObjectDigestInfo",
+"cms.ObjectIdentifier",
+"cms.OctetBitString",
+"cms.OctetString",
+"cms.OriginatorIdentifierOrKey",
+"cms.OriginatorInfo",
+"cms.OtherCertificateFormat",
+"cms.OtherKeyAttribute",
+"cms.OtherRecipientInfo",
+"cms.OtherRevInfoFormatId",
+"cms.OtherRevocationInfoFormat",
+"cms.ParsableOctetString",
+"cms.PasswordRecipientInfo",
+"cms.PublicKeyInfo",
+"cms.RSAESOAEPParams",
+"cms.RecipientEncryptedKey",
+"cms.RecipientEncryptedKeys",
+"cms.RecipientIdentifier",
+"cms.RecipientInfo",
+"cms.RecipientInfos",
+"cms.RecipientKeyIdentifier",
+"cms.RevocationInfoChoice",
+"cms.RevocationInfoChoices",
+"cms.RoleSyntax",
+"cms.SCVPReqRes",
+"cms.SMIMECapabilites",
+"cms.SMIMECapabilityIdentifier",
+"cms.SMIMEEncryptionKeyPreference",
+"cms.SMIMEEncryptionKeyPreferences",
+"cms.SecurityCategory",
+"cms.Sequence",
+"cms.SequenceOf",
+"cms.SetOf",
+"cms.SetOfAny",
+"cms.SetOfCMSAlgorithmProtection",
+"cms.SetOfClearance",
+"cms.SetOfContentInfo",
+"cms.SetOfContentType",
+"cms.SetOfIetfAttrSyntax",
+"cms.SetOfLeapData",
+"cms.SetOfOctetString",
+"cms.SetOfRoleSyntax",
+"cms.SetOfSMIMECapabilites",
+"cms.SetOfSecurityCategory",
+"cms.SetOfSvceAuthInfo",
+"cms.SetOfTime",
+"cms.SetOfTimingMetrics",
+"cms.SetOfTimingPolicy",
+"cms.SignedAndEnvelopedData",
+"cms.SignedData",
+"cms.SignedDigestAlgorithm",
+"cms.SignerIdentifier",
+"cms.SignerInfo",
+"cms.SignerInfos",
+"cms.SvceAuthInfo",
+"cms.Time",
+"cms.TimingMetrics",
+"cms.TimingPolicy",
+"cms.UTCTime",
+"cms.UTF8String",
+"cms.V2Form",
+"cms.absolute_import",
+"cms.division",
+"cms.print_function",
+"cms.unicode_literals",
+"core",
+"core.AbstractString",
+"core.AbstractString.native",
+"core.AbstractString.set",
+"core.AbstractTime",
+"core.AbstractTime.native",
+"core.Any",
+"core.Any.dump",
+"core.Any.native",
+"core.Any.parse",
+"core.Any.parsed",
+"core.Asn1Value",
+"core.Asn1Value.class_",
+"core.Asn1Value.contents",
+"core.Asn1Value.copy",
+"core.Asn1Value.debug",
+"core.Asn1Value.dump",
+"core.Asn1Value.explicit",
+"core.Asn1Value.implicit",
+"core.Asn1Value.load",
+"core.Asn1Value.method",
+"core.Asn1Value.retag",
+"core.Asn1Value.tag",
+"core.Asn1Value.untag",
+"core.BMPString",
+"core.BMPString.tag",
+"core.BitString",
+"core.BitString.native",
+"core.BitString.set",
+"core.BitString.tag",
+"core.Boolean",
+"core.Boolean.native",
+"core.Boolean.set",
+"core.Boolean.tag",
+"core.CLASS_NAME_TO_NUM_MAP",
+"core.CLASS_NUM_TO_NAME_MAP",
+"core.Castable",
+"core.Castable.cast",
+"core.CharacterString",
+"core.CharacterString.tag",
+"core.Choice",
+"core.Choice.chosen",
+"core.Choice.contents",
+"core.Choice.dump",
+"core.Choice.load",
+"core.Choice.name",
+"core.Choice.native",
+"core.Choice.parse",
+"core.Choice.validate",
+"core.Concat",
+"core.Concat.contents",
+"core.Concat.copy",
+"core.Concat.debug",
+"core.Concat.dump",
+"core.Concat.load",
+"core.Constructable",
+"core.EmbeddedPdv",
+"core.EmbeddedPdv.tag",
+"core.Enumerated",
+"core.Enumerated.native",
+"core.Enumerated.set",
+"core.Enumerated.tag",
+"core.Fraction",
+"core.GeneralString",
+"core.GeneralString.tag",
+"core.GeneralizedTime",
+"core.GeneralizedTime.set",
+"core.GeneralizedTime.tag",
+"core.GraphicString",
+"core.GraphicString.tag",
+"core.IA5String",
+"core.IA5String.tag",
+"core.InstanceOf",
+"core.InstanceOf.tag",
+"core.Integer",
+"core.Integer.native",
+"core.Integer.set",
+"core.Integer.tag",
+"core.IntegerBitString",
+"core.IntegerBitString.native",
+"core.IntegerBitString.set",
+"core.IntegerBitString.tag",
+"core.IntegerOctetString",
+"core.IntegerOctetString.native",
+"core.IntegerOctetString.set",
+"core.IntegerOctetString.set_encoded_width",
+"core.IntegerOctetString.tag",
+"core.METHOD_NUM_TO_NAME_MAP",
+"core.Null",
+"core.Null.contents",
+"core.Null.native",
+"core.Null.set",
+"core.Null.tag",
+"core.NumericString",
+"core.NumericString.tag",
+"core.ObjectDescriptor",
+"core.ObjectDescriptor.tag",
+"core.ObjectIdentifier",
+"core.ObjectIdentifier.dotted",
+"core.ObjectIdentifier.map",
+"core.ObjectIdentifier.native",
+"core.ObjectIdentifier.set",
+"core.ObjectIdentifier.tag",
+"core.ObjectIdentifier.unmap",
+"core.OctetBitString",
+"core.OctetBitString.native",
+"core.OctetBitString.set",
+"core.OctetBitString.tag",
+"core.OctetBitString.unused_bits",
+"core.OctetString",
+"core.OctetString.native",
+"core.OctetString.set",
+"core.OctetString.tag",
+"core.OrderedDict",
+"core.ParsableOctetBitString",
+"core.ParsableOctetBitString.set",
+"core.ParsableOctetBitString.tag",
+"core.ParsableOctetString",
+"core.ParsableOctetString.dump",
+"core.ParsableOctetString.native",
+"core.ParsableOctetString.parse",
+"core.ParsableOctetString.parsed",
+"core.ParsableOctetString.set",
+"core.ParsableOctetString.tag",
+"core.Primitive",
+"core.Primitive.class_",
+"core.Primitive.dump",
+"core.Primitive.method",
+"core.Primitive.set",
+"core.PrintableString",
+"core.PrintableString.tag",
+"core.Real",
+"core.Real.tag",
+"core.RelativeOid",
+"core.RelativeOid.tag",
+"core.Sequence",
+"core.Sequence.children",
+"core.Sequence.class_",
+"core.Sequence.contents",
+"core.Sequence.debug",
+"core.Sequence.dump",
+"core.Sequence.method",
+"core.Sequence.native",
+"core.Sequence.spec",
+"core.Sequence.tag",
+"core.SequenceOf",
+"core.SequenceOf.append",
+"core.SequenceOf.children",
+"core.SequenceOf.class_",
+"core.SequenceOf.contents",
+"core.SequenceOf.debug",
+"core.SequenceOf.dump",
+"core.SequenceOf.method",
+"core.SequenceOf.native",
+"core.SequenceOf.spec",
+"core.SequenceOf.tag",
+"core.Set",
+"core.Set.class_",
+"core.Set.method",
+"core.Set.tag",
+"core.SetOf",
+"core.SetOf.tag",
+"core.TeletexString",
+"core.TeletexString.tag",
+"core.UTCTime",
+"core.UTCTime.set",
+"core.UTCTime.tag",
+"core.UTF8String",
+"core.UTF8String.tag",
+"core.UniversalString",
+"core.UniversalString.tag",
+"core.VOID",
+"core.ValueMap",
+"core.VideotexString",
+"core.VideotexString.tag",
+"core.VisibleString",
+"core.VisibleString.tag",
+"core.Void",
+"core.Void.contents",
+"core.Void.dump",
+"core.Void.native",
+"core.absolute_import",
+"core.binascii",
+"core.byte_cls",
+"core.chr_cls",
+"core.copy",
+"core.create_timezone",
+"core.datetime",
+"core.division",
+"core.extended_datetime",
+"core.int_from_bytes",
+"core.int_to_bytes",
+"core.int_types",
+"core.load",
+"core.math",
+"core.print_function",
+"core.re",
+"core.str_cls",
+"core.sys",
+"core.timedelta",
+"core.timezone",
+"core.type_name",
+"core.unicode_literals",
+"core.unwrap",
+"core.utc_with_dst",
+"crl",
+"crl.AuthorityInfoAccessSyntax",
+"crl.AuthorityKeyIdentifier",
+"crl.Boolean",
+"crl.CRLDistributionPoints",
+"crl.CRLEntryExtension",
+"crl.CRLEntryExtensionId",
+"crl.CRLEntryExtensions",
+"crl.CRLReason",
+"crl.CRLReason.human_friendly",
+"crl.CertificateList",
+"crl.CertificateList.authority_information_access_value",
+"crl.CertificateList.authority_key_identifier",
+"crl.CertificateList.authority_key_identifier_value",
+"crl.CertificateList.critical_extensions",
+"crl.CertificateList.crl_number_value",
+"crl.CertificateList.delta_crl_distribution_points",
+"crl.CertificateList.delta_crl_indicator_value",
+"crl.CertificateList.freshest_crl_value",
+"crl.CertificateList.issuer",
+"crl.CertificateList.issuer_alt_name_value",
+"crl.CertificateList.issuer_cert_urls",
+"crl.CertificateList.issuing_distribution_point_value",
+"crl.CertificateList.sha1",
+"crl.CertificateList.sha256",
+"crl.CertificateList.signature",
+"crl.DistributionPointName",
+"crl.Enumerated",
+"crl.GeneralNames",
+"crl.GeneralizedTime",
+"crl.Integer",
+"crl.IssuingDistributionPoint",
+"crl.Name",
+"crl.ObjectIdentifier",
+"crl.OctetBitString",
+"crl.ParsableOctetString",
+"crl.ReasonFlags",
+"crl.RevokedCertificate",
+"crl.RevokedCertificate.certificate_issuer_value",
+"crl.RevokedCertificate.critical_extensions",
+"crl.RevokedCertificate.crl_reason_value",
+"crl.RevokedCertificate.invalidity_date_value",
+"crl.RevokedCertificate.issuer_name",
+"crl.RevokedCertificates",
+"crl.Sequence",
+"crl.SequenceOf",
+"crl.SignedDigestAlgorithm",
+"crl.TBSCertListExtension",
+"crl.TBSCertListExtensionId",
+"crl.TBSCertListExtensions",
+"crl.TbsCertList",
+"crl.Time",
+"crl.Version",
+"crl.absolute_import",
+"crl.division",
+"crl.hashlib",
+"crl.print_function",
+"crl.unicode_literals",
+"csr",
+"csr.Any",
+"csr.Attribute",
+"csr.BMPString",
+"csr.BitString",
+"csr.CRIAttribute",
+"csr.CRIAttributes",
+"csr.CSRAttributeType",
+"csr.CertificationRequest",
+"csr.CertificationRequestInfo",
+"csr.DirectoryString",
+"csr.Extensions",
+"csr.Integer",
+"csr.MicrosoftEnrollmentCSProvider",
+"csr.MicrosoftRequestClientInfo",
+"csr.Name",
+"csr.ObjectIdentifier",
+"csr.OctetBitString",
+"csr.PublicKeyInfo",
+"csr.Sequence",
+"csr.SetOf",
+"csr.SetOfAttributes",
+"csr.SetOfDirectoryString",
+"csr.SetOfExtensions",
+"csr.SetOfMicrosoftEnrollmentCSProvider",
+"csr.SetOfMicrosoftRequestClientInfo",
+"csr.SignedDigestAlgorithm",
+"csr.UTF8String",
+"csr.Version",
+"csr.absolute_import",
+"csr.division",
+"csr.print_function",
+"csr.unicode_literals",
+"division",
+"keys",
+"keys.APIException",
+"keys.Any",
+"keys.Asn1Value",
+"keys.Attribute",
+"keys.Attributes",
+"keys.BitString",
+"keys.CharacteristicTwo",
+"keys.CharacteristicTwoBasis",
+"keys.Choice",
+"keys.Curve",
+"keys.DSAParams",
+"keys.DSAPrivateKey",
+"keys.DigestAlgorithm",
+"keys.DomainParameters",
+"keys.ECDomainParameters",
+"keys.ECDomainParameters.key_size",
+"keys.ECPoint",
+"keys.ECPointBitString",
+"keys.ECPrivateKey",
+"keys.ECPrivateKey.set_key_size",
+"keys.ECPrivateKeyVersion",
+"keys.EncryptedPrivateKeyInfo",
+"keys.EncryptionAlgorithm",
+"keys.FieldID",
+"keys.FieldType",
+"keys.Integer",
+"keys.IntegerOctetString",
+"keys.NamedCurve",
+"keys.NamedCurve.register",
+"keys.Null",
+"keys.ObjectIdentifier",
+"keys.OctetBitString",
+"keys.OctetString",
+"keys.OtherPrimeInfo",
+"keys.OtherPrimeInfos",
+"keys.ParsableOctetBitString",
+"keys.ParsableOctetString",
+"keys.Pentanomial",
+"keys.PrivateKeyAlgorithm",
+"keys.PrivateKeyAlgorithmId",
+"keys.PrivateKeyInfo",
+"keys.PrivateKeyInfo.algorithm",
+"keys.PrivateKeyInfo.bit_size",
+"keys.PrivateKeyInfo.byte_size",
+"keys.PrivateKeyInfo.curve",
+"keys.PrivateKeyInfo.fingerprint",
+"keys.PrivateKeyInfo.hash_algo",
+"keys.PrivateKeyInfo.public_key",
+"keys.PrivateKeyInfo.public_key_info",
+"keys.PrivateKeyInfo.unwrap",
+"keys.PrivateKeyInfo.wrap",
+"keys.PublicKeyAlgorithm",
+"keys.PublicKeyAlgorithmId",
+"keys.PublicKeyInfo",
+"keys.PublicKeyInfo.algorithm",
+"keys.PublicKeyInfo.bit_size",
+"keys.PublicKeyInfo.byte_size",
+"keys.PublicKeyInfo.curve",
+"keys.PublicKeyInfo.fingerprint",
+"keys.PublicKeyInfo.hash_algo",
+"keys.PublicKeyInfo.sha1",
+"keys.PublicKeyInfo.sha256",
+"keys.PublicKeyInfo.unwrap",
+"keys.PublicKeyInfo.wrap",
+"keys.RSAESOAEPParams",
+"keys.RSAPrivateKey",
+"keys.RSAPrivateKeyVersion",
+"keys.RSAPublicKey",
+"keys.RSASSAPSSParams",
+"keys.Sequence",
+"keys.SequenceOf",
+"keys.SetOf",
+"keys.SpecifiedECDomain",
+"keys.SpecifiedECDomainVersion",
+"keys.ValidationParms",
+"keys.absolute_import",
+"keys.byte_cls",
+"keys.division",
+"keys.hashlib",
+"keys.int_from_bytes",
+"keys.int_to_bytes",
+"keys.math",
+"keys.print_function",
+"keys.type_name",
+"keys.unicode_literals",
+"keys.unwrap",
+"load_order",
+"ocsp",
+"ocsp.AcceptableResponses",
+"ocsp.AuthorityInfoAccessSyntax",
+"ocsp.BasicOCSPResponse",
+"ocsp.Boolean",
+"ocsp.CRLReason",
+"ocsp.CertId",
+"ocsp.CertStatus",
+"ocsp.Certificate",
+"ocsp.Certificates",
+"ocsp.Choice",
+"ocsp.CrlId",
+"ocsp.DigestAlgorithm",
+"ocsp.Enumerated",
+"ocsp.GeneralName",
+"ocsp.GeneralNames",
+"ocsp.GeneralizedTime",
+"ocsp.IA5String",
+"ocsp.Integer",
+"ocsp.Name",
+"ocsp.Null",
+"ocsp.OCSPRequest",
+"ocsp.OCSPRequest.acceptable_responses_value",
+"ocsp.OCSPRequest.critical_extensions",
+"ocsp.OCSPRequest.nonce_value",
+"ocsp.OCSPRequest.preferred_signature_algorithms_value",
+"ocsp.OCSPResponse",
+"ocsp.OCSPResponse.basic_ocsp_response",
+"ocsp.OCSPResponse.critical_extensions",
+"ocsp.OCSPResponse.extended_revoke_value",
+"ocsp.OCSPResponse.nonce_value",
+"ocsp.OCSPResponse.response_data",
+"ocsp.OCSPResponseStatus",
+"ocsp.ObjectIdentifier",
+"ocsp.OctetBitString",
+"ocsp.OctetString",
+"ocsp.ParsableOctetString",
+"ocsp.PreferredSignatureAlgorithm",
+"ocsp.PreferredSignatureAlgorithms",
+"ocsp.PublicKeyAlgorithm",
+"ocsp.Request",
+"ocsp.Request.critical_extensions",
+"ocsp.Request.service_locator_value",
+"ocsp.RequestExtension",
+"ocsp.RequestExtensionId",
+"ocsp.RequestExtensions",
+"ocsp.Requests",
+"ocsp.ResponderId",
+"ocsp.ResponseBytes",
+"ocsp.ResponseData",
+"ocsp.ResponseDataExtension",
+"ocsp.ResponseDataExtensionId",
+"ocsp.ResponseDataExtensions",
+"ocsp.ResponseType",
+"ocsp.Responses",
+"ocsp.RevokedInfo",
+"ocsp.Sequence",
+"ocsp.SequenceOf",
+"ocsp.ServiceLocator",
+"ocsp.Signature",
+"ocsp.SignedDigestAlgorithm",
+"ocsp.SingleResponse",
+"ocsp.SingleResponse.archive_cutoff_value",
+"ocsp.SingleResponse.certificate_issuer_value",
+"ocsp.SingleResponse.critical_extensions",
+"ocsp.SingleResponse.crl_reason_value",
+"ocsp.SingleResponse.crl_value",
+"ocsp.SingleResponse.invalidity_date_value",
+"ocsp.SingleResponseExtension",
+"ocsp.SingleResponseExtensionId",
+"ocsp.SingleResponseExtensions",
+"ocsp.StatusGood",
+"ocsp.StatusGood.native",
+"ocsp.StatusGood.set",
+"ocsp.StatusUnknown",
+"ocsp.StatusUnknown.native",
+"ocsp.StatusUnknown.set",
+"ocsp.TBSRequest",
+"ocsp.TBSRequestExtension",
+"ocsp.TBSRequestExtensionId",
+"ocsp.TBSRequestExtensions",
+"ocsp.Version",
+"ocsp.absolute_import",
+"ocsp.division",
+"ocsp.print_function",
+"ocsp.unicode_literals",
+"ocsp.unwrap",
+"parser",
+"parser.absolute_import",
+"parser.byte_cls",
+"parser.chr_cls",
+"parser.division",
+"parser.emit",
+"parser.int_from_bytes",
+"parser.int_to_bytes",
+"parser.parse",
+"parser.peek",
+"parser.print_function",
+"parser.sys",
+"parser.type_name",
+"parser.unicode_literals",
+"pdf",
+"pdf.AdobeArchiveRevInfo",
+"pdf.AdobeTimestamp",
+"pdf.Boolean",
+"pdf.CMSAttribute",
+"pdf.CMSAttributeType",
+"pdf.CertificateList",
+"pdf.Extension",
+"pdf.ExtensionId",
+"pdf.GeneralName",
+"pdf.Integer",
+"pdf.KeyPurposeId",
+"pdf.Null",
+"pdf.OCSPResponse",
+"pdf.ObjectIdentifier",
+"pdf.OctetString",
+"pdf.OtherRevInfo",
+"pdf.RevocationInfoArchival",
+"pdf.Sequence",
+"pdf.SequenceOf",
+"pdf.SequenceOfCertificateList",
+"pdf.SequenceOfOCSPResponse",
+"pdf.SequenceOfOtherRevInfo",
+"pdf.SetOf",
+"pdf.SetOfRevocationInfoArchival",
+"pdf.absolute_import",
+"pdf.division",
+"pdf.print_function",
+"pdf.unicode_literals",
+"pem",
+"pem.absolute_import",
+"pem.armor",
+"pem.base64",
+"pem.byte_cls",
+"pem.detect",
+"pem.division",
+"pem.print_function",
+"pem.re",
+"pem.str_cls",
+"pem.sys",
+"pem.unarmor",
+"pem.unicode_literals",
+"pem.unwrap",
+"pkcs12",
+"pkcs12.Any",
+"pkcs12.Attribute",
+"pkcs12.AttributeType",
+"pkcs12.Attributes",
+"pkcs12.AuthenticatedSafe",
+"pkcs12.BMPString",
+"pkcs12.BagId",
+"pkcs12.CertBag",
+"pkcs12.CertId",
+"pkcs12.Certificate",
+"pkcs12.ContentInfo",
+"pkcs12.CrlBag",
+"pkcs12.DigestInfo",
+"pkcs12.EncryptedPrivateKeyInfo",
+"pkcs12.Integer",
+"pkcs12.KeyPurposeId",
+"pkcs12.MacData",
+"pkcs12.ObjectIdentifier",
+"pkcs12.OctetString",
+"pkcs12.ParsableOctetString",
+"pkcs12.Pfx",
+"pkcs12.Pfx.authenticated_safe",
+"pkcs12.PrivateKeyInfo",
+"pkcs12.SafeBag",
+"pkcs12.SafeContents",
+"pkcs12.SecretBag",
+"pkcs12.Sequence",
+"pkcs12.SequenceOf",
+"pkcs12.SetOf",
+"pkcs12.SetOfAny",
+"pkcs12.SetOfBMPString",
+"pkcs12.SetOfKeyPurposeId",
+"pkcs12.SetOfOctetString",
+"pkcs12.SignedData",
+"pkcs12.Version",
+"pkcs12.absolute_import",
+"pkcs12.division",
+"pkcs12.print_function",
+"pkcs12.unicode_literals",
+"print_function",
+"tsp",
+"tsp.Accuracy",
+"tsp.Any",
+"tsp.ArchiveTimeStamp",
+"tsp.ArchiveTimeStampSequence",
+"tsp.Attributes",
+"tsp.BitString",
+"tsp.Boolean",
+"tsp.CMSAttribute",
+"tsp.CMSAttributeType",
+"tsp.CertificateList",
+"tsp.CertificatePolicies",
+"tsp.Choice",
+"tsp.ContentInfo",
+"tsp.ContentType",
+"tsp.DigestAlgorithm",
+"tsp.DigestAlgorithms",
+"tsp.ESSCertID",
+"tsp.ESSCertIDs",
+"tsp.ESSCertIDv2",
+"tsp.ESSCertIDv2s",
+"tsp.EncapsulatedContentInfo",
+"tsp.EncryptionInfo",
+"tsp.Evidence",
+"tsp.EvidenceRecord",
+"tsp.Extension",
+"tsp.Extensions",
+"tsp.GeneralName",
+"tsp.GeneralNames",
+"tsp.GeneralizedTime",
+"tsp.IA5String",
+"tsp.Integer",
+"tsp.IssuerSerial",
+"tsp.MessageImprint",
+"tsp.MetaData",
+"tsp.ObjectIdentifier",
+"tsp.OctetString",
+"tsp.OtherEvidence",
+"tsp.PKIFailureInfo",
+"tsp.PKIFreeText",
+"tsp.PKIStatus",
+"tsp.PKIStatusInfo",
+"tsp.PartialHashtree",
+"tsp.PartialHashtrees",
+"tsp.Sequence",
+"tsp.SequenceOf",
+"tsp.SetOf",
+"tsp.SetOfSigningCertificates",
+"tsp.SetOfSigningCertificatesV2",
+"tsp.SigningCertificate",
+"tsp.SigningCertificateV2",
+"tsp.TSTInfo",
+"tsp.TimeStampAndCRL",
+"tsp.TimeStampReq",
+"tsp.TimeStampResp",
+"tsp.TimeStampTokenEvidence",
+"tsp.TimeStampedData",
+"tsp.UTF8String",
+"tsp.Version",
+"tsp.absolute_import",
+"tsp.division",
+"tsp.print_function",
+"tsp.unicode_literals",
+"unicode_literals",
+"util",
+"util.OrderedDict",
+"util.absolute_import",
+"util.create_timezone",
+"util.date",
+"util.datetime",
+"util.division",
+"util.extended_date",
+"util.extended_date.day",
+"util.extended_date.isoformat",
+"util.extended_date.month",
+"util.extended_date.replace",
+"util.extended_date.strftime",
+"util.extended_date.year",
+"util.extended_datetime",
+"util.extended_datetime.DAYS_IN_2000_YEARS",
+"util.extended_datetime.DAYS_IN_400_YEARS",
+"util.extended_datetime.astimezone",
+"util.extended_datetime.date",
+"util.extended_datetime.day",
+"util.extended_datetime.from_y2k",
+"util.extended_datetime.hour",
+"util.extended_datetime.isoformat",
+"util.extended_datetime.microsecond",
+"util.extended_datetime.minute",
+"util.extended_datetime.month",
+"util.extended_datetime.replace",
+"util.extended_datetime.second",
+"util.extended_datetime.strftime",
+"util.extended_datetime.time",
+"util.extended_datetime.timestamp",
+"util.extended_datetime.tzinfo",
+"util.extended_datetime.utcoffset",
+"util.extended_datetime.year",
+"util.iri_to_uri",
+"util.math",
+"util.print_function",
+"util.sys",
+"util.timedelta",
+"util.type_name",
+"util.tzinfo",
+"util.unicode_literals",
+"util.unwrap",
+"util.uri_to_iri",
+"util.utc_with_dst",
+"version",
+"version.absolute_import",
+"version.division",
+"version.print_function",
+"version.unicode_literals",
+"x509",
+"x509.AccessDescription",
+"x509.AccessMethod",
+"x509.AdministrationDomainName",
+"x509.AdministrationDomainName.class_",
+"x509.AdministrationDomainName.tag",
+"x509.AlgorithmIdentifier",
+"x509.AnotherName",
+"x509.Any",
+"x509.AnyAlgorithmIdentifier",
+"x509.Attribute",
+"x509.Attributes",
+"x509.AuthorityInfoAccessSyntax",
+"x509.AuthorityKeyIdentifier",
+"x509.BMPString",
+"x509.BasicConstraints",
+"x509.BitString",
+"x509.Boolean",
+"x509.BuiltInDomainDefinedAttribute",
+"x509.BuiltInDomainDefinedAttributes",
+"x509.BuiltInStandardAttributes",
+"x509.CRLDistributionPoints",
+"x509.Certificate",
+"x509.Certificate.authority_information_access_value",
+"x509.Certificate.authority_issuer_serial",
+"x509.Certificate.authority_key_identifier",
+"x509.Certificate.authority_key_identifier_value",
+"x509.Certificate.basic_constraints_value",
+"x509.Certificate.ca",
+"x509.Certificate.certificate_policies_value",
+"x509.Certificate.critical_extensions",
+"x509.Certificate.crl_distribution_points",
+"x509.Certificate.crl_distribution_points_value",
+"x509.Certificate.delta_crl_distribution_points",
+"x509.Certificate.extended_key_usage_value",
+"x509.Certificate.freshest_crl_value",
+"x509.Certificate.hash_algo",
+"x509.Certificate.inhibit_any_policy_value",
+"x509.Certificate.is_valid_domain_ip",
+"x509.Certificate.issuer",
+"x509.Certificate.issuer_alt_name_value",
+"x509.Certificate.issuer_serial",
+"x509.Certificate.key_identifier",
+"x509.Certificate.key_identifier_value",
+"x509.Certificate.key_usage_value",
+"x509.Certificate.max_path_length",
+"x509.Certificate.name_constraints_value",
+"x509.Certificate.not_valid_after",
+"x509.Certificate.not_valid_before",
+"x509.Certificate.ocsp_no_check_value",
+"x509.Certificate.ocsp_urls",
+"x509.Certificate.policy_constraints_value",
+"x509.Certificate.policy_mappings_value",
+"x509.Certificate.private_key_usage_period_value",
+"x509.Certificate.public_key",
+"x509.Certificate.self_issued",
+"x509.Certificate.self_signed",
+"x509.Certificate.serial_number",
+"x509.Certificate.sha1",
+"x509.Certificate.sha1_fingerprint",
+"x509.Certificate.sha256",
+"x509.Certificate.sha256_fingerprint",
+"x509.Certificate.signature",
+"x509.Certificate.signature_algo",
+"x509.Certificate.subject",
+"x509.Certificate.subject_alt_name_value",
+"x509.Certificate.subject_directory_attributes_value",
+"x509.Certificate.subject_information_access_value",
+"x509.Certificate.tls_feature_value",
+"x509.Certificate.valid_domains",
+"x509.Certificate.valid_ips",
+"x509.CertificateAux",
+"x509.CertificatePolicies",
+"x509.Choice",
+"x509.CommonCriteriaMeasures",
+"x509.Concat",
+"x509.CountryName",
+"x509.CountryName.class_",
+"x509.CountryName.tag",
+"x509.DNSName",
+"x509.DNSName.set",
+"x509.DigestAlgorithm",
+"x509.DirectoryString",
+"x509.DisplayText",
+"x509.DistributionPoint",
+"x509.DistributionPoint.url",
+"x509.DistributionPointName",
+"x509.E1634Address",
+"x509.EDIPartyName",
+"x509.EKCertificateGenerationLocation",
+"x509.EKGenerationLocation",
+"x509.EKGenerationType",
+"x509.EmailAddress",
+"x509.EmailAddress.contents",
+"x509.EmailAddress.set",
+"x509.EntrustVersionInfo",
+"x509.Enumerated",
+"x509.EvaluationAssuranceLevel",
+"x509.EvaluationStatus",
+"x509.ExtKeyUsageSyntax",
+"x509.ExtendedNetworkAddress",
+"x509.Extension",
+"x509.ExtensionAttribute",
+"x509.ExtensionAttributeType",
+"x509.ExtensionAttributes",
+"x509.ExtensionId",
+"x509.Extensions",
+"x509.FIPSLevel",
+"x509.Features",
+"x509.GeneralName",
+"x509.GeneralNames",
+"x509.GeneralString",
+"x509.GeneralSubtree",
+"x509.GeneralSubtrees",
+"x509.GeneralizedTime",
+"x509.IA5String",
+"x509.IPAddress",
+"x509.IPAddress.native",
+"x509.IPAddress.parse",
+"x509.IPAddress.set",
+"x509.Integer",
+"x509.KeyPurposeId",
+"x509.KeyPurposeIdentifiers",
+"x509.KeyUsage",
+"x509.NAddresses",
+"x509.Name",
+"x509.Name.build",
+"x509.Name.hashable",
+"x509.Name.human_friendly",
+"x509.Name.native",
+"x509.Name.sha1",
+"x509.Name.sha256",
+"x509.NameConstraints",
+"x509.NameType",
+"x509.NameType.human_friendly",
+"x509.NameType.preferred_order",
+"x509.NameType.preferred_ordinal",
+"x509.NameTypeAndValue",
+"x509.NameTypeAndValue.prepped_value",
+"x509.NetscapeCertificateType",
+"x509.NotReallyTeletexString",
+"x509.NoticeNumbers",
+"x509.NoticeReference",
+"x509.Null",
+"x509.NumericString",
+"x509.ORAddress",
+"x509.ObjectIdentifier",
+"x509.OctetBitString",
+"x509.OctetString",
+"x509.OrderedDict",
+"x509.OrganizationalUnitNames",
+"x509.PDSParameter",
+"x509.ParsableOctetString",
+"x509.PersonalName",
+"x509.PhysicalDeliveryCountryName",
+"x509.PolicyConstraints",
+"x509.PolicyIdentifier",
+"x509.PolicyInformation",
+"x509.PolicyMapping",
+"x509.PolicyMappings",
+"x509.PolicyQualifierId",
+"x509.PolicyQualifierInfo",
+"x509.PolicyQualifierInfos",
+"x509.PostalCode",
+"x509.PresentationAddress",
+"x509.PrintableAddress",
+"x509.PrintableString",
+"x509.PrivateDomainName",
+"x509.PrivateKeyUsagePeriod",
+"x509.PublicKeyInfo",
+"x509.RDNSequence",
+"x509.RDNSequence.hashable",
+"x509.ReasonFlags",
+"x509.RelativeDistinguishedName",
+"x509.RelativeDistinguishedName.hashable",
+"x509.SecurityLevel",
+"x509.Sequence",
+"x509.SequenceOf",
+"x509.SequenceOfAlgorithmIdentifiers",
+"x509.Set",
+"x509.SetOf",
+"x509.SetOfDirectoryString",
+"x509.SetOfGeneralizedTime",
+"x509.SetOfPrintableString",
+"x509.SetOfSupportedAlgorithm",
+"x509.SetOfTCGPlatformSpecification",
+"x509.SetOfTPMSecurityAssertions",
+"x509.SetOfTPMSpecification",
+"x509.SignedDigestAlgorithm",
+"x509.StrengthOfFunction",
+"x509.SubjectDirectoryAttribute",
+"x509.SubjectDirectoryAttributeId",
+"x509.SubjectDirectoryAttributes",
+"x509.SubjectInfoAccessSyntax",
+"x509.SupportedAlgorithm",
+"x509.TCGPlatformSpecification",
+"x509.TCGSpecificationVersion",
+"x509.TPMSecurityAssertions",
+"x509.TPMSpecification",
+"x509.TbsCertificate",
+"x509.TeletexDomainDefinedAttribute",
+"x509.TeletexDomainDefinedAttributes",
+"x509.TeletexOrganizationalUnitNames",
+"x509.TeletexPersonalName",
+"x509.TeletexString",
+"x509.TerminalType",
+"x509.Time",
+"x509.TrustedCertificate",
+"x509.URI",
+"x509.URI.set",
+"x509.URIReference",
+"x509.UTCTime",
+"x509.UTF8String",
+"x509.UnformattedPostalAddress",
+"x509.UniversalString",
+"x509.UserNotice",
+"x509.VOID",
+"x509.Validity",
+"x509.Version",
+"x509.VisibleString",
+"x509.absolute_import",
+"x509.bytes_to_list",
+"x509.contextmanager",
+"x509.division",
+"x509.hashlib",
+"x509.idna",
+"x509.inet_ntop",
+"x509.inet_pton",
+"x509.int_from_bytes",
+"x509.int_to_bytes",
+"x509.iri_to_uri",
+"x509.print_function",
+"x509.re",
+"x509.socket",
+"x509.str_cls",
+"x509.strict_teletex",
+"x509.stringprep",
+"x509.sys",
+"x509.type_name",
+"x509.unicode_literals",
+"x509.unicodedata",
+"x509.unwrap",
+"x509.uri_to_iri"
+],
+"methods": {
+"AbstractString": [
+"native",
+"set"
+],
+"AbstractTime": [
+"native"
+],
+"AdministrationDomainName": [
+"class_",
+"tag"
+],
+"Any": [
+"__init__",
+"dump",
+"native",
+"parse",
+"parsed"
+],
+"Asn1Value": [
+"__init__",
+"class_",
+"contents",
+"copy",
+"debug",
+"dump",
+"explicit",
+"implicit",
+"load",
+"method",
+"retag",
+"tag",
+"untag"
+],
+"BMPString": [
+"tag"
+],
+"BitString": [
+"native",
+"set",
+"tag"
+],
+"Boolean": [
+"native",
+"set",
+"tag"
+],
+"CRLReason": [
+"human_friendly"
+],
+"Castable": [
+"cast"
+],
+"Certificate": [
+"authority_information_access_value",
+"authority_issuer_serial",
+"authority_key_identifier",
+"authority_key_identifier_value",
+"basic_constraints_value",
+"ca",
+"certificate_policies_value",
+"critical_extensions",
+"crl_distribution_points",
+"crl_distribution_points_value",
+"delta_crl_distribution_points",
+"extended_key_usage_value",
+"freshest_crl_value",
+"hash_algo",
+"inhibit_any_policy_value",
+"is_valid_domain_ip",
+"issuer",
+"issuer_alt_name_value",
+"issuer_serial",
+"key_identifier",
+"key_identifier_value",
+"key_usage_value",
+"max_path_length",
+"name_constraints_value",
+"not_valid_after",
+"not_valid_before",
+"ocsp_no_check_value",
+"ocsp_urls",
+"policy_constraints_value",
+"policy_mappings_value",
+"private_key_usage_period_value",
+"public_key",
+"self_issued",
+"self_signed",
+"serial_number",
+"sha1",
+"sha1_fingerprint",
+"sha256",
+"sha256_fingerprint",
+"signature",
+"signature_algo",
+"subject",
+"subject_alt_name_value",
+"subject_directory_attributes_value",
+"subject_information_access_value",
+"tls_feature_value",
+"valid_domains",
+"valid_ips"
+],
+"CertificateChoices": [
+"validate"
+],
+"CertificateList": [
+"authority_information_access_value",
+"authority_key_identifier",
+"authority_key_identifier_value",
+"critical_extensions",
+"crl_number_value",
+"delta_crl_distribution_points",
+"delta_crl_indicator_value",
+"freshest_crl_value",
+"issuer",
+"issuer_alt_name_value",
+"issuer_cert_urls",
+"issuing_distribution_point_value",
+"sha1",
+"sha256",
+"signature"
+],
+"CharacterString": [
+"tag"
+],
+"Choice": [
+"__init__",
+"chosen",
+"contents",
+"dump",
+"load",
+"name",
+"native",
+"parse",
+"validate"
+],
+"CompressedData": [
+"decompressed"
+],
+"Concat": [
+"__init__",
+"contents",
+"copy",
+"debug",
+"dump",
+"load"
+],
+"CountryName": [
+"class_",
+"tag"
+],
+"DNSName": [
+"set"
+],
+"DSASignature": [
+"from_p1363",
+"to_p1363"
+],
+"DistributionPoint": [
+"url"
+],
+"ECDomainParameters": [
+"key_size"
+],
+"ECPrivateKey": [
+"set_key_size"
+],
+"EmailAddress": [
+"contents",
+"set"
+],
+"EmbeddedPdv": [
+"tag"
+],
+"EncryptionAlgorithm": [
+"encryption_block_size",
+"encryption_cipher",
+"encryption_iv",
+"encryption_mode",
+"kdf",
+"kdf_hmac",
+"kdf_iterations",
+"kdf_salt",
+"key_length"
+],
+"Enumerated": [
+"native",
+"set",
+"tag"
+],
+"GeneralString": [
+"tag"
+],
+"GeneralizedTime": [
+"set",
+"tag"
+],
+"GraphicString": [
+"tag"
+],
+"IA5String": [
+"tag"
+],
+"IPAddress": [
+"native",
+"parse",
+"set"
+],
+"InstanceOf": [
+"tag"
+],
+"Integer": [
+"native",
+"set",
+"tag"
+],
+"IntegerBitString": [
+"native",
+"set",
+"tag"
+],
+"IntegerOctetString": [
+"native",
+"set",
+"set_encoded_width",
+"tag"
+],
+"Name": [
+"build",
+"hashable",
+"human_friendly",
+"native",
+"sha1",
+"sha256"
+],
+"NameType": [
+"human_friendly",
+"preferred_order",
+"preferred_ordinal"
+],
+"NameTypeAndValue": [
+"prepped_value"
+],
+"NamedCurve": [
+"register"
+],
+"Null": [
+"contents",
+"native",
+"set",
+"tag"
+],
+"NumericString": [
+"tag"
+],
+"OCSPRequest": [
+"acceptable_responses_value",
+"critical_extensions",
+"nonce_value",
+"preferred_signature_algorithms_value"
+],
+"OCSPResponse": [
+"basic_ocsp_response",
+"critical_extensions",
+"extended_revoke_value",
+"nonce_value",
+"response_data"
+],
+"ObjectDescriptor": [
+"tag"
+],
+"ObjectIdentifier": [
+"dotted",
+"map",
+"native",
+"set",
+"tag",
+"unmap"
+],
+"OctetBitString": [
+"native",
+"set",
+"tag",
+"unused_bits"
+],
+"OctetString": [
+"native",
+"set",
+"tag"
+],
+"ParsableOctetBitString": [
+"set",
+"tag"
+],
+"ParsableOctetString": [
+"__init__",
+"dump",
+"native",
+"parse",
+"parsed",
+"set",
+"tag"
+],
+"Pfx": [
+"authenticated_safe"
+],
+"Primitive": [
+"__init__",
+"class_",
+"dump",
+"method",
+"set"
+],
+"PrintableString": [
+"tag"
+],
+"PrivateKeyInfo": [
+"algorithm",
+"bit_size",
+"byte_size",
+"curve",
+"fingerprint",
+"hash_algo",
+"public_key",
+"public_key_info",
+"unwrap",
+"wrap"
+],
+"PublicKeyInfo": [
+"algorithm",
+"bit_size",
+"byte_size",
+"curve",
+"fingerprint",
+"hash_algo",
+"sha1",
+"sha256",
+"unwrap",
+"wrap"
+],
+"RDNSequence": [
+"hashable"
+],
+"Real": [
+"tag"
+],
+"RelativeDistinguishedName": [
+"hashable"
+],
+"RelativeOid": [
+"tag"
+],
+"Request": [
+"critical_extensions",
+"service_locator_value"
+],
+"RevokedCertificate": [
+"certificate_issuer_value",
+"critical_extensions",
+"crl_reason_value",
+"invalidity_date_value",
+"issuer_name"
+],
+"Sequence": [
+"__init__",
+"children",
+"class_",
+"contents",
+"debug",
+"dump",
+"method",
+"native",
+"spec",
+"tag"
+],
+"SequenceOf": [
+"__init__",
+"append",
+"children",
+"class_",
+"contents",
+"debug",
+"dump",
+"method",
+"native",
+"spec",
+"tag"
+],
+"Set": [
+"class_",
+"method",
+"tag"
+],
+"SetOf": [
+"tag"
+],
+"SignedDigestAlgorithm": [
+"hash_algo",
+"signature_algo"
+],
+"SingleResponse": [
+"archive_cutoff_value",
+"certificate_issuer_value",
+"critical_extensions",
+"crl_reason_value",
+"crl_value",
+"invalidity_date_value"
+],
+"StatusGood": [
+"native",
+"set"
+],
+"StatusUnknown": [
+"native",
+"set"
+],
+"TeletexCodec": [
+"decode",
+"encode"
+],
+"TeletexIncrementalDecoder": [
+"decode"
+],
+"TeletexIncrementalEncoder": [
+"encode"
+],
+"TeletexString": [
+"tag"
+],
+"URI": [
+"set"
+],
+"UTCTime": [
+"set",
+"tag"
+],
+"UTF8String": [
+"tag"
+],
+"UniversalString": [
+"tag"
+],
+"VideotexString": [
+"tag"
+],
+"VisibleString": [
+"tag"
+],
+"Void": [
+"contents",
+"dump",
+"native"
+],
+"extended_date": [
+"__init__",
+"day",
+"isoformat",
+"month",
+"replace",
+"strftime",
+"year"
+],
+"extended_datetime": [
+"DAYS_IN_2000_YEARS",
+"DAYS_IN_400_YEARS",
+"__init__",
+"astimezone",
+"date",
+"day",
+"from_y2k",
+"hour",
+"isoformat",
+"microsecond",
+"minute",
+"month",
+"replace",
+"second",
+"strftime",
+"time",
+"timestamp",
+"tzinfo",
+"utcoffset",
+"year"
+]
+},
+"bases": {
+"APIException": [
+"Exception"
+],
+"AbstractString": [
+"Constructable",
+"Primitive"
+],
+"AbstractTime": [
+"AbstractString"
+],
+"AcceptableResponses": [
+"SequenceOf"
+],
+"AccessDescription": [
+"Sequence"
+],
+"AccessMethod": [
+"ObjectIdentifier"
+],
+"Accuracy": [
+"Sequence"
+],
+"AdministrationDomainName": [
+"Choice"
+],
+"AdobeArchiveRevInfo": [
+"Sequence"
+],
+"AdobeTimestamp": [
+"Sequence"
+],
+"AlgorithmIdentifier": [
+"Sequence"
+],
+"AnotherName": [
+"Sequence"
+],
+"Any": [
+"Asn1Value"
+],
+"AnyAlgorithmId": [
+"ObjectIdentifier"
+],
+"AnyAlgorithmIdentifier": [
+"Sequence",
+"_ForceNullParameters"
+],
+"ArchiveTimeStamp": [
+"Sequence"
+],
+"ArchiveTimeStampSequence": [
+"SequenceOf"
+],
+"AttCertAttribute": [
+"Sequence"
+],
+"AttCertAttributeType": [
+"ObjectIdentifier"
+],
+"AttCertAttributes": [
+"SequenceOf"
+],
+"AttCertIssuer": [
+"Choice"
+],
+"AttCertSubject": [
+"Choice"
+],
+"AttCertValidityPeriod": [
+"Sequence"
+],
+"AttCertVersion": [
+"Integer"
+],
+"Attribute": [
+"Sequence"
+],
+"AttributeCertificateInfoV1": [
+"Sequence"
+],
+"AttributeCertificateInfoV2": [
+"Sequence"
+],
+"AttributeCertificateV1": [
+"Sequence"
+],
+"AttributeCertificateV2": [
+"Sequence"
+],
+"AttributeType": [
+"ObjectIdentifier"
+],
+"Attributes": [
+"SequenceOf",
+"SetOf"
+],
+"AuthEnvelopedData": [
+"Sequence"
+],
+"AuthenticatedData": [
+"Sequence"
+],
+"AuthenticatedSafe": [
+"SequenceOf"
+],
+"AuthorityInfoAccessSyntax": [
+"SequenceOf"
+],
+"AuthorityKeyIdentifier": [
+"Sequence"
+],
+"BMPString": [
+"AbstractString"
+],
+"BagId": [
+"ObjectIdentifier"
+],
+"BasicConstraints": [
+"Sequence"
+],
+"BasicOCSPResponse": [
+"Sequence"
+],
+"BigTime": [
+"Sequence"
+],
+"BitString": [
+"Castable",
+"Constructable",
+"Primitive",
+"ValueMap",
+"_IntegerBitString"
+],
+"Boolean": [
+"Primitive"
+],
+"BuiltInDomainDefinedAttribute": [
+"Sequence"
+],
+"BuiltInDomainDefinedAttributes": [
+"SequenceOf"
+],
+"BuiltInStandardAttributes": [
+"Sequence"
+],
+"CMSAlgorithmProtection": [
+"Sequence"
+],
+"CMSAttribute": [
+"Sequence"
+],
+"CMSAttributeType": [
+"ObjectIdentifier"
+],
+"CMSAttributes": [
+"SetOf"
+],
+"CMSVersion": [
+"Integer"
+],
+"CRIAttribute": [
+"Sequence"
+],
+"CRIAttributes": [
+"SetOf"
+],
+"CRLDistributionPoints": [
+"SequenceOf"
+],
+"CRLEntryExtension": [
+"Sequence"
+],
+"CRLEntryExtensionId": [
+"ObjectIdentifier"
+],
+"CRLEntryExtensions": [
+"SequenceOf"
+],
+"CRLReason": [
+"Enumerated"
+],
+"CSRAttributeType": [
+"ObjectIdentifier"
+],
+"CcmParams": [
+"Sequence"
+],
+"CertBag": [
+"Sequence"
+],
+"CertId": [
+"ObjectIdentifier",
+"Sequence"
+],
+"CertStatus": [
+"Choice"
+],
+"Certificate": [
+"Sequence"
+],
+"CertificateAux": [
+"Sequence"
+],
+"CertificateChoices": [
+"Choice"
+],
+"CertificateList": [
+"Sequence"
+],
+"CertificatePolicies": [
+"SequenceOf"
+],
+"CertificateRevocationLists": [
+"SetOf"
+],
+"CertificateSet": [
+"SetOf"
+],
+"Certificates": [
+"SequenceOf"
+],
+"CertificationRequest": [
+"Sequence"
+],
+"CertificationRequestInfo": [
+"Sequence"
+],
+"CharacterString": [
+"AbstractString"
+],
+"CharacteristicTwo": [
+"Sequence"
+],
+"CharacteristicTwoBasis": [
+"ObjectIdentifier"
+],
+"Choice": [
+"Asn1Value"
+],
+"ClassList": [
+"BitString"
+],
+"Clearance": [
+"Sequence"
+],
+"CommonCriteriaMeasures": [
+"Sequence"
+],
+"CompressedData": [
+"Sequence"
+],
+"CompressionAlgorithm": [
+"Sequence"
+],
+"CompressionAlgorithmId": [
+"ObjectIdentifier"
+],
+"ContentInfo": [
+"Sequence"
+],
+"ContentType": [
+"ObjectIdentifier"
+],
+"CountryName": [
+"Choice"
+],
+"CrlBag": [
+"Sequence"
+],
+"CrlId": [
+"Sequence"
+],
+"Curve": [
+"Sequence"
+],
+"DHParameters": [
+"Sequence"
+],
+"DNSName": [
+"IA5String"
+],
+"DSAParams": [
+"Sequence"
+],
+"DSAPrivateKey": [
+"Sequence"
+],
+"DSASignature": [
+"Sequence"
+],
+"DigestAlgorithm": [
+"Sequence",
+"_ForceNullParameters"
+],
+"DigestAlgorithmId": [
+"ObjectIdentifier"
+],
+"DigestAlgorithms": [
+"SequenceOf",
+"SetOf"
+],
+"DigestInfo": [
+"Sequence"
+],
+"DigestedData": [
+"Sequence"
+],
+"DigestedObjectType": [
+"Enumerated"
+],
+"DirectoryString": [
+"Choice"
+],
+"DisplayText": [
+"Choice"
+],
+"DistributionPoint": [
+"Sequence"
+],
+"DistributionPointName": [
+"Choice"
+],
+"DomainParameters": [
+"Sequence"
+],
+"E1634Address": [
+"Sequence"
+],
+"ECDomainParameters": [
+"Choice"
+],
+"ECPoint": [
+"OctetString",
+"_ECPoint"
+],
+"ECPointBitString": [
+"OctetBitString",
+"_ECPoint"
+],
+"ECPrivateKey": [
+"Sequence"
+],
+"ECPrivateKeyVersion": [
+"Integer"
+],
+"EDIPartyName": [
+"Sequence"
+],
+"EKCertificateGenerationLocation": [
+"Enumerated"
+],
+"EKGenerationLocation": [
+"Enumerated"
+],
+"EKGenerationType": [
+"Enumerated"
+],
+"ESSCertID": [
+"Sequence"
+],
+"ESSCertIDs": [
+"SequenceOf"
+],
+"ESSCertIDv2": [
+"Sequence"
+],
+"ESSCertIDv2s": [
+"SequenceOf"
+],
+"EmailAddress": [
+"IA5String"
+],
+"EmbeddedPdv": [
+"Sequence"
+],
+"EncapsulatedContentInfo": [
+"Sequence"
+],
+"EncryptedContentInfo": [
+"Sequence"
+],
+"EncryptedData": [
+"Sequence"
+],
+"EncryptedPrivateKeyInfo": [
+"Sequence"
+],
+"EncryptionAlgorithm": [
+"Sequence",
+"_ForceNullParameters"
+],
+"EncryptionAlgorithmId": [
+"ObjectIdentifier"
+],
+"EncryptionInfo": [
+"Sequence"
+],
+"EntrustVersionInfo": [
+"Sequence"
+],
+"Enumerated": [
+"Integer"
+],
+"EnvelopedData": [
+"Sequence"
+],
+"EvaluationAssuranceLevel": [
+"Enumerated"
+],
+"EvaluationStatus": [
+"Enumerated"
+],
+"Evidence": [
+"Choice"
+],
+"EvidenceRecord": [
+"Sequence"
+],
+"ExtKeyUsageSyntax": [
+"SequenceOf"
+],
+"ExtendedCertificate": [
+"Sequence"
+],
+"ExtendedCertificateInfo": [
+"Sequence"
+],
+"ExtendedNetworkAddress": [
+"Choice"
+],
+"Extension": [
+"Sequence"
+],
+"ExtensionAttribute": [
+"Sequence"
+],
+"ExtensionAttributeType": [
+"Integer"
+],
+"ExtensionAttributes": [
+"SequenceOf"
+],
+"ExtensionId": [
+"ObjectIdentifier"
+],
+"Extensions": [
+"SequenceOf"
+],
+"FIPSLevel": [
+"Sequence"
+],
+"Features": [
+"SequenceOf"
+],
+"FieldID": [
+"Sequence"
+],
+"FieldType": [
+"ObjectIdentifier"
+],
+"GeneralName": [
+"Choice"
+],
+"GeneralNames": [
+"SequenceOf"
+],
+"GeneralString": [
+"AbstractString"
+],
+"GeneralSubtree": [
+"Sequence"
+],
+"GeneralSubtrees": [
+"SequenceOf"
+],
+"GeneralizedTime": [
+"AbstractTime"
+],
+"GraphicString": [
+"AbstractString"
+],
+"HmacAlgorithm": [
+"Sequence"
+],
+"HmacAlgorithmId": [
+"ObjectIdentifier"
+],
+"Holder": [
+"Sequence"
+],
+"IA5String": [
+"AbstractString"
+],
+"IPAddress": [
+"OctetString"
+],
+"IetfAttrSyntax": [
+"Sequence"
+],
+"IetfAttrValue": [
+"Choice"
+],
+"IetfAttrValues": [
+"SequenceOf"
+],
+"InstanceOf": [
+"Primitive"
+],
+"Integer": [
+"Primitive",
+"ValueMap"
+],
+"IntegerBitString": [
+"Castable",
+"Constructable",
+"Primitive",
+"_IntegerBitString"
+],
+"IntegerOctetString": [
+"Castable",
+"Constructable",
+"Primitive"
+],
+"IssuerAndSerialNumber": [
+"Sequence"
+],
+"IssuerSerial": [
+"Sequence"
+],
+"IssuingDistributionPoint": [
+"Sequence"
+],
+"KEKIdentifier": [
+"Sequence"
+],
+"KEKRecipientInfo": [
+"Sequence"
+],
+"KdfAlgorithm": [
+"Sequence"
+],
+"KdfAlgorithmId": [
+"ObjectIdentifier"
+],
+"KeyAgreeRecipientInfo": [
+"Sequence"
+],
+"KeyAgreementRecipientIdentifier": [
+"Choice"
+],
+"KeyEncryptionAlgorithm": [
+"Sequence",
+"_ForceNullParameters"
+],
+"KeyEncryptionAlgorithmId": [
+"ObjectIdentifier"
+],
+"KeyExchangeAlgorithm": [
+"Sequence"
+],
+"KeyExchangeAlgorithmId": [
+"ObjectIdentifier"
+],
+"KeyPurposeId": [
+"ObjectIdentifier"
+],
+"KeyPurposeIdentifiers": [
+"SequenceOf"
+],
+"KeyTransRecipientInfo": [
+"Sequence"
+],
+"KeyUsage": [
+"BitString"
+],
+"LeapData": [
+"Sequence"
+],
+"MacData": [
+"Sequence"
+],
+"MaskGenAlgorithm": [
+"Sequence"
+],
+"MaskGenAlgorithmId": [
+"ObjectIdentifier"
+],
+"MessageImprint": [
+"Sequence"
+],
+"MetaData": [
+"Sequence"
+],
+"MicrosoftEnrollmentCSProvider": [
+"Sequence"
+],
+"MicrosoftRequestClientInfo": [
+"Sequence"
+],
+"NAddresses": [
+"SetOf"
+],
+"Name": [
+"Choice"
+],
+"NameConstraints": [
+"Sequence"
+],
+"NameType": [
+"ObjectIdentifier"
+],
+"NameTypeAndValue": [
+"Sequence"
+],
+"NamedCurve": [
+"ObjectIdentifier"
+],
+"NetscapeCertificateType": [
+"BitString"
+],
+"NotReallyTeletexString": [
+"TeletexString"
+],
+"NoticeNumbers": [
+"SequenceOf"
+],
+"NoticeReference": [
+"Sequence"
+],
+"Null": [
+"Primitive"
+],
+"NumericString": [
+"AbstractString"
+],
+"OCSPRequest": [
+"Sequence"
+],
+"OCSPResponse": [
+"Sequence"
+],
+"OCSPResponseStatus": [
+"Enumerated"
+],
+"ORAddress": [
+"Sequence"
+],
+"ObjectDescriptor": [
+"Primitive"
+],
+"ObjectDigestInfo": [
+"Sequence"
+],
+"ObjectIdentifier": [
+"Primitive",
+"ValueMap"
+],
+"OctetBitString": [
+"Castable",
+"Constructable",
+"Primitive"
+],
+"OctetString": [
+"Castable",
+"Constructable",
+"Primitive"
+],
+"OrganizationalUnitNames": [
+"SequenceOf"
+],
+"OriginatorIdentifierOrKey": [
+"Choice"
+],
+"OriginatorInfo": [
+"Sequence"
+],
+"OtherCertificateFormat": [
+"Sequence"
+],
+"OtherEvidence": [
+"Sequence"
+],
+"OtherKeyAttribute": [
+"Sequence"
+],
+"OtherPrimeInfo": [
+"Sequence"
+],
+"OtherPrimeInfos": [
+"SequenceOf"
+],
+"OtherRecipientInfo": [
+"Sequence"
+],
+"OtherRevInfo": [
+"Sequence"
+],
+"OtherRevInfoFormatId": [
+"ObjectIdentifier"
+],
+"OtherRevocationInfoFormat": [
+"Sequence"
+],
+"PDSParameter": [
+"Set"
+],
+"PKIFailureInfo": [
+"BitString"
+],
+"PKIFreeText": [
+"SequenceOf"
+],
+"PKIStatus": [
+"Integer"
+],
+"PKIStatusInfo": [
+"Sequence"
+],
+"PSourceAlgorithm": [
+"Sequence"
+],
+"PSourceAlgorithmId": [
+"ObjectIdentifier"
+],
+"ParsableOctetBitString": [
+"ParsableOctetString"
+],
+"ParsableOctetString": [
+"Castable",
+"Constructable",
+"Primitive"
+],
+"PartialHashtree": [
+"SequenceOf"
+],
+"PartialHashtrees": [
+"SequenceOf"
+],
+"PasswordRecipientInfo": [
+"Sequence"
+],
+"Pbes1Params": [
+"Sequence"
+],
+"Pbes2Params": [
+"Sequence"
+],
+"Pbkdf2Params": [
+"Sequence"
+],
+"Pbkdf2Salt": [
+"Choice"
+],
+"Pbmac1Params": [
+"Sequence"
+],
+"Pentanomial": [
+"Sequence"
+],
+"PersonalName": [
+"Set"
+],
+"Pfx": [
+"Sequence"
+],
+"PhysicalDeliveryCountryName": [
+"Choice"
+],
+"Pkcs5MacAlgorithm": [
+"Sequence"
+],
+"Pkcs5MacId": [
+"ObjectIdentifier"
+],
+"PolicyConstraints": [
+"Sequence"
+],
+"PolicyIdentifier": [
+"ObjectIdentifier"
+],
+"PolicyInformation": [
+"Sequence"
+],
+"PolicyMapping": [
+"Sequence"
+],
+"PolicyMappings": [
+"SequenceOf"
+],
+"PolicyQualifierId": [
+"ObjectIdentifier"
+],
+"PolicyQualifierInfo": [
+"Sequence"
+],
+"PolicyQualifierInfos": [
+"SequenceOf"
+],
+"PostalCode": [
+"Choice"
+],
+"PreferredSignatureAlgorithm": [
+"Sequence"
+],
+"PreferredSignatureAlgorithms": [
+"SequenceOf"
+],
+"PresentationAddress": [
+"Sequence"
+],
+"Primitive": [
+"Asn1Value"
+],
+"PrintableAddress": [
+"SequenceOf"
+],
+"PrintableString": [
+"AbstractString"
+],
+"PrivateDomainName": [
+"Choice"
+],
+"PrivateKeyAlgorithm": [
+"Sequence",
+"_ForceNullParameters"
+],
+"PrivateKeyAlgorithmId": [
+"ObjectIdentifier"
+],
+"PrivateKeyInfo": [
+"Sequence"
+],
+"PrivateKeyUsagePeriod": [
+"Sequence"
+],
+"PublicKeyAlgorithm": [
+"Sequence",
+"_ForceNullParameters"
+],
+"PublicKeyAlgorithmId": [
+"ObjectIdentifier"
+],
+"PublicKeyInfo": [
+"Sequence"
+],
+"RDNSequence": [
+"SequenceOf"
+],
+"RSAESOAEPParams": [
+"Sequence"
+],
+"RSAPrivateKey": [
+"Sequence"
+],
+"RSAPrivateKeyVersion": [
+"Integer"
+],
+"RSAPublicKey": [
+"Sequence"
+],
+"RSASSAPSSParams": [
+"Sequence"
+],
+"Rc2Params": [
+"Sequence"
+],
+"Rc5ParamVersion": [
+"Integer"
+],
+"Rc5Params": [
+"Sequence"
+],
+"Real": [
+"Primitive"
+],
+"ReasonFlags": [
+"BitString"
+],
+"RecipientEncryptedKey": [
+"Sequence"
+],
+"RecipientEncryptedKeys": [
+"SequenceOf"
+],
+"RecipientIdentifier": [
+"Choice"
+],
+"RecipientInfo": [
+"Choice"
+],
+"RecipientInfos": [
+"SetOf"
+],
+"RecipientKeyIdentifier": [
+"Sequence"
+],
+"RelativeDistinguishedName": [
+"SetOf"
+],
+"RelativeOid": [
+"ObjectIdentifier"
+],
+"Request": [
+"Sequence"
+],
+"RequestExtension": [
+"Sequence"
+],
+"RequestExtensionId": [
+"ObjectIdentifier"
+],
+"RequestExtensions": [
+"SequenceOf"
+],
+"Requests": [
+"SequenceOf"
+],
+"ResponderId": [
+"Choice"
+],
+"ResponseBytes": [
+"Sequence"
+],
+"ResponseData": [
+"Sequence"
+],
+"ResponseDataExtension": [
+"Sequence"
+],
+"ResponseDataExtensionId": [
+"ObjectIdentifier"
+],
+"ResponseDataExtensions": [
+"SequenceOf"
+],
+"ResponseType": [
+"ObjectIdentifier"
+],
+"Responses": [
+"SequenceOf"
+],
+"RevocationInfoArchival": [
+"Sequence"
+],
+"RevocationInfoChoice": [
+"Choice"
+],
+"RevocationInfoChoices": [
+"SetOf"
+],
+"RevokedCertificate": [
+"Sequence"
+],
+"RevokedCertificates": [
+"SequenceOf"
+],
+"RevokedInfo": [
+"Sequence"
+],
+"RoleSyntax": [
+"Sequence"
+],
+"SCVPReqRes": [
+"Sequence"
+],
+"SMIMECapabilites": [
+"SequenceOf"
+],
+"SMIMECapabilityIdentifier": [
+"Sequence"
+],
+"SMIMEEncryptionKeyPreference": [
+"Choice"
+],
+"SMIMEEncryptionKeyPreferences": [
+"SetOf"
+],
+"SafeBag": [
+"Sequence"
+],
+"SafeContents": [
+"SequenceOf"
+],
+"SecretBag": [
+"Sequence"
+],
+"SecurityCategory": [
+"Sequence"
+],
+"SecurityLevel": [
+"Enumerated"
+],
+"Sequence": [
+"Asn1Value"
+],
+"SequenceOf": [
+"Asn1Value"
+],
+"SequenceOfAlgorithmIdentifiers": [
+"SequenceOf"
+],
+"SequenceOfCertificateList": [
+"SequenceOf"
+],
+"SequenceOfOCSPResponse": [
+"SequenceOf"
+],
+"SequenceOfOtherRevInfo": [
+"SequenceOf"
+],
+"ServiceLocator": [
+"Sequence"
+],
+"Set": [
+"Sequence"
+],
+"SetOf": [
+"SequenceOf"
+],
+"SetOfAny": [
+"SetOf"
+],
+"SetOfAttributes": [
+"SetOf"
+],
+"SetOfBMPString": [
+"SetOf"
+],
+"SetOfCMSAlgorithmProtection": [
+"SetOf"
+],
+"SetOfClearance": [
+"SetOf"
+],
+"SetOfContentInfo": [
+"SetOf"
+],
+"SetOfContentType": [
+"SetOf"
+],
+"SetOfDirectoryString": [
+"SetOf"
+],
+"SetOfExtensions": [
+"SetOf"
+],
+"SetOfGeneralizedTime": [
+"SetOf"
+],
+"SetOfIetfAttrSyntax": [
+"SetOf"
+],
+"SetOfKeyPurposeId": [
+"SetOf"
+],
+"SetOfLeapData": [
+"SetOf"
+],
+"SetOfMicrosoftEnrollmentCSProvider": [
+"SetOf"
+],
+"SetOfMicrosoftRequestClientInfo": [
+"SetOf"
+],
+"SetOfOctetString": [
+"SetOf"
+],
+"SetOfPrintableString": [
+"SetOf"
+],
+"SetOfRevocationInfoArchival": [
+"SetOf"
+],
+"SetOfRoleSyntax": [
+"SetOf"
+],
+"SetOfSMIMECapabilites": [
+"SetOf"
+],
+"SetOfSecurityCategory": [
+"SetOf"
+],
+"SetOfSigningCertificates": [
+"SetOf"
+],
+"SetOfSigningCertificatesV2": [
+"SetOf"
+],
+"SetOfSupportedAlgorithm": [
+"SetOf"
+],
+"SetOfSvceAuthInfo": [
+"SetOf"
+],
+"SetOfTCGPlatformSpecification": [
+"SetOf"
+],
+"SetOfTPMSecurityAssertions": [
+"SetOf"
+],
+"SetOfTPMSpecification": [
+"SetOf"
+],
+"SetOfTime": [
+"SetOf"
+],
+"SetOfTimingMetrics": [
+"SetOf"
+],
+"SetOfTimingPolicy": [
+"SetOf"
+],
+"Signature": [
+"Sequence"
+],
+"SignedAndEnvelopedData": [
+"Sequence"
+],
+"SignedData": [
+"Sequence"
+],
+"SignedDigestAlgorithm": [
+"Sequence",
+"_ForceNullParameters"
+],
+"SignedDigestAlgorithmId": [
+"ObjectIdentifier"
+],
+"SignerIdentifier": [
+"Choice"
+],
+"SignerInfo": [
+"Sequence"
+],
+"SignerInfos": [
+"SetOf"
+],
+"SigningCertificate": [
+"Sequence"
+],
+"SigningCertificateV2": [
+"Sequence"
+],
+"SingleResponse": [
+"Sequence"
+],
+"SingleResponseExtension": [
+"Sequence"
+],
+"SingleResponseExtensionId": [
+"ObjectIdentifier"
+],
+"SingleResponseExtensions": [
+"SequenceOf"
+],
+"SpecifiedECDomain": [
+"Sequence"
+],
+"SpecifiedECDomainVersion": [
+"Integer"
+],
+"StatusGood": [
+"Null"
+],
+"StatusUnknown": [
+"Null"
+],
+"StrengthOfFunction": [
+"Enumerated"
+],
+"SubjectDirectoryAttribute": [
+"Sequence"
+],
+"SubjectDirectoryAttributeId": [
+"ObjectIdentifier"
+],
+"SubjectDirectoryAttributes": [
+"SequenceOf"
+],
+"SubjectInfoAccessSyntax": [
+"SequenceOf"
+],
+"SupportedAlgorithm": [
+"Sequence"
+],
+"SvceAuthInfo": [
+"Sequence"
+],
+"TBSCertListExtension": [
+"Sequence"
+],
+"TBSCertListExtensionId": [
+"ObjectIdentifier"
+],
+"TBSCertListExtensions": [
+"SequenceOf"
+],
+"TBSRequest": [
+"Sequence"
+],
+"TBSRequestExtension": [
+"Sequence"
+],
+"TBSRequestExtensionId": [
+"ObjectIdentifier"
+],
+"TBSRequestExtensions": [
+"SequenceOf"
+],
+"TCGPlatformSpecification": [
+"Sequence"
+],
+"TCGSpecificationVersion": [
+"Sequence"
+],
+"TPMSecurityAssertions": [
+"Sequence"
+],
+"TPMSpecification": [
+"Sequence"
+],
+"TSTInfo": [
+"Sequence"
+],
+"TbsCertList": [
+"Sequence"
+],
+"TbsCertificate": [
+"Sequence"
+],
+"TeletexCodec": [
+"Codec"
+],
+"TeletexDomainDefinedAttribute": [
+"Sequence"
+],
+"TeletexDomainDefinedAttributes": [
+"SequenceOf"
+],
+"TeletexIncrementalDecoder": [
+"IncrementalDecoder"
+],
+"TeletexIncrementalEncoder": [
+"IncrementalEncoder"
+],
+"TeletexOrganizationalUnitNames": [
+"SequenceOf"
+],
+"TeletexPersonalName": [
+"Set"
+],
+"TeletexStreamReader": [
+"StreamReader",
+"TeletexCodec"
+],
+"TeletexStreamWriter": [
+"StreamWriter",
+"TeletexCodec"
+],
+"TeletexString": [
+"AbstractString"
+],
+"TerminalType": [
+"Integer"
+],
+"Time": [
+"Choice"
+],
+"TimeStampAndCRL": [
+"Sequence"
+],
+"TimeStampReq": [
+"Sequence"
+],
+"TimeStampResp": [
+"Sequence"
+],
+"TimeStampTokenEvidence": [
+"SequenceOf"
+],
+"TimeStampedData": [
+"Sequence"
+],
+"TimingMetrics": [
+"Sequence"
+],
+"TimingPolicy": [
+"Sequence"
+],
+"TrailerField": [
+"Integer"
+],
+"TrustedCertificate": [
+"Concat"
+],
+"URI": [
+"IA5String"
+],
+"URIReference": [
+"Sequence"
+],
+"UTCTime": [
+"AbstractTime"
+],
+"UTF8String": [
+"AbstractString"
+],
+"UnformattedPostalAddress": [
+"Set"
+],
+"UniversalString": [
+"AbstractString"
+],
+"UserNotice": [
+"Sequence"
+],
+"V2Form": [
+"Sequence"
+],
+"ValidationParms": [
+"Sequence"
+],
+"Validity": [
+"Sequence"
+],
+"Version": [
+"Integer"
+],
+"VideotexString": [
+"OctetString"
+],
+"VisibleString": [
+"AbstractString"
+],
+"Void": [
+"Asn1Value"
+]
+}
+}

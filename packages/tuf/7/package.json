@@ -1,0 +1,13 @@
+{
+  "name": "@codemod-models/tuf-7",
+  "version": "0.1.0",
+  "description": "tuf 7: Metadata.sign uses a securesystemslib Signer. No key generation and no default algorithm of its own.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src", "README.md", "LICENSE"],
+  "keywords": ["codemod", "jssg", "security", "python", "tuf"],
+  "dependencies": { "@codemod-models/security-facts-1": "^0.1.0" },
+  "peerDependencies": { "codemod": ">=2.1.0-0" },
+  "scripts": { "test": "node --test tests/*.test.ts", "typecheck": "tsc -p tsconfig.json" }
+}
