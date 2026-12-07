@@ -149,6 +149,22 @@ test("Rust resolves exact receiver types through wrappers, fields, trait objects
   assert.equal(output.observations.rustUses.find((use: any) => use.line === 21)?.family, "unknown");
 });
 
+test("rustls imports PEM private keys and links their exact callers, not PEM lookalikes", { skip }, () => {
+  const output = run("../workflow.ts", "fixtures/rust-pem-import", { output: "full" });
+  const api = "rustls::pki_types::PrivateKeyDer::from_pem_slice";
+  const uses = output.observations.rustUses.filter((use: any) => use.operation === "key-import");
+  assert.deepEqual(uses.map((use: any) => [use.line, use.api, use.family, use.algorithm, use.key_bits]), [
+    [4, api, "unknown", null, null],
+    [8, "load_key", "unknown", null, null],
+    [12, api, "unknown", null, null],
+  ]);
+  assert.deepEqual(uses[1].localCaller.sinks.map((sink: any) => [sink.file, sink.line, sink.api]), [
+    ["src/lib.rs", 4, api],
+  ]);
+  const findings = output.report.findings.filter((finding: any) => finding.operation === "key-import");
+  assert.deepEqual(findings.map((finding: any) => [finding.line, finding.api]), [[4, api], [8, "load_key"], [12, api]]);
+});
+
 test("JS/TS tests keep syntax-only findings by default, with full analysis on request", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/js-tests", { output: "full" });
   const findings = output.report.findings as any[];

@@ -1,6 +1,6 @@
 import type { CryptoOp, LibrarySecurity, RustCrate } from "@codemod-models/security-facts-1";
 
-/** The crate's crypto facts: the builder methods that set what a connection accepts, and the key-exchange group constants a provider is built from. */
+/** TLS builder methods and the key-exchange group constants a provider is built from. */
 const RUST: RustCrate = {
   "crate": "rustls",
   "kind": "tls",
@@ -113,6 +113,16 @@ const HANDSHAKE_VERIFY: CryptoOp[] = ["client::WebPkiServerVerifier", "server::W
     note: "The peer certificate and negotiated signature scheme determine the algorithm.",
   })));
 
+const CRYPTO: CryptoOp[] = [
+  ...HANDSHAKE_VERIFY,
+  {
+    api: "pki_types::PrivateKeyDer::from_pem_slice",
+    operation: "key-import",
+    function: "other",
+    note: "Imports private-key material carried in PEM; neither the algorithm nor key size is fixed by the call.",
+  },
+];
+
 /**
  * rustls: TLS. Which builder calls set what a connection accepts; the key exchange and certificate algorithms are negotiated.
  *
@@ -124,7 +134,7 @@ const HANDSHAKE_VERIFY: CryptoOp[] = ["client::WebPkiServerVerifier", "server::W
 export function rustls() {
   return {
     /** The crate's security facts, for the crypto inventory's Rust pass. */
-    security: (): LibrarySecurity[] => [{ library: { name: "rustls", ecosystem: "crates", modules: ["rustls"], modeledFor: "0.23.x" }, rust: RUST, crypto: HANDSHAKE_VERIFY }],
+    security: (): LibrarySecurity[] => [{ library: { name: "rustls", ecosystem: "crates", modules: ["rustls"], modeledFor: "0.23.x" }, rust: RUST, crypto: CRYPTO }],
   };
 }
 
