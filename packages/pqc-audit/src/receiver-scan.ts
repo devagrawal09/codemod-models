@@ -316,3 +316,9 @@ export async function applyJsReceivers(root: SgNode, scan: MethodScan, libraries
 export async function applyPyReceivers(root: SgNode, scan: PyScan, libraries: readonly LibrarySecurity[]): Promise<void> {
   await apply(root, scan, libraries, "python");
 }
+
+/** Seed Python result chains from the same semantic receiver proof as the post-scan filter. */
+export function pyDeclaredMethod(object: SgNode, method: string, libraries: readonly LibrarySecurity[]): string | null {
+  const type = resolveObject(object, libraries, "python");
+  return type.kind === "modeled" ? matchDeclared(libraries, type.typeName, method, type.module)?.fullPath ?? null : null;
+}
