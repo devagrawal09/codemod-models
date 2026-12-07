@@ -8,3 +8,9 @@ test("security() names a library", () => {
   assert.equal(typeof facts[0].library.name, "string");
   assert.ok(facts[0].library.name.length > 0);
 });
+
+test("the generic crate does not export hash2curve and ECDH generation needs getrandom", () => {
+  const [facts] = model().security();
+  assert.doesNotMatch(facts.rust!.notPublicKey!, /hash2curve/);
+  assert.match(facts.crypto!.find((op) => op.api === "ecdh::EphemeralSecret::generate")!.note!, /ecdh and getrandom/);
+});

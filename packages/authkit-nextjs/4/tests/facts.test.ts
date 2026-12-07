@@ -13,6 +13,7 @@ test("withAuth and authkitProxy are covered (authkit-nextjs 4.6.4)", () => {
   const [facts] = model().security();
   const byApi = new Map((facts!.crypto ?? []).map((op) => [op.api, op]));
   assert.equal(byApi.get("authkitProxy")!.operation, "jwt-verify");
+  assert.equal(byApi.get("switchToOrganization")!.operation, "jwt-verify");
   assert.equal(byApi.get("withAuth")!.scope, "symmetric");
   assert.match(byApi.get("withAuth")!.note!, /decodeJwt/);
   const allow = byApi.get("authkitProxy")!.algorithm![0]!;

@@ -1,0 +1,72 @@
+{
+  "group": "jwa-jws",
+  "verified": "2026-12-07",
+  "by": "goblin (M) for T-421, against the downloaded published registry artifacts; nothing from those artifacts executed",
+  "countsNote": "One fact per crypto entry. This supplements the existing jws record in command-path-http-platform.json.",
+  "models": [
+    {
+      "package": "@codemod-models/jwa-2",
+      "library": "jwa",
+      "pinned": "2.0.1",
+      "sources": [
+        "https://registry.npmjs.org/jwa/-/jwa-2.0.1.tgz",
+        "index.js:128-161 (HMAC), :163-209 (RSA SHA-2 signer/verifier, PSS padding and digest-length salt), :211-227 (ECDSA wraps Node sign/verify with format conversion), :229-265 (none, factory and accepted names)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 2,
+        "corrected": 1,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "default algorithm vocabulary",
+          "was": "All shared JWA/JWE names, including EdDSA, ES256K and RSA-OAEP",
+          "now": "HS/RS/PS/ES 256/384/512 and none only; returned methods inherit the factory's selection",
+          "source": "index.js:241-265"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI (local checkout fixtures only).",
+        "Model unit test compares the factory's full table and the P-521 width."
+      ],
+      "notes": "Required argument 0; no default. none returns/checks an empty signature. The ES labels denote the JOSE curve and hash; the model does not attest the actual key's curve or modulus size. Generic vocabulary lookup is case-insensitive, unlike the factory's regex."
+    },
+    {
+      "package": "@codemod-models/ecdsa-sig-formatter-1",
+      "library": "ecdsa-sig-formatter",
+      "pinned": "1.0.11",
+      "sources": [
+        "https://registry.npmjs.org/ecdsa-sig-formatter/-/ecdsa-sig-formatter-1.0.11.tgz",
+        "src/ecdsa-sig-formatter.js:32-34,131-137,184-187 (two public converters; second argument chooses the component width)",
+        "src/ecdsa-sig-formatter.d.ts:9,16 (named exports)",
+        "src/param-bytes-for-alg.js:3-20 (256, 384 and 521 bits rounded to bytes; unknown name throws)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 0,
+        "corrected": 2,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "derToJose and joseToDer algorithm vocabulary",
+          "was": "Unrestricted JWA table",
+          "now": "Only ES256, ES384 and ES512 (P-521, not P-512). These label formats, not a signing operation or evidence of the actual key curve.",
+          "source": "src/param-bytes-for-alg.js:3-20"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI (local checkout fixtures only).",
+        "Model unit test checks both converter tables."
+      ],
+      "notes": "No default; no hashing or signing. Generic vocabulary lookup is case-insensitive, unlike the package's format lookup."
+    }
+  ]
+}

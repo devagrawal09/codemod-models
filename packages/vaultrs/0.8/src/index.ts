@@ -1,6 +1,6 @@
 import type { Asset, CryptoOp, LibrarySecurity, RustCrate } from "@codemod-models/security-facts-1";
 
-const VAULT = "the key stays in Vault. vaultrs sends the request fields and does not pick an algorithm; an absent Option is not a client-side default. KeyType's Rust Default is Aes256Gcm96 (src/api/transit.rs:9-16) and is sent only if the caller sets it";
+const VAULT = "Transit uses a service-held key, which can be configured as exportable. vaultrs sends the request fields; an absent Option is not a client-side default. RSA key type alone does not fix the padding or hash";
 
 const key = (name: string, asset: Asset, note: string) => ({ "pattern": `KeyType::${name}\\b`, "asset": asset, "note": note });
 
@@ -34,13 +34,13 @@ const CRYPTO: CryptoOp[] = [
   managed("transit::data::verify", "verify"),
   managed("transit::data::encrypt", "encrypt"),
   managed("transit::data::decrypt", "decrypt"),
-  managed("pki::cert::generate", "sign"),
-  managed("ssh::ca::sign", "sign"),
+  { api: "pki::cert::generate", operation: "sign", managed: "Vault's CA signs the role-defined certificate", note: "the request does not select a key_type; the response includes the generated leaf private key" },
+  { api: "ssh::ca::sign", operation: "sign", managed: "Vault signs with its SSH CA key", note: "the request supplies the SSH public key to certify; the signer is the Vault SSH CA" },
 ];
 
 /**
  * vaultrs 0.8: HashiCorp Vault client. Transit and PKI operations use a key Vault holds. The client
- * does not pick an algorithm unless the caller sets `KeyType` (or a PKI key_type string).
+ * does not pick an algorithm unless the caller supplies the relevant request field or role.
  *
  * ```ts
  * const crates = [...vaultrs().security()];

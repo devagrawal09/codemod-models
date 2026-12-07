@@ -8,3 +8,17 @@ test("security() names a library", () => {
   assert.equal(typeof facts[0].library.name, "string");
   assert.ok(facts[0].library.name.length > 0);
 });
+
+test("discovery configures verification; RSA import does not choose RS256", () => {
+  const [facts] = model().security();
+  const ops = new Map(facts.crypto!.map((op) => [op.api, op]));
+  for (const api of ["Client().id_token_verifier", "IdTokenVerifier::new_public_client", "IdTokenVerifier::new_confidential_client"]) {
+    assert.equal(ops.get(api)!.operation, "other");
+    assert.equal(ops.get(api)!.algorithm, undefined);
+  }
+  assert.equal(ops.get("IdToken().claims")!.key, undefined);
+  assert.deepEqual(ops.get("CoreRsaPrivateSigningKey::from_pem")!.algorithm,
+    [{ fixed: { family: "RSA", algorithm: "RSA", key_bits: null, function: "signature" } }]);
+  const patterns = facts.rust!.constants!.map((rule) => rule.pattern).join(" ");
+  assert.doesNotMatch(patterns, /P521|::None|id_token_verifier/);
+});

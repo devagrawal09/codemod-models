@@ -1,6 +1,6 @@
 import type { CryptoOp, LibrarySecurity, RustCrate } from "@codemod-models/security-facts-1";
 
-/** Builds and parses certificates. Signing goes through a caller-supplied `signature::Signer`. No algorithm of its own. */
+/** Builds and parses certificates. Signing goes through a caller-supplied `signature::Signer`. */
 const RUST: RustCrate = {
   "crate": "x509_cert",
   "kind": "pki",
@@ -10,9 +10,9 @@ const RUST: RustCrate = {
 
 const CRYPTO: CryptoOp[] = [
   { "api": "CertificateBuilder::new", "operation": "other", "protocol": "X.509", "note": "placeholder signature algorithm is a NULL OID (src/builder.rs:173-182). The signer overwrites it in finalize (builder.rs:371-374)" },
-  { "api": "CertificateBuilder().build", "operation": "sign", "function": "signature", "protocol": "X.509", "algorithm": [{ "fromKey": true }], "key": 0, "note": "S: signature::Signer (src/builder.rs:289-300). The signer decides the algorithm. This crate holds no crypto of its own" },
-  { "api": "CertificateBuilder().build_with_rng", "operation": "sign", "function": "signature", "protocol": "X.509", "algorithm": [{ "fromKey": true }], "key": 1, "note": "RandomizedSigner (src/builder.rs:344-356)" },
-  { "api": "request::RequestBuilder().finalize", "operation": "sign", "function": "signature", "protocol": "X.509", "algorithm": [{ "fromKey": true }], "note": "CSR via the Builder trait. new() uses a placeholder NULL OID (src/request/builder.rs:52-58); assemble takes the signer's algorithm (request/builder.rs:122-134). Not a method named build" },
+  { "api": "CertificateBuilder().build", "operation": "sign", "function": "signature", "protocol": "X.509", "algorithm": [{ "fromKey": true }], "key": 0, "note": "S: signature::Signer (src/builder.rs:289-300). The crate does not implement or select the signature algorithm." },
+  { "api": "CertificateBuilder().build_with_rng", "operation": "sign", "function": "signature", "protocol": "X.509", "algorithm": [{ "fromKey": true }], "key": 0, "note": "RandomizedSigner is argument 0; the RNG is argument 1 (src/builder.rs:344-356)" },
+  { "api": "request::RequestBuilder().build", "operation": "sign", "function": "signature", "protocol": "X.509", "algorithm": [{ "fromKey": true }], "key": 0, "note": "the Builder trait signs after finalizing the CSR bytes; assemble takes the signer's algorithm (src/builder.rs:289-300; src/request/builder.rs:103-134)" },
   { "api": "CertificateInner::load_pem_chain", "operation": "cert-parse", "algorithm": [{ "fromKey": true }], "note": "pem feature (src/certificate.rs:380). The certificates carry their algorithms" }
 ];
 

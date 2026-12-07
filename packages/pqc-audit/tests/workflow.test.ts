@@ -255,7 +255,7 @@ test("own-class sign/encrypt is not a finding; a modeled type is; an unresolved 
   assert.ok(output.report.findings.some((finding: any) => String(finding.file) === "modeled.py"));
 });
 
-test("tier-2 npm, tier-2 PyPI, an absent default, and rust library defaults each become a finding", { skip }, () => {
+test("tier-2 models distinguish an omitted default from conditional Rust defaults", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/tier2", { output: "full" });
   const findings = output.report.findings as any[];
   const listed = findings.map((finding) => `${finding.file} ${finding.api} ${finding.asset?.family}/${finding.asset?.parameters}`).join("\n");
@@ -277,15 +277,16 @@ test("tier-2 npm, tier-2 PyPI, an absent default, and rust library defaults each
   assert.equal(py.asset.family, "RSA");
   assert.ok(oidc, listed);
   assert.equal(oidc.language, "Rust");
-  assert.equal(oidc.asset.family, "RSA");
-  assert.match(String(oidc.asset.algorithm), /SHA-256/);
-  assert.ok(oidc.blockers.some((blocker: string) => /library default/i.test(blocker)), oidc.blockers);
+  assert.equal(oidc.operation, "other");
+  assert.equal(oidc.asset.family, "unknown");
+  assert.equal(oidc.asset.algorithm, null);
+  assert.ok(oidc.blockers.some((blocker: string) => /allow-list.*default RS256/.test(blocker)), oidc.blockers);
   assert.ok(dtls, listed);
   assert.equal(dtls.language, "Rust");
-  assert.equal(dtls.asset.family, "ECDSA");
-  assert.equal(dtls.asset.parameters, "P-256");
-  assert.equal(dtls.asset.key_bits, 256);
-  assert.ok(dtls.blockers.some((blocker: string) => /library default/i.test(blocker)), dtls.blockers);
+  assert.equal(dtls.asset.family, "unknown");
+  assert.equal(dtls.asset.algorithm, null);
+  assert.equal(dtls.asset.key_bits, null);
+  assert.ok(dtls.blockers.some((blocker: string) => /With none configured.*ECDSA P-256/.test(blocker)), dtls.blockers);
 });
 
 test("two runs give the same output", { skip }, () => {
