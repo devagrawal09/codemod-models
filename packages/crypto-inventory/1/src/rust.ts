@@ -880,7 +880,7 @@ export function rustInventory() {
         const symmetric = rest.family === "HMAC" || op?.scope === "symmetric";
         const fixed = hit.workspace ? op?.algorithm?.find((rule) => "fixed" in rule)?.fixed : undefined;
         uses.push(make(call, { ...rest, ...(fixed ? { family: fixed.family, algorithm: fixed.algorithm, parameters: fixed.parameters ?? null, key_bits: fixed.key_bits } : {}),
-          ...(hit.workspace && op ? { function: fixed?.function ?? op.function ?? rest.function, protocol: op.protocol ?? rest.protocol } : {}),
+          ...(hit.workspace && op ? { function: fixed?.function ?? op.function ?? rest.function, protocol: op.protocol ?? rest.protocol ?? null } : {}),
           api, what, method, operation, ...(symmetric ? { proposed: "out_of_scope" as const } : {}), typeEvidence: { how: `path resolved through ${hit.via}`, type, crate: hit.crate, probes: hit.workspace ? { path: "resolved", workspace: "resolved" } : { path: "resolved" } } }));
       };
 
