@@ -41,7 +41,7 @@ commit `cd07954`; `tiers.json` also holds it, and each pool below says what chan
     `crypto` pools get a tier 2, a list Dev wrote (rule 9 does not produce it). npm tier 2 is the libraries below the cut
     in score order from `elliptic` to `jsrsasign`, skipping some (each pool says which). crates.io tier 2 is the crates
     the audit miss classification named (`rcgen`, already tier 1, `rsa`, `opaque-ke`, `webauthn-rs`, `russh`), the
-    RustCrypto post-quantum crates `ml-kem` and `ml-dsa`, and the next crates below the cut. Dev raised it after round
+    RustCrypto post-quantum crates `ml-kem` and `ml-dsa`, the next crates below the cut, and `wasefire` (not in the pool; OpenSK, added after that classification). Dev raised it after round
     two was scored and after reading that classification (63% of PQC misses had no library model), so a score that
     depends on a tier-2 model is not blind. Each pool lists tier 2 with what is modeled now.
 
@@ -795,6 +795,7 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | `x25519-dalek` | 18 | 17.33 | modeled: `x25519-dalek-3` (3.0.0) |
 | `k256` | 20 | 20.33 | modeled: `k256-0.14` (0.14.0) |
 | `p384` | 21 | 21.67 | modeled: `p384-0.14` (0.14.0) |
+| `wasefire` | not in the pool | n/a | modeled: `wasefire-0.8` (0.8.1; also `wasefire-applet-api` 0.9.0 and `wasefire-board-api` 0.10.0, which the facade calls and does not re-export). OpenSK's app crypto. No curve default |
 
 Below the cut, between the first and the last tier-2 library, and not in Dev's list: `signature`, `rustls-webpki`, `pkcs8`, `secp256k1`, `x509-cert`, `ecdsa`, `spki`, `elliptic-curve`, `tokio-native-tls`, `oauth2`, `age`, `aws-sigv4`, `ssh-key`, `sec1`, `p521`, `webpki`, `snow`, `ed25519`, `openidconnect`, `minisign-verify`, `crypto_box`, `hpke`, `pkcs1`, `libp2p-identity`, `sodiumoxide`, `pgp`, `ed25519-compact`.
 
