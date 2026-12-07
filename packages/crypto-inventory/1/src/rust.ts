@@ -266,15 +266,19 @@ export function rustInventory() {
     const traitInScope = [...bindings.values()].filter((binding) => (factOf(binding.crate).traits ?? []).includes(binding.path[binding.path.length - 1]!));
     const tlsMethods = new Map<string, string>();
     for (const crate of new Set([...cratesHere, ...imports.map((entry) => entry.crate)])) for (const method of factOf(crate).tlsMethods ?? []) tlsMethods.set(method, crate);
+    const bound = (name: string): { crate: string; path: string[]; via: string } | null => {
+      const binding = bindings.get(name);
+      if (!binding) return null;
+      const via = binding.via === "use" ? (binding.local !== binding.path[binding.path.length - 1] ? "use alias" : "use import") : binding.via === "pub-use-followed" ? "pub use re-export followed by symbols(rust).definition" : "pub use re-export matched by module path (syntax fallback)";
+      return { crate: binding.crate, path: [...binding.path], via };
+    };
     const expand = (segments: string[]): { crate: string; path: string[]; via: string } | null => {
       const direct = crateOf(segments[0]);
       if (direct) return { crate: direct, path: segments, via: "crate path" };
-      const binding = bindings.get(segments[0]!);
+      const binding = bound(segments[0]!);
       if (!binding) return null;
-      const via = binding.via === "use" ? (binding.local !== binding.path[binding.path.length - 1] ? "use alias" : "use import") : binding.via === "pub-use-followed" ? "pub use re-export followed by symbols(rust).definition" : "pub use re-export matched by module path (syntax fallback)";
-      return { crate: binding.crate, path: [...binding.path, ...segments.slice(1)], via };
+      return { ...binding, path: [...binding.path, ...segments.slice(1)] };
     };
-
     /**
      * A local item of `name` in the same module as `at`. A `fn ring` shadows the ring crate for a
      * value call `ring()`; a `mod ring` shadows `ring::…`. A function does not shadow a path.

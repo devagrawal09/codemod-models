@@ -5,7 +5,7 @@
  * `actions/attest-build-provenance`, `sigstore/gh-action-sigstore-python`,
  * `slsa-framework/slsa-github-generator`). A text match: these files are not in the semantic index.
  * Unknown subcommands are still findings (`family: "unknown"`) and the command is kept on the
- * record. `evidence_level` is `"command"` for the report; the Factory schema only allows
+ * record. `version`, `rand` and the other non-public-key subcommands are not. `evidence_level` is `"command"` for the report; the Factory schema only allows
  * live/code/stated, so `crypto-inventory-1`'s command record stays `code`.
  *
  * Keyless `cosign sign`, `sign-blob` and `attest` (no `--key`, no `--sk`) generate an ephemeral
@@ -340,8 +340,24 @@ interface Classified {
   blockers: string[];
 }
 
-function classifyOpenssl(args: readonly string[]): Classified {
-  const sub = args.find((arg) => !arg.startsWith("-")) ?? null;
+/**
+ * openssl subcommands that are not a public-key operation. `version` prints a build string.
+ * `rand` and `enc` are symmetric. A name not in this set is still a finding.
+ */
+const OPENSSL_NOT_PUBLIC_KEY = new Set([
+  "version", "help", "list", "errstr", "speed", "ciphers",
+  "rand", "enc", "passwd", "kdf",
+  "s_client", "s_server", "s_time",
+  "asn1parse", "base64", "prime",
+]);
+
+function opensslSubcommand(args: readonly string[]): string | null {
+  return args.find((arg) => !arg.startsWith("-")) ?? null;
+}
+
+function classifyOpenssl(args: readonly string[]): Classified | null {
+  const sub = opensslSubcommand(args);
+  if (sub && OPENSSL_NOT_PUBLIC_KEY.has(sub)) return null;
   const rest = sub ? args.slice(args.indexOf(sub) + 1) : args;
   const unknown = (operation = "other"): Classified => ({ operation, family: "unknown", algorithm: null, parameters: null, key_bits: null, function: "other", blockers: [] });
   if (sub === "genrsa") {
@@ -527,6 +543,7 @@ export function commandUses(file: string, text: string): CommandUse[] {
       if (seen.has(key)) continue;
       seen.add(key);
       const classified = hit.tool === "ssh-keygen" ? classifySsh(hit.args) : hit.tool === "cosign" ? classifyCosign(hit.args) : classifyOpenssl(hit.args);
+      if (!classified) continue;
       out.push(finish(file, row.line, hit, classified));
     }
   }

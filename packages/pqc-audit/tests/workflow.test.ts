@@ -130,20 +130,28 @@ test("local wrappers: call sites of a jose wrapper and a class wrapper over json
   assert.equal(output.formats.cbom.specVersion, "1.6");
 });
 
-test("TryFrom on a non-key type, a local crate-name function, and an HMAC secret are not findings", { skip }, () => {
+test("TryFrom on a non-key type, a local crate-name function, an HMAC secret, and openssl version/rand are not findings", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/precision", { output: "full" });
   const uses = (output.observations.rustUses as any[]).map((use) => `${use.file}:${use.line} ${use.api} ${use.operation} ${use.proposed} ${use.family}`);
-  const findings = (output.report.findings as any[]).filter((finding) => String(finding.file).endsWith(".rs")).map((finding) => `${finding.file}:${finding.line} ${finding.api}`);
-  assert.ok(!uses.some((row: string) => row.includes("try_from")), uses.join("\n"));
-  assert.ok(!findings.some((row: string) => row.includes("try_from")), findings.join("\n"));
-  assert.ok(uses.some((row: string) => row.includes("KeyPair::from_pem") && row.includes("key-import") && !row.includes("out_of_scope")), uses.join("\n"));
-  assert.ok(findings.some((row: string) => row.includes("KeyPair::from_pem")), findings.join("\n"));
-  assert.ok(!uses.some((row: string) => row.includes("local_name.rs") && !row.includes("Ed25519")), uses.join("\n"));
-  assert.ok(!findings.some((row: string) => row.includes("local_name.rs") && !row.includes("Ed25519")), findings.join("\n"));
-  assert.ok(uses.some((row: string) => row.includes("Ed25519KeyPair")), uses.join("\n"));
-  assert.ok(uses.some((row: string) => row.includes("from_secret") && row.includes("out_of_scope")), uses.join("\n"));
-  assert.ok(!findings.some((row: string) => row.includes("from_secret")), findings.join("\n"));
-  assert.ok(findings.some((row: string) => row.includes("from_rsa_pem")), findings.join("\n"));
+  const findings = (output.report.findings as any[]).map((finding) => `${finding.file}:${finding.line} ${finding.api}`);
+  const shown = [...uses, ...findings].join("\n");
+  assert.ok(!shown.includes("Space::try_from"), shown);
+  assert.ok(!shown.includes("Status::try_from"), shown);
+  assert.ok(!shown.includes("ServerName::try_from"), shown);
+  assert.ok(!shown.includes("DnsName::try_from"), shown);
+  assert.ok(uses.some((row: string) => row.includes("KeyPair::try_from") && row.includes("key-import")), shown);
+  assert.ok(uses.some((row: string) => row.includes("KeyPair::from_pem") && row.includes("key-import") && !row.includes("out_of_scope")), shown);
+  assert.ok(findings.some((row: string) => row.includes("KeyPair::from_pem")), shown);
+  assert.ok(!uses.some((row: string) => row.includes("local_name.rs") && !row.includes("Ed25519")), shown);
+  assert.ok(!findings.some((row: string) => row.includes("local_name.rs") && !row.includes("Ed25519")), shown);
+  assert.ok(uses.some((row: string) => row.includes("Ed25519KeyPair")), shown);
+  assert.ok(!uses.some((row: string) => /local_ring\.rs:\d+ \S+ ring$/.test(row)), shown);
+  assert.ok(uses.some((row: string) => row.includes("ring::signature::UnparsedPublicKey::new")), shown);
+  assert.ok(uses.some((row: string) => row.includes("from_secret") && row.includes("out_of_scope")), shown);
+  assert.ok(!findings.some((row: string) => row.includes("from_secret")), shown);
+  assert.ok(findings.some((row: string) => row.includes("from_rsa_pem")), shown);
+  assert.ok(findings.some((row: string) => row.includes("scripts/keys.sh") && row.includes("openssl genrsa")), shown);
+  assert.ok(!findings.some((row: string) => /openssl (version|rand)\b/.test(row)), shown);
 });
 
 test("russh decode_secret_key from a grouped import, inside a closure, is the call at that line", { skip }, () => {

@@ -13,7 +13,7 @@ const { validateFindings } = require("./upstream-6f636d23/validate-findings.cjs"
 
 const at = (file: string, text: string) => commandUses(file, text).map((use) => `${use.line} ${use.tool} ${use.operation} ${use.family}/${use.algorithm}/${use.key_bits} ${use.proposed}`);
 
-test("shell: genrsa, req -newkey, ecparam, dgst, variable openssl, ssh-keygen; comments and apt are not commands", () => {
+test("shell: genrsa, req -newkey, ecparam, dgst, variable openssl, ssh-keygen; version, rand, comments and apt are not findings", () => {
   const text = [
     "#!/bin/sh",
     "openssl genrsa -out key.pem 2048",
@@ -22,6 +22,9 @@ test("shell: genrsa, req -newkey, ecparam, dgst, variable openssl, ssh-keygen; c
     "openssl dgst -sha1 -sign key.pem file.bin",
     '"${openssl}" ca -in r.pem -out cert.pem',
     "openssl version",
+    '"${openssl}" version',
+    "openssl rand -hex 16",
+    "openssl rand -base64 32",
     "# openssl genrsa 1024",
     "apt-get install -y openssl",
     "ssh-keygen -t rsa -b 4096 -f id_rsa -N \"\"",
@@ -34,10 +37,9 @@ test("shell: genrsa, req -newkey, ecparam, dgst, variable openssl, ssh-keygen; c
     "4 openssl keygen ECDSA/ECDSA P-256/256 confirmable",
     "5 openssl sign unknown/null/null needs_validation",
     "6 openssl sign unknown/null/null needs_validation",
-    "7 openssl other unknown/null/null needs_validation",
-    "10 ssh-keygen keygen RSA/RSA/4096 confirmable",
-    "11 ssh-keygen keygen ECDSA/ECDSA P-384/384 confirmable",
-    "12 ssh-keygen keygen EdDSA/Ed25519/256 confirmable",
+    "13 ssh-keygen keygen RSA/RSA/4096 confirmable",
+    "14 ssh-keygen keygen ECDSA/ECDSA P-384/384 confirmable",
+    "15 ssh-keygen keygen EdDSA/Ed25519/256 confirmable",
   ]);
   const dgst = commandUses("scripts/cert.sh", text).find((use) => use.line === 5);
   assert.equal(dgst?.parameters, "SHA-1");
