@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/peculiar-x509-3",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/peculiar-x509/3"
+  },
   "version": "0.1.0",
   "description": "@peculiar/x509 3: X.509 certificates, CSRs and CRLs over WebCrypto; the signing key's algorithm decides (SHA-256 by default), ML-DSA and SLH-DSA included.",
   "type": "module",

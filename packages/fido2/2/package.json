@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/fido2-2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/fido2/2"
+  },
   "version": "0.1.0",
   "description": "fido2 2: Fido2Server offers supported_algorithms, ES256 first, plus ML-DSA when cryptography has it. PinProtocolV1 is P-256 ECDH.",
   "type": "module",

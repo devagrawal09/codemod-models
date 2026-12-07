@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/certvalidator-0.11",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/certvalidator/0.11"
+  },
   "version": "0.1.0",
   "description": "certvalidator 0.11: validates a certificate chain. The certificate's key decides the algorithm.",
   "type": "module",

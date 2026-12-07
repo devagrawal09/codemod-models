@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/nestjs-jwt-12",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/nestjs-jwt/12"
+  },
   "version": "0.1.0",
   "description": "@nestjs/jwt: JwtService signs and verifies with jsonwebtoken; call options merge over the module's signOptions / verifyOptions, and with no algorithm anywhere tokens are HS256.",
   "type": "module",

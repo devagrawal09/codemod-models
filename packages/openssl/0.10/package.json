@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/openssl-0.10",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/openssl/0.10"
+  },
   "version": "0.1.0",
   "description": "openssl: public-key parts of the OpenSSL bindings (rsa, ec, dsa, dh, pkey, sign, derive, encrypt, x509, ssl). The key decides sign, verify, derive and encrypt; the call that makes a key names it.",
   "type": "module",

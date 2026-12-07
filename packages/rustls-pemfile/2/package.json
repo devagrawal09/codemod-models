@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/rustls-pemfile-2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/rustls-pemfile/2"
+  },
   "version": "0.1.0",
   "description": "rustls-pemfile: parses PEM files into DER certificates and keys. No cryptographic operation.",
   "type": "module",

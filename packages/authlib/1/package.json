@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/authlib-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/authlib/1"
+  },
   "version": "0.1.0",
   "description": "authlib 1: RSAKey.generate_key defaults to 2048, ECKey to P-256, OKPKey to Ed25519. JWT client auth defaults to HS256 or RS256. No post-quantum alg.",
   "type": "module",

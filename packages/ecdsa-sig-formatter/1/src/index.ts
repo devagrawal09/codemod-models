@@ -1,4 +1,11 @@
-import type { LibrarySecurity } from "@codemod-models/security-facts-1";
+import type { AssetTable, LibrarySecurity } from "@codemod-models/security-facts-1";
+
+// Only these JOSE labels have component widths in param-bytes-for-alg.js.
+const FORMATS: AssetTable = {
+  ES256: { family: "ECDSA", algorithm: "ECDSA P-256 with SHA-256", parameters: "P-256", key_bits: 256, function: "signature" },
+  ES384: { family: "ECDSA", algorithm: "ECDSA P-384 with SHA-384", parameters: "P-384", key_bits: 384, function: "signature" },
+  ES512: { family: "ECDSA", algorithm: "ECDSA P-521 with SHA-512", parameters: "P-521", key_bits: 521, function: "signature" },
+};
 
 const SECURITY: LibrarySecurity = {
   library: {
@@ -17,7 +24,7 @@ const SECURITY: LibrarySecurity = {
       algorithm: [
         {
           from: 1,
-          names: "jwa"
+          names: FORMATS
         }
       ],
       note: "the alg argument is not a literal in reach"
@@ -29,7 +36,7 @@ const SECURITY: LibrarySecurity = {
       algorithm: [
         {
           from: 1,
-          names: "jwa"
+          names: FORMATS
         }
       ],
       note: "the alg argument is not a literal in reach"

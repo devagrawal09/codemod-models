@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/p384-0.14",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/p384/0.14"
+  },
   "version": "0.1.0",
   "description": "p384: NIST P-384 ECDSA and ECDH. The crate fixes the curve; the module (ecdsa or ecdh) fixes the use.",
   "type": "module",

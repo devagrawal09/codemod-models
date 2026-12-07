@@ -1,7 +1,7 @@
 import type { Asset, CryptoOp, LibrarySecurity, RustCrate } from "@codemod-models/security-facts-1";
 
 const RSA: Asset = { family: "RSA", algorithm: "RSA", key_bits: null, function: "other" };
-const ECDSA: Asset = { family: "ECDSA", algorithm: "ECDSA", key_bits: null, function: "other" };
+const EC: Asset = { family: "unknown", algorithm: "EC private key", key_bits: null, function: "other" };
 const PRIVATE: Asset = { family: "unknown", algorithm: "PEM private key", key_bits: null, function: "other" };
 const PUBLIC: Asset = { family: "unknown", algorithm: "PEM public key", key_bits: null, function: "other" };
 const CERT: Asset = { family: "unknown", algorithm: "X.509 certificate", key_bits: null, function: "other" };
@@ -20,7 +20,7 @@ const RUST: RustCrate = {
   exports: ["parse", "parse_many", "encode", "encode_config", "Pem"],
   constants: [
     { pattern: "RSA PRIVATE KEY", asset: RSA, note: "RFC 7468 / OpenSSL RSA private key. The modulus is in the bytes (pem 3.0.5 src/lib.rs:404)" },
-    { pattern: "EC PRIVATE KEY", asset: ECDSA, note: "SEC1 EC private key. The curve is in the bytes" },
+    { pattern: "EC PRIVATE KEY", asset: EC, note: "SEC1 EC private key. The curve is in the bytes; the label does not say whether the key is used for signatures or key agreement" },
     { pattern: "OPENSSH PRIVATE KEY", asset: SSH, note: "OpenSSH private key. The key type is in the blob" },
     { pattern: "PRIVATE KEY", asset: PRIVATE, note: "PKCS#8 or another private-key label. The algorithm is in the bytes. Not a certificate" },
     { pattern: "PUBLIC KEY", asset: PUBLIC, note: "SubjectPublicKeyInfo or a labeled public key. The algorithm is in the bytes" },
@@ -33,7 +33,7 @@ const CRYPTO: CryptoOp[] = [
   { api: "parse", operation: "key-import", function: "other", algorithm: [{ fromKey: true }], key: 0, note: "decodes one PEM block (src/lib.rs:404). A key tag is key material; a CERTIFICATE tag is a certificate; another tag is not a key. The bytes decide the algorithm" },
   { api: "parse_many", operation: "key-import", function: "other", algorithm: [{ fromKey: true }], key: 0, note: "decodes every PEM block (src/lib.rs:479). Same tag rule as parse" },
   { api: "encode", operation: "other", scope: "symmetric", note: "frames caller-supplied bytes. Not a cryptographic operation (src/lib.rs:495)" },
-  { api: "encode_config", operation: "other", scope: "symmetric", note: "encode with a line ending (src/lib.rs:509)" },
+  { api: "encode_config", operation: "other", scope: "symmetric", note: "encode with configurable line ending and wrap width (src/lib.rs:241-260,509)" },
 ];
 
 /**

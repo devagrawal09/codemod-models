@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/aws-lc-rs-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/aws-lc-rs/1"
+  },
   "version": "0.1.0",
   "description": "aws-lc-rs: ring-compatible signatures and key agreement on AWS-LC, plus ML-KEM and ML-DSA (post-quantum). The algorithm constant at the call decides.",
   "type": "module",

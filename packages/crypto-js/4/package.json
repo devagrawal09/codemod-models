@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/crypto-js-4",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/crypto-js/4"
+  },
   "version": "0.1.0",
   "description": "crypto-js: hashes, HMAC, PBKDF2 and symmetric ciphers in JavaScript. It has no public-key operation: every call is outside a public-key inventory.",
   "type": "module",

@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/jsonwebtoken-crate-12",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/jsonwebtoken-crate/12"
+  },
   "version": "0.1.0",
   "description": "jsonwebtoken (Rust crate): JWT encode and decode. The Algorithm in the Header or Validation decides; HS* are symmetric.",
   "type": "module",

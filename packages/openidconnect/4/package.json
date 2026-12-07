@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/openidconnect-4",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/openidconnect/4"
+  },
   "version": "0.1.0",
   "description": "openidconnect: ID token verification. Default allow-list is RS256; discovery can replace it.",
   "type": "module",

@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/x25519-dalek-3",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/x25519-dalek/3"
+  },
   "version": "0.1.0",
   "description": "x25519-dalek: X25519 key agreement (RFC 7748). Every call is X25519.",
   "type": "module",

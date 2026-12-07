@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/oauthlib-4",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/oauthlib/4"
+  },
   "version": "0.1.0",
   "description": "oauthlib 4: OAuth 1 Client defaults to HMAC-SHA1. JWT bearer and signed tokens are hardcoded RS256. No post-quantum algorithm.",
   "type": "module",

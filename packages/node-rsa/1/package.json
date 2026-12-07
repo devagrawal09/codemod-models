@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/node-rsa-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/node-rsa/1"
+  },
   "version": "0.1.0",
   "description": "node-rsa 1: every key is RSA (2048 bits when generated without a size); encrypt defaults to RSA-OAEP, sign to RSASSA-PKCS1-v1_5 with SHA-256.",
   "type": "module",

@@ -10,6 +10,8 @@ test("parse is key material; a certificate tag is a certificate; encode is not",
   assert.equal(byApi.get("encode")!.scope, "symmetric");
   const tags = facts!.rust!.constants ?? [];
   assert.equal(tags.find((item) => item.pattern === "RSA PRIVATE KEY")!.asset.family, "RSA");
+  const ec = tags.find((item) => item.pattern === "EC PRIVATE KEY")!.asset;
+  assert.deepEqual(ec, { family: "unknown", algorithm: "EC private key", key_bits: null, function: "other" });
   assert.equal(tags.find((item) => item.pattern === "CERTIFICATE")!.asset.algorithm, "X.509 certificate");
   assert.match(facts!.rust!.notPublicKey!, /encode/);
 });

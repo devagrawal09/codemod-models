@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/google-auth-library-10",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/google-auth-library/10"
+  },
   "version": "0.1.0",
   "description": "google-auth-library 10: service-account JWTs and ID-token verification, whose algorithm Google's protocol fixes.",
   "type": "module",

@@ -22,10 +22,13 @@ export interface Run {
   output: AuditOutput;
 }
 
+/** Exact observation of a finalized record, kept outside the upstream finding schema. */
+export type FindingSites = Record<string, { kind: "js" | "rust" | "command"; index: number }>;
+
 const FOUND_BY = "codemod-pqc-workflow";
 const fp = (...parts: string[]) => parts.join(":").replace(/[^A-Za-z0-9._:/@+-]/g, "-").replace(/^[^A-Za-z0-9]+/, "");
 const slug = (text: string | null | undefined) => (text ?? "unknown").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const QUANTUM = (family: string) => (family === "unknown" ? "unknown" : /^(ML-KEM|ML-DSA|SLH-DSA|FN-DSA|LMS-XMSS|NTRU-Prime|HQC|Classic-McEliece|OQS)$/.test(family) ? "post_quantum" : "vulnerable");
+const QUANTUM = (family: string) => (family === "unknown" || family === "hybrid" ? family : /^(ML-KEM|ML-DSA|SLH-DSA|FN-DSA|LMS-XMSS|NTRU-Prime|HQC|Classic-McEliece|OQS)$/.test(family) ? "post_quantum" : "vulnerable");
 const describeResolution = (resolution: any) =>
   resolution.status === "module" ? `${resolution.via} of \`${resolution.imported}\` from "${resolution.module}" at ${resolution.definedAt.file}:${resolution.definedAt.line}` : resolution.status === "local" ? `local ${resolution.declKind} at ${resolution.definedAt.file}:${resolution.definedAt.line}` : `unresolved (${resolution.reason})`;
 
@@ -50,6 +53,11 @@ function rustRecord(scope: any, use: any) {
   const probes = Object.entries(use.typeEvidence.probes).map(([key, value]) => `${key} ${value}`).join("; ");
   const semantic = !/syntax fallback|receiver type unresolved/.test(use.typeEvidence.how);
   const evidence = [{ kind: "source", ref: use.file, line: use.line, description: `${use.what} in ${use.inFunction}: ${use.api}; decided by: ${use.typeEvidence.how}${use.typeEvidence.crate ? ` (${use.typeEvidence.type ?? "path"} from crate ${use.typeEvidence.crate})` : ""}. Probes: ${probes || "none"}` }];
+  if (use.tlsCaller) {
+    const { target, sinks } = use.tlsCaller;
+    evidence.push({ kind: "source", ref: target.file, line: target.line, description: "Resolved local TLS helper definition (one call-graph hop)" });
+    for (const sink of sinks) evidence.push({ kind: "source", ref: sink.file, line: sink.line, description: `TLS configuration in the helper body: ${sink.api}` });
+  }
   if (use.libraryDefault) evidence.push({ kind: "source", ref: use.file, line: use.line, description: `library default: ${use.libraryDefault}` });
   if (use.proposed === "rejected") return { fingerprint: fp(scope.unit, "rejected", slug(use.api), use.file, String(use.line)), verdict: "rejected", title: `Not cryptography: ${use.what} at ${use.file}:${use.line}`, scope, evidence, reason: use.blockers.join("; "), found_by: FOUND_BY };
   const known = use.family !== "unknown";
@@ -167,6 +175,7 @@ export function finalize(runs: readonly Run[], options: { review?: Review; asOf?
   const review: Review = options.review ?? { reviewer: null, entries: [] };
   const asOf = options.asOf ?? "2026-12-04";
   const pending: any[] = [];
+  const sites: FindingSites = Object.create(null);
   const perRun: { name: string; out: any; scope: any; records: any[] }[] = [];
   for (const { name, output } of runs) {
     const out = output as any;
@@ -174,17 +183,28 @@ export function finalize(runs: readonly Run[], options: { review?: Review; asOf?
     const live = out.observations.uses.filter((use: any) => use.proposed !== "out_of_scope");
     const at = new Map(live.map((use: any) => [`${use.file}:${use.line}`, use]));
     const isPart = (use: any) => /\(\)\.[A-Za-z]+$/.test(use.api) && use.algorithmSource.keyOrigin && at.has(`${use.algorithmSource.keyOrigin.file}:${use.algorithmSource.keyOrigin.line}`) && at.get(`${use.algorithmSource.keyOrigin.file}:${use.algorithmSource.keyOrigin.line}`) !== use;
-    const records = [...live.filter((use: any) => !isPart(use)).map((use: any) => tsRecord(scope, use)), ...out.observations.rustUses.filter((use: any) => use.proposed !== "out_of_scope").map((use: any) => rustRecord(scope, use)), ...(out.observations.commands ?? []).map((command: any) => commandRecord(scope, command))];
+    const sources: { record: any; site: FindingSites[string] }[] = [];
+    out.observations.uses.forEach((use: any, index: number) => {
+      if (use.proposed !== "out_of_scope" && !isPart(use)) sources.push({ record: tsRecord(scope, use), site: { kind: "js", index } });
+    });
+    out.observations.rustUses.forEach((use: any, index: number) => {
+      if (use.proposed !== "out_of_scope") sources.push({ record: rustRecord(scope, use), site: { kind: "rust", index } });
+    });
+    (out.observations.commands ?? []).forEach((command: any, index: number) => {
+      sources.push({ record: commandRecord(scope, command), site: { kind: "command", index } });
+    });
+    const records = sources.map(({ record }) => record);
     for (const use of live.filter(isPart)) {
       const origin = use.algorithmSource.keyOrigin;
       const record = records.find((item: any) => item.evidence[0].ref === origin.file && item.evidence[0].line === origin.line);
       record?.evidence.push({ kind: "source", ref: use.file, line: use.line, description: `${use.api} (${use.operation}) on the value made at ${origin.file}:${origin.line}` });
     }
     const seen = new Map<string, number>();
-    for (const record of records) {
+    for (const { record, site } of sources) {
       const n = (seen.get(record.fingerprint) ?? 0) + 1;
       seen.set(record.fingerprint, n);
       if (n > 1) record.fingerprint = `${record.fingerprint}:${n}`;
+      sites[record.fingerprint] = site;
     }
     pending.push(...records);
     perRun.push({ name, out, scope, records });
@@ -364,5 +384,5 @@ export function finalize(runs: readonly Run[], options: { review?: Review; asOf?
   for (const unit of ledger) lines.push(`- \`${unit.coverage_id}\` ${unit.status}${unit.unresolved.length ? `: ${unit.unresolved.length} unresolved item(s)` : ""}`);
   lines.push("");
 
-  return JSON.parse(JSON.stringify({ findings, ledger, contract, cbom, report: lines.join("\n") })) as { findings: any[]; ledger: any[]; contract: any[]; cbom: ReturnType<typeof cbomOf>; report: string };
+  return JSON.parse(JSON.stringify({ findings, sites, ledger, contract, cbom, report: lines.join("\n") })) as { findings: any[]; sites: FindingSites; ledger: any[]; contract: any[]; cbom: ReturnType<typeof cbomOf>; report: string };
 }

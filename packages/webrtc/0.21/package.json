@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/webrtc-0.21",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/webrtc/0.21"
+  },
   "version": "0.1.0",
   "description": "webrtc: DTLS certificates. With none configured, the connection generates ECDSA P-256.",
   "type": "module",

@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/ecdsa-0.17",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/ecdsa/0.17"
+  },
   "version": "0.1.0",
   "description": "ecdsa: generic ECDSA. The curve is a type parameter. No default curve or key size.",
   "type": "module",

@@ -81,6 +81,11 @@ Each JavaScript and TypeScript finding has `reach`: the callers of the function 
 
 Reach never changes a verdict: it orders the work.
 
+Rust TLS builder findings point to the method in the chain. When the call graph resolves a direct
+call to a local function that configures TLS, the report also lists that call with links to the
+configuration in the helper body. This follows one hop only and does not establish entry-point
+reach, which branch runs, or which algorithms the connection negotiates.
+
 ## Review file
 
 `.pqc-review.json` in the target (or `--param review=...`) rates findings the code fully fixes; a scan does not

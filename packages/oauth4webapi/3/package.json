@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/oauth4webapi-3",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/oauth4webapi/3"
+  },
   "version": "0.1.0",
   "description": "oauth4webapi: JWS sign and verify. ID token checks fall back to RS256; RSA keygen defaults to 2048 bits.",
   "type": "module",

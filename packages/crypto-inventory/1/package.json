@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/crypto-inventory-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/crypto-inventory/1"
+  },
   "version": "0.1.0",
   "description": "Public-key crypto inventory for security audits: classifies library calls from their CryptoOp facts, gives post-quantum verdicts, and writes findings, a coverage ledger and a CycloneDX CBOM. Holds standards (JWA, Web Crypto, curve names); knows no library.",
   "type": "module",

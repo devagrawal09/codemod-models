@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/wasefire-0.8",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/wasefire/0.8"
+  },
   "version": "0.1.0",
   "description": "wasefire: applet crypto facade (ECDSA P-256/P-384, ECDH, Ed25519) plus the applet-api and board-api crates it calls. No curve default.",
   "type": "module",

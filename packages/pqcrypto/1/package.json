@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/pqcrypto-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/pqcrypto/1"
+  },
   "version": "0.1.0",
   "description": "pqcrypto 1: one submodule per post-quantum algorithm (ML-KEM, ML-DSA, SLH-DSA, Classic McEliece, NTRU-Prime, HQC). keygen, encaps, sign.",
   "type": "module",

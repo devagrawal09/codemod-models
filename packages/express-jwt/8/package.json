@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/express-jwt-8",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/express-jwt/8"
+  },
   "version": "0.1.0",
   "description": "express-jwt: verifies with jsonwebtoken. algorithms is required; there is no default.",
   "type": "module",

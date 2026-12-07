@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/node-jose-2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/node-jose/2"
+  },
   "version": "0.1.0",
   "description": "node-jose: JWK, JWS and JWE; `fields.alg` or a signatory's `header.alg` fixes the algorithm, otherwise the key's first algorithm is used.",
   "type": "module",

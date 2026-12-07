@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/sigstore-4",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/sigstore/4"
+  },
   "version": "0.1.0",
   "description": "sigstore 4: Signer.sign_artifact hashes SHA-256 and signs ECDSA P-256. No algorithm argument.",
   "type": "module",

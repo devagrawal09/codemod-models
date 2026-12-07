@@ -1,0 +1,163 @@
+{
+  "group": "crypto-tools-concepts",
+  "verified": "2026-12-07",
+  "by": "goblins (M) for T-421, against read-only published tool sources and standards",
+  "countsNote": "Concept/tool models do not have registry-library CryptoOps; counts cover the documented command, candidate or output contract groups rather than source lines.",
+  "models": [
+    {
+      "package": "@codemod-models/scan-crypto-1",
+      "library": "Factory-AI/migrate-post-quantum candidate scanner (tool)",
+      "pinned": "6f636d23 (published source snapshot, no registry package)",
+      "sources": [
+        "https://codeload.github.com/Factory-AI/migrate-post-quantum/tar.gz/6f636d23",
+        "skills/migrate-post-quantum/crypto-patterns.json (20 patterns, six manifest ecosystems, six library groups and 17 ignored directories; exact equality of parsed configuration with the local TS wrapper)",
+        "skills/migrate-post-quantum/scan-crypto.cjs:27-66,114-170 (file-name matching, per-pattern suppression, one library hit per file, private-key block handling, 4000-character line guard)",
+        "skills/migrate-post-quantum/scan-crypto.cjs:175-204 (default cap 8 and upstream walk/open behavior)"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 25,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; only local models, fixtures and checked-in validators executed."
+      ],
+      "notes": "Twenty pattern entries plus five behavior groups: manifest/library matching, lockfile handling, per-pattern count cap, private-key block skip and location-only output. The model deliberately leaves file walking and exclusions to the caller and does not retain excerpts or hint text. These are candidate locations, not crypto findings."
+    },
+    {
+      "package": "@codemod-models/crypto-inventory-1",
+      "library": "crypto-inventory (concept; standards and output contracts, no upstream registry package)",
+      "pinned": "Factory-AI/migrate-post-quantum 6f636d23 for output contracts; RFC 7518/8037/8812/9864 and IANA JOSE registry for vocab; W3C Web Cryptography Level 2 2025-04-22 draft and WICG modern algorithms",
+      "sources": [
+        "https://codeload.github.com/Factory-AI/migrate-post-quantum/tar.gz/6f636d23",
+        "skills/migrate-post-quantum/ALGORITHMS.md:11-34 (family, hybrid status and function)",
+        "skills/migrate-post-quantum/findings-schema.json; validate-findings.cjs:21-48,86-101,174-197; validate-coverage-ledger.cjs:26-89,92-143 (verdicts and coverage checks)",
+        "skills/migrate-post-quantum/export-cbom.cjs:23-67,71-139 (confirmed-only component grouping, primitives and PQ levels)",
+        "https://www.iana.org/assignments/jose/jose.xml (algorithm registry, including ML-DSA and RSA-OAEP variants)",
+        "https://www.rfc-editor.org/rfc/rfc7518.txt (§§3-4); RFC 8037 §3, RFC 8812 §3, RFC 9864 §§2-3 (JOSE algorithm/curve names)",
+        "https://www.w3.org/TR/2025/WD-WebCryptoAPI-20250422/ and https://wicg.github.io/webcrypto-modern-algos/ (Web Crypto algorithm names; drafts, not a claim of runtime support)",
+        "https://raw.githubusercontent.com/nodejs/node/v24.0.0/doc/api/webcrypto.md (algorithm matrix includes the Ed448 and X448 extensions)",
+        "https://raw.githubusercontent.com/nodejs/node/v24.0.0/doc/api/crypto.md (generateKeyPair key-type names)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 5,
+        "corrected": 1,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 1
+      },
+      "changes": [
+        {
+          "fact": "quantum_status for hybrid family",
+          "was": "Classified vulnerable by classical fallback",
+          "now": "Classified hybrid, including in generated findings and CBOM metadata",
+          "source": "skills/migrate-post-quantum/ALGORITHMS.md:11-20; export-cbom.cjs:53-66"
+        }
+      ],
+      "unverifiable": [
+        {
+          "fact": "historical finalize.mjs prototype provenance",
+          "why": "The named prototype file is absent from the published 6f636d23 snapshot. Verified the published findings/ledger/CBOM contracts instead; local classifier and review overlay behavior have local tests, not upstream versions."
+        }
+      ],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; only local models, fixtures and checked-in validators executed.",
+        "formats.test.ts covers review gating, validator-compatible output, deterministic CBOM and the hybrid classification regression."
+      ],
+      "notes": "The five verified groups are JOSE vocabulary, Web Crypto vocabulary, key/curve names, published findings and ledger contracts, and CBOM algorithm mapping. This is an inventory concept: no upstream implementation of scan/scanRust or release to install. The checked-in vocabularies are classification dictionaries, not per-library allow-lists or guesses at library defaults. Wire widths and field sizes are distinct."
+    },
+    {
+      "package": "@codemod-models/crypto-cli-1",
+      "library": "command-line crypto inventory (tool model; no single upstream package)",
+      "pinned": "OpenSSL 3.5.0, OpenSSH portable 10.0p1, Minisign 0.12, rsign 0.1.2, Cosign 2.6.1, GnuPG 2.4.8, npm CLI 11.6.2, GitHub CLI 2.83.0, Gitsign 0.13.0, and versioned tools/actions below",
+      "sources": [
+        "https://codeload.github.com/openssl/openssl/tar.gz/refs/tags/openssl-3.5.0 (doc/man1/openssl-{genrsa,genpkey,ecparam,req,ca,x509,dgst,pkeyutl,rsautl,dhparam,gendsa,cms,smime,ts}.pod.in; corresponding apps sources)",
+        "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.0p1.tar.gz (ssh-keygen.1:294-309,579-595,715-790; ssh-keygen.c:70-85,179-221,3778-3856)",
+        "https://github.com/jedisct1/minisign/blob/0.12/src/minisign.c#L25; https://docs.rs/crate/rsign/0.1.2/source/src/parse_args.rs (distinct flags and verbs)",
+        "https://github.com/sigstore/cosign/blob/v2.6.1/cmd/cosign/cli/commands.go#L95; pkg/cosign/keys.go:81; cmd/cosign/cli/generate/generate_key_pair.go:46 (verbs; local and KMS generation differ)",
+        "https://github.com/gpg/gnupg/blob/gnupg-2.4.8/doc/gpg.texi (operation options and their aliases)",
+        "https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool (SDK build 20236+ verbs); https://docs.oracle.com/en/java/javase/21/docs/specs/man/jarsigner.html (JDK 21 sign and verify)",
+        "https://android.googlesource.com/platform/tools/apksig/+/refs/tags/android-15.0.0_r1/src/apksigner/java/com/android/apksigner/ApkSignerTool.java#93; https://github.com/sigstore/gitsign/blob/v0.13.0/internal/commands/root/root.go#L46",
+        "https://www.unix.com/man-page/mojave/1/codesign/ (Mojave man page for --display, --verify, verbosity and ad-hoc signing); https://github.com/apple-oss-distributions/Security/blob/Security-61439.120.27/SecurityTool/macOS/security.1#L1146 (import kinds)",
+        "https://github.com/npm/cli/blob/v11.6.2/workspaces/libnpmpublish/lib/publish.js#L130; https://unpkg.com/@sigstore/sign@4.0.1/dist/signer/fulcio/ephemeral.js (provenance generation and local signer)",
+        "https://github.com/cli/cli/blob/v2.83.0/pkg/cmd/attestation/attestation.go#L14 (verify, not sign)",
+        "https://github.com/actions/attest/blob/v3.0.0/src/attest.ts; https://github.com/actions/attest-build-provenance/blob/v3.0.0/action.yml#L65; https://github.com/sigstore/gh-action-sigstore-python/blob/v3.5.0/action.yml (sign/attest)",
+        "https://github.com/actions/create-github-app-token/blob/v2.2.1/lib/main.js#L72; https://github.com/tibdex/github-app-token/blob/v2.1.0/dist/main/index.js; https://docs.github.com/en/enterprise-server@3.17/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app (RS256 authentication JWT, not installation token)",
+        "https://github.com/slsa-framework/slsa-github-generator/blob/v2.1.0/.github/workflows/generator_generic_slsa3.yml#L213; actions/generator/generic/create-base64-subjects-from-file/action.yml (workflow signing vs helper)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 1,
+        "corrected": 10,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 2
+      },
+      "changes": [
+        {
+          "fact": "OpenSSL generation and operation selection",
+          "was": "parameter reads and formatting inferred as key generation/signing; -newkey ignored supplied key; timestamp reply missed",
+          "now": "require actual operation selectors; distinguish req verification and keyout, RSA-PSS keys, timestamp signing and non-signing inspection",
+          "source": "OpenSSL 3.5.0 doc/man1/openssl-{ecparam,genpkey,req,x509,ca,ts,dhparam}.pod.in"
+        },
+        {
+          "fact": "ssh-keygen operation and curves",
+          "was": "any -f/-N command could be keygen and arbitrary ECDSA size became a curve",
+          "now": "separate SSH signing/verifying, skip known non-generation modes, restrict literal ECDSA sizes to 256/384/521",
+          "source": "OpenSSH 10.0p1 ssh-keygen.1:294-309,579-595,715-790"
+        },
+        {
+          "fact": "Minisign and rsign",
+          "was": "shared option/subcommand regex",
+          "now": "model separate published invocation forms, including bundled Minisign flags",
+          "source": "Minisign 0.12 src/minisign.c; rsign 0.1.2 src/parse_args.rs"
+        },
+        {
+          "fact": "Cosign and GnuPG",
+          "was": "prefix matches took longer names/options as signing/verification/import",
+          "now": "require complete tokens; recognize supported GnuPG keygen aliases",
+          "source": "Cosign v2.6.1 cmd/cosign/cli/commands.go; GnuPG 2.4.8 doc/gpg.texi"
+        },
+        {
+          "fact": "Platform code signing and security import",
+          "was": "general tool mention or verbosity could imply signing/verification; .cer implied private-key import",
+          "now": "require documented operation where applicable and distinguish certificate import from aggregate formats",
+          "source": "versioned SignTool, jarsigner, ApkSignerTool, Gitsign, codesign and security sources above"
+        },
+        {
+          "fact": "npm and gh provenance",
+          "was": "npm provenance file/false counted as signing, gh sign inferred, and npm substring could change tool",
+          "now": "only enabled npm provenance generates; gh verifies; no inference from adjacent filename or claim that a service chooses the algorithm",
+          "source": "npm 11.6.2 libnpmpublish and @sigstore/sign 4.0.1; gh 2.83.0 attestation.go"
+        },
+        {
+          "fact": "GitHub signing actions",
+          "was": "all SLSA generator repo paths assumed signing; service-chosen algorithm asserted",
+          "now": "match checked generic signing workflow, not preparation helpers; differentiate GitHub App RS256 auth JWT and unpinned algorithms",
+          "source": "versioned action code and GHES documentation above"
+        }
+      ],
+      "unverifiable": [
+        {
+          "fact": "codesign implementation for current macOS releases",
+          "why": "No published current macOS command parser located; only the versioned Mojave manual was available for this flag check."
+        },
+        {
+          "fact": "availability of gpg2 alias",
+          "why": "Depends on distribution packaging; verified GnuPG operation options, not which executable aliases each distribution installs."
+        }
+      ],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; only local models, fixtures and checked-in validators executed.",
+        "Unit probes cover operation selection and non-matches for tool help/inspection, near-prefix flags, non-signing action helpers and provenance-file/false."
+      ],
+      "notes": "One fact per checked command group (OpenSSL, OpenSSH, Minisign/rsign, Cosign, GnuPG, Apple, platform signers, npm, gh, actions) plus command-scan contract. No pinned external program is executed. This is conservative text matching, not a command parser or evidence that a shell line ran. Omitted sizes or provider-dependent choices are not generalized across tool versions."
+    }
+  ]
+}

@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/pyopenssl-26",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/pyopenssl/26"
+  },
   "version": "0.1.0",
   "description": "pyOpenSSL 26 (import OpenSSL): RSA/DSA key generation, key and certificate loading, X509.sign, and SSL.Context (negotiated TLS; no peer verification until set_verify).",
   "type": "module",

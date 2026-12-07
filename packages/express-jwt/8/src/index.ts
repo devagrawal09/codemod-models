@@ -12,7 +12,7 @@ const SECURITY: LibrarySecurity = {
       api: "expressjwt",
       as: "middleware",
       proves: "authentication",
-      note: "rejects the request when jsonwebtoken.verify fails, unless credentialsRequired is false",
+      note: "authentication is required by default. credentialsRequired: false permits an absent token or unaccepted authorization scheme, not an invalid signature. OPTIONS preflight can bypass verification; onExpired may accept an expired token (dist/index.js:73-119,134-167)",
     },
   ],
   crypto: [

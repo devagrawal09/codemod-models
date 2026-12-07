@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/eth-account-0.14",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/eth-account/0.14"
+  },
   "version": "0.1.0",
   "description": "eth-account 0.14: Account.create and every sign method are secp256k1. No other curve.",
   "type": "module",

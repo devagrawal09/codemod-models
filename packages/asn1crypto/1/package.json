@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/asn1crypto-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/asn1crypto/1"
+  },
   "version": "0.1.0",
   "description": "asn1crypto 1: ASN.1 parsing of keys and certificates. No public-key operation.",
   "type": "module",

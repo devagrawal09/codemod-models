@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/pkcs8-0.10",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/pkcs8/0.10"
+  },
   "version": "0.1.0",
   "description": "pkcs8: PKCS#8 private key encoding. The key's algorithm is data carried by the key.",
   "type": "module",

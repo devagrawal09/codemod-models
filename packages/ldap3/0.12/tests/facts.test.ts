@@ -8,3 +8,9 @@ test("security() names a library", () => {
   assert.equal(typeof facts[0].library.name, "string");
   assert.ok(facts[0].library.name.length > 0);
 });
+
+test("StartTLS precedes bind and verification settings do not override a supplied connector", () => {
+  const ops = model().security()[0].crypto!;
+  assert.match(ops.find((op) => op.api.endsWith(".set_starttls"))!.note!, /before LDAP bind/);
+  assert.match(ops.find((op) => op.api.endsWith(".set_no_tls_verify"))!.note!, /only crate-built/);
+});

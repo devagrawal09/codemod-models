@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/oauth2-5",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/oauth2/5"
+  },
   "version": "0.1.0",
   "description": "oauth2: OAuth 2 client. No public-key cryptography. PKCE defaults to SHA-256.",
   "type": "module",

@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/bcrypt-5",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/bcrypt/5"
+  },
   "version": "0.1.0",
   "description": "bcrypt 5 (PyPI): password hashing only. No public-key operation: every call is out of a public-key inventory.",
   "type": "module",

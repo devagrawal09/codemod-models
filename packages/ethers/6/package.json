@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/ethers-6",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/ethers/6"
+  },
   "version": "0.1.0",
   "description": "ethers: Ethereum wallets and signatures. `Wallet`, `HDNodeWallet` and `SigningKey` are secp256k1 ECDSA, fixed by the library; hashes are symmetric.",
   "type": "module",

@@ -8,16 +8,35 @@ pub fn sign(key: &SigningKey, msg: &[u8]) -> Signature {
 }
 
 pub fn verify(bytes: &[u8], msg: &[u8], sig: &Signature) -> bool {
-    let key = VerifyingKey::from_sec1_bytes(bytes).unwrap();
+    let key: VerifyingKey = VerifyingKey::from_sec1_bytes(bytes).unwrap();
     key.verify(msg, sig).is_ok()
 }
 
 pub fn agree(peer: &[u8]) -> usize {
-    let secret = EphemeralSecret::generate();
+    let secret: EphemeralSecret = EphemeralSecret::generate();
     let public = PublicKey::from_sec1_bytes(peer).unwrap();
     secret.diffie_hellman(&public).raw_secret_bytes().len()
 }
 
 pub fn legacy_keygen() -> SigningKey {
     SigningKey::random(&mut rand_core::OsRng)
+}
+
+// An already-imported ECDSA key can be encoded in either SEC1 representation.
+pub fn uncompressed(key: &VerifyingKey) -> (Vec<u8>, Vec<u8>) {
+    let point = key.to_sec1_point(false);
+    (point.x().unwrap().to_vec(), point.y().unwrap().to_vec())
+}
+
+pub fn sec1_bytes(key: &VerifyingKey) -> Box<[u8]> {
+    key.to_sec1_bytes()
+}
+
+pub fn generic_public_key_sec1(key: &PublicKey) -> Box<[u8]> {
+    key.to_sec1_bytes()
+}
+
+struct Unrelated;
+fn no_key_export(value: &Unrelated) {
+    let _ = value.to_sec1_point(false);
 }

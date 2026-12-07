@@ -96,7 +96,11 @@ const RUST: RustCrate = {
     { "pattern": "(Preferred|Config)::default\\(", "asset": DEFAULTS, "note": DEFAULTS_NOTE }
   ],
   "traits": ["Signer", "Verifier"],
-  "exports": ["keys::decode_secret_key", "keys::load_secret_key", "keys::load_public_key", "keys::PrivateKey", "keys::Algorithm"]
+  "exports": [
+    "keys::decode_secret_key", "keys::load_secret_key", "keys::load_public_key", "keys::load_openssh_certificate",
+    "keys::parse_public_key_base64", "keys::check_known_hosts", "keys::check_known_hosts_path",
+    "keys::PrivateKey", "keys::PublicKey", "keys::Certificate", "keys::Algorithm", "keys::EcdsaCurve",
+  ]
 };
 
 /** The older crate (russh-keys 0.38-0.49, `use russh_keys::...`). 0.46+ re-exports ssh-key's `PrivateKey`; 0.45 and older have `key::KeyPair`. */
@@ -109,15 +113,43 @@ const RUST_KEYS: RustCrate = {
   "traits": ["Signer", "Verifier"]
 };
 
-/** The crate's calls, by Rust path. Documentation of the API the Rust pass reaches through `rust`; it does not read this list. */
+/** `russh::keys` exposes the same ssh-key public key under both re-export paths. */
+const PUBLIC_KEY_EXPORT: CryptoOp[] = ["keys", "keys::ssh_key"].flatMap((module) => [
+  ...["encode_openssh", "to_openssh", "to_bytes", "write_openssh", "write_openssh_file", "public_key_bytes", "public_key_base64"].map(
+    (method): CryptoOp => ({
+      api: `${module}::PublicKey().${method}`,
+      operation: "key-export",
+      function: "signature",
+      protocol: "SSH",
+      algorithm: [{ fromKey: true }],
+      note: "Serializes an existing SSH public key, preserving its algorithm. Does not sign or verify.",
+    }),
+  ),
+  ...["public_key_bytes", "public_key_base64"].map((method): CryptoOp => ({
+    api: `${module}::PrivateKey().${method}`,
+    operation: "key-export",
+    function: "signature",
+    protocol: "SSH",
+    algorithm: [{ fromKey: true }],
+    note: "PublicKeyBase64 uses PrivateKey::public_key(); only the public half is encoded.",
+  })),
+]);
+
+/** The crate's calls, by Rust path. The Rust pass consumes typed receiver facts and documents path operations here. */
 const CRYPTO: CryptoOp[] = [
+  ...PUBLIC_KEY_EXPORT,
   { "api": "keys::PrivateKey::random", "operation": "keygen", "function": "signature", "algorithm": [{ "from": 1, "names": { "Ed25519": ED25519, "MlDsa44Ed25519": MLDSA44_ED25519, "MlDsa87P384": MLDSA87_P384, "Rsa": RSA(4096) } }], "note": "ssh-key PrivateKey::random(rng, Algorithm): Ed25519, Ecdsa { curve }, Rsa { hash } (4096 bits), Dsa, MlDsa44Ed25519, MlDsa87P384 (ssh-key 0.7.0-rc.13 private.rs:623-653)" },
   { "api": "keys::load_secret_key", "operation": "key-import", "algorithm": [{ "fromKey": true }], "key": 0, "note": "reads a key file (keys/mod.rs:256)" },
   { "api": "keys::decode_secret_key", "operation": "key-import", "algorithm": [{ "fromKey": true }], "key": 0, "note": "OpenSSH, PKCS#5 or PKCS#8 text (keys/format/mod.rs:51)" },
   { "api": "keys::load_public_key", "operation": "key-import", "algorithm": [{ "fromKey": true }], "key": 0 },
   { "api": "keys::parse_public_key_base64", "operation": "key-import", "algorithm": [{ "fromKey": true }], "key": 0 },
   { "api": "keys::load_openssh_certificate", "operation": "cert-parse", "algorithm": [{ "fromKey": true }], "key": 0 },
-  { "api": "keys::check_known_hosts", "operation": "verify", "function": "signature", "algorithm": [{ "fromKey": true }], "note": "host-key pinning against ~/.ssh/known_hosts" },
+  { "api": "keys::PublicKey::from_openssh", "operation": "key-import", "algorithm": [{ "fromKey": true }], "key": 0, "note": "PublicKey re-exported from ssh-key; decodes the key and checks consistency of the algorithm labels, not a signature" },
+  { "api": "keys::PublicKey::from_bytes", "operation": "key-import", "algorithm": [{ "fromKey": true }], "key": 0 },
+  { "api": "keys::PrivateKey::from_openssh", "operation": "key-import", "algorithm": [{ "fromKey": true }], "key": 0 },
+  { "api": "keys::PrivateKey::from_bytes", "operation": "key-import", "algorithm": [{ "fromKey": true }], "key": 0 },
+  { "api": "keys::check_known_hosts", "operation": "other", "protocol": "SSH", "note": "matches the presented key against ~/.ssh/known_hosts; no signature verification" },
+  { "api": "keys::check_known_hosts_path", "operation": "other", "protocol": "SSH", "note": "same host-key comparison using a specified file" },
   { "api": "keys::PrivateKeyWithHashAlg::new", "operation": "other", "function": "signature", "algorithm": [{ "fromKey": true }], "key": 0, "note": "arg 1 picks the RSA hash (None = ssh-rsa SHA-1); other keys ignore it (keys/key.rs)" },
   { "api": "Preferred::default", "operation": "tls-config", "function": "key_exchange", "protocol": "SSH", "algorithm": [{ "fixed": DEFAULTS }], "note": DEFAULTS_NOTE },
   { "api": "client::Config::default", "operation": "tls-config", "function": "key_exchange", "protocol": "SSH", "algorithm": [{ "fixed": DEFAULTS }], "note": "Config.preferred = Preferred::default() (client/mod.rs:2829)" },

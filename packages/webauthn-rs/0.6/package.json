@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/webauthn-rs-0.6",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/webauthn-rs/0.6"
+  },
   "version": "0.1.0",
   "description": "webauthn-rs: a WebAuthn / passkey relying party. Each credential's key decides the signature algorithm, out of the default allow-list ES256, ES384, RS256 (0.5: ES256, RS256).",
   "type": "module",

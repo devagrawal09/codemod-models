@@ -8,8 +8,9 @@ import { crateVersions, pickRust } from "./versions.ts";
 
 export type { EntryAt, FileScan, HeaderFact, Hop, Lookalike, Marker, Reach, Use } from "./js.ts";
 export type { RustFileScan, RustHeader, RustReexport, RustUse } from "./rust.ts";
+export { rustCallToken } from "./rust.ts";
 export type { AuditOutput, CandidateLike, CommandLike, Failure, JsFile, NotCovered, Parts, Pass, TextFile } from "./assemble.ts";
-export type { Review, Run } from "./formats.ts";
+export type { FindingSites, Review, Run } from "./formats.ts";
 export { ALGORITHM_ALLOWLIST, CURVES, JWA, KEY_TYPES, PUBLIC_KEY_LITERAL, SIGNATURE_HEADER, WEBCRYPTO } from "./vocab.ts";
 export { namesFromGlob, useBindings } from "./globs.ts";
 export { literalKeys } from "./literals.ts";

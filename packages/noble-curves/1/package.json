@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/noble-curves-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/noble-curves/1"
+  },
   "version": "0.1.0",
   "description": "@noble/curves 1: each export is one curve, and the curve fixes the algorithm of its `sign`, `verify`, `getPublicKey` and `getSharedSecret`.",
   "type": "module",

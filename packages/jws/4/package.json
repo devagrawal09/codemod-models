@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/jws-4",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/jws/4"
+  },
   "version": "0.1.0",
   "description": "jws: JSON Web Signatures; the header's `alg` fixes the algorithm.",
   "type": "module",

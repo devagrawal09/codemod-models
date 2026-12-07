@@ -4,20 +4,21 @@ import type { CryptoOp, LibrarySecurity, RustCrate } from "@codemod-models/secur
 const RUST: RustCrate = {
   "crate": "ldap3",
   "kind": "tls",
-  "note": "ldap3: an LDAP client. It generates no keys and signs nothing. TLS (default feature) is native-tls; verification is on unless set_no_tls_verify(true). The platform library or rustls negotiates",
+  "note": "ldap3: an LDAP client. It generates no keys and signs nothing. TLS (default feature) uses native-tls. Verification is on by default with the crate-built connector; a caller-supplied connector or config controls verification itself",
   "notPublicKey": "(^|::)(SearchEntry|Scope|DerefAliases|Mod|LdapError|filter)(::|$)",
-  "tlsMethods": ["set_no_tls_verify", "set_starttls"]
+  "tlsMethods": ["set_no_tls_verify", "set_starttls"],
+  "tlsBuilderPassthrough": ["set_conn_timeout"]
 };
 
 const CRYPTO: CryptoOp[] = [
-  { "api": "LdapConn::new", "operation": "tls-config", "function": "key_exchange", "protocol": "TLS", "note": "ldaps:// uses the settings' connector. Default LdapConnSettings: no_tls_verify false, starttls false (src/conn.rs:225-235)" },
-  { "api": "LdapConnSettings().set_no_tls_verify", "operation": "tls-config", "function": "key_exchange", "protocol": "TLS", "note": "true builds the native connector with danger_accept_invalid_certs(true), or a rustls verifier that accepts everything (conn.rs:301, 614-621, 605-610)" },
-  { "api": "LdapConnSettings().set_starttls", "operation": "tls-config", "function": "key_exchange", "protocol": "TLS", "note": "STARTTLS after the LDAP bind socket is up (conn.rs:280-282). Same verification settings" }
+  { "api": "LdapConn::new", "operation": "tls-config", "function": "key_exchange", "protocol": "TLS", "note": "uses default settings (src/sync.rs:40-47): ldaps:// negotiates TLS and ldap:// stays cleartext unless StartTLS is requested via custom settings" },
+  { "api": "LdapConnSettings().set_no_tls_verify", "operation": "tls-config", "function": "key_exchange", "protocol": "TLS", "note": "affects only crate-built TLS configuration. Native TLS sets danger_accept_invalid_certs, not a hostname override; rustls bypasses certificate and handshake-signature checks (src/conn.rs:69-116,553-620)" },
+  { "api": "LdapConnSettings().set_starttls", "operation": "tls-config", "function": "key_exchange", "protocol": "TLS", "note": "StartTLS upgrades ldap:// after the TCP connection and before LDAP bind (src/conn.rs:475-537). Same verification settings" }
 ];
 
 /**
- * ldap3 0.12: LDAP client. No public-key operation of its own. TLS verification is on unless
- * `set_no_tls_verify(true)`.
+ * ldap3 0.12: LDAP client. No public-key operation of its own. TLS verification is on by default
+ * for the crate-built connector; caller-supplied TLS configuration controls its own verification.
  *
  * ```ts
  * const crates = [...ldap3().security()];

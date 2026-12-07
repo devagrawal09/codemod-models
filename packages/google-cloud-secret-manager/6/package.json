@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/google-cloud-secret-manager-6",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/google-cloud-secret-manager/6"
+  },
   "version": "0.1.0",
   "description": "Google Cloud Secret Manager client 6: it stores and reads secrets. It has no public-key operation of its own.",
   "type": "module",

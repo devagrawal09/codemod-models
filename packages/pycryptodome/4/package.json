@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/pycryptodome-4",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/pycryptodome/4"
+  },
   "version": "0.1.0",
   "description": "pycryptodome 4 (import Crypto): RSA, DSA, ECC, ElGamal, ML-KEM, ML-DSA, SLH-DSA and X-Wing keys; signature and encryption schemes made by new(key); ECDH and HPKE. No size, curve or parameter set has a default.",
   "type": "module",

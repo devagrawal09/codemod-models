@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/rsa-4",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/rsa/4"
+  },
   "version": "0.1.0",
   "description": "rsa 4 (PyPI): newkeys generates an RSA key (size required, exponent 65537), sign/verify are PKCS#1 v1.5, encrypt/decrypt are PKCS#1 v1.5.",
   "type": "module",

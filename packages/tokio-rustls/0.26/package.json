@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/tokio-rustls-0.26",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/tokio-rustls/0.26"
+  },
   "version": "0.1.0",
   "description": "tokio-rustls: async TLS streams over rustls. Negotiated algorithms.",
   "type": "module",

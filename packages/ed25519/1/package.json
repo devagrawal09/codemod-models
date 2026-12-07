@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/ed25519-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/ed25519/1"
+  },
   "version": "0.1.0",
   "description": "ed25519 1 (PyPI): create_keypair and SigningKey.sign / VerifyingKey.verify are Ed25519. No other curve.",
   "type": "module",

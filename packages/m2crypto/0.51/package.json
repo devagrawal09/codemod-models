@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/m2crypto-0.51",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/m2crypto/0.51"
+  },
   "version": "0.1.0",
   "description": "m2crypto 0.51: RSA.sign defaults to SHA-256. gen_key requires bits and e. Context tls floors at TLS 1.2. No post-quantum algorithm.",
   "type": "module",

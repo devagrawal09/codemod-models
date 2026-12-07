@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/noble-post-quantum-0.5",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/noble-post-quantum/0.5"
+  },
   "version": "0.1.0",
   "description": "@noble/post-quantum 0.5: ML-KEM, ML-DSA, SLH-DSA and hybrid KEMs; each export is one parameter set, so the name fixes the algorithm.",
   "type": "module",

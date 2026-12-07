@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/tlslite-ng-0.8",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/tlslite-ng/0.8"
+  },
   "version": "0.1.0",
   "description": "tlslite-ng 0.8: HandshakeSettings allows TLS 1.0 and defaults the curve to secp256r1. ML-KEM hybrid groups are on when kyber_py is installed. hashAndSign defaults to SHA-1.",
   "type": "module",

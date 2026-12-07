@@ -97,6 +97,13 @@ test("Python fixtures: aliases, an omitted argument, and a method on a generated
     [7, "key-import", "EdDSA"],
     [8, "keygen", "RSA"],
   ]);
+  const grouped = output.observations.uses.filter((use: any) => use.file === "grouped-import.py");
+  assert.deepEqual(grouped.map((use: any) => [use.line, use.api]), [
+    [11, "websocket-client.create_connection"],
+    [12, "websocket-client.WebSocket"],
+    [12, "websocket-client.WebSocket().connect"],
+    [14, "websocket-client._app.WebSocketApp().run_forever"],
+  ]);
   assert.ok(output.observations.uses.some((use: any) => String(use.file).endsWith("jwt_default.py") && use.proposed === "out_of_scope"));
   assert.ok(output.report.summary.languages.some((row: any) => row.language === "Python" && row.coverage === "semantic"));
   assert.ok(output.report.findings.some((finding: any) => String(finding.file).endsWith(".py") && finding.language === "Python"));
@@ -255,7 +262,7 @@ test("own-class sign/encrypt is not a finding; a modeled type is; an unresolved 
   assert.ok(output.report.findings.some((finding: any) => String(finding.file) === "modeled.py"));
 });
 
-test("tier-2 npm, tier-2 PyPI, an absent default, and rust library defaults each become a finding", { skip }, () => {
+test("tier-2 models distinguish an omitted default from conditional Rust defaults", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/tier2", { output: "full" });
   const findings = output.report.findings as any[];
   const listed = findings.map((finding) => `${finding.file} ${finding.api} ${finding.asset?.family}/${finding.asset?.parameters}`).join("\n");
@@ -277,15 +284,16 @@ test("tier-2 npm, tier-2 PyPI, an absent default, and rust library defaults each
   assert.equal(py.asset.family, "RSA");
   assert.ok(oidc, listed);
   assert.equal(oidc.language, "Rust");
-  assert.equal(oidc.asset.family, "RSA");
-  assert.match(String(oidc.asset.algorithm), /SHA-256/);
-  assert.ok(oidc.blockers.some((blocker: string) => /library default/i.test(blocker)), oidc.blockers);
+  assert.equal(oidc.operation, "other");
+  assert.equal(oidc.asset.family, "unknown");
+  assert.equal(oidc.asset.algorithm, null);
+  assert.ok(oidc.blockers.some((blocker: string) => /allow-list.*default RS256/.test(blocker)), oidc.blockers);
   assert.ok(dtls, listed);
   assert.equal(dtls.language, "Rust");
-  assert.equal(dtls.asset.family, "ECDSA");
-  assert.equal(dtls.asset.parameters, "P-256");
-  assert.equal(dtls.asset.key_bits, 256);
-  assert.ok(dtls.blockers.some((blocker: string) => /library default/i.test(blocker)), dtls.blockers);
+  assert.equal(dtls.asset.family, "unknown");
+  assert.equal(dtls.asset.algorithm, null);
+  assert.equal(dtls.asset.key_bits, null);
+  assert.ok(dtls.blockers.some((blocker: string) => /With none configured.*ECDSA P-256/.test(blocker)), dtls.blockers);
 });
 
 test("two runs give the same output", { skip }, () => {

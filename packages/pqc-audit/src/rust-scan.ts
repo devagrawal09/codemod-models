@@ -6,9 +6,10 @@
  */
 import type { SgNode } from "codemod/ast-grep";
 import { symbols, types } from "codemod/semantic";
-import type { RustFileScan } from "@codemod-models/crypto-inventory-1";
+import { rustCallToken, type RustFileScan } from "@codemod-models/crypto-inventory-1";
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
 import { applyRustGaps, curveIn, type CurveHint } from "./rust-pass.ts";
+import { rustTlsCallers } from "./rust-tls-callers.ts";
 
 function blank(file: string): RustFileScan {
   return { file, imports: [], uses: [], headers: [], lookalikes: [], markers: [], probes: {}, models: [], notModeled: [] };
@@ -59,7 +60,7 @@ async function engineCurves(root: SgNode): Promise<Map<number, CurveHint>> {
       if (returned) texts.push(returned);
     }
     const curve = texts.map((text) => curveIn(text)).find((item) => item !== null);
-    if (curve) hints.set(call.range().start.line + 1, { curve, how: `types/symbols: declared type names ${curve}` });
+    if (curve) hints.set(rustCallToken(call).range().start.line + 1, { curve, how: `types/symbols: declared type names ${curve}` });
   }
   return hints;
 }
@@ -69,12 +70,16 @@ async function engineCurves(root: SgNode): Promise<Map<number, CurveHint>> {
  * key-agreement, and `public` / `export` on a modeled key. A file the inventory skipped still
  * gets those method calls when the source has them.
  */
-export async function enrichRust(root: SgNode, scan: RustFileScan | null, source: string, libraries: readonly LibrarySecurity[], path?: string): Promise<RustFileScan | null> {
+export async function enrichRust(root: SgNode, scan: RustFileScan | null, source: string, libraries: readonly LibrarySecurity[], path?: string): Promise<RustFileScan> {
   const file = scan?.file ?? path ?? root.getRoot().relativeFilename();
   const hints = await engineCurves(root);
   const base = scan ?? blank(file);
   const next = applyRustGaps(base, source, libraries, hints);
   next.probes["rust-pass"] = hints.size ? "types/symbols where the type names a curve, else syntax" : "syntax: declared type in this file";
-  if (!scan && !next.uses.length) return null;
+  try {
+    next.uses.push(...rustTlsCallers(root, next.uses));
+  } catch (error) {
+    next.probes["TLS callers"] = `unavailable: ${String(error).slice(0, 120)}`;
+  }
   return next;
 }

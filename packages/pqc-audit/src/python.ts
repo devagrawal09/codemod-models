@@ -455,7 +455,11 @@ export function extractPython(file: string, source: string): Extracted & { scope
     if (from) {
       if (from[1]) continue;
       const module = from[2]!;
-      for (const item of splitTop(from[3]!, ",")) {
+      // statements() has already joined the lines and removed comments. The grouping belongs
+      // to the import list, not to an item: split its commas at the top level.
+      const targets = from[3]!;
+      const list = /^\(([^()]*)\)$/.exec(targets)?.[1] ?? targets;
+      for (const item of splitTop(list, ",")) {
         if (item === "*") continue;
         const alias = /^(.*?)\s+as\s+([A-Za-z_]\w*)$/.exec(item);
         const exported = (alias ? alias[1]! : item).trim();

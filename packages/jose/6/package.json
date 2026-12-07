@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/jose-6",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/jose/6"
+  },
   "version": "0.1.0",
   "description": "jose: JWT, JWS, JWE and JWK operations: which calls verify a token (and reject an invalid one), and how each fixes its algorithm.",
   "type": "module",

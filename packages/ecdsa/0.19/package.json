@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/ecdsa-0.19",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/ecdsa/0.19"
+  },
   "version": "0.1.0",
   "description": "ecdsa 0.19: SigningKey.generate defaults to NIST192p and SHA-1. ECDH uses the curve set on the object. Ed25519 and Ed448 are also curves.",
   "type": "module",

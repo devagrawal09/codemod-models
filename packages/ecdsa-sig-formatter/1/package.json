@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/ecdsa-sig-formatter-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/ecdsa-sig-formatter/1"
+  },
   "version": "0.1.0",
   "description": "ecdsa-sig-formatter: converts ECDSA signatures between DER and JOSE; the `alg` argument names the curve.",
   "type": "module",

@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/paramiko-5",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/paramiko/5"
+  },
   "version": "0.1.0",
   "description": "paramiko 5: SSH keys (RSA, ECDSA, Ed25519) and their signatures; SSH connections, whose key exchange is negotiated (ML-KEM-768 + X25519 first when available).",
   "type": "module",

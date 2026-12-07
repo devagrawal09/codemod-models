@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/pycryptodomex-3",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/pycryptodomex/3"
+  },
   "version": "0.1.0",
   "description": "pycryptodomex 3: the pycryptodome API under Cryptodome. RSA, DSA, ECC, ElGamal, ECDH and HPKE. No ML-KEM or ML-DSA in 3.24.",
   "type": "module",

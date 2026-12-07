@@ -8,10 +8,10 @@ import { fileURLToPath } from "node:url";
 export const CLI = process.env.CODEMOD_BIN ?? "";
 
 /** Runs a workflow on a folder of this package's tests with the CLI, in a throwaway HOME, and returns its output. */
-export function run(workflow: string, target: string, params: Record<string, string> = {}): any {
+export function run(workflow: string, target: string, params: Record<string, string> = {}, toolchainEnv: NodeJS.ProcessEnv = {}): any {
   const here = fileURLToPath(new URL(".", import.meta.url));
   const home = mkdtempSync(join(tmpdir(), "codemod-models-"));
-  const env = { ...process.env, HOME: home, XDG_DATA_HOME: join(home, "data"), XDG_CONFIG_HOME: join(home, "config"), XDG_CACHE_HOME: join(home, "cache"), XDG_STATE_HOME: join(home, "state"), CODEMOD_RUN_STORE_DIR: join(home, "runs"), DO_NOT_TRACK: "1", DISABLE_ANALYTICS: "1", CODEMOD_LAUNCHER: "0", CI: "1", NO_COLOR: "1", HUSKY: "0" };
+  const env = { ...process.env, ...toolchainEnv, HOME: home, XDG_DATA_HOME: join(home, "data"), XDG_CONFIG_HOME: join(home, "config"), XDG_CACHE_HOME: join(home, "cache"), XDG_STATE_HOME: join(home, "state"), CODEMOD_RUN_STORE_DIR: join(home, "runs"), DO_NOT_TRACK: "1", DISABLE_ANALYTICS: "1", CODEMOD_LAUNCHER: "0", CI: "1", NO_COLOR: "1", HUSKY: "0" };
   const args = ["--disable-analytics", "workflow", "run", "-w", join(here, workflow), "--target", join(here, target), "--dry-run", "--no-interactive", "--format", "jsonl"];
   for (const [key, value] of Object.entries(params)) args.push("--param", `${key}=${value}`);
   const result = spawnSync(CLI, args, { env, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });

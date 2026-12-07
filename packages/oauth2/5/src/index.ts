@@ -13,7 +13,7 @@ const RUST: RustCrate = {
 };
 
 const CRYPTO: CryptoOp[] = [
-  { "api": "PkceCodeChallenge::new_random_sha256", "operation": "other", "scope": "symmetric", "note": "SHA-256 of a 32-byte random verifier, method S256 (src/types.rs:435-437, 486-498). Not a public key" },
+  { "api": "PkceCodeChallenge::new_random_sha256", "operation": "other", "scope": "symmetric", "note": "SHA-256 of the base64url verifier string generated from 32 random bytes, method S256 (src/types.rs:435-455,471-498). Not a public key" },
   { "api": "PkceCodeChallenge::new_random_plain", "operation": "other", "scope": "symmetric", "note": "pkce-plain feature, not default (src/types.rs:507-514, Cargo.toml). Method plain" }
 ];
 

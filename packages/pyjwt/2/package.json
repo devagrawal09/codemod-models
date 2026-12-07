@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/pyjwt-2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/pyjwt/2"
+  },
   "version": "0.1.0",
   "description": "PyJWT 2 (import jwt): encode signs (HS256 when no algorithm is given), decode verifies against an algorithms allow-list and raises on a bad token.",
   "type": "module",
