@@ -80,6 +80,8 @@ const WASEFIRE_CRYPTO: CryptoOp[] = [
   { api: "ecdh::Private::<P384>::generate", operation: "keygen", function: "key_exchange", algorithm: [{ fixed: ECDH_P384 }], note: "curve default: absent" },
   { api: "ecdh::Shared::new", operation: "key-agreement", function: "key_exchange", algorithm: [{ fromKey: true }], note: "computes the shared secret (ecdh.rs:125-130)" },
   { api: "ecdh::Public::import", operation: "key-import", function: "key_exchange", algorithm: [{ fromKey: true }], note: "ecdh.rs:115-121" },
+  { api: "ecdh::Private().public", operation: "key-export", function: "key_exchange", algorithm: [{ fromKey: true }], note: "Derives the matching public key, on the private key's curve." },
+  { api: "ecdh::Public().export", operation: "key-export", function: "key_exchange", algorithm: [{ fromKey: true }], note: "Writes public coordinates into the supplied buffers." },
   { api: "ecdh::Shared().export", operation: "key-export", function: "key_exchange", algorithm: [{ fromKey: true }], note: "exports the x coordinate of an existing shared point (ecdh.rs:133-136)" },
   { api: "ed25519::Private::generate", operation: "keygen", function: "signature", algorithm: [{ fixed: ED25519 }], note: "ed25519.rs:47-52. algorithm default: Ed25519 (the module has no other). quantum-vulnerable" },
   { api: "ed25519::Private::sign", operation: "sign", function: "signature", algorithm: [{ fixed: ED25519 }], payload: 0, note: "ed25519.rs:62-64. Signs the message, no caller hash" },

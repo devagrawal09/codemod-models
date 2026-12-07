@@ -30,3 +30,8 @@ wasefire's default feature is `full-api`, which turns every crypto module on. Th
 `Shared::new` and applet-api `shared` are key agreement. The Ed25519 facade's `Private::public` and both key types' `export` are modeled on the exact receivers. `generate`, `import`, and `public` return typed keys on success, not on the unwrapped `Result` itself.
 
 Verified against wasefire 0.8.1, wasefire-applet-api 0.9.0 and wasefire-board-api 0.10.0 (crate sources and docs.rs). Older releases were not read. The record is `docs/security-models/verification/crypto-tier2-crates.json`.
+
+The ECDH facade also models `Private::public` and `Public::export`. Verified in
+[`ecdh.rs` at `1e46740`](https://github.com/google/wasefire/blob/1e46740ed6fe9b9900606454928bd3ae8c11cc7e/crates/prelude/src/crypto/ecdh.rs)
+(`wasefire 0.9.0-git`, the OpenSK firmware's gitlink), as well as the 0.8.1 API.
+`Shared::export` writes an already-derived shared secret; it is not a second key agreement.

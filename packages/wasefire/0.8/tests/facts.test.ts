@@ -52,6 +52,14 @@ test("board aliases and applet Curve variants", () => {
   assert.equal(dh && dh !== "skip" && dh.key_bits, 384);
 });
 
+test("ECDH public and shared extraction do not create a second agreement", () => {
+  const byApi = new Map(facts[0]?.crypto?.map((fact) => [fact.api, fact.operation]));
+  assert.equal(byApi.get("crypto::ecdh::Shared::new"), "key-agreement");
+  assert.equal(byApi.get("crypto::ecdh::Shared().export"), "key-export");
+  assert.equal(byApi.get("crypto::ecdh::Private().public"), "key-export");
+  assert.equal(byApi.get("crypto::ecdh::Public().export"), "key-export");
+});
+
 test("every public-key asset is a quantum-vulnerable family, and notes name the default", () => {
   const pq = /^(ML-KEM|ML-DSA|SLH-DSA|FN-DSA|LMS-XMSS|NTRU-Prime)$/;
   for (const constant of rust.constants ?? []) {

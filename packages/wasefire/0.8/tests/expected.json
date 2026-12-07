@@ -24,5 +24,7 @@
   "src/lib.rs:61 wasefire::crypto::ed25519::Private::public key-export confirmable EdDSA/Ed25519/256",
   "src/lib.rs:62 wasefire::crypto::ed25519::Private::export key-export confirmable EdDSA/Ed25519/256",
   "src/lib.rs:63 wasefire::crypto::ed25519::Public::export key-export confirmable EdDSA/Ed25519/256",
-  "src/lib.rs:7 import wasefire_board_api"
+  "src/lib.rs:7 import wasefire_board_api",
+  "src/lib.rs:79 wasefire::crypto::ecdh::Private::public key-export confirmable ECDH/ECDH P-384/384",
+  "src/lib.rs:80 wasefire::crypto::ecdh::Public::export key-export confirmable ECDH/ECDH P-256/256"
 ]

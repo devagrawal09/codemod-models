@@ -126,6 +126,7 @@
     "@codemod-models/openidconnect-4": "*",
     "@codemod-models/openpgp-6": "*",
     "@codemod-models/openssl-0.10": "*",
+    "@codemod-models/opensk-0.1": "*",
     "@codemod-models/oscrypto-1": "*",
     "@codemod-models/p256-0.14": "*",
     "@codemod-models/p384-0.14": "*",

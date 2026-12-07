@@ -71,3 +71,11 @@ impl Local {
 fn unrelated(key: &Local) {
     key.public().export(&mut [0u8; 32]);
 }
+
+fn ecdh_public(
+    private: &ecdh::Private<ecdh::P384>,
+    public: &ecdh::Public<ecdh::P256>,
+) -> Result<(), wasefire::Error> {
+    let _ = private.public()?;
+    public.export(&mut [0u8; 32], &mut [0u8; 32])
+}
