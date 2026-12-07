@@ -410,7 +410,7 @@ Below the cut (15): `@slack/web-api` 11.7, `kafkajs` 12.0, `@aws-sdk/client-sts`
 
 Platform built-ins, always in scope:
 
-- `crypto`: `ssl`, `hashlib (out of scope marker)`, `hmac (out of scope marker)`
+- `crypto`: `ssl` (modeled: `python-ssl-3`, TLS context construction), `hashlib (out of scope marker)`, `hmac (out of scope marker)`
 - `sql`: `sqlite3`
 - `command`: `subprocess`, `os.system/os.popen/os.exec*`
 - `path`: `open`, `os`, `pathlib`, `shutil`, `zipfile`, `tarfile`
@@ -774,7 +774,7 @@ Platform built-ins, always in scope:
 | 5 | `hyper-rustls` | 1k (9) | 257.1M (5) | 7.67 | modeled |
 | 6 | `openssl` | 2k (7) | 95.4M (16) | 10.00 | modeled: `openssl-0.10` (public-key APIs and typed TLS context, connector, and acceptor builders, including inherited policy setters) |
 | 7 | `rcgen` | 3k (4) | 72.7M (24) | 10.67 | modeled |
-| 8 | `jsonwebtoken` | 2k (6) | 84.6M (20) | 10.67 | modeled: `jsonwebtoken-crate-12` (signing, verification, key imports; `decode_header` is not verification) |
+| 8 | `jsonwebtoken` | 2k (6) | 84.6M (20) | 10.67 | modeled: `jsonwebtoken-crate-12` (signing, verification, key imports; `decode_header` inventories header inspection, not verification, also checked in 10.4.0) |
 | 9 | `p256` | 1k (8) | 90.4M (18) | 11.33 | modeled: `p256-0.14` (ECDSA, ECDH, and SEC1 public-key export) |
 | 10 | `rustls-pemfile` | 1k (9) | 93.3M (17) | 11.67 | modeled |
 
@@ -791,7 +791,7 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | `opaque-ke` | not in the pool | n/a | modeled: `opaque-ke-4` (4.0.1 / 4.1.0-pre.2; suite-dependent operation facts include authenticated login and registration public-key deserialization) |
 | `webauthn-rs` | 49 | 47.00 | modeled: `webauthn-rs-0.6` (0.6.2; ES256, ES384, RS256 allowed by default; passkey start/finish methods are facts) |
 | `pem` | not in the pool | n/a | modeled: `pem-3` (3.0.5; `parse` is key or certificate material when the tag says so) |
-| `russh` | 31 | 32.33 | modeled: `russh-0.66` (0.65.4/0.66.1, also `russh_keys`; mlkem768x25519 first in the default kex; SSH public-key import/export and PKCS#8 PEM private-key export) |
+| `russh` | 31 | 32.33 | modeled: `russh-0.66` (0.65.4/0.66.1, also `russh_keys`; mlkem768x25519 first in the default kex; SSH key import/export, certificate auth, and CA signing through the `ssh-key` builder re-export) |
 | `ml-kem` | 33 | 33.00 | modeled: `ml-kem-0.3` (0.3.4; PQ-safe) |
 | `ml-dsa` | 37 | 37.33 | modeled: `ml-dsa-0.1` (0.1.2; PQ-safe) |
 | `curve25519-dalek` | 11 | 14.00 | modeled: `curve25519-dalek-4` (round one, verified for 2.1 against 4.1.3 and 5.1.0) |
@@ -807,10 +807,13 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | `elliptic-curve` | 26 | 23.33 | modeled: `elliptic-curve-0.14` (0.14.3; no concrete curve) |
 | `tokio-native-tls` | 27 | 25.67 | modeled: `tokio-native-tls-0.3` (0.3.1; wraps native-tls, sets no cipher or certificate) |
 | `oauth2` | 28 | 26.00 | modeled: `oauth2-5` (5.0.0; no public-key crypto, PKCE SHA-256) |
-| `openidconnect` | 40 | 39.33 | modeled: `openidconnect-4` (4.1.0; ID-token and signed UserInfo JWT verification; default ID-token allow-list RS256) |
+| `openidconnect` | 40 | 39.33 | modeled: `openidconnect-4` (4.1.0; ID-token and signed UserInfo JWT verification; default ID-token allow-list RS256; header and signing-key queries are not verification) |
 | `lettre` | not in the pool | n/a | modeled: `lettre-0.11` (0.11.25; `relay` configures implicit TLS, `starttls_relay` requires STARTTLS; TLS min 1.2 via native-tls, DKIM caller-picked) |
 | `ldap3` | not in the pool | n/a | modeled: `ldap3-0.12` (0.12.1; sync and async TLS/StartTLS entry points, native-tls connector and rustls config, verification on for crate-built defaults) |
 | `webrtc` | not in the pool | n/a | modeled: `webrtc-0.21` (0.21.1–0.21.3; DTLS certificate/key generation, import, export and signing; typed connection and DTLS policy builders) |
+| `reqwest` | not in the crypto pool | n/a | modeled: `reqwest-0.13` (async TLS policy and client identity PEM import) |
+| `poem` | not in the crypto pool | n/a | modeled: `poem-3` (Rustls listener certificate and private-key configuration) |
+| `rustls-native-certs` | not in the crypto pool | n/a | modeled: `rustls-native-certs-0.8` (loads trust certificates; does not install roots or verify peers) |
 
 Below the cut, between the first and the last tier-2 library, and not in Dev's list: `signature`, `rustls-webpki`, `pkcs8`, `secp256k1`, `spki`, `age`, `aws-sigv4`, `ssh-key` (targets call `to_openssh` on `russh::keys`, which re-exports ssh-key; russh is `russh-0.66`), `sec1`, `p521`, `webpki`, `snow`, `ed25519`, `minisign-verify`, `crypto_box`, `hpke`, `pkcs1`, `libp2p-identity`, `sodiumoxide`, `pgp`, `ed25519-compact`.
 
@@ -928,7 +931,7 @@ Below the cut (4): `path-absolutize` 4.0, `sanitize-filename` 5.0, `soft-canonic
 
 | # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `reqwest` | 34k (1) | 301.3M (2) | 1.33 | listed |
+| 1 | `reqwest` | 34k (1) | 301.3M (2) | 1.33 | modeled for PQC TLS settings and identity import; general HTTP operations remain listed |
 | 2 | `hyper` | 6k (2) | 325.5M (1) | 1.67 | listed |
 | 3 | `ureq` | 6k (3) | 101.1M (6) | 4.00 | listed |
 | 4 | `tokio-tungstenite` | 4k (4) | 133.5M (5) | 4.33 | listed |
@@ -1030,7 +1033,7 @@ Against round one: the same libraries.
 
 | # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `reqwest` | 34k (1) | 301.3M (2) | 1.33 | listed |
+| 1 | `reqwest` | 34k (1) | 301.3M (2) | 1.33 | modeled for PQC TLS settings and identity import; general HTTP operations remain listed |
 | 2 | `rustls` | 7k (2) | 322.0M (1) | 1.67 | listed |
 | 3 | `tower-http` | 4k (3) | 256.1M (5) | 3.67 | listed |
 | 4 | `tokio-rustls` | 3k (4) | 275.3M (3) | 3.67 | listed |
@@ -1104,3 +1107,6 @@ Below the cut, modeled because Dev approved it (rule 10). Scores that depend on 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | npm | `path` | `multer` | 14.7 | `multer-2` (2.5.0) | 2026-12-04 | nexus-terminal review: upload names misread | results on nexus-terminal's upload flows after this model are not blind |
 | Vault REST / PyPI | `crypto` | Vault SSH CA / `hvac` | — | `vault-ssh-1` | round 7 follow-up | Versioned SSH CA remote key generation | Exact route and JSON flag (or the typed SDK operation); no generic HTTP or Vault write classification. |
+
+
+[notes] 1 new note: 1 on T-364. Read with task.notes({ task: "T-364" }).

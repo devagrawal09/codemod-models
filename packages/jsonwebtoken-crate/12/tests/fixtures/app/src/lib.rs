@@ -28,3 +28,10 @@ pub fn ed_key(pem: &[u8]) -> EncodingKey {
 pub fn peek(token: &str) -> Claims {
     jsonwebtoken::dangerous::insecure_decode::<Claims>(token).unwrap().claims
 }
+
+pub fn untrusted_header(token: &str) {
+    let _ = jsonwebtoken::decode_header(token);
+}
+
+fn decode_header(_token: &str) {}
+fn local(token: &str) { decode_header(token); }

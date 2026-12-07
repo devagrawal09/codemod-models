@@ -50,6 +50,7 @@ const cases = [
   ["certvalidator", 3, "CertificateValidator().validate_tls", "cert-verify", "unknown"],
   ["tlslite-ng", 3, "utils.keyfactory.generateRSAKey", "keygen", "RSA"],
   ["websocket-client", 3, "create_connection", "tls-config", "unknown"],
+  ["ssl", 3, "SSLContext", "tls-config", "unknown"],
 ] as const;
 const fixture = (name: string) => `check_${name.replaceAll("-", "_")}.py`;
 const operations = (uses: Array<{ file: string; api: string; line: number; operation: string; family: string }>, name: string) =>
@@ -75,6 +76,15 @@ test("each registered PyPI model classifies its API and rejects a local namesake
       assert.deepEqual(scan.notInApiTable, []);
     }
   });
+});
+
+test("a stdlib TLS default context does not prove verification or choose an algorithm", () => {
+  const libraries = pyModels.flatMap((model) => model().security());
+  const source = "from ssl import create_default_context as make\nctx = make()\nctx.check_hostname = False\nctx.verify_mode = 0\n";
+  const scan = auditSource("configure.py", source, libraries);
+  assert.deepEqual(scan.uses.map(({ line, api, operation, family, protocol }) => [line, api, operation, family, protocol]), [
+    [2, "ssl.create_default_context", "tls-config", "unknown", "TLS"],
+  ]);
 });
 
 test("the Python workflow consumes all registered PyPI models end to end", { skip: !CLI }, () => {

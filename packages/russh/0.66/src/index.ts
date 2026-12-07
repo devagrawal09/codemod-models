@@ -96,6 +96,9 @@ const RUST: RustCrate = {
     { "pattern": "(Preferred|Config)::default\\(", "asset": DEFAULTS, "note": DEFAULTS_NOTE }
   ],
   "traits": ["Signer", "Verifier"],
+  "returns": Object.fromEntries(["keys::ssh_key::certificate", "keys::ssh_key::certificate::builder"].flatMap((module) =>
+    ["new", "new_with_validity_times", "new_with_random_nonce"].map((method) =>
+      [`${module}::Builder::${method}`, { type: `${module}::Builder`, fallible: true }] as const))),
   "exports": [
     "keys::decode_secret_key", "keys::load_secret_key", "keys::load_public_key", "keys::load_openssh_certificate",
     "keys::parse_public_key_base64", "keys::check_known_hosts", "keys::check_known_hosts_path",
@@ -160,6 +163,12 @@ const CRYPTO: CryptoOp[] = [
   { "api": "client::connect", "operation": "key-agreement", "function": "key_exchange", "protocol": "SSH", "note": "runs the negotiated kex with config.preferred" },
   { "api": "server::run", "operation": "key-agreement", "function": "key_exchange", "protocol": "SSH" },
   { "api": "client::Handle().authenticate_publickey", "operation": "sign", "function": "signature", "protocol": "SSH", "algorithm": [{ "fromKey": true }], "key": 1, "note": "method call: not reached by the Rust pass (not a METHOD_OP name)" },
+  { api: "client::Handle().authenticate_openssh_cert", operation: "sign", function: "signature", protocol: "SSH", key: 1, algorithm: [{ fromKey: true }], note: "Attempts certificate-based user authentication using the supplied private key. A signature is produced if the server requests proof of possession." },
+  { api: "client::Handle().best_supported_rsa_hash", operation: "other", function: "signature", protocol: "SSH", algorithm: [{ fixed: RSA(null) }], note: "Queries the remote server's signature algorithm advertisement for the preferred RSA hash; does not sign." },
+  ...["keys::ssh_key::certificate", "keys::ssh_key::certificate::builder"].map((module): CryptoOp => ({
+    api: `${module}::Builder().sign`, operation: "sign", function: "signature", protocol: "SSH",
+    key: 0, algorithm: [{ fromKey: true }], note: "Signs an OpenSSH certificate with the supplied CA signer, not the subject key (ssh-key certificate/builder.rs).",
+  })),
   { "api": "kex::MLKEM768X25519_SHA256", "operation": "kem", "function": "key_exchange", "protocol": "SSH", "algorithm": [{ "fixed": KEX_NAMES["MLKEM768X25519_SHA256"] as Asset }], "note": "a constant, not a call; read by the Rust pass when it sits in the statement of a russh call" },
   { "api": "russh_keys::key::KeyPair::generate_ed25519", "operation": "keygen", "function": "signature", "algorithm": [{ "fixed": ED25519 }], "note": "russh-keys 0.45 and older (key.rs:316)" },
   { "api": "russh_keys::key::KeyPair::generate_rsa", "operation": "keygen", "function": "signature", "algorithm": [{ "fixed": RSA(null) }], "keySize": 0, "note": "russh-keys 0.45 and older: generate_rsa(bits, SignatureHash) (key.rs:326)" },

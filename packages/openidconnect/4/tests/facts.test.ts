@@ -22,3 +22,14 @@ test("discovery configures verification; RSA import does not choose RS256", () =
   const patterns = facts.rust!.constants!.map((rule) => rule.pattern).join(" ");
   assert.doesNotMatch(patterns, /P521|::None|id_token_verifier/);
 });
+
+test("ID-token header algorithm and existing key lookups are not verification or import", () => {
+  const [facts] = model().security();
+  for (const receiver of ["IdToken", "core::CoreIdToken"]) {
+    for (const method of ["signing_alg", "signing_key"]) {
+      const operation = facts.crypto?.find((op) => op.api === `${receiver}().${method}`);
+      assert.equal(operation?.operation, "other");
+      assert.equal(operation.algorithm, undefined);
+    }
+  }
+});

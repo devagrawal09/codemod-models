@@ -9,5 +9,6 @@
   "src/lib.rs:21 jsonwebtoken::EncodingKey::from_secret key-import out_of_scope HMAC/HMAC with SHA-256/null",
   "src/lib.rs:21 jsonwebtoken::Header::default other out_of_scope HMAC/HMAC with SHA-256/null",
   "src/lib.rs:21 jsonwebtoken::encode jwt-sign out_of_scope HMAC/HMAC with SHA-256/null",
-  "src/lib.rs:25 jsonwebtoken::EncodingKey::from_ed_pem key-import confirmable EdDSA/Ed25519/256"
+  "src/lib.rs:25 jsonwebtoken::EncodingKey::from_ed_pem key-import confirmable EdDSA/Ed25519/256",
+  "src/lib.rs:33 jsonwebtoken::decode_header other needs_validation unknown/null/null"
 ]

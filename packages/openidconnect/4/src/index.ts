@@ -90,6 +90,10 @@ const TOKEN_SIGNING: CryptoOp[] = ["IdToken", "core::CoreIdToken", "UserInfoJson
 const CRYPTO: CryptoOp[] = [
   ...TOKEN_CLAIMS,
   ...TOKEN_SIGNING,
+  ...["IdToken", "core::CoreIdToken"].flatMap((receiver): CryptoOp[] => [
+    { api: `${receiver}().signing_alg`, operation: "other", protocol: "OIDC", note: "Reads the algorithm from the unverified JWS header; does not verify any signature (id_token/mod.rs)." },
+    { api: `${receiver}().signing_key`, operation: "other", protocol: "OIDC", note: "Selects an existing key from verifier state based on the header; does not parse a key or verify the signature (id_token/mod.rs)." },
+  ]),
   { "api": "Client().id_token_verifier", "operation": "other", "function": "signature", "protocol": "OIDC", "note": DEFAULT_NOTE },
   { "api": "IdTokenVerifier::new_public_client", "operation": "other", "function": "signature", "protocol": "OIDC", "note": "constructs a verifier, not a verification. The core initial allow-list is RS256 and can be changed (verification/mod.rs:555-560,598-605)" },
   { "api": "IdTokenVerifier::new_confidential_client", "operation": "other", "function": "signature", "protocol": "OIDC", "note": "constructs a verifier with a client secret for HS*; core initial allow-list is RS256 and can be changed (verification/mod.rs:583-605)" },

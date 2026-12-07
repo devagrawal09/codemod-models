@@ -1,4 +1,11 @@
 [
+  "src/cert_auth.rs:1 import russh",
+  "src/cert_auth.rs:12 russh::keys::ssh_key::certificate::Builder::new other needs_validation unknown/null/null",
+  "src/cert_auth.rs:14 russh::keys::ssh_key::certificate::Builder::sign sign needs_validation unknown/null/null",
+  "src/cert_auth.rs:2 import russh",
+  "src/cert_auth.rs:3 import russh",
+  "src/cert_auth.rs:7 russh::client::Handle::best_supported_rsa_hash other needs_validation RSA/RSA/null",
+  "src/cert_auth.rs:8 russh::client::Handle::authenticate_openssh_cert sign needs_validation unknown/null/null",
   "src/bare.rs:1 import russh",
   "src/bare.rs:4 russh::keys::decode_secret_key key-import needs_validation unknown/null/null",
   "src/known_keys.rs:1 import russh",

@@ -69,7 +69,7 @@ const RUST: RustCrate = {
   "crate": "jsonwebtoken",
   "kind": "jwt",
   "note": "jsonwebtoken: the Algorithm of the Header (encode) or the Validation allow-list (decode) decides",
-  "notPublicKey": "(^|::)(dangerous|decode_header|get_current_timestamp|errors|jwk|signature)(::|$)",
+  "notPublicKey": "(^|::)(dangerous|get_current_timestamp|errors|jwk|signature)(::|$)",
   "constants": [
     {
       "pattern": "Algorithm::RS256\\b",

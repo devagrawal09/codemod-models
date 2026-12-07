@@ -3,14 +3,14 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { pyModels } from "../src/py-models.ts";
 
-test("pyModels starts with PyPI crypto tier 1, then tier 2, one pypi library each", () => {
+test("pyModels starts with PyPI crypto tiers, then platform libraries", () => {
   const tiers = JSON.parse(readFileSync(new URL("../../../docs/security-models/data/tiers.json", import.meta.url), "utf8"));
   const libraries = pyModels.flatMap((model) => model().security());
-  const names = libraries.map((library) => library.library.name);
+  const names = libraries.filter(({ library }) => library.ecosystem === "pypi").map(({ library }) => library.name);
   const tier1 = tiers.ecosystems.pypi.crypto.tier1 as string[];
   assert.deepEqual(names.slice(0, tier1.length), tier1);
   assert.deepEqual(names.slice(tier1.length), ["passlib", "authlib", "rsa", "pycryptodomex", "oauthlib", "ecdsa", "asn1crypto", "eth-account", "asyncssh", "jwcrypto", "python-gnupg", "oscrypto", "webauthn", "eth-keys", "acme", "coincurve", "pgpy", "fido2", "signxml", "python3-saml", "sigstore", "ed25519", "pysaml2", "josepy", "m2crypto", "securesystemslib", "liboqs-python", "pqcrypto", "tuf", "certvalidator", "tlslite-ng", "websocket-client"]);
   assert.deepEqual(tiers.ecosystems.pypi.crypto.modeled, tier1);
   assert.deepEqual(new Set(names).size, names.length);
-  for (const library of libraries) assert.equal(library.library.ecosystem, "pypi", library.library.name);
+  assert.deepEqual(libraries.slice(names.length).map(({ library }) => [library.ecosystem, library.name]), [["platform", "ssl"]]);
 });

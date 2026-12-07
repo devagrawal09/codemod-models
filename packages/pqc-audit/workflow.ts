@@ -20,11 +20,14 @@ import { openssl } from "@codemod-models/openssl-0.10";
 import { p256 } from "@codemod-models/p256-0.14";
 import { p384 } from "@codemod-models/p384-0.14";
 import { pkcs8 } from "@codemod-models/pkcs8-0.10";
+import { poem } from "@codemod-models/poem-3";
 import { rcgen } from "@codemod-models/rcgen-0.14";
+import { reqwest } from "@codemod-models/reqwest-0.13";
 import { ring } from "@codemod-models/ring-0.17";
 import { rsa } from "@codemod-models/rsa-0.10";
 import { russh } from "@codemod-models/russh-0.66";
 import { rustls } from "@codemod-models/rustls-0.23";
+import { rustlsNativeCerts } from "@codemod-models/rustls-native-certs-0.8";
 import { rustlsPemfile } from "@codemod-models/rustls-pemfile-2";
 import { rustlsWebpki } from "@codemod-models/rustls-webpki-0.103";
 import { signature } from "@codemod-models/signature-2";
@@ -262,7 +265,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
         await step(
           "3d-pre · Rust: pub use re-exports of modeled crates",
           forEachFile({ include: rustGlobs, exclude, language: "rust" }, (file) => {
-            const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...awsLcRs().security(), ...curve25519Dalek().security(), ...k256().security(), ...mlDsa().security(), ...mlKem().security(), ...nativeTls().security(), ...opaqueKe().security(), ...pem().security(), ...p384().security(), ...rsa().security(), ...russh().security(), ...webauthnRs().security(), ...x25519Dalek().security(), ...x509Parser().security(), ...wasefire().security(), ...ecdsa().security(), ...ellipticCurve().security(), ...ldap3().security(), ...lettre().security(), ...oauth2().security(), ...openidconnect().security(), ...tokioNativeTls().security(), ...vaultrs().security(), ...webrtc().security(), ...x509Cert().security(), ...pkcs8().security(), ...rustlsWebpki().security(), ...signature().security(), ...spki().security()];
+            const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...reqwest().security(), ...poem().security(), ...rustlsNativeCerts().security(), ...awsLcRs().security(), ...curve25519Dalek().security(), ...k256().security(), ...mlDsa().security(), ...mlKem().security(), ...nativeTls().security(), ...opaqueKe().security(), ...pem().security(), ...p384().security(), ...rsa().security(), ...russh().security(), ...webauthnRs().security(), ...x25519Dalek().security(), ...x509Parser().security(), ...wasefire().security(), ...ecdsa().security(), ...ellipticCurve().security(), ...ldap3().security(), ...lettre().security(), ...oauth2().security(), ...openidconnect().security(), ...tokioNativeTls().security(), ...vaultrs().security(), ...webrtc().security(), ...x509Cert().security(), ...pkcs8().security(), ...rustlsWebpki().security(), ...signature().security(), ...spki().security()];
             const versions = cryptoInventory().crateVersions(file.path, (path) => { try { return files.exists(path) ? files.read(path) : null; } catch { return null; } });
             return cryptoInventory().rustReexports(parse(file).root(), file.path, [...crates, ...ed25519Compact().security()], versions) ?? undefined;
           }),
@@ -273,7 +276,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
     ? await step(
         "3d · Rust: modeled crate uses, header reads (types, symbols, callGraph)",
         forEachFile({ include: rustGlobs, exclude, language: "rust" }, async (file) => {
-          const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...awsLcRs().security(), ...curve25519Dalek().security(), ...k256().security(), ...mlDsa().security(), ...mlKem().security(), ...nativeTls().security(), ...opaqueKe().security(), ...pem().security(), ...p384().security(), ...rsa().security(), ...russh().security(), ...webauthnRs().security(), ...x25519Dalek().security(), ...x509Parser().security(), ...wasefire().security(), ...ecdsa().security(), ...ellipticCurve().security(), ...ldap3().security(), ...lettre().security(), ...oauth2().security(), ...openidconnect().security(), ...tokioNativeTls().security(), ...vaultrs().security(), ...webrtc().security(), ...x509Cert().security(), ...pkcs8().security(), ...rustlsWebpki().security(), ...signature().security(), ...spki().security()];
+          const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...reqwest().security(), ...poem().security(), ...rustlsNativeCerts().security(), ...awsLcRs().security(), ...curve25519Dalek().security(), ...k256().security(), ...mlDsa().security(), ...mlKem().security(), ...nativeTls().security(), ...opaqueKe().security(), ...pem().security(), ...p384().security(), ...rsa().security(), ...russh().security(), ...webauthnRs().security(), ...x25519Dalek().security(), ...x509Parser().security(), ...wasefire().security(), ...ecdsa().security(), ...ellipticCurve().security(), ...ldap3().security(), ...lettre().security(), ...oauth2().security(), ...openidconnect().security(), ...tokioNativeTls().security(), ...vaultrs().security(), ...webrtc().security(), ...x509Cert().security(), ...pkcs8().security(), ...rustlsWebpki().security(), ...signature().security(), ...spki().security()];
           const versions = cryptoInventory().crateVersions(file.path, (path) => { try { return files.exists(path) ? files.read(path) : null; } catch { return null; } });
           const root = parse(file).root();
           crates.push(...ed25519Compact().security());
