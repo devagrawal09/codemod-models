@@ -6,7 +6,7 @@
     "directory": "packages/rustls-pemfile/2"
   },
   "version": "0.1.0",
-  "description": "rustls-pemfile: parses PEM files into DER certificates and keys. No cryptographic operation.",
+  "description": "rustls-pemfile: decodes typed PEM certificate and key sections into DER, without verifying them.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {

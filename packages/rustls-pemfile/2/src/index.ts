@@ -1,15 +1,23 @@
-import type { LibrarySecurity, RustCrate } from "@codemod-models/security-facts-1";
+import type { CryptoOp, LibrarySecurity, RustCrate } from "@codemod-models/security-facts-1";
 
-/** The crate's crypto facts for the Rust pass: known, and no path of it is a public-key operation (it only decodes PEM to DER). */
+const PEM_APIS: CryptoOp[] = [
+  { api: "certs", operation: "cert-parse", protocol: "X.509", note: "Decodes CERTIFICATE PEM sections to CertificateDer; no certificate validation." },
+  { api: "csr", operation: "cert-parse", protocol: "X.509", note: "Decodes CERTIFICATE REQUEST PEM sections to CertificateSigningRequestDer; no signature validation." },
+  ...["private_key", "rsa_private_keys", "pkcs8_private_keys", "ec_private_keys", "public_keys"].map((api): CryptoOp => ({
+    api, operation: "key-import", note: "Decodes a typed PEM key section to DER. No key generation, validation, or resolved algorithm.",
+  })),
+];
+
+/** Only typed PEM decoders prove what material is being read. Generic item readers do not. */
 const RUST: RustCrate = {
   "crate": "rustls_pemfile",
   "kind": "pki",
-  "note": "rustls-pemfile: PEM to DER parsing; no cryptographic operation (the parsed keys and certificates carry their algorithms)",
-  "notPublicKey": "."
+  "note": "rustls-pemfile decodes PEM containers, not their underlying key or signature algorithms",
+  "notPublicKey": `^(?!(?:${PEM_APIS.map(({ api }) => api).join("|")})$).`
 };
 
 /**
- * rustls-pemfile: parses PEM files into DER certificates and keys. No cryptographic operation.
+ * rustls-pemfile: decodes typed PEM certificate and key sections into DER, without verifying them.
  *
  * ```ts
  * const crates = [...rustlsPemfile().security()];
@@ -19,7 +27,7 @@ const RUST: RustCrate = {
 export function rustlsPemfile() {
   return {
     /** The crate's security facts, for the crypto inventory's Rust pass. */
-    security: (): LibrarySecurity[] => [{ library: {name: "rustls-pemfile",ecosystem: "crates",modules: ["rustls_pemfile"],modeledFor: "2.x"}, rust: RUST, none: "rustls-pemfile parses PEM into DER items (certs, private_key, read_one, read_all, ...) and performs no cryptographic operation; the keys and certificates it returns carry their algorithms" }],
+    security: (): LibrarySecurity[] => [{ library: {name: "rustls-pemfile",ecosystem: "crates",modules: ["rustls_pemfile"],modeledFor: "2.x"}, rust: RUST, crypto: PEM_APIS }],
   };
 }
 

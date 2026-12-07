@@ -1,3 +1,5 @@
 [
-  "src/lib.rs:1 import rustls_pemfile"
+  "src/lib.rs:1 import rustls_pemfile",
+  "src/lib.rs:16 rustls_pemfile::private_key key-import needs_validation unknown/null/null",
+  "src/lib.rs:6 rustls_pemfile::certs cert-parse needs_validation unknown/null/null"
 ]
