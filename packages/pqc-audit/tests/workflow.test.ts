@@ -112,6 +112,15 @@ test("local wrappers: call sites of a jose wrapper and a class wrapper over json
   assert.ok(sites.some((finding) => via(finding).includes("via wrapper issue at") && finding.asset.family === "ECDSA"), "ES256 at an issue() call site");
   assert.ok(sites.some((finding) => via(finding).includes("via wrapper JWT.encode at") && finding.asset.family === "RSA"), "class wrapper keeps the inner RS256 family");
   assert.ok(sites.every((finding) => finding.wrapper.chain.length <= 2 && finding.wrapper.chain.length >= 1));
+  // A destructured call inside a wrapper is not that wrapper. The inner API stays on the call that reaches it.
+  const sibling = findings.filter((finding) => finding.file === "src/sibling.js");
+  const stamp = (line: number) => sibling.filter((finding) => finding.line === line).map((finding) => `${finding.api} ${finding.wrapper?.via ?? finding.wrapper?.role ?? "use"}`);
+  assert.deepEqual(stamp(11), [], `validateDpop stamped ${stamp(11).join("; ")}`);
+  assert.deepEqual(stamp(12), [], `certificateAuthorized stamped ${stamp(12).join("; ")}`);
+  assert.ok(!stamp(13).some((row) => row.includes("via wrapper handler")), stamp(13).join("; "));
+  assert.deepEqual(stamp(23), [], `validateDpop stamped ${stamp(23).join("; ")}`);
+  assert.ok(stamp(17).some((row) => row.startsWith("jose.calculateJwkThumbprint") && row.includes("via wrapper handler")), stamp(17).join("; "));
+  assert.ok(stamp(24).some((row) => row.startsWith("jose.calculateJwkThumbprint") && row.includes("via wrapper checkBinding")), stamp(24).join("; "));
   const implementations = findings.filter((finding) => finding.wrapper?.role === "implementation");
   assert.ok(implementations.length >= 1, "the library call inside stays, linked");
   assert.equal(output.report.summary.findings.needs_validation, findings.filter((finding) => finding.verdict === "needs_validation" && finding.wrapper?.role !== "implementation").length);
@@ -119,6 +128,15 @@ test("local wrappers: call sites of a jose wrapper and a class wrapper over json
   assert.ok(output.report.summary.languages.some((row: any) => row.language === "Python" && row.coverage === "semantic"));
   assert.deepEqual(validateFindings(output.formats.findings, "findings", { checkRelated: true }), []);
   assert.equal(output.formats.cbom.specVersion, "1.6");
+});
+
+test("russh decode_secret_key from a grouped import, inside a closure, is the call at that line", { skip }, () => {
+  const output = run("../workflow.ts", "fixtures/russh-decode", { output: "full" });
+  const uses = (output.observations.rustUses as any[]).map((use) => `${use.file}:${use.line} ${use.api}`);
+  assert.ok(uses.some((row: string) => row.includes("keys.rs:7") && row.includes("russh::keys::decode_secret_key")), uses.join("\n"));
+  assert.ok(uses.some((row: string) => row.includes("keys.rs:8") && row.includes("russh::keys::load_secret_key")), uses.join("\n"));
+  const finding = (output.report.findings as any[]).find((item) => item.file?.endsWith("keys.rs") && item.line === 7);
+  assert.equal(finding?.api, "russh::keys::decode_secret_key");
 });
 
 test("own-class sign/encrypt is not a finding; a modeled type is; an unresolved receiver is unchanged", { skip }, () => {

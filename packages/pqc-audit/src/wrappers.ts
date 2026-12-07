@@ -70,17 +70,34 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     });
   };
 
+  /**
+   * The function a definition edge names. A binding that is not itself a function (a destructured
+   * helper, a parameter, an import specifier) is not one: `enclosingFn` of that binding is the
+   * caller, and treating it as the callee stamps the caller's inner crypto call on every sibling.
+   */
+  const fnDefined = (node: SgNode): SgNode | null => {
+    if (FN_KINDS.has(String(node.kind()))) return node;
+    const parent = node.parent();
+    if (parent && FN_KINDS.has(String(parent.kind())) && parent.field("name")?.equals(node)) return parent;
+    const declarator = node.kind() === "variable_declarator" ? node : parent?.kind() === "variable_declarator" && parent.field("name")?.equals(node) ? parent : null;
+    const value = declarator ? unwrap(declarator.field("value")) : null;
+    return value && FN_KINDS.has(String(value.kind())) ? value : null;
+  };
+
   const calleeOf = (call: SgNode): SgNode | null => {
+    const caller = enclosingFn(call);
     for (const edge of ctx.lookups.flow.returns.get(call) ?? []) {
       const fn = FN_KINDS.has(String(edge.node.kind())) ? edge.node : enclosingFn(edge.node);
-      if (fn && FN_KINDS.has(String(fn.kind()))) return fn;
+      // A return-flow edge inside the caller is the call's own result, not the callee.
+      if (!fn || !FN_KINDS.has(String(fn.kind())) || (caller && fn.equals(caller))) continue;
+      return fn;
     }
     const fnNode = unwrap(call.kind() === "new_expression" ? call.field("constructor") : call.field("function"));
     const target = fnNode?.kind() === "member_expression" ? fnNode.field("property") : fnNode;
     if (!target) return null;
     for (const edge of definition.get(target) ?? []) {
-      const fn = FN_KINDS.has(String(edge.node.kind())) ? edge.node : enclosingFn(edge.node);
-      if (fn && FN_KINDS.has(String(fn.kind()))) return fn;
+      const fn = fnDefined(edge.node);
+      if (fn && !(caller && fn.equals(caller))) return fn;
     }
     return null;
   };
