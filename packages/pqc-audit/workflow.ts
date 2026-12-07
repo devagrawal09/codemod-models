@@ -374,6 +374,14 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
     const rustFiles = rust.outputs.map((item) => item.file);
     const pyFiles = python.outputs.map((item) => item.file);
     const pyUses = python.outputs.flatMap((item) => item.uses as Use[]);
+    // Inventory builds the reach lookup tally before merging the Python pass.
+    const reachCoverage = assembled.coverage.graph["callGraph.callers + entryPoints (reach)"]!;
+    for (const use of pyUses) {
+      const reach = use.reach;
+      if (use.proposed === "out_of_scope" || !reach || reach.status === "top-level") continue;
+      const status = reach.status !== "test-only" && reach.entries.length ? `${reach.status}+entry-point` : reach.status;
+      reachCoverage[status] = (reachCoverage[status] ?? 0) + 1;
+    }
     assembled.observations.uses = [...assembled.observations.uses, ...pyUses].sort((a, b) => (a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1));
     const used = new Set(assembled.coverage.models.used);
     for (const item of python.outputs) for (const name of item.models) used.add(name);

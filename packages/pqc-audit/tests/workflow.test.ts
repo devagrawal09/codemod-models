@@ -32,6 +32,10 @@ test("zero-param Python report specializes a shared receiver wrapper at each inv
   assert.deepEqual([first.confirmed, first.needsValidation, first.reachableFromEntryPoint, first.testOnly], [0, 4, 2, 2]);
   const view = JSON.parse(report("findings.json"));
   assert.equal(view.summary.review.source, null);
+  assert.deepEqual(view.audit.coverage.graph["callGraph.callers + entryPoints (reach)"], {
+    "callers-found+entry-point": 2,
+    "test-only": 2,
+  });
   const signatures = view.findings.filter((finding: any) => finding.operation === "sign");
   assert.deepEqual(signatures.map((f: any) => [f.file, f.line, f.language, f.asset.algorithm, f.reach.status]), [
     ["main.py", 11, "Python", "Ed25519", "entry-point"],
