@@ -3,13 +3,13 @@ import type { Asset, CryptoOp, LibrarySecurity, RustCrate } from "@codemod-model
 /** Generic ECDSA. The curve is a type parameter (`EcdsaCurve: Curve + PrimeCurve`, src/lib.rs:145-152). No curve and no key size are fixed here. */
 const ECDSA: Asset = { "family": "ECDSA", "algorithm": "ECDSA (curve is the type parameter)", "key_bits": null, "function": "signature" };
 
-const NOTE = "no default curve or key size: SigningKey<C>, VerifyingKey<C> and Signature<C> are generic (src/signing.rs:64, src/verifying.rs:65, src/lib.rs:185). The hash for Signer/Verifier is C::Digest (src/lib.rs:642-646). The caller supplies the curve (p256, k256, ...)";
+const NOTE = "no default curve or key size: SigningKey<C>, VerifyingKey<C> and Signature<C> are generic. With algorithm enabled, standard Signature<C> uses C::Digest; SignatureWithOid verifies using the digest from the OID (src/verifying.rs:166-223)";
 
 const RUST: RustCrate = {
   "crate": "ecdsa",
   "kind": "multi",
   "note": "ecdsa: generic ECDSA (RustCrypto). The curve type parameter decides the curve and the field size; this crate fixes neither",
-  "notPublicKey": "(^|::)(der|dev|test_vectors)(::|$)",
+  "notPublicKey": "(^|::)(der|dev)(::|$)",
   "constants": [
     { "pattern": "SigningKey|VerifyingKey|Signature|hazmat::", "asset": ECDSA, "note": NOTE }
   ],

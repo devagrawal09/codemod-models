@@ -1,0 +1,259 @@
+{
+  "group": "crypto-core-crates",
+  "verified": "2026-12-07",
+  "by": "goblins (M) for T-421 against SHA-256-matched crates.io artifacts, read only; pkcs8, signature and spki records rechecked and carried forward from 6d049a3",
+  "countsNote": "Counts cover crypto entries, Rust constants, individually named traits and exports, and crate-level semantics where the model has no operation entries. Grouped exclusion paths count as one correction.",
+  "models": [
+    {
+      "package": "@codemod-models/ecdsa-0.17",
+      "library": "ecdsa",
+      "pinned": "0.17.0",
+      "sources": [
+        "https://static.crates.io/crates/ecdsa/ecdsa-0.17.0.crate",
+        "Cargo.toml:49-72 (algorithm feature off by default)",
+        "src/lib.rs:39-64,145-152 (public paths and generic curve)",
+        "src/dev.rs:256 (private test-vector data)",
+        "src/signing.rs:84,130-139,180-199 (import, generation, signing)",
+        "src/verifying.rs:166-223 (standard and OID verification)",
+        "src/hazmat.rs:52-58 (sign_prehashed)",
+        "signature 3.0.0 via re-export (seven traits)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 12,
+        "corrected": 2,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "notPublicKey",
+          "was": "included a test_vectors module",
+          "now": "removed private test data path",
+          "source": "src/dev.rs:256; src/lib.rs:39-64"
+        },
+        {
+          "fact": "Generic Signature rule note",
+          "was": "C::Digest for Signer/Verifier without qualification",
+          "now": "C::Digest for standard Signature<C>; SignatureWithOid verification chooses the digest by OID",
+          "source": "src/verifying.rs:166-223"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "No concrete curve or fixed size. Crypto APIs require the algorithm feature; getrandom is required for generate."
+    },
+    {
+      "package": "@codemod-models/elliptic-curve-0.14",
+      "library": "elliptic-curve",
+      "pinned": "0.14.3",
+      "sources": [
+        "https://static.crates.io/crates/elliptic-curve/elliptic-curve-0.14.3.crate",
+        "Cargo.toml:61-89 (ecdh, getrandom, sec1, pem features)",
+        "CHANGELOG.md:90; src/lib.rs:65-115 (hash2curve moved out)",
+        "src/secret_key.rs:137,193-197,252,406-417",
+        "src/public_key.rs:125-132",
+        "src/ecdh.rs:61-71,106-115",
+        "https://static.crates.io/crates/crypto-common/crypto-common-0.2.2.crate (src/generate.rs:33-45: getrandom-gated generate)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 6,
+        "corrected": 4,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "notPublicKey",
+          "was": "included hash2curve",
+          "now": "removed path moved to a separate crate",
+          "source": "CHANGELOG.md:90"
+        },
+        {
+          "fact": "SecretKey::generate, ecdh::EphemeralSecret::generate and PublicKey::from_sec1_bytes",
+          "was": "feature requirements incomplete",
+          "now": "generate needs getrandom, EphemeralSecret also needs ecdh; public-key import requires sec1",
+          "source": "Cargo.toml:61-89; source points above"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "Generic type parameter fixes curve and field bytes; no default."
+    },
+    {
+      "package": "@codemod-models/pkcs8-0.10",
+      "library": "pkcs8",
+      "pinned": "0.10.2",
+      "sources": [
+        "https://static.crates.io/crates/pkcs8/pkcs8-0.10.2.crate",
+        "pkcs8 0.10.2 Cargo.toml (name pkcs8; no [lib] rename)",
+        "pkcs8 0.10.2 src/lib.rs:18-32 (PKCS#8 private-key encoding; algorithm identifier is part of PrivateKeyInfo), 86-91 (pub use PrivateKeyInfo, DecodePrivateKey)",
+        "pkcs8 0.10.2 src/lib.rs:34-50 (EncryptedPrivateKeyInfo decrypt/encrypt is password-based AES, behind pkcs5 and encryption)"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 1,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "Kind pki holds: a decoded PrivateKeyInfo carries its algorithm. The model names no encrypt/decrypt call. Those PKCS#8-encryption calls are symmetric and feature-gated; a call of them gets the pki blocker, not a named cipher. 0.11.0 was not checked."
+    },
+    {
+      "package": "@codemod-models/signature-2",
+      "library": "signature",
+      "pinned": "2.2.0",
+      "sources": [
+        "https://static.crates.io/crates/signature/signature-2.2.0.crate",
+        "signature 2.2.0 Cargo.toml (name signature; no [lib] rename). [features] has no default. digest and rand_core are optional dependencies",
+        "signature 2.2.0 src/lib.rs:135 (pub mod hazmat), 146 (pub use signer and verifier)",
+        "signature 2.2.0 src/signer.rs:13 (Signer), 71 (DigestSigner, cfg digest), 87 (RandomizedSigner, cfg rand_core)",
+        "signature 2.2.0 src/verifier.rs:9 (Verifier), 38 (DigestVerifier, cfg digest)",
+        "signature 2.2.0 src/hazmat.rs:15 (PrehashSigner), 54 (PrehashVerifier)"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 8,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "Kind multi and all 7 trait names exist at 2.2.0. Signer, Verifier, PrehashSigner and PrehashVerifier are always compiled; the prehash traits are signature::hazmat::*, matched by the last path segment. DigestSigner and DigestVerifier need the digest feature. RandomizedSigner needs rand_core. 3.0.0 is a newer major and was not checked."
+    },
+    {
+      "package": "@codemod-models/spki-0.7",
+      "library": "spki",
+      "pinned": "0.7.3",
+      "sources": [
+        "https://static.crates.io/crates/spki/spki-0.7.3.crate",
+        "spki 0.7.3 Cargo.toml (name spki; no [lib] rename)",
+        "spki 0.7.3 src/lib.rs:17-33 (AlgorithmIdentifier carries the algorithm oid), 49-54 (pub use AlgorithmIdentifier, SubjectPublicKeyInfo, DecodePublicKey)"
+      ],
+      "status": "verified",
+      "facts": {
+        "verified": 1,
+        "corrected": 0,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "Kind pki holds: SubjectPublicKeyInfo and AlgorithmIdentifier carry the algorithm identifier. 0.8.1 was not checked."
+    },
+    {
+      "package": "@codemod-models/x509-cert-0.3",
+      "library": "x509-cert",
+      "pinned": "0.3.1",
+      "sources": [
+        "https://static.crates.io/crates/x509-cert/x509-cert-0.3.1.crate",
+        "Cargo.toml:56-73 (non-default builder and default pem)",
+        "src/builder.rs:173-182,289-300,344-356,371-374 (NULL OID and Signer/RandomizedSigner)",
+        "src/request/builder.rs:52-58,103-134 (finalize serializes; assemble records signature OID)",
+        "src/certificate.rs:380 (PEM chain)",
+        "src/macros.rs:110-135 (SHA-1 used for key identifiers, not as signature default)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 2,
+        "corrected": 3,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "CertificateBuilder().build_with_rng",
+          "was": "signer argument 1",
+          "now": "signer argument 0; RNG is 1",
+          "source": "src/builder.rs:344-356"
+        },
+        {
+          "fact": "RequestBuilder CSR signing",
+          "was": "finalize marked signing",
+          "now": "build signs with signer at 0; finalize returns only the DER to sign",
+          "source": "src/builder.rs:289-300; src/request/builder.rs:103-134"
+        },
+        {
+          "fact": "CertificateBuilder().build note",
+          "was": "no crypto of its own",
+          "now": "no signature implementation or default in the crate",
+          "source": "src/builder.rs:289-300; src/macros.rs:110-135"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "The signer determines the signature algorithm and key size."
+    },
+    {
+      "package": "@codemod-models/webrtc-0.21",
+      "library": "webrtc",
+      "pinned": "0.21.3",
+      "sources": [
+        "https://static.crates.io/crates/webrtc/webrtc-0.21.3.crate",
+        "src/lib.rs:112-116; src/peer_connection/mod.rs:85-115,345-386 (exports and actual builder)",
+        "rtc 0.21.3 src/peer_connection/internal.rs:34-41,124-140; configuration/mod.rs:250-284,671-674; transport/dtls/mod.rs:97-112 (internal new, conditional fallback)",
+        "rtc 0.21.3 src/peer_connection/certificate/mod.rs:378-407,732-742 (explicit schemes and mapping)",
+        "https://static.crates.io/crates/rtc/rtc-0.21.3.crate",
+        "https://static.crates.io/crates/rtc-crypto/rtc-crypto-0.21.3.crate (src/providers/ring.rs:397-460; aws_lc_rs.rs:378-435)"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 5,
+        "corrected": 6,
+        "added": 1,
+        "removed": 3,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "PeerConnection construction and default constant",
+          "was": "public RTCPeerConnection::new and RTCConfiguration::default both marked fixed P-256",
+          "now": "public PeerConnectionBuilder().build; P-256 certificate only on empty list; configuration default is not keygen",
+          "source": "webrtc src/peer_connection/mod.rs:345-386; rtc src/peer_connection/transport/dtls/mod.rs:97-112"
+        },
+        {
+          "fact": "Export and inert paths",
+          "was": "RTCCertificate nested in certificate; interceptor and statistics public paths",
+          "now": "RTCCertificate directly under peer_connection; list PeerConnectionBuilder; remove absent paths",
+          "source": "webrtc src/lib.rs:112-116; src/peer_connection/mod.rs:85-115"
+        },
+        {
+          "fact": "Explicit schemes",
+          "was": "RSA SHA-384 and SHA-512 mapped as built-in certificate schemes",
+          "now": "remove those positive claims; built-ins accept Ed25519/P-256/P-384 for generation, plus RSA/SHA-256 for import; note explicit scheme at arg 1 and key bytes at 3 on import",
+          "source": "rtc src/peer_connection/certificate/mod.rs:378-407; rtc-crypto src/providers/ring.rs:397-460; aws_lc_rs.rs:378-435"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [
+        "Package node --test with the requested codemod 2.1 CLI; fixtures are local, not downloaded code."
+      ],
+      "notes": "Enum-to-rcgen mapping is broader than the built-in providers' support. A user-supplied certificate can replace the fallback."
+    }
+  ]
+}

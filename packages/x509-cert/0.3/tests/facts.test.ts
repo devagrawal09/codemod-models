@@ -8,3 +8,10 @@ test("security() names a library", () => {
   assert.equal(typeof facts[0].library.name, "string");
   assert.ok(facts[0].library.name.length > 0);
 });
+
+test("builders sign with arg zero; CSR finalize itself does not sign", () => {
+  const ops = new Map(model().security()[0].crypto!.map((op) => [op.api, op]));
+  assert.equal(ops.get("CertificateBuilder().build_with_rng")!.key, 0);
+  assert.equal(ops.get("request::RequestBuilder().build")!.key, 0);
+  assert.ok(!ops.has("request::RequestBuilder().finalize"));
+});

@@ -10,7 +10,7 @@ const RUST: RustCrate = {
   "crate": "elliptic_curve",
   "kind": "multi",
   "note": "elliptic-curve: generic curve traits, secret/public keys and ECDH. The curve type parameter decides; this crate fixes no curve",
-  "notPublicKey": "(^|::)(field|ops|point|scalar|sec1|dev|hash2curve|ff|group)(::|$)",
+  "notPublicKey": "(^|::)(field|ops|point|scalar|sec1|dev|ff|group)(::|$)",
   "constants": [
     { "pattern": "ecdh::|EphemeralSecret|SharedSecret|diffie_hellman", "asset": ECDH, "note": "ecdh feature (not default). src/ecdh.rs:61-71, 93-132. The curve type decides" },
     { "pattern": "SecretKey|PublicKey", "asset": EC, "note": NOTE }
@@ -18,11 +18,11 @@ const RUST: RustCrate = {
 };
 
 const CRYPTO: CryptoOp[] = [
-  { "api": "SecretKey::generate", "operation": "keygen", "algorithm": [{ "fixed": EC }], "note": "Generate impl (src/secret_key.rs:406-417). Size is C::FieldBytesSize. No default curve" },
+  { "api": "SecretKey::generate", "operation": "keygen", "algorithm": [{ "fixed": EC }], "note": "Generate impl; generate requires getrandom. Size is C::FieldBytesSize. No default curve (src/secret_key.rs:406-417)" },
   { "api": "SecretKey::from_bytes", "operation": "key-import", "algorithm": [{ "fixed": EC }], "note": "src/secret_key.rs:137" },
   { "api": "SecretKey::from_pem", "operation": "key-import", "algorithm": [{ "fixed": EC }], "note": "pem feature (src/secret_key.rs:252)" },
-  { "api": "PublicKey::from_sec1_bytes", "operation": "key-import", "algorithm": [{ "fixed": EC }], "note": "src/public_key.rs:126" },
-  { "api": "ecdh::EphemeralSecret::generate", "operation": "keygen", "function": "key_exchange", "algorithm": [{ "fixed": ECDH }], "note": "ecdh feature, not default (src/ecdh.rs:106-115)" },
+  { "api": "PublicKey::from_sec1_bytes", "operation": "key-import", "algorithm": [{ "fixed": EC }], "note": "sec1 feature (src/public_key.rs:125-132)" },
+  { "api": "ecdh::EphemeralSecret::generate", "operation": "keygen", "function": "key_exchange", "algorithm": [{ "fixed": ECDH }], "note": "ecdh and getrandom features (src/ecdh.rs:106-115)" },
   { "api": "ecdh::diffie_hellman", "operation": "key-agreement", "function": "key_exchange", "algorithm": [{ "fixed": ECDH }], "note": "src/ecdh.rs:61-71" },
   { "api": "SecretKey().diffie_hellman", "operation": "key-agreement", "function": "key_exchange", "algorithm": [{ "fixed": ECDH }], "note": "src/secret_key.rs:193-197" }
 ];
