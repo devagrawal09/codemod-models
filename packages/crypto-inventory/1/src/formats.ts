@@ -31,10 +31,12 @@ const slug = (text: string | null | undefined) => (text ?? "unknown").replace(/[
 const QUANTUM = (family: string) => (family === "unknown" || family === "hybrid" ? family : /^(ML-KEM|ML-DSA|SLH-DSA|FN-DSA|LMS-XMSS|NTRU-Prime|HQC|Classic-McEliece|OQS)$/.test(family) ? "post_quantum" : "vulnerable");
 const describeResolution = (resolution: any) =>
   resolution.status === "module" ? `${resolution.via} of \`${resolution.imported}\` from "${resolution.module}" at ${resolution.definedAt.file}:${resolution.definedAt.line}` : resolution.status === "local" ? `local ${resolution.declKind} at ${resolution.definedAt.file}:${resolution.definedAt.line}` : `unresolved (${resolution.reason})`;
+const isKeyMaterial = (use: any) => use.resolution?.status === "literal";
 
 function tsRecord(scope: any, use: any) {
   const where = `${use.file}:${use.line}`;
-  const description = use.resolution.status === "literal"
+  const material = isKeyMaterial(use);
+  const description = material
     ? "Asymmetric JWK object literal (key material in code, not an observed import call)"
     : `${use.api} call (callee \`${use.callee ?? "?"}\` resolved by symbols().definition: ${describeResolution(use.resolution)})`;
   const evidence: any[] = [{ kind: "source", ref: use.file, line: use.line, description }];
@@ -49,7 +51,7 @@ function tsRecord(scope: any, use: any) {
   if (use.proposed === "rejected") return { fingerprint: fp(scope.unit, "rejected", slug(use.api), use.file, String(use.line)), verdict: "rejected", title: `Not cryptography: ${use.callee ?? use.api} at ${where}`, scope, evidence, reason: use.blockers.join("; "), found_by: FOUND_BY };
   const known = use.family !== "unknown";
   const asset = { family: known ? use.family : "unknown", algorithm: use.algorithm ?? "unknown: decided at runtime", ...(use.parameters ? { parameters: use.parameters } : {}), ...(known ? { key_bits: use.key_bits } : {}), function: use.function ?? "other", ...(use.protocol ? { protocol: use.protocol } : {}), quantum_status: QUANTUM(known ? use.family : "unknown") };
-  return { fingerprint: fp(scope.unit, asset.function, slug(use.algorithm ?? "unknown"), use.file, String(use.line)), title: `${use.algorithm ?? `${use.api} with an algorithm not shown in code`} at ${where}`, scope, asset, evidence, evidence_level: "code", proposed: use.proposed, blockers: use.blockers, facts: { payload: use.payload, reach: use.reach } };
+  return { fingerprint: fp(scope.unit, material ? "jwk-literal" : asset.function, slug(use.algorithm ?? "unknown"), use.file, String(use.line)), title: `${use.algorithm ?? `${use.api} with an algorithm not shown in code`} at ${where}`, scope, asset, evidence, evidence_level: "code", proposed: use.proposed, blockers: use.blockers, facts: { payload: use.payload, reach: use.reach } };
 }
 
 function rustRecord(scope: any, use: any) {
@@ -182,16 +184,17 @@ export function finalize(runs: readonly Run[], options: { review?: Review; asOf?
   const asOf = options.asOf ?? "2026-12-04";
   const pending: any[] = [];
   const sites: FindingSites = Object.create(null);
-  const perRun: { name: string; out: any; scope: any; records: any[] }[] = [];
+  const perRun: { name: string; out: any; scope: any; operationRecords: any[] }[] = [];
   for (const { name, output } of runs) {
     const out = output as any;
     const scope = { kind: "repository", name: out.scope.name, unit: out.scope.unit };
     const live = out.observations.uses.filter((use: any) => use.proposed !== "out_of_scope");
-    const at = new Map(live.map((use: any) => [`${use.file}:${use.line}`, use]));
+    // A literal is its own finding, not an operation or the call that made a key.
+    const at = new Map(live.filter((use: any) => !isKeyMaterial(use)).map((use: any) => [`${use.file}:${use.line}`, use]));
     const isPart = (use: any) => /\(\)\.[A-Za-z]+$/.test(use.api) && use.algorithmSource.keyOrigin && at.has(`${use.algorithmSource.keyOrigin.file}:${use.algorithmSource.keyOrigin.line}`) && at.get(`${use.algorithmSource.keyOrigin.file}:${use.algorithmSource.keyOrigin.line}`) !== use;
-    const sources: { record: any; site: FindingSites[string] }[] = [];
+    const sources: { record: any; site: FindingSites[string]; material?: boolean }[] = [];
     out.observations.uses.forEach((use: any, index: number) => {
-      if (use.proposed !== "out_of_scope" && !isPart(use)) sources.push({ record: tsRecord(scope, use), site: { kind: "js", index } });
+      if (use.proposed !== "out_of_scope" && !isPart(use)) sources.push({ record: tsRecord(scope, use), site: { kind: "js", index }, material: isKeyMaterial(use) });
     });
     out.observations.rustUses.forEach((use: any, index: number) => {
       if (use.proposed !== "out_of_scope") sources.push({ record: rustRecord(scope, use), site: { kind: "rust", index } });
@@ -200,9 +203,10 @@ export function finalize(runs: readonly Run[], options: { review?: Review; asOf?
       sources.push({ record: commandRecord(scope, command), site: { kind: "command", index } });
     });
     const records = sources.map(({ record }) => record);
+    const operationRecords = sources.filter(({ material }) => !material).map(({ record }) => record);
     for (const use of live.filter(isPart)) {
       const origin = use.algorithmSource.keyOrigin;
-      const record = records.find((item: any) => item.evidence[0].ref === origin.file && item.evidence[0].line === origin.line);
+      const record = operationRecords.find((item: any) => item.evidence[0].ref === origin.file && item.evidence[0].line === origin.line);
       record?.evidence.push({ kind: "source", ref: use.file, line: use.line, description: `${use.api} (${use.operation}) on the value made at ${origin.file}:${origin.line}` });
     }
     const seen = new Map<string, number>();
@@ -213,7 +217,7 @@ export function finalize(runs: readonly Run[], options: { review?: Review; asOf?
       sites[record.fingerprint] = site;
     }
     pending.push(...records);
-    perRun.push({ name, out, scope, records });
+    perRun.push({ name, out, scope, operationRecords });
   }
 
   const contract: any[] = [];
@@ -225,7 +229,7 @@ export function finalize(runs: readonly Run[], options: { review?: Review; asOf?
     const declaration = headerSides.find((item: any) => item.run === side.run && item.role === "declare" && item.constant === side.constant);
     if (declaration) byHeader.set(declaration.header, [...(byHeader.get(declaration.header) ?? []), { ...side, header: declaration.header, joinedBy: "constant name (no definition edge)" }]);
   }
-  const recordAt = (run: string, file: string, line: number) => perRun.find((item) => item.name === run)?.records.find((record: any) => record.evidence[0].ref === file && record.evidence[0].line === line);
+  const recordAt = (run: string, file: string, line: number) => perRun.find((item) => item.name === run)?.operationRecords.find((record: any) => record.evidence[0].ref === file && record.evidence[0].line === line);
   for (const [header, sides] of byHeader) {
     const emits = sides.filter((side) => side.role === "emit");
     const reads = sides.filter((side) => side.role === "read");

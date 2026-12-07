@@ -71,3 +71,29 @@ test("hybrid key exchange is neither a classical finding nor a pure FIPS paramet
   assert.equal(algorithmProperties.primitive, "combiner");
   assert.ok(!("nistQuantumSecurityLevel" in algorithmProperties));
 });
+
+test("JWK material on an operation's line never stands in for the operation or changes its fingerprint", () => {
+  const out = output();
+  const [operation] = out.observations.uses;
+  assert.ok(operation);
+  operation.api = "node:crypto.createPublicKey().export";
+  operation.operation = "key-export";
+  // The chain's origin is not a separate observation, so keep the export on its own.
+  operation.algorithmSource.keyOrigin = { file: operation.file, line: operation.line, api: "node:crypto.createPublicKey" };
+  const records = () => finalize([{ name: "t", output: out }]).findings;
+  const baseline = records();
+  out.observations.uses.unshift({
+    ...operation,
+    api: "JWK literal",
+    operation: "key-import",
+    callee: null,
+    resolution: { status: "literal" },
+    algorithmSource: { how: "asymmetric JWK object literal" },
+  });
+  const findings = records();
+  const materials = findings.filter((record) => record.evidence[0].description.includes("Asymmetric JWK object literal"));
+  assert.equal(materials.length, 1);
+  assert.equal(materials[0].evidence.length, 1);
+  assert.deepEqual(findings.filter((record) => !materials.includes(record)), baseline);
+  assert.deepEqual(validateFindings(findings, "findings", { checkRelated: true }), []);
+});
