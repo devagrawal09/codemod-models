@@ -2,9 +2,9 @@
   "src/lib.rs:1 import rcgen",
   "src/lib.rs:12 rcgen::KeyPair::generate_for keygen confirmable ECDSA/ECDSA P-256 with SHA-256/256",
   "src/lib.rs:16 rcgen::KeyPair::generate_rsa_for keygen confirmable RSA/RSA PKCS1/4096",
-  "src/lib.rs:20 rcgen::generate_simple_self_signed keygen confirmable ECDSA/ECDSA P-384 with SHA-384/384",
+  "src/lib.rs:20 rcgen::generate_simple_self_signed keygen confirmable ECDSA/ECDSA P-256 with SHA-256/256",
   "src/lib.rs:29 rcgen::CertificateParams::new other needs_validation unknown/null/null",
   "src/lib.rs:30 rcgen::CertificateParams::self_signed sign needs_validation unknown/null/null",
-  "src/lib.rs:4 rcgen::KeyPair::generate keygen confirmable ECDSA/ECDSA P-384 with SHA-384/384",
+  "src/lib.rs:4 rcgen::KeyPair::generate keygen confirmable ECDSA/ECDSA P-256 with SHA-256/256",
   "src/lib.rs:8 rcgen::KeyPair::generate_for keygen confirmable EdDSA/Ed25519/256"
 ]

@@ -1,0 +1,32 @@
+{
+  "group": "crypto-tier2-crates",
+  "verified": "2026-12-06",
+  "by": "goblin (M) for T-368, against published crate sources downloaded from static.crates.io and unpacked outside the repository (src/**, Cargo.toml features, README, CHANGELOG); nothing compiled",
+  "countsNote": "Counted as in crates.json. A correction to a round-two record (rcgen) is listed here with the facts it changed.",
+  "models": [
+    {
+      "package": "@codemod-models/rcgen-0.14",
+      "library": "rcgen",
+      "pinned": "0.14.11 (default key also read in 0.12.1, 0.13.0, 0.13.2, 0.14.0, 0.14.3, 0.14.5, 0.14.6, 0.14.7, 0.14.8, 0.14.9, 0.14.10)",
+      "sources": [
+        "rcgen-0.14.11/src/key_pair.rs:83-87 (generate = generate_for(&PKCS_ECDSA_P384_SHA384))",
+        "rcgen-0.14.10/src/key_pair.rs:85-87 (generate = generate_for(&PKCS_ECDSA_P256_SHA256)); the same body in 0.14.0:83-85, 0.14.3:83-85, 0.14.5:84-86, 0.14.6 to 0.14.9:85-87",
+        "rcgen-0.13.0/src/key_pair.rs:77-79 and rcgen-0.13.2/src/key_pair.rs:77-79 (generate = generate_for(&PKCS_ECDSA_P256_SHA256))",
+        "rcgen-0.13.2/src/lib.rs:124-130 and rcgen-0.14.11/src/lib.rs:128-134 (generate_simple_self_signed = KeyPair::generate() then self_signed)",
+        "rcgen-0.12.1/src/lib.rs:106-110 (generate_simple_self_signed = Certificate::from_params(CertificateParams::new(..))), 545-552 (CertificateParams::default().alg = &PKCS_ECDSA_P256_SHA256), 1484-1492 (from_params generates KeyPair::generate(&params.alg) when key_pair is empty)",
+        "crates.io /api/v1/crates/rcgen/versions (2026-12-06): 0.14.11 published 2026-12-04 with 87k downloads; 0.14.10 25.7M, 0.13.2 53.0M"
+      ],
+      "status": "corrected",
+      "facts": { "verified": 0, "corrected": 3, "added": 0, "removed": 0, "unverifiable": 0 },
+      "changes": [
+        { "fact": "rust.constants: the default (KeyPair::generate() | generate_simple_self_signed)", "was": "ECDSA P-384 with SHA-384, read from 0.14.11 only", "now": "ECDSA P-256 with SHA-256: the default of 0.12 (through CertificateParams::default().alg), 0.13.0 to 0.14.10. 0.14.11, published two days before this check, switched to P-384; the note says so. Rust models are chosen by crate name only, so the model records the default of every earlier release", "source": "rcgen-0.14.10/src/key_pair.rs:85-87; rcgen-0.14.11/src/key_pair.rs:83-87; rcgen-0.12.1/src/lib.rs:552" },
+        { "fact": "crypto: KeyPair::generate", "was": "fixed ECDSA P-384", "now": "fixed ECDSA P-256, note names the 0.14.11 change", "source": "as above" },
+        { "fact": "crypto: generate_simple_self_signed", "was": "fixed ECDSA P-384", "now": "fixed ECDSA P-256, note names the 0.14.11 change", "source": "as above" },
+        { "fact": "crypto: Certificate::from_params (0.12) note", "was": "taken from the migration guide, not verified against 0.12 source", "now": "checked against 0.12.1: the key comes from CertificateParams.alg, default PKCS_ECDSA_P256_SHA256", "source": "rcgen-0.12.1/src/lib.rs:545-552, 1484-1492" }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Found by the audit miss classification: labelers keyed rcgen::KeyPair::generate() and generate_simple_self_signed as ECDSA P-256 on synctv and warpgate, and the model said P-384. Both are right for different releases. tests/expected.json changed with it. Not run here: the probe needs the codemod 2.1 CLI (CODEMOD_BIN)."
+    }
+  ]
+}
