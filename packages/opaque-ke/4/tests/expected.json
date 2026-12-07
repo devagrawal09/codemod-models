@@ -1,0 +1,14 @@
+[
+  "src/lib.rs:1 import opaque_ke",
+  "src/lib.rs:18 opaque_ke::ServerSetup::new other needs_validation unknown/null/null",
+  "src/lib.rs:2 import opaque_ke",
+  "src/lib.rs:23 opaque_ke::ClientRegistration::start other needs_validation unknown/null/null",
+  "src/lib.rs:3 import opaque_ke",
+  "src/lib.rs:33 opaque_ke::ServerRegistration::start other needs_validation unknown/null/null",
+  "src/lib.rs:38 opaque_ke::ServerRegistration::finish other needs_validation unknown/null/null",
+  "src/lib.rs:4 import opaque_ke",
+  "src/lib.rs:43 opaque_ke::ClientLogin::start other needs_validation unknown/null/null",
+  "src/lib.rs:48 opaque_ke::ServerLogin::start other needs_validation unknown/null/null",
+  "src/lib.rs:5 import opaque_ke",
+  "src/lib.rs:56 opaque_ke::keypair::PrivateKey::deserialize other confirmable ECDH/ristretto255/256"
+]

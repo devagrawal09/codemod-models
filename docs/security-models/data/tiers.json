@@ -1329,27 +1329,27 @@
           },
           {
             "name": "rsa",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "opaque-ke",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "webauthn-rs",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "russh",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "ml-kem",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "ml-dsa",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "curve25519-dalek",
@@ -1361,23 +1361,23 @@
           },
           {
             "name": "x509-parser",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "native-tls",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "x25519-dalek",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "k256",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "p384",
-            "modeled": false
+            "modeled": true
           }
         ]
       },

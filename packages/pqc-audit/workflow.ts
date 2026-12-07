@@ -24,8 +24,12 @@ import { jwksRsa as jwksRsa3 } from "@codemod-models/jwks-rsa-3";
 import { jwksRsa as jwksRsa4 } from "@codemod-models/jwks-rsa-4";
 import { jws } from "@codemod-models/jws-4";
 import { jwtDecode } from "@codemod-models/jwt-decode-4";
+import { k256 } from "@codemod-models/k256-0.14";
 import { libsodiumWrappers as libsodiumWrappers0_7 } from "@codemod-models/libsodium-wrappers-0.7";
 import { libsodiumWrappers as libsodiumWrappers0_8 } from "@codemod-models/libsodium-wrappers-0.8";
+import { mlDsa } from "@codemod-models/ml-dsa-0.1";
+import { mlKem } from "@codemod-models/ml-kem-0.3";
+import { nativeTls } from "@codemod-models/native-tls-0.2";
 import { nestjsJwt as nestjsJwt11 } from "@codemod-models/nestjs-jwt-11";
 import { nestjsJwt as nestjsJwt12 } from "@codemod-models/nestjs-jwt-12";
 import { nobleCurves as nobleCurves1 } from "@codemod-models/noble-curves-1";
@@ -39,14 +43,18 @@ import { nodeRsa as nodeRsa1 } from "@codemod-models/node-rsa-1";
 import { nodeRsa as nodeRsa2 } from "@codemod-models/node-rsa-2";
 import { nodeVault as nodeVault0_10 } from "@codemod-models/node-vault-0.10";
 import { nodeVault as nodeVault0_13 } from "@codemod-models/node-vault-0.13";
+import { opaqueKe } from "@codemod-models/opaque-ke-4";
 import { openidClient } from "@codemod-models/openid-client-6";
 import { openpgp } from "@codemod-models/openpgp-6";
 import { openssl } from "@codemod-models/openssl-0.10";
 import { p256 } from "@codemod-models/p256-0.14";
+import { p384 } from "@codemod-models/p384-0.14";
 import { peculiarX509 as peculiarX509_1 } from "@codemod-models/peculiar-x509-1";
 import { peculiarX509 as peculiarX509_3 } from "@codemod-models/peculiar-x509-3";
 import { rcgen } from "@codemod-models/rcgen-0.14";
 import { ring } from "@codemod-models/ring-0.17";
+import { rsa } from "@codemod-models/rsa-0.10";
+import { russh } from "@codemod-models/russh-0.66";
 import { rustls } from "@codemod-models/rustls-0.23";
 import { rustlsPemfile } from "@codemod-models/rustls-pemfile-2";
 import { secp256k1 as secp256k1_4 } from "@codemod-models/secp256k1-4";
@@ -63,6 +71,9 @@ import { tweetnacl as tweetnacl1 } from "@codemod-models/tweetnacl-1";
 import { viem } from "@codemod-models/viem-2";
 import { webPush as webPush3 } from "@codemod-models/web-push-3";
 import { webPush as webPush4 } from "@codemod-models/web-push-4";
+import { webauthnRs } from "@codemod-models/webauthn-rs-0.6";
+import { x25519Dalek } from "@codemod-models/x25519-dalek-3";
+import { x509Parser } from "@codemod-models/x509-parser-0.18";
 import { xmlCrypto } from "@codemod-models/xml-crypto-6";
 import { parse } from "codemod/ast-grep";
 import { files } from "codemod/files";
@@ -233,7 +244,7 @@ export default async function pqcAudit({ params }: { params?: Params }) {
         await step(
           "3d-pre · Rust: pub use re-exports of modeled crates",
           forEachFile({ include: rustGlobs, exclude, language: "rust" }, (file) => {
-            const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...awsLcRs().security(), ...curve25519Dalek().security()];
+            const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...awsLcRs().security(), ...curve25519Dalek().security(), ...k256().security(), ...mlDsa().security(), ...mlKem().security(), ...nativeTls().security(), ...opaqueKe().security(), ...p384().security(), ...rsa().security(), ...russh().security(), ...webauthnRs().security(), ...x25519Dalek().security(), ...x509Parser().security()];
             return cryptoInventory().rustReexports(parse(file).root(), file.path, crates) ?? undefined;
           }),
         )
@@ -243,7 +254,7 @@ export default async function pqcAudit({ params }: { params?: Params }) {
     ? await step(
         "3d · Rust: modeled crate uses, header reads (types, symbols, callGraph)",
         forEachFile({ include: rustGlobs, exclude, language: "rust" }, async (file) => {
-          const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...awsLcRs().security(), ...curve25519Dalek().security()];
+          const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...awsLcRs().security(), ...curve25519Dalek().security(), ...k256().security(), ...mlDsa().security(), ...mlKem().security(), ...nativeTls().security(), ...opaqueKe().security(), ...p384().security(), ...rsa().security(), ...russh().security(), ...webauthnRs().security(), ...x25519Dalek().security(), ...x509Parser().security()];
           return (await cryptoInventory().scanRust(parse(file).root(), crates, reexports)) ?? undefined;
         }),
       )

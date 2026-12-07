@@ -1,0 +1,35 @@
+{
+  "name": "@codemod-models/native-tls-0.2",
+  "version": "0.1.0",
+  "description": "native-tls: platform TLS (OpenSSL, SChannel, Secure Transport). The platform library negotiates the algorithms; native-tls only sets versions, roots and verification switches.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "rust",
+    "native-tls",
+    "tls"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "devDependencies": {
+    "@codemod-models/crypto-inventory-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

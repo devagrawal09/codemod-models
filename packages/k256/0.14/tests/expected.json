@@ -1,0 +1,13 @@
+[
+  "src/lib.rs:1 import k256",
+  "src/lib.rs:11 k256::ecdsa::SigningKey::sign sign confirmable ECDSA/ECDSA secp256k1/256",
+  "src/lib.rs:15 k256::ecdsa::VerifyingKey::recover_from_digest other confirmable ECDSA/ECDSA secp256k1/256",
+  "src/lib.rs:19 k256::schnorr::sign sign confirmable Schnorr/BIP-340 Schnorr secp256k1/256",
+  "src/lib.rs:2 import k256",
+  "src/lib.rs:23 k256::ecdh::EphemeralSecret::generate keygen confirmable ECDH/ECDH secp256k1/256",
+  "src/lib.rs:24 k256::PublicKey::from_sec1_bytes key-import confirmable EC/EC secp256k1/256",
+  "src/lib.rs:25 k256::ecdh::diffie_hellman key-agreement confirmable ECDH/ECDH secp256k1/256",
+  "src/lib.rs:3 import k256",
+  "src/lib.rs:4 import k256",
+  "src/lib.rs:7 k256::ecdsa::SigningKey::generate keygen confirmable ECDSA/ECDSA secp256k1/256"
+]

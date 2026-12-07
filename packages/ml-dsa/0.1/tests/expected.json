@@ -1,0 +1,12 @@
+[
+  "src/legacy.rs:1 import ml_dsa",
+  "src/legacy.rs:4 ml_dsa::MlDsa44::key_gen other needs_validation ML-DSA/ML-DSA-44/null",
+  "src/lib.rs:1 import ml_dsa",
+  "src/lib.rs:13 ml_dsa::VerifyingKey::verify verify needs_validation ML-DSA/ML-DSA/null",
+  "src/lib.rs:17 ml_dsa::SigningKey::from_seed key-import needs_validation ML-DSA/ML-DSA-87/null",
+  "src/lib.rs:18 ml_dsa::SigningKey::verifying_key key-export needs_validation ML-DSA/ML-DSA/null",
+  "src/lib.rs:2 import ml_dsa",
+  "src/lib.rs:22 ml_dsa::VerifyingKey::decode key-import needs_validation ML-DSA/ML-DSA-65/null",
+  "src/lib.rs:5 ml_dsa::SigningKey::generate keygen needs_validation ML-DSA/ML-DSA-65/null",
+  "src/lib.rs:9 ml_dsa::SigningKey::sign sign needs_validation ML-DSA/ML-DSA/null"
+]

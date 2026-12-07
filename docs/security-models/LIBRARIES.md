@@ -743,19 +743,19 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | Library | Pool rank | Score | 2.1 |
 | --- | --- | --- | --- |
 | `rcgen` | 7 | 10.67 | modeled: `rcgen-0.14` (tier 1; default key corrected to P-256) |
-| `rsa` | 12 | 14.33 | not modeled yet |
-| `opaque-ke` | not in the pool | n/a | not modeled yet |
-| `webauthn-rs` | 49 | 47.00 | not modeled yet |
-| `russh` | 31 | 32.33 | not modeled yet |
-| `ml-kem` | 33 | 33.00 | not modeled yet |
-| `ml-dsa` | 37 | 37.33 | not modeled yet |
+| `rsa` | 12 | 14.33 | modeled: `rsa-0.10` (0.10.0; 0.9 read too; 3072-bit Generate default in 0.10) |
+| `opaque-ke` | not in the pool | n/a | modeled: `opaque-ke-4` (4.0.1; the cipher suite type decides) |
+| `webauthn-rs` | 49 | 47.00 | modeled: `webauthn-rs-0.6` (0.6.2; ES256, ES384, RS256 allowed by default) |
+| `russh` | 31 | 32.33 | modeled: `russh-0.66` (0.66.1, also `russh_keys`; mlkem768x25519 first in the default kex) |
+| `ml-kem` | 33 | 33.00 | modeled: `ml-kem-0.3` (0.3.4; PQ-safe) |
+| `ml-dsa` | 37 | 37.33 | modeled: `ml-dsa-0.1` (0.1.2; PQ-safe) |
 | `curve25519-dalek` | 11 | 14.00 | modeled: `curve25519-dalek-4` (round one, verified for 2.1 against 4.1.3 and 5.1.0) |
 | `aws-lc-rs` | 13 | 14.33 | modeled: `aws-lc-rs-1` (round one, verified for 2.1 against 1.19.0; adds ML-DSA) |
-| `x509-parser` | 14 | 15.00 | not modeled yet |
-| `native-tls` | 17 | 17.00 | not modeled yet |
-| `x25519-dalek` | 18 | 17.33 | not modeled yet |
-| `k256` | 20 | 20.33 | not modeled yet |
-| `p384` | 21 | 21.67 | not modeled yet |
+| `x509-parser` | 14 | 15.00 | modeled: `x509-parser-0.18` (0.18.1) |
+| `native-tls` | 17 | 17.00 | modeled: `native-tls-0.2` (0.2.18) |
+| `x25519-dalek` | 18 | 17.33 | modeled: `x25519-dalek-3` (3.0.0) |
+| `k256` | 20 | 20.33 | modeled: `k256-0.14` (0.14.0) |
+| `p384` | 21 | 21.67 | modeled: `p384-0.14` (0.14.0) |
 
 Below the cut, between the first and the last tier-2 library, and not in Dev's list: `signature`, `rustls-webpki`, `pkcs8`, `secp256k1`, `x509-cert`, `ecdsa`, `spki`, `elliptic-curve`, `tokio-native-tls`, `oauth2`, `age`, `aws-sigv4`, `ssh-key`, `sec1`, `p521`, `webpki`, `snow`, `ed25519`, `openidconnect`, `minisign-verify`, `crypto_box`, `hpke`, `pkcs1`, `libp2p-identity`, `sodiumoxide`, `pgp`, `ed25519-compact`.
 

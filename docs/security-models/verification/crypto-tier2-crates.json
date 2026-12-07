@@ -1,7 +1,7 @@
 {
   "group": "crypto-tier2-crates",
   "verified": "2026-12-06",
-  "by": "goblin (M) for T-368, against published crate sources downloaded from static.crates.io and unpacked outside the repository (src/**, Cargo.toml features, README, CHANGELOG); nothing compiled",
+  "by": "goblins (M) for T-368, against published crate sources downloaded from static.crates.io and unpacked outside the repository (src/**, Cargo.toml features, README, CHANGELOG); nothing compiled",
   "countsNote": "Counted as in crates.json. A correction to a round-two record (rcgen) is listed here with the facts it changed.",
   "models": [
     {
@@ -155,6 +155,401 @@
       "unverifiable": [],
       "probes": [],
       "notes": "Round-one model, unverified and not imported by pqc-audit until now. The fixture gains an EdwardsPoint::mul_base_clamped call that must stay unknown."
+    },
+    {
+      "package": "@codemod-models/rsa-0.10",
+      "library": "rsa",
+      "pinned": "0.10.0",
+      "alsoRead": "0.9.10",
+      "sources": [
+        "vendor/crates/rsa-0.10.0/Cargo.toml [features] (default = std, encoding, getrandom; pkcs1v15 and hazmat opt-in)",
+        "vendor/crates/rsa-0.10.0/src/lib.rs:34-49 (Generate: 3072-bit keys), 253-300 (re-exports; RsaPrivateKey / RsaPublicKey deprecated aliases)",
+        "vendor/crates/rsa-0.10.0/src/private_key.rs:143-222 (DEFAULT_BITS = 3072, new, new_with_exp, 1024 minimum), 549-615 (decrypt, sign, sign_with_rng), 617-639 (impl Generate)",
+        "vendor/crates/rsa-0.10.0/src/public_key.rs:36-39 (MIN_SIZE 1024, MAX_SIZE 8192), 64-90 (encrypt, verify, new)",
+        "vendor/crates/rsa-0.10.0/src/pkcs1v15.rs:1-46 (Marvin warning, module), 67-208 (inherent pkcs1v15_* methods), 233-285 (Pkcs1v15Encrypt, Pkcs1v15Sign)",
+        "vendor/crates/rsa-0.10.0/src/pkcs1v15/signing_key.rs:52-114 (new, random, Generate)",
+        "vendor/crates/rsa-0.10.0/src/pss.rs:43-124 (pss_* methods), 157-210 (Pss::new, new_blinded)",
+        "vendor/crates/rsa-0.10.0/src/pss/signing_key.rs:58-111 (new, random, Generate)",
+        "vendor/crates/rsa-0.10.0/src/oaep.rs:38-116,161-215",
+        "vendor/crates/rsa-0.10.0/CHANGELOG.md:7-100 (0.10.0: renames, pkcs1v15 feature, Generate, BlindedSigningKey deprecated)",
+        "vendor/crates/rsa-0.9.10/src/lib.rs:225-255 (re-exports)",
+        "vendor/crates/rsa-0.9.10/src/key.rs:146-181 (encrypt, verify, MAX_SIZE 4096), 217 (RsaPrivateKey::new), 421-452 (decrypt, sign)",
+        "vendor/crates/rsa-0.9.10/src/pkcs1v15.rs:74-98, src/pkcs1v15/signing_key.rs:46-88 (random)",
+        "vendor/crates/rsa-0.9.10/src/pss.rs:55-76, src/pss/signing_key.rs:60, src/pss/blinded_signing_key.rs:38-61",
+        "vendor/crates/rsa-0.9.10/src/oaep.rs:69-118"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 73,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "rsa: kind multi, 20 constants, 0 tlsMethods, 8 traits, 43 crypto, 0 switches",
+          "source": "vendor/crates/rsa-0.10.0/Cargo.toml [features] (default = std, encoding, getrandom; pkcs1v15 and hazmat opt-in)"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "RustCrate has no key-size argument; the size is read by constant patterns on the call's statement (literal 1024/2048/3072/4096 as the bit_size argument), the mechanism the openssl (Rsa::generate) and rcgen (RsaKeySize) models already use. A size in a variable stays null. The 0.10 default (Generate, 3072) is a constant. Version usage (crates.io all-time): 0.9 251M, 0.10 15M, 0.8 13M; one package covers 0.9 and 0.10 because the 0.9 names survive in 0.10 as deprecated aliases. The Rust pass does not reach .encrypt/.decrypt method calls nor the 0.10 inherent oaep_*/pkcs1v15_*/pss_* methods (not METHOD_OP names), and reports RsaPrivateKey::new as operation `other` (pathOperation does not know `new`)."
+    },
+    {
+      "package": "@codemod-models/opaque-ke-4",
+      "library": "opaque-ke",
+      "pinned": "4.0.1",
+      "alsoRead": "4.1.0-pre.2, 5.0.0-pre.0",
+      "sources": [
+        "vendor/crates/opaque-ke-4.0.1/Cargo.toml [features] (default = ristretto255, serde; curve25519, ecdsa, ed25519, argon2, std opt-in; no kem)",
+        "vendor/crates/opaque-ke-4.0.1/src/lib.rs:9-75 (suite example: Ristretto255 + TripleDh<Ristretto255, Sha512> + Identity), 1300-1375 (features, re-exports)",
+        "vendor/crates/opaque-ke-4.0.1/src/ciphersuite.rs:23-52 (CipherSuite: OprfCs, KeyExchange, Ksf)",
+        "vendor/crates/opaque-ke-4.0.1/src/opaque.rs:161-167 (ServerSetup::new), 249, 308-328 (ClientRegistration start/finish), 431-447 (ServerRegistration start/finish), 507-531 (ClientLogin start/finish), 771-798 (ServerLogin start/finish)",
+        "vendor/crates/opaque-ke-4.0.1/src/keypair.rs:40-199 (KeyPair, PrivateKey, PublicKey)",
+        "vendor/crates/opaque-ke-4.0.1/src/key_exchange/group/{ristretto255,curve25519,elliptic_curve,ed25519}.rs (Group impls)",
+        "vendor/crates/opaque-ke-4.0.1/src/key_exchange/sigma_i/mod.rs:60-76 (SigmaI with Ecdsa / PureEddsa / HashEddsa)",
+        "vendor/crates/opaque-ke-4.0.1/CHANGELOG.md:3-64 (4.0.0: KeGroup moved into KeyExchange, SIGMA-I added)",
+        "vendor/crates/opaque-ke-4.1.0-pre.2/Cargo.toml [features] kem = [dep:ml-kem]; src/lib.rs:709-736,1349-1405 (TripleDhKem, MlKem768 example); src/key_exchange/tripledh_kem.rs:1-19,236",
+        "vendor/crates/opaque-ke-5.0.0-pre.0/Cargo.toml [features] kem = [dep:ml-kem]; src/key_exchange/tripledh_kem.rs"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 23,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "opaque_ke: kind multi, 8 constants, 0 tlsMethods, 0 traits, 13 crypto, 0 switches",
+          "source": "vendor/crates/opaque-ke-4.0.1/Cargo.toml [features] (default = ristretto255, serde; curve25519, ecdsa, ed25519, argon2, std opt-in; no kem)"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "No call names the suite: the CipherSuite impl is a type declaration the Rust pass does not read, so protocol calls are unknown/needs_validation with the suite note. The ML-KEM hybrid TripleDhKem is real but only in pre-releases (4.1.0-pre.1/.2, 5.0.0-pre.0) behind `kem`; it is modeled as constants (family ML-KEM, parameters naming both parts) that fire only when a statement names TripleDhKem<..MlKem*> or opaque_ke::ml_kem::MlKem*. Version usage (crates.io all-time): 4 629k, 3 203k, 2 184k. ClientRegistration/ClientLogin/ServerLogin `.finish` method calls are not reached (not METHOD_OP names)."
+    },
+    {
+      "package": "@codemod-models/webauthn-rs-0.6",
+      "library": "webauthn-rs",
+      "pinned": "0.6.2",
+      "alsoRead": "webauthn-rs-core 0.6.2, webauthn-rs-proto 0.6.2, webauthn-rs 0.5.5, webauthn-rs-proto 0.5.5",
+      "sources": [
+        "vendor/crates/webauthn-rs-0.6.2/Cargo.toml [features] (default = attestation; danger-* opt-in)",
+        "vendor/crates/webauthn-rs-0.6.2/src/lib.rs:22-42 (documented use: prelude::*), 211-235 (prelude re-exports incl. COSEAlgorithm), 286-312 (WebauthnBuilder::new sets algorithms = COSEAlgorithm::secure_algs()), 383, 404-417 (build), 537-576 (start_passkey_registration sends credential_algorithms), 655-723 (finish_passkey_registration, start/finish_passkey_authentication), 840-1576 (security-key, attested, discoverable variants)",
+        "vendor/crates/webauthn-rs-proto-0.6.2/src/cose.rs:10-40 (COSEAlgorithm), 45-56 (secure_algs = ES256, ES384, RS256), 59-73 (all_possible_algs)",
+        "vendor/crates/webauthn-rs-core-0.6.2/src/core.rs:120 (credential_algorithms setter on the core builder), 432-443",
+        "vendor/crates/webauthn-rs-core-0.6.2/src/crypto.rs:197-300 (COSE key parsing), 526-567 (assertion verify: P-256, P-384, RS256; P-521 returns false)",
+        "vendor/crates/webauthn-rs-proto-0.5.5/src/cose.rs:45-56 (secure_algs = ES256, RS256)",
+        "vendor/crates/webauthn-rs-0.5.5/src/lib.rs:283-302 (same builder default)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 27,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "webauthn_rs: kind multi, 12 constants, 0 tlsMethods, 0 traits, 13 crypto, 0 switches",
+          "source": "vendor/crates/webauthn-rs-0.6.2/Cargo.toml [features] (default = attestation; danger-* opt-in)"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "The relying party never picks the algorithm: the allow-list is the default (no builder setter in webauthn-rs) and the user's credential key decides. Recorded as a constant on WebauthnBuilder::new with family unknown and the list as algorithm text. The documented `use webauthn_rs::prelude::*` is a wildcard import the Rust pass does not bind, so only the import is recorded; the Webauthn start_*/finish_* methods are not METHOD_OP names. Version usage (crates.io all-time): 0.5 7.4M, 0.3 1.9M, 0.6 0.9M."
+    },
+    {
+      "package": "@codemod-models/russh-0.66",
+      "library": "russh",
+      "pinned": "0.66.1",
+      "alsoRead": "russh 0.65.4, ssh-key 0.7.0-rc.13, russh-keys 0.49.2, russh-keys 0.45.0",
+      "sources": [
+        "vendor/crates/russh-0.66.1/Cargo.toml [features] (default includes kex-dh, kex-ecdh, kex-mlkem, kex-mlkem-nistp, key-ecdsa, key-mldsa, key-rsa, hash-sha1; kex-sntrup and key-dsa opt-in)",
+        "vendor/crates/russh-0.66.1/src/lib_inner.rs:25-36 (pub mod kex, keys; pub use Preferred)",
+        "vendor/crates/russh-0.66.1/src/kex/mod.rs:276-340 (kex Name constants), 377-418 (ALL_KEX_ALGORITHMS)",
+        "vendor/crates/russh-0.66.1/src/negotiation.rs:168-193 (SAFE_KEX_ORDER), 195-210 (POST_QUANTUM_KEX_ORDER), 248-283 (Preferred::DEFAULT incl. key list), 295-305",
+        "vendor/crates/russh-0.66.1/src/keys/mod.rs:71-90 (re-exports ssh_key PrivateKey, Algorithm, EcdsaCurve), 196-267 (load_public_key, load_secret_key)",
+        "vendor/crates/russh-0.66.1/src/keys/format/mod.rs:51 (decode_secret_key)",
+        "vendor/crates/russh-0.66.1/src/client/mod.rs:2663-2784 (GexParams::new, min >= 2048, Default 3072/8192/8192), 2829 (Config.preferred default)",
+        "vendor/crates/russh-0.66.1/examples/echoserver.rs:21, client_exec_simple.rs:85-98 (documented call shapes)",
+        "vendor/crates/russh-0.65.4/src/negotiation.rs (SAFE_KEX_ORDER: mlkem768x25519-sha256 first; no sntrup; no ML-DSA keys); Cargo.toml default = flate2, aws-lc-rs, rsa",
+        "vendor/crates/ssh-key-0.7.0-rc.13/src/algorithm.rs:55-151,226-258 (MlDsa44Ed25519, MlDsa87P384 composite names); src/private.rs:179 (DEFAULT_RSA_KEY_SIZE 4096), 623-653 (PrivateKey::random)",
+        "vendor/crates/russh-keys-0.49.2/src/lib.rs:77-95,255 (ssh-key re-exports, load_secret_key)",
+        "vendor/crates/russh-keys-0.45.0/src/key.rs:98-113 (SignatureHash), 233-242 (KeyPair), 316-332 (generate_ed25519, generate_rsa, sign_detached), 191 (verify_detached)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 80,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "russh: kind multi, 37 constants, 0 tlsMethods, 2 traits, 22 crypto, 0 switches; russh_keys: kind multi, 13 constants, 0 tlsMethods, 2 traits, 0 crypto, 0 switches",
+          "source": "vendor/crates/russh-0.66.1/Cargo.toml [features] (default includes kex-dh, kex-ecdh, kex-mlkem, kex-mlkem-nistp, key-ecdsa, key-mldsa, key-rsa, hash-sha1; kex-sntrup and key-dsa opt-in)"
+        }
+      ],
+      "unverifiable": [
+        {
+          "fact": "russh-keys 0.38 shapes (the second most used line)",
+          "why": "not vendored; the model's russh_keys constants are checked against 0.45.0 and 0.49.2 only"
+        },
+        {
+          "fact": "russh <= 0.45 re-exporting russh-keys as russh::keys",
+          "why": "old russh source not vendored; the shared key constants match either path"
+        }
+      ],
+      "probes": [],
+      "notes": "Two LibrarySecurity entries in one package: `russh` and `russh_keys` (the former keys crate, same project). Default kex offers mlkem768x25519-sha256 first in 0.65 and 0.66 (hybrid, family ML-KEM); sntrup761x25519 is opt-in and recorded as family NTRU-Prime (PQ but not NIST; the parent added NTRU-Prime to crypto-inventory's quantum table, so it is post_quantum). ML-DSA composite host keys are default in 0.66 (family ML-DSA, key_bits null). Wildcard `use russh::keys::*` + bare load_secret_key (the examples' form) is not reached."
+    },
+    {
+      "package": "@codemod-models/ml-kem-0.3",
+      "library": "ml-kem",
+      "pinned": "0.3.4",
+      "alsoRead": "kem 0.3.0, ml-kem 0.2.3",
+      "sources": [
+        "vendor/crates/ml-kem-0.3.4/Cargo.toml [features] (default = alloc; getrandom, pkcs8, pem, zeroize, hazmat opt-in)",
+        "vendor/crates/ml-kem-0.3.4/src/lib.rs:11-40 (usage: MlKem768::generate_keypair, encapsulate, decapsulate), 69-83 (re-exports), 98-237 (ml_kem_512 / 768 / 1024 parameter sets and type aliases), 242-262 (DecapsulationKey768-style aliases)",
+        "vendor/crates/ml-kem-0.3.4/src/decapsulation_key.rs:52 (from_seed), 104 (encapsulation_key), 188 (decapsulate), 208 (Generate)",
+        "vendor/crates/ml-kem-0.3.4/src/encapsulation_key.rs:32 (new), 45, 78 (encapsulate_with_rng)",
+        "vendor/crates/kem-0.3.0/src/lib.rs:100-126 (Kem: generate_keypair_from_rng, generate_keypair), 180 (Decapsulate), 248 (Encapsulate)",
+        "vendor/crates/ml-kem-0.2.3/src/lib.rs:14-31 (usage: MlKem768::generate(&mut rng)), 114-147 (KemCore)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 16,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "ml_kem: kind multi, 4 constants, 0 tlsMethods, 0 traits, 10 crypto, 0 switches",
+          "source": "vendor/crates/ml-kem-0.3.4/Cargo.toml [features] (default = alloc; getrandom, pkcs8, pem, zeroize, hazmat opt-in)"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Fixed family ML-KEM, parameter set from the type name (MlKem512/768/1024, ml_kem_512/768/1024 modules, *Key512/768/1024 aliases). key_bits null (precedent: rcgen and openssl ML-* assets), so records stay needs_validation. encapsulate/decapsulate are not reached: the Rust pass's method table has no KEM names. Version usage (crates.io all-time): 0.3 13M, 0.2 7.5M."
+    },
+    {
+      "package": "@codemod-models/ml-dsa-0.1",
+      "library": "ml-dsa",
+      "pinned": "0.1.2",
+      "alsoRead": "ml-dsa 0.0.4",
+      "sources": [
+        "vendor/crates/ml-dsa-0.1.2/Cargo.toml [features] (default = alloc, getrandom, pkcs8)",
+        "vendor/crates/ml-dsa-0.1.2/src/lib.rs:13-41 (usage: SigningKey::<MlDsa65>::generate, sign, verifying_key().verify), 59-67 (re-exports incl. signature traits, Generate), 97-130 (Signature), 207-245 (MlDsa44 / MlDsa65 / MlDsa87)",
+        "vendor/crates/ml-dsa-0.1.2/src/lib.rs:203-245 (security categories; MlDsa65 'the recommended parameter set' at 223)",
+        "vendor/crates/ml-dsa-0.1.2/src/signing.rs:40-148 (SigningKey, from_seed, Generate), 186 (Signer), 386-476 (sign_randomized, sign_deterministic, verifying_key)",
+        "vendor/crates/ml-dsa-0.1.2/src/verifying.rs:19, 103-170 (verify_internal, verify_with_context, decode), 199 (Verifier)",
+        "vendor/crates/ml-dsa-0.0.4/src/lib.rs:20-26 (usage: MlDsa65::key_gen), 771-801 (KeyGen)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 22,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "ml_dsa: kind multi, 4 constants, 0 tlsMethods, 7 traits, 9 crypto, 0 switches",
+          "source": "vendor/crates/ml-dsa-0.1.2/Cargo.toml [features] (default = alloc, getrandom, pkcs8)"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Fixed family ML-DSA; the parameter set from the type name in the statement. Method calls through a typed receiver resolve but the set is not in the statement, so they read ML-DSA without parameters. key_bits null (precedent), so needs_validation. Version usage (crates.io all-time): 0.1 6.5M, 0.0 1.1M."
+    },
+    {
+      "package": "@codemod-models/x509-parser-0.18",
+      "library": "x509-parser",
+      "pinned": "0.18.1",
+      "sources": [
+        "vendor/crates/x509-parser-0.18.1/Cargo.toml [features] (default = none; verify = ring, verify-aws = aws-lc-rs, validate)",
+        "vendor/crates/x509-parser-0.18.1/src/lib.rs:143-207 (modules, re-exports, parse_x509_certificate, parse_x509_crl, parse_x509_der)",
+        "vendor/crates/x509-parser-0.18.1/src/prelude.rs (wildcard re-exports; asn1_rs::FromDer)",
+        "vendor/crates/x509-parser-0.18.1/src/certificate.rs:85-108 (verify_signature: one signature, issuer key or self), 162 (from_der), 309-333 (version, validity, public_key)",
+        "vendor/crates/x509-parser-0.18.1/src/verify.rs:25-95 (supported: RSA PKCS1 SHA1/256/384/512, RSA-PSS, ECDSA P-256/P-384 SHA-256/384, Ed25519)",
+        "vendor/crates/x509-parser-0.18.1/src/pem.rs:76-90 (pem_to_der, parse_x509_pem)",
+        "vendor/crates/x509-parser-0.18.1/src/revocation_list.rs:119 (CRL verify_signature)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 11,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "x509_parser: kind pki, 0 constants, 0 tlsMethods, 0 traits, 9 crypto, 0 switches",
+          "source": "vendor/crates/x509-parser-0.18.1/Cargo.toml [features] (default = none; verify = ring, verify-aws = aws-lc-rs, validate)"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "kind pki: no algorithm in code. verify_signature's accepted algorithms are a CRYPTO table only (the Rust pass reads `rust`). Version usage (crates.io all-time): 0.18 90M, 0.16 68M, 0.17 38M; only 0.18.1 read."
+    },
+    {
+      "package": "@codemod-models/native-tls-0.2",
+      "library": "native-tls",
+      "pinned": "0.2.18",
+      "sources": [
+        "vendor/crates/native-tls-0.2.18/src/lib.rs:1-40 (platform backends), 150-210 (Identity, Certificate), 309-337 (Protocol), 345-505 (TlsConnectorBuilder methods; builder() defaults min Tlsv12, max None), 530-645 (TlsAcceptorBuilder, TlsAcceptor), 687 (peer_certificate)",
+        "vendor/crates/native-tls-0.2.18/src/imp/openssl.rs:39 (set_min_proto_version), 287 (client: SslConnector::builder defaults), 349 (SslVerifyMode::NONE when danger_accept_invalid_certs), 391 (server: SslAcceptor::mozilla_intermediate); no group list set in any backend",
+        "vendor/crates/native-tls-0.2.18/Cargo.toml [features] (default = none; alpn, vendored)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 22,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "native_tls: kind tls, 0 constants, 7 tlsMethods, 0 traits, 9 crypto, 4 switches",
+          "source": "vendor/crates/native-tls-0.2.18/src/lib.rs:1-40 (platform backends), 150-210 (Identity, Certificate), 309-337 (Protocol), 345-505 (TlsConnectorBuilder methods; builder() defaults min Tlsv12, max None), 530-645 (TlsAcceptorBuilder, TlsAcceptor), 687 (peer_certificate)"
+        }
+      ],
+      "unverifiable": [
+        {
+          "fact": "the platform libraries' default key-exchange groups (OpenSSL 3.5 X25519MLKEM768 etc.)",
+          "why": "outside the crate; named in the README as the thing to check, not as a fact"
+        }
+      ],
+      "probes": [],
+      "notes": "kind tls with 7 tlsMethods and 4 switches. Version usage (crates.io all-time): 0.2 408M."
+    },
+    {
+      "package": "@codemod-models/x25519-dalek-3",
+      "library": "x25519-dalek",
+      "pinned": "3.0.0",
+      "sources": [
+        "vendor/crates/x25519-dalek-3.0.0/src/lib.rs:25-33 (re-exports rand_core, x25519::*)",
+        "vendor/crates/x25519-dalek-3.0.0/src/x25519.rs:32-50 (PublicKey), 78-105 (EphemeralSecret: diffie_hellman, random_from_rng, random), 142-171 (ReusableSecret), 206-255 (StaticSecret, From<[u8; 32]>), 286-335 (SharedSecret), 390 (x25519)",
+        "vendor/crates/x25519-dalek-3.0.0/Cargo.toml [features] (default = precomputed-tables, zeroize; getrandom, reusable_secrets, static_secrets opt-in)",
+        "vendor/crates/x25519-dalek-3.0.0/CHANGELOG.md:7-24 (3.0.0 removed {Ephemeral,Reusable,Static}Secret::new)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 12,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "x25519_dalek: kind fixed (X25519), 0 constants, 0 tlsMethods, 0 traits, 10 crypto, 0 switches",
+          "source": "vendor/crates/x25519-dalek-3.0.0/src/lib.rs:25-33 (re-exports rand_core, x25519::*)"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "fixed X25519 256. Version usage (crates.io all-time): 2 87M, 3 13M, 1 13M; 2.x names covered (new() deprecated there, removed in 3.0)."
+    },
+    {
+      "package": "@codemod-models/k256-0.14",
+      "library": "k256",
+      "pinned": "0.14.0",
+      "sources": [
+        "vendor/crates/k256-0.14.0/src/lib.rs:41-136 (ecdh, ecdsa, schnorr modules; re-exports incl. sha2, elliptic_curve)",
+        "vendor/crates/k256-0.14.0/src/ecdsa.rs:47-84 (recovery: RecoveryId, VerifyingKey::recover_from_digest), 117-118 (DigestAlgorithm = Sha256)",
+        "vendor/crates/k256-0.14.0/src/schnorr.rs:1-40 (BIP-340), src/schnorr/signing.rs:33-141 (SigningKey, from_bytes, verifying_key, sign_raw, random), 211-301 (Signer impls)",
+        "vendor/crates/k256-0.14.0/src/ecdh.rs",
+        "vendor/crates/k256-0.14.0/Cargo.toml [features] (default = arithmetic, ecdsa, pkcs8, precomputed-tables, schnorr, std; ecdh off)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 27,
+        "removed": 0,
+        "unverifiable": 1
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "k256: kind multi, 4 constants, 0 tlsMethods, 7 traits, 15 crypto, 0 switches",
+          "source": "vendor/crates/k256-0.14.0/src/lib.rs:41-136 (ecdh, ecdsa, schnorr modules; re-exports incl. sha2, elliptic_curve)"
+        }
+      ],
+      "unverifiable": [
+        {
+          "fact": "crypto: ecdsa::SigningKey::random (0.13)",
+          "why": "0.13 name; 0.13 source is not vendored"
+        }
+      ],
+      "probes": [],
+      "notes": "multi instead of curve: the curve kind's path regex would classify schnorr::SigningKey as ECDSA. Constants are anchored to the path (^\\S*). PublicKey/SecretKey read EC secp256k1 256 (confirmable), unlike p256's unknown. Version usage (crates.io all-time): 0.13 87M, 0.14 4M."
+    },
+    {
+      "package": "@codemod-models/p384-0.14",
+      "library": "p384",
+      "pinned": "0.14.0",
+      "sources": [
+        "vendor/crates/p384-0.14.0/src/lib.rs:51-131 (modules, re-exports, PublicKey / SecretKey aliases)",
+        "vendor/crates/p384-0.14.0/src/ecdsa.rs:1-42 (SigningKey::generate, sign, verifying_key, VerifyingKey::from_sec1_bytes, verify), 56-70 (DigestAlgorithm = Sha384)",
+        "vendor/crates/p384-0.14.0/src/ecdh.rs:1-40 (EphemeralSecret::generate, diffie_hellman, PublicKey::from_sec1_bytes)",
+        "vendor/crates/p384-0.14.0/Cargo.toml [features] (default = arithmetic, ecdsa, pem, precomputed-tables, std; ecdh off)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 20,
+        "removed": 0,
+        "unverifiable": 2
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "p384: kind curve (P-384), 0 constants, 0 tlsMethods, 7 traits, 13 crypto, 0 switches",
+          "source": "vendor/crates/p384-0.14.0/src/lib.rs:51-131 (modules, re-exports, PublicKey / SecretKey aliases)"
+        }
+      ],
+      "unverifiable": [
+        {
+          "fact": "crypto: ecdsa::SigningKey::random, ecdh::EphemeralSecret::random (0.13)",
+          "why": "0.13 names, taken from the p256 model's reading of the 0.14 changelog; 0.13 source is not vendored"
+        }
+      ],
+      "probes": [],
+      "notes": "Same shape as p256-0.14 (curve kind). Version usage (crates.io all-time): 0.13 115M, 0.14 17M."
     }
   ]
 }

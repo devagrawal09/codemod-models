@@ -1,0 +1,36 @@
+{
+  "name": "@codemod-models/ml-dsa-0.1",
+  "version": "0.1.0",
+  "description": "ml-dsa (RustCrypto): ML-DSA (FIPS 204), post-quantum signatures. The type parameter MlDsa44 / MlDsa65 / MlDsa87 is the parameter set.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "rust",
+    "ml-dsa",
+    "fips-204",
+    "post-quantum"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "devDependencies": {
+    "@codemod-models/crypto-inventory-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}
