@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 import { assemble } from "../../crypto-inventory/1/src/assemble.ts";
 import { finalize } from "../../crypto-inventory/1/src/formats.ts";
-import { REPORT_DIR, applyWrappers, buildReport, gitignoreFailMessage, gitignoreHides, languageCoverage, nameOf, reachView, reviewOverlay, staleReportFiles, unitOf, viaText, viewFindings } from "../src/report.ts";
+import { REPORT_DIR, applyWrappers, buildReport, gitignoreFailMessage, gitignoreHides, languageCoverage, nameOf, reachView, reviewOverlay, staleReportFiles, unitOf, viaText, viewFindings, type WrapperSite } from "../src/report.ts";
 
 const require = createRequire(import.meta.url);
 const { validateFindings } = require("./upstream-6f636d23/validate-findings.cjs");
@@ -225,10 +225,11 @@ test("wrapper call sites are findings linked to the inner call; the inner call i
     { name: "sign", file: "lib/jwt.js", line: 5 },
     { name: "tooDeep", file: "lib/deep.js", line: 1 },
   ];
-  const sites = [
-    { file: "src/login.js", line: 6, chain, inner: { file: "src/tokens.js", line: 4, api: "jose.CompactSign" }, resolved: { family: "ECDSA", algorithm: "ECDSA P-256 with SHA-256", parameters: "P-256", key_bits: 256 } },
-    { file: "src/login.js", line: 6, chain, inner: { file: "src/tokens.js", line: 4, api: "jose.CompactSign" }, resolved: null },
-    { file: "src/auth.ts", line: 4, chain: [{ name: "JWT.encode", file: "src/jwt.ts", line: 8 }], inner: { file: "src/tokens.js", line: 9, api: "jsonwebtoken.sign" }, resolved: null },
+  const sites: WrapperSite[] = [
+    { file: "src/login.js", line: 6, chain, inner: { file: "src/tokens.js", line: 4, api: "jose.CompactSign" }, scope: "quantum-vulnerable", resolved: { family: "ECDSA", algorithm: "ECDSA P-256 with SHA-256", parameters: "P-256", key_bits: 256 } },
+    { file: "src/login.js", line: 6, chain, inner: { file: "src/tokens.js", line: 4, api: "jose.CompactSign" }, scope: "unknown", resolved: null },
+    { file: "src/auth.ts", line: 4, chain: [{ name: "JWT.encode", file: "src/jwt.ts", line: 8 }], inner: { file: "src/tokens.js", line: 9, api: "jsonwebtoken.sign" }, scope: "unknown", resolved: null },
+    { file: "tests/auth.ts", line: 8, chain, inner: { file: "src/tokens.js", line: 4, api: "jose.CompactSign" }, scope: "symmetric-safe", resolved: null },
   ];
   const view = applyWrappers(built.view, sites);
   const login = view.filter((f) => f.file === "src/login.js" && f.line === 6 && f.wrapper?.role === "call-site");

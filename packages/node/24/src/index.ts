@@ -141,7 +141,8 @@ const CRYPTO: LibrarySecurity = {
     { api: "createECDH().computeSecret", operation: "key-agreement", function: "key_exchange", algorithm: [{ fromMaker: true }] },
     { api: "createECDH().generateKeys", operation: "keygen", function: "key_exchange", algorithm: [{ fromMaker: true }] },
     ...["generateKeyPair", "generateKeyPairSync"].map((api): CryptoOp => ({ api, operation: "keygen", function: "other", algorithm: [{ from: 0, names: "node-key-type" }], keySize: { arg: 1, option: "modulusLength" }, curve: { arg: 1, option: "namedCurve" }, note: "the key type is not a literal in reach" })),
-    ...["createPublicKey", "createPrivateKey"].map((api): CryptoOp => ({ api, operation: "key-import", function: "other", algorithm: [{ fromKey: true }], note: "key import: the algorithm and size come from the key material, which is not read" })),
+    ...["createPublicKey", "createPrivateKey"].map((api): CryptoOp => ({ api, operation: "key-import", scope: "public-key", function: "other", algorithm: [{ fromKey: true }], note: "key import: the algorithm and size come from the key material, which is not read" })),
+    ...["createSecretKey", "generateKey", "generateKeySync"].map((api): CryptoOp => ({ api, operation: api === "createSecretKey" ? "key-import" : "keygen", scope: "symmetric" })),
     ...["publicEncrypt", "privateEncrypt"].map((api): CryptoOp => ({ api, operation: "encrypt", algorithm: [{ fixed: RSA_ENCRYPTION }] })),
     ...["privateDecrypt", "publicDecrypt"].map((api): CryptoOp => ({ api, operation: "decrypt", algorithm: [{ fixed: RSA_ENCRYPTION }] })),
     { api: "createDiffieHellman", operation: "key-agreement", algorithm: [{ fixed: DH }], keySize: 0, note: "the first argument is the prime length when it is a number, else the prime itself" },
@@ -160,7 +161,7 @@ const CRYPTO: LibrarySecurity = {
     ...["encapsulate", "decapsulate"].map((api): CryptoOp => ({ api, operation: "kem", function: "key_exchange", algorithm: [{ fromKey: true }], key: 0, note: "the key's type decides the key encapsulation mechanism" })),
     ...subtleCrypto("subtle"),
     ...subtleCrypto("webcrypto.subtle"),
-    ...["createHash", "createHmac", "createCipheriv", "createDecipheriv", "hkdf", "hkdfSync", "pbkdf2", "pbkdf2Sync", "scrypt", "scryptSync", "argon2", "argon2Sync", "randomBytes", "randomUUID", "randomInt", "randomFill", "randomFillSync", "getRandomValues", "webcrypto.getRandomValues", "timingSafeEqual", "createSecretKey", "generateKey", "generateKeySync", "getHashes", "getCiphers", "getCurves", "hash", "createHash().update", "createHash().digest", "createHmac().update", "createHmac().digest"].map(symmetric),
+    ...["createHash", "createHmac", "createCipheriv", "createDecipheriv", "hkdf", "hkdfSync", "pbkdf2", "pbkdf2Sync", "scrypt", "scryptSync", "argon2", "argon2Sync", "randomBytes", "randomUUID", "randomInt", "randomFill", "randomFillSync", "getRandomValues", "webcrypto.getRandomValues", "timingSafeEqual", "getHashes", "getCiphers", "getCurves", "hash", "createHash().update", "createHash().digest", "createHmac().update", "createHmac().digest"].map(symmetric),
   ],
   inert: ["createSign().update", "createVerify().update", "constants"],
 };

@@ -205,6 +205,22 @@ test("wrapper attribution stays inside callbacks, IIFEs and broad handlers", { s
   }
 });
 
+test("guarded wrappers lift modeled inputs and scope each exact invocation", { skip }, () => {
+  const { report } = run("../workflow.ts", "fixtures/guarded-wrappers", { output: "full" });
+  const at = (file: string, line: number) => report.findings.filter((f: any) => f.file === file && f.line === line);
+  const callers = (line: number) => at("auth.js", line).filter((f: any) => f.wrapper?.role === "call-site");
+  const found = report.findings.map((f: any) => [f.file, f.line, f.api, f.wrapper?.chain.map((link: any) => link.name), f.asset.family]);
+  const shown = JSON.stringify(found);
+  for (const line of [12, 23, 25, 26, 27, 28, 29, 35, 38, 51, 55, 61, 64]) assert.ok(callers(line).length, `missing auth.js:${line}: ${shown}`);
+  for (const line of [22, 24, 30, 34, 43, 46, 53, 58, 66]) assert.deepEqual(callers(line), [], `unexpected auth.js:${line}: ${shown}`);
+  assert.deepEqual(callers(23)[0]?.wrapper.chain.map((link: any) => link.name), ["authorize", "check"]);
+  assert.ok(at("auth.js", 5).some((f: any) => f.wrapper?.role === "implementation"), shown);
+  assert.ok(!at("spec.test.js", 4).length, shown);
+  assert.equal(at("spec.test.js", 5)[0]?.asset.family, "RSA", shown);
+  assert.ok(at("spec.test.js", 6).some((f: any) => f.wrapper?.role === "call-site"), shown);
+  for (const line of [7, 8]) assert.ok(at("spec.test.js", line).some((f: any) => !f.wrapper && f.reach.status === "not-computed"), shown);
+});
+
 test("TryFrom on a non-key type, a local crate-name function, an HMAC secret, and openssl version/rand are not findings", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/precision", { output: "full" });
   const uses = (output.observations.rustUses as any[]).map((use) => `${use.file}:${use.line} ${use.api} ${use.operation} ${use.proposed} ${use.family}`);

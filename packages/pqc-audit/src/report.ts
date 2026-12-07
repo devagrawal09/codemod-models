@@ -142,6 +142,8 @@ export interface WrapperLink {
   line: number;
 }
 
+export type WrapperScope = "quantum-vulnerable" | "symmetric-safe" | "unknown";
+
 /** A call site of a local wrapper, linked to the library call inside. JSON, no syntax nodes. */
 export interface WrapperSite {
   file: string;
@@ -149,6 +151,7 @@ export interface WrapperSite {
   /** Outermost wrapper first, then the one that contains the library call. At most 2. */
   chain: WrapperLink[];
   inner: { file: string; line: number; api: string };
+  scope: WrapperScope;
   /** Algorithm resolved from a literal or constant at this call site, or null to keep the inner call's family. */
   resolved: { family: string; algorithm: string | null; parameters: string | null; key_bits: number | null } | null;
 }
@@ -284,7 +287,7 @@ export function countedFindings(view: readonly ViewFinding[]): ViewFinding[] {
 export function applyWrappers(view: readonly ViewFinding[], sites: readonly WrapperSite[]): ViewFinding[] {
   const capped = sites
     .map((site) => ({ ...site, chain: site.chain.slice(0, WRAPPER_DEPTH) }))
-    .filter((site) => site.chain.length > 0);
+    .filter((site) => site.chain.length > 0 && site.scope !== "symmetric-safe");
   const deduped: WrapperSite[] = [];
   const seen = new Set<string>();
   for (const site of capped) {
@@ -317,7 +320,7 @@ export function applyWrappers(view: readonly ViewFinding[], sites: readonly Wrap
       key_bits: site.resolved?.key_bits ?? inner?.asset.key_bits ?? null,
       function: inner?.asset.function ?? "other",
       protocol: inner?.asset.protocol ?? null,
-      quantum_status: inner?.asset.quantum_status ?? (site.resolved && site.resolved.family !== "unknown" ? "vulnerable" : "unknown"),
+      quantum_status: site.scope === "quantum-vulnerable" ? "vulnerable" : inner?.asset.quantum_status ?? "unknown",
     };
     const where = `${site.file}:${site.line}`;
     return {
