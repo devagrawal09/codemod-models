@@ -1480,6 +1480,13 @@ const CRYPTO: CryptoOp[] = [
     "note": "one colon-separated string (\"X25519MLKEM768:X25519\"); the table names its entries"
   },
   {
+    "api": "ssl::SslContextBuilder().set_cert_store",
+    "operation": "tls-config",
+    "function": "other",
+    "protocol": "TLS",
+    "note": "Installs the trust store used for peer certificate verification; does not verify a certificate or select an algorithm at this call."
+  },
+  {
     "api": "ssl::SslContextBuilder().set_cipher_list",
     "operation": "tls-config",
     "function": "key_exchange",

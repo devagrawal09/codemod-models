@@ -41,3 +41,17 @@ pub fn connector() -> SslConnector {
 pub fn digest(data: &[u8]) -> usize {
     openssl::sha::sha256(data).len()
 }
+
+pub fn trust(mut builder: openssl::ssl::SslConnectorBuilder, store: openssl::x509::store::X509Store) {
+    builder.set_cert_store(store);
+}
+
+struct LocalBuilder;
+
+impl LocalBuilder {
+    fn set_cert_store(&mut self, _store: ()) {}
+}
+
+fn lookalike(mut builder: LocalBuilder) {
+    builder.set_cert_store(());
+}
