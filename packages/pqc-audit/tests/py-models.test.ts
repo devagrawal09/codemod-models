@@ -3,10 +3,14 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { pyModels } from "../src/py-models.ts";
 
-test("pyModels is PyPI crypto tier 1, in order, one pypi library each", () => {
+test("pyModels starts with PyPI crypto tier 1, then tier 2, one pypi library each", () => {
   const tiers = JSON.parse(readFileSync(new URL("../../../docs/security-models/data/tiers.json", import.meta.url), "utf8"));
   const libraries = pyModels.flatMap((model) => model().security());
-  assert.deepEqual(libraries.map((library) => library.library.name), tiers.ecosystems.pypi.crypto.tier1);
-  assert.deepEqual(tiers.ecosystems.pypi.crypto.modeled, tiers.ecosystems.pypi.crypto.tier1);
+  const names = libraries.map((library) => library.library.name);
+  const tier1 = tiers.ecosystems.pypi.crypto.tier1 as string[];
+  assert.deepEqual(names.slice(0, tier1.length), tier1);
+  assert.deepEqual(names.slice(tier1.length), ["passlib", "rsa", "pycryptodomex", "ecdsa", "asyncssh", "eth-keys", "coincurve", "ed25519", "liboqs-python", "pqcrypto"]);
+  assert.deepEqual(tiers.ecosystems.pypi.crypto.modeled, tier1);
+  assert.deepEqual(new Set(names).size, names.length);
   for (const library of libraries) assert.equal(library.library.ecosystem, "pypi", library.library.name);
 });

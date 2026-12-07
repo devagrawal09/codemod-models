@@ -399,6 +399,23 @@ Against round one: entered `pycryptodome`, `paramiko`, `python-jose`; left `oaut
 
 Below the cut (32): `passlib` 11.3, `authlib` 12.0, `rsa` 12.0, `pycryptodomex` 12.7, `oauthlib` 12.7, `ecdsa` 15.7, `asn1crypto` 16.3, `eth-account` 18.3, `asyncssh` 18.7, `python-gnupg` 20.7, `jwcrypto` 20.7, `oscrypto` 23.0, `webauthn` 23.7, `eth-keys` 24.7, `acme` 26.0, `coincurve` 26.3, `pgpy` 28.0, `fido2` 28.3, `signxml` 28.3, `python3-saml` 29.7, `sigstore` 30.7, `xmlsec` 31.7, `ed25519` 33.3, `pysaml2` 33.7, `josepy` 34.0, `m2crypto` 35.7, `securesystemslib` 36.0, `liboqs-python` 37.7, `pqcrypto` 38.0, `tuf` 38.0, `certvalidator` 38.3, `tlslite-ng` 40.7.
 
+Tier 2 (rule 11, Codemod 2.1 PQC; the same raise as npm and crates.io `crypto` on `dev/crypto-models-tier2`):
+
+| Library | Pool rank | Score | 2.1 |
+| --- | --- | --- | --- |
+| `passlib` | 11 | 11.33 | modeled: `passlib-1` (1.9.6; password hashing, no public-key API) |
+| `rsa` | 13 | 12.00 | modeled: `rsa-4` (4.9.1; nbits required, exponent 65537, PKCS#1 v1.5) |
+| `pycryptodomex` | 14 | 12.67 | modeled: `pycryptodomex-3` (3.24.2; Cryptodome alias of the pycryptodome API, no ML-KEM) |
+| `ecdsa` | 16 | 15.67 | modeled: `ecdsa-0.19` (0.19.2; generate defaults to NIST192p and SHA-1) |
+| `asyncssh` | 19 | 18.67 | modeled: `asyncssh-2` (2.24.2; default kex prefers mlkem768x25519-sha256; ssh-rsa keygen 2048) |
+| `eth-keys` | 24 | 24.67 | modeled: `eth-keys-0.8` (0.8.0; secp256k1) |
+| `coincurve` | 26 | 26.33 | modeled: `coincurve-21` (21.0.0; secp256k1) |
+| `ed25519` | 33 | 33.33 | modeled: `ed25519-1` (1.5; Ed25519 only) |
+| `liboqs-python` | 38 | 37.67 | modeled: `liboqs-python-0.16` (0.16.0.2; every mechanism is post-quantum) |
+| `pqcrypto` | 39 | 38.00 | modeled: `pqcrypto-1` (1.0.0; ML-KEM, ML-DSA, SLH-DSA, Classic McEliece, NTRU-Prime, HQC) |
+
+Below the cut, in the requested list, and not modeled yet: `authlib`, `oauthlib`, `python-gnupg`, `jwcrypto`, `webauthn`, `acme`, `pgpy`, `fido2`, `signxml`, `josepy`, `m2crypto`, `tlslite-ng`. Not in that list: `asn1crypto`, `eth-account`, `oscrypto`, `python3-saml`, `sigstore`, `xmlsec`, `pysaml2`, `securesystemslib`, `tuf`, `certvalidator`.
+
 ### kms
 
 | # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |

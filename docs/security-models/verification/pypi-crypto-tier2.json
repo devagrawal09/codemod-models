@@ -1,0 +1,18 @@
+{
+  "group": "pypi-crypto-tier2",
+  "verified": "2026-12-06",
+  "by": "goblin (M) for T-376, against the published wheels (downloaded from PyPI JSON, latest on 2026-12-06), unpacked and read statically; docs/security-models/verification/py-surface.py extracted each package's public surface into the model's tests/surface.json. pqcrypto algorithm submodules are created at import, so they are not in that surface; the names are _NAME_OVERRIDES in the wheel.",
+  "countsNote": "One fact is each crypto entry, each switch, each guard, and none. All models are new, so every fact is added.",
+  "models": [
+    { "package": "@codemod-models/rsa-4", "library": "rsa", "pinned": "4.9.1", "sources": ["rsa/key.py:45,753,786", "rsa/pkcs1.py:52-78,172,204,287,320,342"], "status": "new" },
+    { "package": "@codemod-models/ecdsa-0.19", "library": "ecdsa", "pinned": "0.19.2", "sources": ["ecdsa/keys.py:810,1457", "ecdsa/curves.py", "ecdsa/ecdh.py:53,112"], "status": "new" },
+    { "package": "@codemod-models/pycryptodomex-3", "library": "pycryptodomex", "pinned": "3.24.2", "sources": ["Cryptodome/PublicKey/_point.py:31-44", "RSA.py:457", "ECC.py:582", "Protocol/HPKE.py:374-398"], "status": "new", "notes": "3.24 has no ML-KEM, ML-DSA, SLH-DSA or secp256k1. Those are pycryptodome 4." },
+    { "package": "@codemod-models/ed25519-1", "library": "ed25519", "pinned": "1.5", "sources": ["src/ed25519/keys.py:6,76,116,161"], "status": "new" },
+    { "package": "@codemod-models/coincurve-21", "library": "coincurve", "pinned": "21.0.0", "sources": ["coincurve/keys.py:29,43,78,163,518"], "status": "new" },
+    { "package": "@codemod-models/eth-keys-0.8", "library": "eth-keys", "pinned": "0.8.0", "sources": ["eth_keys/main.py:25-112", "eth_keys/datatypes.py:147,236,249"], "status": "new" },
+    { "package": "@codemod-models/passlib-1", "library": "passlib", "pinned": "1.9.6", "sources": ["passlib/context.py", "passlib/handlers/"], "status": "new", "notes": "no public-key API" },
+    { "package": "@codemod-models/asyncssh-2", "library": "asyncssh", "pinned": "2.24.2", "sources": ["asyncssh/public_key.py:3066-3085", "asyncssh/kex_dh.py:755-775"], "status": "new" },
+    { "package": "@codemod-models/liboqs-python-0.16", "library": "liboqs-python", "pinned": "0.16.0.2", "sources": ["oqs/oqs.py:173-176,405,651,1057", "liboqs 0.16.0 docs/algorithms/kem/ml_kem.yml", "docs/algorithms/sig/ml_dsa.yml", "docs/algorithms/sig/falcon.yml"], "status": "new" },
+    { "package": "@codemod-models/pqcrypto-1", "library": "pqcrypto", "pinned": "1.0.0", "sources": ["pqcrypto/kem/__init__.py:20-43", "pqcrypto/sign/__init__.py:30-46"], "status": "new" }
+  ]
+}
