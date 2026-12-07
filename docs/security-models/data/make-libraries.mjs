@@ -85,8 +85,67 @@ const lines = [
   "10. **Exceptions.** Dev may approve a model for a library below the cut. Each one is listed under \"Dev-approved",
   "    exceptions\" at the end, with the reason. It does not move the cut, and every score that depends on it is marked",
   "    as not blind.",
+  "11. **Tier 2 (2.1 PQC).** Dev raised the tiers for Codemod 2.1, whose scope is the PQC audit: the npm and crates.io",
+  "    `crypto` pools get a tier 2, a list Dev wrote (rule 9 does not produce it). npm tier 2 is the libraries below the cut",
+  "    in score order from `elliptic` to `jsrsasign`, skipping some (each pool says which). crates.io tier 2 is the crates",
+  "    the audit miss classification named (`rcgen`, already tier 1, `rsa`, `opaque-ke`, `webauthn-rs`, `russh`), the",
+  "    RustCrypto post-quantum crates `ml-kem` and `ml-dsa`, and the next crates below the cut. Dev raised it after round",
+  "    two was scored and after reading that classification (63% of PQC misses had no library model), so a score that",
+  "    depends on a tier-2 model is not blind. Each pool lists tier 2 with what is modeled now.",
   "",
 ];
+/**
+ * Tier 2 of the crypto pools (rule 11): Dev's list, in order, with the model packages written for 2.1.
+ * `models` empty means listed in tier 2 and not modeled yet; `why` says why when known. Libraries the list skips are computed.
+ */
+const TIER_TWO = {
+  npm: {
+    crypto: {
+      list: [
+        { name: "elliptic", models: [] },
+        { name: "ssh2", models: [] },
+        { name: "jwks-rsa", models: [] },
+        { name: "openid-client", models: [] },
+        { name: "selfsigned", models: [] },
+        { name: "jws", models: [] },
+        { name: "secp256k1", models: [] },
+        { name: "@noble/ed25519", models: [] },
+        { name: "@nestjs/jwt", models: [] },
+        { name: "web-push", models: [] },
+        { name: "sshpk", models: [] },
+        { name: "node-rsa", models: [] },
+        { name: "libsodium-wrappers", models: [] },
+        { name: "@simplewebauthn/server", models: [] },
+        { name: "@peculiar/x509", models: [] },
+        { name: "xml-crypto", models: [] },
+        { name: "node-jose", models: [] },
+        { name: "openpgp", models: [] },
+        { name: "jsrsasign", models: [] },
+        { name: "@noble/post-quantum", models: [] },
+      ],
+    },
+  },
+  crates: {
+    crypto: {
+      list: [
+        { name: "rcgen", models: ["`rcgen-0.14` (tier 1; default key corrected to P-256)"] },
+        { name: "rsa", models: [] },
+        { name: "opaque-ke", models: [] },
+        { name: "webauthn-rs", models: [] },
+        { name: "russh", models: [] },
+        { name: "ml-kem", models: [] },
+        { name: "ml-dsa", models: [] },
+        { name: "curve25519-dalek", models: ["`curve25519-dalek-4` (round one, verified for 2.1 against 4.1.3 and 5.1.0)"] },
+        { name: "aws-lc-rs", models: ["`aws-lc-rs-1` (round one, verified for 2.1 against 1.19.0; adds ML-DSA)"] },
+        { name: "x509-parser", models: [] },
+        { name: "native-tls", models: [] },
+        { name: "x25519-dalek", models: [] },
+        { name: "k256", models: [] },
+        { name: "p384", models: [] },
+      ],
+    },
+  },
+};
 /** Libraries below the cut that Dev approved a model for, with the reason. */
 const EXCEPTIONS = [
   { ecosystem: "npm", pool: "path", name: "multer", score: "14.7", model: "`multer-2` (2.5.0)", approved: "2026-12-04", reason: "nexus-terminal review: upload names misread", note: "results on nexus-terminal's upload flows after this model are not blind" },
@@ -121,6 +180,21 @@ for (const [ecosystem, label] of [["npm", "npm"], ["pypi", "PyPI"], ["crates", "
     lines.push(entered.length || left.length ? `Against round one: entered ${entered.map((n) => `\`${n}\``).join(", ") || "none"}; left ${left.map((n) => `\`${n}\``).join(", ") || "none"}.` : "Against round one: the same libraries.", "");
     const below = combined.slice(cut);
     if (below.length) lines.push(`Below the cut (${below.length}): ${below.map((entry) => `\`${entry.name}\` ${entry.score.toFixed(1)}`).join(", ")}.`, "");
+    const two = TIER_TWO[ecosystem]?.[concept];
+    if (two) {
+      const at = (name) => combined.findIndex((entry) => entry.name === name);
+      lines.push("Tier 2 (rule 11, Codemod 2.1 PQC):", "", "| Library | Pool rank | Score | 2.1 |", "| --- | --- | --- | --- |");
+      for (const entry of two.list) {
+        const index = at(entry.name);
+        const status = entry.models.length ? `modeled: ${entry.models.join(", ")}` : entry.why ? `not modeled: ${entry.why}` : "not modeled yet";
+        lines.push(`| \`${entry.name}\` | ${index < 0 ? "not in the pool" : index + 1} | ${index < 0 ? "n/a" : combined[index].score.toFixed(2)} | ${status} |`);
+      }
+      lines.push("");
+      const last = Math.max(...two.list.map((entry) => at(entry.name)));
+      const skipped = combined.slice(cut, last + 1).filter((entry) => !two.list.some((item) => item.name === entry.name));
+      if (skipped.length) lines.push(`Below the cut, between the first and the last tier-2 library, and not in Dev's list: ${skipped.map((entry) => `\`${entry.name}\``).join(", ")}.`, "");
+      tiers.ecosystems[ecosystem][concept].tier2 = two.list.map((entry) => ({ name: entry.name, modeled: entry.models.length > 0 }));
+    }
   }
 }
 lines.push("## Dev-approved exceptions", "", "Below the cut, modeled because Dev approved it (rule 10). Scores that depend on one are not blind.", "", "| Ecosystem | Pool | Library | Score | Model | Approved | Reason | Note |", "| --- | --- | --- | --- | --- | --- | --- | --- |");

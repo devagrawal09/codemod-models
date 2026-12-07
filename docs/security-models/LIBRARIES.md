@@ -36,6 +36,13 @@ commit `cd07954`; `tiers.json` also holds it, and each pool below says what chan
 10. **Exceptions.** Dev may approve a model for a library below the cut. Each one is listed under "Dev-approved
     exceptions" at the end, with the reason. It does not move the cut, and every score that depends on it is marked
     as not blind.
+11. **Tier 2 (2.1 PQC).** Dev raised the tiers for Codemod 2.1, whose scope is the PQC audit: the npm and crates.io
+    `crypto` pools get a tier 2, a list Dev wrote (rule 9 does not produce it). npm tier 2 is the libraries below the cut
+    in score order from `elliptic` to `jsrsasign`, skipping some (each pool says which). crates.io tier 2 is the crates
+    the audit miss classification named (`rcgen`, already tier 1, `rsa`, `opaque-ke`, `webauthn-rs`, `russh`), the
+    RustCrypto post-quantum crates `ml-kem` and `ml-dsa`, and the next crates below the cut. Dev raised it after round
+    two was scored and after reading that classification (63% of PQC misses had no library model), so a score that
+    depends on a tier-2 model is not blind. Each pool lists tier 2 with what is modeled now.
 
 ## npm
 
@@ -69,6 +76,33 @@ Platform built-ins, always in scope:
 Against round one: entered `crypto-js`, `jwt-decode`, `viem`, `ethers`; left `jws`, `jwa`, `ecdsa-sig-formatter`, `asn1.js`.
 
 Below the cut (45): `elliptic` 15.0, `ssh2` 15.0, `jwks-rsa` 16.0, `@solana/web3.js` 16.3, `openid-client` 16.7, `selfsigned` 19.0, `passport-jwt` 20.7, `asn1.js` 20.7, `jws` 22.3, `secp256k1` 22.7, `@noble/ed25519` 23.3, `@nestjs/jwt` 23.7, `web-push` 24.0, `sshpk` 24.0, `node-rsa` 24.7, `libsodium-wrappers` 25.7, `oauth4webapi` 27.3, `@simplewebauthn/server` 27.7, `@peculiar/x509` 29.0, `ecdsa-sig-formatter` 29.0, `xml-crypto` 29.3, `jwa` 29.3, `express-jwt` 30.7, `@noble/secp256k1` 30.7, `pkijs` 31.3, `@noble/post-quantum` 34.3, `openpgp` 34.3, `@peculiar/webcrypto` 34.7, `@octokit/auth-app` 36.3, `node-jose` 37.3, `pem` 37.7, `jsrsasign` 38.7, `sigstore` 38.7, `@sigstore/verify` 41.7, `tuf-js` 42.3, `samlify` 44.3, `age-encryption` 45.0, `acme-client` 46.3, `@node-saml/node-saml` 46.7, `@aws-crypto/client-node` 47.7, `eccrypto` 48.0, `passport-saml` 51.7, `fido2-lib` 53.3, `hpke-js` 53.3, `paseto` 53.7.
+
+Tier 2 (rule 11, Codemod 2.1 PQC):
+
+| Library | Pool rank | Score | 2.1 |
+| --- | --- | --- | --- |
+| `elliptic` | 11 | 15.00 | not modeled yet |
+| `ssh2` | 12 | 15.00 | not modeled yet |
+| `jwks-rsa` | 13 | 16.00 | not modeled yet |
+| `openid-client` | 15 | 16.67 | not modeled yet |
+| `selfsigned` | 16 | 19.00 | not modeled yet |
+| `jws` | 19 | 22.33 | not modeled yet |
+| `secp256k1` | 20 | 22.67 | not modeled yet |
+| `@noble/ed25519` | 21 | 23.33 | not modeled yet |
+| `@nestjs/jwt` | 22 | 23.67 | not modeled yet |
+| `web-push` | 23 | 24.00 | not modeled yet |
+| `sshpk` | 24 | 24.00 | not modeled yet |
+| `node-rsa` | 25 | 24.67 | not modeled yet |
+| `libsodium-wrappers` | 26 | 25.67 | not modeled yet |
+| `@simplewebauthn/server` | 28 | 27.67 | not modeled yet |
+| `@peculiar/x509` | 29 | 29.00 | not modeled yet |
+| `xml-crypto` | 31 | 29.33 | not modeled yet |
+| `node-jose` | 40 | 37.33 | not modeled yet |
+| `openpgp` | 37 | 34.33 | not modeled yet |
+| `jsrsasign` | 42 | 38.67 | not modeled yet |
+| `@noble/post-quantum` | 36 | 34.33 | not modeled yet |
+
+Below the cut, between the first and the last tier-2 library, and not in Dev's list: `@solana/web3.js`, `passport-jwt`, `asn1.js`, `oauth4webapi`, `ecdsa-sig-formatter`, `jwa`, `express-jwt`, `@noble/secp256k1`, `pkijs`, `@peculiar/webcrypto`, `@octokit/auth-app`, `pem`.
 
 ### kms
 
@@ -703,6 +737,27 @@ Platform built-ins, always in scope:
 Against round one: entered `ed25519-dalek`, `openssl`, `rcgen`, `jsonwebtoken`, `p256`, `rustls-pemfile`; left `rustls-webpki`, `signature`, `spki`, `pkcs8`, `aws-lc-rs`, `curve25519-dalek`.
 
 Below the cut (54): `curve25519-dalek` 14.0, `rsa` 14.3, `aws-lc-rs` 14.3, `x509-parser` 15.0, `signature` 16.0, `rustls-webpki` 16.7, `native-tls` 17.0, `x25519-dalek` 17.3, `pkcs8` 17.3, `k256` 20.3, `p384` 21.7, `secp256k1` 22.0, `x509-cert` 23.0, `ecdsa` 23.0, `spki` 23.0, `elliptic-curve` 23.3, `tokio-native-tls` 25.7, `oauth2` 26.0, `age` 31.7, `aws-sigv4` 32.0, `russh` 32.3, `ssh-key` 32.3, `ml-kem` 33.0, `sec1` 33.0, `p521` 33.7, `webpki` 36.7, `ml-dsa` 37.3, `snow` 38.0, `ed25519` 38.0, `openidconnect` 39.3, `minisign-verify` 39.3, `crypto_box` 41.0, `hpke` 41.3, `pkcs1` 41.3, `libp2p-identity` 42.7, `sodiumoxide` 45.0, `pgp` 45.3, `ed25519-compact` 46.3, `webauthn-rs` 47.0, `minisign` 49.0, `jwt` 50.0, `sequoia-openpgp` 51.0, `boring` 52.3, `dsa` 53.7, `jwt-simple` 54.0, `josekit` 55.3, `libsodium-sys` 56.3, `orion` 57.3, `biscuit` 58.3, `sigstore` 58.7, `tough` 60.0, `dryoc` 61.3, `frank_jwt` 63.0, `pqcrypto` 63.3.
+
+Tier 2 (rule 11, Codemod 2.1 PQC):
+
+| Library | Pool rank | Score | 2.1 |
+| --- | --- | --- | --- |
+| `rcgen` | 7 | 10.67 | modeled: `rcgen-0.14` (tier 1; default key corrected to P-256) |
+| `rsa` | 12 | 14.33 | not modeled yet |
+| `opaque-ke` | not in the pool | n/a | not modeled yet |
+| `webauthn-rs` | 49 | 47.00 | not modeled yet |
+| `russh` | 31 | 32.33 | not modeled yet |
+| `ml-kem` | 33 | 33.00 | not modeled yet |
+| `ml-dsa` | 37 | 37.33 | not modeled yet |
+| `curve25519-dalek` | 11 | 14.00 | modeled: `curve25519-dalek-4` (round one, verified for 2.1 against 4.1.3 and 5.1.0) |
+| `aws-lc-rs` | 13 | 14.33 | modeled: `aws-lc-rs-1` (round one, verified for 2.1 against 1.19.0; adds ML-DSA) |
+| `x509-parser` | 14 | 15.00 | not modeled yet |
+| `native-tls` | 17 | 17.00 | not modeled yet |
+| `x25519-dalek` | 18 | 17.33 | not modeled yet |
+| `k256` | 20 | 20.33 | not modeled yet |
+| `p384` | 21 | 21.67 | not modeled yet |
+
+Below the cut, between the first and the last tier-2 library, and not in Dev's list: `signature`, `rustls-webpki`, `pkcs8`, `secp256k1`, `x509-cert`, `ecdsa`, `spki`, `elliptic-curve`, `tokio-native-tls`, `oauth2`, `age`, `aws-sigv4`, `ssh-key`, `sec1`, `p521`, `webpki`, `snow`, `ed25519`, `openidconnect`, `minisign-verify`, `crypto_box`, `hpke`, `pkcs1`, `libp2p-identity`, `sodiumoxide`, `pgp`, `ed25519-compact`.
 
 ### kms
 
