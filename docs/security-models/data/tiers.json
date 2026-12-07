@@ -60,23 +60,23 @@
         "tier2": [
           {
             "name": "elliptic",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "ssh2",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "jwks-rsa",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "openid-client",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "selfsigned",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "jws",

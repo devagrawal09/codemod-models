@@ -81,11 +81,11 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 
 | Library | Pool rank | Score | 2.1 |
 | --- | --- | --- | --- |
-| `elliptic` | 11 | 15.00 | not modeled yet |
-| `ssh2` | 12 | 15.00 | not modeled yet |
-| `jwks-rsa` | 13 | 16.00 | not modeled yet |
-| `openid-client` | 15 | 16.67 | not modeled yet |
-| `selfsigned` | 16 | 19.00 | not modeled yet |
+| `elliptic` | 11 | 15.00 | modeled: `elliptic-6` (6.6.1) |
+| `ssh2` | 12 | 15.00 | modeled: `ssh2-1` (1.17.0; no post-quantum kex in its defaults) |
+| `jwks-rsa` | 13 | 16.00 | modeled: `jwks-rsa-3` (3.2.2), `jwks-rsa-4` (4.1.0) |
+| `openid-client` | 15 | 16.67 | modeled: `openid-client-6` (6.9.1; 5.x not modeled) |
+| `selfsigned` | 16 | 19.00 | modeled: `selfsigned-2` (2.4.1; RSA 1024 default), `selfsigned-5` (5.5.0; RSA 2048 default) |
 | `jws` | 19 | 22.33 | modeled: `jws-4` (round one, verified for 2.1 against 4.0.1) |
 | `secp256k1` | 20 | 22.67 | modeled: `secp256k1-4` (4.0.5), `secp256k1-5` (5.0.2) |
 | `@noble/ed25519` | 21 | 23.33 | modeled: `noble-ed25519-3` (3.2.0) |

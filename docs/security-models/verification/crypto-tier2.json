@@ -351,6 +351,184 @@
       "unverifiable": [],
       "probes": [],
       "notes": "Most-used major: 3.x 13.72M, 4.x 2.18M of 15.90M weekly downloads. CommonJS: default, namespace and named imports reach the same paths."
+    },
+    {
+      "package": "@codemod-models/elliptic-6",
+      "library": "elliptic",
+      "pinned": "6.6.1",
+      "sources": [
+        "vendor/npm/elliptic@6.6.1/package/lib/elliptic.js:3-13 (exports version, utils, rand, curve, curves, ec, eddsa)",
+        "vendor/npm/elliptic@6.6.1/package/lib/elliptic/ec/index.js:13-39 (EC(options): a preset name or PresetCurve; unknown name asserts; no default curve), :43-65 (keyPair, keyFromPrivate, keyFromPublic, genKeyPair; entropy from brorand), :110 (sign), :188 (verify), :231 (recoverPubKey), :261 (getKeyRecoveryParam)",
+        "vendor/npm/elliptic@6.6.1/package/lib/elliptic/ec/key.js:53-116 (getPublic, getPrivate, derive '// ECDH', sign, verify)",
+        "vendor/npm/elliptic@6.6.1/package/lib/elliptic/eddsa/index.js:11-25 (asserts curve === 'ed25519'; sha512), :34-119 (sign, verify, hashInt, keyFromPublic, keyFromSecret, makeSignature, encode/decode helpers, isPoint)",
+        "vendor/npm/elliptic@6.6.1/package/lib/elliptic/eddsa/key.js:38-91",
+        "vendor/npm/elliptic@6.6.1/package/lib/elliptic/curves.js:43-184 (presets p192, p224, p256, p384, p521, curve25519 (mont), ed25519 (edwards), secp256k1)",
+        "vendor/npm/elliptic@6.6.1/package/lib/elliptic/curve/index.js:5-8",
+        "vendor/npm/elliptic@6.6.1/package/README.md:44-192 (ECDSA, EdDSA, ECDH usage; 'curve25519 could not be used for ECDSA, use ed25519 instead')",
+        "vendor/npm/@types_elliptic@6.4.18/elliptic/index.d.ts:170-343"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 39,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "No default curve: `ec` requires a preset name or curve object. Methods of `ec` values and their key pairs use { fromMaker: true } back to `new ec(name)`; the name table is the library's own AssetTable (curves.js). `ec('ed25519')` is ECDSA-style signing over the Edwards curve (README), recorded as ECDSA with parameters Ed25519; `curve25519` as X25519 (Montgomery: derive only). @types/elliptic declares `ec.KeyPair` statics, but lib/elliptic/ec/index.js does not attach KeyPair to EC, so they are not in the table."
+    },
+    {
+      "package": "@codemod-models/ssh2-1",
+      "library": "ssh2",
+      "pinned": "1.17.0",
+      "sources": [
+        "vendor/npm/ssh2@1.17.0/mscdex-ssh2-5c506eb/lib/index.js:23-44 (exports: agents, Client, HTTPAgent, HTTPSAgent, Server, utils { parseKey, generateKeyPair, generateKeyPairSync, sftp })",
+        "vendor/npm/ssh2@1.17.0/mscdex-ssh2-5c506eb/lib/keygen.js:22-67 (makeArgs: rsa needs integer bits <= 16384; ecdsa bits 256/384/521 -> prime256v1/secp384r1/secp521r1; ed25519; no default size), :556-581 (generateKeyPair, generateKeyPairSync)",
+        "vendor/npm/ssh2@1.17.0/mscdex-ssh2-5c506eb/lib/protocol/constants.js:31-74 (DEFAULT_KEX, SUPPORTED_KEX, DEFAULT_SERVER_HOST_KEY; no sntrup761x25519-sha512 or mlkem768x25519-sha256 anywhere in lib/)",
+        "vendor/npm/ssh2@1.17.0/mscdex-ssh2-5c506eb/lib/protocol/keyParser.js:368-430 (BaseKey sign/verify: hash defaults to the key's), :686,909 (ssh-rsa: sha1), :740-751,958-970 (ECDSA: sha256/384/512), :1416-1476 (parseKey returns a key or an Error)",
+        "vendor/npm/ssh2@1.17.0/mscdex-ssh2-5c506eb/lib/client.js:113-200 (connect: cfg.algorithms over DEFAULT_*), :256-287 (privateKey via parseKey; hostVerifier optional)",
+        "vendor/npm/ssh2@1.17.0/mscdex-ssh2-5c506eb/lib/server.js:216-326 (hostKeys parsed; cfg.algorithms.kex over DEFAULT_KEX)",
+        "vendor/npm/ssh2@1.17.0/mscdex-ssh2-5c506eb/lib/http-agents.js:11-42 (connectCfg passed to Client.connect)",
+        "vendor/npm/ssh2@1.17.0/mscdex-ssh2-5c506eb/lib/agent.js:41-114,246-256,391,509,1105 (BaseAgent/OpenSSHAgent/PageantAgent/CygwinAgent sign, createAgent, AgentProtocol sign)",
+        "vendor/npm/@types_ssh2@1.15.6/ssh2/index.d.ts:17-114 (KexAlgorithm, ServerHostKeyAlgorithm, AlgorithmList, Algorithms, ParsedKey), :153-210 (utils), :723-756, :932-947, :2179-2326, :2410-2418"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 21,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Default kex list recorded in the note of every connection fact; ssh2 1.17.0 has no PQ key exchange. Key generation has no default size (throws). Agent signs are managed: 'ssh-agent'. hostVerifier absence is a host-key verification gap, not modeled (no SSH concern in ConfigSwitch). The npm tarball unpacks to mscdex-ssh2-5c506eb/, not package/."
+    },
+    {
+      "package": "@codemod-models/jwks-rsa-4",
+      "library": "jwks-rsa",
+      "pinned": "4.1.0",
+      "sources": [
+        "vendor/npm/jwks-rsa@4.1.0/package/src/index.js:8-22 (default export: options => new JwksClient(options); JwksClient; errors; expressJwtSecret, hapiJwt2Key, hapiJwt2KeyAsync, koaJwtSecret, passportJwtSecret)",
+        "vendor/npm/jwks-rsa@4.1.0/package/src/JwksClient.js:7-89 (defaults rateLimit false, cache true, timeout 30000; getKeys, getSigningKeys, getSigningKey)",
+        "vendor/npm/jwks-rsa@4.1.0/package/src/utils.js:4-33 (resolveAlg: jwk.alg, else RS256 / ES256-384-512 by crv / EdDSA for Ed25519, Ed448), :38-40 (use sig or none; kty RSA, EC, OKP), :44 (jose.importJWK)",
+        "vendor/npm/jwks-rsa@4.1.0/package/src/integrations/config.js:1-12 (allowed header algs, no ES256K, no HS*)",
+        "vendor/npm/jwks-rsa@4.1.0/package/src/integrations/express.js:17-60, hapi.js:48-49, koa.js:12-15, passport.js:41",
+        "vendor/npm/jwks-rsa@4.1.0/package/src/wrappers/cache.js:6-51 (cacheMaxAgeFallback opt-in)",
+        "vendor/npm/jwks-rsa@4.1.0/package/index.d.ts:5-168"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 15,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Latest major. Every fact is a JWKS key import with no algorithm rule (the key set is network data), like jose-6 createRemoteJWKSet. `getSigningKey().getPublicKey` is written for the awaited key (index.d.ts:81-95)."
+    },
+    {
+      "package": "@codemod-models/jwks-rsa-3",
+      "library": "jwks-rsa",
+      "pinned": "3.2.2",
+      "sources": [
+        "vendor/npm/jwks-rsa@3.2.2/package/src/index.js:8-22",
+        "vendor/npm/jwks-rsa@3.2.2/package/src/JwksClient.js:7-89",
+        "vendor/npm/jwks-rsa@3.2.2/package/src/utils.js:4-35 (adds secp256k1 -> ES256K at :17-18), :40-42",
+        "vendor/npm/jwks-rsa@3.2.2/package/src/integrations/config.js:1-13 (adds ES256K)",
+        "vendor/npm/jwks-rsa@3.2.2/package/index.d.ts (same API as 4.1.0 minus cacheMaxAgeFallback/onStaleCacheFallback)",
+        "api.npmjs.org/versions/jwks-rsa/last-week (3.x 17,591,971; 4.x 8,186,078)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 15,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Most-used major. Same API table as 4; only the notes differ (ES256K)."
+    },
+    {
+      "package": "@codemod-models/openid-client-6",
+      "library": "openid-client",
+      "pinned": "6.9.1",
+      "sources": [
+        "vendor/npm/openid-client@6.9.1/package/package.json:48-58 (exports '.', './passport'), :91-94 (jose ^6.2.18, oauth4webapi ^3.8.9)",
+        "vendor/npm/openid-client@6.9.1/package/build/index.d.ts:71-321 (ClientSecretPost/Basic/Jwt, None, PrivateKeyJwt, TlsClientAuth), :718-762 (PKCE/random helpers, randomDPoPKeyPair 'Default is ES256'), :889-996 (dynamicClientRegistration, discovery, enableDecryptingResponses), :1223-1262 (Configuration), :1315 (getDPoPHandle), :1571-1720 (enableNonRepudiationChecks: signature validation not mandatory over TLS; useJwtResponseMode; enableDetachedSignatureResponseChecks), :1808-1905, :2006-2471 (grants, URL builders, userinfo, introspection)",
+        "vendor/npm/openid-client@6.9.1/package/build/index.js:166-172 (randomDPoPKeyPair alg ?? 'ES256'), :313-399 (enableDecryptingResponses: RSA-OAEP*, ECDH-ES* with P-256 or X25519), :579-582 (getDPoPHandle -> oauth.DPoP), :711, :767-781 (nonRepudiation -> validateApplicationLevelSignature), :796-869 (implicit/hybrid validate signatures), :1138-1150 (buildAuthorizationUrlWithJAR -> issueRequestObject)",
+        "vendor/npm/openid-client@6.9.1/package/build/passport.d.ts:159 (Strategy)",
+        "vendor/npm/oauth4webapi@3.8.9/package/build/index.js:367-425 (psAlg, rsAlg, esAlg, keyToJws incl. ML-DSA-44/65/87), :499-517 (PrivateKeyJwt; ClientSecretJwt alg HS256), :1395 (ID token: id_token_signed_response_alg, issuer list, fallback RS256), :1590, :1867, :1681-1700 (supported JWS algs), :1939-2005 (hybrid: validateJwsSignature), :2028-2063 (checkSigningAlgorithm), :2212-2224 (generateKeyPair modulusLength ?? 2048), algToSubtle (ML-DSA keys)",
+        "api.npmjs.org/versions/openid-client/last-week (6.x 19,235,605; 5.x 10,110,932)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 19,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Latest and most-used major are both 6, so 5 (Issuer/Client API) is not modeled. Defaults are recorded in notes, not as trailing { fixed } rules: crypto-inventory/1 js.ts applies a { fixed } rule even after a { from } rule met a non-literal value (it sets decided and drops the dynamic blocker), so a fixed default would mislabel a variable alg; the ID token default is also not one value (issuer list first, RS256 last). Grants are inert: back-channel ID token signatures are not checked without enableNonRepudiationChecks."
+    },
+    {
+      "package": "@codemod-models/selfsigned-5",
+      "library": "selfsigned",
+      "pinned": "5.5.0",
+      "sources": [
+        "vendor/npm/selfsigned@5.5.0/package/index.js:24-35 (getAlgorithmName: default SHA-1), :37-49 (getSigningAlgorithm: ECDSA or RSASSA-PKCS1-v1_5), :51-71 (getKeyAlgorithm: keyType 'rsa', curve 'P-256', modulusLength options.keySize || 2048, hash default sha1), :324, :338, :420-431 (client certificate defaults), :548-575 (generate: keyType default 'rsa', curve 'P-256', keyPair import, crypto.subtle.generateKey); the only export",
+        "vendor/npm/selfsigned@5.5.0/package/index.d.ts:98-196 (ClientCertificateOptions, SelfsignedOptions: keyType 'rsa'|'ec', keySize, curve 'P-256'|'P-384'|'P-521', algorithm), :273-276 (generate returns Promise)",
+        "vendor/npm/selfsigned@5.5.0/package/README.md:42-47 (defaults keyType rsa, keySize 2048, curve P-256, algorithm sha1), :81, :189-230",
+        "vendor/npm/selfsigned@5.5.0/package/package.json:36-39 (@peculiar/x509, pkijs)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 1,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Latest major. Defaults (RSA 2048, SHA-1 signature, P-256 for ec) are stated in the note, not as a trailing { fixed } rule: crypto-inventory/1 applies { fixed } even when { from } met a non-literal keyType, which could be 'ec'."
+    },
+    {
+      "package": "@codemod-models/selfsigned-2",
+      "library": "selfsigned",
+      "pinned": "2.4.1",
+      "sources": [
+        "vendor/npm/selfsigned@2.4.1/package/index.js:17-24 (getAlgorithm: 'sha256' else sha1), :26-40 (JSDoc: keySize=1024, algorithm='sha1'), :105 (cert.sign with that digest), :129 (client key clientCertificateKeySize || 1024), :155 (client cert signed with no digest argument), :187-205 (keySize || 1024; node-forge pki.rsa.generateKeyPair; keyPair PEM import); the only export",
+        "vendor/npm/selfsigned@2.4.1/package/index.d.ts:3-69 (keySize @default 1024, algorithm @default sha1, clientCertificateKeySize @default 1024; generate sync or with callback)",
+        "vendor/npm/selfsigned@2.4.1/package/README.md:44-47",
+        "api.npmjs.org/versions/selfsigned/last-week (2.x 15,765,096; 5.x 11,048,716)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 1,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Most-used major. RSA only, so the family is fixed; the size default (1024) and SHA-1 default are in the note (keySize is read from options.keySize). The client certificate's digest is node-forge's default for cert.sign without md; node-forge is not vendored here, so the README does not name it."
     }
   ]
 }

@@ -7,6 +7,7 @@ import { azureKeyvaultSecrets } from "@codemod-models/azure-keyvault-secrets-4";
 import { cryptoJs } from "@codemod-models/crypto-js-4";
 import { curve25519Dalek } from "@codemod-models/curve25519-dalek-4";
 import { ed25519Dalek } from "@codemod-models/ed25519-dalek-3";
+import { elliptic } from "@codemod-models/elliptic-6";
 import { ethers } from "@codemod-models/ethers-6";
 import { googleAuthLibrary as googleAuthLibrary10 } from "@codemod-models/google-auth-library-10";
 import { googleAuthLibrary as googleAuthLibrary11 } from "@codemod-models/google-auth-library-11";
@@ -18,6 +19,8 @@ import { hyperRustls } from "@codemod-models/hyper-rustls-0.27";
 import { jose } from "@codemod-models/jose-6";
 import { jsonwebtoken } from "@codemod-models/jsonwebtoken-9";
 import { jsonwebtokenCrate } from "@codemod-models/jsonwebtoken-crate-12";
+import { jwksRsa as jwksRsa3 } from "@codemod-models/jwks-rsa-3";
+import { jwksRsa as jwksRsa4 } from "@codemod-models/jwks-rsa-4";
 import { jws } from "@codemod-models/jws-4";
 import { jwtDecode } from "@codemod-models/jwt-decode-4";
 import { nestjsJwt as nestjsJwt11 } from "@codemod-models/nestjs-jwt-11";
@@ -28,6 +31,7 @@ import { nobleEd25519 } from "@codemod-models/noble-ed25519-3";
 import { nodeForge } from "@codemod-models/node-forge-1";
 import { nodeVault as nodeVault0_10 } from "@codemod-models/node-vault-0.10";
 import { nodeVault as nodeVault0_13 } from "@codemod-models/node-vault-0.13";
+import { openidClient } from "@codemod-models/openid-client-6";
 import { openssl } from "@codemod-models/openssl-0.10";
 import { p256 } from "@codemod-models/p256-0.14";
 import { rcgen } from "@codemod-models/rcgen-0.14";
@@ -36,6 +40,9 @@ import { rustls } from "@codemod-models/rustls-0.23";
 import { rustlsPemfile } from "@codemod-models/rustls-pemfile-2";
 import { secp256k1 as secp256k1_4 } from "@codemod-models/secp256k1-4";
 import { secp256k1 as secp256k1_5 } from "@codemod-models/secp256k1-5";
+import { selfsigned as selfsigned2 } from "@codemod-models/selfsigned-2";
+import { selfsigned as selfsigned5 } from "@codemod-models/selfsigned-5";
+import { ssh2 } from "@codemod-models/ssh2-1";
 import { tokioRustls } from "@codemod-models/tokio-rustls-0.26";
 import { tweetnacl as tweetnacl0_14 } from "@codemod-models/tweetnacl-0.14";
 import { tweetnacl as tweetnacl1 } from "@codemod-models/tweetnacl-1";
@@ -171,6 +178,11 @@ export default async function pqcAudit({ params }: { params?: Params }) {
             ...nobleEd25519().security(),
             ...(major(versions["@nestjs/jwt"], ["11", "12"], "11") === "11" ? nestjsJwt11() : nestjsJwt12()).security(),
             ...(major(versions["web-push"], ["3", "4"], "3") === "3" ? webPush3() : webPush4()).security(),
+            ...elliptic().security(),
+            ...ssh2().security(),
+            ...(major(versions["jwks-rsa"], ["3", "4"], "3") === "3" ? jwksRsa3() : jwksRsa4()).security(),
+            ...openidClient().security(),
+            ...(major(versions["selfsigned"], ["2", "5"], "2") === "2" ? selfsigned2() : selfsigned5()).security(),
             ...awsSdk().security(),
             ...awsSdkClientSecretsManager().security(),
             ...awsSdkClientKms().security(),

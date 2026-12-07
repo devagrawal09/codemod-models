@@ -1,0 +1,40 @@
+import libDefault from "jwks-rsa";
+import * as lib from "jwks-rsa";
+import { JwksClient as Client, expressJwtSecret as secret } from "jwks-rsa";
+
+export async function use(a: any, b: any, c: any) {
+  libDefault(a, b, c);
+  const v1_0 = libDefault(a);
+  v1_0.getSigningKey(a, b, c);
+  const v2_0 = libDefault(a);
+  v2_0.getSigningKeys(a, b, c);
+  const v3_0 = libDefault(a);
+  v3_0.getKeys(a, b, c);
+  const v4_0 = libDefault(a);
+  const v4_1 = v4_0.getSigningKey(a);
+  v4_1.getPublicKey(a, b, c);
+  new lib.JwksClient(a, b, c);
+  const v5_0 = new lib.JwksClient(a);
+  v5_0.getSigningKey(a, b, c);
+  const v6_0 = new lib.JwksClient(a);
+  v6_0.getSigningKeys(a, b, c);
+  const v7_0 = new lib.JwksClient(a);
+  v7_0.getKeys(a, b, c);
+  const v8_0 = new lib.JwksClient(a);
+  const v8_1 = v8_0.getSigningKey(a);
+  v8_1.getPublicKey(a, b, c);
+  lib.expressJwtSecret(a, b, c);
+  lib.passportJwtSecret(a, b, c);
+  lib.hapiJwt2Key(a, b, c);
+  lib.hapiJwt2KeyAsync(a, b, c);
+  lib.koaJwtSecret(a, b, c);
+  new lib.ArgumentError(a, b, c);
+  new lib.JwksError(a, b, c);
+  new lib.JwksRateLimitError(a, b, c);
+  new lib.SigningKeyNotFoundError(a, b, c);
+  const named = new Client({ jwksUri: "https://example.test/.well-known/jwks.json" });
+  const key = await named.getSigningKey(a);
+  secret({ jwksUri: a });
+  const lookalike = { getSigningKey: (x: any) => x };
+  lookalike.getSigningKey(a);
+}

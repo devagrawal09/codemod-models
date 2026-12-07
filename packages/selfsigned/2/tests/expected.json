@@ -1,0 +1,6 @@
+[
+  "src/use.ts:6 generate => crypto:keygen",
+  "src/use.ts:7 generate => crypto:keygen",
+  "src/use.ts:8 generate => crypto:keygen",
+  "src/use.ts:9 generate => crypto:keygen"
+]

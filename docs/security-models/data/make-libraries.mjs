@@ -102,11 +102,11 @@ const TIER_TWO = {
   npm: {
     crypto: {
       list: [
-        { name: "elliptic", models: [] },
-        { name: "ssh2", models: [] },
-        { name: "jwks-rsa", models: [] },
-        { name: "openid-client", models: [] },
-        { name: "selfsigned", models: [] },
+        { name: "elliptic", models: ["`elliptic-6` (6.6.1)"] },
+        { name: "ssh2", models: ["`ssh2-1` (1.17.0; no post-quantum kex in its defaults)"] },
+        { name: "jwks-rsa", models: ["`jwks-rsa-3` (3.2.2)", "`jwks-rsa-4` (4.1.0)"] },
+        { name: "openid-client", models: ["`openid-client-6` (6.9.1; 5.x not modeled)"] },
+        { name: "selfsigned", models: ["`selfsigned-2` (2.4.1; RSA 1024 default)", "`selfsigned-5` (5.5.0; RSA 2048 default)"] },
         { name: "jws", models: ["`jws-4` (round one, verified for 2.1 against 4.0.1)"] },
         { name: "secp256k1", models: ["`secp256k1-4` (4.0.5)", "`secp256k1-5` (5.0.2)"] },
         { name: "@noble/ed25519", models: ["`noble-ed25519-3` (3.2.0)"] },
