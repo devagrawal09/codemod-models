@@ -34,11 +34,12 @@ const SECURITY: LibrarySecurity = {
     verifies("refreshSession", "encryptRefreshedSession -> encryptSession -> assertValidAccessToken (session.ts:530, 120-125, 105-106)"),
     verifies("handleAuth", "setSessionCookie -> encryptSession -> assertValidAccessToken (session.ts:983-988, 105-106)"),
     verifies("saveSession", "setSessionCookie -> encryptSession -> assertValidAccessToken (session.ts:965-974, 105-106)"),
+    verifies("switchToOrganization", "calls refreshSession for the target organization (auth.ts:128-138)"),
     {
       api: "withAuth",
       operation: "other",
       scope: "symmetric",
-      note: "decodeJwt only (session.ts:673). Does not verify; the middleware already did",
+      note: "unseals the session and calls decodeJwt (session.ts:673); it does not verify the JWT signature itself",
     },
     {
       api: "getTokenClaims",
