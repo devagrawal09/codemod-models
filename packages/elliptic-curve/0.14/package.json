@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/elliptic-curve-0.14",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/elliptic-curve/0.14"
+  },
   "version": "0.1.0",
   "description": "elliptic-curve: generic curve traits, keys and ECDH. No concrete curve and no default size.",
   "type": "module",

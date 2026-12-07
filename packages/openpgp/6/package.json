@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/openpgp-6",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/openpgp/6"
+  },
   "version": "0.1.0",
   "description": "OpenPGP.js 6: `generateKey({ type, curve, rsaBits })` fixes the key algorithm; encrypt, decrypt, sign and verify use the keys passed in.",
   "type": "module",

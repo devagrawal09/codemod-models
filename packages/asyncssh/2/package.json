@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/asyncssh-2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/asyncssh/2"
+  },
   "version": "0.1.0",
   "description": "asyncssh 2: SSH keys and connections. generate_private_key takes an algorithm name; RSA defaults to 2048. The default kex list prefers mlkem768x25519-sha256.",
   "type": "module",

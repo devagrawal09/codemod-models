@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/elliptic-6",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/elliptic/6"
+  },
   "version": "0.1.0",
   "description": "elliptic: ECDSA, ECDH and EdDSA in JavaScript; the curve name given to `new ec(name)` fixes the algorithm of every key and signature made from it.",
   "type": "module",

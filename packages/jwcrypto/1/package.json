@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/jwcrypto-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/jwcrypto/1"
+  },
   "version": "0.1.0",
   "description": "jwcrypto 1: JWK.generate RSA defaults to 2048, EC defaults to P-256. JWS has no default alg. ML-DSA-44/65/87 are post-quantum when cryptography provides them.",
   "type": "module",

@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/josepy-2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/josepy/2"
+  },
   "version": "0.1.0",
   "description": "josepy 2: JWS.sign requires an alg object (HS, RS, PS, ES). No default algorithm and no post-quantum alg.",
   "type": "module",

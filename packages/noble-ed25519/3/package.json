@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/noble-ed25519-3",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/noble-ed25519/3"
+  },
   "version": "0.1.0",
   "description": "@noble/ed25519 3: every signing, verifying and key call is Ed25519, in a sync and an async form.",
   "type": "module",

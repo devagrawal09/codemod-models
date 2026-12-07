@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/aws-sdk-2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/aws-sdk/2"
+  },
   "version": "0.1.0",
   "description": "The AWS SDK for JavaScript v2: its KMS client's `sign`, `verify`, `encrypt`, `decrypt`, `createKey`, `deriveSharedSecret` and relatives, and the algorithm each names. Nothing else of the SDK is modeled.",
   "type": "module",

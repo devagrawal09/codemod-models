@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/x509-parser-0.18",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/x509-parser/0.18"
+  },
   "version": "0.1.0",
   "description": "x509-parser: X.509 certificate, CRL and CSR parsing, with an optional single-signature check. The certificates carry the algorithms.",
   "type": "module",

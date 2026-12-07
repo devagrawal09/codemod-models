@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/tokio-native-tls-0.3",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/tokio-native-tls/0.3"
+  },
   "version": "0.1.0",
   "description": "tokio-native-tls: async wrapper around native-tls. Sets no cipher, version or certificate.",
   "type": "module",

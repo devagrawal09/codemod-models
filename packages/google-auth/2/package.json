@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/google-auth-2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/google-auth/2"
+  },
   "version": "0.1.0",
   "description": "google-auth 2 (google.auth, google.oauth2): RS256/ES signers and verifiers, JWT encode/decode, ID-token verification, service-account and IAM signing.",
   "type": "module",

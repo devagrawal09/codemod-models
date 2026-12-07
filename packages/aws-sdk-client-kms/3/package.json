@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/aws-sdk-client-kms-3",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/aws-sdk-client-kms/3"
+  },
   "version": "0.1.0",
   "description": "The AWS KMS client: the commands that ask KMS to sign, verify, encrypt, agree a key, encapsulate or make a key, and the algorithm each names.",
   "type": "module",

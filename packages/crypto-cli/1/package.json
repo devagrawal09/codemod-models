@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/crypto-cli-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/crypto-cli/1"
+  },
   "version": "0.1.0",
   "description": "Tool model: command lines of crypto tools (openssl, ssh-keygen, minisign, cosign, gpg, codesign, GitHub actions) in build scripts and CI files. A text match on one logical line, labeled as such.",
   "type": "module",

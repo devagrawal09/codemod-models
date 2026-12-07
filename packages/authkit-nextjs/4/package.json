@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/authkit-nextjs-4",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/authkit-nextjs/4"
+  },
   "version": "0.1.0",
   "description": "@workos-inc/authkit-nextjs: verifies access tokens with a fixed allow-list (RS256, ES256, ES384, ES512, EdDSA).",
   "type": "module",

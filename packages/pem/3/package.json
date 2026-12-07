@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/pem-3",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/pem/3"
+  },
   "version": "0.1.0",
   "description": "pem: PEM decoder. parse is key or certificate material when the PEM tag says so; the bytes carry the algorithm.",
   "type": "module",

@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/ssh2-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/ssh2/1"
+  },
   "version": "0.1.0",
   "description": "ssh2: SSH client, server, key generation and agents; which calls generate, read or use keys and which key exchange each connection offers.",
   "type": "module",

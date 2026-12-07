@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/google-cloud-kms-6",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/google-cloud-kms/6"
+  },
   "version": "0.1.0",
   "description": "Google Cloud KMS: the calls that make a key version or ask KMS to sign, decrypt or decapsulate with one, and the algorithm the code names.",
   "type": "module",

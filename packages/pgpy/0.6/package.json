@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/pgpy-0.6",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/pgpy/0.6"
+  },
   "version": "0.1.0",
   "description": "pgpy 0.6: PGPKey.new requires an algorithm and size. sign hashes SHA256 by default. Public-key encrypt session cipher defaults to TripleDES. No post-quantum algorithm.",
   "type": "module",

@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/hyper-rustls-0.27",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/hyper-rustls/0.27"
+  },
   "version": "0.1.0",
   "description": "hyper-rustls: HTTPS connectors over rustls. Negotiated algorithms; the builder chooses trust roots.",
   "type": "module",

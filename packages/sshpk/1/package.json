@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/sshpk-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/sshpk/1"
+  },
   "version": "0.1.0",
   "description": "sshpk: SSH, PEM and X.509 keys and certificates; generatePrivateKey makes ECDSA (nistp256 by default) or Ed25519 keys, and a key's signers follow the key.",
   "type": "module",

@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/libsodium-wrappers-0.8",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/libsodium-wrappers/0.8"
+  },
   "version": "0.1.0",
   "description": "libsodium-wrappers 0.8: crypto_sign is Ed25519, crypto_box, crypto_kx and crypto_scalarmult are X25519, crypto_kem is X-Wing (ML-KEM-768 with X25519) and crypto_kem_mlkem768 is ML-KEM-768; secret-key, hash and random APIs are not public-key operations.",
   "type": "module",

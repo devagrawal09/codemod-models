@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/russh-0.66",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/russh/0.66"
+  },
   "version": "0.1.0",
   "description": "russh: SSH client and server, with russh::keys (formerly the russh-keys crate). The default key exchange offers the ML-KEM-768 + X25519 hybrid first; keys carry their own algorithm.",
   "type": "module",

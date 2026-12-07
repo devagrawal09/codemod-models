@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/scan-crypto-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/scan-crypto/1"
+  },
   "version": "0.1.0",
   "description": "Tool model: the candidate line scanner of Factory-AI/migrate-post-quantum @ 6f636d23 (MIT), with its pattern file unchanged. Places to read in any text file, file and line only; never findings.",
   "type": "module",

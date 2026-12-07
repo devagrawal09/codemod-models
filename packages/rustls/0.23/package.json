@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/rustls-0.23",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/rustls/0.23"
+  },
   "version": "0.1.0",
   "description": "rustls: TLS. Which builder calls set what a connection accepts; the key exchange and certificate algorithms are negotiated.",
   "type": "module",

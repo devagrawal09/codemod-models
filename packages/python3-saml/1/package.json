@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/python3-saml-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/python3-saml/1"
+  },
   "version": "0.1.0",
   "description": "python3-saml 1: signing defaults to RSA-SHA256. A missing redirect SigAlg is RSA-SHA1. Fingerprints default to SHA-1.",
   "type": "module",

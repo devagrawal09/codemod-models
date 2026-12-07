@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/oscrypto-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/oscrypto/1"
+  },
   "version": "0.1.0",
   "description": "oscrypto 1: generate_pair requires the size and curve. rsa_oaep is SHA-1. TLSSession allows TLS 1.0.",
   "type": "module",

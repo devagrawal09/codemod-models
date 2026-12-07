@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/curve25519-dalek-4",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/curve25519-dalek/4"
+  },
   "version": "0.1.0",
   "description": "curve25519-dalek: Curve25519 group arithmetic (Edwards, Montgomery and Ristretto points). Montgomery points are X25519; the protocol built on the other forms decides.",
   "type": "module",

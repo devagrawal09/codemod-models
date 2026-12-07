@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/ed25519-dalek-3",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/ed25519-dalek/3"
+  },
   "version": "0.1.0",
   "description": "ed25519-dalek: Ed25519 signing and verifying keys. The crate fixes the algorithm.",
   "type": "module",

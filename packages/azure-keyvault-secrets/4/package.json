@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/azure-keyvault-secrets-4",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/azure-keyvault-secrets/4"
+  },
   "version": "0.1.0",
   "description": "Azure Key Vault secrets client: it stores and reads secrets. It has no public-key operation of its own.",
   "type": "module",

@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/jwks-rsa-4",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/jwks-rsa/4"
+  },
   "version": "0.1.0",
   "description": "jwks-rsa: a JSON Web Key Set client; the fetched key set, not code, decides each key's algorithm.",
   "type": "module",

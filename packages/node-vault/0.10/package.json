@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/node-vault-0.10",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/node-vault/0.10"
+  },
   "version": "0.1.0",
   "description": "HashiCorp Vault client 0.10: it stores and reads secrets, and its transit calls ask Vault to encrypt or decrypt with a key Vault holds.",
   "type": "module",

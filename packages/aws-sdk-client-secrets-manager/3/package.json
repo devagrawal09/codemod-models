@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/aws-sdk-client-secrets-manager-3",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/aws-sdk-client-secrets-manager/3"
+  },
   "version": "0.1.0",
   "description": "AWS Secrets Manager client: it stores and reads secrets. It has no public-key operation of its own.",
   "type": "module",

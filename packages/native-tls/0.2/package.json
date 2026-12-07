@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/native-tls-0.2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/native-tls/0.2"
+  },
   "version": "0.1.0",
   "description": "native-tls: platform TLS (OpenSSL, SChannel, Secure Transport). The platform library negotiates the algorithms; native-tls only sets versions, roots and verification switches.",
   "type": "module",

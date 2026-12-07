@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/itsdangerous-2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/itsdangerous/2"
+  },
   "version": "0.1.0",
   "description": "itsdangerous 2: HMAC-signed tokens (HMAC-SHA1 by default). No public-key operation; loads and unsign raise on a bad signature.",
   "type": "module",

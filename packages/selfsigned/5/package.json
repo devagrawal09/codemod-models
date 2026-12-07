@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/selfsigned-5",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/selfsigned/5"
+  },
   "version": "0.1.0",
   "description": "selfsigned 5: self-signed X.509 certificates; the key type, size, curve and hash options, or their defaults (RSA 2048, SHA-1), fix the algorithm.",
   "type": "module",

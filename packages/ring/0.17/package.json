@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/ring-0.17",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/ring/0.17"
+  },
   "version": "0.1.0",
   "description": "ring: signatures, key agreement, hashes, MACs and AEADs. The algorithm constant at the call decides.",
   "type": "module",

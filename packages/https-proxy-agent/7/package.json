@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/https-proxy-agent-7",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/https-proxy-agent/7"
+  },
   "version": "0.1.0",
   "description": "https-proxy-agent 7: an HTTP agent that tunnels through a proxy; its options can turn off TLS verification of an https proxy.",
   "type": "module",

@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/passlib-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/passlib/1"
+  },
   "version": "0.1.0",
   "description": "passlib 1: password hashing. No public-key operation.",
   "type": "module",

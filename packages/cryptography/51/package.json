@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/cryptography-51",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/cryptography/51"
+  },
   "version": "0.1.0",
   "description": "pyca/cryptography 51: public-key keys, signatures, key agreement, ML-KEM/ML-DSA, loading and X.509. Sizes and curves have no defaults; a key made in code decides its methods.",
   "type": "module",

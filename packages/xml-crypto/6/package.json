@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/xml-crypto-6",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/xml-crypto/6"
+  },
   "version": "0.1.0",
   "description": "xml-crypto: XML digital signatures; `new SignedXml({ signatureAlgorithm })` fixes the signing algorithm, and verification is RSA unless `enableHMAC()`.",
   "type": "module",

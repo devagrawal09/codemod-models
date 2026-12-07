@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/liboqs-python-0.16",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/liboqs-python/0.16"
+  },
   "version": "0.1.0",
   "description": "liboqs-python 0.16 (import oqs): KeyEncapsulation, Signature and StatefulSignature. The alg_name is a liboqs 0.16 mechanism. Every algorithm is post-quantum.",
   "type": "module",

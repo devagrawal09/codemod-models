@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/asn1-js-5",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/asn1-js/5"
+  },
   "version": "0.1.0",
   "description": "asn1.js: an ASN.1 encoder and decoder. It defines and reads structures; it performs no key or signature operation.",
   "type": "module",

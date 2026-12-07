@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/rsa-0.10",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/rsa/0.10"
+  },
   "version": "0.1.0",
   "description": "rsa (RustCrypto): RSA keys, PKCS#1 v1.5 / PSS signatures and PKCS#1 v1.5 / OAEP encryption. A literal bit size at key generation or the 0.10 Generate default (3072) names the modulus.",
   "type": "module",

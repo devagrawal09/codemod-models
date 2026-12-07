@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/jwa-2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/jwa/2"
+  },
   "version": "0.1.0",
   "description": "jwa: JSON Web Algorithms; the name passed to `jwa(name)` fixes the algorithm.",
   "type": "module",

@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/web-platform-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/web-platform/1"
+  },
   "version": "0.1.0",
   "description": "The web platform's APIs that Node.js, Deno, Bun and browsers share, as the security models see them: fetch, URL, Request and Web Crypto.",
   "type": "module",

@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/simplewebauthn-server-14",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/simplewebauthn-server/14"
+  },
   "version": "0.1.0",
   "description": "@simplewebauthn/server 14: passkey algorithms are COSE ids (EdDSA, ES256 and RS256 by default, ML-DSA-44 first when the runtime supports it); verification follows the credential's COSE key.",
   "type": "module",

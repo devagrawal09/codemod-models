@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/python-gnupg-0.5",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/python-gnupg/0.5"
+  },
   "version": "0.1.0",
   "description": "python-gnupg 0.5: GPG().gen_key_input defaults to RSA 2048. sign, verify, encrypt and decrypt are whatever gpg does with the key.",
   "type": "module",

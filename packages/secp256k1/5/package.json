@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/secp256k1-5",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/secp256k1/5"
+  },
   "version": "0.1.0",
   "description": "secp256k1: ECDSA and ECDH on the one curve secp256k1; the library fixes the algorithm of every call.",
   "type": "module",

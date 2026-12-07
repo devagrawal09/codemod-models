@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/tweetnacl-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/tweetnacl/1"
+  },
   "version": "0.1.0",
   "description": "TweetNaCl: `sign` is Ed25519 and `box` is X25519 with XSalsa20-Poly1305; `secretbox`, `hash` and `randomBytes` are not public-key operations.",
   "type": "module",

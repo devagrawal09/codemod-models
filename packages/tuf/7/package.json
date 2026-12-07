@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/tuf-7",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/tuf/7"
+  },
   "version": "0.1.0",
   "description": "tuf 7: Metadata.sign uses a securesystemslib Signer. No key generation and no default algorithm of its own.",
   "type": "module",

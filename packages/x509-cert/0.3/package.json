@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/x509-cert-0.3",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/x509-cert/0.3"
+  },
   "version": "0.1.0",
   "description": "x509-cert: certificate and CSR builder. The caller supplies the signer; no default algorithm.",
   "type": "module",

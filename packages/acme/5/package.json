@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/acme-5",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/acme/5"
+  },
   "version": "0.1.0",
   "description": "acme 5: ClientNetwork and DNS.gen_validation default to RS256. make_csr signs SHA-256. verify_ssl defaults to True. No post-quantum algorithm.",
   "type": "module",

@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/signature-2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/signature/2"
+  },
   "version": "0.1.0",
   "description": "signature: the RustCrypto signing and verifying traits. The implementing type decides the algorithm.",
   "type": "module",

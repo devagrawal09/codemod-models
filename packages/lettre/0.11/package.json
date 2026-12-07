@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/lettre-0.11",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/lettre/0.11"
+  },
   "version": "0.1.0",
   "description": "lettre: SMTP. TLS defaults to native-tls, minimum TLS 1.2. DKIM (optional feature) is RSA SHA-256 or Ed25519, caller-picked.",
   "type": "module",

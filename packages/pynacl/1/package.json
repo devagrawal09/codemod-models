@@ -1,5 +1,10 @@
 {
   "name": "@codemod-models/pynacl-1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/pynacl/1"
+  },
   "version": "0.1.0",
   "description": "PyNaCl 1 (import nacl): signing is Ed25519, public boxes are X25519 with XSalsa20-Poly1305; secret boxes, hashes and pwhash are symmetric.",
   "type": "module",
