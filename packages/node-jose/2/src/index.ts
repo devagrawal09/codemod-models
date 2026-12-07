@@ -1,4 +1,11 @@
-import type { LibrarySecurity } from "@codemod-models/security-facts-1";
+import type { AlgorithmRule, LibrarySecurity } from "@codemod-models/security-facts-1";
+
+/** `createKey("RSA")` / `generate("RSA")` with no size. EC has no working default. */
+const RSA_2048: AlgorithmRule = {
+  absent: [1],
+  default: { family: "RSA", algorithm: "RSA key pair", key_bits: 2048, function: "other" },
+  note: "kty RSA and no size: 2048 bits (lib/jwk/rsakey.js:259-277 passes bits: size to node-forge, which uses 2048: node-forge 1.4.4 lib/rsa.js:950-951). Not applied when kty is absent or not RSA; EC with no curve throws (eckey.js:263-266, deps/ecc/index.js:45-49)",
+};
 
 const SECURITY: LibrarySecurity = {
   library: {
@@ -46,11 +53,12 @@ const SECURITY: LibrarySecurity = {
             },
             oct: "symmetric"
           }
-        }
+        },
+        RSA_2048
       ],
       keySize: 1,
       curve: 1,
-      note: "the kty is not a literal in reach. Defaults when size is absent: RSA is 2048 bits (rsakey.js:259-277 passes `bits: size` to node-forge, which uses 2048: node-forge 1.4.4 lib/rsa.js:950-951); EC has no working default: the documented P-256 (keystore.js:226-233) is not applied and an absent curve throws 'unsupported named curve' (eckey.js:263-266, deps/ecc/index.js:45-49); oct is symmetric"
+      note: "the kty is not a literal in reach. EC has no working default: the documented P-256 (keystore.js:226-233) is not applied and an absent curve throws 'unsupported named curve' (eckey.js:263-266, deps/ecc/index.js:45-49); oct is symmetric"
     },
     {
       api: "JWK.createKeyStore().generate",
@@ -74,11 +82,12 @@ const SECURITY: LibrarySecurity = {
             },
             oct: "symmetric"
           }
-        }
+        },
+        RSA_2048
       ],
       keySize: 1,
       curve: 1,
-      note: "the kty is not a literal in reach. Defaults when size is absent: RSA is 2048 bits (rsakey.js:259-277 passes `bits: size` to node-forge, which uses 2048: node-forge 1.4.4 lib/rsa.js:950-951); EC has no working default: the documented P-256 (keystore.js:226-233) is not applied and an absent curve throws 'unsupported named curve' (eckey.js:263-266, deps/ecc/index.js:45-49); oct is symmetric"
+      note: "the kty is not a literal in reach. EC has no working default: the documented P-256 (keystore.js:226-233) is not applied and an absent curve throws 'unsupported named curve' (eckey.js:263-266, deps/ecc/index.js:45-49); oct is symmetric"
     },
     {
       api: "JWK.asKey",

@@ -66,6 +66,8 @@ export type RustUse = Loc & {
   function: string;
   protocol: string | null;
   typeEvidence: { how: string; type: string | null; crate: string | null; probes: Record<string, string> };
+  /** Set when the algorithm is the crate's default, not an explicit choice in this code. */
+  libraryDefault?: string;
   proposed: "confirmable" | "needs_validation" | "rejected" | "out_of_scope";
   blockers: string[];
 };
@@ -108,7 +110,7 @@ function crateTable(libraries: readonly LibrarySecurity[]) {
 }
 
 /** What a crate path means for the inventory, from the crate's facts. */
-function assetOf(fact: RustCrate, path: string[], around: string): AssetPart {
+function assetOf(fact: RustCrate, path: string[], around: string, callText = ""): AssetPart {
   const full = path.join("::");
   if (fact.notPublicKey && new RegExp(fact.notPublicKey).test(full)) return { skip: true };
   if (fact.kind === "fixed" && fact.asset) return { family: fact.asset.family, algorithm: fact.asset.algorithm, parameters: fact.asset.parameters ?? null, key_bits: fact.asset.key_bits, function: fact.asset.function ?? "other" };
@@ -123,9 +125,12 @@ function assetOf(fact: RustCrate, path: string[], around: string): AssetPart {
   if (fact.kind === "multi" || fact.kind === "jwt" || fact.constants?.length) {
     const text = `${full} ${around}`;
     for (const constant of fact.constants ?? []) {
-      if (!new RegExp(constant.pattern).test(text)) continue;
+      const pattern = new RegExp(constant.pattern);
+      if (!pattern.test(text)) continue;
+      const libraryDefault = /^the default\b/i.test(constant.note ?? "") ? constant.note : undefined;
+      if (libraryDefault && callText && !pattern.test(callText)) continue;
       const asset = constant.asset;
-      return { family: asset.family, algorithm: asset.algorithm, parameters: asset.parameters ?? null, key_bits: asset.key_bits, function: asset.function ?? "other", ...(fact.kind === "jwt" ? { protocol: "JWT" } : {}), blockers: constant.note ? [constant.note] : [] };
+      return { family: asset.family, algorithm: asset.algorithm, parameters: asset.parameters ?? null, key_bits: asset.key_bits, function: asset.function ?? "other", ...(fact.kind === "jwt" ? { protocol: "JWT" } : {}), ...(libraryDefault ? { libraryDefault } : {}), blockers: constant.note ? [constant.note] : [] };
     }
     if (fact.kind === "multi" || fact.kind === "jwt") return { family: "unknown", algorithm: null, key_bits: null, function: fact.kind === "jwt" ? "signature" : "other", ...(fact.kind === "jwt" ? { protocol: "JWT" } : {}), blockers: [`${fact.note}; no algorithm constant next to the call`] };
   }
@@ -250,7 +255,9 @@ export function rustInventory() {
         blockers: [],
         ...part,
       };
-      if (use.proposed === "needs_validation" && use.family !== "unknown" && use.algorithm && typeof use.key_bits === "number") use.proposed = "confirmable";
+      if (use.proposed === "needs_validation" && use.libraryDefault) {
+        if (!use.blockers.some((blocker) => /default/i.test(blocker))) use.blockers.push("library default, not an explicit choice in this code");
+      } else if (use.proposed === "needs_validation" && use.family !== "unknown" && use.algorithm && typeof use.key_bits === "number") use.proposed = "confirmable";
       else if (use.proposed === "needs_validation" && use.family !== "unknown" && use.key_bits === null && !use.blockers.length) use.blockers.push("key size is not shown in code (decided by the key material, which is not read)");
       else if (use.proposed === "needs_validation" && use.family === "unknown" && !use.blockers.length) use.blockers.push("the algorithm is not fixed by this call");
       return use;
@@ -280,7 +287,7 @@ export function rustInventory() {
           }
         }
         if (!hit) continue;
-        const { skip, ...rest } = assetOf(factOf(hit.crate), hit.path, around);
+        const { skip, ...rest } = assetOf(factOf(hit.crate), hit.path, around, call.text());
         if (skip) continue;
         const type = hit.path.length >= 2 ? hit.path[hit.path.length - 2]! : null;
         uses.push(make(call, { ...rest, api: hit.path.join("::"), what: `${ident(text) ?? (qualified ? `<… ${qualified} …>::${leaf}` : leaf)}(..)`, operation: pathOperation(leaf, type), typeEvidence: { how: `path resolved through ${hit.via}`, type, crate: hit.crate, probes: { path: "resolved" } } }));
@@ -468,7 +475,7 @@ export function rustInventory() {
           const binding = fn.findAll({ rule: { kind: "let_declaration" } }).filter((node) => patternBinds(node.field("pattern"), receiver.text()) && node.range().start.line < call.range().start.line).pop();
           if (binding) definedText = binding.text().slice(0, 400);
         }
-        const { skip, ...rest } = assetOf(factOf(resolved.crate), resolved.path, `${around}\n${definedText}`);
+        const { skip, ...rest } = assetOf(factOf(resolved.crate), resolved.path, `${around}\n${definedText}`, call.text());
         if (skip) continue;
         uses.push(make(call, { ...rest, api: how.startsWith("syntax fallback: argument") ? `${resolved.crate}::<receiver>::${method}` : `${resolved.path.join("::")}::${method}`, what: `.${method}()`, method, operation: METHOD_OP[method]!, typeEvidence: { how, type: typeName, crate: resolved.crate, probes: probe } }));
         continue;
@@ -492,7 +499,7 @@ export function rustInventory() {
         const fixed = cratesHere.filter((crate) => factOf(crate).kind === "fixed");
         const trait = traitInScope[0]!;
         const only = fixed.length === 1 && cratesHere.every((crate) => crate === fixed[0] || crate === trait.crate) ? fixed[0]! : null;
-        const { skip, ...rest } = only ? assetOf(factOf(only), [only], around) : ({} as AssetPart);
+        const { skip, ...rest } = only ? assetOf(factOf(only), [only], around, call.text()) : ({} as AssetPart);
         if (skip) continue;
         const use = make(call, { ...rest, api: `${trait.path.join("::")}::${method}`, what: `.${method}()`, method, operation: METHOD_OP[method]!, function: "signature", typeEvidence: { how: `receiver type unresolved; trait ${trait.path.join("::")} is imported in this file${rest.family ? ` and ${only} is the only public-key crate it imports` : ""}`, type: null, crate: trait.crate, probes: probe } });
         if (use.proposed === "confirmable") use.proposed = "needs_validation";

@@ -266,7 +266,9 @@ type AlgorithmRule =
   | { fixed: Asset }                                   // the API fixes it: tweetnacl `sign` is Ed25519
   | { from: Arg; names: Vocabulary; list?: true }      // an identifier in code: `{ algorithm: "RS256" }`, an allow-list
   | { fromKey: true }                                  // the key decides: follow it to a key generation in code, or a key-type guard
-  | { protocol: Asset; why: string };                  // fixed by an outside protocol, not by this repository's code
+  | { protocol: Asset; why: string }                   // fixed by an outside protocol, not by this repository's code
+  | { absent: Arg[]; default: Asset | "symmetric"; note?: string }; // library default, only when none of those arguments is passed
+                                                          // if those arguments are not the algorithm arguments, it fills a missing size or curve once the family matches; it does not choose the family
 type Vocabulary = "jwa" | "webcrypto" | "node-key-type" | "curve" | Record<string, Asset | "symmetric">;
 interface Asset { family: string; algorithm: string; parameters?: string; key_bits: number | null; function?: CryptoFunction }
 ```

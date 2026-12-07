@@ -40,10 +40,15 @@ const SECURITY: LibrarySecurity = {
             option: "algorithm"
           },
           names: "jwa"
+        },
+        {
+          absent: [{ arg: 2, option: "algorithm" }, { arg: 2, option: ["header", "alg"] }],
+          default: "symmetric",
+          note: "no algorithm and no header.alg: jsonwebtoken signs HS256 (sign.js:97-101) and rejects an asymmetric key"
         }
       ],
       payload: 0,
-      note: "no algorithm option: jsonwebtoken signs with HS256 (symmetric), and rejects an asymmetric key without `algorithm`"
+      note: "a passed algorithm that is not a literal is not HS256"
     },
     {
       api: "verify",

@@ -5,9 +5,9 @@ node-jose: JWK, JWS and JWE; `fields.alg` or a signatory's `header.alg` fixes th
 `nodeJose().security()` returns the library's facts for the security models (`@codemod-models/security-facts-1`):
 
 - **Crypto operations**: `JWK.createKey(kty, size|crv, props)` and `JWK.createKeyStore().generate` (kty `RSA` / `EC`; `oct` is symmetric; size or curve from argument 2), `JWK.asKey`, `keystore.add`, `JWK.asKeyStore`, `key.toPEM`; `JWS.createSign` (`opts.fields.alg`, the signatory's `header.alg`, else the key), `JWS.createVerify` / `canYouSee` and `.verify` (`algorithms` allow-list, else the key); `JWE.createEncrypt` (`fields.alg`, the recipient's `header.alg`, else the key), `JWE.createDecrypt` and `.decrypt`; the low-level `JWA.sign`, `verify`, `encrypt`, `decrypt` (the `alg` argument, JWA names).
-- **Defaults recorded** (in the notes):
-  - `createKey("RSA")` without a size makes a 2048-bit key: node-jose passes `bits: undefined` (`lib/jwk/rsakey.js:259-277`) and node-forge fills 2048 (node-forge 1.4.4 `lib/rsa.js:950-951`).
-  - `createKey("EC")` without a curve throws (`lib/jwk/eckey.js:263-266`, `lib/deps/ecc/index.js:45-49`), although the keystore documentation says P-256 (`lib/jwk/keystore.js:226-233`).
+- **Defaults**:
+  - `createKey("RSA")` and `generate("RSA")` without a size are a rule: 2048 bits, marked as a library default. node-jose passes `bits: size` (`lib/jwk/rsakey.js:259-277`) and node-forge fills 2048 when that is undefined (node-forge 1.4.4 `lib/rsa.js:950-951`). A call with no `kty` does not take it.
+  - `createKey("EC")` without a curve throws (`lib/jwk/eckey.js:263-266`, `lib/deps/ecc/index.js:45-49`), although the keystore documentation says P-256 (`lib/jwk/keystore.js:226-233`). That documented default is not a rule.
   - `createSign` without an `alg` uses the key's first signing algorithm (`lib/jws/sign.js:307-308`): RS256 for RSA, ES256/ES384/ES512 by curve for EC, HS256 for oct. `SignOptions.alg` in @types/node-jose is not read.
   - `createEncrypt` without an `alg` uses the key's first wrapping algorithm (`lib/jwe/encrypt.js:616-618`): RSA-OAEP for RSA, ECDH-ES for EC; content encryption defaults to A128CBC-HS256 (`lib/jwe/defaults.js:31-36`).
   - `createVerify` and `createDecrypt` accept every algorithm the key supports unless `algorithms` is given (`lib/jws/verify.js:14-17`, `lib/jwe/decrypt.js:14-16`).

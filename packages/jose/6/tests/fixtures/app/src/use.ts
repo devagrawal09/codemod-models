@@ -35,4 +35,6 @@ export async function use(a: any, b: any, c: any) {
   lib.decodeProtectedHeader(a, b, c);
   new lib.UnsecuredJWT(a, b, c);
   lib.UnsecuredJWT.decode(a, b, c);
+  lib.generateKeyPair("RS256");
+  lib.generateKeyPair("ECDH-ES");
 }

@@ -11,7 +11,7 @@ openid-client 6: OpenID Connect and OAuth 2 client; which calls verify ID tokens
   - `randomDPoPKeyPair(alg, { modulusLength })`: DPoP key generation.
   - `enableDecryptingResponses(config, encs, ...keys)`: JWE decryption with RSA-OAEP or ECDH-ES keys (P-256 or X25519).
 - **Defaults**:
-  - Without `id_token_signed_response_alg` the expected ID token `alg` is the issuer's `id_token_signing_alg_values_supported`, else RS256 (oauth4webapi 3.8.9 `build/index.js:1395,2028-2063`); JARM and JWT introspection also fall back to RS256 (`:1590,1867`).
+  - Without `id_token_signed_response_alg` the expected ID token `alg` is the issuer's `id_token_signing_alg_values_supported`, else RS256 (`checkSigningAlgorithm`, oauth4webapi 3.8.9 `build/index.js:1395,2028-2063`). RS256 is the fallback only when the issuer does not advertise a list, so it is not a rule. JARM and JWT introspection use the same fallback (`:1590,1867`).
   - A back-channel ID token (from `authorizationCodeGrant`, `refreshTokenGrant` and the other grants) has its claims checked but its signature checked only after `enableNonRepudiationChecks` (`build/index.js:711,767-781`): TLS authenticates the issuer.
   - `randomDPoPKeyPair()` with no `alg` makes an ES256 (P-256) key (`build/index.js:166-172`); RS*/PS* keys default to `modulusLength` 2048 (oauth4webapi `build/index.js:2212-2224`).
   - `ClientSecretJwt` signs HS256 with the client secret (oauth4webapi `build/index.js:511-517`).

@@ -3,7 +3,12 @@ import type { AlgorithmRule, LibrarySecurity } from "@codemod-models/security-fa
 /** The default sign algorithm a `JwtModuleOptions` object sets: `signOptions.header.alg`, then `signOptions.algorithm`. */
 const MODULE_SIGN_ALG: AlgorithmRule[] = [
   { from: { arg: 0, option: ["signOptions", "header", "alg"] }, names: "jwa" },
-  { from: { arg: 0, option: ["signOptions", "algorithm"] }, names: "jwa" }
+  { from: { arg: 0, option: ["signOptions", "algorithm"] }, names: "jwa" },
+  {
+    absent: [{ arg: 0, option: ["signOptions", "header", "alg"] }, { arg: 0, option: ["signOptions", "algorithm"] }],
+    default: "symmetric",
+    note: "no signOptions.algorithm and no signOptions.header.alg: jsonwebtoken signs HS256 (sign.js:97-101)",
+  },
 ];
 
 const NO_DEFAULT_SIGN = "no signOptions.algorithm here: a call that sets none signs with jsonwebtoken's default, HS256 (symmetric), and an asymmetric key is then rejected";
@@ -74,7 +79,7 @@ const SECURITY: LibrarySecurity = {
         { fromMaker: true }
       ],
       payload: 0,
-      note: "no algorithm at the call: the module's signOptions apply; with none there either, jsonwebtoken signs HS256 (symmetric) and rejects an asymmetric key"
+      note: "no algorithm at the call: sign() merges call options over this.options.signOptions (jwt.service.js:26-41,82-93). Those options are injected as JWT_MODULE_OPTIONS (jwt.service.js:117-121), not visible from JwtModule.register. This call does not take HS256 from here"
     },
     {
       api: "JwtService().signAsync",
@@ -87,7 +92,7 @@ const SECURITY: LibrarySecurity = {
         { fromMaker: true }
       ],
       payload: 0,
-      note: "no algorithm at the call: the module's signOptions apply; with none there either, jsonwebtoken signs HS256 (symmetric) and rejects an asymmetric key"
+      note: "no algorithm at the call: signAsync() merges call options over this.options.signOptions (jwt.service.js:43-56,82-93), injected as JWT_MODULE_OPTIONS. This call does not take HS256 from here"
     },
     {
       api: "JwtService().verify",

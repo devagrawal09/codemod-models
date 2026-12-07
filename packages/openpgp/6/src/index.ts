@@ -156,13 +156,38 @@ const SECURITY: LibrarySecurity = {
               function: "other"
             }
           }
+        },
+        {
+          absent: [
+            { arg: 0, option: "type" },
+            { arg: 0, option: "curve" },
+            { arg: 0, option: "config" }
+          ],
+          default: {
+            family: "EdDSA",
+            algorithm: "EdDSA Ed25519 (legacy) + ECDH Curve25519",
+            parameters: "Curve25519",
+            key_bits: 256,
+            function: "other"
+          },
+          note: "no type, no curve, and no config: config.v6Keys is false, so type 'ecc' and curve 'curve25519Legacy' (openpgp 6.3.3 dist/node/openpgp.mjs:1566,18740-18750). A passed config, or openpgp.config.v6Keys set on the module, is not this default"
+        },
+        {
+          absent: [{ arg: 0, option: "rsaBits" }],
+          default: {
+            family: "RSA",
+            algorithm: "RSA key pair",
+            key_bits: 4096,
+            function: "other"
+          },
+          note: "type rsa and no rsaBits: 4096 (openpgp.mjs:18740); must be at least config.minRSABits 2047 (openpgp.mjs:1654,18759)"
         }
       ],
       keySize: {
         arg: 0,
         option: "rsaBits"
       },
-      note: "no type or curve: openpgp 6 makes an EdDSA Ed25519 (legacy) primary key with an ECDH Curve25519 subkey (type 'ecc', curve 'curve25519Legacy'), or Ed25519 / X25519 keys when config.v6Keys is set (dist/node/openpgp.mjs:18740-18750; v6Keys defaults to false, openpgp.mjs:1566); rsaBits defaults to 4096 (openpgp.mjs:18740) and must be at least config.minRSABits 2047 (openpgp.mjs:1654); subkeys default to the primary key's options"
+      note: "a passed type, curve, or config is not the library default. openpgp.config.v6Keys set on the module is not visible at the call. subkeys default to the primary key's options"
     },
     {
       api: "readKey",

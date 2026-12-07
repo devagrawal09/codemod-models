@@ -27,5 +27,6 @@ export async function use(a: any, b: any, c: any) {
   openpgp.enums.write(openpgp.enums.curve, a);
   makeKey({ type: "ecc", curve: "nistP256", userIDs: [{ name: "a" }] });
   makeKey({ userIDs: [{ name: "a" }] });
+  makeKey({ type: "rsa", userIDs: [{ name: "a" }] });
   encrypt({ message: a, passwords: [b] });
 }

@@ -271,16 +271,18 @@ const CRYPTO: CryptoOp[] = [
     "function": "signature",
     "algorithm": [
       {
-        "fixed": {
+        "absent": [],
+        "default": {
           "family": "ECDSA",
           "algorithm": "ECDSA P-256 with SHA-256",
           "parameters": "P-256",
           "key_bits": 256,
           "function": "signature"
-        }
+        },
+        "note": "KeyPair::generate() takes no algorithm: PKCS_ECDSA_P256_SHA256 before 0.14.11 (0.14.10 key_pair.rs:85-87); PKCS_ECDSA_P384_SHA384 from 0.14.11 (key_pair.rs:83-87)"
       }
     ],
-    "note": "the default algorithm: PKCS_ECDSA_P256_SHA256 from 0.13.0 to 0.14.10 (0.14.10 key_pair.rs:85-87); PKCS_ECDSA_P384_SHA384 from 0.14.11 (key_pair.rs:83-87)"
+    "note": "library default, not an option: PKCS_ECDSA_P256_SHA256 from 0.13.0 to 0.14.10 (0.14.10 key_pair.rs:85-87); PKCS_ECDSA_P384_SHA384 from 0.14.11 (key_pair.rs:83-87). The Rust pass reads rust.constants; this rule is the same fact"
   },
   {
     "api": "KeyPair::generate_for",
@@ -395,16 +397,18 @@ const CRYPTO: CryptoOp[] = [
     "function": "signature",
     "algorithm": [
       {
-        "fixed": {
+        "absent": [],
+        "default": {
           "family": "ECDSA",
           "algorithm": "ECDSA P-256 with SHA-256",
           "parameters": "P-256",
           "key_bits": 256,
           "function": "signature"
-        }
+        },
+        "note": "generate_simple_self_signed calls KeyPair::generate() (lib.rs:128-134): ECDSA P-256 before 0.14.11, P-384 from 0.14.11"
       }
     ],
-    "note": "generates a KeyPair::generate() key and self-signs a certificate with it (lib.rs:128-134)"
+    "note": "library default: generates a KeyPair::generate() key and self-signs a certificate with it (lib.rs:128-134)"
   },
   {
     "api": "CertificateParams().self_signed",

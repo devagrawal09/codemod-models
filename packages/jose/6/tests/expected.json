@@ -27,6 +27,8 @@
   "src/use.ts:35 decodeProtectedHeader => crypto:other/symmetric",
   "src/use.ts:36 UnsecuredJWT => crypto:other/symmetric",
   "src/use.ts:37 UnsecuredJWT.decode => crypto:other/symmetric",
+  "src/use.ts:38 generateKeyPair => crypto:keygen",
+  "src/use.ts:39 generateKeyPair => crypto:keygen",
   "src/use.ts:4 jwtVerify => crypto:jwt-verify guard:check/authentication",
   "src/use.ts:5 compactVerify => crypto:jwt-verify guard:check/authentication",
   "src/use.ts:6 flattenedVerify => crypto:jwt-verify guard:check/authentication",

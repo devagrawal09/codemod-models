@@ -32,6 +32,7 @@ const describeResolution = (resolution: any) =>
 function tsRecord(scope: any, use: any) {
   const where = `${use.file}:${use.line}`;
   const evidence: any[] = [{ kind: "source", ref: use.file, line: use.line, description: `${use.api} call (callee \`${use.callee ?? "?"}\` resolved by symbols().definition: ${describeResolution(use.resolution)})` }];
+  if (use.algorithmSource?.libraryDefault) evidence.push({ kind: "source", ref: use.file, line: use.line, description: `library default: ${use.algorithmSource.libraryDefault}` });
   const guard = use.algorithmSource.guard;
   if (guard) evidence.push({ kind: "source", ref: guard.at.file, line: guard.at.line, description: `key type ${guard.operator} "${guard.keyType}" on the same key binding (${guard.matchedBy}): the key type is enforced` });
   const trace = use.algorithmSource.trace;
@@ -49,6 +50,7 @@ function rustRecord(scope: any, use: any) {
   const probes = Object.entries(use.typeEvidence.probes).map(([key, value]) => `${key} ${value}`).join("; ");
   const semantic = !/syntax fallback|receiver type unresolved/.test(use.typeEvidence.how);
   const evidence = [{ kind: "source", ref: use.file, line: use.line, description: `${use.what} in ${use.inFunction}: ${use.api}; decided by: ${use.typeEvidence.how}${use.typeEvidence.crate ? ` (${use.typeEvidence.type ?? "path"} from crate ${use.typeEvidence.crate})` : ""}. Probes: ${probes || "none"}` }];
+  if (use.libraryDefault) evidence.push({ kind: "source", ref: use.file, line: use.line, description: `library default: ${use.libraryDefault}` });
   if (use.proposed === "rejected") return { fingerprint: fp(scope.unit, "rejected", slug(use.api), use.file, String(use.line)), verdict: "rejected", title: `Not cryptography: ${use.what} at ${use.file}:${use.line}`, scope, evidence, reason: use.blockers.join("; "), found_by: FOUND_BY };
   const known = use.family !== "unknown";
   return {

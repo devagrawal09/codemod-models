@@ -19,10 +19,17 @@ const SECURITY: LibrarySecurity = {
       operation: "keygen",
       function: "signature",
       protocol: "X.509",
-      algorithm: [{ from: { arg: 1, option: "keyType" }, names: KEY_TYPES }],
+      algorithm: [
+        { from: { arg: 1, option: "keyType" }, names: KEY_TYPES },
+        {
+          absent: [{ arg: 1, option: "keyType" }, { arg: 1, option: "keyPair" }],
+          default: { family: "RSA", algorithm: "RSASSA-PKCS1-v1_5 with SHA-1", key_bits: 2048, function: "signature" },
+          note: "no keyType and no keyPair: keyType \"rsa\", keySize 2048, certificate signed SHA-1 (index.js:24-35,53,65,324,552)",
+        },
+      ],
       keySize: { arg: 1, option: "keySize" },
       curve: { arg: 1, option: "curve" },
-      note: "no `keyType` literal in reach. Defaults: keyType \"rsa\" (index.js:552), keySize 2048 (index.js:65), curve \"P-256\" for \"ec\" (index.js:56,553), and the certificate signed with SHA-1 (`algorithm` default \"sha1\", index.js:24-35,53,324); a client certificate (`clientCertificate`) gets the same key type, keySize 2048 and SHA-1 unless set (index.js:420-425). With `keyPair` the given PEM keys are imported instead; with `ca` the CA key signs",
+      note: "a passed `keyType` that is not a literal is not the RSA default (it may be \"ec\"). curve \"P-256\" for \"ec\" when `curve` is absent (index.js:56,553). A client certificate (`clientCertificate`) gets the same key type, keySize 2048 and SHA-1 unless set (index.js:420-425). With `keyPair` the given PEM keys are imported instead; with `ca` the CA key signs",
     },
   ],
 };
