@@ -81,10 +81,10 @@ Each JavaScript and TypeScript finding has `reach`: the callers of the function 
 
 Reach never changes a verdict: it orders the work.
 
-Rust TLS builder findings point to the method in the chain. When the call graph resolves a direct
-call to a local function that configures TLS, the report also lists that call with links to the
-configuration in the helper body. This follows one hop only and does not establish entry-point
-reach, which branch runs, or which algorithms the connection negotiates.
+Rust method findings point to the method in the chain. When the call graph uniquely resolves a
+call to a local helper with a classified crypto operation, the report also lists the call with
+links to the operation in the helper body. This follows one hop only and does not establish
+entry-point reach, which branch runs, or which algorithm is used at the call site.
 
 Receiver methods use the declared type or a resolved constructor or return type, including local
 type aliases and common Rust `Result`/`Option` unwrapping. Imports or arguments alone do not make a

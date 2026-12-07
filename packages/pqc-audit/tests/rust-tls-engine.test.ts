@@ -26,7 +26,7 @@ test("Rust TLS findings use the method token and receiver crate, with one resolv
   assert.equal(method(9)?.api, "tokio_rustls::rustls::ServerConfig::with_no_client_auth");
   assert.equal(method(12)?.api, "ldap3::LdapConnSettings::set_no_tls_verify");
   assert.ok(!method(6) && !method(11) && !method(24) && !method(25));
-  const callers = uses.filter((use: any) => use.tlsCaller);
+  const callers = uses.filter((use: any) => use.localCaller && use.operation === "tls-config");
   assert.deepEqual(callers.map(({ file, line, api }: any) => ({ file, line, api })), [
     { file: "src/lib.rs", line: 5, api: "policy" },
     { file: helper, line: 28, api: "trust_policy" },

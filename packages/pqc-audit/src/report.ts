@@ -108,7 +108,7 @@ export function chainText(entry: ReachView["entries"][number]): string {
 /** The reach of one finding from its observation (`use.reach`), or why there is none. */
 export function reachView(use: any, kind: "js" | "rust" | "command"): ReachView {
   const none = (summary: string, extra: Partial<ReachView> = {}): ReachView => ({ status: "not-computed", summary, function: null, callers: 0, entries: [], ...extra });
-  if (kind === "rust") return none(`Not computed: entry-point reach is not run for Rust${use?.inFunction ? ` (the use is in \`${use.inFunction}\`)` : ""}.${use?.tlsCaller ? " One resolved local call links this site to TLS configuration in the helper body." : ""}`, { function: use?.inFunction ?? null });
+  if (kind === "rust") return none(`Not computed: entry-point reach is not run for Rust${use?.inFunction ? ` (the use is in \`${use.inFunction}\`)` : ""}.${use?.localCaller ? " One resolved local call links this site to a modeled operation in the helper body." : ""}`, { function: use?.inFunction ?? null });
   if (kind === "command") return none("Not computed: a command line in a script or CI file, not a function call.");
   const reach = use?.reach;
   if (!reach) return none("Not computed for this finding.");

@@ -57,7 +57,7 @@ import { pyModels } from "./src/py-models.ts";
 import { scanPython } from "./src/python-scan.ts";
 import { applyJsReceivers } from "./src/receiver-scan.ts";
 import { enrichRust } from "./src/rust-scan.ts";
-import { scopedRustScans } from "./src/rust-tls-callers.ts";
+import { scopedRustScans } from "./src/rust-callers.ts";
 
 /** Parameters, all optional: `npx codemod @codemod/pqc-audit` with none audits the current directory. */
 type Params = {

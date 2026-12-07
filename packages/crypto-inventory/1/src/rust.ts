@@ -74,8 +74,8 @@ export type RustUse = Loc & {
   typeEvidence: { how: string; type: string | null; crate: string | null; probes: Record<string, string> };
   /** Set when the algorithm is the crate's default, not an explicit choice in this code. */
   libraryDefault?: string;
-  /** A resolved local call whose body contains TLS configuration; not runtime reach. */
-  tlsCaller?: { target: Loc; sinks: (Loc & { api: string })[] };
+  /** A resolved local call whose body contains this operation; not runtime reach. */
+  localCaller?: { target: Loc & { column: number }; sinks: (Loc & { column?: number; api: string })[] };
   /** Modeled operations in possible workspace implementations of a resolved trait call. */
   traitSinks?: (Loc & { api: string })[];
   proposed: "confirmable" | "needs_validation" | "rejected" | "out_of_scope";
