@@ -18,6 +18,7 @@ import { jwcrypto } from "@codemod-models/jwcrypto-1";
 import { liboqsPython } from "@codemod-models/liboqs-python-0.16";
 import { m2crypto } from "@codemod-models/m2crypto-0.51";
 import { oauthlib } from "@codemod-models/oauthlib-4";
+import { oscrypto } from "@codemod-models/oscrypto-1";
 import { paramiko } from "@codemod-models/paramiko-5";
 import { passlib } from "@codemod-models/passlib-1";
 import { pqcrypto } from "@codemod-models/pqcrypto-1";
@@ -26,7 +27,9 @@ import { pycryptodomex } from "@codemod-models/pycryptodomex-3";
 import { pyjwt } from "@codemod-models/pyjwt-2";
 import { pgpy } from "@codemod-models/pgpy-0.6";
 import { pynacl } from "@codemod-models/pynacl-1";
+import { pysaml2 } from "@codemod-models/pysaml2-7";
 import { pythonGnupg } from "@codemod-models/python-gnupg-0.5";
+import { python3Saml } from "@codemod-models/python3-saml-1";
 import { pyopenssl } from "@codemod-models/pyopenssl-26";
 import { securesystemslib } from "@codemod-models/securesystemslib-1";
 import { signxml } from "@codemod-models/signxml-5";
@@ -46,5 +49,5 @@ import { rsa } from "@codemod-models/rsa-4";
  */
 export const pyModels = [
   cryptography, pyjwt, googleAuth, pycryptodome, paramiko, bcrypt, pynacl, pyopenssl, itsdangerous, pythonJose,
-  passlib, authlib, rsa, pycryptodomex, oauthlib, ecdsa, asn1crypto, ethAccount, asyncssh, jwcrypto, pythonGnupg, webauthn, ethKeys, acme, coincurve, pgpy, fido2, signxml, sigstore, ed25519, josepy, m2crypto, securesystemslib, liboqsPython, pqcrypto, tuf, certvalidator, tlsliteNg,
+  passlib, authlib, rsa, pycryptodomex, oauthlib, ecdsa, asn1crypto, ethAccount, asyncssh, jwcrypto, pythonGnupg, oscrypto, webauthn, ethKeys, acme, coincurve, pgpy, fido2, signxml, python3Saml, sigstore, ed25519, pysaml2, josepy, m2crypto, securesystemslib, liboqsPython, pqcrypto, tuf, certvalidator, tlsliteNg,
 ] as const;

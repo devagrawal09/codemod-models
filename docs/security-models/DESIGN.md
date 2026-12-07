@@ -465,7 +465,8 @@ target text" properties, and (PQC) the upstream validators.
   (rule 11, for 2.1) adds `passlib-1`, `authlib-1`, `rsa-4`, `pycryptodomex-3`, `oauthlib-4`, `ecdsa-0.19`, `asyncssh-2`,
   `webauthn-3`, `acme-5`, `pgpy-0.6`, `fido2-2`, `signxml-5`,
   `eth-keys-0.8`, `coincurve-21`, `ed25519-1`, `josepy-2`, `jwcrypto-1`, `python-gnupg-0.5`,
-  `asn1crypto-1`, `eth-account-0.14`, `sigstore-4`, `m2crypto-0.51`, `securesystemslib-1`,
+  `asn1crypto-1`, `eth-account-0.14`, `sigstore-4`, `oscrypto-1`, `python3-saml-1`, `pysaml2-7`,
+  `m2crypto-0.51`, `securesystemslib-1`,
   `liboqs-python-0.16`, `pqcrypto-1`, `tuf-7`, `certvalidator-0.11` and `tlslite-ng-0.8`, appended to
   that list. Python conventions, in
   `security-facts-1/src/types.ts`: an `Arg` is a parameter by name and position (`{ arg: 1, option: "key_size" }`,

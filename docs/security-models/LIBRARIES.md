@@ -414,6 +414,7 @@ Tier 2 (rule 11, Codemod 2.1 PQC; the same raise as npm and crates.io `crypto` o
 | `asyncssh` | 19 | 18.67 | modeled: `asyncssh-2` (2.24.2; default kex prefers mlkem768x25519-sha256; ssh-rsa keygen 2048) |
 | `jwcrypto` | 21 | 20.67 | modeled: `jwcrypto-1` (1.6.3; RSA 2048 and EC P-256 defaults; ML-DSA-44/65/87) |
 | `python-gnupg` | 21 | 20.67 | modeled: `python-gnupg-0.5` (0.5.7; gen_key_input defaults to RSA 2048) |
+| `oscrypto` | 22 | 23.00 | modeled: `oscrypto-1` (1.3.0; no default key size; OAEP is SHA-1; TLSSession allows TLS 1.0) |
 | `webauthn` | 23 | 23.67 | modeled: `webauthn-3` (3.0.1; registration defaults to EdDSA, ES256, RS256; ML-DSA not default) |
 | `eth-keys` | 24 | 24.67 | modeled: `eth-keys-0.8` (0.8.0; secp256k1) |
 | `acme` | 25 | 26.00 | modeled: `acme-5` (5.10.0; ClientNetwork and DNS validation default to RS256) |
@@ -421,8 +422,10 @@ Tier 2 (rule 11, Codemod 2.1 PQC; the same raise as npm and crates.io `crypto` o
 | `pgpy` | 27 | 28.00 | modeled: `pgpy-0.6` (0.6.0; new requires algorithm and size; sign hash SHA256; encrypt session cipher TripleDES) |
 | `fido2` | 28 | 28.33 | modeled: `fido2-2` (2.2.1; Fido2Server offers ES256 first, plus ML-DSA when cryptography has it) |
 | `signxml` | 29 | 28.33 | modeled: `signxml-5` (5.4.0; XMLSigner defaults to RSA-SHA256; ML-DSA opt-in) |
+| `python3-saml` | 30 | 29.70 | modeled: `python3-saml-1` (1.16.0; signing defaults to RSA-SHA256; missing SigAlg is RSA-SHA1; fingerprint SHA-1) |
 | `sigstore` | 31 | 30.67 | modeled: `sigstore-4` (4.6.0; sign_artifact is ECDSA P-256 SHA-256) |
 | `ed25519` | 33 | 33.33 | modeled: `ed25519-1` (1.5; Ed25519 only) |
+| `pysaml2` | 34 | 33.70 | modeled: `pysaml2-7` (7.5.5; signature and digest default to RSA-SHA1 and SHA-1; encrypt TripleDES) |
 | `josepy` | 35 | 34.00 | modeled: `josepy-2` (2.3.0; JWS alg required; no post-quantum alg) |
 | `m2crypto` | 36 | 35.67 | modeled: `m2crypto-0.51` (0.51.0; RSA.sign defaults to SHA-256; gen_key size required) |
 | `securesystemslib` | 37 | 36.00 | modeled: `securesystemslib-1` (1.6.0; RSA 3072 PSS, ECDSA P-256, ML-DSA-65 defaults) |
@@ -432,7 +435,7 @@ Tier 2 (rule 11, Codemod 2.1 PQC; the same raise as npm and crates.io `crypto` o
 | `certvalidator` | 41 | 38.33 | modeled: `certvalidator-0.11` (0.11.1; chain validation, algorithm from the certificate) |
 | `tlslite-ng` | 42 | 40.67 | modeled: `tlslite-ng-0.8` (0.8.2; TLS 1.0 floor; defaultCurve secp256r1; ML-KEM hybrids when kyber_py is installed) |
 
-Below the cut, not modeled yet: `oscrypto`, `python3-saml`, `xmlsec`, `pysaml2`. `xmlsec` 1.3.18 sdist has no library source (C extension; tests only).
+Below the cut, not modeled: `xmlsec`. `xmlsec` 1.3.18 sdist has no library source (C extension; tests only).
 
 ### kms
 
