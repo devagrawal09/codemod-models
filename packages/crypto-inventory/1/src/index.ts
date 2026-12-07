@@ -5,7 +5,7 @@ import { type Review, type Run, cbomOf, finalize } from "./formats.ts";
 import { jsInventory } from "./js.ts";
 import { type RustReexport, rustInventory } from "./rust.ts";
 
-export type { FileScan, HeaderFact, Hop, Lookalike, Marker, Reach, Use } from "./js.ts";
+export type { EntryAt, FileScan, HeaderFact, Hop, Lookalike, Marker, Reach, Use } from "./js.ts";
 export type { RustFileScan, RustHeader, RustReexport, RustUse } from "./rust.ts";
 export type { AuditOutput, CandidateLike, CommandLike, Failure, JsFile, NotCovered, Parts, Pass, TextFile } from "./assemble.ts";
 export type { Review, Run } from "./formats.ts";

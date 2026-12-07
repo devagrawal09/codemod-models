@@ -15,6 +15,18 @@ export interface Reach {
   status: string;
   from: string;
   functions: (Loc & { name: string; via: string | null; root: boolean; entryPoint: string[] })[];
+  /**
+   * The entry points in reach, nearest first (up to 5), each with the chain of calls from it down to
+   * the function around the use: `chain[0]` is the entry point, the last link is that function, and
+   * each link's `callSite` is where it calls the next one.
+   */
+  entries: { reason: string[]; chain: (Loc & { name: string; callSite: Loc | null })[] }[];
+}
+
+/** A function a framework calls from outside (a route handler, a server action), by place: `scan`'s `entries` option. */
+export interface EntryAt extends Loc {
+  kind: string;
+  label: string;
 }
 
 /** One classified call into a crypto library. */
@@ -95,9 +107,9 @@ export function jsInventory() {
   const resolutionOf = (hit: ApiHit): Use["resolution"] => ({ status: "module", module: hit.library.library.modules[0] ?? hit.library.library.name, imported: hit.api, via: hit.via === "call" ? "import" : hit.via, definedAt: hit.definedAt ?? loc(hit.node) });
   const opOf = (hit: ApiHit): CryptoOp | null => hit.library.crypto?.find((fact) => facts.apiMatches(fact.api, hit.api)) ?? null;
 
-  async function reachOf(call: SgNode, ctx: ApiContext): Promise<Reach> {
+  async function reachOf(call: SgNode, ctx: ApiContext, extra: readonly EntryAt[] = []): Promise<Reach> {
     const fn = enclosingFn(call);
-    if (!fn) return { status: "top-level", from: "<module>", functions: [] };
+    if (!fn) return { status: "top-level", from: "<module>", functions: [], entries: [] };
     try {
       const { callers } = callGraph(ctx.lookups.language);
       const reached = await crawl(callers, fn, { maxDepth: 6, maxSteps: 5_000 });
@@ -107,16 +119,36 @@ export function jsInventory() {
       } catch {
         outside = null;
       }
+      const extraAt = (node: SgNode) => {
+        const at = loc(node);
+        return extra.filter((entry) => entry.file === at.file && entry.line === at.line).map((entry) => `${entry.kind} ${entry.label}`);
+      };
+      const reasonsOf = (node: SgNode) => [...(outside ? (outside.get(node) ?? []).map((reason) => `${reason.kind} ${reason.label}`) : ["entryPoints error"]), ...extraAt(node)];
       const functions = [...reached].map(([node, edge]) => ({
         ...loc(node),
         name: fnLabel(node),
         via: edge ? (edge as { via?: string }).via ?? null : null,
         root: !callers.get(node)?.length,
-        entryPoint: outside ? (outside.get(node) ?? []).map((reason) => `${reason.kind} ${reason.label}`) : ["entryPoints error"],
+        entryPoint: reasonsOf(node),
       }));
-      return { status: functions.length > 1 ? "callers-found" : "no-callers", from: fnLabel(fn), functions: functions.sort(byLoc).slice(0, 40) };
+      // Breadth first: the nearest entry points come first. Each chain walks the edges back to `fn`.
+      const entries: Reach["entries"] = [];
+      for (const [node] of reached) {
+        const reason = reasonsOf(node).filter((item) => item !== "entryPoints error");
+        if (!reason.length) continue;
+        const chain: Reach["entries"][number]["chain"] = [];
+        let at: SgNode | null = node;
+        for (let hops = 0; at && hops < 8; hops++) {
+          const edge = reached.get(at) as { from?: SgNode; site?: SgNode } | null | undefined;
+          chain.push({ ...loc(at), name: fnLabel(at), callSite: edge?.site ? loc(edge.site) : null });
+          at = edge?.from ?? null;
+        }
+        entries.push({ reason, chain });
+        if (entries.length >= 5) break;
+      }
+      return { status: functions.length > 1 ? "callers-found" : "no-callers", from: fnLabel(fn), functions: functions.sort(byLoc).slice(0, 40), entries };
     } catch (error) {
-      return { status: `error: ${String(error).slice(0, 160)}`, from: fnLabel(fn), functions: [] };
+      return { status: `error: ${String(error).slice(0, 160)}`, from: fnLabel(fn), functions: [], entries: [] };
     }
   }
 
@@ -469,7 +501,7 @@ export function jsInventory() {
 
   return {
     /** Every call in a file that reaches a crypto library, classified by that library's facts. */
-    async scan(root: SgNode, ctx: ApiContext, options: { reach?: boolean } = {}): Promise<FileScan | null> {
+    async scan(root: SgNode, ctx: ApiContext, options: { reach?: boolean; entries?: readonly EntryAt[] } = {}): Promise<FileScan | null> {
       const file = root.getRoot().relativeFilename();
       const hits = await facts.apiCalls(root, ctx);
       const uses: Use[] = [];
@@ -491,7 +523,7 @@ export function jsInventory() {
         for (const key of result.chain) claimed.add(key);
         if (result.marker) markers.push(result.marker);
         if (!result.use) continue;
-        if (options.reach !== false && result.use.proposed !== "out_of_scope") result.use.reach = await reachOf(hit.node, ctx);
+        if (options.reach !== false && result.use.proposed !== "out_of_scope") result.use.reach = await reachOf(hit.node, ctx, options.entries);
         uses.push(result.use);
       }
       for (const call of root.findAll({ rule: { any: [{ kind: "call_expression" }, { kind: "new_expression" }] } })) {
