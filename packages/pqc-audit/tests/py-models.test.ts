@@ -9,7 +9,7 @@ test("pyModels starts with PyPI crypto tier 1, then tier 2, one pypi library eac
   const names = libraries.map((library) => library.library.name);
   const tier1 = tiers.ecosystems.pypi.crypto.tier1 as string[];
   assert.deepEqual(names.slice(0, tier1.length), tier1);
-  assert.deepEqual(names.slice(tier1.length), ["passlib", "authlib", "rsa", "pycryptodomex", "oauthlib", "ecdsa", "asyncssh", "jwcrypto", "python-gnupg", "webauthn", "eth-keys", "coincurve", "fido2", "ed25519", "josepy", "liboqs-python", "pqcrypto"]);
+  assert.deepEqual(names.slice(tier1.length), ["passlib", "authlib", "rsa", "pycryptodomex", "oauthlib", "ecdsa", "asyncssh", "jwcrypto", "python-gnupg", "webauthn", "eth-keys", "acme", "coincurve", "pgpy", "fido2", "signxml", "ed25519", "josepy", "liboqs-python", "pqcrypto"]);
   assert.deepEqual(tiers.ecosystems.pypi.crypto.modeled, tier1);
   assert.deepEqual(new Set(names).size, names.length);
   for (const library of libraries) assert.equal(library.library.ecosystem, "pypi", library.library.name);

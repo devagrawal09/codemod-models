@@ -20,6 +20,7 @@
     "cbom"
   ],
   "dependencies": {
+    "@codemod-models/acme-5": "*",
     "@codemod-models/asyncssh-2": "*",
     "@codemod-models/authlib-1": "*",
     "@codemod-models/aws-sdk-2": "*",
@@ -64,6 +65,7 @@
     "@codemod-models/node-vault-0.13": "*",
     "@codemod-models/openssl-0.10": "*",
     "@codemod-models/p256-0.14": "*",
+    "@codemod-models/pgpy-0.6": "*",
     "@codemod-models/paramiko-5": "*",
     "@codemod-models/passlib-1": "*",
     "@codemod-models/pqcrypto-1": "*",
@@ -80,6 +82,7 @@
     "@codemod-models/rustls-0.23": "*",
     "@codemod-models/rustls-pemfile-2": "*",
     "@codemod-models/scan-crypto-1": "*",
+    "@codemod-models/signxml-5": "*",
     "@codemod-models/security-facts-1": "*",
     "@codemod-models/tokio-rustls-0.26": "*",
     "@codemod-models/tweetnacl-0.14": "*",
