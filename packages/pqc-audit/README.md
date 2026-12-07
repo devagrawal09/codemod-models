@@ -27,8 +27,9 @@ CBOM and a Markdown report, all made by `crypto-inventory-1`.
 | `security-facts-1` (concept) | Resolves which calls reach a modeled library. |
 | `crypto-inventory-1` (concept) | Classifies each call from its facts, assembles the output, writes the formats. |
 
-Library coverage is fixed by `docs/security-models/LIBRARIES.md`: npm `crypto` tier 1, npm `kms`, crates.io `crypto`
-tier 1, and the platform built-ins. Python and the other languages the candidate scan reads are reported as not covered,
+Library coverage is fixed by `docs/security-models/LIBRARIES.md`: npm `crypto` tier 1 and tier 2, npm `kms`, crates.io
+`crypto` tier 1 and tier 2 (rule 11: Dev raised the crypto tiers for 2.1), and the platform built-ins. The tier-2 tables
+there say which tier-2 libraries have a model yet. Python and the other languages the candidate scan reads are reported as not covered,
 with their candidate counts.
 
 ## Policy

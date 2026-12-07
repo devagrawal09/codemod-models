@@ -1,9 +1,11 @@
+import { awsLcRs } from "@codemod-models/aws-lc-rs-1";
 import { awsSdk } from "@codemod-models/aws-sdk-2";
 import { awsSdkClientKms } from "@codemod-models/aws-sdk-client-kms-3";
 import { awsSdkClientSecretsManager } from "@codemod-models/aws-sdk-client-secrets-manager-3";
 import { azureKeyvaultKeys } from "@codemod-models/azure-keyvault-keys-4";
 import { azureKeyvaultSecrets } from "@codemod-models/azure-keyvault-secrets-4";
 import { cryptoJs } from "@codemod-models/crypto-js-4";
+import { curve25519Dalek } from "@codemod-models/curve25519-dalek-4";
 import { ed25519Dalek } from "@codemod-models/ed25519-dalek-3";
 import { ethers } from "@codemod-models/ethers-6";
 import { googleAuthLibrary as googleAuthLibrary10 } from "@codemod-models/google-auth-library-10";
@@ -181,7 +183,7 @@ export default async function pqcAudit({ params }: { params?: Params }) {
         await step(
           "3d-pre · Rust: pub use re-exports of modeled crates",
           forEachFile({ include: rustGlobs, exclude, language: "rust" }, (file) => {
-            const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security()];
+            const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...awsLcRs().security(), ...curve25519Dalek().security()];
             return cryptoInventory().rustReexports(parse(file).root(), file.path, crates) ?? undefined;
           }),
         )
@@ -191,7 +193,7 @@ export default async function pqcAudit({ params }: { params?: Params }) {
     ? await step(
         "3d · Rust: modeled crate uses, header reads (types, symbols, callGraph)",
         forEachFile({ include: rustGlobs, exclude, language: "rust" }, async (file) => {
-          const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security()];
+          const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...awsLcRs().security(), ...curve25519Dalek().security()];
           return (await cryptoInventory().scanRust(parse(file).root(), crates, reexports)) ?? undefined;
         }),
       )

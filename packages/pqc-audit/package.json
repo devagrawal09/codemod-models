@@ -19,6 +19,7 @@
     "cbom"
   ],
   "dependencies": {
+    "@codemod-models/aws-lc-rs-1": "*",
     "@codemod-models/aws-sdk-2": "*",
     "@codemod-models/aws-sdk-client-kms-3": "*",
     "@codemod-models/aws-sdk-client-secrets-manager-3": "*",
@@ -27,6 +28,7 @@
     "@codemod-models/crypto-cli-1": "*",
     "@codemod-models/crypto-inventory-1": "*",
     "@codemod-models/crypto-js-4": "*",
+    "@codemod-models/curve25519-dalek-4": "*",
     "@codemod-models/ed25519-dalek-3": "*",
     "@codemod-models/ethers-6": "*",
     "@codemod-models/google-auth-library-10": "*",
