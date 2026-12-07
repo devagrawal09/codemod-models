@@ -260,11 +260,64 @@ const RUST: RustCrate = {
       "note": "the default before 0.14.11: KeyPair::generate() and generate_simple_self_signed make a PKCS_ECDSA_P256_SHA256 key in 0.13.0 to 0.14.10 (0.13.2 key_pair.rs:77-79, 0.14.10 key_pair.rs:85-87, lib.rs:128-134), and 0.12 generated it from CertificateParams::default().alg = PKCS_ECDSA_P256_SHA256 (0.12.1 lib.rs:106-110, 552, 1484-1492). This fact covers versions < 0.14.11"
     }
   ],
-  "versions": "<0.14.11"
+  "versions": "<0.14.11",
+  "returns": {
+    "generate_simple_self_signed": { "type": "CertifiedKey<KeyPair>", "fallible": true }
+  },
+  // This is the factory's concrete return, not every CertifiedKey<S>.
+  "fields": {
+    "CertifiedKey<KeyPair>": { "cert": "Certificate", "signing_key": "KeyPair" }
+  }
 };
+
+const KEY_EXPORT: CryptoOp[] = [
+  ...["serialize_der", "serialized_der", "serialize_pem"].map((method): CryptoOp => ({
+    api: `KeyPair().${method}`, operation: "key-export", function: "signature",
+    algorithm: [{ fromKey: true }],
+    note: "Exposes the existing private signing key as PKCS#8 DER or PEM; does not generate a key or sign.",
+  })),
+  ...["public_key_raw", "public_key_pem", "der_bytes", "subject_public_key_info"].map((method): CryptoOp => ({
+    api: `KeyPair().${method}`, operation: "key-export", function: "signature",
+    algorithm: [{ fromKey: true }],
+    note: "Exposes only the public key as raw bytes or SubjectPublicKeyInfo (DER or PEM, depending on the method).",
+  })),
+  ...["der_bytes", "subject_public_key_info"].map((method): CryptoOp => ({
+    api: `SubjectPublicKeyInfo().${method}`, operation: "key-export", function: "signature",
+    note: "Exposes only the parsed public key: der_bytes returns the BIT STRING contents, not the complete SPKI.",
+  })),
+];
 
 /** The crate's calls, by Rust path. The default also appears in the versioned Rust constants. */
 const crypto = (defaultKey: Asset): CryptoOp[] => [
+  ...KEY_EXPORT,
+  ...["from_der", "from_pem"].flatMap((method): CryptoOp[] => [
+    {
+      api: `SubjectPublicKeyInfo::${method}`, operation: "key-import", function: "signature", key: 0,
+      note: "Parses an SPKI public key; requires x509-parser and, for PEM, the pem feature.",
+    },
+    {
+      api: `Issuer::from_ca_cert_${method === "from_pem" ? "pem" : "der"}`, operation: "cert-parse", protocol: "X.509",
+      note: "Reads issuer fields from a CA certificate and associates the supplied signing key; does not verify the CA certificate or check that its key matches.",
+    },
+    {
+      api: `CertificateSigningRequestParams::${method}`, operation: "verify", function: "signature", protocol: "X.509",
+      note: "Parses the CSR and verifies its self-signature; does not validate a certificate chain.",
+    },
+  ]),
+  {
+    api: "KeyPair().sign", operation: "sign", function: "signature", payload: 0,
+    algorithm: [{ fromKey: true }], note: "SigningKey trait method; signs with the existing key.",
+  },
+  ...["serialize_request_with_attributes", "serialize_request"].map((method): CryptoOp => ({
+    api: `CertificateParams().${method}`, operation: "sign", function: "signature", protocol: "X.509",
+    algorithm: [{ fromKey: true }], key: 0, note: "A CSR signed by the subject key.",
+  })),
+  ...["self_signed", "signed_by"].map((method): CryptoOp => ({
+    api: `CertifiedIssuer::${method}`, operation: "sign", function: "signature", protocol: "X.509",
+    algorithm: [{ fromKey: true }], key: method === "self_signed" ? 1 : 2,
+    note: method === "self_signed" ? "The supplied signing key signs the issuer certificate." :
+      "The parent issuer signs; the subject signing key does not sign this certificate.",
+  })),
   {
     "api": "KeyPair::generate",
     "operation": "keygen",
@@ -421,18 +474,6 @@ const crypto = (defaultKey: Asset): CryptoOp[] => [
     ],
     "key": 1,
     "note": "the issuer's key signs (arg 1); arg 0 is the subject's public key. The issuer certificate is not validated"
-  },
-  {
-    "api": "CertificateParams().serialize_request",
-    "operation": "sign",
-    "function": "signature",
-    "algorithm": [
-      {
-        "fromKey": true
-      }
-    ],
-    "key": 0,
-    "note": "a CSR signed by the subject key"
   },
   {
     "api": "CertificateSigningRequestParams().signed_by",

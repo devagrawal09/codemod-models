@@ -14,3 +14,10 @@ test("StartTLS precedes bind and verification settings do not override a supplie
   assert.match(ops.find((op) => op.api.endsWith(".set_starttls"))!.note!, /before LDAP bind/);
   assert.match(ops.find((op) => op.api.endsWith(".set_no_tls_verify"))!.note!, /only crate-built/);
 });
+
+test("only the explicit no-verification switch is unsafe by itself", () => {
+  const [fact] = model().security();
+  assert.deepEqual(fact!.switches?.map(({ api, arg, unsafe }) => ({ api, arg, unsafe })), [
+    { api: "LdapConnSettings().set_no_tls_verify", arg: 0, unsafe: [true] },
+  ]);
+});

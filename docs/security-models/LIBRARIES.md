@@ -786,7 +786,7 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 
 | Library | Pool rank | Score | 2.1 |
 | --- | --- | --- | --- |
-| `rcgen` | 7 | 10.67 | modeled: `rcgen-0.14` (tier 1; default key corrected to P-256) |
+| `rcgen` | 7 | 10.67 | modeled: `rcgen-0.14` (tier 1; versioned P-256/P-384 default, PKCS#8 and SPKI serialization, typed generated signing key, issuer and CSR operations) |
 | `rsa` | 12 | 14.33 | modeled: `rsa-0.10` (0.10.0; 0.9 read too; 3072-bit Generate default in 0.10) |
 | `opaque-ke` | not in the pool | n/a | modeled: `opaque-ke-4` (4.0.1; the cipher suite type decides; `state.finish` and deserialize are facts) |
 | `webauthn-rs` | 49 | 47.00 | modeled: `webauthn-rs-0.6` (0.6.2; ES256, ES384, RS256 allowed by default; passkey start/finish methods are facts) |
@@ -809,7 +809,7 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | `oauth2` | 28 | 26.00 | modeled: `oauth2-5` (5.0.0; no public-key crypto, PKCE SHA-256) |
 | `openidconnect` | 40 | 39.33 | modeled: `openidconnect-4` (4.1.0; ID-token and signed UserInfo JWT verification; default ID-token allow-list RS256) |
 | `lettre` | not in the pool | n/a | modeled: `lettre-0.11` (0.11.25; `relay` configures implicit TLS, `starttls_relay` requires STARTTLS; TLS min 1.2 via native-tls, DKIM caller-picked) |
-| `ldap3` | not in the pool | n/a | modeled: `ldap3-0.12` (0.12.1; no public-key crypto, TLS verify on unless `set_no_tls_verify`) |
+| `ldap3` | not in the pool | n/a | modeled: `ldap3-0.12` (0.12.1; sync and async TLS/StartTLS entry points, native-tls connector and rustls config, verification on for crate-built defaults) |
 | `webrtc` | not in the pool | n/a | modeled: `webrtc-0.21` (0.21.2; default DTLS cert ECDSA P-256) |
 
 Below the cut, between the first and the last tier-2 library, and not in Dev's list: `signature`, `rustls-webpki`, `pkcs8`, `secp256k1`, `spki`, `age`, `aws-sigv4`, `ssh-key` (targets call `to_openssh` on `russh::keys`, which re-exports ssh-key; russh is `russh-0.66`), `sec1`, `p521`, `webpki`, `snow`, `ed25519`, `minisign-verify`, `crypto_box`, `hpke`, `pkcs1`, `libp2p-identity`, `sodiumoxide`, `pgp`, `ed25519-compact`.
