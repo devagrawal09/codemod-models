@@ -13,7 +13,7 @@ const RUST: RustCrate = {
   "crate": "rustls_pemfile",
   "kind": "pki",
   "note": "rustls-pemfile decodes PEM containers, not their underlying key or signature algorithms",
-  "notPublicKey": `^(?!(?:${PEM_APIS.map(({ api }) => api).join("|")})$).`
+  "notPublicKey": `^(?!(?:::)?rustls_pemfile::(?:${PEM_APIS.map(({ api }) => api).join("|")})$).`
 };
 
 /**

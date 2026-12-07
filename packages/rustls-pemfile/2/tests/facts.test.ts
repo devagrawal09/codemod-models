@@ -14,11 +14,12 @@ test("typed PEM decoders report format boundaries, not cryptographic algorithms"
     assert.equal(ops.get(api)?.operation, "key-import");
   }
   for (const [api, op] of ops) {
-    assert.equal(excluded.test(api), false);
+    assert.equal(excluded.test(`rustls_pemfile::${api}`), false);
+    assert.equal(excluded.test(`::rustls_pemfile::${api}`), false);
     assert.equal(op.algorithm, undefined);
   }
   for (const api of ["read_one", "read_all", "read_one_from_slice", "crls", "local::certs", "private_key_store"]) {
-    assert.equal(excluded.test(api), true);
+    assert.equal(excluded.test(`rustls_pemfile::${api}`), true);
     assert.equal(ops.has(api), false);
   }
 });
