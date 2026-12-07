@@ -30,6 +30,26 @@ const PYPI_AUTH_2_1 = {
   "python-jose": "`python-jose-3` (3.5.0; JWS/JWT, JWE and JWK construction)",
   "djangorestframework-simplejwt": "`djangorestframework-simplejwt-5` (5.5.1; explicit TokenBackend algorithms, signing, verification and key loading)",
 };
+const KMS_MODELS = {
+  pypi: {
+    "google-cloud-kms": "`google-cloud-kms-py-3` (3.19.0; asymmetric key specs, signing, decryption, public-key retrieval and decapsulation)",
+    "azure-keyvault-keys": "`azure-keyvault-keys-py-4` (4.12.0; RSA/EC key creation, signing and verification, RSA encryption and wrapping)",
+    boto3: "`boto3-1` (1.44.20 with botocore 1.44.20; only the KMS client, including ML-DSA/ML-KEM key specs)",
+    "aws-encryption-sdk": "`aws-encryption-sdk-4` (4.0.7; RSA wrapping in raw master-key providers; RSA keyrings from optional MPL 1.11.3)",
+  },
+  crates: {
+    "aws-sdk-kms": "`aws-sdk-kms-1` (1.134.0; fluent asymmetric key specs, sign/verify, public-key retrieval, RSA encryption and ML-KEM)",
+    vaultrs: "`vaultrs-0.8` (0.8.0; remote Vault Transit, PKI and SSH CA; reqwest TLS builder and environment defaults)",
+    "google-cloud-kms": "`google-cloud-kms-crate-0.6` (0.6.0; key version templates, signing, public-key retrieval and raw gRPC asymmetric decryption)",
+    azure_security_keyvault_keys: "`azure-security-keyvault-keys-1` (1.0.1; RSA/EC key creation, sign/verify, RSA encryption and wrapping)",
+  },
+};
+const KMS_EXCLUSIONS = {
+  hvac: "generic secret storage excluded from this KMS pass; the separate `vault-ssh-1` model covers Vault SSH CA",
+  "google-cloud-secret-manager": "secret storage, not asymmetric key operations",
+  "azure-keyvault-secrets": "secret storage, not asymmetric key operations",
+  "aws-sdk-secretsmanager": "secret storage, not asymmetric key operations",
+};
 const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
 
 /** Ranks of a list by a number, 1 for the largest; equal numbers share a rank. */
@@ -85,7 +105,8 @@ const lines = [
   "   and `nosql`; the top 5 for `command`, `path`, `http-client`, `sensitive-action`, `session-cookie`, `tls-config` and `log`",
   "   (the last three because their middleware runs before routes, so an auth audit must know it is not a guard); the top 3 of",
   "   the sanitizer pools; and tier 1 of crates.io `crypto`. For 2.1's Python pass, tier 1 and tier 2 of PyPI `crypto`",
-  "   are modeled too, plus the first four PyPI `tls-config` clients for 2.1 (not blind). The other PyPI pools are listed only.",
+  "   are modeled too, plus the first four PyPI `tls-config` clients for 2.1 (not blind). The PyPI and crates.io `kms`",
+  "   pools below also model SDKs that expose asymmetric operations; generic secret storage remains out of scope.",
   "7. A tier-1 library with no API of its pool's concept still gets a model that says so.",
   "8. A library below the cut is not modeled, whatever a test repository uses. A workflow lists an import of one as",
   "   `not modeled`; it never reports it as safe. Models written in round one for libraries that left the cut stay in",
@@ -177,12 +198,14 @@ for (const [ecosystem, label] of [["npm", "npm"], ["pypi", "PyPI"], ["crates", "
     const modeled = ROUND_TWO[ecosystem][concept] ?? 0;
     const pypiTls = ecosystem === "pypi" && concept === "tls-config";
     const pypiAuth = ecosystem === "pypi" && concept === "auth";
+    const kms = concept === "kms" ? KMS_MODELS[ecosystem] : undefined;
     const now = combined.slice(0, cut).map((entry) => entry.name);
     const before = roundOne.slice(0, cut).map((entry) => entry.name);
     const entered = now.filter((name) => !before.includes(name));
     const left = before.filter((name) => !now.includes(name));
     const modeledNames = pypiTls ? now.filter((name) => Object.hasOwn(PYPI_TLS_2_1, name))
       : pypiAuth ? now.filter((name) => Object.hasOwn(PYPI_AUTH_2_1, name))
+      : kms ? now.filter((name) => Object.hasOwn(kms, name))
       : now.slice(0, modeled);
     tiers.ecosystems[ecosystem][concept] = { tier1: now, modeled: modeledNames, roundOneTier1: before, entered, left };
     if (modeled) summary.push({ ecosystem, concept, modeled: now.slice(0, modeled), entered: now.slice(0, modeled).filter((name) => !roundOne.slice(0, ecosystem === "npm" && ["crypto", "kms", "sql", "auth"].includes(concept) ? 10 : ecosystem === "crates" || ecosystem === "pypi" ? 10 : concept.endsWith("-sanitizer") ? 3 : 5).map((entry) => entry.name).includes(name)) });
@@ -190,7 +213,10 @@ for (const [ecosystem, label] of [["npm", "npm"], ["pypi", "PyPI"], ["crates", "
     combined.slice(0, cut).forEach((entry, index) => {
       const tlsVersion = pypiTls && Object.hasOwn(PYPI_TLS_2_1, entry.name) && PYPI_TLS_2_1[entry.name];
       const authModel = pypiAuth && Object.hasOwn(PYPI_AUTH_2_1, entry.name) && PYPI_AUTH_2_1[entry.name];
-      const status = authModel ? `modeled: ${authModel}` : tlsVersion ? `modeled in 2.1 (${tlsVersion})` : index < modeled ? "modeled" : "listed";
+      const kmsModel = kms && Object.hasOwn(kms, entry.name) && kms[entry.name];
+      const kmsExclusion = kms && Object.hasOwn(KMS_EXCLUSIONS, entry.name) && KMS_EXCLUSIONS[entry.name];
+      const status = authModel ? `modeled: ${authModel}` : tlsVersion ? `modeled in 2.1 (${tlsVersion})` : kmsModel ? `modeled: ${kmsModel}`
+        : kmsExclusion ? `listed: ${kmsExclusion}` : index < modeled ? "modeled" : "listed";
       lines.push(`| ${index + 1} | \`${entry.name}\` | ${entry.known ? short(entry.dependents) : "n/a"} (${entry.rankDependents}) | ${short(entry.downloads)} (${entry.rankDownloads}) | ${entry.score.toFixed(2)} | ${status} |`);
     });
     lines.push("");

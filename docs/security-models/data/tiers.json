@@ -817,7 +817,12 @@
           "boto3",
           "aws-encryption-sdk"
         ],
-        "modeled": [],
+        "modeled": [
+          "google-cloud-kms",
+          "azure-keyvault-keys",
+          "boto3",
+          "aws-encryption-sdk"
+        ],
         "roundOneTier1": [
           "boto3",
           "google-cloud-secret-manager",
@@ -1415,7 +1420,12 @@
           "google-cloud-kms",
           "azure_security_keyvault_keys"
         ],
-        "modeled": [],
+        "modeled": [
+          "aws-sdk-kms",
+          "vaultrs",
+          "google-cloud-kms",
+          "azure_security_keyvault_keys"
+        ],
         "roundOneTier1": [
           "aws-sdk-kms",
           "aws-sdk-secretsmanager",

@@ -28,7 +28,8 @@ commit `cd07954`; `tiers.json` also holds it, and each pool below says what chan
    and `nosql`; the top 5 for `command`, `path`, `http-client`, `sensitive-action`, `session-cookie`, `tls-config` and `log`
    (the last three because their middleware runs before routes, so an auth audit must know it is not a guard); the top 3 of
    the sanitizer pools; and tier 1 of crates.io `crypto`. For 2.1's Python pass, tier 1 and tier 2 of PyPI `crypto`
-   are modeled too, plus the first four PyPI `tls-config` clients for 2.1 (not blind). The other PyPI pools are listed only.
+   are modeled too, plus the first four PyPI `tls-config` clients for 2.1 (not blind). The PyPI and crates.io `kms`
+   pools below also model SDKs that expose asymmetric operations; generic secret storage remains out of scope.
 7. A tier-1 library with no API of its pool's concept still gets a model that says so.
 8. A library below the cut is not modeled, whatever a test repository uses. A workflow lists an import of one as
    `not modeled`; it never reports it as safe. Models written in round one for libraries that left the cut stay in
