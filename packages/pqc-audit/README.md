@@ -58,7 +58,8 @@ Parameters, all optional (`--param key=value`):
 | `includeJsTests=true` | run full semantic analysis on JavaScript and TypeScript test files |
 
 By default, JS/TS files named `*.test.*` or `*.spec.*`, or under test and spec directories, get text scanning and a
-syntax-only pass for direct modeled crypto calls. This keeps direct findings, but does not follow cross-file
+syntax-only pass for direct modeled crypto calls. This also applies to type-check test conventions (`test-d/`,
+`type-tests/`, `*.test-d.*`, and `*-tests.*`). It keeps direct findings, but does not follow cross-file
 values or discover wrappers starting in tests, and labels the syntax-only matches `test-only` without a call-graph walk.
 The coverage section records that limit. The 2.1 engine's shared workspace index can still include tests
 when resolving production code. A test can therefore appear as a caller of a production wrapper.
@@ -81,7 +82,7 @@ Each JavaScript and TypeScript finding has `reach`: the callers of the function 
 | `reach.status` | Meaning |
 | --- | --- |
 | `entry-point` | an entry point calls down to this use; `entries[]` holds each one (nearest first, up to 5) with its `chain`: entry point first, the function around the use last, each link with the `callSite` where it calls the next |
-| `test-only` | the use is in test code, or all known caller roots are in tests and no non-test entry point was found. Test path conventions include `test/`, `tests/`, `__tests__/`, `spec/`, `*.test.*`, `*.spec.*`, and `test_*.py` / `*_test.py`; Rust also recognizes `#[test]` and `#[cfg(test)]` on the enclosing code. This count (`testOnly`) is separate from `reachableFromEntryPoint`. |
+| `test-only` | the use is in test code, or all known caller roots are in tests and no non-test entry point was found. Test path conventions include the JS/TS patterns above and `test_*.py` / `*_test.py`; Rust also recognizes `#[test]` and `#[cfg(test)]` on the enclosing code. This count (`testOnly`) is separate from `reachableFromEntryPoint`. |
 | `called` | the function has callers, but none within 6 calls is a known entry point |
 | `no-callers` | no caller found: dead code, or a call the analysis cannot see (dynamic dispatch, a convention-based framework) |
 | `top-level` | runs when its module loads |
