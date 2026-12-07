@@ -1,6 +1,6 @@
 import { type Edit, type SgNode } from "codemod/ast-grep";
 import { symbols } from "codemod/semantic";
-import { builders, code, freshName, remove, replace } from "codemod/ast-edit";
+import { code, freshName, remove, replace } from "codemod/ast-edit";
 import { hono as hono3, type Adapter, type AppUse, type ContextUse, type Middleware } from "@codemod-models/hono-3";
 import { ADAPTERS, MODULE_OF } from "@codemod-models/hono-4";
 import { importName, isPure, receiverOf, unquote, where } from "./util.ts";
@@ -157,6 +157,11 @@ export function migrateAdapter(adapter: Adapter): Change[] {
   return [...edits, replace(adapter.node, code(template, { HANDLE: adapter.node.field("function"), PATH: adapter.pathNode, APP: adapter.appArgNode }))];
 }
 
+/** The new context type's name, built as a node of `node`'s kind with its file's builders. */
+function renamed(node: SgNode) {
+  return node.getRoot().builder.build(node.kind(), "ApiGatewayRequestContextV2");
+}
+
 function langOf(node: SgNode): "typescript" | "tsx" | "javascript" | "jsx" {
   const name = node.getRoot().filename();
   if (/\.tsx$/.test(name)) return "tsx";
@@ -185,13 +190,13 @@ export function migrateImports(root: SgNode): Change[] {
       const alias = spec.field("alias");
       if (alias || freshName(program, "ApiGatewayRequestContextV2") !== "ApiGatewayRequestContextV2") {
         // Aliased, or the new name is taken: keep the local name.
-        out.push(alias ? replace(name, builders(langOf(name))[name.kind()]("ApiGatewayRequestContextV2")) : replace(spec, code("ApiGatewayRequestContextV2 as LambdaFunctionUrlRequestContext")));
+        out.push(alias ? replace(name, renamed(name)) : replace(spec, code("ApiGatewayRequestContextV2 as LambdaFunctionUrlRequestContext")));
         continue;
       }
-      out.push(replace(name, builders(langOf(name))[name.kind()]("ApiGatewayRequestContextV2")));
+      out.push(replace(name, renamed(name)));
       for (const ref of symbols(langOf(name)).references.get(name) ?? []) {
         if (ref.node.key() === name.key()) continue;
-        out.push(replace(ref.node, builders(langOf(ref.node))[ref.node.kind()]("ApiGatewayRequestContextV2")));
+        out.push(replace(ref.node, renamed(ref.node)));
       }
     }
   }
