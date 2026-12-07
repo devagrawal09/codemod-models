@@ -38,7 +38,7 @@ import { x25519Dalek } from "@codemod-models/x25519-dalek-3";
 import { x509Cert } from "@codemod-models/x509-cert-0.3";
 import { x509Parser } from "@codemod-models/x509-parser-0.18";
 import { parse, type NodeType } from "codemod/ast-grep";
-import { createFile, deleteFile, files } from "codemod/files";
+import { createFile, files } from "codemod/files";
 import { commitChanges, forEachFile, step, type WorkflowContext } from "codemod/workflow";
 import { cryptoCli } from "@codemod-models/crypto-cli-1";
 import { cryptoInventory, type EntryAt, type JsFile, type RustFileScan, type RustReexport, type Use } from "@codemod-models/crypto-inventory-1";
@@ -447,7 +447,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
 
   // 1.0.1: a file `.gitignore` hides cannot be rewritten. Say so, instead of leaving a stale report.
   // Only paths under pqc-report/ are written: missing ones are created, changed ones replaced.
-  const written = await step(`7 · Write ${REPORT_DIR}/`, () => {
+  const write = await step(`7 · Create missing files in ${REPORT_DIR}/`, () => {
     const wanted = report.files as Record<string, string>;
     const gitignore = files.exists(".gitignore") ? files.read(".gitignore") : "";
     const visible = Object.keys(wanted).filter((path) => !gitignoreHides(gitignore, path));
@@ -456,17 +456,31 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
     const stale = staleReportFiles({ wanted, onDisk, visible });
     if (stale.length) throw new Error(gitignoreFailMessage(stale));
     const changes = [];
-    const paths: string[] = [];
+    const created: string[] = [];
+    const changed: string[] = [];
     for (const [path, text] of Object.entries(wanted)) {
-      if (!files.exists(path)) changes.push(createFile(path, text));
-      else if (files.read(path) !== text) changes.push(deleteFile(path), createFile(path, text));
-      else continue;
-      paths.push(path);
+      if (onDisk[path] === null) {
+        changes.push(createFile(path, text));
+        created.push(path);
+      } else if (onDisk[path] !== text) changed.push(path);
     }
     if (changes.length) commitChanges(changes);
-    return { written: paths, unchanged: Object.keys(wanted).length - paths.length };
+    return { created, changed };
   });
+  if (write.changed.length) {
+    const updated = await step(`7b · Update existing files in ${REPORT_DIR}/`,
+      forEachFile({ include: write.changed }, (file) => {
+        if (!write.changed.includes(file.path)) return;
+        file.write(report.files[file.path]!);
+        return file.path;
+      }),
+    );
+    const missing = write.changed.filter((path) => !updated.outputs.includes(path));
+    if (updated.failures.length) throw new Error(`could not update ${REPORT_DIR}/: ${updated.failures.map(({ path, error }) => `${path}: ${error}`).join("; ")}`);
+    if (missing.length) throw new Error(gitignoreFailMessage(missing));
+  }
+  const written = Object.keys(report.files).filter((path) => write.created.includes(path) || write.changed.includes(path));
 
   for (const line of report.lines as string[]) console.log(line);
-  return full ? { ...output, report: { summary: report.summary, findings: report.findings, written: written.written }, formats: report.factory } : report.counts;
+  return full ? { ...output, report: { summary: report.summary, findings: report.findings, written }, formats: report.factory } : report.counts;
 }

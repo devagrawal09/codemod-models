@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { CLI, run } from "./harness.ts";
 
@@ -378,4 +381,21 @@ test("two runs give the same output", { skip }, () => {
   const a = run("../workflow.ts", "fixtures/pqc-cases", { output: "full" });
   const b = run("../workflow.ts", "fixtures/pqc-cases", { output: "full" });
   assert.equal(JSON.stringify(a), JSON.stringify(b));
+});
+
+test("a second applied run updates changed report files in place", { skip }, (t) => {
+  const target = mkdtempSync(join(tmpdir(), "pqc-report-rerun-"));
+  t.after(() => rmSync(target, { recursive: true, force: true }));
+  cpSync(new URL("./fixtures/reach-cases/", import.meta.url), target, { recursive: true });
+  const first = run("../workflow.ts", target, { output: "full" }, {}, true);
+  assert.deepEqual([...first.report.written].sort(), FILES);
+  const bom = join(target, "pqc-report/cbom.json");
+  assert.equal(JSON.parse(readFileSync(bom, "utf8")).metadata.timestamp, undefined);
+
+  const second = run("../workflow.ts", target, { output: "full", asOf: "2026-01-01" }, {}, true);
+  assert.ok(second.report.written.includes("pqc-report/cbom.json"));
+  assert.ok(second.report.written.includes("pqc-report/REPORT.md"));
+  assert.ok(!second.report.written.includes("pqc-report/report.html"));
+  assert.match(JSON.parse(readFileSync(bom, "utf8")).metadata.timestamp, /^2026-01-01T/);
+  assert.match(readFileSync(join(target, "pqc-report/REPORT.md"), "utf8"), /2026-01-01/);
 });
