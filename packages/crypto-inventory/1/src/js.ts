@@ -34,6 +34,7 @@ export interface EntryAt extends Loc {
 
 /** One classified call or key-material site. */
 export interface Use extends Loc {
+  column?: number;
   api: string;
   operation: string;
   callee: string | null;
@@ -52,7 +53,7 @@ export interface Use extends Loc {
 }
 
 /** A name that looks like crypto and resolved to nothing. Listed, never reported. */
-export type Lookalike = Loc & { name: string; reason: string };
+export type Lookalike = Loc & { column?: number; name: string; reason: string };
 /** A public-key identifier or setting outside a classified call. Listed, never reported. */
 export type Marker = Loc & { value: string; context: string };
 /** A signature header: where it is declared, set or read, and the signer its value comes from. */
@@ -304,6 +305,7 @@ export function jsInventory() {
     const library = hit.library.library.name;
     const use: Use = {
       ...loc(call),
+      column: call.range().start.column + 1,
       api: `${library}.${hit.api}`,
       operation: op.operation,
       callee: ident(fnNode?.text()),
@@ -691,7 +693,7 @@ export function jsInventory() {
         const name = members.at(-1) ?? head?.text() ?? "";
         if (!LOOKALIKE.has(name)) continue;
         if (members.length >= 1) {
-          lookalikes.push({ ...loc(call), name, reason: "method call on a value whose origin is not a modeled crypto library call in dataflow reach (no type information)" });
+          lookalikes.push({ ...loc(call), column: call.range().start.column + 1, name, reason: "method call on a value whose origin is not a modeled crypto library call in dataflow reach (no type information)" });
           continue;
         }
         const callee = resolveCall(call, ctx.lookups.definition, ctx.index.globals);

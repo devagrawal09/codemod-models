@@ -361,9 +361,13 @@ export async function traceValue(node: SgNode | null | undefined, lookups: Looku
 
 /** A node's declared type name (`db: Pool`, `private pool: Pool`), as the type's identifier node, or null. */
 export function declaredType(decl: SgNode | null | undefined): SgNode | null {
-  const annotation = decl?.field("type") ?? decl?.children().find((child) => child.kind() === "type_annotation") ?? null;
-  if (!annotation) return null;
-  return annotation.find({ rule: { any: [{ kind: "type_identifier" }, { kind: "nested_type_identifier" }] } });
+  let type = decl?.field("type") ?? decl?.children().find((child) => child.kind() === "type_annotation") ?? null;
+  while (type && ["type_annotation", "parenthesized_type", "generic_type"].includes(String(type.kind()))) {
+    type = type.kind() === "generic_type" ? type.field("name") : named(type)[0] ?? null;
+  }
+  // `Key | Other`, `Key[]`, and the arguments of `Container<Key>` do not
+  // establish that a value is a Key.
+  return type?.kind() === "type_identifier" || type?.kind() === "nested_type_identifier" ? type : null;
 }
 
 /**

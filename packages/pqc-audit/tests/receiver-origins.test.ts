@@ -55,6 +55,34 @@ test("JS/TS and Python follow typed aliases and receiver results without treatin
   assert.deepEqual(out.observations.lookalikes, []);
 });
 
+test("typed fields, returned members and bounded parameters resolve without guessing from nested types", { skip }, () => {
+  const out = run("../workflow.ts", "fixtures/receiver-members", { output: "full", rust: "[]" });
+  assert.deepEqual(out.coverage.failures.typescript, []);
+  assert.deepEqual(out.observations.uses.map((use: any) => [use.line, use.api, use.operation]).sort((a: any, b: any) => a[0] - b[0]), [
+    [15, "node:crypto.X509Certificate().verify", "cert-verify"],
+    [23, "node:crypto.X509Certificate().verify", "cert-verify"],
+    [29, "node:crypto.X509Certificate().verify", "cert-verify"],
+    [35, "node:crypto.X509Certificate().verify", "cert-verify"],
+    [40, "node:crypto.createSign().sign", "sign"],
+    [41, "node:crypto.createVerify().verify", "verify"],
+    [54, "node-rsa.default().encrypt", "encrypt"],
+    [58, "node:crypto.X509Certificate().verify", "cert-verify"],
+  ]);
+  assert.deepEqual(out.observations.lookalikes.map((lookalike: any) => lookalike.line).sort(), [45, 47, 58]);
+});
+
+test("Rust ECDH export follows a typed field through its modeled trait implementation", { skip }, () => {
+  const out = run("../workflow.ts", "fixtures/receiver-members", { output: "full", ts: "[]" });
+  assert.deepEqual(out.coverage.failures.rust, []);
+  const uses = out.observations.rustUses.filter((use: any) => use.operation === "key-export");
+  assert.deepEqual(uses.map((use: any) => [use.line, use.api, use.family]).sort((a: any, b: any) => a[0] - b[0]), [
+    [13, "wasefire::crypto::ecdh::Private::public", "ECDH"],
+    [27, "PublicKey::public_key", "unknown"],
+    [37, "wasefire::crypto::ecdh::Public::export", "ECDH"],
+  ]);
+  assert.equal(uses.find((use: any) => use.line === 27).traitSinks[0].line, 13);
+});
+
 test("resolved Rust trait dispatch can report a possible operation, not the implementing algorithm", { skip }, () => {
   const out = run("../workflow.ts", "fixtures/rust-dispatch", { output: "full" }, {
     RUSTUP_HOME: process.env.RUSTUP_HOME ?? join(homedir(), ".rustup"),

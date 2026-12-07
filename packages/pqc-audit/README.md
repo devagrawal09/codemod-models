@@ -187,7 +187,7 @@ scan reads are reported as not covered, with their candidate counts.
    the code does not choose the key exchange or certificate algorithms, the peer and the platform do. Code that pins or
    relaxes TLS is classified.
 
-What is never silently dropped: a name that looks like crypto and does not resolve is a **lookalike**. A method call whose receiver is a class or interface of this repository did resolve, and is not a lookalike and not a finding. A public-key
+What is never silently dropped: a name that looks like crypto and does not resolve is a **lookalike**. A method call whose receiver is a class or interface of this repository did resolve, and is not a lookalike and not a finding. The TypeScript pass follows declared parameters, fields and method returns, plus explicit generic bounds, to modeled imports. A type argument or one branch of a union is not enough. Calls on the same source line are checked separately. A public-key
 algorithm identifier outside a classified call is a **marker**; a language without a semantic pass is **not covered**
 with its candidate counts; every listed file is scanned or counted as skipped with a reason.
 

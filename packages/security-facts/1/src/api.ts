@@ -97,13 +97,18 @@ function byDeclaredType(decl: SgNode | null | undefined, ctx: ApiContext): ApiRe
   const type = declaredType(decl);
   if (!type) return null;
   const head = type.kind() === "nested_type_identifier" ? type.find({ rule: { kind: "identifier" } }) ?? type : type;
-  const name = type.text().split(".").at(-1)!;
   const resolution = resolveIdent(head, ctx.lookups.definition, ctx.index.globals);
   if (resolution.status !== "module") return null;
   const library = libraryOf(ctx.index, resolution.module, resolution.imported);
   if (!library?.types) return null;
-  const imported = resolution.imported.split(".").at(-1) ?? name;
-  for (const [api, names] of Object.entries(library.types)) if (names.includes(name) || names.includes(imported)) return { library, api, via: "declared-type", definedAt: loc(type) };
+  const nested = type.kind() === "nested_type_identifier";
+  if (nested !== (resolution.imported === "*")) return null;
+  const name = nested ? type.field("name")?.text() : resolution.imported.split(".").at(-1);
+  for (const [api, names] of Object.entries(library.types)) {
+    if ((name && names.includes(name)) || (name === "default" && api === "default()")) {
+      return { library, api, via: "declared-type", definedAt: loc(type) };
+    }
+  }
   return null;
 }
 

@@ -128,7 +128,10 @@ const KEY_EXPORT = "key export: the algorithm comes from the key, which is not r
 
 const CRYPTO: LibrarySecurity = {
   library: { name: "node:crypto", ecosystem: "platform", modules: modules("crypto"), modeledFor: "24.x" },
-  types: { "KeyObject()": ["KeyObject"], "X509Certificate()": ["X509Certificate"] },
+  types: {
+    "KeyObject()": ["KeyObject"], "X509Certificate()": ["X509Certificate"],
+    "createSign()": ["Sign"], "createVerify()": ["Verify"],
+  },
   keyTypeGuards: [{ property: "asymmetricKeyType", names: "node-key-type" }],
   crypto: [
     { api: "sign", operation: "sign", function: "signature", algorithm: [{ fromKey: true }], key: 2, payload: 1, note: "no key generated in code and no asymmetricKeyType guard on the key binding: the runtime key decides (Ed25519/Ed448 with a null algorithm, else RSA or ECDSA with the digest given)" },
