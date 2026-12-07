@@ -3,7 +3,7 @@
 import { parse } from "codemod/ast-grep";
 import { files } from "codemod/files";
 import { manifestOf, workspaceManifestOf } from "@codemod-models/axum-0.7";
-import { commitChanges, createFile, forEachFile, step } from "codemod/workflow";
+import { commitChanges, forEachFile, step } from "codemod/workflow";
 import { findFindings, migrateFile, migrateManifest, NO_NEEDS, onAxum07, type ManifestNeeds } from "./src/index.ts";
 
 const RUST = { include: ["**/*.rs"], exclude: ["**/target/**"] };
@@ -48,7 +48,7 @@ export default async function main({ params }: { params: { exactOptional?: strin
       const sources = files.list(`${dir}**/*.rs`).filter((f) => !f.includes("/target/") && !f.startsWith("target/"));
       const asyncTraitUnused = !sources.some((f) => files.read(f).includes("async_trait"));
       const next = migrateManifest(files.read(manifest), { ...needs, asyncTraitUnused });
-      if (next !== null) createFile(manifest, next);
+      if (next !== null) commitChanges([parse({ path: manifest, text: files.read(manifest) }).root().replace(next)]);
     }
   });
 
