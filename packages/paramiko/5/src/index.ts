@@ -32,10 +32,19 @@ const keyOps = (): CryptoOp[] =>
       const makers = [...MAKERS.map((m) => `${path}${m}`), ...(c.asset === ED25519 ? [] : [`${path}.generate`])];
       return [
         ...MAKERS.map((m): CryptoOp => ({ api: `${path}${m}`, operation: "key-import", function: "signature", protocol: "SSH", algorithm: [{ fixed: c.asset }], ...(c.note ? { note: c.note } : {}) })),
-        ...[`${path}()`, ...makers.map((m) => `${m}()`)].filter((r, i, all) => all.indexOf(r) === i).flatMap((r): CryptoOp[] => [
-          { api: `${r}.sign_ssh_data`, operation: "sign", function: "signature", protocol: "SSH", algorithm: c.sign, payload: p(0, "data"), ...(c.note ? { note: c.note } : {}) },
-          { api: `${r}.verify_ssh_sig`, operation: "verify", function: "signature", protocol: "SSH", algorithm: c.asset === ED25519 ? [{ fixed: ED25519 }] : [{ fromMaker: true }, { fixed: c.asset }], payload: p(0, "data"), ...(c.note ? { note: c.note } : {}) },
-        ]),
+        ...[`${path}()`, ...makers.map((m) => `${m}()`)].filter((r, i, all) => all.indexOf(r) === i).flatMap((r): CryptoOp[] => {
+          const known: CryptoOp["algorithm"] = c.asset === ED25519 ? [{ fixed: ED25519 }] : [{ fromMaker: true }, { fixed: c.asset }];
+          return [
+            { api: `${r}.sign_ssh_data`, operation: "sign", function: "signature", protocol: "SSH", algorithm: c.sign, payload: p(0, "data"), ...(c.note ? { note: c.note } : {}) },
+            { api: `${r}.verify_ssh_sig`, operation: "verify", function: "signature", protocol: "SSH", algorithm: known, payload: p(0, "data"), ...(c.note ? { note: c.note } : {}) },
+            { api: `${r}.asbytes`, operation: "key-export", function: "signature", protocol: "SSH", algorithm: known, note: "OpenSSH wire encoding of the public key (pkey.py:311)" },
+            { api: `${r}.get_base64`, operation: "key-export", function: "signature", protocol: "SSH", algorithm: known, note: "base64 of asbytes (pkey.py:407)" },
+            { api: `${r}.write_private_key_file`, operation: "key-export", function: "signature", protocol: "SSH", algorithm: known, note: "writes the private key; file_format defaults to PEM (pkey.py:491-506)" },
+            { api: `${r}.write_private_key`, operation: "key-export", function: "signature", protocol: "SSH", algorithm: known, note: "writes the private key to a file object (pkey.py:518)" },
+            { api: `${r}.load_certificate`, operation: "key-import", function: "signature", protocol: "SSH", algorithm: known, note: "attaches an OpenSSH certificate to this key (pkey.py:892). The key's type decides" },
+            ...(c.asset === RSA ? [{ api: `${r}.public_numbers`, operation: "key-export" as const, function: "signature" as const, protocol: "SSH" as const, algorithm: known, note: "e and n via cryptography (rsakey.py:102)" }] : []),
+          ];
+        }),
       ];
     }),
   );
@@ -45,7 +54,7 @@ const KEX_NOTE = "negotiated with the peer. paramiko prefers mlkem768x25519-sha2
 
 const SECURITY: LibrarySecurity = {
   library: { name: "paramiko", ecosystem: "pypi", modules: ["paramiko"], modeledFor: "5.x" },
-  types: { "RSAKey()": ["RSAKey"], "ECDSAKey()": ["ECDSAKey"], "Ed25519Key()": ["Ed25519Key"], "PKey()": ["PKey"], "SSHClient()": ["SSHClient"], "Transport()": ["Transport"] },
+  types: { "RSAKey()": ["RSAKey"], "ECDSAKey()": ["ECDSAKey"], "Ed25519Key()": ["Ed25519Key"], "PKey()": ["PKey"], "AgentKey()": ["AgentKey"], "SSHClient()": ["SSHClient"], "Transport()": ["Transport"], "Agent()": ["Agent"] },
   crypto: [
     ...["RSAKey.generate", "rsakey.RSAKey.generate"].map((api): CryptoOp => ({ api, operation: "keygen", function: "signature", protocol: "SSH", algorithm: [{ fixed: RSA }], keySize: p(0, "bits"), note: "no default: bits is required (rsakey.py:179)" })),
     ...["ECDSAKey.generate", "ecdsakey.ECDSAKey.generate"].map((api): CryptoOp => ({
@@ -60,8 +69,18 @@ const SECURITY: LibrarySecurity = {
     ...["PKey()", "PKey.from_path()", "pkey.PKey.from_path()", "PKey.from_type_string()", "pkey.PKey.from_type_string()"].flatMap((r): CryptoOp[] => [
       { api: `${r}.sign_ssh_data`, operation: "sign", function: "signature", protocol: "SSH", algorithm: [{ fromMaker: true }], payload: p(0, "data"), note: "the key file's type decides" },
       { api: `${r}.verify_ssh_sig`, operation: "verify", function: "signature", protocol: "SSH", algorithm: [{ fromMaker: true }], payload: p(0, "data"), note: "the key's type decides" },
+      { api: `${r}.asbytes`, operation: "key-export", function: "signature", protocol: "SSH", algorithm: [{ fromMaker: true }], note: "the key file's type decides" },
+      { api: `${r}.get_base64`, operation: "key-export", function: "signature", protocol: "SSH", algorithm: [{ fromMaker: true }], note: "the key file's type decides" },
+      { api: `${r}.write_private_key_file`, operation: "key-export", function: "signature", protocol: "SSH", algorithm: [{ fromMaker: true }], note: "file_format defaults to PEM (pkey.py:491-506)" },
+      { api: `${r}.write_private_key`, operation: "key-export", function: "signature", protocol: "SSH", algorithm: [{ fromMaker: true }], note: "the key file's type decides" },
+      { api: `${r}.load_certificate`, operation: "key-import", function: "signature", protocol: "SSH", algorithm: [{ fromMaker: true }], note: "OpenSSH certificate attached to this key (pkey.py:892)" },
     ]),
     ...keyOps(),
+    { api: "Agent().get_keys", operation: "key-import", function: "signature", protocol: "SSH", algorithm: [{ fromKey: true }], note: "keys held by the SSH agent (agent.py:67-78). Each key's type is in the agent blob" },
+    ...["AgentKey()", "Agent().get_keys()"].flatMap((r): CryptoOp[] => [
+      { api: `${r}.sign_ssh_data`, operation: "sign", function: "signature", protocol: "SSH", algorithm: [{ fromKey: true }], payload: p(0, "data"), note: "the agent signs; the blob's type decides (agent.py:486). RSA uses rsa-sha2-256 or rsa-sha2-512 when algorithm is passed" },
+      { api: `${r}.asbytes`, operation: "key-export", function: "signature", protocol: "SSH", algorithm: [{ fromKey: true }], note: "the public key blob (agent.py:460)" },
+    ]),
     ...["SSHClient().connect", "client.SSHClient().connect"].map((api): CryptoOp => ({ api, operation: "key-agreement", function: "key_exchange", protocol: "SSH", key: p(4, "pkey"), note: KEX_NOTE })),
     ...["Transport", "transport.Transport"].map((api): CryptoOp => ({ api, operation: "key-agreement", function: "key_exchange", protocol: "SSH", note: KEX_NOTE })),
     ...["Transport().connect", "Transport().start_client", "Transport().start_server"].map((api): CryptoOp => ({ api, operation: "key-agreement", function: "key_exchange", protocol: "SSH", note: KEX_NOTE })),
@@ -70,7 +89,8 @@ const SECURITY: LibrarySecurity = {
 };
 
 /**
- * paramiko 5: SSH keys (RSA, ECDSA, Ed25519) and their `sign_ssh_data` / `verify_ssh_sig`, and SSH
+ * paramiko 5: SSH keys (RSA, ECDSA, Ed25519, agent keys) and their `sign_ssh_data` / `verify_ssh_sig`,
+ * public and private key export, and SSH
  * connections, whose key exchange is negotiated (ML-KEM-768 + X25519 first when available).
  * `RSAKey.generate(bits)` has no default size; `ECDSAKey.generate()` defaults to P-256.
  */

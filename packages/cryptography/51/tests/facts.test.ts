@@ -62,6 +62,20 @@ test("Ed25519, X25519 and the post-quantum key classes fix the algorithm", () =>
   assert.equal((HPKE_KEMS["MLKEM768_X25519"] as { family: string }).family, "ML-KEM");
 });
 
+test("numbers construction and the methods that read a key's components", () => {
+  assert.equal(ops(`${A}.rsa.RSAPrivateNumbers`).operation, "key-import");
+  assert.equal(ops(`${A}.rsa.RSAPrivateNumbers().private_key().sign`).operation, "sign");
+  assert.equal(ops(`${A}.rsa.RSAPublicNumbers().public_key().encrypt`).operation, "encrypt");
+  assert.equal(ops(`${A}.rsa.RSAPrivateKey().private_numbers`).operation, "key-export");
+  assert.equal(ops(`${A}.ec.EllipticCurvePublicKey().public_numbers`).operation, "key-export");
+  const curve = ops(`${A}.ec.EllipticCurvePublicNumbers`).algorithm![0]!;
+  assert.ok("from" in curve && curve.from.option === "curve");
+  assert.equal(ops("hazmat.primitives.serialization.load_pem_private_key().private_numbers").operation, "key-export");
+  assert.equal(ops("hazmat.primitives.serialization.load_pem_private_key().public_key").operation, "other");
+  assert.equal(ops("x509.load_pem_x509_certificate().public_bytes").operation, "cert-parse");
+  assert.equal(ops("x509.Certificate().public_bytes").protocol, "X.509");
+});
+
 test("loaded keys and certificates: the key material decides", () => {
   for (const api of ["hazmat.primitives.serialization.load_pem_private_key", "hazmat.primitives.serialization.load_der_public_key", "hazmat.primitives.serialization.load_ssh_private_key", "x509.load_pem_x509_certificate().public_key"]) {
     assert.deepEqual(ops(api).algorithm, [{ fromKey: true }], api);

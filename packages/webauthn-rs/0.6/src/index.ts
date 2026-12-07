@@ -56,17 +56,38 @@ const CRYPTO: CryptoOp[] = [
   { "api": "WebauthnBuilder::new", "operation": "other", "function": "signature", "protocol": "WebAuthn", "algorithm": [{ "fromKey": true }], "note": DEFAULT_NOTE },
   { "api": "WebauthnBuilder().danger_set_user_presence_only_security_keys", "operation": "other", "protocol": "WebAuthn", "note": "`danger-user-presence-only-security-keys` feature: security keys without user verification (lib.rs:383)" },
   { "api": "WebauthnBuilder().build", "operation": "other", "protocol": "WebAuthn" },
-  { "api": "Webauthn().start_passkey_registration", "operation": "other", "function": "signature", "protocol": "WebAuthn", "note": "sends the allow-list as pubKeyCredParams (lib.rs:537-576). Method call: not reached by the Rust pass (not a METHOD_OP name)" },
-  { "api": "Webauthn().finish_passkey_registration", "operation": "key-import", "function": "signature", "protocol": "WebAuthn", "algorithm": [{ "fromKey": true }], "note": "stores the authenticator's credential public key; the attestation (if any) is verified (lib.rs:655-666). Not reached by the Rust pass" },
-  { "api": "Webauthn().start_passkey_authentication", "operation": "other", "function": "signature", "protocol": "WebAuthn", "note": "lib.rs:677. Not reached by the Rust pass" },
-  { "api": "Webauthn().finish_passkey_authentication", "operation": "verify", "function": "signature", "protocol": "WebAuthn", "algorithm": [{ "fromKey": true }], "note": "verifies the assertion signature with the stored credential key: ES256, ES384 or RS256 (webauthn-rs-core crypto.rs:526-567). Not reached by the Rust pass" },
-  { "api": "Webauthn().start_securitykey_registration", "operation": "other", "function": "signature", "protocol": "WebAuthn", "note": "lib.rs:840. Not reached by the Rust pass" },
-  { "api": "Webauthn().finish_securitykey_registration", "operation": "key-import", "function": "signature", "protocol": "WebAuthn", "algorithm": [{ "fromKey": true }], "note": "lib.rs:935. Not reached by the Rust pass" },
-  { "api": "Webauthn().finish_securitykey_authentication", "operation": "verify", "function": "signature", "protocol": "WebAuthn", "algorithm": [{ "fromKey": true }], "note": "lib.rs:997. Not reached by the Rust pass" },
-  { "api": "Webauthn().finish_attested_passkey_registration", "operation": "cert-verify", "function": "signature", "protocol": "WebAuthn", "algorithm": [{ "fromKey": true }], "note": "verifies the attestation chain against the AttestationCaList (`attestation` feature, default; lib.rs:1229). Not reached by the Rust pass" },
-  { "api": "Webauthn().finish_attested_passkey_authentication", "operation": "verify", "function": "signature", "protocol": "WebAuthn", "algorithm": [{ "fromKey": true }], "note": "lib.rs:1304. Not reached by the Rust pass" },
-  { "api": "Webauthn().finish_discoverable_authentication", "operation": "verify", "function": "signature", "protocol": "WebAuthn", "algorithm": [{ "fromKey": true }], "note": "lib.rs:1397 (`conditional-ui`). Not reached by the Rust pass" }
+  ...passkeyMethods(),
 ];
+
+/** Relying-party start/finish methods (lib.rs:537-1576). Method calls: the Rust pass only emits names in its method table. */
+function passkeyMethods(): CryptoOp[] {
+  const notReached = "Method call: not reached by the Rust pass (not a METHOD_OP name)";
+  const start = (api: string, line: string, extra = ""): CryptoOp => ({ api: `Webauthn().${api}`, operation: "other", function: "signature", protocol: "WebAuthn", note: `sends the allow-list as pubKeyCredParams (${line}). ${extra}${notReached}` });
+  const finishReg = (api: string, line: string, attested = false): CryptoOp => ({ api: `Webauthn().${api}`, operation: attested ? "cert-verify" : "key-import", function: "signature", protocol: "WebAuthn", algorithm: [{ fromKey: true }], note: `stores the authenticator's credential public key${attested ? "; verifies the attestation chain (attestation feature, default)" : ""} (${line}). ${notReached}` });
+  const finishAuth = (api: string, line: string): CryptoOp => ({ api: `Webauthn().${api}`, operation: "verify", function: "signature", protocol: "WebAuthn", algorithm: [{ fromKey: true }], note: `verifies the assertion with the stored credential key: ES256, ES384 or RS256 (webauthn-rs-core crypto.rs:526-567) (${line}). ${notReached}` });
+  return [
+    start("start_passkey_registration", "lib.rs:537-576"),
+    start("start_google_passkey_in_google_password_manager_only_registration", "lib.rs:601"),
+    finishReg("finish_passkey_registration", "lib.rs:655-666"),
+    start("start_passkey_authentication", "lib.rs:677"),
+    finishAuth("finish_passkey_authentication", "lib.rs:719"),
+    start("start_securitykey_registration", "lib.rs:840"),
+    finishReg("finish_securitykey_registration", "lib.rs:935"),
+    start("start_securitykey_authentication", "lib.rs:957"),
+    finishAuth("finish_securitykey_authentication", "lib.rs:997"),
+    start("start_attested_passkey_registration", "lib.rs:1142"),
+    finishReg("finish_attested_passkey_registration", "lib.rs:1229", true),
+    start("start_attested_passkey_authentication", "lib.rs:1251"),
+    finishAuth("finish_attested_passkey_authentication", "lib.rs:1304"),
+    start("start_discoverable_authentication", "lib.rs:1320", "`conditional-ui` feature. "),
+    finishAuth("finish_discoverable_authentication", "lib.rs:1397"),
+    finishAuth("finish_discoverable_authentication_v2", "lib.rs:1437"),
+    start("start_attested_resident_key_registration", "lib.rs:1451"),
+    finishReg("finish_attested_resident_key_registration", "lib.rs:1522", true),
+    start("start_attested_resident_key_authentication", "lib.rs:1544"),
+    finishAuth("finish_attested_resident_key_authentication", "lib.rs:1576"),
+  ];
+}
 
 /**
  * webauthn-rs: a WebAuthn / passkey relying party. The user's authenticator key decides the signature algorithm, out

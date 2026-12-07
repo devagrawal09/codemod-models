@@ -112,6 +112,7 @@
     "@codemod-models/oauth4webapi-3": "*",
     "@codemod-models/oauthlib-4": "*",
     "@codemod-models/opaque-ke-4": "*",
+    "@codemod-models/pem-3": "*",
     "@codemod-models/openid-client-6": "*",
     "@codemod-models/openidconnect-4": "*",
     "@codemod-models/openpgp-6": "*",
