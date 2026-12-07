@@ -96,19 +96,19 @@ const verifierOf = (verify: Arg, extra: Record<string, Method> = {}, raw = true)
 
 const CLASSES: KeyClass[] = [
   // rsa.py:18-157, 164-170
-  { path: `${A}.rsa.RSAPrivateKey`, makers: [`${A}.rsa.generate_private_key`], asset: RSA("signature"), fixed: false, methods: signerOf(`${A}.rsa.RSAPublicKey`, p(0, "data"), { decrypt: { operation: "decrypt", function: "public_key_encryption", note: "the padding argument (OAEP or PKCS1v15) is the scheme; the key decides the size" } }, false) },
-  { path: `${A}.rsa.RSAPublicKey`, makers: [], asset: RSA("signature"), fixed: false, methods: verifierOf(p(1, "data"), { encrypt: { operation: "encrypt", function: "public_key_encryption", payload: p(0, "plaintext"), note: "the padding argument (OAEP or PKCS1v15) is the scheme; the key decides the size" }, recover_data_from_signature: { operation: "verify", function: "signature" } }, false) },
+  { path: `${A}.rsa.RSAPrivateKey`, makers: [`${A}.rsa.generate_private_key`, `${A}.rsa.RSAPrivateNumbers().private_key`], asset: RSA("signature"), fixed: false, methods: signerOf(`${A}.rsa.RSAPublicKey`, p(0, "data"), { decrypt: { operation: "decrypt", function: "public_key_encryption", note: "the padding argument (OAEP or PKCS1v15) is the scheme; the key decides the size" }, private_numbers: { operation: "key-export", function: "other", note: "RSA CRT components (rsa.py:52)" } }, false) },
+  { path: `${A}.rsa.RSAPublicKey`, makers: [`${A}.rsa.RSAPublicNumbers().public_key`], asset: RSA("signature"), fixed: false, methods: verifierOf(p(1, "data"), { encrypt: { operation: "encrypt", function: "public_key_encryption", payload: p(0, "plaintext"), note: "the padding argument (OAEP or PKCS1v15) is the scheme; the key decides the size" }, recover_data_from_signature: { operation: "verify", function: "signature" }, public_numbers: { operation: "key-export", function: "other", note: "e and n (rsa.py:100)" } }, false) },
   // ec.py:66-215, 344-358; EllipticCurvePublicKey.from_encoded_point (ec.py:183)
-  { path: `${A}.ec.EllipticCurvePrivateKey`, makers: [`${A}.ec.generate_private_key`, `${A}.ec.derive_private_key`], asset: ECDSA, fixed: false, methods: signerOf(`${A}.ec.EllipticCurvePublicKey`, p(0, "data"), { exchange: { operation: "key-agreement", function: "key_exchange", asset: ECDH, key: p(1, "peer_public_key"), note: "ECDH on the key's curve: the peer key has the same curve" } }, false) },
-  { path: `${A}.ec.EllipticCurvePublicKey`, makers: [`${A}.ec.EllipticCurvePublicKey.from_encoded_point`], asset: ECDSA, fixed: false, methods: verifierOf(p(1, "data"), {}, false) },
+  { path: `${A}.ec.EllipticCurvePrivateKey`, makers: [`${A}.ec.generate_private_key`, `${A}.ec.derive_private_key`, `${A}.ec.EllipticCurvePrivateNumbers().private_key`], asset: ECDSA, fixed: false, methods: signerOf(`${A}.ec.EllipticCurvePublicKey`, p(0, "data"), { exchange: { operation: "key-agreement", function: "key_exchange", asset: ECDH, key: p(1, "peer_public_key"), note: "ECDH on the key's curve: the peer key has the same curve" }, private_numbers: { operation: "key-export", function: "other", note: "the private scalar and public numbers (ec.py:107)" } }, false) },
+  { path: `${A}.ec.EllipticCurvePublicKey`, makers: [`${A}.ec.EllipticCurvePublicKey.from_encoded_point`, `${A}.ec.EllipticCurvePublicNumbers().public_key`], asset: ECDSA, fixed: false, methods: verifierOf(p(1, "data"), { public_numbers: { operation: "key-export", function: "other", note: "x, y and the curve (ec.py:156)" } }, false) },
   // dsa.py:22-192 (deprecated in 51)
   { path: `${A}.dsa.DSAParameters`, makers: [`${A}.dsa.generate_parameters`], asset: DSA, fixed: false, methods: { generate_private_key: { operation: "keygen", function: "signature", makes: `${A}.dsa.DSAPrivateKey` } } },
-  { path: `${A}.dsa.DSAPrivateKey`, makers: [`${A}.dsa.generate_private_key`], asset: DSA, fixed: false, methods: signerOf(`${A}.dsa.DSAPublicKey`, p(0, "data"), {}, false) },
-  { path: `${A}.dsa.DSAPublicKey`, makers: [], asset: DSA, fixed: false, methods: verifierOf(p(1, "data"), {}, false) },
+  { path: `${A}.dsa.DSAPrivateKey`, makers: [`${A}.dsa.generate_private_key`, `${A}.dsa.DSAPrivateNumbers().private_key`], asset: DSA, fixed: false, methods: signerOf(`${A}.dsa.DSAPublicKey`, p(0, "data"), { private_numbers: { operation: "key-export", function: "signature", note: "x and the public numbers (dsa.py:71); DSA is deprecated since 51" } }, false) },
+  { path: `${A}.dsa.DSAPublicKey`, makers: [`${A}.dsa.DSAPublicNumbers().public_key`], asset: DSA, fixed: false, methods: verifierOf(p(1, "data"), { public_numbers: { operation: "key-export", function: "signature", note: "y and the parameter numbers (dsa.py:119); DSA is deprecated since 51" } }, false) },
   // dh.py:19-165 (deprecated in 50); serialization.load_pem_parameters / load_der_parameters are DH (serialization/base.py:14-15)
   { path: `${A}.dh.DHParameters`, makers: [`${A}.dh.generate_parameters`, "hazmat.primitives.serialization.load_pem_parameters", "hazmat.primitives.serialization.load_der_parameters"], asset: DH, fixed: false, methods: { generate_private_key: { operation: "keygen", function: "key_exchange", makes: `${A}.dh.DHPrivateKey` } } },
-  { path: `${A}.dh.DHPrivateKey`, makers: [], asset: DH, fixed: false, methods: { exchange: { operation: "key-agreement", function: "key_exchange", key: p(0, "peer_public_key") }, public_key: { operation: "other", function: "other", makes: `${A}.dh.DHPublicKey` }, private_bytes: { operation: "key-export", function: "other" } } },
-  { path: `${A}.dh.DHPublicKey`, makers: [], asset: DH, fixed: false, methods: { public_bytes: { operation: "key-export", function: "other" } } },
+  { path: `${A}.dh.DHPrivateKey`, makers: [`${A}.dh.DHPrivateNumbers().private_key`], asset: DH, fixed: false, methods: { exchange: { operation: "key-agreement", function: "key_exchange", key: p(0, "peer_public_key") }, public_key: { operation: "other", function: "other", makes: `${A}.dh.DHPublicKey` }, private_bytes: { operation: "key-export", function: "other" }, private_numbers: { operation: "key-export", function: "key_exchange", note: "x and the public numbers (dh.py:136); finite-field DH is deprecated since 50" } } },
+  { path: `${A}.dh.DHPublicKey`, makers: [`${A}.dh.DHPublicNumbers().public_key`], asset: DH, fixed: false, methods: { public_bytes: { operation: "key-export", function: "other" }, public_numbers: { operation: "key-export", function: "key_exchange", note: "y and the parameter numbers (dh.py:70); finite-field DH is deprecated since 50" } } },
   // ed25519.py, ed448.py
   { path: `${A}.ed25519.Ed25519PrivateKey`, makers: [`${A}.ed25519.Ed25519PrivateKey.generate`, `${A}.ed25519.Ed25519PrivateKey.from_private_bytes`], asset: ED25519, fixed: true, methods: signerOf(`${A}.ed25519.Ed25519PublicKey`, p(0, "data")) },
   { path: `${A}.ed25519.Ed25519PublicKey`, makers: [`${A}.ed25519.Ed25519PublicKey.from_public_bytes`], asset: ED25519, fixed: true, methods: verifierOf(p(1, "data")) },
@@ -140,8 +140,8 @@ const CSRS = ["x509.load_pem_x509_csr", "x509.load_der_x509_csr", "x509.Certific
 const LOADED_KEY = "the key material decides the algorithm and size; the type is not in code";
 
 /** Methods of a key whose type code does not show: any of the key classes' methods. */
-const ANY_PRIVATE: Record<string, Method> = { sign: { operation: "sign", function: "signature", payload: p(0, "data") }, decrypt: { operation: "decrypt", function: "public_key_encryption" }, exchange: { operation: "key-agreement", function: "key_exchange" }, decapsulate: { operation: "kem", function: "key_exchange" }, ...exportMethods("private") };
-const ANY_PUBLIC: Record<string, Method> = { verify: { operation: "verify", function: "signature", payload: p(1, "data") }, encrypt: { operation: "encrypt", function: "public_key_encryption", payload: p(0, "plaintext") }, encapsulate: { operation: "kem", function: "key_exchange" }, ...exportMethods("public") };
+const ANY_PRIVATE: Record<string, Method> = { sign: { operation: "sign", function: "signature", payload: p(0, "data") }, decrypt: { operation: "decrypt", function: "public_key_encryption" }, exchange: { operation: "key-agreement", function: "key_exchange" }, decapsulate: { operation: "kem", function: "key_exchange" }, public_key: { operation: "other", function: "other" }, private_numbers: { operation: "key-export", function: "other", note: "RSA, EC, DSA and DH only; Ed25519, X25519, ML-KEM and ML-DSA have no numbers object" }, ...exportMethods("private") };
+const ANY_PUBLIC: Record<string, Method> = { verify: { operation: "verify", function: "signature", payload: p(1, "data") }, encrypt: { operation: "encrypt", function: "public_key_encryption", payload: p(0, "plaintext") }, encapsulate: { operation: "kem", function: "key_exchange" }, public_numbers: { operation: "key-export", function: "other", note: "RSA, EC, DSA and DH only" }, ...exportMethods("public") };
 
 function keyOps(): { ops: CryptoOp[]; types: Record<string, string[]> } {
   const ops: CryptoOp[] = [];
@@ -204,9 +204,37 @@ const MAKERS: CryptoOp[] = [
   ]),
 ];
 
+/**
+ * Numbers objects rebuild a key from its components. The constructor holds the material;
+ * `private_key` / `public_key` returns the key class. Sizes are in the integers, not a default.
+ */
+const NUMBERS: CryptoOp[] = [
+  { api: `${A}.rsa.RSAPublicNumbers`, operation: "key-import", function: "other", algorithm: [{ fixed: RSA("other") }], note: "e and n (bindings/_rust/openssl/rsa.pyi:44-50). The modulus decides the size" },
+  { api: `${A}.rsa.RSAPublicNumbers().public_key`, operation: "key-import", function: "other", algorithm: [{ fixed: RSA("other") }], note: "rebuilds the public key (rsa.pyi:50)" },
+  { api: `${A}.rsa.RSAPrivateNumbers`, operation: "key-import", function: "other", algorithm: [{ fixed: RSA("other") }], note: "p, q, d, dmp1, dmq1, iqmp and public_numbers (rsa.pyi:12-22). unsafe_skip_rsa_key_validation defaults to false (rsa.pyi:37-42)" },
+  { api: `${A}.rsa.RSAPrivateNumbers().private_key`, operation: "key-import", function: "other", algorithm: [{ fixed: RSA("signature") }], note: "rebuilds the private key (rsa.pyi:37-42)" },
+  { api: `${A}.ec.EllipticCurvePublicNumbers`, operation: "key-import", function: "other", algorithm: [{ from: p(2, "curve"), names: EC_CURVES }], note: "x, y and the curve class (ec.pyi:24-28). The curve argument is not a curve class in reach" },
+  { api: `${A}.ec.EllipticCurvePublicNumbers().public_key`, operation: "key-import", function: "other", algorithm: [{ fromMaker: true }, { fixed: ECDSA }], note: "rebuilds the public key; the numbers' curve decides" },
+  { api: `${A}.ec.EllipticCurvePrivateNumbers`, operation: "key-import", function: "other", algorithm: [{ fromMaker: true }, { fixed: ECDSA }], note: "private_value and public_numbers (ec.pyi:12-15). The curve is the public numbers'" },
+  { api: `${A}.ec.EllipticCurvePrivateNumbers().private_key`, operation: "key-import", function: "other", algorithm: [{ fromMaker: true }, { fixed: ECDSA }], note: "rebuilds the private key (ec.pyi:16-18)" },
+  { api: `${A}.dsa.DSAPublicNumbers`, operation: "key-import", function: "signature", algorithm: [{ fixed: DSA }], note: "y and parameter_numbers (dsa.pyi:21-24); DSA is deprecated since 51" },
+  { api: `${A}.dsa.DSAPublicNumbers().public_key`, operation: "key-import", function: "signature", algorithm: [{ fixed: DSA }], note: "dsa.pyi:29" },
+  { api: `${A}.dsa.DSAPrivateNumbers`, operation: "key-import", function: "signature", algorithm: [{ fixed: DSA }], note: "x and public_numbers (dsa.pyi:13-14); DSA is deprecated since 51" },
+  { api: `${A}.dsa.DSAPrivateNumbers().private_key`, operation: "key-import", function: "signature", algorithm: [{ fixed: DSA }], note: "dsa.pyi:19" },
+  { api: `${A}.dsa.DSAParameterNumbers`, operation: "key-import", function: "signature", algorithm: [{ fixed: DSA }], note: "p, q, g (dsa.pyi:31-32); DSA is deprecated since 51" },
+  { api: `${A}.dsa.DSAParameterNumbers().parameters`, operation: "key-import", function: "signature", algorithm: [{ fixed: DSA }], note: "dsa.pyi:39" },
+  { api: `${A}.dh.DHPublicNumbers`, operation: "key-import", function: "key_exchange", algorithm: [{ fixed: DH }], note: "y and parameter_numbers (dh.pyi:23-26); finite-field DH is deprecated since 50" },
+  { api: `${A}.dh.DHPublicNumbers().public_key`, operation: "key-import", function: "key_exchange", algorithm: [{ fixed: DH }], note: "dh.pyi:27" },
+  { api: `${A}.dh.DHPrivateNumbers`, operation: "key-import", function: "key_exchange", algorithm: [{ fixed: DH }], note: "x and public_numbers (dh.pyi:15-16); finite-field DH is deprecated since 50" },
+  { api: `${A}.dh.DHPrivateNumbers().private_key`, operation: "key-import", function: "key_exchange", algorithm: [{ fixed: DH }], note: "dh.pyi:17" },
+  { api: `${A}.dh.DHParameterNumbers`, operation: "key-import", function: "key_exchange", algorithm: [{ fixed: DH }], note: "p, g, optional q (dh.pyi:33-34); finite-field DH is deprecated since 50" },
+  { api: `${A}.dh.DHParameterNumbers().parameters`, operation: "key-import", function: "key_exchange", algorithm: [{ fixed: DH }], note: "dh.pyi:35" },
+];
+
 /** Loading keys, certificates and stores: the data decides. */
 const LOADERS: CryptoOp[] = [
   ...[...PRIVATE_LOADERS, ...PUBLIC_LOADERS, `${S}.load_ssh_public_identity`, `${S}.pkcs12.load_key_and_certificates`, `${S}.pkcs12.load_pkcs12`].map((api): CryptoOp => ({ api, operation: "key-import", function: "other", algorithm: [{ fromKey: true }], note: LOADED_KEY })),
+  ...["x509.Certificate()", "x509.load_pem_x509_certificate()", "x509.load_der_x509_certificate()", "x509.CertificateBuilder().sign()", "x509.CertificateSigningRequest()", "x509.load_pem_x509_csr()", "x509.load_der_x509_csr()", "x509.CertificateSigningRequestBuilder().sign()", "x509.CertificateRevocationList()", "x509.load_pem_x509_crl()", "x509.load_der_x509_crl()", "x509.CertificateRevocationListBuilder().sign()"].map((api): CryptoOp => ({ api: `${api}.public_bytes`, operation: "cert-parse", function: "other", protocol: "X.509", note: "serializes the certificate, CSR or CRL (bindings/_rust/x509.pyi public_bytes). The inverse of load_pem/load_der; the object's key and signature algorithm are data, not code" })),
   ...["load_pem_x509_certificate", "load_der_x509_certificate", "load_pem_x509_certificates", "load_pem_x509_csr", "load_der_x509_csr", "load_pem_x509_crl", "load_der_x509_crl"].map((name): CryptoOp => ({ api: `x509.${name}`, operation: "cert-parse", function: "other", protocol: "X.509", note: "the certificate's key and signature algorithm are data, not code" })),
   ...[...CERTS, ...CSRS].map((c): CryptoOp => ({ api: `${c}().public_key`, operation: "key-import", function: "other", protocol: "X.509", algorithm: [{ fromKey: true }], note: "the certificate's key decides" })),
 ];
@@ -273,14 +301,26 @@ const SECURITY: LibrarySecurity = {
     [`${S}.pkcs7.PKCS7SignatureBuilder()`]: ["PKCS7SignatureBuilder"],
     [`${S}.pkcs7.PKCS7EnvelopeBuilder()`]: ["PKCS7EnvelopeBuilder"],
     "hazmat.primitives.hpke.Suite()": ["Suite"],
+    [`${A}.rsa.RSAPrivateNumbers()`]: ["RSAPrivateNumbers"],
+    [`${A}.rsa.RSAPublicNumbers()`]: ["RSAPublicNumbers"],
+    [`${A}.ec.EllipticCurvePrivateNumbers()`]: ["EllipticCurvePrivateNumbers"],
+    [`${A}.ec.EllipticCurvePublicNumbers()`]: ["EllipticCurvePublicNumbers"],
+    [`${A}.dsa.DSAPrivateNumbers()`]: ["DSAPrivateNumbers"],
+    [`${A}.dsa.DSAPublicNumbers()`]: ["DSAPublicNumbers"],
+    [`${A}.dsa.DSAParameterNumbers()`]: ["DSAParameterNumbers"],
+    [`${A}.dh.DHPrivateNumbers()`]: ["DHPrivateNumbers"],
+    [`${A}.dh.DHPublicNumbers()`]: ["DHPublicNumbers"],
+    [`${A}.dh.DHParameterNumbers()`]: ["DHParameterNumbers"],
   },
-  crypto: [...MAKERS, ...keys.ops, ...LOADERS, ...PKI, ...HPKE, ...SYMMETRIC],
+  crypto: [...MAKERS, ...NUMBERS, ...keys.ops, ...LOADERS, ...PKI, ...HPKE, ...SYMMETRIC],
   inert: INERT,
 };
 
 /**
  * pyca/cryptography 51: RSA, EC, DSA, DH, Ed25519/Ed448, X25519/X448, ML-KEM, ML-DSA and HPKE keys,
- * PEM/DER/SSH/PKCS#12 loading, X.509 and SSH certificate signing, S/MIME. No key size or curve has a
+ * PEM/DER/SSH/PKCS#12 loading, numbers construction (`RSAPrivateNumbers` and the EC, DSA and DH
+ * equivalents), `public_numbers` / `private_numbers`, certificate `public_bytes`, X.509 and SSH
+ * certificate signing, S/MIME. No key size or curve has a
  * default: `rsa.generate_private_key(public_exponent, key_size)`, `dsa.generate_private_key(key_size)`,
  * `dh.generate_parameters(generator, key_size)` and `ec.generate_private_key(curve)` require them.
  */

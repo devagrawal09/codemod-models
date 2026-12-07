@@ -15,6 +15,9 @@ Crypto facts (`LibrarySecurity`, `ecosystem: "pypi"`) for the crypto inventory's
 | `ec.generate_private_key(curve)` | the curve class (`ec.SECP256R1()`), required; `EC_CURVES` maps the 11 curve classes |
 | `Ed25519`/`Ed448`/`X25519`/`X448`, `MLKEM768`/`MLKEM1024`, `MLDSA44`/`65`/`87` key classes | the algorithm, fixed by the class |
 | a key's `sign`, `verify`, `encrypt`, `decrypt`, `exchange`, `encapsulate`, `decapsulate` | the key that made the receiver (`fromMaker`), else the class's family with no size |
+| `RSAPrivateNumbers` / `RSAPublicNumbers`, and the EC, DSA and DH numbers classes | the family; `private_key()` / `public_key()` rebuilds the key. EC public numbers take the curve class. No default size |
+| `private_numbers` / `public_numbers` | key export of the components (RSA, EC, DSA, DH; not Ed25519, X25519, ML-KEM or ML-DSA) |
+| a certificate, CSR or CRL `public_bytes` | certificate serialization; the object's key is data |
 | `serialization.load_*`, `pkcs12`, a certificate's `public_key()` | nothing: the key material decides |
 | `x509.*Builder().sign`, `SSHCertificateBuilder().sign`, `pkcs7` | the private key passed in |
 | `hpke.Suite(kem, kdf, aead)` | the `hpke.KEM` member (`HPKE_KEMS`; `MLKEM768_X25519` is hybrid post-quantum) |

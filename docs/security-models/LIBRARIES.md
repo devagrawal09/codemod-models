@@ -423,11 +423,11 @@ Platform built-ins, always in scope:
 
 | # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `cryptography` | 13k (1) | 1387.0M (1) | 1.00 | modeled |
+| 1 | `cryptography` | 13k (1) | 1387.0M (1) | 1.00 | modeled: `cryptography-51` (51.0.1; numbers construction, `public_numbers` / `private_numbers`, certificate `public_bytes`) |
 | 2 | `pyjwt` | 6k (2) | 762.3M (2) | 2.00 | modeled |
 | 3 | `google-auth` | 2k (5) | 448.2M (3) | 4.33 | modeled |
 | 4 | `pycryptodome` | 3k (3) | 87.3M (13) | 6.33 | modeled |
-| 5 | `paramiko` | 2k (4) | 111.5M (12) | 6.67 | modeled |
+| 5 | `paramiko` | 2k (4) | 111.5M (12) | 6.67 | modeled: `paramiko-5` (5.1.0; RSA, ECDSA, Ed25519, agent keys) |
 | 6 | `bcrypt` | 1k (7) | 174.2M (8) | 7.33 | modeled |
 | 7 | `pynacl` | 1k (8) | 169.6M (9) | 8.33 | modeled |
 | 8 | `pyopenssl` | 1k (10) | 180.4M (7) | 9.00 | modeled |
@@ -788,8 +788,9 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | --- | --- | --- | --- |
 | `rcgen` | 7 | 10.67 | modeled: `rcgen-0.14` (tier 1; default key corrected to P-256) |
 | `rsa` | 12 | 14.33 | modeled: `rsa-0.10` (0.10.0; 0.9 read too; 3072-bit Generate default in 0.10) |
-| `opaque-ke` | not in the pool | n/a | modeled: `opaque-ke-4` (4.0.1; the cipher suite type decides) |
-| `webauthn-rs` | 49 | 47.00 | modeled: `webauthn-rs-0.6` (0.6.2; ES256, ES384, RS256 allowed by default) |
+| `opaque-ke` | not in the pool | n/a | modeled: `opaque-ke-4` (4.0.1; the cipher suite type decides; `state.finish` and deserialize are facts) |
+| `webauthn-rs` | 49 | 47.00 | modeled: `webauthn-rs-0.6` (0.6.2; ES256, ES384, RS256 allowed by default; passkey start/finish methods are facts) |
+| `pem` | not in the pool | n/a | modeled: `pem-3` (3.0.5; `parse` is key or certificate material when the tag says so) |
 | `russh` | 31 | 32.33 | modeled: `russh-0.66` (0.66.1, also `russh_keys`; mlkem768x25519 first in the default kex) |
 | `ml-kem` | 33 | 33.00 | modeled: `ml-kem-0.3` (0.3.4; PQ-safe) |
 | `ml-dsa` | 37 | 37.33 | modeled: `ml-dsa-0.1` (0.1.2; PQ-safe) |
@@ -811,7 +812,7 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | `ldap3` | not in the pool | n/a | modeled: `ldap3-0.12` (0.12.1; no public-key crypto, TLS verify on unless `set_no_tls_verify`) |
 | `webrtc` | not in the pool | n/a | modeled: `webrtc-0.21` (0.21.2; default DTLS cert ECDSA P-256) |
 
-Below the cut, between the first and the last tier-2 library, and not in Dev's list: `signature`, `rustls-webpki`, `pkcs8`, `secp256k1`, `spki`, `age`, `aws-sigv4`, `ssh-key`, `sec1`, `p521`, `webpki`, `snow`, `ed25519`, `minisign-verify`, `crypto_box`, `hpke`, `pkcs1`, `libp2p-identity`, `sodiumoxide`, `pgp`, `ed25519-compact`.
+Below the cut, between the first and the last tier-2 library, and not in Dev's list: `signature`, `rustls-webpki`, `pkcs8`, `secp256k1`, `spki`, `age`, `aws-sigv4`, `ssh-key` (targets call `to_openssh` on `russh::keys`, which re-exports ssh-key; russh is `russh-0.66`), `sec1`, `p521`, `webpki`, `snow`, `ed25519`, `minisign-verify`, `crypto_box`, `hpke`, `pkcs1`, `libp2p-identity`, `sodiumoxide`, `pgp`, `ed25519-compact`.
 
 ### kms
 

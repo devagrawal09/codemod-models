@@ -31,7 +31,12 @@ test("an RSA key signs rsa-sha2-512 unless told otherwise", () => {
 });
 
 test("Ed25519 keys are fixed; loaded keys of unknown type read the file", () => {
+  assert.equal(ops("Ed25519Key.from_private_key_file").operation, "key-import");
   assert.deepEqual(ops("Ed25519Key.from_private_key_file().sign_ssh_data").algorithm, [{ fixed: { family: "EdDSA", algorithm: "Ed25519", parameters: "Ed25519", key_bits: 256, function: "signature" } }]);
+  assert.equal(ops("Ed25519Key.from_private_key_file().write_private_key_file").operation, "key-export");
+  assert.equal(ops("RSAKey().public_numbers").operation, "key-export");
+  assert.equal(ops("Agent().get_keys").operation, "key-import");
+  assert.equal(ops("AgentKey().sign_ssh_data").operation, "sign");
   assert.deepEqual(ops("PKey.from_path").algorithm, [{ fromKey: true }]);
 });
 
