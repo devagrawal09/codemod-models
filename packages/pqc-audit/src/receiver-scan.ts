@@ -76,8 +76,21 @@ function methodCall(call: SgNode): { object: SgNode; method: string } | null {
   return null;
 }
 
-function sameFileClass(root: SgNode, name: string): boolean {
-  return root.findAll({ rule: { any: [{ kind: "class_declaration" }, { kind: "abstract_class_declaration" }, { kind: "interface_declaration" }, { kind: "class_definition" }, { kind: "enum_declaration" }] } }).some((node) => node.field("name")?.text() === name);
+/** Kinds for this language only. A 2.1 rule that names a kind the language does not have is rejected, and that rejection used to skip the whole file. */
+function declKinds(language: Lang): string[] {
+  return language === "python"
+    ? ["class_definition"]
+    : ["class_declaration", "abstract_class_declaration", "interface_declaration", "enum_declaration"];
+}
+
+function sameFileClass(root: SgNode, name: string, language: Lang): boolean {
+  return declKinds(language).some((kind) => {
+    try {
+      return root.findAll({ rule: { kind } }).some((node) => node.field("name")?.text() === name);
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** Where a type name is declared: a class of this repository, a modeled library, or not resolved. */
@@ -89,7 +102,7 @@ function kindOfName(ident: SgNode, libraries: readonly LibrarySecurity[], langua
   } catch {
     def = undefined;
   }
-  if (!def) return sameFileClass(ident.getRoot(), written) ? { kind: "local", typeName: written, module: null } : unknown(written);
+  if (!def) return sameFileClass(ident.getRoot(), written, language) ? { kind: "local", typeName: written, module: null } : unknown(written);
   if (def.kind !== "import" && definesType(def.node)) return { kind: "local", typeName: def.node.field("name")?.text() ?? written, module: null };
   const alias = typeDecl(def.node);
   if (alias?.kind() === "type_alias_declaration") {
@@ -152,7 +165,7 @@ function resolveObject(object: SgNode, libraries: readonly LibrarySecurity[], la
   } catch {
     return unknown(ident.text());
   }
-  if (!def) return sameFileClass(ident.getRoot(), ident.text()) ? { kind: "local", typeName: ident.text(), module: null } : unknown(ident.text());
+  if (!def) return sameFileClass(ident.getRoot(), ident.text(), language) ? { kind: "local", typeName: ident.text(), module: null } : unknown(ident.text());
   if (def.kind !== "import" && definesType(def.node)) return { kind: "local", typeName: ident.text(), module: null };
   const chain = [def.node, ...def.node.ancestors()];
   const annotated = chain.find((node) => /parameter|typed_parameter|typed_default_parameter|variable_declarator|assignment/.test(node.kind()));
@@ -187,7 +200,7 @@ function resolveObject(object: SgNode, libraries: readonly LibrarySecurity[], la
     if (!named) continue;
     const kind = kindOfName(named, libraries, language);
     if (kind.kind !== "unknown") return kind;
-    if (sameFileClass(ident.getRoot(), named.text())) return { kind: "local", typeName: named.text(), module: null };
+    if (sameFileClass(ident.getRoot(), named.text(), language)) return { kind: "local", typeName: named.text(), module: null };
   }
   // `const key = new Ticket()` in the same function, when the definition edge is missing.
   let decls: SgNode[] = [];
@@ -204,7 +217,7 @@ function resolveObject(object: SgNode, libraries: readonly LibrarySecurity[], la
     if (!name) continue;
     const kind = kindOfName(name, libraries, language);
     if (kind.kind !== "unknown") return kind;
-    if (sameFileClass(ident.getRoot(), name.text())) return { kind: "local", typeName: name.text(), module: null };
+    if (sameFileClass(ident.getRoot(), name.text(), language)) return { kind: "local", typeName: name.text(), module: null };
   }
   return unknown(ident.text());
 }
@@ -232,7 +245,7 @@ async function apply(root: SgNode, scan: MethodScan, libraries: readonly Library
   const file = root.getRoot().relativeFilename();
   let calls: SgNode[] = [];
   try {
-    calls = root.findAll({ rule: { any: [{ kind: "call_expression" }, { kind: "call" }] } });
+    calls = root.findAll({ rule: { kind: language === "python" ? "call" : "call_expression" } });
   } catch {
     return;
   }
