@@ -38,6 +38,7 @@
     "@codemod-models/ed25519-dalek-3": "*",
     "@codemod-models/eth-keys-0.8": "*",
     "@codemod-models/ethers-6": "*",
+    "@codemod-models/fido2-2": "*",
     "@codemod-models/google-auth-2": "*",
     "@codemod-models/google-auth-library-10": "*",
     "@codemod-models/google-auth-library-11": "*",
@@ -57,6 +58,7 @@
     "@codemod-models/noble-curves-1": "*",
     "@codemod-models/noble-curves-2": "*",
     "@codemod-models/node-24": "*",
+    "@codemod-models/oauthlib-4": "*",
     "@codemod-models/node-forge-1": "*",
     "@codemod-models/node-vault-0.10": "*",
     "@codemod-models/node-vault-0.13": "*",
@@ -83,6 +85,7 @@
     "@codemod-models/tweetnacl-0.14": "*",
     "@codemod-models/tweetnacl-1": "*",
     "@codemod-models/viem-2": "*",
+    "@codemod-models/webauthn-3": "*",
     "@codemod-models/web-platform-1": "*"
   },
   "peerDependencies": {

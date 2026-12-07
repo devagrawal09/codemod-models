@@ -4,6 +4,7 @@ import { bcrypt } from "@codemod-models/bcrypt-5";
 import { coincurve } from "@codemod-models/coincurve-21";
 import { cryptography } from "@codemod-models/cryptography-51";
 import { ecdsa } from "@codemod-models/ecdsa-0.19";
+import { fido2 } from "@codemod-models/fido2-2";
 import { ed25519 } from "@codemod-models/ed25519-1";
 import { ethKeys } from "@codemod-models/eth-keys-0.8";
 import { googleAuth } from "@codemod-models/google-auth-2";
@@ -11,6 +12,7 @@ import { itsdangerous } from "@codemod-models/itsdangerous-2";
 import { josepy } from "@codemod-models/josepy-2";
 import { jwcrypto } from "@codemod-models/jwcrypto-1";
 import { liboqsPython } from "@codemod-models/liboqs-python-0.16";
+import { oauthlib } from "@codemod-models/oauthlib-4";
 import { paramiko } from "@codemod-models/paramiko-5";
 import { passlib } from "@codemod-models/passlib-1";
 import { pqcrypto } from "@codemod-models/pqcrypto-1";
@@ -20,6 +22,7 @@ import { pyjwt } from "@codemod-models/pyjwt-2";
 import { pynacl } from "@codemod-models/pynacl-1";
 import { pythonGnupg } from "@codemod-models/python-gnupg-0.5";
 import { pyopenssl } from "@codemod-models/pyopenssl-26";
+import { webauthn } from "@codemod-models/webauthn-3";
 import { pythonJose } from "@codemod-models/python-jose-3";
 import { rsa } from "@codemod-models/rsa-4";
 
@@ -32,5 +35,5 @@ import { rsa } from "@codemod-models/rsa-4";
  */
 export const pyModels = [
   cryptography, pyjwt, googleAuth, pycryptodome, paramiko, bcrypt, pynacl, pyopenssl, itsdangerous, pythonJose,
-  passlib, authlib, rsa, pycryptodomex, ecdsa, asyncssh, jwcrypto, pythonGnupg, ethKeys, coincurve, ed25519, josepy, liboqsPython, pqcrypto,
+  passlib, authlib, rsa, pycryptodomex, oauthlib, ecdsa, asyncssh, jwcrypto, pythonGnupg, webauthn, ethKeys, coincurve, fido2, ed25519, josepy, liboqsPython, pqcrypto,
 ] as const;

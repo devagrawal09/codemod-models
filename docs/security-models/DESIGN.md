@@ -462,7 +462,8 @@ target text" properties, and (PQC) the upstream validators.
 - **PyPI crypto tier 1 (for 2.1's Python pass).** `cryptography-51`, `pyjwt-2`, `google-auth-2`, `pycryptodome-4`,
   `paramiko-5`, `bcrypt-5`, `pynacl-1`, `pyopenssl-26`, `itsdangerous-2`, `python-jose-3`, listed for the port as
   `pyModels` in `pqc-audit/src/py-models.ts` (no Python pass reads them yet). Tier 2 of the same pool
-  (rule 11, for 2.1) adds `passlib-1`, `authlib-1`, `rsa-4`, `pycryptodomex-3`, `ecdsa-0.19`, `asyncssh-2`,
+  (rule 11, for 2.1) adds `passlib-1`, `authlib-1`, `rsa-4`, `pycryptodomex-3`, `oauthlib-4`, `ecdsa-0.19`, `asyncssh-2`,
+  `webauthn-3`, `fido2-2`,
   `eth-keys-0.8`, `coincurve-21`, `ed25519-1`, `josepy-2`, `jwcrypto-1`, `python-gnupg-0.5`,
   `liboqs-python-0.16` and `pqcrypto-1`, appended to
   that list. Python conventions, in
