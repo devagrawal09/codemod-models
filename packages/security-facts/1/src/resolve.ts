@@ -19,6 +19,8 @@ export interface Lookups {
   /** Who calls a function, with the call site. */
   callers: Callers;
   flow: Flow;
+  /** Extra sources for context reads, proven by the workflow's framework models. */
+  contextSources?: Flow["sources"];
 }
 
 /** The lookups a file's resolution needs. */

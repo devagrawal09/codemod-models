@@ -154,6 +154,7 @@ not the shared implementation's. The confirming entry is copied onto the finding
 | `security-facts-1` (concept) | Resolves which calls reach a modeled library. |
 | `crypto-inventory-1` (concept) | Classifies each call from its facts, walks its callers for reach, assembles the output, makes the Factory forms. |
 | `express-4`, `express-5`, `hono-4`, `next-16` (frameworks) | Their route handlers and server actions, as entry points for reach only. |
+| `koa-3` (framework) | Receiver and payload provenance through ordered Koa application and router middleware. This does not establish that a route is mounted or reachable. |
 | `src/report.ts` (this package) | The `pqc-report/` files, the summary and the counts. Pure: tested without the engine (`tests/report.test.ts`). |
 | `src/embedded-scripts.ts` | `<script>` blocks in `.svelte` and `.vue`: parsed with the TypeScript grammar, matched on literal arguments. Not in the semantic index (coverage: syntactic). |
 | `src/commands.ts` | `openssl` and `ssh-keygen` in shell scripts, Dockerfile `RUN`, Makefiles and CI YAML `run:` steps. Distinguishes `openssl x509` inspection/conversion from signing, and `ssh-keygen` fingerprinting from key generation. Also `cosign sign` / `sign-blob` / `attest`, signing `uses:` steps, and GitHub Builder v1 build/bake jobs that can sign from their inputs. Reusable workflow findings do not claim that the job ran or fix its algorithm. Findings with `evidence_level` `command`. |

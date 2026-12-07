@@ -52,12 +52,14 @@ import { x509Cert } from "@codemod-models/x509-cert-0.3";
 import { x509Parser } from "@codemod-models/x509-parser-0.18";
 import { parse, type NodeType } from "codemod/ast-grep";
 import { createFile, files } from "codemod/files";
+import { lookup } from "codemod/semantic";
 import { commitChanges, forEachFile, step, type WorkflowContext } from "codemod/workflow";
 import { cryptoCli } from "@codemod-models/crypto-cli-1";
 import { cryptoInventory, type EntryAt, type JsFile, type RustFileScan, type RustReexport, type Use } from "@codemod-models/crypto-inventory-1";
 import { express as express4 } from "@codemod-models/express-4";
 import { express as express5 } from "@codemod-models/express-5";
 import { hono } from "@codemod-models/hono-4";
+import { koa, contextFlowMeta } from "@codemod-models/koa-3";
 import { next } from "@codemod-models/next-16";
 import { scanCrypto } from "@codemod-models/scan-crypto-1";
 import { type FrameworkSecurity, type JsLanguage, type LibrarySecurity, type Manifest, securityFacts } from "@codemod-models/security-facts-1";
@@ -221,12 +223,12 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
   const fullTestScan = p.includeJsTests === true || p.includeJsTests === "true";
   // Selectors scope these passes, not the 2.1 engine's shared workspace index.
   const scriptExclude = fullTestScan ? exclude : [...exclude, ...TEST_SCRIPT_GLOBS];
-  // Reach only: where the frameworks call in. A handler function's place (file, first line) marks
-  // it as an entry point when a finding's callers are walked; it changes no verdict.
-  const entries: EntryAt[] = scriptGlobs.length
+  // Entry points are for reach. Koa context stores are separate value evidence,
+  // not evidence that a route is mounted or that a request can reach it.
+  const frameworkFiles = scriptGlobs.length
     ? (
         await step(
-          "3-pre · Framework entry points: Express, Hono and Next.js route handlers and server actions (for reach)",
+          "3-pre · Framework entry points and Koa middleware context flow",
           forEachFile({ include: scriptGlobs, exclude: scriptExclude }, (file) => {
             const language = jsLanguage(file.path);
             const versions = securityFacts().declaredFor(listing.manifests, file.path);
@@ -236,11 +238,24 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
             const { loc } = securityFacts().syntax;
             const found: EntryAt[] = [];
             for (const framework of frameworks) for (const hit of framework.entryPoints(root)) if (hit.fn) found.push({ ...loc(hit.fn), kind: hit.kind, label: hit.label });
-            return found.length ? found : undefined;
+            const model = koa(language);
+            const reads = model.chains(root).flatMap((chain) => model.contextReads(chain)).map(({ read, value }) =>
+              ({ file: loc(read).file, read: read.key(), value: value?.key() ?? null }));
+            return found.length || reads.length ? { entries: found, reads } : undefined;
           }),
         )
-      ).outputs.flat()
+      ).outputs
     : [];
+  const entries = frameworkFiles.flatMap((file) => file.entries);
+  // A handler can run on multiple chains. Keep only reads for which every
+  // observed registration agrees on the store.
+  const storesByFile: Record<string, [string, string][]> = Object.create(null);
+  const candidates = new Map<string, { file: string; value: string | null }>();
+  for (const { reads } of frameworkFiles) for (const { file, read, value } of reads) {
+    const prior = candidates.get(read);
+    candidates.set(read, { file, value: !prior || prior.value === value ? value : null });
+  }
+  for (const [read, { file, value }] of candidates) if (value) (storesByFile[file] ??= []).push([read, value]);
 
   const scripts = scriptGlobs.length
     ? await step(
@@ -251,6 +266,12 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
           const facts = securityFacts();
           const ctx = facts.context(libraries, language);
           const root = parse(file, { language }).root();
+          try {
+            const stores = storesByFile[file.path];
+            if (stores?.length) ctx.lookups.contextSources = lookup(stores.map(([read, value]) => [read, value, contextFlowMeta] as const));
+          } catch {
+            // If a node cannot be restored, keep the ordinary semantic scan.
+          }
           const scan = await cryptoInventory().scan(root, ctx, { entries, isTestPath }) ??
             { file: file.path, uses: [], headers: [], lookalikes: [], markers: [], notInApiTable: [], models: [] };
           // A repository-defined receiver is not a crypto lookalike. A modeled type can add uses.
