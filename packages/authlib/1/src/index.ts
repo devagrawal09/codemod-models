@@ -122,17 +122,19 @@ const SECURITY: LibrarySecurity = {
     "oauth2.rfc9068.JWTBearerTokenGenerator()": ["JWTBearerTokenGenerator"],
   },
   crypto: [
+    // authlib/jose/__init__.py exports jwt = JsonWebToken([...]).
+    jws("jose.jwt.encode", "header", 1),
     jws("jose.JsonWebToken().encode", "header", 1),
     jws("jose.rfc7519.jwt.JsonWebToken().encode", "header", 1),
-    {
-      api: "jose.JsonWebToken().decode",
+    ...["jose.jwt.decode", "jose.JsonWebToken().decode"].map((api): CryptoOp => ({
+      api,
       operation: "jwt-verify",
       function: "signature",
       protocol: "JWT",
       algorithm: [{ fromKey: true }],
       key: p(1, "key"),
       note: "verifies. The module-level jwt allows HS256/384/512, RS256/384/512, ES256, ES256K, ES384, ES512, PS256/384/512 and EdDSA (jose/__init__.py:55-72). An enc header decrypts instead",
-    },
+    })),
     {
       api: "jose.rfc7519.jwt.JsonWebToken().decode",
       operation: "jwt-verify",

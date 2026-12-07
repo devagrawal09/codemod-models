@@ -21,6 +21,7 @@ test("each Api has one fact", () => {
 });
 
 test("signing is Ed25519; public boxes are X25519", () => {
+  assert.equal(facts!.results?.["signing.SigningKey.generate"], "signing.SigningKey()");
   assert.equal(fixedOf("signing.SigningKey.generate().sign").algorithm, "Ed25519");
   assert.equal(fixedOf("signing.VerifyKey().verify").algorithm, "Ed25519");
   assert.equal(fixedOf("public.PrivateKey.generate").family, "X25519");

@@ -55,6 +55,7 @@ const SYMMETRIC: CryptoOp[] = ["secret.SecretBox", "secret.Aead", "hash.sha256",
 const SECURITY: LibrarySecurity = {
   library: { name: "pynacl", ecosystem: "pypi", modules: ["nacl"], modeledFor: "1.x" },
   types: { "signing.SigningKey()": ["SigningKey"], "signing.VerifyKey()": ["VerifyKey"], "public.Box()": ["Box"], "public.SealedBox()": ["SealedBox"] },
+  results: { "signing.SigningKey.generate": "signing.SigningKey()" },
   crypto: [...SIGNING, ...PUBLIC, ...BINDINGS, ...SYMMETRIC],
   inert: ["encoding", "exceptions", "utils.EncryptedMessage", "signing.SignedMessage"],
 };

@@ -176,7 +176,8 @@ async function attachReach(root: SgNode, scan: PyScan): Promise<void> {
 
 /**
  * One Python file against the PyPI models. `root` is `parse(file, { language: "python" }).root()`.
- * Returns null when the file has no modeled call and no call into a model the facts do not cover.
+ * Returns null when the file has no call into a modeled library. Inert calls still count as
+ * model coverage, without adding a finding or an API gap.
  */
 export async function scanPython(root: SgNode, source: string, libraries: readonly LibrarySecurity[]): Promise<PyScan | null> {
   const file = root.getRoot().relativeFilename();
@@ -203,6 +204,6 @@ export async function scanPython(root: SgNode, source: string, libraries: readon
     // The reader's result stands.
   }
   await attachReach(root, scan);
-  if (!scan.uses.length && !scan.notInApiTable.length) return null;
+  if (!scan.models.length) return null;
   return JSON.parse(JSON.stringify(scan)) as PyScan;
 }

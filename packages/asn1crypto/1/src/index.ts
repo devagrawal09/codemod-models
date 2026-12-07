@@ -3,7 +3,7 @@ import type { LibrarySecurity } from "@codemod-models/security-facts-1";
 const SECURITY: LibrarySecurity = {
   library: { name: "asn1crypto", ecosystem: "pypi", modules: ["asn1crypto"], modeledFor: "1.x" },
   none: "ASN.1 parsing of keys, certificates and CMS. No key generation, signature or key-agreement operation",
-  inert: ["core", "algos", "x509", "keys", "pem", "cms", "csr", "crl", "ocsp"],
+  inert: ["core", "algos", "x509", "x509.Certificate", "keys", "pem", "cms", "csr", "crl", "ocsp"],
 };
 
 /**

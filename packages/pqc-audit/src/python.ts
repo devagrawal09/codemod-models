@@ -628,7 +628,7 @@ function applyAsset(draft: Draft, asset: { family: string; algorithm: string | n
   if (asset.function) draft.function = asset.function;
 }
 
-function classifyOne(call: ExtractedCall & { file?: string }, op: CryptoOp, library: string, maker: Draft | null, scope: Scope): Draft {
+function classifyOne(call: ExtractedCall, op: CryptoOp, library: string, maker: Draft | null, makerAt: Draft["keyOrigin"], scope: Scope): Draft {
   const draft: Draft = {
     family: "unknown", algorithm: null, parameters: null, key_bits: null,
     function: op.function ?? DEFAULT_FUNCTION[op.operation] ?? null,
@@ -716,8 +716,8 @@ function classifyOne(call: ExtractedCall & { file?: string }, op: CryptoOp, libr
       if (!maker || maker.proposed === "out_of_scope" || maker.family === "unknown") continue;
       applyAsset(draft, { family: maker.family, algorithm: maker.algorithm ?? maker.family, parameters: maker.parameters ?? undefined, key_bits: maker.key_bits, function: draft.function ?? maker.function ?? undefined });
       if (!maker.algorithm) draft.algorithm = null;
-      draft.how = `method of the value made by ${call.makerPath} at ${call.file ?? ""}:${call.makerLine}`;
-      draft.keyOrigin = call.makerLine ? { file: "", line: call.makerLine, api: call.makerPath ?? "" } : undefined;
+      draft.how = makerAt ? `method of the value made by ${makerAt.api} at ${makerAt.file}:${makerAt.line}` : `method of the value made by ${call.makerPath}`;
+      draft.keyOrigin = makerAt;
       draft.blockers.push(...maker.blockers);
       decided = maker.family !== "unknown";
       if (decided) break;
@@ -867,10 +867,14 @@ export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libr
       continue;
     }
     const maker = makerCall && call.makerPath === makerCall.fullPath ? drafts.get(makerCall) ?? null : null;
-    const draft = classifyOne({ ...call, args: call.returned?.args ?? call.args, file: extracted.file }, op, hit.library.library.name, maker,
+    const makerAt = maker && call.makerLine !== null && call.makerPath ? {
+      file: makerCall?.returned?.file ?? extracted.file,
+      line: makerCall?.returned?.line ?? call.makerLine,
+      api: call.makerPath,
+    } : undefined;
+    const draft = classifyOne({ ...call, args: call.returned?.args ?? call.args }, op, hit.library.library.name, maker, makerAt,
       call.returned ? { bindings: new Map(), assigns: [] } : scope);
     drafts.set(call, draft);
-    if (draft.keyOrigin) draft.keyOrigin.file = extracted.file;
     const reachStatus = call.inFunction ? "unknown" : "top-level";
     uses.push({
       file: extracted.file,
@@ -886,7 +890,7 @@ export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libr
       parameters: draft.parameters,
       key_bits: draft.key_bits,
       protocol: op.protocol ?? null,
-      algorithmSource: { how: draft.how, ...(draft.libraryDefault ? { libraryDefault: draft.libraryDefault } : {}), ...(draft.keyOrigin ? { keyOrigin: { ...draft.keyOrigin, file: extracted.file } } : {}) },
+      algorithmSource: { how: draft.how, ...(draft.libraryDefault ? { libraryDefault: draft.libraryDefault } : {}), ...(draft.keyOrigin ? { keyOrigin: draft.keyOrigin } : {}) },
       proposed: draft.proposed,
       blockers: [...new Set(draft.blockers)],
       reach: { status: reachStatus, from: call.inFunction ?? "<module>", functions: [], entries: [] },
