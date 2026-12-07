@@ -1,0 +1,18 @@
+{
+  "found": 2,
+  "converted": 1,
+  "functionsMadeAsync": 0,
+  "sitesAwaited": 1,
+  "byReason": {
+    "left-on-purpose": 1
+  },
+  "reported": [
+    {
+      "file": "src/warm.ts",
+      "line": 8,
+      "call": "readFileSync(p)",
+      "reason": "left-on-purpose",
+      "action": "left"
+    }
+  ]
+}

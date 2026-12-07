@@ -1,0 +1,40 @@
+{
+  "found": 4,
+  "converted": 0,
+  "functionsMadeAsync": 0,
+  "sitesAwaited": 0,
+  "byReason": {
+    "no-twin": 1,
+    "fd-handle": 3
+  },
+  "reported": [
+    {
+      "file": "src/header.ts",
+      "line": 4,
+      "call": "fs.existsSync(p)",
+      "reason": "no-twin",
+      "action": "left"
+    },
+    {
+      "file": "src/header.ts",
+      "line": 5,
+      "call": "fs.openSync(p, \"r\")",
+      "reason": "fd-handle",
+      "action": "left"
+    },
+    {
+      "file": "src/header.ts",
+      "line": 7,
+      "call": "fs.readSync(fd, buf, 0, 4, 0)",
+      "reason": "fd-handle",
+      "action": "left"
+    },
+    {
+      "file": "src/header.ts",
+      "line": 8,
+      "call": "fs.closeSync(fd)",
+      "reason": "fd-handle",
+      "action": "left"
+    }
+  ]
+}

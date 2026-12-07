@@ -1,0 +1,18 @@
+{
+  "found": 2,
+  "converted": 1,
+  "functionsMadeAsync": 0,
+  "sitesAwaited": 1,
+  "byReason": {
+    "cjs-top-level": 1
+  },
+  "reported": [
+    {
+      "file": "scripts/build.cjs",
+      "line": 3,
+      "call": "fs.readFileSync(\"package.json\", \"utf8\")",
+      "reason": "cjs-top-level",
+      "action": "left"
+    }
+  ]
+}

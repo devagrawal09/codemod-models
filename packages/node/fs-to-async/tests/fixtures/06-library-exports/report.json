@@ -1,0 +1,18 @@
+{
+  "found": 2,
+  "converted": 1,
+  "functionsMadeAsync": 1,
+  "sitesAwaited": 2,
+  "byReason": {
+    "public-export": 1
+  },
+  "reported": [
+    {
+      "file": "src/index.ts",
+      "line": 8,
+      "call": "readFileSync(p, \"utf8\")",
+      "reason": "public-export",
+      "action": "left"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "@codemod/fs-to-async"
+version: "0.1.0"
+description: "Sync node:fs calls to await fs.promises; async propagated through the call graph as far as it is provably safe, with a report of what it left."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["typescript", "tsx", "javascript", "jsx"]
+
+keywords: ["node", "fs", "async", "promises"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
