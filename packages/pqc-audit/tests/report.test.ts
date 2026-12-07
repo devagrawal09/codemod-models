@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 import { assemble } from "../../crypto-inventory/1/src/assemble.ts";
 import { finalize } from "../../crypto-inventory/1/src/formats.ts";
-import { REPORT_DIR, applyWrappers, buildReport, gitignoreFailMessage, gitignoreHides, languageCoverage, nameOf, reachView, reviewOverlay, staleReportFiles, unitOf, viaText, viewFindings, type WrapperSite } from "../src/report.ts";
+import { REPORT_DIR, applyWrappers, buildReport, gitignoreFailMessage, gitignoreHides, languageCoverage, nameOf, reachView, renderCbom, reviewOverlay, staleReportFiles, unitOf, viaText, viewFindings, type ViewFinding, type WrapperSite } from "../src/report.ts";
 
 const require = createRequire(import.meta.url);
 const { validateFindings } = require("./upstream-6f636d23/validate-findings.cjs");
@@ -121,7 +121,9 @@ test("reach per finding: chains, internal callers, no callers, module load, and 
   const md = built.files[`${REPORT_DIR}/REPORT.md`]!;
   assert.match(md, /### Reach: how each finding is reached from outside the code/);
   assert.match(md, /- src\/tokens\.js:4 \(jsonwebtoken\.sign\): \*\*entry point\*\*\. Reachable from http GET \/token/);
-  assert.match(md, /\| needs_validation \| src\/tokens\.js:4 \| jsonwebtoken\.sign \| jwt-sign \| RSA \| RS256 \| 2048 \| alg\+size \| entry point \| - \|/);
+  assert.match(md, /\| needs validation \| src\/tokens\.js:4 \| jsonwebtoken\.sign \| jwt-sign \| RSA \| RS256 \| 2048 \| alg\+size \| entry point \| - \|/);
+  assert.match(md, /\| Reach not computed \| 2 \|/);
+  assert.match(md, /and Rust binary and public API roots/);
 
   const html = built.files[`${REPORT_DIR}/report.html`]!;
   assert.match(html, /data-reach="entry-point"/);
@@ -190,6 +192,25 @@ test("Factory output passes the pinned upstream validators; the CBOMs are Cyclon
   assert.equal(JSON.parse(built.files[`${REPORT_DIR}/factory/cbom.json`]!).metadata.timestamp, undefined);
   const dated = build(null, "2026-12-06").built;
   assert.equal(JSON.parse(dated.files[`${REPORT_DIR}/cbom.json`]!).metadata.timestamp, "2026-12-06T00:00:00Z");
+});
+
+test("CBOM distinguishes encryption from encapsulation and gives colliding slugs unique references", () => {
+  const { built } = build();
+  const base = built.view[0]!;
+  const finding = (operation: string, algorithm: string, line: number): ViewFinding => ({
+    ...base,
+    line,
+    operation,
+    asset: { ...base.asset, family: "RSA", algorithm, function: "public_key_encryption" },
+  });
+  const cbom = renderCbom({
+    name: "app", unit: "repo/app", asOf: null,
+    view: [finding("encrypt", "RSA/OAEP", 1), finding("decrypt", "RSA-OAEP", 2), finding("kem", "RSA-KEM", 3)],
+  });
+  assert.equal(new Set(cbom.components.map((c) => c["bom-ref"])).size, 3);
+  assert.deepEqual(Object.fromEntries(cbom.components.map((c) => [c.evidence.occurrences[0]!.line, c.cryptoProperties.algorithmProperties.cryptoFunctions])), {
+    1: ["encrypt"], 2: ["decrypt"], 3: ["encapsulate"],
+  });
 });
 
 test("same input, same bytes", () => {

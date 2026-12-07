@@ -37,7 +37,7 @@ or delete `pqc-report/`, and run again.
 | `report.html` | one self-contained page (works offline): counts, and the findings in a table you can filter by text, verdict and reach; click a row for its reach chain, how the call was resolved, the wrapper chain when the call goes through a function of this repository, what blocks a confirmed verdict and what to check next |
 | `REPORT.md` | the same as Markdown, plus candidate lines, lookalikes, markers, libraries no model covers, post-quantum identifiers, crypto libraries in dependency manifests, key and secret files (names only), private key blocks inside other files (location only) and coverage |
 | `findings.json` | `pqc-audit-report/2`: `summary`, `findings` (one record per finding, with `reach`, `evidence_level` and the confirming `review` entry), `dependencies`, `privateKeyBlocks`, `postQuantum` and `audit` (the whole `pqc-audit/2` output) |
-| `cbom.json` | a CycloneDX 1.6 CBOM of every finding that is not rejected (verdict and reach as properties) |
+| `cbom.json` | a CycloneDX 1.6 CBOM of counted, non-rejected findings, grouped by algorithm, key size and primitive (verdict and reach as properties; each counted site becomes an occurrence) |
 | `factory/findings.json`, `factory/coverage-ledger.json`, `factory/cbom.json` | the findings, coverage ledger and confirmed-only CBOM in the schema of Factory-AI/migrate-post-quantum; they pass its pinned validators (`tests/upstream-6f636d23/`) |
 
 The run's output (`run_finished.output` with `--format jsonl`) is the counts: `confirmed`, `needsValidation`,
@@ -90,6 +90,10 @@ JavaScript, TypeScript, Python and Rust findings can have `reach`: the callers o
 | `not-computed` | a command-line finding, a use the analysis could not locate in a call graph, or the lookup failed (`error`) |
 
 Reach never changes a verdict: it orders the work.
+
+JavaScript wrapper call sites in production code can inherit the reach of their shared
+implementation. Check the chain before treating it as evidence that a specific call site is
+reachable. The implementation remains in `findings.json` for reference but is not counted again.
 
 Rust method findings point to the method in the chain. When the call graph uniquely resolves a
 call to a local helper with a classified crypto operation, the report also lists the call with

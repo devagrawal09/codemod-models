@@ -143,6 +143,7 @@ export function reachView(use: any, kind: "js" | "rust" | "command", file: strin
 }
 
 const REACH_LABEL: Record<ReachView["status"], string> = { "entry-point": "entry point", "test-only": "test only", called: "called internally", "no-callers": "no callers found", "top-level": "module load", "not-computed": "not computed" };
+const VERDICT_LABEL = { confirmed: "confirmed", needs_validation: "needs validation", rejected: "rejected" } as const;
 
 /* ================================================================================================ */
 /* Local wrappers: a function of the repository around a modeled crypto call                        */
@@ -627,7 +628,7 @@ export function renderMarkdown(input: { output: any; view: ViewFinding[]; summar
   L.push(`Read-only audit by the \`@codemod/pqc-audit\` workflow on Codemod 2.1, based on Factory-AI/migrate-post-quantum @ 6f636d23 (MIT). Code and configuration in this repository only: nothing was observed on a running system, no key material was read, and this is not a certification.${asOf ? ` As of ${asOf}.` : ""}`, "");
   L.push("## Summary", "", "| | count |", "|---|---|");
   L.push(`| Findings: confirmed | ${s.findings.confirmed} |`, `| Findings: needs validation | ${s.findings.needs_validation} |`, `| of which the code fixes algorithm and key size | ${s.codeDetermined} |`);
-  L.push(`| Reachable from an entry point | ${s.reach.entryPoint} |`, `| Test only | ${s.reach.testOnly} |`, `| Called only inside the code (no entry point within 6 calls) | ${s.reach.called} |`, `| No callers found | ${s.reach.noCallers} |`, `| Run at module load | ${s.reach.topLevel} |`, `| Reach not computed (Rust, command lines, or unknown) | ${s.reach.notComputed} |`);
+  L.push(`| Reachable from an entry point | ${s.reach.entryPoint} |`, `| Test only | ${s.reach.testOnly} |`, `| Called only inside the code (no entry point within 6 calls) | ${s.reach.called} |`, `| No callers found | ${s.reach.noCallers} |`, `| Outside a function | ${s.reach.topLevel} |`, `| Reach not computed | ${s.reach.notComputed} |`);
   L.push(`| Rejected (looked like crypto, resolved to repository code) | ${s.findings.rejected} |`, `| Candidate lines not classified (text match, not verified) | ${s.unclassifiedCandidates} |`);
   L.push(`| Lookalikes listed (not resolved) | ${s.lookalikes} |`, `| Algorithm identifiers outside a classified call | ${s.markers} |`, `| Imports of libraries no model covers | ${s.notModeledImports} |`, `| Crypto libraries in manifests | ${s.dependencies} |`, `| Post-quantum identifiers (text match, not verified) | ${s.postQuantum} |`, `| Key and secret files (by name only) | ${s.keyAndSecretFiles} |`);
   L.push("", `By family: ${Object.entries(s.byFamily).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}.`, "");
@@ -638,7 +639,7 @@ export function renderMarkdown(input: { output: any; view: ViewFinding[]; summar
   if (!live.length) L.push("No public-key use was found by the semantic checks. Read the candidate lines and coverage below before concluding anything.", "");
   else {
     L.push("| Verdict | Where | Library / API | Operation | Family | Algorithm | Key bits | Code fixes | Reach | Severity |", "|---|---|---|---|---|---|---|---|---|---|");
-    for (const f of live) L.push(`| ${f.verdict} | ${f.file}:${f.line} | ${md(f.api)} | ${md(f.operation ?? "-")} | ${f.asset.family} | ${md(f.asset.algorithm ?? "-")} | ${f.asset.key_bits ?? "-"} | ${f.code_fixes.algorithm ? "alg" : "-"}${f.code_fixes.key_bits ? "+size" : ""} | ${REACH_LABEL[f.reach.status]} | ${f.severity ?? "-"} |`);
+    for (const f of live) L.push(`| ${VERDICT_LABEL[f.verdict]} | ${md(f.file)}:${f.line} | ${md(f.api)} | ${md(f.operation ?? "-")} | ${f.asset.family} | ${md(f.asset.algorithm ?? "-")} | ${f.asset.key_bits ?? "-"} | ${f.code_fixes.algorithm ? "alg" : "-"}${f.code_fixes.key_bits ? "+size" : ""} | ${REACH_LABEL[f.reach.status]} | ${f.severity ?? "-"} |`);
     L.push("");
     const open = live.filter((f) => f.verdict === "needs_validation");
     if (open.length) {
@@ -743,7 +744,7 @@ export function renderMarkdown(input: { output: any; view: ViewFinding[]; summar
   L.push("", "What this audit does not do:", "");
   for (const item of output.coverage.notRun) L.push(`- ${item}`);
   if (output.coverage.languagesSkipped.length) L.push(`- semantic pass turned off for: ${output.coverage.languagesSkipped.join(", ")}`);
-  L.push("- Reach: callers are followed up to 6 calls; entry points are non-test package exports and the route handlers and server actions of Express, Hono and Next.js. Test code and uses whose only known caller roots are tests are reported separately. Rust uses outside test code, command lines, and a Python finding whose call graph did not answer get no reach");
+  L.push("- Reach: callers are followed up to 6 calls. Entry points include package exports, framework routes and server actions, and Rust binary and public API roots. Test code and uses whose only known caller roots are tests are reported separately. Command-line findings and findings without usable call-graph information have no computed reach.");
   L.push("- Live systems, infrastructure and vendors: out of scope, code and configuration in this repository only");
   L.push("", "Coverage ledger (Factory format, `factory/coverage-ledger.json`):", "");
   for (const unit of input.ledger) L.push(`- \`${unit.coverage_id}\` ${unit.status}${unit.unresolved.length ? `: ${unit.unresolved.length} unresolved item(s)` : ""}`);
@@ -764,7 +765,7 @@ function digest(text: string): string {
 const slug = (text: string) => text.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "unknown";
 const PRIMITIVE: Record<string, string> = { signature: "signature", key_exchange: "key-agree", public_key_encryption: "pke", encryption_at_rest: "pke", other: "other" };
 const CBOM_FUNCTION: Record<string, string> = {
-  sign: "sign", "jwt-sign": "sign", verify: "verify", "jwt-verify": "verify", keygen: "keygen", "key-agreement": "keyderive", kem: "encapsulate", encrypt: "encapsulate", decrypt: "decapsulate",
+  sign: "sign", "jwt-sign": "sign", verify: "verify", "jwt-verify": "verify", keygen: "keygen", "key-agreement": "keyderive", kem: "encapsulate", encrypt: "encrypt", decrypt: "decrypt",
   "key-import": "other", "key-export": "other", "cert-parse": "verify", "cert-create": "sign", "cert-verify": "verify", jwks: "verify", "tls-config": "other", "ssh-auth": "sign", "host-key": "sign",
 };
 
@@ -776,11 +777,16 @@ export function renderCbom(input: { name: string; unit: string; view: ViewFindin
     const key = `${f.asset.family}|${f.asset.algorithm ?? "unknown"}|${f.asset.key_bits ?? ""}|${f.asset.function}`;
     groups.set(key, [...(groups.get(key) ?? []), f]);
   }
+  const refs = new Map<string, number>();
   const components = [...groups.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, fs]) => {
     const a = fs[0]!.asset;
+    const ref = `crypto/${slug(key)}`;
+    const index = (refs.get(ref) ?? 0) + 1;
+    refs.set(ref, index);
     return {
       type: "cryptographic-asset",
-      "bom-ref": `crypto/${slug(key)}`,
+      // Different algorithm names can produce the same slug. The suffix separator cannot occur in a slug.
+      "bom-ref": index === 1 ? ref : `${ref}~${index}`,
       name: `${a.algorithm ?? `${a.family} (algorithm not fixed in code)`}${a.key_bits ? ` ${a.key_bits}` : ""}`,
       cryptoProperties: {
         assetType: "algorithm",
@@ -796,7 +802,7 @@ export function renderCbom(input: { name: string; unit: string; view: ViewFindin
         location: x.file,
         line: x.line,
         ...(x.offset === undefined ? {} : { offset: x.offset }),
-        additionalContext: `${x.api} (${x.verdict}; reach: ${REACH_LABEL[x.reach.status]})`,
+        additionalContext: `${x.api} (${VERDICT_LABEL[x.verdict]}; reach: ${REACH_LABEL[x.reach.status]})`,
       })) },
       properties: [
         { name: "pqc-audit:family", value: a.family },
@@ -907,13 +913,12 @@ const HTML_SCRIPT = `
 export function renderHtml(input: { name: string; view: ViewFinding[]; summary: Summary }): string {
   const s = input.summary;
   const findings = countedFindings(input.view);
-  const verdictLabel: Record<string, string> = { confirmed: "confirmed", needs_validation: "needs validation", rejected: "rejected" };
   const card = (n: unknown, label: string) => `<div class="card"><div class="n">${esc(n)}</div><div class="l">${esc(label)}</div></div>`;
   const families = Object.entries(s.byFamily);
   const rows = findings.map((f) => {
     const a = f.asset;
     const where = `${f.file}:${f.line}${f.column === undefined ? "" : `:${f.column}`}`;
-    const text = [where, f.api, f.callee, f.wrapper?.via, a.family, a.algorithm, a.parameters, a.key_bits, verdictLabel[f.verdict], REACH_LABEL[f.reach.status], ...f.reach.entries.flatMap((entry) => [...entry.reason, ...entry.chain.map((link) => link.name)])].filter((x) => x !== null && x !== undefined).join(" ").toLowerCase();
+    const text = [where, f.api, f.callee, f.wrapper?.via, a.family, a.algorithm, a.parameters, a.key_bits, VERDICT_LABEL[f.verdict], REACH_LABEL[f.reach.status], ...f.reach.entries.flatMap((entry) => [...entry.reason, ...entry.chain.map((link) => link.name)])].filter((x) => x !== null && x !== undefined).join(" ").toLowerCase();
     const chains = f.reach.entries.map((entry) => `<ul class="chain"><li><strong>${esc(entry.reason.join(", "))}</strong></li>${entry.chain.map((link, i) => `<li><code>${esc(link.name)}</code> <span class="muted">·</span> <code>${esc(at(link))}</code>${link.callSite && i < entry.chain.length - 1 ? ` <span class="muted">calls at</span> <code>${esc(at(link.callSite))}</code>` : ""}</li>`).join("")}<li><code>${esc(f.api)}</code> <span class="muted">·</span> <code>${esc(where)}</code></li></ul>`).join("");
     const more = [
       `<h3>Reach</h3>`,
@@ -932,7 +937,7 @@ export function renderHtml(input: { name: string; view: ViewFinding[]; summary: 
       `<td>${esc(a.algorithm ?? "—")}${a.family && a.family !== "unknown" ? ` <span class="muted">(${esc(a.family)})</span>` : ""}</td>`,
       `<td>${a.key_bits === null ? `<span class="muted">not fixed</span>` : esc(a.key_bits)}</td>`,
       `<td><span class="r r-${esc(f.reach.status)}">${esc(REACH_LABEL[f.reach.status])}</span></td>`,
-      `<td><span class="v v-${esc(f.verdict)}">${esc(verdictLabel[f.verdict] ?? f.verdict)}</span></td>`,
+      `<td><span class="v v-${esc(f.verdict)}">${esc(VERDICT_LABEL[f.verdict])}</span></td>`,
       `</tr>`,
       `<tr class="more" hidden><td colspan="6">${more}</td></tr>`,
     ].join("");
@@ -949,7 +954,7 @@ export function renderHtml(input: { name: string; view: ViewFinding[]; summary: 
     L.push(`<div class="empty">No public-key use was found by the semantic checks. Read the candidate lines and coverage in <a href="REPORT.md">REPORT.md</a> before concluding anything.</div>`);
   } else {
     const reachOptions = (Object.keys(REACH_LABEL) as ReachView["status"][]).map((status) => `<option value="${status}">${REACH_LABEL[status]}</option>`).join("");
-    L.push(`<div class="bar"><input id="q" type="search" placeholder="Filter by file, library, algorithm, route…" aria-label="Filter findings"><select id="v" aria-label="Verdict"><option value="">All verdicts</option>${["needs_validation", "confirmed", "rejected"].map((v) => `<option value="${v}">${verdictLabel[v]}</option>`).join("")}</select><select id="r" aria-label="Reach"><option value="">Any reach</option>${reachOptions}</select><span class="muted" id="shown" style="align-self:center"></span></div>`);
+    L.push(`<div class="bar"><input id="q" type="search" placeholder="Filter by file, library, algorithm, route…" aria-label="Filter findings"><select id="v" aria-label="Verdict"><option value="">All verdicts</option>${(["needs_validation", "confirmed", "rejected"] as const).map((v) => `<option value="${v}">${VERDICT_LABEL[v]}</option>`).join("")}</select><select id="r" aria-label="Reach"><option value="">Any reach</option>${reachOptions}</select><span class="muted" id="shown" style="align-self:center"></span></div>`);
     L.push(`<table>`, `<thead><tr><th>Where</th><th>Library / API</th><th>Algorithm</th><th>Key size</th><th>Reach</th><th>Verdict</th></tr></thead>`, `<tbody>`, ...rows, `</tbody>`, `</table>`);
   }
   L.push(`<footer>Click a row for how it is reached, how the call was resolved and what blocks a confirmed verdict. Candidate lines, lookalikes, dependencies and coverage are in <a href="REPORT.md">REPORT.md</a>; everything is in <a href="findings.json">findings.json</a> and <a href="cbom.json">cbom.json</a>; the Factory-format findings and coverage ledger are in <code>factory/</code>. Made by <code>@codemod/pqc-audit</code>, based on Factory-AI/migrate-post-quantum @ 6f636d23 (MIT).</footer>`);
