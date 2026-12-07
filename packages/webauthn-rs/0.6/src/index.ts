@@ -26,6 +26,10 @@ const DEFAULT_NOTE = "the library default: WebauthnBuilder::new sets algorithms 
 const RUST: RustCrate = {
   "crate": "webauthn_rs",
   "kind": "multi",
+  "returns": {
+    "WebauthnBuilder::build": { "type": "Webauthn", "fallible": true },
+    "prelude::WebauthnBuilder::build": { "type": "Webauthn", "fallible": true }
+  },
   "note": "webauthn-rs: each credential's public key (from the user's authenticator) decides the signature algorithm, within the relying party's allow-list (default ES256, ES384, RS256)",
   "notPublicKey": "(^|::)(Url|Uuid|WebauthnError|WebauthnResult|fake|AttestationCaListBuilder|DEFAULT_AUTHENTICATOR_TIMEOUT)(::|$)",
   "constants": [

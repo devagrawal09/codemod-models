@@ -213,6 +213,10 @@ export interface RustCrate {
   exports?: string[];
   /** Exact crate-relative call paths whose returned tuple slots name specific receiver types. */
   tupleReturns?: Record<string, string[]>;
+  /** Exact crate-relative calls and the type they return (the success type when `fallible`). */
+  returns?: Record<string, { type: string; fallible?: boolean }>;
+  /** Exact crate-relative type and field projections (including numeric tuple-struct fields). */
+  fields?: Record<string, Record<string, string>>;
 }
 
 /**

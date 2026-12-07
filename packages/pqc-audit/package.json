@@ -10,6 +10,7 @@
     "src/wrappers.ts",
     "src/py-models.ts",
     "src/python.ts",
+    "src/python-results.ts",
     "src/python-scan.ts",
     "src/receivers.ts",
     "src/receiver-scan.ts",

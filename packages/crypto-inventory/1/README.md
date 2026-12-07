@@ -26,3 +26,11 @@ A `{ absent, default }` rule applies only when none of those arguments is passed
 The formats are ports of the PQC prototype's `finalize.mjs`: upstream-schema findings and coverage ledger
 (Factory-AI/migrate-post-quantum @ 6f636d23, MIT) and a CycloneDX 1.6 CBOM (a port of upstream `export-cbom.cjs`, with a
 deterministic serial number). The pinned upstream validators check them in this package's and `pqc-audit`'s tests.
+
+### Rust receiver facts
+
+Use crate-relative paths in `RustCrate.returns` and `RustCrate.fields` to describe the type of a call
+result and its fields. For example, a modeled `Client::start` may return `{ type: "StartResult", fallible: true }`,
+with `fields: { StartResult: { state: "Client" } }`. This lets the scan resolve `Client::start(..)?.state`
+as a `Client` without assuming anything about an unrelated `.state` field. A return or field fact proves
+the receiver type, not an operation or an algorithm. Keep those facts on the exact method, such as `Client().verify`.

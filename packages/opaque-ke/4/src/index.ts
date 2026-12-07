@@ -17,6 +17,16 @@ const SUITE = "opaque-ke: the application's `impl CipherSuite` decides the OPRF 
 const RUST: RustCrate = {
   "crate": "opaque_ke",
   "kind": "multi",
+  "returns": {
+    "ClientRegistration::start": { "type": "ClientRegistrationStartResult", "fallible": true },
+    "ClientLogin::start": { "type": "ClientLoginStartResult", "fallible": true },
+    "ServerLogin::start": { "type": "ServerLoginStartResult", "fallible": true }
+  },
+  "fields": {
+    "ClientRegistrationStartResult": { "state": "ClientRegistration" },
+    "ClientLoginStartResult": { "state": "ClientLogin" },
+    "ServerLoginStartResult": { "state": "ServerLogin" }
+  },
   "note": SUITE,
   "notPublicKey": "(^|::)(errors|ProtocolError|ksf|Identity|hash|generic_array|rand|argon2|Identifiers|ClientRegistrationFinishParameters|ClientLoginFinishParameters|ServerLoginParameters)(::|$)",
   "exports": [
