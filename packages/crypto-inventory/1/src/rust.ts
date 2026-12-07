@@ -463,21 +463,21 @@ export function rustInventory() {
       // A semantic hit on a workspace item cannot be replaced by a same-named external model.
       const terminal = checkDefinition && at.text().replace(/\s*::\s*/g, "::").replace(/^::/, "") === name
         ? at.field("name") ?? at : null;
-      const resolved = declared(exactDefinition(terminal), typeItems);
-      if (resolved) {
-        if (resolved.kind() === "type_item") {
-          const hit = fromType(resolved.field("type"), depth + 1, unwrap);
+      const resolvedItem = declared(exactDefinition(terminal), typeItems);
+      if (resolvedItem) {
+        if (resolvedItem.kind() === "type_item") {
+          const hit = fromType(resolvedItem.field("type"), depth + 1, unwrap);
           return hit && "path" in hit ? { ...hit, via: "resolved type alias → " + hit.via } : hit;
         }
-        const known = workspacePath(resolved);
+        const known = workspacePath(resolvedItem);
         if (known && workspaceTypes.has(known.path.join("::"))) return { ...known, at };
         // An actual item of unknown identity must not be treated as a modeled crate by
         // name. Leave named module imports and generic bound handling to the existing pass.
         // An installed crate source can resolve outside the target. Let the external
         // import path handle it; this local guard concerns only workspace declarations.
-        if (workspace.library(resolved.getRoot().relativeFilename()) &&
-            ["struct_item", "enum_item", "union_item"].includes(kind(resolved))) {
-          return { local: head, ...(resolved.kind() === "struct_item" ? { struct: resolved } : {}) };
+        if (workspace.library(resolvedItem.getRoot().relativeFilename()) &&
+            ["struct_item", "enum_item", "union_item"].includes(kind(resolvedItem))) {
+          return { local: head, ...(resolvedItem.kind() === "struct_item" ? { struct: resolvedItem } : {}) };
         }
       }
       const item = def ?? lexicalItem(head, at, typeItems);
