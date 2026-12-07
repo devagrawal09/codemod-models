@@ -1378,6 +1378,10 @@
           {
             "name": "p384",
             "modeled": true
+          },
+          {
+            "name": "wasefire",
+            "modeled": true
           }
         ]
       },

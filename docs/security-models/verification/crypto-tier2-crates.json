@@ -550,6 +550,47 @@
       ],
       "probes": [],
       "notes": "Same shape as p256-0.14 (curve kind). Version usage (crates.io all-time): 0.13 115M, 0.14 17M."
+    },
+    {
+      "package": "@codemod-models/wasefire-0.8",
+      "library": "wasefire",
+      "pinned": "wasefire 0.8.1, wasefire-applet-api 0.9.0, wasefire-board-api 0.10.0",
+      "sources": [
+        "wasefire-0.8.1/src/crypto.rs:17-32 (cbc, ccm, ec, ecdh, ecdsa, ed25519, gcm, hash; no pub use of applet-api or board-api)",
+        "wasefire-0.8.1/src/crypto/ecdsa.rs:44-47 (P256, P384), 80-105 (generate, sign hashes with C::HASH, sign_prehash), 166-173 (P256 size 32 SHA-256, P384 size 48 SHA-384)",
+        "wasefire-0.8.1/src/crypto/ecdh.rs:37-40, 81-85 (generate), 125-136 (Shared::new, export)",
+        "wasefire-0.8.1/src/crypto/ed25519.rs:15-64 (Ed25519 only; generate, sign the message)",
+        "wasefire-0.8.1/src/crypto/ec.rs:36-67, 178-180, 277-307 (EcdsaPrivate/EcdhPrivate; P256 HASH Sha256, P384 HASH Sha384)",
+        "wasefire-0.8.1/src/crypto/hash.rs:39-47 (Digest::new requires Algorithm), 155-177 (sha256 and hmac_sha256 fix SHA-256; hkdf requires Algorithm), 22 (re-exports applet-api Algorithm)",
+        "wasefire-0.8.1/src/crypto/cbc.rs:15-45 (AES-256-CBC, 32-byte key, 16-byte IV)",
+        "wasefire-0.8.1/src/crypto/ccm.rs:15-41 (AES-CCM Bluetooth, 16-byte key, 8-byte nonce, ciphertext is clear.len()+4)",
+        "wasefire-0.8.1/src/crypto/gcm.rs:15-69 (AES-256-GCM, 32-byte key, 12-byte IV, tag_length() at runtime)",
+        "wasefire-0.8.1/Cargo.toml default = [\"full-api\"] (every crypto module on; that does not pick an algorithm)",
+        "wasefire-applet-api 0.9.0 docs.rs: crypto::{cbc,ccm,ec,ecdh,ecdsa,ed25519,gcm,hash}; hash::Algorithm is Sha256 | Sha384; ecdsa::Curve is P256 | P384; ecdsa::sign is prehash",
+        "wasefire-applet-api-0.9.0/src/wasm.rs:31-37 (Sha256 digest 32, Sha384 digest 48)",
+        "wasefire-board-api-0.10.0/src/crypto.rs:44-114 (type aliases P256Ecdsa, P384Ecdsa, P256Ecdh, P384Ecdh, Ed25519, Aes256Cbc, Aes128Ccm, Aes256Gcm, Sha256, HmacSha256), 332-344 (software ECDSA pairs P-256 with SHA-256 and P-384 with SHA-384)",
+        "wasefire-board-api-0.10.0/src/crypto/ecdsa.rs:26-87, ecdh.rs:26-79, ed25519.rs:26-71, ecc.rs:24-43, aead.rs:38-44 (Tag is an associated type)",
+        "wasefire-board-api 0.10.0 features: 0 of 65 on by default (docs.rs features page)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 0,
+        "corrected": 0,
+        "added": 85,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "new model",
+          "was": "absent",
+          "now": "wasefire 0.8 plus wasefire_applet_api 0.9 and wasefire_board_api 0.10: kind multi, 18 constants (shared), 0 traits, 67 crypto (34 + 17 + 16), notPublicKey. ECDSA P-256/SHA-256 and P-384/SHA-384, ECDH on the same curves, Ed25519. Curve default absent except Ed25519, which is the module. Hash, HMAC, HKDF, AES-256-CBC, AES-128-CCM and AES-256-GCM are symmetric. Every public-key asset is quantum-vulnerable",
+          "source": "wasefire-0.8.1/src/crypto/ecdsa.rs:166-173"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "OpenSK (develop) calls wasefire::crypto::{ecdsa,ecdh,ed25519,hash,cbc} from trait impls in src/env/crypto/. Private::generate() does not name P256 in the statement; the curve sits on the wrapper struct. facts.test.ts checks the classifiers without a codemod binary. The probe (tests/security.test.ts) needs CODEMOD_BIN and was not run."
     }
   ]
 }

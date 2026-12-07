@@ -98,6 +98,7 @@
     "@codemod-models/web-platform-1": "*",
     "@codemod-models/web-push-3": "*",
     "@codemod-models/web-push-4": "*",
+    "@codemod-models/wasefire-0.8": "*",
     "@codemod-models/webauthn-rs-0.6": "*",
     "@codemod-models/x25519-dalek-3": "*",
     "@codemod-models/x509-parser-0.18": "*",
