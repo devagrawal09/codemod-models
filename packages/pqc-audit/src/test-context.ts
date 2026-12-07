@@ -35,3 +35,14 @@ export function isRustTestContext(node: SgNode): boolean {
   }
   return false;
 }
+
+/** The first token of a plain `assert!(call(..).is_ok())` or `.is_err()` in Rust test code. */
+export function rustAssertOperand(macro: SgNode): SgNode | undefined {
+  if (macro.kind() !== "macro_invocation" || macro.field("macro")?.text() !== "assert" || !isRustTestContext(macro)) return;
+  const tokens = macro.children().find((child) => child.kind() === "token_tree")?.children();
+  if (tokens?.length !== 7 || tokens[0]?.text() !== "(" || tokens[1]?.kind() !== "identifier"
+      || tokens[2]?.kind() !== "token_tree" || !tokens[2]?.text().startsWith("(")
+      || tokens[3]?.text() !== "." || !["is_ok", "is_err"].includes(tokens[4]?.text() ?? "")
+      || tokens[5]?.text() !== "()" || tokens[6]?.text() !== ")") return;
+  return tokens[1];
+}
