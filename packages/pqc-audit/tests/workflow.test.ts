@@ -97,6 +97,13 @@ test("Python fixtures: aliases, an omitted argument, and a method on a generated
     [7, "key-import", "EdDSA"],
     [8, "keygen", "RSA"],
   ]);
+  const grouped = output.observations.uses.filter((use: any) => use.file === "grouped-import.py");
+  assert.deepEqual(grouped.map((use: any) => [use.line, use.api]), [
+    [11, "websocket-client.create_connection"],
+    [12, "websocket-client.WebSocket"],
+    [12, "websocket-client.WebSocket().connect"],
+    [14, "websocket-client._app.WebSocketApp().run_forever"],
+  ]);
   assert.ok(output.observations.uses.some((use: any) => String(use.file).endsWith("jwt_default.py") && use.proposed === "out_of_scope"));
   assert.ok(output.report.summary.languages.some((row: any) => row.language === "Python" && row.coverage === "semantic"));
   assert.ok(output.report.findings.some((finding: any) => String(finding.file).endsWith(".py") && finding.language === "Python"));

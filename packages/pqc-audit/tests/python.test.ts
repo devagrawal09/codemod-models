@@ -7,8 +7,9 @@ import { finalize } from "../../crypto-inventory/1/src/formats.ts";
 import { cryptography } from "../../cryptography/51/src/index.ts";
 import { paramiko } from "../../paramiko/5/src/index.ts";
 import { pyjwt } from "../../pyjwt/2/src/index.ts";
+import { websocketClient } from "../../websocket-client/1/src/index.ts";
 import { buildReport, languageCoverage, reviewOverlay } from "../src/report.ts";
-import { auditSource, liveUses } from "../src/python.ts";
+import { auditSource, extractPython, liveUses } from "../src/python.ts";
 
 const libraries = [...pyjwt().security(), ...cryptography().security(), ...paramiko().security()];
 const source = (name: string) => readFileSync(new URL(`fixtures/python/${name}`, import.meta.url), "utf8");
@@ -36,6 +37,29 @@ test("from-import alias and a dict option path: headers alg wins", () => {
   const uses = liveUses(scan("jwt_from.py"));
   assert.deepEqual(uses.map(row), ["4 pyjwt.encode confirmable ECDSA/ECDSA P-256 with SHA-256/256"]);
   assert.equal(uses[0]!.callee, "sign_jwt");
+});
+
+test("parenthesized from-imports resolve aliases and preserve import lines across comments", () => {
+  const name = "grouped-import.py";
+  const text = source(name);
+  const { calls } = extractPython(name, text);
+  const rows = calls.map(({ callee, fullPath, importLine }) => [callee, fullPath, importLine]);
+  assert.deepEqual(rows, [
+    ["create_connection", "websocket.create_connection", 1],
+    ["Socket", "websocket.WebSocket", 1],
+    ["Socket().connect", "websocket.WebSocket().connect", 1],
+    ["App", "websocket._app.WebSocketApp", 6],
+    ["app.run_forever", "websocket._app.WebSocketApp().run_forever", null],
+    ["local_connect", null, null],
+    ["pretend", null, null],
+  ]);
+  const uses = liveUses(auditSource(name, text, websocketClient().security()));
+  assert.deepEqual(uses.map(({ line, api, operation }) => [line, api, operation]), [
+    [11, "websocket-client.create_connection", "tls-config"],
+    [12, "websocket-client.WebSocket", "tls-config"],
+    [12, "websocket-client.WebSocket().connect", "tls-config"],
+    [14, "websocket-client._app.WebSocketApp().run_forever", "tls-config"],
+  ]);
 });
 
 test("from-import and a method on the value the call made: Ed25519", () => {
