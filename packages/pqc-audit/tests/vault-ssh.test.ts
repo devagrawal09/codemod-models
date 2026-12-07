@@ -12,4 +12,6 @@ test("Python Vault SSH CA keygen requires the versioned REST operation and JSON 
     [18, "keygen", "EdDSA", "Ed25519", "SSH"],
     [19, "keygen", "RSA", "RSA", "SSH"],
   ]);
+  assert.deepEqual(out.observations.uses.map((use: any) => use.proposed),
+    ["confirmable", "needs_validation", "needs_validation", "confirmable", "needs_validation"]);
 });

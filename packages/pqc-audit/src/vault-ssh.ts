@@ -142,7 +142,9 @@ export function vaultSshUses(file: string, calls: Map<ExtractedCall, SgNode>): P
       resolution: { status: "module", module, imported: api, via: rest ? "endpoint-and-json" : "modeled-client",
         definedAt: { file, line: imported ?? call.line } },
       algorithmSource: { how: !asset ? "unknown" : type ? "argument" : "library-default", ...(!type ? { libraryDefault: "key_type defaults to ssh-rsa" } : {}) },
-      proposed: asset ? "confirmable" : "needs_validation", blockers: asset ? [] : ["the SSH CA key type is not a known literal"],
+      proposed: typeof asset?.key_bits === "number" ? "confirmable" : "needs_validation",
+      blockers: !asset ? ["the SSH CA key type is not a known literal"] :
+        asset.key_bits === null ? ["the SSH CA key size is not established here"] : [],
       reach: { status: call.inFunction ? "unknown" : "top-level", from: call.inFunction ?? "<module>", functions: [], entries: [] },
     });
   }
