@@ -65,7 +65,7 @@ import { wrapperSites } from "./src/wrappers.ts";
 import { pyModels } from "./src/py-models.ts";
 import { scanPython } from "./src/python-scan.ts";
 import { applyJsReceivers } from "./src/receiver-scan.ts";
-import { enrichRust } from "./src/rust-scan.ts";
+import { enrichRust, enrichRustTraitCallers } from "./src/rust-scan.ts";
 import { scopedRustScans } from "./src/rust-callers.ts";
 import { isTestPath, TEST_SCRIPT_GLOBS } from "./src/test-context.ts";
 import { attachRustReach } from "./src/rust-reach.ts";
@@ -358,7 +358,9 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
     const scan = scanCrypto();
     const notCovered = { ...(rustGlobs.length ? NOT_COVERED : { ...NOT_COVERED, rs: "Rust" }) };
     if (pyGlobs.length) delete notCovered.py;
-    const rustScans = scopedRustScans(rust.outputs).map((scan) => ({ ...scan, uses: scan.uses.map((use) => ({ ...use })) }));
+    const enrichedRust = rust.outputs.map((scan) => ({ ...scan, probes: { ...scan.probes }, uses: scan.uses.map((use) => ({ ...use })) }));
+    enrichRustTraitCallers(enrichedRust);
+    const rustScans = scopedRustScans(enrichedRust);
     attachRustReach(rustScans);
     const assembled = inventory.assemble({
       scanner: scan.scanner,

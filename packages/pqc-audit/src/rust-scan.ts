@@ -4,13 +4,14 @@
  * there when the checker returns one. If those lookups throw, or the type text has no curve,
  * the same-file syntactic lookup stands. Called from a workflow step, where the lookups exist.
  */
-import type { SgNode } from "codemod/ast-grep";
+import { parse, type SgNode } from "codemod/ast-grep";
+import { files } from "codemod/files";
 import { symbols, types } from "codemod/semantic";
-import { rustCallToken, type RustFileScan, type RustUse } from "@codemod-models/crypto-inventory-1";
+import { rustCallToken, type RustFileScan } from "@codemod-models/crypto-inventory-1";
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
 import { applyRustGaps, curveIn, type CurveHint } from "./rust-pass.ts";
 import { rustCallers } from "./rust-callers.ts";
-import { rustTraitCallers } from "./rust-trait-callers.ts";
+import { rustTraitCallers, type TraitSink } from "./rust-trait-callers.ts";
 
 function blank(file: string): RustFileScan {
   return { file, imports: [], uses: [], headers: [], lookalikes: [], markers: [], probes: {}, models: [], notModeled: [] };
@@ -77,18 +78,48 @@ export async function enrichRust(root: SgNode, scan: RustFileScan | null, source
   const base = scan ?? blank(file);
   const next = applyRustGaps(base, source, libraries, hints);
   next.probes["rust-pass"] = hints.size ? "types/symbols where the type names a curve, else syntax" : "syntax: declared type in this file";
-  const projections: { use: RustUse; site: SgNode }[] = [];
-  const direct = next.uses.slice();
   try {
-    const dispatched = rustTraitCallers(root, direct, (use, site) => projections.push({ use, site }));
-    next.uses.push(...dispatched);
-  } catch (error) {
-    next.probes["trait callers"] = `unavailable: ${String(error).slice(0, 120)}`;
-  }
-  try {
-    next.uses.push(...rustCallers(root, direct, projections));
+    next.uses.push(...rustCallers(root, next.uses));
   } catch (error) {
     next.probes["local callers"] = `unavailable: ${String(error).slice(0, 120)}`;
   }
   return next;
+}
+
+/** The dispatch graph spans files; collect all direct scans before projecting trait operations. */
+export function enrichRustTraitCallers(scans: { file: string; probes: Record<string, string>; uses: TraitSink[] }[]): void {
+  const byFile = new Map(scans.map((scan) => [scan.file, scan]));
+  function* sources() {
+    for (const scan of scans) {
+      if (!scan.uses.some((use) => use.typeEvidence.crate)) continue;
+      try {
+        yield { root: parse({ path: scan.file, text: files.read(scan.file) }, { language: "rust" }).root(), uses: scan.uses };
+      } catch (error) {
+        scan.probes["trait callers"] = `unavailable: ${String(error).slice(0, 120)}`;
+      }
+    }
+  }
+  let projections: ReturnType<typeof rustTraitCallers>;
+  try {
+    projections = rustTraitCallers(sources());
+  } catch (error) {
+    for (const scan of scans) scan.probes["trait callers"] = `unavailable: ${String(error).slice(0, 120)}`;
+    return;
+  }
+  const byCaller = new Map<(typeof scans)[number], typeof projections>();
+  for (const projection of projections) {
+    const scan = byFile.get(projection.use.file);
+    if (!scan) continue; // Not in the scan selector; do not seed downstream helpers either.
+    scan.uses.push(projection.use);
+    const group = byCaller.get(scan) ?? [];
+    group.push(projection);
+    byCaller.set(scan, group);
+  }
+  for (const [scan, group] of byCaller) {
+    try {
+      scan.uses.push(...rustCallers(group[0]!.site.getRoot().root(), [], group));
+    } catch (error) {
+      scan.probes["trait helper callers"] = `unavailable: ${String(error).slice(0, 120)}`;
+    }
+  }
 }

@@ -104,9 +104,10 @@ Reach is computed separately from the function containing each site.
 
 Receiver methods use the declared type or a resolved constructor or return type, including local
 type aliases and common Rust `Result`/`Option` unwrapping. Imports or arguments alone do not make a
-method a crypto call. For Rust trait dispatch, a finding can link to a classified operation in
-possible workspace implementations. It needs validation and does not infer a curve, key size, or
-runtime implementation from the call graph.
+method a crypto call. For Rust trait dispatch, a finding can link to compatible classified operations
+in possible workspace implementations across files. A candidate with no classified operation doesn't
+rule out an operation in another candidate. These findings need validation: the call graph doesn't
+prove which implementation, branch, curve, or key size is used at runtime.
 
 For a resolved Rust function path, an exact model fact supplies the operation before name-based
 rules. Algorithm evidence is separate: identifying a JWT verification call does not tell the
