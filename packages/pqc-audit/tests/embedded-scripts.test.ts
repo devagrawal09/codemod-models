@@ -13,12 +13,14 @@ class Node implements SyntaxNode {
   fields: Record<string, Node | null>;
   kids: Node[];
   line: number;
+  enclosing: Node | null = null;
   constructor(k: string, t: string, fields: Record<string, Node | null> = {}, kids: Node[] = [], line = 0) {
     this.k = k;
     this.t = t;
     this.fields = fields;
     this.kids = kids;
     this.line = line;
+    for (const child of kids) child.enclosing = this;
   }
   kind() {
     return this.k;
@@ -32,11 +34,17 @@ class Node implements SyntaxNode {
   children() {
     return this.kids;
   }
+  parent() {
+    return this.enclosing;
+  }
+  equals(other: SyntaxNode) {
+    return this === other;
+  }
   isNamed() {
     return true;
   }
   range() {
-    return { start: { line: this.line } };
+    return { start: { line: this.line, index: this.line } };
   }
   findAll(query: { rule: { kind: string } }): SyntaxNode[] {
     const out: Node[] = [];
