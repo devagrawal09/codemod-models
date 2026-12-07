@@ -32,6 +32,7 @@ import { tokioRustls } from "@codemod-models/tokio-rustls-0.26";
 import { tweetnacl as tweetnacl0_14 } from "@codemod-models/tweetnacl-0.14";
 import { tweetnacl as tweetnacl1 } from "@codemod-models/tweetnacl-1";
 import { viem } from "@codemod-models/viem-2";
+import { wasefire } from "@codemod-models/wasefire-0.8";
 import { parse } from "codemod/ast-grep";
 import { createFile, deleteFile, files } from "codemod/files";
 import { commitChanges, forEachFile, step, type WorkflowContext } from "codemod/workflow";
@@ -268,7 +269,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
         await step(
           "3d-pre · Rust: pub use re-exports of modeled crates",
           forEachFile({ include: rustGlobs, exclude, language: "rust" }, (file) => {
-            const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security()];
+            const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...wasefire().security()];
             return cryptoInventory().rustReexports(parse(file).root(), file.path, crates) ?? undefined;
           }),
         )
@@ -278,7 +279,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
     ? await step(
         "3d · Rust: modeled crate uses, header reads (types, symbols, callGraph)",
         forEachFile({ include: rustGlobs, exclude, language: "rust" }, async (file) => {
-          const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security()];
+          const crates: LibrarySecurity[] = [...rustls().security(), ...tokioRustls().security(), ...ring().security(), ...ed25519Dalek().security(), ...hyperRustls().security(), ...openssl().security(), ...rcgen().security(), ...jsonwebtokenCrate().security(), ...p256().security(), ...rustlsPemfile().security(), ...wasefire().security()];
           return (await cryptoInventory().scanRust(parse(file).root(), crates, reexports)) ?? undefined;
         }),
       )

@@ -82,6 +82,7 @@
     "@codemod-models/tweetnacl-0.14": "*",
     "@codemod-models/tweetnacl-1": "*",
     "@codemod-models/viem-2": "*",
+    "@codemod-models/wasefire-0.8": "*",
     "@codemod-models/web-platform-1": "*"
   },
   "peerDependencies": {
