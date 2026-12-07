@@ -26,5 +26,6 @@
   "src/v010.rs:1 import rsa",
   "src/v010.rs:13 rsa::pkcs1v15::SigningKey::generate keygen confirmable RSA/RSASSA-PKCS1-v1_5/3072",
   "src/v010.rs:2 import rsa",
-  "src/v010.rs:5 rsa::PrivateKey::generate keygen confirmable RSA/RSA/3072"
+  "src/v010.rs:5 rsa::PrivateKey::generate keygen confirmable RSA/RSA/3072",
+  "src/v010.rs:9 rsa::PrivateKey::pss_sign sign needs_validation RSA/RSASSA-PSS/null"
 ]

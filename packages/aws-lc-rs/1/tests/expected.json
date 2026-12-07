@@ -1,7 +1,7 @@
 [
   "src/lib.rs:1 import aws_lc_rs",
   "src/lib.rs:13 aws_lc_rs::signature::UnparsedPublicKey::new other confirmable ECDSA/ECDSA P-384 with SHA-384/384",
-  "src/lib.rs:14 aws_lc_rs::signature::verify verify needs_validation unknown/null/null",
+  "src/lib.rs:14 aws_lc_rs::signature::UnparsedPublicKey::new::verify verify confirmable ECDSA/ECDSA P-384 with SHA-384/384",
   "src/lib.rs:18 aws_lc_rs::signature::PqdsaKeyPair::generate keygen needs_validation ML-DSA/ML-DSA-65/null",
   "src/lib.rs:22 aws_lc_rs::rsa::KeyPair::generate keygen confirmable RSA/RSA key pair/3072",
   "src/lib.rs:27 aws_lc_rs::signature::EcdsaKeyPair::generate_pkcs8 keygen confirmable ECDSA/ECDSA P-521 with SHA-384/521",
