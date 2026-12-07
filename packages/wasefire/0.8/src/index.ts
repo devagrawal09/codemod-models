@@ -84,6 +84,11 @@ const WASEFIRE_CRYPTO: CryptoOp[] = [
   { api: "ed25519::Private::generate", operation: "keygen", function: "signature", algorithm: [{ fixed: ED25519 }], note: "ed25519.rs:47-52. algorithm default: Ed25519 (the module has no other). quantum-vulnerable" },
   { api: "ed25519::Private::sign", operation: "sign", function: "signature", algorithm: [{ fixed: ED25519 }], payload: 0, note: "ed25519.rs:62-64. Signs the message, no caller hash" },
   { api: "ed25519::Public::verify", operation: "verify", function: "signature", algorithm: [{ fixed: ED25519 }], payload: 0, note: "ed25519.rs:89-91" },
+  { api: "ed25519::Private().sign", operation: "sign", function: "signature", algorithm: [{ fixed: ED25519 }], payload: 0 },
+  { api: "ed25519::Public().verify", operation: "verify", function: "signature", algorithm: [{ fixed: ED25519 }], payload: 0 },
+  { api: "ed25519::Private().public", operation: "key-export", function: "signature", algorithm: [{ fixed: ED25519 }], note: "Derives the corresponding Ed25519 public key." },
+  { api: "ed25519::Private().export", operation: "key-export", function: "signature", algorithm: [{ fixed: ED25519 }], note: "May return a wrapped private key, not necessarily the scalar." },
+  { api: "ed25519::Public().export", operation: "key-export", function: "signature", algorithm: [{ fixed: ED25519 }], note: "Writes the encoded public key to the destination array." },
   { api: "ed25519::Private::import", operation: "key-import", function: "signature", algorithm: [{ fixed: ED25519 }], key: 0 },
   { api: "ed25519::Public::import", operation: "key-import", function: "signature", algorithm: [{ fixed: ED25519 }] },
   { api: "ec::EcdsaPrivate::random", operation: "keygen", function: "signature", algorithm: [{ fromKey: true }], note: "ec.rs:36-40, api-rng feature. curve is the type parameter. curve default: absent" },
@@ -158,7 +163,15 @@ export function wasefire() {
     security: (): LibrarySecurity[] => [
       {
         library: { name: "wasefire", ecosystem: "crates", modules: ["wasefire"], modeledFor: "0.8.x" },
-        rust: crateFacts("wasefire", "wasefire: ECDSA and ECDH on P-256 or P-384 (the type parameter; no library default), or Ed25519. Hash, HMAC, HKDF, CBC, CCM and GCM are not public-key"),
+        rust: {
+          ...crateFacts("wasefire", "wasefire: ECDSA and ECDH on P-256 or P-384 (the type parameter; no library default), or Ed25519. Hash, HMAC, HKDF, CBC, CCM and GCM are not public-key"),
+          returns: {
+            "crypto::ed25519::Private::generate": { type: "crypto::ed25519::Private", fallible: true },
+            "crypto::ed25519::Private::import": { type: "crypto::ed25519::Private", fallible: true },
+            "crypto::ed25519::Private::public": { type: "crypto::ed25519::Public", fallible: true },
+            "crypto::ed25519::Public::import": { type: "crypto::ed25519::Public", fallible: true },
+          },
+        },
         crypto: WASEFIRE_CRYPTO.map((op) => ({ ...op, api: `crypto::${op.api}` })),
       },
       {

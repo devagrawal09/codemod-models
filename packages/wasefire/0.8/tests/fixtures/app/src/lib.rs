@@ -55,3 +55,19 @@ pub fn symmetric() {
     let _ = hash::hmac_sha256(b"k", b"m");
     let _ = cbc::encrypt(&[0u8; 32], &[0u8; 16], &mut [0u8; 16]);
 }
+
+fn serialize(wrapped: &[u8]) -> Result<(), wasefire::Error> {
+    let key = EdPrivate::import(wrapped)?;
+    let public = key.public()?;
+    let _ = key.export()?;
+    public.export(&mut [0u8; 32])
+}
+
+struct Local;
+impl Local {
+    fn public(&self) -> &Self { self }
+    fn export(&self, _: &mut [u8; 32]) {}
+}
+fn unrelated(key: &Local) {
+    key.public().export(&mut [0u8; 32]);
+}

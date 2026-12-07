@@ -27,6 +27,6 @@ Hash, HMAC, HKDF, CBC, CCM and GCM are symmetric. They are `notPublicKey`, so th
 
 wasefire's default feature is `full-api`, which turns every crypto module on. That does not pick an algorithm. board-api has no default features; its crypto modules are off until a feature enables them.
 
-`Shared::new` and applet-api `shared` are key agreement. The Rust pass still names them `other`, because `new` and `shared` are not in its method table. `Private::public` and `export` are not reached as methods for the same reason.
+`Shared::new` and applet-api `shared` are key agreement. The Ed25519 facade's `Private::public` and both key types' `export` are modeled on the exact receivers. `generate`, `import`, and `public` return typed keys on success, not on the unwrapped `Result` itself.
 
 Verified against wasefire 0.8.1, wasefire-applet-api 0.9.0 and wasefire-board-api 0.10.0 (crate sources and docs.rs). Older releases were not read. The record is `docs/security-models/verification/crypto-tier2-crates.json`.

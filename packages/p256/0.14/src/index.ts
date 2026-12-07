@@ -11,6 +11,9 @@ const RUST: RustCrate = {
     "key_bits": 256
   },
   "note": "p256: NIST P-256 for ECDSA (`ecdsa` module, SHA-256) or ECDH (`ecdh` module)",
+  "returns": {
+    "ecdh::EphemeralSecret::diffie_hellman": { "type": "ecdh::SharedSecret" }
+  },
   "notPublicKey": "(^|::)(hash2curve|test_vectors|U256|U32|FieldBytes|Scalar|NonZeroScalar|BlindedScalar|AffinePoint|ProjectivePoint|CompressedPoint)(::|$)",
   "traits": [
     "Signer",
@@ -35,6 +38,24 @@ const SEC1_EXPORT: CryptoOp[] = ["ecdsa::VerifyingKey", "PublicKey"].flatMap((re
 /** The crate's calls, by Rust path. The Rust pass consumes typed receiver facts and documents path operations here. */
 const CRYPTO: CryptoOp[] = [
   ...SEC1_EXPORT,
+  {
+    api: "ecdsa::SigningKey().to_bytes",
+    operation: "key-export",
+    function: "signature",
+    note: "Serializes the existing signing scalar as fixed-width big-endian bytes.",
+  },
+  {
+    api: "ecdsa::Signature().to_der",
+    operation: "other",
+    function: "signature",
+    note: "ASN.1 DER encoding of an existing ECDSA signature; it neither signs nor exports a key.",
+  },
+  {
+    api: "ecdh::SharedSecret().raw_secret_bytes",
+    operation: "key-export",
+    function: "key_exchange",
+    note: "Exposes the existing raw shared secret, not a new agreement. Use a KDF before using it as key material.",
+  },
   {
     "api": "ecdsa::SigningKey::generate",
     "operation": "keygen",

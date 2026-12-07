@@ -37,6 +37,20 @@ pub fn generic_public_key_sec1(key: &PublicKey) -> Box<[u8]> {
 }
 
 struct Unrelated;
+impl Unrelated {
+    fn to_bytes(&self) {}
+    fn to_der(&self) {}
+    fn raw_secret_bytes(&self) {}
+}
 fn no_key_export(value: &Unrelated) {
     let _ = value.to_sec1_point(false);
+    value.to_bytes();
+    value.to_der();
+    value.raw_secret_bytes();
+}
+
+fn encode_material(key: &SigningKey, sig: &Signature, agreed: &p256::ecdh::SharedSecret) {
+    let _ = key.to_bytes();
+    let _ = sig.to_der();
+    let _ = agreed.raw_secret_bytes();
 }

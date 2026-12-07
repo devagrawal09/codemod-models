@@ -19,6 +19,8 @@ const RUST: RustCrate = {
 const CRYPTO: CryptoOp[] = [
   { "api": "SigningKey::generate", "operation": "keygen", "function": "signature", "algorithm": [{ "fixed": ECDSA }], "note": "Generate impl (src/signing.rs:130-139), getrandom feature. The curve type decides the size" },
   { "api": "SigningKey::from_bytes", "operation": "key-import", "function": "signature", "algorithm": [{ "fixed": ECDSA }], "note": "src/signing.rs:84" },
+  { "api": "SigningKey().to_bytes", "operation": "key-export", "function": "signature", "algorithm": [{ "fixed": ECDSA }], "note": "Serializes the existing signing scalar; the curve controls the width." },
+  { "api": "Signature().to_der", "operation": "other", "function": "signature", "algorithm": [{ "fixed": ECDSA }], "note": "Encodes the existing signature, not a key. Requires the der feature." },
   { "api": "SigningKey().sign", "operation": "sign", "function": "signature", "algorithm": [{ "fixed": ECDSA }], "payload": 0, "note": "Signer uses C::Digest (src/signing.rs:180-188)" },
   { "api": "VerifyingKey().verify", "operation": "verify", "function": "signature", "algorithm": [{ "fixed": ECDSA }], "payload": 0, "note": "src/verifying.rs:166-173" },
   { "api": "hazmat::sign_prehashed", "operation": "sign", "function": "signature", "algorithm": [{ "fixed": ECDSA }], "note": "caller supplies k (src/hazmat.rs:52-56). Not a default" }

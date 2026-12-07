@@ -1,1 +1,5 @@
-[]
+[
+  "src/lib.rs:1 import ecdsa",
+  "src/lib.rs:4 ecdsa::SigningKey::to_bytes key-export needs_validation ECDSA/ECDSA (curve is the type parameter)/null",
+  "src/lib.rs:5 ecdsa::Signature::to_der other needs_validation ECDSA/ECDSA (curve is the type parameter)/null"
+]

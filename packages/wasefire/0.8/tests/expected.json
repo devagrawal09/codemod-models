@@ -20,5 +20,9 @@
   "src/lib.rs:5 import wasefire",
   "src/lib.rs:50 wasefire_board_api::crypto::P256Ecdsa::generate keygen confirmable ECDSA/ECDSA P-256 with SHA-256/256",
   "src/lib.rs:6 import wasefire_applet_api",
+  "src/lib.rs:60 wasefire::crypto::ed25519::Private::import key-import confirmable EdDSA/Ed25519/256",
+  "src/lib.rs:61 wasefire::crypto::ed25519::Private::public key-export confirmable EdDSA/Ed25519/256",
+  "src/lib.rs:62 wasefire::crypto::ed25519::Private::export key-export confirmable EdDSA/Ed25519/256",
+  "src/lib.rs:63 wasefire::crypto::ed25519::Public::export key-export confirmable EdDSA/Ed25519/256",
   "src/lib.rs:7 import wasefire_board_api"
 ]

@@ -2,3 +2,7 @@
 name = "app"
 version = "0.1.0"
 edition = "2021"
+
+[dependencies]
+ecdsa = { version = "0.17", features = ["signing", "der"] }
+p256 = "0.14"
