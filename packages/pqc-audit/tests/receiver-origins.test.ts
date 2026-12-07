@@ -30,6 +30,7 @@ test("Rust receiver identity follows aliases, fallible values and builder return
     [25, "p256::ecdsa::SigningKey::sign", "sign"],
     [32, "vaultrs::client::VaultClientSettingsBuilder::verify", "tls-config"],
     [34, "vaultrs::client::VaultClientSettingsBuilder::verify", "tls-config"],
+    [37, "p256::ecdsa::SigningKey::to_bytes", "key-export"],
     [46, "russh::keys::PublicKey::to_openssh", "key-export"],
     [55, "ring::signature::Ed25519KeyPair::sign", "sign"],
     [68, "rsa::RsaPublicKey::encrypt", "encrypt"],
