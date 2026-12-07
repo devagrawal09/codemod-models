@@ -634,7 +634,9 @@ const RUST: RustCrate = {
     "verify_hostname",
     "set_ca_file",
     "set_default_verify_paths"
-  ]
+  ],
+  // SslConnector::builder and SslAcceptor builder factories return Result<Builder, ErrorStack>.
+  "tlsBuilderPassthrough": ["unwrap", "expect"]
 };
 
 /** The crate's calls, by Rust path (`module::Type::fn`, `module::Type().method`). Documentation of the API; the Rust pass reads `rust`, not this list. `fromKey` means the key passed decides. */

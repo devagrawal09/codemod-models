@@ -57,6 +57,7 @@ import { pyModels } from "./src/py-models.ts";
 import { scanPython } from "./src/python-scan.ts";
 import { applyJsReceivers } from "./src/receiver-scan.ts";
 import { enrichRust } from "./src/rust-scan.ts";
+import { scopedRustScans } from "./src/rust-tls-callers.ts";
 
 /** Parameters, all optional: `npx codemod @codemod/pqc-audit` with none audits the current directory. */
 type Params = {
@@ -282,7 +283,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
           const root = parse(file).root();
           const scan = await cryptoInventory().scanRust(root, crates, reexports, versions);
           // Curve on a wrapper type, Shared::new / shared as key-agreement, public / export as key-export.
-          return (await enrichRust(root, scan, file.text, crates, file.path)) ?? undefined;
+          return await enrichRust(root, scan, file.text, crates, file.path);
         }),
       )
     : { outputs: [] as RustFileScan[], failures: [] as { path: string; error: string }[] };
@@ -357,7 +358,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
       typescript: { outputs: scripts.outputs.filter((output) => output.language === "typescript"), failures: scripts.failures.filter((failure) => /\.[cm]?ts$/.test(failure.path)) },
       tsx: { outputs: scripts.outputs.filter((output) => output.language === "tsx"), failures: scripts.failures.filter((failure) => /\.tsx$/.test(failure.path)) },
       javascript: { outputs: scripts.outputs.filter((output) => output.language === "javascript"), failures: scripts.failures.filter((failure) => !/\.([cm]?ts|tsx)$/.test(failure.path)) },
-      rust,
+      rust: { ...rust, outputs: scopedRustScans(rust.outputs) },
       ignoredDir: IGNORED_DIR,
       secretOrKey: (path) => scan.isSecretFile(path) || scan.isKeyFile(path),
       notCovered,

@@ -9,6 +9,11 @@ export { namesFromGlob, useBindings } from "./globs.ts";
 
 const IDENT = /^[A-Za-z_][\w]*(::[A-Za-z_][\w]*)*$/;
 const loc = (node: SgNode): Loc => ({ file: node.getRoot().relativeFilename(), line: node.range().start.line + 1 });
+export const rustCallToken = (call: SgNode): SgNode => {
+  let callee = call.field("function");
+  if (callee?.kind() === "generic_function") callee = callee.field("function");
+  return callee?.kind() === "field_expression" ? callee.field("field") ?? call : call;
+};
 const ident = (text: string | null | undefined) => (text && text.length <= 120 && IDENT.test(text) ? text : null);
 const strLit = (node: SgNode | null | undefined) => (node && node.kind() === "string_literal" ? node.text().slice(1, -1) : null);
 const callArgs = (call: SgNode) => (call.field("arguments")?.children() ?? []).filter((child) => child.isNamed());
@@ -54,6 +59,7 @@ const patternBinds = (pattern: SgNode | null | undefined, name: string): boolean
 
 /** One use of a modeled crate. JSON. */
 export type RustUse = Loc & {
+  column?: number;
   api: string;
   operation: string;
   what: string;
@@ -68,6 +74,8 @@ export type RustUse = Loc & {
   typeEvidence: { how: string; type: string | null; crate: string | null; probes: Record<string, string> };
   /** Set when the algorithm is the crate's default, not an explicit choice in this code. */
   libraryDefault?: string;
+  /** A resolved local call whose body contains TLS configuration; not runtime reach. */
+  tlsCaller?: { target: Loc; sinks: (Loc & { api: string })[] };
   proposed: "confirmable" | "needs_validation" | "rejected" | "out_of_scope";
   blockers: string[];
 };
@@ -276,8 +284,7 @@ export function rustInventory() {
     }
     const cratesHere = [...new Set([...bindings.values()].map((binding) => binding.crate))];
     const traitInScope = [...bindings.values()].filter((binding) => (factOf(binding.crate).traits ?? []).includes(binding.path[binding.path.length - 1]!));
-    const tlsMethods = new Map<string, string>();
-    for (const crate of new Set([...cratesHere, ...imports.map((entry) => entry.crate)])) for (const method of factOf(crate).tlsMethods ?? []) tlsMethods.set(method, crate);
+    const tlsMethods = new Set([...table.values()].flatMap(({ fact }) => fact.tlsMethods ?? []));
     const bound = (name: string): { crate: string; path: string[]; via: string } | null => {
       const binding = bindings.get(name);
       if (!binding) return null;
@@ -336,11 +343,70 @@ export function rustInventory() {
     };
     const typeShadows = (name: string, at: SgNode): boolean => sameModuleItem(name, at, ["mod_item", "struct_item", "enum_item", "union_item", "type_item", "trait_item"]);
 
+    /** Only follow the receiver spine, never a constructor mentioned in another argument. */
+    const tlsOrigin = (node: SgNode | null, depth = 0): ReturnType<typeof expand> => {
+      if (!node || depth >= 16) return null;
+      const fromType = (text?: string) => {
+        const outer = /^(?:&\s*(?:'\w+\s*)?(?:mut\s+)?)?([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)/.exec(text?.trim() ?? "")?.[1];
+        return outer && !typeShadows(outer.split("::")[0]!, node) ? expand(outer.split("::")) : null;
+      };
+      if (["try_expression", "await_expression", "parenthesized_expression", "reference_expression"].includes(String(node.kind()))) {
+        return tlsOrigin(node.field("value") ?? node.children().find((n) => n.isNamed()) ?? null, depth + 1);
+      }
+      if (node.kind() === "call_expression") {
+        let callee = node.field("function");
+        if (callee?.kind() === "generic_function") callee = callee.field("function");
+        if (callee?.kind() === "field_expression") {
+          const method = callee.field("field")?.text() ?? "";
+          const hit = tlsOrigin(callee.field("value"), depth + 1);
+          if (hit && (factOf(hit.crate).tlsMethods?.includes(method) || factOf(hit.crate).tlsBuilderPassthrough?.includes(method))) return hit;
+        } else if (callee?.kind() === "scoped_identifier" && /^(new|default|builder(?:_\w+)?)$/.test(callee.field("name")?.text() ?? "")) {
+          const head = callee.field("path")?.text();
+          if (head && IDENT.test(head)) {
+            const hit = fromType(head);
+            if (hit && /^[A-Z]/.test(hit.path.at(-1) ?? "")) return { ...hit, via: `builder chain rooted at ${head} through ${hit.via}` };
+          }
+        }
+      }
+      if (node.kind() === "identifier" || node.kind() === "field_expression") {
+        const key = node.kind() === "identifier" ? node : node.field("field");
+        const def = key ? definition.get(key)?.[0]?.node : null;
+        let binding = def && [def, ...def.ancestors()].find((n) => ["let_declaration", "parameter", "field_declaration"].includes(String(n.kind())));
+        if (!binding && !def && node.kind() === "identifier") {
+          // When dependencies aren't installed, use only a preceding binding in an enclosing block
+          // or an own parameter. Never take a same-named let from a sibling block.
+          for (const ancestor of node.ancestors()) {
+            if (ancestor.kind() === "function_item") {
+              binding = ancestor.field("parameters")?.children().find((n) => n.field("pattern")?.text() === node.text());
+              break;
+            }
+            if (ancestor.kind() !== "block") continue;
+            const preceding = ancestor.children().filter((n) => n.kind() === "let_declaration" && n.range().end.index <= node.range().start.index);
+            binding = preceding.reverse().find((n) => patternBinds(n.field("pattern"), node.text()));
+            if (binding) break;
+          }
+        }
+        const annotation = binding?.field("type")?.text();
+        if (annotation) {
+          const hit = fromType(annotation);
+          return hit && { ...hit, via: `the receiver's declared type (${hit.via})` };
+        }
+        if (binding?.kind() === "let_declaration" && binding.field("pattern")?.text() === node.text()) {
+          const hit = tlsOrigin(binding.field("value"), depth + 1);
+          if (hit) return hit;
+        }
+      }
+      const typed = fromType(typeOf?.get(node));
+      return typed && { ...typed, via: `types(rust).typeOf(receiver) (${typed.via})` };
+    };
+
     const uses: RustUse[] = [];
     const lookalikes: RustFileScan["lookalikes"] = [];
     const make = (call: SgNode, part: Partial<RustUse>): RustUse => {
+      const token = rustCallToken(call);
       const use: RustUse = {
-        ...loc(call),
+        ...loc(token),
+        column: token.range().start.column + 1,
         api: "?",
         operation: "other",
         what: "?",
@@ -424,10 +490,17 @@ export function rustInventory() {
 
       if (callee.kind() !== "field_expression") continue;
       const method = callee.field("field")?.text() ?? "";
-      const tlsCrate = tlsMethods.get(method);
-      if (tlsCrate) {
-        uses.push(make(call, { api: `${tlsCrate}::<builder>::${method}`, what: `.${method}()`, method, operation: "tls-config", function: "key_exchange", protocol: "TLS", typeEvidence: { how: `TLS builder method of ${tlsCrate}, which this file imports (receiver not resolved)`, type: null, crate: tlsCrate, probes: {} }, blockers: ["TLS setting: the key exchange and certificate algorithms are negotiated at connection time, not fixed in this code"] }));
-        continue;
+      if (tlsMethods.has(method)) {
+        let origin: ReturnType<typeof expand> = null;
+        try {
+          origin = tlsOrigin(callee.field("value"));
+        } catch {
+          // A failed semantic probe is not evidence for an import-only match.
+        }
+        if (origin && factOf(origin.crate).tlsMethods?.includes(method)) {
+          uses.push(make(call, { api: `${origin.path.join("::")}::${method}`, what: `.${method}()`, method, operation: "tls-config", function: "key_exchange", protocol: "TLS", typeEvidence: { how: `TLS receiver resolved through ${origin.via}`, type: origin.path.slice(1).join("::"), crate: origin.crate, probes: {} }, blockers: ["TLS setting: the key exchange and certificate algorithms are negotiated at connection time, not fixed in this code"] }));
+          continue;
+        }
       }
       const heuristic = Object.hasOwn(METHOD_OP, method) ? METHOD_OP[method] : undefined;
       const methodFacts = modeledMethods.get(method);

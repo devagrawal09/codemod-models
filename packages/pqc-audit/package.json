@@ -18,6 +18,7 @@
     "src/helm.ts",
     "src/rust-pass.ts",
     "src/rust-scan.ts",
+    "src/rust-tls-callers.ts",
     "codemod.yaml",
     "README.md",
     "LICENSE.migrate-post-quantum"

@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 import { assemble } from "../../crypto-inventory/1/src/assemble.ts";
 import { finalize } from "../../crypto-inventory/1/src/formats.ts";
-import { REPORT_DIR, applyWrappers, buildReport, gitignoreFailMessage, gitignoreHides, languageCoverage, nameOf, reachView, reviewOverlay, staleReportFiles, unitOf, viaText } from "../src/report.ts";
+import { REPORT_DIR, applyWrappers, buildReport, gitignoreFailMessage, gitignoreHides, languageCoverage, nameOf, reachView, reviewOverlay, staleReportFiles, unitOf, viaText, viewFindings } from "../src/report.ts";
 
 const require = createRequire(import.meta.url);
 const { validateFindings } = require("./upstream-6f636d23/validate-findings.cjs");
@@ -84,6 +84,20 @@ test("writes the 1.0.x file set under pqc-report/, plus the Factory CBOM", () =>
   const { built } = build();
   assert.deepEqual(Object.keys(built.files).sort(), ["REPORT.md", "cbom.json", "factory/cbom.json", "factory/coverage-ledger.json", "factory/findings.json", "findings.json", "report.html"].map((name) => `${REPORT_DIR}/${name}`));
   assert.ok(Object.values(built.files).every((text) => text.endsWith("\n")));
+});
+
+test("joins each finalized finding to its own observation, even with identical locations and algorithms", () => {
+  const out = output();
+  const first = out.observations.rustUses[0]!;
+  out.observations.rustUses.unshift({ ...first, api: "out-of-scope", proposed: "out_of_scope" });
+  out.observations.rustUses.push({ ...first, api: "ring::signature::UnparsedPublicKey::verify", operation: "verify" });
+  const done = finalize([{ name: out.scope.name, output: out }]);
+  const view = viewFindings(out, [...done.findings].reverse(), done.sites).filter((row) => row.kind === "rust");
+  assert.deepEqual(view.map((row) => [row.api, row.operation]).sort(), [
+    ["ring::signature::Ed25519KeyPair::sign", "sign"],
+    ["ring::signature::UnparsedPublicKey::verify", "verify"],
+  ]);
+  assert.equal(new Set(view.map((row) => row.fingerprint)).size, 2);
 });
 
 test("reach per finding: entry point with its chain, internal callers, no callers, module load, not computed for Rust and commands", () => {

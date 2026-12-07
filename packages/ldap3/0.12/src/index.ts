@@ -6,7 +6,8 @@ const RUST: RustCrate = {
   "kind": "tls",
   "note": "ldap3: an LDAP client. It generates no keys and signs nothing. TLS (default feature) uses native-tls. Verification is on by default with the crate-built connector; a caller-supplied connector or config controls verification itself",
   "notPublicKey": "(^|::)(SearchEntry|Scope|DerefAliases|Mod|LdapError|filter)(::|$)",
-  "tlsMethods": ["set_no_tls_verify", "set_starttls"]
+  "tlsMethods": ["set_no_tls_verify", "set_starttls"],
+  "tlsBuilderPassthrough": ["set_conn_timeout"]
 };
 
 const CRYPTO: CryptoOp[] = [

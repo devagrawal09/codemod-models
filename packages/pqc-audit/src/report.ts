@@ -8,6 +8,8 @@
  * reach per finding (`callGraph` callers walked up to `entryPoints` and framework route handlers).
  */
 
+import type { FindingSites } from "@codemod-models/crypto-inventory-1";
+
 /** Where the report goes, in the target. Never scanned. */
 export const REPORT_DIR = "pqc-report";
 /** The review file read by default, in the target. Never scanned. */
@@ -106,7 +108,7 @@ export function chainText(entry: ReachView["entries"][number]): string {
 /** The reach of one finding from its observation (`use.reach`), or why there is none. */
 export function reachView(use: any, kind: "js" | "rust" | "command"): ReachView {
   const none = (summary: string, extra: Partial<ReachView> = {}): ReachView => ({ status: "not-computed", summary, function: null, callers: 0, entries: [], ...extra });
-  if (kind === "rust") return none(`Not computed: reach is not run for Rust${use?.inFunction ? ` (the use is in \`${use.inFunction}\`)` : ""}.`, { function: use?.inFunction ?? null });
+  if (kind === "rust") return none(`Not computed: entry-point reach is not run for Rust${use?.inFunction ? ` (the use is in \`${use.inFunction}\`)` : ""}.${use?.tlsCaller ? " One resolved local call links this site to TLS configuration in the helper body." : ""}`, { function: use?.inFunction ?? null });
   if (kind === "command") return none("Not computed: a command line in a script or CI file, not a function call.");
   const reach = use?.reach;
   if (!reach) return none("Not computed for this finding.");
@@ -183,6 +185,7 @@ export interface ViewFinding {
   title: string;
   file: string;
   line: number;
+  column?: number;
   kind: "js" | "rust" | "command";
   language: string;
   api: string;
@@ -215,20 +218,16 @@ export interface ViewFinding {
 }
 
 /** The findings of `finalize`, joined back to their observations for the report. */
-export function viewFindings(output: any, findings: any[], overlay: ReviewOverlay = { reviewer: null, entries: [] }): ViewFinding[] {
+export function viewFindings(output: any, findings: any[], sites: FindingSites, overlay: ReviewOverlay = { reviewer: null, entries: [] }): ViewFinding[] {
   const reviewAt = (file: string, line: number) => overlay.entries.find((entry) => entry.unit === output.scope.unit && entry.file === file && entry.line === line) ?? null;
-  const index = new Map<string, { kind: ViewFinding["kind"]; item: any }[]>();
-  const add = (kind: ViewFinding["kind"], item: any) => index.set(`${item.file}:${item.line}`, [...(index.get(`${item.file}:${item.line}`) ?? []), { kind, item }]);
-  for (const use of output.observations.uses ?? []) add("js", use);
-  for (const use of output.observations.rustUses ?? []) add("rust", use);
-  for (const command of output.observations.commands ?? []) add("command", command);
+  const observations = { js: output.observations.uses, rust: output.observations.rustUses, command: output.observations.commands };
   return findings.map((record): ViewFinding => {
     const first = record.evidence?.[0] ?? {};
-    const candidates = index.get(`${first.ref}:${first.line}`) ?? [];
     const kindHint: ViewFinding["kind"] = first.kind === "config" ? "command" : /\.rs$/.test(first.ref ?? "") ? "rust" : "js";
-    const match = candidates.find((entry) => entry.kind === kindHint && (record.verdict !== "rejected" || entry.item.proposed === "rejected")) ?? candidates.find((entry) => entry.kind === kindHint) ?? candidates[0];
-    const item = match?.item ?? {};
-    const kind = match?.kind ?? kindHint;
+    const site = sites[record.fingerprint];
+    const kind = site?.kind ?? kindHint;
+    const observation = site && observations[kind]?.[site.index];
+    const item = observation?.file === first.ref && observation?.line === first.line ? observation : {};
     const asset = record.asset ?? {};
     const algorithm = item.algorithm ?? null;
     const keyBits = item.key_bits ?? asset.key_bits ?? null;
@@ -238,6 +237,7 @@ export function viewFindings(output: any, findings: any[], overlay: ReviewOverla
       title: record.title,
       file: first.ref,
       line: first.line,
+      ...(typeof item.column === "number" ? { column: item.column } : {}),
       kind,
       language: kind === "command" ? "command line" : kind === "rust" ? "Rust" : /\.py$/.test(first.ref ?? "") ? "Python" : /\.svelte$/i.test(first.ref ?? "") ? "Svelte" : /\.vue$/i.test(first.ref ?? "") ? "Vue" : /\.tsx$/.test(first.ref) ? "TSX" : /\.[cm]?ts$/.test(first.ref) ? "TypeScript" : "JavaScript",
       api: item.api ?? "",
@@ -985,9 +985,9 @@ export function renderSummaryText(input: { name: string; view: ViewFinding[]; su
  * `done` is `crypto-inventory-1`'s `finalize` of `output` with the same review. Deterministic: no
  * clock is read; `asOf` is the only date and is left out when not given.
  */
-export function buildReport(input: { output: any; done: { findings: any[]; ledger: any[]; cbom: any }; review: ReviewLoad; overlay: ReviewOverlay; asOf: string | null }) {
+export function buildReport(input: { output: any; done: { findings: any[]; sites: FindingSites; ledger: any[]; cbom: any }; review: ReviewLoad; overlay: ReviewOverlay; asOf: string | null }) {
   const { output, done, asOf } = input;
-  const view = applyWrappers(viewFindings(output, done.findings, input.overlay), output.wrappers ?? []);
+  const view = applyWrappers(viewFindings(output, done.findings, done.sites, input.overlay), output.wrappers ?? []);
   const summary = summaryOf(output, view, { source: input.review.source, entries: input.overlay.entries.length, ignored: reviewIgnored(input.review, output.scope.unit), error: input.review.error });
   const name = output.scope.name;
   const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
