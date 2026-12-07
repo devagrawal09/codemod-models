@@ -91,6 +91,17 @@ test("test reach is separate from production reach, including test calls of a sh
   assert.equal(report.summary.reach.entryPoint, 2);
 });
 
+test("wrapper reach starts at each invocation, not the shared implementation", { skip }, () => {
+  const { report } = run("../workflow.ts", "fixtures/wrapper-site-reach", { output: "full" });
+  const sites = report.findings.filter((f: any) => f.file === "src/app.js" && f.wrapper?.role === "call-site");
+  assert.deepEqual(sites.map((f: any) => [f.line, f.reach.status]), [[6, "entry-point"], [10, "test-only"]]);
+  assert.equal(sites[0].wrapper.inner.line, sites[1].wrapper.inner.line);
+  const route = sites[0].reach.entries.find((entry: any) => entry.reason.includes("http GET /token"));
+  assert.ok(route, JSON.stringify(sites[0].reach));
+  assert.deepEqual(route.chain.map((link: any) => [link.file, link.line]), [["src/app.js", 5]]);
+  assert.equal(sites[1].reach.function, "issueForHarness");
+});
+
 test("languages without a semantic pass are not covered, with candidate counts; secret and key files are never opened", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/not-covered", { output: "full" });
   assert.deepEqual(output.coverage.notCovered.map((language: any) => language.language), ["Go", "Java", "Kotlin"]);

@@ -8,10 +8,11 @@
  */
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph, symbols } from "codemod/semantic";
-import { JWA, KEY_TYPES, WEBCRYPTO } from "@codemod-models/crypto-inventory-1";
+import { type EntryAt, type Reach, JWA, KEY_TYPES, WEBCRYPTO, cryptoInventory } from "@codemod-models/crypto-inventory-1";
 import { type ApiContext, type Arg, type AssetTable, type CryptoOp, type Vocabulary, securityFacts } from "@codemod-models/security-facts-1";
 import { type WrapperLink, type WrapperScope, type WrapperSite } from "./report.ts";
 import { failClosed, propagatesAwait } from "./verify-control.ts";
+import { isTestPath } from "./test-context.ts";
 
 /** Wrapper functions between a call site and the library call, inclusive. */
 const MAX_DEPTH = 2;
@@ -101,7 +102,7 @@ function combine(evidence: readonly Evidence[]): Evidence {
  * Call sites of the repository's own crypto wrappers. `uses` are the classified library calls
  * in this file; their callers can also be in other files.
  */
-export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly Inner[] = []): Promise<WrapperSite[]> {
+export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly Inner[], entries: readonly EntryAt[]): Promise<WrapperSite[]> {
   const facts = securityFacts();
   const { loc, ident, args, named, unwrap, enclosingFn, strVal, constValue } = facts.syntax;
   const definition = ctx.lookups.definition;
@@ -597,7 +598,7 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
     return { sources, chain: [linkOf(fn)], inner, fn };
   };
 
-  const sites = new Map<string, WrapperSite>();
+  const sites = new Map<string, { site: WrapperSite; call: SgNode }>();
   const innerId = (inner: Inner) => `${inner.file}:${inner.line}:${inner.api}`;
   const evaluateCall = async (call: SgNode, forward: Forward, parent?: SgNode | null): Promise<Forward["sources"]> => {
     const params = parent ? paramNodes(parent) : [];
@@ -643,13 +644,13 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
   const record = (call: SgNode, forward: Forward, evidence: Evidence, validation?: true) => {
     const at = loc(call);
     const key = `${at.file}:${at.line}:${innerId(forward.inner)}`;
-    const prev = sites.get(key);
+    const prev = sites.get(key)?.site;
     // Multiple invocations on the same displayed line must all be symmetric
     // before that line can be dropped.
     const result = prev ? prev.scope !== evidence.scope ? unknown : combine([prev, evidence]) : evidence;
     const keyKind = !prev || prev.keyKind === evidence.keyKind ? evidence.keyKind : "unknown";
-    sites.set(key, { file: at.file, line: at.line, chain: forward.chain, inner: forward.inner, scope: result.scope, resolved: result.resolved,
-      ...(keyKind ? { keyKind } : {}), ...((validation || prev?.validation) ? { validation: true } : {}) });
+    sites.set(key, { call, site: { file: at.file, line: at.line, chain: forward.chain, inner: forward.inner, scope: result.scope, resolved: result.resolved,
+      ...(keyKind ? { keyKind } : {}), ...((validation || prev?.validation) ? { validation: true } : {}) } });
   };
   const invocationOf = (call: SgNode) => unwrap(call.kind() === "new_expression" ? call.field("constructor") : call.field("function"));
   const exactCall = (call: SgNode, fn: SgNode): boolean => {
@@ -832,5 +833,17 @@ export async function wrapperSites(root: SgNode, ctx: ApiContext, uses: readonly
   } catch {
     // Keep the sites found before an unsupported lookup.
   }
-  return [...sites.values()];
+  const { reachOf } = cryptoInventory();
+  const reachByCall = new Map<string, Reach>();
+  const found: WrapperSite[] = [];
+  for (const { site, call } of sites.values()) {
+    if (site.scope !== "symmetric-safe") {
+      const key = call.key();
+      const reach = reachByCall.get(key) ?? await reachOf(call, ctx, entries, isTestPath);
+      reachByCall.set(key, reach);
+      site.reach = reach;
+    }
+    found.push(site);
+  }
+  return found;
 }

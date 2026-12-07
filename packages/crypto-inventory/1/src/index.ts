@@ -40,6 +40,8 @@ export function cryptoInventory() {
   return {
     /** Modeled crypto calls and asymmetric JWK object literals in JavaScript or TypeScript. */
     scan: js.scan,
+    /** Walk callers from the function containing this site to package and framework entry points. */
+    reachOf: js.reachOf,
     /** The `pub use` lines of one Rust file that re-export a modeled crate. `versions` is the crate versions Cargo.lock installs for this file. */
     rustReexports: (root: SgNode, path: string, crates: readonly LibrarySecurity[], versions: Record<string, string> = {}): RustReexport | null => rust.reexports(root, path, crates, versions),
     /** Every use of a modeled crate in one Rust file, classified by the crate's facts. Several facts for one crate are picked by `versions`. */

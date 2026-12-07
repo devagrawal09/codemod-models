@@ -8,7 +8,7 @@
  * reach per finding (`callGraph` callers walked up to `entryPoints` and framework route handlers).
  */
 
-import type { FindingSites } from "@codemod-models/crypto-inventory-1";
+import type { FindingSites, Reach } from "@codemod-models/crypto-inventory-1";
 import { isTestPath } from "./test-context.ts";
 
 /** Where the report goes, in the target. Never scanned. */
@@ -166,6 +166,8 @@ export interface WrapperSite {
   chain: WrapperLink[];
   inner: { file: string; line: number; api: string };
   scope: WrapperScope;
+  /** Reach from the function containing this invocation, not from the wrapper implementation. */
+  reach?: Reach;
   /** A successful return from this wrapper requires awaited verification. */
   validation?: true;
   /** Kind proven from the key resolver's result, not the signature algorithm. */
@@ -389,11 +391,7 @@ export function applyWrappers(view: readonly ViewFinding[], sites: readonly Wrap
         { file: site.inner.file, line: site.inner.line, what: `library call ${site.inner.api}` },
         ...(inner?.how ?? []),
       ],
-      reach: isTestPath(site.file)
-        ? testOnlyReach(site.chain[0]!.name, 0, [], true)
-        : inner?.reach
-          ? { ...inner.reach, summary: `${inner.reach.summary} Counted at this call site (${via}).` }
-          : { status: "not-computed", summary: `Not computed for a wrapper call site. ${via}.`, function: site.chain[0]!.name, callers: 0, entries: [] },
+      reach: reachView(site, "js"),
       related: inner ? [inner.fingerprint] : [],
       wrapper: { role: "call-site", via, chain: site.chain, inner: site.inner, ...(site.keyKind ? { keyKind: site.keyKind } : {}) },
     };

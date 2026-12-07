@@ -91,9 +91,9 @@ JavaScript, TypeScript, Python and Rust findings can have `reach`: the callers o
 
 Reach never changes a verdict: it orders the work.
 
-JavaScript wrapper call sites in production code can inherit the reach of their shared
-implementation. Check the chain before treating it as evidence that a specific call site is
-reachable. The implementation remains in `findings.json` for reference but is not counted again.
+JavaScript wrapper call sites get their own reach, starting at the function containing each
+invocation. The shared implementation remains in `findings.json` for reference but is not
+counted again.
 
 Rust method findings point to the method in the chain. When the call graph uniquely resolves a
 call to a local helper with a classified crypto operation, the report also lists the call with

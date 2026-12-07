@@ -716,6 +716,7 @@ export function jsInventory() {
       if (!uses.length && !headers.length && !lookalikes.length && !markers.length && !notInApiTable.length) return null;
       return JSON.parse(JSON.stringify({ file, uses: uses.sort(byLoc), headers, lookalikes, markers, notInApiTable, models })) as FileScan;
     },
+    reachOf,
     /** Whether a library set holds any crypto fact. */
     hasCrypto: (libraries: readonly LibrarySecurity[]): boolean => libraries.some((library) => (library.crypto?.length ?? 0) > 0),
   };

@@ -249,7 +249,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
           const kept = scan.uses.length + scan.headers.length + scan.lookalikes.length + scan.markers.length + scan.notInApiTable.length;
           const notModeled = facts.unmodeled(root, ctx.index);
           // A file that only calls a local wrapper has no modeled import. Its call sites are still findings.
-          const wrappers = await wrapperSites(root, ctx, scan.uses);
+          const wrappers = await wrapperSites(root, ctx, scan.uses, entries);
           if (!kept && !notModeled.length && !wrappers.length) return undefined;
           return JSON.parse(JSON.stringify({ ...scan, language, notModeled, wrappers })) as JsFile;
         }),
