@@ -1,0 +1,356 @@
+{
+  "group": "crypto-tier2",
+  "verified": "2026-12-06",
+  "by": "goblins (M) for T-368, against the published npm tarballs (and @types packages where the library ships no types) downloaded from registry.npmjs.org and read, never executed; majors per the rule in most-used-majors.json (latest, and the most-downloaded major from api.npmjs.org/versions/<name>/last-week when it differs)",
+  "countsNote": "As in crypto-kms.json. A new model counts each crypto, guards, switches and types entry and a `none` as added.",
+  "models": [
+    {
+      "package": "@codemod-models/jws-4",
+      "library": "jws",
+      "pinned": "4.0.1",
+      "sources": [
+        "jws@4.0.1/package/index.js:5-22 (ALGORITHMS: HS/RS/PS/ES 256-512; sign, verify, decode, isValid, createSign, createVerify)",
+        "jws@4.0.1/package/lib/sign-stream.js:25-34 (jwsSign: header.alg into jwa; payload; secret || privateKey), 36-58 (SignStream: secret, privateKey or key; payload)",
+        "jws@4.0.1/package/lib/verify-stream.js:44-55 (jwsVerify throws MISSING_ALGORITHM without the algorithm argument; key is argument 2), 57-78 (decode, no cryptography), 40-42 (isValid: regex and header shape), 80-103 (VerifyStream: algorithm option)",
+        "jwa@2.0.1/package/index.js:241-260 (alg must match ^(RS|PS|ES|HS)(256|384|512)$ or none; jwa(undefined) throws)",
+        "@types/jws@3.2.11/jws/index.d.ts:10-42,112-170",
+        "jws@4.0.1/package/readme.md:20-160"
+      ],
+      "status": "corrected",
+      "facts": {
+        "verified": 4,
+        "corrected": 2,
+        "added": 0,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "crypto: createSign payload",
+          "was": "absent",
+          "now": "payload { arg: 0, option: 'payload' } (SignStream reads opts.payload, as jws.sign does)",
+          "source": "lib/sign-stream.js:48"
+        },
+        {
+          "fact": "crypto: verify key",
+          "was": "absent",
+          "now": "key: 2 (jws.verify(signature, algorithm, secretOrKey)), so a key generated in reach gives the RSA size",
+          "source": "lib/verify-stream.js:44,54"
+        },
+        {
+          "fact": "crypto: sign, createSign, verify, createVerify notes (counted verified)",
+          "was": "'no header.alg literal at the call' etc.",
+          "now": "state that there is no default alg: jwa throws on a missing one, verify throws MISSING_ALGORITHM",
+          "source": "lib/verify-stream.js:45-49; jwa index.js:256-258"
+        },
+        {
+          "fact": "README",
+          "was": "'each fact still needs a check'",
+          "now": "verified line, defaults, algorithm list (no EdDSA in jws 4), majors",
+          "source": "index.js:5-10"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "4 is the latest and the most-used major (131.9M of 158.6M weekly downloads; 3.x 26.6M), so there is no jws-3. The stream objects' own sign()/verify() methods are not in the table: the streams sign or verify by themselves once their inputs close. Fixture gains an aliased named import."
+    },
+    {
+      "package": "@codemod-models/secp256k1-5",
+      "library": "secp256k1",
+      "pinned": "5.0.2",
+      "sources": [
+        "secp256k1@5.0.2/package/index.js:1-5 (native bindings, elliptic fallback)",
+        "secp256k1@5.0.2/package/lib/index.js:56-354 (the exported functions: contextRandomize 58, privateKeyVerify 71, privateKeyNegate 77, privateKeyTweakAdd 88, privateKeyTweakMul 100, publicKeyVerify 112, publicKeyCreate 118, publicKeyConvert 133, publicKeyNegate 148, publicKeyCombine 165, publicKeyTweakAdd 186, publicKeyTweakMul 202, signatureNormalize 218, signatureExport 229, signatureImport 244, ecdsaSign 258, ecdsaVerify 285, ecdsaRecover 302, ecdh 326)",
+        "secp256k1@5.0.2/package/lib/elliptic.js:420-445 (ecdh: without hashfn, SHA-256 of the compressed point)",
+        "secp256k1@5.0.2/package/src/secp256k1.cc:516 (native ecdh default secp256k1_ecdh_hash_function_sha256)",
+        "secp256k1@5.0.2/package/API.md:1-121",
+        "secp256k1@5.0.2/package/README.md:54-100 (keys are random 32 bytes checked with privateKeyVerify)",
+        "@types/secp256k1@4.0.7/secp256k1/index.d.ts:34-190"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 19,
+        "corrected": 0,
+        "added": 19,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "crypto: ecdsaSign (sign), ecdsaVerify, ecdsaRecover (verify)",
+          "now": "fixed ECDSA secp256k1, 256",
+          "source": "lib/index.js:258-324; API.md:102-116"
+        },
+        {
+          "fact": "crypto: ecdh (key-agreement)",
+          "now": "fixed ECDH secp256k1, 256; default hash SHA-256 in the note",
+          "source": "lib/index.js:326-352; lib/elliptic.js:429-432; src/secp256k1.cc:516"
+        },
+        {
+          "fact": "crypto: publicKeyCreate (key-export)",
+          "now": "fixed secp256k1 key",
+          "source": "lib/index.js:118-131"
+        },
+        {
+          "fact": "crypto: privateKeyVerify, publicKeyVerify, publicKeyConvert, privateKeyNegate, privateKeyTweakAdd, privateKeyTweakMul, publicKeyNegate, publicKeyCombine, publicKeyTweakAdd, publicKeyTweakMul, signatureNormalize, signatureExport, signatureImport (other)",
+          "now": "fixed secp256k1 key or ECDSA secp256k1 signature, so the inventory lists the curve",
+          "source": "lib/index.js:71-256"
+        },
+        {
+          "fact": "crypto: contextRandomize (other, symmetric)",
+          "now": "side-channel blinding seed",
+          "source": "lib/index.js:58-69"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Latest major. @types/secp256k1 4.0.7 declares privateKeyExport, privateKeyImport and privateKeyModInverse (index.d.ts:44,49,59), which 4.x and 5.x do not have; left out. 5.0.2 and 4.0.5 differ only in package.json version and README Node.js floor; lib/, API.md, index.js, src/ are identical (diff)."
+    },
+    {
+      "package": "@codemod-models/secp256k1-4",
+      "library": "secp256k1",
+      "pinned": "4.0.5",
+      "sources": [
+        "secp256k1@4.0.5/package/index.js:1-5",
+        "secp256k1@4.0.5/package/lib/index.js:56-354 (same lines as 5.0.2)",
+        "secp256k1@4.0.5/package/lib/elliptic.js:420-445",
+        "secp256k1@4.0.5/package/src/secp256k1.cc:516",
+        "secp256k1@4.0.5/package/API.md:1-121",
+        "secp256k1@4.0.5/package/README.md:54-100",
+        "@types/secp256k1@4.0.7/secp256k1/index.d.ts:34-190"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 19,
+        "corrected": 0,
+        "added": 19,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "all",
+          "now": "the same table as secp256k1-5 (identical lib/ and API.md)",
+          "source": "diff -r lib; diff API.md"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Most-used major: 4.x 2.59M, 5.x 1.85M, 3.x 0.67M of 5.11M weekly downloads."
+    },
+    {
+      "package": "@codemod-models/noble-ed25519-3",
+      "library": "@noble/ed25519",
+      "pinned": "3.2.0",
+      "sources": [
+        "@noble/ed25519@3.2.0/package/index.d.ts:110-351 (getPublicKeyAsync, getPublicKey, signAsync, sign, verifyAsync, verify, etc, hashes, keygen, keygenAsync, utils; export list :351)",
+        "@noble/ed25519@3.2.0/package/index.d.ts:58-102 (Point.fromBytes, Point.fromHex)",
+        "@noble/ed25519@3.2.0/package/index.js:555,576,615,642,722,750 (async and sync forms), 651-655 (zip215 defaults to true), 762-795 (etc, hashes), 796-841 (randomSecretKey, keygen, keygenAsync), 856-860 (utils), 933 (exports)",
+        "@noble/ed25519@3.2.0/package/README.md:63-151 (hashes.sha512 for the sync API)",
+        "@noble/ed25519@2.3.0/package/index.d.ts:102-141 (2.x: sign sync, signAsync)",
+        "@noble/ed25519@1.7.5/package/lib/index.d.ts:111-140 (1.x: sign/verify/getPublicKey async, sync.*, getSharedSecret, curve25519, utils.randomPrivateKey)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 17,
+        "corrected": 0,
+        "added": 17,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "crypto: sign, signAsync (sign); verify, verifyAsync (verify); keygen, keygenAsync, utils.randomSecretKey (keygen); getPublicKey, getPublicKeyAsync, utils.getExtendedPublicKey, utils.getExtendedPublicKeyAsync (key-export); Point.fromBytes, Point.fromHex (other)",
+          "now": "fixed Ed25519, 256",
+          "source": "index.d.ts:110-351"
+        },
+        {
+          "fact": "crypto: hash, hashes.sha512, hashes.sha512Async, etc.randomBytes (other, symmetric)",
+          "now": "SHA-512 and random bytes",
+          "source": "index.d.ts:37,265-291"
+        },
+        {
+          "fact": "defaults in notes",
+          "now": "verify/verifyAsync: ZIP-215 unless { zip215: false }; keygen without a seed: random",
+          "source": "index.js:651-655; index.d.ts:193-200,297-331"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "3 is both the latest and the most-used major (3.10M of 4.53M weekly; 1.x 0.81M, 2.x 0.61M), so one package. Sync vs async: 3.x/2.x sign is sync and signAsync async; 1.x sign is async and sync.sign sync. 1.x-only paths (sync.*, getSharedSecret, curve25519.*, utils.randomPrivateKey) are not in the table and show as calls not in the API table on 1.x code."
+    },
+    {
+      "package": "@codemod-models/nestjs-jwt-12",
+      "library": "@nestjs/jwt",
+      "pinned": "12.0.5",
+      "sources": [
+        "@nestjs/jwt@12.0.5/package/package.json:4 (type module), 64 (jsonwebtoken 9.0.3)",
+        "@nestjs/jwt@12.0.5/package/dist/index.d.ts:1-13 (exports; TokenExpiredError, NotBeforeError, JsonWebTokenError from jsonwebtoken)",
+        "@nestjs/jwt@12.0.5/package/dist/jwt.service.d.ts:3-27",
+        "@nestjs/jwt@12.0.5/package/dist/jwt.service.js:23-39 (sign), 40-59 (signAsync), 60-69 (verify), 70-79 (verifyAsync), 80-82 (decode), 83-94 (mergeJwtOptions: call options over the module's signOptions/verifyOptions)",
+        "@nestjs/jwt@12.0.5/package/dist/jwt.module.d.ts:3-8; dist/jwt.module.js:13-56 (register, registerAsync)",
+        "@nestjs/jwt@12.0.5/package/dist/interfaces/jwt-module-options.interface.d.ts:7-35",
+        "@nestjs/jwt@12.0.5/package/dist/jwt.errors.d.ts:1-2",
+        "jsonwebtoken@9.0.3/package/sign.js:97-101 (alg = options.algorithm || 'HS256', header merged over it), 126-127 (HS* rejects a non-secret key)",
+        "jsonwebtoken@9.0.3/package/verify.js:132-141 (no algorithms: the key type picks the list)"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 11,
+        "corrected": 0,
+        "added": 11,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "types: JwtService() from a declared JwtService",
+          "now": "Nest constructor injection",
+          "source": "dist/jwt.service.d.ts:3"
+        },
+        {
+          "fact": "guards: JwtService().verify, JwtService().verifyAsync (check, authentication)",
+          "now": "call jsonwebtoken.verify, which throws / calls back with an error",
+          "source": "dist/jwt.service.js:60-79"
+        },
+        {
+          "fact": "crypto: JwtService().sign, signAsync (jwt-sign)",
+          "now": "options.header.alg, options.algorithm, then fromMaker (new JwtService(options)); note: module signOptions apply, else HS256",
+          "source": "dist/jwt.service.js:23-59,83-94; jsonwebtoken sign.js:97-101"
+        },
+        {
+          "fact": "crypto: JwtService().verify, verifyAsync (jwt-verify)",
+          "now": "options.algorithms list, then fromKey (options.publicKey); note: module verifyOptions apply, else the key type picks",
+          "source": "dist/jwt.service.js:60-79; jsonwebtoken verify.js:132-141"
+        },
+        {
+          "fact": "crypto: JwtService, JwtModule.register (other)",
+          "now": "the module/service defaults: signOptions.header.alg, signOptions.algorithm (register also verifyOptions.algorithms)",
+          "source": "dist/interfaces/jwt-module-options.interface.d.ts:7-16; dist/jwt.module.js:13-19"
+        },
+        {
+          "fact": "crypto: JwtModule.registerAsync (other, no rule)",
+          "now": "options from useFactory/useClass/useExisting",
+          "source": "dist/jwt.module.js:20-56"
+        },
+        {
+          "fact": "crypto: JwtService().decode (other, symmetric)",
+          "now": "jsonwebtoken.decode",
+          "source": "dist/jwt.service.js:80-82"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Default alg: @nestjs/jwt sets none, so with no algorithm in the call or the module options jsonwebtoken 9.0.3 signs HS256. An injected service is not linked to its JwtModule.register options (DI is not dataflow), so the module defaults are recorded at the register call. Latest major; ESM-only; same API as 11 plus typed decode overloads."
+    },
+    {
+      "package": "@codemod-models/nestjs-jwt-11",
+      "library": "@nestjs/jwt",
+      "pinned": "11.0.2",
+      "sources": [
+        "@nestjs/jwt@11.0.2/package/package.json:51 (jsonwebtoken 9.0.3)",
+        "@nestjs/jwt@11.0.2/package/index.d.ts:1; dist/index.d.ts:1-5",
+        "@nestjs/jwt@11.0.2/package/dist/jwt.service.d.ts",
+        "@nestjs/jwt@11.0.2/package/dist/jwt.service.js:26-42 (sign), 43-58 (signAsync), 59-68 (verify), 69-78 (verifyAsync), 79-81 (decode), 82-93 (mergeJwtOptions)",
+        "@nestjs/jwt@11.0.2/package/dist/jwt.module.d.ts; dist/interfaces/jwt-module-options.interface.d.ts",
+        "jsonwebtoken@9.0.3/package/sign.js:97-101,126-127; verify.js:132-141"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 11,
+        "corrected": 0,
+        "added": 11,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "all",
+          "now": "the same table as nestjs-jwt-12; 11 is CommonJS and its d.ts differ only in decode overloads and option key types (diff)",
+          "source": "diff dist/*.d.ts"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Most-used major: 11.x 4.53M, 10.x 1.57M, 12.x 1.24M of 7.50M weekly downloads."
+    },
+    {
+      "package": "@codemod-models/web-push-4",
+      "library": "web-push",
+      "pinned": "4.0.0",
+      "sources": [
+        "web-push@4.0.0/package/package.json:5 (type module), 32-36 (http_ece 1.2.1, jws ^4.0.1)",
+        "web-push@4.0.0/package/src/index.js:1-13 (named exports only, no default)",
+        "web-push@4.0.0/package/src/vapid-helper.js:38-64 (generateVAPIDKeys: createECDH('prime256v1')), 190-253 (getVapidHeaders: header { typ: 'JWT', alg: 'ES256' } 223-226, jws.sign 234-238; default expiration 12 h :12,217-221)",
+        "web-push@4.0.0/package/src/encryption-helper.js:4-56 (encrypt: ephemeral createECDH('prime256v1'), http_ece encrypt)",
+        "web-push@4.0.0/package/src/web-push-lib.js:23-36 (setGCMAPIKey), 48-63 (setVapidDetails), 80-300 (generateRequestDetails: contentEncoding default aes128gcm :106, option :166-170, encrypt :238-239, getVapidHeaders :273-281, GCM key header :266,292), 333-400 (sendNotification)",
+        "web-push@4.0.0/package/src/web-push-constants.js:1-4",
+        "web-push@4.0.0/package/README.md:188 (contentEncoding: aes128gcm by default, or aesgcm)",
+        "@types/web-push@3.6.4/web-push/index.d.ts:19-199,318"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 7,
+        "corrected": 0,
+        "added": 7,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "crypto: generateVAPIDKeys (keygen), setVapidDetails (key-import)",
+          "now": "fixed ECDSA P-256",
+          "source": "src/vapid-helper.js:38-64; src/web-push-lib.js:48-63"
+        },
+        {
+          "fact": "crypto: getVapidHeaders (jwt-sign, protocol VAPID)",
+          "now": "fixed ES256 (ECDSA P-256 with SHA-256), set by the library",
+          "source": "src/vapid-helper.js:223-238"
+        },
+        {
+          "fact": "crypto: encrypt, generateRequestDetails, sendNotification (encrypt)",
+          "now": "fixed ECDH P-256 (ephemeral) + AES-128-GCM; the note says generateRequestDetails/sendNotification also sign the ES256 VAPID JWT",
+          "source": "src/encryption-helper.js:38-49; src/web-push-lib.js:238-239,273-281"
+        },
+        {
+          "fact": "crypto: setGCMAPIKey (other, symmetric)",
+          "now": "an API key header, no cryptography",
+          "source": "src/web-push-lib.js:23-36,266,292"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Latest major. One CryptoOp per API: generateRequestDetails/sendNotification are recorded as the payload encryption (ECDH P-256); their ES256 signature is in the note. @types/web-push declares supportedUrgency (index.d.ts:166), not exported by 4.0.0 or 3.6.7. 4.0.0 has no default export, so a default import does not load."
+    },
+    {
+      "package": "@codemod-models/web-push-3",
+      "library": "web-push",
+      "pinned": "3.6.7",
+      "sources": [
+        "web-push@3.6.7/package/src/index.js:11-21 (module.exports object)",
+        "web-push@3.6.7/package/src/vapid-helper.js:40-66 (generateVAPIDKeys: createECDH('prime256v1')), 187-245 (getVapidHeaders: alg ES256 :215-218, jws.sign :226-230; default expiration :14,209-213)",
+        "web-push@3.6.7/package/src/encryption-helper.js:6-58 (encrypt: createECDH('prime256v1') :40, http_ece :45-51)",
+        "web-push@3.6.7/package/src/web-push-lib.js:28-41 (setGCMAPIKey), 53-68 (setVapidDetails), 85-336 (generateRequestDetails: default aes128gcm :111, option :171-175, encrypt :243-244, getVapidHeaders :278-286, GCM :271,297), 338-405 (sendNotification)",
+        "@types/web-push@3.6.4/web-push/index.d.ts:19-199,318"
+      ],
+      "status": "new",
+      "facts": {
+        "verified": 7,
+        "corrected": 0,
+        "added": 7,
+        "removed": 0,
+        "unverifiable": 0
+      },
+      "changes": [
+        {
+          "fact": "all",
+          "now": "the same table as web-push-4; the crypto code is the same (ES256 header, prime256v1, aes128gcm default)",
+          "source": "src/vapid-helper.js:41,217; src/encryption-helper.js:40; src/web-push-lib.js:111"
+        }
+      ],
+      "unverifiable": [],
+      "probes": [],
+      "notes": "Most-used major: 3.x 13.72M, 4.x 2.18M of 15.90M weekly downloads. CommonJS: default, namespace and named imports reach the same paths."
+    }
+  ]
+}

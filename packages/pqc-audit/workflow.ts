@@ -18,9 +18,13 @@ import { hyperRustls } from "@codemod-models/hyper-rustls-0.27";
 import { jose } from "@codemod-models/jose-6";
 import { jsonwebtoken } from "@codemod-models/jsonwebtoken-9";
 import { jsonwebtokenCrate } from "@codemod-models/jsonwebtoken-crate-12";
+import { jws } from "@codemod-models/jws-4";
 import { jwtDecode } from "@codemod-models/jwt-decode-4";
+import { nestjsJwt as nestjsJwt11 } from "@codemod-models/nestjs-jwt-11";
+import { nestjsJwt as nestjsJwt12 } from "@codemod-models/nestjs-jwt-12";
 import { nobleCurves as nobleCurves1 } from "@codemod-models/noble-curves-1";
 import { nobleCurves as nobleCurves2 } from "@codemod-models/noble-curves-2";
+import { nobleEd25519 } from "@codemod-models/noble-ed25519-3";
 import { nodeForge } from "@codemod-models/node-forge-1";
 import { nodeVault as nodeVault0_10 } from "@codemod-models/node-vault-0.10";
 import { nodeVault as nodeVault0_13 } from "@codemod-models/node-vault-0.13";
@@ -30,10 +34,14 @@ import { rcgen } from "@codemod-models/rcgen-0.14";
 import { ring } from "@codemod-models/ring-0.17";
 import { rustls } from "@codemod-models/rustls-0.23";
 import { rustlsPemfile } from "@codemod-models/rustls-pemfile-2";
+import { secp256k1 as secp256k1_4 } from "@codemod-models/secp256k1-4";
+import { secp256k1 as secp256k1_5 } from "@codemod-models/secp256k1-5";
 import { tokioRustls } from "@codemod-models/tokio-rustls-0.26";
 import { tweetnacl as tweetnacl0_14 } from "@codemod-models/tweetnacl-0.14";
 import { tweetnacl as tweetnacl1 } from "@codemod-models/tweetnacl-1";
 import { viem } from "@codemod-models/viem-2";
+import { webPush as webPush3 } from "@codemod-models/web-push-3";
+import { webPush as webPush4 } from "@codemod-models/web-push-4";
 import { parse } from "codemod/ast-grep";
 import { files } from "codemod/files";
 import { forEachFile, step } from "codemod/workflow";
@@ -158,6 +166,11 @@ export default async function pqcAudit({ params }: { params?: Params }) {
             ...nodeForge().security(),
             ...viem().security(),
             ...ethers().security(),
+            ...jws().security(),
+            ...(major(versions["secp256k1"], ["4", "5"], "4") === "4" ? secp256k1_4() : secp256k1_5()).security(),
+            ...nobleEd25519().security(),
+            ...(major(versions["@nestjs/jwt"], ["11", "12"], "11") === "11" ? nestjsJwt11() : nestjsJwt12()).security(),
+            ...(major(versions["web-push"], ["3", "4"], "3") === "3" ? webPush3() : webPush4()).security(),
             ...awsSdk().security(),
             ...awsSdkClientSecretsManager().security(),
             ...awsSdkClientKms().security(),

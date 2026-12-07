@@ -86,11 +86,11 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | `jwks-rsa` | 13 | 16.00 | not modeled yet |
 | `openid-client` | 15 | 16.67 | not modeled yet |
 | `selfsigned` | 16 | 19.00 | not modeled yet |
-| `jws` | 19 | 22.33 | not modeled yet |
-| `secp256k1` | 20 | 22.67 | not modeled yet |
-| `@noble/ed25519` | 21 | 23.33 | not modeled yet |
-| `@nestjs/jwt` | 22 | 23.67 | not modeled yet |
-| `web-push` | 23 | 24.00 | not modeled yet |
+| `jws` | 19 | 22.33 | modeled: `jws-4` (round one, verified for 2.1 against 4.0.1) |
+| `secp256k1` | 20 | 22.67 | modeled: `secp256k1-4` (4.0.5), `secp256k1-5` (5.0.2) |
+| `@noble/ed25519` | 21 | 23.33 | modeled: `noble-ed25519-3` (3.2.0) |
+| `@nestjs/jwt` | 22 | 23.67 | modeled: `nestjs-jwt-11` (11.0.2), `nestjs-jwt-12` (12.0.5) |
+| `web-push` | 23 | 24.00 | modeled: `web-push-3` (3.6.7), `web-push-4` (4.0.0) |
 | `sshpk` | 24 | 24.00 | not modeled yet |
 | `node-rsa` | 25 | 24.67 | not modeled yet |
 | `libsodium-wrappers` | 26 | 25.67 | not modeled yet |

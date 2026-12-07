@@ -41,9 +41,13 @@
     "@codemod-models/jose-6": "*",
     "@codemod-models/jsonwebtoken-9": "*",
     "@codemod-models/jsonwebtoken-crate-12": "*",
+    "@codemod-models/jws-4": "*",
     "@codemod-models/jwt-decode-4": "*",
+    "@codemod-models/nestjs-jwt-11": "*",
+    "@codemod-models/nestjs-jwt-12": "*",
     "@codemod-models/noble-curves-1": "*",
     "@codemod-models/noble-curves-2": "*",
+    "@codemod-models/noble-ed25519-3": "*",
     "@codemod-models/node-24": "*",
     "@codemod-models/node-forge-1": "*",
     "@codemod-models/node-vault-0.10": "*",
@@ -55,12 +59,16 @@
     "@codemod-models/rustls-0.23": "*",
     "@codemod-models/rustls-pemfile-2": "*",
     "@codemod-models/scan-crypto-1": "*",
+    "@codemod-models/secp256k1-4": "*",
+    "@codemod-models/secp256k1-5": "*",
     "@codemod-models/security-facts-1": "*",
     "@codemod-models/tokio-rustls-0.26": "*",
     "@codemod-models/tweetnacl-0.14": "*",
     "@codemod-models/tweetnacl-1": "*",
     "@codemod-models/viem-2": "*",
-    "@codemod-models/web-platform-1": "*"
+    "@codemod-models/web-platform-1": "*",
+    "@codemod-models/web-push-3": "*",
+    "@codemod-models/web-push-4": "*"
   },
   "peerDependencies": {
     "codemod": ">=2.1.0-0"

@@ -80,23 +80,23 @@
           },
           {
             "name": "jws",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "secp256k1",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "@noble/ed25519",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "@nestjs/jwt",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "web-push",
-            "modeled": false
+            "modeled": true
           },
           {
             "name": "sshpk",
