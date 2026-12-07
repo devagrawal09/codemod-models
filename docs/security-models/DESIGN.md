@@ -463,7 +463,8 @@ target text" properties, and (PQC) the upstream validators.
   `paramiko-5`, `bcrypt-5`, `pynacl-1`, `pyopenssl-26`, `itsdangerous-2`, `python-jose-3`, listed for the port as
   `pyModels` in `pqc-audit/src/py-models.ts` (no Python pass reads them yet). Tier 2 of the same pool
   (rule 11, for 2.1) adds `passlib-1`, `rsa-4`, `pycryptodomex-3`, `ecdsa-0.19`, `asyncssh-2`,
-  `eth-keys-0.8`, `coincurve-21`, `ed25519-1`, `liboqs-python-0.16` and `pqcrypto-1`, appended to
+  `eth-keys-0.8`, `coincurve-21`, `ed25519-1`, `josepy-2`, `jwcrypto-1`, `python-gnupg-0.5`,
+  `liboqs-python-0.16` and `pqcrypto-1`, appended to
   that list. Python conventions, in
   `security-facts-1/src/types.ts`: an `Arg` is a parameter by name and position (`{ arg: 1, option: "key_size" }`,
   `arg: -1` for keyword-only, an option list walks into a dict literal); an `Api` path is the import path without its

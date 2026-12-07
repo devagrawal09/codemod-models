@@ -408,13 +408,16 @@ Tier 2 (rule 11, Codemod 2.1 PQC; the same raise as npm and crates.io `crypto` o
 | `pycryptodomex` | 14 | 12.67 | modeled: `pycryptodomex-3` (3.24.2; Cryptodome alias of the pycryptodome API, no ML-KEM) |
 | `ecdsa` | 16 | 15.67 | modeled: `ecdsa-0.19` (0.19.2; generate defaults to NIST192p and SHA-1) |
 | `asyncssh` | 19 | 18.67 | modeled: `asyncssh-2` (2.24.2; default kex prefers mlkem768x25519-sha256; ssh-rsa keygen 2048) |
+| `jwcrypto` | 21 | 20.67 | modeled: `jwcrypto-1` (1.6.3; RSA 2048 and EC P-256 defaults; ML-DSA-44/65/87) |
+| `python-gnupg` | 21 | 20.67 | modeled: `python-gnupg-0.5` (0.5.7; gen_key_input defaults to RSA 2048) |
 | `eth-keys` | 24 | 24.67 | modeled: `eth-keys-0.8` (0.8.0; secp256k1) |
 | `coincurve` | 26 | 26.33 | modeled: `coincurve-21` (21.0.0; secp256k1) |
 | `ed25519` | 33 | 33.33 | modeled: `ed25519-1` (1.5; Ed25519 only) |
+| `josepy` | 35 | 34.00 | modeled: `josepy-2` (2.3.0; JWS alg required; no post-quantum alg) |
 | `liboqs-python` | 38 | 37.67 | modeled: `liboqs-python-0.16` (0.16.0.2; every mechanism is post-quantum) |
 | `pqcrypto` | 39 | 38.00 | modeled: `pqcrypto-1` (1.0.0; ML-KEM, ML-DSA, SLH-DSA, Classic McEliece, NTRU-Prime, HQC) |
 
-Below the cut, in the requested list, and not modeled yet: `authlib`, `oauthlib`, `python-gnupg`, `jwcrypto`, `webauthn`, `acme`, `pgpy`, `fido2`, `signxml`, `josepy`, `m2crypto`, `tlslite-ng`. Not in that list: `asn1crypto`, `eth-account`, `oscrypto`, `python3-saml`, `sigstore`, `xmlsec`, `pysaml2`, `securesystemslib`, `tuf`, `certvalidator`.
+Below the cut, in the requested list, and not modeled yet: `authlib`, `oauthlib`, `webauthn`, `acme`, `pgpy`, `fido2`, `signxml`, `m2crypto`, `tlslite-ng`. Not in that list: `asn1crypto`, `eth-account`, `oscrypto`, `python3-saml`, `sigstore`, `xmlsec`, `pysaml2`, `securesystemslib`, `tuf`, `certvalidator`.
 
 ### kms
 

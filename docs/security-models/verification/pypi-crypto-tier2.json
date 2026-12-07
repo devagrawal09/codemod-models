@@ -13,6 +13,9 @@
     { "package": "@codemod-models/passlib-1", "library": "passlib", "pinned": "1.9.6", "sources": ["passlib/context.py", "passlib/handlers/"], "status": "new", "notes": "no public-key API" },
     { "package": "@codemod-models/asyncssh-2", "library": "asyncssh", "pinned": "2.24.2", "sources": ["asyncssh/public_key.py:3066-3085", "asyncssh/kex_dh.py:755-775"], "status": "new" },
     { "package": "@codemod-models/liboqs-python-0.16", "library": "liboqs-python", "pinned": "0.16.0.2", "sources": ["oqs/oqs.py:173-176,405,651,1057", "liboqs 0.16.0 docs/algorithms/kem/ml_kem.yml", "docs/algorithms/sig/ml_dsa.yml", "docs/algorithms/sig/falcon.yml"], "status": "new" },
-    { "package": "@codemod-models/pqcrypto-1", "library": "pqcrypto", "pinned": "1.0.0", "sources": ["pqcrypto/kem/__init__.py:20-43", "pqcrypto/sign/__init__.py:30-46"], "status": "new" }
+    { "package": "@codemod-models/pqcrypto-1", "library": "pqcrypto", "pinned": "1.0.0", "sources": ["pqcrypto/kem/__init__.py:20-43", "pqcrypto/sign/__init__.py:30-46"], "status": "new" },
+    { "package": "@codemod-models/jwcrypto-1", "library": "jwcrypto", "pinned": "1.6.3", "sources": ["jwcrypto/jwk.py:414-487,560-567", "jwcrypto/jws.py:37-48,469", "jwcrypto/jwa.py:1010-1037"], "status": "new" },
+    { "package": "@codemod-models/josepy-2", "library": "josepy", "pinned": "2.3.0", "sources": ["josepy/jwa.py:191-216", "josepy/jws.py:235-239"], "status": "new" },
+    { "package": "@codemod-models/python-gnupg-0.5", "library": "python-gnupg", "pinned": "0.5.7", "sources": ["gnupg.py:2036-2038"], "status": "new" }
   ]
 }
