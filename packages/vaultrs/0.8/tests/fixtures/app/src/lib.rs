@@ -25,3 +25,11 @@ impl Checker {
 fn unrelated(checker: Checker) {
     checker.verify(false);
 }
+
+use vaultrs::api::transit::{requests::{CreateKeyRequest, SignDataRequest}, KeyType, SignatureAlgorithm};
+
+pub async fn transit_keys(client: &VaultClient) {
+    let _ = transit::key::create(client, "transit", "key", None).await;
+    let _ = transit::key::create(client, "transit", "key", Some(CreateKeyRequest::builder().key_type(KeyType::EcdsaP384))).await;
+    let _ = transit::data::sign(client, "transit", "key", "YWJj", Some(SignDataRequest::builder().signature_algorithm(SignatureAlgorithm::Pss))).await;
+}

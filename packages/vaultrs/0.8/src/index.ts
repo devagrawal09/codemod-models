@@ -10,6 +10,12 @@ const key = (name: string, asset: Asset, note: string) => ({
   note,
 });
 
+const signature = (name: string, algorithm: string) => ({
+  pattern: `^vaultrs::transit::data::(?:sign|verify)\\s[\\s\\S]*\\bSignatureAlgorithm::${name}\\b`,
+  asset: { family: "RSA", algorithm, key_bits: null, function: "signature" } satisfies Asset,
+  note: "this request option selects RSA padding, not the managed key or the digest",
+});
+
 const RUST: RustCrate = {
   "crate": "vaultrs",
   "kind": "multi",
@@ -18,6 +24,7 @@ const RUST: RustCrate = {
     "(^|::)(auth|aws|cubbyhole|database|error|identity|kv1|kv2|sys|token)(::|$)",
     "^vaultrs::client::(?!VaultClientSettingsBuilder(?:::|$)|VaultClient::new$)",
     "^vaultrs::client::VaultClientSettingsBuilder::(?!default$|build$|address$|proxy$|verify$|ca_certs$|identity$)",
+    "^vaultrs::api::(?:pki|ssh|transit)::(?:requests|responses)(::|$)",
     "^vaultrs::ssh::(?!ca(?:::|$))",
     "^vaultrs::transit::(cache|generate|key::(list|delete|update|trim))(::|$)",
   ].join("|"),
@@ -32,7 +39,9 @@ const RUST: RustCrate = {
     key("EcdsaP521", { "family": "ECDSA", "algorithm": "ECDSA P-521", "parameters": "P-521", "key_bits": 521, "function": "signature" }, VAULT),
     key("Rsa2048", { "family": "RSA", "algorithm": "RSA", "key_bits": 2048, "function": "signature" }, VAULT),
     key("Rsa3072", { "family": "RSA", "algorithm": "RSA", "key_bits": 3072, "function": "signature" }, VAULT),
-    key("Rsa4096", { "family": "RSA", "algorithm": "RSA", "key_bits": 4096, "function": "signature" }, VAULT)
+    key("Rsa4096", { "family": "RSA", "algorithm": "RSA", "key_bits": 4096, "function": "signature" }, VAULT),
+    signature("Pss", "RSA-PSS"),
+    signature("Pkcs1v15", "RSASSA-PKCS1-v1_5"),
   ]
 };
 
@@ -93,10 +102,18 @@ const CRYPTO: CryptoOp[] = [
   managed("pki::issuer::sign_intermediate", "sign", "X.509"),
   managed("pki::issuer::import", "key-import", "X.509"),
   managed("pki::issuer::int::generate", "keygen", "X.509"),
+  {
+    ...managed("pki::role::set", "other", "X.509"),
+    note: "sets Vault PKI role policy, including optional key_type and key_bits; does not itself create or sign a key",
+  },
   managed("ssh::ca::generate", "keygen", "SSH"),
   managed("ssh::ca::set", "key-import", "SSH"),
   managed("ssh::ca::read", "key-export", "SSH"),
   managed("ssh::ca::sign", "sign", "SSH"),
+  {
+    ...managed("ssh::role::set", "other", "SSH"),
+    note: "sets Vault SSH role policy, including optional algorithm_signer and allowed_user_key_lengths; does not itself sign",
+  },
 ];
 
 /**
