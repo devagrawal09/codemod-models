@@ -48,6 +48,7 @@ const SECURITY: LibrarySecurity = {
         }
       ],
       payload: 0,
+      key: 1,
       note: "a passed algorithm that is not a literal is not HS256"
     },
     {
@@ -69,6 +70,7 @@ const SECURITY: LibrarySecurity = {
         }
       ],
       key: 1,
+      payload: 0,
       note: "no algorithms option: the key's type picks the allow-list (HS* for a secret, RS*/PS* for RSA, ES* for EC)"
     },
     {

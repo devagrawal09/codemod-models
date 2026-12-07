@@ -299,7 +299,7 @@ Below the cut (11): `static-eval` 11.7, `isolated-vm` 12.3, `libxmljs` 12.7, `ex
 | # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `jsonwebtoken` | 37k (1) | 359.0M (3) | 1.67 | modeled |
-| 2 | `jose` | 8k (3) | 1023.9M (1) | 2.33 | modeled |
+| 2 | `jose` | 8k (3) | 1023.9M (1) | 2.33 | modeled (JWK thumbprints are hashes, not key exports) |
 | 3 | `passport` | 7k (4) | 45.4M (9) | 5.67 | modeled |
 | 4 | `@supabase/supabase-js` | 3k (7) | 291.1M (4) | 6.00 | modeled |
 | 5 | `express-rate-limit` | 3k (8) | 429.5M (2) | 6.00 | modeled |
@@ -423,7 +423,7 @@ Platform built-ins, always in scope:
 
 | # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `cryptography` | 13k (1) | 1387.0M (1) | 1.00 | modeled: `cryptography-51` (51.0.1; numbers construction, `public_numbers` / `private_numbers`, certificate `public_bytes`) |
+| 1 | `cryptography` | 13k (1) | 1387.0M (1) | 1.00 | modeled: `cryptography-51` (51.0.1; numbers construction, `public_numbers` / `private_numbers`, certificate `public_bytes` and public-key extraction from certificates and CSRs) |
 | 2 | `pyjwt` | 6k (2) | 762.3M (2) | 2.00 | modeled |
 | 3 | `google-auth` | 2k (5) | 448.2M (3) | 4.33 | modeled |
 | 4 | `pycryptodome` | 3k (3) | 87.3M (13) | 6.33 | modeled |
@@ -791,7 +791,7 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | `opaque-ke` | not in the pool | n/a | modeled: `opaque-ke-4` (4.0.1; the cipher suite type decides; `state.finish` and deserialize are facts) |
 | `webauthn-rs` | 49 | 47.00 | modeled: `webauthn-rs-0.6` (0.6.2; ES256, ES384, RS256 allowed by default; passkey start/finish methods are facts) |
 | `pem` | not in the pool | n/a | modeled: `pem-3` (3.0.5; `parse` is key or certificate material when the tag says so) |
-| `russh` | 31 | 32.33 | modeled: `russh-0.66` (0.65.4/0.66.1, also `russh_keys`; mlkem768x25519 first in the default kex; SSH public-key import/export) |
+| `russh` | 31 | 32.33 | modeled: `russh-0.66` (0.65.4/0.66.1, also `russh_keys`; mlkem768x25519 first in the default kex; SSH public-key import/export and PKCS#8 PEM private-key export) |
 | `ml-kem` | 33 | 33.00 | modeled: `ml-kem-0.3` (0.3.4; PQ-safe) |
 | `ml-dsa` | 37 | 37.33 | modeled: `ml-dsa-0.1` (0.1.2; PQ-safe) |
 | `curve25519-dalek` | 11 | 14.00 | modeled: `curve25519-dalek-4` (round one, verified for 2.1 against 4.1.3 and 5.1.0) |
@@ -801,14 +801,14 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | `x25519-dalek` | 18 | 17.33 | modeled: `x25519-dalek-3` (3.0.0) |
 | `k256` | 20 | 20.33 | modeled: `k256-0.14` (0.14.0) |
 | `p384` | 21 | 21.67 | modeled: `p384-0.14` (0.14.0) |
-| `wasefire` | not in the pool | n/a | modeled: `wasefire-0.8` (0.8.1; also `wasefire-applet-api` 0.9.0 and `wasefire-board-api` 0.10.0, which the facade calls and does not re-export). OpenSK's app crypto. No curve default |
+| `wasefire` | not in the pool | n/a | modeled: `wasefire-0.8` (0.8.1; also `wasefire-applet-api` 0.9.0 and `wasefire-board-api` 0.10.0, which the facade calls and does not re-export). Applet key import/export and ECDH agreement via `wasefire::crypto`. No curve default |
 | `x509-cert` | 23 | 23.00 | modeled: `x509-cert-0.3` (0.3.1; the caller-supplied signer decides, no default alg) |
 | `ecdsa` | 24 | 23.00 | modeled: `ecdsa-0.17` (0.17.0; curve is a type parameter, no default) |
 | `elliptic-curve` | 26 | 23.33 | modeled: `elliptic-curve-0.14` (0.14.3; no concrete curve) |
 | `tokio-native-tls` | 27 | 25.67 | modeled: `tokio-native-tls-0.3` (0.3.1; wraps native-tls, sets no cipher or certificate) |
 | `oauth2` | 28 | 26.00 | modeled: `oauth2-5` (5.0.0; no public-key crypto, PKCE SHA-256) |
 | `openidconnect` | 40 | 39.33 | modeled: `openidconnect-4` (4.1.0; ID-token and signed UserInfo JWT verification; default ID-token allow-list RS256) |
-| `lettre` | not in the pool | n/a | modeled: `lettre-0.11` (0.11.25; TLS min 1.2 via native-tls, DKIM caller-picked) |
+| `lettre` | not in the pool | n/a | modeled: `lettre-0.11` (0.11.25; `relay` configures implicit TLS, `starttls_relay` requires STARTTLS; TLS min 1.2 via native-tls, DKIM caller-picked) |
 | `ldap3` | not in the pool | n/a | modeled: `ldap3-0.12` (0.12.1; no public-key crypto, TLS verify on unless `set_no_tls_verify`) |
 | `webrtc` | not in the pool | n/a | modeled: `webrtc-0.21` (0.21.2; default DTLS cert ECDSA P-256) |
 

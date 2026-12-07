@@ -143,9 +143,10 @@ const LOADED_KEY = "the key material decides the algorithm and size; the type is
 const ANY_PRIVATE: Record<string, Method> = { sign: { operation: "sign", function: "signature", payload: p(0, "data") }, decrypt: { operation: "decrypt", function: "public_key_encryption" }, exchange: { operation: "key-agreement", function: "key_exchange" }, decapsulate: { operation: "kem", function: "key_exchange" }, public_key: { operation: "other", function: "other" }, private_numbers: { operation: "key-export", function: "other", note: "RSA, EC, DSA and DH only; Ed25519, X25519, ML-KEM and ML-DSA have no numbers object" }, ...exportMethods("private") };
 const ANY_PUBLIC: Record<string, Method> = { verify: { operation: "verify", function: "signature", payload: p(1, "data") }, encrypt: { operation: "encrypt", function: "public_key_encryption", payload: p(0, "plaintext") }, encapsulate: { operation: "kem", function: "key_exchange" }, public_numbers: { operation: "key-export", function: "other", note: "RSA, EC, DSA and DH only" }, ...exportMethods("public") };
 
-function keyOps(): { ops: CryptoOp[]; types: Record<string, string[]> } {
+function keyOps(): { ops: CryptoOp[]; types: Record<string, string[]>; results: Record<string, string> } {
   const ops: CryptoOp[] = [];
   const types: Record<string, string[]> = {};
+  const results: Record<string, string> = {};
   const makersOf = new Map<string, string[]>(CLASSES.map((c) => [c.path, [...c.makers]]));
   for (const c of CLASSES) for (const [name, m] of Object.entries(c.methods)) if (m.makes) makersOf.get(m.makes)!.push(`${c.path}().${name}`, ...c.makers.map((maker) => `${maker}().${name}`));
   // a method that makes a key (`public_key`) is also reached on keys other methods made
@@ -153,13 +154,17 @@ function keyOps(): { ops: CryptoOp[]; types: Record<string, string[]> } {
     for (const c of CLASSES) for (const [name, m] of Object.entries(c.methods)) if (m.makes) for (const maker of makersOf.get(c.path)!) { const made = `${maker}().${name}`; if (!makersOf.get(m.makes)!.includes(made)) makersOf.get(m.makes)!.push(made); }
   for (const c of CLASSES) {
     types[`${c.path}()`] = [c.path.split(".").pop()!];
+    for (const maker of c.makers) results[maker] = `${c.path}()`;
     const receivers = [...new Set([`${c.path}()`, ...makersOf.get(c.path)!.map((maker) => `${maker}()`)])];
     for (const [name, m] of Object.entries(c.methods)) {
       const fixedAsset = m.asset ?? c.asset!;
       const fixedRule = { fixed: { ...fixedAsset, function: m.function ?? fixedAsset.function } };
-      for (const receiver of receivers)
+      for (const receiver of receivers) {
+        const api = `${receiver}.${name}`;
+        if (m.makes) results[api] = `${m.makes}()`;
+        if (name === "private_numbers" || name === "public_numbers") results[api] = `${c.path.replace(/Key$/, "Numbers")}()`;
         ops.push({
-          api: `${receiver}.${name}`,
+          api,
           operation: m.operation,
           ...(m.function ? { function: m.function } : {}),
           algorithm: c.fixed ? [fixedRule] : m.asset ? [fixedRule] : [{ fromMaker: true }, fixedRule],
@@ -167,6 +172,7 @@ function keyOps(): { ops: CryptoOp[]; types: Record<string, string[]> } {
           ...(m.key !== undefined ? { key: m.key } : {}),
           ...(m.note ? { note: m.note } : c.fixed ? {} : { note: "the key that made the receiver decides the size or curve; not in reach" }),
         });
+      }
     }
   }
   const anyKey = (makers: string[], methods: Record<string, Method>) => {
@@ -174,7 +180,12 @@ function keyOps(): { ops: CryptoOp[]; types: Record<string, string[]> } {
   };
   anyKey(PRIVATE_LOADERS, ANY_PRIVATE);
   anyKey([...PRIVATE_LOADERS.map((l) => `${l}().public_key`), ...PUBLIC_LOADERS, ...CERTS.map((c) => `${c}().public_key`), ...CSRS.map((c) => `${c}().public_key`)], ANY_PUBLIC);
-  return { ops, types };
+  // The loader/PKI union has its own modeled receiver surface, not one concrete key class.
+  for (const origin of [...PRIVATE_LOADERS, ...PUBLIC_LOADERS, ...CERTS, ...CSRS,
+    ...[...PRIVATE_LOADERS, ...CERTS, ...CSRS].map((api) => `${api}().public_key`)]) {
+    results[origin] = `${origin}()`;
+  }
+  return { ops, types, results };
 }
 
 /** Calls that make a key or key parameters, with the defaults the library has (none: every size and curve is required). */
@@ -236,7 +247,7 @@ const LOADERS: CryptoOp[] = [
   ...[...PRIVATE_LOADERS, ...PUBLIC_LOADERS, `${S}.load_ssh_public_identity`, `${S}.pkcs12.load_key_and_certificates`, `${S}.pkcs12.load_pkcs12`].map((api): CryptoOp => ({ api, operation: "key-import", function: "other", algorithm: [{ fromKey: true }], note: LOADED_KEY })),
   ...["x509.Certificate()", "x509.load_pem_x509_certificate()", "x509.load_der_x509_certificate()", "x509.CertificateBuilder().sign()", "x509.CertificateSigningRequest()", "x509.load_pem_x509_csr()", "x509.load_der_x509_csr()", "x509.CertificateSigningRequestBuilder().sign()", "x509.CertificateRevocationList()", "x509.load_pem_x509_crl()", "x509.load_der_x509_crl()", "x509.CertificateRevocationListBuilder().sign()"].map((api): CryptoOp => ({ api: `${api}.public_bytes`, operation: "cert-parse", function: "other", protocol: "X.509", note: "serializes the certificate, CSR or CRL (bindings/_rust/x509.pyi public_bytes). The inverse of load_pem/load_der; the object's key and signature algorithm are data, not code" })),
   ...["load_pem_x509_certificate", "load_der_x509_certificate", "load_pem_x509_certificates", "load_pem_x509_csr", "load_der_x509_csr", "load_pem_x509_crl", "load_der_x509_crl"].map((name): CryptoOp => ({ api: `x509.${name}`, operation: "cert-parse", function: "other", protocol: "X.509", note: "the certificate's key and signature algorithm are data, not code" })),
-  ...[...CERTS, ...CSRS].map((c): CryptoOp => ({ api: `${c}().public_key`, operation: "key-import", function: "other", protocol: "X.509", algorithm: [{ fromKey: true }], note: "the certificate's key decides" })),
+  ...[...CERTS, ...CSRS].map((c): CryptoOp => ({ api: `${c}().public_key`, operation: "key-export", function: "other", protocol: "X.509", algorithm: [{ fromKey: true }], note: "extracts the public key already embedded in the parsed certificate or request; that key decides the algorithm" })),
 ];
 
 /** Signing certificates and messages, and verifying chains. A builder's `sign` takes the issuer's key. */
@@ -287,6 +298,7 @@ const keys = keyOps();
 
 const SECURITY: LibrarySecurity = {
   library: { name: "cryptography", ecosystem: "pypi", modules: ["cryptography"], modeledFor: "51.x" },
+  results: keys.results,
   types: {
     ...keys.types,
     "x509.Certificate()": ["Certificate"],

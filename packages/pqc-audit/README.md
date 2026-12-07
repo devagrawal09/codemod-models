@@ -61,7 +61,8 @@ By default, `test/`, `tests/`, `__tests__/`, `*.test.*`, and `*.spec.*` JS/TS fi
 syntax-only pass for direct modeled crypto calls. This keeps direct findings, but does not follow cross-file
 values or discover wrappers starting in tests, and does not compute reach for their syntax-only matches.
 The coverage section records that limit. The 2.1 engine's shared workspace index can still include tests
-when resolving production code.
+when resolving production code. A test can therefore appear as a caller of a production wrapper.
+Calls proven to use only symmetric crypto are omitted; unknown and mixed calls remain.
 
 ## Reach
 
@@ -136,16 +137,23 @@ for as long as the file and line still match. The confirming entry is copied ont
 | `express-4`, `express-5`, `hono-4`, `next-16` (frameworks) | Their route handlers and server actions, as entry points for reach only. |
 | `src/report.ts` (this package) | The `pqc-report/` files, the summary and the counts. Pure: tested without the engine (`tests/report.test.ts`). |
 | `src/embedded-scripts.ts` | `<script>` blocks in `.svelte` and `.vue`: parsed with the TypeScript grammar, matched on literal arguments. Not in the semantic index (coverage: syntactic). |
-| `src/commands.ts` | `openssl` and `ssh-keygen` in shell scripts, Dockerfile `RUN`, Makefiles and CI YAML `run:` steps. `cosign sign` / `sign-blob` / `attest` and signing `uses:` steps. Findings with `evidence_level` `command`. |
+| `src/commands.ts` | `openssl` and `ssh-keygen` in shell scripts, Dockerfile `RUN`, Makefiles and CI YAML `run:` steps. Distinguishes `openssl x509` inspection/conversion from signing, and `ssh-keygen` fingerprinting from key generation. Also `cosign sign` / `sign-blob` / `attest` and signing `uses:` steps. Findings with `evidence_level` `command`. |
 | `src/helm.ts` | Sprig `genPrivateKey`, `genCA`, `genSelfSignedCert`, `genSignedCert` and the `WithKey` forms in `templates/*.yaml` and `templates/*.tpl`. Sizes from Sprig's `crypto.go`. Findings with `evidence_level` `command`. |
 
-A function or method of the repository around a modeled crypto call is a wrapper, even when it reads the key
+In JavaScript and TypeScript, a function or method of the repository around a modeled crypto call is a wrapper, even when it reads the key
 inside instead of taking it as a parameter. Resolved call sites are findings, `via wrapper X at file:line`, linked
 to the library call inside. When a forwarded argument supplies the algorithm as a literal or a constant, the
-finding uses that algorithm; otherwise it keeps the inner call's family. The chain stops at 2 wrappers and only
-moves through a second function when its body directly delegates to the first. Callback registrations and
-immediately invoked function expressions are not wrapper call sites; the use stays inside that body. The
+finding uses that algorithm; otherwise it keeps the inner call's family. The chain stops at 2 wrappers.
+A second function must either directly delegate or forward a modeled key or algorithm input at the
+exact call. A guard on a different input, a caller that only forwards the payload, or a callback
+registration does not qualify. Key makers, literal JWK types, and local algorithm guards can rule
+out an individual caller as symmetric without hiding its public-key or unknown neighbors. The
 library call stays in the report but is not counted again when call sites are found.
+
+In Python, a resolved repository function that returns a modeled key can produce a finding at the
+caller, linked to the original library call. The Python pass keeps the original observation too.
+Explicit model result types carry through chained calls, and a proven `isinstance` guard can narrow
+the receiver. Mixed or unresolved returns do not establish a key origin.
 
 Library coverage is fixed by `docs/security-models/LIBRARIES.md`: npm `crypto` tier 1 and tier 2, npm `kms`, crates.io
 `crypto` tier 1 and tier 2 (rule 11: Dev raised the crypto tiers for 2.1), the PyPI crypto models, and the platform

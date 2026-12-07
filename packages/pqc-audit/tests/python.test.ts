@@ -76,6 +76,37 @@ test("module attribute access: rsa.generate_private_key key_size is the key size
   assert.deepEqual(uses.map(row), ["4 cryptography.hazmat.primitives.asymmetric.rsa.generate_private_key confirmable RSA/RSA/2048"]);
 });
 
+test("model result types compose through calls and assignments without flattening to the first maker", () => {
+  const uses = liveUses(auditSource("chains.py", [
+    "from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey as SecretKey",
+    "from cryptography.hazmat.primitives.asymmetric import ec",
+    "def typed(key: SecretKey):",
+    "    key.public_key().public_numbers().public_key().public_numbers()",
+    "    p = key.public_key()",
+    "    numbers = p.public_numbers()",
+    "    numbers.public_key().public_numbers()",
+    "def generated():",
+    "    ec.generate_private_key(ec.SECP384R1()).public_key().public_numbers()",
+    "class LocalKey:",
+    "    def public_key(self):",
+    "        return self",
+    "    def public_numbers(self):",
+    "        return (1, 2)",
+    "def local(key: LocalKey):",
+    "    key.public_key().public_numbers()",
+    "    LocalKey().public_key().public_numbers()",
+  ].join("\n"), libraries));
+  assert.deepEqual(uses.filter((use) => use.api.endsWith(".public_numbers")).map((use) =>
+    [use.line, use.operation, use.family, use.key_bits]), [
+    [4, "key-export", "ECDSA", null],
+    [4, "key-export", "ECDSA", null],
+    [6, "key-export", "ECDSA", null],
+    [7, "key-export", "ECDSA", null],
+    [9, "key-export", "ECDSA", 384],
+  ]);
+  assert.ok(!uses.some((use) => use.line >= 10));
+});
+
 test("omitted curve is the default; a passed bits does not take the default", () => {
   const uses = liveUses(scan("paramiko_curve.py"));
   assert.deepEqual(uses.map(row), [

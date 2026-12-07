@@ -141,6 +141,8 @@ const CRYPTO: CryptoOp[] = [
   { "api": "keys::PrivateKey::random", "operation": "keygen", "function": "signature", "algorithm": [{ "from": 1, "names": { "Ed25519": ED25519, "MlDsa44Ed25519": MLDSA44_ED25519, "MlDsa87P384": MLDSA87_P384, "Rsa": RSA(4096) } }], "note": "ssh-key PrivateKey::random(rng, Algorithm): Ed25519, Ecdsa { curve }, Rsa { hash } (4096 bits), Dsa, MlDsa44Ed25519, MlDsa87P384 (ssh-key 0.7.0-rc.13 private.rs:623-653)" },
   { "api": "keys::load_secret_key", "operation": "key-import", "algorithm": [{ "fromKey": true }], "key": 0, "note": "reads a key file (keys/mod.rs:256)" },
   { "api": "keys::decode_secret_key", "operation": "key-import", "algorithm": [{ "fromKey": true }], "key": 0, "note": "OpenSSH, PKCS#5 or PKCS#8 text (keys/format/mod.rs:51)" },
+  { "api": "keys::encode_pkcs8_pem", "operation": "key-export", "algorithm": [{ "fromKey": true }], "key": 0, "note": "writes an existing private key in PKCS#8 PEM format (keys/format/mod.rs)" },
+  { "api": "keys::encode_pkcs8_pem_encrypted", "operation": "key-export", "algorithm": [{ "fromKey": true }], "key": 0, "note": "writes password-encrypted PKCS#8 PEM; the existing key determines the public-key algorithm (keys/format/mod.rs)" },
   { "api": "keys::load_public_key", "operation": "key-import", "algorithm": [{ "fromKey": true }], "key": 0 },
   { "api": "keys::parse_public_key_base64", "operation": "key-import", "algorithm": [{ "fromKey": true }], "key": 0 },
   { "api": "keys::load_openssh_certificate", "operation": "cert-parse", "algorithm": [{ "fromKey": true }], "key": 0 },

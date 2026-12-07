@@ -75,8 +75,10 @@ export interface SyntaxNode {
   text(): string;
   field(name: string): SyntaxNode | null;
   children(): SyntaxNode[];
+  parent(): SyntaxNode | null;
+  equals(other: SyntaxNode): boolean;
   isNamed(): boolean;
-  range(): { start: { line: number } };
+  range(): { start: { line: number; index: number } };
   findAll(query: { rule: { kind: string } }): SyntaxNode[];
 }
 
@@ -312,25 +314,83 @@ function argsOf(call: SyntaxNode): SyntaxNode[] {
 
 function objectField(object: SyntaxNode, key: string): SyntaxNode | null {
   if (object.kind() !== "object") return null;
-  for (const child of named(object)) {
-    if (child.kind() !== "pair") continue;
-    const nameNode = child.field("key");
+  // A later spread or dynamic property may replace an earlier literal.
+  for (const child of named(object).reverse()) {
+    if (child.kind() === "spread_element") return null;
+    if (child.kind() === "shorthand_property_identifier" && child.text() === key) return null;
+    const nameNode = child.field("key") ?? child.field("name");
+    if (nameNode?.kind() === "computed_property_name" || nameNode?.text().includes("\\")) return null;
     const name = (nameNode ? (strVal(nameNode) ?? nameNode.text()) : "").replace(/^["']|["']$/g, "");
-    if (name === key) return unwrap(child.field("value"));
+    if (name === key) return child.kind() === "pair" ? unwrap(child.field("value")) : null;
   }
   return null;
 }
 
-function argNode(call: SyntaxNode, arg: Arg): SyntaxNode | null {
-  if (typeof arg !== "number" && "chain" in arg) return null;
+/** Only follow calls whose receiver is the matched builder or its direct fluent result. */
+function chainedCall(builder: SyntaxNode, method: string): SyntaxNode | null {
+  let hit: SyntaxNode | null = null;
+  let recipients = 0;
+  for (let node = builder; ; ) {
+    const parent = node.parent();
+    if (!parent) break;
+    const receiver = WRAP.has(parent.kind()) ? unwrap(node) : null;
+    if (receiver && unwrap(parent)?.equals(receiver)) {
+      node = parent;
+      continue;
+    }
+    if (parent.kind() !== "member_expression" || !parent.field("object")?.equals(node)) break;
+    const next = parent.parent();
+    if (next?.kind() !== "call_expression" || !next.field("function")?.equals(parent)) break;
+    const property = parent.field("property")?.text();
+    // General JOSE builders can configure multiple signatures/recipients in one expression.
+    // A header on one of them is not evidence of the algorithm on every one.
+    if ((property === "addSignature" || property === "addRecipient") && ++recipients > 1) return null;
+    if (property === method) {
+      if (hit) return null;
+      hit = next;
+    }
+    node = next;
+  }
+  return hit;
+}
+
+function argNode(call: SyntaxNode, arg: Arg, jwk: SyntaxNode | null = null): SyntaxNode | null {
   const index = typeof arg === "number" ? arg : arg.arg;
-  let node = unwrap(argsOf(call)[index] ?? null);
+  const chained = typeof arg === "object" && "chain" in arg;
+  const source = chained ? chainedCall(call, arg.chain) : call;
+  if (!source) return null;
+  let node = !chained && index === 0 && jwk ? jwk : unwrap(argsOf(source)[index] ?? null);
   if (!node || typeof arg === "number") return node;
-  for (const key of [arg.option].flat()) {
+  for (const key of arg.option === undefined ? [] : [arg.option].flat()) {
     if (!node || node.kind() !== "object") return null;
     node = objectField(node, key);
   }
   return node;
+}
+
+/** Read a direct JWK literal or, conservatively, a local const object that cannot have escaped.
+ * A const binding alone does not make its properties immutable. If its name appears elsewhere
+ * (including possible writes, aliases and shadows), do not guess what `kty` reaches the call. */
+function jwkObject(call: SyntaxNode, references: () => ReadonlyMap<string, SyntaxNode[]>): SyntaxNode | null {
+  const arg = unwrap(argsOf(call)[0] ?? null);
+  if (arg?.kind() === "object") return arg;
+  if (arg?.kind() !== "identifier") return null;
+  const names = references().get(arg.text());
+  if (names?.length !== 2) return null;
+  const name = names.find((item) => !item.equals(arg));
+  const decl = name?.parent();
+  if (!name || decl?.kind() !== "variable_declarator" || !decl.field("name")?.equals(name)) return null;
+  const statement = decl.parent();
+  if (statement?.kind() !== "lexical_declaration" || !/^const\b/.test(statement.text())) return null;
+  const scope = statement.parent();
+  if (!scope || !["program", "statement_block"].includes(scope.kind()) || statement.range().start.index >= call.range().start.index) return null;
+  for (let node = call.parent(); node; node = node.parent()) {
+    if (node.equals(scope)) {
+      const value = unwrap(decl.field("value"));
+      return value?.kind() === "object" ? value : null;
+    }
+  }
+  return null;
 }
 
 function calleeChain(fn: SyntaxNode): { root: SyntaxNode | null; members: string[] } {
@@ -441,9 +501,15 @@ function listValues(node: SyntaxNode): string[] | null {
   return values.every((value) => value !== null) ? (values as string[]) : null;
 }
 
-function classify(call: SyntaxNode, hit: { library: LibrarySecurity; api: string; module: string }, file: string, line: number): EmbeddedUse | null {
+function classify(call: SyntaxNode, hit: { library: LibrarySecurity; api: string; module: string }, file: string, line: number, references: () => ReadonlyMap<string, SyntaxNode[]>): EmbeddedUse | null {
   const op: CryptoOp | undefined = hit.library.crypto?.find((fact) => apiMatches(fact.api, hit.api));
   if (!op || op.scope === "symmetric") return null;
+  const isJwk = hit.library.library.name === "jose" && hit.api === "importJWK";
+  const jwk = isJwk ? jwkObject(call, references) : null;
+  const kty = jwk ? strVal(objectField(jwk, "kty")) : null;
+  if (kty === "oct") return null;
+  const asymmetricJwk = kty === "RSA" || kty === "EC" || kty === "OKP" || kty === "AKP";
+  const explicitAlg = isJwk ? argsOf(call)[1] : null;
   const fn = unwrap(call.kind() === "new_expression" ? call.field("constructor") : call.field("function"));
   const { members } = fn ? calleeChain(fn) : { members: [] };
   const use: EmbeddedUse = {
@@ -476,7 +542,9 @@ function classify(call: SyntaxNode, hit: { library: LibrarySecurity; api: string
       break;
     }
     if (!("from" in rule)) continue;
-    const node = argNode(call, rule.from);
+    // A supplied algorithm overrides the JWK's `alg`; an opaque override is not proof of HS.
+    if (explicitAlg && typeof rule.from === "object") continue;
+    const node = argNode(call, rule.from, jwk);
     if (!node) continue;
     const table = tableOf(rule.names);
     const values = listValues(node);
@@ -494,11 +562,23 @@ function classify(call: SyntaxNode, hit: { library: LibrarySecurity; api: string
     const value = strVal(node);
     if (value === null) continue;
     const entry = lookup(table, value);
-    if (entry === "symmetric") return null;
+    if (entry === "symmetric") {
+      if (!isJwk) return null;
+      use.blockers.push(asymmetricJwk ? "the literal algorithm conflicts with the JWK key type" : "the literal algorithm does not establish the opaque JWK's key type");
+      break;
+    }
     if (!entry) continue;
     apply(use, entry);
+    if (typeof rule.from === "object" && "chain" in rule.from) {
+      use.algorithmSource.how = `literal argument of ${hit.api}.${rule.from.chain} (syntactic match of a script block; not in the semantic index)`;
+    }
     decided = true;
     break;
+  }
+  if (!decided && asymmetricJwk) {
+    if (kty === "RSA") use.family = "RSA";
+    use.algorithmSource.how = `literal JWK key type at ${hit.api} (syntactic match of a script block; not in the semantic index)`;
+    use.blockers.push("the JWK key type is shown in code, but the algorithm is not resolved");
   }
   if (op.curve !== undefined) {
     const curveName = strVal(argNode(call, op.curve));
@@ -524,18 +604,32 @@ function classify(call: SyntaxNode, hit: { library: LibrarySecurity; api: string
 
 /**
  * Modeled calls in one parsed script block. `lineOffset` is the block's `line` (the file line of
- * the source's first character). Literal arguments only.
+ * the source's first character). Local syntax only, without a semantic index.
  */
 export function matchScript(root: SyntaxNode, libraries: readonly LibrarySecurity[], where: { file: string; lineOffset: number }): EmbeddedUse[] {
   const bindings = importsOf(root);
   const locals = localNames(root);
+  let refs: Map<string, SyntaxNode[]> | undefined;
+  const references = () => {
+    if (refs) return refs;
+    refs = new Map();
+    for (const kind of ["identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern"]) {
+      for (const node of root.findAll({ rule: { kind } })) {
+        const name = node.text();
+        const found = refs.get(name);
+        if (found) found.push(node);
+        else refs.set(name, [node]);
+      }
+    }
+    return refs;
+  };
   const out: EmbeddedUse[] = [];
   const calls = [...root.findAll({ rule: { kind: "call_expression" } }), ...root.findAll({ rule: { kind: "new_expression" } })];
   for (const call of calls) {
     const hit = resolveCallee(call, bindings, locals, libraries);
     if (!hit) continue;
     const line = where.lineOffset + call.range().start.line;
-    const use = classify(call, hit, where.file, line);
+    const use = classify(call, hit, where.file, line, references);
     if (use) out.push(use);
   }
   return out;

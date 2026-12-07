@@ -215,6 +215,8 @@ const SECURITY: LibrarySecurity = {
       operation: "jwt-verify",
       function: "signature",
       protocol: "JWT",
+      payload: 0,
+      key: 1,
       algorithm: [
         {
           from: {
@@ -232,6 +234,8 @@ const SECURITY: LibrarySecurity = {
       operation: "jwt-verify",
       function: "signature",
       protocol: "JOSE",
+      payload: 0,
+      key: 1,
       algorithm: [
         {
           from: {
@@ -249,6 +253,8 @@ const SECURITY: LibrarySecurity = {
       operation: "jwt-verify",
       function: "signature",
       protocol: "JOSE",
+      payload: 0,
+      key: 1,
       algorithm: [
         {
           from: {
@@ -266,6 +272,8 @@ const SECURITY: LibrarySecurity = {
       operation: "jwt-verify",
       function: "signature",
       protocol: "JOSE",
+      payload: 0,
+      key: 1,
       algorithm: [
         {
           from: {
@@ -283,6 +291,8 @@ const SECURITY: LibrarySecurity = {
       operation: "decrypt",
       function: "public_key_encryption",
       protocol: "JWE",
+      payload: 0,
+      key: 1,
       algorithm: [
         {
           from: {
@@ -300,6 +310,8 @@ const SECURITY: LibrarySecurity = {
       operation: "decrypt",
       function: "public_key_encryption",
       protocol: "JWE",
+      payload: 0,
+      key: 1,
       algorithm: [
         {
           from: {
@@ -317,6 +329,8 @@ const SECURITY: LibrarySecurity = {
       operation: "decrypt",
       function: "public_key_encryption",
       protocol: "JWE",
+      payload: 0,
+      key: 1,
       algorithm: [
         {
           from: {
@@ -334,6 +348,8 @@ const SECURITY: LibrarySecurity = {
       operation: "decrypt",
       function: "public_key_encryption",
       protocol: "JWE",
+      payload: 0,
+      key: 1,
       algorithm: [
         {
           from: {
@@ -386,6 +402,7 @@ const SECURITY: LibrarySecurity = {
       api: "importJWK",
       operation: "key-import",
       function: "other",
+      key: 0,
       algorithm: [
         {
           from: 1,
@@ -495,27 +512,17 @@ const SECURITY: LibrarySecurity = {
     },
     {
       api: "calculateJwkThumbprint",
-      operation: "key-export",
+      operation: "other",
       function: "other",
-      algorithm: [
-        {
-          fromKey: true
-        }
-      ],
       key: 0,
-      note: "the key passed in decides the algorithm"
+      note: "hashes the canonical JWK members (RFC 7638); the digest argument defaults to SHA-256, independently of the key's algorithm"
     },
     {
       api: "calculateJwkThumbprintUri",
-      operation: "key-export",
+      operation: "other",
       function: "other",
-      algorithm: [
-        {
-          fromKey: true
-        }
-      ],
       key: 0,
-      note: "the key passed in decides the algorithm"
+      note: "formats a JWK thumbprint as a URI (RFC 9278); the digest argument defaults to SHA-256, independently of the key's algorithm"
     },
     {
       api: "decodeJwt",
