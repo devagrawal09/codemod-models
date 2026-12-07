@@ -1,5 +1,5 @@
 import type { SgNode } from "codemod/ast-grep";
-import { crawl } from "codemod/semantic";
+import { crawl, type FlowMeta } from "codemod/semantic";
 import { FN_KINDS, type Lookups, args, argNode, calleeChain, constValue, declaredType, fieldValues, isTagged, loc, named, resolveCall, resolveIdent, strVal, unwrap } from "./resolve.ts";
 import type { Api, Arg, LibrarySecurity, Loc, Sink, SinkHit } from "./types.ts";
 
@@ -113,7 +113,7 @@ function byDeclaredType(decl: SgNode | null | undefined, ctx: ApiContext): ApiRe
  * Other callers may pass something else, so the result is marked as reaching through a parameter.
  */
 async function byArgument(parameter: SgNode, ctx: ApiContext, depth: number, mayCrawl: boolean): Promise<ApiRef | null> {
-  const fn = parameter.ancestors().find((ancestor) => FN_KINDS.has(ancestor.kind()));
+  const fn = parameter.ancestors().find((ancestor) => FN_KINDS.has(String(ancestor.kind())));
   if (!fn || depth > 8) return null;
   const list = fn.field("parameters");
   const index = list ? named(list).findIndex((candidate) => candidate.equals(parameter) || candidate.contains(parameter)) : 0;
@@ -137,7 +137,7 @@ async function byArgument(parameter: SgNode, ctx: ApiContext, depth: number, may
 async function byCallback(decl: SgNode, ctx: ApiContext, depth: number): Promise<ApiRef | null> {
   const parameters = decl.ancestors().find((a) => a.kind() === "formal_parameters") ?? (decl.parent()?.kind() === "arrow_function" ? decl.parent() : null);
   const fn = parameters?.kind() === "arrow_function" ? parameters : parameters?.parent();
-  if (!parameters || !fn || !FN_KINDS.has(fn.kind()) || fn.parent()?.kind() !== "arguments") return null;
+  if (!parameters || !fn || !FN_KINDS.has(String(fn.kind())) || fn.parent()?.kind() !== "arguments") return null;
   const call = fn.parent()!.parent();
   if (!call || !isCall(call)) return null;
   const position = parameters.kind() === "arrow_function" ? 0 : named(parameters).findIndex((parameter) => parameter.equals(decl) || parameter.find({ rule: { kind: "identifier" } })?.equals(decl) === true || decl.ancestors().some((a) => a.equals(parameter)));
@@ -271,11 +271,11 @@ export async function valueApi(expression: SgNode | null | undefined, ctx: ApiCo
       const passed = await byArgument(decl, ctx, depth, mayCrawl);
       if (passed) return passed;
     }
-    if (FN_KINDS.has(decl.kind()) || decl.kind() === "class_declaration") return null;
+    if (FN_KINDS.has(String(decl.kind())) || decl.kind() === "class_declaration") return null;
   }
   if (!mayCrawl) return null;
   try {
-    const reached = await crawl([ctx.lookups.flow.sources, ctx.lookups.flow.returns], node, { maxDepth: 8, maxSteps: 5_000 });
+    const reached = await crawl<FlowMeta>([ctx.lookups.flow.sources, ctx.lookups.flow.returns], node, { maxDepth: 8, maxSteps: 5_000 });
     const crossed = (start: SgNode) => {
       for (let current: SgNode | undefined = start; current; ) {
         const edge = reached.get(current);

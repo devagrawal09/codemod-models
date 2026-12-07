@@ -1,5 +1,5 @@
 import type { SgNode } from "codemod/ast-grep";
-import { callGraph, crawl, entryPoints } from "codemod/semantic";
+import { callGraph, crawl, entryPoints, type FlowMeta } from "codemod/semantic";
 import { type AlgorithmRule, type ApiContext, type ApiHit, type Arg, type Asset, type CryptoOp, type KeyTypeGuard, type LibrarySecurity, type Loc, type Resolution, type ValueTrace, securityFacts } from "@codemod-models/security-facts-1";
 import { type LiteralShape, absentApplies, absentFillsSize, fixedApplies, literalKey, sizeDefault } from "./defaults.ts";
 import { ALGORITHM_ALLOWLIST, CURVES, PUBLIC_KEY_LITERAL, SIGNATURE_HEADER, lookup, tableOf } from "./vocab.ts";
@@ -124,7 +124,7 @@ export function jsInventory() {
   async function payloadOf(node: SgNode | null, ctx: ApiContext): Promise<{ status: string; origins: Hop[] }> {
     if (!node) return { status: "absent", origins: [] };
     try {
-      const reached = await crawl([ctx.lookups.flow.sources, ctx.lookups.flow.returns], node, { maxDepth: 12, maxSteps: 20_000 });
+      const reached = await crawl<FlowMeta>([ctx.lookups.flow.sources, ctx.lookups.flow.returns], node, { maxDepth: 12, maxSteps: 20_000 });
       const origins: Hop[] = [];
       for (const [reachedNode, edge] of reached) {
         if (!edge) continue;
@@ -148,7 +148,7 @@ export function jsInventory() {
       if (keyDef) return keyDef.equals(objectDef);
       return !!decl && (objectDef.equals(decl) || [objectDef, ...objectDef.ancestors()].some((ancestor) => ancestor.equals(decl)));
     };
-    for (const fn of [at, ...at.ancestors()].filter((node) => FN_KINDS.has(node.kind()))) {
+    for (const fn of [at, ...at.ancestors()].filter((node) => FN_KINDS.has(String(node.kind())))) {
       for (const comparison of fn.findAll({ rule: { kind: "binary_expression" } })) {
         const left = comparison.field("left");
         const right = comparison.field("right");
@@ -175,8 +175,8 @@ export function jsInventory() {
     const init = unwrap(decl?.field("value"));
     if (init?.kind() !== "call_expression" || init.field("function")?.kind() !== "identifier") return null;
     const fnDef = definition.get(init.field("function")!)?.[0]?.node;
-    const fn = fnDef ? [fnDef, ...fnDef.ancestors()].find((ancestor) => FN_KINDS.has(ancestor.kind())) ?? (fnDef.kind() === "variable_declarator" ? unwrap(fnDef.field("value")) : null) : null;
-    if (!fn || !FN_KINDS.has(fn.kind())) return null;
+    const fn = fnDef ? [fnDef, ...fnDef.ancestors()].find((ancestor) => FN_KINDS.has(String(ancestor.kind()))) ?? (fnDef.kind() === "variable_declarator" ? unwrap(fnDef.field("value")) : null) : null;
+    if (!fn || !FN_KINDS.has(String(fn.kind()))) return null;
     const params = named(fn.field("parameters")).map((parameter) => parameter.field("pattern") ?? parameter.field("name") ?? parameter);
     for (const comparison of fn.findAll({ rule: { kind: "binary_expression" } })) {
       const left = comparison.field("left");

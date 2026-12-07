@@ -1,5 +1,5 @@
 import type { SgNode } from "codemod/ast-grep";
-import { callGraph, crawl, dataflow, symbols } from "codemod/semantic";
+import { callGraph, crawl, dataflow, symbols, type FlowMeta } from "codemod/semantic";
 import type { Arg, Loc } from "./types.ts";
 
 /** The JavaScript-family languages the resolver reads. */
@@ -59,14 +59,14 @@ export const args = (call: SgNode): SgNode[] => (isTagged(call) ? [call.field("a
 export const FN_KINDS = new Set(["function_declaration", "function_expression", "function", "arrow_function", "method_definition", "generator_function_declaration"]);
 
 /** The innermost function around a node, or null at module level. */
-export const enclosingFn = (node: SgNode): SgNode | null => node.ancestors().find((a) => FN_KINDS.has(a.kind())) ?? null;
+export const enclosingFn = (node: SgNode): SgNode | null => node.ancestors().find((a) => FN_KINDS.has(String(a.kind()))) ?? null;
 
 const WRAPPERS = ["await_expression", "parenthesized_expression", "as_expression", "non_null_expression", "satisfies_expression", "type_assertion"];
 
 /** The expression under `await`, parentheses and type assertions. */
 export function unwrap(node: SgNode | null | undefined): SgNode | null {
   let current = node ?? null;
-  while (current && WRAPPERS.includes(current.kind())) current = named(current)[0] ?? null;
+  while (current && WRAPPERS.includes(String(current.kind()))) current = named(current)[0] ?? null;
   return current;
 }
 
@@ -161,14 +161,14 @@ export function resolveIdent(id: SgNode, definition: Definition, globals: Readon
     }
   }
   const parameters = chain.findIndex((a) => a.kind() === "formal_parameters");
-  const firstFn = chain.findIndex((a) => FN_KINDS.has(a.kind()));
+  const firstFn = chain.findIndex((a) => FN_KINDS.has(String(a.kind())));
   const lone = def.node.parent()?.kind() === "arrow_function" && def.node.parent()!.field("parameter")?.equals(def.node);
   if (lone || (parameters >= 0 && (firstFn < 0 || parameters < firstFn))) {
     const parameter = lone ? def.node : chain[parameters - 1] ?? def.node;
     return { status: "local", definedAt: here, declKind: "parameter", node: parameter };
   }
-  const declNode = chain.find((a) => FN_KINDS.has(a.kind()) || a.kind() === "variable_declarator" || a.kind() === "class_declaration" || a.kind() === "required_parameter" || a.kind() === "optional_parameter") ?? def.node;
-  return { status: "local", definedAt: here, declKind: declNode.kind(), node: declNode };
+  const declNode = chain.find((a) => FN_KINDS.has(String(a.kind())) || a.kind() === "variable_declarator" || a.kind() === "class_declaration" || a.kind() === "required_parameter" || a.kind() === "optional_parameter") ?? def.node;
+  return { status: "local", definedAt: here, declKind: String(declNode.kind()), node: declNode };
 }
 
 /** A resolved callee: the module and export path when it starts at a module, else what the root is. */
@@ -227,7 +227,7 @@ export function constValue(node: SgNode | null | undefined, definition: Definiti
   const value = unwrap(decl.field("value"));
   if (!value) return null;
   if (value.kind() === "identifier") return constValue(value, definition, depth + 1);
-  return ["string", "template_string", "number", "object", "array", "null", "true", "false"].includes(value.kind()) ? value : null;
+  return ["string", "template_string", "number", "object", "array", "null", "true", "false"].includes(String(value.kind())) ? value : null;
 }
 
 /** The value of `key` in an object literal (or a `const` holding one), or null. */
@@ -250,14 +250,14 @@ export function chainCalls(start: SgNode, method: string): { call: SgNode | null
   const all: SgNode[] = [];
   let hit: SgNode | null = null;
   for (let node: SgNode | null = start; node; ) {
-    const parent = node.parent();
-    const next = parent?.kind() === "member_expression" && parent.field("object")?.equals(node) ? parent : parent && WRAPPERS.includes(parent.kind()) ? parent : null;
+    const parent: SgNode | null = node.parent();
+    const next: SgNode | null = parent?.kind() === "member_expression" && parent.field("object")?.equals(node) ? parent : parent && WRAPPERS.includes(String(parent.kind())) ? parent : null;
     if (!next) break;
     if (next.kind() !== "member_expression") {
       node = next;
       continue;
     }
-    const call = next.parent();
+    const call: SgNode | null = next.parent();
     if (call?.kind() !== "call_expression" || !call.field("function")?.equals(next)) break;
     all.push(call);
     if (next.field("property")?.text() === method && !hit) hit = call;
@@ -320,7 +320,7 @@ export async function traceValue(node: SgNode | null | undefined, lookups: Looku
   if (strVal(node) !== null) return { status: "literal", values: [strVal(node)], hops: [{ ...loc(node), kind: "literal" }], terminals: [] };
   let reached;
   try {
-    reached = await crawl([lookups.flow.sources, lookups.flow.returns], node, { maxDepth: 12, maxSteps: 20_000 });
+    reached = await crawl<FlowMeta>([lookups.flow.sources, lookups.flow.returns], node, { maxDepth: 12, maxSteps: 20_000 });
   } catch {
     return { status: "unresolved", values: [], hops: [], terminals: [{ ...loc(node), kind: "crawl-limit", name: null }] };
   }

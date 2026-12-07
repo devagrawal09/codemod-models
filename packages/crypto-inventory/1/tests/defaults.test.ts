@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { LibrarySecurity } from "@codemod-models/security-facts-1";
 import { absentApplies, absentFillsSize, fixedApplies, literalKey, sizeDefault } from "../src/defaults.ts";
 import { finalize } from "../src/formats.ts";
 import { lookup } from "../src/vocab.ts";
@@ -57,9 +58,13 @@ test("an allow-list item may be a number or an enum member, not only a string", 
   assert.equal(rs, "RS256");
   assert.equal(computed, "-257");
   assert.equal(literalKey({ kind: "identifier", text: "algs" }), null);
-  assert.equal(lookup(cose, minus7!)?.family, "ECDSA");
-  assert.equal(lookup(cose, es256!)?.algorithm, "ECDSA P-256 with SHA-256");
-  assert.equal(lookup(cose, computed!)?.family, "RSA");
+  const coseAsset = (key: string | null) => {
+    const hit = key ? lookup(cose, key) : null;
+    return hit && hit !== "symmetric" ? hit : null;
+  };
+  assert.equal(coseAsset(minus7)?.family, "ECDSA");
+  assert.equal(coseAsset(es256)?.algorithm, "ECDSA P-256 with SHA-256");
+  assert.equal(coseAsset(computed)?.family, "RSA");
 });
 
 test("a library default is marked in the finding's evidence and is not confirmed", () => {
@@ -96,8 +101,8 @@ test("a library default is marked in the finding's evidence and is not confirmed
   assert.equal(rs.verdict, "needs_validation");
 });
 
-const absentOf = (security: { crypto?: { api: string; algorithm?: { absent?: unknown; default?: unknown; note?: string }[] }[] }, api: string) =>
-  security.crypto?.find((op) => op.api === api)?.algorithm?.find((rule) => rule.absent);
+const absentOf = (security: LibrarySecurity, api: string) =>
+  security.crypto?.find((op) => op.api === api)?.algorithm?.find((rule) => "absent" in rule);
 
 test("verified library defaults are absent rules; a conditional or unverified default is not invented", () => {
   const rsa = absentOf(selfsigned5().security()[0]!, "generate");
