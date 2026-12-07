@@ -1,4 +1,5 @@
 import { asyncssh } from "@codemod-models/asyncssh-2";
+import { authlib } from "@codemod-models/authlib-1";
 import { bcrypt } from "@codemod-models/bcrypt-5";
 import { coincurve } from "@codemod-models/coincurve-21";
 import { cryptography } from "@codemod-models/cryptography-51";
@@ -31,5 +32,5 @@ import { rsa } from "@codemod-models/rsa-4";
  */
 export const pyModels = [
   cryptography, pyjwt, googleAuth, pycryptodome, paramiko, bcrypt, pynacl, pyopenssl, itsdangerous, pythonJose,
-  passlib, rsa, pycryptodomex, ecdsa, asyncssh, jwcrypto, pythonGnupg, ethKeys, coincurve, ed25519, josepy, liboqsPython, pqcrypto,
+  passlib, authlib, rsa, pycryptodomex, ecdsa, asyncssh, jwcrypto, pythonGnupg, ethKeys, coincurve, ed25519, josepy, liboqsPython, pqcrypto,
 ] as const;

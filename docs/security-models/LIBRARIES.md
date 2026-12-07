@@ -404,6 +404,7 @@ Tier 2 (rule 11, Codemod 2.1 PQC; the same raise as npm and crates.io `crypto` o
 | Library | Pool rank | Score | 2.1 |
 | --- | --- | --- | --- |
 | `passlib` | 11 | 11.33 | modeled: `passlib-1` (1.9.6; password hashing, no public-key API) |
+| `authlib` | 12 | 12.00 | modeled: `authlib-1` (1.9.11; RSA 2048, EC P-256, OKP Ed25519; client JWT HS256/RS256) |
 | `rsa` | 13 | 12.00 | modeled: `rsa-4` (4.9.1; nbits required, exponent 65537, PKCS#1 v1.5) |
 | `pycryptodomex` | 14 | 12.67 | modeled: `pycryptodomex-3` (3.24.2; Cryptodome alias of the pycryptodome API, no ML-KEM) |
 | `ecdsa` | 16 | 15.67 | modeled: `ecdsa-0.19` (0.19.2; generate defaults to NIST192p and SHA-1) |
@@ -417,7 +418,7 @@ Tier 2 (rule 11, Codemod 2.1 PQC; the same raise as npm and crates.io `crypto` o
 | `liboqs-python` | 38 | 37.67 | modeled: `liboqs-python-0.16` (0.16.0.2; every mechanism is post-quantum) |
 | `pqcrypto` | 39 | 38.00 | modeled: `pqcrypto-1` (1.0.0; ML-KEM, ML-DSA, SLH-DSA, Classic McEliece, NTRU-Prime, HQC) |
 
-Below the cut, in the requested list, and not modeled yet: `authlib`, `oauthlib`, `webauthn`, `acme`, `pgpy`, `fido2`, `signxml`, `m2crypto`, `tlslite-ng`. Not in that list: `asn1crypto`, `eth-account`, `oscrypto`, `python3-saml`, `sigstore`, `xmlsec`, `pysaml2`, `securesystemslib`, `tuf`, `certvalidator`.
+Below the cut, in the requested list, and not modeled yet: `oauthlib`, `webauthn`, `acme`, `pgpy`, `fido2`, `signxml`, `m2crypto`, `tlslite-ng`. Not in that list: `asn1crypto`, `eth-account`, `oscrypto`, `python3-saml`, `sigstore`, `xmlsec`, `pysaml2`, `securesystemslib`, `tuf`, `certvalidator`.
 
 ### kms
 

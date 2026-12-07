@@ -21,6 +21,7 @@
   ],
   "dependencies": {
     "@codemod-models/asyncssh-2": "*",
+    "@codemod-models/authlib-1": "*",
     "@codemod-models/aws-sdk-2": "*",
     "@codemod-models/aws-sdk-client-kms-3": "*",
     "@codemod-models/aws-sdk-client-secrets-manager-3": "*",
