@@ -130,6 +130,22 @@ test("local wrappers: call sites of a jose wrapper and a class wrapper over json
   assert.equal(output.formats.cbom.specVersion, "1.6");
 });
 
+test("TryFrom on a non-key type, a local crate-name function, and an HMAC secret are not findings", { skip }, () => {
+  const output = run("../workflow.ts", "fixtures/precision", { output: "full" });
+  const uses = (output.observations.rustUses as any[]).map((use) => `${use.file}:${use.line} ${use.api} ${use.operation} ${use.proposed} ${use.family}`);
+  const findings = (output.report.findings as any[]).filter((finding) => String(finding.file).endsWith(".rs")).map((finding) => `${finding.file}:${finding.line} ${finding.api}`);
+  assert.ok(!uses.some((row: string) => row.includes("try_from")), uses.join("\n"));
+  assert.ok(!findings.some((row: string) => row.includes("try_from")), findings.join("\n"));
+  assert.ok(uses.some((row: string) => row.includes("KeyPair::from_pem") && row.includes("key-import") && !row.includes("out_of_scope")), uses.join("\n"));
+  assert.ok(findings.some((row: string) => row.includes("KeyPair::from_pem")), findings.join("\n"));
+  assert.ok(!uses.some((row: string) => row.includes("local_name.rs") && !row.includes("Ed25519")), uses.join("\n"));
+  assert.ok(!findings.some((row: string) => row.includes("local_name.rs") && !row.includes("Ed25519")), findings.join("\n"));
+  assert.ok(uses.some((row: string) => row.includes("Ed25519KeyPair")), uses.join("\n"));
+  assert.ok(uses.some((row: string) => row.includes("from_secret") && row.includes("out_of_scope")), uses.join("\n"));
+  assert.ok(!findings.some((row: string) => row.includes("from_secret")), findings.join("\n"));
+  assert.ok(findings.some((row: string) => row.includes("from_rsa_pem")), findings.join("\n"));
+});
+
 test("russh decode_secret_key from a grouped import, inside a closure, is the call at that line", { skip }, () => {
   const output = run("../workflow.ts", "fixtures/russh-decode", { output: "full" });
   const uses = (output.observations.rustUses as any[]).map((use) => `${use.file}:${use.line} ${use.api}`);

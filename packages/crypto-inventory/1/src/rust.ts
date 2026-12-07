@@ -102,10 +102,51 @@ export interface RustReexport {
 type Binding = { local: string; crate: string; path: string[]; via: "use" | "pub-use-followed" | "pub-use-syntax" };
 type AssetPart = Partial<RustUse> & { skip?: boolean };
 
+/** Operations whose receiver, in the crate's crypto facts, is a key type. */
+const KEY_TYPE_OPS = new Set(["key-import", "keygen", "key-export", "sign", "verify", "key-agreement"]);
+
+/** The type a crypto API is a method of: `ecdsa::Private::import` → `Private`. A free function has none. */
+function receiverType(api: string): string | null {
+  const parts = api.split(/::|\./).map((part) => part.replace(/\(\)$/, "").replace(/<[^>]*>/g, ""));
+  parts.pop();
+  const type = parts.pop();
+  return type && /^[A-Z][A-Za-z0-9]*$/.test(type) ? type : null;
+}
+
+/**
+ * Key types the model names. `null` when the crate has no crypto list: a rust-only crate then
+ * treats a PascalCase name containing Key, Private, Public, Secret or Pair as a key
+ * (`Ed25519KeyPair`), and not `ServerName` or `Status`.
+ */
+function keyTypesOf(security: LibrarySecurity): Set<string> | null {
+  if (!(security.crypto?.length ?? 0)) return null;
+  const names = new Set<string>();
+  for (const op of security.crypto ?? []) {
+    if (op.scope === "symmetric" || !KEY_TYPE_OPS.has(op.operation)) continue;
+    const type = receiverType(op.api);
+    if (type) names.add(type);
+  }
+  return names;
+}
+
+function isModeledKeyType(security: LibrarySecurity, type: string | null): boolean {
+  if (!type || !/^[A-Z]/.test(type)) return false;
+  const named = keyTypesOf(security);
+  if (named) return named.has(type);
+  return /Key|Private|Public|Secret|Pair/.test(type);
+}
+
+/** A crypto fact marked symmetric (`EncodingKey::from_secret`). The tail of the resolved path is the API. */
+function symmetricPath(security: LibrarySecurity, path: string[]): boolean {
+  const tail = path.slice(1).join("::");
+  const full = path.join("::");
+  return (security.crypto ?? []).some((op) => op.scope === "symmetric" && (op.api === tail || op.api === full || tail.endsWith(`::${op.api}`) || full.endsWith(`::${op.api}`)));
+}
+
 /** The crates given, by the name a `use` path writes. */
 function crateTable(libraries: readonly LibrarySecurity[]) {
-  const table = new Map<string, { fact: RustCrate; library: string }>();
-  for (const library of libraries) if (library.rust) table.set(library.rust.crate, { fact: library.rust, library: library.library.name });
+  const table = new Map<string, { fact: RustCrate; library: string; security: LibrarySecurity }>();
+  for (const library of libraries) if (library.rust) table.set(library.rust.crate, { fact: library.rust, library: library.library.name, security: library });
   return table;
 }
 
@@ -234,6 +275,51 @@ export function rustInventory() {
       return { crate: binding.crate, path: [...binding.path, ...segments.slice(1)], via };
     };
 
+    /**
+     * A local item of `name` in the same module as `at`. A `fn ring` shadows the ring crate for a
+     * value call `ring()`; a `mod ring` shadows `ring::…`. A function does not shadow a path.
+     */
+    const shadowCache = new Map<string, boolean>();
+    const sameModuleItem = (name: string, at: SgNode, kinds: readonly string[]): boolean => {
+      const callMod = at.ancestors().find((node) => node.kind() === "mod_item") ?? null;
+      const cacheKey = `${callMod?.key() ?? "file"}:${kinds.join(",")}:${name}`;
+      const cached = shadowCache.get(cacheKey);
+      if (cached !== undefined) return cached;
+      // `getRoot()` is the tree, not the node `findAll` is on. `root` is the file.
+      const scope = callMod ?? root;
+      for (const kind of kinds) {
+        let items: SgNode[] = [];
+        try {
+          items = scope.findAll({ rule: { kind } });
+        } catch {
+          continue;
+        }
+        for (const item of items) {
+          if (item.field("name")?.text() !== name) continue;
+          const itemMod = item.ancestors().find((node) => node.kind() === "mod_item") ?? null;
+          if (callMod && itemMod ? callMod.equals(itemMod) : !callMod && !itemMod) {
+            shadowCache.set(cacheKey, true);
+            return true;
+          }
+        }
+      }
+      shadowCache.set(cacheKey, false);
+      return false;
+    };
+    const valueShadows = (ident: SgNode, name: string): boolean => {
+      try {
+        const found = definition.get(ident)?.[0]?.node ?? null;
+        if (found) {
+          const item = [found, ...found.ancestors()].find((node) => /^(function_item|const_item|static_item|let_declaration|parameter)$/.test(String(node.kind())));
+          if (item) return true;
+        }
+      } catch {
+        /* syntax stands */
+      }
+      return sameModuleItem(name, ident, ["function_item", "const_item", "static_item"]);
+    };
+    const typeShadows = (name: string, at: SgNode): boolean => sameModuleItem(name, at, ["mod_item", "struct_item", "enum_item", "union_item", "type_item", "trait_item"]);
+
     const uses: RustUse[] = [];
     const lookalikes: RustFileScan["lookalikes"] = [];
     const make = (call: SgNode, part: Partial<RustUse>): RustUse => {
@@ -270,9 +356,27 @@ export function rustInventory() {
       const fn = enclosingFn(call);
       const around = (call.ancestors().find((ancestor) => ancestor.kind() === "let_declaration" || ancestor.kind() === "expression_statement") ?? call).text().slice(0, 600);
 
+      /**
+       * A path call into a modeled crate. `Type::try_from` / `Type::from_*` is key-import only when
+       * `Type` is a key the model names. HMAC (`family` HMAC, or a fact with `scope: "symmetric"`)
+       * is out of scope: not a public-key finding.
+       */
+      const emitPath = (hit: { crate: string; path: string[]; via: string }, leaf: string, what: string) => {
+        const security = table.get(hit.crate)?.security;
+        const { skip, ...rest } = assetOf(factOf(hit.crate), hit.path, around, call.text());
+        if (skip || !security) return;
+        const type = hit.path.length >= 2 ? hit.path[hit.path.length - 2]! : null;
+        const operation = pathOperation(leaf, type);
+        if (operation === "key-import" && /^(from_|try_from)$/.test(leaf) && !isModeledKeyType(security, type)) return;
+        const symmetric = rest.family === "HMAC" || symmetricPath(security, hit.path);
+        uses.push(make(call, { ...rest, api: hit.path.join("::"), what, operation, ...(symmetric ? { proposed: "out_of_scope" as const } : {}), typeEvidence: { how: `path resolved through ${hit.via}`, type, crate: hit.crate, probes: { path: "resolved" } } }));
+      };
+
       if (callee.kind() === "scoped_identifier") {
         const text = callee.text().replace(/\s+/g, " ");
         const leaf = callee.field("name")?.text() ?? "";
+        const head = text.split("::")[0]?.trim() ?? "";
+        if (head && crateOf(head) && typeShadows(head, callee)) continue;
         const plain = /^[A-Za-z_][\w]*(::[A-Za-z_][\w]*)+$/.test(text) ? text.split("::") : null;
         let hit = plain ? expand(plain) : null;
         let qualified: string | null = null;
@@ -287,21 +391,18 @@ export function rustInventory() {
           }
         }
         if (!hit) continue;
-        const { skip, ...rest } = assetOf(factOf(hit.crate), hit.path, around, call.text());
-        if (skip) continue;
-        const type = hit.path.length >= 2 ? hit.path[hit.path.length - 2]! : null;
-        uses.push(make(call, { ...rest, api: hit.path.join("::"), what: `${ident(text) ?? (qualified ? `<… ${qualified} …>::${leaf}` : leaf)}(..)`, operation: pathOperation(leaf, type), typeEvidence: { how: `path resolved through ${hit.via}`, type, crate: hit.crate, probes: { path: "resolved" } } }));
+        emitPath(hit, leaf, `${ident(text) ?? (qualified ? `<… ${qualified} …>::${leaf}` : leaf)}(..)`);
         continue;
       }
 
       if (callee.kind() === "identifier") {
         const name = callee.text();
-        const hit = /^[A-Za-z_]\w*$/.test(name) ? expand([name]) : null;
+        if (!/^[A-Za-z_]\w*$/.test(name) || (!crateOf(name) && !bindings.has(name))) continue;
+        // A local `fn ring()` is not the ring crate. The value namespace only: `ring::…` still is.
+        if (valueShadows(callee, name)) continue;
+        const hit = expand([name]);
         if (!hit) continue;
-        const { skip, ...rest } = assetOf(factOf(hit.crate), hit.path, around);
-        if (skip) continue;
-        const type = hit.path.length >= 2 ? hit.path[hit.path.length - 2]! : null;
-        uses.push(make(call, { ...rest, api: hit.path.join("::"), what: `${name}(..)`, operation: pathOperation(name, type), typeEvidence: { how: `path resolved through ${hit.via}`, type, crate: hit.crate, probes: { path: "resolved" } } }));
+        emitPath(hit, name, `${name}(..)`);
         continue;
       }
 
