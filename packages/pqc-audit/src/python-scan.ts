@@ -5,6 +5,7 @@
  * If those lookups throw, reach stays unknown. Called from a workflow step, where the lookups exist.
  */
 import type { SgNode } from "codemod/ast-grep";
+import { files } from "codemod/files";
 import { callGraph, crawl, dataflow, entryPoints, symbols } from "codemod/semantic";
 import { classifyProcessArgv, isPythonProcessLauncher } from "@codemod-models/crypto-cli-1";
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
@@ -55,11 +56,68 @@ function literalOf(node: SgNode): { kind: "string" | "number"; text: string } | 
   return child ? literalOf(child) : null;
 }
 
+const constantIn = (text: string, name: string): ReturnType<typeof literalOf> => {
+  const escaped = name.replace(/[^\w]/g, "");
+  const str = new RegExp(`^${escaped}\\s*(?::[^=\\n]+)?=\\s*(["'])([^"'\\n\\\\]*)\\1\\s*(?:#.*)?$`, "m").exec(text);
+  if (str) return { kind: "string", text: str[2]! };
+  const num = new RegExp(`^${escaped}\\s*(?::[^=\\n]+)?=\\s*(-?\\d+)\\s*(?:#.*)?$`, "m").exec(text);
+  return num ? { kind: "number", text: num[1]! } : null;
+};
+
+/**
+ * `mod.NAME` or an imported `NAME` whose module `symbols` could not open: Python's import root is
+ * not always the repository root (`backend/app/core/security.py` imported as `app.core.security`).
+ * Read the module file (relative imports from this file's package, absolute ones from the nearest
+ * ancestor folder that has it) and take a top-level `NAME = "literal"`. Anything else stays open.
+ */
+function moduleConstant(source: string, file: string, value: SgNode): ReturnType<typeof literalOf> {
+  let head: string;
+  let attr: string;
+  if (value.kind() === "attribute" && value.field("object")?.kind() === "identifier") {
+    head = value.field("object")!.text();
+    attr = value.field("attribute")?.text() ?? "";
+  } else if (value.kind() === "identifier") {
+    head = value.text();
+    attr = "";
+  } else return null;
+  let module: string | null = null;
+  for (const match of source.matchAll(/^[ \t]*from\s+(\.*[\w.]*)\s+import\s+\(?([^)\n]+)\)?/gm)) {
+    for (const part of match[2]!.split(",")) {
+      const [orig, alias] = part.trim().split(/\s+as\s+/);
+      if ((alias ?? orig) !== head) continue;
+      // `from pkg import mod` + `mod.NAME`, or `from pkg.mod import NAME` + `NAME`.
+      module = attr ? `${match[1]}${match[1]!.endsWith(".") ? "" : "."}${orig}` : match[1]!;
+      if (!attr) attr = orig!;
+    }
+  }
+  if (!module && attr) {
+    for (const match of source.matchAll(/^[ \t]*import\s+([\w.]+)(?:\s+as\s+(\w+))?\s*$/gm)) if ((match[2] ?? match[1]) === head) module = match[1]!;
+  }
+  if (!module || !attr) return null;
+  const dots = /^\.*/.exec(module)![0].length;
+  const rel = module.slice(dots).split(".").filter(Boolean).join("/");
+  const dir = file.split("/").slice(0, -1);
+  const bases = dots ? [dir.slice(0, dir.length - (dots - 1)).join("/")] : dir.map((_, i) => dir.slice(0, dir.length - i).join("/")).concat([""]);
+  for (const base of bases) {
+    for (const candidate of [`${rel}.py`, `${rel}/__init__.py`]) {
+      const path = [base, candidate].filter(Boolean).join("/");
+      try {
+        if (!files.exists(path)) continue;
+        return constantIn(files.read(path), attr);
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * Where a name's value is a literal the reader did not see: the definition, then one dataflow
- * crawl. A failure leaves the reader’s value. Installed packages are not followed.
+ * crawl, then the imported module's top-level constant. A failure leaves the reader’s value.
+ * Installed packages are not followed.
  */
-async function enrich(calls: Map<ExtractedCall, SgNode>, scope: ReturnType<typeof extractPython>["scope"]): Promise<void> {
+async function enrich(calls: Map<ExtractedCall, SgNode>, scope: ReturnType<typeof extractPython>["scope"], source: string, file: string): Promise<void> {
   let definition: ReturnType<typeof symbols>["definition"] | null = null;
   let sources: ReturnType<typeof dataflow>["sources"] | null = null;
   try {
@@ -76,7 +134,7 @@ async function enrich(calls: Map<ExtractedCall, SgNode>, scope: ReturnType<typeo
         const literal = literalOf(reachedNode);
         if (literal) return literal;
       }
-      if (!definition) return null;
+      if (!definition) return moduleConstant(source, file, value);
       // `security.ALGORITHM`: the module attribute, not the module, holds the value.
       const name = value.kind() === "identifier" ? value
         : value.kind() === "attribute" ? value.field("attribute")
@@ -87,7 +145,7 @@ async function enrich(calls: Map<ExtractedCall, SgNode>, scope: ReturnType<typeo
     } catch {
       // The reader’s value stands.
     }
-    return null;
+    return moduleConstant(source, file, value);
   };
   for (const [call, node] of calls) {
     const args = node.field("arguments")?.children().filter((child) => child.isNamed()) ?? [];
@@ -324,7 +382,7 @@ export async function scanPython(root: SgNode, source: string, libraries: readon
   const file = root.getRoot().relativeFilename();
   const extracted = extractPython(file, source);
   const nodes = callNodes(root, extracted);
-  await enrich(nodes, extracted.scope);
+  await enrich(nodes, extracted.scope, source, file);
   let writeSites = new Map<PyUse, SgNode>();
   try {
     writeSites = applyPythonResults(root, nodes, libraries);

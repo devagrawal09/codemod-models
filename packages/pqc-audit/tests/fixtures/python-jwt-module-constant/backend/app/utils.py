@@ -17,3 +17,9 @@ def release_token(claims: dict, private_key: str) -> str:
 
 def read_release_token(token: str, public_key: str) -> dict:
     return jwt.decode(token, public_key, algorithms=[signing.SIGNING_ALGORITHM])
+
+
+def session_token(claims: dict, secret: str) -> str:
+    from app.core.security import ALGORITHM as SESSION_ALG
+
+    return jwt.encode(claims, secret, algorithm=SESSION_ALG)

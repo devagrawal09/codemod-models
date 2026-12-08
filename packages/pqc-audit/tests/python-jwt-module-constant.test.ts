@@ -12,7 +12,7 @@ test("a JWT algorithm constant from another module: HS256 is out of scope, RS256
     .filter(({ verdict }: { verdict: string }) => verdict !== "rejected")
     .map(({ file, line, operation, asset }: { file: string; line: number; operation: string; asset: { family: string } }) => [file, line, operation, asset.family]);
   assert.deepEqual(findings.sort(), [
-    ["app/utils.py", 15, "jwt-sign", "RSA"],
-    ["app/utils.py", 19, "jwt-verify", "RSA"],
+    ["backend/app/utils.py", 15, "jwt-sign", "RSA"],
+    ["backend/app/utils.py", 19, "jwt-verify", "RSA"],
   ]);
 });
