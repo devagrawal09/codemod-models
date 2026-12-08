@@ -107,6 +107,7 @@
     "@codemod-models/jws-4": "*",
     "@codemod-models/jwt-decode-4": "*",
     "@codemod-models/k256-0.14": "*",
+    "@codemod-models/koa-3": "*",
     "@codemod-models/ldap3-0.12": "*",
     "@codemod-models/lettre-0.11": "*",
     "@codemod-models/liboqs-python-0.16": "*",

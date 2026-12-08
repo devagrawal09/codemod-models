@@ -170,7 +170,8 @@ export function jsInventory() {
   async function payloadOf(node: SgNode | null, ctx: ApiContext): Promise<{ status: string; origins: Hop[] }> {
     if (!node) return { status: "absent", origins: [] };
     try {
-      const reached = await crawl<FlowMeta>([ctx.lookups.flow.sources, ctx.lookups.flow.returns], node, { maxDepth: 12, maxSteps: 20_000 });
+      const { contextSources, flow } = ctx.lookups;
+      const reached = await crawl<FlowMeta>([flow.sources, flow.returns, ...(contextSources ? [contextSources] : [])], node, { maxDepth: 12, maxSteps: 20_000 });
       const origins: Hop[] = [];
       for (const [reachedNode, edge] of reached) {
         if (!edge) continue;

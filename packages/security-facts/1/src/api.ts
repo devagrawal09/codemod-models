@@ -259,7 +259,13 @@ async function resolveValueApi(node: SgNode, ctx: ApiContext, depth: number, may
       return byDeclaredType(decl, ctx);
     }
     const inner = await valueApi(object, ctx, depth + 1, mayCrawl);
-    return inner ? { ...inner, api: `${inner.api}.${node.field("property")?.text() ?? "?"}` } : null;
+    if (inner) return { ...inner, api: `${inner.api}.${node.field("property")?.text() ?? "?"}` };
+    const stored = ctx.lookups.contextSources?.get(node);
+    if (stored?.length !== 1) return null;
+    const origin = await valueApi(stored[0]!.node, ctx, depth + 1, mayCrawl);
+    // Registration proves this origin on a framework invocation, not on
+    // arbitrary calls to the same function.
+    return origin ? { ...origin, interprocedural: true } : null;
   }
   if (node.kind() !== "identifier") return null;
   const resolution = resolveIdent(node, definition, ctx.index.globals);
