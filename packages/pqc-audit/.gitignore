@@ -1,0 +1,4 @@
+# `codemod publish` packs everything in this folder except what this file ignores,
+# so the tests and their fixtures stay out of @codemod/pqc-audit. The tests stay
+# tracked; a new file under tests/ needs `git add -f`.
+tests/
