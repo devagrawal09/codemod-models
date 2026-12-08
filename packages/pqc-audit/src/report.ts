@@ -655,7 +655,7 @@ export function renderMarkdown(input: { output: any; view: ViewFinding[]; summar
   const live = countedFindings(view).filter((f) => f.verdict !== "rejected");
   const L: string[] = [];
   L.push(`# Public-key crypto audit: ${output.scope.name}`, "");
-  L.push(`Read-only audit by the \`@codemod/pqc-audit\` workflow on Codemod 2.1, based on Factory-AI/migrate-post-quantum @ 6f636d23 (MIT). Code and configuration in this repository only: nothing was observed on a running system, no key material was read, and this is not a certification.${asOf ? ` As of ${asOf}.` : ""}`, "");
+  L.push(`Read-only audit by the \`@codemod/pqc-audit\` workflow on Codemod 2.2, based on Factory-AI/migrate-post-quantum @ 6f636d23 (MIT). Code and configuration in this repository only: nothing was observed on a running system, no key material was read, and this is not a certification.${asOf ? ` As of ${asOf}.` : ""}`, "");
   L.push("## Summary", "", "| | count |", "|---|---|");
   L.push(`| Findings: confirmed | ${s.findings.confirmed} |`, `| Findings: needs validation | ${s.findings.needs_validation} |`, `| of which the code fixes algorithm and key size | ${s.codeDetermined} |`);
   L.push(`| Reachable from an entry point | ${s.reach.entryPoint} |`, `| Test only | ${s.reach.testOnly} |`, `| Called only inside the code (no entry point within 6 calls) | ${s.reach.called} |`, `| No callers found | ${s.reach.noCallers} |`, `| Outside a function | ${s.reach.topLevel} |`, `| Reach not computed | ${s.reach.notComputed} |`);
@@ -851,7 +851,7 @@ export function renderCbom(input: { name: string; unit: string; view: ViewFindin
     version: 1,
     metadata: {
       ...(input.asOf ? { timestamp: `${input.asOf}T00:00:00Z` } : {}),
-      tools: { components: [{ type: "application", name: "@codemod/pqc-audit (Codemod 2.1 workflow)", description: "based on Factory-AI/migrate-post-quantum @ 6f636d23 (MIT)" }] },
+      tools: { components: [{ type: "application", name: "@codemod/pqc-audit (Codemod 2.2 workflow)", description: "based on Factory-AI/migrate-post-quantum @ 6f636d23 (MIT)" }] },
       component: { type: "application", name: input.name, "bom-ref": input.unit },
     },
     components,

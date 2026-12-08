@@ -222,7 +222,7 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
 
   const scriptGlobs = [...tsGlobs, ...tsxGlobs, ...jsGlobs];
   const fullTestScan = p.includeJsTests === true || p.includeJsTests === "true";
-  // Selectors scope these passes, not the 2.1 engine's shared workspace index.
+  // Selectors scope these passes, not the engine's shared workspace index.
   const scriptExclude = fullTestScan ? exclude : [...exclude, ...TEST_SCRIPT_GLOBS];
   // Entry points are for reach. Koa context stores are separate value evidence,
   // not evidence that a route is mounted or that a request can reach it.
