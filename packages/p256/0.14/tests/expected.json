@@ -16,5 +16,15 @@
   "src/lib.rs:53 p256::ecdsa::SigningKey::to_bytes key-export confirmable ECDSA/ECDSA P-256/256",
   "src/lib.rs:54 p256::ecdsa::Signature::to_der other confirmable ECDSA/ECDSA P-256/256",
   "src/lib.rs:55 p256::ecdh::SharedSecret::raw_secret_bytes key-export confirmable ECDH/ECDH P-256/256",
-  "src/lib.rs:7 p256::ecdsa::SigningKey::sign sign confirmable ECDSA/ECDSA P-256 with SHA-256/256"
+  "src/lib.rs:7 p256::ecdsa::SigningKey::sign sign confirmable ECDSA/ECDSA P-256 with SHA-256/256",
+  "src/overload.rs:1 import p256",
+  "src/overload.rs:13 p256::ecdsa::VerifyingKey::from key-export confirmable ECDSA/ECDSA P-256/256",
+  "src/overload.rs:14 p256::ecdsa::VerifyingKey::from key-export confirmable ECDSA/ECDSA P-256/256",
+  "src/overload.rs:18 p256::ecdsa::VerifyingKey::from other confirmable ECDSA/ECDSA P-256/256",
+  "src/overload.rs:19 p256::ecdsa::VerifyingKey::from other confirmable ECDSA/ECDSA P-256/256",
+  "src/overload.rs:2 import p256",
+  "src/overload.rs:34 p256::ecdsa::VerifyingKey::from other confirmable ECDSA/ECDSA P-256/256",
+  "src/overload.rs:43 import p256",
+  "src/overload.rs:52 p256::ecdsa::VerifyingKey::from other confirmable ECDSA/ECDSA P-256/256",
+  "src/overload.rs:8 p256::ecdsa::VerifyingKey::from key-export confirmable ECDSA/ECDSA P-256/256"
 ]

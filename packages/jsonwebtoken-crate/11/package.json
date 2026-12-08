@@ -10,7 +10,7 @@
   "type": "module",
   "license": "Apache-2.0",
   "exports": { ".": "./src/index.ts" },
-  "files": ["src", "README.md"],
+  "files": ["src", "README.md", "LICENSE"],
   "keywords": ["codemod", "jssg", "security", "rust", "jsonwebtoken", "jwt"],
   "dependencies": { "@codemod-models/security-facts-1": "^0.1.0" },
   "peerDependencies": { "codemod": ">=2.1.0-0" },
