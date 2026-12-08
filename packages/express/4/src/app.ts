@@ -134,10 +134,10 @@ export interface TableEntry {
 
 const receivers = new Map<string, Receiver | null>();
 
-let inferring = false;
+const inference = { on: false };
 /** Set by the factory's `inferApps` option for the helper call that follows. */
 export function setInferApps(on: boolean): void {
-  inferring = on;
+  inference.on = on;
 }
 
 /**
@@ -430,7 +430,7 @@ function appCalls(node: SgNode, methods: Set<string>): { call: SgNode; method: s
     else if (callee?.is("subscript_expression")) method = stringOf(callee.field("index"));
     else continue;
     if (!method || !methods.has(method)) continue;
-    const receiver = receiverOf(callee!.field("object")) ?? (inferring && looksLikeRegistration(call, method) ? { appNode: null, routeNode: null } : null);
+    const receiver = receiverOf(callee!.field("object")) ?? (inference.on && looksLikeRegistration(call, method) ? { appNode: null, routeNode: null } : null);
     if (receiver) out.push({ call, method, receiver });
   }
   // A chain's outer call is found first; order by where each method is named (source order).

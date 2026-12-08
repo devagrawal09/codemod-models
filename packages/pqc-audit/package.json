@@ -1,6 +1,6 @@
 {
   "name": "@codemod-models/pqc-audit",
-  "version": "0.2.0",
+  "version": "2.0.0",
   "description": "Post-quantum crypto audit: an audit-only public-key inventory of one repository, with reach per finding. Runs with no parameters and writes pqc-report/ (report.html, REPORT.md, findings.json, cbom.json, factory/). Built from the upstream candidate scanner (scan-crypto-1), crypto command lines (crypto-cli-1), the crypto inventory concept, the library and crate models' crypto facts, and the Express, Hono and Next.js models' entry points.",
   "type": "module",
   "license": "Apache-2.0",
