@@ -100,7 +100,10 @@ call to a local helper with a classified crypto operation, the report also lists
 links to the original operation and any intervening call sites. This follows up to four exact
 local hops; after the first, dataflow must link each intermediate call's result to its helper's
 return. This evidence does not show which branch runs or which algorithm is used at the call site.
-Reach is computed separately from the function containing each site.
+Async helper calls must be awaited at the site. A literal callback counts only when its exact
+parameter is invoked by the helper; storing or returning a callback is not execution. In tests,
+a simple `assert!(helper(...).is_ok())` or `.is_err()` can link to a helper when the operand
+resolves to that exact function. Reach is computed separately from the function containing each site.
 
 Receiver methods use the declared type or a resolved constructor or return type, including local
 type aliases and common Rust `Result`/`Option` unwrapping. The audit can also follow modeled factory

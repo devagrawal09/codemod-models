@@ -3,7 +3,7 @@ import { rustCallToken, type Reach, type RustUse } from "@codemod-models/crypto-
 import { parse, type SgNode } from "codemod/ast-grep";
 import { files } from "codemod/files";
 import { callGraph, entryPoints, symbols } from "codemod/semantic";
-import { isRustTestContext, isTestPath } from "./test-context.ts";
+import { isRustTestContext, isTestPath, rustAssertOperand } from "./test-context.ts";
 
 const loc = (node: SgNode) => ({ file: node.getRoot().relativeFilename(), line: node.range().start.line + 1 });
 const nameOf = (node: SgNode) => node.field("name")?.text() ?? (node.is("closure_expression") ? "<closure>" : node.is("async_block") ? "<async block>" : "<module>");
@@ -193,6 +193,14 @@ export function attachRustReach(scans: readonly { file: string; uses: readonly S
       const group = lines.get(line) ?? [];
       group.push(call);
       lines.set(line, group);
+    }
+    if (uses.some((use) => use.testContext)) {
+      for (const macro of roots.get(file)?.findAll({ rule: { kind: "macro_invocation" } }) ?? []) {
+        const token = rustAssertOperand(macro);
+        if (!token) continue;
+        const at = token.range().start;
+        exact.set(`${at.line + 1}:${at.column + 1}`, token);
+      }
     }
     for (const use of uses) {
       // The legacy gap pass records only a line. Never choose arbitrarily among owners.
