@@ -9,12 +9,10 @@ which the registry doesn't enforce.
 everything in the package folder except `node_modules`, the publish skip list, and
 what `packages/pqc-audit/.gitignore` ignores (`tests/`). With the 2.2.0 candidate the
 tarball is about 595 KB and holds `workflow.ts`, `src/`, the manifest, `README.md`
-and the license.
+and both license files (MIT).
 
 ## Before you publish
 
-- License: `codemod.yaml` says Apache-2.0, but registry 1.0.1 says MIT (and author
-  "Codemod" there). Pick one and edit `codemod.yaml`.
 - A version can't be published twice. Run the dry run and the bundle check first.
 
 ## Steps (once codemod 2.2.0 is on npm `next`)
