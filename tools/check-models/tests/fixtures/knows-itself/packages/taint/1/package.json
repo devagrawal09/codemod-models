@@ -1,0 +1,5 @@
+{
+  "name": "@codemod-models/taint-1",
+  "private": true,
+  "type": "module"
+}

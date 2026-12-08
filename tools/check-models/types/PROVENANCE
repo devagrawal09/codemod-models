@@ -1,0 +1,7 @@
+source=codemod/codemod crates/cli/npm/types
+checkout=dev/2.1-module-layout @ 78bdb916 (the CLI in .iso/codemod is built from it)
+how=copied from workflow-v2.1-demo-simple/.candidate/types (verbatim at dbf30588), then
+    modules/protocol.d.ts from 78bdb916, the only types file that changed between them.
+    types/tsconfig.json was left out (it extends @codemod.com/tsconfig, which is not here).
+note=languageServer is not declared here yet; the engine branch is moving it from
+     codemod/workflow to codemod/semantic. The checker only names it in messages.

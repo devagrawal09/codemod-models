@@ -1,0 +1,12 @@
+{
+  "name": "@codemod-models/tanstack-start-1",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@codemod-models/next-16": "*",
+    "@codemod-models/docker-1": "*",
+    "@codemod-models/taint-1": "*",
+    "@codemod-models/tanstack-router-1": "*",
+    "@codemod-models/tanstack-query-5": "*"
+  }
+}

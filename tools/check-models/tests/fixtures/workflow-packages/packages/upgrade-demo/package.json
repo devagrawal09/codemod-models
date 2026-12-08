@@ -1,0 +1,8 @@
+{
+  "name": "@codemod-models/upgrade-demo",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@codemod-models/demo-2": "*"
+  }
+}
