@@ -7,6 +7,6 @@
   "exports": "./src/index.ts",
   "files": ["src", "README.md", "LICENSE"],
   "dependencies": { "@codemod-models/security-facts-1": "*" },
-  "peerDependencies": { "codemod": ">=2.1.0-0" },
+  "peerDependencies": { "codemod": ">=2.2.0-0" },
   "scripts": { "test": "node --test tests/*.test.ts", "typecheck": "tsc -p tsconfig.json" }
 }

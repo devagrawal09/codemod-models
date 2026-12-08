@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deepStrictEqual, match, ok } from "node:assert/strict";
@@ -14,7 +14,7 @@ test("ordered context reads use genuine constructors, handler bindings and exact
     const result = spawnSync(cli!, [
       "--disable-analytics", "workflow", "run", "-w", fromHere("./probe.ts"), "--target", fromHere("./fixtures/"),
       "--dry-run", "--no-interactive", "--format", "jsonl",
-    ], { encoding: "utf8", env: { ...process.env, HOME: home, CODEMOD_RUN_STORE_DIR: join(home, "runs"), CODEMOD_LAUNCHER: "0", CI: "1" } });
+    ], { encoding: "utf8", env: { ...process.env, RUSTUP_HOME: process.env.RUSTUP_HOME ?? join(homedir(), ".rustup"), CARGO_HOME: process.env.CARGO_HOME ?? join(homedir(), ".cargo"), HOME: home, CODEMOD_RUN_STORE_DIR: join(home, "runs"), CODEMOD_LAUNCHER: "0", CI: "1" } });
     const events = result.stdout.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line));
     const finished = events.find((event) => event.event === "run_finished");
     ok(result.status === 0 && finished, result.stderr + result.stdout.slice(-4000));
