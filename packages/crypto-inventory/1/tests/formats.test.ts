@@ -72,6 +72,21 @@ test("hybrid key exchange is neither a classical finding nor a pure FIPS paramet
   assert.ok(!("nistQuantumSecurityLevel" in algorithmProperties));
 });
 
+test("signing with an imported key is a separate finding with key origin evidence", () => {
+  const out = output();
+  const [imported, sign] = out.observations.uses;
+  Object.assign(imported!, { operation: "key-import", api: "example.Key.load" });
+  Object.assign(sign!, {
+    api: "example.Key.load().sign",
+    algorithmSource: { how: "from key", keyOrigin: { file: imported!.file, line: imported!.line, api: imported!.api } },
+  });
+  const { findings } = finalize([{ name: "t", output: out }]);
+  const signing = findings.find((record) => record.evidence[0].line === sign!.line);
+  assert.deepEqual(signing?.evidence.map(({ line }: { line: number }) => line), [sign!.line, imported!.line]);
+  assert.match(signing!.evidence[1].description, /Signing key from example\.Key\.load/);
+  assert.ok(findings.some((record) => record.evidence[0].line === imported!.line));
+});
+
 test("JWK material on an operation's line never stands in for the operation or changes its fingerprint", () => {
   const out = output();
   const [operation] = out.observations.uses;

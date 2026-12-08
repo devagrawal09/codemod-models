@@ -942,7 +942,10 @@ export function classifyExtracted(extracted: Extracted & { scope?: Scope }, libr
         if (call.receiverOrigin === null && !call.receiverType) continue;
         wrappedResults.add(call);
       }
-      const made = fromWrapper && call.receiverOrigin !== undefined ? call.receiverOrigin : makerCall?.fullPath ?? null;
+      // A proved result can have a different nominal maker than the lexical call chain
+      // (e.g. a fluent builder setter). Don't overwrite it with the last setter's API.
+      const made = (fromWrapper && call.receiverOrigin !== undefined) || (call.via === "modeled-result" && call.receiverOrigin)
+        ? call.receiverOrigin ?? null : makerCall?.fullPath ?? null;
       const direct = made ? `${made}().${method}` : null;
       const makerArgs = makerCall?.returned?.args ?? makerCall?.args.map((arg) => {
         if (arg.value.kind !== "name" || !arg.value.text) return arg;

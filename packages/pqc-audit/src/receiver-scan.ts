@@ -347,7 +347,9 @@ async function apply(root: SgNode, scan: MethodScan, libraries: readonly Library
       if (!methods.has(parts.method)) methods.set(parts.method, isReceiverMethod(parts.method, libraries));
       if (!methods.get(parts.method)) continue;
     }
-    const start = call.range().start;
+    // A multiline Python chain starts at its constructor. Use the same call-site
+    // location as the Python reader so a typed fallback cannot duplicate a finding there.
+    const start = (language === "python" ? call.field("arguments") ?? call : call).range().start;
     const line = start.line + 1;
     const column = start.column + 1;
     const atSite = (item: { line: number; column?: number }) => item.line === line
