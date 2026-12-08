@@ -3,7 +3,10 @@ import { aiohttp } from "@codemod-models/aiohttp-3";
 import { asn1crypto } from "@codemod-models/asn1crypto-1";
 import { asyncssh } from "@codemod-models/asyncssh-2";
 import { authlib } from "@codemod-models/authlib-1";
+import { awsEncryptionSdk } from "@codemod-models/aws-encryption-sdk-4";
+import { azureKeyvaultKeysPy } from "@codemod-models/azure-keyvault-keys-py-4";
 import { bcrypt } from "@codemod-models/bcrypt-5";
+import { boto3 } from "@codemod-models/boto3-1";
 import { coincurve } from "@codemod-models/coincurve-21";
 import { certvalidator } from "@codemod-models/certvalidator-0.11";
 import { cryptography } from "@codemod-models/cryptography-51";
@@ -14,6 +17,7 @@ import { ed25519 } from "@codemod-models/ed25519-1";
 import { ethAccount } from "@codemod-models/eth-account-0.14";
 import { ethKeys } from "@codemod-models/eth-keys-0.8";
 import { googleAuth } from "@codemod-models/google-auth-2";
+import { googleCloudKmsPy } from "@codemod-models/google-cloud-kms-py-3";
 import { httpx } from "@codemod-models/httpx-0.28";
 import { itsdangerous } from "@codemod-models/itsdangerous-2";
 import { josepy } from "@codemod-models/josepy-2";
@@ -59,4 +63,5 @@ export const pyModels = [
   websocketClient, simpleJwt,
   requests, httpx, urllib3, aiohttp,
   pythonSsl,
+  googleCloudKmsPy, azureKeyvaultKeysPy, boto3, awsEncryptionSdk,
 ] as const;

@@ -28,7 +28,8 @@ commit `cd07954`; `tiers.json` also holds it, and each pool below says what chan
    and `nosql`; the top 5 for `command`, `path`, `http-client`, `sensitive-action`, `session-cookie`, `tls-config` and `log`
    (the last three because their middleware runs before routes, so an auth audit must know it is not a guard); the top 3 of
    the sanitizer pools; and tier 1 of crates.io `crypto`. For 2.1's Python pass, tier 1 and tier 2 of PyPI `crypto`
-   are modeled too, plus the first four PyPI `tls-config` clients for 2.1 (not blind). The other PyPI pools are listed only.
+   are modeled too, plus the first four PyPI `tls-config` clients for 2.1 (not blind). The PyPI and crates.io `kms`
+   pools below also model SDKs that expose asymmetric operations; generic secret storage remains out of scope.
 7. A tier-1 library with no API of its pool's concept still gets a model that says so.
 8. A library below the cut is not modeled, whatever a test repository uses. A workflow lists an import of one as
    `not modeled`; it never reports it as safe. Models written in round one for libraries that left the cut stay in
@@ -107,7 +108,7 @@ Tier 2 (rule 11, Codemod 2.1 PQC):
 | `passport-jwt` | 17 | 20.67 | modeled: `passport-jwt-4` (4.0.1; `algorithms` option, else jsonwebtoken's key-type list) |
 | `oauth4webapi` | 27 | 27.33 | modeled: `oauth4webapi-3` (3.8.9; ID token fallback RS256, RSA keygen 2048) |
 | `express-jwt` | 33 | 30.67 | modeled: `express-jwt-8` (8.5.1; `algorithms` required, no default) |
-| `@workos-inc/authkit-nextjs` | not in the pool | n/a | modeled: `authkit-nextjs-4` (4.6.4; fixed allow-list RS256, ES256, ES384, ES512, EdDSA) |
+| `@workos-inc/authkit-nextjs` | not in the pool | n/a | modeled: `authkit-nextjs-4` (4.6.4 verification allow-list; `withAuth` unseals and reads claims, not JWT verification, also checked in 4.3.0) |
 
 Below the cut, between the first and the last tier-2 library, and not in Dev's list: `asn1.js`, `ecdsa-sig-formatter`, `jwa`, `@noble/secp256k1`, `pkijs`, `@peculiar/webcrypto`, `@octokit/auth-app`, `pem`.
 
@@ -481,13 +482,13 @@ Below the cut, not modeled: `xmlsec`. `xmlsec` 1.3.18 sdist has no library sourc
 
 | # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `hvac` | 223 (1) | 23.0M (4) | 2.00 | listed |
-| 2 | `google-cloud-secret-manager` | 214 (2) | 59.5M (2) | 2.00 | listed |
-| 3 | `azure-keyvault-secrets` | 180 (3) | 44.3M (3) | 3.00 | listed |
-| 4 | `google-cloud-kms` | 31 (4) | 15.5M (6) | 4.67 | listed |
-| 5 | `azure-keyvault-keys` | 11 (5) | 20.8M (5) | 5.00 | listed |
-| 6 | `boto3` | n/a (7) | 2429.3M (1) | 5.00 | listed |
-| 7 | `aws-encryption-sdk` | 10 (6) | 5.3M (7) | 6.33 | listed |
+| 1 | `hvac` | 223 (1) | 23.0M (4) | 2.00 | listed: generic secret storage excluded from this KMS pass; the separate `vault-ssh-1` model covers Vault SSH CA |
+| 2 | `google-cloud-secret-manager` | 214 (2) | 59.5M (2) | 2.00 | listed: secret storage, not asymmetric key operations |
+| 3 | `azure-keyvault-secrets` | 180 (3) | 44.3M (3) | 3.00 | listed: secret storage, not asymmetric key operations |
+| 4 | `google-cloud-kms` | 31 (4) | 15.5M (6) | 4.67 | modeled: `google-cloud-kms-py-3` (3.19.0; asymmetric key specs, signing, decryption, public-key retrieval and decapsulation) |
+| 5 | `azure-keyvault-keys` | 11 (5) | 20.8M (5) | 5.00 | modeled: `azure-keyvault-keys-py-4` (4.12.0; RSA/EC key creation, signing and verification, RSA encryption and wrapping) |
+| 6 | `boto3` | n/a (7) | 2429.3M (1) | 5.00 | modeled: `boto3-1` (1.44.20 with botocore 1.44.20; only the KMS client, including ML-DSA/ML-KEM key specs) |
+| 7 | `aws-encryption-sdk` | 10 (6) | 5.3M (7) | 6.33 | modeled: `aws-encryption-sdk-4` (4.0.7; RSA wrapping in raw master-key providers; RSA keyrings from optional MPL 1.11.3) |
 
 Against round one: the same libraries.
 
@@ -775,7 +776,7 @@ Platform built-ins, always in scope:
 | 5 | `hyper-rustls` | 1k (9) | 257.1M (5) | 7.67 | modeled |
 | 6 | `openssl` | 2k (7) | 95.4M (16) | 10.00 | modeled: `openssl-0.10` (public-key APIs and typed TLS context, connector, and acceptor builders, including inherited policy setters) |
 | 7 | `rcgen` | 3k (4) | 72.7M (24) | 10.67 | modeled |
-| 8 | `jsonwebtoken` | 2k (6) | 84.6M (20) | 10.67 | modeled: `jsonwebtoken-crate-12` (signing, verification, key imports; `decode_header` inventories header inspection, not verification, also checked in 10.4.0) |
+| 8 | `jsonwebtoken` | 2k (6) | 84.6M (20) | 10.67 | modeled: `jsonwebtoken-crate-11` (11.1.0) and `jsonwebtoken-crate-12` (12.0.0): signing, verification and key imports; `decode_header` inventories header inspection, not verification |
 | 9 | `p256` | 1k (8) | 90.4M (18) | 11.33 | modeled: `p256-0.14` (ECDSA, ECDH, and SEC1 public-key export) |
 | 10 | `rustls-pemfile` | 1k (9) | 93.3M (17) | 11.67 | modeled |
 
@@ -834,12 +835,12 @@ Below the cut, between the first and the last tier-2 library, and not in Dev's l
 
 | # | Library | Dependents (rank) | Downloads (rank) | Score | Round two |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `aws-sdk-secretsmanager` | 105 (1) | 10.7M (2) | 1.33 | listed |
-| 2 | `aws-sdk-kms` | 102 (2) | 12.8M (1) | 1.67 | listed |
+| 1 | `aws-sdk-secretsmanager` | 105 (1) | 10.7M (2) | 1.33 | listed: secret storage, not asymmetric key operations |
+| 2 | `aws-sdk-kms` | 102 (2) | 12.8M (1) | 1.67 | modeled: `aws-sdk-kms-1` (1.134.0; fluent asymmetric key specs, sign/verify, public-key retrieval, RSA encryption and ML-KEM) |
 | 3 | `vaultrs` | 41 (3) | 3.8M (3) | 3.00 | modeled: `vaultrs-0.8` (0.8.0; remote Vault Transit, PKI and SSH CA; reqwest TLS builder and environment defaults) |
 | 4 | `azure_security_keyvault` | 10 (4) | 72k (6) | 4.67 | listed |
-| 5 | `google-cloud-kms` | 8 (5) | 239k (5) | 5.00 | listed |
-| 6 | `azure_security_keyvault_keys` | 7 (6) | 1.1M (4) | 5.33 | listed |
+| 5 | `google-cloud-kms` | 8 (5) | 239k (5) | 5.00 | modeled: `google-cloud-kms-crate-0.6` (0.6.0; key version templates, signing, public-key retrieval and raw gRPC asymmetric decryption) |
+| 6 | `azure_security_keyvault_keys` | 7 (6) | 1.1M (4) | 5.33 | modeled: `azure-security-keyvault-keys-1` (1.0.1; RSA/EC key creation, sign/verify, RSA encryption and wrapping) |
 
 Against round one: the same libraries.
 

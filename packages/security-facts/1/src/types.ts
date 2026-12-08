@@ -186,7 +186,7 @@ export interface CryptoOp {
   note?: string;
   /**
    * The key is held by a service (a KMS), so a record about it never becomes confirmable.
-   * JS records an unresolved algorithm as a marker; Rust exact operations retain it for validation.
+   * JS records an unresolved algorithm as a marker; Python and Rust can retain exact SDK operations for validation.
    */
   managed?: string;
 }
@@ -304,6 +304,10 @@ export interface LibrarySecurity {
   types?: Record<Api, string[]>;
   /** A call's modeled result receiver. A string is library-relative; Python may explicitly name an external module. */
   results?: Record<Api, Api | { module: string; api: Api }>;
+  /** In Python, refine a service factory's result only if this argument is the exact string literal. */
+  resultWhen?: Record<Api, { arg: Arg; equals: string }>;
+  /** In Python, constructors whose keyword arguments are record fields for nested option selectors. */
+  recordTypes?: readonly Api[];
   sinks?: Sink[];
   /**
    * Functions passed to an API that receive a library value: `{ "Kysely().transaction().execute": { param: 0, is: "Kysely()" } }`

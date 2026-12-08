@@ -1,0 +1,37 @@
+{
+  "name": "@codemod-models/azure-keyvault-keys-py-4",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devagrawal09/codemod-models.git",
+    "directory": "packages/azure-keyvault-keys-py/4"
+  },
+  "version": "0.1.0",
+  "description": "Azure Key Vault Keys Python 4.12: key creation and cryptography operations.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "security",
+    "python",
+    "kms"
+  ],
+  "dependencies": {
+    "@codemod-models/security-facts-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

@@ -41,6 +41,10 @@
   ],
   "dependencies": {
     "@codemod-models/acme-5": "*",
+    "@codemod-models/aws-encryption-sdk-4": "*",
+    "@codemod-models/azure-keyvault-keys-py-4": "*",
+    "@codemod-models/boto3-1": "*",
+    "@codemod-models/google-cloud-kms-py-3": "*",
     "@codemod-models/aiohttp-3": "*",
     "@codemod-models/asn1crypto-1": "*",
     "@codemod-models/authkit-nextjs-4": "*",
@@ -93,6 +97,7 @@
     "@codemod-models/jose-6": "*",
     "@codemod-models/josepy-2": "*",
     "@codemod-models/jsonwebtoken-9": "*",
+    "@codemod-models/jsonwebtoken-crate-11": "*",
     "@codemod-models/jsonwebtoken-crate-12": "*",
     "@codemod-models/jsrsasign-11": "*",
     "@codemod-models/jwcrypto-1": "*",

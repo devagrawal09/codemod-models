@@ -8,7 +8,7 @@ import type { SgNode } from "codemod/ast-grep";
 import { callGraph, crawl, dataflow, entryPoints, symbols } from "codemod/semantic";
 import { classifyProcessArgv, isPythonProcessLauncher } from "@codemod-models/crypto-cli-1";
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
-import { type Extracted, type ExtractedCall, type PyScan, type PyUse, classifyExtracted, extractPython } from "./python.ts";
+import { type Extracted, type ExtractedCall, type PyScan, type PyUse, classifyExtracted, extractPython, hasLocalRecord } from "./python.ts";
 import { applyPyReceivers } from "./receiver-scan.ts";
 import { applyPythonResults, importedFrom } from "./python-results.ts";
 import { isTestPath } from "./test-context.ts";
@@ -59,7 +59,7 @@ function literalOf(node: SgNode): { kind: "string" | "number"; text: string } | 
  * Where a name's value is a literal the reader did not see: the definition, then one dataflow
  * crawl. A failure leaves the reader’s value. Installed packages are not followed.
  */
-async function enrich(calls: Map<ExtractedCall, SgNode>): Promise<void> {
+async function enrich(calls: Map<ExtractedCall, SgNode>, scope: ReturnType<typeof extractPython>["scope"]): Promise<void> {
   let definition: ReturnType<typeof symbols>["definition"] | null = null;
   let sources: ReturnType<typeof dataflow>["sources"] | null = null;
   try {
@@ -71,7 +71,7 @@ async function enrich(calls: Map<ExtractedCall, SgNode>): Promise<void> {
   for (const [call, node] of calls) {
     const args = node.field("arguments")?.children().filter((child) => child.isNamed()) ?? [];
     for (const arg of call.args) {
-      if (arg.value.kind !== "name") continue;
+      if (arg.value.kind !== "name" || hasLocalRecord(arg, call, scope)) continue;
       const slot = arg.name
         ? args.find((child) => child.kind() === "keyword_argument" && child.field("name")?.text() === arg.name)
         : args.filter((child) => child.kind() !== "keyword_argument")[arg.index ?? -1];
@@ -309,7 +309,7 @@ export async function scanPython(root: SgNode, source: string, libraries: readon
   const file = root.getRoot().relativeFilename();
   const extracted = extractPython(file, source);
   const nodes = callNodes(root, extracted);
-  await enrich(nodes);
+  await enrich(nodes, extracted.scope);
   let writeSites = new Map<PyUse, SgNode>();
   try {
     writeSites = applyPythonResults(root, nodes, libraries);

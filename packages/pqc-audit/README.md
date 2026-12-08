@@ -199,7 +199,7 @@ For Vault's SSH secrets engine, a POST to the versioned CA configuration endpoin
 key generation with an explicit true JSON generation flag. The modeled `hvac` client method also
 counts when it sends the flag by default. Neither case implies the remote request succeeded.
 
-Library coverage is fixed by `docs/security-models/LIBRARIES.md`: npm `crypto` tier 1 and tier 2, npm `kms`, crates.io
+Library coverage is fixed by `docs/security-models/LIBRARIES.md`: npm `crypto` tier 1 and tier 2, SDKs in the `kms` pools, crates.io
 `crypto` tier 1 and tier 2 (rule 11: Dev raised the crypto tiers for 2.1), the documented QUIC/WebTransport/gRPC TLS
 coverage additions, the PyPI crypto and TLS client models, and the platform
 built-ins. Python is a semantic pass. Svelte and Vue inline `<script>` blocks (including Vue `setup` and
@@ -209,11 +209,11 @@ scan reads are reported as not covered, with their candidate counts.
 
 ## Policy
 
-1. **An exact public-key algorithm identifier sent to a key-management service is a `needs_validation` finding.** The
-   key lives in the KMS, but the code chose a quantum-vulnerable algorithm. Only an exact identifier counts (each KMS
-   SDK model's own table), and a literal or dataflow must show it reaching the KMS call. A dynamic value, or a value that
-   is not an exact identifier, stays a **marker** with the reason. It never becomes `confirmable`: key size and rotation
-   are KMS metadata, not code. KMS calls made over raw HTTP (no SDK) are not modeled.
+1. **Managed KMS keys need validation.** The SDK model's table can resolve an exact algorithm identifier, including ML-DSA
+   and ML-KEM; known symmetric and HMAC options are excluded from the public-key findings. An SDK operation can identify
+   a public-key use (for example, `get_public_key`) without proving what the key ID names. A managed key never becomes
+   `confirmable` from the call alone: the actual key and rotation policy are KMS metadata. Generic KMS calls over raw HTTP
+   are not modeled.
 2. **TLS that code only inherits stays a marker.** A default HTTPS client and similar settings are listed, not reported:
    the code does not choose the key exchange or certificate algorithms, the peer and the platform do. Code that pins or
    relaxes TLS is classified.

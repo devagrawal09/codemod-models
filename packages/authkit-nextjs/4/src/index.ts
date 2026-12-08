@@ -39,7 +39,7 @@ const SECURITY: LibrarySecurity = {
       api: "withAuth",
       operation: "other",
       scope: "symmetric",
-      note: "unseals the session and calls decodeJwt (session.ts:673); it does not verify the JWT signature itself",
+      note: "unseals the middleware session header and calls decodeJwt; it does not verify the JWT signature itself (4.3.0 src/session.ts:529–566,636–651; 4.6.4 src/session.ts:673)",
     },
     {
       api: "getTokenClaims",
