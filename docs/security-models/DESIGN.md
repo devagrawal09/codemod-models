@@ -8,23 +8,6 @@ Everything here is **detection and reporting from code**. No workflow uses the n
 writes to the target, and none produces an exploit or a proof of concept. A verdict comes from code evidence; what the
 code does not show stays `unknown`.
 
-## Open questions for Dev
-
-None of these blocks round one. Each has a pick that is already applied.
-
-| # | Question | Pick (applied) |
-| --- | --- | --- |
-| 1 | **One package per library and major** (`@codemod-models/pg-8`), like the framework models? Round one needs about 60 small library packages. | Yes. A library's security facts are a `security()` piece of its own model, so a library with a model (drizzle, better-auth) gains the piece and the others get a small new model. |
-| 2 | **May every model import the shared vocabulary** `@codemod-models/security-facts-1` (types only)? It is a concept package, not a technology, so I read `model-knows-only-itself` as allowing it without a `builtOn` entry. | Yes, `import type` only. If the checker should forbid it, the types can be copied into each model (they are structural). |
-| 3 | **Rank by downloads or by direct dependents?** Downloads put transitive packages (`jwa`, `cross-spawn`, `glob`) above libraries that applications call (`@noble/curves` is 9th, `passport` 9th, `sequelize` and `mongoose` miss the cut). | Downloads, as decided. deps.dev has direct-dependent counts for all three ecosystems if you want the other ranking; the rule and the generator stay the same. |
-| 4 | **Version mismatch in an audit.** A framework model throws when package.json declares another major. An audit that throws on an old `pg` reports nothing. | Library `security()` pieces never throw on version. The finding carries `modeledFor` and `declared`, and a mismatch lowers the verdict to `needs_review`. |
-| 5 | **Tier sizes.** Tier 1 is the top 10 of each pool. Round one models all 10 for `crypto`, `kms`, `sql`, `auth` and the top 5 elsewhere. | As stated in `LIBRARIES.md`. Raising a tier is a commit to that file, never a reaction to a test repository. |
-| 6 | **The old PQC tables.** Libraries the battle test added from its five targets (octokit, better-auth plugins, openid-client, tuf-js, pkijs, `@peculiar/*`, minisign crates, the Azure Key Vault REST shape in Rust) are below the cut or are not a library API. | Dropped from the workflow. The scores on the five old targets go down where they depended on them; the before/after table shows it. `better-auth-1` may gain a crypto piece later because that model exists. |
-| 8 | **A resolver defect found by the PQC development set.** A class field declared without a value and assigned in the constructor (`this.signer = createSign(...)`) is not followed to the assignment. Fixing it changes all three workflows, so it was left for the next round. | Fix it at the start of round two, then score on new held-out repositories. |
-| 9 | **The crates.io cut.** Tier 1 by downloads is TLS and trait crates (`rustls`, `ring`, `signature`, `spki`, `pkcs8`); the crates applications call for signatures (`ed25519-dalek`, `rsa`, `jsonwebtoken`, `p256`) are below it, and Rust recall on the old targets fell to near zero. | Kept as decided. This is the strongest case for ranking by direct dependents (question 3). |
-| 10 | **Answered in round two.** The checker has a `library` kind (`dev/model-rules` @ `7f9a08c`): a library is matched only on module specifiers, with optional `"modules"` globs. Library models are `"kind": "library"`, and `node-24` and `validator-13` have their plain names back. | — | — |
-| 7 | **Tests without `codemod/testing`.** This worktree has no `codemod` npm package, so model tests here run the 2.1 CLI on fixture folders (`node --test`, `CODEMOD_BIN`). | Kept until the npm package is linked; the test bodies do not change, only the harness. |
-
 ## Layers
 
 ```

@@ -1079,7 +1079,7 @@ export function buildReport(input: { output: any; done: { findings: any[]; sites
   if (!asOf && factoryCbom?.metadata) delete factoryCbom.metadata.timestamp;
   const findingsJson = {
     schema: "pqc-audit-report/2",
-    tool: { name: "@codemod/pqc-audit", engine: "codemod 2.1", upstream: UPSTREAM },
+    tool: { name: "@codemod/pqc-audit", engine: "codemod 2.2", upstream: UPSTREAM },
     scope: output.scope,
     ...(asOf ? { asOf } : {}),
     summary,

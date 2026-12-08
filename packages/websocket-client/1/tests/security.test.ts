@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -48,7 +48,7 @@ test("Python pass resolves aliases, re-exports and receiver methods without matc
   const here = fileURLToPath(new URL(".", import.meta.url));
   const home = mkdtempSync(join(tmpdir(), "codemod-models-"));
   try {
-    const env = { ...process.env, HOME: home, XDG_DATA_HOME: join(home, "data"), XDG_CONFIG_HOME: join(home, "config"), XDG_CACHE_HOME: join(home, "cache"), XDG_STATE_HOME: join(home, "state"), CODEMOD_RUN_STORE_DIR: join(home, "runs"), DO_NOT_TRACK: "1", DISABLE_ANALYTICS: "1", CODEMOD_LAUNCHER: "0", CI: "1", NO_COLOR: "1" };
+    const env = { ...process.env, RUSTUP_HOME: process.env.RUSTUP_HOME ?? join(homedir(), ".rustup"), CARGO_HOME: process.env.CARGO_HOME ?? join(homedir(), ".cargo"), HOME: home, XDG_DATA_HOME: join(home, "data"), XDG_CONFIG_HOME: join(home, "config"), XDG_CACHE_HOME: join(home, "cache"), XDG_STATE_HOME: join(home, "state"), CODEMOD_RUN_STORE_DIR: join(home, "runs"), DO_NOT_TRACK: "1", DISABLE_ANALYTICS: "1", CODEMOD_LAUNCHER: "0", CI: "1", NO_COLOR: "1" };
     const result = spawnSync(cli, ["--disable-analytics", "workflow", "run", "-w", join(here, "probe.ts"), "--target", join(here, "fixtures"), "--dry-run", "--no-interactive", "--format", "jsonl"], { env, encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr || result.stdout);
     const finished = result.stdout.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line)).find((event) => event.event === "run_finished");
