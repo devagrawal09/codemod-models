@@ -11,7 +11,8 @@ const RUST: RustCrate = {
   "crate": "lettre",
   "kind": "tls",
   "note": "lettre: SMTP TLS is the platform or rustls backend (default feature native-tls, minimum TLS 1.2). DKIM signing (`dkim` feature, not default) is RSA PKCS#1 v1.5 SHA-256 or Ed25519; the caller picks, there is no default algorithm",
-  "notPublicKey": "(^|::)(Address|Mailbox|Message|header|EmailAddress|transport::smtp::error|Error)(::|$)",
+  // `builder_dangerous` / `unencrypted_localhost` build a plaintext transport (no TLS; transport/smtp/async_transport.rs).
+  "notPublicKey": "(^|::)(Address|Mailbox|Message|header|EmailAddress|transport::smtp::error|Error|builder_dangerous|unencrypted_localhost)(::|$)",
   "tlsMethods": ["dangerous_accept_invalid_certs", "dangerous_accept_invalid_hostnames", "set_min_tls_version", "add_root_certificate"],
   "constants": [
     { "pattern": "DkimSigningAlgorithm::Rsa\\b", "asset": RSA, "note": "dkim feature (not default). PKCS#1 PEM only (src/message/dkim.rs:57-61, 114-131). Signs with Pkcs1v15Sign::<Sha256> (dkim.rs:414-418). The modulus is the key's. No key generation" },

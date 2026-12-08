@@ -1,1 +1,4 @@
-[]
+[
+  "src/lib.rs:1 import lettre",
+  "src/lib.rs:7 lettre::AsyncSmtpTransport::relay tls-config needs_validation unknown/null/null"
+]

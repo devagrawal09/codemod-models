@@ -68,35 +68,50 @@ async function enrich(calls: Map<ExtractedCall, SgNode>, scope: ReturnType<typeo
   } catch {
     return;
   }
+  const resolve = async (value: SgNode): Promise<ReturnType<typeof literalOf>> => {
+    try {
+      const reached = await crawl(sources!, value, { maxDepth: 8, maxSteps: 2_000 });
+      for (const [reachedNode, edge] of reached) {
+        if (edge && edge.kind !== "literal" && reachedNode.kind() !== "string" && reachedNode.kind() !== "integer") continue;
+        const literal = literalOf(reachedNode);
+        if (literal) return literal;
+      }
+      if (!definition) return null;
+      // `security.ALGORITHM`: the module attribute, not the module, holds the value.
+      const name = value.kind() === "identifier" ? value
+        : value.kind() === "attribute" ? value.field("attribute")
+        : value.find({ rule: { kind: "identifier" } });
+      const def = definition.get(name ?? value)?.[0];
+      const parent = def?.node.parent();
+      if (parent?.kind() === "assignment") return literalOf(parent.field("right") ?? parent);
+    } catch {
+      // The reader’s value stands.
+    }
+    return null;
+  };
   for (const [call, node] of calls) {
     const args = node.field("arguments")?.children().filter((child) => child.isNamed()) ?? [];
     for (const arg of call.args) {
-      if (arg.value.kind !== "name" || hasLocalRecord(arg, call, scope)) continue;
+      const isList = arg.value.kind === "list" && (arg.value.items ?? []).some((item) => item.kind === "name");
+      if ((arg.value.kind !== "name" && !isList) || hasLocalRecord(arg, call, scope)) continue;
       const slot = arg.name
         ? args.find((child) => child.kind() === "keyword_argument" && child.field("name")?.text() === arg.name)
         : args.filter((child) => child.kind() !== "keyword_argument")[arg.index ?? -1];
       const value = slot?.kind() === "keyword_argument" ? slot.field("value") : slot;
       if (!value) continue;
-      try {
-        const reached = await crawl(sources!, value, { maxDepth: 8, maxSteps: 2_000 });
-        for (const [reachedNode, edge] of reached) {
-          if (edge && edge.kind !== "literal" && reachedNode.kind() !== "string" && reachedNode.kind() !== "integer") continue;
-          const literal = literalOf(reachedNode);
-          if (literal) {
-            arg.value = literal;
-            break;
-          }
-        }
-        if (arg.value.kind === "name" && definition) {
-          const def = definition.get(value.kind() === "identifier" ? value : value.find({ rule: { kind: "identifier" } }) ?? value)?.[0];
-          const parent = def?.node.parent();
-          if (parent?.kind() === "assignment") {
-            const literal = literalOf(parent.field("right") ?? parent);
-            if (literal) arg.value = literal;
-          }
-        }
-      } catch {
-        // The reader’s value stands.
+      if (!isList) {
+        const literal = await resolve(value);
+        if (literal) arg.value = literal;
+        continue;
+      }
+      // `algorithms=[security.ALGORITHM]`: resolve each named item of a literal list.
+      const nodes = value.kind() === "list" ? value.children().filter((child) => child.isNamed() && child.kind() !== "comment") : [];
+      const items = arg.value.items!;
+      if (nodes.length !== items.length) continue;
+      for (const [i, item] of items.entries()) {
+        if (item.kind !== "name") continue;
+        const literal = await resolve(nodes[i]!);
+        if (literal) items[i] = literal;
       }
     }
   }
