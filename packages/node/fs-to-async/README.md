@@ -3,7 +3,7 @@
 Turns sync `node:fs` calls into `await fs.promises.*`, makes the functions
 around them `async`, and walks up their callers as far as it can prove the
 `await` is safe. Every call it leaves sync is in the report, with a reason.
-A codemod 2.1 workflow (`codemod >=2.1.0-0`). TypeScript and JavaScript.
+A codemod 2.2 workflow (`codemod >=2.2.0-0`). TypeScript and JavaScript.
 
 ```sh
 codemod run .                                  # in this directory, against a project
