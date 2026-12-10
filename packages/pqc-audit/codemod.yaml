@@ -1,6 +1,6 @@
 schema_version: "1.0"
 
-name: "pqc-audit"
+name: "@codemod/pqc-audit"
 version: "2.0.0"
 description: "Inventory of public-key crypto (RSA, ECDSA, EdDSA, ECDH, ...) for post-quantum migration, with whether an entry point reaches each use: an HTML report, findings and a CBOM. Runs with no parameters; never changes your existing files, adds its report under pqc-report/"
 author: "Dev Agrawal"
@@ -12,7 +12,6 @@ targets:
 keywords: ["security", "audit", "post-quantum", "cbom", "crypto"]
 
 registry:
-  scope: "codemod"
   access: "public"
   visibility: "public"
 
