@@ -1,0 +1,15 @@
+{
+  "kind": "library",
+  "framework": "testing-library-react",
+  "modules": [
+    "@testing-library/react",
+    "@testing-library/react/**",
+    "@testing-library/dom",
+    "@testing-library/user-event",
+    "@testing-library/jest-dom",
+    "@testing-library/jest-dom/**"
+  ],
+  "builtOn": [
+    "react"
+  ]
+}

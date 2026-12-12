@@ -1,0 +1,21 @@
+{
+  "name": "@codemod-models/testing-library-react-16",
+  "version": "0.0.0",
+  "description": "@testing-library/react 16 model for JSSG: render calls and their results, queries by variant and type (screen, render results, within, container-first), container DOM queries, fireEvent and user-event calls, jest-dom matchers, implicit roles and test ids; import, render, query, event and container builders",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  }
+}
