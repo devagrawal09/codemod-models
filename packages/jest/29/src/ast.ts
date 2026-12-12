@@ -10,16 +10,9 @@ export function languageOf(path: string): string {
   return /\.(ts|mts|cts)$/.test(path) ? "typescript" : "tsx";
 }
 
-const roots = new Map<string, SgNode>();
-
-/** The root of a target file, parsed once per worker (workers are fresh for every step). */
+/** Parse the current contents; AST nodes belong to the active target and file snapshot. */
 export function rootOf(path: string): SgNode {
-  let root = roots.get(path);
-  if (!root) {
-    root = parse({ text: files.read(path), path }, { language: languageOf(path) }).root();
-    roots.set(path, root);
-  }
-  return root;
+  return parse({ text: files.read(path), path }, { language: languageOf(path) }).root();
 }
 
 /** A file's text, or undefined when it doesn't exist. */
