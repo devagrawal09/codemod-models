@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "eslint-8-to-9"
+version: "0.1.0"
+description: "Move a root legacy ESLint config (.eslintrc.*) to eslint.config.js through FlatCompat; configs it can't move with the same meaning get a TODO line, and package.json moves to ESLint 9 only where nothing was left."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["javascript", "json", "yaml"]
+
+keywords: ["eslint", "flat-config", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

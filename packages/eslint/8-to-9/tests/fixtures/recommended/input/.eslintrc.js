@@ -1,0 +1,7 @@
+// Retain project rules.
+module.exports = {
+  root: true,
+  extends: 'eslint:recommended',
+  env: { node: true, es2022: true },
+  rules: {'no-unused-vars': 'warn'}
+};

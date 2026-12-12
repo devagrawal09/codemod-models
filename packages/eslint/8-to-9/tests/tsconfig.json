@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "types": ["codemod", "node"] },
+  "include": [".", "../src", "../workflow.ts"],
+  "exclude": ["fixtures", "workflow-fixtures", ".generated"]
+}

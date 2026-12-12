@@ -1,0 +1,35 @@
+{
+  "name": "@codemod-models/eslint-8-to-9",
+  "version": "0.1.0",
+  "description": "Moves a root ESLint 8 legacy config (.eslintrc.{js,cjs,yaml,yml,json}, extensionless .eslintrc) to eslint.config.js through FlatCompat, with ignorePatterns and .eslintignore as global ignores; ESLint 9, @eslint/eslintrc and @eslint/js in package.json when nothing was left. Dot's eslintrc-to-flat-config fixtures as specs.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "eslint",
+    "flat-config",
+    "migration"
+  ],
+  "dependencies": {
+    "@codemod-models/eslint-8": "*",
+    "@codemod-models/eslint-9": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}
