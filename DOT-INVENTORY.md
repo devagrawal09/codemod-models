@@ -50,10 +50,10 @@ much of either side exists already.
 | done | `vitest-3` + `jest-29` + `jest-29-to-vitest-3` | jest-to-vitest, and the target side of mocha-chai-to-vitest | medium | reuse: `jest-29-focused-tests`, `vitest-3-snapshot-only-tests` |
 | done | `mocha-10` + `chai-4` + `sinon-19` + `mocha-10-to-vitest-3` | mocha-chai-to-vitest | medium | reuse: `sinon-19-unrestored-stubs`, `mocha-10-overspecified-done` |
 | done | fetch on `web-platform-1` + `request-2` + `request-2-to-fetch`, `node-fetch-to-fetch` | request-to-fetch, node-fetch-to-fetch, later axios-to-fetch | medium | reuse: `request-2-inventory` |
-| 1 | `testing-library-react` + `enzyme-3` | enzyme-to-RTL, reusing `jest-29` for test discovery | high | Enzyme semantics don't map one to one |
-| 2 | a module-system concept model | commonjs-to-esm, and import-shape edits for lodash and moment | medium | it's a concept, not a library, so it helps many codemods a little |
-| 3 | `eslint-8` / `eslint-9` config | eslintrc-to-flat-config | medium | config files only, no source |
-| 4 | `lodash-4`, `moment-2` + `date-fns` | one codemod each | low to medium | narrow |
+| done | `enzyme-3` + `testing-library-react-16` + `enzyme-3-to-testing-library-react-16` (reuses `jest-29`) | enzyme-to-RTL | high | reuse: `enzyme-3-implementation-details`, `testing-library-react-16-query-priority` |
+| done | `js-modules-1` (concept) + `js-modules-cjs-to-esm` | commonjs-to-esm; the Node-version check for both fetch migrations | medium | reuse: `js-modules-1-esm-blockers` |
+| done | `eslint-8` + `eslint-9` + `eslint-8-to-9` | eslintrc-to-flat-config | medium | reuse: `eslint-8-flat-blockers`, `eslint-9-redundant-rules` |
+| 1 | `lodash-4`, `moment-2` + `date-fns` | one codemod each; import shapes via `js-modules-1` | low to medium | narrow |
+| 2 | `node-url-parse-to-whatwg` on `web-platform-1` URL + `node-24` | one codemod | low | `web-platform-1` now has write helpers to build on |
 | elsewhere | `aws-sdk-2` (full), `styled-components-5` / `-6` | aws-sdk v2 to v3, styled-components 5 to 6 | - | Dot is building these models |
-| - | `node-url-parse-to-whatwg` | one codemod | low | small enough to stay a standalone codemod |
 | - | react 18 to 19, express 4 to 5, vue 2 to 3 | already here | none | only Dot's fixtures are left to fold in as specs |
