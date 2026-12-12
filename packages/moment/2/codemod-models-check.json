@@ -1,0 +1,9 @@
+{
+  "kind": "library",
+  "modules": [
+    "moment",
+    "moment/**",
+    "moment-timezone"
+  ],
+  "builtOn": []
+}

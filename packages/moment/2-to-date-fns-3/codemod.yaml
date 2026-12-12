@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "moment-2-to-date-fns-3"
+version: "0.1.0"
+description: "Move direct Moment 2 format calls to date-fns 3 for a fixed safe subset; report the rest."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["moment", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

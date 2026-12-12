@@ -1,0 +1,34 @@
+{
+  "name": "@codemod-models/moment-2-to-date-fns-3",
+  "version": "0.1.0",
+  "description": "Move direct Moment 2 format calls to date-fns 3 for a fixed safe subset; report the rest.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "moment",
+    "migration"
+  ],
+  "dependencies": {
+    "@codemod-models/moment-2": "*",
+    "@codemod-models/date-fns-3": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}

@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "moment-2-inventory"
+version: "0.1.0"
+description: "Report Moment 2 factories, fluent method calls and potential global configuration."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["moment", "report"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

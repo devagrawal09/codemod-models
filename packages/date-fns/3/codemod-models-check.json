@@ -1,0 +1,8 @@
+{
+  "kind": "library",
+  "modules": [
+    "date-fns",
+    "date-fns/**"
+  ],
+  "builtOn": []
+}

@@ -1,0 +1,13 @@
+import moment from 'moment';
+const d = moment(0);
+d.add(1, 'day');
+export const out = d.toDate();
+const s = moment('Jan 1, 2020').toDate();
+const a = moment().format('MMM Do, YYYY');
+const b = moment().format();
+const c = moment().startOf('week').toDate();
+const e = moment().diff(moment(), 'weeks');
+const f = moment().add(0.5, 'days').valueOf();
+const g = moment(new Date()).isSame(moment(), 'day');
+const h = moment().add(1, 'day');
+const repeatedHour = moment().endOf('hour').toDate();
