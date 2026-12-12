@@ -10,6 +10,7 @@ tools/check-models/check.sh . --param fix=imports      # also rewrite imports to
 tools/check-models/check.sh . --param fix=comments     # also delete non-TSDoc comments (off by default)
 node tools/check-models/tests/run.mjs                  # fixtures
 tools/check-models/typecheck.sh                        # tsc against types/ (the 2.1 declarations)
+npm run check:node-caches                             # AST-handle lifetime check (also runs before npm test)
 ```
 
 `check.sh` runs `codemod workflow run -w tools/check-models/workflow.ts` with a temporary HOME, XDG
@@ -31,6 +32,7 @@ dirs and run store under `.iso/` (ignored by git), and telemetry off. Each viola
 | `new-module-layout` | same | `codemod/main`, `codemod/langs/*`, lookups from `codemod/ast-grep`, `createFile`/`moveFile`/`deleteFile` from `codemod/ast-edit`, `commitChanges` outside `codemod/workflow`, `files.create`, the staging `createFile`. `fix=imports` rewrites the imports the way `codemod workflow upgrade` does |
 | `model-knows-only-itself` | framework, tool and concept models (emitted files included) | see below |
 | `pieces-inside-steps` | a workflow package's `workflow.ts` | calls into another package (by import, or by `symbols()` resolving into it) outside a `step`/`forEachFile`/`dependencyGraph` callback. Local functions count by their call sites: `callGraph` callers, else calls among `symbols().references` (for `const f = () => …`). The message names where the chain leaves the steps |
+| `no-module-node-caches` | package sources (standalone npm check above) | TypeScript types of module bindings and direct writes into them. Flags `SgNode` or `SgRoot` even through aliases, collections and nested records. Keep handles in a callback or store data such as file paths and ranges and resolve them again. The check isn't whole-program flow analysis: keep handles out of opaque caches and escaping closures too. |
 
 Sources are `.ts`, `.mts` and `.tsx`. `.tsx` files are parsed and looked up as `tsx`.
 

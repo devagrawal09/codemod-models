@@ -43,9 +43,6 @@ export interface FnSummary {
 const FN_KINDS = new Set(["function_declaration", "function_expression", "function", "arrow_function", "method_definition", "generator_function_declaration"]);
 const isCall = (node: SgNode | null | undefined): node is SgNode => node?.kind() === "call_expression" || node?.kind() === "new_expression";
 
-/** Summaries are facts about the code, the same for every sink: one per function for the whole run. */
-const cache = new Map<string, Promise<FnSummary>>();
-
 /**
  * Per-function flow summaries over the 2.1 dataflow, built once per function and cached. A summary records,
  * per parameter: whether it reaches the return value, the calls on every path and on some paths to it,
@@ -58,6 +55,7 @@ const cache = new Map<string, Promise<FnSummary>>();
  * to a returned value; a test is an `if` whose branch is a `throw` or a `return`, read syntactically.
  */
 export function flowSummaries(ctx: ApiContext) {
+  const cache = new Map<string, Promise<FnSummary>>();
   const { unwrap, named, args, enclosingFn } = securityFacts().syntax;
   const sources = [ctx.lookups.flow.sources];
   const limits = { maxDepth: 40, maxSteps: 4_000 };

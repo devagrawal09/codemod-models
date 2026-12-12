@@ -185,14 +185,11 @@ function patternParamsOf(call: SgNode): Record<string, string> {
   return out;
 }
 
-const scanned = new Map<string, Link[]>();
 const MAYBE_LINK = /\b(Link|NavLink|Navigate|Form|useNavigate|useSubmit|useFetcher|redirect|redirectDocument|replace|generatePath|matchPath|useMatch)\b/;
 
-/** Every link in the app, read once per step and worker. */
+/** Every link in the app. */
 export function allLinks(app: App): Link[] {
-  let links = scanned.get(app.dir);
-  if (links) return links;
-  links = [];
+  const links: Link[] = [];
   const prefix = app.dir === "." ? "" : `${app.dir}/`;
   for (const file of files.list(`${prefix}**/*.{tsx,ts,jsx,js,mts,mjs}`)) {
     if (file.includes("node_modules/") || file.endsWith(".d.ts")) continue;
@@ -200,7 +197,6 @@ export function allLinks(app: App): Link[] {
     if (!MAYBE_LINK.test(text) || !mentionsRouterModule(text)) continue;
     links.push(...findLinksIn(app, rootOf(file)));
   }
-  scanned.set(app.dir, links);
   return links;
 }
 

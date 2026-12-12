@@ -1,5 +1,5 @@
 import { dependencies } from "codemod/deps";
-import type { SgNode, SgRoot } from "codemod/ast-grep";
+import type { SgNode } from "codemod/ast-grep";
 import { fileOf } from "./bindings.ts";
 
 const CHECK_OFF = "pass solidRouter({ checkVersion: false }) to read it anyway";
@@ -37,12 +37,12 @@ function isComponentApi(version: string | null): boolean {
   return major === 1 || (major === 0 && minor! >= 10);
 }
 
-const verdicts = new WeakMap<SgRoot, string | null>();
+const verdicts = new Map<string, string | null>();
 
 /** Why this model can't read `node`'s file, or null when it can. */
 export function versionProblem(node: SgNode): string | null {
-  const root = node.getRoot();
-  if (verdicts.has(root)) return verdicts.get(root)!;
+  const key = node.getRoot().filename();
+  if (verdicts.has(key)) return verdicts.get(key)!;
   const file = fileOf(node);
   const declared = declaredOf(node);
   const problem = !declared
@@ -50,6 +50,6 @@ export function versionProblem(node: SgNode): string | null {
     : isComponentApi(declared.version)
       ? null
       : `${file}: @solidjs/router ${declared.range} (${declared.manifest}) is not 0.10 to 1.x, the component API this model reads; ${CHECK_OFF}`;
-  verdicts.set(root, problem);
+  verdicts.set(key, problem);
   return problem;
 }

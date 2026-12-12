@@ -128,8 +128,6 @@ export interface TableEntry {
   mountNodes: SgNode[];
 }
 
-const receivers = new Map<string, Receiver | null>();
-
 const inference = { on: false };
 /** Set by the factory's `inferApps` option for the helper call that follows. */
 export function setInferApps(on: boolean): void {
@@ -183,12 +181,16 @@ function keyOf(node: SgNode): string {
 
 /** The app, router or `app.route()` an expression evaluates to, through chains, names and modules. */
 export function receiverOf(expression: SgNode | null | undefined, depth = 0): Receiver | null {
+  return resolveReceiver(expression, depth, new Map());
+}
+
+function resolveReceiver(expression: SgNode | null | undefined, depth: number, receivers: Map<string, Receiver | null>): Receiver | null {
   const node = unwrap(expression);
   if (!node || depth > 12) return null;
   const key = keyOf(node);
   if (receivers.has(key)) return receivers.get(key)!;
   receivers.set(key, null); // cycles
-  const result = computeReceiver(node, depth);
+  const result = computeReceiver(node, depth, receivers);
   receivers.set(key, result);
   return result;
 }
@@ -203,25 +205,25 @@ export function creationKind(node: SgNode): "app" | "router" | null {
   return null;
 }
 
-function computeReceiver(node: SgNode, depth: number): Receiver | null {
+function computeReceiver(node: SgNode, depth: number, receivers: Map<string, Receiver | null>): Receiver | null {
   if (creationKind(node)) return { appNode: node, routeNode: null };
-  if (node.is("assignment_expression")) return receiverOf(node.field("right"), depth + 1);
+  if (node.is("assignment_expression")) return resolveReceiver(node.field("right"), depth + 1, receivers);
   if (node.is("call_expression")) {
     const callee = node.field("function");
     if (callee?.is("identifier") && callee.text() === "require") {
       const required = requiredValue(node);
-      return required ? receiverOf(required, depth + 1) : null;
+      return required ? resolveReceiver(required, depth + 1, receivers) : null;
     }
-    if (callee?.is("identifier")) return returnedApp(callee, depth);
+    if (callee?.is("identifier")) return returnedApp(callee, depth, receivers);
     if (!callee?.is("member_expression")) return null;
     const method = callee.field("property")?.text() ?? "";
-    const inner = receiverOf(callee.field("object"), depth + 1);
+    const inner = resolveReceiver(callee.field("object"), depth + 1, receivers);
     if (!inner) {
       const required = requiredValue(node);
-      if (required) return receiverOf(required, depth + 1);
+      if (required) return resolveReceiver(required, depth + 1, receivers);
       // `util.createApp()`: a function another module exports, returning an app.
       const fn = exportedFunction(callee);
-      return fn ? returnedFrom(fn, depth) : null;
+      return fn ? returnedFrom(fn, depth, receivers) : null;
     }
     if (inner.routeNode) return ROUTE_METHODS.has(method) ? inner : null;
     if (method === "route") return { appNode: inner.appNode, routeNode: node };
@@ -230,16 +232,16 @@ function computeReceiver(node: SgNode, depth: number): Receiver | null {
   }
   if (node.is("identifier")) {
     const value = valueOf(node);
-    if (value) return receiverOf(value, depth + 1);
+    if (value) return resolveReceiver(value, depth + 1, receivers);
     const param = parameterOf(node);
     const type = param && paramTypeOf(param);
     const named = type?.is("generic_type") ? type.field("name") : type;
-    if (named && isApi(named, "Express", "Application", "Router", "IRouter")) return passedApp(param!, depth) ?? { appNode: null, routeNode: null };
-    return param ? passedApp(param, depth) : null;
+    if (named && isApi(named, "Express", "Application", "Router", "IRouter")) return passedApp(param!, depth, receivers) ?? { appNode: null, routeNode: null };
+    return param ? passedApp(param, depth, receivers) : null;
   }
   if (node.is("member_expression")) {
     const required = requiredValue(node);
-    return required ? receiverOf(required, depth + 1) : null;
+    return required ? resolveReceiver(required, depth + 1, receivers) : null;
   }
   return null;
 }
@@ -252,15 +254,10 @@ function calleeFunction(callee: SgNode | null | undefined): SgNode | null {
   return target && isFunction(target) ? target : null;
 }
 
-const callSites = new Map<string, SgNode[]>();
-
 /** The calls of a function: in its own file, and in the files that import its module (`require("./routes")(app)`). */
 function callSitesOf(fn: SgNode): SgNode[] {
   const key = keyOf(fn);
-  const known = callSites.get(key);
-  if (known) return known;
   const out: SgNode[] = [];
-  callSites.set(key, out);
   const programs = [fn.getRoot().root()];
   try {
     for (const edge of symbols(langOf(fn)).importers.get(fn.getRoot().root()) ?? []) programs.push(edge.node);
@@ -277,22 +274,22 @@ function callSitesOf(fn: SgNode): SgNode[] {
 }
 
 /** The app a parameter receives, when a call of its function passes one (`module.exports = (app) => { app.get(...) }`). */
-function passedApp(param: SgNode, depth: number): Receiver | null {
+function passedApp(param: SgNode, depth: number, receivers: Map<string, Receiver | null>): Receiver | null {
   const fn = param.ancestors().find((ancestor) => isFunction(ancestor));
   if (!fn) return null;
   const index = paramsOf(fn).findIndex((candidate) => candidate.key() === param.key());
   if (index < 0) return null;
   for (const call of callSitesOf(fn)) {
-    const found = receiverOf(args(call)[index], depth + 1);
+    const found = resolveReceiver(args(call)[index], depth + 1, receivers);
     if (found?.appNode && !found.routeNode) return found;
   }
   return null;
 }
 
 /** The app a function returns, when the call's function resolves (`createApp()`). */
-function returnedApp(callee: SgNode, depth: number): Receiver | null {
+function returnedApp(callee: SgNode, depth: number, receivers: Map<string, Receiver | null>): Receiver | null {
   const fn = valueOf(callee);
-  return fn && isFunction(fn) ? returnedFrom(fn, depth) : null;
+  return fn && isFunction(fn) ? returnedFrom(fn, depth, receivers) : null;
 }
 
 /** `mod.fn` where `mod` is a `require()` of a file that exports a function named `fn`. */
@@ -308,13 +305,13 @@ function exportedFunction(callee: SgNode): SgNode | null {
   return fn && isFunction(fn) ? fn : null;
 }
 
-function returnedFrom(fn: SgNode, depth: number): Receiver | null {
+function returnedFrom(fn: SgNode, depth: number, receivers: Map<string, Receiver | null>): Receiver | null {
   const body = fn.field("body");
   if (!body) return null;
-  if (!body.is("statement_block")) return receiverOf(body, depth + 1);
+  if (!body.is("statement_block")) return resolveReceiver(body, depth + 1, receivers);
   for (const statement of body.findAll({ rule: { kind: "return_statement" } })) {
     if (statement.ancestors().find((a) => isFunction(a))?.key() !== fn.key()) continue;
-    const found = receiverOf(statement.children().find((c) => c.isNamed() && !c.is("comment")), depth + 1);
+    const found = resolveReceiver(statement.children().find((c) => c.isNamed() && !c.is("comment")), depth + 1, receivers);
     if (found && !found.routeNode) return found;
   }
   return null;
@@ -585,11 +582,8 @@ export function findSettings(node: SgNode): Setting[] {
   return out;
 }
 
-/** Where an app is handed to another file's function: that call, by app and file. Registrations there run when the call does. */
-const entered = new Map<string, SgNode>();
-
 /** Nodes where `app` may be registered on: its own file and the files that use its name (it may be passed or required elsewhere). */
-function filesOf(app: SgNode): SgNode[] {
+function filesOf(app: SgNode, entered: Map<string, SgNode>): SgNode[] {
   const programs = new Map<string, SgNode>();
   const own = app.getRoot().root();
   programs.set(own.getRoot().filename(), own);
@@ -602,7 +596,7 @@ function filesOf(app: SgNode): SgNode[] {
     if (!fn || !call) continue;
     const target = fn.getRoot().root();
     programs.set(target.getRoot().filename(), target);
-    entered.set(`${keyOf(app)}>${target.getRoot().filename()}`, call);
+    entered.set(target.getRoot().filename(), call);
   }
   return [...programs.values()];
 }
@@ -621,7 +615,9 @@ function tableOf(appNode: SgNode, mounts: SgNode[], prefixes: (string | null)[],
   const mine = (n: { appNode: SgNode | null }) => n.appNode?.key() === appNode.key() && n.appNode.getRoot().filename() === appNode.getRoot().filename();
   const join = (paths: string[] | null) => (paths && prefixes.every((p) => p !== null) ? paths.map((p) => joinPath(...(prefixes as string[]), p)) : null);
   const rows: { at: SgNode; entries: TableEntry[] }[] = [];
-  for (const program of filesOf(appNode)) {
+  /** Calls handing this app to another file, for registration order. */
+  const entered = new Map<string, SgNode>();
+  for (const program of filesOf(appNode, entered)) {
     for (const route of findRoutes(program).filter(mine)) {
       rows.push({ at: route.node, entries: [{ node: route.node, kind: "route", methods: [route.method], paths: join(route.paths), handlerNodes: route.handlerNodes, appNode, mountNodes: mounts }] });
     }
@@ -637,7 +633,7 @@ function tableOf(appNode: SgNode, mounts: SgNode[], prefixes: (string | null)[],
   const place = (node: SgNode): [number, number, number] => {
     const file = node.getRoot().filename();
     if (file === own) return [0, node.range().start.index, 0];
-    const call = entered.get(`${keyOf(appNode)}>${file}`);
+    const call = entered.get(file);
     return call && call.getRoot().filename() === own ? [0, call.range().start.index, node.range().start.index + 1] : [1, 0, node.range().start.index];
   };
   rows.sort((a, b) => {

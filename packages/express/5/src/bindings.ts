@@ -72,35 +72,50 @@ export function requiredModule(node: SgNode | null | undefined): string | null {
   return unquote(arg.text());
 }
 
-const tables = new Map<string, { text: string; table: Map<string, Binding> }>();
-
 /**
  * Local name → binding, for every import statement and top-level
  * `require()` declaration in `node`'s file: `const x = require("m")`,
  * `const { a, b: c } = require("m")`, `const R = require("m").Router`.
  */
 export function bindingTable(node: SgNode): Map<string, Binding> {
+  const table = new Map<string, Binding>();
+  const root = node.getRoot();
+  for (const [name, { module, imported, localKey }] of bindingKeys(node)) {
+    const localNode = root.nodeByKey(localKey);
+    if (localNode) table.set(name, { module, imported, localNode });
+  }
+  return table;
+}
+
+type BindingKey = Omit<Binding, "localNode"> & { localKey: string };
+
+const tables = new Map<string, { text: string; table: Map<string, BindingKey> }>();
+
+/** Reuse the binding scan for the same file text, resolving names in the caller's tree. */
+function bindingKeys(node: SgNode): Map<string, BindingKey> {
   const root = node.getRoot();
   const program = root.root();
-  const cached = tables.get(root.filename());
-  if (cached && cached.text === program.text()) return cached.table;
-  const table = new Map<string, Binding>();
+  const text = root.source();
+  const file = root.filename();
+  const cached = tables.get(file);
+  if (cached?.text === text) return cached.table;
+  const table = new Map<string, BindingKey>();
   for (const statement of program.findAll({ rule: { kind: "import_statement" } })) {
     const source = statement.field("source");
     const clause = statement.find({ rule: { kind: "import_clause" } });
     if (!source || !clause) continue;
     const module = unquote(source.text());
     for (const child of clause.children()) {
-      if (child.is("identifier")) table.set(child.text(), { module, imported: "default", localNode: child });
+      if (child.is("identifier")) table.set(child.text(), { module, imported: "default", localKey: child.key() });
       else if (child.is("namespace_import")) {
         const id = child.find({ rule: { kind: "identifier" } });
-        if (id) table.set(id.text(), { module, imported: "*", localNode: id });
+        if (id) table.set(id.text(), { module, imported: "*", localKey: id.key() });
       } else if (child.is("named_imports")) {
         for (const spec of child.findAll({ rule: { kind: "import_specifier" } })) {
           const name = spec.field("name");
           if (!name) continue;
           const alias = spec.field("alias") ?? name;
-          table.set(alias.text(), { module, imported: unquote(name.text()), localNode: alias });
+          table.set(alias.text(), { module, imported: unquote(name.text()), localKey: alias.key() });
         }
       }
     }
@@ -114,23 +129,23 @@ export function bindingTable(node: SgNode): Map<string, Binding> {
       if (property) addRequire(table, declarator, value.field("object"), property.text());
     }
   }
-  tables.set(root.filename(), { text: program.text(), table });
+  tables.set(file, { text, table });
   return table;
 }
 
-function addRequire(table: Map<string, Binding>, declarator: SgNode, call: SgNode | null, imported: string): void {
+function addRequire(table: Map<string, BindingKey>, declarator: SgNode, call: SgNode | null, imported: string): void {
   const module = requiredModule(call);
   const name = declarator.field("name");
   if (!module || !name) return;
   if (name.is("identifier")) {
-    table.set(name.text(), { module, imported, localNode: name });
+    table.set(name.text(), { module, imported, localKey: name.key() });
   } else if (name.is("object_pattern") && imported === "default") {
     for (const prop of name.children()) {
-      if (prop.is("shorthand_property_identifier_pattern")) table.set(prop.text(), { module, imported: prop.text(), localNode: prop });
+      if (prop.is("shorthand_property_identifier_pattern")) table.set(prop.text(), { module, imported: prop.text(), localKey: prop.key() });
       else if (prop.is("pair_pattern")) {
         const key = prop.field("key");
         const value = prop.field("value");
-        if (key && value?.is("identifier")) table.set(value.text(), { module, imported: unquote(key.text()), localNode: value });
+        if (key && value?.is("identifier")) table.set(value.text(), { module, imported: unquote(key.text()), localKey: value.key() });
       }
     }
   }
@@ -163,8 +178,12 @@ function sameNode(a: SgNode, b: SgNode): boolean {
 
 /** The binding `id` refers to when it is imported or required from `module`, null otherwise or when a local declaration shadows it. */
 export function bindingOf(id: SgNode): Binding | null {
-  const entry = bindingTable(id).get(id.text());
-  if (!entry) return null;
+  const key = bindingKeys(id).get(id.text());
+  if (!key) return null;
+  const { module, imported, localKey } = key;
+  const localNode = id.getRoot().nodeByKey(localKey);
+  if (!localNode) return null;
+  const entry = { module, imported, localNode };
   const definition = definitionOf(id);
   // A local declaration of the same name shadows the binding here.
   if (definition && definition.getRoot().filename() === id.getRoot().filename() && !sameNode(definition, entry.localNode)) {

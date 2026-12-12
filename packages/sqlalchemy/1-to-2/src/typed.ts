@@ -7,15 +7,9 @@ import { empty, importer, relativeMessage, type Rewrite } from "./util.ts";
 
 const sa2 = () => sqlalchemy2({ checkVersion: false });
 
-const read = new Map<string, Map<string, Model>>();
-
-/** The mapped classes of these files, by name, for relationships to find their targets. Read once for the same files. */
+/** The mapped classes of these files, by name, for relationships to find their targets. */
 export function modelsByName(paths: readonly string[]): Map<string, Model> {
-  const key = paths.join("\n");
-  const hit = read.get(key);
-  if (hit) return hit;
   const out = new Map<string, Model>();
-  read.set(key, out);
   for (const path of paths) {
     const root = parse({ path, text: files.read(path), language: "python" }).root();
     for (const m of sa2().findModels(root)) out.set(m.name, m);

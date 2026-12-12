@@ -78,16 +78,9 @@ interface Imports {
   statements: SgNode[];
 }
 
-const importCache = new Map<string, Imports>();
-
 /** The Vue Router imports of the script `node` is in. */
 export function importsOf(node: SgNode): Imports {
   const program = node.getRoot().root();
-  const source = program.getRoot().source();
-  const key = `${program.getRoot().filename()}\0${source}`;
-  const cached = importCache.get(key);
-  if (cached) return cached;
-  if (importCache.size > 500) importCache.clear();
   const byLocal = new Map<string, ApiPath>();
   const statements: SgNode[] = [];
   for (const statement of program.children()) {
@@ -136,7 +129,6 @@ export function importsOf(node: SgNode): Imports {
     }
   }
   const imports = { byLocal, statements };
-  importCache.set(key, imports);
   return imports;
 }
 

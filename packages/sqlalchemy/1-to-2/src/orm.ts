@@ -35,14 +35,11 @@ function classNameIn(root: SgNode, model: Model, imports: Imports): string {
   return bound ? model.name : imports.name(moduleOf(model.node), model.name);
 }
 
-const byName = new Map<string, Model | null>();
-
 /** The mapped class named `name`: in `near`'s file, else the one file of the target that defines a class of that name. */
 function modelNamed(name: string, near: SgNode): Model | null {
   const { findModels } = sa1();
   const local = findModels(near.getRoot().root()).find((m) => m.name === name);
   if (local) return local;
-  if (byName.has(name)) return byName.get(name)!;
   const defines = new RegExp(`^class\\s+${name}\\b`, "m");
   const found: Model[] = [];
   for (const path of files.list("**/*.py")) {
@@ -51,9 +48,7 @@ function modelNamed(name: string, near: SgNode): Model | null {
     if (!defines.test(text)) continue;
     found.push(...findModels(parse({ path, text, language: "python" }).root()).filter((m) => m.name === name));
   }
-  const model = found.length === 1 ? found[0]! : null;
-  byName.set(name, model);
-  return model;
+  return found.length === 1 ? found[0]! : null;
 }
 
 /** `Model.key` for a mapped attribute, and the class it leads to for a relationship. */

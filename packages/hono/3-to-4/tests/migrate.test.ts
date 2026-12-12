@@ -5,6 +5,17 @@ import { HONO_4, migrates, read, runOn } from "./harness.ts";
 const HEAD = `import { Hono } from "hono";\nconst app = new Hono();\n`;
 
 describe("context", () => {
+  test("individual helpers still compose into one shared import edit", async () => {
+    const { "a.ts": result } = await read(`
+      const uses = hono3().findContextUses(root);
+      const edits = migration.unique(uses.flatMap(migration.migrateContextUse));
+      return root.commitEdits(edits);
+    `, {
+      "a.ts": `${HEAD}app.get("/a", (c) => c.stream(async (s) => s.write("a")));\napp.get("/b", (c) => c.streamText(async (s) => s.write("b")));\n`,
+    });
+    assert.match(String(result), /import \{ stream, streamText \} from "hono\/streaming";/);
+  });
+
   test("c.jsonT() becomes c.json()", async () => {
     await migrates(
       { "a.ts": `${HEAD}app.get("/a", (c) => c.jsonT({ ok: true }, 201));\n` },

@@ -337,26 +337,30 @@ export interface Block {
 
 const MARK = /\/\*@vue-block:(\d+)\*\/\s*$/;
 
-// Every copy of this reader (each Vue-family model has one) shares one block
-// registry and SFC cache, so a node one model read can be edited and lifted
-// by another, and block ids never collide.
+type BlockLocation = Omit<Block, "root" | "owner"> & { path: string };
+
+/** All Vue-family models share block locations, never AST handles. A reparse
+ * of the same source and range uses the same ID for cross-model edits. */
 interface Shared {
-  blocks: Map<number, Block>;
+  blocks: Map<number, BlockLocation>;
+  files: Map<string, Map<string, Map<string, number>>>;
   nextId: number;
-  sfcCache: Map<string, Sfc>;
 }
-const shared: Shared = ((globalThis as Record<symbol, Shared>)[Symbol.for("@codemod-models/vue-sfc")] ??= {
+const shared: Shared = ((globalThis as Record<symbol, Shared>)[Symbol.for("@codemod-models/vue-sfc-locations")] ??= {
   blocks: new Map(),
+  files: new Map(),
   nextId: 1,
-  sfcCache: new Map(),
 });
-const blocks = shared.blocks;
 
 /** The block a node from a parsed block is in, or null for a node of a file. */
 export function blockOf(node: SgNode): Block | null {
-  const source = node.getRoot().source();
-  const found = MARK.exec(source);
-  return found ? (blocks.get(Number(found[1])) ?? null) : null;
+  const parsed = node.getRoot();
+  const found = MARK.exec(parsed.source());
+  const location = found && shared.blocks.get(Number(found[1]));
+  if (!location) return null;
+  const { path, ...block } = location;
+  const owner = (path ? parse({ path, text: block.fileText }, { language: "html" }) : parse("html", block.fileText)).root();
+  return { ...block, owner, root: parsed.root() };
 }
 
 /** Parses `text` (a block's content in the file) as `kind`. Throws when the grammar finds an error. */
@@ -368,8 +372,15 @@ export function parseBlock(
   start: number,
   end: number,
 ): Block {
-  const id = shared.nextId++;
-  const file = owner.getRoot().relativeFilename();
+  const ownerRoot = owner.getRoot();
+  const path = ownerRoot.filename();
+  const file = ownerRoot.relativeFilename();
+  let versions = shared.files.get(path);
+  if (!versions) shared.files.set(path, (versions = new Map()));
+  let ids = versions.get(fileText);
+  if (!ids) versions.set(fileText, (ids = new Map()));
+  const key = [kind, lang, start, end].join(":");
+  const id = ids.get(key) ?? shared.nextId++;
   const text = fileText.slice(start, end);
   let source: string;
   let forSeparator: string | undefined;
@@ -402,7 +413,8 @@ export function parseBlock(
     throw new Error(`${file}:${lineOf(fileText, start)}: \`${text}\` doesn't parse`);
   }
   const block: Block = { id, kind, lang, file, owner, fileText, start, end, root, forSeparator };
-  blocks.set(id, block);
+  ids.set(key, id);
+  shared.blocks.set(id, { path, id, kind, lang, file, fileText, start, end, forSeparator });
   return block;
 }
 
@@ -515,8 +527,6 @@ export interface TemplateBlock {
   end: number;
 }
 
-const sfcCache = shared.sfcCache;
-
 /** Whether `root` is the root of a .vue file (or text parsed as one). */
 export function isSfcRoot(root: SgNode): boolean {
   const top = fileRootOf(root);
@@ -533,11 +543,6 @@ export function sfcOf(root: SgNode): Sfc {
   const top = fileRootOf(root);
   const text = top.getRoot().source();
   const file = top.getRoot().relativeFilename();
-  const key = `${file}\0${text}`;
-  const cached = sfcCache.get(key);
-  if (cached) return cached;
-  if (sfcCache.size > 200) sfcCache.clear();
-
   // tree-sitter's document may start after leading whitespace; positions here are into the whole text.
   const fullText = text;
   const children = tokenize(fullText, 0, fullText.length, (tag, depth, attrs) => {
@@ -575,7 +580,6 @@ export function sfcOf(root: SgNode): Sfc {
       sfc.customBlocks.push({ tag: child.tag, attrs, start, end });
     }
   }
-  sfcCache.set(key, sfc);
   return sfc;
 }
 

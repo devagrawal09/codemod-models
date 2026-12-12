@@ -20,6 +20,19 @@ test("a script node's position is reported as its line in the .vue file", async 
   assert.equal(out, "src/A.vue:7");
 });
 
+test("a reparsed script keeps its block ID and resolves to an anonymous owner", async () => {
+  const out = await read(
+    `const text = "<script>export default {}</script>";
+    const first = sfcOf(parse("html", text).root()).script.node;
+    const second = sfcOf(parse("html", text).root()).script.node;
+    const block = blockOf(second);
+    return [block.id === blockOf(first).id, block.owner.getRoot().filename(), block.owner.text()];`,
+    { "A.vue": "<script>export default {}</script>" },
+    { options: "{ checkVersion: false }" },
+  );
+  assert.deepEqual(out, [true, "", "<script>export default {}</script>"]);
+});
+
 test("a template expression with < inside {{ }} is read as an expression", async () => {
   const out = await read(`return findInterpolations(root).map((i) => i.node.kind());`, {
     "A.vue": `<template>\n  <p>{{ a < b ? 1 : 2 }}</p>\n</template>\n`,

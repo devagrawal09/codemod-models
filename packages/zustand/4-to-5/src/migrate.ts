@@ -1,4 +1,4 @@
-import type { Edit, SgNode, SgRoot } from "codemod/ast-grep";
+import type { Edit, SgNode } from "codemod/ast-grep";
 import { code, freshName, insertBefore, remove, replace } from "codemod/ast-edit";
 import { DEFAULT_EXPORTS, zustand as zustand4, type Selector, type Store } from "@codemod-models/zustand-4";
 import { MODULE_OF } from "@codemod-models/zustand-5";
@@ -84,8 +84,6 @@ interface Specifier {
   type: boolean;
 }
 
-const plans = new WeakMap<SgRoot, Plan>();
-
 function specifierText({ imported, local, type }: { imported: string; local: string; type?: boolean }): string {
   return `${type ? "type " : ""}${imported === local ? imported : `${imported} as ${local}`}`;
 }
@@ -126,8 +124,6 @@ function creatorCallee(store: Store): SgNode {
 
 function planFor(node: SgNode): Plan {
   const sgRoot = node.getRoot();
-  const cached = plans.get(sgRoot);
-  if (cached) return cached;
   const program = sgRoot.root();
 
   const selectors = findSelectors(program).filter((s) => !selectorProblem(s) && !keepsWorking(s));
@@ -230,7 +226,6 @@ function planFor(node: SgNode): Plan {
     plan.edits.push(texts.length ? replace(statement, texts.join("\n")) : remove(statement));
   }
   if (!anchor && newStatements.length) plan.edits.push(insertBefore(program.children()[0]!, newStatements.join("\n")));
-  plans.set(sgRoot, plan);
   return plan;
 }
 

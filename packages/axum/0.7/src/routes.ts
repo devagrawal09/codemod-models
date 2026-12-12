@@ -6,7 +6,7 @@ import type { SgNode } from "codemod/ast-grep";
 import { HTTP_METHODS } from "./api.ts";
 import { apiOf, itemOf, typeBase } from "./bindings.ts";
 import { joinPaths, paramsOf, type PathParam } from "./paths.ts";
-import { argsOf, bindingName, callOn, enclosingFunction, keyOf, methodCall, parameterOf, perFile, returnedValues, stringValue, uniqueNodes, unwrap } from "./syntax.ts";
+import { argsOf, bindingName, callOn, enclosingFunction, keyOf, methodCall, parameterOf, returnedValues, stringValue, uniqueNodes, unwrap } from "./syntax.ts";
 
 const ROUTER_METHODS = new Set(["route", "route_service", "nest", "nest_service", "merge", "layer", "route_layer", "fallback", "fallback_service", "with_state"]);
 const METHOD_ROUTER_METHODS = new Set([
@@ -67,22 +67,24 @@ export function calledFn(call: SgNode): SgNode | null {
 }
 
 type Origin = { origin: SgNode; kind: Router["kind"]; fnNode: SgNode | null };
-const originCache = perFile(() => new Map<string, Origin | null>());
 
 /** Where the router an expression evaluates to starts, or null when it is not a router. */
 export function routerOrigin(expr: SgNode): Origin | null {
-  const origins = originCache(expr);
+  return resolveOrigin(expr, new Map());
+}
+
+function resolveOrigin(expr: SgNode, origins: Map<string, Origin | null>): Origin | null {
   const key = keyOf(expr);
   if (origins.has(key)) return origins.get(key)!;
   origins.set(key, null);
-  const result = computeOrigin(unwrap(expr));
+  const result = computeOrigin(unwrap(expr), origins);
   origins.set(key, result);
   return result;
 }
 
-function computeOrigin(expr: SgNode): Origin | null {
+function computeOrigin(expr: SgNode, origins: Map<string, Origin | null>): Origin | null {
   const mc = methodCall(expr);
-  if (mc) return ROUTER_METHODS.has(mc.name) ? routerOrigin(mc.receiver) : null;
+  if (mc) return ROUTER_METHODS.has(mc.name) ? resolveOrigin(mc.receiver, origins) : null;
   if (expr.is("call_expression")) {
     let fn = expr.field("function");
     if (fn?.is("generic_function")) fn = fn.field("function");
@@ -96,7 +98,7 @@ function computeOrigin(expr: SgNode): Origin | null {
   }
   if (expr.is("identifier")) {
     const value = localValue(expr.text(), expr);
-    if (value) return routerOrigin(value);
+    if (value) return resolveOrigin(value, origins);
     const param = parameterOf(expr.text(), expr);
     if (param && isRouterType(param.field("type"))) return { origin: param, kind: "parameter", fnNode: null };
   }
@@ -104,14 +106,15 @@ function computeOrigin(expr: SgNode): Origin | null {
 }
 
 /** Every router method call in a file whose receiver is a router. */
-const routerCalls = perFile((root) =>
-  root
+function routerCalls(node: SgNode): SgNode[] {
+  const origins = new Map<string, Origin | null>();
+  return node.getRoot().root()
     .findAll({ rule: { kind: "call_expression", has: { field: "function", kind: "field_expression" } } })
     .filter((call) => {
       const mc = methodCall(call);
-      return mc && ROUTER_METHODS.has(mc.name) && routerOrigin(mc.receiver);
-    }),
-);
+      return mc && ROUTER_METHODS.has(mc.name) && resolveOrigin(mc.receiver, origins);
+    });
+}
 
 /** Routers started in a file (`Router::new()`, `Router` parameters, calls to router functions), with their calls. */
 export function findRouters(node: SgNode): Router[] {

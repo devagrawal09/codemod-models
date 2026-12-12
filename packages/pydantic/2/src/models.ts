@@ -42,7 +42,8 @@ const MODEL_BASES: Record<string, ModelKind> = { BaseModel: "model", RootModel: 
 /** Every model class in `node`'s subtree, in source order. */
 export function findModels(node: SgNode): Model[] {
   const classes = node.is("class_definition") ? [node, ...node.findAll({ rule: { kind: "class_definition" } })] : node.findAll({ rule: { kind: "class_definition" } });
-  return classes.map((c) => modelRecord(c)).filter((m): m is Model => m !== null);
+  const records = new Map<string, Model | null>();
+  return classes.map((c) => modelRecord(c, records)).filter((m): m is Model => m !== null);
 }
 
 /** Whether `node` is a model class, or a name that refers to one. */
@@ -84,28 +85,16 @@ export function classOfName(node: SgNode | null | undefined): SgNode | null {
   return owner?.is("class_definition") && owner.field("name")?.range().start.index === defined.range().start.index ? owner : null;
 }
 
-const recordCache = new Map<string, Model | null>();
-const visiting = new Set<string>();
-
-function keyOf(node: SgNode): string {
-  return `${node.getRoot().filename()}#${node.range().start.index}:${node.getRoot().root().text().length}`;
+function modelRecord(cls: SgNode, records = new Map<string, Model | null>()): Model | null {
+  const key = cls.key();
+  if (records.has(key)) return records.get(key)!;
+  records.set(key, null); /** Break inheritance cycles. */
+  const result = build(cls, records);
+  records.set(key, result);
+  return result;
 }
 
-function modelRecord(cls: SgNode): Model | null {
-  const key = keyOf(cls);
-  if (recordCache.has(key)) return recordCache.get(key) ?? null;
-  if (visiting.has(key)) return null;
-  visiting.add(key);
-  try {
-    const record = build(cls);
-    recordCache.set(key, record);
-    return record;
-  } finally {
-    visiting.delete(key);
-  }
-}
-
-function build(cls: SgNode): Model | null {
+function build(cls: SgNode, records: Map<string, Model | null>): Model | null {
   const nameNode = cls.field("name");
   if (!nameNode) return null;
   const baseNodes = namedChildren(cls.field("superclasses")).filter((b) => !b.is("keyword_argument"));
@@ -126,7 +115,7 @@ function build(cls: SgNode): Model | null {
       continue;
     }
     const parent = classOfName(target);
-    const parentModel = parent ? modelRecord(parent) : null;
+    const parentModel = parent ? modelRecord(parent, records) : null;
     if (parentModel) {
       kind ??= parentModel.kind;
       baseModelNode ??= parent;

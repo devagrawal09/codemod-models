@@ -1,9 +1,9 @@
-import type { SgNode, SgRoot } from "codemod/ast-grep";
+import type { SgNode } from "codemod/ast-grep";
 import { semver } from "codemod/deps";
 import { cargoMajor, dependencyOn, manifestOf } from "./cargo.ts";
 import { fileOf } from "./syntax.ts";
 
-const checked = new WeakSet<SgRoot>();
+const checked = new Set<string>();
 
 /**
  * Throws unless `node`'s file is in a crate written for Axum 0.7: the
@@ -12,8 +12,8 @@ const checked = new WeakSet<SgRoot>();
  * Checked once per file.
  */
 export function checkMajor(node: SgNode): void {
-  const root = node.getRoot();
-  if (checked.has(root)) return;
+  const key = node.getRoot().filename();
+  if (checked.has(key)) return;
   const file = fileOf(node);
   const skip = "pass axum({ checkVersion: false }) to read it anyway";
   const manifest = manifestOf(file);
@@ -25,5 +25,5 @@ export function checkMajor(node: SgNode): void {
     const declared = dep.requirement ?? (dep.workspace ? "workspace = true" : "no version");
     throw new Error(`${file}: this model reads Axum 0.7, but ${manifest} declares axum ${declared}${dep.installed ? ` (${dep.installed} installed)` : ""}; ${skip}`);
   }
-  checked.add(root);
+  checked.add(key);
 }

@@ -1,8 +1,8 @@
 import { dependencies } from "codemod/deps";
-import type { SgNode, SgRoot } from "codemod/ast-grep";
+import type { SgNode } from "codemod/ast-grep";
 import { fileOf } from "./bindings.ts";
 
-const checked = new WeakSet<SgRoot>();
+const checked = new Set<string>();
 
 /**
  * Throws unless `node`'s file is written for Zustand 5: the version the
@@ -10,8 +10,8 @@ const checked = new WeakSet<SgRoot>();
  * the lowest version its range accepts. Checked once per file.
  */
 export function checkMajor(node: SgNode): void {
-  const root = node.getRoot();
-  if (checked.has(root)) return;
+  const key = node.getRoot().filename();
+  if (checked.has(key)) return;
   const file = fileOf(node);
   const deps = dependencies();
   const pkg = deps.packageOf(file, { all: true });
@@ -30,5 +30,5 @@ export function checkMajor(node: SgNode): void {
   if (Number((version ?? "").split(".")[0]) !== 5) {
     throw new Error(`${file}: this model reads Zustand 5, but ${declaration.package.manifest} declares zustand ${declaration.range}; ${skip}`);
   }
-  checked.add(root);
+  checked.add(key);
 }

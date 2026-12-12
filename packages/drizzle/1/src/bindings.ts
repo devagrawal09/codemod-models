@@ -1,4 +1,4 @@
-import { type SgNode, type SgRoot } from "codemod/ast-grep";
+import { type SgNode } from "codemod/ast-grep";
 import { symbols } from "codemod/semantic";
 
 export type Lang = "typescript" | "tsx" | "javascript" | "jsx";
@@ -61,13 +61,9 @@ export function unquote(text: string): string {
   return text.replace(/^['"`]|['"`]$/g, "");
 }
 
-const tables = new WeakMap<SgRoot, Map<string, ImportEntry>>();
-
 /** Local name → import, for every import statement in `node`'s file. */
 export function importTable(node: SgNode): Map<string, ImportEntry> {
   const root = node.getRoot();
-  const cached = tables.get(root);
-  if (cached) return cached;
   const table = new Map<string, ImportEntry>();
   for (const statement of root.root().findAll({ rule: { kind: "import_statement" } })) {
     const source = statement.field("source");
@@ -91,7 +87,6 @@ export function importTable(node: SgNode): Map<string, ImportEntry> {
       }
     }
   }
-  tables.set(root, table);
   return table;
 }
 
