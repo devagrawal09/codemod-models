@@ -31,8 +31,8 @@ API surface a migration needs.
 | `enzyme-to-react-testing-library` (5) | enzyme 3 to @testing-library/react | `react-18` (components only) | none | `enzyme-3`, `testing-library-react`, migration |
 | `styled-components-5-to-6` (7) | styled-components 5 to 6 | none | none | `styled-components-5`, `-6`, migration |
 | `eslintrc-to-flat-config` (5) | eslint 8 `.eslintrc*` to eslint 9 `eslint.config.js` | none | none | `eslint-8` (legacy config), `eslint-9` (flat config), migration |
-| `request-to-native-fetch` (5) | request 2 to fetch | `web-platform-1` (fetch as a sink only) | none | `request-2`, fetch write helpers |
-| `node-fetch-to-native-fetch` (5) | node-fetch 2/3 to fetch | `node-fetch-2`, `node-fetch-3`, `web-platform-1` (sinks only) | none | node-fetch's options and response API, fetch write helpers |
+| `request-to-native-fetch` (5) | request 2 to fetch | **`request-2` (new)**, `web-platform-1` (**fetch reads and writes (new)**) | **`request-2-to-fetch` (new)**, report **`request-2-inventory` (new)** | all 19 transform and 12 target fixtures match; `qs` and `timeout` moves (the models can read and write them, Dot flags them) |
+| `node-fetch-to-native-fetch` (5) | node-fetch 2/3 to fetch | `node-fetch-2`, `node-fetch-3` (**reads (new)**), `web-platform-1` (**fetch writes (new)**) | **`node-fetch-to-fetch` (new)** | all 14 transform and 5 target fixtures match; `timeout` and `buffer()` rewrites (Dot flags them) |
 | `moment-to-date-fns` (5) | moment 2 to date-fns | none | none | `moment-2`, `date-fns-3` or `-4`, migration |
 | `lodash-to-native` (5) | lodash 4 to native ES | `ecmascript-2025` (sinks only) | none | `lodash-4`, native replacements |
 | `commonjs-to-esm` (5) | CommonJS to ES modules (Node) | `node-24`, `ecmascript-2025` (sinks only) | none | a module-system concept model: `require`, `exports`, `__dirname`, import edits |
