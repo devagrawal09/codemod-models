@@ -1,0 +1,61 @@
+[
+  {
+    "data": {
+      "bindings": [
+        [
+          "mongoose",
+          "mongoose",
+          1
+        ],
+        [
+          "Schema",
+          "Schema",
+          2
+        ]
+      ],
+      "connections": [],
+      "edits": [],
+      "hooks": [],
+      "indexes": [],
+      "models": [
+        [
+          "Local",
+          "Local",
+          "(inline:108)",
+          null,
+          3
+        ]
+      ],
+      "queries": [
+        [
+          "Local",
+          "find",
+          "find",
+          "call",
+          [
+            "value"
+          ],
+          4
+        ]
+      ],
+      "schemas": [
+        [
+          "(inline:108)",
+          [
+            [
+              "value",
+              false,
+              3
+            ]
+          ],
+          null,
+          null,
+          false,
+          3
+        ]
+      ],
+      "settings": []
+    },
+    "file": "input.js"
+  }
+]

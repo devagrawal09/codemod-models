@@ -1,0 +1,50 @@
+[
+  {
+    "data": {
+      "classes": [],
+      "config": null,
+      "directives": [
+        {
+          "argument": "base",
+          "location": {
+            "column": 1,
+            "end": 15,
+            "line": 1,
+            "path": "input.css",
+            "start": 0
+          },
+          "name": "tailwind",
+          "topLevel": true
+        },
+        {
+          "argument": "components",
+          "location": {
+            "column": 1,
+            "end": 37,
+            "line": 2,
+            "path": "input.css",
+            "start": 16
+          },
+          "name": "tailwind",
+          "topLevel": true
+        },
+        {
+          "argument": "utilities",
+          "location": {
+            "column": 1,
+            "end": 58,
+            "line": 3,
+            "path": "input.css",
+            "start": 38
+          },
+          "name": "tailwind",
+          "topLevel": true
+        }
+      ],
+      "path": "input.css",
+      "plugins": [],
+      "tokens": []
+    },
+    "file": "input.css"
+  }
+]

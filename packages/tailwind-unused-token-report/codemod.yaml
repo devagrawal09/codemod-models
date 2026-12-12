@@ -1,0 +1,22 @@
+schema_version: "1.0"
+engine: "2.2"
+
+name: "tailwind-unused-token-report"
+version: "0.1.0"
+description: "Read-only report of potentially unused Tailwind CSS 4 theme tokens."
+author: "codemod-models"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "javascript", "typescript", "css", "html"]
+
+keywords: ["tailwind", "report"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

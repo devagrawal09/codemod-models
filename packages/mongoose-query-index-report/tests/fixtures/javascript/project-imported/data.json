@@ -1,0 +1,20 @@
+[
+  {
+    "data": [],
+    "file": "model.js"
+  },
+  {
+    "data": [
+      {
+        "fields": [
+          "name"
+        ],
+        "line": 2,
+        "model": "Person",
+        "reason": "no-declared-leading-index",
+        "schemaLine": 2
+      }
+    ],
+    "file": "query.js"
+  }
+]

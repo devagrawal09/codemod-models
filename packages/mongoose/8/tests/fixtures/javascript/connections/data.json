@@ -1,0 +1,75 @@
+[
+  {
+    "data": {
+      "bindings": [
+        [
+          "mongoose",
+          "mongoose",
+          1
+        ],
+        [
+          "open",
+          "createConnection",
+          1
+        ]
+      ],
+      "connections": [
+        [
+          "createConnection",
+          "connection",
+          2
+        ],
+        [
+          "openUri",
+          "connection",
+          3
+        ],
+        [
+          "close",
+          "connection",
+          8
+        ]
+      ],
+      "edits": [],
+      "hooks": [],
+      "indexes": [],
+      "models": [
+        [
+          "User",
+          "User",
+          "schema",
+          "connection",
+          5
+        ]
+      ],
+      "queries": [
+        [
+          "User",
+          "save",
+          "save",
+          "await",
+          null,
+          7
+        ]
+      ],
+      "schemas": [
+        [
+          "schema",
+          [
+            [
+              "active",
+              false,
+              4
+            ]
+          ],
+          null,
+          "true",
+          false,
+          4
+        ]
+      ],
+      "settings": []
+    },
+    "file": "input.js"
+  }
+]

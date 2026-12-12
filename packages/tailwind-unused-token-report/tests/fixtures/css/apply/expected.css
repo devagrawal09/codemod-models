@@ -1,0 +1,2 @@
+@theme { --color-brand: #f00; }
+@apply bg-brand;

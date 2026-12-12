@@ -1,0 +1,65 @@
+[
+  {
+    "data": {
+      "classes": [],
+      "config": {
+        "complete": true,
+        "dynamicContent": false,
+        "format": "commonjs",
+        "location": {
+          "column": 16,
+          "end": 140,
+          "line": 2,
+          "path": "tailwind.config.js",
+          "start": 51
+        },
+        "options": [
+          "theme",
+          "plugins"
+        ],
+        "themeMode": "extend"
+      },
+      "directives": [],
+      "path": "tailwind.config.js",
+      "plugins": [
+        {
+          "form": "config",
+          "location": {
+            "column": 66,
+            "end": 130,
+            "line": 2,
+            "path": "tailwind.config.js",
+            "start": 101
+          },
+          "source": "@tailwindcss/forms"
+        },
+        {
+          "form": "config",
+          "location": {
+            "column": 97,
+            "end": 138,
+            "line": 2,
+            "path": "tailwind.config.js",
+            "start": 132
+          },
+          "source": null
+        }
+      ],
+      "tokens": [
+        {
+          "location": {
+            "column": 40,
+            "end": 87,
+            "line": 2,
+            "path": "tailwind.config.js",
+            "start": 75
+          },
+          "name": "brand",
+          "namespace": "colors",
+          "value": "#456"
+        }
+      ]
+    },
+    "file": "tailwind.config.js"
+  }
+]

@@ -1,0 +1,42 @@
+[
+  {
+    "data": {
+      "bindings": [
+        [
+          "Shape",
+          "Schema",
+          1
+        ],
+        [
+          "build",
+          "model",
+          1
+        ]
+      ],
+      "connections": [],
+      "edits": [],
+      "hooks": [],
+      "indexes": [],
+      "models": [],
+      "queries": [],
+      "schemas": [
+        [
+          "schema",
+          [
+            [
+              "a",
+              false,
+              2
+            ]
+          ],
+          null,
+          null,
+          false,
+          2
+        ]
+      ],
+      "settings": []
+    },
+    "file": "input.js"
+  }
+]

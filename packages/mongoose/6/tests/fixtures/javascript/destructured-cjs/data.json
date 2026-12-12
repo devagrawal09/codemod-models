@@ -1,0 +1,61 @@
+[
+  {
+    "data": {
+      "bindings": [
+        [
+          "Schema",
+          "Schema",
+          1
+        ],
+        [
+          "build",
+          "model",
+          1
+        ]
+      ],
+      "connections": [],
+      "edits": [],
+      "hooks": [],
+      "indexes": [],
+      "models": [
+        [
+          "Item",
+          "Item",
+          "schema",
+          null,
+          3
+        ]
+      ],
+      "queries": [
+        [
+          "Item",
+          "findById",
+          "findById",
+          "await",
+          [
+            "_id"
+          ],
+          4
+        ]
+      ],
+      "schemas": [
+        [
+          "schema",
+          [
+            [
+              "a",
+              false,
+              2
+            ]
+          ],
+          null,
+          null,
+          false,
+          2
+        ]
+      ],
+      "settings": []
+    },
+    "file": "input.js"
+  }
+]

@@ -1,0 +1,22 @@
+schema_version: "1.0"
+engine: "2.2"
+
+name: "mongoose-query-index-report"
+version: "0.1.0"
+description: "Read-only report of Mongoose 8 query fields without known index prefixes."
+author: "codemod-models"
+license: "MIT"
+
+targets:
+  languages: ["javascript", "typescript", "tsx"]
+
+keywords: ["mongoose", "report"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

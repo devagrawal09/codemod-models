@@ -1,0 +1,5 @@
+/* TODO(tailwind-3-to-4): Choose a single stylesheet with complete top-level base/components/utilities directives before merging @import. */
+@tailwind base;
+.custom { color: red; }
+@tailwind components;
+@tailwind utilities;

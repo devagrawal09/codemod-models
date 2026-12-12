@@ -8,11 +8,12 @@
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "types": [
-      "node"
+      "node",
+      "codemod"
     ]
   },
   "include": [
     "src",
-    "tests"
+    "tests/*.ts"
   ]
 }

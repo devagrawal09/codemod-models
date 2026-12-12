@@ -1,0 +1,27 @@
+{
+  "name": "@codemod-models/mongoose-6-to-8",
+  "version": "0.1.0",
+  "description": "Conservative Mongoose 6 to 8 migration: apply bounded query and schema edits and flag changes that need review.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@codemod-models/mongoose-6": "*",
+    "@codemod-models/mongoose-8": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  }
+}

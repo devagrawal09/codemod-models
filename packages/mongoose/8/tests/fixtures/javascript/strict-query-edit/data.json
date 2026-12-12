@@ -1,0 +1,45 @@
+[
+  {
+    "data": {
+      "bindings": [
+        [
+          "mongoose",
+          "mongoose",
+          1
+        ]
+      ],
+      "connections": [],
+      "edits": [
+        "import mongoose from \"mongoose\";\nmongoose.set(\"debug\", true);\nconst LocalEdit = new mongoose.Schema({name: String}, { strictQuery: true, strict: false});\n"
+      ],
+      "hooks": [],
+      "indexes": [],
+      "models": [],
+      "queries": [],
+      "schemas": [
+        [
+          "LocalEdit",
+          [
+            [
+              "name",
+              false,
+              3
+            ]
+          ],
+          "false",
+          null,
+          false,
+          3
+        ]
+      ],
+      "settings": [
+        [
+          "debug",
+          "true",
+          2
+        ]
+      ]
+    },
+    "file": "input.js"
+  }
+]

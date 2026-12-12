@@ -1,0 +1,34 @@
+[
+  {
+    "data": {
+      "classes": [
+        {
+          "attribute": "class",
+          "location": {
+            "column": 18,
+            "end": 24,
+            "line": 1,
+            "path": "input.tsx",
+            "start": 17
+          },
+          "utilities": [
+            {
+              "base": "block",
+              "important": false,
+              "raw": "block",
+              "variants": []
+            }
+          ],
+          "value": "block"
+        }
+      ],
+      "config": null,
+      "cssReferences": [],
+      "directives": [],
+      "path": "input.tsx",
+      "plugins": [],
+      "tokens": []
+    },
+    "file": "input.tsx"
+  }
+]

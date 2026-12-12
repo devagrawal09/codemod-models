@@ -1,0 +1,4 @@
+@tailwind base;
+.custom { color: red; }
+@tailwind components;
+@tailwind utilities;

@@ -1,0 +1,26 @@
+[
+  {
+    "data": {
+      "classes": [],
+      "config": null,
+      "directives": [
+        {
+          "argument": "other.css",
+          "location": {
+            "column": 1,
+            "end": 20,
+            "line": 1,
+            "path": "input.css",
+            "start": 0
+          },
+          "name": "import",
+          "topLevel": true
+        }
+      ],
+      "path": "input.css",
+      "plugins": [],
+      "tokens": []
+    },
+    "file": "input.css"
+  }
+]

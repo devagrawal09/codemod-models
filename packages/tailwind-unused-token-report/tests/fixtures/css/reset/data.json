@@ -1,0 +1,26 @@
+[
+  {
+    "data": {
+      "definitions": 2,
+      "dynamicClassAttributes": 0,
+      "imports": 0,
+      "legacyConfigs": 0,
+      "pluginReferences": 0,
+      "staticUtilities": 0,
+      "unused": [
+        {
+          "location": {
+            "column": 30,
+            "end": 51,
+            "line": 1,
+            "path": "input.css",
+            "start": 29
+          },
+          "name": "primary",
+          "namespace": "color"
+        }
+      ]
+    },
+    "file": "input.css"
+  }
+]

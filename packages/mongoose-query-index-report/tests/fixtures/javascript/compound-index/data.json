@@ -1,0 +1,25 @@
+[
+  {
+    "data": [
+      {
+        "fields": [
+          "name"
+        ],
+        "line": 5,
+        "model": "User",
+        "reason": "no-declared-leading-index",
+        "schemaLine": 2
+      },
+      {
+        "fields": [
+          "label"
+        ],
+        "line": 7,
+        "model": "User",
+        "reason": "no-declared-leading-index",
+        "schemaLine": 2
+      }
+    ],
+    "file": "input.js"
+  }
+]

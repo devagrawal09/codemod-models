@@ -1,0 +1,16 @@
+[
+  {
+    "data": {
+      "bindings": [],
+      "connections": [],
+      "edits": [],
+      "hooks": [],
+      "indexes": [],
+      "models": [],
+      "queries": [],
+      "schemas": [],
+      "settings": []
+    },
+    "file": "input.js"
+  }
+]

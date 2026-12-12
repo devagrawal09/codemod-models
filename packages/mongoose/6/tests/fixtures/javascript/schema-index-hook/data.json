@@ -1,0 +1,102 @@
+[
+  {
+    "data": {
+      "bindings": [
+        [
+          "mongoose",
+          "mongoose",
+          1
+        ]
+      ],
+      "connections": [],
+      "edits": [],
+      "hooks": [
+        [
+          "schema",
+          "pre",
+          "save",
+          4
+        ]
+      ],
+      "indexes": [
+        [
+          "schema",
+          [
+            "name",
+            "profile.city"
+          ],
+          3
+        ]
+      ],
+      "models": [
+        [
+          "Person",
+          "Person",
+          "schema",
+          null,
+          5
+        ]
+      ],
+      "queries": [
+        [
+          "Person",
+          "find",
+          "find",
+          "call",
+          [
+            "name"
+          ],
+          6
+        ],
+        [
+          "Person",
+          "sort",
+          "find",
+          "chain",
+          [
+            "name"
+          ],
+          6
+        ],
+        [
+          "Person",
+          "exec",
+          "find",
+          "exec",
+          [
+            "name"
+          ],
+          6
+        ]
+      ],
+      "schemas": [
+        [
+          "schema",
+          [
+            [
+              "name",
+              false,
+              2
+            ],
+            [
+              "email",
+              true,
+              2
+            ],
+            [
+              "profile.city",
+              false,
+              2
+            ]
+          ],
+          "false",
+          null,
+          false,
+          2
+        ]
+      ],
+      "settings": []
+    },
+    "file": "input.js"
+  }
+]

@@ -1,0 +1,27 @@
+[
+  {
+    "data": {
+      "classes": [],
+      "config": null,
+      "cssReferences": [],
+      "directives": [
+        {
+          "argument": "bg-brand text-lg",
+          "location": {
+            "column": 1,
+            "end": 24,
+            "line": 1,
+            "path": "input.css",
+            "start": 0
+          },
+          "name": "apply",
+          "topLevel": true
+        }
+      ],
+      "path": "input.css",
+      "plugins": [],
+      "tokens": []
+    },
+    "file": "input.css"
+  }
+]
