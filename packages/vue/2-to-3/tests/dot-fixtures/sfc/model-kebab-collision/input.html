@@ -1,0 +1,8 @@
+<template><span>{{ value }}</span></template>
+<script>
+export default {
+  model: { prop: 'value', event: 'input' },
+  props: ['model-value', 'value'],
+  methods: { save() { this.$emit('input', this.value) } },
+}
+</script>

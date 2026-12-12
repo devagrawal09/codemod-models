@@ -1,0 +1,6 @@
+<!-- TODO(vue2-to-3): Replace legacy filter registration and pipe expressions with methods or computed values after checking scope. -->
+<!-- TODO(vue2-to-3): Review legacy template syntax in non-HTML or unsupported template structure. -->
+<template lang="pug">
+p {{ name | fancy }}
+</template>
+<script>export default { filters: { fancy(s) { return s } } }</script>

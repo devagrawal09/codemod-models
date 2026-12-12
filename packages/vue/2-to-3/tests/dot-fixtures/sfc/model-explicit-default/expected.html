@@ -1,0 +1,9 @@
+<!-- TODO(vue2-to-3): Check callers of the migrated model: bare v-model still works; explicit value/input bindings need manual updates. -->
+<template><input :value="modelValue" @input="onInput"></template>
+<script>
+export default {
+  emits: ['update:modelValue'],
+  props: { modelValue: String },
+  methods: { onInput(event) { this.$emit('update:modelValue', event.target.value) } },
+}
+</script>

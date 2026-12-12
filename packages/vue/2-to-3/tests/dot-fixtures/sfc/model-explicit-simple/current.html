@@ -1,0 +1,8 @@
+<template><div :title="modelValue">{{ modelValue }}</div></template>
+<script>
+export default {
+  props: ['modelValue'],
+  emits: ["update:modelValue"],
+  methods: { save(next) { if (next !== this.modelValue) this.$emit('update:modelValue', next) } },
+}
+</script>

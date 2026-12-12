@@ -1,0 +1,13 @@
+<template><span>{{ modelValue }}</span></template>
+<script>
+export default {
+  props: ['modelValue'],
+  emits: ["update:modelValue"],
+  methods: {
+    save(next) {
+      function nested() { this.$emit('input', this.modelValue) }
+      this.$emit('update:modelValue', next)
+    },
+  },
+}
+</script>

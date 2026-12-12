@@ -1,0 +1,8 @@
+<template><div :title="value">{{ value }}</div></template>
+<script>
+export default {
+  model: { prop: 'value', event: 'input' },
+  props: ['value'],
+  methods: { save(next) { if (next !== this.value) this.$emit('input', next) } },
+}
+</script>

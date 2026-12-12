@@ -1,0 +1,9 @@
+<!-- TODO(vue2-to-3): Check callers of the migrated model: bare v-model still works; explicit value/input bindings need manual updates. -->
+<template><span>{{ modelValue }}</span></template>
+<script>
+export default {
+  emits: ['update:modelValue'],
+  props: ['modelValue'],
+  methods: { save() { return () => this.$emit('update:modelValue', this.modelValue) } },
+}
+</script>

@@ -1,0 +1,8 @@
+<template><input :value="value" @input="onInput"></template>
+<script>
+export default {
+  model: { prop: 'value', event: 'input' },
+  props: { value: String },
+  methods: { onInput(event) { this.$emit('input', event.target.value) } },
+}
+</script>

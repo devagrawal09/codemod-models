@@ -1,0 +1,9 @@
+<template><span>{{ value }}</span></template>
+<script>
+const other = { log() { this.$emit('input', this.value) } }
+export default {
+  model: { prop: 'value', event: 'input' },
+  props: ['value'],
+  methods: { save(next) { this.$emit('input', next) } },
+}
+</script>

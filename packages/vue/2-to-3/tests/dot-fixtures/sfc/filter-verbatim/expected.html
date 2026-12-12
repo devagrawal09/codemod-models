@@ -1,0 +1,3 @@
+<!-- TODO(vue2-to-3): Replace legacy filter registration and pipe expressions with methods or computed values after checking scope. -->
+<template><div v-pre>{{ title | upper }}</div></template>
+<script>export default { filters: { upper(s) { return s.toUpperCase() } } }</script>

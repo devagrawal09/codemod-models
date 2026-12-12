@@ -1,0 +1,8 @@
+<template><span>{{ modelValue }}</span></template>
+<script>
+export default {
+  props: ['modelValue'],
+  emits: ["update:modelValue"],
+  methods: { save() { return () => this.$emit('update:modelValue', this.modelValue) } },
+}
+</script>

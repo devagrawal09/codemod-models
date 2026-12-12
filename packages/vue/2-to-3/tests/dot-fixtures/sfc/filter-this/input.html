@@ -1,0 +1,4 @@
+<template><p>{{ title | read }}</p></template>
+<script>
+export default { filters: { read(s) { return this.prefix + s } } }
+</script>

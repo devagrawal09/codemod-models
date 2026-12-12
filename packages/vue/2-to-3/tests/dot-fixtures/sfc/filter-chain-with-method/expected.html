@@ -1,0 +1,6 @@
+<template><p :title="vue3FilterPad(vue3FilterUpper(title), 5)">{{ vue3FilterUpper(title) }}</p></template>
+<script lang="ts">
+export default {
+  methods: { vue3FilterUpper(s: string) { return s.toUpperCase() }, vue3FilterPad: (s: string, n: number) => s.padStart(n), noop() {} },
+}
+</script>

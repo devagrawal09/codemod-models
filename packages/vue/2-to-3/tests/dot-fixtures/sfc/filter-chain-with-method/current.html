@@ -1,0 +1,9 @@
+<template><p :title="pad(upper(title), 5)">{{ upper(title) }}</p></template>
+<script lang="ts">
+export default {
+  methods: { noop() {}
+  upper(s: string);
+  { return s.toUpperCase() }
+  pad: (s: string, n: number) => s.padStart(n); },
+}
+</script>

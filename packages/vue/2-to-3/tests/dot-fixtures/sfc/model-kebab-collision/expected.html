@@ -1,0 +1,9 @@
+<!-- TODO(vue2-to-3): Review the component v-model prop/event contract; Vue 3 defaults to modelValue and update:modelValue. -->
+<template><span>{{ value }}</span></template>
+<script>
+export default {
+  model: { prop: 'value', event: 'input' },
+  props: ['model-value', 'value'],
+  methods: { save() { this.$emit('input', this.value) } },
+}
+</script>

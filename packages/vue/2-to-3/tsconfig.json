@@ -15,5 +15,6 @@
     "src",
     "tests",
     "workflow.ts"
-  ]
+  ],
+  "exclude": ["tests/dot-fixtures"]
 }

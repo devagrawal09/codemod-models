@@ -1,0 +1,8 @@
+<template><input v-model="local"></template>
+<script>
+export default {
+  props: { modelValue: Boolean },
+  emits: ["update:modelValue"],
+  methods: { onChange(value) { this.$emit('update:modelValue', value) } },
+}
+</script>
