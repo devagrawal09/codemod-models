@@ -1,0 +1,21 @@
+{
+  "name": "@codemod-models/chai-4",
+  "version": "0.0.0",
+  "description": "Chai 4 model for JSSG: expect, assert and should bindings (imports, requires, module members, register-* globals) and aliases, assertion chains parsed into language chains, flags and assertions, assert calls, and chai.use plugins",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  }
+}
