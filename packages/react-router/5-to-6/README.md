@@ -33,11 +33,17 @@ and later runs leave it alone. The workflow returns those files as `leftForYou`.
 
 ## Left for you
 
-Overlapping or ranked-vs-ordered paths, nested `<Switch>`es, `render`, function children, components
+Overlapping or ranked-vs-ordered paths, apps with multiple `<Switch>` trees (they might nest through
+components, even across files), `render`, function children, components
 that take props (they may read `match`), imported components, dynamic, optional or regexp paths,
 `location` on `<Switch>`, redirects with state or a dynamic `from`, history read at render time or
 kept (`history.location`, `listen`), `withRouter`, `useRouteMatch`, `Prompt`, namespace imports and
-`require()`. See [GAPS.md](GAPS.md).
+`require()`. So are `StaticRouter`, `matchPath`, the low-level `Router`, `NavLink`'s v5 styling and
+matching props (including `exact`: check trailing slash behavior when moving to `end`), and any
+`Link` or `NavLink` destination other than a plain absolute path.
+Remove the TODOs only after handling the cases they flag; every run reports existing TODOs and waits
+to bump the package until they're gone. The workflow doesn't remove the `history` dependency.
+See [GAPS.md](GAPS.md).
 
 ## Helpers
 

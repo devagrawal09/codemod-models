@@ -7,7 +7,7 @@ import { dependencies } from "codemod/deps";
 import { reactRouter } from "@codemod-models/react-router-5";
 import { migrateFile } from "./src/index.ts";
 
-const EXTENSIONS = ["tsx", "ts", "jsx", "js", "mjs", "mts"];
+const EXTENSIONS = ["tsx", "ts", "jsx", "js", "mjs", "mts", "cjs", "cts"];
 const RANGE = "^6.30.0";
 
 export default async function main() {
@@ -19,7 +19,7 @@ export default async function main() {
     forEachFile(
       {
         include: apps.flatMap((dir) => EXTENSIONS.map((ext) => (dir === "." ? `**/*.${ext}` : `${dir}/**/*.${ext}`))),
-        exclude: ["**/node_modules/**", "**/dist/**", "**/build/**", "**/*.d.ts"],
+        exclude: ["**/node_modules/**", "**/dist/**", "**/build/**", "**/*.d.{ts,mts,cts}"],
       },
       (file) => {
         if (!/react-router/.test(file.text ?? "")) return undefined;

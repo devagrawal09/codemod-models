@@ -4,7 +4,7 @@
 import { type SgNode } from "codemod/ast-grep";
 import { files } from "codemod/files";
 import { apiOf, mentionsRouterModule } from "./apis.ts";
-import { attributeValue, fileOf, jsxAttribute, openingTag, rootOf, stringValue, unwrap, where } from "./ast.ts";
+import { attributeValue, fileOf, jsxAttribute, openingTag, rootOf, SOURCE_GLOB, stringValue, unwrap, where } from "./ast.ts";
 import { patternParams } from "./paths.ts";
 import { detectVersion, type Version } from "./version.ts";
 
@@ -124,7 +124,7 @@ export function appOf(file: string, checkVersion = true): App {
   if (!app) {
     const prefix = version.dir === "." ? "" : `${version.dir}/`;
     app = { dir: version.dir, version, routes: [], redirects: [], switches: [], skipped: [] };
-    for (const path of files.list(`${prefix}**/*.{tsx,ts,jsx,js}`)) {
+    for (const path of files.list(`${prefix}${SOURCE_GLOB}`)) {
       if (path.includes("node_modules/") || /\.d\.[mc]?ts$/.test(path)) continue;
       if (!mentionsRouterModule(files.read(path))) continue;
       const read = readFile(rootOf(path));

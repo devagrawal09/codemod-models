@@ -40,3 +40,32 @@ test("remove=true removes the unreached routes", async () => {
   assert.doesNotMatch(app, /legacy/);
   assert.match(app, /path="\/about"/);
 });
+
+test("routes reached through injected history props in files with no router imports survive remove=true", async () => {
+  const app = target["src/App.tsx"].replace('<Route path="/legacy"', '<Route path="/settings" component={Settings} />\n        <Route path="/legacy"');
+  for (const navigate of ['({ history }) => history.push("/settings")', '(props) => props.history.replace("/settings?tab=all")', '() => this.props.history.push("/settings")']) {
+    const run = await runWorkflow(workflow, {
+      target: { ...target, "src/App.tsx": app, "src/Home.tsx": `export const Home = ${navigate};\n` },
+      params: { remove: true },
+      host: "quickjs",
+    });
+    assert.ok(run.ok, run.error ?? undefined);
+    const [report] = run.output as any[];
+    assert.deepEqual(report.dead.map((r: any) => r.path), ["/legacy"]);
+    assert.match(run.changes["src/App.tsx"] as string, /path="\/settings"/);
+    assert.doesNotMatch(run.changes["src/App.tsx"] as string, /path="\/legacy"/);
+  }
+});
+
+test("an unknown history prop destination keeps all routes", async () => {
+  const run = await runWorkflow(workflow, {
+    target: { ...target, "src/Home.tsx": `export const Home = ({ history, next }) => history.push(next);\n` },
+    params: { remove: true },
+    host: "quickjs",
+  });
+  assert.ok(run.ok, run.error ?? undefined);
+  const [report] = run.output as any[];
+  assert.deepEqual(report.dead, []);
+  assert.match(report.skipped.join("\n"), /unknown destination/);
+  assert.deepEqual(run.changes, {});
+});

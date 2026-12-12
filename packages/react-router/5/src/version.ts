@@ -46,7 +46,7 @@ export function findVersions(check: boolean): Version[] {
 /**
  * The React Router version of the nearest package at or above `file` that
  * declares `react-router-dom` or `react-router`: the lockfile's installed
- * version first, else the range's lowest version. Throws unless it is 6,
+ * version first, else the range's lowest version. Throws unless it is 5,
  * when `check` is on.
  */
 export function detectVersion(file: string, check: boolean): Version {

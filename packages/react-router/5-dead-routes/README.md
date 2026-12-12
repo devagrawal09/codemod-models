@@ -21,6 +21,10 @@ The step's output, per app:
   can match (`linksTo`). A template's `${...}` matches any one segment.
 - Never dead: catch-alls (no `path`), `/`, and paths that aren't string literals. Those are reached by
   typing a URL or opening the app, or the model can't read them (they're in `skipped`).
+- Direct `history.push/replace` and `props.history.push/replace` (including `this.props.history`)
+  might be navigation through injected route props. Their absolute string destinations protect
+  matching routes without counting as proven links; an unknown destination protects every route and
+  is reported in `skipped`. This check doesn't follow renamed or passed-around history props.
 - Links built at runtime (`to={url}`), `<a href>` and server redirects don't count, so check a route
   before removing it. `remove=true` uses `removeRoute`, which refuses a route a link still names
   (`kept`).

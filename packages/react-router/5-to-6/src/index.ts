@@ -19,6 +19,9 @@ export const REASONS = {
   nestedSwitch: "Review nested routes, relative matching, and outlet placement.",
   switchRoutes: "Review nested routes, Switch order/overlap, non-exact or dynamic paths, and component/render/children props.",
   redirect: "Review Redirect from/state/target or conditional matching manually.",
+  navLink: "Review v5 NavLink active styling or matching props manually.",
+  link: "Review Link or NavLink destinations: move state out of to and check relative matching.",
+  changedApi: "Review StaticRouter, matchPath, or low-level Router's changed v6 API.",
   historyBinding: "Review useHistory aliases, non-const bindings, or explicit history types.",
   historyScope: "Review useHistory outside a local function block.",
   historyUse: "Review history state/location/listeners, relative destinations, or escaping/shadowed history bindings.",
@@ -31,6 +34,8 @@ const LEGACY = new Set(["Switch", "Route", "Redirect", "useHistory", "withRouter
 /** What each v5 export is called in v6. */
 export const RENAMES: Readonly<Record<string, string>> = { Switch: "Routes", Redirect: "Navigate", useHistory: "useNavigate" };
 const MIGRATED = new Set(["Switch", "Route", "Redirect", "useHistory"]);
+const CHANGED = new Set(["StaticRouter", "matchPath", "Router"]);
+const JSX_TAGS = { rule: { any: [{ kind: "jsx_opening_element" }, { kind: "jsx_self_closing_element" }] } };
 
 /**
  * A route's v6 path: the v5 path when `exact`, `/*` appended when it matched
@@ -203,8 +208,7 @@ function overlapping(a: string, b: string): boolean {
 /** `<Switch>` to `<Routes>`, each child to an element route. Fails the file when any child can't move or two paths overlap. */
 export function migrateSwitch(m: FileMigration, sw: Switch) {
   if (sw.props.length || sw.node.kind() !== "jsx_element" || (sw.entries.length === 0 && sw.others.length === 0)) return m.fail(REASONS.switchShape);
-  const parent = sw.node.parent();
-  if (parent && m.m5.findRoutes(m.root).some((r) => r.node.equals(parent))) return m.fail(REASONS.nestedSwitch);
+  if (sw.parentId) return m.fail(REASONS.nestedSwitch);
   if (sw.others.length) return m.fail(REASONS.switchRoutes);
   const seen: string[] = [];
   for (const [i, entry] of sw.entries.entries()) {
@@ -257,7 +261,7 @@ export function migrateHistory(m: FileMigration, binding: HistoryBinding) {
 /** What `migrateFile` did: the edits, or why it left the file with a TODO comment. */
 export interface FileResult {
   changes: Edit[];
-  /** The reason in the TODO comment it added; null when the file migrated or had nothing to do. */
+  /** The reason in a new or existing TODO comment; null when nothing was left. */
   left: string | null;
 }
 
@@ -265,6 +269,23 @@ function todo(root: SgNode, reason: string): FileResult {
   const first = root.children().find((n) => n.isNamed() && n.kind() !== "hash_bang_line" && !(n.kind() === "expression_statement" && n.child(0)?.kind() === "string"));
   const comment = `// ${TODO}${reason}\n`;
   return { changes: [first ? first.replace(comment + first.text()) : root.replace(root.text() + comment)], left: reason };
+}
+
+/** Only migrate destinations whose meaning is the same on v5 and v6. */
+function checkLinks(m: FileMigration) {
+  for (const tag of m.root.findAll(JSX_TAGS)) {
+    const api = m.m5.apiOf(tag.field("name"))?.name;
+    if (api !== "Link" && api !== "NavLink") continue;
+    if (tag.children().some((n) => n.kind() === "jsx_expression")) return m.fail(REASONS.link);
+    const attrs = tag.children().filter((n) => n.kind() === "jsx_attribute");
+    const of = (name: string) => attrs.filter((n) => n.child(0)?.text() === name);
+    if (api === "NavLink" && ["activeClassName", "activeStyle", "exact", "strict", "sensitive", "isActive", "location"].some((name) => of(name).length))
+      return m.fail(REASONS.navLink);
+    const to = of("to");
+    const value = to.length === 1 ? to[0].children().filter((n) => n.isNamed())[1] : null;
+    const expr = value?.kind() === "jsx_expression" ? value.children().find((n) => n.isNamed() && n.kind() !== "comment") : value;
+    if (expr?.kind() !== "string" || !/^\/(?!\/)[^\s\\]*$/.test(expr.text().slice(1, -1))) return m.fail(REASONS.link);
+  }
 }
 
 /**
@@ -276,9 +297,15 @@ function todo(root: SgNode, reason: string): FileResult {
  */
 export function migrateFile(root: SgNode): FileResult {
   const file = root.getRoot().root();
-  if (file.text().includes(TODO)) return { changes: [], left: null };
+  const marker = `// ${TODO}`;
+  for (const comment of file.findAll({ rule: { kind: "comment" } })) {
+    if (comment.text().startsWith(marker)) return { changes: [], left: comment.text().slice(marker.length).trim() || REASONS.leftover };
+  }
   const m5 = reactRouter5();
-  const imports = m5.findImports(file).filter((i) => LEGACY.has(i.name));
+  const named = m5.findImports(file);
+  if (m5.findOpaqueBindings(file).length) return todo(file, REASONS.opaque);
+  if (named.some((i) => CHANGED.has(i.name))) return todo(file, REASONS.changedApi);
+  const imports = named.filter((i) => LEGACY.has(i.name));
   const bindings = new Map<string, { name: string; specifier: SgNode; statement: SgNode }>();
   let clash = false;
   for (const i of imports) {
@@ -287,22 +314,21 @@ export function migrateFile(root: SgNode): FileResult {
   }
   const m = new FileMigration(file, bindings);
   if (clash) m.fail(REASONS.importClash);
+  if (named.some((i) => i.name === "Link" || i.name === "NavLink")) checkLinks(m);
+  if (m.reason) return todo(file, m.reason);
 
   if (bindings.size && imports.every((i) => i.name === "Route")) {
     // Read with the v6 model: a file that already renders v6's <Routes> is mid-migration or done.
     const importsRoutes = file
-      .findAll({ rule: { any: [{ kind: "jsx_opening_element" }, { kind: "jsx_self_closing_element" }] } })
+      .findAll(JSX_TAGS)
       .some((tag) => m.m6.apiOf(tag.field("name"))?.name === "Routes");
     const v5Props = m5.findRoutes(file).some((r) => r.render === "component" || r.render === "render" || !!r.node.find({ rule: { kind: "jsx_attribute", has: { kind: "property_identifier", regex: "^exact$" } } }));
     if (importsRoutes && !v5Props) return { changes: [], left: null };
   }
-  if (!bindings.size) {
-    const legacyNamed = /\b(?:Switch|useHistory|Redirect|withRouter|useRouteMatch|Prompt|RouteComponentProps)\b/.test(file.text());
-    if (m5.findOpaqueBindings(file).length && legacyNamed) return todo(file, REASONS.opaque);
-    return { changes: [], left: null };
-  }
+  if (!bindings.size) return { changes: [], left: null };
 
-  for (const sw of m5.findSwitches(file)) migrateSwitch(m, sw);
+  const switches = m5.findSwitches(file);
+  for (const sw of switches) migrateSwitch(m, sw);
   for (const redirect of m5.findRedirects(file)) {
     if (m.handled.has(tagName(redirect.node).key())) continue;
     const v6 = v6NavigateOf(m, redirect, false, false);
@@ -323,6 +349,11 @@ export function migrateFile(root: SgNode): FileResult {
     else m.renamed(local);
   }
   if (m.reason) return todo(file, m.reason);
+
+  // A component can mount another Switch under its Route without any JSX
+  // ancestry in the source, even across files. Single-file rewrites cannot
+  // prove such trees are independent, so don't convert them to absolute Routes.
+  if (switches.length && (switches.length > 1 || m5.switches(file).length > 1)) return todo(file, REASONS.nestedSwitch);
 
   const edits = m.allEdits();
   const ordered = [...edits].sort((a, b) => a.startPos - b.startPos);
