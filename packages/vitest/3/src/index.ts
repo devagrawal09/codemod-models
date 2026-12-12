@@ -11,10 +11,12 @@ import {
   ensureImportsIn,
   fakeTimersOptionsText,
   FAKE_TIMER_OPTIONS,
+  importText,
   mockCallText,
   setTestOptionIn,
   type ConfigFileOptions,
   type EnsureImportsOptions,
+  type ImportName,
 } from "./edits.ts";
 import { findAssertions, findExpectCalls, findTestCalls, type Assertion, type ExpectCall, type Runner, type TestCall, type TestKind } from "./tests.ts";
 import { findProjects, projectOf, type Project } from "./version.ts";
@@ -40,6 +42,7 @@ export type {
   FactoryExport,
   Hoisted,
   Import,
+  ImportName,
   ModuleMock,
   OpaqueBinding,
   Project,
@@ -50,7 +53,7 @@ export type {
   ViUse,
   VitestConfig,
 };
-export { CONFIG_NAMES, FAKE_TIMER_OPTIONS, GLOBALS, configFileText, fakeTimersOptionsText, mockCallText };
+export { CONFIG_NAMES, FAKE_TIMER_OPTIONS, GLOBALS, configFileText, fakeTimersOptionsText, importText, mockCallText };
 
 export const SNAPSHOT_MATCHERS = new Set([
   "toMatchSnapshot", "toMatchInlineSnapshot", "toThrowErrorMatchingSnapshot", "toThrowErrorMatchingInlineSnapshot", "toMatchFileSnapshot",
@@ -175,11 +178,22 @@ export function vitest(options: VitestOptions = {}) {
     findTimerCalls: (node: SgNode): TimerCall[] => viUses(node).map(readTimerCall).filter((t): t is TimerCall => !!t),
 
     // ── Edits ──
-    /** Import `names` from `vitest` in `node`'s file (into its named import, else a new one at the top). */
-    ensureImports: (node: SgNode, names: string[], opts?: EnsureImportsOptions): CommitChange[] => {
+    /** Import `names` from `vitest` in `node`'s file (into its named import, else a new one at the top); `{ name, as }` imports under another local name. */
+    ensureImports: (node: SgNode, names: ImportName[], opts?: EnsureImportsOptions): CommitChange[] => {
       project(node);
-      for (const name of names) if (!GLOBALS.has(name)) throw new Error(`vitest: ${name} isn't a vitest export the model knows`);
+      for (const n of names) {
+        const name = typeof n === "string" ? n : n.name;
+        if (!GLOBALS.has(name)) throw new Error(`vitest: ${name} isn't a vitest export the model knows`);
+      }
       return ensureImportsIn(node, names, opts);
+    },
+    /** `import { a, b as c } from "vitest";` as text, for a migration that places the statement itself. Throws on names `vitest` doesn't export. */
+    importText: (names: ImportName[]): string => {
+      for (const n of names) {
+        const name = typeof n === "string" ? n : n.name;
+        if (!GLOBALS.has(name)) throw new Error(`vitest: ${name} isn't a vitest export the model knows`);
+      }
+      return importText(names);
     },
     /** `vi.mock("./x", factory)` as text. */
     mockCallText,

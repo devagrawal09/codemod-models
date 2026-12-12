@@ -68,6 +68,9 @@ vt.ensureImports(root, ["vi", "expect"]);   // { into: statement } adds them to 
 // import { test } from "vitest";      ->  import { vi, expect, test } from "vitest";
 // (no vitest import)                  ->  import { vi, expect } from "vitest";  before the first statement
 
+vt.ensureImports(root, ["describe", { name: "beforeAll", as: "before" }]);   // import { describe, beforeAll as before } from "vitest";
+vt.importText(["vi", { name: "afterAll", as: "after" }]);   // the statement as text, for a migration that places it itself
+
 vt.mockCallText("./db", "() => ({ read: vi.fn() })");   // vi.mock("./db", () => ({ read: vi.fn() }))
 vt.fakeTimersOptionsText({ shouldAdvanceTime: "true", loopLimit: "500" });   // { shouldAdvanceTime: true, loopLimit: 500 }
 

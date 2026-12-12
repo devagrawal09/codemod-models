@@ -19,30 +19,46 @@ export interface EnsureImportsOptions {
   into?: SgNode;
 }
 
+/** A name to import: `"vi"`, or `{ name: "beforeAll", as: "before" }` for `beforeAll as before`. */
+export type ImportName = string | { name: string; as: string };
+
+const nameOf = (n: ImportName): string => (typeof n === "string" ? n : n.name);
+const localOf = (n: ImportName): string => (typeof n === "string" ? n : n.as);
+const specText = (n: ImportName): string => (nameOf(n) === localOf(n) ? nameOf(n) : `${nameOf(n)} as ${localOf(n)}`);
+
+/** `import { a, b as c } from "vitest";`: a new import statement's text. */
+export function importText(names: ImportName[]): string {
+  return `import { ${names.map(specText).join(", ")} } from "${MODULE}";`;
+}
+
 /**
  * Import `names` from `vitest` in `node`'s file: into its existing named
  * `vitest` import, else as a new statement before the file's first
- * statement (after a hashbang and directives). Names already imported are
- * left alone.
+ * statement (after a hashbang and directives). Names already imported
+ * under the same local name are left alone.
  */
-export function ensureImportsIn(node: SgNode, names: string[], options: EnsureImportsOptions = {}): CommitChange[] {
-  const have = new Set(findImportsIn(node).filter((i) => !i.typeOnly).map((i) => i.name));
-  if (options.into) for (const spec of options.into.findAll({ rule: { kind: "import_specifier" } })) have.add(spec.field("name")?.text() ?? "");
-  const missing = names.filter((n, i) => !have.has(n) && names.indexOf(n) === i);
+export function ensureImportsIn(node: SgNode, names: ImportName[], options: EnsureImportsOptions = {}): CommitChange[] {
+  const have = new Set(findImportsIn(node).filter((i) => !i.typeOnly).map((i) => `${i.name} as ${i.local}`));
+  if (options.into)
+    for (const spec of options.into.findAll({ rule: { kind: "import_specifier" } }))
+      have.add(`${spec.field("name")?.text() ?? ""} as ${(spec.field("alias") ?? spec.field("name"))?.text() ?? ""}`);
+  const keys = names.map((n) => `${nameOf(n)} as ${localOf(n)}`);
+  const missing = names.filter((n, i) => !have.has(keys[i]) && keys.indexOf(keys[i]) === i);
   if (!missing.length) return [];
+  const list = missing.map(specText).join(", ");
   const statement = options.into ?? importStatements(node).find((s) => !s.children().some((c) => c.kind() === "type") && s.find({ rule: { kind: "named_imports" } }));
   if (statement) {
     const group = statement.find({ rule: { kind: "named_imports" } })!;
     const specs = named(group);
     if (specs.length) {
       const at = options.position === "last" ? specs.at(-1)! : specs[0];
-      if (options.position === "last") return [replace(at, `${at.text()}, ${missing.join(", ")}`)];
+      if (options.position === "last") return [replace(at, `${at.text()}, ${list}`)];
       // insertBefore doesn't take a one-specifier group as a list.
-      return [replace(at, `${missing.join(", ")}, ${at.text()}`)];
+      return [replace(at, `${list}, ${at.text()}`)];
     }
-    return [replace(group, `{ ${missing.join(", ")} }`)];
+    return [replace(group, `{ ${list} }`)];
   }
-  const text = `import { ${missing.join(", ")} } from "${MODULE}";`;
+  const text = importText(missing);
   const first = topLevel(node).find((s) => s.kind() !== "hash_bang_line" && !(s.kind() === "expression_statement" && stringValue(named(s)[0]) !== null));
   if (first) return [insertBefore(first, text)];
   const root = node.getRoot().root();

@@ -36,6 +36,22 @@ test("ensureImports into a given import statement", async () => {
   assert.equal(out["src/a.test.ts"], `import { vi, test } from "@jest/globals";\n`);
 });
 
+test("ensureImports with aliases, and importText", async () => {
+  const out = await edit(
+    { "package.json": VITEST3, "src/a.test.js": `describe("x", () => { before(() => {}); });\n` },
+    "src/a.test.js",
+    `return vt.ensureImports(root, ["describe", { name: "beforeAll", as: "before" }, { name: "it", as: "it" }]);`,
+  );
+  assert.equal(out["src/a.test.js"], `import { describe, beforeAll as before, it } from "vitest";\ndescribe("x", () => { before(() => {}); });\n`);
+  const into = await edit(
+    { "package.json": VITEST3, "src/a.test.js": `import { beforeAll as before, it } from "vitest";\n` },
+    "src/a.test.js",
+    `return vt.ensureImports(root, [{ name: "beforeAll", as: "before" }, "beforeAll"]);`,
+  );
+  assert.equal(into["src/a.test.js"], `import { beforeAll, beforeAll as before, it } from "vitest";\n`);
+  assert.equal(await query({ "package.json": VITEST3, "src/a.test.js": `` }, "src/a.test.js", `return vt.importText(["vi", { name: "afterAll", as: "after" }]);`), `import { vi, afterAll as after } from "vitest";`);
+});
+
 test("ensureImports refuses names vitest doesn't export", async () => {
   assert.match(await error({ "package.json": VITEST3, "src/a.test.ts": `` }, "src/a.test.ts", `return vt.ensureImports(root, ["jest"]);`), /jest isn't a vitest export/);
 });
