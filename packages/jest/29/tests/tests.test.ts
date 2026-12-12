@@ -77,6 +77,15 @@ test("unfocus and unskip", async () => {
   assert.match(text, /  describe\("off"/);
 });
 
+test("JSX in a .js test file: tests and shadowed globals read through the syntactic fallback", async () => {
+  const file = `import { it as check } from "@jest/globals";\nit("renders", () => { const el = <A />; expect(el).toBeTruthy(); });\ncheck("aliased", () => {});\nfunction local(test) { test("not jest", () => {}); }\n`;
+  const out = await query({ "package.json": JEST29, "src/a.test.js": file }, "src/a.test.js", `return jt.findTests(root).map((c) => [c.api, c.apiNode.text(), c.title]);`);
+  assert.deepEqual(out, [
+    ["it", "it", "renders"],
+    ["it", "check", "aliased"],
+  ]);
+});
+
 test("isTestFile follows Jest's default testMatch", async () => {
   const out = await query({ "package.json": JEST29, "src/a.test.js": "" }, "src/a.test.js", `return ["a.test.js", "b.spec.tsx", "__tests__/c.ts", "d.ts", "e.test.mjs"].map(jt.isTestFile);`);
   assert.deepEqual(out, [true, true, true, false, false]);

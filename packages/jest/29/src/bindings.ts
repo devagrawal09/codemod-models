@@ -4,7 +4,8 @@
 
 import type { SgNode } from "codemod/ast-grep";
 import { symbols } from "codemod/semantic";
-import { callArgs, named, stringValue, topLevel } from "./ast.ts";
+import { callArgs, fileOf, named, stringValue, topLevel } from "./ast.ts";
+import { syntacticDefinition } from "./scope.ts";
 
 export const MODULE = "@jest/globals";
 
@@ -75,9 +76,23 @@ export function findOpaqueBindingsIn(node: SgNode): OpaqueBinding[] {
   return out;
 }
 
-/** The declaration an identifier refers to in its file, or null for a global. */
+const unparsable = new Set<string>();
+
+/**
+ * The declaration an identifier refers to in its file, or null for a global.
+ * jssg's semantic analysis, or a syntactic scope walk for files it can't
+ * parse (JSX in a .js file).
+ */
 export function definitionOf(identifier: SgNode): SgNode | null {
-  return symbols("tsx").definition.get(identifier)?.[0]?.node ?? null;
+  const file = fileOf(identifier);
+  if (!unparsable.has(file)) {
+    try {
+      return symbols("tsx").definition.get(identifier)?.[0]?.node ?? null;
+    } catch {
+      unparsable.add(file);
+    }
+  }
+  return syntacticDefinition(identifier);
 }
 
 /**
