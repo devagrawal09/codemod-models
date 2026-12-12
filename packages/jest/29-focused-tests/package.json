@@ -1,0 +1,28 @@
+{
+  "name": "@codemod-models/jest-29-focused-tests",
+  "version": "0.1.0",
+  "description": "Lists the focused (.only, fit, fdescribe) and skipped (.skip, xit, xtest, xdescribe, .todo) tests and suites of Jest 29 projects, per file. Built only on @codemod-models/jest-29.",
+  "type": "module",
+  "license": "MIT",
+  "files": [
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "jest",
+    "report"
+  ],
+  "dependencies": {
+    "@codemod-models/jest-29": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}
