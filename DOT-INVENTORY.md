@@ -1,0 +1,60 @@
+# Dot's codemods against codemod-models
+
+ChatGPT Dot wrote 17 standalone jssg codemods across `~/codemod/work/dot-codemods/batch-1..7`. A later
+batch often repeats an earlier codemod with fixes, so the table lists each codemod once, at its
+latest batch. There are no Python codemods in those folders: the only AWS one is the JavaScript SDK's
+v2 to v3.
+
+**Headline:** of the 17, 4 already had both models and a migration here, and 2 had one side's model.
+This branch rebuilds those 2 model-first: `react-router-5` with `react-router-5-to-6`, and `next-14`
+with `next-14-to-15`. The other 11 have no model on either side. Most of the remaining value is in
+test runners: a `vitest-3` model unlocks 2 of Dot's codemods (Jest and Mocha) and every later move
+to Vitest.
+
+## Inventory
+
+"Models here" means models that existed before this branch, and **(new)** marks the ones it added.
+Models the security work added (`aws-sdk-*`, `node-fetch-*`, `web-platform-1`, `node-24`,
+`ecmascript-2025`) only know the calls that reach a security sink: no edit helpers, and none of the
+API surface a migration needs.
+
+| Dot codemod (latest batch) | Libraries and majors | Models here | Migration here | Missing |
+| --- | --- | --- | --- | --- |
+| `react-router-5-to-6` (7) | react-router(-dom) 5 to 6 | `react-router-6`, **`react-router-5` (new)** | **`react-router-5-to-6` (new)** | v6 nesting with `<Outlet>`, `useRouteMatch`, `withRouter`, `Prompt` (both Dot and this branch leave these as TODOs) |
+| `next14-to-15-async-request` (6) | next 14 to 15 | `next-15`, `next-16`, **`next-14` (new)** | **`next-14-to-15` (new)** | `Promise<...>` prop types, TODOs for sync helpers, `require()` (see `packages/next/14-to-15/GAPS.md`) |
+| `react-18-to-19` (5) | react, react-dom 18 to 19 | `react-18`, `react-19` | `react-18-to-19` | nothing new; Dot's `render` to `createRoot` and `defaultProps` fixtures could join its specs |
+| `express-4-to-5` (5) | express 4 to 5 | `express-4`, `express-5` | `express-4-to-5` | nothing new; Dot's fixtures could join its specs |
+| `vue2-to-3` (6) | vue 2 to 3 (filters, `$listeners`, `model`, `Vue.extend`) | `vue-2`, `vue-3` | `vue-2-to-3` | nothing new; cross-check Dot's filter and `model` cases |
+| `aws-sdk-v2-to-v3` (5) | aws-sdk 2 to @aws-sdk/client-s3, client-dynamodb, lib-dynamodb 3 | `aws-sdk-2` (KMS only), `aws-sdk-client-s3-3`, `aws-sdk-client-dynamodb-3`, `aws-sdk-lib-dynamodb-3` (write and delete commands only) | none | the v2 clients and `.promise()` calls, v3 client and command construction, `aws-sdk-2-to-3` |
+| `jest-to-vitest` (7) | jest 29 to vitest 3 (mocks, timers, snapshots, config) | none | none | `jest-29`, `vitest-3`, `jest-29-to-vitest-3` |
+| `mocha-chai-to-vitest` (6) | mocha 10, chai 4, sinon to vitest 3 | none | none | `mocha-10` (+ `chai-4`, `sinon`), `vitest-3`, migration |
+| `enzyme-to-react-testing-library` (5) | enzyme 3 to @testing-library/react | `react-18` (components only) | none | `enzyme-3`, `testing-library-react`, migration |
+| `styled-components-5-to-6` (7) | styled-components 5 to 6 | none | none | `styled-components-5`, `-6`, migration |
+| `eslintrc-to-flat-config` (5) | eslint 8 `.eslintrc*` to eslint 9 `eslint.config.js` | none | none | `eslint-8` (legacy config), `eslint-9` (flat config), migration |
+| `request-to-native-fetch` (5) | request 2 to fetch | `web-platform-1` (fetch as a sink only) | none | `request-2`, fetch write helpers |
+| `node-fetch-to-native-fetch` (5) | node-fetch 2/3 to fetch | `node-fetch-2`, `node-fetch-3`, `web-platform-1` (sinks only) | none | node-fetch's options and response API, fetch write helpers |
+| `moment-to-date-fns` (5) | moment 2 to date-fns | none | none | `moment-2`, `date-fns-3` or `-4`, migration |
+| `lodash-to-native` (5) | lodash 4 to native ES | `ecmascript-2025` (sinks only) | none | `lodash-4`, native replacements |
+| `commonjs-to-esm` (5) | CommonJS to ES modules (Node) | `node-24`, `ecmascript-2025` (sinks only) | none | a module-system concept model: `require`, `exports`, `__dirname`, import edits |
+| `node-url-parse-to-whatwg` (5) | node:url `parse` to WHATWG `URL` | `node-24`, `web-platform-1` (sinks only) | none | `url.parse` results and their reads, `new URL` edits |
+
+## Ranked: what to build next
+
+Value is how many codemods a new model unlocks: Dot's, and the obvious ones after them. Effort is how
+much of either side exists already.
+
+| Rank | Build | Unlocks | Effort | Why |
+| --- | --- | --- | --- | --- |
+| done | `react-router-5` + `react-router-5-to-6` | RR 5 to 6, plus RR 5 reports (dead routes) | low: `react-router-6` existed | one side existed, and RR 5 apps are still common |
+| done | `next-14` + `next-14-to-15` | Next 14 to 15, Next 14 reports, and later 14 to 16 | low: a copy of `next-15` | `next-15` already had `awaitRequestApis` |
+| 1 | `vitest-3` | jest-to-vitest, mocha-chai-to-vitest, and every later move to Vitest | medium | it's the target side of two of Dot's codemods |
+| 2 | `jest-29` | jest-to-vitest, Jest 29 to 30, and enzyme-to-RTL test discovery | medium | Jest's mocks, timers and config are what the Vitest move reads |
+| 3 | fetch writes on `web-platform-1` + `request-2` | request-to-fetch, node-fetch-to-fetch (`node-fetch-2/3` exist), later axios-to-fetch | medium | one target model serves three sources |
+| 4 | `aws-sdk-2` (full) + v3 client writes | aws-sdk v2 to v3 | high: big API, and the v3 models are sink-only | high real-world value, but only one codemod |
+| 5 | `styled-components-5` / `-6` | styled-components 5 to 6 | medium | one codemod; both sides are new |
+| 6 | a module-system concept model | commonjs-to-esm, and import-shape edits for lodash and moment | medium | it's a concept, not a library, so it helps many codemods a little |
+| 7 | `eslint-8` / `eslint-9` config | eslintrc-to-flat-config | medium | config files only, no source |
+| 8 | `lodash-4`, `moment-2` + `date-fns` | one codemod each | low to medium | narrow |
+| 9 | `enzyme-3` + `testing-library-react` | enzyme-to-RTL | high | Enzyme semantics don't map one to one |
+| - | `node-url-parse-to-whatwg` | one codemod | low | small enough to stay a standalone codemod |
+| - | react 18 to 19, express 4 to 5, vue 2 to 3 | already here | none | only Dot's fixtures are left to fold in as specs |

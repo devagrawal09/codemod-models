@@ -26,6 +26,7 @@ and `@codemod-models/react-18-to-19` is in `packages/react/18-to-19`.
 | [`@codemod-models/next-14`](packages/next/14) | Next.js 14, both routers: routes, actions, handlers, synchronous request APIs, config, route moves |
 | [`@codemod-models/next-15`](packages/next/15) | Next.js 15, both routers: routes, actions, handlers, request APIs, config, route moves |
 | [`@codemod-models/next-16`](packages/next/16) | Next.js 16, both routers: the same, with `proxy.ts` |
+| [`@codemod-models/react-router-5`](packages/react-router/5) | React Router 5: `<Switch>`, `<Route>` and `<Redirect>`, route components and their props, `useHistory`, links and the routes they render, path and route edits |
 | [`@codemod-models/react-router-6`](packages/react-router/6) | React Router 6: data and declarative routes, links, params, route edits |
 | [`@codemod-models/react-router-7`](packages/react-router/7) | React Router 7: framework, file, data and declarative routes, links, params, route edits |
 | [`@codemod-models/remix-2`](packages/remix/2) | Remix 2: file routes, loaders, actions, links, params, route edits |
@@ -74,6 +75,7 @@ workflows can compose them.
 | [`@codemod-models/solid-router-1-to-2`](packages/solid-router/1-to-2) | Solid Router 1.x to 2.x |
 | [`@codemod-models/react-18-to-19`](packages/react/18-to-19) | React 18 to 19 |
 | [`@codemod-models/next-14-to-15`](packages/next/14-to-15) | Next.js 14 to 15: request APIs awaited, `next` and `eslint-config-next` bumped |
+| [`@codemod-models/react-router-5-to-6`](packages/react-router/5-to-6) | React Router 5 to 6: `Switch` to `Routes` with element routes, `Redirect` to `Navigate`, `useHistory` to `useNavigate`, `react-router-dom` bumped when nothing is left |
 | [`@codemod-models/next-15-to-16`](packages/next/15-to-16) | Next.js 15 to 16 |
 | [`@codemod-models/zustand-4-to-5`](packages/zustand/4-to-5) | Zustand 4 to 5 |
 | [`@codemod-models/nuqs-1-to-2`](packages/nuqs/1-to-2) | nuqs 1 to 2 |
@@ -97,6 +99,7 @@ Codemods built on a model that aren't migrations.
 | Package | Does |
 | --- | --- |
 | [`@codemod-models/next-14-request-api-report`](packages/next/14-request-api-report) | Lists every request API use in a Next.js 14 app, per route (file, route path, API, line); edits nothing |
+| [`@codemod-models/react-router-5-dead-routes`](packages/react-router/5-dead-routes) | Lists the routes of a React Router 5 app no link reaches; removes them with `remove=true` |
 
 Each package's README has its helpers with before and after code, and its
 GAPS.md lists the jssg gaps it works around.
