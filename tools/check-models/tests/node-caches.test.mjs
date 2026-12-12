@@ -13,6 +13,22 @@ test("finds typed and inferred module caches without flagging stable data or loc
     interface Entry { matches: Node[] }
     const typed = new Map<string, Entry>();
     const roots = new WeakSet<SgRoot>();
+    const hidden = (() => {
+      const closedOver = new Map<string, SgRoot>();
+      const unretained = new Set<SgRoot>();
+      unretained.add(parse("typescript", "x()"));
+      return (node: Node) => {
+        const local = new Set([node]);
+        closedOver.set(node.getRoot().filename(), local.values().next().value!.getRoot());
+        return closedOver.get(node.getRoot().filename());
+      };
+    })();
+    class Tables {
+      static byFile = new Map<string, Node[]>();
+      static looseByFile = new Map();
+      static add(node: Node) { Tables.looseByFile.set("x", node); }
+      instanceOnly = new Set<SgRoot>();
+    }
     const inferred = { matches: parse("typescript", "x()").root().findAll("x()") };
     const loose = new Map();
     const assignments: Record<string, unknown> = {};
@@ -33,6 +49,6 @@ test("finds typed and inferred module caches without flagging stable data or loc
   host.getSourceFile = (file, ...args) => file === source.fileName ? source : getSourceFile(file, ...args);
   const program = ts.createProgram([source.fileName, types], options, host);
   assert.deepEqual(nodeCaches(program, [program.getSourceFile(name)]).map(({ name }) => name), [
-    "typed", "roots", "inferred", "loose", "assignments",
+    "typed", "roots", "closedOver", "byFile", "looseByFile", "inferred", "loose", "assignments",
   ]);
 });
