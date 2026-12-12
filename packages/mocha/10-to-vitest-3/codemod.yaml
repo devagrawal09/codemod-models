@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "mocha-10-to-vitest-3"
+version: "0.1.0"
+description: "Move Mocha 10 tests with Chai 4 expect assertions and Sinon 19 stubs to Vitest 3; files it can't move with the same meaning get a TODO line, and package.json swaps mocha, chai and sinon for Vitest only where nothing was left."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["mocha", "chai", "sinon", "vitest", "migration", "testing"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

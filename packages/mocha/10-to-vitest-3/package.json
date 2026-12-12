@@ -1,0 +1,39 @@
+{
+  "name": "@codemod-models/mocha-10-to-vitest-3",
+  "version": "0.1.0",
+  "description": "Moves Mocha 10 tests, with their Chai 4 expect assertions and Sinon 19 stubs, to Vitest 3: BDD calls to vitest imports, supported expect chains to Vitest matchers, local const stubs to vi.fn and vi.spyOn, a createRequire bridge for CommonJS requires, and mocha, chai and sinon swapped for Vitest in package.json when nothing was left.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "mocha",
+    "chai",
+    "sinon",
+    "vitest",
+    "migration"
+  ],
+  "dependencies": {
+    "@codemod-models/mocha-10": "*",
+    "@codemod-models/chai-4": "*",
+    "@codemod-models/sinon-19": "*",
+    "@codemod-models/vitest-3": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}
