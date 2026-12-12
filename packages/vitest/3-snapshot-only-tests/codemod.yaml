@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "vitest-3-snapshot-only-tests"
+version: "0.1.0"
+description: "List Vitest 3 tests that assert only snapshots or nothing; edits nothing."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["vitest", "testing", "report"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

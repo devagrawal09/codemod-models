@@ -104,6 +104,7 @@ Codemods built on a model that aren't migrations.
 | [`@codemod-models/next-14-request-api-report`](packages/next/14-request-api-report) | Lists every request API use in a Next.js 14 app, per route (file, route path, API, line); edits nothing |
 | [`@codemod-models/react-router-5-dead-routes`](packages/react-router/5-dead-routes) | Lists the routes of a React Router 5 app no link reaches; removes them with `remove=true` |
 | [`@codemod-models/jest-29-focused-tests`](packages/jest/29-focused-tests) | Lists the focused (`.only`, `fit`) and skipped (`.skip`, `xit`, `xdescribe`, `.todo`) tests of Jest 29 projects, per file; edits nothing |
+| [`@codemod-models/vitest-3-snapshot-only-tests`](packages/vitest/3-snapshot-only-tests) | Lists the Vitest 3 tests that assert only snapshots, or nothing, per file; edits nothing |
 
 Each package's README has its helpers with before and after code, and its
 GAPS.md lists the jssg gaps it works around.

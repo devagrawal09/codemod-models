@@ -1,0 +1,28 @@
+{
+  "name": "@codemod-models/vitest-3-snapshot-only-tests",
+  "version": "0.1.0",
+  "description": "Lists the Vitest 3 tests whose only assertions are snapshot matchers, and the ones with no assertions, per file. Built only on @codemod-models/vitest-3.",
+  "type": "module",
+  "license": "MIT",
+  "files": [
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "vitest",
+    "report"
+  ],
+  "dependencies": {
+    "@codemod-models/vitest-3": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}
