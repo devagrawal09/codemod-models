@@ -1,0 +1,21 @@
+{
+  "name": "@codemod-models/vitest-3",
+  "version": "0.0.0",
+  "description": "Vitest 3 model for JSSG: test files, suites, tests and hooks with their modifiers, vi mocks, spies, module mocks, hoisting and timers, expect and snapshot matchers, the vitest/vite config and its globals, and edits that write them",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  }
+}
