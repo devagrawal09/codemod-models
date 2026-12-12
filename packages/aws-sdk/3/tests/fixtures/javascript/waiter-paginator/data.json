@@ -1,0 +1,80 @@
+[
+  {
+    "data": {
+      "clients": [
+        {
+          "binding": "client",
+          "configKeys": [],
+          "credentials": "not-observed",
+          "location": {
+            "column": 16,
+            "end": 120,
+            "file": "input.js",
+            "line": 2,
+            "start": 104
+          },
+          "service": "s3"
+        }
+      ],
+      "configuration": [],
+      "operations": [
+        {
+          "client": null,
+          "construction": null,
+          "form": "paginator",
+          "location": {
+            "column": 1,
+            "end": 170,
+            "file": "input.js",
+            "line": 3,
+            "start": 122
+          },
+          "method": "paginateListObjectsV2",
+          "resources": [
+            {
+              "kind": "bucket",
+              "location": {
+                "column": 33,
+                "end": 168,
+                "file": "input.js",
+                "line": 3,
+                "start": 154
+              },
+              "value": "pages"
+            }
+          ],
+          "service": "s3"
+        },
+        {
+          "client": null,
+          "construction": null,
+          "form": "waiter",
+          "location": {
+            "column": 1,
+            "end": 236,
+            "file": "input.js",
+            "line": 4,
+            "start": 172
+          },
+          "method": "waitUntilBucketExists",
+          "resources": [
+            {
+              "kind": "bucket",
+              "location": {
+                "column": 47,
+                "end": 234,
+                "file": "input.js",
+                "line": 4,
+                "start": 218
+              },
+              "value": null
+            }
+          ],
+          "service": "s3"
+        }
+      ],
+      "sdkImported": true
+    },
+    "file": "input.js"
+  }
+]

@@ -1,0 +1,60 @@
+[
+  {
+    "data": {
+      "bindings": [
+        [
+          "styled",
+          "default",
+          "styled",
+          1
+        ],
+        [
+          "StyleSheetManager",
+          "StyleSheetManager",
+          "sheet",
+          1
+        ]
+      ],
+      "components": [
+        [
+          "Banner",
+          "intrinsic",
+          "div",
+          2,
+          true,
+          false,
+          false,
+          [
+            [
+              "tone",
+              false,
+              "style-read",
+              2
+            ],
+            [
+              "tone",
+              false,
+              "jsx",
+              3
+            ]
+          ],
+          [],
+          []
+        ]
+      ],
+      "editChecks": [],
+      "helpers": [],
+      "parserRecovery": false,
+      "provider": [
+        [
+          "inline",
+          2,
+          "validator"
+        ]
+      ],
+      "theme": [],
+      "unsupportedImport": false
+    },
+    "file": "input.tsx"
+  }
+]

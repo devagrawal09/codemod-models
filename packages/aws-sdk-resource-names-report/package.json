@@ -1,0 +1,28 @@
+{
+  "name": "@codemod-models/aws-sdk-resource-names-report",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "description": "Read-only report of AWS SDK v2 and v3 S3 bucket and DynamoDB table references.",
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@codemod-models/aws-sdk-2": "*",
+    "@codemod-models/aws-sdk-3": "*"
+  }
+}

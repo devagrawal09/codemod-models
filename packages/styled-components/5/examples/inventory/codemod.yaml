@@ -1,0 +1,12 @@
+schema_version: "1.0"
+engine: "2.2"
+name: styled-components-5
+version: "0.1.0"
+description: Styled-components model through native JSSG workflows
+author: Local package
+targets:
+  languages: [javascript, typescript, tsx]
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

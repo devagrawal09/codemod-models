@@ -1,0 +1,48 @@
+[
+  {
+    "data": {
+      "bindings": [
+        [
+          "styled",
+          "default",
+          "styled",
+          1
+        ]
+      ],
+      "components": [
+        [
+          "Item",
+          "intrinsic",
+          "p",
+          2,
+          false,
+          true,
+          false,
+          [
+            [
+              "tone",
+              false,
+              "style-read",
+              2
+            ],
+            [
+              "tone",
+              false,
+              "jsx",
+              3
+            ]
+          ],
+          [],
+          []
+        ]
+      ],
+      "editChecks": [],
+      "helpers": [],
+      "parserRecovery": false,
+      "provider": [],
+      "theme": [],
+      "unsupportedImport": false
+    },
+    "file": "input.tsx"
+  }
+]

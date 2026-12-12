@@ -1,0 +1,59 @@
+[
+  {
+    "data": [
+      {
+        "kind": "table",
+        "location": {
+          "column": 10,
+          "end": 129,
+          "file": "input.js",
+          "line": 3,
+          "start": 108
+        },
+        "major": 2,
+        "name": "Customers",
+        "operation": "get"
+      },
+      {
+        "kind": "table",
+        "location": {
+          "column": 29,
+          "end": 205,
+          "file": "input.js",
+          "line": 4,
+          "start": 190
+        },
+        "major": 2,
+        "name": "Users",
+        "operation": "batchGet"
+      },
+      {
+        "kind": "table",
+        "location": {
+          "column": 45,
+          "end": 222,
+          "file": "input.js",
+          "line": 4,
+          "start": 206
+        },
+        "major": 2,
+        "name": "Orders",
+        "operation": "batchGet"
+      },
+      {
+        "kind": "table",
+        "location": {
+          "column": 15,
+          "end": 271,
+          "file": "input.js",
+          "line": 5,
+          "start": 251
+        },
+        "major": 2,
+        "name": null,
+        "operation": "batchGet"
+      }
+    ],
+    "file": "input.js"
+  }
+]

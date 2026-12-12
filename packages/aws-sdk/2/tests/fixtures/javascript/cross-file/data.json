@@ -1,0 +1,68 @@
+[
+  {
+    "data": {
+      "clients": [
+        {
+          "binding": "cloud",
+          "configKeys": [],
+          "credentials": "not-observed",
+          "location": {
+            "column": 22,
+            "end": 60,
+            "file": "client.js",
+            "line": 2,
+            "start": 48
+          },
+          "service": "s3"
+        }
+      ],
+      "configuration": [],
+      "operations": [],
+      "sdkImported": true
+    },
+    "file": "client.js"
+  },
+  {
+    "data": {
+      "clients": [],
+      "configuration": [],
+      "operations": [
+        {
+          "client": "storage",
+          "construction": {
+            "column": 22,
+            "end": 60,
+            "file": "client.js",
+            "line": 2,
+            "start": 48
+          },
+          "form": "promise",
+          "location": {
+            "column": 1,
+            "end": 103,
+            "file": "use.js",
+            "line": 2,
+            "start": 46
+          },
+          "method": "listObjectsV2",
+          "resources": [
+            {
+              "kind": "bucket",
+              "location": {
+                "column": 24,
+                "end": 91,
+                "file": "use.js",
+                "line": 2,
+                "start": 69
+              },
+              "value": "cross-file-v2"
+            }
+          ],
+          "service": "s3"
+        }
+      ],
+      "sdkImported": false
+    },
+    "file": "use.js"
+  }
+]

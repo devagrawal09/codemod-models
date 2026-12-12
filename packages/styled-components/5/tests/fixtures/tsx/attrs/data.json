@@ -1,0 +1,74 @@
+[
+  {
+    "data": {
+      "bindings": [
+        [
+          "styled",
+          "default",
+          "styled",
+          1
+        ]
+      ],
+      "components": [
+        [
+          "Fixture",
+          "intrinsic",
+          "div",
+          2,
+          true,
+          false,
+          false,
+          [
+            [
+              "title",
+              false,
+              "jsx",
+              3
+            ],
+            [
+              "primary",
+              false,
+              "attrs",
+              2
+            ],
+            [
+              "title",
+              false,
+              "attrs",
+              2
+            ]
+          ],
+          [
+            [
+              "object",
+              [
+                [
+                  "primary",
+                  false,
+                  "attrs",
+                  2
+                ],
+                [
+                  "title",
+                  false,
+                  "attrs",
+                  2
+                ]
+              ]
+            ]
+          ],
+          []
+        ]
+      ],
+      "editChecks": [
+        "import styled from 'styled-components';\nconst Example = styled.div.attrs({ role: 'region' })`color: red;`;\nconst App = () => <Fixture title=\"visible\" />;\n"
+      ],
+      "helpers": [],
+      "parserRecovery": false,
+      "provider": [],
+      "theme": [],
+      "unsupportedImport": false
+    },
+    "file": "input.tsx"
+  }
+]

@@ -1,0 +1,20 @@
+[
+  {
+    "data": [
+      {
+        "kind": "bucket",
+        "location": {
+          "column": 15,
+          "end": 81,
+          "file": "input.js",
+          "line": 3,
+          "start": 64
+        },
+        "major": 2,
+        "name": null,
+        "operation": "putObject"
+      }
+    ],
+    "file": "input.js"
+  }
+]

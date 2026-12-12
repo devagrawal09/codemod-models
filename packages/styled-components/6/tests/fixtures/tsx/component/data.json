@@ -1,0 +1,66 @@
+[
+  {
+    "data": {
+      "bindings": [
+        [
+          "build",
+          "styled",
+          "styled",
+          1
+        ]
+      ],
+      "components": [
+        [
+          "Red",
+          "intrinsic",
+          "button",
+          2,
+          false,
+          false,
+          false,
+          [
+            [
+              "variant",
+              false,
+              "style-read",
+              2
+            ],
+            [
+              "variant",
+              false,
+              "jsx",
+              4
+            ],
+            [
+              "aria-label",
+              false,
+              "jsx",
+              4
+            ]
+          ],
+          [],
+          []
+        ],
+        [
+          "C",
+          "composite",
+          "Red",
+          3,
+          false,
+          false,
+          false,
+          [],
+          [],
+          []
+        ]
+      ],
+      "editChecks": [],
+      "helpers": [],
+      "parserRecovery": false,
+      "provider": [],
+      "theme": [],
+      "unsupportedImport": false
+    },
+    "file": "input.tsx"
+  }
+]

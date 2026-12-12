@@ -1,0 +1,28 @@
+{
+  "name": "@codemod-models/aws-sdk-2-to-3",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "description": "Conservative AWS SDK v2-to-v3 migration for S3 and DynamoDB DocumentClient.",
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@codemod-models/aws-sdk-2": "*",
+    "@codemod-models/aws-sdk-3": "*"
+  }
+}

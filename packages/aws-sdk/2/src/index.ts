@@ -2481,3 +2481,4 @@ export function awsSdk() {
 }
 
 export default awsSdk;
+export * from "./inventory.ts";

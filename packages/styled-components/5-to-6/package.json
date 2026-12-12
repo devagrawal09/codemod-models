@@ -1,0 +1,28 @@
+{
+  "name": "@codemod-models/styled-components-5-to-6",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "description": "Conservative styled-components v5-to-v6 migration for forwarding, props, and attrs.",
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@codemod-models/styled-components-5": "*",
+    "@codemod-models/styled-components-6": "*"
+  }
+}

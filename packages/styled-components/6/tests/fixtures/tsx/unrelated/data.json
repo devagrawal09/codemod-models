@@ -1,0 +1,15 @@
+[
+  {
+    "data": {
+      "bindings": [],
+      "components": [],
+      "editChecks": [],
+      "helpers": [],
+      "parserRecovery": false,
+      "provider": [],
+      "theme": [],
+      "unsupportedImport": false
+    },
+    "file": "input.tsx"
+  }
+]

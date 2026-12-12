@@ -1,0 +1,62 @@
+[
+  {
+    "data": {
+      "clients": [
+        {
+          "binding": "storage",
+          "configKeys": [
+            "region",
+            "credentials"
+          ],
+          "credentials": "explicit",
+          "location": {
+            "column": 15,
+            "end": 128,
+            "file": "input.js",
+            "line": 2,
+            "start": 41
+          },
+          "service": "s3"
+        }
+      ],
+      "configuration": [],
+      "operations": [
+        {
+          "client": "storage",
+          "construction": {
+            "column": 15,
+            "end": 128,
+            "file": "input.js",
+            "line": 2,
+            "start": 41
+          },
+          "form": "promise",
+          "location": {
+            "column": 21,
+            "end": 210,
+            "file": "input.js",
+            "line": 3,
+            "start": 150
+          },
+          "method": "putObject",
+          "resources": [
+            {
+              "kind": "bucket",
+              "location": {
+                "column": 40,
+                "end": 186,
+                "file": "input.js",
+                "line": 3,
+                "start": 169
+              },
+              "value": "dev-demo"
+            }
+          ],
+          "service": "s3"
+        }
+      ],
+      "sdkImported": true
+    },
+    "file": "input.js"
+  }
+]

@@ -1,0 +1,59 @@
+[
+  {
+    "data": {
+      "clients": [
+        {
+          "binding": "document",
+          "configKeys": [],
+          "credentials": "not-observed",
+          "location": {
+            "column": 18,
+            "end": 84,
+            "file": "input.js",
+            "line": 2,
+            "start": 49
+          },
+          "service": "document"
+        }
+      ],
+      "configuration": [],
+      "operations": [
+        {
+          "client": "document",
+          "construction": {
+            "column": 18,
+            "end": 84,
+            "file": "input.js",
+            "line": 2,
+            "start": 49
+          },
+          "form": "promise",
+          "location": {
+            "column": 1,
+            "end": 173,
+            "file": "input.js",
+            "line": 3,
+            "start": 86
+          },
+          "method": "transactWrite",
+          "resources": [
+            {
+              "kind": "table",
+              "location": {
+                "column": 49,
+                "end": 151,
+                "file": "input.js",
+                "line": 3,
+                "start": 134
+              },
+              "value": "Audit"
+            }
+          ],
+          "service": "document"
+        }
+      ],
+      "sdkImported": true
+    },
+    "file": "input.js"
+  }
+]

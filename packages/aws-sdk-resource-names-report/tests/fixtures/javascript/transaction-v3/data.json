@@ -1,0 +1,33 @@
+[
+  {
+    "data": [
+      {
+        "kind": "table",
+        "location": {
+          "column": 60,
+          "end": 211,
+          "file": "input.js",
+          "line": 3,
+          "start": 194
+        },
+        "major": 3,
+        "name": "Audit",
+        "operation": "TransactWriteCommand"
+      },
+      {
+        "kind": "table",
+        "location": {
+          "column": 98,
+          "end": 247,
+          "file": "input.js",
+          "line": 3,
+          "start": 232
+        },
+        "major": 3,
+        "name": null,
+        "operation": "TransactWriteCommand"
+      }
+    ],
+    "file": "input.js"
+  }
+]

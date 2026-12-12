@@ -1,0 +1,33 @@
+[
+  {
+    "data": [
+      {
+        "kind": "bucket",
+        "location": {
+          "column": 40,
+          "end": 186,
+          "file": "input.js",
+          "line": 3,
+          "start": 169
+        },
+        "major": 2,
+        "name": "dev-demo",
+        "operation": "putObject"
+      },
+      {
+        "kind": "bucket",
+        "location": {
+          "column": 22,
+          "end": 410,
+          "file": "input.js",
+          "line": 6,
+          "start": 395
+        },
+        "major": 3,
+        "name": "images",
+        "operation": "PutObjectCommand"
+      }
+    ],
+    "file": "input.js"
+  }
+]

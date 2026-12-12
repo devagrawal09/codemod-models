@@ -1,0 +1,121 @@
+[
+  {
+    "data": {
+      "clients": [
+        {
+          "binding": "doc",
+          "configKeys": [
+            "region",
+            "marshallOptions"
+          ],
+          "credentials": "not-observed",
+          "location": {
+            "column": 13,
+            "end": 288,
+            "file": "input.js",
+            "line": 3,
+            "start": 170
+          },
+          "service": "document"
+        },
+        {
+          "binding": null,
+          "configKeys": [
+            "region"
+          ],
+          "credentials": "not-observed",
+          "location": {
+            "column": 41,
+            "end": 239,
+            "file": "input.js",
+            "line": 3,
+            "start": 198
+          },
+          "service": "dynamodb"
+        }
+      ],
+      "configuration": [],
+      "operations": [
+        {
+          "client": "doc",
+          "construction": {
+            "column": 13,
+            "end": 288,
+            "file": "input.js",
+            "line": 3,
+            "start": 170
+          },
+          "form": "command",
+          "location": {
+            "column": 1,
+            "end": 352,
+            "file": "input.js",
+            "line": 4,
+            "start": 290
+          },
+          "method": "PutCommand",
+          "resources": [
+            {
+              "kind": "table",
+              "location": {
+                "column": 26,
+                "end": 336,
+                "file": "input.js",
+                "line": 4,
+                "start": 315
+              },
+              "value": "Customers"
+            }
+          ],
+          "service": "document"
+        },
+        {
+          "client": "doc",
+          "construction": {
+            "column": 13,
+            "end": 288,
+            "file": "input.js",
+            "line": 3,
+            "start": 170
+          },
+          "form": "command",
+          "location": {
+            "column": 1,
+            "end": 434,
+            "file": "input.js",
+            "line": 5,
+            "start": 354
+          },
+          "method": "BatchGetCommand",
+          "resources": [
+            {
+              "kind": "table",
+              "location": {
+                "column": 45,
+                "end": 413,
+                "file": "input.js",
+                "line": 5,
+                "start": 398
+              },
+              "value": "Users"
+            },
+            {
+              "kind": "table",
+              "location": {
+                "column": 61,
+                "end": 430,
+                "file": "input.js",
+                "line": 5,
+                "start": 414
+              },
+              "value": "Orders"
+            }
+          ],
+          "service": "document"
+        }
+      ],
+      "sdkImported": true
+    },
+    "file": "input.js"
+  }
+]

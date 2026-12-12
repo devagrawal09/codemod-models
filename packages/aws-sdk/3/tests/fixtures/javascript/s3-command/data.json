@@ -1,0 +1,61 @@
+[
+  {
+    "data": {
+      "clients": [
+        {
+          "binding": "client",
+          "configKeys": [
+            "credentials"
+          ],
+          "credentials": "explicit",
+          "location": {
+            "column": 16,
+            "end": 160,
+            "file": "input.js",
+            "line": 2,
+            "start": 85
+          },
+          "service": "s3"
+        }
+      ],
+      "configuration": [],
+      "operations": [
+        {
+          "client": "client",
+          "construction": {
+            "column": 16,
+            "end": 160,
+            "file": "input.js",
+            "line": 2,
+            "start": 85
+          },
+          "form": "command",
+          "location": {
+            "column": 1,
+            "end": 212,
+            "file": "input.js",
+            "line": 3,
+            "start": 162
+          },
+          "method": "PutObjectCommand",
+          "resources": [
+            {
+              "kind": "bucket",
+              "location": {
+                "column": 22,
+                "end": 198,
+                "file": "input.js",
+                "line": 3,
+                "start": 183
+              },
+              "value": "images"
+            }
+          ],
+          "service": "s3"
+        }
+      ],
+      "sdkImported": true
+    },
+    "file": "input.js"
+  }
+]

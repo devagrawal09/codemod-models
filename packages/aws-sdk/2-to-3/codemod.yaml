@@ -1,0 +1,12 @@
+schema_version: "1.0"
+engine: "2.2"
+name: aws-sdk-2-to-3
+version: "0.1.0"
+description: AWS SDK source analysis package
+author: Local package
+targets:
+  languages: [javascript, typescript, tsx]
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

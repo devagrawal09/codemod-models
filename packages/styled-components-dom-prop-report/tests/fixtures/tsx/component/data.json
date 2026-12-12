@@ -1,0 +1,18 @@
+[
+  {
+    "data": [
+      [
+        "Red",
+        "button",
+        "variant",
+        "jsx",
+        2,
+        [
+          2,
+          4
+        ]
+      ]
+    ],
+    "file": "input.tsx"
+  }
+]

@@ -1,0 +1,86 @@
+[
+  {
+    "data": {
+      "clients": [
+        {
+          "binding": "sns",
+          "configKeys": [],
+          "credentials": "unknown",
+          "location": {
+            "column": 13,
+            "end": 229,
+            "file": "input.js",
+            "line": 4,
+            "start": 212
+          },
+          "service": "sns"
+        }
+      ],
+      "configuration": [
+        {
+          "keys": [
+            "credentials",
+            "region"
+          ],
+          "kind": "global-config",
+          "location": {
+            "column": 1,
+            "end": 155,
+            "file": "input.js",
+            "line": 2,
+            "start": 32
+          }
+        },
+        {
+          "keys": [],
+          "kind": "credential-helper",
+          "location": {
+            "column": 33,
+            "end": 125,
+            "file": "input.js",
+            "line": 2,
+            "start": 64
+          }
+        },
+        {
+          "keys": [
+            "credentials"
+          ],
+          "kind": "global-config",
+          "location": {
+            "column": 1,
+            "end": 198,
+            "file": "input.js",
+            "line": 3,
+            "start": 157
+          }
+        }
+      ],
+      "operations": [
+        {
+          "client": "sns",
+          "construction": {
+            "column": 13,
+            "end": 229,
+            "file": "input.js",
+            "line": 4,
+            "start": 212
+          },
+          "form": "call",
+          "location": {
+            "column": 1,
+            "end": 262,
+            "file": "input.js",
+            "line": 5,
+            "start": 231
+          },
+          "method": "publish",
+          "resources": [],
+          "service": "sns"
+        }
+      ],
+      "sdkImported": true
+    },
+    "file": "input.js"
+  }
+]

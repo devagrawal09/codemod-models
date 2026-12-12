@@ -1,0 +1,4 @@
+import styled from 'styled-components';
+export const Item = styled.div`color: ${props => props.primary?'red':'blue'}`;
+const Other = styled.div`color: ${props => props.primary?'red':'blue'}`;
+export const App = props => <Other primary {...props} />;

@@ -1,0 +1,46 @@
+[
+  {
+    "data": [
+      {
+        "kind": "table",
+        "location": {
+          "column": 26,
+          "end": 336,
+          "file": "input.js",
+          "line": 4,
+          "start": 315
+        },
+        "major": 3,
+        "name": "Customers",
+        "operation": "PutCommand"
+      },
+      {
+        "kind": "table",
+        "location": {
+          "column": 45,
+          "end": 413,
+          "file": "input.js",
+          "line": 5,
+          "start": 398
+        },
+        "major": 3,
+        "name": "Users",
+        "operation": "BatchGetCommand"
+      },
+      {
+        "kind": "table",
+        "location": {
+          "column": 61,
+          "end": 430,
+          "file": "input.js",
+          "line": 5,
+          "start": 414
+        },
+        "major": 3,
+        "name": "Orders",
+        "operation": "BatchGetCommand"
+      }
+    ],
+    "file": "input.js"
+  }
+]

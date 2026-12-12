@@ -1,0 +1,24 @@
+[
+  {
+    "data": [],
+    "file": "client.js"
+  },
+  {
+    "data": [
+      {
+        "kind": "bucket",
+        "location": {
+          "column": 24,
+          "end": 91,
+          "file": "use.js",
+          "line": 2,
+          "start": 69
+        },
+        "major": 2,
+        "name": "cross-file-v2",
+        "operation": "listObjectsV2"
+      }
+    ],
+    "file": "use.js"
+  }
+]

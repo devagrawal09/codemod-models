@@ -1,0 +1,92 @@
+[
+  {
+    "data": {
+      "clients": [
+        {
+          "binding": "s3",
+          "configKeys": [],
+          "credentials": "not-observed",
+          "location": {
+            "column": 12,
+            "end": 49,
+            "file": "input.js",
+            "line": 2,
+            "start": 41
+          },
+          "service": "s3"
+        }
+      ],
+      "configuration": [],
+      "operations": [
+        {
+          "client": "s3",
+          "construction": {
+            "column": 12,
+            "end": 49,
+            "file": "input.js",
+            "line": 2,
+            "start": 41
+          },
+          "form": "paginator",
+          "location": {
+            "column": 1,
+            "end": 153,
+            "file": "input.js",
+            "line": 4,
+            "start": 100
+          },
+          "method": "listObjectsV2",
+          "resources": [
+            {
+              "kind": "bucket",
+              "location": {
+                "column": 19,
+                "end": 136,
+                "file": "input.js",
+                "line": 4,
+                "start": 118
+              },
+              "value": "page-demo"
+            }
+          ],
+          "service": "s3"
+        },
+        {
+          "client": "s3",
+          "construction": {
+            "column": 12,
+            "end": 49,
+            "file": "input.js",
+            "line": 2,
+            "start": 41
+          },
+          "form": "waiter",
+          "location": {
+            "column": 1,
+            "end": 98,
+            "file": "input.js",
+            "line": 3,
+            "start": 51
+          },
+          "method": "waitFor",
+          "resources": [
+            {
+              "kind": "bucket",
+              "location": {
+                "column": 28,
+                "end": 96,
+                "file": "input.js",
+                "line": 3,
+                "start": 78
+              },
+              "value": "wait-demo"
+            }
+          ],
+          "service": "s3"
+        }
+      ],
+      "sdkImported": true
+    },
+    "file": "input.js"
+  }
+]

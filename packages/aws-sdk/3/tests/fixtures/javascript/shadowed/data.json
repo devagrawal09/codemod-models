@@ -1,0 +1,25 @@
+[
+  {
+    "data": {
+      "clients": [
+        {
+          "binding": "client",
+          "configKeys": [],
+          "credentials": "not-observed",
+          "location": {
+            "column": 16,
+            "end": 96,
+            "file": "input.js",
+            "line": 2,
+            "start": 80
+          },
+          "service": "s3"
+        }
+      ],
+      "configuration": [],
+      "operations": [],
+      "sdkImported": true
+    },
+    "file": "input.js"
+  }
+]

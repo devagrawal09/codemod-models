@@ -1,0 +1,136 @@
+[
+  {
+    "data": {
+      "clients": [
+        {
+          "binding": "doc",
+          "configKeys": [],
+          "credentials": "not-observed",
+          "location": {
+            "column": 13,
+            "end": 97,
+            "file": "input.js",
+            "line": 2,
+            "start": 66
+          },
+          "service": "document"
+        }
+      ],
+      "configuration": [],
+      "operations": [
+        {
+          "client": "doc",
+          "construction": {
+            "column": 13,
+            "end": 97,
+            "file": "input.js",
+            "line": 2,
+            "start": 66
+          },
+          "form": "call",
+          "location": {
+            "column": 1,
+            "end": 273,
+            "file": "input.js",
+            "line": 5,
+            "start": 237
+          },
+          "method": "batchGet",
+          "resources": [
+            {
+              "kind": "table",
+              "location": {
+                "column": 15,
+                "end": 271,
+                "file": "input.js",
+                "line": 5,
+                "start": 251
+              },
+              "value": null
+            }
+          ],
+          "service": "document"
+        },
+        {
+          "client": "doc",
+          "construction": {
+            "column": 13,
+            "end": 97,
+            "file": "input.js",
+            "line": 2,
+            "start": 66
+          },
+          "form": "promise",
+          "location": {
+            "column": 1,
+            "end": 235,
+            "file": "input.js",
+            "line": 4,
+            "start": 162
+          },
+          "method": "batchGet",
+          "resources": [
+            {
+              "kind": "table",
+              "location": {
+                "column": 29,
+                "end": 205,
+                "file": "input.js",
+                "line": 4,
+                "start": 190
+              },
+              "value": "Users"
+            },
+            {
+              "kind": "table",
+              "location": {
+                "column": 45,
+                "end": 222,
+                "file": "input.js",
+                "line": 4,
+                "start": 206
+              },
+              "value": "Orders"
+            }
+          ],
+          "service": "document"
+        },
+        {
+          "client": "doc",
+          "construction": {
+            "column": 13,
+            "end": 97,
+            "file": "input.js",
+            "line": 2,
+            "start": 66
+          },
+          "form": "callback",
+          "location": {
+            "column": 1,
+            "end": 160,
+            "file": "input.js",
+            "line": 3,
+            "start": 99
+          },
+          "method": "get",
+          "resources": [
+            {
+              "kind": "table",
+              "location": {
+                "column": 10,
+                "end": 129,
+                "file": "input.js",
+                "line": 3,
+                "start": 108
+              },
+              "value": "Customers"
+            }
+          ],
+          "service": "document"
+        }
+      ],
+      "sdkImported": true
+    },
+    "file": "input.js"
+  }
+]

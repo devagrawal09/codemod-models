@@ -1,0 +1,83 @@
+[
+  {
+    "data": {
+      "clients": [
+        {
+          "binding": "document",
+          "configKeys": [],
+          "credentials": "not-observed",
+          "location": {
+            "column": 18,
+            "end": 169,
+            "file": "input.js",
+            "line": 3,
+            "start": 111
+          },
+          "service": "document"
+        },
+        {
+          "binding": null,
+          "configKeys": [],
+          "credentials": "not-observed",
+          "location": {
+            "column": 50,
+            "end": 168,
+            "file": "input.js",
+            "line": 3,
+            "start": 143
+          },
+          "service": "dynamodb"
+        }
+      ],
+      "configuration": [],
+      "operations": [
+        {
+          "client": "document",
+          "construction": {
+            "column": 18,
+            "end": 169,
+            "file": "input.js",
+            "line": 3,
+            "start": 111
+          },
+          "form": "command",
+          "location": {
+            "column": 1,
+            "end": 295,
+            "file": "input.js",
+            "line": 4,
+            "start": 171
+          },
+          "method": "TransactWriteCommand",
+          "resources": [
+            {
+              "kind": "table",
+              "location": {
+                "column": 66,
+                "end": 253,
+                "file": "input.js",
+                "line": 4,
+                "start": 236
+              },
+              "value": "Audit"
+            },
+            {
+              "kind": "table",
+              "location": {
+                "column": 104,
+                "end": 289,
+                "file": "input.js",
+                "line": 4,
+                "start": 274
+              },
+              "value": null
+            }
+          ],
+          "service": "document"
+        }
+      ],
+      "sdkImported": true
+    },
+    "file": "input.js"
+  }
+]

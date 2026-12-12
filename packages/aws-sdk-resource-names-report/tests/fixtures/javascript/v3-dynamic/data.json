@@ -1,0 +1,33 @@
+[
+  {
+    "data": [
+      {
+        "kind": "bucket",
+        "location": {
+          "column": 33,
+          "end": 168,
+          "file": "input.js",
+          "line": 3,
+          "start": 154
+        },
+        "major": 3,
+        "name": "pages",
+        "operation": "paginateListObjectsV2"
+      },
+      {
+        "kind": "bucket",
+        "location": {
+          "column": 47,
+          "end": 234,
+          "file": "input.js",
+          "line": 4,
+          "start": 218
+        },
+        "major": 3,
+        "name": null,
+        "operation": "waitUntilBucketExists"
+      }
+    ],
+    "file": "input.js"
+  }
+]

@@ -1,0 +1,72 @@
+[
+  {
+    "data": {
+      "bindings": [
+        [
+          "styled",
+          "default",
+          "styled",
+          1
+        ]
+      ],
+      "components": [
+        [
+          "Banner",
+          "intrinsic",
+          "article",
+          2,
+          false,
+          false,
+          false,
+          [
+            [
+              "$tone",
+              true,
+              "jsx",
+              3
+            ],
+            [
+              "tone",
+              false,
+              "attrs",
+              2
+            ],
+            [
+              "role",
+              false,
+              "attrs",
+              2
+            ]
+          ],
+          [
+            [
+              "callback",
+              [
+                [
+                  "tone",
+                  false,
+                  "attrs",
+                  2
+                ],
+                [
+                  "role",
+                  false,
+                  "attrs",
+                  2
+                ]
+              ]
+            ]
+          ],
+          []
+        ]
+      ],
+      "editChecks": [],
+      "helpers": [],
+      "parserRecovery": false,
+      "provider": [],
+      "theme": [],
+      "unsupportedImport": false
+    },
+    "file": "input.tsx"
+  }
+]

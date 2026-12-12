@@ -1,0 +1,93 @@
+[
+  {
+    "data": {
+      "bindings": [
+        [
+          "styled",
+          "default",
+          "styled",
+          1
+        ],
+        [
+          "defineCSS",
+          "css",
+          "css",
+          1
+        ],
+        [
+          "animate",
+          "keyframes",
+          "keyframes",
+          1
+        ],
+        [
+          "useTheme",
+          "useTheme",
+          "theme",
+          1
+        ],
+        [
+          "ThemeProvider",
+          "ThemeProvider",
+          "theme",
+          1
+        ]
+      ],
+      "components": [
+        [
+          "Item",
+          "intrinsic",
+          "p",
+          4,
+          true,
+          false,
+          true,
+          [
+            [
+              "theme",
+              false,
+              "style-read",
+              4
+            ]
+          ],
+          [],
+          []
+        ]
+      ],
+      "editChecks": [],
+      "helpers": [
+        [
+          "keyframes",
+          "tagged",
+          2
+        ],
+        [
+          "css",
+          "tagged",
+          3
+        ]
+      ],
+      "parserRecovery": false,
+      "provider": [],
+      "theme": [
+        [
+          "prop",
+          "theme.colors.accent",
+          4
+        ],
+        [
+          "hook",
+          null,
+          5
+        ],
+        [
+          "provider",
+          null,
+          5
+        ]
+      ],
+      "unsupportedImport": false
+    },
+    "file": "input.tsx"
+  }
+]
