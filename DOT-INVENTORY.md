@@ -48,14 +48,12 @@ much of either side exists already.
 | done | `react-router-5` + `react-router-5-to-6` | RR 5 to 6, plus RR 5 reports (dead routes) | low: `react-router-6` existed | one side existed, and RR 5 apps are still common |
 | done | `next-14` + `next-14-to-15` | Next 14 to 15, Next 14 reports, and later 14 to 16 | low: a copy of `next-15` | `next-15` already had `awaitRequestApis` |
 | done | `vitest-3` + `jest-29` + `jest-29-to-vitest-3` | jest-to-vitest, and the target side of mocha-chai-to-vitest | medium | reuse: `jest-29-focused-tests`, `vitest-3-snapshot-only-tests` |
-| 1 | `mocha-10` + `chai-4` + `sinon` | mocha-chai-to-vitest (`vitest-3` exists) | medium | Dot's transform is 332 lines with its own import order |
-| 2 | `testing-library-react` + `enzyme-3` | enzyme-to-RTL, reusing `jest-29` for test discovery | high | |
-| 3 | fetch writes on `web-platform-1` + `request-2` | request-to-fetch, node-fetch-to-fetch (`node-fetch-2/3` exist), later axios-to-fetch | medium | one target model serves three sources |
-| 4 | `aws-sdk-2` (full) + v3 client writes | aws-sdk v2 to v3 | high: big API, and the v3 models are sink-only | high real-world value, but only one codemod |
-| 5 | `styled-components-5` / `-6` | styled-components 5 to 6 | medium | one codemod; both sides are new |
-| 6 | a module-system concept model | commonjs-to-esm, and import-shape edits for lodash and moment | medium | it's a concept, not a library, so it helps many codemods a little |
-| 7 | `eslint-8` / `eslint-9` config | eslintrc-to-flat-config | medium | config files only, no source |
-| 8 | `lodash-4`, `moment-2` + `date-fns` | one codemod each | low to medium | narrow |
-| 9 | `enzyme-3` + `testing-library-react` | enzyme-to-RTL | high | Enzyme semantics don't map one to one |
+| done | `mocha-10` + `chai-4` + `sinon-19` + `mocha-10-to-vitest-3` | mocha-chai-to-vitest | medium | reuse: `sinon-19-unrestored-stubs`, `mocha-10-overspecified-done` |
+| done | fetch on `web-platform-1` + `request-2` + `request-2-to-fetch`, `node-fetch-to-fetch` | request-to-fetch, node-fetch-to-fetch, later axios-to-fetch | medium | reuse: `request-2-inventory` |
+| 1 | `testing-library-react` + `enzyme-3` | enzyme-to-RTL, reusing `jest-29` for test discovery | high | Enzyme semantics don't map one to one |
+| 2 | a module-system concept model | commonjs-to-esm, and import-shape edits for lodash and moment | medium | it's a concept, not a library, so it helps many codemods a little |
+| 3 | `eslint-8` / `eslint-9` config | eslintrc-to-flat-config | medium | config files only, no source |
+| 4 | `lodash-4`, `moment-2` + `date-fns` | one codemod each | low to medium | narrow |
+| elsewhere | `aws-sdk-2` (full), `styled-components-5` / `-6` | aws-sdk v2 to v3, styled-components 5 to 6 | - | Dot is building these models |
 | - | `node-url-parse-to-whatwg` | one codemod | low | small enough to stay a standalone codemod |
 | - | react 18 to 19, express 4 to 5, vue 2 to 3 | already here | none | only Dot's fixtures are left to fold in as specs |
