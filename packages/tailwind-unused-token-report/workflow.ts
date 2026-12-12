@@ -39,11 +39,17 @@ const utilityNamespaces: Record<string, string[]> = {
     "border-r",
     "border-b",
     "border-l",
+    "border-x",
+    "border-y",
+    "border-s",
+    "border-e",
     "divide",
     "outline",
     "ring",
     "ring-offset",
+    "inset-ring",
     "shadow",
+    "inset-shadow",
     "accent",
     "caret",
     "decoration",
@@ -55,6 +61,7 @@ const utilityNamespaces: Record<string, string[]> = {
     "placeholder",
   ],
   font: ["font"],
+  "font-weight": ["font"],
   text: ["text"],
   spacing: [
     "p",
@@ -96,8 +103,17 @@ const utilityNamespaces: Record<string, string[]> = {
     "inset",
     "inset-x",
     "inset-y",
-    "scroll-m",
-    "scroll-p",
+    "inset-s",
+    "inset-e",
+    "start",
+    "end",
+    "basis",
+    "indent",
+    ...["m", "p"].flatMap((kind) =>
+      ["", "x", "y", "t", "r", "b", "l", "s", "e"].map(
+        (side) => "scroll-" + kind + side,
+      ),
+    ),
   ],
   radius: [
     "rounded",
@@ -169,6 +185,10 @@ export function findPotentiallyUnused(files: readonly FileInventory[]): Report {
       )
         return false;
       if (variables.has("--" + t.namespace + "-" + t.name)) return false;
+      if (t.namespace === "text") {
+        const companion = /^(.*)--(?:line-height|letter-spacing|font-weight)$/.exec(t.name);
+        if (companion && values.has("text-" + companion[1])) return false;
+      }
       if (
         t.namespace === "breakpoint" &&
         (variants.has(t.name) || variants.has("max-" + t.name))

@@ -179,12 +179,9 @@ function directives(root: SgNode, path: string): DirectiveFact[] {
         ];
       });
     }
+    if (node.kind() !== "at_rule" && node.kind() !== "postcss_statement") return [];
     const [keyword, ...rest] = kids(node);
-    if (
-      node.kind() !== "at_rule" &&
-      !(node.kind() === "postcss_statement" && keyword?.text() === "@apply")
-    )
-      return [];
+    if (node.kind() === "postcss_statement" && keyword?.text() !== "@apply") return [];
     if (!keyword?.text().startsWith("@")) return [];
     const name = keyword.text().slice(1);
     /**

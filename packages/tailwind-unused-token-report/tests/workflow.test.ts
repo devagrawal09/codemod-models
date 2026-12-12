@@ -25,3 +25,25 @@ for (const { name, input, expected } of fixtures(
     );
   });
 }
+
+test("counts typography companions, weights and directional utilities as used", async () => {
+  const run = await runWorkflow(workflow, {
+    target: {
+      "style.css": `@theme {
+  --text-hero: 3rem;
+  --text-hero--line-height: 1.1;
+  --font-weight-heavy: 850;
+  --font-weight-unused: 900;
+  --color-brand: red;
+  --spacing-gutter: 2rem;
+}`,
+      "index.html": `<p class="text-hero font-heavy border-x-brand scroll-mx-gutter">Hi</p>`,
+    },
+    host: "quickjs",
+  });
+  const report = run.output as unknown as Report;
+  assert.deepEqual(
+    report.unused.map(({ namespace, name }) => [namespace, name]),
+    [["font-weight", "unused"]],
+  );
+});

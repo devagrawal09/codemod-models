@@ -180,8 +180,9 @@ function directives(root: SgNode, path: string): DirectiveFact[] {
         ];
       });
     }
-    if (node.kind() !== "at_rule") return [];
+    if (node.kind() !== "at_rule" && node.kind() !== "postcss_statement") return [];
     const [keyword, ...rest] = kids(node);
+    if (node.kind() === "postcss_statement" && keyword?.text() !== "@apply") return [];
     if (!keyword?.text().startsWith("@")) return [];
     const name = keyword.text().slice(1);
     /**
@@ -242,7 +243,7 @@ export function readFile(
         .replace(/;\s*$/, "")
         .trim();
       const match =
-        /^--(color|font|text|spacing|radius|breakpoint|container|tracking|leading|shadow|drop-shadow|inset-shadow|ease|animate|blur)(?:-(.+))?$/.exec(
+        /^--(color|font-weight|font|text|spacing|radius|breakpoint|container|tracking|leading|shadow|drop-shadow|inset-shadow|ease|animate|blur)(?:-(.+))?$/.exec(
           key,
         );
       tokens.push({

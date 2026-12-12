@@ -43,6 +43,8 @@ const renames: Record<string, string> = {
   rounded: "rounded-sm",
   "outline-none": "outline-hidden",
 };
+const smallSideRadius = /^rounded-(?:[trblse]|tl|tr|br|bl|ss|se|es|ee)-sm$/;
+const legacyVariable = /^([\w-]+)-\[(--[\w-]+)\](\/[\w.-]+)?$/;
 const ambiguous =
   /^(?:bg|text|border|divide|ring|placeholder)-opacity-\d+$|^(?:flex-grow|flex-shrink)(?:-|$)|^(?:space-[xy]|divide-[xy])(?:-|$)|^ring$|^border$|^border-(?:[trblse]|[xy])$/;
 const attrChangeRe =
@@ -318,14 +320,22 @@ export function createPlan(facts: readonly FileSummary[]): MigrationPlan {
   };
 }
 export function renameUtility(token: UtilityFact): string | null {
+  const variable = legacyVariable.exec(token.base);
+  const replacement = Object.hasOwn(renames, token.base)
+    ? renames[token.base]
+    : smallSideRadius.test(token.base)
+      ? token.base.replace(/-sm$/, "-xs")
+      : variable
+        ? `${variable[1]}-(${variable[2]})${variable[3] ?? ""}`
+        : null;
   if (
-    !Object.hasOwn(renames, token.base) ||
+    !replacement ||
     token.variants.some((v) => !/^[-a-zA-Z0-9]+(?:\/[-a-zA-Z0-9]+)?$/.test(v))
   )
     return null;
   return (
     (token.variants.length ? token.variants.join(":") + ":" : "") +
-    renames[token.base] +
+    replacement +
     (token.important ? "!" : "")
   );
 }
@@ -417,8 +427,11 @@ export function planEdits(
     for (const u of cls.utilities) {
       if (
         ambiguous.test(u.base) ||
-        (Object.hasOwn(renames, u.base) &&
-          (u.variants.length > 1 || renameUtility(u) === null))
+        u.variants.length > 1 ||
+        ((Object.hasOwn(renames, u.base) ||
+          smallSideRadius.test(u.base) ||
+          /-\[--/.test(u.base)) &&
+          renameUtility(u) === null)
       )
         notes.add(
           "Review changed defaults, stacked variants, or unsupported utility forms.",
