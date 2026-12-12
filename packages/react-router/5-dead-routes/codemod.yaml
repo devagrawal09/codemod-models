@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "react-router-5-dead-routes"
+version: "0.1.0"
+description: "List the React Router 5 routes no link reaches; remove them with --param remove=true."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["react-router", "dead-code", "report"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

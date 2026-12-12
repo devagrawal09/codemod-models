@@ -1,0 +1,28 @@
+{
+  "name": "@codemod-models/react-router-5-dead-routes",
+  "version": "0.1.0",
+  "description": "Lists the <Route>s of a React Router 5 app that no link reaches, and removes them on request. Built only on @codemod-models/react-router-5.",
+  "type": "module",
+  "license": "MIT",
+  "files": [
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "react-router",
+    "dead-code"
+  ],
+  "dependencies": {
+    "@codemod-models/react-router-5": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}
