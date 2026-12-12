@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "request-2-to-fetch"
+version: "0.1.0"
+description: "Move simple JSON request and request-promise calls to the global fetch; flag callbacks, streams, special options and old Node targets for review."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["request", "fetch", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

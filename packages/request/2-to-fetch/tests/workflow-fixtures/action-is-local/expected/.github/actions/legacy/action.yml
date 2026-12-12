@@ -1,0 +1,4 @@
+name: legacy
+runs:
+  using: "node16"
+  main: client.js

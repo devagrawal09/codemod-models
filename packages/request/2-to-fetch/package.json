@@ -1,0 +1,35 @@
+{
+  "name": "@codemod-models/request-2-to-fetch",
+  "version": "0.1.0",
+  "description": "Moves simple JSON request and request-promise calls to the global fetch, and flags the rest; guarded by the target's Node version.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "request",
+    "fetch",
+    "migration"
+  ],
+  "dependencies": {
+    "@codemod-models/request-2": "*",
+    "@codemod-models/web-platform-1": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}

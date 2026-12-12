@@ -1,0 +1,7 @@
+name: CI
+jobs:
+  test:
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '16' # CI still covers 16

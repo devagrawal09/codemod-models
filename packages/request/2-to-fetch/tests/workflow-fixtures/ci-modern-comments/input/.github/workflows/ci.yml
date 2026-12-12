@@ -1,0 +1,10 @@
+jobs:
+  test:
+    strategy:
+      matrix:
+        node: [18, 20]
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          # node-version: 16
+          node-version: ${{ matrix.node }}

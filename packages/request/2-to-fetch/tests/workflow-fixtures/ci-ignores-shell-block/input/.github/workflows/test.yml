@@ -1,0 +1,10 @@
+jobs:
+  test:
+    steps:
+      - run: |
+          cat <<'EOF'
+          node-version: 16
+          EOF
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
