@@ -1,0 +1,21 @@
+{
+  "name": "@codemod-models/enzyme-3",
+  "version": "0.0.0",
+  "description": "Enzyme 3 model for JSSG: mount, shallow and render calls and their wrapper variables, wrapper chains (find, filter, at, text, props, exists, length, simulate, setProps, state, instance...) by category, selectors parsed (CSS with display names and prop attributes, components, props objects), configure() and adapter imports, the adapter packages a project declares; binding and configure removal",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  }
+}
