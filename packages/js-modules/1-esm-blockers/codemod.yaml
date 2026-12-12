@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "js-modules-1-esm-blockers"
+version: "0.1.0"
+description: "List, per package, what blocks its CommonJS files from going ESM, with file and line, and the require cycles among them. Edits nothing."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["commonjs", "esm", "report"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

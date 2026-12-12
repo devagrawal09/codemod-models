@@ -123,6 +123,7 @@ Codemods built on a model that aren't migrations.
 | [`@codemod-models/sinon-19-unrestored-stubs`](packages/sinon/19-unrestored-stubs) | Lists, per file, the Sinon 19 stubs and spies of object methods that nothing restores (no `.restore()`, sandbox restore or `sinon.restore()`); edits nothing |
 | [`@codemod-models/eslint-8-flat-blockers`](packages/eslint/8-flat-blockers) | Lists what blocks moving each ESLint 8 legacy config to flat config (configs that need running, custom parsers and processors, path extends, plugins whose `eslint` peer stops before 9, package.json `"eslintConfig"`, nested configs) and the `/* eslint-env */` comments flat config ignores; edits nothing |
 | [`@codemod-models/eslint-9-redundant-rules`](packages/eslint/9-redundant-rules) | Lists, per ESLint 9 flat config, the rules a later config object sets again for the same files and the rules turned off that nothing before enables; edits nothing |
+| [`@codemod-models/js-modules-1-esm-blockers`](packages/js-modules/1-esm-blockers) | Lists, per package, what blocks its CommonJS files from going ESM (dynamic, conditional and JSON requires, `require.cache`/`main`, `module` uses, computed or repeated exports, `__dirname` writes, mixed syntax, sloppy `this`), with file and line, and the require cycles among them; edits nothing |
 
 Each package's README has its helpers with before and after code, and its
 GAPS.md lists the jssg gaps it works around.

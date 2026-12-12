@@ -35,7 +35,7 @@ API surface a migration needs.
 | `node-fetch-to-native-fetch` (5) | node-fetch 2/3 to fetch | `node-fetch-2`, `node-fetch-3` (**reads (new)**), `web-platform-1` (**fetch writes (new)**) | **`node-fetch-to-fetch` (new)** | all 14 transform and 5 target fixtures match; `timeout` and `buffer()` rewrites (Dot flags them) |
 | `moment-to-date-fns` (5) | moment 2 to date-fns | none | none | `moment-2`, `date-fns-3` or `-4`, migration |
 | `lodash-to-native` (5) | lodash 4 to native ES | `ecmascript-2025` (sinks only) | none | `lodash-4`, native replacements |
-| `commonjs-to-esm` (5) | CommonJS to ES modules (Node) | `node-24`, `ecmascript-2025` (sinks only) | none | a module-system concept model: `require`, `exports`, `__dirname`, import edits |
+| `commonjs-to-esm` (5) | CommonJS to ES modules (Node) | **`js-modules-1` (new)** (a concept model: module kinds, requires, exports, `__dirname`, specifier resolution, hazards, the Node target), `node-24`, `ecmascript-2025` (sinks only) | **`js-modules-cjs-to-esm` (new)**, report **`js-modules-1-esm-blockers` (new)** | all 22 transform, 9 caller audit and 1 workflow fixtures match; it also moves `__filename` and class `this`, and sets `"type": "module"` where every `.js` file moved, which Dot didn't; extensionless and JSON requires stay off to match Dot (see `packages/js-modules/cjs-to-esm/GAPS.md`) |
 | `node-url-parse-to-whatwg` (5) | node:url `parse` to WHATWG `URL` | `node-24`, `web-platform-1` (sinks only) | none | `url.parse` results and their reads, `new URL` edits |
 
 ## Ranked: what to build next
