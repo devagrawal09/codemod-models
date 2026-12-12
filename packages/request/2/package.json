@@ -1,0 +1,27 @@
+{
+  "name": "@codemod-models/request-2",
+  "version": "0.1.0",
+  "description": "request 2 (and request-promise): bindings, calls and their shortcuts, options objects, callbacks and what the code does with the returned request or promise.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "request",
+    "request-promise"
+  ],
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}

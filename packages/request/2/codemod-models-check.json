@@ -1,0 +1,10 @@
+{
+  "kind": "library",
+  "modules": [
+    "request",
+    "request/**",
+    "request-promise",
+    "request-promise-native"
+  ],
+  "builtOn": []
+}
