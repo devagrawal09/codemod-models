@@ -90,6 +90,14 @@ workflows can compose them.
 | [`@codemod-models/pydantic-1-to-2`](packages/pydantic/1-to-2) | Pydantic 1 to 2, with its requirements and pyproject bumps |
 | [`@codemod-models/sqlalchemy-1-to-2`](packages/sqlalchemy/1-to-2) | SQLAlchemy 1.4 to 2.0, with its requirement bump; typed classes and `select()` on request |
 
+## Other codemods
+
+Codemods built on a model that aren't migrations.
+
+| Package | Does |
+| --- | --- |
+| [`@codemod-models/next-14-request-api-report`](packages/next/14-request-api-report) | Lists every request API use in a Next.js 14 app, per route (file, route path, API, line); edits nothing |
+
 Each package's README has its helpers with before and after code, and its
 GAPS.md lists the jssg gaps it works around.
 

@@ -1,0 +1,29 @@
+{
+  "name": "@codemod-models/next-14-request-api-report",
+  "version": "0.1.0",
+  "description": "Lists every request API use in a Next.js 14 app, per route: file, route path, API, line. Edits nothing.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "files": [
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "nextjs",
+    "report"
+  ],
+  "dependencies": {
+    "@codemod-models/next-14": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tests/tsconfig.json"
+  }
+}

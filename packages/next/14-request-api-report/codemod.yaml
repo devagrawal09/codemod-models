@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "next-14-request-api-report"
+version: "0.1.0"
+description: "List every request API use in a Next.js 14 app, per route: file, route path, API, line. Edits nothing."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["nextjs", "report"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
