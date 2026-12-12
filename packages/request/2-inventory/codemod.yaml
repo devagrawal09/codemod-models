@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "request-2-inventory"
+version: "0.1.0"
+description: "List every request and request-promise call with its method, URL, callback and stream use, and what blocks its move to fetch. Edits nothing."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["request", "fetch", "report"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
