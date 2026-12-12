@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "react-router-5-to-6"
+version: "0.1.0"
+description: "Move a React Router 5 app to React Router 6: Switch to Routes, Redirect to Navigate, useHistory to useNavigate, react-router-dom bumped when nothing is left for you."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["react-router", "migration", "upgrade"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
