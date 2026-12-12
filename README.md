@@ -93,6 +93,7 @@ workflows can compose them.
 | [`@codemod-models/axum-0.7-to-0.8`](packages/axum/0.7-to-0.8) | Axum 0.7 to 0.8, with its Cargo.toml bumps |
 | [`@codemod-models/pydantic-1-to-2`](packages/pydantic/1-to-2) | Pydantic 1 to 2, with its requirements and pyproject bumps |
 | [`@codemod-models/sqlalchemy-1-to-2`](packages/sqlalchemy/1-to-2) | SQLAlchemy 1.4 to 2.0, with its requirement bump; typed classes and `select()` on request |
+| [`@codemod-models/jest-29-to-vitest-3`](packages/jest/29-to-vitest-3) | Jest 29 to Vitest 3: `@jest/globals` and `jest.*` to `vitest` and `vi`, hoist-safe module mocks, fake-timer options, static `jest.config` to `vitest.config.mjs`, Jest swapped for Vitest in package.json and scripts; Dot's fixtures as specs |
 
 ## Other codemods
 

@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "jest-29-to-vitest-3"
+version: "0.1.0"
+description: "Move Jest 29 tests and static jest.config files to Vitest 3; files it can't move with the same meaning get a TODO line, and package.json swaps Jest for Vitest only where nothing was left."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["jest", "vitest", "migration", "testing"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

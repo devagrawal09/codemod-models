@@ -1,0 +1,11 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`existing external and inline snapshots 1`] = `
+{
+  "mode": "sync",
+  "values": [
+    1,
+    2,
+  ],
+}
+`;

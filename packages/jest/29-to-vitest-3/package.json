@@ -1,0 +1,35 @@
+{
+  "name": "@codemod-models/jest-29-to-vitest-3",
+  "version": "0.1.0",
+  "description": "Moves Jest 29 tests and static jest.config files to Vitest 3: @jest/globals to vitest, jest.* to vi.*, hoist-safe jest.mock factories, modern fake-timer options, vitest.config.mjs, and Jest swapped for Vitest in package.json when nothing is left.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "jest",
+    "vitest",
+    "migration"
+  ],
+  "dependencies": {
+    "@codemod-models/jest-29": "*",
+    "@codemod-models/vitest-3": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}
