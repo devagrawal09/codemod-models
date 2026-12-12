@@ -1,0 +1,68 @@
+# @codemod-models/next-14-to-15
+
+Moves a Next.js 14 app to Next.js 15. It is a codemod package: `workflow.ts` runs the whole migration, and `src/index.ts` exports its helper so other workflows can compose it. The helper reads with `@codemod-models/next-14` and writes with `@codemod-models/next-15`; the 15 model is created with `{ checkVersion: false }`, because the app's package.json still declares 14 until the last step bumps it.
+
+## Run it
+
+```bash
+codemod workflow run -w packages/next/14-to-15 -t path/to/app --dry-run   # drop --dry-run to write
+```
+
+The workflow, in order:
+
+1. Finds every package whose `next` is on 14 (monorepos included; an app already on 15 is left alone).
+2. In every script file of those apps: awaits each request API read synchronously (`cookies()`, `headers()`, `draftMode()`, `params`, `searchParams`) and makes the functions around them async.
+3. Bumps `next` (and `eslint-config-next` where declared) to `^15.0.0` in those apps' package.json.
+
+It returns `{ apps, leftForYou }`: `leftForYou` lists, with `file:line` and why, each request API read it would not await on its own (a client component, or a helper Next.js doesn't call itself).
+
+```diff
+  // app/[id]/page.tsx
+- export default function Page({ params }) { return params.id; }
++ export default async function Page({ params }) { return (await params).id; }
+
+  // app/api/route.ts
+- export function GET() { return new Response(cookies().get("a")?.value); }
++ export async function GET() { return new Response((await cookies()).get("a")?.value); }
+
+  // package.json
+- "next": "^14.2.0"
++ "next": "^15.0.0"
+```
+
+## Helpers
+
+```ts
+import { migrateRequestApis } from "@codemod-models/next-14-to-15";
+```
+
+| Helper | Does |
+| --- | --- |
+| `migrateRequestApis(node)` | `cookies().get()` → `(await cookies()).get()`, `params.id` → `(await params).id`, functions made async, a `;` added where a line would start with `(` after one without a semicolon; throws with `file:line` for a read it can't await safely, and when the file's app isn't on 14 |
+
+It returns changes for `commitChanges()` and commits nothing. Run it before `next` is bumped: it reads with the 14 model, which throws for an app whose package.json already declares 15.
+
+```ts
+import { commitChanges, forEachFile, step } from "codemod/workflow";
+import { parse } from "codemod/ast-grep";
+import { migrateRequestApis } from "@codemod-models/next-14-to-15";
+
+export default async () => {
+  await step("Await request APIs", forEachFile({ include: "app/**/*.tsx" }, (file) => {
+    commitChanges(migrateRequestApis(parse(file).root()));
+  }));
+};
+```
+
+## Not covered
+
+Props types stay as they are (`params: { id: string }` isn't rewritten to a `Promise`), and a request value passed to a helper as it is isn't awaited; GAPS.md has these and the rest of what Dot's `next14-to-15-async-request` codemod does that this doesn't. Other changes the 15 upgrade asks for are left to you: React 19, `fetch` and GET route handlers no longer cached by default, `experimental.serverComponentsExternalPackages` → `serverExternalPackages`, `experimental.bundlePagesExternals` → `bundlePagesRouterDependencies`, `@next/font` → `next/font`, `NextRequest` `geo` and `ip` removed, and `useFormState` → `useActionState`.
+
+## Tests
+
+38 specs: the helper's own rules, the workflow end to end on an inline app, and all 32 of Dot's fixtures (`tests/dot.test.ts`; 13 give Dot's output exactly, GAPS.md says why the rest differ).
+
+```bash
+npm test
+npm run typecheck
+```

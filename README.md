@@ -73,6 +73,7 @@ workflows can compose them.
 | [`@codemod-models/solid-1-to-2`](packages/solid/1-to-2) | Solid 1.x to 2.0 |
 | [`@codemod-models/solid-router-1-to-2`](packages/solid-router/1-to-2) | Solid Router 1.x to 2.x |
 | [`@codemod-models/react-18-to-19`](packages/react/18-to-19) | React 18 to 19 |
+| [`@codemod-models/next-14-to-15`](packages/next/14-to-15) | Next.js 14 to 15: request APIs awaited, `next` and `eslint-config-next` bumped |
 | [`@codemod-models/next-15-to-16`](packages/next/15-to-16) | Next.js 15 to 16 |
 | [`@codemod-models/zustand-4-to-5`](packages/zustand/4-to-5) | Zustand 4 to 5 |
 | [`@codemod-models/nuqs-1-to-2`](packages/nuqs/1-to-2) | nuqs 1 to 2 |
