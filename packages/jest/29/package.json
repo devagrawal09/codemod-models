@@ -1,0 +1,21 @@
+{
+  "name": "@codemod-models/jest-29",
+  "version": "0.0.0",
+  "description": "Jest 29 model for JSSG: test files, suites, tests and hooks with focus and skip markers, @jest/globals and injected globals, jest mocks, spies, module mocks with factories and requireActual, modern and legacy timers, expect and snapshot matchers, jest.config and package.json \"jest\"",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  }
+}

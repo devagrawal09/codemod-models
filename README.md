@@ -63,6 +63,7 @@ and `@codemod-models/react-18-to-19` is in `packages/react/18-to-19`.
 | [`@codemod-models/sqlalchemy-2`](packages/sqlalchemy/2) | SQLAlchemy 2.x (Python): the same in 2.0 style, with `Mapped[...]` and `mapped_column`, `select()`; typed-class and `select()` edits |
 | [`@codemod-models/docker-1`](packages/docker/1) | Dockerfiles: stages and instructions, `COPY` flags, `CMD`, `ENTRYPOINT` and `ENV`, edits that rebuild the file; no framework knowledge |
 | [`@codemod-models/vitest-3`](packages/vitest/3) | Vitest 3: suites, tests and hooks with their modifiers, `vi` mocks, spies, module mocks, hoisting and timers, assertions and snapshots, the `test` config and globals; import, `vi.mock`, timer and config edits |
+| [`@codemod-models/jest-29`](packages/jest/29) | Jest 29: suites, tests and hooks with focus and skip markers, globals and `@jest/globals`, `jest` mocks, spies, module mocks with factories and `requireActual`, modern and legacy timers, assertions and snapshots, `jest.config` and package.json `"jest"`; focus and import edits |
 
 ## Migrations
 
