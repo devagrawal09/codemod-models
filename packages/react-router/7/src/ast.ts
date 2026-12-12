@@ -5,9 +5,9 @@ import { files } from "codemod/files";
 
 export const SOURCE_GLOB = "**/*.{tsx,ts,jsx,js,mjs,cjs,mts,cts}";
 
-/** The root of a target file. The engine shares parses for the same path and text. */
-export function rootOf(path: string): SgNode {
-  return parse({ text: files.read(path), path }, { language: languageOf(path) }).root();
+/** Parse a target file, reusing the text if the caller already read it. */
+export function rootOf(path: string, text = files.read(path)): SgNode {
+  return parse({ text, path }, { language: languageOf(path) }).root();
 }
 
 export function languageOf(path: string): string {

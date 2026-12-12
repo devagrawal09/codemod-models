@@ -187,15 +187,43 @@ function patternParamsOf(call: SgNode): Record<string, string> {
 
 const MAYBE_LINK = /\b(Link|NavLink|Navigate|Form|useNavigate|useSubmit|useFetcher|redirect|redirectDocument|replace|generatePath|matchPath|useMatch)\b/;
 
+interface LinkIndex {
+  all: Link[];
+  byRoute: Map<string, Link[]>;
+}
+
+// The index belongs to this app snapshot, not to the module or a path.
+const linkIndex = Symbol("linkIndex");
+type IndexedApp = App & { [linkIndex]?: LinkIndex };
+
+function indexLinks(app: IndexedApp): LinkIndex {
+  if (app[linkIndex]) return app[linkIndex];
+  const all = scanLinks(app);
+  const byRoute = new Map<string, Link[]>();
+  for (const link of all) {
+    if (link.routeId === null) continue;
+    const incoming = byRoute.get(link.routeId);
+    if (incoming) incoming.push(link);
+    else byRoute.set(link.routeId, [link]);
+  }
+  const index = { all, byRoute };
+  Object.defineProperty(app, linkIndex, { value: index });
+  return index;
+}
+
 /** Every link in the app. */
 export function allLinks(app: App): Link[] {
+  return indexLinks(app).all;
+}
+
+function scanLinks(app: App): Link[] {
   const links: Link[] = [];
   const prefix = app.dir === "." ? "" : `${app.dir}/`;
   for (const file of files.list(`${prefix}**/*.{tsx,ts,jsx,js,mts,mjs}`)) {
     if (file.includes("node_modules/") || file.endsWith(".d.ts")) continue;
     const text = files.read(file);
     if (!MAYBE_LINK.test(text) || !mentionsRouterModule(text)) continue;
-    links.push(...findLinksIn(app, rootOf(file)));
+    links.push(...findLinksIn(app, rootOf(file, text)));
   }
   return links;
 }
@@ -208,5 +236,5 @@ export function linksLookup(app: App): Lookup<SgNode, SgNode, { via: Via; to: st
 }
 
 export function linksTo(app: App, route: Route): Link[] {
-  return allLinks(app).filter((l) => l.routeId === route.id);
+  return [...(indexLinks(app).byRoute.get(route.id) ?? [])];
 }

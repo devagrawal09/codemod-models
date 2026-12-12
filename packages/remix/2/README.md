@@ -38,6 +38,10 @@ app throws when the file's package declares a major other than 2; `{ checkVersio
 as Remix 2 anyway. Unknown options throw. Helpers that take `node` work on the app that node's file
 belongs to (a path string works too).
 
+Reuse one model instance for a read or edit-planning pass. It reads each app and its inbound links
+on demand and shares the results across helpers. Create a fresh instance in each step or
+`forEachFile` callback. Use a new step and model to read files changed by `commitChanges()`.
+
 ### Records
 
 - **`Route`**: `{ node, id, path, fullPath, index, layout, source, file, parentId, params, moduleNode, loaderNode, actionNode, clientLoaderNode, clientActionNode, componentNode, errorBoundaryNode }`. `node` and `moduleNode` are the module's root; `id` is Remix's (`routes/users.$id`, `root`).
