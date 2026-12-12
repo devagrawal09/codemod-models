@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "eslint-9-redundant-rules"
+version: "0.1.0"
+description: "List rules a flat config sets twice for the same files, and rules it turns off that nothing enables; edits nothing."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["javascript", "typescript", "tsx"]
+
+keywords: ["eslint", "report"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

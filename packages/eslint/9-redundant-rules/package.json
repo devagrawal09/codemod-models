@@ -1,0 +1,29 @@
+{
+  "name": "@codemod-models/eslint-9-redundant-rules",
+  "version": "0.1.0",
+  "description": "Lists, per ESLint 9 flat config, rules set again for the same files by a later config object, and rules turned off that nothing before enables. Built only on @codemod-models/eslint-9.",
+  "type": "module",
+  "license": "MIT",
+  "files": [
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "eslint",
+    "report",
+    "rules"
+  ],
+  "dependencies": {
+    "@codemod-models/eslint-9": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}
