@@ -1,0 +1,21 @@
+{
+  "name": "@codemod-models/eslint-9",
+  "version": "0.0.0",
+  "description": "ESLint 9 flat config model for JSSG: eslint.config.{js,mjs,cjs,ts,mts,cts}, the exported array and its defineConfig / tseslint.config wrappers, config objects (files, ignores, languageOptions, plugins, rules, settings, linterOptions), global ignores, FlatCompat uses; edits that add config objects, set rules, add ignores, ensure imports and create config files",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  }
+}
