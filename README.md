@@ -106,6 +106,7 @@ workflows can compose them.
 | [`@codemod-models/request-2-to-fetch`](packages/request/2-to-fetch) | request 2 and request-promise to the global `fetch`: simple JSON GET and POST calls (awaited, promisified or with a plain callback) moved, the rest flagged, skipped where the target permits Node below 18; Dot's fixtures as specs |
 | [`@codemod-models/node-fetch-to-fetch`](packages/node-fetch/to-fetch) | node-fetch 2 and 3 to the global `fetch`: bindings whose every call is buffered and read the same way natively moved to `globalThis.fetch`, the rest flagged, skipped where the target permits Node below 18; Dot's fixtures as specs |
 | [`@codemod-models/eslint-8-to-9`](packages/eslint/8-to-9) | A root ESLint 8 `.eslintrc.*` (JS, YAML, JSON, extensionless) to `eslint.config.js` through FlatCompat, with `ignorePatterns` and `.eslintignore` as global ignores; ESLint 9, `@eslint/eslintrc` and `@eslint/js` in package.json when nothing was left and the plugins take 9; Dot's fixtures as specs |
+| [`@codemod-models/js-modules-cjs-to-esm`](packages/js-modules/cjs-to-esm) | CommonJS `.js` files to ES modules, all or nothing per file: leading requires to imports, top-level exports to `export`, `__dirname`/`__filename` to an `import.meta.url` shim, callers that still `require()` a moved file flagged, `"type": "module"` where every `.js` file moved; Dot's fixtures as specs |
 
 ## Other codemods
 

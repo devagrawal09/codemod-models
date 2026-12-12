@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "js-modules-cjs-to-esm"
+version: "0.1.0"
+description: "Move simple CommonJS .js files to ES modules; flag the callers that still require them; set \"type\": \"module\" where every .js file moved."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["commonjs", "esm", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

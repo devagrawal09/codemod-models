@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": [
+      "codemod",
+      "node"
+    ]
+  },
+  "include": [
+    "*.ts",
+    "../src",
+    "../workflow.ts"
+  ]
+}
