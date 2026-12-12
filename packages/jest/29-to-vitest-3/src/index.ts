@@ -6,11 +6,11 @@
 // A file the migration can't move with the same meaning is left as it was,
 // with a `// TODO(jest-to-vitest): <why>` line on top, and reported.
 
-import type { SgNode } from "codemod/ast-grep";
+import { parse, type Edit, type SgNode } from "codemod/ast-grep";
 import { replace } from "codemod/ast-edit";
 import { deleteFile, files } from "codemod/files";
 import type { CommitChange } from "codemod/workflow";
-import { jest, type JestUse, type ModuleMock, type TimerCall } from "@codemod-models/jest-29";
+import { jest, type JestUse, type ModuleMock, type TestCall, type TimerCall } from "@codemod-models/jest-29";
 import { vitest } from "@codemod-models/vitest-3";
 import { convertOptions } from "./config.ts";
 
@@ -32,7 +32,7 @@ const NONE: FileResult = { changes: [], left: null, migrated: false };
 const KEPT_APIS = new Set(["describe", "it", "test", "expect", "beforeAll", "afterAll", "beforeEach", "afterEach"]);
 /** `jest.*` methods with the same meaning on `vi`. */
 const SAME_ON_VI = new Set([
-  "fn", "spyOn", "mocked", "clearAllMocks", "restoreAllMocks", "useFakeTimers", "useRealTimers", "advanceTimersByTime", "advanceTimersByTimeAsync",
+  "fn", "spyOn", "mocked", "clearAllMocks", "useFakeTimers", "useRealTimers", "advanceTimersByTime", "advanceTimersByTimeAsync",
   "advanceTimersToNextTimer", "advanceTimersToNextTimerAsync", "runAllTimers", "runAllTimersAsync", "runOnlyPendingTimers", "runOnlyPendingTimersAsync",
   "clearAllTimers", "getTimerCount", "setSystemTime", "getRealSystemTime",
 ]);
@@ -104,6 +104,33 @@ function same(a: SgNode | null | undefined, b: SgNode | null | undefined): boole
   return !!a && !!b && a.range().start.index === b.range().start.index && a.range().end.index === b.range().end.index;
 }
 
+function reviewReason(source: string): string | null {
+  return source.match(/^(?:\uFEFF)?(?:#![^\r\n]*\r?\n)?\/\/ TODO\(jest-to-vitest\): (.+)/)?.[1] ?? null;
+}
+
+function named(node: SgNode | null | undefined): SgNode[] {
+  return node?.children().filter((c) => c.isNamed() && c.kind() !== "comment") ?? [];
+}
+
+function mayUseDone(call: TestCall): boolean {
+  if (call.kind === "suite" || call.skipped) return false;
+  if (!call.fn) {
+    // A non-inline callback could take done as well; don't assume its arity.
+    return !!named(call.node.field("arguments"))[call.kind === "hook" ? 0 : 1];
+  }
+  // Jest uses function.length: defaults and rest parameters don't count.
+  const params = named(call.fn.field("parameters"));
+  const end = params.findIndex((p) => ["assignment_pattern", "rest_pattern"].includes(p.kind()) ||
+    !!p.field("value") || p.field("pattern")?.kind() === "rest_pattern");
+  const arity = call.fn.field("parameter") ? 1 : end < 0 ? params.length : end;
+  if (!arity) return false;
+  if (!call.each) return true;
+  const table = call.tableNodes[0];
+  if (table?.kind() === "template_string") return arity > 1;
+  if (table?.kind() !== "array") return true; // Can't infer the row arity.
+  return named(table).some((row) => row.kind() === "spread_element" || arity > (row.kind() === "array" ? named(row).length : 1));
+}
+
 export interface MigrateFileOptions {
   /** The file's runner, when the caller knows it; `runnerOf(path)` otherwise. */
   runner?: "jest" | "other" | "unknown";
@@ -118,7 +145,8 @@ export interface MigrateFileOptions {
 export function migrateFile(node: SgNode, options: MigrateFileOptions = {}): FileResult {
   const root = node.getRoot().root();
   const source = root.text();
-  if (source.includes(MARKER)) return NONE;
+  const left = reviewReason(source);
+  if (left) return { ...NONE, left };
   const path = pathOf(root);
   const name = path.split("/").at(-1) ?? "";
 
@@ -129,20 +157,29 @@ export function migrateFile(node: SgNode, options: MigrateFileOptions = {}): Fil
   const legacy = [...new Set([...imports.map((i) => i.statementNode), ...opaque.filter((o) => o.kind === "namespace" || o.kind === "default").map((o) => o.node)].map((n) => n.range().start.index))];
   const requireJest = opaque.some((o) => o.kind === "require" || o.kind === "dynamic-import");
   const uses = jt.findJestUses(root);
-  const testPath = isTestPath(path);
-  const testSyntax = jt.findTestCalls(root).length > 0;
-  const inline = !testPath && testSyntax && uses.length > 0;
-  const runner = legacy.length || testPath || inline ? (options.runner ?? runnerOf(path)) : "unknown";
-
-  if (!legacy.length && !requireJest && (!(testPath || inline) || !uses.length)) return NONE;
-  if (runner === "other") return legacy.length || requireJest ? flag(root, "Review Jest imports in a project declaring another test runner.") : NONE;
-  if (!legacy.length && !requireJest && runner !== "jest") return NONE;
+  const top = named(root);
+  const statements = top.filter((n) => ["export_statement", "import_statement"].includes(n.kind()) && n.field("source")?.text().slice(1, -1) === "@jest/globals");
+  const hasJestModule = !!(legacy.length || requireJest || statements.length);
+  const runner = options.runner ?? runnerOf(path);
+  if (runner === "other") return hasJestModule ? flag(root, "Review Jest imports in a project declaring another test runner.") : NONE;
+  if (!hasJestModule && runner !== "jest") return NONE;
   if (requireJest) return flag(root, "Migrate dynamic/CommonJS @jest/globals imports manually.");
+  if (statements.some((n) => n.kind() === "export_statement")) return flag(root, "Migrate @jest/globals re-exports manually.");
+  if (statements.length !== legacy.length) return flag(root, "Review @jest/globals imports without named bindings.");
+  const calls = jt.findTestCalls(root);
+  if (!hasJestModule && !uses.length && !calls.length && !isTestPath(path)) return NONE;
   if (/\.(?:cjs|cts)$/.test(name) && uses.length) return flag(root, "Rename explicit CommonJS tests and review their module dependencies.");
-  const top = root.children().filter((c) => c.isNamed() && c.kind() !== "comment");
   const otherRunner = top.some((n) => n.kind() === "import_statement" && ["vitest", "node:test"].includes(n.field("source")?.text().slice(1, -1) ?? ""));
+  if (otherRunner && !hasJestModule && !uses.length) return NONE;
   if (legacy.length > 1 || otherRunner) return flag(root, "Review mixed runner imports and conflicting Jest globals.");
   if (hasErrors(root)) return flag(root, "Fix parsing errors before migrating.");
+  if (calls.some(mayUseDone)) return flag(root, "Replace Jest done callbacks with promises before migrating.");
+  if (/\bmock(?:Reset|Restore)\b/.test(source) && root.findAll({ rule: { kind: "call_expression" } }).some((c) => {
+    const fn = c.field("function");
+    return /^(?:mockReset|mockRestore)$/.test(fn?.field("property")?.text() ?? fn?.field("index")?.text().slice(1, -1) ?? "");
+  })) return flag(root, "Review mockReset/mockRestore: Vitest 3 resets mocks to their original implementation.");
+  if (source.includes("[MockFunction]") && jt.findAssertions(root).some((a) => a.snapshot && a.args.some((arg) => arg.text().includes("[MockFunction]"))))
+    return flag(root, "Review inline snapshots of mocks: Vitest 3 prints unnamed mock functions differently.");
 
   const edits: CommitChange[] = [];
   const statement = imports[0]?.statementNode ?? opaque.find((o) => o.kind === "namespace" || o.kind === "default")?.node ?? null;
@@ -178,12 +215,19 @@ export function migrateFile(node: SgNode, options: MigrateFileOptions = {}): Fil
   for (const use of uses) {
     if (!use.call || use.inType) return flag(root, "Review Jest namespace types, aliasing, or shadowed bindings.");
     if (use.method === "mock" || use.method === "unmock") {
-      const reason = mockReason(root, use, mocks.find((m) => same(m.node, use.call))!, uses, top);
+      const reason = mockReason(root, use, mocks.find((m) => same(m.node, use.call))!, uses, top, jt.projectOf(root).dir);
       if (reason) return flag(root, reason);
+    } else if (use.method === "restoreAllMocks") {
+      return flag(root, "Review restoreAllMocks: Vitest 3 also resets standalone mocks.");
     } else if (!SAME_ON_VI.has(use.method ?? "")) return flag(root, "Review unsupported Jest API " + use.method + ".");
     if (use.method === "useFakeTimers") {
       const result = timerEdit(timers.find((t) => same(t.node, use.call))!, vt);
       if (result.why) return flag(root, result.why);
+      if (root.find({ rule: { any: [
+        { any: [{ kind: "identifier" }, { kind: "property_identifier" }], regex: "^(nextTick|queueMicrotask)$" },
+        { kind: "string", regex: "^['\"](nextTick|queueMicrotask)['\"]$" },
+      ] } }))
+        return flag(root, "Review fake timers with nextTick or queueMicrotask: Vitest 3 does not fake them by default.");
       if (result.edit) edits.push(result.edit);
     }
     edits.push(replace(use.node, "vi"));
@@ -194,12 +238,26 @@ export function migrateFile(node: SgNode, options: MigrateFileOptions = {}): Fil
       const group = statement.find({ rule: { kind: "named_imports" } })!;
       if (!group.children().some((c) => c.kind() === "import_specifier")) return flag(root, "Review empty Jest globals import.");
       edits.push(...vt.ensureImports(root, ["vi"], { into: statement }));
-    } else edits.push(...vt.ensureImports(root, ["vi"]));
+    } else {
+      for (const insertion of vt.ensureImports(root, ["vi"])) {
+        // A setup file can start with `jest.spyOn(...)`. Codemod 2.2.1
+        // rejects an insertion and a replacement at the same byte offset.
+        if ("startPos" in insertion && insertion.startPos === insertion.endPos) {
+          const i = edits.findIndex((edit) => "startPos" in edit && edit.startPos === insertion.startPos);
+          const rewrite = edits[i];
+          if (rewrite && "startPos" in rewrite) {
+            edits[i] = { ...rewrite, insertedText: insertion.insertedText + rewrite.insertedText };
+            continue;
+          }
+        }
+        edits.push(insertion);
+      }
+    }
   }
   return { changes: edits, left: null, migrated: true };
 }
 
-function mockReason(root: SgNode, use: JestUse, mock: ModuleMock, uses: JestUse[], top: SgNode[]): string | undefined {
+function mockReason(root: SgNode, use: JestUse, mock: ModuleMock, uses: JestUse[], top: SgNode[], dir: string): string | undefined {
   if (!mock.topLevel) return "Nested or conditional Jest module mocks must be reviewed for Vitest hoisting.";
   const args = use.args;
   const id = mock.module;
@@ -232,14 +290,50 @@ function mockReason(root: SgNode, use: JestUse, mock: ModuleMock, uses: JestUse[
         return "Factory does not supply all named imports.";
     }
   }
+  const omitted = otherMockConsumer(pathOf(root), dir, id, exported);
+  if (omitted) return `Review mock factory exports used by ${omitted}.`;
   return undefined;
 }
 
-function timerEdit(call: TimerCall, vt: ReturnType<typeof vitest>): { why?: string; edit?: CommitChange } {
+// Match relative specifiers across files (including extensionless and TS/JS
+// pairs). An index import is treated as potentially referring to its directory.
+function moduleStem(path: string, id: string): string {
+  const parts = path.split("/").slice(0, -1);
+  for (const piece of id.split("/")) {
+    if (piece === "..") parts.pop();
+    else if (piece && piece !== ".") parts.push(piece);
+  }
+  return parts.join("/").replace(/\.[cm]?[jt]sx?$/, "").replace(/\/index$/, "");
+}
+
+function otherMockConsumer(path: string, dir: string, id: string, exported: ReadonlySet<string>): string | undefined {
+  const stem = moduleStem(path, id);
+  const leaf = stem.split("/").at(-1) ?? stem;
+  for (const file of files.list(`${dir === "." ? "" : dir + "/"}**/*.{js,jsx,mjs,cjs,ts,mts,cts,tsx}`)) {
+    if (file === path || /(?:^|\/)(?:node_modules|dist|build|vendor)\//.test(file)) continue;
+    const text = files.read(file);
+    if (leaf && !text.includes(leaf) && !/(['"])(?:\.{1,2}\/)*\.{0,2}(?:\/index)?\1/.test(text)) continue;
+    const root = parse({ path: file, text }, { language: /\.[cm]?ts$/.test(file) ? "typescript" : "tsx" }).root();
+    for (const statement of named(root)) {
+      if (!["import_statement", "export_statement"].includes(statement.kind()) || statement.children().some((n) => n.kind() === "type")) continue;
+      const source = statement.field("source")?.text().slice(1, -1);
+      if (!source?.startsWith(".") || moduleStem(file, source) !== stem) continue;
+      if (statement.kind() === "export_statement") return file; // Re-exports may introduce more consumers.
+      const clause = named(statement).find((n) => n.kind() === "import_clause");
+      if (named(clause).some((part) =>
+        part.kind() === "namespace_import" || (part.kind() === "identifier" && !exported.has("default")) ||
+        named(part).some((spec) => spec.kind() === "import_specifier" && !spec.children().some((n) => n.kind() === "type") && !exported.has(spec.field("name")?.text() ?? ""))
+      )) return file;
+    }
+  }
+}
+
+function timerEdit(call: TimerCall, vt: ReturnType<typeof vitest>): { why?: string; edit?: Edit } {
+  if (call.mode === "legacy" && !call.optionsNode) return { why: "Review legacy fake timers enabled by the Jest config." };
   if (!call.optionsNode) return call.node.field("arguments")?.children().some((c) => c.isNamed()) ? { why: "Only modern fake timers with static supported options are migrated." } : {};
   const args = call.node.field("arguments")!.children().filter((c) => c.isNamed() && c.kind() !== "comment");
   if (args.length !== 1 || call.optionsNode.kind() !== "object") return { why: "Only modern fake timers with static supported options are migrated." };
-  if (!call.entries) return { why: "Review legacy, shared, or unsupported fake-timer options." };
+  if (!call.entries || call.mode === "legacy") return { why: "Review legacy, shared, or unsupported fake-timer options." };
   const ops: Record<string, string> = {};
   let changed = false;
   for (const { key, value } of call.entries) {
@@ -284,7 +378,8 @@ export function migrateConfig(node: SgNode): ConfigResult {
   const root = node.getRoot().root();
   const path = pathOf(root);
   const none = { ...NONE, test: null, to: null };
-  if (root.text().includes(MARKER)) return none;
+  const left = reviewReason(root.text());
+  if (left) return { ...none, left };
   const name = path.split("/").at(-1) ?? "";
   const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
   if (name.endsWith(".json")) return { ...none, left: "Convert JSON Jest config manually." };

@@ -26,6 +26,6 @@ test("test scripts run vitest", () => {
   assert.equal(vitestCommand("jest"), "vitest run");
   assert.equal(vitestCommand("jest --coverage"), "vitest run --coverage");
   assert.equal(vitestCommand("jest --watch"), "vitest");
-  assert.equal(vitestCommand("tsc && npx jest --ci"), "tsc && npx vitest run --ci");
+  assert.equal(vitestCommand("tsc && npx jest --ci"), "tsc && npx vitest run");
   assert.equal(vitestCommand("eslint . --ext .js,jest"), "eslint . --ext .js,jest");
 });

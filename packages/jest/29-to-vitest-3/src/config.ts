@@ -8,6 +8,9 @@ const TS_PRESETS = new Set(["ts-jest", "ts-jest/presets/default", "ts-jest/prese
 const TS_TRANSFORMS = ["^.+\\.(ts|tsx)$", "^.+\\.tsx?$"];
 /** ts-jest's ESM mapper for relative `.js` imports, which Vite resolves itself. */
 const SOURCE_MAPPER = "^(\\.{1,2}/.*)\\.js$";
+// Spell out the suffixes to avoid a nested extglob in Vitest's file discovery.
+const TEST_EXTENSIONS = "{js,jsx,cjs,cjsx,mjs,mjsx,ts,tsx,cts,ctsx,mts,mtsx}";
+const DEFAULT_INCLUDE = [`**/__tests__/**/*.${TEST_EXTENSIONS}`, `**/?(*.)+(spec|test).${TEST_EXTENSIONS}`];
 
 function isDict(v: Value | undefined): v is Dict {
   return !!v && typeof v === "object" && !Array.isArray(v);
@@ -29,7 +32,7 @@ function rootPath(value: string): string {
 /** Vitest `test` options for a Jest config's literal options; throws a review message for what doesn't map. */
 export function convertOptions(config: { [key: string]: unknown }): Record<string, unknown> {
   const cfg = config as Dict;
-  const test: Dict = { globals: true };
+  const test: Dict = { globals: true, sequence: { hooks: "list" }, hookTimeout: 5000 };
   const coverage: Dict = {};
   let roots: string[] = [];
   let include: string[] | undefined;
@@ -41,7 +44,7 @@ export function convertOptions(config: { [key: string]: unknown }): Record<strin
         test.environment = value;
         break;
       case "roots":
-        roots = optionList(value, key).map(rootPath);
+        roots = optionList(value, key).map((s) => s === "<rootDir>" ? "." : rootPath(s));
         if (roots.some((r) => !/^[-\w./]+$/.test(r))) throw new Error("Review dynamic roots.");
         break;
       case "testMatch":
@@ -60,8 +63,11 @@ export function convertOptions(config: { [key: string]: unknown }): Record<strin
         if (key === "setupFiles" && Array.isArray(value) && value.length) throw new Error("Review pre-framework Jest setupFiles ordering.");
         if (key === "setupFilesAfterEnv") test.setupFiles = optionList(value, key).map((s) => (s.startsWith("<rootDir>") ? "./" + rootPath(s) : s));
         break;
-      case "clearMocks":
       case "restoreMocks":
+        if (value === true) throw new Error("restoreMocks also resets standalone mocks in Vitest 3; migrate manually.");
+        // An explicit false is equivalent to leaving it disabled.
+        // fall through
+      case "clearMocks":
         if (typeof value !== "boolean") throw new Error("Review " + key + ".");
         test[key] = value;
         break;
@@ -76,6 +82,7 @@ export function convertOptions(config: { [key: string]: unknown }): Record<strin
       case "testTimeout":
         if (typeof value !== "number" || value < 0) throw new Error("Review testTimeout.");
         test.testTimeout = value;
+        test.hookTimeout = value;
         break;
       case "snapshotFormat":
         if (!isDict(value) || Object.entries(value).some(([k, v]) => !["escapeString", "printBasicPrototype"].includes(k) || typeof v !== "boolean"))
@@ -122,11 +129,11 @@ export function convertOptions(config: { [key: string]: unknown }): Record<strin
         throw new Error("Review unsupported config option " + key + ".");
     }
   }
-  if (roots.length) {
-    const defaults = ["**/?(*.)+(spec|test).?([cm])[jt]s?(x)"];
-    include = roots.flatMap((r) => (include ?? defaults).map((glob) => (glob === r || glob.startsWith(r + "/") ? glob : r.replace(/^\.\//, "").replace(/\/$/, "") + "/" + glob)));
-  }
-  if (include) test.include = include;
+  const globs = include ?? DEFAULT_INCLUDE;
+  test.include = roots.length ? roots.flatMap((r) => {
+    const dir = r.replace(/^\.\//, "").replace(/\/$/, "");
+    return globs.map((glob) => dir === "." || !dir || glob === dir || glob.startsWith(dir + "/") ? glob : dir + "/" + glob);
+  }) : globs;
   if (exclude.length) test.exclude = ["**/node_modules/**", "**/.git/**", ...exclude];
   if (Object.keys(coverage).length) test.coverage = coverage;
   return test;

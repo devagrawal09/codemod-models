@@ -14,16 +14,23 @@ otherwise left as it was, and listed in the run's `leftForYou`):
 
 | Area | Moved | Left for you |
 | --- | --- | --- |
-| Globals | Named `@jest/globals` imports become `vitest` imports, `jest` becomes `vi`. A test file on Jest's injected globals gets `import { vi } from "vitest"` and relies on `globals: true` in the new config. | Aliased `jest`, type-only or unknown `@jest/globals` imports, `require("@jest/globals")`, mixed runner imports, a local `vi`, CommonJS globals (`require`, `module`, `__dirname`), `jest.Mock` types, `.cjs`/`.cts` tests |
-| Mocks | `jest.fn`, `spyOn`, `mocked`, `clearAllMocks`, `restoreAllMocks` | `resetAllMocks` (different reset semantics), and any other `jest.*` |
-| Module mocks | A top-level `jest.mock("./relative", factory)` whose factory returns literal exports or an empty `jest.fn()` for every name the file imports from it (`default` only with `__esModule: true`) | Factories that capture bindings or call code, `requireActual`, automocks and `__mocks__`, nested or conditional mocks, `unmock`, bare-module and virtual mocks, `require()` consumers |
-| Timers | `useFakeTimers()` and the timer calls; `advanceTimers` to `shouldAdvanceTime`/`advanceTimeDelta`, `timerLimit` to `loopLimit`, `now` kept | `legacyFakeTimers`, `doNotFake`, non-literal or commented options |
-| Snapshots | Matchers and `.snap` files untouched | nothing is rebaselined |
-| Config | A static `jest.config.{js,cjs,mjs,ts,cts,mts}` alone in its directory becomes `vitest.config.mjs` (comments kept): environment, globals, roots/testMatch, simple ignore folders, `setupFilesAfterEnv`, timeout, clear/restore mocks, simple `snapshotFormat`, v8 coverage; basic ts-jest presets and transforms and the ESM `.js` mapper are dropped | Existing Vite/Vitest configs, several Jest configs, dynamic values, custom environments, transforms, mappers, `setupFiles`, `resetMocks`, `automock`; JSON configs and package.json `"jest"` are reported only |
-| package.json | For each package declaring Jest 29 where nothing was left: removes `jest`, `ts-jest`, `babel-jest`, `@types/jest`, `@jest/globals`, `jest-environment-*`; adds `vitest ^3.2.4` (or bumps it below 3); adds `@vitest/coverage-v8` for v8 coverage and `jsdom` for a jsdom environment; `jest` in scripts becomes `vitest run` (`jest --watch` becomes `vitest`) | a package with any file left, or a `"jest"` key |
+| Globals | Named `@jest/globals` imports become `vitest` imports, `jest` becomes `vi` (including in setup files and helpers). Injected `test`/`expect` use `globals: true` in the new config. | Aliased `jest`, type-only or unknown `@jest/globals` imports and re-exports, `require("@jest/globals")`, mixed runner imports, a local `vi`, CommonJS globals (`require`, `module`, `__dirname`), `jest.Mock` types, `.cjs`/`.cts` tests |
+| Mocks | `jest.fn`, `spyOn`, `mocked`, `clearAllMocks` | `resetAllMocks`, `restoreAllMocks`, `.mockReset()` and `.mockRestore()` (different reset semantics), and other unsupported `jest.*` |
+| Module mocks | A top-level `jest.mock("./relative", factory)` whose factory returns literal exports or an empty `jest.fn()` for every known import (`default` only with `__esModule: true`) | Factories that capture bindings or call code, `requireActual`, missing exports used by other static relative imports, automocks and root `__mocks__`, nested or conditional mocks, `unmock`, bare-module and virtual mocks, `require()` consumers |
+| Tests and hooks | Globals, Jest's hook order and shared timeout | `done` callbacks and callback arity that cannot be checked |
+| Timers | `useFakeTimers()` and the timer calls; `advanceTimers` to `shouldAdvanceTime`/`advanceTimeDelta`, `timerLimit` to `loopLimit`, `now` kept | Legacy timers, `doNotFake`, non-literal or commented options, fake timers with visible `nextTick`/`queueMicrotask` use |
+| Snapshots | Matchers and `.snap` files stay untouched | Review unnamed mock formats in inline and external snapshots; nothing is rebaselined |
+| Config | Writes `vitest.config.mjs` for static configs or packages using Jest defaults. Preserves Jest's default `__tests__` and `.test`/`.spec` discovery, or explicit `roots`/`testMatch`; also environment, globals, simple ignore folders, `setupFilesAfterEnv`, timeout, `clearMocks`, simple `snapshotFormat` and v8 coverage. Drops basic ts-jest presets and transforms and the ESM `.js` mapper. | Existing Vite/Vitest configs, several Jest configs, dynamic values, custom environments, transforms, mappers, `setupFiles`, `resetMocks`, `restoreMocks: true`, `automock`; JSON configs and package.json `"jest"` are reported only |
+| package.json | For each package declaring Jest 29 where nothing was left: removes `jest`, `ts-jest`, `babel-jest`, `@types/jest`, `@jest/globals`, `jest-environment-*`; adds `vitest ^3.2.4` (or bumps it below 3), `@vitest/coverage-v8` when config/scripts use coverage, and `jsdom` for a jsdom environment. Rewrites simple `jest` scripts, including common watch, coverage and serial flags. | Packages with review files, a `"jest"` key or scripts that cannot be safely translated (including Jest-specific regex filters, `--config`, or a Node VM wrapper) |
 
 A project whose package.json declares another Jest major is left alone and reported (the model's
 version check). Files outside any Jest project move only when they import `@jest/globals`.
+
+Check `leftForYou` before trying to run the new suite. A file-level TODO stops the dependency
+swap, but other files in that project may already be converted. Project-wide preflight
+findings (for example unsupported scripts, root automocks and external mock snapshots) leave
+the project untouched. Review indirect fake timer uses, custom module resolution and TypeScript's
+`types` settings manually.
 
 ## Helpers
 
