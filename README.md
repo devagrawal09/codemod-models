@@ -119,6 +119,7 @@ Codemods built on a model that aren't migrations.
 | [`@codemod-models/vitest-3-snapshot-only-tests`](packages/vitest/3-snapshot-only-tests) | Lists the Vitest 3 tests that assert only snapshots, or nothing, per file; edits nothing |
 | [`@codemod-models/mocha-10-overspecified-done`](packages/mocha/10-overspecified-done) | Lists the Mocha 10 tests and hooks that take `done` and are `async` or return a promise, which Mocha fails as overspecified; edits nothing |
 | [`@codemod-models/sinon-19-unrestored-stubs`](packages/sinon/19-unrestored-stubs) | Lists, per file, the Sinon 19 stubs and spies of object methods that nothing restores (no `.restore()`, sandbox restore or `sinon.restore()`); edits nothing |
+| [`@codemod-models/eslint-8-flat-blockers`](packages/eslint/8-flat-blockers) | Lists what blocks moving each ESLint 8 legacy config to flat config (configs that need running, custom parsers and processors, path extends, plugins whose `eslint` peer stops before 9, package.json `"eslintConfig"`, nested configs) and the `/* eslint-env */` comments flat config ignores; edits nothing |
 
 Each package's README has its helpers with before and after code, and its
 GAPS.md lists the jssg gaps it works around.

@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "eslint-8-flat-blockers"
+version: "0.1.0"
+description: "List what blocks moving each ESLint 8 legacy config to flat config, and eslint-env comments; edits nothing."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["javascript", "typescript", "tsx", "json", "yaml"]
+
+keywords: ["eslint", "report"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

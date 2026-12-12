@@ -1,0 +1,29 @@
+{
+  "name": "@codemod-models/eslint-8-flat-blockers",
+  "version": "0.1.0",
+  "description": "Lists what blocks moving each ESLint 8 legacy config to flat config (configs that need running, custom parsers and processors, path extends, plugins whose eslint peer stops before 9, package.json eslintConfig, nested configs) and the eslint-env comments flat config ignores. Built only on @codemod-models/eslint-8.",
+  "type": "module",
+  "license": "MIT",
+  "files": [
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "eslint",
+    "report",
+    "flat-config"
+  ],
+  "dependencies": {
+    "@codemod-models/eslint-8": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}
