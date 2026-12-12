@@ -88,6 +88,10 @@ import lib from "./lib";                   // import lib from "./lib/index.js";
 
 `nameAllocator(root)` hands out fresh names (`__cjsModule`, `__cjsModule2`) across several edits of one file.
 
+`removeLoad(load, keep?)` drops a comment-free, top-level default-only import or single untyped `const`
+require binding. The caller proves the binding and module load can be dropped. Pass `"empty-statement"` to
+retain a statement boundary or `"module-marker"` to replace an import with `export {};`.
+
 ## Tests
 
 ```bash

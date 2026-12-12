@@ -3,6 +3,27 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { edit, query } from "./helpers.ts";
 
+test("removeLoad drops only complete standalone bindings and can retain a boundary", async () => {
+  const source = `import d from "direct";
+import { keep } from "named";
+import /* kept */ c from "commented";
+const v = require("ordinary");
+const a = require("one"), b = require("two");
+const note = require(/* kept */ "commented");
+`;
+  const out = await edit({ "a.js": source }, "a.js", `return [
+    ...m.findImports(root).map((i) => m.removeLoad(i, "module-marker")),
+    ...m.findRequires(root).map((r) => m.removeLoad(r, "empty-statement")),
+  ];`);
+  assert.equal(out, `export {};
+import { keep } from "named";
+import /* kept */ c from "commented";
+;
+const a = require("one"), b = require("two");
+const note = require(/* kept */ "commented");
+`);
+});
+
 test("requireToImport: side effect, binding, destructured (module object or named), JSON attribute, new specifier", async () => {
   const source = `require('./side.js');
 const fs = require("fs");

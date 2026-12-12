@@ -1,6 +1,7 @@
 import type { Edit } from "codemod/ast-grep";
-import { fileOf, programOf, walk, type Node } from "./ast.ts";
+import { fileOf, hasComment, isTopLevel, named, programOf, walk, type Node } from "./ast.ts";
 import type { ExportAssignment, FileMetaUse, RequireCall } from "./commonjs.ts";
+import type { ImportFact } from "./esm.ts";
 import { esmSpecifier } from "./specifiers.ts";
 
 export interface NameAllocator {
@@ -83,6 +84,31 @@ export function importText(call: RequireCall, options: ImportOptions = {}): stri
 export function requireToImport(call: RequireCall, options: ImportOptions = {}): Edit | null {
   const text = importText(call, options);
   return text === null ? null : call.statement.replace(text);
+}
+
+/**
+ * Drop a standalone default-only import or single untyped `const x = require("m")` at file scope.
+ * The caller proves the binding is unused after its edits and that dropping the load is safe.
+ * Leave a boundary with `"empty-statement"` or preserve ESM syntax with `"module-marker"` if needed.
+ */
+export function removeLoad(
+  load: ImportFact | RequireCall,
+  keep?: "empty-statement" | "module-marker",
+): Edit | null {
+  if ("statement" in load) {
+    const { statement, node } = load;
+    if (!load.topLevel || !load.static || load.shadowed || load.optional || load.form !== "binding" ||
+        load.declarationKind !== "const" || named(statement).length !== 1 || node.parent()?.field("type") ||
+        node.children().some((n) => n.kind() === "type_arguments") || hasComment(statement) ||
+        keep === "module-marker") return null;
+    return statement.replace(keep ? ";" : "");
+  }
+  const { node } = load;
+  if (!isTopLevel(node) || load.form !== "static" || !load.default || load.namespace ||
+      load.named.length || load.typeOnly || load.attributes || hasComment(node)) return null;
+  const clause = named(node).find((child) => child.kind() === "import_clause");
+  if (!clause || named(node).length !== 2 || named(clause).length !== 1) return null;
+  return node.replace(keep === "module-marker" ? "export {};" : keep ? ";" : "");
 }
 
 export interface ExportOptions {

@@ -19,7 +19,7 @@ export { findEsmExports, findImports, hasEsmSyntax, type EsmExport, type ImportF
 export { moduleKindOf, packageScopeOf, syntaxOf, type ModuleKind, type ModuleKindFact, type ModuleSyntax, type PackageScope } from "./kind.ts";
 export { findCycles, findHazards, isStrict, localDependencies, type Hazard, type HazardKind } from "./hazards.ts";
 export {
-  addExtension, exportText, exportToEsm, fileMetaShim, importMetaFor, importText, nameAllocator, requireToImport, withSpecifier,
+  addExtension, exportText, exportToEsm, fileMetaShim, importMetaFor, importText, nameAllocator, removeLoad, requireToImport, withSpecifier,
   type ExportOptions, type FileMetaShimOptions, type ImportOptions, type NameAllocator,
 } from "./edits.ts";
 export { admitsNodeBelow, admitsOldNode, LTS_CODENAMES, nodeTargetBelow, oldNodeTarget, type Evidence } from "./node-target.ts";
