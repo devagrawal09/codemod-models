@@ -1,0 +1,37 @@
+{
+  "name": "@codemod-models/node-fetch-to-fetch",
+  "version": "0.1.0",
+  "description": "Moves buffered node-fetch 2 and 3 calls to the global fetch and flags the rest; guarded by the target's Node version.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "node-fetch",
+    "fetch",
+    "migration"
+  ],
+  "dependencies": {
+    "@codemod-models/node-fetch-2": "*",
+    "@codemod-models/node-fetch-3": "*",
+    "@codemod-models/web-platform-1": "*",
+    "@codemod-models/request-2-to-fetch": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}

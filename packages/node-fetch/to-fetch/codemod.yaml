@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "node-fetch-to-fetch"
+version: "0.1.0"
+description: "Move buffered node-fetch 2 and 3 calls to the global fetch; flag streams, agents, unknown options, escaping responses and old Node targets for review."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["node-fetch", "fetch", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

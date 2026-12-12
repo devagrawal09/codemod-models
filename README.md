@@ -101,6 +101,7 @@ workflows can compose them.
 | [`@codemod-models/jest-29-to-vitest-3`](packages/jest/29-to-vitest-3) | Jest 29 to Vitest 3: `@jest/globals` and `jest.*` to `vitest` and `vi`, hoist-safe module mocks, fake-timer options, static `jest.config` to `vitest.config.mjs`, Jest swapped for Vitest in package.json and scripts; Dot's fixtures as specs |
 | [`@codemod-models/mocha-10-to-vitest-3`](packages/mocha/10-to-vitest-3) | Mocha 10 with Chai 4 and Sinon 19 to Vitest 3: BDD calls to `vitest` imports, supported `expect` chains to Vitest matchers, local `const` stubs to `vi.fn`/`vi.spyOn`, a `createRequire` bridge for CommonJS, Mocha, Chai and Sinon swapped for Vitest in package.json and scripts (with `include` from Mocha's spec); Dot's fixtures as specs |
 | [`@codemod-models/request-2-to-fetch`](packages/request/2-to-fetch) | request 2 and request-promise to the global `fetch`: simple JSON GET and POST calls (awaited, promisified or with a plain callback) moved, the rest flagged, skipped where the target permits Node below 18; Dot's fixtures as specs |
+| [`@codemod-models/node-fetch-to-fetch`](packages/node-fetch/to-fetch) | node-fetch 2 and 3 to the global `fetch`: bindings whose every call is buffered and read the same way natively moved to `globalThis.fetch`, the rest flagged, skipped where the target permits Node below 18; Dot's fixtures as specs |
 
 ## Other codemods
 
