@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "testing-library-react-16-query-priority"
+version: "0.1.0"
+description: "List test-id queries that a role query could replace, and container.querySelector reads, in @testing-library/react 16 tests; edits nothing."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["testing-library", "react", "testing", "report"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

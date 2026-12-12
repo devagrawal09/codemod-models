@@ -1,0 +1,29 @@
+{
+  "name": "@codemod-models/testing-library-react-16-query-priority",
+  "version": "0.1.0",
+  "description": "Lists, per file, @testing-library/react 16 queries by test id whose element has a role (with the role query to use instead), and raw container.querySelector reads. Built only on @codemod-models/testing-library-react-16.",
+  "type": "module",
+  "license": "MIT",
+  "files": [
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "testing-library",
+    "react",
+    "report"
+  ],
+  "dependencies": {
+    "@codemod-models/testing-library-react-16": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}
