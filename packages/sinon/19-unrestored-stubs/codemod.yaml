@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "sinon-19-unrestored-stubs"
+version: "0.1.0"
+description: "List Sinon 19 stubs and spies of object methods that are never restored; edits nothing."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["sinon", "testing", "report"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
