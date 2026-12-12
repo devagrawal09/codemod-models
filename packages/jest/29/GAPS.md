@@ -6,6 +6,7 @@ TypeScript parameter properties, `javascript` grammar without `type_identifier`)
 [../../vitest/3/GAPS.md](../../vitest/3/GAPS.md) (no "is this a global" answer) apply here too.
 
 - **A namespace in a type resolves to the declaration it annotates.** In `let spy: jest.SpyInstance`, `symbols().definition` gives `jest` the `spy` declarator. Workaround: a `jest` in a type is Jest's unless the file declares `jest` itself (a variable, function, namespace, or an import not from `@jest/globals`). jssg: no definition for a type namespace it can't resolve.
+- **An unresolved import can look like a global.** `symbols().definition` can return nothing for an import from another file. Before assuming an injected global, check the file's own imports and top-level declarations.
 - **package.json `"jest"` is JSON.** The model reads it with `JSON.parse` and has no nodes for its options, so it offers no edits there; jest.config.json the same.
 
 ## Not read (never guessed)

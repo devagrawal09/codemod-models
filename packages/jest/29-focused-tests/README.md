@@ -19,7 +19,10 @@ The step's output:
 ```
 
 - Names are Jest's through the model: `@jest/globals` imports (aliases too, `check.only`) and
-  injected globals; a local `it` or `describe` isn't counted.
+  injected globals; an `it` or `describe` declared locally or imported from another module isn't counted.
+- Namespace and default imports, `require()` and dynamic `import()` of `@jest/globals` that
+  the model cannot follow are reported per file as `unread` entries with `line` and `kind`,
+  even if no focused or skipped tests could be listed. They don't count toward either total.
 - Files in projects on another Jest major, or in no Jest project, are skipped.
 - To remove the focus, the model's `unfocus(call)` returns the edits (`fit` to `it`, `.only` dropped).
 

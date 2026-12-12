@@ -99,6 +99,31 @@ test("a local jest isn't Jest's", async () => {
   assert.equal(out, 0);
 });
 
+for (const declaration of [
+  `import { jest } from "./fake-jest.js";`,
+  `import { fake as jest } from "./fake-jest.js";`,
+  `import jest from "./fake-jest.js";`,
+  `import * as jest from "./fake-jest.js";`,
+]) {
+  test(`a local module's jest isn't Jest's: ${declaration}`, async () => {
+    const out = await query({
+      "package.json": JEST29,
+      "src/a.test.js": `${declaration}\ntest("real test", () => jest.fn());\n`,
+      "src/fake-jest.js": `export const jest = { fn() {} };\nexport const fake = jest;\nexport default jest;\nexport const fn = jest.fn;\n`,
+    }, "src/a.test.js", `return [jt.findJestUses(root).length, jt.findTests(root).map((c) => c.title)];`);
+    assert.deepEqual(out, [0, ["real test"]]);
+  });
+}
+
+test("an imported name aliased away doesn't shadow a Jest global", async () => {
+  const out = await query({
+    "package.json": JEST29,
+    "src/a.test.js": `import { jest as fake } from "./fake-jest.js";\nfake.fn(); jest.fn();\n`,
+    "src/fake-jest.js": `export const jest = { fn() {} };\n`,
+  }, "src/a.test.js", `return jt.findJestUses(root).map((u) => u.call?.text());`);
+  assert.deepEqual(out, ["jest.fn()"]);
+});
+
 test("version checks", async () => {
   const old = { "package.json": JSON.stringify({ devDependencies: { jest: "^27.5.1" } }), "src/a.test.js": `it("x", () => {});\n` };
   assert.match(await error(old, "src/a.test.js", `return jt.findTests(root).length;`), /declares jest \^27\.5\.1, not Jest 29/);

@@ -47,3 +47,43 @@ test("a project on another Jest major is skipped", async () => {
   assert.ok(run.ok, run.error ?? undefined);
   assert.deepEqual((run.output as any).files, []);
 });
+
+test("it imported from a local module isn't a Jest test", async () => {
+  const run = await runWorkflow(workflow, {
+    target: {
+      "package.json": JSON.stringify({ devDependencies: { jest: "^29.7.0" } }),
+      "src/a.test.js": `import { it } from "./helper.js";\nit.only("helper");\ntest.only("Jest", () => {});\n`,
+      "src/helper.js": `export const it = { only() {} };`,
+    },
+    host: "quickjs",
+  });
+  assert.ok(run.ok, run.error ?? undefined);
+  assert.deepEqual(run.output, {
+    files: [{ file: "src/a.test.js", focused: [{ line: 3, kind: "test", call: "test.only", title: "Jest" }], skipped: [] }],
+    focused: 1,
+    skipped: 0,
+  });
+});
+
+for (const [kind, source] of [
+  ["require", `const { it } = require("@jest/globals");\nit.only("focused", () => {});\n`],
+  ["namespace", `import * as g from "@jest/globals";\ng.it.only("focused", () => {});\n`],
+  ["dynamic-import", `const globals = await import("@jest/globals");\n`],
+] as const) {
+  test(`reports an unread ${kind} binding from @jest/globals`, async () => {
+    const run = await runWorkflow(workflow, {
+      target: {
+        "package.json": JSON.stringify({ devDependencies: { jest: "^29.7.0" } }),
+        "src/a.test.js": source,
+      },
+      host: "quickjs",
+    });
+    assert.ok(run.ok, run.error ?? undefined);
+    assert.deepEqual(run.changes, {});
+    assert.deepEqual(run.output, {
+      files: [{ file: "src/a.test.js", focused: [], skipped: [], unread: [{ kind, line: 1 }] }],
+      focused: 0,
+      skipped: 0,
+    });
+  });
+}

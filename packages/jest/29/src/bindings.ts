@@ -75,9 +75,60 @@ export function findOpaqueBindingsIn(node: SgNode): OpaqueBinding[] {
   return out;
 }
 
-/** The declaration an identifier refers to in its file, or null for a global. */
+/** The declaration the semantic provider resolves, or null when it finds none. */
 export function definitionOf(identifier: SgNode): SgNode | null {
   return symbols("tsx").definition.get(identifier)?.[0]?.node ?? null;
+}
+
+/** Whether a binding pattern introduces `name` (not a property key or initializer). */
+function bindsName(pattern: SgNode | null, name: string): boolean {
+  switch (pattern?.kind()) {
+    case "identifier":
+    case "type_identifier":
+    case "shorthand_property_identifier_pattern":
+      return pattern.text() === name;
+    case "pair_pattern":
+      return bindsName(pattern.field("value"), name);
+    case "assignment_pattern":
+    case "object_assignment_pattern":
+      return bindsName(pattern.field("left"), name);
+    case "object_pattern":
+    case "array_pattern":
+    case "rest_pattern":
+      return named(pattern).some((part) => bindsName(part, name));
+    default:
+      return false;
+  }
+}
+
+/** Bindings that disqualify a name as an injected global even without a semantic definition. */
+function hasTopLevelBinding(node: SgNode, name: string): boolean {
+  return topLevel(node).some((statement) => {
+    if (statement.kind() === "import_statement") {
+      const clause = named(statement).find((c) => c.kind() === "import_clause" || c.kind() === "import_require_clause");
+      return named(clause).some((part) => {
+        if (part.kind() === "named_imports") return named(part).some((spec) => (spec.field("alias") ?? spec.field("name"))?.text() === name);
+        if (part.kind() === "namespace_import") return named(part).some((id) => bindsName(id, name));
+        return bindsName(part, name);
+      });
+    }
+
+    const decl = statement.kind() === "export_statement" ? statement.field("declaration") : statement;
+    switch (decl?.kind()) {
+      case "lexical_declaration":
+      case "variable_declaration":
+        return named(decl).some((d) => bindsName(d.field("name"), name));
+      case "function_declaration":
+      case "generator_function_declaration":
+      case "class_declaration":
+      case "enum_declaration":
+      case "internal_module":
+      case "import_alias":
+        return bindsName(decl.field("name") ?? named(decl)[0] ?? null, name);
+      default:
+        return false;
+    }
+  });
 }
 
 /**
@@ -88,7 +139,12 @@ export function definitionOf(identifier: SgNode): SgNode | null {
 export function exportOf(identifier: SgNode | null | undefined, globals: boolean): string | null {
   if (!identifier || (identifier.kind() !== "identifier" && identifier.kind() !== "type_identifier")) return null;
   const declaration = definitionOf(identifier);
-  if (!declaration) return globals && GLOBALS.has(identifier.text()) ? identifier.text() : null;
+  if (!declaration) {
+    // A missing definition can also be an import whose target the provider
+    // didn't expose. Don't guess "global" if the file binds the name itself.
+    const name = identifier.text();
+    return globals && GLOBALS.has(name) && !hasTopLevelBinding(identifier, name) ? name : null;
+  }
   const spec = declaration.kind() === "import_specifier" ? declaration : declaration.ancestors().find((a) => a.kind() === "import_specifier");
   if (!spec) return null;
   const statement = spec.ancestors().find((a) => a.kind() === "import_statement");
