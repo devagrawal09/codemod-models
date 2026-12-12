@@ -51,3 +51,19 @@ export function nodeFetch() {
 }
 
 export default nodeFetch;
+
+export {
+  EXPORTS,
+  EXTRA_OPTIONS,
+  MODULE,
+  RESPONSE_EXTRAS,
+  STANDARD_OPTIONS,
+  callAt,
+  findBindings,
+  findCalls,
+  literal,
+  responseUses,
+  sameNamed,
+  usesOf,
+} from "./reads.ts";
+export type { BindingForm, NodeFetchBinding, NodeFetchCall } from "./reads.ts";
