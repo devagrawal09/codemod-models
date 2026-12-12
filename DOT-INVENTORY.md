@@ -36,7 +36,7 @@ API surface a migration needs.
 | `moment-to-date-fns` (5) | moment 2 to date-fns | none | none | `moment-2`, `date-fns-3` or `-4`, migration |
 | `lodash-to-native` (5) | lodash 4 to native ES | `ecmascript-2025` (sinks only) | none | `lodash-4`, native replacements |
 | `commonjs-to-esm` (5) | CommonJS to ES modules (Node) | **`js-modules-1` (new)** (a concept model: module kinds, requires, exports, `__dirname`, specifier resolution, hazards, the Node target), `node-24`, `ecmascript-2025` (sinks only) | **`js-modules-cjs-to-esm` (new)**, report **`js-modules-1-esm-blockers` (new)** | all 22 transform, 9 caller audit and 1 workflow fixtures match; it also moves `__filename` and class `this`, and sets `"type": "module"` where every `.js` file moved, which Dot didn't; extensionless and JSON requires stay off to match Dot (see `packages/js-modules/cjs-to-esm/GAPS.md`) |
-| `node-url-parse-to-whatwg` (5) | node:url `parse` to WHATWG `URL` | `node-24`, `web-platform-1` (sinks only) | none | `url.parse` results and their reads, `new URL` edits |
+| `node-url-parse-to-whatwg` (5) | node:url `parse` to WHATWG `URL` | `node-24` (legacy `url.parse` reads), `web-platform-1` (WHATWG URL writes) | **`node-url-parse-to-whatwg` (new)**, report **`node-24-legacy-url-report` (new)** | All 14 fixtures match and are idempotent; unsupported shapes stay legacy and are flagged ([gaps](packages/node/url-parse-to-whatwg/GAPS.md)) |
 
 ## Ranked: what to build next
 
@@ -54,6 +54,6 @@ much of either side exists already.
 | done | `js-modules-1` (concept) + `js-modules-cjs-to-esm` | commonjs-to-esm; the Node-version check for both fetch migrations | medium | reuse: `js-modules-1-esm-blockers` |
 | done | `eslint-8` + `eslint-9` + `eslint-8-to-9` | eslintrc-to-flat-config | medium | reuse: `eslint-8-flat-blockers`, `eslint-9-redundant-rules` |
 | 1 | `lodash-4`, `moment-2` + `date-fns` | one codemod each; import shapes via `js-modules-1` | low to medium | narrow |
-| 2 | `node-url-parse-to-whatwg` on `web-platform-1` URL + `node-24` | one codemod | low | `web-platform-1` now has write helpers to build on |
+| done | `node-url-parse-to-whatwg` on `web-platform-1` URL + `node-24` | legacy Node URL to WHATWG URL | low | reuse: `node-24-legacy-url-report` |
 | elsewhere | `aws-sdk-2` (full), `styled-components-5` / `-6` | aws-sdk v2 to v3, styled-components 5 to 6 | - | Dot is building these models |
-| - | react 18 to 19, express 4 to 5, vue 2 to 3 | already here | none | only Dot's fixtures are left to fold in as specs |
+| done | Dot specs for React 18 to 19, Express 4 to 5, Vue 2 to 3 | fixture coverage of existing migrations | low | output differences and expected failures pinned and documented; no production changes |
