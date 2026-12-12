@@ -1,0 +1,29 @@
+[
+  {
+    "data": {
+      "classes": [],
+      "config": {
+        "complete": false,
+        "dynamicContent": true,
+        "format": "commonjs",
+        "location": {
+          "column": 16,
+          "end": 95,
+          "line": 2,
+          "path": "tailwind.config.js",
+          "start": 42
+        },
+        "options": [
+          "theme",
+          "content"
+        ],
+        "themeMode": "extend"
+      },
+      "directives": [],
+      "path": "tailwind.config.js",
+      "plugins": [],
+      "tokens": []
+    },
+    "file": "tailwind.config.js"
+  }
+]

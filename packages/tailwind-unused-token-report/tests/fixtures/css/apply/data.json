@@ -1,0 +1,14 @@
+[
+  {
+    "data": {
+      "definitions": 1,
+      "dynamicClassAttributes": 0,
+      "imports": 0,
+      "legacyConfigs": 0,
+      "pluginReferences": 0,
+      "staticUtilities": 1,
+      "unused": []
+    },
+    "file": "input.css"
+  }
+]

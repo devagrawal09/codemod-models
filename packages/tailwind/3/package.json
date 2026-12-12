@@ -1,0 +1,21 @@
+{
+  "name": "@codemod-models/tailwind-3",
+  "version": "0.1.0",
+  "description": "Tailwind CSS 3 model for jssg codemods: configuration, themes, plugins, directives, and class attributes.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  }
+}

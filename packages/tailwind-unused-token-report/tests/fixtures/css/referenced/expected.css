@@ -1,0 +1,2 @@
+@theme { --color-brand: #f00; }
+.card { color: var(--color-brand); }

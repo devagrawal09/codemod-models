@@ -2,7 +2,11 @@
   "name": "codemod-models",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*/*"],
+  "workspaces": [
+    "packages/*/*",
+    "packages/mongoose-query-index-report",
+    "packages/tailwind-unused-token-report"
+  ],
   "scripts": {
     "test": "npm test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"

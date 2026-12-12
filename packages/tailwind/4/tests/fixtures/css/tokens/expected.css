@@ -1,0 +1,2 @@
+@theme { --font-heading: "Open Sans", sans-serif; --spacing-app: 1rem; }
+.card { background: var(--color-accent); font-family: var(--font-heading); }

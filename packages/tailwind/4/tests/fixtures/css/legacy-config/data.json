@@ -1,0 +1,73 @@
+[
+  {
+    "data": {
+      "classes": [],
+      "config": {
+        "format": "legacy-reference",
+        "location": {
+          "column": 1,
+          "end": 7,
+          "line": 1,
+          "path": "input.css",
+          "start": 0
+        },
+        "source": "../tailwind.config.js"
+      },
+      "cssReferences": [],
+      "directives": [
+        {
+          "argument": "../tailwind.config.js",
+          "location": {
+            "column": 1,
+            "end": 7,
+            "line": 1,
+            "path": "input.css",
+            "start": 0
+          },
+          "name": "config",
+          "topLevel": true
+        },
+        {
+          "argument": "@tailwindcss/forms",
+          "location": {
+            "column": 1,
+            "end": 40,
+            "line": 2,
+            "path": "input.css",
+            "start": 33
+          },
+          "name": "plugin",
+          "topLevel": true
+        },
+        {
+          "argument": "tailwindcss",
+          "location": {
+            "column": 1,
+            "end": 85,
+            "line": 3,
+            "path": "input.css",
+            "start": 63
+          },
+          "name": "import",
+          "topLevel": true
+        }
+      ],
+      "path": "input.css",
+      "plugins": [
+        {
+          "form": "css",
+          "location": {
+            "column": 1,
+            "end": 40,
+            "line": 2,
+            "path": "input.css",
+            "start": 33
+          },
+          "source": "@tailwindcss/forms"
+        }
+      ],
+      "tokens": []
+    },
+    "file": "input.css"
+  }
+]

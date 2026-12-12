@@ -1,0 +1,73 @@
+[
+  {
+    "data": {
+      "classes": [],
+      "config": null,
+      "cssReferences": [
+        {
+          "location": {
+            "column": 9,
+            "end": 113,
+            "line": 2,
+            "path": "input.css",
+            "start": 81
+          },
+          "variable": "--color-accent"
+        },
+        {
+          "location": {
+            "column": 42,
+            "end": 147,
+            "line": 2,
+            "path": "input.css",
+            "start": 114
+          },
+          "variable": "--font-heading"
+        }
+      ],
+      "directives": [
+        {
+          "argument": "",
+          "location": {
+            "column": 1,
+            "end": 72,
+            "line": 1,
+            "path": "input.css",
+            "start": 0
+          },
+          "name": "theme",
+          "topLevel": true
+        }
+      ],
+      "path": "input.css",
+      "plugins": [],
+      "tokens": [
+        {
+          "location": {
+            "column": 10,
+            "end": 49,
+            "line": 1,
+            "path": "input.css",
+            "start": 9
+          },
+          "name": "heading",
+          "namespace": "font",
+          "value": "\"Open Sans\", sans-serif"
+        },
+        {
+          "location": {
+            "column": 51,
+            "end": 70,
+            "line": 1,
+            "path": "input.css",
+            "start": 50
+          },
+          "name": "app",
+          "namespace": "spacing",
+          "value": "1rem"
+        }
+      ]
+    },
+    "file": "input.css"
+  }
+]

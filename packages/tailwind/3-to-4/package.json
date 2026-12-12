@@ -1,0 +1,27 @@
+{
+  "name": "@codemod-models/tailwind-3-to-4",
+  "version": "0.1.0",
+  "description": "Migrate a bounded Tailwind CSS 3 project to Tailwind CSS 4.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@codemod-models/tailwind-3": "*",
+    "@codemod-models/tailwind-4": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  }
+}

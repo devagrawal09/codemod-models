@@ -1,0 +1,51 @@
+[
+  {
+    "data": {
+      "classes": [],
+      "config": null,
+      "cssReferences": [
+        {
+          "location": {
+            "column": 17,
+            "end": 40,
+            "line": 1,
+            "path": "input.css",
+            "start": 16
+          },
+          "variable": "--pink"
+        }
+      ],
+      "directives": [
+        {
+          "argument": "inline",
+          "location": {
+            "column": 1,
+            "end": 42,
+            "line": 1,
+            "path": "input.css",
+            "start": 0
+          },
+          "name": "theme",
+          "topLevel": true
+        }
+      ],
+      "path": "input.css",
+      "plugins": [],
+      "tokens": [
+        {
+          "location": {
+            "column": 17,
+            "end": 40,
+            "line": 1,
+            "path": "input.css",
+            "start": 16
+          },
+          "name": "ui",
+          "namespace": "color",
+          "value": "var(--pink)"
+        }
+      ]
+    },
+    "file": "input.css"
+  }
+]

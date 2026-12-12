@@ -1,0 +1,82 @@
+[
+  {
+    "data": {
+      "classes": [],
+      "config": {
+        "complete": true,
+        "dynamicContent": false,
+        "format": "commonjs",
+        "location": {
+          "column": 18,
+          "end": 189,
+          "line": 1,
+          "path": "tailwind.config.js",
+          "start": 17
+        },
+        "options": [
+          "content",
+          "theme",
+          "plugins"
+        ],
+        "themeMode": "extend"
+      },
+      "directives": [],
+      "path": "tailwind.config.js",
+      "plugins": [],
+      "tokens": [
+        {
+          "location": {
+            "column": 74,
+            "end": 87,
+            "line": 1,
+            "path": "tailwind.config.js",
+            "start": 73
+          },
+          "name": "brand",
+          "namespace": "colors",
+          "value": "#fff"
+        },
+        {
+          "location": {
+            "column": 90,
+            "end": 102,
+            "line": 1,
+            "path": "tailwind.config.js",
+            "start": 89
+          },
+          "name": "brand-500",
+          "namespace": "colors",
+          "value": "#123456"
+        },
+        {
+          "location": {
+            "column": 116,
+            "end": 125,
+            "line": 1,
+            "path": "tailwind.config.js",
+            "start": 115
+          },
+          "name": "72",
+          "namespace": "spacing",
+          "value": "18rem"
+        },
+        {
+          "location": {
+            "column": 141,
+            "end": 174,
+            "line": 1,
+            "path": "tailwind.config.js",
+            "start": 140
+          },
+          "name": "heading",
+          "namespace": "fontFamily",
+          "value": [
+            "Open Sans",
+            "sans-serif"
+          ]
+        }
+      ]
+    },
+    "file": "tailwind.config.js"
+  }
+]

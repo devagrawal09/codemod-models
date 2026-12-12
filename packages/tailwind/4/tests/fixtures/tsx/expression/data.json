@@ -1,0 +1,36 @@
+[
+  {
+    "data": {
+      "classes": [
+        {
+          "attribute": "className",
+          "location": {
+            "column": 23,
+            "end": 44,
+            "line": 1,
+            "path": "input.tsx",
+            "start": 22
+          },
+          "utilities": [
+            {
+              "base": "bg-red-500",
+              "important": false,
+              "raw": "[&:hover]:bg-red-500",
+              "variants": [
+                "[&:hover]"
+              ]
+            }
+          ],
+          "value": "[&:hover]:bg-red-500"
+        }
+      ],
+      "config": null,
+      "cssReferences": [],
+      "directives": [],
+      "path": "input.tsx",
+      "plugins": [],
+      "tokens": []
+    },
+    "file": "input.tsx"
+  }
+]

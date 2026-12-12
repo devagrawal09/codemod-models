@@ -1,0 +1,41 @@
+[
+  {
+    "data": {
+      "classes": [],
+      "config": {
+        "complete": true,
+        "dynamicContent": false,
+        "format": "esm",
+        "location": {
+          "column": 16,
+          "end": 80,
+          "line": 1,
+          "path": "tailwind.config.js",
+          "start": 15
+        },
+        "options": [
+          "theme"
+        ],
+        "themeMode": "unsupported"
+      },
+      "directives": [],
+      "path": "tailwind.config.js",
+      "plugins": [],
+      "tokens": [
+        {
+          "location": {
+            "column": 65,
+            "end": 76,
+            "line": 1,
+            "path": "tailwind.config.js",
+            "start": 64
+          },
+          "name": "large",
+          "namespace": "spacing",
+          "value": "4rem"
+        }
+      ]
+    },
+    "file": "tailwind.config.js"
+  }
+]

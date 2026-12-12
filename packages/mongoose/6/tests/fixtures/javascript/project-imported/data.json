@@ -1,0 +1,92 @@
+[
+  {
+    "data": {
+      "bindings": [
+        [
+          "Schema",
+          "Schema",
+          1
+        ],
+        [
+          "model",
+          "model",
+          1
+        ]
+      ],
+      "connections": [],
+      "edits": [],
+      "hooks": [],
+      "indexes": [],
+      "models": [
+        [
+          "Person",
+          "Person",
+          "schema",
+          null,
+          3
+        ]
+      ],
+      "queries": [],
+      "schemas": [
+        [
+          "schema",
+          [
+            [
+              "name",
+              false,
+              2
+            ],
+            [
+              "email",
+              true,
+              2
+            ]
+          ],
+          null,
+          null,
+          false,
+          2
+        ]
+      ],
+      "settings": []
+    },
+    "file": "model.js"
+  },
+  {
+    "data": {
+      "bindings": [],
+      "connections": [],
+      "edits": [],
+      "hooks": [],
+      "indexes": [],
+      "models": [],
+      "queries": [
+        [
+          "User",
+          "find",
+          "find",
+          "call",
+          [
+            "name",
+            "email"
+          ],
+          2
+        ],
+        [
+          "User",
+          "exec",
+          "find",
+          "exec",
+          [
+            "name",
+            "email"
+          ],
+          2
+        ]
+      ],
+      "schemas": [],
+      "settings": []
+    },
+    "file": "query.js"
+  }
+]

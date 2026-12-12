@@ -1,0 +1,11 @@
+/* café */
+@import "tailwindcss";
+
+@theme {
+  --color-brand: #123456;
+  --color-brand-500: #cdef01;
+  --color-unused: #f00;
+  --spacing-72: 18rem;
+  --font-heading: "Open Sans", sans-serif;
+}
+.local { margin: 0; }

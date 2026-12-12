@@ -1,3 +1,5 @@
+export * from "./model.ts";
+
 import type { LibrarySecurity } from "@codemod-models/security-facts-1";
 
 const SECURITY: LibrarySecurity = {

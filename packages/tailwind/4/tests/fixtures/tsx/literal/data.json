@@ -1,0 +1,49 @@
+[
+  {
+    "data": {
+      "classes": [
+        {
+          "attribute": "className",
+          "location": {
+            "column": 22,
+            "end": 68,
+            "line": 1,
+            "path": "input.tsx",
+            "start": 21
+          },
+          "utilities": [
+            {
+              "base": "text-red-500",
+              "important": false,
+              "raw": "md:hover:text-red-500",
+              "variants": [
+                "md",
+                "hover"
+              ]
+            },
+            {
+              "base": "[color:blue]",
+              "important": false,
+              "raw": "[color:blue]",
+              "variants": []
+            },
+            {
+              "base": "shadow-sm",
+              "important": true,
+              "raw": "shadow-sm!",
+              "variants": []
+            }
+          ],
+          "value": "md:hover:text-red-500 [color:blue] shadow-sm!"
+        }
+      ],
+      "config": null,
+      "cssReferences": [],
+      "directives": [],
+      "path": "input.tsx",
+      "plugins": [],
+      "tokens": []
+    },
+    "file": "input.tsx"
+  }
+]

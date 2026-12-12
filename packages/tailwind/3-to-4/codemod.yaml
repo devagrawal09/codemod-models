@@ -1,0 +1,22 @@
+schema_version: "1.0"
+engine: "2.2"
+
+name: "tailwind-3-to-4"
+version: "0.1.0"
+description: "Migrate a bounded Tailwind CSS 3 project to Tailwind CSS 4."
+author: "codemod-models"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "javascript", "typescript", "css", "html"]
+
+keywords: ["tailwind", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

@@ -50,6 +50,10 @@ and `@codemod-models/react-18-to-19` is in `packages/react/18-to-19`.
 | [`@codemod-models/vuex-4`](packages/vuex/4) | Vuex 4: the same, with `createStore`, `useStore`, injection keys and the `$store` type |
 | [`@codemod-models/express-4`](packages/express/4) | Express 4: apps and routers across files, routes, middleware, mounts, the route table, path syntax and its exact RegExp, handlers and what they do with `req` and `res`, settings, servers, route edits |
 | [`@codemod-models/express-5`](packages/express/5) | Express 5: the same, with path-to-regexp 8 paths (`{*splat}`, `{/:id}`) and `formatPath` |
+| [`@codemod-models/mongoose-6`](packages/mongoose/6) | Mongoose 6: schemas, fields, indexes, hooks, model and document queries, callback forms |
+| [`@codemod-models/mongoose-8`](packages/mongoose/8) | Mongoose 8: schemas, fields, indexes, hooks, promise and query forms, security facts |
+| [`@codemod-models/tailwind-3`](packages/tailwind/3) | Tailwind CSS 3: config, theme extensions, plugins, directives, class literals |
+| [`@codemod-models/tailwind-4`](packages/tailwind/4) | Tailwind CSS 4: theme tokens, CSS directives and references, plugins, class literals |
 | [`@codemod-models/better-auth-1`](packages/better-auth/1) | Better Auth 1.x: instances, clients, plugins, API and client calls, hooks, endpoints, roles, plugin import moves |
 | [`@codemod-models/orpc-1`](packages/orpc/1) | oRPC 1.x: procedures, routers, middleware, contracts, clients and client calls (server to client links), handlers, links, plugins, errors, route and call-path edits |
 | [`@codemod-models/orpc-2`](packages/orpc/2) (tested on 2.0.0-beta.54) | oRPC 2: the same, with `openapi()` meta and stacked input and output schemas |
@@ -83,10 +87,19 @@ workflows can compose them.
 | [`@codemod-models/vue-router-3-to-4`](packages/vue-router/3-to-4) | Vue Router 3 to 4 |
 | [`@codemod-models/vuex-3-to-4`](packages/vuex/3-to-4) | Vuex 3 to 4 |
 | [`@codemod-models/express-4-to-5`](packages/express/4-to-5) | Express 4 to 5, with its `express` and `@types/express` bumps |
+| [`@codemod-models/mongoose-6-to-8`](packages/mongoose/6-to-8) | Mongoose 6 to 8: selected callbacks and deletes, plus review notes |
+| [`@codemod-models/tailwind-3-to-4`](packages/tailwind/3-to-4) | Tailwind CSS 3 to 4: CSS entry, static theme extensions, and selected class literals |
 | [`@codemod-models/orpc-1-to-2`](packages/orpc/1-to-2) | oRPC 1.x to 2 (2.0.0-beta.54), with its `@orpc` dependencies |
 | [`@codemod-models/axum-0.7-to-0.8`](packages/axum/0.7-to-0.8) | Axum 0.7 to 0.8, with its Cargo.toml bumps |
 | [`@codemod-models/pydantic-1-to-2`](packages/pydantic/1-to-2) | Pydantic 1 to 2, with its requirements and pyproject bumps |
 | [`@codemod-models/sqlalchemy-1-to-2`](packages/sqlalchemy/1-to-2) | SQLAlchemy 1.4 to 2.0, with its requirement bump; typed classes and `select()` on request |
+
+## Reports
+
+| Package | Reports without writing files |
+| --- | --- |
+| [`@codemod-models/mongoose-query-index-report`](packages/mongoose-query-index-report) | Mongoose 8 query fields without a known declared leading index |
+| [`@codemod-models/tailwind-unused-token-report`](packages/tailwind-unused-token-report) | Tailwind CSS 4 theme tokens without an observed static use |
 
 Each package's README has its helpers with before and after code, and its
 GAPS.md lists the jssg gaps it works around.

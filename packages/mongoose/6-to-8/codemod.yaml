@@ -1,0 +1,22 @@
+schema_version: "1.0"
+engine: "2.2"
+
+name: "mongoose-6-to-8"
+version: "0.1.0"
+description: "Conservative Mongoose 6 to 8 migration: apply bounded query and schema edits and flag changes that need review."
+author: "codemod-models"
+license: "MIT"
+
+targets:
+  languages: ["javascript", "typescript", "tsx"]
+
+keywords: ["mongoose", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
