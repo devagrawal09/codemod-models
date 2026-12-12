@@ -1,0 +1,19 @@
+{
+  "name": "@codemod-models/node-url-parse-to-whatwg",
+  "version": "0.1.0",
+  "description": "Moves supported legacy Node url.parse calls to WHATWG URL, flagging calls that need review.",
+  "type": "module",
+  "license": "MIT",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src", "workflow.ts", "codemod.yaml", "README.md", "GAPS.md"],
+  "dependencies": {
+    "@codemod-models/js-modules-1": "*",
+    "@codemod-models/node-24": "*",
+    "@codemod-models/web-platform-1": "*"
+  },
+  "peerDependencies": { "codemod": ">=2.2.0-0" },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

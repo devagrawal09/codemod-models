@@ -1,0 +1,16 @@
+schema_version: "1.0"
+name: "node-24-legacy-url-report"
+version: "0.1.0"
+description: "Report legacy Node URL parser references and result consumers without editing."
+author: "Dev Agrawal"
+license: "MIT"
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+keywords: ["node", "url", "report"]
+registry:
+  access: "public"
+  visibility: "public"
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

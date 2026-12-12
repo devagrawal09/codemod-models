@@ -1,0 +1,15 @@
+{
+  "name": "@codemod-models/node-24-legacy-url-report",
+  "version": "0.1.0",
+  "description": "Report legacy Node URL parser references and result consumers without editing.",
+  "type": "module",
+  "license": "MIT",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src", "workflow.ts", "codemod.yaml", "README.md"],
+  "dependencies": { "@codemod-models/node-24": "*" },
+  "peerDependencies": { "codemod": ">=2.2.0-0" },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

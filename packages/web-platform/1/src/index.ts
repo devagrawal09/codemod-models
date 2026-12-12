@@ -82,3 +82,8 @@ export {
   withQueryText,
 } from "./fetch.ts";
 export type { FetchCall, FetchCallee, FetchParts, ResponseRead } from "./fetch.ts";
+
+export {
+  replaceWithUrl, replaceWithUrlBinding, urlBindingText, urlFieldText, urlPathAndSearchText, urlQueryText, urlSearchParamText, urlText,
+} from "./url.ts";
+export type { UrlField, UrlParts } from "./url.ts";

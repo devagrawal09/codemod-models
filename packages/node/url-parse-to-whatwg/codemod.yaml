@@ -1,0 +1,16 @@
+schema_version: "1.0"
+name: "node-url-parse-to-whatwg"
+version: "0.1.0"
+description: "Migrate supported legacy Node url.parse calls to WHATWG URL."
+author: "Dev Agrawal"
+license: "MIT"
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+keywords: ["node", "url", "migration"]
+registry:
+  access: "public"
+  visibility: "public"
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

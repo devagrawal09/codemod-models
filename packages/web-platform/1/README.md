@@ -38,9 +38,23 @@ Each returns text, or an edit for `commitChanges()`:
 
 It knows only the platform: migrations from HTTP libraries read with their own models and write with these.
 
+## WHATWG URL
+
+`urlText({ input, base?, constructorRef? })` builds a constructor expression;
+`replaceWithUrl(node, parts)` returns an edit. For example,
+`urlText({ input: "requestPath", base: "origin" })` gives
+`new URL(requestPath, origin)`.
+
+Build reads with `urlFieldText`, `urlQueryText`, `urlSearchParamText`, and
+`urlPathAndSearchText`. Where applicable they accept explicit fallback
+expression text; none assume a legacy API's defaults. The last helper uses
+a caller-supplied fresh name so the URL receiver is evaluated once.
+`urlBindingText` and `replaceWithUrlBinding` write an aliased `URL` binding
+from a caller-selected module, without disturbing other specifiers.
+
 ## Tests
 
 ```bash
-npm test        # tests/fetch.test.ts, through the engine (quickjs)
+npm test
 npm run typecheck
 ```

@@ -242,3 +242,6 @@ export function node() {
 }
 
 export default node;
+
+export { legacyUrlFacts } from "./legacy-url.ts";
+export type { LegacyUrlBinding, LegacyUrlCall, LegacyUrlConsumer, LegacyUrlFacts, LegacyUrlRead, LegacyUrlUse } from "./legacy-url.ts";
