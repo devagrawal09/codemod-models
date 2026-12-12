@@ -21,13 +21,13 @@ API surface a migration needs.
 | Dot codemod (latest batch) | Libraries and majors | Models here | Migration here | Missing |
 | --- | --- | --- | --- | --- |
 | `react-router-5-to-6` (7) | react-router(-dom) 5 to 6 | `react-router-6`, **`react-router-5` (new)** | **`react-router-5-to-6` (new)** | v6 nesting with `<Outlet>`, `useRouteMatch`, `withRouter`, `Prompt` (both Dot and this branch leave these as TODOs) |
-| `next14-to-15-async-request` (6) | next 14 to 15 | `next-15`, `next-16`, **`next-14` (new)** | **`next-14-to-15` (new)** | `Promise<...>` prop types, TODOs for sync helpers, `require()` (see `packages/next/14-to-15/GAPS.md`) |
+| `next14-to-15-async-request` (6) | next 14 to 15 | `next-15`, `next-16`, **`next-14` (new)** | **`next-14-to-15` (new)** | 25 of Dot's 32 fixtures match exactly; open: request values handed to helpers, `require()`, shadowing without a TODO, pages called locally (see `packages/next/14-to-15/GAPS.md`) |
 | `react-18-to-19` (5) | react, react-dom 18 to 19 | `react-18`, `react-19` | `react-18-to-19` | nothing new; Dot's `render` to `createRoot` and `defaultProps` fixtures could join its specs |
 | `express-4-to-5` (5) | express 4 to 5 | `express-4`, `express-5` | `express-4-to-5` | nothing new; Dot's fixtures could join its specs |
 | `vue2-to-3` (6) | vue 2 to 3 (filters, `$listeners`, `model`, `Vue.extend`) | `vue-2`, `vue-3` | `vue-2-to-3` | nothing new; cross-check Dot's filter and `model` cases |
 | `aws-sdk-v2-to-v3` (5) | aws-sdk 2 to @aws-sdk/client-s3, client-dynamodb, lib-dynamodb 3 | `aws-sdk-2` (KMS only), `aws-sdk-client-s3-3`, `aws-sdk-client-dynamodb-3`, `aws-sdk-lib-dynamodb-3` (write and delete commands only) | none | the v2 clients and `.promise()` calls, v3 client and command construction, `aws-sdk-2-to-3` |
-| `jest-to-vitest` (7) | jest 29 to vitest 3 (mocks, timers, snapshots, config) | none | none | `jest-29`, `vitest-3`, `jest-29-to-vitest-3` |
-| `mocha-chai-to-vitest` (6) | mocha 10, chai 4, sinon to vitest 3 | none | none | `mocha-10` (+ `chai-4`, `sinon`), `vitest-3`, migration |
+| `jest-to-vitest` (7) | jest 29 to vitest 3 (mocks, timers, snapshots, config) | **`jest-29` (new)**, **`vitest-3` (new)** | **`jest-29-to-vitest-3` (new)** | all 14 transform and 8 workflow fixtures match; it also swaps Jest for Vitest in package.json, which Dot didn't |
+| `mocha-chai-to-vitest` (6) | mocha 10, chai 4, sinon to vitest 3 | **`vitest-3` (new)** | none | `mocha-10` (+ `chai-4`, `sinon`), migration |
 | `enzyme-to-react-testing-library` (5) | enzyme 3 to @testing-library/react | `react-18` (components only) | none | `enzyme-3`, `testing-library-react`, migration |
 | `styled-components-5-to-6` (7) | styled-components 5 to 6 | none | none | `styled-components-5`, `-6`, migration |
 | `eslintrc-to-flat-config` (5) | eslint 8 `.eslintrc*` to eslint 9 `eslint.config.js` | none | none | `eslint-8` (legacy config), `eslint-9` (flat config), migration |
@@ -47,8 +47,9 @@ much of either side exists already.
 | --- | --- | --- | --- | --- |
 | done | `react-router-5` + `react-router-5-to-6` | RR 5 to 6, plus RR 5 reports (dead routes) | low: `react-router-6` existed | one side existed, and RR 5 apps are still common |
 | done | `next-14` + `next-14-to-15` | Next 14 to 15, Next 14 reports, and later 14 to 16 | low: a copy of `next-15` | `next-15` already had `awaitRequestApis` |
-| 1 | `vitest-3` | jest-to-vitest, mocha-chai-to-vitest, and every later move to Vitest | medium | it's the target side of two of Dot's codemods |
-| 2 | `jest-29` | jest-to-vitest, Jest 29 to 30, and enzyme-to-RTL test discovery | medium | Jest's mocks, timers and config are what the Vitest move reads |
+| done | `vitest-3` + `jest-29` + `jest-29-to-vitest-3` | jest-to-vitest, and the target side of mocha-chai-to-vitest | medium | reuse: `jest-29-focused-tests`, `vitest-3-snapshot-only-tests` |
+| 1 | `mocha-10` + `chai-4` + `sinon` | mocha-chai-to-vitest (`vitest-3` exists) | medium | Dot's transform is 332 lines with its own import order |
+| 2 | `testing-library-react` + `enzyme-3` | enzyme-to-RTL, reusing `jest-29` for test discovery | high | |
 | 3 | fetch writes on `web-platform-1` + `request-2` | request-to-fetch, node-fetch-to-fetch (`node-fetch-2/3` exist), later axios-to-fetch | medium | one target model serves three sources |
 | 4 | `aws-sdk-2` (full) + v3 client writes | aws-sdk v2 to v3 | high: big API, and the v3 models are sink-only | high real-world value, but only one codemod |
 | 5 | `styled-components-5` / `-6` | styled-components 5 to 6 | medium | one codemod; both sides are new |
