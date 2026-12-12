@@ -67,6 +67,7 @@ and `@codemod-models/react-18-to-19` is in `packages/react/18-to-19`.
 | [`@codemod-models/mocha-10`](packages/mocha/10) | Mocha 10: BDD, TDD and QUnit suites, tests and hooks with `.only`/`.skip`/`xit` and pending tests, globals vs `mocha` imports vs CommonJS requires, the Mocha context (`this.timeout()`) and `done` callbacks, `.mocharc.*` and package.json `"mocha"` with `ui` and `spec`; focus, skip and import edits |
 | [`@codemod-models/chai-4`](packages/chai/4) | Chai 4: `expect`, `assert` and `should` bindings and aliases (imports, requires, module members, `chai/register-*`), assertion chains parsed into chains, flags and assertions, assert calls, `chai.use` plugins and their modules; import edits |
 | [`@codemod-models/sinon-19`](packages/sinon/19) | Sinon 19: stubs, spies, fakes, mocks and replacements from `sinon`, named exports or sandboxes, chained behaviors (`.returns`, `.resolves`), later uses (calls, call history, `sinon.assert`), restores and which doubles they restore; import edits |
+| [`@codemod-models/web-platform-1`](packages/web-platform/1) | The shared web platform: `fetch` calls and their parts (URL, method, headers, JSON body, signal and timeout), response reads; fetch calls built from parts (JSON bodies, query params, `AbortSignal.timeout`), `res.json()` and `res.ok` checks; security facts for fetch, URL and Web Crypto |
 
 ## Migrations
 

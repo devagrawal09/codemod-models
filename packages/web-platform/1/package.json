@@ -19,7 +19,8 @@
   "keywords": [
     "codemod",
     "jssg",
-    "security"
+    "security",
+    "fetch"
   ],
   "dependencies": {
     "@codemod-models/security-facts-1": "^0.1.0"

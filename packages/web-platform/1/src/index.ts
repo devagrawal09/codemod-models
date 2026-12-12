@@ -60,3 +60,25 @@ export function webPlatform() {
 }
 
 export default webPlatform;
+
+export {
+  declaresName,
+  fetchCallAt,
+  fetchCalleeText,
+  fetchCallText,
+  fetchInitText,
+  findFetchCalls,
+  jsonBodyText,
+  objectProperties,
+  objectText,
+  replaceCalleeWithFetch,
+  replaceWithFetch,
+  responseBodyText,
+  responseOkText,
+  responseReads,
+  stringValue,
+  throwUnlessOkText,
+  timeoutSignalText,
+  withQueryText,
+} from "./fetch.ts";
+export type { FetchCall, FetchCallee, FetchParts, ResponseRead } from "./fetch.ts";
