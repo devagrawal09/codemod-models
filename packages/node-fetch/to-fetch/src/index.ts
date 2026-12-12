@@ -9,7 +9,7 @@ import { insertBefore } from "codemod/ast-edit";
 import * as nodeFetch2 from "@codemod-models/node-fetch-2";
 import * as nodeFetch3 from "@codemod-models/node-fetch-3";
 import { replaceCalleeWithFetch } from "@codemod-models/web-platform-1";
-import { oldNodeTarget, type Evidence } from "@codemod-models/request-2-to-fetch";
+import { oldNodeTarget, type Evidence } from "@codemod-models/js-modules-1";
 
 export { oldNodeTarget, type Evidence };
 

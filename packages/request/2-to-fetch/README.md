@@ -40,7 +40,8 @@ and flagged counts) and `leftForYou`.
 
 `src/index.ts` exports `migrateFile(root, { oldNode, callbacks })` (`{ changes, migrated, flagged }`),
 `fetchFor(call, rejectStatus, indent)` (the fetch expression for one `RequestCall`), `flag`, `TODO`,
-`oldNodeTodo`, and `oldNodeTarget(path, { serverless })` / `admitsOldNode(range)`, the Node target guard.
+`oldNodeTodo`, and `oldNodeTarget(path, { serverless })` / `admitsOldNode(range)`, the Node target guard, re-exported from
+[`js-modules-1`](../../js-modules/1), where it lives.
 
 ## Tests
 

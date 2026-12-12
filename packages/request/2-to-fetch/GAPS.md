@@ -15,9 +15,10 @@ No deliberate differences.
 - **Uses by name.** Like Dot, a binding's uses are the identifiers with its name (`usesOf` in request-2), not
   scope-resolved references, so a local that shadows it flags the binding (`shadowed`). That is conservative:
   it never moves a call it shouldn't.
-- **The Node target guard is here.** `oldNodeTarget` reads package.json, `.nvmrc`, action and CI YAML. It is
-  runtime knowledge, not request's, and node-fetch-to-fetch uses it too; it belongs in a Node runtime model
-  once there is one.
+- **The Node target guard is js-modules-1's.** `oldNodeTarget` reads package.json, `.nvmrc`, action and CI YAML.
+  It is runtime knowledge, not request's, so it moved to the module-system concept model (as `nodeTargetBelow`,
+  with `oldNodeTarget` its "below 18" form); this package re-exports it, and node-fetch-to-fetch imports it from
+  there.
 - **TODO comments are `insertBefore` edits** (codemod/ast-edit), not Dot's raw position edits, which
   `commitChanges` refuses.
 - **No dependency edits.** Like Dot, it never removes `request` from package.json; a later run of a

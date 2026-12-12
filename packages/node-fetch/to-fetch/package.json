@@ -25,7 +25,7 @@
     "@codemod-models/node-fetch-2": "*",
     "@codemod-models/node-fetch-3": "*",
     "@codemod-models/web-platform-1": "*",
-    "@codemod-models/request-2-to-fetch": "*"
+    "@codemod-models/js-modules-1": "*"
   },
   "peerDependencies": {
     "codemod": ">=2.2.0-0"

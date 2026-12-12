@@ -13,8 +13,8 @@ No deliberate differences.
   the workflow picks one by the declared range, and the fixtures (which declare none) run on node-fetch-3.
 - **Uses by name.** Like Dot, uses of a binding and of a response are identifiers with the same name, not
   scope-resolved references, so a shadowing local flags the binding (`shadowed-response`). Conservative.
-- **The Node target guard comes from request-2-to-fetch.** It is runtime knowledge shared by both fetch
-  migrations and belongs in a Node runtime model once there is one.
+- **The Node target guard comes from js-modules-1** (`oldNodeTarget`), the module-system concept model,
+  which reads the target's Node version for every migration; request-2-to-fetch uses it too.
 - **TODO comments are `insertBefore` edits** (codemod/ast-edit), not raw position edits.
 - **No dependency edits.** Like Dot, `node-fetch` stays in package.json.
 - **Not ported:** Dot's `verification/` loopback scripts.

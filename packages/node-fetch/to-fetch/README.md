@@ -4,7 +4,7 @@ Moves buffered node-fetch 2 and 3 calls to the global `fetch` (Node 18 and later
 [`@codemod-models/node-fetch-2`](../2) or [`@codemod-models/node-fetch-3`](../3), picked by the node-fetch
 range the nearest package.json declares (3 when none), and writes with
 [`@codemod-models/web-platform-1`](../../web-platform/1). The Node target guard is
-[`request-2-to-fetch`](../../request/2-to-fetch)'s `oldNodeTarget`, with Serverless runtimes on.
+[`js-modules-1`](../../js-modules/1)'s `oldNodeTarget`, with Serverless runtimes on.
 
 It rebuilds, on the models, Dot's standalone `node-fetch-to-native-fetch` codemod (batch 5). Its 14
 transform fixtures and 5 target fixtures are this package's specs, unchanged, each run twice; all match.

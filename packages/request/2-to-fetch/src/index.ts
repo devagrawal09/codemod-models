@@ -9,7 +9,7 @@ import { insertBefore } from "codemod/ast-edit";
 import { callAt as requestCallAt, findBindings, optionsOf, usesOf, type RequestBinding, type RequestCall } from "@codemod-models/request-2";
 import { fetchCallText, responseBodyText, responseOkText } from "@codemod-models/web-platform-1";
 
-export { admitsOldNode, oldNodeTarget, type Evidence } from "./node-target.ts";
+export { admitsOldNode, oldNodeTarget, type Evidence } from "@codemod-models/js-modules-1";
 
 /** The comment left above a binding or statement this migration could not move. A file that has it keeps it, once. */
 export const TODO = "TODO(request-to-fetch): Review callback, stream, option, and error semantics.";

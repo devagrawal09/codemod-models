@@ -22,6 +22,7 @@
     "migration"
   ],
   "dependencies": {
+    "@codemod-models/js-modules-1": "*",
     "@codemod-models/request-2": "*",
     "@codemod-models/web-platform-1": "*"
   },
