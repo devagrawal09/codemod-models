@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "mocha-10-overspecified-done"
+version: "0.1.0"
+description: "List Mocha 10 tests and hooks that take done and return a promise; edits nothing."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["mocha", "testing", "report"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
