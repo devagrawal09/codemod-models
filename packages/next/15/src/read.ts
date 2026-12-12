@@ -339,16 +339,42 @@ function accessOf(node: SgNode, isCall: boolean): RequestApiUse["access"] {
   return "passed";
 }
 
-/** The functions Next.js gives `params` and `searchParams` to in a route file. */
-function propsTakers(node: SgNode, options: NextOptions): { fn: SgNode; arg: 0 | 1 }[] {
+export interface RouteProps {
+  /** The function Next.js calls with `params` and `searchParams`: a page, layout, metadata function or route handler. */
+  functionNode: SgNode;
+  /** Its local name (`Page`, `GET`), or null for an anonymous default export. */
+  nameNode: SgNode | null;
+  /** The parameter that takes them (the first; a route handler's second), or null when it has none. */
+  paramNode: SgNode | null;
+  /** That parameter's binding: an identifier (`props`) or an object pattern (`{ params }`). */
+  patternNode: SgNode | null;
+  /** That parameter's type, without the colon, or null when it has none. */
+  typeNode: SgNode | null;
+}
+
+/**
+ * The functions Next.js gives `params` and `searchParams` to in an app
+ * router file, with the parameter that takes them and its type.
+ */
+export function findRouteProps(node: SgNode, options: NextOptions = {}): RouteProps[] {
   const route = routeOf(node, options);
   if (!route || route.router !== "app") return [];
-  const out: { fn: SgNode; arg: 0 | 1 }[] = [];
+  const out: RouteProps[] = [];
   for (const e of findExports(node)) {
     if (!e.functionNode) continue;
-    if (e.name === "default" && ["page", "layout", "template", "default", "not-found"].includes(route.kind)) out.push({ fn: e.functionNode, arg: 0 });
-    if (["generateMetadata", "generateViewport", "generateStaticParams"].includes(e.name) && e.name !== "generateStaticParams") out.push({ fn: e.functionNode, arg: 0 });
-    if (route.kind === "route" && (METHODS as readonly string[]).includes(e.name)) out.push({ fn: e.functionNode, arg: 1 });
+    let arg: 0 | 1 | null = null;
+    if (e.name === "default" && ["page", "layout", "template", "default", "not-found"].includes(route.kind)) arg = 0;
+    if (["generateMetadata", "generateViewport"].includes(e.name)) arg = 0;
+    if (route.kind === "route" && (METHODS as readonly string[]).includes(e.name)) arg = 1;
+    if (arg === null) continue;
+    const fn = e.functionNode;
+    const paramNode = fn.field("parameters")?.children().filter((c) => c.isNamed() && c.kind() !== "comment")[arg]
+      ?? (arg === 0 ? fn.field("parameter") : null);
+    const patternNode = !paramNode ? null
+      : paramNode.kind() === "required_parameter" || paramNode.kind() === "optional_parameter" ? paramNode.field("pattern") : paramNode;
+    const annotation = paramNode?.kind() === "required_parameter" || paramNode?.kind() === "optional_parameter" ? paramNode.field("type") : null;
+    const typeNode = annotation?.children().find((c) => c.isNamed()) ?? null;
+    out.push({ functionNode: fn, nameNode: e.nameNode, paramNode, patternNode, typeNode });
   }
   return out;
 }
@@ -371,11 +397,7 @@ export function findRequestApis(node: SgNode, options: NextOptions = {}): Reques
     if (api) out.push({ node: call, api: api as RequestApi, access: accessOf(call, true), functionNode: enclosingFunction(call) });
   }
   const within = (n: SgNode) => n.range().start.index >= node.range().start.index && n.range().end.index <= node.range().end.index;
-  for (const { fn, arg } of propsTakers(node, options)) {
-    const param = fn.field("parameters")?.children().filter((c) => c.isNamed() && c.kind() !== "comment")[arg]
-      ?? (arg === 0 ? fn.field("parameter") : null);
-    if (!param) continue;
-    const pattern = param.kind() === "required_parameter" || param.kind() === "optional_parameter" ? param.field("pattern") : param;
+  for (const { functionNode: fn, patternNode: pattern } of findRouteProps(node, options)) {
     if (!pattern) continue;
     if (pattern.kind() === "object_pattern") {
       // ({ params }) => params.slug: each read of the destructured name.

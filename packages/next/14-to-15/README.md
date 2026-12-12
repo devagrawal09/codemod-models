@@ -11,15 +11,20 @@ codemod workflow run -w packages/next/14-to-15 -t path/to/app --dry-run   # drop
 The workflow, in order:
 
 1. Finds every package whose `next` is on 14 (monorepos included; an app already on 15 is left alone).
-2. In every script file of those apps: awaits each request API read synchronously (`cookies()`, `headers()`, `draftMode()`, `params`, `searchParams`) and makes the functions around them async.
+2. In every script file of those apps: awaits each request API read synchronously (`cookies()`, `headers()`, `draftMode()`, `params`, `searchParams`) and makes the functions around them async, and types the `params` and `searchParams` props of pages, layouts, metadata functions and route handlers as Promises.
 3. Bumps `next` (and `eslint-config-next` where declared) to `^15.0.0` in those apps' package.json.
 
 It returns `{ apps, leftForYou }`: `leftForYou` lists, with `file:line` and why, each request API read it would not await on its own (a client component, or a helper Next.js doesn't call itself).
 
 ```diff
   // app/[id]/page.tsx
-- export default function Page({ params }) { return params.id; }
-+ export default async function Page({ params }) { return (await params).id; }
+- export default function Page({ params }: { params: { id: string } }) {
+-   return <p>{params.id}</p>;
+- }
++ export default async function Page({ params: nextParams }: { params: Promise<{ id: string }> }) {
++   const params = await nextParams;
++   return <p>{params.id}</p>;
++ }
 
   // app/api/route.ts
 - export function GET() { return new Response(cookies().get("a")?.value); }
@@ -38,7 +43,7 @@ import { migrateRequestApis } from "@codemod-models/next-14-to-15";
 
 | Helper | Does |
 | --- | --- |
-| `migrateRequestApis(node)` | `cookies().get()` → `(await cookies()).get()`, `params.id` → `(await params).id`, functions made async (with a `;` in front where a line would start with `(` after one without a semicolon); throws with `file:line` for a read it can't await safely, and when the file's app isn't on 14 |
+| `migrateRequestApis(node)` | `cookies().get()` → `(await cookies()).get()`; a destructured `params` awaited once into a local (`const params = await nextParams`), other `params` reads in place (`(await props.params).id`); props types made Promises (`params: Promise<{ id: string }>`, or `Omit<Props, "params"> & { params: Promise<Props["params"]> }` for a type of the file); functions made async (with a `;` in front where a line would start with `(` after one without a semicolon); throws with `file:line` for a read it can't await safely, and when the file's app isn't on 14 |
 
 It returns changes for `commitChanges()` and commits nothing. Run it before `next` is bumped: it reads with the 14 model, which throws for an app whose package.json already declares 15.
 
@@ -56,11 +61,11 @@ export default async () => {
 
 ## Not covered
 
-Props types stay as they are (`params: { id: string }` isn't rewritten to a `Promise`), and a request value passed to a helper as it is isn't awaited; GAPS.md has these and the rest of what Dot's `next14-to-15-async-request` codemod does that this doesn't. Other changes the 15 upgrade asks for are left to you: React 19, `fetch` and GET route handlers no longer cached by default, `experimental.serverComponentsExternalPackages` → `serverExternalPackages`, `experimental.bundlePagesExternals` → `bundlePagesRouterDependencies`, `@next/font` → `next/font`, `NextRequest` `geo` and `ip` removed, and `useFormState` → `useActionState`.
+A `cookies()` or `headers()` value passed to a helper as it is isn't awaited, and where it won't make a change it throws rather than leave a TODO in the file; GAPS.md has these and the rest of what Dot's `next14-to-15-async-request` codemod does that this doesn't. Other changes the 15 upgrade asks for are left to you: React 19, `fetch` and GET route handlers no longer cached by default, `experimental.serverComponentsExternalPackages` → `serverExternalPackages`, `experimental.bundlePagesExternals` → `bundlePagesRouterDependencies`, `@next/font` → `next/font`, `NextRequest` `geo` and `ip` removed, and `useFormState` → `useActionState`.
 
 ## Tests
 
-38 specs: the helper's own rules, the workflow end to end on an inline app, and all 32 of Dot's fixtures (`tests/dot.test.ts`; 13 give Dot's output exactly, GAPS.md says why the rest differ).
+38 specs: the helper's own rules, the workflow end to end on an inline app, and all 32 of Dot's fixtures (`tests/dot.test.ts`; 21 give Dot's output exactly, GAPS.md says why the rest differ).
 
 ```bash
 npm test

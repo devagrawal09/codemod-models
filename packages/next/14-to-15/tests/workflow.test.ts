@@ -14,7 +14,7 @@ test("the workflow awaits request APIs, lists what it left, and bumps next and e
   });
   assert.equal(run.status, "succeeded");
   assert.deepEqual(run.changes, {
-    "app/[id]/page.tsx": `export default async function Page({ params }) { return (await params).id; }`,
+    "app/[id]/page.tsx": `export default async function Page({ params: nextParams }) { const params = await nextParams; return params.id; }`,
     "package.json": JSON.stringify({ name: "web", dependencies: { next: "^15.0.0", react: "^18.2.0" }, devDependencies: { "eslint-config-next": "^15.0.0" } }),
   });
   const result = run.output as { apps: string[]; leftForYou: string[] };

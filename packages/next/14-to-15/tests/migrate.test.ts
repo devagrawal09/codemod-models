@@ -12,7 +12,7 @@ test("a page's params and a route handler's cookies() are awaited, and their fun
     for (const f of ["app/[id]/page.tsx", "app/api/route.ts"]) commitChanges(migrateRequestApis(parseFile(f).root()));
   }, target);
   assert.deepEqual(changes, {
-    "app/[id]/page.tsx": `export default async function Page({ params }) { return (await params).id; }`,
+    "app/[id]/page.tsx": `export default async function Page({ params: nextParams }) { const params = await nextParams; return params.id; }`,
     "app/api/route.ts": `import { cookies } from "next/headers";\nexport async function GET() { return new Response((await cookies()).get("a")?.value); }`,
   });
 });

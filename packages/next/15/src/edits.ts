@@ -16,8 +16,11 @@ import {
   findDataFetching,
   findNavigations,
   findRequestApis,
+  findRouteProps,
   findSegmentConfig,
   routeOf,
+  type RequestApiUse,
+  type RouteProps,
   type SegmentConfigKey,
 } from "./read.ts";
 import {
@@ -26,6 +29,7 @@ import {
   findExports,
   findNextImports,
   languageOfPath,
+  localDeclaration,
   parseFile,
   stringValue,
   where,
@@ -230,8 +234,128 @@ export function addDirective(node: SgNode, directive: "use client" | "use server
 /** `async` added to a function that isn't, as an edit on its first token. */
 function makeAsync(fn: SgNode): Edit | null {
   if (fn.children().some((c) => c.kind() === "async")) return null;
-  const first = fn.child(0)!;
+  // The first token, not the first child: an arrow's first child is its whole parameter list, which other edits touch.
+  let first = fn.child(0)!;
+  while (first.child(0)) first = first.child(0)!;
   return first.replace(`async ${first.text()}`);
+}
+
+/** Whether a route function is called or referenced in its file, other than in its export. */
+function usedLocally({ nameNode }: RouteProps): boolean {
+  if (!nameNode) return false;
+  const root = nameNode.getRoot().root();
+  return root.findAll({ rule: { kind: "identifier" } }).some((id) => id.text() === nameNode.text() && id.id() !== nameNode.id()
+    && id.parent()?.kind() !== "export_specifier" && id.parent()?.kind() !== "export_statement");
+}
+
+/** `titleFor(params)`, where `titleFor` is declared at the top of the same file. */
+function passedToLocalFunction(node: SgNode, root: SgNode): boolean {
+  const args = node.parent();
+  if (args?.kind() !== "arguments") return false;
+  const callee = args.parent()?.field("function");
+  return callee?.kind() === "identifier" && !!localDeclaration(root, callee.text());
+}
+
+/**
+ * `({ params }) => { ...params.slug }` becomes
+ * `({ params: nextParams }) => { const params = await nextParams; ...params.slug }`,
+ * for each destructured `params` and `searchParams` read without awaiting.
+ * Refuses (no edits) an expression body, a function called in its own
+ * file, a value passed anywhere but a helper of the same file, and a file
+ * that already has the name `nextParams`. Adds the uses it covers to `handled`.
+ */
+function unwrapRouteProps(props: RouteProps, uses: RequestApiUse[], handled: Set<number>): Edit[] {
+  const { functionNode: fn, patternNode: pattern } = props;
+  const body = fn.field("body");
+  if (pattern?.kind() !== "object_pattern" || body?.kind() !== "statement_block" || usedLocally(props)) return [];
+  const first = body.children().find((c) => c.isNamed() && c.kind() !== "comment");
+  if (!first) return [];
+  const root = fn.getRoot().root();
+  const edits: Edit[] = [];
+  const lines: string[] = [];
+  for (const prop of pattern.children()) {
+    const key = prop.kind() === "shorthand_property_identifier_pattern" ? prop : prop.kind() === "pair_pattern" ? prop.field("key") : null;
+    const local = prop.kind() === "pair_pattern" ? prop.field("value") : prop;
+    if (!key || !local || (local.kind() !== "identifier" && local.kind() !== "shorthand_property_identifier_pattern") || local.text().includes("$")) continue;
+    const api = key.text();
+    if (api !== "params" && api !== "searchParams") continue;
+    const mine = uses.filter((u) => u.functionNode?.id() === fn.id() && u.api === api && u.node.kind() === "identifier" && u.node.text() === local.text());
+    if (!mine.length || mine.every((u) => u.access === "awaited")) continue;
+    if (mine.some((u) => u.access === "passed" && !passedToLocalFunction(u.node, root))) continue;
+    const fresh = `next${api[0].toUpperCase()}${api.slice(1)}`;
+    if (new RegExp(`\\b${fresh}\\b`).test(root.text())) continue;
+    edits.push(prop.kind() === "pair_pattern" ? local.replace(fresh) : prop.replace(`${api}: ${fresh}`));
+    lines.push(`const ${local.text()} = await ${fresh};`);
+    for (const u of mine) handled.add(u.node.id());
+  }
+  if (lines.length) edits.push(insertBefore(first, code(lines.join("\n"))));
+  return edits;
+}
+
+const PROMISE_PROPS = ["params", "searchParams"];
+
+function memberType(member: SgNode): SgNode | null {
+  return member.field("type")?.children().find((c) => c.isNamed()) ?? null;
+}
+
+/** `params` and `searchParams` members of an object type or interface body that aren't typed `Promise<...>`. */
+function unpromisedMembers(body: SgNode): SgNode[] {
+  return body.children().filter((m) => {
+    if (m.kind() !== "property_signature" || !PROMISE_PROPS.includes(m.field("name")?.text() ?? "")) return false;
+    const type = memberType(m);
+    return !!type && !(type.kind() === "generic_type" && type.field("name")?.text() === "Promise");
+  });
+}
+
+/** The edits that make a props type's `params` and `searchParams` Promises; none for a shape it doesn't know. */
+function promiseType(root: SgNode, type: SgNode): Edit[] {
+  if (type.kind() === "object_type") {
+    return unpromisedMembers(type).map((m) => {
+      const t = memberType(m)!;
+      return t.replace(`Promise<${t.text()}>`);
+    });
+  }
+  if (type.kind() !== "type_identifier") return [];
+  // A type or interface of this file: other functions may share it, so the annotation changes, not the declaration.
+  const name = type.text();
+  const decls = root.children()
+    .map((c) => (c.kind() === "export_statement" ? c.field("declaration") : c))
+    .filter((d): d is SgNode => !!d && (d.kind() === "type_alias_declaration" || d.kind() === "interface_declaration") && d.field("name")?.text() === name);
+  if (decls.length !== 1 || decls[0].field("type_parameters")) return [];
+  const body = decls[0].kind() === "interface_declaration" ? decls[0].field("body") : decls[0].field("value");
+  if (!body || (body.kind() !== "object_type" && body.kind() !== "interface_body")) return [];
+  const members = unpromisedMembers(body);
+  if (!members.length) return [];
+  const keys = members.map((m) => m.field("name")!.text());
+  const fields = members.map((m, i) => {
+    const readonly = m.children().some((c) => c.kind() === "readonly") ? "readonly " : "";
+    const optional = m.children().some((c) => c.text() === "?") ? "?" : "";
+    return `${readonly}${keys[i]}${optional}: Promise<${name}["${keys[i]}"]>`;
+  });
+  return [type.replace(`Omit<${name}, ${keys.map((k) => `"${k}"`).join(" | ")}> & { ${fields.join("; ")} }`)];
+}
+
+/**
+ * Types the `params` and `searchParams` props of pages, layouts, metadata
+ * functions and route handlers as Promises, as Next.js 15 passes them:
+ * `{ params: { slug: string } }` becomes `{ params: Promise<{ slug: string }> }`,
+ * and `props: Props` (a type or interface of this file) becomes
+ * `Omit<Props, "params"> & { params: Promise<Props["params"]> }`. Leaves
+ * types it doesn't know (imported, generic, intersections), client
+ * components, and functions the file calls itself (their callers pass plain
+ * props). Reads are left to `awaitRequestApis`.
+ */
+export function promiseRouteProps(node: SgNode, options: NextOptions = {}): Edit[] {
+  const root = node.getRoot().root();
+  if (directivesOf(root).some((d) => d.value === "use client")) return [];
+  const [start, end] = [node.range().start.index, node.range().end.index];
+  const edits: Edit[] = [];
+  for (const props of findRouteProps(root, options)) {
+    const type = props.typeNode;
+    if (!type || type.range().start.index < start || type.range().end.index > end || usedLocally(props)) continue;
+    edits.push(...promiseType(root, type));
+  }
+  return edits;
 }
 
 /** Statements that end without a semicolon run into a next line that starts with `(`. */
@@ -263,18 +387,34 @@ function needsAsiGuard(node: SgNode): boolean {
  * client component (it can't await) or in a function Next.js doesn't call
  * itself (making it async would change what its callers get).
  */
-export function awaitRequestApis(node: SgNode, options: NextOptions = {}): Edit[] {
-  const uses = findRequestApis(node, options).filter((u) => u.access === "read");
-  if (!uses.length) return [];
+export function awaitRequestApis(node: SgNode, options: NextOptions & { unwrapProps?: boolean } = {}): Edit[] {
+  const all = findRequestApis(node, options);
   const root = node.getRoot().root();
-  if (directivesOf(root).some((d) => d.value === "use client")) {
+  const isClient = directivesOf(root).some((d) => d.value === "use client");
+  const edits: Edit[] = [];
+  const asynced = new Set<number>();
+  const handled = new Set<number>();
+  if (options.unwrapProps && !isClient) {
+    for (const props of findRouteProps(root, options)) {
+      const unwrapped = unwrapRouteProps(props, all, handled);
+      if (!unwrapped.length) continue;
+      edits.push(...unwrapped);
+      const fn = props.functionNode;
+      if (!fn.children().some((c) => c.kind() === "async") && !asynced.has(fn.id())) {
+        asynced.add(fn.id());
+        const edit = makeAsync(fn);
+        if (edit) edits.push(edit);
+      }
+    }
+  }
+  const uses = all.filter((u) => u.access === "read" && !handled.has(u.node.id()));
+  if (!uses.length) return edits;
+  if (isClient) {
     throw new Error(`${where(uses[0].node)}: ${uses[0].api} in a client component can't be awaited; read it with useParams/useSearchParams or pass it down from a server component`);
   }
   const nextCalls = new Set(
     findExports(root).map((e) => e.functionNode).filter((f): f is SgNode => !!f).map((f) => f.id()),
   );
-  const edits: Edit[] = [];
-  const asynced = new Set<number>();
   for (const use of uses) {
     const fn = use.functionNode;
     if (!fn) throw new Error(`${where(use.node)}: ${use.api} at the top level of a module can't be awaited`);

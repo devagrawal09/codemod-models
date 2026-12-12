@@ -18,7 +18,8 @@ import { next as next15 } from "@codemod-models/next-15";
  * ```
  */
 export function migrateRequestApis(node: SgNode): Edit[] {
-  const reads = next14().findRequestApis(node).filter((use) => use.access === "read");
-  if (!reads.length) return [];
-  return next15({ checkVersion: false }).awaitRequestApis(node);
+  // The 14 model throws for an app that isn't on 14; what it finds, the 15 model edits.
+  next14().findRequestApis(node);
+  const model = next15({ checkVersion: false });
+  return [...model.promiseRouteProps(node), ...model.awaitRequestApis(node, { unwrapProps: true })];
 }

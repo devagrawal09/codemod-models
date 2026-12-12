@@ -169,22 +169,20 @@ test("pages-router-untouched (same)", async () => {
   assert.deepEqual(await migrated("pages/page.tsx", input), { unchanged: true });
 });
 
-// The same reads awaited, in place; Dot also rewrites the props type to Promise<...> and awaits into a local. Types are left (GAPS.md).
-
-test("route-context (types)", async () => {
+test("route-context (same)", async () => {
   const input = `import { cookies } from "next/headers";
 export function GET(request: Request, context: {params: { id: string }}) {
   return new Response(context.params.id + cookies().get("token")?.value);
 }
 `;
   assert.deepEqual(await migrated("app/api/[id]/route.ts", input), { text: `import { cookies } from "next/headers";
-export async function GET(request: Request, context: {params: { id: string }}) {
+export async function GET(request: Request, context: {params: Promise<{ id: string }>}) {
   return new Response((await context.params).id + (await cookies()).get("token")?.value);
 }
 ` });
 });
 
-test("page-props (types)", async () => {
+test("page-props (same)", async () => {
   const input = `import { headers } from 'next/headers';
 export default function Page({ params, searchParams }: {
   params: { slug: string };
@@ -195,17 +193,19 @@ export default function Page({ params, searchParams }: {
 }
 `;
   assert.deepEqual(await migrated("app/blog/[slug]/page.tsx", input), { text: `import { headers } from 'next/headers';
-export default async function Page({ params, searchParams }: {
-  params: { slug: string };
-  searchParams: Record<string, string>;
+export default async function Page({ params: nextParams, searchParams: nextSearchParams }: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string>>;
 }) {
+  const params = await nextParams;
+  const searchParams = await nextSearchParams;
   const host = (await headers()).get('host');
-  return <a href={\`\${host}/\${(await params).slug}\`}>{(await searchParams).filter}</a>;
+  return <a href={\`\${host}/\${params.slug}\`}>{searchParams.filter}</a>;
 }
 ` });
 });
 
-test("metadata-and-async-route (types)", async () => {
+test("metadata-and-async-route (same)", async () => {
   const input = `type Props = { params: { slug: string }; searchParams: Record<string, string> };
 export const generateMetadata = async ({params: p}: Props) => {
   return { title: p.slug };
@@ -215,16 +215,17 @@ export default async function Page(props: Props) {
 }
 `;
   assert.deepEqual(await migrated("app/[slug]/page.tsx", input), { text: `type Props = { params: { slug: string }; searchParams: Record<string, string> };
-export const generateMetadata = async ({params: p}: Props) => {
-  return { title: (await p).slug };
+export const generateMetadata = async ({params: nextParams}: Omit<Props, "params" | "searchParams"> & { params: Promise<Props["params"]>; searchParams: Promise<Props["searchParams"]> }) => {
+  const p = await nextParams;
+  return { title: p.slug };
 };
-export default async function Page(props: Props) {
+export default async function Page(props: Omit<Props, "params" | "searchParams"> & { params: Promise<Props["params"]>; searchParams: Promise<Props["searchParams"]> }) {
   return <p>{(await props.params).slug} {(await props.searchParams).filter}</p>;
 }
 ` });
 });
 
-test("layout-local-interface (types)", async () => {
+test("layout-local-interface (same)", async () => {
   const input = `import type { ReactNode } from "react";
 interface LayoutArgs {
   children: ReactNode;
@@ -239,26 +240,28 @@ interface LayoutArgs {
   children: ReactNode;
   params: { lang: string };
 }
-export default async function Layout({ params: route, children }: LayoutArgs) {
-  return <section lang={(await route).lang}>{children}</section>;
+export default async function Layout({ params: nextParams, children }: Omit<LayoutArgs, "params"> & { params: Promise<LayoutArgs["params"]> }) {
+  const route = await nextParams;
+  return <section lang={route.lang}>{children}</section>;
 }
 ` });
 });
 
-test("aliased-route-handler (types)", async () => {
+test("aliased-route-handler (same)", async () => {
   const input = `type Context = { params: { id: string } };
 export const POST = async (request: Request, { params: p }: Context) => {
   return new Response(p.id);
 };
 `;
   assert.deepEqual(await migrated("app/api/[id]/route.ts", input), { text: `type Context = { params: { id: string } };
-export const POST = async (request: Request, { params: p }: Context) => {
-  return new Response((await p).id);
+export const POST = async (request: Request, { params: nextParams }: Omit<Context, "params"> & { params: Promise<Context["params"]> }) => {
+  const p = await nextParams;
+  return new Response(p.id);
 };
 ` });
 });
 
-test("optional-search-params (types)", async () => {
+test("optional-search-params (same)", async () => {
   const input = `interface Props {
   readonly searchParams?: Record<string, string>;
 }
@@ -269,8 +272,40 @@ export default async function Page({searchParams}: Props) {
   assert.deepEqual(await migrated("app/page.tsx", input), { text: `interface Props {
   readonly searchParams?: Record<string, string>;
 }
-export default async function Page({searchParams}: Props) {
-  return <p>{(await searchParams)?.filter}</p>;
+export default async function Page({searchParams: nextSearchParams}: Omit<Props, "searchParams"> & { readonly searchParams?: Promise<Props["searchParams"]> }) {
+  const searchParams = await nextSearchParams;
+  return <p>{searchParams?.filter}</p>;
+}
+` });
+});
+
+test("unused-typed-props (same)", async () => {
+  const input = `export default function Page(props: {params: {slug: string}; searchParams: Record<string, string>; title: string}) {
+  return <p>{props.title}</p>;
+}
+`;
+  assert.deepEqual(await migrated("app/page.tsx", input), { text: `export default function Page(props: {params: Promise<{slug: string}>; searchParams: Promise<Record<string, string>>; title: string}) {
+  return <p>{props.title}</p>;
+}
+` });
+});
+
+test("helper-with-params (same)", async () => {
+  const input = `function titleFor(params: { slug: string }) {
+  return params.slug;
+}
+
+export default function Page({ params }: { params: { slug: string } }) {
+  return <h1>{titleFor(params)}</h1>;
+}
+`;
+  assert.deepEqual(await migrated("app/[slug]/page.tsx", input), { text: `function titleFor(params: { slug: string }) {
+  return params.slug;
+}
+
+export default async function Page({ params: nextParams }: { params: Promise<{ slug: string }> }) {
+  const params = await nextParams;
+  return <h1>{titleFor(params)}</h1>;
 }
 ` });
 });
@@ -306,7 +341,7 @@ const preview = () => Page({ params: { id: "preview" } });
 test("expression-body-review (awaits)", async () => {
   const input = `export default ({params}: {params: {slug: string}}) => <span>{params.slug}</span>;
 `;
-  assert.deepEqual(await migrated("app/[slug]/page.tsx", input), { text: `export default async ({params}: {params: {slug: string}}) => <span>{(await params).slug}</span>;
+  assert.deepEqual(await migrated("app/[slug]/page.tsx", input), { text: `export default async ({params}: {params: Promise<{slug: string}>}) => <span>{(await params).slug}</span>;
 ` });
 });
 
@@ -407,22 +442,3 @@ export async function ServerComponent() {
   assert.deepEqual(await migrated("lib/typed-helper-todo.ts", input), { unchanged: true });
 });
 
-test("helper-with-params (unchanged)", async () => {
-  const input = `function titleFor(params: { slug: string }) {
-  return params.slug;
-}
-
-export default function Page({ params }: { params: { slug: string } }) {
-  return <h1>{titleFor(params)}</h1>;
-}
-`;
-  assert.deepEqual(await migrated("app/[slug]/page.tsx", input), { unchanged: true });
-});
-
-test("unused-typed-props (unchanged)", async () => {
-  const input = `export default function Page(props: {params: {slug: string}; searchParams: Record<string, string>; title: string}) {
-  return <p>{props.title}</p>;
-}
-`;
-  assert.deepEqual(await migrated("app/page.tsx", input), { unchanged: true });
-});
