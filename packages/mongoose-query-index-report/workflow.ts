@@ -49,13 +49,13 @@ export function reportUnindexed(
     const modelFacts = cache.get(path) ?? inspect(modelRoot);
     cache.set(path, modelFacts);
     const declaration = q.modelRef.node;
+    const binding = declaration.kind() === "variable_declarator"
+      ? declaration.field("name")
+      : declaration;
     const model = modelFacts.models.find(
       (m) =>
-        m.name === q.model ||
-        m.binding.range().start.index === declaration.range().start.index ||
-        (declaration.kind() === "variable_declarator" &&
-          declaration.field("name")?.range().start.index ===
-            m.binding.range().start.index),
+        binding?.range().start.index === m.binding.range().start.index &&
+        binding.range().end.index === m.binding.range().end.index,
     );
     const schema = modelFacts.schemas.find((s) => s.name === model?.schema);
     if (

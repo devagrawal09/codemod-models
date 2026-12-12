@@ -140,6 +140,10 @@ export function planMigration(
     const identity = q.location.start + ":" + q.location.end;
     if (seen.has(identity)) continue;
     seen.add(identity);
+    if (q.method === "mapReduce") {
+      issue(q, "map-reduce", "Replace removed Model.mapReduce() with aggregation.");
+      continue;
+    }
     if (removed.has(q.method)) {
       issue(
         q,
@@ -206,6 +210,18 @@ export function planMigration(
           "Review remove(): model calls may delete many, and hooks or used results can change under deleteOne().",
         );
       continue;
+    }
+    if (q.receiverKind === "document" && q.method === "deleteOne") {
+      const parent = q.node.parent();
+      const result = parent?.kind() === "await_expression" ? parent : q.node;
+      if (q.callback || result.parent()?.kind() !== "expression_statement") {
+        issue(
+          q,
+          "document-delete-result",
+          "Review the result of document.deleteOne(): Mongoose 8 returns a query that resolves to a DeleteResult, not the document.",
+        );
+        continue;
+      }
     }
     if (!q.callback) {
       if (
@@ -366,13 +382,21 @@ export function planMigration(
       );
     }
   }
-  for (const hook of facts.hooks)
-    if (hook.event === "remove")
+  for (const hook of facts.hooks) {
+    const event = named(hook.node.field("arguments"))[0];
+    if (
+      hook.event === "remove" ||
+      (event?.kind() === "array" &&
+        named(event).some(
+          (n) => n.kind() === "string" && /^(['"])remove\1$/.test(n.text()),
+        ))
+    )
       issue(
         hook,
         "remove-hook",
         "Review remove middleware and select document or query deleteOne hooks explicitly.",
       );
+  }
   const missing = [...notes].filter((note) => !source.includes(note));
   if (missing.length) {
     const insert = named(ast).find(

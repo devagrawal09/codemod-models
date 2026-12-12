@@ -160,7 +160,7 @@ const cbKinds = new Set(["function_expression", "arrow_function"]);
 const queryMethods = new Set(
   (
     "find findOne findById findOneAndUpdate findByIdAndUpdate findOneAndReplace findOneAndDelete findByIdAndDelete updateOne updateMany replaceOne deleteOne deleteMany countDocuments estimatedDocumentCount distinct exists aggregate create insertMany bulkWrite bulkSave" +
-    " remove count update findOneAndRemove findByIdAndRemove"
+    " remove count update findOneAndRemove findByIdAndRemove mapReduce"
   ).split(" "),
 );
 const chainMethods = new Set(
@@ -334,9 +334,12 @@ export function inspect(
           }
       }
     }
-    if (n.kind() === "lexical_declaration" && !declarations.has("require"))
+    if (
+      ["lexical_declaration", "variable_declaration"].includes(n.kind()) &&
+      !declarations.has("require")
+    )
       for (const d of named(n)) {
-        if (d.kind() !== "variable_declarator" || !declConst(d)) continue;
+        if (d.kind() !== "variable_declarator") continue;
         const v = d.field("value"),
           lhs = d.field("name");
         if (
@@ -378,6 +381,19 @@ export function inspect(
   )) {
     const id = d.field("name"),
       v = d.field("value");
+    if (
+      id?.kind() === "object_pattern" &&
+      declConst(d) &&
+      v?.kind() === "identifier" &&
+      byRole.get(v.text())?.role === "mongoose"
+    ) {
+      for (const p of named(id)) {
+        const key = propertyName(p.field("key") ?? p);
+        if (roles.has(key ?? ""))
+          remember(p.field("value") ?? p, key as BindingFact["role"]);
+      }
+      continue;
+    }
     if (
       id?.kind() !== "identifier" ||
       !declConst(d) ||

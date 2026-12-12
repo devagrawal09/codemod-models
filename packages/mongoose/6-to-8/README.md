@@ -10,6 +10,7 @@ Reads Mongoose 6 model facts, asks the independent Mongoose 8 model for edits, a
 
 ## Migration policy
 
+- Skips packages that declare a Mongoose version other than 6. The workflow still accepts source trees without a Mongoose dependency declaration.
 - Converts selected model/query calls with a terminal two-parameter synchronous arrow callback in an already-async function, including simple query chains ending in `.exec(callback)`. The generated continuation passes error or result once and does not catch callback exceptions. The outer promise now completes after query execution; review callers that depend on earlier completion. Nonterminal statements, callback references, synchronous functions, and advanced forms get TODOs.
 - Leaves `create()` callbacks with multiple preceding arguments for review: Mongoose 6 can pass multiple documents as separate callback arguments, unlike the Mongoose 8 promise.
 - Rewrites awaited, result-discarded `document.remove()` on a directly constructed, locally bound model instance or `Model.remove(nonEmptyKnownFilter, {single:true})` on a locally proven model. Requires a static schema with no recognized conflicting middleware/plugins. Default multi-delete, escaping/consumed results, custom methods, inferred assignment bindings, and opaque schemas are flagged. Review global plugins, external middleware and database policies.
