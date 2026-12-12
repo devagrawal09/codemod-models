@@ -28,6 +28,19 @@ test("a file with no synchronous reads gets no edits", async () => {
   assert.deepEqual(await changesOf(() => commitChanges(migrateRequestApis(parseFile("app/page.tsx").root())), target), {});
 });
 
+test("requestApiTodo names a synchronous helper, and adds nothing to a file that has its TODO", async () => {
+  const helper = `import { cookies } from "next/headers";\nfunction theme() { return cookies().get("t"); }\nexport async function Page() { return theme(); }\n`;
+  const marked = `/* TODO(next15-async-request): look */\n${helper}`;
+  const target = app({ "lib/a.ts": helper, "lib/b.ts": marked });
+  const changes = await changesOf(() => {
+    for (const f of ["lib/a.ts", "lib/b.ts"]) {
+      const root = parseFile(f).root();
+      try { commitChanges(migrateRequestApis(root)); } catch (error) { commitChanges(requestApiTodo(root, String(error))); }
+    }
+  }, target);
+  assert.deepEqual(changes, { "lib/a.ts": `/* TODO(next15-async-request): Sync request helper; make it async and await its callers, or resolve the request value in the server caller and pass it in. */\n${helper}` });
+});
+
 test("an app that isn't on Next.js 14 throws, naming the declared range", async () => {
   const target = app({ "app/page.tsx": `import { cookies } from "next/headers";\nexport default function Page() { return cookies().get("a"); }` }, "^15.0.0");
   assert.match(await errorOf(() => migrateRequestApis(parseFile("app/page.tsx").root()), target), /app\/page\.tsx: package\.json declares next \^15\.0\.0/);

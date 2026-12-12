@@ -5,7 +5,7 @@ import { commitChanges, forEachFile, step } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
 import { dependencies } from "codemod/deps";
 import { next as next14 } from "@codemod-models/next-14";
-import { migrateRequestApis } from "./src/index.ts";
+import { migrateRequestApis, requestApiTodo } from "./src/index.ts";
 
 const EXTENSIONS = ["ts", "tsx", "js", "jsx", "mts", "mjs"];
 
@@ -28,7 +28,10 @@ export default async function main() {
           commitChanges(migrateRequestApis(root));
           return undefined;
         } catch (error) {
-          return [error instanceof Error ? error.message : String(error)];
+          const message = error instanceof Error ? error.message : String(error);
+          // The file keeps its code, with a TODO at the top saying what to look at.
+          commitChanges(requestApiTodo(root, message));
+          return [message];
         }
       },
     ),

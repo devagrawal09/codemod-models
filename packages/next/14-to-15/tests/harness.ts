@@ -17,7 +17,7 @@ import { parse } from "codemod/ast-grep";
 import { files } from "codemod/files";
 import { next as next14 } from ${JSON.stringify(NEXT_14)};
 import { next as next15 } from ${JSON.stringify(NEXT_15)};
-import { migrateRequestApis } from ${JSON.stringify(MIGRATION)};
+import { migrateRequestApis, requestApiTodo } from ${JSON.stringify(MIGRATION)};
 `;
 
 // Inside the step: files.read outside one is a build error.
@@ -67,17 +67,29 @@ export function app(files: FileTree, range = "^14.0.0"): FileTree {
 }
 
 /**
- * What `migrateRequestApis` does to one file of an app: `{ text }` when it
- * changes the file, `{ unchanged: true }` when it leaves it, `{ left }` with
- * the error when it throws (the workflow reports that as left for you).
+ * What the workflow does to one file of an app: `{ text }` when
+ * `migrateRequestApis` changes the file, `{ unchanged: true }` when it leaves
+ * it, and `{ text, left }` when it throws: `left` is the error the workflow
+ * lists as left for you, `text` the file with `requestApiTodo`'s comment.
  */
-export async function migrated(path: string, text: string): Promise<{ text: string } | { unchanged: true } | { left: string }> {
+export async function migrated(path: string, text: string): Promise<{ text: string; left?: string } | { unchanged: true }> {
   const result = await run(
-    (p) => commitChanges(migrateRequestApis(parseFile(p.path).root())),
+    (p) => {
+      const root = parseFile(p.path).root();
+      try {
+        commitChanges(migrateRequestApis(root));
+        return null;
+      } catch (error) {
+        commitChanges(requestApiTodo(root, String(error)));
+        return String(error);
+      }
+    },
     app({ [path]: text }),
     { path },
   );
-  if (result.status !== "succeeded") return { left: result.steps.at(-1)?.error ?? result.error ?? result.status };
+  if (result.status !== "succeeded") throw new Error(result.steps.at(-1)?.error ?? result.error ?? result.status);
+  const left = result.steps.at(-1)!.result as string | null;
   const out = result.changes[path];
+  if (left) return { text: out ?? text, left };
   return out === undefined || out === text ? { unchanged: true } : { text: out ?? "" };
 }

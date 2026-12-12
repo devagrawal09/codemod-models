@@ -345,19 +345,25 @@ test("expression-body-review (awaits)", async () => {
 ` });
 });
 
-// Left for you: the helper throws with file:line and the workflow lists it; Dot writes a TODO comment in the file (GAPS.md).
+// Left for you: the helper throws with file:line and the workflow lists it, and requestApiTodo writes Dot's TODO comment in the file.
 
-test("async-bounds (left)", async () => {
+test("async-bounds (same, left)", async () => {
   const input = `import { headers } from "next/headers";
 async function load() {
   return [1].map(() => headers().get("host"));
 }
 `;
   const out = await migrated("lib/async-bounds.js", input);
-  assert.ok("left" in out && out.left.includes("doesn't call itself"), JSON.stringify(out));
+  assert.ok("left" in out && out.left!.includes("doesn't call itself"), JSON.stringify(out));
+  assert.equal(out.text, `/* TODO(next15-async-request): Review unresolved next/headers usage; unwrap with await in a Server Component or async handler. */
+import { headers } from "next/headers";
+async function load() {
+  return [1].map(() => headers().get("host"));
+}
+`);
 });
 
-test("client-synchronous (left)", async () => {
+test("client-synchronous (same, left)", async () => {
   const input = `// preserve this directive
 "use client";
 import { cookies } from "next/headers";
@@ -366,10 +372,18 @@ export default function Client() {
 }
 `;
   const out = await migrated("lib/client-synchronous.js", input);
-  assert.ok("left" in out && out.left.includes("in a client component can't be awaited"), JSON.stringify(out));
+  assert.ok("left" in out && out.left!.includes("in a client component can't be awaited"), JSON.stringify(out));
+  assert.equal(out.text, `// preserve this directive
+"use client";
+/* TODO(next15-async-request): Client Component boundary; keep it synchronous and review async request API/props (React.use or server-owned access). */
+import { cookies } from "next/headers";
+export default function Client() {
+  return cookies().get("theme");
+}
+`);
 });
 
-test("sync-helper-todo (left)", async () => {
+test("sync-helper-todo (same, left)", async () => {
   const input = `import { headers } from 'next/headers';
 
 function getTopic() {
@@ -381,17 +395,34 @@ export async function ServerComponent() {
 }
 `;
   const out = await migrated("lib/sync-helper-todo.ts", input);
-  assert.ok("left" in out && out.left.includes("doesn't call itself"), JSON.stringify(out));
+  assert.ok("left" in out && out.left!.includes("doesn't call itself"), JSON.stringify(out));
+  assert.equal(out.text, `/* TODO(next15-async-request): Sync request helper; make it async and await its callers, or resolve the request value in the server caller and pass it in. */
+import { headers } from 'next/headers';
+
+function getTopic() {
+  return headers().get('x-shopify-topic');
+}
+
+export async function ServerComponent() {
+  return getTopic();
+}
+`);
 });
 
-test("client-entry-props (left)", async () => {
+test("client-entry-props (same, left)", async () => {
   const input = `"use client";
 export default function Page({params}: {params: {slug: string}}) {
   return <span>{params.slug}</span>;
 }
 `;
   const out = await migrated("app/[slug]/page.tsx", input);
-  assert.ok("left" in out && out.left.includes("in a client component can't be awaited"), JSON.stringify(out));
+  assert.ok("left" in out && out.left!.includes("in a client component can't be awaited"), JSON.stringify(out));
+  assert.equal(out.text, `"use client";
+/* TODO(next15-async-request): Client Component boundary; keep it synchronous and review async request API/props (React.use or server-owned access). */
+export default function Page({params}: {params: {slug: string}}) {
+  return <span>{params.slug}</span>;
+}
+`);
 });
 
 // Unchanged: the helper doesn't touch the file where Dot does (GAPS.md).
