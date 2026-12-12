@@ -1,0 +1,29 @@
+{
+  "name": "@codemod-models/js-modules-1",
+  "version": "0.1.0",
+  "description": "JavaScript's module systems as Node loads them, for jssg: each file's module kind, require() calls, CommonJS exports, __dirname and import.meta, ESM imports and exports, relative specifier resolution and what blocks a move to ESM; require/export/__dirname/extension edits; the target's Node version.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "commonjs",
+    "esm",
+    "modules"
+  ],
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}
