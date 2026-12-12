@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "enzyme-3-to-testing-library-react-16"
+version: "0.1.0"
+description: "Move Enzyme 3 wrappers whose every use reads the rendered DOM to @testing-library/react 16; Enzyme imports still needed get a TODO line, and setup files and package.json follow only where nothing was left."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["enzyme", "testing-library", "react", "migration", "testing"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

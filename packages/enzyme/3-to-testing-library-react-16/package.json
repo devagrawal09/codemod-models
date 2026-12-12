@@ -1,0 +1,37 @@
+{
+  "name": "@codemod-models/enzyme-3-to-testing-library-react-16",
+  "version": "0.1.0",
+  "description": "Moves Enzyme 3 tests to @testing-library/react 16 where every use of a wrapper reads the rendered DOM the same way: mount (and shallow of host-only trees) to render, text/find/length/exists to container reads, click and change simulate to fireEvent; the rest gets a TODO line. Setup files and package.json follow when nothing was left.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "enzyme",
+    "testing-library",
+    "react",
+    "migration"
+  ],
+  "dependencies": {
+    "@codemod-models/enzyme-3": "*",
+    "@codemod-models/jest-29": "*",
+    "@codemod-models/testing-library-react-16": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}
