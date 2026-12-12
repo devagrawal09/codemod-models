@@ -224,6 +224,14 @@ export function planMigration(
         );
       continue;
     }
+    if (q.method === "create" && q.args.length > 2) {
+      issue(
+        q,
+        "create-callback",
+        "Review create() callbacks with multiple arguments: Mongoose 6 can pass saved documents as separate callback arguments, not one array.",
+      );
+      continue;
+    }
     const statement = q.node.parent(),
       block = statement?.parent(),
       fn = outerFunction(q.node);

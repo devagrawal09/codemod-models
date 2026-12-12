@@ -1,5 +1,5 @@
 import type { Edit, SgRoot } from "codemod/ast-grep";
-import { readFile as readV3 } from "@codemod-models/tailwind-3";
+import { readFile as readV3, splitUtility } from "@codemod-models/tailwind-3";
 import type {
   FileFacts,
   ThemeTokenFact,
@@ -59,6 +59,8 @@ export interface FileSummary {
   plugin: boolean;
   config: boolean;
   configReason: string | null;
+  layeredClasses: string[];
+  appliedClasses: string[];
   theme: ThemeVariable[];
   tokenCount: number;
   classCount: number;
@@ -173,6 +175,32 @@ export function summarize(
             (!!first && x.location.start > first.location.start))),
     );
   const theme: ThemeVariable[] = [];
+  const layeredClasses = new Set<string>();
+  const appliedClasses = new Set<string>();
+  for (const directive of f.directives) {
+    if (directive.name === "apply")
+      for (const candidate of directive.argument.split(/\s+/).filter(Boolean)) {
+        appliedClasses.add(candidate);
+        appliedClasses.add(splitUtility(candidate).base);
+      }
+    if (
+      directive.name === "layer" &&
+      /^(components|utilities)$/.test(directive.argument)
+    )
+      for (const selector of directive.node.findAll({
+        rule: { kind: "class_selector" },
+      })) {
+        const name = selector.text().slice(1).replace(
+          /\\(?:([a-f\d]{1,6})\s?|([^\n\r\f]))/gi,
+          (_, hex: string | undefined, escaped: string) => {
+            if (!hex) return escaped;
+            const cp = Number.parseInt(hex, 16);
+            return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "\ufffd";
+          },
+        );
+        layeredClasses.add(name);
+      }
+  }
   let configReason: string | null = null;
   if (cfg) {
     if (!cfg.complete || cfg.themeMode === "unsupported" || cfg.dynamicContent)
@@ -189,8 +217,19 @@ export function summarize(
     else
       for (const token of f.tokens) {
         const v = convertToken(token);
-        if (v) theme.push(v);
-        else
+        if (v) {
+          theme.push(v);
+          // Scalar v3 sizes never set line-height. Clear the v4 default
+          // companion so the new font size doesn't inherit it.
+          if (
+            token.namespace === "fontSize" &&
+            /^(?:xs|sm|base|lg|xl|[2-9]xl)$/.test(token.name)
+          )
+            theme.push({
+              variable: v.variable + "--line-height",
+              value: "initial",
+            });
+        } else
           configReason =
             "One or more theme.extend tokens cannot safely map to CSS variables.";
       }
@@ -206,6 +245,8 @@ export function summarize(
       f.plugins.length > 0 || f.directives.some((d) => d.name === "plugin"),
     config: !!cfg,
     configReason,
+    layeredClasses: [...layeredClasses],
+    appliedClasses: [...appliedClasses],
     theme,
     tokenCount: f.tokens.length,
     classCount: f.classes.length,
@@ -249,6 +290,15 @@ export function createPlan(facts: readonly FileSummary[]): MigrationPlan {
         path: f.path,
         message:
           "Review CSS plugin declarations before consolidating Tailwind directives.",
+      });
+  }
+  const layeredClasses = new Set(facts.flatMap((f) => f.layeredClasses));
+  for (const f of facts) {
+    if (f.appliedClasses.some((name) => layeredClasses.has(name)))
+      issues.push({
+        path: f.path,
+        message:
+          "Review @apply of custom layer classes: register these as @utility or replace the @apply before upgrading.",
       });
   }
   if (!owner || issues.length)
