@@ -100,6 +100,18 @@ test("awaitRequestApis throws in a helper Next.js doesn't call", async () => {
   assert.match(await errorOf(() => next().awaitRequestApis(parseFile("app/page.tsx").root()), target), /app\/page\.tsx:2: cookies is read in a function Next\.js doesn't call itself/);
 });
 
+test("awaitRequestApis puts ; before a statement it starts with ( after a line with no semicolon", async () => {
+  const target = app({ "lib/save.ts": `import { cookies } from "next/headers";\nexport async function save() {\n  noSemicolon()\n  cookies().set("x", "y")\n}\n` });
+  const changes = await changesOf(() => commitChanges(next().awaitRequestApis(parseFile("lib/save.ts").root())), target);
+  assert.equal(changes["lib/save.ts"], `import { cookies } from "next/headers";\nexport async function save() {\n  noSemicolon()\n  ;(await cookies()).set("x", "y")\n}\n`);
+});
+
+test("awaitRequestApis adds no ; after a statement that has one, or inside an expression", async () => {
+  const target = app({ "lib/save.ts": `import { cookies } from "next/headers";\nexport async function save() {\n  const a = 1;\n  cookies().set("x", "y")\n  const b = 2\n  f(cookies().get("x"))\n}\n` });
+  const changes = await changesOf(() => commitChanges(next().awaitRequestApis(parseFile("lib/save.ts").root())), target);
+  assert.equal(changes["lib/save.ts"], `import { cookies } from "next/headers";\nexport async function save() {\n  const a = 1;\n  (await cookies()).set("x", "y")\n  const b = 2\n  f((await cookies()).get("x"))\n}\n`);
+});
+
 // ----------------------------------------------------- replaceNextImport ---
 
 test("replaceNextImport moves a name to another module", async () => {

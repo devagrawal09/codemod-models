@@ -67,7 +67,7 @@ Other changes the 16 upgrade asks for are left to you: removed `next lint`, rena
 
 ## Tests
 
-4 specs: one per helper rule, and the workflow end to end on an inline app.
+5 specs: one per helper rule, and the workflow end to end on an inline app.
 
 ```bash
 CODEMOD_BINARY=<engine/2.1 build>/codemod node --test "tests/**/*.test.ts"

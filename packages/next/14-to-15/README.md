@@ -38,7 +38,7 @@ import { migrateRequestApis } from "@codemod-models/next-14-to-15";
 
 | Helper | Does |
 | --- | --- |
-| `migrateRequestApis(node)` | `cookies().get()` → `(await cookies()).get()`, `params.id` → `(await params).id`, functions made async, a `;` added where a line would start with `(` after one without a semicolon; throws with `file:line` for a read it can't await safely, and when the file's app isn't on 14 |
+| `migrateRequestApis(node)` | `cookies().get()` → `(await cookies()).get()`, `params.id` → `(await params).id`, functions made async (with a `;` in front where a line would start with `(` after one without a semicolon); throws with `file:line` for a read it can't await safely, and when the file's app isn't on 14 |
 
 It returns changes for `commitChanges()` and commits nothing. Run it before `next` is bumped: it reads with the 14 model, which throws for an app whose package.json already declares 15.
 

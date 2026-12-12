@@ -102,7 +102,7 @@ Edit helpers return changes for `commitChanges()` and commit nothing. They are s
 | `moveRoute(node, from, to)` | Moves a route's files (either router), fixes imports both ways, repoints literal links; dynamic values carry over by name |
 | `movePagesRouteToApp(node)` | `pages/blog/[slug].tsx` → `app/blog/[slug]/page.tsx` with `"use client"`, imports fixed; throws on what the app router doesn't have |
 | `pagesRouteBlockers(node)` / `canMovePagesRouteToApp(node)` | Why a page can't move yet: data functions, `next/router`, `next/head`, `_app`, API routes |
-| `awaitRequestApis(node)` | `cookies().get()` → `(await cookies()).get()`, `params.id` → `(await params).id`, and makes the function async, as 16 requires; throws in client components and in helpers Next.js doesn't call |
+| `awaitRequestApis(node)` | `cookies().get()` → `(await cookies()).get()`, `params.id` → `(await params).id` (with a `;` in front when the line before has none), and makes the function async, as 16 requires; throws in client components and in helpers Next.js doesn't call |
 | `replaceNextImport(node, from, to)` | `useRouter` from `next/router` → `next/navigation`; a rename within one module, with its uses |
 | `setSegmentConfig(node, "dynamic", '"force-static"')` / `addDirective(node, "use client")` | Adds or replaces route config; adds a directive once |
 | `setConfigOption` / `removeConfigOption` / `renameConfigOption` | next.config by dotted key: `renameConfigOption(config, "experimental.turbo", "turbopack")` |
@@ -123,7 +123,7 @@ next().movePagesRouteToApp(root);
 
 ## Tests
 
-49 specs. Each one is a function that runs as a workflow step in the engine/2.1 CLI on an inline app, so a test reads as the codemod it checks:
+52 specs. Each one is a function that runs as a workflow step in the engine/2.1 CLI on an inline app, so a test reads as the codemod it checks:
 
 ```ts
 test("awaitRequestApis awaits params reads in a page", async () => {

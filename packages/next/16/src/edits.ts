@@ -229,10 +229,31 @@ function makeAsync(fn: SgNode): Edit | null {
   return first.replace(`async ${first.text()}`);
 }
 
+/** Statements that end without a semicolon run into a next line that starts with `(`. */
+const OPEN_ENDED = ["expression_statement", "lexical_declaration", "variable_declaration"];
+
+/**
+ * Whether `node` starts a statement that follows one without a semicolon, so
+ * text that makes it start with `(` needs a `;` in front: `f()` then
+ * `(await cookies()).set()` on the next line reads as `f()(...)`.
+ */
+function needsAsiGuard(node: SgNode): boolean {
+  const start = node.range().start.index;
+  let statement: SgNode | null = node;
+  while (statement && statement.kind() !== "expression_statement") {
+    statement = statement.parent();
+    if (statement && statement.range().start.index !== start) return false;
+  }
+  if (!statement) return false;
+  const before = statement.prevAll().find((s) => s.isNamed() && s.kind() !== "comment");
+  return !!before && OPEN_ENDED.includes(String(before.kind())) && !before.text().trimEnd().endsWith(";");
+}
+
 /**
  * Awaits every request API read in `node`'s subtree (`access: "read"`):
  * `cookies()` becomes `await cookies()`, `params.slug` becomes
- * `(await params).slug`, and the function around it becomes `async`, as
+ * `(await params).slug` (`;(await cookies()).set()` after a line with no
+ * semicolon), and the function around it becomes `async`, as
  * Next.js 16 requires. Throws for a use in a
  * client component (it can't await) or in a function Next.js doesn't call
  * itself (making it async would change what its callers get).
@@ -258,7 +279,7 @@ export function awaitRequestApis(node: SgNode, options: NextOptions = {}): Edit[
     }
     const parent = use.node.parent();
     const wrapped = parent?.kind() === "member_expression" || parent?.kind() === "call_expression" && parent.field("function")?.id() === use.node.id()
-      ? `(await ${use.node.text()})`
+      ? `${needsAsiGuard(use.node) ? ";" : ""}(await ${use.node.text()})`
       : `await ${use.node.text()}`;
     edits.push(use.node.replace(wrapped));
     if (!isAsync && !asynced.has(fn.id())) {

@@ -12,6 +12,12 @@ test("middleware.ts becomes proxy.ts with a proxy export", async () => {
   });
 });
 
+test("migrateRequestApis puts ; before a statement it starts with ( after a line with no semicolon", async () => {
+  const target = app({ "lib/save.ts": `import { cookies } from "next/headers";\nexport async function save() {\n  noSemicolon()\n  cookies().set("x", "y")\n}\n` });
+  const changes = await changesOf(() => commitChanges(migrateRequestApis(parseFile("lib/save.ts").root())), target);
+  assert.equal(changes["lib/save.ts"], `import { cookies } from "next/headers";\nexport async function save() {\n  noSemicolon()\n  ;(await cookies()).set("x", "y")\n}\n`);
+});
+
 test("an app that isn't on Next.js 15 throws, naming the declared range", async () => {
   const target = app({ "middleware.ts": `export function middleware() {}` }, "^16.0.0");
   assert.match(await errorOf(() => migrateMiddlewareToProxy("middleware.ts"), target), /middleware\.ts: package\.json declares next \^16\.0\.0/);
