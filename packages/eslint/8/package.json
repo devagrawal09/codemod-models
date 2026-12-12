@@ -1,0 +1,21 @@
+{
+  "name": "@codemod-models/eslint-8",
+  "version": "0.0.0",
+  "description": "ESLint 8 legacy config model for JSSG: .eslintrc.{js,cjs,yaml,yml,json}, extensionless .eslintrc, package.json \"eslintConfig\" and .eslintignore read without running them (env, globals, extends, plugins, parser, rules, overrides, settings, ignorePatterns, root), the cascade, inline config comments, installed plugin peers",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  }
+}

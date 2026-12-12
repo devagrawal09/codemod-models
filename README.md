@@ -69,6 +69,7 @@ and `@codemod-models/react-18-to-19` is in `packages/react/18-to-19`.
 | [`@codemod-models/sinon-19`](packages/sinon/19) | Sinon 19: stubs, spies, fakes, mocks and replacements from `sinon`, named exports or sandboxes, chained behaviors (`.returns`, `.resolves`), later uses (calls, call history, `sinon.assert`), restores and which doubles they restore; import edits |
 | [`@codemod-models/web-platform-1`](packages/web-platform/1) | The shared web platform: `fetch` calls and their parts (URL, method, headers, JSON body, signal and timeout), response reads; fetch calls built from parts (JSON bodies, query params, `AbortSignal.timeout`), `res.json()` and `res.ok` checks; security facts for fetch, URL and Web Crypto |
 | [`@codemod-models/request-2`](packages/request/2) | request 2 with `request-promise` and `request-promise-native`: bindings (imports, requires, re-exports, `defaults()`), calls and method shortcuts, options objects and undocumented keys, `(err, res, body)` callbacks, and whether the returned request is awaited, chained or used as a stream |
+| [`@codemod-models/eslint-8`](packages/eslint/8) | ESLint 8 legacy config: `.eslintrc.{js,cjs,yaml,yml,json}`, the extensionless `.eslintrc`, package.json `"eslintConfig"` and `.eslintignore` read without running them (env, globals, extends and the packages they name, plugins, parser, rules, overrides, settings, ignorePatterns, root), which configs need running, the cascade, inline config comments, installed plugins' `eslint` peers |
 
 ## Migrations
 
