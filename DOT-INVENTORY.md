@@ -34,7 +34,7 @@ API surface a migration needs.
 | `request-to-native-fetch` (5) | request 2 to fetch | **`request-2` (new)**, `web-platform-1` (**fetch reads and writes (new)**) | **`request-2-to-fetch` (new)**, report **`request-2-inventory` (new)** | all 19 transform and 12 target fixtures match; `qs` and `timeout` moves (the models can read and write them, Dot flags them) |
 | `node-fetch-to-native-fetch` (5) | node-fetch 2/3 to fetch | `node-fetch-2`, `node-fetch-3` (**reads (new)**), `web-platform-1` (**fetch writes (new)**) | **`node-fetch-to-fetch` (new)** | all 14 transform and 5 target fixtures match; `timeout` and `buffer()` rewrites (Dot flags them) |
 | `moment-to-date-fns` (5) | moment 2 to date-fns | none | none | `moment-2`, `date-fns-3` or `-4`, migration |
-| `lodash-to-native` (5) | lodash 4 to native ES | `ecmascript-2025` (sinks only) | none | `lodash-4`, native replacements |
+| `lodash-to-native` (5) | lodash 4 to native ES | **`lodash-4` (new)**, `js-modules-1` (load removal) | **`lodash-to-native` (new)**, report **`lodash-4-inventory` (new)** | All 13 fixtures, including typed cases, match and are idempotent; unsupported calls and the dependency stay in place ([gaps](packages/lodash/to-native/GAPS.md)) |
 | `commonjs-to-esm` (5) | CommonJS to ES modules (Node) | **`js-modules-1` (new)** (a concept model: module kinds, requires, exports, `__dirname`, specifier resolution, hazards, the Node target), `node-24`, `ecmascript-2025` (sinks only) | **`js-modules-cjs-to-esm` (new)**, report **`js-modules-1-esm-blockers` (new)** | all 22 transform, 9 caller audit and 1 workflow fixtures match; it also moves `__filename` and class `this`, and sets `"type": "module"` where every `.js` file moved, which Dot didn't; extensionless and JSON requires stay off to match Dot (see `packages/js-modules/cjs-to-esm/GAPS.md`) |
 | `node-url-parse-to-whatwg` (5) | node:url `parse` to WHATWG `URL` | `node-24` (legacy `url.parse` reads), `web-platform-1` (WHATWG URL writes) | **`node-url-parse-to-whatwg` (new)**, report **`node-24-legacy-url-report` (new)** | All 14 fixtures match and are idempotent; unsupported shapes stay legacy and are flagged ([gaps](packages/node/url-parse-to-whatwg/GAPS.md)) |
 
@@ -53,7 +53,8 @@ much of either side exists already.
 | done | `enzyme-3` + `testing-library-react-16` + `enzyme-3-to-testing-library-react-16` (reuses `jest-29`) | enzyme-to-RTL | high | reuse: `enzyme-3-implementation-details`, `testing-library-react-16-query-priority` |
 | done | `js-modules-1` (concept) + `js-modules-cjs-to-esm` | commonjs-to-esm; the Node-version check for both fetch migrations | medium | reuse: `js-modules-1-esm-blockers` |
 | done | `eslint-8` + `eslint-9` + `eslint-8-to-9` | eslintrc-to-flat-config | medium | reuse: `eslint-8-flat-blockers`, `eslint-9-redundant-rules` |
-| 1 | `lodash-4`, `moment-2` + `date-fns` | one codemod each; import shapes via `js-modules-1` | low to medium | narrow |
+| done | `lodash-4` + `lodash-to-native` | Lodash 4 to native ES; load removal via `js-modules-1` | low to medium | reuse: `lodash-4-inventory` |
+| 1 | `moment-2` + `date-fns` | Moment to date-fns | low to medium | narrow |
 | done | `node-url-parse-to-whatwg` on `web-platform-1` URL + `node-24` | legacy Node URL to WHATWG URL | low | reuse: `node-24-legacy-url-report` |
 | elsewhere | `aws-sdk-2` (full), `styled-components-5` / `-6` | aws-sdk v2 to v3, styled-components 5 to 6 | - | Dot is building these models |
 | done | Dot specs for React 18 to 19, Express 4 to 5, Vue 2 to 3 | fixture coverage of existing migrations | low | output differences and expected failures pinned and documented; no production changes |
