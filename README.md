@@ -64,6 +64,9 @@ and `@codemod-models/react-18-to-19` is in `packages/react/18-to-19`.
 | [`@codemod-models/docker-1`](packages/docker/1) | Dockerfiles: stages and instructions, `COPY` flags, `CMD`, `ENTRYPOINT` and `ENV`, edits that rebuild the file; no framework knowledge |
 | [`@codemod-models/vitest-3`](packages/vitest/3) | Vitest 3: suites, tests and hooks with their modifiers, `vi` mocks, spies, module mocks, hoisting and timers, assertions and snapshots, the `test` config and globals; import, `vi.mock`, timer and config edits |
 | [`@codemod-models/jest-29`](packages/jest/29) | Jest 29: suites, tests and hooks with focus and skip markers, globals and `@jest/globals`, `jest` mocks, spies, module mocks with factories and `requireActual`, modern and legacy timers, assertions and snapshots, `jest.config` and package.json `"jest"`; focus and import edits |
+| [`@codemod-models/mocha-10`](packages/mocha/10) | Mocha 10: BDD, TDD and QUnit suites, tests and hooks with `.only`/`.skip`/`xit` and pending tests, globals vs `mocha` imports vs CommonJS requires, the Mocha context (`this.timeout()`) and `done` callbacks, `.mocharc.*` and package.json `"mocha"` with `ui` and `spec`; focus, skip and import edits |
+| [`@codemod-models/chai-4`](packages/chai/4) | Chai 4: `expect`, `assert` and `should` bindings and aliases (imports, requires, module members, `chai/register-*`), assertion chains parsed into chains, flags and assertions, assert calls, `chai.use` plugins and their modules; import edits |
+| [`@codemod-models/sinon-19`](packages/sinon/19) | Sinon 19: stubs, spies, fakes, mocks and replacements from `sinon`, named exports or sandboxes, chained behaviors (`.returns`, `.resolves`), later uses (calls, call history, `sinon.assert`), restores and which doubles they restore; import edits |
 
 ## Migrations
 
@@ -94,6 +97,7 @@ workflows can compose them.
 | [`@codemod-models/pydantic-1-to-2`](packages/pydantic/1-to-2) | Pydantic 1 to 2, with its requirements and pyproject bumps |
 | [`@codemod-models/sqlalchemy-1-to-2`](packages/sqlalchemy/1-to-2) | SQLAlchemy 1.4 to 2.0, with its requirement bump; typed classes and `select()` on request |
 | [`@codemod-models/jest-29-to-vitest-3`](packages/jest/29-to-vitest-3) | Jest 29 to Vitest 3: `@jest/globals` and `jest.*` to `vitest` and `vi`, hoist-safe module mocks, fake-timer options, static `jest.config` to `vitest.config.mjs`, Jest swapped for Vitest in package.json and scripts; Dot's fixtures as specs |
+| [`@codemod-models/mocha-10-to-vitest-3`](packages/mocha/10-to-vitest-3) | Mocha 10 with Chai 4 and Sinon 19 to Vitest 3: BDD calls to `vitest` imports, supported `expect` chains to Vitest matchers, local `const` stubs to `vi.fn`/`vi.spyOn`, a `createRequire` bridge for CommonJS, Mocha, Chai and Sinon swapped for Vitest in package.json and scripts (with `include` from Mocha's spec); Dot's fixtures as specs |
 
 ## Other codemods
 
@@ -105,6 +109,8 @@ Codemods built on a model that aren't migrations.
 | [`@codemod-models/react-router-5-dead-routes`](packages/react-router/5-dead-routes) | Lists the routes of a React Router 5 app no link reaches; removes them with `remove=true` |
 | [`@codemod-models/jest-29-focused-tests`](packages/jest/29-focused-tests) | Lists the focused (`.only`, `fit`) and skipped (`.skip`, `xit`, `xdescribe`, `.todo`) tests of Jest 29 projects, per file; edits nothing |
 | [`@codemod-models/vitest-3-snapshot-only-tests`](packages/vitest/3-snapshot-only-tests) | Lists the Vitest 3 tests that assert only snapshots, or nothing, per file; edits nothing |
+| [`@codemod-models/mocha-10-overspecified-done`](packages/mocha/10-overspecified-done) | Lists the Mocha 10 tests and hooks that take `done` and are `async` or return a promise, which Mocha fails as overspecified; edits nothing |
+| [`@codemod-models/sinon-19-unrestored-stubs`](packages/sinon/19-unrestored-stubs) | Lists, per file, the Sinon 19 stubs and spies of object methods that nothing restores (no `.restore()`, sandbox restore or `sinon.restore()`); edits nothing |
 
 Each package's README has its helpers with before and after code, and its
 GAPS.md lists the jssg gaps it works around.
