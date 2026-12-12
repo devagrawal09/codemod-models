@@ -11,10 +11,10 @@ codemod workflow run -w packages/next/14-to-15 -t path/to/app --dry-run   # drop
 The workflow, in order:
 
 1. Finds every package whose `next` is on 14 (monorepos included; an app already on 15 is left alone).
-2. In every script file of those apps: awaits each request API read synchronously (`cookies()`, `headers()`, `draftMode()`, `params`, `searchParams`) and makes the functions around them async, and types the `params` and `searchParams` props of pages, layouts, metadata functions and route handlers as Promises.
+2. In every script file of those apps: awaits each request API read synchronously (`cookies()`, `headers()`, `draftMode()`, `params`, `searchParams`) and makes the functions around them async, and types the `params` and `searchParams` props of pages, layouts, metadata functions, generated metadata images and route handlers as Promises. It also changes an App Router entry's `runtime = "experimental-edge"` to `"edge"`.
 3. Bumps `next` (and `eslint-config-next` where declared) to `^15.0.0` in those apps' package.json.
 
-It returns `{ apps, leftForYou }`: `leftForYou` lists, with `file:line` and why, each request API read it would not await on its own (a client component, or a helper Next.js doesn't call itself). Each of those files keeps its code and gets a `/* TODO(next15-async-request): ... */` comment at the top saying what to look at.
+It returns `{ apps, leftForYou }`: `leftForYou` lists, with `file:line` and why, each request API read it would not await on its own (such as a client component, a helper Next.js doesn't call itself, a synchronous callback, or a route prop passed on to another component without awaiting). Each of those files keeps its code and gets a `/* TODO(next15-async-request): ... */` comment at the top saying what to look at.
 
 ```diff
   // app/[id]/page.tsx

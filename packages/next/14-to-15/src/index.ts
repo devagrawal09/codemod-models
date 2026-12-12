@@ -22,14 +22,23 @@ export function migrateRequestApis(node: SgNode): Edit[] {
   // The 14 model throws for an app that isn't on 14; what it finds, the 15 model edits.
   next14().findRequestApis(node);
   const model = next15({ checkVersion: false });
-  return [...model.promiseRouteProps(node), ...model.awaitRequestApis(node, { unwrapProps: true })];
+  const edits = [
+    ...model.awaitRequestApis(node, { unwrapProps: true, reviewPassedProps: true }),
+    ...model.promiseRouteProps(node, { reviewUnknownProps: true }),
+  ];
+  const route = model.routeOf(node);
+  if (route?.router === "app" && model.findSegmentConfig(node).some((config) => config.key === "runtime" && config.value === "experimental-edge")) {
+    edits.push(...model.setSegmentConfig(node, "runtime", '"edge"'));
+  }
+  return edits;
 }
 
 const TODO_TAG = "TODO(next15-async-request)";
 const TODO = {
   client: "Client Component boundary; keep it synchronous and review async request API/props (React.use or server-owned access).",
   helper: "Sync request helper; make it async and await its callers, or resolve the request value in the server caller and pass it in.",
-  review: "Review unresolved next/headers usage; unwrap with await in a Server Component or async handler.",
+  props: "Review the async route props contract: update the props type and unwrap params/searchParams before handing the value to callers that expect plain props.",
+  review: "Review unresolved async request API usage; unwrap with await in a Server Component or async handler.",
 };
 
 /**
@@ -49,6 +58,7 @@ export function requestApiTodo(node: SgNode, error: string): Edit[] {
   if (root.text().includes(TODO_TAG)) return [];
   let text = TODO.review;
   if (error.includes("in a client component")) text = TODO.client;
+  else if (error.includes("async route props")) text = TODO.props;
   else if (error.includes("doesn't call itself")) {
     const reads = next14({ checkVersion: false }).findRequestApis(root).filter((use) => use.access === "read" && use.functionNode);
     const nested = reads.some((use) => use.functionNode!.ancestors().some((a) => FUNCTIONS.includes(String(a.kind()))));

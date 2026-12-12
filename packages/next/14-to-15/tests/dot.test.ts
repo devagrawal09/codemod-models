@@ -355,7 +355,7 @@ async function load() {
 `;
   const out = await migrated("lib/async-bounds.js", input);
   assert.ok("left" in out && out.left!.includes("doesn't call itself"), JSON.stringify(out));
-  assert.equal(out.text, `/* TODO(next15-async-request): Review unresolved next/headers usage; unwrap with await in a Server Component or async handler. */
+  assert.equal(out.text, `/* TODO(next15-async-request): Review unresolved async request API usage; unwrap with await in a Server Component or async handler. */
 import { headers } from "next/headers";
 async function load() {
   return [1].map(() => headers().get("host"));

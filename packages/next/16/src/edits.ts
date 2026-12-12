@@ -21,6 +21,7 @@ import {
 } from "./read.ts";
 import {
   directivesOf,
+  enclosingFunction,
   fileOf,
   findExports,
   findNextImports,
@@ -229,9 +230,6 @@ function makeAsync(fn: SgNode): Edit | null {
   return first.replace(`async ${first.text()}`);
 }
 
-/** Statements that end without a semicolon run into a next line that starts with `(`. */
-const OPEN_ENDED = ["expression_statement", "lexical_declaration", "variable_declaration"];
-
 /**
  * Whether `node` starts a statement that follows one without a semicolon, so
  * text that makes it start with `(` needs a `;` in front: `f()` then
@@ -245,8 +243,22 @@ function needsAsiGuard(node: SgNode): boolean {
     if (statement && statement.range().start.index !== start) return false;
   }
   if (!statement) return false;
+  // Never put an empty statement in place of an unbraced control-flow body.
+  const owner = statement.parent();
+  if (!owner || !["program", "statement_block", "switch_case", "switch_default"].includes(String(owner.kind()))) return false;
   const before = statement.prevAll().find((s) => s.isNamed() && s.kind() !== "comment");
-  return !!before && OPEN_ENDED.includes(String(before.kind())) && !before.text().trimEnd().endsWith(";");
+  if (!before || owner.field("value")?.id() === before.id()) return false;
+  // An if/loop/label can end in a bare return or expression, and a final
+  // brace can belong to an object literal, not a statement block.
+  let end = before;
+  for (;;) {
+    const child: SgNode | undefined = end.children().filter((c) => c.kind() !== "comment").at(-1);
+    if (!child) return end.text() !== ";";
+    if (child.text() === "}" && ["statement_block", "class_body", "switch_body"].includes(String(end.kind()))) {
+      return ["function_expression", "class", "generator_function"].includes(String(end.parent()?.kind()));
+    }
+    end = child;
+  }
 }
 
 /**
@@ -265,15 +277,29 @@ export function awaitRequestApis(node: SgNode, options: NextOptions = {}): Edit[
   if (directivesOf(root).some((d) => d.value === "use client")) {
     throw new Error(`${where(uses[0].node)}: ${uses[0].api} in a client component can't be awaited; read it with useParams/useSearchParams or pass it down from a server component`);
   }
-  const nextCalls = new Set(
-    findExports(root).map((e) => e.functionNode).filter((f): f is SgNode => !!f).map((f) => f.id()),
-  );
+  const route = routeOf(root, options);
+  const nextCalls = new Set(route ? findExports(root).filter((entry) => {
+    if (route.router === "pages") {
+      return route.kind === "api" ? entry.name === "default"
+        : ["getServerSideProps", "getStaticProps", "getStaticPaths"].includes(entry.name);
+    }
+    if (route.kind === "route") return ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"].includes(entry.name);
+    if (["page", "layout"].includes(route.kind) && ["generateMetadata", "generateViewport", "generateStaticParams"].includes(entry.name)) return true;
+    return entry.name === "default" && ["page", "layout", "template", "default", "not-found", "forbidden", "unauthorized"].includes(route.kind);
+  }).flatMap((entry) => entry.functionNode ? [entry.functionNode.id()] : []) : []);
   const edits: Edit[] = [];
   const asynced = new Set<number>();
   for (const use of uses) {
-    const fn = use.functionNode;
+    const fn = enclosingFunction(use.node);
     if (!fn) throw new Error(`${where(use.node)}: ${use.api} at the top level of a module can't be awaited`);
+    const body = fn.field("body");
+    if (!body || use.node.range().start.index < body.range().start.index) {
+      throw new Error(`${where(use.node)}: ${use.api} in a function parameter can't be awaited`);
+    }
     const isAsync = fn.children().some((c) => c.kind() === "async");
+    if (!isAsync && fn.id() !== use.functionNode?.id()) {
+      throw new Error(`${where(use.node)}: ${use.api} in a synchronous callback can't be awaited; unwrap the prop in the route function first`);
+    }
     if (!isAsync && !nextCalls.has(fn.id())) {
       throw new Error(`${where(use.node)}: ${use.api} is read in a function Next.js doesn't call itself; making it async changes what its callers get`);
     }

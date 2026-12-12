@@ -340,7 +340,7 @@ function propsTakers(node: SgNode, options: NextOptions): { fn: SgNode; arg: 0 |
   for (const e of findExports(node)) {
     if (!e.functionNode) continue;
     if (e.name === "default" && ["page", "layout", "template", "default", "not-found"].includes(route.kind)) out.push({ fn: e.functionNode, arg: 0 });
-    if (["generateMetadata", "generateViewport", "generateStaticParams"].includes(e.name) && e.name !== "generateStaticParams") out.push({ fn: e.functionNode, arg: 0 });
+    if (["page", "layout"].includes(route.kind) && ["generateMetadata", "generateViewport"].includes(e.name)) out.push({ fn: e.functionNode, arg: 0 });
     if (route.kind === "route" && (METHODS as readonly string[]).includes(e.name)) out.push({ fn: e.functionNode, arg: 1 });
   }
   return out;

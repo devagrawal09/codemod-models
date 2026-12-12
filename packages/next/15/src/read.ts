@@ -357,15 +357,21 @@ export interface RouteProps {
  * router file, with the parameter that takes them and its type.
  */
 export function findRouteProps(node: SgNode, options: NextOptions = {}): RouteProps[] {
-  const route = routeOf(node, options);
-  if (!route || route.router !== "app") return [];
+  const file = fileOf(node);
+  const app = appOf(file, options);
+  const route = routeFileOf(file, app);
+  // Generated metadata images receive async params but aren't normal page
+  // routes: their URL/extension is determined by Next's metadata convention.
+  const metadataImage = app.appDir && file.startsWith(app.appDir + "/")
+    && /(?:^|\/)(?:opengraph-image|twitter-image|icon|apple-icon)\.(?:[jt]sx?)$/.test(file);
+  if (route?.router !== "app" && !metadataImage) return [];
   const out: RouteProps[] = [];
   for (const e of findExports(node)) {
     if (!e.functionNode) continue;
     let arg: 0 | 1 | null = null;
-    if (e.name === "default" && ["page", "layout", "template", "default", "not-found"].includes(route.kind)) arg = 0;
-    if (["generateMetadata", "generateViewport"].includes(e.name)) arg = 0;
-    if (route.kind === "route" && (METHODS as readonly string[]).includes(e.name)) arg = 1;
+    if (e.name === "default" && (metadataImage || route && ["page", "layout", "template", "default", "not-found"].includes(route.kind))) arg = 0;
+    if (route && ["page", "layout"].includes(route.kind) && ["generateMetadata", "generateViewport"].includes(e.name)) arg = 0;
+    if (route?.kind === "route" && (METHODS as readonly string[]).includes(e.name)) arg = 1;
     if (arg === null) continue;
     const fn = e.functionNode;
     const paramNode = fn.field("parameters")?.children().filter((c) => c.isNamed() && c.kind() !== "comment")[arg]
