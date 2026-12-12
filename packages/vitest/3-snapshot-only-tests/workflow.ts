@@ -12,7 +12,7 @@ interface Row {
   path: string[];
   /** Its snapshot matchers (none for a test with no assertions). */
   matchers: string[];
-  /** It calls code that may assert (a helper, `expect.assertions(n)`): the model sees only `expect(...)` matchers in the test's own body. */
+  /** It calls code outside the assertion calls the model reads (e.g. a helper or `expect.assertions(n)`). */
   callsCode: boolean;
 }
 
@@ -30,13 +30,16 @@ export default async function main() {
       const calls = vt.findTestCalls(root);
       if (!calls.length) return undefined;
       const assertions = vt.findAssertions(root);
+      const assertCalls = vt.findAssertCalls(root);
+      const assertOwners = new Set(assertCalls.map((a) => a.owner));
+      const knownCalls = [...assertions, ...assertCalls];
       const snapshotOnly: Row[] = [];
       const noAssertions: Row[] = [];
       for (const test of calls) {
         // A test without a body (`.todo`) or that never runs (`.skip`) has nothing to judge.
-        if (test.kind !== "test" || !test.fn || test.skipped) continue;
+        if (test.kind !== "test" || !test.fn || test.skipped || assertOwners.has(test.index)) continue;
         const own = assertions.filter((a) => a.owner === test.index);
-        const callsCode = test.fn.findAll({ rule: { kind: "call_expression" } }).some((c) => !assertions.some((a) => a.node.range().start.index <= c.range().start.index && c.range().end.index <= a.node.range().end.index));
+        const callsCode = test.fn.findAll({ rule: { kind: "call_expression" } }).some((c) => !knownCalls.some((a) => a.node.range().start.index <= c.range().start.index && c.range().end.index <= a.node.range().end.index));
         const path: string[] = [];
         for (let p = test.parent; p !== null; p = calls[p].parent) path.unshift(calls[p].title ?? "<dynamic>");
         const row = { line: test.node.range().start.line + 1, title: test.title, path, matchers: own.map((a) => a.matcher), callsCode };

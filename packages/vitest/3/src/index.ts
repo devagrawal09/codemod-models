@@ -18,7 +18,7 @@ import {
   type EnsureImportsOptions,
   type ImportName,
 } from "./edits.ts";
-import { findAssertions, findExpectCalls, findTestCalls, type Assertion, type ExpectCall, type Runner, type TestCall, type TestKind } from "./tests.ts";
+import { findAssertCalls, findAssertions, findExpectCalls, findTestCalls, type AssertCall, type Assertion, type ExpectCall, type Runner, type TestCall, type TestKind } from "./tests.ts";
 import { findProjects, projectOf, type Project } from "./version.ts";
 import {
   findViUsesIn,
@@ -34,6 +34,7 @@ import {
 } from "./vi.ts";
 
 export type {
+  AssertCall,
   Assertion,
   ConfigFileOptions,
   ConfigOption,
@@ -159,10 +160,15 @@ export function vitest(options: VitestOptions = {}) {
     findSkipped: (node: SgNode): TestCall[] => calls(node).filter((c) => c.skipped),
 
     // ── Assertions ──
-    /** `expect(...)` matcher calls in `node`'s subtree, each with the test or hook it runs in (an index into `findTestCalls` of the same node). */
+    /** `expect(...)` and test-context matcher calls in `node`'s subtree, each with the test or hook it runs in (an index into `findTestCalls` of the same node). */
     findAssertions: (node: SgNode): Assertion[] => {
       const runner = runnerFor(node);
       return findAssertions(node, runner, findTestCalls(node, runner));
+    },
+    /** Calls to Vitest's `assert` and its methods, with the same ownership indices as `findAssertions`. */
+    findAssertCalls: (node: SgNode): AssertCall[] => {
+      const runner = runnerFor(node);
+      return findAssertCalls(node, runner, findTestCalls(node, runner));
     },
     /** Calls on `expect` itself: `expect.assertions(n)`, `expect.extend(...)`. */
     findExpectCalls: (node: SgNode): ExpectCall[] => findExpectCalls(node, runnerFor(node)),

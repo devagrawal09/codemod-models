@@ -19,8 +19,9 @@ The step's output:
   "snapshotOnly": 1, "noAssertions": 1 }
 ```
 
-- An assertion counts for the innermost test whose callback holds it. Assertions in helpers the
-  test calls aren't seen, so `callsCode` says the test calls something outside its `expect(...)`s
+- An assertion counts for the innermost test whose callback holds it. The report reads
+  `expect` matchers (including the test context's `expect`) and Vitest's `assert` calls. Assertions in
+  helpers the test calls aren't seen, so `callsCode` says the test calls something outside its assertions
   (a helper that may assert, `expect.assertions(n)`).
 - Skipped and `.todo` tests are left out; tests on Vitest's globals count when the config has
   `test.globals: true`.

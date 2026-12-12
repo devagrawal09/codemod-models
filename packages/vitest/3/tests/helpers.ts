@@ -14,7 +14,7 @@ function workflowFile(entry: string, body: string, mode: "query" | "edit", optio
   const source = `import { parse } from "codemod/ast-grep";
 import { symbols } from "codemod/semantic";
 import { commitChanges, forEachFile, step } from "codemod/workflow";
-import { vitest } from "../../src/index.ts";
+import { vitest } from "@codemod-models/vitest-3";
 
 export default async function main() {
   const { outputs } = await step("snippet", forEachFile({ include: ${JSON.stringify(entry)}, language: ${JSON.stringify(/\.(ts|mts|cts)$/.test(entry) ? "typescript" : "tsx")} }, (file) => {

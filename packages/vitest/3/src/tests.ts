@@ -1,7 +1,8 @@
 // Suites, tests, hooks and assertions, read through the runner's bindings.
 
 import type { SgNode } from "codemod/ast-grep";
-import { callArgs, contains, FUNCTION_KINDS, named, stringValue, unwrap } from "./ast.ts";
+import { callArgs, contains, FUNCTION_KINDS, keyName, named, same, stringValue, unwrap } from "./ast.ts";
+import { definitionOf } from "./bindings.ts";
 
 /** What the reader needs to know about a runner. */
 export interface Runner {
@@ -82,6 +83,16 @@ export interface ExpectCall {
   node: SgNode;
   method: string;
   args: SgNode[];
+}
+
+/** A call to Vitest's `assert` or one of its methods. */
+export interface AssertCall {
+  node: SgNode;
+  /** `equal`, `isOk`, etc.; null for `assert(...)` itself. */
+  method: string | null;
+  args: SgNode[];
+  /** The innermost test or hook containing the call, like `Assertion.owner`. */
+  owner: number | null;
 }
 
 interface Chain {
@@ -179,17 +190,43 @@ function isTableCallee(call: SgNode, runner: Runner): boolean {
 export function findAssertions(root: SgNode, runner: Runner, calls: TestCall[]): Assertion[] {
   const out: Assertion[] = [];
   for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
-    const read = readAssertion(call, runner);
-    if (!read) continue;
-    let owner: TestCall | null = null;
-    for (const c of calls) if (c.kind !== "suite" && c.fn && contains(c.fn, call) && (!owner || contains(owner.fn!, c.node))) owner = c;
-    read.owner = owner?.index ?? null;
-    out.push(read);
+    const read = readAssertion(call, runner, calls);
+    if (read) out.push(read);
   }
   return out;
 }
 
-function readAssertion(call: SgNode, runner: Runner): Assertion | null {
+function assertionOwner(call: SgNode, calls: TestCall[]): TestCall | null {
+  let owner: TestCall | null = null;
+  for (const c of calls) if (c.kind !== "suite" && c.fn && contains(c.fn, call) && (!owner || contains(owner.fn!, c.node))) owner = c;
+  return owner;
+}
+
+/** Does this reference use the test's own `expect`, either destructured or as `ctx.expect`? */
+function isContextExpect(base: SgNode, member: boolean, owner: TestCall | null): boolean {
+  if (owner?.kind !== "test" || !owner.fn || owner.api === "bench" || owner.modifiers.includes("each")) return false;
+  // `.for` passes the row unchanged as the first argument, then the context.
+  const parameters = owner.fn.field("parameter");
+  const parameter = (parameters ? [parameters] : named(owner.fn.field("parameters")))[owner.modifiers.includes("for") ? 1 : 0];
+  const pattern = parameter?.field("pattern") ?? parameter;
+  if (!pattern) return false;
+  const definition = definitionOf(base);
+  if (!definition) return false;
+  if (member) return pattern.kind() === "identifier" && (same(definition, parameter) || same(definition, pattern));
+  if (pattern.kind() !== "object_pattern") return false;
+  return named(pattern).some((part) => {
+    if (part.kind() === "shorthand_property_identifier_pattern") return part.text() === "expect" && same(definition, part);
+    if (part.kind() === "object_assignment_pattern") {
+      const left = part.field("left");
+      return left?.text() === "expect" && same(definition, left);
+    }
+    if (part.kind() !== "pair_pattern" || keyName(part.field("key")) !== "expect") return false;
+    const value = part.field("value");
+    return same(definition, value?.kind() === "assignment_pattern" ? value.field("left") : value);
+  });
+}
+
+function readAssertion(call: SgNode, runner: Runner, calls: TestCall[]): Assertion | null {
   const callee = call.field("function");
   if (callee?.kind() !== "member_expression") return null;
   const matcherNode = callee.field("property");
@@ -206,15 +243,15 @@ function readAssertion(call: SgNode, runner: Runner): Assertion | null {
   }
   if (current?.kind() !== "call_expression") return null;
   const expectNode = current;
-  const fn = expectNode.field("function");
-  let variant: string | null = null;
-  let base = fn;
-  if (fn?.kind() === "member_expression") {
-    variant = fn.field("property")?.text() ?? null;
-    base = fn.field("object");
-    if (variant !== "soft" && variant !== "poll") return null;
-  }
-  if (base?.kind() !== "identifier" || runner.exportOf(base) !== "expect") return null;
+  const chain = chainOf(expectNode.field("function"));
+  if (!chain) return null;
+  const props = chain.props.map((prop) => prop.text());
+  const member = props[0] === "expect";
+  if (member) props.shift();
+  const variant = props[0] ?? null;
+  if (props.length > 1 || (variant !== null && variant !== "soft" && variant !== "poll")) return null;
+  const owner = assertionOwner(call, calls);
+  if (!(!member && runner.exportOf(chain.base) === "expect") && !isContextExpect(chain.base, member, owner)) return null;
   const matcher = matcherNode.text();
   return {
     node: call,
@@ -227,8 +264,19 @@ function readAssertion(call: SgNode, runner: Runner): Assertion | null {
     negated,
     promise,
     snapshot: runner.snapshotMatchers.has(matcher),
-    owner: null,
+    owner: owner?.index ?? null,
   };
+}
+
+/** Calls to Vitest's `assert` in `root`'s subtree. */
+export function findAssertCalls(root: SgNode, runner: Runner, calls: TestCall[]): AssertCall[] {
+  const out: AssertCall[] = [];
+  for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
+    const chain = chainOf(call.field("function"));
+    if (!chain || chain.props.length > 1 || runner.exportOf(chain.base) !== "assert") continue;
+    out.push({ node: call, method: chain.props[0]?.text() ?? null, args: callArgs(call), owner: assertionOwner(call, calls)?.index ?? null });
+  }
+  return out;
 }
 
 /** Calls on `expect` itself: `expect.assertions(1)`, `expect.extend({...})`. */

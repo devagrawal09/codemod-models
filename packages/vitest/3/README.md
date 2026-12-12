@@ -56,7 +56,8 @@ nothing in the file declares it. A parameter or local that shadows `it` or `vi` 
 | `globalsEnabled(node)`, `isTestFile(path)` | globals mode; Vitest's default `include` |
 | `findImports(node)`, `findOpaqueBindings(node)`, `exportOf(identifier)` | `vitest` bindings |
 | `findTestCalls(node)`, `findSuites`, `findTests`, `findHooks`, `findFocused`, `findSkipped` | suites, tests and hooks |
-| `findAssertions(node)`, `findExpectCalls(node)` | matchers and calls on `expect` |
+| `findAssertions(node)`, `findExpectCalls(node)` | `expect` matchers (including test-context `expect`) and calls on imported/global `expect` itself |
+| `findAssertCalls(node)` | calls to Vitest's `assert` and its methods |
 | `findViUses(node)`, `findModuleMocks(node)`, `findHoisted(node)`, `findTimerCalls(node)` | `vi` |
 
 ### Edits

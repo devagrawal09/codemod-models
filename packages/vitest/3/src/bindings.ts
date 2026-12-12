@@ -75,9 +75,48 @@ export function findOpaqueBindingsIn(node: SgNode): OpaqueBinding[] {
   return out;
 }
 
-/** The declaration an identifier refers to in its file, or null for a global. */
+/** The declaration an identifier refers to, or null when unresolved. */
 export function definitionOf(identifier: SgNode): SgNode | null {
   return symbols("tsx").definition.get(identifier)?.[0]?.node ?? null;
+}
+
+/** Does the binding part of a declaration (not its initializer or property keys) bind this name? */
+function bindsName(pattern: SgNode | null, name: string): boolean {
+  switch (pattern?.kind()) {
+    case "identifier":
+    case "type_identifier":
+    case "shorthand_property_identifier_pattern":
+      return pattern.text() === name;
+    case "object_pattern":
+    case "array_pattern":
+    case "rest_pattern":
+      return named(pattern).some((part) => bindsName(part, name));
+    case "assignment_pattern":
+    case "object_assignment_pattern":
+      return bindsName(pattern.field("left"), name);
+    case "pair_pattern":
+      return bindsName(pattern.field("value"), name);
+    default:
+      return false;
+  }
+}
+
+function declaresAtTopLevel(node: SgNode, name: string): boolean {
+  return topLevel(node).some((statement) => {
+    if (statement.kind() === "import_statement") {
+      const clause = named(statement).find((c) => c.kind() === "import_clause" || c.kind() === "import_require_clause");
+      return named(clause).some((part) => {
+        if (part.kind() === "namespace_import") return named(part).some((id) => id.text() === name);
+        if (part.kind() === "named_imports") return named(part).some((spec) => (spec.field("alias") ?? spec.field("name"))?.text() === name);
+        return part.kind() === "identifier" && part.text() === name;
+      });
+    }
+    const declaration = statement.kind() === "export_statement" ? statement.field("declaration") : statement;
+    if (declaration?.kind() === "lexical_declaration" || declaration?.kind() === "variable_declaration") {
+      return named(declaration).some((part) => part.kind() === "variable_declarator" && bindsName(part.field("name"), name));
+    }
+    return declaration?.field("name")?.text() === name;
+  });
 }
 
 /**
@@ -88,7 +127,10 @@ export function definitionOf(identifier: SgNode): SgNode | null {
 export function exportOf(identifier: SgNode | null | undefined, globals: boolean): string | null {
   if (!identifier || (identifier.kind() !== "identifier" && identifier.kind() !== "type_identifier")) return null;
   const declaration = definitionOf(identifier);
-  if (!declaration) return globals && GLOBALS.has(identifier.text()) ? identifier.text() : null;
+  if (!declaration) {
+    const name = identifier.text();
+    return globals && GLOBALS.has(name) && !declaresAtTopLevel(identifier, name) ? name : null;
+  }
   const spec = declaration.kind() === "import_specifier" ? declaration : declaration.ancestors().find((a) => a.kind() === "import_specifier");
   if (!spec) return null;
   const statement = spec.ancestors().find((a) => a.kind() === "import_statement");
