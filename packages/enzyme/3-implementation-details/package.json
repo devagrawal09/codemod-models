@@ -1,0 +1,28 @@
+{
+  "name": "@codemod-models/enzyme-3-implementation-details",
+  "version": "0.1.0",
+  "description": "Lists, per file, the Enzyme 3 wrapper calls that reach into a component's implementation (state, setState, instance, context, setContext) and so block a move to Testing Library. Built only on @codemod-models/enzyme-3.",
+  "type": "module",
+  "license": "MIT",
+  "files": [
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "enzyme",
+    "report"
+  ],
+  "dependencies": {
+    "@codemod-models/enzyme-3": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}

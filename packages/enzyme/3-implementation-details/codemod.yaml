@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "enzyme-3-implementation-details"
+version: "0.1.0"
+description: "List Enzyme 3 wrapper calls that reach into component implementation (state, instance, context) per file; edits nothing."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["enzyme", "testing", "report"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
