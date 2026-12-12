@@ -125,31 +125,33 @@ export interface TableEntry {
   mountNodes: SgNode[];
 }
 
-const receivers = new Map<string, Receiver | null>();
-
 /** The `new Hono()` (or `Hono`-typed parameter) an expression evaluates to, through chains, names and imports. */
 function receiverOf(expression: SgNode | null | undefined, depth = 0): Receiver | null {
+  return resolveReceiver(expression, depth, new Map());
+}
+
+function resolveReceiver(expression: SgNode | null | undefined, depth: number, receivers: Map<string, Receiver | null>): Receiver | null {
   const node = unwrap(expression);
   if (!node || depth > 12) return null;
   const key = node.key();
   if (receivers.has(key)) return receivers.get(key)!;
   receivers.set(key, null); // cycles
-  const result = computeReceiver(node, depth);
+  const result = computeReceiver(node, depth, receivers);
   receivers.set(key, result);
   return result;
 }
 
-function computeReceiver(node: SgNode, depth: number): Receiver | null {
+function computeReceiver(node: SgNode, depth: number, receivers: Map<string, Receiver | null>): Receiver | null {
   if (node.is("new_expression")) {
     if (!isApi(node.field("constructor"), "Hono")) return null;
     return { appNode: node, base: "/", instance: node.key() };
   }
   if (node.is("call_expression")) {
     const callee = node.field("function");
-    if (callee?.is("identifier")) return returnedApp(callee, depth);
+    if (callee?.is("identifier")) return returnedApp(callee, depth, receivers);
     if (!callee?.is("member_expression")) return null;
     const method = callee.field("property")?.text() ?? "";
-    const inner = receiverOf(callee.field("object"), depth + 1);
+    const inner = resolveReceiver(callee.field("object"), depth + 1, receivers);
     if (!inner) return null;
     if (SAME_APP.has(method) && !isBareRoute(node, method)) return inner;
     if (method === "basePath" || isBareRoute(node, method)) {
@@ -161,7 +163,7 @@ function computeReceiver(node: SgNode, depth: number): Receiver | null {
   }
   if (node.is("identifier")) {
     const value = valueOf(node);
-    if (value) return receiverOf(value, depth + 1);
+    if (value) return resolveReceiver(value, depth + 1, receivers);
     const param = parameterOf(node);
     const type = param && paramTypeOf(param);
     const named = type?.is("generic_type") ? type.field("name") : type;
@@ -172,16 +174,16 @@ function computeReceiver(node: SgNode, depth: number): Receiver | null {
 }
 
 /** The app a function returns, when the call's function is one the analysis resolves (`appInstallCallback("slack")`). */
-function returnedApp(callee: SgNode, depth: number): Receiver | null {
+function returnedApp(callee: SgNode, depth: number, receivers: Map<string, Receiver | null>): Receiver | null {
   const fn = valueOf(callee);
   if (!fn || !isFunction(fn)) return null;
   const body = fn.field("body");
   if (!body) return null;
-  if (!body.is("statement_block")) return receiverOf(body, depth + 1);
+  if (!body.is("statement_block")) return resolveReceiver(body, depth + 1, receivers);
   for (const statement of body.findAll({ rule: { kind: "return_statement" } })) {
     // Returns inside a nested function belong to it.
     if (statement.ancestors().find((a) => isFunction(a))?.key() !== fn.key()) continue;
-    const found = receiverOf(statement.children().find((c) => c.isNamed() && !c.is("comment")), depth + 1);
+    const found = resolveReceiver(statement.children().find((c) => c.isNamed() && !c.is("comment")), depth + 1, receivers);
     if (found) return found;
   }
   return null;

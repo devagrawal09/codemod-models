@@ -328,8 +328,6 @@ export function walkRegisteredModule(moduleNode: SgNode, path: string[], call: S
 const SOURCE = /\.(m?[jt]sx?|vue)$/;
 const SKIP_DIRS = /(^|\/)(node_modules|dist|build|\.git|coverage|\.nuxt|\.output)\//;
 
-let treeCache: { key: string; modules: Module[] } | null = null;
-
 /**
  * Every store module in the project: each store's options and modules
  * (`modules`, across files), and modules added with `registerModule()`.
@@ -342,8 +340,6 @@ export function storeTree(): Module[] {
     const text = files.read(path);
     if (/["']vuex["'/]/.test(text) || text.includes("registerModule")) relevant.push({ path, text });
   }
-  const key = relevant.map((r) => `${r.path}\0${r.text}`).join("\0\0");
-  if (treeCache?.key === key) return treeCache.modules;
   const modules: Module[] = [];
   const seen = new Set<string>();
   for (const { path } of relevant) {
@@ -366,7 +362,6 @@ export function storeTree(): Module[] {
       }
     }
   }
-  treeCache = { key, modules };
   return modules;
 }
 

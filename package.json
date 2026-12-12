@@ -8,7 +8,9 @@
     "packages/tailwind-unused-token-report"
   ],
   "scripts": {
+    "pretest": "npm run check:node-caches",
     "test": "npm test --workspaces --if-present",
+    "check:node-caches": "node tools/check-models/node-caches.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "devDependencies": {

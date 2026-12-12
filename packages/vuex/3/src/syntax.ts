@@ -172,8 +172,6 @@ export function sameNodeIn(root: SgNode, node: SgNode): SgNode | null {
 
 // ---------------------------------------------------------------- files
 
-const rootCache = new Map<string, { text: string; roots: SgNode[] }>();
-
 export function languageOf(path: string): string {
   if (path.endsWith(".vue")) return "html";
   if (path.endsWith(".tsx")) return "tsx";
@@ -181,28 +179,12 @@ export function languageOf(path: string): string {
   return "javascript";
 }
 
-/** The script roots of the file at `path` (parsed once per text), or [] when it is missing. */
+/** The script roots of the file at `path`, or [] when it is missing. */
 export function rootsOfFile(path: string): SgNode[] {
   if (!files.exists(path)) return [];
   const text = files.read(path);
-  const cached = rootCache.get(path);
-  if (cached && cached.text === text) return cached.roots;
   const root = parse({ text, path, language: languageOf(path) }).root();
-  const roots = isSfcRoot(root) ? scriptRoots(root) : [root];
-  if (rootCache.size > 500) rootCache.clear();
-  rootCache.set(path, { text, roots });
-  return roots;
-}
-
-/** Remember the caller's own root for its file, so records point at nodes it can edit. */
-export function rememberRoot(node: SgNode): void {
-  const top = node.getRoot().root();
-  if (blockOf(node)) return;
-  const path = top.getRoot().relativeFilename();
-  if (!path) return;
-  const text = top.getRoot().source();
-  const roots = isSfcRoot(top) ? scriptRoots(top) : [top];
-  rootCache.set(path, { text, roots });
+  return isSfcRoot(root) ? scriptRoots(root) : [root];
 }
 
 const EXTENSIONS = ["", ".js", ".ts", ".mjs", ".jsx", ".tsx", ".vue", "/index.js", "/index.ts", "/index.mjs", "/index.vue"];

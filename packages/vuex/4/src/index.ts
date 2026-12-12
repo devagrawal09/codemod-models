@@ -2,7 +2,7 @@ import type { SgNode } from "codemod/ast-grep";
 
 import { apiOf } from "./bindings.ts";
 import { findMapHelpers, findNamespacedHelpers } from "./helpers.ts";
-import { rememberRoot, stringValue } from "./syntax.ts";
+import { stringValue } from "./syntax.ts";
 import { findInstalls, findModules, findStores, isStore, isStoreReceiver, isUseStore, moduleOf, storeOf, storeOptionsOf, storeTree } from "./stores.ts";
 import { findDynamicModules, findStoreUses } from "./uses.ts";
 import { findComponentStoreTypes, findInjectionKeys, findUseStores } from "./keys.ts";
@@ -53,7 +53,6 @@ export function vuex(options: Vuex4Options = {}) {
       const node = fileNodeOf(args[0]);
       if (node) {
         if (options.checkVersion !== false) checkVuex4(node, checked);
-        rememberRoot(node);
       }
       return helper(...args);
     };

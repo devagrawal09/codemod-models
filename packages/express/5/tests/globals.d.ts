@@ -3,4 +3,5 @@
 declare const express: typeof import("../src/index.ts").express;
 declare const commitChanges: typeof import("codemod/workflow").commitChanges;
 declare const code: typeof import("codemod/ast-edit").code;
+declare const parse: typeof import("codemod/ast-grep").parse;
 declare function parseFile(path: string): import("codemod/ast-grep").SgRoot;

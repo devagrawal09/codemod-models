@@ -5,20 +5,9 @@ import { files } from "codemod/files";
 
 export const SOURCE_GLOB = "**/*.{tsx,ts,jsx,js,mjs,cjs,mts,cts}";
 
-const roots = new Map<string, SgNode>();
-
-/**
- * The root of a target file, parsed once per worker. Workers are fresh for
- * every step, and the target doesn't change during a step, so the cache never
- * outlives what it read.
- */
+/** The root of a target file. The engine shares parses for the same path and text. */
 export function rootOf(path: string): SgNode {
-  let root = roots.get(path);
-  if (!root) {
-    root = parse({ text: files.read(path), path }, { language: languageOf(path) }).root();
-    roots.set(path, root);
-  }
-  return root;
+  return parse({ text: files.read(path), path }, { language: languageOf(path) }).root();
 }
 
 export function languageOf(path: string): string {

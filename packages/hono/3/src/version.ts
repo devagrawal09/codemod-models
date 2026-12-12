@@ -1,8 +1,8 @@
 import { dependencies } from "codemod/deps";
-import type { SgNode, SgRoot } from "codemod/ast-grep";
+import type { SgNode } from "codemod/ast-grep";
 import { fileOf } from "./bindings.ts";
 
-const checked = new WeakSet<SgRoot>();
+const checked = new Set<string>();
 
 /**
  * Throws unless `node`'s file is written for Hono 3: the version the lockfile
@@ -10,8 +10,8 @@ const checked = new WeakSet<SgRoot>();
  * version its range accepts. Checked once per file.
  */
 export function checkMajor(node: SgNode): void {
-  const root = node.getRoot();
-  if (checked.has(root)) return;
+  const key = node.getRoot().filename();
+  if (checked.has(key)) return;
   const file = fileOf(node);
   const deps = dependencies();
   const pkg = deps.packageOf(file, { all: true });
@@ -30,5 +30,5 @@ export function checkMajor(node: SgNode): void {
   if (Number((version ?? "").split(".")[0]) !== 3) {
     throw new Error(`${file}: this model reads Hono 3, but ${declaration.package.manifest} declares hono ${declaration.range}; ${skip}`);
   }
-  checked.add(root);
+  checked.add(key);
 }

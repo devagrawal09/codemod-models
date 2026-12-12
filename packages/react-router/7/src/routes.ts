@@ -76,18 +76,9 @@ export interface App {
   skipped: Skipped[];
 }
 
-const apps = new Map<string, App>();
-
-/** The app `file` belongs to, with its route tree, read once per step and worker. */
+/** The app `file` belongs to, with its route tree. */
 export function appOf(file: string, checkVersion = true): App {
-  const version = detectVersion(file, checkVersion);
-  const key = version.dir;
-  let app = apps.get(key);
-  if (!app) {
-    app = readApp(version);
-    apps.set(key, app);
-  }
-  return app;
+  return readApp(detectVersion(file, checkVersion));
 }
 
 function readApp(version: Version): App {
@@ -225,10 +216,11 @@ export interface FlatInfo {
   folder: string | null;
 }
 
-const flatInfos = new WeakMap<Route, FlatInfo>();
+const flatInfo = Symbol("flatInfo");
+type FileRoute = Route & { [flatInfo]?: FlatInfo };
 
 export function flatInfoOf(route: Route): FlatInfo | null {
-  return flatInfos.get(route) ?? null;
+  return (route as FileRoute)[flatInfo] ?? null;
 }
 
 /** `flatRoutes({ rootDirectory: "pages" })`'s directory, relative to the app directory. */
@@ -269,7 +261,7 @@ function readFlat(app: App, appDir: string, rootDirectory: string, parentId: str
         pathNode: null,
       });
     const relFile = file.slice(base.length + 1);
-    flatInfos.set(route, { base, flat, folder: relFile.includes("/") ? `${base}/${relFile.split("/")[0]}` : null });
+    Object.defineProperty(route, flatInfo, { value: { base, flat, folder: relFile.includes("/") ? `${base}/${relFile.split("/")[0]}` : null } });
     app.routes.push(route);
   }
 }

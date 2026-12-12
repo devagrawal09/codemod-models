@@ -30,12 +30,10 @@ export function isPure(node: SgNode | null | undefined): boolean {
 interface Growing {
   edit: Edit;
   modules: Map<string, { name: string; local: string }[]>;
-  render: () => string;
 }
 
-/** Per file: names added to imports already there (by module), and new import statements after the last import. */
-// Keyed by the program node's key: getRoot() gives a new object on every call.
-const plans = new Map<string, { merges: Map<string, Growing>; tail: Growing | null }>();
+/** Helpers share plain edit data by file text, but always resolve the anchor in the caller's tree. */
+const plans = new Map<string, { text: string; merges: Map<string, Growing>; tail: Growing | null }>();
 
 const BINDING_KINDS = ["identifier", "type_identifier", "shorthand_property_identifier_pattern"];
 
@@ -51,9 +49,8 @@ function list(names: { name: string; local: string }[]): string {
     .join(", ");
 }
 
-function growing(anchor: SgNode, render: (modules: Growing["modules"]) => string): Growing {
-  const modules: Growing["modules"] = new Map();
-  return { edit: replace(anchor, code("$ANCHOR", { ANCHOR: anchor })), modules, render: () => render(modules) };
+function growing(anchor: SgNode): Growing {
+  return { edit: replace(anchor, code("$ANCHOR", { ANCHOR: anchor })), modules: new Map() };
 }
 
 /**
@@ -71,31 +68,44 @@ export function importName(node: SgNode, module: string, name: string): { name: 
       if (!spec.text().startsWith("type ") && spec.field("name")?.text() === name) return { name: (spec.field("alias") ?? spec.field("name"))!.text(), edits: [] };
     }
   }
-  if (!plans.has(program.key())) plans.set(program.key(), { merges: new Map(), tail: null });
-  const plan = plans.get(program.key())!;
+  const root = program.getRoot();
+  const file = root.filename();
+  const text = root.source();
+  let plan = plans.get(file);
+  if (plan?.text !== text) {
+    plan = { text, merges: new Map(), tail: null };
+    plans.set(file, plan);
+  }
   const merge = imports.find((s) => from(s) === module && s.find({ rule: { kind: "import_specifier" } }));
+  const anchor = merge
+    ? merge.findAll({ rule: { kind: "import_specifier" } }).at(-1)!
+    : program.children().filter((s) => s.is("import_statement")).at(-1);
+  if (!anchor) throw new Error(`${where(node)}: the file has no imports to add ${name} from ${module} after`);
   let target: Growing;
   if (merge) {
-    const anchor = merge.findAll({ rule: { kind: "import_specifier" } }).at(-1)!;
-    if (!plan.merges.has(module)) plan.merges.set(module, growing(anchor, (m) => `${anchor.text()}, ${list(m.get(module) ?? [])}`));
+    if (!plan.merges.has(module)) plan.merges.set(module, growing(anchor));
     target = plan.merges.get(module)!;
   } else {
-    const anchor = program.children().filter((s) => s.is("import_statement")).at(-1);
-    if (!anchor) throw new Error(`${where(node)}: the file has no imports to add ${name} from ${module} after`);
-    const quote = /from\s+(['"])/.exec(anchor.text())?.[1] ?? '"';
-    const semi = anchor.text().trimEnd().endsWith(";") ? ";" : "";
-    plan.tail ??= growing(anchor, (m) => anchor.text() + [...m].map(([mod, names]) => `\nimport { ${list(names)} } from ${quote}${mod}${quote}${semi}`).join(""));
+    plan.tail ??= growing(anchor);
     target = plan.tail;
   }
   const names = target.modules.get(module) ?? [];
   target.modules.set(module, names);
   const known = names.find((n) => n.name === name);
-  if (known) return { name: known.local, edits: [target.edit] };
-  const taken = namesIn(program);
-  for (const g of [...plan.merges.values(), plan.tail]) for (const ns of g?.modules.values() ?? []) for (const n of ns) taken.add(n.local);
-  let local = name;
-  for (let n = 2; taken.has(local); n++) local = `${name}${n}`;
-  names.push({ name, local });
-  target.edit.insertedText = target.render();
+  let local = known?.local ?? name;
+  if (!known) {
+    const taken = namesIn(program);
+    for (const g of [...plan.merges.values(), plan.tail]) for (const ns of g?.modules.values() ?? []) for (const n of ns) taken.add(n.local);
+    for (let n = 2; taken.has(local); n++) local = `${name}${n}`;
+    names.push({ name, local });
+  }
+  /** Refresh the edit's tree metadata without changing its shared identity. */
+  Object.assign(target.edit, replace(anchor, code("$ANCHOR", { ANCHOR: anchor })));
+  const anchorText = anchor.text();
+  const quote = /from\s+(['"])/.exec(anchorText)?.[1] ?? '"';
+  const semi = anchorText.trimEnd().endsWith(";") ? ";" : "";
+  target.edit.insertedText = merge
+    ? `${anchorText}, ${list(names)}`
+    : anchorText + [...target.modules].map(([mod, imported]) => `\nimport { ${list(imported)} } from ${quote}${mod}${quote}${semi}`).join("");
   return { name: local, edits: [target.edit] };
 }

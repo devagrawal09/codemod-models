@@ -9,7 +9,6 @@ import {
   classStatements,
   decoratorsOf,
   fileOf,
-  perFile,
   stringValue,
   superclassesOf,
   unwrap,
@@ -276,14 +275,9 @@ export function findBaseFactories(node: SgNode): { node: SgNode; nameNode: SgNod
   return out;
 }
 
-const columnCache = perFile(() => new Map<number, Column[]>());
-
 /** The columns a declarative class declares in its body (inherited ones are on its bases and mixins). */
 export function columnsOf(model: Model | SgNode): Column[] {
   const cls = "kind" in model && "nameNode" in model ? (model as Model).node : (model as SgNode);
-  const cache = columnCache(cls);
-  const hit = cache.get(cls.range().start.index);
-  if (hit) return hit;
   const out: Column[] = [];
   for (const stmt of classStatements(cls)) {
     if (stmt.is("assignment")) {
@@ -302,7 +296,6 @@ export function columnsOf(model: Model | SgNode): Column[] {
       if (found) out.push(readColumn(stmt, fn.field("name")!, found.call, null, "declared_attr"));
     }
   }
-  cache.set(cls.range().start.index, out);
   return out;
 }
 

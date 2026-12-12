@@ -76,18 +76,12 @@ interface Parsed {
   interpolations: Interpolation[];
 }
 
-const parsedCache = new Map<string, Parsed>();
-
-/** The template's elements, directives and interpolations, parsed once per file text. */
+/** The template's elements, directives and interpolations */
 export function templateOf(root: SgNode): Parsed {
   const top = fileRootOf(root);
   const empty: Parsed = { elements: [], directives: [], interpolations: [] };
   if (!isSfcRoot(top)) return empty;
   const sfc = sfcOf(top);
-  const key = `${sfc.file}\0${sfc.text}`;
-  const cached = parsedCache.get(key);
-  if (cached) return cached;
-  if (parsedCache.size > 200) parsedCache.clear();
   const parsed: Parsed = { elements: [], directives: [], interpolations: [] };
   if (sfc.template && sfc.template.lang === "html") {
     const grammar = expressionGrammar(sfc);
@@ -142,7 +136,6 @@ export function templateOf(root: SgNode): Parsed {
     };
     visit(sfc.template.children, null);
   }
-  parsedCache.set(key, parsed);
   return parsed;
 }
 

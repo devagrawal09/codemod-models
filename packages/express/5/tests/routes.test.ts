@@ -5,6 +5,19 @@ import { inStep, project } from "./harness.ts";
 const HEAD = `const express = require("express");\nconst app = express();\nconst router = express.Router();\n`;
 
 describe("routes", () => {
+  test("reparsing a file at the same route offsets does not reuse the old receiver", async () => {
+    const out = await inStep(() => {
+      const model = express();
+      const first = parseFile("a.js").root();
+      const second = parse(
+        { path: "a.js", text: first.text().replace('require("express")', 'require("another")') },
+        { language: "javascript" },
+      ).root();
+      return [model.findRoutes(first).length, model.findRoutes(second).length];
+    }, project({ "a.js": 'const express = require("express");\nexpress().get("/", handler);' }));
+    assert.deepEqual(out, [1, 0]);
+  });
+
   test("a route has its method, paths and handlers, with route-level middleware before the handler", async () => {
     const out = await inStep(() => {
       const [r] = express().findRoutes(parseFile("a.js").root());

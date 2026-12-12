@@ -44,11 +44,7 @@ export function descendants(app: App, route: Route): Route[] {
   return out;
 }
 
-const seen = new WeakMap<Route, ParamUse[]>();
-
 function ownParamUses(route: Route): ParamUse[] {
-  const cached = seen.get(route);
-  if (cached) return cached;
   const out: ParamUse[] = [];
   const functions: [SgNode | null, ParamUse["via"]][] = [
     [route.loaderNode, "loader"],
@@ -67,7 +63,6 @@ function ownParamUses(route: Route): ParamUse[] {
       out.push(...readsOf(call, "useParams", route.id));
     }
   }
-  seen.set(route, out);
   return out;
 }
 

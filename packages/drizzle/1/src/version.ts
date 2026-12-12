@@ -1,8 +1,8 @@
 import { dependencies } from "codemod/deps";
-import type { SgNode, SgRoot } from "codemod/ast-grep";
+import type { SgNode } from "codemod/ast-grep";
 import { fileOf } from "./bindings.ts";
 
-const checked = new WeakSet<SgRoot>();
+const checked = new Set<string>();
 
 /**
  * Throws unless `node`'s file is written for Drizzle ORM 1.x: the version the
@@ -10,8 +10,8 @@ const checked = new WeakSet<SgRoot>();
  * else the lowest version its range accepts. Checked once per file.
  */
 export function checkMajor(node: SgNode): void {
-  const root = node.getRoot();
-  if (checked.has(root)) return;
+  const key = node.getRoot().filename();
+  if (checked.has(key)) return;
   const file = fileOf(node);
   const deps = dependencies();
   const pkg = deps.packageOf(file, { all: true });
@@ -30,5 +30,5 @@ export function checkMajor(node: SgNode): void {
   if (version === null || Number(version.split(".")[0]) !== 1) {
     throw new Error(`${file}: this model reads Drizzle ORM 1.x, but ${declaration.package.manifest} declares drizzle-orm ${declaration.range}; ${skip}`);
   }
-  checked.add(root);
+  checked.add(key);
 }

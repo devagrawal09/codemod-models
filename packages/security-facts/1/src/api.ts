@@ -85,10 +85,13 @@ export interface ApiHit extends ApiRef {
   node: SgNode;
 }
 
-/** What a file is resolved with. */
+const valueApis = Symbol("valueApis");
+
+/** What a file is resolved with. Keep node results on this analysis context. */
 export interface ApiContext {
   index: ApiIndex;
   lookups: Lookups;
+  [valueApis]?: Map<string, ApiRef | null>;
 }
 
 const isCall = (node: SgNode) => node.kind() === "call_expression" || node.kind() === "new_expression";
@@ -206,8 +209,6 @@ async function commonJsExport(use: SgNode, module: string, imported: string, ctx
   return made ? { ...made, api: [made.api, ...rest].join(".") } : null;
 }
 
-const valueApis = new WeakMap<ApiContext, Map<string, ApiRef | null>>();
-
 /**
  * The library value an expression holds: the call that made it (`new Pool()`, `await
  * pool.connect()`), followed through variables, class fields, imports of the repository's own
@@ -216,15 +217,14 @@ const valueApis = new WeakMap<ApiContext, Map<string, ApiRef | null>>();
 export async function valueApi(expression: SgNode | null | undefined, ctx: ApiContext, depth = 0, mayCrawl = true): Promise<ApiRef | null> {
   const node = unwrap(expression);
   if (!node || depth > 14) return null;
-  let memo = valueApis.get(ctx);
-  if (!memo) valueApis.set(ctx, (memo = new Map()));
+  const memo = ctx[valueApis] ?? (Object.isExtensible(ctx) ? (ctx[valueApis] = new Map()) : undefined);
   // Recursive caller arguments revisit the same node. Keep depth and crawl mode
   // separate so a hit or miss cannot change which branch wins within the limits.
   const key = `${depth}:${mayCrawl}:${node.key()}`;
-  const cached = memo.get(key);
+  const cached = memo?.get(key);
   if (cached !== undefined) return cached;
   const result = await resolveValueApi(node, ctx, depth, mayCrawl);
-  memo.set(key, result);
+  memo?.set(key, result);
   return result;
 }
 

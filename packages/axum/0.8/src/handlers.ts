@@ -3,7 +3,7 @@
 import type { SgNode } from "codemod/ast-grep";
 import { EXTRACTORS } from "./api.ts";
 import { apiOf, itemOf, segmentsOf, typeArguments, typeBase } from "./bindings.ts";
-import { attributeParts, attributesOf, bindingName, keyOf, methodCall, perFile, unwrap } from "./syntax.ts";
+import { attributeParts, attributesOf, bindingName, keyOf, methodCall, unwrap } from "./syntax.ts";
 
 /** A handler: the `async fn` or closure a route (or middleware, or fallback) calls. */
 export interface Handler {
@@ -142,8 +142,8 @@ const TRAITS: Record<string, { kind: ExtractorImpl["kind"]; optional: boolean }>
   "axum::extract::OptionalFromRequest": { kind: "request", optional: true },
 };
 
-const implsIn = perFile((root) =>
-  root.findAll({ rule: { kind: "impl_item", has: { field: "trait", stopBy: "neighbor", any: [{ kind: "generic_type" }, { kind: "type_identifier" }, { kind: "scoped_type_identifier" }] } } }).flatMap((item): ExtractorImpl[] => {
+function implsIn(node: SgNode): ExtractorImpl[] {
+  return node.getRoot().root().findAll({ rule: { kind: "impl_item", has: { field: "trait", stopBy: "neighbor", any: [{ kind: "generic_type" }, { kind: "type_identifier" }, { kind: "scoped_type_identifier" }] } } }).flatMap((item): ExtractorImpl[] => {
     const trait = item.field("trait")!;
     const info = TRAITS[apiOf(typeBase(trait)) ?? ""];
     if (!info) return [];
@@ -162,8 +162,8 @@ const implsIn = perFile((root) =>
         fnNode,
       },
     ];
-  }),
-);
+  });
+}
 
 /** The crate's own extractor impls in a file. */
 export function findExtractorImpls(node: SgNode): ExtractorImpl[] {

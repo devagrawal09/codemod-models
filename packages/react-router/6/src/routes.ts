@@ -55,18 +55,12 @@ export interface App {
   skipped: Skipped[];
 }
 
-const apps = new Map<string, App>();
-
-/** The app `file` belongs to, with its route tree, read once per step and worker. */
+/** The app `file` belongs to, with its route tree. */
 export function appOf(file: string, checkVersion = true): App {
   const version = detectVersion(file, checkVersion);
-  let app = apps.get(version.dir);
-  if (!app) {
-    const prefix = version.dir === "." ? "" : `${version.dir}/`;
-    app = { dir: version.dir, version, routes: [], skipped: [] };
-    readLibraryRoutes(app, prefix);
-    apps.set(version.dir, app);
-  }
+  const prefix = version.dir === "." ? "" : `${version.dir}/`;
+  const app: App = { dir: version.dir, version, routes: [], skipped: [] };
+  readLibraryRoutes(app, prefix);
   return app;
 }
 

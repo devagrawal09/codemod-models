@@ -1,4 +1,4 @@
-import type { Edit, SgNode, SgRoot } from "codemod/ast-grep";
+import type { Edit, SgNode } from "codemod/ast-grep";
 import { code, freshName, insertBefore, remove, replace, type Value } from "codemod/ast-edit";
 import { solidRouter as router1, type Link, type Navigation, type Router } from "@codemod-models/solid-router-1";
 import { MOVED_TO_WEB, RENAMED, ROUTER, UNMIGRATABLE } from "./modules.ts";
@@ -171,8 +171,6 @@ interface Plan {
   routerNames: Map<string, string>;
 }
 
-const plans = new WeakMap<SgRoot, Plan>();
-
 interface Specifier {
   node: SgNode;
   imported: string;
@@ -204,8 +202,6 @@ function elementOfTag(node: SgNode): SgNode | null {
 
 function planFor(root: SgNode): Plan {
   const sgRoot = root.getRoot();
-  const cached = plans.get(sgRoot);
-  if (cached) return cached;
   const program = sgRoot.root();
   const statements = program
     .children()
@@ -342,7 +338,6 @@ function planFor(root: SgNode): Plan {
   const texts = [...(specs.length ? [importText(specs, ROUTER, first)] : []), ...fresh_statements];
   if (first) edits.push(texts.length ? replace(first, texts.join("\n")) : remove(first));
   else if (texts.length) edits.push(insertBefore(program.children()[0]!, texts.join("\n")));
-  plans.set(sgRoot, plan);
   return plan;
 }
 

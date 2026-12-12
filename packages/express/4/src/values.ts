@@ -16,8 +16,6 @@ export function moduleOf(node: SgNode, specifier: string): SgNode | null {
   return relativeModule(node.getRoot().filename(), specifier);
 }
 
-const parsed = new Map<string, SgNode | null>();
-
 /**
  * A relative specifier's file, read and parsed directly. The import graph
  * treats everything under node_modules as installed, but some projects keep
@@ -32,14 +30,11 @@ function relativeModule(from: string, specifier: string): SgNode | null {
   }
   const base = parts.join("/");
   for (const candidate of [base, ...EXTENSIONS.map((e) => `${base}${e}`), ...EXTENSIONS.map((e) => `${base}/index${e}`)]) {
-    if (parsed.has(candidate)) return parsed.get(candidate)!;
     try {
       if (!/\.[cm]?[jt]sx?$/.test(candidate) || !files.exists(candidate)) continue;
-      const root = parse({ path: candidate, text: files.read(candidate) }, { language: /\.[cm]?tsx?$/.test(candidate) ? "typescript" : "javascript" }).root();
-      parsed.set(candidate, root);
-      return root;
+      return parse({ path: candidate, text: files.read(candidate) }, { language: /\.[cm]?tsx?$/.test(candidate) ? "typescript" : "javascript" }).root();
     } catch {
-      parsed.set(candidate, null);
+      /** Try the next candidate when this file cannot be parsed. */
     }
   }
   return null;
