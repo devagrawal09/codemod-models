@@ -7,10 +7,10 @@ import { apiOf, type Api } from "./apis.ts";
 import { fileOf } from "./ast.ts";
 import { dataSourceIn, type DataSource } from "./data.ts";
 import { addRouteIn, ensureApiIn, removeRouteIn, renameParamIn, renameRoutePathIn, type AddRouteOptions, type RemoveRouteOptions } from "./edits.ts";
-import { allLinks, findLinksIn, linksLookup, type Link, type Via } from "./links.ts";
+import { findLinksIn, linksLookup, linksTo, type Link, type Via } from "./links.ts";
 import { descendants, paramUsesIn, type ParamUse } from "./params.ts";
 import { bestMatch } from "./paths.ts";
-import { appOf, routeOfIn, type App, type Route, type Skipped } from "./routes.ts";
+import { appReader, routeOfIn, type App, type Route, type Skipped } from "./routes.ts";
 import type { ApiKind, Version } from "./version.ts";
 
 export type { AddRouteOptions, Api, ApiKind, App, DataSource, Link, ParamUse, RemoveRouteOptions, Route, Skipped, Version, Via };
@@ -36,11 +36,12 @@ const ROUTE_MODULE_EXPORTS = ["loader", "action", "clientLoader", "clientAction"
  * helper takes a node and works on the app (the nearest package declaring
  * react-router or react-router-dom) that node's file is in, and throws when that package
  * declares another major, unless `{ checkVersion: false }`.
+ * Use a new instance in the next step to read committed changes.
  */
 export function reactRouter(options: ReactRouterOptions = {}) {
   for (const key of Object.keys(options)) if (key !== "checkVersion") throw new Error(`reactRouter: unknown option ${key}`);
-  const check = options.checkVersion !== false;
-  const app = (node: SgNode | string): App => appOf(typeof node === "string" ? node : fileOf(node), check);
+  const readApp = appReader(options.checkVersion !== false);
+  const app = (node: SgNode | string): App => readApp(typeof node === "string" ? node : fileOf(node));
   const appOfRoute = (route: Route): App => app(route.file ?? route.node);
 
   return {
@@ -91,7 +92,7 @@ export function reactRouter(options: ReactRouterOptions = {}) {
     /** Every navigation in `node`'s subtree: `<Link to>`, `<Form action>`, `navigate()`, `redirect()`, `href()`, ... with the route each reaches. */
     findLinks: (node: SgNode): Link[] => findLinksIn(app(node), node),
     /** The links anywhere in the app that reach `route`. */
-    linksTo: (route: Route): Link[] => allLinks(appOfRoute(route)).filter((l) => l.routeId === route.id),
+    linksTo: (route: Route): Link[] => linksTo(appOfRoute(route), route),
     /** Route declaration → the elements and calls that link to it, for `crawl()` and `join()`. */
     links: (node: SgNode | string): Lookup<SgNode, SgNode, { via: Via; to: string | null }> => linksLookup(app(node)),
 

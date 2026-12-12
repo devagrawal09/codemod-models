@@ -39,6 +39,10 @@ reads an app throws when the file's package declares a major other than 6; `{ ch
 reads it as 6 anyway. Unknown options throw. Helpers that take `node` work on the app that node's file
 belongs to (a path string works too).
 
+Reuse one model instance for a read or edit-planning pass. It reads each app and its inbound links
+on demand and shares the results across helpers. Create a fresh instance in each step or
+`forEachFile` callback. Use a new step and model to read files changed by `commitChanges()`.
+
 ### Records
 
 - **`Route`**: `{ node, id, path, fullPath, index, layout, source, file, parentId, params, pathNode, moduleNode, loaderNode, actionNode, componentNode, errorBoundaryNode }`. `id` is the object's or element's `id`, else `file:position`. `file` and `moduleNode` are the `lazy` module's.

@@ -55,9 +55,23 @@ export interface App {
   skipped: Skipped[];
 }
 
-/** The app `file` belongs to, with its route tree. */
-export function appOf(file: string, checkVersion = true): App {
-  return readApp(detectVersion(file, checkVersion));
+/** One lazy app snapshot per package, owned by the model instance. */
+export function appReader(checkVersion: boolean): (file: string) => App {
+  const byFile = new Map<string, App>();
+  const byDir = new Map<string, App>();
+  return (file) => {
+    const known = byFile.get(file);
+    if (known) return known;
+
+    const version = detectVersion(file, checkVersion);
+    let app = byDir.get(version.dir);
+    if (!app) {
+      app = readApp(version);
+      byDir.set(version.dir, app);
+    }
+    byFile.set(file, app);
+    return app;
+  };
 }
 
 function readApp(version: Version): App {

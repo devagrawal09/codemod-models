@@ -76,9 +76,23 @@ export interface App {
   skipped: Skipped[];
 }
 
-/** The app `file` belongs to, with its route tree. */
-export function appOf(file: string, checkVersion = true): App {
-  return readApp(detectVersion(file, checkVersion));
+/** One lazy app snapshot per package, owned by the model instance. */
+export function appReader(checkVersion: boolean): (file: string) => App {
+  const byFile = new Map<string, App>();
+  const byDir = new Map<string, App>();
+  return (file) => {
+    const known = byFile.get(file);
+    if (known) return known;
+
+    const version = detectVersion(file, checkVersion);
+    let app = byDir.get(version.dir);
+    if (!app) {
+      app = readApp(version);
+      byDir.set(version.dir, app);
+    }
+    byFile.set(file, app);
+    return app;
+  };
 }
 
 function readApp(version: Version): App {
@@ -319,8 +333,9 @@ function readLibraryRoutes(app: App, prefix: string, appDirectory: string | null
     if (file.includes("node_modules/")) continue;
     if (appDirectory && file.startsWith(appDirectory + "/")) continue;
     if (prefix === "" ? false : !file.startsWith(prefix)) continue;
-    if (!MAYBE_ROUTER.test(files.read(file))) continue;
-    const root = rootOf(file);
+    const text = files.read(file);
+    if (!MAYBE_ROUTER.test(text)) continue;
+    const root = rootOf(file, text);
     for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
       const api = calleeApi(call);
       if (!api) continue;
