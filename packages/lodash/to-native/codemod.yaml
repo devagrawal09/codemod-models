@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "lodash-to-native"
+version: "0.1.0"
+description: "Replace a proven subset of Lodash 4 calls with native Array, String and Object methods."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["typescript", "tsx", "javascript"]
+
+keywords: ["lodash", "migration"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

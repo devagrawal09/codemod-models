@@ -1,0 +1,29 @@
+{
+  "name": "@codemod-models/lodash-4-inventory",
+  "version": "0.1.0",
+  "description": "List Lodash 4 loads and direct calls without edits.",
+  "type": "module",
+  "license": "MIT",
+  "files": [
+    "workflow.ts",
+    "codemod.yaml",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "lodash",
+    "report"
+  ],
+  "dependencies": {
+    "@codemod-models/lodash-4": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}

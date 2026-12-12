@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/lodash-4",
+  "version": "0.1.0",
+  "description": "Lodash 4 loads and direct calls, including individual method packages.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "GAPS.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "lodash"
+  ],
+  "dependencies": {
+    "@codemod-models/js-modules-1": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests"
+  }
+}

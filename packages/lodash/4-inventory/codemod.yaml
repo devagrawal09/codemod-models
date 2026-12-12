@@ -1,0 +1,21 @@
+schema_version: "1.0"
+
+name: "lodash-4-inventory"
+version: "0.1.0"
+description: "List Lodash 4 loads and direct calls without edits."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["typescript", "tsx", "javascript"]
+
+keywords: ["lodash", "report"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts
