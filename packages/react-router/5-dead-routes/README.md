@@ -26,8 +26,8 @@ The step's output, per app:
   matching routes without counting as proven links; an unknown destination protects every route and
   is reported in `skipped`. This check doesn't follow renamed or passed-around history props.
 - Links built at runtime (`to={url}`), `<a href>` and server redirects don't count, so check a route
-  before removing it. `remove=true` uses `removeRoute`, which refuses a route a link still names
-  (`kept`).
+  before removing it. `remove=true` uses `removeRoute` only after checking the app's reported links
+  and possible history prop navigation.
 
 ## Tests
 

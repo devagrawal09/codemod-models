@@ -9,8 +9,8 @@ import { ensureApiIn, removeRouteIn, renameRoutePathIn, type RemoveRouteOptions 
 import { findApiUsesIn, findHistoryIn, type ApiUse, type HistoryBinding, type HistoryUse } from "./history.ts";
 import { allLinks, findLinksIn, routesForUrl, type Link, type Via } from "./links.ts";
 import { isSimplePath, matchesUrl, pathFeatures, patternParams, patternsOverlap, type MatchOptions, type PathFeature } from "./paths.ts";
-import { appOf, readFile, routeAt, type App, type FileRoutes, type Redirect, type RenderKind, type Route, type Skipped, type Switch } from "./routes.ts";
-import { findVersions, type ApiKind, type Version } from "./version.ts";
+import { readApp, readFile, routeAt, type App, type FileRoutes, type Redirect, type RenderKind, type Route, type Skipped, type Switch } from "./routes.ts";
+import { detectVersion, findVersions, type ApiKind, type Version } from "./version.ts";
 
 export type {
   Api,
@@ -58,10 +58,24 @@ export interface ReactRouterOptions {
 export function reactRouter(options: ReactRouterOptions = {}) {
   for (const key of Object.keys(options)) if (key !== "checkVersion") throw new Error(`reactRouter: unknown option ${key}`);
   const check = options.checkVersion !== false;
-  const app = (node: SgNode | string): App => appOf(typeof node === "string" ? node : fileOf(node), check);
+  // AST handles belong to this model instance (one analysis), not the module.
+  const apps = new Map<string, App>();
+  const links = new WeakMap<App, Link[]>();
+  const versionOf = (node: SgNode | string): Version => detectVersion(typeof node === "string" ? node : fileOf(node), check);
+  const app = (node: SgNode | string): App => {
+    const version = versionOf(node);
+    let current = apps.get(version.dir);
+    if (!current) apps.set(version.dir, (current = readApp(version)));
+    return current;
+  };
+  const linksOf = (current: App): Link[] => {
+    let found = links.get(current);
+    if (!found) links.set(current, (found = allLinks(current)));
+    return found;
+  };
   const appOfRoute = (route: Route): App => app(route.file);
   const inFile = (node: SgNode): FileRoutes => {
-    app(node);
+    versionOf(node);
     return readFile(node);
   };
   const inside = (node: SgNode) => (n: { node: SgNode }) => node.range().start.index <= n.node.range().start.index && n.node.range().end.index <= node.range().end.index;
@@ -70,19 +84,19 @@ export function reactRouter(options: ReactRouterOptions = {}) {
     /** The app `node`'s file belongs to: its directory, version, routes, redirects, switches, and declarations it couldn't read. */
     appOf: app,
     /** The React Router package and version `node`'s file declares. */
-    versionOf: (node: SgNode | string): Version => app(node).version,
+    versionOf,
     /** The packages in the target on React Router 5 (every package declaring React Router, with `checkVersion: false`). */
     findApps: (): Version[] => findVersions(check),
 
     // ── Imports ──
     /** The named imports of `react-router`, `react-router-dom` and `react-router-native` in `node`'s file. */
-    findImports: (node: SgNode): Import[] => (app(node), findImportsIn(node)),
+    findImports: (node: SgNode): Import[] => (versionOf(node), findImportsIn(node)),
     /** Namespace and default imports, `require()`s and re-exports of those modules, which the model can't follow by name. */
-    findOpaqueBindings: (node: SgNode): OpaqueBinding[] => (app(node), findOpaqueBindingsIn(node)),
+    findOpaqueBindings: (node: SgNode): OpaqueBinding[] => (versionOf(node), findOpaqueBindingsIn(node)),
     /** The React Router export an identifier, JSX tag or member expression refers to (`Switch`, `useHistory`), through its import. */
     apiOf: (node: SgNode | null): Api | null => apiOf(node),
     /** Every reference to a React Router export in `node`'s subtree. */
-    findApiUses: (node: SgNode): ApiUse[] => (app(node), findApiUsesIn(node)),
+    findApiUses: (node: SgNode): ApiUse[] => (versionOf(node), findApiUsesIn(node)),
 
     // ── Routes ──
     /** Every `<Route>` of the app. */
@@ -110,13 +124,13 @@ export function reactRouter(options: ReactRouterOptions = {}) {
 
     // ── Navigation ──
     /** `useHistory()` calls in `node`'s subtree, with every read of the history object. */
-    findHistory: (node: SgNode): HistoryBinding[] => (app(node), findHistoryIn(node)),
+    findHistory: (node: SgNode): HistoryBinding[] => (versionOf(node), findHistoryIn(node)),
     /** `<Link>`, `<NavLink>`, `<Redirect>` and `history.push/replace` in `node`'s subtree, with the routes each URL renders. */
     findLinks: (node: SgNode): Link[] => findLinksIn(app(node), node),
     /** Every link in the app. */
-    links: (node: SgNode | string): Link[] => allLinks(app(node)),
+    links: (node: SgNode | string): Link[] => [...linksOf(app(node))],
     /** The links anywhere in the app whose URL renders `route`. */
-    linksTo: (route: Route): Link[] => allLinks(appOfRoute(route)).filter((l) => l.routeIds.includes(route.id)),
+    linksTo: (route: Route): Link[] => linksOf(appOfRoute(route)).filter((l) => l.routeIds.includes(route.id)),
 
     // ── Edits ──
     /** Change a route's path and rewrite every link that names it, keeping their param values. */
@@ -127,7 +141,7 @@ export function reactRouter(options: ReactRouterOptions = {}) {
     canRemoveRoute: (route: Route, options?: RemoveRouteOptions): boolean => attempt(() => removeRouteIn(appOfRoute(route), route, options)),
     /** Import a React Router API into `node`'s file from `react-router-dom`. */
     ensureApi: (node: SgNode, name: string, kind: ApiKind = "components") => {
-      app(node);
+      versionOf(node);
       return ensureApiIn(node, name, kind);
     },
   };

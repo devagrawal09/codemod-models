@@ -11,8 +11,17 @@ const EXTENSIONS = ["tsx", "ts", "jsx", "js", "mjs", "mts", "cjs", "cts"];
 const RANGE = "^6.30.0";
 
 export default async function main() {
-  const apps = await step("Find React Router 5 apps", () => reactRouter().findApps().map((app) => app.dir));
+  const trees = await step("Find React Router 5 apps and check their Switch trees", () => {
+    const rr = reactRouter();
+    return rr.findApps().map(({ dir }) => ({
+      dir,
+      multipleSwitchTrees: rr.switches(dir === "." ? "package.json" : `${dir}/package.json`).length > 1,
+    }));
+  });
+  const apps = trees.map(({ dir }) => dir);
   if (!apps.length) return { apps, migrated: [], leftForYou: [] };
+  // Share only the boolean result of the preflight with the file workers.
+  const nearestFirst = [...trees].sort((a, b) => b.dir.length - a.dir.length);
 
   const rewritten = await step(
     "Switch, Route, Redirect and useHistory to v6",
@@ -25,7 +34,8 @@ export default async function main() {
         if (!/react-router/.test(file.text ?? "")) return undefined;
         // JavaScript parses as TSX, as the models read it: JSX in .js files included.
         const root = parse(file, { language: /\.(ts|mts|cts)$/.test(file.path) ? "typescript" : "tsx" }).root();
-        const result = migrateFile(root);
+        const tree = nearestFirst.find(({ dir }) => dir === "." || file.path.startsWith(`${dir}/`));
+        const result = migrateFile(root, { multipleSwitchTrees: tree?.multipleSwitchTrees });
         commitChanges(result.changes);
         return result.left ? { file: file.path, reason: result.left } : undefined;
       },

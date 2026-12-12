@@ -6,7 +6,7 @@ import { files } from "codemod/files";
 import { apiOf, mentionsRouterModule } from "./apis.ts";
 import { attributeValue, fileOf, jsxAttribute, openingTag, rootOf, SOURCE_GLOB, stringValue, unwrap, where } from "./ast.ts";
 import { patternParams } from "./paths.ts";
-import { detectVersion, type Version } from "./version.ts";
+import type { Version } from "./version.ts";
 
 /** How a `<Route>` renders when it matches. */
 export type RenderKind = "component" | "render" | "children" | "children-function" | "none";
@@ -115,25 +115,18 @@ export interface FileRoutes {
   skipped: Skipped[];
 }
 
-const apps = new Map<string, App>();
-
-/** The app `file` belongs to, read once per step and worker. */
-export function appOf(file: string, checkVersion = true): App {
-  const version = detectVersion(file, checkVersion);
-  let app = apps.get(version.dir);
-  if (!app) {
-    const prefix = version.dir === "." ? "" : `${version.dir}/`;
-    app = { dir: version.dir, version, routes: [], redirects: [], switches: [], skipped: [] };
-    for (const path of files.list(`${prefix}${SOURCE_GLOB}`)) {
-      if (path.includes("node_modules/") || /\.d\.[mc]?ts$/.test(path)) continue;
-      if (!mentionsRouterModule(files.read(path))) continue;
-      const read = readFile(rootOf(path));
-      app.routes.push(...read.routes);
-      app.redirects.push(...read.redirects);
-      app.switches.push(...read.switches);
-      app.skipped.push(...read.skipped);
-    }
-    apps.set(version.dir, app);
+/** Scan the app's source files for one analysis. */
+export function readApp(version: Version): App {
+  const prefix = version.dir === "." ? "" : `${version.dir}/`;
+  const app: App = { dir: version.dir, version, routes: [], redirects: [], switches: [], skipped: [] };
+  for (const path of files.list(`${prefix}${SOURCE_GLOB}`)) {
+    if (path.includes("node_modules/") || /\.d\.[mc]?ts$/.test(path)) continue;
+    if (!mentionsRouterModule(files.read(path))) continue;
+    const read = readFile(rootOf(path));
+    app.routes.push(...read.routes);
+    app.redirects.push(...read.redirects);
+    app.switches.push(...read.switches);
+    app.skipped.push(...read.skipped);
   }
   return app;
 }

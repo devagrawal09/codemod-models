@@ -50,6 +50,8 @@ See [GAPS.md](GAPS.md).
 `src/index.ts` exports each piece for other workflows: `migrateFile(root)` (the whole file, as
 `{ changes, left }`), `migrateSwitch`, `migrateHistory`, `v6PathOf(route)`, `v6RouteOf`,
 `v6NavigateOf`, `navigateCallOf(use, name)`, with `REASONS`, `RENAMES` and `TODO`.
+Workflows rewriting many files can pass `{ multipleSwitchTrees }` to `migrateFile` after checking
+`rr.switches` once per app.
 
 ## Tests
 

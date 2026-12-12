@@ -58,7 +58,8 @@ export default async function main({ params }: { params?: Record<string, unknown
         if (route.path === null || route.path === "/" || route.dynamicPath || row.links > 0 || history.unknown || possiblyReached.has(route.id)) continue;
         dead.push(row);
         if (!remove) continue;
-        if (rr.canRemoveRoute(route)) commitChanges(rr.removeRoute(route));
+        // The report already checked the app's links; don't scan them again for every removal.
+        if (rr.canRemoveRoute(route, { keepLinks: true })) commitChanges(rr.removeRoute(route, { keepLinks: true }));
         else kept.push(`${row.file}:${row.line}`);
       }
       const skipped = rr.appOf(at).skipped.map((s) => s.reason);

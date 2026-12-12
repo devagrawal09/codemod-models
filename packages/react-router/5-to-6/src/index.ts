@@ -295,7 +295,7 @@ function checkLinks(m: FileMigration) {
  * adds one `// TODO(react-router-5-to-6): <reason>` comment at the top
  * instead (after directives), and later runs leave that file alone.
  */
-export function migrateFile(root: SgNode): FileResult {
+export function migrateFile(root: SgNode, { multipleSwitchTrees }: { multipleSwitchTrees?: boolean } = {}): FileResult {
   const file = root.getRoot().root();
   const marker = `// ${TODO}`;
   for (const comment of file.findAll({ rule: { kind: "comment" } })) {
@@ -353,7 +353,7 @@ export function migrateFile(root: SgNode): FileResult {
   // A component can mount another Switch under its Route without any JSX
   // ancestry in the source, even across files. Single-file rewrites cannot
   // prove such trees are independent, so don't convert them to absolute Routes.
-  if (switches.length && (switches.length > 1 || m5.switches(file).length > 1)) return todo(file, REASONS.nestedSwitch);
+  if (switches.length && (switches.length > 1 || (multipleSwitchTrees ?? m5.switches(file).length > 1))) return todo(file, REASONS.nestedSwitch);
 
   const edits = m.allEdits();
   const ordered = [...edits].sort((a, b) => a.startPos - b.startPos);
