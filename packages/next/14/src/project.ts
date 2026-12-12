@@ -1,0 +1,173 @@
+// Which Next.js app a file belongs to, whether it is on Next.js 14, and where its routers are.
+import { dependencies, semver } from "codemod/deps";
+import { files } from "codemod/files";
+import {
+  appRouteFile,
+  DEFAULT_PAGE_EXTENSIONS,
+  pagesRouteFile,
+  type RouteFile,
+} from "./paths.ts";
+
+/** The Next.js major this model reads and writes. */
+export const MAJOR = 14;
+
+/** The request-boundary file: middleware.ts. */
+export const BOUNDARY_FILES = ["middleware"] as const;
+export type BoundaryKind = (typeof BOUNDARY_FILES)[number];
+
+/** One Next.js app in the target: a package that depends on `next`. */
+export interface NextApp {
+  /** The package directory, relative to the target ("." for the root). */
+  dir: string;
+  /** Its package.json, relative to the target. */
+  manifest: string;
+  /** The range its package.json declares for `next`. */
+  range: string;
+  /** The major of `version`: 14, unless the model was created with `checkVersion: false`. */
+  major: number;
+  /** The exact version the lockfile installs, else the lowest the range takes. */
+  version: string;
+  /** `app` or `src/app` under `dir`, relative to the target; null without an app router. */
+  appDir: string | null;
+  /** `pages` or `src/pages`; null without a pages router. */
+  pagesDir: string | null;
+  /** next.config.*, relative to the target; null without one. */
+  configFile: string | null;
+  /** From next.config's `pageExtensions` when it is a literal array, else Next.js's default. */
+  pageExtensions: string[];
+}
+
+export interface NextOptions {
+  /** `false` reads files whatever major their package.json declares. Default `true`: a file on another major throws. */
+  checkVersion?: boolean;
+}
+
+// next.config.ts arrived in Next.js 15; 14 reads only these.
+const CONFIG_NAMES = ["next.config.mjs", "next.config.js"];
+
+function join(dir: string, path: string): string {
+  return dir === "." || dir === "" ? path : `${dir}/${path}`;
+}
+
+function parentDir(path: string): string | null {
+  if (path === "." || path === "") return null;
+  const i = path.lastIndexOf("/");
+  return i < 0 ? "." : path.slice(0, i);
+}
+
+/** The literal `pageExtensions` array in a config's text, else null. */
+function pageExtensionsIn(text: string): string[] | null {
+  const match = text.match(/pageExtensions\s*:\s*\[([^\]]*)\]/);
+  if (!match) return null;
+  const items = [...match[1].matchAll(/["'`]([^"'`]+)["'`]/g)].map((m) => m[1]);
+  return items.length ? items : null;
+}
+
+const appCache = new Map<string, NextApp | null>();
+
+/**
+ * The Next.js app whose package directory is `dir`, or null when its
+ * package.json doesn't declare `next`. Whatever major it declares.
+ */
+export function appAt(dir: string): NextApp | null {
+  if (appCache.has(dir)) return appCache.get(dir)!;
+  const pkg = dependencies().package(dir);
+  const decl = pkg && pkg.dir === dir ? pkg.declaration("next") : undefined;
+  let app: NextApp | null = null;
+  if (decl) {
+    const installed = (() => {
+      try {
+        const version = decl.installed()?.version ?? null;
+        // A bump in package.json that isn't installed yet: the manifest wins.
+        return version && decl.accepts(version) !== false ? version : null;
+      } catch {
+        return null;
+      }
+    })();
+    const version = installed ?? decl.minVersion() ?? semver.coerce(decl.range) ?? "";
+    const configFile = CONFIG_NAMES.map((n) => join(dir, n)).find((p) => files.exists(p)) ?? null;
+    const routerDir = (name: string) =>
+      [join(dir, name), join(dir, `src/${name}`)].find((p) => files.exists(p)) ?? null;
+    app = {
+      dir,
+      manifest: pkg!.manifest,
+      range: decl.range,
+      major: semver.major(version) ?? NaN,
+      version,
+      appDir: routerDir("app"),
+      pagesDir: routerDir("pages"),
+      configFile,
+      pageExtensions: (configFile && pageExtensionsIn(files.read(configFile))) || [...DEFAULT_PAGE_EXTENSIONS],
+    };
+  }
+  appCache.set(dir, app);
+  return app;
+}
+
+/** Throws when `app` isn't on Next.js 14, naming `file` and the declared range. */
+function checkMajor(app: NextApp, file: string, options: NextOptions): NextApp {
+  if (options.checkVersion !== false && app.major !== MAJOR) {
+    throw new Error(
+      `${file}: ${app.manifest} declares next ${app.range} (${app.version || "no readable version"}), and this model reads Next.js ${MAJOR}. Pass next({ checkVersion: false }) to read it anyway.`,
+    );
+  }
+  return app;
+}
+
+/**
+ * The Next.js app a file belongs to: the nearest package at or above it
+ * whose package.json declares `next`. Throws when there is none, or when it
+ * isn't on Next.js 14 (unless `checkVersion: false`).
+ */
+export function appOf(file: string, options: NextOptions = {}): NextApp {
+  let dir = parentDir(file);
+  while (dir !== null) {
+    if (files.exists(join(dir, "package.json"))) {
+      const app = appAt(dir);
+      if (app) return checkMajor(app, file, options);
+    }
+    dir = parentDir(dir);
+  }
+  throw new Error(`${file}: no package.json at or above it declares next`);
+}
+
+/** Every Next.js 14 app in the target (every app, with `checkVersion: false`). */
+export function findApps(options: NextOptions = {}): NextApp[] {
+  return dependencies()
+    .packages({ all: true })
+    .filter((pkg) => pkg.declaration("next"))
+    .map((pkg) => appAt(pkg.dir))
+    .filter((app): app is NextApp => !!app && (options.checkVersion === false || app.major === MAJOR));
+}
+
+/** The route file `file` is in its app, or null. */
+export function routeFileOf(file: string, app: NextApp): RouteFile | null {
+  return (app.appDir ? appRouteFile(file, app.appDir, app.pageExtensions) : null)
+    ?? (app.pagesDir ? pagesRouteFile(file, app.pagesDir, app.pageExtensions) : null);
+}
+
+/** Every route file of an app, app router first, by path. */
+export function routeFiles(app: NextApp): RouteFile[] {
+  const out: RouteFile[] = [];
+  for (const [dir, read] of [[app.appDir, appRouteFile], [app.pagesDir, pagesRouteFile]] as const) {
+    if (!dir) continue;
+    for (const file of files.list(`${dir}/**/*`)) {
+      const route = read(file, dir, app.pageExtensions);
+      if (route) out.push(route);
+    }
+  }
+  return out;
+}
+
+/** The request-boundary file (middleware.ts) of an app, or null. */
+export function boundaryFile(app: NextApp): { file: string; kind: BoundaryKind } | null {
+  for (const kind of BOUNDARY_FILES) {
+    for (const base of [app.dir, join(app.dir, "src")]) {
+      for (const ext of app.pageExtensions) {
+        const file = join(base, `${kind}.${ext}`);
+        if (files.exists(file)) return { file, kind };
+      }
+    }
+  }
+  return null;
+}

@@ -23,6 +23,7 @@ and `@codemod-models/react-18-to-19` is in `packages/react/18-to-19`.
 | [`@codemod-models/solid-router-2`](packages/solid-router/2) | Solid Router 2.x (`createRouter`): routers, routes, links, navigation, params, queries |
 | [`@codemod-models/react-18`](packages/react/18) | React 18: components, hooks, props, state, effects, context, prop and component edits |
 | [`@codemod-models/react-19`](packages/react/19) | React 19: the same, plus `use`, actions and `<Context value>` |
+| [`@codemod-models/next-14`](packages/next/14) | Next.js 14, both routers: routes, actions, handlers, synchronous request APIs, config, route moves |
 | [`@codemod-models/next-15`](packages/next/15) | Next.js 15, both routers: routes, actions, handlers, request APIs, config, route moves |
 | [`@codemod-models/next-16`](packages/next/16) | Next.js 16, both routers: the same, with `proxy.ts` |
 | [`@codemod-models/react-router-6`](packages/react-router/6) | React Router 6: data and declarative routes, links, params, route edits |
