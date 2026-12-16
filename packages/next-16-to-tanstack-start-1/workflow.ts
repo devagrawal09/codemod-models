@@ -3415,7 +3415,10 @@ function buildSetup(
       `./${STAND_INS_DIR}/next/request`,
     );
     facts = migrated.facts;
-    const allowedOrigins = allowedOriginsFlag(configRoot, config.file, (path) => (files.exists(path) ? files.read(path) : null));
+    const computedTargets: { file: string; line: number; why: string }[] = [];
+    const allowedOrigins = allowedOriginsFlag(configRoot, config.file, (path) => (files.exists(path) ? files.read(path) : null), computedTargets);
+    facts.computedTargets = computedTargets;
+    facts.commonJsOnly = commonJsOnlyUses(configRoot);
     facts.esmOnlyRequires = esmOnlyRequires(migrated.appConfig, app.dir);
     facts.configDirAtRuntime = /__nextToStartConfig(?:Dir|File)\b/.test(migrated.appConfig);
     if (allowedOrigins) facts.unreadableServerActions = allowedOrigins;
@@ -3573,6 +3576,12 @@ function buildSetup(
         ? [{ file: config.file, line: facts.unreadableServerActions.line, why: facts.unreadableServerActions.why }]
         : []),
       ...(facts.unreadConfig ? [facts.unreadConfig] : []),
+      ...(facts.computedTargets ?? []),
+      ...(config ? (facts.commonJsOnly ?? []).map(({ name, line }) => ({
+        file: config.file,
+        line,
+        why: `next.config uses ${name}, which CommonJS has and app.config.ts (an ES module, with require from createRequire) doesn't: ${name === "require.main" ? "it isn't the server's entry module there" : "it's undefined there"}; rewrite that part of app.config.ts`,
+      })) : []),
       ...(config ? (facts.esmOnlyRequires ?? []).map((name) => ({
         file: config.file,
         line: 1,
@@ -8208,7 +8217,12 @@ const ALLOWED_ORIGINS_MODULE = "allowed-origins";
  * allowedOrigins at all (deliberately over-broad), the run flags it, with the list as a suggestion when it's a
  * plain array of string literals. A local import it can't read or parse is named; nothing here throws.
  */
-function allowedOriginsFlag(root: SgNode, file: string, read: (path: string) => string | null): { line: number; why: string } | null {
+function allowedOriginsFlag(
+  root: SgNode,
+  file: string,
+  read: (path: string) => string | null,
+  computed: { file: string; line: number; why: string }[] = [],
+): { line: number; why: string } | null {
   const readable = (path: string) => {
     try {
       return read(path);
@@ -8224,6 +8238,19 @@ function allowedOriginsFlag(root: SgNode, file: string, read: (path: string) => 
     const current = queue.shift()!;
     if (/allowedOrigins/.test(current.text)) mentioned = true;
     if (!current.root) continue;
+    // A require(), require.resolve() or import() whose target isn't a literal: it can't be followed or carried.
+    for (const call of current.root.findAll({ rule: { kind: "call_expression" } })) {
+      const callee = call.field("function")?.text() ?? "";
+      if (!/^(?:require|require\.resolve|import)$/.test(callee)) continue;
+      const first = call.field("arguments")?.children().find((child) => child.isNamed() && child.kind() !== "comment");
+      const literal = first?.kind() === "string" || (first?.kind() === "template_string" && !first.find({ rule: { kind: "template_substitution" } }));
+      if (first && !literal)
+        computed.push({
+          file: current.file,
+          line: call.range().start.line + 1,
+          why: `${callee}(${first.text().slice(0, 60)}) has a computed target the migration can't trace, so what it loads isn't checked or carried: if app.config.ts needs it, make it a literal path or check it by hand`,
+        });
+    }
     // import and export statements, and literal require("…"), require.resolve("…") and import("…") calls.
     const specifiers = current.root.findAll({ rule: { kind: "string" } }).filter((node) => {
       const parent = node.parent();
@@ -8351,6 +8378,10 @@ interface ConfigFacts {
   /** A next.config the model couldn't read: flagged with the keys it shows. */
   unreadConfig?: { file: string; line: number; why: string };
   unreadAllowedOrigins?: { file: string; line: number; why: string };
+  /** require()/import() calls with computed targets in next.config or the local files it loads. */
+  computedTargets?: { file: string; line: number; why: string }[];
+  /** CommonJS-only features the config uses through free names (module.require, require.main). */
+  commonJsOnly?: { name: string; line: number }[];
   /** Packages app.config require()s that have only an ES module entry. */
   esmOnlyRequires?: string[];
   /** app.config uses next.config's __dirname or __filename (the server's working directory at runtime). */
@@ -9098,14 +9129,81 @@ function withoutCommonJsGlobals(text: string): string {
 const __nextToStartConfigDir: string = import.meta.env?.SSR ? process.cwd() : import.meta.dirname;
 const __nextToStartConfigFile: string = import.meta.env?.SSR ? \`\${process.cwd()}/app.config.ts\` : import.meta.filename;
 ${out}`;
-  // A require() in the config (top level, inside the object, a function, a branch, require.resolve): app.config
-  // gets a real one, so every call behaves as it did in next.config: lazily, conditionally, from app.config's
-  // directory. Under a name nothing in the config can have; nothing at all when the config binds `require` itself
-  // (its own function, its own createRequire, a parameter).
-  const requires = !declared.has("require") && root.find({ rule: { kind: "identifier", regex: "^require$" } });
-  return requires
-    ? `import { createRequire as __nextToStartCreateRequire } from "node:module";\nconst require = __nextToStartCreateRequire(import.meta.url);\n${out}`
-    : out;
+  // A reference to the module's free `require` (top level, inside the object, a function, a branch,
+  // require.resolve): app.config gets a real one, so every such call behaves as it did in next.config: lazily,
+  // conditionally, from app.config's directory. Decided per reference, as JavaScript resolves names: a `require`
+  // bound in an inner scope (a parameter, a catch clause, a block's const) shadows only there; one bound at module
+  // scope (its own function, its own createRequire, an import, a hoisted var) means the config has its own, and
+  // nothing is added. The helper's name is one no identifier in the file has.
+  if (!freeRequireReferences(root).length) return out;
+  const taken = new Set(root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }, { kind: "type_identifier" }] } }).map((id) => id.text()));
+  let helper = "__nextToStartCreateRequire";
+  for (let n = 2; taken.has(helper); n++) helper = `__nextToStartCreateRequire${n}`;
+  return `import { createRequire as ${helper} } from "node:module";\nconst require = ${helper}(import.meta.url);\n${out}`;
+}
+
+/** Scope-creating node kinds, for resolving a name as JavaScript does. */
+const FUNCTION_SCOPES = ["function_declaration", "generator_function_declaration", "function_expression", "function", "generator_function", "arrow_function", "method_definition"];
+const BLOCK_SCOPES = ["statement_block", "for_statement", "for_in_statement", "switch_body", "catch_clause", "class_body"];
+
+/** Where a binding occurrence of an identifier puts its name: the scope node, or null when it isn't a binding. */
+function bindingScope(id: SgNode): SgNode | null {
+  const parent = id.parent();
+  if (!parent) return null;
+  const kind = String(parent.kind());
+  const same = (node: SgNode | null | undefined) => !!node && node.range().start.index === id.range().start.index && node.kind() === id.kind();
+  const enclosing = (kinds: string[], from: SgNode) => {
+    for (let node = from.parent(); node; node = node.parent()) if (kinds.includes(String(node.kind())) || node.kind() === "program") return node;
+    return null;
+  };
+  // Climb out of destructuring patterns to the declaring construct.
+  let site: SgNode = id;
+  let up: SgNode | null = parent;
+  while (up && ["object_pattern", "array_pattern", "pair_pattern", "assignment_pattern", "rest_pattern", "shorthand_property_identifier_pattern", "object_assignment_pattern"].includes(String(up.kind()))) {
+    site = up;
+    up = up.parent();
+  }
+  const upKind = String(up?.kind() ?? "");
+  if (upKind === "variable_declarator" && (same(up?.field("name")) || site !== id)) {
+    const declaration = up?.parent();
+    const isVar = declaration?.kind() === "variable_declaration";
+    return isVar ? enclosing(FUNCTION_SCOPES, declaration!) : enclosing(BLOCK_SCOPES, declaration!);
+  }
+  if (["function_declaration", "generator_function_declaration", "class_declaration"].includes(kind) && same(parent.field("name"))) return enclosing([...BLOCK_SCOPES, ...FUNCTION_SCOPES], parent);
+  if (["function_expression", "function", "generator_function", "class"].includes(kind) && same(parent.field("name"))) return parent;
+  if (["formal_parameters", "required_parameter", "optional_parameter"].includes(upKind) || ["formal_parameters", "required_parameter", "optional_parameter"].includes(kind)) return enclosing(FUNCTION_SCOPES, site);
+  if (kind === "arrow_function" && same(parent.field("parameter"))) return parent;
+  if (kind === "catch_clause" || upKind === "catch_clause") return enclosing(["catch_clause"], site) ?? parent;
+  if (["import_specifier", "import_clause", "namespace_import"].includes(kind)) return enclosing([], parent);
+  return null;
+}
+
+/** The references to `require` that resolve to the module's free (unbound) `require`. */
+function freeRequireReferences(root: SgNode): SgNode[] {
+  const occurrences = root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }], regex: "^require$" } });
+  const scopes: SgNode[] = [];
+  const references: SgNode[] = [];
+  for (const id of occurrences) {
+    const scope = id.kind() === "identifier" ? bindingScope(id) : null;
+    if (scope) scopes.push(scope);
+    else references.push(id);
+  }
+  const contains = (outer: SgNode, inner: SgNode) => outer.range().start.index <= inner.range().start.index && outer.range().end.index >= inner.range().end.index;
+  return references.filter((ref) => !scopes.some((scope) => contains(scope, ref)));
+}
+
+/** CommonJS features app.config.ts, an ES module, doesn't have, used through the module's free names. */
+function commonJsOnlyUses(root: SgNode): { name: string; line: number }[] {
+  const uses: { name: string; line: number }[] = [];
+  const free = new Set(freeRequireReferences(root).map((ref) => ref.range().start.index));
+  for (const member of root.findAll({ rule: { kind: "member_expression" } })) {
+    const object = member.field("object");
+    const property = member.field("property")?.text();
+    if (object?.kind() !== "identifier") continue;
+    if (object.text() === "module" && property !== "exports") uses.push({ name: `module.${property}`, line: member.range().start.line + 1 });
+    if (object.text() === "require" && property === "main" && free.has(object.range().start.index)) uses.push({ name: "require.main", line: member.range().start.line + 1 });
+  }
+  return uses;
 }
 
 /** Every name the module binds anywhere: declarations, imports, parameters, catch clauses, destructuring. */
@@ -9150,6 +9248,8 @@ function requiresAsImports(
   wrappers: readonly string[],
 ): TextEdit[] {
   const edits: TextEdit[] = [];
+  // Only calls of the module's free require: a require the config binds itself does what it does.
+  const free = new Set(freeRequireReferences(root).map((ref) => ref.range().start.index));
   for (const child of root.children()) {
     if (
       child.kind() !== "lexical_declaration" &&
@@ -9165,7 +9265,8 @@ function requiresAsImports(
     if (
       !name ||
       value?.kind() !== "call_expression" ||
-      value.field("function")?.text() !== "require"
+      value.field("function")?.text() !== "require" ||
+      !free.has(value.field("function")!.range().start.index)
     )
       continue;
     const arg = value

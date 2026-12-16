@@ -1369,7 +1369,7 @@ test("with basePath and trailingSlash, proxy.ts's matcher and its own nextUrl.pa
 // Carried next.config shapes the reviews found: each builds and serves its home page from the checkout and from a
 // copy of .output in another directory, with the value its headers() computes, or fails the build loudly after a
 // migration flag. A config problem must show at migration or build, never as a 500 on every request.
-test("carried next.config shapes (own require, own createRequire, top-level requires, top-level await, __dirname, local require and import()) build and serve", options, async () => {
+test("carried next.config shapes (own require, own createRequire, top-level requires, require in inner scopes, a taken helper name, top-level await, __dirname, local require and import()) build and serve", options, async () => {
   const headersFrom = (expr: string) => `  async headers() {\n    return [{ source: "/:path*", headers: [{ key: "x-cfg", value: String(${expr}) }] }];\n  },\n`;
   const fixtures: [string, boolean, Record<string, string>, (dir: string, copy: string) => [string, string]][] = [
     ["own require function", true, { "next.config.js": `function require(name) { return { name }; }\nmodule.exports = {\n${headersFrom('require("x").name')}};\n` }, () => ["x", "x"]],
@@ -1379,6 +1379,12 @@ test("carried next.config shapes (own require, own createRequire, top-level requ
     // __dirname: the app's directory from the checkout; from a copy of .output, the server's working directory,
     // as Next.js's standalone server uses.
     ["__dirname at runtime", true, { "next.config.js": `const path = require("path");\nmodule.exports = {\n${headersFrom("path.basename(__dirname)")}};\n` }, (dir, copy) => [dir.split("/").pop()!, copy.split("/").pop()!]],
+    // require resolved per reference: an inner binding shadows only its scope; a module-scope one is the config's own.
+    ["a parameter named require beside a free one", true, { "next.config.js": `const data = require("./data.json");\nfunction helper(require) { return require("b"); }\nmodule.exports = {\n${headersFrom('data.a + helper((n) => n)')}};\n`, "data.json": `{ "a": "a" }\n` }, () => ["ab", "ab"]],
+    ["a catch (require) beside a free one", true, { "next.config.js": `let data;\ntry { data = require("./data.json"); } catch (require) { data = { a: "caught" }; }\nmodule.exports = {\n${headersFrom("data.a")}};\n`, "data.json": `{ "a": "free" }\n` }, () => ["free", "free"]],
+    ["a block's const require beside a free one", true, { "next.config.js": `let inner;\n{\n  const require = () => "block";\n  inner = require("x");\n}\nconst data = require("./data.json");\nmodule.exports = {\n${headersFrom('inner + "/" + data.a')}};\n`, "data.json": `{ "a": "free" }\n` }, () => ["block/free", "block/free"]],
+    ["a hoisted var require in a block", true, { "next.config.js": `{\n  var require = (name) => "own-" + name;\n}\nmodule.exports = {\n${headersFrom('require("x")')}};\n` }, () => ["own-x", "own-x"]],
+    ["the helper's name taken", true, { "next.config.js": `const __nextToStartCreateRequire = "taken";\nconst data = require("./data.json");\nmodule.exports = {\n${headersFrom('__nextToStartCreateRequire + "/" + data.a')}};\n`, "data.json": `{ "a": "free" }\n` }, () => ["taken/free", "taken/free"]],
     ["local require() and import()", true, { "next.config.js": `const a = require("./from-require");\nmodule.exports = async () => ({ ...(await import("./from-import.mjs")).default, reactStrictMode: a.strict,\n${headersFrom("a.label")}});\n`, "from-require.js": `module.exports = { strict: true, label: "required" };\n`, "from-import.mjs": `export default { serverActions: { allowedOrigins: ["x.example"] } };\n` }, () => ["required", "required"]],
   ];
   for (const [label, commonJs, files, expected] of fixtures) {

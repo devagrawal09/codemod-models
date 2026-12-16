@@ -1504,6 +1504,45 @@ test("code after next.config's object that uses a key the migration drops keeps 
   }
 });
 
+test("app.config's require shim is decided per reference, as JavaScript resolves the name, under a name nothing collides with", async () => {
+  const SHIM = /import \{ createRequire as (__nextToStartCreateRequire\d*) \} from "node:module";\nconst require = \1\(import\.meta\.url\);/;
+  const config = async (text: string) => (await migrate({ "next.config.js": text, "data.json": `{ "a": 1 }\n` }))["app.config.ts"]!;
+  // A free require somewhere gets the shim, whatever inner scopes bind.
+  for (const [label, text] of [
+    ["an inner parameter", `const data = require("./data.json");\nfunction helper(require) { return require("nested"); }\nmodule.exports = { env: { A: String(data.a), B: String(helper(() => "b")) } };\n`],
+    ["a catch clause", `let data;\ntry { data = require("./data.json"); } catch (require) { data = require; }\nmodule.exports = { env: { A: String(data.a) } };\n`],
+    ["a block's const", `{\n  const require = () => ({ a: 2 });\n  require("x");\n}\nconst data = require("./data.json");\nmodule.exports = { env: { A: String(data.a) } };\n`],
+  ] as const)
+    assert.match(await config(text), SHIM, label);
+  // A require bound at module scope is the config's own: nothing is added.
+  for (const [label, text] of [
+    ["a hoisted var in a block", `{\n  var require = () => ({ a: 3 });\n}\nconst data = require("./data.json");\nmodule.exports = { env: { A: String(data.a) } };\n`],
+    ["a function declaration", `function require(name) { return { a: name }; }\nmodule.exports = { env: { A: String(require("x").a) } };\n`],
+  ] as const) {
+    const out = await config(text);
+    assert.doesNotMatch(out, /createRequire/, label);
+  }
+  // The helper's name is one the file doesn't use.
+  const taken = await config(`const __nextToStartCreateRequire = 1;\nconst data = require("./data.json");\nmodule.exports = { env: { A: String(data.a + __nextToStartCreateRequire) } };\n`);
+  assert.match(taken, /import \{ createRequire as __nextToStartCreateRequire2 \} from "node:module";\nconst require = __nextToStartCreateRequire2\(import\.meta\.url\);/);
+  assert.match(taken, /^const __nextToStartCreateRequire = 1;$/m);
+  // require("next/constants") becomes the stand-in only through the free require; a local require keeps its result.
+  const local = await config(`function require(name) { return { PHASE_PRODUCTION_BUILD: "mine:" + name }; }\nconst { PHASE_PRODUCTION_BUILD } = require("next/constants");\nmodule.exports = { env: { P: PHASE_PRODUCTION_BUILD } };\n`);
+  assert.match(local, /^const \{ PHASE_PRODUCTION_BUILD \} = require\("next\/constants"\);$/m);
+  assert.doesNotMatch(local, /src\/start\/next\/constants/);
+  // CommonJS-only features and computed targets are flagged, by name and line.
+  const { flagged } = await outputOf({ "next.config.js": `const name = process.env.EXTRA ?? "./data.json";\nconst extra = require(name);\nconst lazy = () => import(\`./\${name}\`);\nconst where = require.resolve(name);\nconst main = require.main;\nconst other = module.require("./data.json");\nmodule.exports = { env: { A: String(extra.a), W: where, M: String(Boolean(main)), O: String(other.a), L: String(typeof lazy) } };\n`, "data.json": `{ "a": 1 }\n` });
+  const why = (pattern: RegExp) => flagged.filter((f) => f.file === "next.config.js" && pattern.test(f.why)).map((f) => f.line);
+  assert.deepEqual(why(/^require\(name\) has a computed target/), [2]);
+  assert.deepEqual(why(/^import\(`\.\/\$\{name\}`\) has a computed target/), [3]);
+  assert.deepEqual(why(/^require\.resolve\(name\) has a computed target/), [4]);
+  assert.deepEqual(why(/uses require\.main/), [5]);
+  assert.deepEqual(why(/uses module\.require/), [6]);
+  // A literal template, and literal strings, aren't flagged.
+  const literal = await outputOf({ "next.config.js": `const a = require(\`./data.json\`);\nconst b = require("./data.json");\nmodule.exports = { env: { A: String(a.a + b.a) } };\n`, "data.json": `{ "a": 1 }\n` });
+  assert.ok(!literal.flagged.some((f) => /computed target/.test(f.why)));
+});
+
 test("a CommonJS next.config's __dirname, __filename and require() work in the ES module app.config", async () => {
   const out = (await migrate({ "next.config.js": `const path = require("path");\nconst helper = require("./helper.js");\nmodule.exports = {\n  outputFileTracingRoot: path.join(__dirname, ".."),\n  basePath: require("./site.json").base,\n  env: { FILE: __filename, GREETING: helper.greet() },\n  async headers() {\n    if (process.env.EXTRA) return require("./extra.json");\n    return [];\n  },\n};\n`, "site.json": `{ "base": "" }\n`, "extra.json": `[]\n`, "helper.js": `module.exports = { greet: () => "hi" };\n` }))["app.config.ts"]!;
   assert.match(out, /^const __nextToStartConfigDir: string = import\.meta\.env\?\.SSR \? process\.cwd\(\) : import\.meta\.dirname;$/m, "the build-time directory, or the server's working directory");
