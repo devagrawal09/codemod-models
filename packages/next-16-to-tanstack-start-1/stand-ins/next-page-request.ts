@@ -63,7 +63,7 @@ const nextPageRequest = createMiddleware({ type: "function" })
   });
 
 /**
- * app.config's allowedOrigins, which vite.config gives the server build (an empty list in the browser): hosts
+ * app.config's nextToStart.allowedOrigins, which vite.config gives the server build (an empty list in the browser): hosts
  * besides the app's own whose pages may call server functions, matched as Next.js matches them.
  */
 const allowedOrigins: string[] = (() => {
@@ -90,7 +90,7 @@ function isRefererSameOrigin(referer: string, request: Request): boolean {
 // doesn't add it here by itself, and it's listed first. Removing it opens every server function to cross-site
 // form posts.
 //
-// With app.config's allowedOrigins set, the one change from Start's default: a call whose Origin is a listed
+// With app.config's nextToStart.allowedOrigins set, the one change from Start's default: a call whose Origin is a listed
 // host (matched as Next.js matches allowedOrigins) passes with Sec-Fetch-Site cross-site or same-site, or none
 // sent. Every other request gets exactly Start's answer, Referer included (same-origin only).
 const serverFunctionCsrf = createCsrfMiddleware({

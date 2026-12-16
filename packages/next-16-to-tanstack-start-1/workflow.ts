@@ -3438,6 +3438,20 @@ function buildSetup(
         `import type { NextConfig } from "./${STAND_INS_DIR}/next/request";\n\nexport default {} satisfies NextConfig;\n`,
       ),
     );
+    // A next.config the Next.js model couldn't read as an object (one built in a local and changed, say): its
+    // options aren't carried, so say so, with the keys its object literals show.
+    const unread = ["next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts", "next.config.mts"].map(at).find((path) => files.exists(path));
+    if (unread) {
+      const unreadRoot = parse({ text: files.read(unread), path: unread }).root();
+      const keys = [...new Set(unreadRoot.findAll({ rule: { kind: "pair" } }).filter((pair) => pair.parent()?.parent()?.kind() !== "pair").map((pair) => decodedKey(pair)).filter((key): key is string => key !== null))];
+      facts.unreadConfig = {
+        file: unread,
+        line: 1,
+        why: `the migration couldn't read this config's options (it isn't an object literal it can follow), so app.config.ts starts empty${keys.length ? `: set ${keys.join(", ")} there by hand if the app needs them` : ""}`,
+      };
+      const allowed = allowedOriginsFlag(unreadRoot, unread, (path) => (files.exists(path) ? files.read(path) : null));
+      if (allowed) facts.unreadAllowedOrigins = { file: unread, ...allowed };
+    }
   }
   written.push(at("app.config.ts"));
   const usesLingui = Boolean(
@@ -3554,6 +3568,11 @@ function buildSetup(
       ...(config && facts.unreadableServerActions
         ? [{ file: config.file, line: facts.unreadableServerActions.line, why: facts.unreadableServerActions.why }]
         : []),
+      ...(facts.unreadConfig ? [facts.unreadConfig] : []),
+      ...(config && facts.requireLine
+        ? [{ file: config.file, line: 1, why: "app.config.ts still calls require() (require.resolve or a computed path): when the app builds it resolves from the app's directory, but in the built server from the server's own, so check that it still finds what it needs when you run .output alone" }]
+        : []),
+      ...(facts.unreadAllowedOrigins ? [facts.unreadAllowedOrigins] : []),
       ...turbo.flagged,
       ...(config && facts.mdx && !facts.mdx.options
         ? [{ file: config.file, line: facts.mdx.line, why: `@next/mdx's options aren't converted (${facts.mdx.why}); .mdx won't compile until vite.config.ts's commented @mdx-js/rollup stub is filled in` }]
@@ -8170,41 +8189,95 @@ const KEPT = new Set([
   "outputFileTracingRoot",
 ]);
 
+/** app.config's own key for what the migration adds to it: never a Next.js option, so never carried from next.config. */
+const APP_CONFIG_NAMESPACE = "nextToStart";
+
+/** Keys that never reach app.config from next.config, at any depth: what could let an origin call server functions. */
+const PERMISSION_KEYS = new Set(["allowedOrigins", "serverActions", APP_CONFIG_NAMESPACE]);
+
 /**
  * next.config's serverActions.allowedOrigins is never carried over: no reading of someone's config may let an
  * origin call server functions. When next.config, or a local file it imports, mentions allowedOrigins at all
  * (deliberately over-broad), the run flags it, with the list as a suggestion when it's a plain array of string
- * literals. The app lists them itself as `allowedOrigins` in app.config.
+ * literals. A local import it can't read (a directory without an index, a missing file) is named in the flag;
+ * nothing here throws. The app lists the origins itself as nextToStart.allowedOrigins in app.config.
  */
 function allowedOriginsFlag(root: SgNode, file: string, read: (path: string) => string | null): { line: number; why: string } | null {
   const texts = [root.text()];
-  for (const source of root.findAll({ rule: { kind: "string", inside: { any: [{ kind: "import_statement" }, { kind: "call_expression" }] } } })) {
-    const spec = source.text().slice(1, -1);
-    if (!spec.startsWith(".")) continue;
-    const base = file.slice(0, file.lastIndexOf("/") + 1) + spec;
-    for (const candidate of [base, ...[".ts", ".mts", ".cts", ".js", ".mjs", ".cjs", ".json"].map((ext) => base + ext)]) {
-      const text = read(candidate);
-      if (text !== null) {
-        texts.push(text);
-        break;
-      }
+  const unchecked: string[] = [];
+  const readable = (path: string) => {
+    try {
+      return read(path);
+    } catch {
+      return null;
     }
+  };
+  for (const source of root.findAll({ rule: { kind: "string", inside: { any: [{ kind: "import_statement" }, { kind: "call_expression" }, { kind: "export_statement" }] } } })) {
+    const spec = source.text().slice(1, -1);
+    if (!spec.startsWith("./") && !spec.startsWith("../")) continue;
+    const base = file.slice(0, file.lastIndexOf("/") + 1) + spec;
+    const extensions = [".ts", ".mts", ".cts", ".js", ".mjs", ".cjs", ".json"];
+    const candidates = [base, ...extensions.map((ext) => base + ext), ...extensions.map((ext) => `${base}/index${ext}`)];
+    const text = candidates.map(readable).find((found) => typeof found === "string");
+    if (typeof text === "string") texts.push(text);
+    else unchecked.push(spec);
   }
-  if (!texts.some((text) => /allowedOrigins/.test(text))) return null;
+  const mentioned = texts.some((text) => /allowedOrigins|nextToStart/.test(text));
+  if (!mentioned && !unchecked.length) return null;
   const literal = root
-    .findAll({ rule: { kind: "pair", has: { field: "key", regex: "^[\"']?allowedOrigins[\"']?$" } } })
+    .findAll({ rule: { kind: "pair", has: { field: "key", regex: "^[\"'`]?allowedOrigins[\"'`]?$" } } })
     .map((pair) => pair.field("value"))
     .find((list) => list?.kind() === "array" && list.children().filter((c) => c.isNamed() && c.kind() !== "comment").every((c) => c.kind() === "string"));
-  const at = root.find({ rule: { pattern: "allowedOrigins" } }) ?? root.find({ rule: { regex: "allowedOrigins" } });
+  const at = root.find({ rule: { regex: "allowedOrigins" } });
+  const couldnt = unchecked.length ? `couldn't check ${unchecked.map((spec) => `"${spec}"`).join(", ")} for allowedOrigins` : "";
   return {
     line: (at ?? root).range().start.line + 1,
-    why: `this app set serverActions.allowedOrigins in next.config; cross-origin server-function calls are refused until you list those origins as allowedOrigins in app.config (allowedOrigins: ["host.example"])${literal ? `; next.config lists ${literal.text().replace(/\s+/g, " ")}` : ""}`,
+    why: mentioned
+      ? `this app set serverActions.allowedOrigins in next.config; cross-origin server-function calls are refused until you list those origins in app.config (nextToStart: { allowedOrigins: ["host.example"] })${literal ? `; next.config lists ${literal.text().replace(/\s+/g, " ")}` : ""}${couldnt ? `; ${couldnt}` : ""}`
+      : `${couldnt}: if they set serverActions.allowedOrigins, cross-origin server-function calls are refused until you list those origins in app.config (nextToStart: { allowedOrigins: ["host.example"] })`,
   };
+}
+
+/** A key as the object has it: an identifier, or a string literal's value; null for a computed key. */
+function decodedKey(pair: SgNode): string | null {
+  const key = pair.field("key");
+  if (!key) return null;
+  const unescape = (text: string) => text.replace(/\\u\{([0-9a-fA-F]+)\}|\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})|\\(.)/g, (_all, braced, four, two, other) =>
+    braced || four || two ? String.fromCodePoint(parseInt(braced || four || two, 16)) : other);
+  if (key.kind() === "property_identifier") return unescape(key.text());
+  if (key.kind() === "string") return unescape(key.text().slice(1, -1));
+  if (key.kind() === "number") return String(Number(key.text()));
+  return null;
+}
+
+/**
+ * A pair of next.config's object as app.config may carry it: without any `allowedOrigins`, `serverActions` or
+ * migration-namespace key inside it, at any depth. `removed` names what was taken out.
+ */
+function withoutPermissionKeys(pair: SgNode): { text: string; removed: string[] } {
+  const start = pair.range().start.index;
+  const inner = pair.findAll({ rule: { kind: "pair" } }).filter((node) => node !== pair && PERMISSION_KEYS.has(decodedKey(node) ?? ""));
+  // Outermost only: removing one removes what it holds.
+  const outer = inner.filter((node) => !inner.some((other) => other !== node && other.range().start.index <= node.range().start.index && other.range().end.index >= node.range().end.index));
+  let text = pair.text();
+  for (const node of outer.sort((x, y) => y.range().start.index - x.range().start.index)) {
+    const from = node.range().start.index - start;
+    let to = node.range().end.index - start;
+    const after = /^\s*,/.exec(text.slice(to));
+    if (after) to += after[0].length;
+    text = text.slice(0, from) + text.slice(to);
+  }
+  return { text, removed: outer.map((node) => decodedKey(node)!) };
 }
 
 interface ConfigFacts {
   /** Keys app.config keeps though the migration drops them elsewhere, because next.config's code uses them. */
   keptForUse?: string[];
+  /** A next.config the model couldn't read: flagged with the keys it shows. */
+  unreadConfig?: { file: string; line: number; why: string };
+  unreadAllowedOrigins?: { file: string; line: number; why: string };
+  /** app.config still calls require() (require.resolve, a computed path): the line, flagged for review. */
+  requireLine?: number;
   /** next.config mentions serverActions.allowedOrigins, which isn't carried over (allowedOriginsFlag). */
   unreadableServerActions?: { line: number; why: string };
   runtimeFiles?: boolean;
@@ -8615,12 +8688,9 @@ function migrateNextConfig(
       /@svgr\/webpack/.test(pair.text())
     )
       facts.svgr = true;
-    if (KEPT.has(key)) kept.push(pair.text());
-    else if (key === "serverActions")
-      facts.dropped.push({
-        key,
-        why: "Next.js ignores a top-level serverActions (it reads experimental.serverActions), so it isn't carried over; move allowedOrigins under experimental.serverActions if the app needs it",
-      });
+    if (PERMISSION_KEYS.has(key))
+      facts.dropped.push({ key, why: `never carried to app.config: an app lists the origins that may call server functions itself, as nextToStart.allowedOrigins` });
+    else if (KEPT.has(key)) kept.push(withoutPermissionKeys(pair).text);
     else if (DROPPED[key]) facts.dropped.push({ key, why: DROPPED[key] });
     else facts.unknown.push(key);
   }
@@ -8630,9 +8700,9 @@ function migrateNextConfig(
   const keptKeys = new Set([...pairs.keys()].filter((key) => KEPT.has(key)));
   const keepWhole = (key: string) => {
     const pair = pairs.get(key);
-    if (!pair || keptKeys.has(key)) return;
+    if (!pair || keptKeys.has(key) || PERMISSION_KEYS.has(key)) return;
     keptKeys.add(key);
-    kept.push(pair.text());
+    kept.push(withoutPermissionKeys(pair).text);
     facts.dropped = facts.dropped.filter((entry) => entry.key !== key);
     facts.unknown = facts.unknown.filter((entry) => entry !== key);
     facts.keptForUse = [...(facts.keptForUse ?? []), key];
@@ -8641,22 +8711,46 @@ function migrateNextConfig(
   while (holder && ["satisfies_expression", "as_expression", "parenthesized_expression"].includes(holder.kind())) holder = holder.parent();
   const binding = holder?.kind() === "variable_declarator" && holder.field("name")?.kind() === "identifier" ? holder.field("name")!.text() : null;
   if (binding) {
-    const exported = root.children().filter((child) =>
-      (child.kind() === "export_statement" && child.children().some((c) => c.kind() === "default")) ||
-      (child.kind() === "expression_statement" && child.child(0)?.kind() === "assignment_expression" && child.child(0)?.field("left")?.text() === "module.exports"));
     const inside = (node: SgNode, outer: SgNode) => node.range().start.index >= outer.range().start.index && node.range().end.index <= outer.range().end.index;
+    const same = (a: SgNode | null | undefined, b: SgNode | null | undefined) => !!a && !!b && a.range().start.index === b.range().start.index && a.range().end.index === b.range().end.index && a.kind() === b.kind();
+    /** The object handed on as the config: exported, assigned to module.exports, returned, or passed to a wrapper there. */
+    const handedOn = (use: SgNode) => {
+      let node = use;
+      while (node.parent() && ["arguments", "call_expression", "parenthesized_expression", "satisfies_expression", "as_expression", "await_expression"].includes(node.parent()!.kind())) node = node.parent()!;
+      const parent = node.parent();
+      if (!parent) return false;
+      if (parent.kind() === "return_statement" || parent.kind() === "export_statement") return true;
+      if (parent.kind() === "arrow_function" && same(parent.field("body"), node)) return true;
+      return parent.kind() === "assignment_expression" && same(parent.field("right"), node) && /^(?:module\.)?exports(?:\.default)?$/.test(parent.field("left")?.text() ?? "");
+    };
+    /** The property names a use reads through, `nextConfig.experimental.serverActions.x` giving experimental, serverActions, x. */
+    const pathOf = (use: SgNode) => {
+      const path: string[] = [];
+      let node = use;
+      for (let parent = node.parent(); parent && same(parent.field("object"), node); node = parent, parent = node.parent()) {
+        if (parent.kind() === "member_expression") path.push(parent.field("property")?.text() ?? "");
+        else if (parent.kind() === "subscript_expression" && parent.field("index")?.kind() === "string") path.push(parent.field("index")!.text().slice(1, -1));
+        else break;
+      }
+      return { path, outermost: node };
+    };
     for (const use of root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }], regex: `^${binding}$` } })) {
       if (holder && inside(use, holder)) continue;
-      if (exported.some((statement) => inside(use, statement))) continue;
-      const parent = use.parent();
-      const property =
-        parent?.kind() === "member_expression" && parent.field("object")?.text() === binding
-          ? parent.field("property")?.text()
-          : parent?.kind() === "subscript_expression" && parent.field("object")?.text() === binding && parent.field("index")?.kind() === "string"
-            ? parent.field("index")!.text().slice(1, -1)
-            : undefined;
-      if (property !== undefined) keepWhole(property);
-      else for (const key of pairs.keys()) keepWhole(key);
+      if (handedOn(use)) continue;
+      const { path, outermost } = pathOf(use);
+      if (!path.length) {
+        for (const key of pairs.keys()) keepWhole(key);
+        continue;
+      }
+      // Through a key app.config never gets: the statement goes with it if it only writes there; else flagged.
+      if (path.some((name) => PERMISSION_KEYS.has(name))) {
+        let statement = outermost.parent();
+        while (statement && statement.kind() !== "expression_statement" && ["assignment_expression", "augmented_assignment_expression", "update_expression", "unary_expression", "call_expression", "arguments"].includes(statement.kind())) statement = statement.parent();
+        const writes = statement?.kind() === "expression_statement" && /^(?:assignment_expression|augmented_assignment_expression|update_expression)$/.test(statement.child(0)?.kind() ?? "") && same(statement.child(0)?.field("left"), outermost);
+        if (writes && statement) edits.push({ ...range(statement), text: "" });
+        else facts.unreadableServerActions ??= { line: use.range().start.line + 1, why: `next.config reads ${binding}.${path.join(".")}, which app.config doesn't carry (it could let an origin call server functions): remove that read from app.config.ts` };
+      }
+      keepWhole(path[0]!);
     }
   }
   const objectEdit = {
@@ -8905,13 +8999,49 @@ function migrateNextConfig(
   ].some(([, source]) => !source!.startsWith("node:"));
   if (plugins)
     appConfig = `import ${JSON.stringify(supportImport.replace(/\/request$/, "/turbopack-env"))};\n${appConfig}`;
+  const finalConfig = withoutCommonJsGlobals(appConfig);
+  const requireAt = finalConfig.split("\n").findIndex((line) => /\brequire(?:\.resolve)?\s*\(/.test(line));
+  if (requireAt >= 0) facts.requireLine = requireAt + 1;
   return {
-    appConfig: appConfig.replace(/\n{3,}/g, "\n\n"),
+    appConfig: finalConfig.replace(/\n{3,}/g, "\n\n"),
     hasBuildWrapper: keptPlugins.length > 0,
     buildStatements,
     buildImports,
     facts,
   };
+}
+
+/**
+ * app.config.ts is an ES module, where CommonJS's `__dirname` and `__filename` aren't defined: a next.config.js
+ * that used them (`outputFileTracingRoot: path.join(__dirname, "..")`) made every request of the built server
+ * answer 500. They become `import.meta.dirname` and `import.meta.filename`, unless the config declares its own.
+ * Vite loads app.config from the app's directory, so a value used when the app builds is the same; in the built
+ * server's bundle they name the bundle's directory, where Next.js gave the app's.
+ */
+function withoutCommonJsGlobals(text: string): string {
+  if (!/\b(?:__dirname|__filename|require)\b/.test(text)) return text;
+  const root = parse({ path: "app.config.ts", text }).root();
+  const declared = new Set([
+    ...root.findAll({ rule: { kind: "identifier", inside: { kind: "variable_declarator", field: "name" } } }),
+    ...root.findAll({ rule: { kind: "identifier", inside: { any: [{ kind: "required_parameter" }, { kind: "import_specifier" }, { kind: "import_clause" }] } } }),
+  ].map((id) => id.text()));
+  const edits = root
+    .findAll({ rule: { kind: "identifier", regex: "^__(?:dirname|filename)$" } })
+    .filter((id) => !declared.has(id.text()))
+    .map((id) => id.replace(id.text() === "__dirname" ? "import.meta.dirname" : "import.meta.filename"));
+  // `require("./x.json")` left inside the object (not a top-level declaration, which requiresAsImports made an
+  // import): a static import, which the build bundles, so it works when the app builds and in the built server.
+  const hoisted: string[] = [];
+  if (!declared.has("require"))
+    for (const call of root.findAll({ rule: { kind: "call_expression", has: { field: "function", regex: "^require$" } } })) {
+      const args = call.field("arguments")?.children().filter((c) => c.isNamed()) ?? [];
+      if (args.length !== 1 || args[0]!.kind() !== "string") continue;
+      const name = `nextConfigRequire${hoisted.length}`;
+      hoisted.push(`import ${name} from ${args[0]!.text()};`);
+      edits.push(call.replace(name));
+    }
+  const out = edits.length ? root.commitEdits(edits) : text;
+  return hoisted.length ? `${hoisted.join("\n")}\n${out}` : out;
 }
 
 const CONFIG_FUNCTION_KINDS = [
@@ -9440,10 +9570,10 @@ const publicEnv = Object.fromEntries(
     .map(([key, value]) => [\`process.env.\${key}\`, JSON.stringify(value)]),
 );
 
-// app.config's allowedOrigins: hosts besides the app's own whose pages may call server functions, as the app
-// lists them (never carried from next.config), for the CSRF check in src/start/next-page-request.ts. Read when
-// the app builds and given to the server build only.
-const allowedOrigins = (appConfig as { allowedOrigins?: unknown }).allowedOrigins;
+// app.config's nextToStart.allowedOrigins: hosts besides the app's own whose pages may call server functions, as
+// the app lists them (never carried from next.config), for the CSRF check in src/start/next-page-request.ts. Read
+// when the app builds and given to the server build only.
+const allowedOrigins = (appConfig as { nextToStart?: { allowedOrigins?: unknown } }).nextToStart?.allowedOrigins;
 const serverDefine = {
   "process.env.NEXT_TO_START_ALLOWED_ORIGINS": JSON.stringify(JSON.stringify(Array.isArray(allowedOrigins) ? allowedOrigins.filter((origin) => typeof origin === "string") : [])),
 };

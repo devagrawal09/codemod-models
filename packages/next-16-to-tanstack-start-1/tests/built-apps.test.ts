@@ -4,10 +4,11 @@
 //   NEXT_TO_START_HTTP=1 node --test tests/built-apps.test.ts
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 // @ts-expect-error: a plain .mjs module without types
 import { buildMigrated, migrateFixture, request, run, withBuiltServer } from "./tools/built-fixture.mjs";
@@ -1029,7 +1030,7 @@ test("server functions answer every cross-site and same-origin request exactly a
     // app.config's allowedOrigins: only rows whose Origin is a listed host change; they also pass with
     // Sec-Fetch-Site cross-site or same-site, or none sent.
     const config = join(dir, "app.config.ts");
-    writeFileSync(config, readFileSync(config, "utf8").replace(/export default \{/, `export default {\n  allowedOrigins: ["allowed.example"],`));
+    writeFileSync(config, readFileSync(config, "utf8").replace(/export default \{/, `export default {\n  nextToStart: { allowedOrigins: ["allowed.example"] },`));
     assert.equal(viteBuild(dir).status, 0);
     const listed = await answers(dir, matrix);
     const changed: string[] = [];
@@ -1205,6 +1206,57 @@ test("a URL that matches only a layout gets the root 404, and the layout never r
         // With a session the proxy lets /members/gone through, and its notFound() answers 404.
         const gone = await request(origin, "/members/gone", { headers: { accept: "text/html", cookie: "session=1" } });
         assert.equal(gone.status, 404);
+      });
+    },
+  );
+});
+
+// No value of next.config becomes the server functions' allow-list, wherever it sits; and a CommonJS next.config
+// with __dirname and an inline require() builds and serves (it answered 500 to every request: __dirname isn't
+// defined in the ES module app.config).
+test("next.config's allowedOrigins in any placement leave the built server's allow-list empty, and a CommonJS config with __dirname serves", options, async () => {
+  await builtApp(
+    {
+      "package.json": JSON.stringify({ name: "cjs-config", private: true, scripts: { build: "next build" }, dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" }, devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" } }),
+      "next.config.js": `const path = require("path");\nconst shared = { experimental: { serverActions: { allowedOrigins: ["allowed.example"] } } };\nmodule.exports = {\n  ...shared,\n  allowedOrigins: ["allowed.example"],\n  nextToStart: { allowedOrigins: ["allowed.example"] },\n  serverActions: { allowedOrigins: ["allowed.example"] },\n  experimental: { serverActions: { allowedOrigins: ["allowed.example"] } },\n  env: { nextToStart: { allowedOrigins: ["allowed.example"] }, SITE_NAME: require("./site.json").name },\n  outputFileTracingRoot: path.join(__dirname, ".."),\n};\n`,
+      "site.json": `{ "name": "cjs site" }\n`,
+      "app/layout.tsx": documentLayout,
+      "app/page.tsx": text("Home", "CJS-HOME"),
+      "app/act/actions.ts": `"use server";\nexport async function ping() {\n  const { appendFileSync } = await import("node:fs");\n  appendFileSync("actions.log", "ping\\n");\n}\n`,
+      "app/act/button.tsx": `"use client";\nexport function Button({ act }: { act: () => Promise<void> }) {\n  return <button onClick={() => act()}>ping</button>;\n}\n`,
+      "app/act/page.tsx": `import { ping } from "./actions";\nimport { Button } from "./button";\nexport default function Page() {\n  return <Button act={ping} />;\n}\n`,
+    },
+    async (dir) => {
+      const appConfig = readFileSync(join(dir, "app.config.ts"), "utf8");
+      assert.doesNotMatch(appConfig, /allowed\.example|allowedOrigins|nextToStart|serverActions/);
+      assert.doesNotMatch(appConfig, /__dirname|require\(/);
+      // outputFileTracingRoot is the directory Next.js gave it, as Vite loads app.config.
+      const probe = spawnSync(process.execPath, ["--input-type=module", "-e", `const { loadConfigFromFile } = await import(${JSON.stringify(pathToFileURL(join(dir, "node_modules/vite/dist/node/index.js")).href)}); const r = await loadConfigFromFile({ command: "build", mode: "production" }, ${JSON.stringify(join(dir, "app.config.ts"))}, ${JSON.stringify(dir)}); console.log(JSON.stringify(r.config));`], { cwd: dir, encoding: "utf8" });
+      const loaded = JSON.parse(probe.stdout.trim().split("\n").at(-1)!) as { outputFileTracingRoot: string; env: Record<string, string> };
+      assert.equal(realpathSync(loaded.outputFileTracingRoot), realpathSync(join(dir, "..")));
+      assert.equal(loaded.env.SITE_NAME, "cjs site");
+      const logFile = join(dir, "actions.log");
+      const ran = () => (existsSync(logFile) ? readFileSync(logFile, "utf8").split("\n").filter(Boolean).length : 0);
+      await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+        const home = await request(origin, "/");
+        assert.equal(home.status, 200);
+        assert.match(home.body, /CJS-HOME/);
+        const page = (await request(origin, "/act")).body;
+        const assets = join(dir, ".output/public/assets");
+        const ids = [...new Set([...readdirSync(assets).flatMap((file) => readFileSync(join(assets, file), "utf8").match(/\b[0-9a-f]{64}\b/g) ?? []), ...(page.match(/[0-9a-f]{64}/g) ?? [])])];
+        const post = async (id: string, headers: Record<string, string>) => {
+          const before = ran();
+          const response = await fetch(`${origin}/_serverFn/${id}`, { method: "POST", headers: { "x-next-to-start-page": "/act", ...headers }, body: new FormData(), redirect: "manual" });
+          await response.text();
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          return { status: response.status, ran: ran() > before };
+        };
+        let action: string | undefined;
+        for (const id of ids) if ((await post(id, { origin, "sec-fetch-site": "same-origin" })).ran) action = id;
+        assert.ok(action, "the action runs same-origin");
+        // The host next.config listed everywhere isn't allowed: the allow-list is empty.
+        for (const site of ["cross-site", "same-site"]) assert.deepEqual(await post(action!, { origin: "https://allowed.example", "sec-fetch-site": site }), { status: 403, ran: false }, site);
+        assert.deepEqual(await post(action!, { origin: "https://allowed.example" }), { status: 403, ran: false }, "no metadata");
       });
     },
   );

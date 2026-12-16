@@ -1419,33 +1419,42 @@ test("an onRequestError hook keeps the plugin's nitroApp, which it hooks into", 
 
 // The server functions' CSRF check reads allowedOrigins from app.config when the app builds (tests/built-apps.test.ts
 // runs it); next.config's serverActions (top-level, or under experimental) has to survive into app.config.
-test("next.config's serverActions.allowedOrigins is never carried over: it's flagged, with the list as a suggestion, and app.config's own allowedOrigins is the one read", async () => {
+test("next.config's serverActions.allowedOrigins is never carried over: it's flagged, with the list as a suggestion, and app.config's nextToStart.allowedOrigins is the one read", async () => {
   const plain = `const nextConfig = { experimental: { serverActions: { allowedOrigins: ["my-proxy.com", "*.example.com"] } }, reactStrictMode: true };\nexport default nextConfig;\n`;
   const out = await migrate({ "next.config.ts": plain });
-  assert.doesNotMatch(out["app.config.ts"]!, /allowedOrigins|my-proxy/, "nothing carried");
+  assert.doesNotMatch(out["app.config.ts"]!, /allowedOrigins|my-proxy|serverActions/, "nothing carried");
   const { flagged } = await outputOf({ "next.config.ts": plain });
   const flag = flagged.find((f) => f.file === "next.config.ts" && /this app set serverActions\.allowedOrigins in next\.config/.test(f.why));
   assert.ok(flag, "flagged");
-  assert.match(flag!.why, /refused until you list those origins as allowedOrigins in app\.config/);
+  assert.match(flag!.why, /refused until you list those origins in app\.config \(nextToStart: \{ allowedOrigins: \["host\.example"\] \}\)/);
   assert.match(flag!.why, /next\.config lists \["my-proxy\.com", "\*\.example\.com"\]/, "a plain list is suggested");
-  // Any mention flags it, a list that isn't plain without the suggestion; also through a file next.config imports.
+  // Whatever the placement, nothing reaches app.config: top level (which Next.js ignores), nested, in a spread, as
+  // the migration's own namespace, or under a key the migration keeps.
   for (const [label, files] of [
-    ["computed", { "next.config.ts": `const hosts = ["a.example"];\nexport default { experimental: { serverActions: { allowedOrigins: hosts.concat([]) } } };\n` }],
-    ["top-level", { "next.config.ts": `export default { serverActions: { allowedOrigins: ["b.example"] } };\n` }],
-    ["imported", { "next.config.ts": `import { experimental } from "./config/experimental";\nexport default { experimental };\n`, "config/experimental.ts": `export const experimental = { serverActions: { allowedOrigins: ["c.example"] } };\n` }],
+    ["top level", { "next.config.ts": `export default { allowedOrigins: ["a.example"], serverActions: { allowedOrigins: ["b.example"] } };\n` }],
+    ["spread", { "next.config.ts": `const shared = { experimental: { serverActions: { allowedOrigins: ["c.example"] } } };\nexport default { ...shared, reactStrictMode: true };\n` }],
+    ["namespace", { "next.config.ts": `export default { nextToStart: { allowedOrigins: ["d.example"] } };\n` }],
+    ["inside a kept key", { "next.config.ts": `export default { env: { serverActions: { allowedOrigins: ["e.example"] }, allowedOrigins: ["f.example"], SITE: "x" } };\n` }],
+    ["computed", { "next.config.ts": `const hosts = ["g.example"];\nexport default { experimental: { serverActions: { allowedOrigins: hosts.concat([]) } } };\n` }],
+    ["imported", { "next.config.ts": `import { experimental } from "./config/experimental";\nexport default { experimental };\n`, "config/experimental.ts": `export const experimental = { serverActions: { allowedOrigins: ["h.example"] } };\n` }],
   ] as const) {
+    const appConfig = (await migrate(files))["app.config.ts"] ?? "";
+    assert.doesNotMatch(appConfig, /allowedOrigins|nextToStart|serverActions|[a-h]\.example/, label);
     const result = await outputOf(files);
-    const why = result.flagged.find((f) => f.file === "next.config.ts" && /this app set serverActions\.allowedOrigins/.test(f.why))?.why;
-    assert.ok(why, label);
-    if (label !== "top-level") assert.doesNotMatch(why!, /next\.config lists/, label);
-    assert.doesNotMatch((await migrate(files))["app.config.ts"] ?? "", /allowedOrigins: \[/, label);
+    assert.ok(result.flagged.some((f) => f.file === "next.config.ts" && /serverActions\.allowedOrigins/.test(f.why)), label);
   }
+  assert.match((await migrate({ "next.config.ts": `export default { env: { allowedOrigins: ["f.example"], SITE: "x" } };\n` }))["app.config.ts"]!, /env: \{\s*SITE: "x" \}/, "the rest of a kept key stays");
+  // An import it can't read (a directory with an index, a missing file) never stops the run; one it can't find is named.
+  const dirImport = await outputOf({ "next.config.ts": `import shared from "./config";\nexport default { reactStrictMode: shared.strict };\n`, "config/index.ts": `export default { strict: true };\n` });
+  assert.ok(!dirImport.flagged.some((f) => /allowedOrigins/.test(f.why)), "a directory's index is read");
+  const missing = await outputOf({ "next.config.ts": `import shared from "./nowhere";\nexport default { reactStrictMode: shared.strict };\n` });
+  assert.ok(missing.flagged.some((f) => f.file === "next.config.ts" && /couldn't check "\.\/nowhere" for allowedOrigins/.test(f.why)));
   // No mention, no flag.
   const { flagged: quiet } = await outputOf({ "next.config.ts": `export default { reactStrictMode: true };\n` });
   assert.ok(!quiet.some((f) => /allowedOrigins/.test(f.why)));
-  // vite.config reads app.config's own top-level allowedOrigins, and only the server build gets it.
+  // vite.config reads only app.config's nextToStart.allowedOrigins, and only the server build gets it.
   const vite = out["vite.config.ts"]!;
-  assert.match(vite, /const allowedOrigins = \(appConfig as \{ allowedOrigins\?: unknown \}\)\.allowedOrigins;/);
+  assert.match(vite, /const allowedOrigins = \(appConfig as \{ nextToStart\?: \{ allowedOrigins\?: unknown \} \}\)\.nextToStart\?\.allowedOrigins;/);
   assert.match(vite, /ssr: \{ resolve: serverResolve, build: serverBuild, define: serverDefine \}/);
   assert.match(vite, /rsc: \{ resolve: serverResolve, build: serverBuild, define: serverDefine \}/);
   assert.match(vite, /client: \{ define: \{ \.\.\.publicEnv, "process\.env": "\{\}" \} \}/, "the browser build doesn't get it");
@@ -1455,16 +1464,46 @@ test("next.config's serverActions.allowedOrigins is never carried over: it's fla
 });
 
 test("code after next.config's object that uses a key the migration drops keeps that key in app.config, so it still runs", async () => {
-  const mutated = `const nextConfig = { experimental: { serverActions: { allowedOrigins: ["a.example"] }, ppr: true }, reactStrictMode: true };\nnextConfig.experimental.serverActions.bodySizeLimit = "2mb";\nnextConfig["eslint"] = { ignoreDuringBuilds: true };\nexport default nextConfig;\n`;
-  const out = (await migrate({ "next.config.ts": mutated }))["app.config.ts"]!;
-  assert.match(out, /experimental: \{ serverActions: \{ allowedOrigins: \["a\.example"\] \}, ppr: true \}/, "kept whole, as written");
-  assert.match(out, /nextConfig\.experimental\.serverActions\.bodySizeLimit = "2mb";/);
-  // It runs: evaluate it as app.config's module would be (types stripped).
   const { stripTypeScriptTypes } = await import("node:module");
-  const body = stripTypeScriptTypes(out).replace(/^import[^\n]*\n/gm, "").replace(/export default /, "return ");
-  const value = new Function(body)() as { experimental: { serverActions: { bodySizeLimit: string } } };
-  assert.equal(value.experimental.serverActions.bodySizeLimit, "2mb");
+  const evaluate = (text: string) => new Function(stripTypeScriptTypes(text).replace(/^import[^\n]*\n/gm, "").replace(/export default /, "return "))();
+  const mutated = `const nextConfig = { experimental: { serverActions: { allowedOrigins: ["a.example"], bodySizeLimit: "1mb" }, ppr: true }, reactStrictMode: true };\nnextConfig.experimental.serverActions.bodySizeLimit = "2mb";\nnextConfig.experimental.ppr = false;\nnextConfig["eslint"] = { ignoreDuringBuilds: true };\nexport default nextConfig;\n`;
+  const out = (await migrate({ "next.config.ts": mutated }))["app.config.ts"]!;
+  assert.match(out, /experimental: \{\s*ppr: true \}/, "kept, without serverActions");
+  assert.doesNotMatch(out, /serverActions|a\.example/, "the write through serverActions goes with it");
+  assert.match(out, /nextConfig\.experimental\.ppr = false;/);
+  const value = evaluate(out) as { experimental: { ppr: boolean }; eslint: unknown };
+  assert.equal(value.experimental.ppr, false, "it runs");
   // A use other than through a property keeps every key.
   const passed = `const nextConfig = { experimental: { ppr: true }, reactStrictMode: true };\nconsole.log(Object.keys(nextConfig));\nexport default nextConfig;\n`;
   assert.match((await migrate({ "next.config.ts": passed }))["app.config.ts"]!, /experimental: \{ ppr: true \}/);
+  // The same inside an exported function, an arrow and module.exports = () => ...: what the model reads is
+  // carried and still runs; what it can't is flagged with the keys it saw, never a broken app.config.
+  for (const [label, file, text] of [
+    ["function", "next.config.ts", `export default function config() {\n  const c = { reactStrictMode: true, poweredByHeader: false, experimental: { serverActions: { bodySizeLimit: "1mb" } } };\n  c.experimental.serverActions.bodySizeLimit = "2mb";\n  return c;\n}\n`],
+    ["arrow", "next.config.ts", `export default () => {\n  const c = { reactStrictMode: true, experimental: { ppr: true } };\n  c.experimental.ppr = false;\n  return c;\n};\n`],
+    ["module.exports", "next.config.js", `module.exports = () => {\n  const c = { reactStrictMode: true, experimental: { ppr: true } };\n  c.experimental.ppr = false;\n  return c;\n};\n`],
+  ] as const) {
+    const migrated = await migrate({ [file]: text });
+    const appConfig = migrated["app.config.ts"]!;
+    const result = await outputOf({ [file]: text });
+    const flag = result.flagged.find((f) => f.file === file && /couldn't read this config's options/.test(f.why));
+    if (flag) assert.match(flag.why, /reactStrictMode/, `${label}: the keys it saw are named`);
+    else assert.match(appConfig, /reactStrictMode: true/, `${label}: carried`);
+    if (/\bc\.experimental\b/.test(appConfig)) assert.match(appConfig, /experimental:/, `${label}: no write through a dropped key`);
+  }
+});
+
+test("a CommonJS next.config's __dirname, __filename and inline require() work in the ES module app.config", async () => {
+  const out = (await migrate({ "next.config.js": `const path = require("path");\nmodule.exports = {\n  outputFileTracingRoot: path.join(__dirname, ".."),\n  basePath: require("./site.json").base,\n  env: { FILE: __filename },\n};\n`, "site.json": `{ "base": "" }\n` }))["app.config.ts"]!;
+  assert.match(out, /path\.join\(import\.meta\.dirname, "\.\."\)/);
+  assert.match(out, /^import nextConfigRequire0 from "\.\/site\.json";$/m);
+  assert.match(out, /basePath: nextConfigRequire0\.base/);
+  assert.doesNotMatch(out, /__dirname|__filename|require\(/);
+  // A config that declares its own __dirname (an ES module config) keeps it.
+  const own = (await migrate({ "next.config.mjs": `import path from "node:path";\nimport { fileURLToPath } from "node:url";\nconst __dirname = path.dirname(fileURLToPath(import.meta.url));\nexport default { outputFileTracingRoot: path.join(__dirname, "..") };\n` }))["app.config.ts"]!;
+  assert.match(own, /const __dirname = path\.dirname/);
+  assert.match(own, /path\.join\(__dirname, "\.\."\)/);
+  // require.resolve stays, and is flagged.
+  const resolved = await outputOf({ "next.config.js": `const path = require("path");\nmodule.exports = { outputFileTracingRoot: path.dirname(require.resolve("react/package.json")) };\n` });
+  assert.ok(resolved.flagged.some((f) => f.file === "next.config.js" && /still calls require\(\)/.test(f.why)));
 });
