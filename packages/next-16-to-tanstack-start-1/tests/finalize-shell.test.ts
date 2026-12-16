@@ -220,6 +220,22 @@ test("a TanStack Start app the workflow didn't write isn't taken for a migrated 
     const r = await run(target, { app: undefined as never }, { TOOLS: tools.dir });
     assert.notEqual(r.status, "succeeded");
     assert.match(errorOf(r), /No Next\.js 16 app router app in the target/);
+  } finally {
+    tools.cleanup();
+    rmSync(target, { recursive: true, force: true });
+  }
+});
+
+// The PeaNUT new-user run: -t src, a folder inside the app.
+test("run on a folder inside the app, it says to point -t at the directory with the app's package.json, and installs and writes nothing", async () => {
+  const tools = fakeTools();
+  const target = onDisk(workspace(), tools.oxfmt);
+  try {
+    const r = await run(join(target, "apps/my app/app"), { app: undefined as never }, { TOOLS: tools.dir });
+    assert.notEqual(r.status, "succeeded");
+    assert.match(errorOf(r), /Point -t at the directory that holds the app's package\.json .* not at a folder inside the app/);
+    assert.deepEqual(tools.calls(), []);
+    assert.deepEqual(Object.keys(r.changes), []);
     assert.deepEqual(tools.calls(), []);
   } finally {
     tools.cleanup();

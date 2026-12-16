@@ -3328,6 +3328,16 @@ function manifestPlan(
         file: app.manifest,
         why: `script ${name} still references Next.js build output or patches Next.js; review it for the Start deployment`,
       });
+    // `node server.js` with no server.js in the app is the server Next.js's standalone build writes
+    // (PeaNUT's start script, run inside its Docker image).
+    else if (
+      /(?:^|[\s;&|(])node\s+(?:\.\/)?server\.js\b/.test(migrated) &&
+      !files.exists(app.dir === "." ? "server.js" : `${app.dir}/server.js`)
+    )
+      plan.flagged.push({
+        file: app.manifest,
+        why: `script ${name} runs server.js, which the app doesn't have: it's the server Next.js's standalone build writes. The build now writes Nitro's server; run it with node .output/server/index.mjs from the app's directory`,
+      });
   }
   return plan;
 }
@@ -7110,6 +7120,8 @@ const DROPPED: Record<string, string> = {
     "nitro bundles the server; files read at runtime must be server assets",
   outputFileTracingRoot: "nitro bundles the server",
   agentRules: "Next.js dev scaffolding",
+  typedRoutes:
+    "TanStack Router types links and navigation from the route tree already (the links the migration made native; string hrefs on the stand-ins aren't checked)",
   poweredByHeader: "TanStack Start sends no x-powered-by header",
   productionBrowserSourceMaps: "Vite's build.sourcemap defaults to off",
   compress: "the host compresses responses",

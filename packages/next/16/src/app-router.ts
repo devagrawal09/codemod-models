@@ -70,7 +70,7 @@ export function appRouterApp(wanted?: string): AppRouterApp {
   const dir = typeof wanted === "string" && wanted ? wanted.replace(/^\.\/|\/$/g, "") : undefined;
   const found = dir ? apps.find((a) => a.dir === dir) : apps.length === 1 ? apps[0] : undefined;
   if (!found) {
-    if (!dir && !apps.length) throw new Error(`No Next.js ${MAJOR} app router app in the target: an app's package.json declares next ${MAJOR} and it has an app/ or src/app/ folder. Run it on the repository or the app's directory`);
+    if (!dir && !apps.length) throw new Error(`No Next.js ${MAJOR} app router app in the target: an app's package.json declares next ${MAJOR} and it has an app/ or src/app/ folder. Point -t at the directory that holds the app's package.json (an app that is its own repository) or at a monorepo's root, not at a folder inside the app such as src`);
     const list = apps.map((a) => a.dir).join(", ") || "none";
     throw new Error(dir ? `No Next.js ${MAJOR} app router app at ${wanted} (found: ${list})` : `Pass --param app=<dir> to pick one Next.js ${MAJOR} app router app (found: ${list})`);
   }
