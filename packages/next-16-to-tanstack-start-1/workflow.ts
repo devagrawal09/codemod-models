@@ -1691,15 +1691,20 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
   };
 }
 
-/** The index route under a layout no page serves the URL of: Next.js answered it with a 404. */
+/**
+ * The index route under a layout no page serves the URL of: Next.js answered it with its root not-found and never
+ * ran the layout. The not-found is the root route's, so only the root's loader runs (TanStack runs loaders up to
+ * the not-found's boundary) and nothing of the layouts in between is rendered or sent, on a document request and
+ * a client navigation alike.
+ */
 function emitMissingPage(route: PlannedRoute): string {
-  return `import { createFileRoute, notFound } from "${ROUTER_PACKAGE}";
+  return `import { createFileRoute, notFound, rootRouteId } from "${ROUTER_PACKAGE}";
 
 ${router().fileRouteStatement(route.id, [
   {
-    note: `Next.js had no page here, only ${route.source.split("/").pop()}, so the URL was a 404.`,
+    note: `Next.js had no page here, only ${route.source.split("/").pop()}, so the URL was its root 404, without the layouts.`,
   },
-  { name: "beforeLoad", value: "() => {\n    throw notFound();\n  }" },
+  { name: "beforeLoad", value: "() => {\n    throw notFound({ routeId: rootRouteId });\n  }" },
   { note: "Not a page: the server's checks (src/start/next/request.ts) don't take this URL as one." },
   { name: "staticData", value: "{ nextToStartNoPage: true }" },
 ])}`;

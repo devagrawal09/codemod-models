@@ -912,3 +912,67 @@ test("a register() that rejects: the server keeps running, every request is a 50
     },
   );
 });
+
+// December 16: a URL that matched only a layout (app/vault/layout.tsx, no page) answered 404 with the layout's
+// content in the HTML and in the page's data: the not-found rendered inside the layout, whose loader had run.
+// Next.js renders its root not-found and never runs the layout. Next.js 16.2's answer is beside each row.
+test("a URL that matches only a layout gets the root 404, and the layout never runs", options, async () => {
+  const layout = (name: string, marker: string) =>
+    `export default async function ${name}({ children }: { children: React.ReactNode }) {\n  const { appendFileSync } = await import("node:fs");\n  appendFileSync("layouts.log", "${marker}\\n");\n  return <section><p>${marker}</p>{children}</section>;\n}\n`;
+  await builtApp(
+    {
+      "package.json": manifest("layout-only"),
+      "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";\nexport function proxy(request: NextRequest) {\n  if (!request.cookies.get("session")) return NextResponse.redirect(new URL("/login", request.url));\n  return NextResponse.next();\n}\nexport const config = { matcher: ["/members/:path*"] };\n`,
+      "app/layout.tsx": documentLayout,
+      "app/page.tsx": text("Home", "home"),
+      // No app/not-found.tsx: then TanStack's not-found would land in the deepest layout.
+      "app/login/page.tsx": text("Login", "LOGIN-PAGE"),
+      // A layout with no page, one with only loading.tsx, an optional catch-all (its URL is a page), a route
+      // group, and a page under a proxy-guarded layout that calls notFound().
+      "app/vault/layout.tsx": layout("VaultLayout", "VAULT-LAYOUT-MARKER"),
+      "app/vault/a/page.tsx": text("VaultA", "VAULT-A-MARKER"),
+      "app/only/layout.tsx": layout("OnlyLayout", "ONLY-LAYOUT-MARKER"),
+      "app/only/loading.tsx": text("Loading", "loading"),
+      "app/only/x/page.tsx": text("OnlyX", "ONLY-X-MARKER"),
+      "app/docs/layout.tsx": layout("DocsLayout", "DOCS-LAYOUT-MARKER"),
+      "app/docs/[[...slug]]/page.tsx": text("Docs", "DOCS-PAGE-MARKER"),
+      "app/(shop)/layout.tsx": layout("ShopLayout", "SHOP-LAYOUT-MARKER"),
+      "app/(shop)/cart/page.tsx": text("Cart", "CART-MARKER"),
+      "app/members/layout.tsx": layout("MembersLayout", "MEMBERS-LAYOUT-MARKER"),
+      "app/members/gone/page.tsx": `import { notFound } from "next/navigation";\nexport default function Gone() {\n  notFound();\n}\n`,
+    },
+    async (dir) => {
+      const logFile = join(dir, "layouts.log");
+      const ran = () => (existsSync(logFile) ? readFileSync(logFile, "utf8").split("\n").filter(Boolean) : []);
+      await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+        const markers = ["VAULT-LAYOUT-MARKER", "VAULT-A-MARKER", "ONLY-LAYOUT-MARKER", "ONLY-X-MARKER", "DOCS-LAYOUT-MARKER", "DOCS-PAGE-MARKER", "SHOP-LAYOUT-MARKER", "CART-MARKER", "MEMBERS-LAYOUT-MARKER", "ROOT-NOT-FOUND", "LOGIN-PAGE"];
+        // [path, Next.js 16.2's answer, ours: status, the markers the body shows, the layouts that ran]
+        const rows: [string, string, number, string[], string[]][] = [
+          ["/vault", "404, root not-found", 404, [], []],
+          ["/vault/", "308 /vault", 307, [], []],
+          ["/VAULT", "404, root not-found", 404, [], []],
+          ["/vault/a", "200", 200, ["VAULT-LAYOUT-MARKER", "VAULT-A-MARKER"], ["VAULT-LAYOUT-MARKER"]],
+          ["/only", "404, root not-found", 404, [], []],
+          ["/only/x", "200", 200, ["ONLY-LAYOUT-MARKER", "ONLY-X-MARKER"], ["ONLY-LAYOUT-MARKER"]],
+          ["/docs", "200, the optional catch-all", 200, ["DOCS-LAYOUT-MARKER", "DOCS-PAGE-MARKER"], ["DOCS-LAYOUT-MARKER"]],
+          ["/docs/a/b", "200", 200, ["DOCS-LAYOUT-MARKER", "DOCS-PAGE-MARKER"], ["DOCS-LAYOUT-MARKER"]],
+          ["/cart", "200, through the group's layout", 200, ["SHOP-LAYOUT-MARKER", "CART-MARKER"], ["SHOP-LAYOUT-MARKER"]],
+          ["/members", "307 /login (the proxy)", 307, [], []],
+          ["/members/gone", "307 /login (the proxy)", 307, [], []],
+        ];
+        for (const [path, next, status, shown, layoutsRan] of rows) {
+          const before = ran().length;
+          const response = await request(origin, path, { headers: { accept: "text/html" } });
+          assert.deepEqual(
+            { status: response.status, shown: markers.filter((marker) => response.body.includes(marker)), ran: ran().slice(before) },
+            { status, shown, ran: layoutsRan },
+            `${path}: Next.js answers ${next}`,
+          );
+        }
+        // With a session the proxy lets /members/gone through, and its notFound() answers 404.
+        const gone = await request(origin, "/members/gone", { headers: { accept: "text/html", cookie: "session=1" } });
+        assert.equal(gone.status, 404);
+      });
+    },
+  );
+});
