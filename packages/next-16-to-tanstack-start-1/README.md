@@ -20,9 +20,9 @@ git clone https://github.com/devagrawal09/codemod-models
 Then, on a clean checkout of your app (commit or stash first; build output that git ignores, such as Workflow SDK's generated `app/.well-known/workflow`, would be read as routes):
 
 ```bash
-# An app at the repo root, or one app's directory:
+# An app that is its own repository (its package.json and lockfile at the root):
 time codemod workflow run -w ~/src/codemod-models/packages/next-16-to-tanstack-start-1 -t path/to/app
-# A monorepo: run at the root, so a pnpm catalog version and shared packages are in reach.
+# A monorepo: run at the workspace root, where the lockfile, the catalog and the shared packages are.
 # With one Next.js app it finds it; with several it asks (--param app=apps/web picks one):
 time codemod workflow run -w ~/src/codemod-models/packages/next-16-to-tanstack-start-1 -t .
 
@@ -39,13 +39,25 @@ On codemod-app (82 routes, a pnpm monorepo) on a Linux VM: the codemod takes abo
 
 By default the run installs dependencies before it reads the app, and finalizes after it, so its result is ready to commit. Run it on a clean git checkout at the workspace root.
 
-**Install first** (`--param install=false` skips it): the repo's package manager (from `dependencies().packageManager`: the `packageManager` field, the lockfile, pnpm-workspace.yaml) installs what the lockfile already says (`pnpm install --frozen-lockfile`, `npm ci`, `yarn install --immutable` or `--frozen-lockfile`, `bun install --frozen-lockfile`), run with `shell()` at the target's root, before the app is read. Without a lockfile nothing is installed first. What tests load is found by following imports from every test file, and an import of a package that isn't installed makes that unknown (see [Native navigation](#native-navigation)).
+**Checked before anything is installed or written** (step "Check where the dependencies install, and with which package manager"):
+
+- **A package of a workspace, run on its own directory:** when the target's package.json (or the app's) uses `catalog:` or `workspace:` ranges and the target's root declares no workspace (no `workspaces`, no pnpm-workspace.yaml), the run stops: the catalog and the other packages are outside what the workflow can see, and installing from there would pick the wrong package manager. Run at the workspace root with `--param app=<dir>`.
+- **The package manager's version:** when the root package.json pins one (`"packageManager": "pnpm@9.15.0"`), the run asks the one on the PATH for its version (`pnpm --version`) and stops if it differs: enable Corepack (`corepack enable`) or install that version. With `--param install=false --param finalize=false` nothing is installed and the version isn't checked.
+
+**Lifecycle scripts** (`--param lifecycleScripts=true` runs them): every install the run makes skips `preinstall`, `install`, `postinstall` and `prepare` (`--ignore-scripts`; Yarn 2+ `--mode=skip-build`), since they can write files or reach a database before the migration is written. The output's `lifecycleScriptsSkipped` lists the ones the root's and the app's package.json define, with their commands, so you can run them yourself. Some apps need them for a clean typecheck afterwards: a `postinstall` of `prisma generate` writes the Prisma client the app imports.
+
+**The migration marker:** the write step also writes `src/start/migration.json` in the app: the files the migration wrote and whether it was finalized. A second run reads it: when the migration is finalized it says there is nothing to do; when it isn't (an install, the format step or a check failed), the second run only finalizes (refreshes the lockfile, formats the files the marker lists, checks a frozen install, checks the config, and marks it finalized). A TanStack Start app without the marker isn't taken for a migrated one.
+
+**When finalizing fails** the run says what is written already (and where it's listed), where it stopped, how to finish (fix it, then run again; add `--param acceptConfigChanges=true` when the config change it reports is wanted) and how to undo (`git checkout -- . && git clean -fd` in the clean checkout the run started from). A formatter that stopped partway leaves its edits; running again formats again.
+
+**Install first** (`--param install=false` skips it): the repo's package manager (from `dependencies().packageManager`: the `packageManager` field, the lockfile, pnpm-workspace.yaml) installs what the lockfile already says (`pnpm install --frozen-lockfile`, `npm ci`, `yarn install --immutable` or `--frozen-lockfile`, `bun install --frozen-lockfile`), run with `shell()` at the target's root, before the app is read, and the package manager's config is checked as after the other installs. Without a lockfile nothing is installed first. What tests load is found by following imports from every test file, and an import of a package that isn't installed makes that unknown (see [Native navigation](#native-navigation)).
 
 **Finalize** (`--param finalize=false` skips it):
 
 1. **Install dependencies to refresh the lockfile:** the package manager the repo uses installs at the target's root, where the lockfile is (`pnpm install --no-frozen-lockfile`, `npm install`, `yarn install`, `bun install`). The repo's own settings apply. **Check the install left the package manager's config as it was** then compares pnpm-workspace.yaml, .npmrc, .yarnrc.yml and bunfig.toml with their text before the install (pnpm adds a release newer than `minimumReleaseAge` to `minimumReleaseAgeExclude`) and fails, naming them, so the change is reviewed rather than slipped in; `--param acceptConfigChanges=true` keeps such changes.
 2. **Format the files the migration wrote:** the formatter the root sets up (`oxfmt`, `prettier` or `biome`: declared in the root package.json, with its config at the root and its bin in `node_modules/.bin`) runs on the code and JSON files the steps wrote, and only those. With none, or more than one, nothing is formatted and the result says why.
-3. **Check the refreshed lockfile passes a frozen install:** the frozen install CI runs has to pass.
+3. **Check the refreshed lockfile passes a frozen install:** the frozen install CI runs has to pass, and leave the config as it was.
+4. **Record in the migration marker that the migration is finalized.**
 
 The CLI 2.2 the package runs on has no `dependencies().install()` or `languageServer().format()` (the engine build this workflow was first written on did), so these steps run the commands through `shell()` from `codemod/workflow`.
 
