@@ -100,9 +100,14 @@ function declaredNames(statement: SgNode): [string, SgNode | null, string | null
   const decl = statement.field("declaration");
   if (decl) {
     if (decl.kind() === "lexical_declaration" || decl.kind() === "variable_declaration") {
-      for (const d of decl.findAll({ rule: { kind: "variable_declarator" } })) {
+      for (const d of decl.children().filter((n) => n.kind() === "variable_declarator")) {
         const name = d.field("name");
         if (name?.kind() === "identifier") out.push([name.text(), d.field("value"), null]);
+        else if (name) {
+          // The initializer is the whole object or array, not any one binding.
+          // E.g. export const { GET, submit: POST } = handlers.
+          for (const bound of bindingNames(name)) out.push([bound, null, null]);
+        }
       }
     } else {
       const name = decl.field("name");
@@ -115,6 +120,29 @@ function declaredNames(statement: SgNode): [string, SgNode | null, string | null
     if (exported) out.push([exported.text(), null, spec.field("name")?.text() ?? null]);
   }
   return out;
+}
+
+function bindingNames(pattern: SgNode): string[] {
+  switch (pattern.kind()) {
+    case "identifier":
+    case "shorthand_property_identifier_pattern":
+      return [pattern.text()];
+    case "object_pattern":
+    case "array_pattern":
+    case "rest_pattern":
+      return pattern.children().flatMap(bindingNames);
+    case "pair_pattern": {
+      const value = pattern.field("value");
+      return value ? bindingNames(value) : [];
+    }
+    case "assignment_pattern":
+    case "object_assignment_pattern": {
+      const left = pattern.field("left");
+      return left ? bindingNames(left) : [];
+    }
+    default:
+      return [];
+  }
 }
 
 function identifierLike(root: SgNode, name: string): SgNode | null {

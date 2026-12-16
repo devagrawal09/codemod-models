@@ -353,6 +353,23 @@ test("next-ws UPGRADE exports are flagged without losing ordinary HTTP handlers"
   assert.equal(flagged.filter((f) => /UPGRADE/.test(f.why)).length, 2);
 });
 
+test("handlers exported through destructured bindings are wired by their exported names", async () => {
+  const out = await migrate({
+    "app/api/tasks/[id]/route.ts": `import { handlers } from "./handlers";
+export const { GET, submit: POST, OPTIONS: helper } = handlers;`,
+    "app/api/tasks/[id]/handlers.ts": `export const handlers = {
+  GET: (request: Request) => new Response(request.method),
+  submit: (request: Request) => new Response(request.method),
+  OPTIONS: () => new Response(null, { status: 204 }),
+};`,
+  });
+  const route = out["src/routes/api/tasks/$id/route.ts"]!;
+  assert.match(route, /import \{ GET, POST \}/);
+  assert.match(route, /\bGET\b.*=>.*toNextRequest\(request\)/);
+  assert.match(route, /\bPOST\b.*=>.*toNextRequest\(request\)/);
+  assert.doesNotMatch(route, /\bOPTIONS\b|\bhelper\b/);
+});
+
 test("a next.config plugin the migration drops is reported, with what replaces it", async () => {
   const { dropped } = await outputOf({
     "next.config.mjs": `import { withContentlayer } from "next-contentlayer";\n\nconst nextConfig = { reactStrictMode: true };\n\nexport default withContentlayer(nextConfig);\n`,
