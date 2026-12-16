@@ -57,6 +57,13 @@ function fixture() {
   add("(root-error)", "error", error);
   add("(root-error)/root-error", "page", `${dynamic}export default async function Page() { ${fail} }`);
   cases.push("root-error");
+  write("app/global-error.jsx", '"use client"; export default function GlobalError() { return <html><body><p data-marker="global-error">global error</p></body></html>; }');
+  add("(matrix)/root-global-error", "page", `${dynamic}export default async function Page() { ${fail} }`);
+  cases.push("root-global-error");
+  boundaries("(matrix)/template-error", "error");
+  add("(matrix)/template-error", "template", layout);
+  add("(matrix)/template-error", "page", `${dynamic}export default async function Page() { ${fail} }`);
+  cases.push("template-error");
   for (const kind of ["page", "sync", "layout", "page-meta", "layout-meta", "redirect", "missing"]) {
     for (const boundary of ["none", "error", "loading", "both", ...(kind.includes("layout") ? ["ancestor"] : [])]) {
       const name = `${kind}-${boundary}`;
@@ -110,6 +117,53 @@ export default function Layout({ children }) { return <Suspense fallback={<p dat
   add("(matrix)/healthy-meta", "page", `${dynamic}${page}
 export async function generateMetadata() { ${wait} return { title: "fixture title" }; }`);
   cases.push("healthy-meta");
+  for (const boundary of ["none", "error", "loading"]) {
+    const nested = `nested-child-${boundary}`;
+    boundaries(`(matrix)/${nested}`, boundary);
+    add(`(matrix)/${nested}`, "page", `${dynamic}
+async function Child() { ${fail} }
+export default function Page() { return <main><section><Child /></section></main>; }`);
+    cases.push(nested);
+    const client = `client-ssr-${boundary}`;
+    boundaries(`(matrix)/${client}`, boundary);
+    add(`(matrix)/${client}`, "bomb", '"use client"; export default function Bomb() { throw new Error("PRIVATE_FAILURE"); }');
+    add(`(matrix)/${client}`, "page", `${dynamic}
+import Bomb from "./bomb"; export default function Page() { return <Bomb />; }`);
+    cases.push(client);
+  }
+  add("(matrix)/nested-child-slow", "page", `${dynamic}
+async function Child() { ${wait} return <p data-marker="slow-child">slow child</p>; }
+export default function Page() { return <main><Child /></main>; }`);
+  cases.push("nested-child-slow");
+  add("(matrix)/nested-child-sibling-suspense", "page", `${dynamic}
+import { Suspense } from "react";
+async function Child() { ${fail} }
+export default function Page() { return <main><Suspense><p>Unrelated</p></Suspense><Child /></main>; }`);
+  cases.push("nested-child-sibling-suspense");
+  add("(matrix)/early-throw", "loading", loading);
+  add("(matrix)/early-throw", "page", `${dynamic}export default async function Page() { throw new Error("PRIVATE_FAILURE"); }`);
+  cases.push("early-throw");
+  for (const boundary of ["none", "ancestor"]) {
+    const path = `layout-redirect-${boundary}`;
+    const parent = `(matrix)/${path}`;
+    const segment = boundary === "ancestor" ? `${parent}/child` : parent;
+    boundaries(parent, boundary);
+    add(segment, "layout", `import { redirect } from "next/navigation";
+export default async function Layout() { ${wait} redirect("/destination"); }`);
+    add(segment, "page", dynamic + page);
+    cases.push(boundary === "ancestor" ? `${path}/child` : path);
+  }
+  for (const boundary of ["none", "loading"]) {
+    const path = `slow-metadata-${boundary}`;
+    const segment = `(matrix)/${path}`;
+    boundaries(segment, boundary);
+    add(segment, "page", `${dynamic}${page}
+export async function generateMetadata() {
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  return { title: "slow metadata" };
+}`);
+    cases.push(path);
+  }
   write("app/(matrix)/action/actions.ts", '"use server"; export async function increment(value: number, step: number) { return value + step; }');
   add("(matrix)/action", "button", `"use client";
 import { useState } from "react";
@@ -131,7 +185,7 @@ async function probe(side) {
         write(`responses/${side}/${path}-${ua}.html`, body);
         write(`responses/${side}/${path}-${ua}.chunks.json`, JSON.stringify(chunks));
         const markers = [...body.matchAll(/data-marker="([^"]+)"/g)].map((m) => m[1]);
-        measured[side].set(`${path}:${ua}`, { status, headers, body, chunks, markers });
+        measured[side].set(`${path}:${ua}`, { status, headers, body, chunks, markers, first, end });
         console.log(JSON.stringify({
           side, path, ua, status, headers,
           markers: [...new Set(markers)], digest: /"digest"|\\?"digest\\?"|NEXT_HTTP_ERROR_FALLBACK|data-marker="error"/.test(body),
@@ -188,7 +242,7 @@ function assertResponses(side, log) {
     return result;
   };
   const status = (path, expected, ua) => assert.equal(get(path, ua).status, expected, `${side}: ${path}:${ua ?? "browser"}`);
-  for (const path of ["root-error", "page-none", "page-error", "sync-none", "sync-error", "layout-none", "layout-error", "layout-loading", "layout-both"]) status(path, 500);
+  for (const path of ["root-error", "root-global-error", "template-error", "page-none", "page-error", "sync-none", "sync-error", "layout-none", "layout-error", "layout-loading", "layout-both"]) status(path, 500);
   for (const path of ["page-loading", "page-both", "sync-loading", "sync-both", "page-suspense", "sync-suspense", "layout-suspense", "layout-ancestor/child", "page-ancestor-suspense/child"]) status(path, 200);
   for (const [key, view] of measured[side]) {
     if (!key.includes("-meta-")) continue;
@@ -234,6 +288,34 @@ function assertResponses(side, log) {
     if (response.status !== 307) assert.match(response.headers["content-type"], /^text\/html/, `${side}: ${key}`);
   }
   assert.match(get("healthy-meta").body, /<title>fixture title<\/title>/);
+  for (const boundary of ["none", "error", "loading"]) {
+    status(`nested-child-${boundary}`, boundary === "loading" ? 200 : 500);
+    // Known Start HTML-renderer gap, distinct from server component Flight errors.
+    status(`client-ssr-${boundary}`, boundary === "loading" || side === "start" ? 200 : 500);
+  }
+  status("nested-child-sibling-suspense", 500);
+  if (side === "start") {
+    const digest = get("nested-child-error").body.match(/data-marker="error">([a-f0-9-]+)</)?.[1];
+    assert.ok(digest, "the nested Flight error reached the route boundary with a safe digest");
+    assert.ok(log.includes(`route failure ${digest}`), "nested Flight error digest is logged");
+  }
+  status("nested-child-slow", 200);
+  assert.match(get("nested-child-slow").body, /data-marker="slow-child"/);
+  assert.ok(get("nested-child-slow").first >= 350, `${side}: unbounded slow child blocks the shell`);
+  status("early-throw", 200);
+  assert.equal(get("early-throw").markers.includes("loading"), side === "next", `${side}: synchronous rejection before the first await`);
+  status("layout-redirect-none", 307);
+  status("layout-redirect-ancestor/child", side === "next" ? 200 : 307);
+  const layoutRedirect = get("layout-redirect-ancestor/child");
+  if (side === "next") assert.match(layoutRedirect.body, /http-equiv="refresh"/i);
+  else assert.match(layoutRedirect.headers.location, /\/destination/);
+  for (const boundary of ["none", "loading"]) {
+    const response = get(`slow-metadata-${boundary}`);
+    assert.equal(response.status, 200);
+    assert.match(response.body, /<title>slow metadata<\/title>/);
+    assert.ok(response.end >= 1300, `${side}: waited for the slow title`);
+    assert.ok(side === "next" ? response.end - response.first >= 900 : response.first >= 1300, `${side}: metadata TTFB`);
+  }
 }
 
 function assertStreamed(response, trailer, message) {
@@ -258,7 +340,10 @@ try {
     assertResponses("start", await probe("start"));
   }
   if (stage === "both") {
-    for (const [key, { status }] of measured.next) assert.equal(measured.start.get(key)?.status, status, key);
+    const knownStatusGaps = new Set(["client-ssr-none:browser", "client-ssr-error:browser", "layout-redirect-ancestor/child:browser"]);
+    for (const [key, { status }] of measured.next) {
+      if (!knownStatusGaps.has(key)) assert.equal(measured.start.get(key)?.status, status, key);
+    }
   }
   console.log("Production response assertions passed");
 } finally {

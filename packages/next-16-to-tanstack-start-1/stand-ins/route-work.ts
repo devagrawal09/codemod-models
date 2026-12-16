@@ -30,6 +30,73 @@ export async function blockingRouteWork<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+// Start 1.170.0 shares these symbols between its Flight renderer, SSR
+// decoder and serialization adapter. Reuse the original proxy and stream
+// so CSS collection, client references and hydration keep their normal path.
+const FLIGHT_TREE = Symbol.for("tanstack.rsc.getTree");
+const FLIGHT_STREAM = Symbol.for("tanstack.rsc.stream");
+const REACT_LAZY = Symbol.for("react.lazy");
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return value !== null && (typeof value === "object" || typeof value === "function") &&
+    typeof (value as { then?: unknown }).then === "function";
+}
+
+/** Finish Flight work that can fail the HTML shell before leaving the loader.
+ * A Flight stream can close normally with encoded errors, so draining bytes
+ * alone isn't enough: unwrap its unshielded lazy children as well. */
+export async function finishBlockingFlight<T>(rendered: T): Promise<T> {
+  const flight = rendered as {
+    [FLIGHT_TREE]?: () => unknown;
+    [FLIGHT_STREAM]?: { createReplayStream(): ReadableStream<Uint8Array> };
+  } | null | undefined;
+  // A server-function fetch during client navigation has no SSR tree and
+  // no initial HTML status to set.
+  if (!flight?.[FLIGHT_TREE]) return rendered;
+  const seen = new Set<object>();
+  let hasSuspense = false;
+  async function visit(node: unknown): Promise<void> {
+    if (!node || typeof node !== "object" || seen.has(node)) return;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      await Promise.all(node.map(visit));
+    } else if (isThenable(node)) {
+      await visit(await node);
+    } else if (isValidElement(node)) {
+      if (node.type === Suspense) {
+        hasSuspense = true;
+        return;
+      }
+      await visit((node.props as { children?: unknown }).children);
+    } else if ((node as { $$typeof?: symbol }).$$typeof === REACT_LAZY) {
+      const lazy = node as { _init(payload: unknown): unknown; _payload: unknown };
+      let child: unknown;
+      for (;;) {
+        try {
+          child = lazy._init(lazy._payload);
+          break;
+        } catch (error) {
+          if (!isThenable(error)) throw error;
+          await error;
+        }
+      }
+      await visit(child);
+    }
+  }
+  await visit(flight[FLIGHT_TREE]());
+  if (!hasSuspense) {
+    const reader = flight[FLIGHT_STREAM]?.createReplayStream().getReader();
+    if (reader) {
+      try {
+        while (!(await reader.read()).done) { /* Start buffers the original Flight stream for replay. */ }
+      } finally {
+        reader.releaseLock();
+      }
+    }
+  }
+  return rendered;
+}
+
 /** After the shell, send a renderable outcome, not a rejected Await promise. */
 export async function recoverRouteWork<T>(work: () => Promise<T>, deferred: boolean): Promise<Result<T>> {
   try {
