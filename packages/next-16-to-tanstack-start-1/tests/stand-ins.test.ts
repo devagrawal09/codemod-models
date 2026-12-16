@@ -527,8 +527,8 @@ test("a required external stays a require() that runs when the code does, and no
   dep("cpu-features", `globalThis.__ranCpuFeatures = true; module.exports = require("./build/Release/cpufeatures.node");`);
   dep("needs-env", `globalThis.__ranNeedsEnv = true; if (!process.env.NEEDS_ENV) throw new Error("NEEDS_ENV is not set");`);
   const importer = join(app, "node_modules", "ssh2", "constants.js");
-  const plugin = lazyRequireExternals();
-  const handler = (plugin.resolveId as { handler: Function }).handler;
+  const [plugin] = lazyRequireExternals(() => {});
+  const handler = (plugin!.resolveId as { handler: Function }).handler;
   // Nitro answers a required external with its facade, which imports it at the top of the chunk.
   const nitro = { resolve: async (id: string) => ({ id: `\0nitro-require-external:${id}`, external: false }) };
   const resolve = (id: string, kind = "require-call", context: object = nitro) => handler.call(context, id, importer, { kind });

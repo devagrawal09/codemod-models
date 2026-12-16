@@ -109,6 +109,69 @@ const COMBO: Record<string, string> = {
   "src/pages/api/legacy.ts": `import type { NextApiRequest, NextApiResponse } from "next";\nexport default function handler(req: NextApiRequest, res: NextApiResponse) {\n  res.status(200).json({ method: req.method, q: req.query.q ?? null });\n}\n`,
 };
 
+test(".output copied away from the app's node_modules serves the packages server code require()s: CommonJS, ESM-only and dual, and an unbuilt optional add-on still falls back", options, async () => {
+  // Review of d402df21: the require() kept lazy went through createRequire, which Nitro doesn't trace, so a
+  // Docker image (which copies .output alone) answered 500 MODULE_NOT_FOUND; a dual package traced by name
+  // shipped only its import entry.
+  const dir = mkdtempSync(join(tmpdir(), "next-to-start-required-"));
+  const away = mkdtempSync(join(tmpdir(), "next-to-start-output-only-"));
+  const write = (path: string, contents: string) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), contents);
+  };
+  try {
+    const pkg = (name: string, extra: object) => JSON.stringify({ name, version: "1.0.0", ...extra });
+    write("deps/cjs-dep/package.json", pkg("fixture-cjs-dep", { main: "index.js" }));
+    write("deps/cjs-dep/index.js", 'exports.suffix = "+dep";');
+    write("deps/cjs/package.json", pkg("fixture-cjs", { main: "lib/index.js", dependencies: { "fixture-cjs-dep": "1.0.0" } }));
+    write("deps/cjs/lib/index.js", 'exports.name = "cjs" + require("fixture-cjs-dep").suffix;');
+    write("deps/esm/package.json", pkg("fixture-esm", { type: "module", exports: "./index.js" }));
+    write("deps/esm/index.js", 'export const name = "esm-only";');
+    write("deps/dual/package.json", pkg("fixture-dual", { exports: { import: "./index.mjs", require: "./index.cjs" } }));
+    write("deps/dual/index.mjs", 'export const name = "dual import entry (wrong for require)";');
+    write("deps/dual/index.cjs", 'exports.name = require("./lib.cjs").name;');
+    write("deps/dual/lib.cjs", 'exports.name = "dual require entry";');
+    write("deps/native/package.json", pkg("fixture-native", { main: "index.js" }));
+    write("deps/native/index.js", 'module.exports = require("./build/Release/addon.node");');
+    write("deps/gate/package.json", pkg("fixture-gate", { main: "index.js", optionalDependencies: { "fixture-native": "1.0.0" } }));
+    write("deps/gate/index.js", [
+      'exports.cjs = () => require("fixture-cjs").name;',
+      'exports.esm = () => require("fixture-esm").name;',
+      'exports.dual = () => require("fixture-dual").name;',
+      'exports.native = () => { try { return require("fixture-native"); } catch { return "native fallback"; } };',
+    ].join("\n"));
+    const names = ["cjs-dep", "cjs", "esm", "dual", "native", "gate"];
+    run(dir, "npm", ["pack", ...names.map((name) => `./deps/${name}`)]);
+    const app = JSON.parse(manifest("required-externals"));
+    for (const name of names) app.dependencies[`fixture-${name}`] = `file:./fixture-${name}-1.0.0.tgz`;
+    write("package.json", JSON.stringify(app));
+    // fixture-gate is bundled into the server code (as ssh2 is in codemod-app); what it requires is external.
+    write("next.config.ts", `export default { transpilePackages: ["fixture-gate"], serverExternalPackages: ["fixture-cjs", "fixture-esm", "fixture-dual", "fixture-native"] };\n`);
+    write("app/layout.tsx", documentLayout);
+    write("app/page.tsx", text("Home", "home"));
+    for (const kind of ["cjs", "esm", "dual", "native"])
+      write(`app/${kind}/page.tsx`, `import gate from "fixture-gate";\nexport const dynamic = "force-dynamic";\nexport default function Page() {\n  return <p id="out">{gate.${kind}()}</p>;\n}\n`);
+    run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+    buildMigrated(dir);
+    // Only .output, as a Docker image gets it: no node_modules here or in any folder above.
+    run(dir, "cp", ["-R", ".output", away]);
+    await withBuiltServer(away, { framework: "start" }, async (origin: string) => {
+      const out = async (path: string) => {
+        const r: Response = await request(origin, path);
+        assert.equal(r.status, 200, `${path}: ${r.body.slice(0, 300)}`);
+        return r.body.match(/<p id="out">([^<]*)<\/p>/)?.[1];
+      };
+      assert.equal(await out("/cjs"), "cjs+dep");
+      assert.equal(await out("/esm"), "esm-only");
+      assert.equal(await out("/dual"), "dual require entry");
+      assert.equal(await out("/native"), "native fallback");
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(away, { recursive: true, force: true });
+  }
+});
+
 test("the combined app answers each URL as next start does", options, async () => {
   await builtApp(COMBO, (dir) =>
     withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
