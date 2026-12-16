@@ -10,7 +10,7 @@ import { geistPackaged, scanFonts, type FontScan } from "./fonts.ts";
 import type { Segment } from "./paths.ts";
 import { MAJOR, appOf, findApps, supportedNextConfig } from "./project.ts";
 import { findRoutes } from "./read.ts";
-import { readRouteModule, type RouteModule } from "./route-module.ts";
+import { readRouteModule, type PackageBoundary, type RouteModule } from "./route-module.ts";
 import { findExports, languageOfPath, parseFile, stringValue } from "./syntax.ts";
 
 /** One Next.js app router app, as the readers below take it. Paths are relative to the target. */
@@ -129,7 +129,8 @@ function boundaryPackages(app: AppRouterApp, flags: Flag[]) {
   const readManifest = (path: string) => {
     if (!manifests.has(path)) {
       try {
-        manifests.set(path, files.exists(path) ? JSON.parse(files.read(path)) as Manifest : null);
+        const value: unknown = files.exists(path) ? JSON.parse(files.read(path)) : null;
+        manifests.set(path, value && typeof value === "object" && !Array.isArray(value) ? value as Manifest : null);
       } catch {
         manifests.set(path, null);
       }
@@ -146,21 +147,23 @@ function boundaryPackages(app: AppRouterApp, flags: Flag[]) {
       dirs.pop();
     }
   };
-  let reverse: Set<string> | undefined;
-  const reachesMarker = (from: string, name: string, seen: Set<string>): boolean => {
-    if (!reverse) {
-      const scan = boundaryLockfiles(app.manifest);
-      reverse = scan.packages;
-      flags.push(...scan.flags);
-    }
-    if (reverse.has(name)) return true;
+  let lockfiles: ReturnType<typeof boundaryLockfiles> | undefined;
+  const installedClosure = (from: string, name: string, seen: Set<string>): "server-only" | "complete" | "incomplete" => {
+    if (name === "server-only") return "server-only";
     const found = manifestOf(from, name);
-    if (!found || seen.has(found.path)) return false;
+    if (!found) return "incomplete";
+    if (seen.has(found.path)) return "complete";
     seen.add(found.path);
     const { manifest, path } = found;
-    return Object.keys({
+    let status: "complete" | "incomplete" = "complete";
+    for (const dep of Object.keys({
       ...manifest.dependencies, ...manifest.optionalDependencies, ...manifest.peerDependencies,
-    }).some(dep => reachesMarker(path, dep, seen));
+    })) {
+      const child = installedClosure(path, dep, seen);
+      if (child === "server-only") return child;
+      if (child === "incomplete") status = child;
+    }
+    return status;
   };
   const hasReactServerCondition = (target: unknown): boolean =>
     Boolean(target && typeof target === "object" &&
@@ -181,7 +184,7 @@ function boundaryPackages(app: AppRouterApp, flags: Flag[]) {
     }
     return copies;
   };
-  return (from: string, specifier: string): "server-only" | "unverified" | undefined => {
+  return (from: string, specifier: string): ReturnType<PackageBoundary> => {
     const name = /^(?:@[\w.-]+\/)?[\w-][\w.-]*(?=\/|$)/.exec(specifier)?.[0];
     if (!name) return undefined;
     // React's browser entry and these Next APIs are deliberately isomorphic or
@@ -190,8 +193,18 @@ function boundaryPackages(app: AppRouterApp, flags: Flag[]) {
     const direct = manifestOf(from, name)?.manifest;
     const candidates = direct ? [direct] : pnpmCopies(name);
     // An ambiguous store path is only positive when all available copies agree.
-    if ((candidates.length && candidates.every(pkg => hasReactServerCondition(pkg.exports))) ||
-        reachesMarker(from, name, new Set())) return "server-only";
+    if (candidates.length && candidates.every(pkg => hasReactServerCondition(pkg.exports))) return "server-only";
+    const installed = installedClosure(from, name, new Set());
+    if (installed === "server-only") return installed;
+    lockfiles ??= boundaryLockfiles(app.manifest);
+    if (lockfiles.packages.has(name)) return "server-only";
+    if (installed === "complete") return undefined;
+    if (lockfiles.flags.length) {
+      for (const flag of lockfiles.flags) if (!flags.includes(flag)) flags.push(flag);
+      return { incomplete: lockfiles.flags.map(flag => flag.file === app.manifest
+        ? "a root lockfile is missing"
+        : `${flag.file} couldn't be read`).join("; ") };
+    }
     return "unverified";
   };
 }

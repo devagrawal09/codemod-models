@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,7 @@ import { LAYOUT, MIGRATION_ONLY, manifest, migrate, outputOf, PAGE } from "./har
 test("boundary imports check conditional exports and flag unverified packages", async () => {
   const app = {
     ".gitignore": "node_modules/\n",
+    "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "": { name: "app" } } }),
     "app/intl/page.tsx": `export default () => <h1>Intl</h1>`,
     "app/intl/not-found.tsx": `import { getLocale } from "next-intl/server"; export default function Missing() { return <p>{getLocale.name}</p>; }`,
     "node_modules/.pnpm/next-intl@4.16.3/node_modules/next-intl/package.json": JSON.stringify({
@@ -54,7 +55,7 @@ const lockfile = JSON.stringify({
   },
 });
 
-async function gitFixture(files: Record<string, string>, app?: string) {
+async function gitFixture(files: Record<string, string>, app?: string, unreadable?: string) {
   const target = mkdtempSync(join(tmpdir(), "boundary-lockfile-"));
   try {
     execFileSync("git", ["init", "-q", "--template=", target]);
@@ -64,17 +65,31 @@ async function gitFixture(files: Record<string, string>, app?: string) {
       writeFileSync(dest, text);
     }
     const workflow = fileURLToPath(new URL("../workflow.ts", import.meta.url));
+    if (unreadable) {
+      // codemod/testing copies the tree first, which fails before the workflow starts.
+      chmodSync(join(target, unreadable), 0);
+      const cli = process.env.CODEMOD_BINARY ?? fileURLToPath(new URL("../../../node_modules/.bin/codemod", import.meta.url));
+      const stdout = execFileSync(cli, [
+        "workflow", "run", "-w", dirname(workflow), "-t", target, "--param", "install=false", "--param", "finalize=false",
+        "--allow-dirty", "--no-interactive", "--disable-analytics", "--format", "jsonl",
+      ], { encoding: "utf8" });
+      const finished = stdout.trim().split("\n").map(line => JSON.parse(line)).find(event => event.event === "run_finished");
+      assert.ok(finished?.output, stdout);
+      const route = "src/routes/data/index.tsx";
+      return { status: "succeeded", steps: [], error: undefined,
+        changes: { [route]: readFileSync(join(target, route), "utf8") }, output: finished.output };
+    }
     return await runWorkflow(workflow, { host: "quickjs", params: { ...MIGRATION_ONLY, ...(app ? { app } : {}) }, target });
   } finally {
     rmSync(target, { recursive: true, force: true });
   }
 }
 
-async function lockfileFixture(files: Record<string, string>) {
-  const run = await gitFixture(files);
+async function lockfileFixture(files: Record<string, string>, unreadable?: string) {
+  const run = await gitFixture(files, undefined, unreadable);
   assert.equal(run.status, "succeeded", run.steps.find(step => step.error)?.error ?? run.error ?? undefined);
-  const { flagged } = run.output as Awaited<ReturnType<typeof outputOf>>;
-  return { changes: run.changes, flagged };
+  const { flagged, summary } = run.output as Awaited<ReturnType<typeof outputOf>>;
+  return { changes: run.changes, flagged, summary };
 }
 
 for (const [name, path, ignored, text] of [
@@ -105,7 +120,16 @@ for (const [name, path, ignored, text] of [
 }
 
 for (const [path, text] of [
-  ["pnpm-lock.yaml", "lockfileVersion: '9.0'\n"],
+  ["pnpm-lock.yaml", `lockfileVersion: '9.0'
+packages:
+  shared@1.0.0: {}
+  server-only@0.0.1: {}
+snapshots:
+  shared@1.0.0:
+    dependencies:
+      server-only: 0.0.1
+  server-only@0.0.1: {}
+`],
   ["yarn.lock", "__metadata:\n  version: 8\n  cacheKey: 10c0\n"],
   ["bun.lock", JSON.stringify({ lockfileVersion: 1, workspaces: { "": { name: "app" } }, packages: {} })],
 ] as const) {
@@ -118,8 +142,10 @@ for (const [path, text] of [
     assert.equal(lockfileFlags.length, 1);
     assert.match(lockfileFlags[0]!.why, /server-only transitive dependencies.*could not be fully checked/);
     assert.match(lockfileFlags[0]!.why, /packages declaring Next\.js as a peer.*could not be fully checked/);
-    assert.match(changes["src/routes/data/index.tsx"]!, /notFoundComponent/);
-    assert.ok(flagged.some(flag => flag.file === "app/data/show.tsx" && flag.why.includes("unverified package import")));
+    assert.doesNotMatch(changes["src/routes/data/index.tsx"]!, /notFoundComponent|app\/data\/not-found/);
+    assert.ok(flagged.some(flag => flag.file === "app/data/not-found.tsx" &&
+      flag.why.includes(`kept Start's default not-found boundary because ${path} couldn't be read`) &&
+      flag.why.includes("rerun")));
   });
 }
 
@@ -159,14 +185,30 @@ for (const dir of [".", "packages/site"]) {
   });
 }
 
-for (const reason of ["missing", "unreadable"] as const) {
-  test(`a ${reason} lockfile leaves the boundary package unverified`, async () => {
-    const { flagged } = await lockfileFixture({
-      ".gitignore": "!/package.json\n/package-lock.json\n",
-      ...(reason === "unreadable" ? { "package-lock.json": "not JSON" } : {}),
-    });
-    assert.ok(flagged.some(flag => flag.file === "app/data/show.tsx" && flag.why.includes("unverified package import")));
-    assert.ok(flagged.some(flag => flag.file === (reason === "missing" ? "package.json" : "package-lock.json") &&
-      flag.why.includes("server-only") && flag.why.includes(reason)));
+for (const [reason, text] of [
+  ["missing", null], ["malformed JSON", "not JSON"],
+  ["missing package table", '{"lockfileVersion":3}'], ["unreadable", lockfile],
+] as const) {
+  test(`keeps the default boundaries when the lockfile is ${reason}`, { skip: reason === "unreadable" && process.getuid?.() === 0 }, async () => {
+    const { changes, flagged, summary } = await lockfileFixture({
+      ".gitignore": "!/package.json\n!/package-lock.json\n",
+      ...(text === null ? {} : { "package-lock.json": text }),
+      "app/data/error.tsx": `"use client"; import "shared"; export default () => <p>Error</p>;`,
+      "app/data/loading.tsx": `import "shared"; export default () => <p>Loading</p>;`,
+    }, reason === "unreadable" ? "package-lock.json" : undefined);
+    assert.doesNotMatch(changes["src/routes/data/index.tsx"]!, /notFoundComponent|pendingComponent|errorComponent|app\/data\/(?:not-found|loading|error)/);
+    for (const kind of ["not-found", "loading", "error"])
+      assert.ok(flagged.some(flag => flag.file === `app/data/${kind}.tsx` &&
+        flag.why.includes(`kept Start's default ${kind} boundary because ${text === null ? "a root lockfile is missing" : "package-lock.json couldn't be read"}`)), JSON.stringify(flagged));
+    assert.match(summary.split("\n")[0]!, /1 safety check couldn't complete/);
   });
 }
+
+test("retains the boundary when the installed dependency closes the scan without a lockfile", async () => {
+  const { changes, flagged, summary } = await lockfileFixture({
+    "node_modules/shared/package.json": JSON.stringify({ name: "shared" }),
+  });
+  assert.match(changes["src/routes/data/index.tsx"]!, /notFoundComponent/);
+  assert.ok(!flagged.some(flag => flag.why.includes("root lockfile missing")));
+  assert.doesNotMatch(summary, /safety check.*couldn't complete/);
+});

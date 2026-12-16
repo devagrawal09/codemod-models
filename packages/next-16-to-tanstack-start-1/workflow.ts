@@ -238,6 +238,7 @@ export default async function nextToTanStackStart({
       documentLayouts: nextjs.documentLayouts(app),
       routeModules: modules,
       lockfileFlags: [...lockfileFlags.values()],
+      incompleteSafetyChecks: boundaryFlags.length,
       parallelSlots: nextjs.parallelSlots(app),
       metadataFiles: nextjs.metadataFiles(app),
       imageFiles: nextjs.imageFiles(app),
@@ -529,7 +530,7 @@ export default async function nextToTanStackStart({
   const sorting = sortReport(finalize?.sortedImports, app.dir);
   migrated.flagged.push(...sorting.flagged);
   // The CLI prints the output's first hundred characters or so: the headline goes first.
-  migrated.summary = `${migrationHeadline(migrated, testLoadsFlag[0]?.why)}\n\n${migrated.summary}${sorting.summary}`;
+  migrated.summary = `${migrationHeadline(migrated, testLoadsFlag[0]?.why, inventory.incompleteSafetyChecks)}\n\n${migrated.summary}${sorting.summary}`;
   return finalize ? { ...migrated, finalize } : migrated;
 }
 
@@ -1161,12 +1162,14 @@ function migrationHeadline(
     unknown: readonly string[];
   },
   testLoads: string | undefined,
+  incompleteSafetyChecks: number,
 ): string {
   const inlineActions = out.flagged.filter((flag) =>
     String((flag as { why?: string }).why ?? "").startsWith("inline server action"),
   ).length;
   const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   const parts = [
+    incompleteSafetyChecks ? `${plural(incompleteSafetyChecks, "safety check")} couldn't complete` : "",
     `${plural(out.flagged.length, "flag")} to review`,
     out.skipped.length ? `${plural(out.skipped.length, "route")} skipped` : "",
     out.lifecycleScriptsSkipped.length
@@ -2180,7 +2183,13 @@ function fileRoutes(
     if (!file) return null;
     const reason = boundaryReason(file);
     if (!reason) return file;
-    const gap = unsupportedBoundaries.get(file) ?? { why: `${kind} ${reason}`, routes: new Set<string>() };
+    const incomplete = facts(file).component.serverOnlyImport?.incomplete;
+    const gap = unsupportedBoundaries.get(file) ?? {
+      why: incomplete
+        ? `kept Start's default ${kind} because ${incomplete}; make the lockfile readable and visible to the migration (or install dependencies), then rerun to keep ${file}`
+        : `${kind} ${reason}; Start uses its default boundary instead. Use a synchronous client-safe component to keep this UI`,
+      routes: new Set<string>(),
+    };
     gap.routes.add(routeId);
     unsupportedBoundaries.set(file, gap);
     return null;
@@ -2193,7 +2202,8 @@ function fileRoutes(
     // A route under a loading boundary or a proven <Suspense> streams; its notFound() is the stream's.
     const serverNotFound = boundary && page && !page.client && !plannedRoute.pending && !plannedRoute.outletSuspenseAncestor &&
       (page.guards || mayBeAsync(page) || page.component.returnsNothing) &&
-      boundaryReason(boundary) && !facts(boundary).client && !facts(boundary).component.takesProps
+      boundaryReason(boundary) && !facts(boundary).component.serverOnlyImport?.incomplete &&
+      !facts(boundary).client && !facts(boundary).component.takesProps
       ? boundary : null;
     if (serverNotFound)
       serverRenderedNotFound.set(serverNotFound, [...(serverRenderedNotFound.get(serverNotFound) ?? []), plannedRoute.id]);
@@ -2308,7 +2318,7 @@ function fileRoutes(
       ...flags,
       ...[...unsupportedBoundaries].map(([file, gap]) => ({
         file,
-        why: `${gap.why}; Start uses its default boundary instead. Use a synchronous client-safe component to keep this UI (affected routes: ${[...gap.routes].sort().join(", ")})`,
+        why: `${gap.why} (affected routes: ${[...gap.routes].sort().join(", ")})`,
       })),
       ...[...serverRenderedNotFound].map(([file, routes]) => ({
         file,
