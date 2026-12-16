@@ -27,8 +27,11 @@ const rows = {
   alias: `async function original() { ${sideEffect("ALIAS")} return 1; } export { original as run };`,
   reexport: `export { run } from "../private/forward";`,
   shared: `${sideEffect("SHARED")} export async function run() { return 1; }`,
+  // Invalid in Next: even an unsupported runtime export must not escape the facade.
+  nonaction: `export class PrivateSetting { read() { return "${marker("NONACTION")}"; } }
+    export async function run() { return 1; }`,
 };
-const privateMarkers = ["CONSTANT", "STATEMENT", "BODY", "PACKAGE", "MARKED_PACKAGE", "HELPER", "DEFAULT", "ALIAS", "REEXPORT", "SHARED", "PAGE_DATA"];
+const privateMarkers = ["CONSTANT", "STATEMENT", "BODY", "PACKAGE", "MARKED_PACKAGE", "HELPER", "DEFAULT", "ALIAS", "REEXPORT", "SHARED", "NONACTION", "PAGE_DATA"];
 const title = "use-server action implementations never ship in public assets";
 try {
   write("package.json", JSON.stringify({
@@ -56,7 +59,11 @@ try {
       return <main><p>server result: {await run()}</p><Buttons /></main>;
     }`);
   write("app/buttons.tsx", `"use client"; import { useEffect, useState } from "react";
-    ${Object.keys(rows).map(name => `import ${name === "default" ? "by_default" : `{ run as by_${name} }`} from "./actions/${name}";`).join("\n")}
+    ${Object.keys(rows).map(name => `import ${name === "default" ? "by_default" : name === "nonaction" ? "* as nonactions" : `{ run as by_${name} }`} from "./actions/${name}";`).join("\n")}
+    async function by_nonaction() {
+      if (Object.keys(nonactions).some(name => name !== "run")) throw new Error("non-action exported");
+      return nonactions.run();
+    }
     export default function Buttons() {
       const [result, setResult] = useState(0);
       const [hydrated, setHydrated] = useState(false);
@@ -115,6 +122,7 @@ try {
   });
   assert.notEqual(rejected.status, 0, "a direct client import of a server-only dependency must fail the build");
   assert.match(rejected.stdout + rejected.stderr, /server-only/);
+  assert.match(rejected.stdout + rejected.stderr, /app\/private\/marked\.ts/);
   console.log(`PASS: ${title}`);
 } finally {
   rmSync(dir, { recursive: true, force: true });
