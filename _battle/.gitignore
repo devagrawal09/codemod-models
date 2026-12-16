@@ -1,3 +1,0 @@
-# Only the explicitly tracked harness is source. Never add local app clones,
-# service config, package stores, browser binaries or raw replay logs.
-*
