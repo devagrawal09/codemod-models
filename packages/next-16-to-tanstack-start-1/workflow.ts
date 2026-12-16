@@ -205,6 +205,7 @@ export default async function nextToTanStackStart({
     () => {
       return appCode(app, plan, inventory, {
         except: [routes.rootLayout, ...tests.routerTests],
+        routerDiagnosticFiles: tests.flagged.map(({ file }) => file),
         testLoads,
       });
     },
@@ -1827,6 +1828,7 @@ function appCode(
   inventory: FromStep<AppCodeFacts>,
   options: {
     except?: readonly (string | null)[];
+    routerDiagnosticFiles?: readonly string[];
     testLoads?: FromStep<TestLoads>;
   } = {},
 ): Written & AppCode {
@@ -1847,6 +1849,7 @@ function appCode(
   );
   const standInsDir = inApp(app, STAND_INS_DIR);
   const skipped = new Set(options.except ?? []);
+  const routerDiagnosticFiles = new Set(options.routerDiagnosticFiles ?? []);
   let instrumentation: string | undefined;
   const actionModules: string[] = [];
   const changes: CommitChange[] = [];
@@ -1879,6 +1882,8 @@ function appCode(
       }
       if (!specifier.startsWith("next/") || MODULE_MAP[specifier.replace(/\.js$/, "")])
         continue;
+      if (routerDiagnosticFiles.has(path) && (ROUTER_MODULE.test(specifier) || HOOKS_MODULE.test(specifier)))
+        continue; // The router test's precise diagnostic already explains this import.
       flagged.push({
         file: path,
         line: literal.range().start.line + 1,
