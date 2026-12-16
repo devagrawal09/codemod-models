@@ -419,3 +419,110 @@ test("no stand-in uses a non-null assertion, which apps' lint configs (no-non-nu
   }
   assert.deepEqual(found, []);
 });
+
+test("an external a package requires that can't load here stays a lazy require that throws at the call, as under Next.js", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { unloadableRequireExternals, unloadableModule } = await import("../stand-ins/server-externals.ts");
+  // ssh2 and cpu-features as codemod-app installs them with install scripts skipped: the addon was never built.
+  const app = mkdtempSync(join(tmpdir(), "server-externals-"));
+  const dep = (name: string, main: string) => {
+    mkdirSync(join(app, "node_modules", name), { recursive: true });
+    writeFileSync(join(app, "node_modules", name, "package.json"), JSON.stringify({ name, main: "index.js" }));
+    writeFileSync(join(app, "node_modules", name, "index.js"), main);
+  };
+  dep("cpu-features", `module.exports = require("./build/Release/cpufeatures.node");`);
+  dep("loads", `module.exports = 1;`);
+  const importer = join(app, "node_modules", "ssh2", "constants.js");
+  const plugin = unloadableRequireExternals();
+  const handler = (plugin.resolveId as { handler: Function }).handler;
+  // Nitro answers a required external with its facade, which imports it at the top of the chunk.
+  const context = { resolve: async (id: string) => ({ id: `\0nitro-require-external:${id}`, external: false }) };
+  const resolve = (id: string, kind = "require-call") => handler.call(context, id, importer, { kind });
+  const broken = await resolve("cpu-features");
+  assert.match(String(broken), /^\0next-to-start:unloadable-external:/);
+  assert.equal(await resolve("loads"), null);
+  assert.equal(await resolve("cpu-features", "import-statement"), null);
+  // The module the facade loads throws only when required: ssh2's try/catch sees it.
+  const code = (plugin.load as (id: string) => string)(String(broken));
+  assert.equal(code, unloadableModule({ id: "cpu-features", why: JSON.parse(String(broken).slice("\0next-to-start:unloadable-external:".length)).why }));
+  const required = () => new Function("module", code)({ exports: {} });
+  let cpuInfo: unknown = "unset";
+  try {
+    cpuInfo = required();
+  } catch (error) {
+    assert.equal((error as { code?: string }).code, "MODULE_NOT_FOUND");
+    cpuInfo = undefined;
+  }
+  assert.equal(cpuInfo, undefined);
+});
+
+test("in vite dev's dependency optimizer, a require() of a file that isn't there throws when it runs instead of failing the optimizer", async () => {
+  const { unresolvedRequiresInDeps } = await import("../stand-ins/server-externals.ts");
+  const plugin = unresolvedRequiresInDeps();
+  const importer = "/app/node_modules/cpu-features/lib/index.js";
+  const context = { resolve: async (id: string) => (id === "./present" ? { id: "/app/node_modules/x/present.js" } : null) };
+  const missing = await plugin.resolveId.call(context, "../build/Release/cpufeatures.node", importer, { kind: "require-call" });
+  assert.match(String(missing), /^\0next-to-start:unresolved-require:/);
+  assert.equal(await plugin.resolveId.call(context, "./present", importer, { kind: "require-call" }), null);
+  assert.equal(await plugin.resolveId.call(context, "./absent", importer, { kind: "import-statement" }), null);
+  const code = plugin.load(String(missing))!;
+  assert.throws(() => new Function("module", code)({ exports: {} }), (error: { code?: string }) => error.code === "MODULE_NOT_FOUND");
+});
+
+test("next/image's getImageProps gives the <img> attributes <Image> renders, with no srcSet since there's no optimizer", async () => {
+  // codemod-app's apps/website builds <picture> sources from getImageProps().props.
+  const ts = (await import("typescript")).default;
+  const { mkdtempSync, writeFileSync, readFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const source = readFileSync(new URL("../stand-ins/next/image.tsx", import.meta.url), "utf8");
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, jsxFactory: "__h" } }).outputText;
+  const file = join(mkdtempSync(join(tmpdir(), "image-")), "image.mjs");
+  writeFileSync(file, `const __h = () => null;\n${js}`);
+  const { getImageProps } = await import(file);
+  const { props } = getImageProps({ src: "/light.png", alt: "Feature", width: 900, height: 780, sizes: "50vw", quality: 80, loading: "lazy", className: "rounded", decoding: "async" });
+  assert.deepEqual(props, { decoding: "async", fetchPriority: undefined, alt: "Feature", sizes: "50vw", className: "rounded", src: "/light.png", width: 900, height: 780, loading: "lazy", style: {} });
+  assert.equal(props.srcSet, undefined);
+  assert.deepEqual(getImageProps({ src: { src: "/a.png", width: 10, height: 20 }, alt: "", priority: true }).props, { decoding: "async", fetchPriority: "high", alt: "", src: "/a.png", width: 10, height: 20, loading: "eager", style: {} });
+});
+
+/** Runs `code` as an ES module in a child Node, waits for it to print, sends SIGTERM; its exit code and how long it took. */
+async function sigterm(code: string): Promise<{ code: number | null; ms: number }> {
+  const { spawn } = await import("node:child_process");
+  const child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "inherit"] });
+  await new Promise<void>((resolve) => child.stdout!.once("data", () => resolve()));
+  const started = Date.now();
+  child.kill("SIGTERM");
+  const exit = await new Promise<number | null>((resolve) => child.once("exit", (c) => resolve(c)));
+  return { code: exit, ms: Date.now() - started };
+}
+
+const exitPlugin = new URL("../stand-ins/exit-on-signal.ts", import.meta.url).pathname;
+
+test("the server exits on SIGTERM once its HTTP server has closed, as next start does, though a reconnect loop keeps running", async () => {
+  // Nitro's Node server as srvx runs it: an HTTP server that closes on SIGTERM and doesn't exit;
+  // plus what kept codemod-app's server alive, a client retrying a connection on a timer.
+  const result = await sigterm(`
+    import { createServer } from "node:http";
+    import { exitOnSignal } from ${JSON.stringify(exitPlugin)};
+    exitOnSignal({ gracefulSeconds: 30 });
+    const server = createServer((_, res) => res.end("ok")).listen(0, "127.0.0.1", () => console.log("listening"));
+    process.on("SIGTERM", () => server.close());
+    setInterval(() => {}, 200);
+  `);
+  assert.equal(result.code, 143);
+  assert.ok(result.ms < 3000, `exited after ${result.ms}ms`);
+});
+
+test("a server that never closes still exits after the graceful timeout", async () => {
+  const result = await sigterm(`
+    import { createServer } from "node:http";
+    import { exitOnSignal } from ${JSON.stringify(exitPlugin)};
+    exitOnSignal({ gracefulSeconds: 0 });
+    createServer((_, res) => res.end("ok")).listen(0, "127.0.0.1", () => console.log("listening"));
+  `);
+  assert.equal(result.code, 143);
+  assert.ok(result.ms < 3000, `exited after ${result.ms}ms`);
+});

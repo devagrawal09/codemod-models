@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stripTypeScriptTypes } from "node:module";
 
+import { fileURLToPath } from "node:url";
+import { runWorkflow } from "codemod/testing";
+
 import { manifest, migrate, outputOf } from "./harness.ts";
 
 test("next/root-params exposes only the root layout's params in page and layout server loads", async () => {
@@ -62,6 +65,8 @@ test("unsupported root-param shapes stop before writing with the import location
 export default async function Page() { return <p>{(await parts()).join("/")}</p>; }`,
   }), /catch-all[\s\S]*app\/\[\.\.\.parts\]\/page\.tsx:1/);
 });
+
+const WORKFLOW_PATH = fileURLToPath(new URL("../workflow.ts", import.meta.url));
 
 test("root-param imports in Client Components and Route Handlers are flagged at the import line", async () => {
   const report = await outputOf({
@@ -246,6 +251,101 @@ test("a route param whose name isn't an identifier is quoted in the page's param
   assert.match(out["src/routes/sign-in/index.tsx"]!, /syncable\(\{ "sign-in": undefined \}\)/);
 });
 
+test("a root layout without <html> takes its document from the one layout below that renders it, which stays a layout route", async () => {
+  // codemod-app's apps/website: app/layout.tsx returns its children; (landing)/layout.tsx renders the document.
+  const out = await migrate({
+    "app/layout.tsx": `import "./globals.css";
+
+export const metadata = { title: "Site" };
+
+export default function RootLayout(props: { children: React.ReactNode }) {
+  return props.children;
+}
+`,
+    "app/globals.css": "body { margin: 0; }\n",
+    "app/page.tsx": null as never,
+    "app/(site)/layout.tsx": `import { cn } from "../../lib/cn";
+import { Header } from "./header";
+
+export default function SiteLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en" className={cn("dark")}>
+      <body className="min-h-screen">
+        <Header />
+        {children}
+      </body>
+    </html>
+  );
+}
+`,
+    "app/(site)/header.tsx": `export function Header() {\n  return <header>Site</header>;\n}\n`,
+    "app/(site)/page.tsx": `export default function Home() {\n  return <h1>Home</h1>;\n}\n`,
+    "lib/cn.ts": `export const cn = (...names: string[]) => names.join(" ");\n`,
+  });
+  const root = out["src/routes/__root.tsx"]!;
+  assert.match(root, /import \{ cn \} from "\.\.\/\.\.\/lib\/cn";/);
+  assert.match(root, /<html lang="en" className=\{cn\("dark"\)\}>/);
+  assert.match(root, /<body className="min-h-screen">/);
+  assert.match(root, /import RootLayout, \{ metadata \} from "\.\.\/\.\.\/app\/layout";/);
+  assert.match(root, /import css0 from "\.\.\/\.\.\/app\/globals\.css\?url";/);
+  assert.doesNotMatch(out["app/layout.tsx"]!, /globals\.css/);
+  const site = out["app/(site)/layout.tsx"]!;
+  assert.doesNotMatch(site, /<html|<body|lib\/cn/);
+  assert.match(site, /<Header \/>/);
+  assert.ok(out["src/routes/_site/route.tsx"]);
+});
+
+test("what a layout renders in its <head> stays in the layout when the document moves to the root route", async () => {
+  // apps/website's (landing)/layout.tsx put JSON-LD scripts in <head>; they were dropped with it.
+  const out = await migrate({
+    "app/layout.tsx": `export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const baseUrl = "https://example.com";
+  return (
+    <html lang="en">
+      <head>
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ url: baseUrl }) }} />
+      </head>
+      <body>{children}</body>
+    </html>
+  );
+}
+`,
+  });
+  const layout = out["app/layout.tsx"]!;
+  assert.match(layout, /<script type="application\/ld\+json" dangerouslySetInnerHTML=\{\{ __html: JSON\.stringify\(\{ url: baseUrl \}\) \}\} \/>/);
+  assert.doesNotMatch(layout, /<head>|<html|<body/);
+});
+
+test("several layouts that render <html> (Next.js's multiple root layouts) stop the run before anything is written, saying why", async () => {
+  const document = (name: string) => `export default function ${name}({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body>{children}</body>
+    </html>
+  );
+}
+`;
+  for (const root of [`export default function RootLayout(props: { children: React.ReactNode }) {\n  return props.children;\n}\n`, null]) {
+    const run = await runWorkflow(WORKFLOW_PATH, {
+      host: "quickjs",
+      params: { install: false, finalize: false },
+      target: {
+        "package.json": manifest(),
+        ...(root ? { "app/layout.tsx": root } : {}),
+        "app/(marketing)/layout.tsx": document("MarketingLayout"),
+        "app/(marketing)/page.tsx": `export default function Home() {\n  return <h1>Home</h1>;\n}\n`,
+        "app/(shop)/layout.tsx": document("ShopLayout"),
+        "app/(shop)/cart/page.tsx": `export default function Cart() {\n  return <h1>Cart</h1>;\n}\n`,
+      },
+    });
+    assert.notEqual(run.status, "succeeded");
+    const error = run.steps.find((s) => s.error)?.error ?? run.error ?? "";
+    assert.match(error, /multiple root layouts/);
+    assert.match(error, /app\/\(marketing\)\/layout\.tsx, app\/\(shop\)\/layout\.tsx/);
+    assert.deepEqual(Object.keys(run.changes), []);
+  }
+});
+
 test("a root layout under [locale] stays a layout route, and the root renders the document with its lang", async () => {
   const out = await migrate({
     "app/layout.tsx": null as never,
@@ -322,7 +422,8 @@ test("a name a dependency doesn't export is shimmed in vite dev's dependency opt
   const out = await migrate({});
   const config = out["vite.config.ts"]!;
   assert.match(config, /\n {2}build: \{ rolldownOptions: \{ shimMissingExports: true \} \},/);
-  assert.match(config, /\n {2}optimizeDeps: \{ rolldownOptions: \{ shimMissingExports: true \} \},/);
+  assert.match(config, /\n {2}optimizeDeps: \{ rolldownOptions: \{ shimMissingExports: true, plugins: \[unresolvedRequiresInDeps\(\)\] \} \},/);
+  assert.match(config, /import \{ unloadableRequireExternals, unresolvedRequiresInDeps \} from "\.\/src\/start\/server-externals";/);
 });
 
 test("the code it writes has no non-null assertions, which apps' lint configs (no-non-null-assertion) reject", async () => {
@@ -480,6 +581,46 @@ test("tsconfig's ES5 target becomes ES2017, which the support modules' syntax ne
   assert.equal(JSON.parse(out["tsconfig.json"]!).compilerOptions.target, "ES2017");
 });
 
+test("a next.config const read only through a spread stays in app.config, and one read nowhere goes", async () => {
+  // codemod-app's apps/website: redirects: async () => [...appProductRedirects, ...staticContentRedirects].
+  const out = await migrate({
+    "next.config.ts": `const productRedirects = [{ source: "/old", destination: "/new", permanent: true }];
+const frameAncestors = process.env.PREVIEW_URL ? [process.env.PREVIEW_URL] : [];
+const unused = { a: 1 };
+const config = {
+  redirects: async () => [...productRedirects],
+  headers: async () => [{ source: "/(.*)", headers: [{ key: "Content-Security-Policy", value: ["frame-ancestors 'self'", ...frameAncestors].join(" ") }] }],
+};
+export default config;
+`,
+  });
+  const app = out["app.config.ts"]!;
+  assert.match(app, /const productRedirects = /);
+  assert.match(app, /const frameAncestors = /);
+  assert.doesNotMatch(app, /const unused/);
+});
+
+test("an import or const app.config no longer uses goes, though a string or comment names it or its type holds ';'", async () => {
+  // apps/website: images.remotePatterns goes, leaving baseRemotePatterns (typed) unused; path's only
+  // other mention was a redirect's "/:path*".
+  const out = await migrate({
+    "next.config.ts": `import path from "path";
+
+const baseRemotePatterns: Array<{ protocol: "https"; hostname: string }> = [{ protocol: "https", hostname: "example.com" }];
+// path and baseRemotePatterns are named here too
+const dirname = path.dirname("/x");
+const config = {
+  images: { remotePatterns: baseRemotePatterns },
+  redirects: async () => [{ source: "/docs/:path*", destination: \`/new/\${"x"}/:path*\`, permanent: true }],
+};
+export default config;
+`,
+  });
+  const app = out["app.config.ts"]!;
+  assert.doesNotMatch(app, /import path|baseRemotePatterns: Array|const dirname/);
+  assert.match(app, /source: "\/docs\/:path\*"/);
+});
+
 test("a CommonJS next.config becomes an app.config module with a default export", async () => {
   const out = await migrate({ "next.config.ts": null as never, "next.config.js": `const nextConfig = { reactStrictMode: true, swcMinify: true };\nmodule.exports = nextConfig;\n` });
   assert.match(out["app.config.ts"]!, /\nexport default nextConfig;\n$/);
@@ -497,6 +638,18 @@ test("the built server loads the .env files when it starts, before the app's mod
   const out = await migrate({});
   assert.match(out["vite.config.ts"]!, /plugins: \["\.\/src\/start\/runtime-env\.ts"/);
   assert.match(out["src/start/runtime-env.ts"]!, /\.loadEnvFile\(file\)/);
+});
+
+test("the built server exits on SIGTERM and SIGINT as next start does (a Nitro plugin)", async () => {
+  const out = await migrate({});
+  assert.match(out["vite.config.ts"]!, /plugins: \["\.\/src\/start\/runtime-env\.ts", ?"\.\/src\/start\/exit-on-signal\.ts"/);
+  assert.match(out["src/start/exit-on-signal.ts"]!, /export default function exitOnSignalPlugin/);
+});
+
+test("vite.config keeps a required external that can't load lazy, ahead of Nitro's require-to-import facade", async () => {
+  const config = (await migrate({}))["vite.config.ts"]!;
+  assert.match(config, /import \{ unloadableRequireExternals(, unresolvedRequiresInDeps)? \} from "\.\/src\/start\/server-externals";/);
+  assert.ok(config.indexOf("unloadableRequireExternals(),") > 0 && config.indexOf("unloadableRequireExternals(),") < config.indexOf("nitro({"));
 });
 
 test("next.config's turbopack.resolveAlias entries are Vite aliases", async () => {
