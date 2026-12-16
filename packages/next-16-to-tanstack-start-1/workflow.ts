@@ -4240,12 +4240,10 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   );
   const options = boundaries(route, imports, ctx);
   const searchDeps = props.usesSearch || facts.metadata === "function";
-  if (!streamBoundary) imports.add(ctx.support(route.routeFile, "route-work"), "finishBlockingFlight");
+  imports.add(ctx.support(route.routeFile, "route-work"), "finishBlockingFlight");
   let work = `
     const page = ${called ? "await " : ""}${call};
-    const rendered = ${streamBoundary
-      ? "await renderServerComponent(page ?? null)"
-      : "await finishBlockingFlight(await renderServerComponent(page ?? null))"};
+    const rendered = await finishBlockingFlight(() => renderServerComponent(page ?? null));
     ${head.setup}
     return { page: rendered${head.returned.map((r) => `, ${r}`).join("")} };
   `;
@@ -8724,7 +8722,7 @@ function viteConfigText({
     ...extraAliases.flatMap((a) => a.imports),
     'import appConfig from "./app.config";',
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
-    'import { actionReferenceEnvironments, devServer } from "./src/start/dev-server";',
+    'import { actionReferenceEnvironments, devServer, flightControlDigests } from "./src/start/dev-server";',
     'import { unloadableRequireExternals, unresolvedRequiresInDeps } from "./src/start/server-externals";',
   ];
   const plugins = [
@@ -8737,6 +8735,7 @@ function viteConfigText({
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
     ...startVite.plugins,
     'actionReferenceEnvironments(fileURLToPath(new URL("./src/start/action-references.ts", import.meta.url)))',
+    'flightControlDigests(fileURLToPath(new URL("./src/start/flight-control.ts", import.meta.url)))',
     `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)} })`,
     ...(facts.workflow ? ["...workflowOnce()"] : []),
     "unloadableRequireExternals()",

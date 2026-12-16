@@ -1,6 +1,9 @@
+// Run npm run test:built after changing this file: source tests cannot see when
+// a production response commits status or what the two renderers stream.
 import { isNotFound, isRedirect } from "@tanstack/react-router";
 import { getRequestHeader } from "@tanstack/react-start/server";
 import { cloneElement, isValidElement, Suspense, type ReactNode } from "react";
+import { flightRedirectTarget, restoreFlightControl } from "./flight-control";
 
 export const ROUTE_FAILURE_MESSAGE = "Something went wrong";
 
@@ -45,7 +48,15 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
 /** Finish Flight work that can fail the HTML shell before leaving the loader.
  * A Flight stream can close normally with encoded errors, so draining bytes
  * alone isn't enough: unwrap its unshielded lazy children as well. */
-export async function finishBlockingFlight<T>(rendered: T): Promise<T> {
+export async function finishBlockingFlight<T>(render: () => Promise<T>): Promise<T> {
+  try {
+    return await finishFlight(await render());
+  } catch (error) {
+    throw restoreFlightControl(error);
+  }
+}
+
+async function finishFlight<T>(rendered: T): Promise<T> {
   const flight = rendered as {
     [FLIGHT_TREE]?: () => unknown;
     [FLIGHT_STREAM]?: { createReplayStream(): ReadableStream<Uint8Array> };
@@ -104,10 +115,7 @@ export async function recoverRouteWork<T>(work: () => Promise<T>, deferred: bool
   } catch (error) {
     if (isRedirect(error)) {
       if (!deferred) throw error;
-      const { href, to, params: raw } = error.options as { href?: string; to?: string; params?: unknown };
-      const params = raw && typeof raw === "object"
-        ? Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
-        : undefined;
+      const { href, to, params } = flightRedirectTarget(error.options);
       return { ok: false, failure: { kind: "redirect", href: error.headers.get("Location") ?? href, to, params } };
     }
     if (isNotFound(error)) {

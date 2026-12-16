@@ -60,6 +60,30 @@ export function actionReferenceEnvironments(file: string): Plugin {
   };
 }
 
+/** Start's RSC adapter does not expose Flight's onError option on its render helpers. */
+export function flightControlDigests(file: string): Plugin {
+  return {
+    name: "next-to-start:flight-control",
+    enforce: "pre",
+    transform(code, id) {
+      if (this.environment.name !== "rsc" || id.replace(/^\0/, "") !== "virtual:tanstack-rsc-runtime") return null;
+      const upstream = "export { renderToReadableStream,";
+      if (!code.includes(upstream)) return null;
+      return `${code.replace(upstream, "export {")}
+import { renderToReadableStream as render } from "@vitejs/plugin-rsc/rsc";
+import { flightErrorDigest } from ${JSON.stringify(file)};
+export function renderToReadableStream(data, options) {
+  return render(data, { ...options, onError(error) {
+    const digest = flightErrorDigest(error);
+    if (digest !== undefined) return digest;
+    if (options?.onError) return options.onError(error);
+    console.error(error);
+  } });
+}`;
+    },
+  };
+}
+
 type PackageJson = {
   name?: string;
   type?: string;

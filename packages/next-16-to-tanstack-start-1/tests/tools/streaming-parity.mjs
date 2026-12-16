@@ -27,6 +27,7 @@ const browser = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537
 const bot = "Twitterbot/1.0";
 const cases = [];
 const dynamic = 'export const dynamic = "force-dynamic";\n';
+const nestedSignals = { redirect: 307, permanentRedirect: 308, notFound: 404 };
 
 function write(path, contents) {
   const dest = resolve(dir, path);
@@ -140,6 +141,23 @@ import { Suspense } from "react";
 async function Child() { ${fail} }
 export default function Page() { return <main><Suspense><p>Unrelated</p></Suspense><Child /></main>; }`);
   cases.push("nested-child-sibling-suspense");
+  for (const signal of Object.keys(nestedSignals)) {
+    for (const kind of ["page", "layout"]) {
+      for (const boundary of ["none", "error", "loading", ...(kind === "layout" ? ["ancestor"] : [])]) {
+        const path = `nested-${kind}-${signal}-${boundary}`;
+        const parent = `(matrix)/${path}`;
+        const segment = boundary === "ancestor" ? `${parent}/child` : parent;
+        boundaries(parent, boundary);
+        add(segment, "not-found", missing);
+        add(segment, kind, `${kind === "page" ? dynamic : ""}
+import { ${signal} } from "next/navigation";
+async function Child() { ${wait} ${signal}(${signal === "notFound" ? "" : '"/destination"'}); }
+export default function View(${kind === "layout" ? "{ children }" : ""}) { return <main>${kind === "layout" ? "{children}" : ""}<Child /></main>; }`);
+        if (kind === "layout") add(segment, "page", dynamic + page);
+        cases.push(boundary === "ancestor" ? `${path}/child` : path);
+      }
+    }
+  }
   add("(matrix)/early-throw", "loading", loading);
   add("(matrix)/early-throw", "page", `${dynamic}export default async function Page() { throw new Error("PRIVATE_FAILURE"); }`);
   cases.push("early-throw");
@@ -229,6 +247,12 @@ async function checkBrowser(origin) {
     await tab.goto(`${origin}/missing-loading`);
     await tab.getByText("fixture not found").waitFor();
     assert.equal(await tab.getByRole("alert").count(), 0);
+    for (const signal of ["redirect", "permanentRedirect"]) {
+      await tab.goto(`${origin}/nested-page-${signal}-loading`);
+      await tab.waitForURL(`${origin}/destination`);
+    }
+    await tab.goto(`${origin}/nested-page-notFound-loading`);
+    await tab.getByText("fixture not found").waitFor();
     console.log("Chromium: late Flight callback chained; positional action 39 + 3 = 42; streamed redirect and not-found rendered");
   } finally {
     await client.close();
@@ -276,6 +300,22 @@ function assertResponses(side, log) {
       if (side === "start") assert.match(missing.body, /data-marker="missing"/);
     } else assert.equal(new URL(redirect.headers.location, "http://fixture.invalid").pathname, "/destination");
   }
+  for (const [signal, terminalStatus] of Object.entries(nestedSignals)) {
+    for (const kind of side === "next" ? ["page", "layout"] : ["page"]) {
+      for (const boundary of ["none", "error", "loading", ...(kind === "layout" ? ["ancestor"] : [])]) {
+        const path = `nested-${kind}-${signal}-${boundary}${boundary === "ancestor" ? "/child" : ""}`;
+        const streamed = kind === "page" ? boundary === "loading" : boundary === "ancestor";
+        const response = get(path);
+        status(path, streamed ? 200 : terminalStatus);
+        if (streamed) {
+          assert.equal(response.headers.location, undefined, `${side}: ${path}`);
+          assertStreamed(response, signal === "notFound" ? /name="robots" content="noindex"/ : /http-equiv="refresh"/i, `${side}: ${path}`);
+        } else if (signal !== "notFound") {
+          assert.equal(new URL(response.headers.location, "http://fixture.invalid").pathname, "/destination", `${side}: ${path}`);
+        }
+      }
+    }
+  }
   const delayed = get("page-both");
   assertStreamed(delayed, side === "next" ? /(?:\$RX\(|digest)/ : /data-marker="error"/, `${side}: late error`);
   if (side === "start") {
@@ -285,7 +325,7 @@ function assertResponses(side, log) {
   }
   for (const [key, response] of measured[side]) {
     assert.ok(!response.body.includes("PRIVATE_FAILURE"), `${side} leaked private error for ${key}`);
-    if (response.status !== 307) assert.match(response.headers["content-type"], /^text\/html/, `${side}: ${key}`);
+    if (response.status !== 307 && response.status !== 308) assert.match(response.headers["content-type"], /^text\/html/, `${side}: ${key}`);
   }
   assert.match(get("healthy-meta").body, /<title>fixture title<\/title>/);
   for (const boundary of ["none", "error", "loading"]) {
@@ -342,7 +382,7 @@ try {
   if (stage === "both") {
     const knownStatusGaps = new Set(["client-ssr-none:browser", "client-ssr-error:browser", "layout-redirect-ancestor/child:browser"]);
     for (const [key, { status }] of measured.next) {
-      if (!knownStatusGaps.has(key)) assert.equal(measured.start.get(key)?.status, status, key);
+      if (!knownStatusGaps.has(key) && !key.startsWith("nested-layout-")) assert.equal(measured.start.get(key)?.status, status, key);
     }
   }
   console.log("Production response assertions passed");
