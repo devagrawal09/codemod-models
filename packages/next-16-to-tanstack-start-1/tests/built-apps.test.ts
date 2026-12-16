@@ -810,3 +810,97 @@ test("server functions, an action and a page's data function alike, refuse cross
     },
   );
 });
+
+// December 16: the router matched paths case-insensitively and decoded escapes the proxy's matcher didn't, so
+// /ADMIN, /%61dmin and /admin%20 rendered the /admin page that proxy.ts guards. Each row is a path sent as
+// written, with Next.js 16.2's answer (measured on a built Next.js server) beside the migrated app's, which must
+// be the same or stricter: never the protected content.
+test("a path that differs from a protected route only by case or spelling never renders it", options, async () => {
+  const PROTECTED = ["ADMIN-MARKER", "SETTINGS-MARKER", "GUARDED-LAYOUT-MARKER", "GUARDED-MARKER", "API-MARKER"];
+  await builtApp(
+    {
+      "package.json": manifest("paths"),
+      "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";\nexport function proxy(request: NextRequest) {\n  if (!request.cookies.get("session")) return NextResponse.redirect(new URL("/login", request.url));\n  return NextResponse.next();\n}\nexport const config = { matcher: ["/admin", "/admin/:path*", "/api/secret", "/api/secret/:path*"] };\n`,
+      "app/layout.tsx": documentLayout,
+      "app/page.tsx": text("Home", "home"),
+      "app/login/page.tsx": text("Login", "LOGIN-PAGE"),
+      "app/admin/page.tsx": text("Admin", "ADMIN-MARKER"),
+      "app/admin/settings/page.tsx": text("Settings", "SETTINGS-MARKER"),
+      "app/guarded/layout.tsx": `import { cookies } from "next/headers";\nimport { redirect } from "next/navigation";\nexport default async function Guarded({ children }: { children: React.ReactNode }) {\n  if (!(await cookies()).get("session")) redirect("/login");\n  return <section><p>GUARDED-LAYOUT-MARKER</p>{children}</section>;\n}\n`,
+      "app/guarded/page.tsx": text("GuardedPage", "GUARDED-MARKER"),
+      "app/api/secret/route.ts": `export function GET() { return new Response("API-MARKER"); }\n`,
+    },
+    async (dir) => {
+      await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+        const { request: send } = await import("node:http");
+        const get = (path: string) =>
+          new Promise<{ answer: string; body: string }>((done, fail) => {
+            const { hostname, port } = new URL(origin);
+            const req = send({ host: hostname, port, path, method: "GET", headers: { accept: "text/html" } }, (res) => {
+              let body = "";
+              res.setEncoding("utf8");
+              res.on("data", (chunk: string) => (body += chunk));
+              res.on("end", () => {
+                const location = res.headers.location?.replace(origin, "");
+                done({ answer: `${res.statusCode}${location ? ` ${location}` : ""}`, body });
+              });
+            });
+            req.on("error", fail);
+            req.end();
+          });
+        // [path as sent, Next.js 16.2's answer, the migrated app's answer]
+        const rows: [string, string, string][] = [
+          // proxy.ts guards /admin and /admin/:path*
+          ["/admin", "307 /login", "307 /login"],
+          ["/Admin", "404", "404"],
+          ["/ADMIN", "404", "404"],
+          ["/%61dmin", "307 /login", "308 /admin"],
+          ["/%2561dmin", "404", "404"],
+          ["/admin/", "308 /admin", "307 /login"],
+          ["//admin", "308 /admin", "308 /admin"],
+          ["/./admin", "307 /login", "400"],
+          ["/admin/%2e%2e/admin", "307 /login", "400"],
+          ["/admin.", "404", "404"],
+          ["/%EF%BD%81dmin", "404", "404"],
+          ["/admin;x=1", "404", "404"],
+          ["/admin%00", "404", "404"],
+          ["/admin%20", "404", "404"],
+          ["/admin/settings", "307 /login", "307 /login"],
+          ["/Admin/settings", "404", "404"],
+          ["/ADMIN/SETTINGS", "404", "404"],
+          ["/%61dmin/settings", "307 /login", "308 /admin/settings"],
+          ["/admin/settings%20", "307 /login", "404"],
+          ["/admin//settings", "308 /admin/settings", "307 /admin/settings"],
+          ["/admin%2Fsettings", "307 /login", "404"],
+          ["/admin\\settings", "308 /admin/settings", "400"],
+          ["/admin%5Csettings", "404", "404"],
+          // a layout that redirects without a session cookie
+          ["/guarded", "307 /login", "307 /login"],
+          ["/Guarded", "404", "404"],
+          ["/GUARDED", "404", "404"],
+          ["/%67uarded", "404", "308 /guarded"],
+          ["/guarded%20", "404", "404"],
+          // a route handler proxy.ts guards
+          ["/api/secret", "307 /login", "307 /login"],
+          ["/Api/secret", "404", "404"],
+          ["/API/SECRET", "404", "404"],
+          ["/%61pi/secret", "307 /login", "308 /api/secret"],
+          ["/api/secret%20", "404", "404"],
+          ["/api%2Fsecret", "307 /login", "404"],
+          ["/api//secret", "308 /api/secret", "307 /api/secret"],
+        ];
+        for (const [path, next, ours] of rows) {
+          const { answer, body } = await get(path);
+          assert.deepEqual(
+            { answer, leaked: PROTECTED.filter((marker) => body.includes(marker)) },
+            { answer: ours, leaked: [] },
+            `${path}: Next.js answers ${next}`,
+          );
+        }
+        // An escaped spelling goes to the plain one, where the proxy runs.
+        assert.equal((await get("/admin")).answer, "307 /login");
+        assert.equal((await request(origin, "/admin", { headers: { cookie: "session=1" } })).status, 200, "with a session the page renders");
+      });
+    },
+  );
+});

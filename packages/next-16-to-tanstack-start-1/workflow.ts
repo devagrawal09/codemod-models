@@ -9972,6 +9972,9 @@ export function getRouter() {
     rewrite: pathPrefixRewrite(),
     // The request pipeline applies Next's configured slash policy before matching.
     trailingSlash: process.env.NEXT_TO_START_HAS_BASE_PATH ? "preserve" : "never",
+    // Paths match case-sensitively, as in Next.js and as proxy.ts matchers and next.config sources match
+    // them (src/start/next/request.ts): otherwise /ADMIN would render /admin without the proxy running.
+    caseSensitive: true,
     scrollRestoration: true,
     defaultPreload: "intent",
   });

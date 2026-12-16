@@ -724,3 +724,22 @@ test("allowedOrigins hosts match exactly as the installed Next.js matches them",
   assert.equal(ours.isAllowedOrigin(null, ["*.example.com"]), false);
   assert.equal(ours.isAllowedOrigin("https://example.com", []), false);
 });
+
+// The path the router matches is the one the proxy and next.config's rules match: an escaped letter, digit or
+// -._~ goes to its plain spelling first; what the router would read loosely is refused.
+test("requestPath gives the router's path, the plain spelling to go to, or a refusal", async () => {
+  const { requestPath, localPage } = await import("../stand-ins/next/request.ts");
+  assert.deepEqual(requestPath("/admin"), { path: "/admin" });
+  assert.deepEqual(requestPath("/ADMIN"), { path: "/ADMIN" }, "another path: routes match case-sensitively");
+  assert.deepEqual(requestPath("/%61dmin/%7Ex"), { redirect: "/admin/~x" });
+  assert.deepEqual(requestPath("/%2561dmin"), { path: "/%2561dmin" });
+  assert.deepEqual(requestPath("/blog/%C3%A9t%C3%A9"), { path: "/blog/été" });
+  assert.deepEqual(requestPath("/blog/a%2Fb"), { path: "/blog/a%2Fb" }, "an escaped / stays escaped, as the router keeps it");
+  assert.deepEqual(requestPath("/blog/hello%20world"), { path: "/blog/hello world" });
+  assert.deepEqual(requestPath("/admin/%09"), { path: "/admin/%09" }, "the router escapes control characters again");
+  for (const refused of ["/admin%20", "/%20admin", "/admin%", "/admin%zz", "/admin\\x"]) assert.equal(requestPath(refused), null, refused);
+  // A page hint in another spelling isn't taken: the function's own route URL is checked instead.
+  assert.equal(localPage("/%61dmin", "http://x.test"), null);
+  assert.equal(localPage("/admin%20", "http://x.test"), null);
+  assert.equal(localPage("/admin", "http://x.test")?.pathname, "/admin");
+});
