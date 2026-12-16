@@ -7,7 +7,7 @@ import { getRequest } from "@tanstack/react-start/server";
 
 type Node = { value?: unknown; has?: boolean; primitives?: Map<unknown, Node>; objects?: WeakMap<object, Node> };
 
-const requests = new WeakMap<Request, WeakMap<Function, Node>>();
+const requests = new WeakMap<Request, WeakMap<(...args: never[]) => unknown, Node>>();
 
 // No request in the browser (client bundles may import this module), so no memoization there.
 const currentRequest = createIsomorphicFn()

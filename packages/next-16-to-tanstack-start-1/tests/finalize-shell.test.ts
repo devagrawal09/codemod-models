@@ -26,7 +26,7 @@ function fakeTools() {
     return path;
   };
   script("npm", `if [ "$1" = "--version" ]; then echo "\${FAKE_NPM_VERSION:-${NPM_VERSION}}"; exit 0; fi\nif [ -n "$FAKE_NPM_TOUCH_NPMRC" ] && [ "$1" = "install" ]; then echo "registry=https://example.com/" >> .npmrc; fi\nexit 0`);
-  const oxfmt = script("oxfmt", `if [ -f "$FAKE_OXFMT_FAIL" ]; then echo "oxfmt failed" >&2; exit 3; fi\nfor f in "$@"; do printf '// formatted\\n' >> "$f"; done\nexit 0`);
+  const oxfmt = script("oxfmt", `if [ -f "$FAKE_OXFMT_FAIL" ]; then echo "oxfmt failed" >&2; exit 3; fi\nfor f in "$@"; do case "$f" in *.json) ;; *) printf '// formatted\\n' >> "$f" ;; esac; done\nexit 0`);
   const calls = () =>
     existsSync(log)
       ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((line) => line.split("\t"))
@@ -160,7 +160,10 @@ test("a format step that fails says what is written and how to finish; running a
     const first = await run(target, {}, { TOOLS: tools.dir, FAKE_OXFMT_FAIL: fail });
     assert.notEqual(first.status, "succeeded");
     assert.match(errorOf(first), /The migration of apps\/my app is written \(\d+ files, listed in apps\/my app\/src\/start\/migration\.json\), but finalizing it stopped at "Format the files the migration wrote"/);
-    assert.match(errorOf(first), /run the migration again on this tree; it sees the marker and only refreshes the lockfile, formats and checks/);
+    assert.match(errorOf(first), /run the migration again on this tree with --allow-dirty .* It reads the marker and only finalizes/s);
+    // Undo names only the migration's files, never a blanket cleanup of the checkout.
+    assert.match(errorOf(first), /To undo only the migration: git checkout -- apps\/my app\/app\/layout\.tsx apps\/my app\/package\.json package-lock\.json, and delete the files it created: apps\/my app\/src\/routes\/__root\.tsx/);
+    assert.doesNotMatch(errorOf(first), /git checkout -- \. |git clean -fd/);
     assert.equal(marker(first.dir).finalized, false);
     assert.ok(existsSync(join(first.dir, "apps/my app/src/routes/__root.tsx")), "the migration stays written");
 
@@ -171,8 +174,9 @@ test("a format step that fails says what is written and how to finish; running a
     assert.equal(again.status, "succeeded", errorOf(again));
     assert.equal((again.output as { finalizedOnly?: boolean }).finalizedOnly, true);
     const calls = tools.calls().slice(before).map(([name, , ...args]) => [name, args[0]]);
-    // No first install and no migration this time: the lockfile refresh, the format step and the frozen check.
-    assert.deepEqual(calls.filter(([name]) => name === "npm").map(([, arg]) => arg), ["install", "ci"]);
+    // The same preflight as a first run (the version check), then no first install and no migration:
+    // the lockfile refresh, the format step and the frozen check.
+    assert.deepEqual(calls.filter(([name]) => name === "npm").map(([, arg]) => arg), ["--version", "install", "ci"]);
     assert.ok(calls.some(([name]) => name === "oxfmt"), "the second run formats");
     assert.ok(calls.some(([name, arg]) => name === "npm" && arg === "ci"), "and checks a frozen install");
     assert.equal(marker(again.dir).finalized, true);
@@ -195,6 +199,17 @@ test("an install that changes the package manager's config stops; running again 
     assert.notEqual(first.status, "succeeded");
     assert.match(errorOf(first), /stopped at "Check the install left the package manager's config as it was": the install changed the package manager's config: \.npmrc/);
     assert.equal(marker(first.dir).finalized, false);
+    // A retry without the flag doesn't take the changed config as its starting point: the marker
+    // recorded the config from before the first install, and the retry stops before installing.
+    const before0 = tools.calls().length;
+    const unaccepted = await run(first.dir, {}, { TOOLS: tools.dir });
+    dirs.push(unaccepted.dir);
+    assert.notEqual(unaccepted.status, "succeeded");
+    assert.match(errorOf(unaccepted), /stopped at "Check the package manager's config is as it was before the first install": an earlier install changed the package manager's config: \.npmrc/);
+    assert.deepEqual(tools.calls().slice(before0).map(([name, , arg]) => `${name} ${arg}`), ["npm --version"]);
+    assert.equal(marker(unaccepted.dir).finalized, false);
+    // The marker keeps a fingerprint of the config, not its text (an .npmrc can hold a token).
+    assert.doesNotMatch(readFileSync(join(first.dir, "apps/my app/src/start/migration.json"), "utf8"), /registry=/);
     const before = tools.calls().length;
     const again = await run(first.dir, { acceptConfigChanges: true }, { TOOLS: tools.dir });
     dirs.push(again.dir);
@@ -206,6 +221,116 @@ test("an install that changes the package manager's config stops; running again 
   } finally {
     tools.cleanup();
     rmSync(target, { recursive: true, force: true });
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/**
+ * A tree whose migration is written but not finalized (the format step failed), and a retry of it
+ * after `change` edits the tree: what the retry reported and which tools it ran.
+ */
+async function retryAfter(
+  change: (dir: string) => void,
+  options: { tree?: FileTree; params?: Record<string, unknown>; env?: Record<string, string>; target?: (dir: string) => string } = {},
+) {
+  const tools = fakeTools();
+  const fail = join(tools.dir, "fail");
+  writeFileSync(fail, "");
+  const target = onDisk(options.tree ?? workspace(), tools.oxfmt);
+  const dirs = [target];
+  try {
+    const first = await run(target, {}, { TOOLS: tools.dir, FAKE_OXFMT_FAIL: fail });
+    dirs.push(first.dir);
+    assert.notEqual(first.status, "succeeded");
+    assert.equal(marker(first.dir).finalized, false);
+    rmSync(fail);
+    change(first.dir);
+    const before = tools.calls().length;
+    const again = await run(options.target?.(first.dir) ?? first.dir, options.params ?? {}, { TOOLS: tools.dir, ...options.env });
+    dirs.push(again.dir);
+    return { error: errorOf(again), status: again.status, calls: tools.calls().slice(before).map(([name, , ...args]) => `${name} ${args.join(" ")}`.trim()), dir: again.dir };
+  } finally {
+    tools.cleanup();
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const MARKER = "apps/my app/src/start/migration.json";
+const editMarker = (edit: (json: Record<string, unknown>) => void) => (dir: string) => {
+  const json = JSON.parse(readFileSync(join(dir, MARKER), "utf8"));
+  edit(json);
+  writeFileSync(join(dir, MARKER), JSON.stringify(json, null, 2));
+};
+
+test("a retry makes the first run's preflight: a package manager of another version stops it before any install", async () => {
+  const r = await retryAfter(() => {}, { env: { FAKE_NPM_VERSION: "11.16.0" } });
+  assert.notEqual(r.status, "succeeded");
+  assert.match(r.error, /package\.json declares npm@10\.9\.2, but npm 11\.16\.0 is the one on the PATH/);
+  assert.deepEqual(r.calls, ["npm --version"]);
+});
+
+test("a retry at the app's directory, where the migration ran at the workspace root, is refused before anything runs", async () => {
+  const r = await retryAfter(() => {}, { target: (dir) => join(dir, "apps/my app"), params: { app: undefined } });
+  assert.notEqual(r.status, "succeeded");
+  assert.match(r.error, /records a migration run with the target at a different root \(app "apps\/my app", where this run finds it at "\."\)\. Run again with -t at that root and --param app=apps\/my app/);
+  assert.deepEqual(r.calls, []);
+});
+
+test("a marker that lists a file outside the app, or a non-path, or no files, is refused before any install or format", async () => {
+  for (const [edit, why] of [
+    [(json: Record<string, unknown>) => { (json.changed as string[]).push("README.md"); }, /lists files outside apps\/my app that the migration doesn't write \(README\.md\)/],
+    [(json: Record<string, unknown>) => { (json.changed as unknown[]).push(42); }, /"changed" and "created" must be lists of paths/],
+    [(json: Record<string, unknown>) => { json.changed = []; json.created = []; }, /it lists no files/],
+    [(json: Record<string, unknown>) => { delete json.markerVersion; }, /written by an older version of this workflow/],
+  ] as const) {
+    const r = await retryAfter(editMarker(edit));
+    assert.notEqual(r.status, "succeeded");
+    assert.match(r.error, why);
+    assert.deepEqual(r.calls, [], r.error);
+  }
+});
+
+test("a marker that isn't JSON, or is gone, says how to repair it instead of 'no Next.js app'", async () => {
+  const corrupt = await retryAfter((dir) => writeFileSync(join(dir, MARKER), "{ not json"));
+  assert.match(corrupt.error, /migration\.json: isn't valid JSON .* Restore it from git \(git checkout -- apps\/my app\/src\/start\/migration\.json\)/);
+  assert.deepEqual(corrupt.calls, []);
+  const gone = await retryAfter((dir) => rmSync(join(dir, MARKER)));
+  assert.match(gone.error, /apps\/my app has the stand-ins this workflow writes .* but no readable src\/start\/migration\.json/);
+  assert.deepEqual(gone.calls, []);
+});
+
+test("a partly reverted tree (a file the migration created is gone) is refused before the formatter sees it", async () => {
+  const r = await retryAfter((dir) => rmSync(join(dir, "apps/my app/src/routes/__root.tsx")));
+  assert.match(r.error, /files the migration created are gone \(apps\/my app\/src\/routes\/__root\.tsx\)/);
+  assert.ok(!r.calls.some((c) => c.startsWith("oxfmt") || c.startsWith("npm install")), r.calls.join(", "));
+});
+
+test("two migrations written but not finalized: a retry without --param app names both and finishes neither", async () => {
+  const tree = workspace({
+    "apps/admin/package.json": manifest({ name: "admin" }),
+    "apps/admin/app/layout.tsx": LAYOUT,
+    "apps/admin/app/page.tsx": PAGE,
+  });
+  const tools = fakeTools();
+  const fail = join(tools.dir, "fail");
+  writeFileSync(fail, "");
+  const target = onDisk(tree, tools.oxfmt);
+  const dirs = [target];
+  try {
+    const one = await run(target, {}, { TOOLS: tools.dir, FAKE_OXFMT_FAIL: fail });
+    dirs.push(one.dir);
+    const two = await run(one.dir, { app: "apps/admin" }, { TOOLS: tools.dir, FAKE_OXFMT_FAIL: fail });
+    dirs.push(two.dir);
+    assert.equal(JSON.parse(readFileSync(join(two.dir, "apps/admin/src/start/migration.json"), "utf8")).finalized, false);
+    rmSync(fail);
+    const before = tools.calls().length;
+    const again = await run(two.dir, { app: undefined }, { TOOLS: tools.dir });
+    dirs.push(again.dir);
+    assert.notEqual(again.status, "succeeded");
+    assert.match(errorOf(again), /2 migrations are written but not finalized: apps\/admin, apps\/my app\. Finish one at a time: run again with --param app=apps\/admin/);
+    assert.deepEqual(tools.calls().slice(before), []);
+  } finally {
+    tools.cleanup();
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
   }
 });

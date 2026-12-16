@@ -55,7 +55,7 @@ export interface Metadata {
   [key: string]: unknown;
 }
 
-export interface ResolvingMetadata extends Promise<Metadata> {}
+export type ResolvingMetadata = Promise<Metadata>;
 
 export interface Viewport {
   width?: string | number;
@@ -72,24 +72,9 @@ export interface Viewport {
 
 export const DEFAULT_VIEWPORT = { name: "viewport", content: "width=device-width, initial-scale=1" };
 
-export declare namespace MetadataRoute {
-  export type Robots = {
-    rules:
-      | { userAgent?: string | string[]; allow?: string | string[]; disallow?: string | string[]; crawlDelay?: number }
-      | { userAgent: string | string[]; allow?: string | string[]; disallow?: string | string[]; crawlDelay?: number }[];
-    sitemap?: string | string[];
-    host?: string;
-  };
-  export type Sitemap = {
-    url: string;
-    lastModified?: string | Date;
-    changeFrequency?: "always" | "hourly" | "daily" | "weekly" | "monthly" | "yearly" | "never";
-    priority?: number;
-  }[];
-  export type Manifest = Record<string, unknown> & {
-    icons?: { src: string; sizes?: string; type?: string; purpose?: string }[];
-  };
-}
+import type * as MetadataRoute from "./metadata-route-types";
+export type { MetadataRoute };
+export type * as Instrumentation from "./instrumentation-types";
 
 type Meta = Record<string, string>;
 type Link = Record<string, string>;
@@ -313,12 +298,4 @@ export function sitemapToXml(entries: MetadataRoute.Sitemap): string {
     return `<url>\n${lines.join("\n")}\n</url>`;
   });
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`;
-}
-
-export declare namespace Instrumentation {
-  export type onRequestError = (
-    error: unknown,
-    request: { path: string; method: string; headers: Record<string, string | string[] | undefined> },
-    context: { routerKind: "App Router" | "Pages Router"; routePath: string; routeType: "render" | "route" | "action" | "middleware" },
-  ) => void | Promise<void>;
 }

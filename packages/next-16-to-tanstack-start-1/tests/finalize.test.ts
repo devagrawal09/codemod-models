@@ -75,6 +75,7 @@ test("finalize refreshes the lockfile, formats what the migration wrote, then ch
   assert.deepEqual(finalizeSteps(r), FINALIZE);
   assert.deepEqual((r.output as Record<string, unknown>).finalize, {
     lockfile: given["Install dependencies to refresh the lockfile"],
+    sortedImports: null,
     formatted: given["Format the files the migration wrote"],
     frozenInstall: given["Check the refreshed lockfile passes a frozen install"],
   });
@@ -85,7 +86,9 @@ test("every writer reports its files, which is what the format step is given", a
   assert.equal(r.status, "succeeded", r.error ?? "");
   const written = (label: string) => (r.step(label).result as { written: string[] }).written;
   assert.deepEqual(written("Write vite.config, app.config, server.ts and router.tsx from next.config"), ["apps/web/app.config.ts", "apps/web/vite.config.ts", "apps/web/src/server.ts", "apps/web/src/router.tsx"]);
-  assert.deepEqual(r.step("Write every planned change and update package.json's dependencies and scripts").result, ["apps/web/package.json"]);
+  const writeStep = r.step("Write every planned change and update package.json's dependencies and scripts").result as { manifestsEdited: string[]; created: string[] };
+  assert.deepEqual(writeStep.manifestsEdited, ["apps/web/package.json"]);
+  assert.ok(writeStep.created.includes("apps/web/src/routes/__root.tsx") && !writeStep.created.includes("apps/web/package.json"));
   const routeFiles = written("Rewrite each page, layout and route handler as a TanStack Router file route");
   assert.ok(routeFiles.includes("apps/web/src/routes/__root.tsx") && routeFiles.includes("apps/web/app/layout.tsx"));
   assert.ok(written("Add stand-in modules for the next/* imports the app keeps").includes("apps/web/src/start/metadata.ts"));

@@ -1,6 +1,6 @@
 // next/dynamic on React.lazy. Written by the Next.js to TanStack Start codemod.
 // `ssr: false` renders nothing on the server and the loading fallback until the browser has hydrated.
-import { createElement, lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { createElement, lazy, Suspense, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 
 export interface DynamicLoadingProps {
   error?: Error | null;
@@ -15,11 +15,9 @@ export interface DynamicOptions {
 
 type Loader<P> = () => Promise<ComponentType<P> | { default: ComponentType<P> }>;
 
-function useHydrated(): boolean {
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
-  return hydrated;
-}
+const subscribe = () => () => {};
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
 
 export default function dynamic<P extends object = object>(loader: Loader<P>, options: DynamicOptions = {}): ComponentType<P> {
   const Lazy = lazy(async () => {
@@ -29,7 +27,7 @@ export default function dynamic<P extends object = object>(loader: Loader<P>, op
   const Loading = options.loading;
   const fallback = Loading ? <Loading isLoading pastDelay error={null} /> : null;
   function Dynamic(props: P) {
-    const hydrated = useHydrated();
+    const hydrated = useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot);
     if (options.ssr === false && !hydrated) return fallback;
     return (
       <Suspense fallback={fallback}>

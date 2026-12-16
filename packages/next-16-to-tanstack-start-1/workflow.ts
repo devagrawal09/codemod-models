@@ -48,7 +48,8 @@ import {
   type RouteOption,
 } from "@codemod-models/tanstack-router-1";
 import { STAND_IN_FILES } from "./stand-ins.generated.ts";
-import { jestSetup, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM } from "./jest-setup.ts";
+import { jestSetup, JEST_CONFIG_TYPES, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM } from "./jest-setup.ts";
+import { SORT_WRITTEN_IMPORTS } from "./sort-imports.ts";
 
 type Params = {
   /** The app's directory. Default: the target's only app router app; with several, the run asks. */
@@ -92,21 +93,50 @@ export default async function nextToTanStackStart({
     const moved = await step(
       "Look for apps this workflow already moved to TanStack Start",
       () => {
-        const found = migrationMarkers().filter(
-          (marker) => wantedDir === null || marker.app === wantedDir,
+        const all = migrationMarkers();
+        const found = all.filter(
+          (marker) => wantedDir === null || marker.dir === wantedDir,
         );
+        // A marker that can't be trusted stops the run here, before any install, with how to repair it.
+        const bad = found.find((marker) => marker.problem);
+        if (bad) throw new Error(bad.problem!);
+        const unfinished = found.filter((marker) => !marker.finalized);
+        if (unfinished.length > 1 && params.finalize !== false)
+          throw new Error(
+            `${unfinished.length} migrations are written but not finalized: ${unfinished.map((m) => m.app).join(", ")}. Finish one at a time: run again with --param app=${unfinished[0]!.app} (and --allow-dirty, since the tree holds the migrations' changes).`,
+          );
+        // No marker, but the stand-ins this workflow writes: a marker deleted or lost.
+        const orphans = !found.length && !apps.length ? orphanedMigrations() : [];
+        if (orphans.length)
+          throw new Error(
+            `${orphans.join(", ")} has the stand-ins this workflow writes (${STAND_INS_DIR}/runtime-env.ts) but no readable ${STAND_INS_DIR}/migration.json, so it can't tell what the migration wrote or whether it was finalized. Restore the marker from git (git checkout -- <app>/${STAND_INS_DIR}/migration.json) or from the run's output, then run again; or finish by hand: install to refresh the lockfile, format the changed files, and check a frozen install.`,
+          );
         return {
           found,
           summary: found.length ? alreadyMigratedMessage(found, apps) : null,
         };
       },
     );
-    // Written but not finalized (an install, the format step or a check failed): finish only that.
+    // Written but not finalized (an install, the format step or a check failed): finish only that,
+    // after checking the files it lists and the same preflight a first run makes.
     const unfinished = moved.found.filter((marker) => !marker.finalized);
     if (unfinished.length === 1 && params.finalize !== false) {
       const marker = unfinished[0]!;
-      const finalize = await finalizeMigration(marker.app, marker.written, params);
-      return { app: marker.app, finalizedOnly: true, summary: `Finished finalizing ${marker.app === "." ? "the target" : marker.app}: the lockfile is refreshed, the written files are formatted and a frozen install passes.`, finalize };
+      const files = await step(
+        `Check the files the migration marker of ${marker.app} lists`,
+        () => {
+          const why = markerFilesWhy(marker);
+          if (why) throw new Error(why);
+          return { written: marker.written.length };
+        },
+      );
+      const installer = await preflight({ dir: marker.app }, params);
+      const finalize = await finalizeMigration(
+        { app: marker.app, written: marker.written, created: marker.created, config: marker.config },
+        params,
+        installer,
+      );
+      return { app: marker.app, finalizedOnly: true, checked: files, summary: `Finished finalizing ${marker.app === "." ? "the target" : marker.app}: the lockfile is refreshed, the written files are formatted and a frozen install passes.`, finalize };
     }
     if (moved.summary)
       return {
@@ -141,25 +171,7 @@ export default async function nextToTanStackStart({
   );
 
   // Where the dependencies install and with what, checked before anything is installed or written.
-  const installer = await step(
-    "Check where the dependencies install, and with which package manager",
-    () => {
-      const why = workspaceChildWhy(app);
-      if (why) throw new Error(why);
-      return installCommands(params.lifecycleScripts === true, app);
-    },
-  );
-  if (installer.declaredVersion && (params.install !== false || params.finalize !== false)) {
-    const running = await step(
-      `Check the package manager is the version package.json declares (${installer.manager}@${installer.declaredVersion})`,
-      shell(`${installer.manager} --version`),
-    );
-    await step("Compare the package manager's version", () => {
-      const why = managerVersionWhy(installer, running);
-      if (why) throw new Error(why);
-      return { version: installer.declaredVersion };
-    });
-  }
+  const installer = await preflight(app, params);
 
   // What tests load is found by following imports; one that resolves to no installed package
   // makes it unknown, and every call site a test might reach keeps its stand-in.
@@ -331,6 +343,7 @@ export default async function nextToTanStackStart({
         app,
         inventory.packagesImportingNext,
         unusedStandIns,
+        inventory.config,
       );
     },
   );
@@ -395,6 +408,8 @@ export default async function nextToTanStackStart({
       ...pieces.flatMap((piece) => piece.written),
       ...manifestsEdited,
     ];
+    // What isn't there yet is created by this commit; the rest is changed (or deleted) in place.
+    const created = written.filter((path) => !pathExists(path));
     commitChanges([
       ...pieces.flatMap((piece) => piece.changes),
       ...dockerfiles.outputs.flatMap((dockerfile) =>
@@ -404,10 +419,10 @@ export default async function nextToTanStackStart({
       ),
       createFile(
         markerPath(app.dir),
-        markerText({ app: app.dir, finalized: false, written }),
+        markerText({ app: app.dir, finalized: false, written, created, config: installer.config }),
       ),
     ]);
-    return manifestsEdited;
+    return { manifestsEdited, created };
   });
 
   const testLoadsFlag = unknownTestLoads(testLoads, code.navigation, {
@@ -460,9 +475,13 @@ export default async function nextToTanStackStart({
 
   const written = [
     ...pieces.flatMap((piece) => piece.written),
-    ...editedManifests,
+    ...editedManifests.manifestsEdited,
   ];
-  const finalize = await finalizeMigration(app.dir, written, params);
+  const finalize = await finalizeMigration(
+    { app: app.dir, written, created: editedManifests.created, config: installer.config },
+    params,
+    installer,
+  );
   return { ...migrated, finalize };
 }
 
@@ -472,32 +491,47 @@ export default async function nextToTanStackStart({
  * to finish (run the migration again: it only finalizes) or undo it.
  */
 async function finalizeMigration(
-  appDir: string,
-  written: readonly string[],
+  migration: {
+    app: string;
+    written: readonly string[];
+    created: readonly string[];
+    /** The package manager's config before the first install of the run that wrote the migration. */
+    config: Record<string, string | null>;
+  },
   params: Params,
+  installer: FromStep<ReturnType<typeof installCommands>>,
 ) {
+  const appDir = migration.app;
+  const written = migration.written;
   const label = appDir === "." ? "the target" : appDir;
+  // Config changes are measured from before the first install of the run that wrote the migration,
+  // recorded in the marker, so a retry can't take a changed config as its starting point.
   let at = "";
   try {
-    at = "Read the package manager and its config before refreshing the lockfile";
-    const installer = await step(at, () =>
-      installCommands(params.lifecycleScripts === true, { dir: appDir }),
+    at = "Check the package manager's config is as it was before the first install";
+    await step(at, () =>
+      checkConfig(migration.config, "an earlier install", params.acceptConfigChanges === true),
     );
     at = "Install dependencies to refresh the lockfile";
     const lockfile = await step(at, shell(installer.refresh));
     at = "Check the install left the package manager's config as it was";
-    await step(at, () => {
-      const changed = configChanges(installer.config);
-      if (changed.length && !params.acceptConfigChanges)
-        throw new Error(
-          `the install changed the package manager's config: ${changed.join(", ")}. Review the change (git diff ${changed.join(" ")}); keep it with --param acceptConfigChanges=true or revert it`,
-        );
-      return { changed };
-    });
+    await step(at, () =>
+      checkConfig(migration.config, "the install", params.acceptConfigChanges === true),
+    );
+    at = "Check for the repository's ESLint import sorter";
+    const sorterDir = await step(at, () => [appDir, "."].find((dir) => {
+      const manifest = JSON.parse(readIfThere(`${dir === "." ? "" : `${dir}/`}package.json`) ?? "{}");
+      const has = (name: string) => Boolean(manifest.devDependencies?.[name] ?? manifest.dependencies?.[name]);
+      return has("eslint") && has("eslint-plugin-simple-import-sort");
+    }) ?? null);
+    const imports = written.filter((path) => /\.[cm]?[jt]sx?$/.test(path));
+    const sortedImports = sorterDir && imports.length
+      ? await step("Apply only the existing import-sort rule to files the migration wrote", shell`node -e ${SORT_WRITTEN_IMPORTS} -- ${sorterDir} ${imports}`)
+      : null;
     at = "Find the formatter the repository sets up at its root";
     const formatter = await step(at, () => rootFormatter());
     const toFormat = formatter.bin
-      ? written.filter(
+      ? [...written, markerPath(appDir)].filter(
           (path) =>
             FORMATTED_FILE.test(path) ||
             (path.endsWith(".css") && FORMATS_CSS.has(formatter.name!)),
@@ -518,36 +552,75 @@ async function finalizeMigration(
     at = "Check the refreshed lockfile passes a frozen install";
     const frozenInstall = await step(at, shell(installer.frozen));
     at = "Check the frozen install left the package manager's config as it was";
-    await step(at, () => {
-      const changed = configChanges(installer.config);
-      if (changed.length && !params.acceptConfigChanges)
-        throw new Error(
-          `the frozen install changed the package manager's config: ${changed.join(", ")}`,
-        );
-      return { changed };
-    });
+    await step(at, () =>
+      checkConfig(migration.config, "the frozen install", params.acceptConfigChanges === true),
+    );
     at = "Record in the migration marker that the migration is finalized";
     await step(at, () => {
+      // Only the value changes, so the marker keeps the formatter's layout.
       const path = markerPath(appDir);
-      commitChanges([
-        parse({ text: files.read(path), path }).root().replace(
-          markerText({ app: appDir, finalized: true, written }),
-        ),
-      ]);
+      const text = files.read(path);
+      const flipped = text.replace(/("finalized"\s*:\s*)false/, "$1true");
+      if (flipped === text) throw new Error(`${path} has no "finalized": false to mark`);
+      commitChanges([parse({ text, path }).root().replace(flipped)]);
       return { marker: path };
     });
-    return { lockfile, formatted, frozenInstall };
+    return { lockfile, sortedImports, formatted, frozenInstall };
   } catch (error) {
     const why = String((error as Error)?.message ?? error).replace(
       /^(?:\w*Error: )*step '.*?' failed: /,
       "",
     );
+    const changed = written.filter((path) => !migration.created.includes(path));
+    const list = (paths: readonly string[]) =>
+      paths.length <= 6 ? paths.join(" ") : `${paths.slice(0, 6).join(" ")} ... (${paths.length}, all in the marker)`;
     throw new Error(
       `The migration of ${label} is written (${written.length} files, listed in ${markerPath(appDir)}), but finalizing it stopped at "${at}": ${why}\n` +
-        `To finish: fix that, then run the migration again on this tree; it sees the marker and only refreshes the lockfile, formats and checks (add --param acceptConfigChanges=true if the change above is wanted). ` +
-        `To undo: git checkout -- . && git clean -fd in the checkout (the run started from a clean one).`,
+        `To finish: fix that, then run the migration again on this tree with --allow-dirty (the tree now holds the migration's changes, and the CLI won't run on a dirty tree without it), or resume this run with the command the CLI prints below. It reads the marker and only finalizes: refreshes the lockfile, formats, checks a frozen install${params.acceptConfigChanges ? "" : " (add --param acceptConfigChanges=true to keep a config change it reports)"}.\n` +
+        `To undo only the migration: git checkout -- ${list(changed)}${installer.lockfile ? ` ${installer.lockfile}` : ""}, and delete the files it created: ${list(migration.created)}. The marker lists both ("changed" and "created"); other changes in the tree are left alone.`,
     );
   }
+}
+
+/** Fails when the package manager's config differs from `before`, unless the change is accepted. */
+function checkConfig(
+  before: FromStep<Record<string, string | null>>,
+  what: string,
+  accept: boolean,
+): { changed: string[] } {
+  const changed = configChanges(before);
+  if (changed.length && !accept)
+    throw new Error(
+      `${what} changed the package manager's config: ${changed.join(", ")}. Review the change (git diff ${changed.join(" ")}); keep it with --param acceptConfigChanges=true, or revert it (git checkout -- ${changed.join(" ")})`,
+    );
+  return { changed };
+}
+
+/**
+ * The checks a run makes before it installs anything: the target isn't a package of a workspace
+ * rooted outside it, and the package manager on the PATH is the version package.json pins.
+ */
+async function preflight(app: Pick<NextApp, "dir">, params: Params) {
+  const installer = await step(
+    "Check where the dependencies install, and with which package manager",
+    () => {
+      const why = workspaceChildWhy(app);
+      if (why) throw new Error(why);
+      return installCommands(params.lifecycleScripts === true, app);
+    },
+  );
+  if (installer.declaredVersion && (params.install !== false || params.finalize !== false)) {
+    const running = await step(
+      `Check the package manager is the version package.json declares (${installer.manager}@${installer.declaredVersion})`,
+      shell(`${installer.manager} --version`),
+    );
+    await step("Compare the package manager's version", () => {
+      const why = managerVersionWhy(installer, running);
+      if (why) throw new Error(why);
+      return { version: installer.declaredVersion };
+    });
+  }
+  return installer;
 }
 
 /**
@@ -653,7 +726,7 @@ function installCommands(
     frozen: `${frozen!}${ignore}`,
     refresh: `${refresh!}${ignore}`,
     config: Object.fromEntries(
-      PACKAGE_MANAGER_CONFIG.map((path) => [path, readIfThere(path)]),
+      PACKAGE_MANAGER_CONFIG.map((path) => [path, fingerprint(readIfThere(path))]),
     ),
     skippedScripts,
   };
@@ -708,28 +781,158 @@ function markerPath(appDir: string): string {
   return appDir === "." || appDir === "" ? `${STAND_INS_DIR}/migration.json` : `${appDir}/${STAND_INS_DIR}/migration.json`;
 }
 
+const MIGRATED_BY = "@codemod-models/next-16-to-tanstack-start-1";
+/** Bumped when the marker's shape changes; a retry refuses a marker of another version. */
+const MARKER_VERSION = 2;
+
+/**
+ * The migration marker, committed with the migration: which app (its directory from the target
+ * root the run was given), whether finalizing finished, the files it changed or deleted and the
+ * ones it created, and fingerprints of the package manager's config before the run's first
+ * install. A retry checks all of it before it installs or formats anything.
+ */
 function markerText(marker: {
   app: string;
   finalized: boolean;
   written: readonly string[];
+  created: readonly string[];
+  config: Record<string, string | null>;
 }): string {
+  const created = new Set(marker.created);
   return `${JSON.stringify(
     {
-      migratedBy: "@codemod-models/next-16-to-tanstack-start-1",
+      migratedBy: MIGRATED_BY,
+      markerVersion: MARKER_VERSION,
       app: marker.app,
       finalized: marker.finalized,
-      written: [...marker.written].sort(),
+      changed: [...marker.written].filter((path) => !created.has(path)).sort(),
+      created: [...created].sort(),
+      config: marker.config,
     },
     null,
     2,
   )}\n`;
 }
 
-/** The package manager's config files whose text differs from `before`. */
+interface Marker {
+  /** The directory the marker was found in. */
+  dir: string;
+  /** The app it records (its directory from the target root the migration ran at). */
+  app: string;
+  finalized: boolean;
+  written: string[];
+  created: string[];
+  config: Record<string, string | null>;
+  /** Why it can't be used, and how to repair it; null when it can. */
+  problem: string | null;
+}
+
+/** Reads the marker at `dir`, checking its shape and that it belongs to this target root. */
+function readMarker(dir: string, text: string): Marker | null {
+  const path = markerPath(dir);
+  const base: Marker = { dir, app: dir, finalized: false, written: [], created: [], config: {}, problem: null };
+  const broken = (why: string): Marker => ({
+    ...base,
+    problem: `${path}: ${why}. The run stopped before installing or formatting anything. Restore it from git (git checkout -- ${path}) and run again; or, if the migration's files are as it left them, finish by hand: install to refresh the lockfile, format the changed files, and check a frozen install.`,
+  });
+  let json: Record<string, unknown>;
+  try {
+    json = JSON.parse(text);
+  } catch (error) {
+    return broken(`isn't valid JSON (${(error as Error).message})`);
+  }
+  if (!json || typeof json !== "object" || json.migratedBy !== MIGRATED_BY) return null;
+  if (json.markerVersion !== MARKER_VERSION)
+    return json.finalized === true
+      ? { ...base, finalized: true }
+      : broken(`written by ${json.markerVersion === undefined ? "an older" : `another (${String(json.markerVersion)})`} version of this workflow, which recorded less than this one checks`);
+  const strings = (value: unknown) => Array.isArray(value) && value.every((v) => typeof v === "string");
+  if (!strings(json.changed) || !strings(json.created))
+    return broken(`"changed" and "created" must be lists of paths`);
+  const written = [...(json.changed as string[]), ...(json.created as string[])];
+  if (!written.length) return broken("it lists no files");
+  const config = json.config;
+  if (!config || typeof config !== "object" || Object.values(config).some((v) => v !== null && typeof v !== "string"))
+    return broken(`"config" must map each config file to its fingerprint or null`);
+  if (typeof json.finalized !== "boolean") return broken(`"finalized" must be true or false`);
+  if (json.app !== dir)
+    return {
+      ...base,
+      app: String(json.app),
+      problem: `${path} records a migration run with the target at a different root (app ${JSON.stringify(json.app)}, where this run finds it at ${JSON.stringify(dir)}). Run again with -t at that root${typeof json.app === "string" && json.app !== "." ? ` and --param app=${json.app}` : ""}, so the installs and the lockfile are the ones the migration used.`,
+    };
+  return {
+    ...base,
+    finalized: json.finalized as boolean,
+    written,
+    created: json.created as string[],
+    config: config as Record<string, string | null>,
+  };
+}
+
+/**
+ * Why a marker's file list can't be finalized, or null: every path is relative, inside the app or
+ * one of the root files the migration edits, and (unless the migration deleted it) still there.
+ */
+function markerFilesWhy(marker: FromStep<Marker>): string | null {
+  const inside = (path: string) =>
+    !path.startsWith("/") &&
+    !path.split("/").includes("..") &&
+    (marker.app === "." || path.startsWith(`${marker.app}/`) || ROOT_FILES_THE_MIGRATION_EDITS.test(path));
+  const outside = marker.written.filter((path) => !inside(path));
+  if (outside.length)
+    return `${markerPath(marker.app)} lists files outside ${marker.app === "." ? "the target" : marker.app} that the migration doesn't write (${outside.slice(0, 3).join(", ")}). Nothing was installed or formatted. Restore the marker from git (git checkout -- ${markerPath(marker.app)}) and run again.`;
+  const gone = marker.created.filter((path) => !pathExists(path));
+  if (gone.length)
+    return `files the migration created are gone (${gone.slice(0, 3).join(", ")}${gone.length > 3 ? `, and ${gone.length - 3} more` : ""}), so the tree isn't the migration's any more. Nothing was installed or formatted. Restore them (git stash pop, or undo the revert), or start again from the Next.js app.`;
+  return null;
+}
+
+/** The files outside the app the migration may write: the root's manifests, Turborepo's config, Dockerfiles. */
+const ROOT_FILES_THE_MIGRATION_EDITS =
+  /^(?:package\.json|pnpm-workspace\.yaml|turbo\.jsonc?|(?:[^/]+\.)?Dockerfile(?:\.[^/]+)?|[^/]+\.Dockerfile)$/;
+
+/** Packages that hold the stand-ins this workflow writes but no marker: a marker deleted or lost. */
+function orphanedMigrations(): string[] {
+  return dependencies()
+    .packages({ all: true })
+    .map((pkg) => pkg.dir)
+    .filter(
+      (dir) =>
+        readIfThere(markerPath(dir)) === null &&
+        readIfThere(dir === "." ? `${STAND_INS_DIR}/runtime-env.ts` : `${dir}/${STAND_INS_DIR}/runtime-env.ts`) !== null,
+    )
+    .sort();
+}
+
+/** The package manager's config files whose text differs from `before` (fingerprints). */
 function configChanges(before: FromStep<Record<string, string | null>>): string[] {
   return Object.entries(before)
-    .filter(([path, text]) => readIfThere(path) !== text)
+    .filter(([path, print]) => fingerprint(readIfThere(path)) !== print)
     .map(([path]) => path);
+}
+
+/**
+ * A short fingerprint of a file's text (FNV-1a, with its length), or null for no file: enough to
+ * tell a change, and safe to keep in the marker where the text (an .npmrc's token) wouldn't be.
+ */
+function fingerprint(text: string | null): string | null {
+  if (text === null) return null;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `${text.length}:${hash.toString(16)}`;
+}
+
+/** Whether a path is there; a symlink counts (files.exists refuses to follow one, and throws). */
+function pathExists(path: string): boolean {
+  try {
+    return files.exists(path);
+  } catch {
+    return true;
+  }
 }
 
 /** The files the format step gives the formatter: code and JSON (and CSS, to the formatters in FORMATS_CSS), not Dockerfiles. */
@@ -830,28 +1033,15 @@ function rootFormatter(): {
  * The packages this workflow already moved: package.json declares TanStack Start and not `next`,
  * and the root route it writes is there. Sorted by directory.
  */
-function migrationMarkers(): {
-  app: string;
-  finalized: boolean;
-  written: string[];
-}[] {
-  const found: { app: string; finalized: boolean; written: string[] }[] = [];
+function migrationMarkers(): Marker[] {
+  const found: Marker[] = [];
   for (const pkg of dependencies().packages({ all: true })) {
     const text = readIfThere(markerPath(pkg.dir));
-    if (!text) continue;
-    try {
-      const marker = JSON.parse(text);
-      if (marker.migratedBy !== "@codemod-models/next-16-to-tanstack-start-1") continue;
-      found.push({
-        app: pkg.dir,
-        finalized: marker.finalized === true,
-        written: Array.isArray(marker.written) ? marker.written : [],
-      });
-    } catch {
-      continue;
-    }
+    if (text === null) continue;
+    const marker = readMarker(pkg.dir, text);
+    if (marker) found.push(marker);
   }
-  return found.sort((a, b) => a.app.localeCompare(b.app));
+  return found.sort((a, b) => a.dir.localeCompare(b.dir));
 }
 
 /**
@@ -1083,6 +1273,8 @@ interface PlannedRoute {
   pending: string | null;
   error: string | null;
   notFound: string | null;
+  /** A segment boundary exists, including a layout's own outlet boundary. */
+  recoverMetadata?: boolean;
   params: ParamSource[];
   /** The root route when Next.js's root layout (`source`) sits under a segment and stays a layout route of its own. */
   nestedRoot?: boolean;
@@ -1306,6 +1498,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
           source: file.file,
           pending: null,
           error: file.kind === "layout" ? null : null,
+          recoverMetadata: file.kind === "layout" && Boolean(nearest(file, "error") || nearest(file, "loading")),
           notFound: file.kind === "layout" ? decorate(dir, "not-found") : null,
           params,
         });
@@ -1904,11 +2097,12 @@ function fileRoutes(
       ...plan.routes.flatMap((route) => {
         if (route.kind !== "page" && route.kind !== "layout") return [];
         const module = facts(route.source);
-        if (module.client || !(module.metadata === "function" || module.guards ||
-            (mayBeAsync(module) && (route.pending || route.error)))) return [];
+        if (module.client || !(route.pending || route.error)) return [];
+        const dynamicHead = module.metadata === "function" || module.viewport === "function";
+        if (!module.guards && !dynamicHead && !(!route.pending && mayBeAsync(module))) return [];
         return [{
           file: route.source,
-          why: "Start awaits this route's server work before sending HTML; a rejection or redirect may send an HTTP 500 or 3xx where Next.js had already streamed a 200 shell. Check failed loads and move non-blocking data behind a streamed Suspense boundary if you need that behavior.",
+          why: "This route has a segment boundary, but Start can still await guarded work, dynamic head, or work without a loading component before sending HTML. A recovered failure can keep HTTP 200 without flushing as early as Next.js; a redirect can still send 3xx. Check timing and move non-blocking data behind Suspense if needed.",
         }];
       }),
       ...plan.skipped.filter((s) => s.why.endsWith("write this route by hand")),
@@ -2558,8 +2752,8 @@ function appCode(
   const routerDiagnosticFiles = new Set(options.routerDiagnosticFiles ?? []);
   let instrumentation: string | undefined;
   const actionModules: string[] = [];
-  // Next doesn't assign semantics to *.client.* filenames. Only actual
-  // directives mark RSC client references, even through transitive imports.
+  // Next doesn't assign semantics to *.client.* filenames. Exempt every owned
+  // match from Start's filename rule, including indirectly imported modules.
   const clientReferenceFiles = inventory.sources.filter((path) => /\.client\.[^/]+$/.test(path))
     .map((path) => fromApp(app, path)).sort();
   const changes: CommitChange[] = [];
@@ -3019,6 +3213,7 @@ function typeAndTestSetup(
   app: NextApp,
   packagesImportingNext: readonly string[],
   unusedStandIns: readonly string[] = [],
+  nextConfig?: FromStep<NextConfigObject> | null,
 ): Written & { flagged: Flag[]; jest: boolean } {
   const at = (path: string) => inApp(app, path);
   const aliases = standInAliases(unusedStandIns);
@@ -3041,6 +3236,10 @@ function typeAndTestSetup(
       ),
     );
     written.push(tsconfig);
+  } else if (files.exists(at("jsconfig.json"))) {
+    const config = parseJsonc(files.read(at("jsconfig.json")));
+    inheritedPaths = !!config.extends;
+    tsOptions = config.compilerOptions ?? {};
   }
   const vitestConfig = [
     "vitest.config.ts",
@@ -3079,11 +3278,21 @@ function typeAndTestSetup(
       const source = sources.length === 1 ? sources[0] : undefined;
       const clause = source?.parent()?.children().find((child) => child.kind() === "import_clause");
       const binding = clause?.children().filter((child) => child.isNamed());
-      const name = binding?.length === 1 && binding[0]?.kind() === "identifier" ? binding[0].text() : "";
+      const required = source?.parent()?.parent();
+      const variable = required?.field("function")?.text() === "require" ? required.parent() : null;
+      const commonJs = variable?.kind() === "variable_declarator" && variable.field("name")?.kind() === "identifier";
+      const name = binding?.length === 1 && binding[0]?.kind() === "identifier"
+        ? binding[0].text() : commonJs ? variable.field("name")?.text() ?? "" : "";
       const calls = name ? root.findAll({ rule: { kind: "call_expression" } })
         .filter((call) => call.field("function")?.text() === name) : [];
+      const defaultExport = root.children().find((node) => node.kind() === "export_statement" && /^export\s+default\b/.test(node.text()));
+      const cjsExports = root.children().filter((node) => node.kind() === "expression_statement")
+        .flatMap((node) => node.children().filter((child) => child.kind() === "assignment_expression" && child.field("left")?.text() === "module.exports"));
+      const exported = defaultExport?.field("value") ?? defaultExport?.field("declaration") ??
+        (cjsExports.length === 1 ? cjsExports[0]?.field("right") : null);
       const paths = Object.entries(tsOptions.paths ?? {}) as [string, string[]][];
       const support = `${STAND_INS_DIR}/jest`;
+      const options = nextJestOptions(nextConfig);
       const generated = {
         "config.cjs": jestSetup({
           ...Object.fromEntries(paths.map(([key, values]) => [key, Array.isArray(values)
@@ -3091,28 +3300,50 @@ function typeAndTestSetup(
               `${tsOptions.baseUrl ?? "."}/${value.replace(/^\.\//, "")}`)
             : []])),
           ...aliases,
+        }, {
+          baseUrl: typeof tsOptions.baseUrl === "string" ? tsOptions.baseUrl : undefined,
+          transpilePackages: options.transpilePackages,
+          experimentalDecorators: tsOptions.experimentalDecorators === true,
+          emitDecoratorMetadata: tsOptions.emitDecoratorMetadata === true,
+          jsxImportSource: typeof tsOptions.jsxImportSource === "string" ? tsOptions.jsxImportSource : undefined,
         }),
-        "config.d.cts": `import type { Config } from "jest";\nexport = startJest;\ndeclare function startJest(options: { dir: string }): (config?: Config | (() => Config | Promise<Config>)) => () => Promise<Config>;\ndeclare namespace startJest { function withStartDeps(patterns: string[]): string[]; }\n`,
+        "config.d.cts": JEST_CONFIG_TYPES,
         "resolver.cjs": JEST_RESOLVER,
         "web-platform.cjs": JEST_WEB_PLATFORM,
         "node-web-platform.cjs": JEST_NODE_WEB_PLATFORM,
         "style.cjs": `module.exports = {};\n`,
         "asset.cjs": `module.exports = { src: "/img.jpg", height: 24, width: 24, blurDataURL: "data:image/png;base64,imagedata" };\n`,
       };
-      if (source && calls.length === 1 &&
+      if (source && exported && calls.length === 1 &&
           /^\(\s*\{\s*(?:(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)\s*)*dir\s*:\s*["']\.\/?["']\s*,?\s*\}\s*\)$/.test(calls[0]!.field("arguments")?.text() ?? "") &&
           !inheritedPaths &&
-          (tsOptions.baseUrl === undefined || /^(?:\.\/)?[\w./-]+$/.test(tsOptions.baseUrl) && !tsOptions.baseUrl.includes("..")) &&
+          (tsOptions.baseUrl === undefined || typeof tsOptions.baseUrl === "string" && /^(?:\.\/)?[\w./-]+$/.test(tsOptions.baseUrl) && !tsOptions.baseUrl.includes("..")) &&
           paths.every(([key, values]) => (key.match(/\*/g)?.length ?? 0) < 2 &&
             Array.isArray(values) && values.every((value) => typeof value === "string" && !value.startsWith("/") && !value.includes(".."))) &&
           !Object.keys(generated).some((file) => files.exists(at(`${support}/${file}`)))) {
         changes.push(replace(source, JSON.stringify(`./${support}/config.cjs`)));
-        for (const assignment of root.findAll({ rule: { kind: "assignment_expression" } })) {
-          const left = assignment.field("left");
-          const right = assignment.field("right");
-          if (left?.kind() === "member_expression" && left.field("property")?.text() === "transformIgnorePatterns" &&
-              right?.kind() === "array")
-            changes.push(replace(right, `${name}.withStartDeps(${right.text()})`));
+        const declared = defaultExport?.field("declaration")?.field("name")?.text();
+        if (declared && defaultExport) {
+          changes.push(replace(defaultExport, `${exported.text()}\nexport default ${name}.finalize(${declared});`));
+        } else {
+          changes.push(replace(exported, `${name}.finalize(${exported.text()})`));
+        }
+        flagged.push(...options.flagged);
+        const projectEntries = root.findAll({ rule: { any: [
+          { kind: "pair" }, { kind: "assignment_expression" }, { kind: "shorthand_property_identifier" },
+        ] } });
+        for (const project of projectEntries) {
+          const left = project.field("left");
+          const key = project.kind() === "shorthand_property_identifier" ? project.text()
+            : (project.field("key") ?? left?.field("property") ?? left?.field("index"))?.text().replace(/^["']|["']$/g, "");
+          if (key !== "projects") continue;
+          const value = project.field("value") ?? project.field("right");
+          if (value?.kind() === "array" && value.children().every((item) => !item.isNamed() || item.kind() === "object" || item.kind() === "comment")) continue;
+          flagged.push({
+            file: jestConfig,
+            line: project.range().start.line + 1,
+            why: "external Jest project configs are not changed by the Start finalizer; apply the generated Jest wrapper and its Start dependency transforms to each external project",
+          });
         }
         written.push(jestConfig);
         for (const [file, content] of Object.entries(generated)) {
@@ -3127,6 +3358,41 @@ function typeAndTestSetup(
     }
   }
   return { changes, written, flagged, jest };
+}
+
+function nextJestOptions(config?: FromStep<NextConfigObject> | null): { transpilePackages: string[]; flagged: Flag[] } {
+  const transpilePackages: string[] = [];
+  const flagged: Flag[] = [];
+  if (!config) return { transpilePackages, flagged };
+  const warn = (name: string, line?: number) => flagged.push({
+    file: config.file, line,
+    why: `Next's Jest transformer used ${name}; the generated SWC transform does not reproduce those custom options. Port the options to the Jest transformer or add the appropriate test aliases/mocks.`,
+  });
+  if (config.kind !== "object") {
+    warn("options from this unreadable config");
+    return { transpilePackages, flagged };
+  }
+  const root = parse({ path: config.file, text: files.read(config.file) }).root();
+  const object = root.findAll({ rule: { kind: "object" } })
+    .find((node) => node.range().start.index === config.start && node.range().end.index === config.end);
+  const properties = (node: SgNode | null | undefined) => node?.children().filter((child) => child.kind() === "pair") ?? [];
+  const keyOf = (pair: SgNode) => pair.field("key")?.text().replace(/^["']|["']$/g, "");
+  const warnPair = (pair: SgNode) => warn(keyOf(pair) ?? "an unknown option", pair.range().start.line + 1);
+  for (const pair of properties(object)) {
+    const key = keyOf(pair);
+    const value = pair.field("value");
+    if (key === "transpilePackages") {
+      const items = value?.children().filter((item) => item.isNamed() && item.kind() !== "comment") ?? [];
+      if (value?.kind() === "array" && items.every((item) => item.kind() === "string"))
+        transpilePackages.push(...items.map((item) => item.text().slice(1, -1)));
+      else warnPair(pair);
+    }
+    if (key === "compiler" || key === "modularizeImports" || key === "swcPlugins") warnPair(pair);
+    if (key === "experimental")
+      for (const option of properties(value))
+        if (keyOf(option) === "swcPlugins") warnPair(option);
+  }
+  return { transpilePackages, flagged };
 }
 
 function isAppJestConfig(path: string): boolean {
@@ -3553,7 +3819,7 @@ function mayBeAsync(facts: RouteModuleFacts): boolean {
  */
 function propsAlias(source: string, code: string): string {
   return /\bProps\b/.test(code)
-    ? `\ntype Props = (Parameters<typeof import(${JSON.stringify(source)})["default"]> extends [infer P, ...unknown[]] ? P : {}) & Record<string, unknown>;\n`
+    ? `\ntype Props = (Parameters<typeof import(${JSON.stringify(source)})["default"]> extends [infer P, ...unknown[]] ? P : unknown) & Record<string, unknown>;\n`
     : "";
 }
 
@@ -3609,6 +3875,7 @@ function headOptions(
   sourceImport: string,
   ctx: EmitContext,
   routeFile: string,
+  recover = false,
 ): { returned: string[]; option: RouteOption | null } {
   let metadata = "undefined";
   let viewport = "undefined";
@@ -3618,6 +3885,10 @@ function headOptions(
   } else if (facts.metadata === "function") {
     imports.add(sourceImport, "generateMetadata");
     metadata = `await (generateMetadata as (...args: unknown[]) => ReturnType<typeof generateMetadata>)(${propsText}, undefined)`;
+    if (recover) {
+      imports.add(ctx.support(routeFile, "route-work"), "recoverMetadata");
+      metadata = `await recoverMetadata(async () => ${metadata})`;
+    }
   }
   if (facts.viewport === "value") {
     imports.add(sourceImport, "viewport");
@@ -3658,6 +3929,9 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
     : facts.component.takesProps
       ? `<Page {...${props.text}} />`
       : "<Page />";
+  const errorBoundary = Boolean(route.error && !ctx.facts(route.error).component.async);
+  const pending = Boolean(route.pending && !ctx.facts(route.pending).component.async);
+  const recover = errorBoundary || pending;
   const head = headOptions(
     facts,
     props.text,
@@ -3665,13 +3939,35 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
     source,
     ctx,
     route.routeFile,
+    recover,
   );
   const options = boundaries(route, imports, ctx);
   const searchDeps = props.usesSearch || facts.metadata === "function";
-  const handlerBody = `
+  const work = `
     const page = ${called ? "await " : ""}${call};
     return { page: await renderServerComponent(page ?? null)${head.returned.map((r) => `, ${r}`).join("")} };
   `;
+  const deferred = pending && !facts.guards && !facts.component.returnsNothing && !head.option;
+  if (recover) imports.add(ctx.support(route.routeFile, "route-work"), "recoverRouteWork", "ROUTE_FAILURE_MESSAGE");
+  if (recover && errorBoundary) imports.add(ROUTER_PACKAGE, "useRouter");
+  if (deferred) {
+    imports.add(ROUTER_PACKAGE, "Await");
+    imports.add("react", "Suspense");
+  }
+  const handlerBody = recover ? `return recoverRouteWork(async () => {${work}});` : work;
+  const load = `loadPage({ data: { params: params as Record<string, string>, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`;
+  const renderResult = recover
+    ? `
+function RenderPageResult({ result }: { result: Awaited<ReturnType<typeof loadPage>> }) {
+  return result.ok ? result.value.page : <PageFailure />;
+}
+function PageFailure() {
+${errorBoundary ? `  const router = useRouter();
+  const retry = () => { void router.invalidate(); };
+  return <RouteError {...{ error: new Error(ROUTE_FAILURE_MESSAGE), reset: retry, retry, unstable_retry: retry }} />;` : `  return <p role="alert">{ROUTE_FAILURE_MESSAGE}</p>;`}
+}
+`
+    : "";
   const body = `
 ${propsAlias(source, handlerBody)}
 const loadPage = ${serverFn({ method: "GET", validator: "(data: { params: Record<string, string>; search: Record<string, unknown> }) => data", handler: renderHandler(`{${handlerBody}}`, imports, route, ctx) })};
@@ -3682,15 +3978,17 @@ ${router().fileRouteStatement(route.id, [
     : []),
   {
     name: "loader",
-    value: `({ params${searchDeps ? ", deps" : ""} }) => loadPage({ data: { params: params as Record<string, string>, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`,
+    value: `({ params${searchDeps ? ", deps" : ""} }) => ${deferred ? `({ result: ${load} })` : load}`,
   },
-  ...(head.option ? [head.option] : []),
+  ...(head.option ? [recover ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
   ...options,
   { name: "component", value: "RouteComponent" },
 ])}
 function RouteComponent() {
-  return Route.useLoaderData().page;
-}
+  ${deferred ? `return <Suspense fallback={<Pending />}><Await promise={Route.useLoaderData().result}>{(result) => <RenderPageResult result={result} />}</Await></Suspense>;`
+    : recover ? `return <RenderPageResult result={Route.useLoaderData()} />;`
+    : `return Route.useLoaderData().page;`}
+}${renderResult}
 `;
   return imports.text(body) + body;
 }
@@ -3708,7 +4006,7 @@ function emitClientPage(route: PlannedRoute, ctx: EmitContext): string {
     const props = nextProps(facts, route, importing(imports, ctx, route));
     component = "RouteComponent";
     body = `
-type Props = (Parameters<typeof Page> extends [infer P, ...unknown[]] ? P : {}) & Record<string, unknown>;
+type Props = (Parameters<typeof Page> extends [infer P, ...unknown[]] ? P : unknown) & Record<string, unknown>;
 
 function RouteComponent() {
   const params = Route.useParams() as Record<string, string>;
@@ -3785,6 +4083,7 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     source,
     ctx,
     route.routeFile,
+    route.recoverMetadata,
   );
   const options = boundaries(route, imports, ctx);
   const input = "(data: { params: Record<string, string> }) => data";
@@ -7868,7 +8167,7 @@ function viteConfigText({
     ...extraAliases.flatMap((a) => a.imports),
     'import appConfig from "./app.config";',
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
-    'import { devServer } from "./src/start/dev-server";',
+    'import { actionReferenceEnvironments, devServer } from "./src/start/dev-server";',
   ];
   const plugins = [
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
@@ -7879,6 +8178,7 @@ function viteConfigText({
     "clientStylesheetNames()",
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
     ...startVite.plugins,
+    'actionReferenceEnvironments(fileURLToPath(new URL("./src/start/action-references.ts", import.meta.url)))',
     `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)} })`,
     ...(facts.workflow ? ["...workflowOnce()"] : []),
     `nitro({ wasm: false, traceDeps: workerPackageTraces, features: { fastResponse: false }${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
