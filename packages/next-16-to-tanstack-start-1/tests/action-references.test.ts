@@ -5,8 +5,8 @@ import { actionReferenceEnvironments } from "../stand-ins/dev-server.ts";
 import { migrate } from "./harness.ts";
 
 test("Flight references retain the existing Start RPC id and positional arity", () => {
-  assert.deepEqual(readActionReferenceId(actionReferenceId("some-generated_id", 2)!), { id: "some-generated_id", arity: 2 });
-  assert.deepEqual(readActionReferenceId(actionReferenceId("some-id", Infinity)!), { id: "some-id", arity: Infinity });
+  assert.deepEqual(readActionReferenceId(`${actionReferenceId("some-generated_id", 2)}#invoke`), { id: "some-generated_id", arity: 2 });
+  assert.deepEqual(readActionReferenceId(`${actionReferenceId("some-id", Infinity)}#invoke`), { id: "some-id", arity: Infinity });
   assert.equal(actionReferenceId("../endpoint", 1), undefined);
   assert.equal(readActionReferenceId("next-to-start:1:../endpoint"), null);
   assert.equal(readActionReferenceId("foreign-action#export"), null);

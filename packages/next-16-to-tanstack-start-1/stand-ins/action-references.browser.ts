@@ -1,4 +1,4 @@
-import { parseRedirect } from "@tanstack/react-router";
+import { redirect } from "@tanstack/react-router";
 import { createClientRpc } from "@tanstack/react-start/client-rpc";
 import { setServerCallback } from "@vitejs/plugin-rsc/browser";
 import { readActionReferenceId } from "./action-reference-id";
@@ -28,7 +28,12 @@ export function installActionCallback(): void {
     const rpc = createClientRpc(target.id);
     const execute = serverAction<(...args: unknown[]) => Promise<unknown>>(async ({ data }) => {
       const response = await rpc({ method: "POST", data }) as { result: ActionResult } | { error: unknown };
-      if ("error" in response) throw parseRedirect(response.error) ?? response.error;
+      if ("error" in response) {
+        const error = response.error;
+        if (error && typeof error === "object" && "isSerializedRedirect" in error && error.isSerializedRedirect)
+          throw redirect(error as Parameters<typeof redirect>[0]);
+        throw error;
+      }
       return response.result;
     }, target.arity);
     return execute(...args);
