@@ -2443,7 +2443,7 @@ function appCode(
           why: "useServerInsertedHTML is inert in Start; move important scripts or styles to the root document",
         });
       }
-      if (!specifier.startsWith("next/") || MODULE_MAP[specifier.replace(/\.js$/, "")] || cookieStoreTypeImport(literal))
+      if (!specifier.startsWith("next/") || MODULE_MAP[specifier.replace(/\.js$/, "")] || compatibleTypeImport(literal))
         continue;
       if (routerDiagnosticFiles.has(path) && (ROUTER_MODULE.test(specifier) || HOOKS_MODULE.test(specifier)))
         continue; // The router test's precise diagnostic already explains this import.
@@ -4467,10 +4467,10 @@ function rewriteModules(
     if (rewritten.some((statement) => within(string, statement))) continue;
     const text = string.text();
     const specifier = text.slice(1, -1);
-    const cookieType = cookieStoreTypeImport(string);
-    if (cookieType) {
-      const target = mappedSpecifier(file, "next/headers", supportDir)!;
-      edits.push(replace(string.parent()!, `import type { ${cookieType} } from ${JSON.stringify(target)};`));
+    const typeImport = compatibleTypeImport(string);
+    if (typeImport) {
+      const target = mappedSpecifier(file, typeImport.module, supportDir)!;
+      edits.push(replace(string.parent()!, `import type { ${typeImport.bindings.join(", ")} } from ${JSON.stringify(target)};`));
       continue;
     }
     const mapped = mappedSpecifier(file, specifier, supportDir);
@@ -4479,19 +4479,27 @@ function rewriteModules(
   return edits;
 }
 
-/** Only recognize the type; other exports of this private adapter stay unsupported. */
-function cookieStoreTypeImport(literal: SgNode): string | null {
-  if (!/^["']next\/dist\/server\/web\/spec-extension\/adapters\/request-cookies(?:\.js)?["']$/.test(literal.text()))
-    return null;
+/** Only recognize stand-in types; other exports of these entry points stay unsupported. */
+function compatibleTypeImport(literal: SgNode): { module: string; bindings: string[] } | null {
+  const specifier = literal.text().slice(1, -1).replace(/\.js$/, "");
+  const target = specifier === "next/types"
+    ? { module: "next", names: ["MetadataRoute", "Metadata", "ResolvingMetadata", "Viewport"] }
+    : specifier === "next/dist/server/web/spec-extension/adapters/request-cookies"
+      ? { module: "next/headers", names: ["ReadonlyRequestCookies"] }
+      : null;
+  if (!target || literal.parent()?.kind() !== "import_statement") return null;
   const clause = literal.parent()?.children().find((node) => node.kind() === "import_clause");
   const named = clause?.children().find((node) => node.kind() === "named_imports");
   const bindings = named?.children().filter((node) => node.kind() === "import_specifier");
-  if (clause?.children().filter((node) => node.isNamed()).length !== 1 || bindings?.length !== 1)
-    return null;
-  const binding = bindings[0]!;
-  const alias = binding.field("alias")?.text();
-  return binding.field("name")?.text() === "ReadonlyRequestCookies"
-    ? `ReadonlyRequestCookies${alias ? ` as ${alias}` : ""}` : null;
+  if (clause?.children().filter((node) => node.isNamed()).length !== 1 || !bindings?.length) return null;
+  const imports: string[] = [];
+  for (const binding of bindings) {
+    const name = binding.field("name")?.text() ?? "";
+    if (!target.names.includes(name)) return null;
+    const alias = binding.field("alias")?.text();
+    imports.push(alias ? `${name} as ${alias}` : name);
+  }
+  return { module: target.module, bindings: imports };
 }
 
 /**

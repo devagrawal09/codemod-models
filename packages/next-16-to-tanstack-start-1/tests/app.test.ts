@@ -84,6 +84,17 @@ test("next/form imports go to the stand-in", async () => {
   assert.match(out["app/search.tsx"]!, /^import Form from "\.\.\/src\/start\/next\/form";/);
 });
 
+test("only recognized metadata types from next/types use the metadata stand-in", async () => {
+  const app = {
+    "app/sitemap.ts": `import { MetadataRoute as Routes } from "next/types";\nexport default function sitemap(): Routes.Sitemap { return []; }\n`,
+    "app/other.ts": `import type { Route } from "next/types";\nexport type Path = Route;\n`,
+  };
+  const out = await migrate(app);
+  assert.match(out["app/sitemap.ts"]!, /^import type \{ MetadataRoute as Routes \} from "\.\.\/src\/start\/metadata";/);
+  const flagged = (await outputOf(app)).flagged.filter(flag => flag.why.startsWith("next/types"));
+  assert.deepEqual(flagged.map(flag => flag.file), ["app/other.ts"]);
+});
+
 test("CJS environment markers resolve through Start's import-only package exports", async () => {
   const out = await migrate({
     "lib/server.cjs": `require("server-only");\nmodule.exports = { server: true };\n`,

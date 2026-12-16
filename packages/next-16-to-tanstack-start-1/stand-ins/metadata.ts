@@ -50,7 +50,7 @@ export interface Metadata {
     creator?: string;
     [key: string]: unknown;
   } | null;
-  verification?: Record<string, string | string[]> | null;
+  verification?: Record<string, string | string[] | null | undefined> | null;
   other?: Record<string, string | number | (string | number)[]>;
   [key: string]: unknown;
 }
