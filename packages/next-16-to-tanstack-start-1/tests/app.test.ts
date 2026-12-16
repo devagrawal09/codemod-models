@@ -147,6 +147,13 @@ export default async function Page({ searchParams }: Props) {
   assert.match(route, /loaderDeps: \(\{ search \}\) => \(\{ search \}\)/);
 });
 
+test("the root provides the default viewport when no viewport is exported", async () => {
+  const out = await migrate({});
+  const root = out["src/routes/__root.tsx"]!;
+  assert.match(root, /entry\.name === "viewport"\) \? \[\] : \[DEFAULT_VIEWPORT\]/);
+  assert.match(out["src/start/metadata.ts"]!, /DEFAULT_VIEWPORT = \{ name: "viewport", content: "width=device-width, initial-scale=1" \}/);
+});
+
 test("tsconfig's node10 module resolution becomes bundler, which reads Start's package exports", async () => {
   const out = await migrate({ "tsconfig.json": `{ "compilerOptions": { "module": "esnext", "moduleResolution": "node" } }\n` });
   assert.equal(JSON.parse(out["tsconfig.json"]!).compilerOptions.moduleResolution, "bundler");
