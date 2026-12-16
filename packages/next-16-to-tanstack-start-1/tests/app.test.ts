@@ -401,6 +401,29 @@ export function GET() {
   assert.ok(flagged.some((f) => f.file === "app/api/report/route.ts" && /after\(\).*request lifetime/.test(f.why)));
 });
 
+test("only explicit Next client references get exact server import-protection exemptions", async () => {
+  const out = await migrate({
+    "app/groups/[id]/panel.client.tsx": `"use client";\nexport default function Panel() { return <button />; }`,
+    "app/groups/[id]/browser-only.client.ts": `export const browser = window;`,
+  });
+  const vite = out["vite.config.ts"]!;
+  const [literal] = /new RegExp\(("(?:\\.|[^"\\])*")\)\] \} \}/.exec(vite)?.slice(1) ?? [];
+  assert.ok(literal);
+  const path = new RegExp(JSON.parse(literal));
+  assert.ok(path.test("app/groups/[id]/panel.client.tsx"));
+  assert.ok(!path.test("app/groups/x/panel.client.tsx"));
+  assert.doesNotMatch(vite, /browser-only/);
+});
+
+test("an error boundary that takes retry can rerun the route's loaders", async () => {
+  const out = await migrate({
+    "app/error.tsx": `"use client";
+export default function Error({ retry }: { retry: () => void }) { return <button onClick={retry}>Retry</button>; }`,
+  });
+  assert.match(out["src/routes/index.tsx"]!, /const router = useRouter\(\)/);
+  assert.match(out["src/routes/index.tsx"]!, /retry: \(\) => \{ void router\.invalidate\(\)\.finally\(reset\); \}/);
+});
+
 test("rewrites the whole Dockerfile even when the fallback parser omits its final newline", async () => {
   const out = await migrate({
     Dockerfile: `FROM node:24

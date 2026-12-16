@@ -161,7 +161,7 @@ export function commonJsOnlyPackages(appDir: string, replacedModules: readonly s
     visited.add(dir);
     let pkg: PackageJson;
     try {
-      pkg = JSON.parse(readFileSync(file, "utf8"));
+      pkg = JSON.parse(readFileSync(file, "utf8")) as PackageJson;
     } catch {
       return;
     }

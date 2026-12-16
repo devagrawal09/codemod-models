@@ -1797,6 +1797,8 @@ interface AppCode {
   readonly flagged: readonly Flag[];
   /** Modules whose server actions became server functions. */
   readonly actionModules: readonly string[];
+  /** Next's explicit client references whose names Start treats as client-only. */
+  readonly clientReferenceFiles: readonly string[];
   /** Call sites of next/link and next/navigation: how many use TanStack Router's own API now. */
   readonly navigation: NavigationReport;
   /** Of next/link and next/navigation, the ones some module of the app still imports. */
@@ -1852,6 +1854,7 @@ function appCode(
   const routerDiagnosticFiles = new Set(options.routerDiagnosticFiles ?? []);
   let instrumentation: string | undefined;
   const actionModules: string[] = [];
+  const clientReferenceFiles: string[] = [];
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const flagged: Flag[] = [];
@@ -1891,6 +1894,8 @@ function appCode(
       });
     }
     const isInstrumentation = path === inventory.instrumentationFile;
+    if (/\.client\.[cm]?[jt]sx?$/.test(path) && directiveOf(root)?.value === "use client")
+      clientReferenceFiles.push(fromApp(app, path));
     const { edits, hasServerActions, native } = moduleEdits(
       root,
       path,
@@ -1918,6 +1923,7 @@ function appCode(
     flagged,
     instrumentation: instrumentation ?? null,
     actionModules,
+    clientReferenceFiles,
     navigation,
     standInsKept: [...standInsKept].sort(),
   };
@@ -2125,6 +2131,7 @@ function buildSetup(
         })),
         extraAliases: geistFonts ? [geistFontsAlias] : [],
         serverExternals: inventory.serverExternals,
+        clientReferenceFiles: code.clientReferenceFiles,
       }),
     ),
     createFile(
@@ -2536,10 +2543,14 @@ function boundaries(
       return;
     }
     imports.addDefault(name, relativeImport(route.routeFile, file));
+    const retry = option === "errorComponent" && ctx.facts(file).component.props?.includes("retry");
+    if (retry) imports.add(ROUTER_PACKAGE, "useRouter");
     options.push({
       name: option,
       value:
-        option === "errorComponent"
+        retry
+          ? `function RetryableRouteError({ error, reset }) { const router = useRouter(); return <${name} {...{ error: error as Error & { digest?: string }, reset, retry: () => { void router.invalidate().finally(reset); } }} />; }`
+          : option === "errorComponent"
           ? `({ error, reset }) => <${name} {...{ error: error as Error & { digest?: string }, reset }} />`
           : name,
     });
@@ -6471,6 +6482,7 @@ interface ViteConfigInput {
   extraAliases?: { imports: string[]; lines: string[] }[];
   /** Packages the old framework kept out of the server bundle by default. */
   serverExternals: readonly string[];
+  clientReferenceFiles: readonly string[];
 }
 
 /** resolve.alias entries that point next/* (and next/*.js, which packages built as Node ESM import) at the support modules. */
@@ -6566,6 +6578,7 @@ function viteConfigText({
   inlinedReads = [],
   extraAliases = [],
   serverExternals,
+  clientReferenceFiles,
 }: ViteConfigInput): string {
   const babelPresets = facts.reactCompiler
     ? [
@@ -6576,7 +6589,9 @@ function viteConfigText({
     ? ['"@lingui/babel-plugin-lingui-macro"']
     : [];
   const usesBabel = babelPresets.length + babelPlugins.length > 0;
-  const startVite = start().vitePlugins({ rsc: true });
+  // RSC may reference Next's explicit client components from server modules.
+  // Only exclude those exact files, not arbitrary *.client.* modules.
+  const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles });
   const imports = [
     `import { existsSync${inlinedReads.length ? ", readFileSync" : ""} } from "node:fs";`,
     'import * as nodePath from "node:path";',

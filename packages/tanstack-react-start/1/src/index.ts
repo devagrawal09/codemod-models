@@ -68,8 +68,15 @@ export function apisFor(version: string): StartApis {
  * run. `rsc` turns React Server Components on: Start's own option, and `@vitejs/plugin-rsc`
  * after it.
  */
-export function vitePlugins(options: { rsc?: boolean } = {}): VitePlugins {
-  const start = coreVitePlugins(PACKAGE, options.rsc ? "{ rsc: { enabled: true } }" : undefined);
+export function vitePlugins(options: { rsc?: boolean; serverFileExclusions?: readonly string[] } = {}): VitePlugins {
+  const pairs = options.rsc ? ["rsc: { enabled: true }"] : [];
+  if (options.serverFileExclusions?.length) {
+    const matchers = options.serverFileExclusions.map((file) =>
+      `new RegExp(${JSON.stringify(`^${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)})`,
+    );
+    pairs.push(`importProtection: { server: { excludeFiles: [${matchers.join(", ")}] } }`);
+  }
+  const start = coreVitePlugins(PACKAGE, pairs.length ? `{ ${pairs.join(", ")} }` : undefined);
   if (!options.rsc) return start;
   return {
     imports: [...start.imports, 'import rsc from "@vitejs/plugin-rsc";'],
