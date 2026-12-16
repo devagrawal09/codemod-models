@@ -637,6 +637,24 @@ test("server function calls: the checks run for a URL the app's router says the 
     return new Response("page");
   });
   assert.deepEqual([seen[0]?.subrequest, pageHeaders!.get("x-middleware-subrequest"), pageHeaders!.get("x-pathname")], [null, null, "/public"]);
+  // A route file's function is one whatever the map says: without its route id, or without a map, refused
+  // (review of c26e12d8: it fell through to an ordinary function and returned the page's data).
+  await pipeline({});
+  install({ routes: {}, actions: {} });
+  await assert.rejects(check("/public", "src/routes/public/index.tsx"), /no route id/);
+  install(undefined);
+  await assert.rejects(check("/public", "src/routes/public/index.tsx"), /no route id/);
+  install({ routes: files, actions: { "app/shared-actions.ts#sharedAction$fn": ["src/routes/public/index.tsx"] } });
+  // The rules run for the URL the router builds for its match, not the hint as spelled: with a router that
+  // matched case-insensitively, /ADMIN/users is still checked as /admin/users.
+  const loose = testRouter({ __root__: "/", "/_protected": "/", "/_protected/admin/users/": "/admin/users/", "/public/": "/public/" });
+  const looseMatch = loose.getMatchedRoutes;
+  loose.getMatchedRoutes = (pathname: string) => looseMatch(pathname.toLowerCase());
+  const loosely = (hint: string, filename: string, more: { name?: string; id?: string; method?: string } = {}) =>
+    pageChecks(new Request(rpc, { method: more.method ?? "GET", headers: { [PAGE_LOCATION_HEADER]: hint } }), { id: more.id, filename, name: more.name, params: {}, router: loose });
+  for (const hint of ["/ADMIN/users", "/Admin/Users?x=1"])
+    assert.match((await loosely(hint, admin)).redirect ?? "", /^307 \/login\?redirect=%2Fadmin%2Fusers/, hint);
+  assert.equal((await loosely("/PUBLIC?q=1", "app/shared-actions.ts", { method: "POST", name: "sharedAction$fn", id: "id-shared" })).headers.get("x-pathname"), "/public?q=1");
   // A function id the server doesn't have answers 404, as Next.js answers an unknown action.
   const unknown = await runNextPipeline(new Request(rpc, { method: "POST" }), { config: {} }, () => new Response(JSON.stringify({ message: "Server function info not found for abc" }), { status: 500 }));
   assert.equal(unknown.status, 404);
@@ -694,6 +712,9 @@ export function Forms() { return null; }
     "app/src/routes/lazy/index.tsx": route("/lazy/", "../../../app/lazy/page"),
     "app/src/routes/pkg/index.tsx": route("/pkg/", "../../../app/pkg/page"),
     "app/src/routes/forms/index.tsx": route("/forms/", "../../../app/forms/page"),
+    // createFileRoute under another name, and through a namespace import.
+    "app/src/routes/aliased/index.tsx": `import { createFileRoute as defineRoute } from "@tanstack/react-router";\nexport const Route = defineRoute("/aliased/")({});\n`,
+    "app/src/routes/spaced/index.tsx": `import * as Router from "@tanstack/react-router";\nexport const Route = Router.createFileRoute("/spaced/")({});\n`,
     "app/src/start/server-function-pages-runtime.ts": `import type { ServerFunctionPages } from "./server-function-pages";\nconst PAGES: ServerFunctionPages | null = null;\nexport default function serverFunctionPagesPlugin() {}\n`,
   };
   const write = (path: string, text: string) => {
@@ -750,11 +771,17 @@ export function Forms() { return null; }
   assert.deepEqual(pages.routes, {
     "src/routes/__root.tsx": "__root__", "src/routes/admin/index.tsx": "/admin/", "src/routes/admin/route.tsx": "/admin",
     "src/routes/forms/index.tsx": "/forms/", "src/routes/lazy/index.tsx": "/lazy/", "src/routes/pkg/index.tsx": "/pkg/", "src/routes/public/index.tsx": "/public/",
+    "src/routes/aliased/index.tsx": "/aliased/", "src/routes/spaced/index.tsx": "/spaced/",
   });
   assert.match(warnings.join("\n"), /server action app\/orphan\.ts#unused\$fn isn't part of any page/);
   // An import that names something the action module doesn't export: the build stops instead of leaving
   // a page without its actions.
   await assert.rejects(built({ ...sources, "app/app/forms.tsx": `import { sevnth } from "./actions";\nexport function Forms() { return null; }\n` }), /forms\.tsx imports sevnth from app\/actions\.ts, which doesn't export it/);
+  // A route file whose id can't be read (a createFileRoute that isn't TanStack's) stops the build too.
+  await assert.rejects(built({ ...sources, "app/src/routes/odd/index.tsx": `import { createFileRoute } from "./my-routes";\nexport const Route = createFileRoute("/odd/")({});\n` }), /src\/routes\/odd\/index\.tsx: its route id .* can't be read/);
+  // Actions the graph can't attribute (wrapped, assigned later, made in a loop) are named at build time.
+  const shapes = await built({ ...sources, "app/app/shapes.ts": `export const wrapped = withLog(serverAction(wrapped$fn, 0, wrapped$action));\nexport let later;\nlater = serverAction(later$fn, 0, later$action);\nfor (const fn of fns) register(serverAction(fn, 0));\n` });
+  assert.deepEqual(shapes.warnings.filter((w) => /isn't a module-level/.test(w)).map((w) => w.match(/in (\S+: \S+)/)?.[1]), ["app/shapes.ts: wrapped$fn", "app/shapes.ts: later$fn", "app/shapes.ts: fn"]);
 
   // vite dev: an edit replaces what the module imported, a deletion drops it, and the map shrinks too.
   const { readFileSync } = await import("node:fs");

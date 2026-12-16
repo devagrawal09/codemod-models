@@ -396,10 +396,9 @@ test("unauthenticated server function calls on a built app: forged page context,
       for (const m of readFileSync(file, "utf8").matchAll(/createServerRpc\(\{\s*id:\s*"([0-9a-f]+)",\s*name:\s*"([^"]+)",\s*filename:\s*"([^"]+)"/g)) ids.set(`${m[3]}#${m[2]}`, m[1]!);
     const { toJSONAsync } = createRequire(join(dir, "package.json"))("seroval") as { toJSONAsync: (value: unknown) => Promise<unknown> };
     const effects = () => (existsSync(join(dir, "effects.log")) ? readFileSync(join(dir, "effects.log"), "utf8").split("\n").filter(Boolean) : []);
-    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
-      const call = async (fn: string, { hint, data, headers = {} }: { hint?: string; data: unknown; headers?: Record<string, string> }) => {
-        const id = ids.get(fn);
-        assert.ok(id, `no server function ${fn} in the build: ${[...ids.keys()].join(", ")}`);
+    const caller = (origin: string, known: Map<string, string>) => async (fn: string, { hint, data, headers = {} }: { hint?: string; data: unknown; headers?: Record<string, string> }) => {
+        const id = known.get(fn);
+        assert.ok(id, `no server function ${fn}: ${[...known.keys()].join(", ")}`);
         const payload = JSON.stringify(await toJSONAsync({ data }));
         const post = fn.includes("$fn");
         const url = `${origin}/_serverFn/${id}${post ? "" : `?${new URLSearchParams({ payload })}`}`;
@@ -413,6 +412,8 @@ test("unauthenticated server function calls on a built app: forged page context,
         const body = await response.text();
         return { body, markers: [...new Set(body.match(/[A-Z]+-SECRET(-[A-Z]+)?|SECRET-[A-Z]+/g) ?? [])], ran: effects().slice(before) };
       };
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      const call = caller(origin, ids);
       const forgedHints = [undefined, "/admin", "/public", "/self", "/public/new", "//evil.example/admin", "/%2F%2Fevil.example", "/\\evil.example"];
       const forgedHeaders = { "x-pathname": "/public", "x-middleware-subrequest": "proxy:proxy:proxy:proxy:proxy" };
       // Data functions: no protected content, whatever the page context or headers say.
@@ -484,6 +485,59 @@ test("unauthenticated server function calls on a built app: forged page context,
         const response = await fetch(`${origin}/_serverFn/${ids.get(shared)}`, { method: "POST", redirect: "manual", headers: { origin: "https://evil.example" }, body });
         await response.text();
         assert.deepEqual(effects().slice(before), [], `cross-origin ${body instanceof FormData ? "multipart" : "urlencoded"} form post`);
+      }
+      // The rules run for the URL the router builds for its match, never the hint as spelled (review of
+      // c26e12d8: a router matching /ADMIN would have unlocked /admin's data and actions).
+      for (const hint of ["/ADMIN", "/%61dmin", "/admin/", "/./admin", "/Admin?x=1"]) {
+        assert.deepEqual((await call("src/routes/admin/index.tsx#loadPage", { hint, data: { params: {} } })).markers, [], `admin data, hint ${hint}`);
+        assert.deepEqual((await call(shared, { hint, data: ["x"] })).ran, [], `shared action, hint ${hint}`);
+      }
+      // A route file written after the migration with createFileRoute under another name (review of
+      // c26e12d8: the map missed its route id and its data function ran as an ordinary one).
+      for (const hint of [undefined, "/admin/extra", "/public", "/ADMIN/extra"])
+        assert.deepEqual((await call("src/routes/admin/extra/index.tsx#loadExtra", { hint, data: { params: {} } })).markers, [], `aliased route, hint ${hint}`);
+      // A document request with a client's x-middleware-subrequest and x-pathname: proxy.ts still runs.
+      const forgedPage = await request(origin, "/admin", { headers: forgedHeaders });
+      assert.equal(forgedPage.status, 307);
+      assert.doesNotMatch(forgedPage.body, /SECRET/);
+      // Signed in, the Server Component form action reads its field: FormData arrives as a plain object
+      // today (the owner's form bug), so this fails until that fix merges.
+      await t.test("a signed-in form action gets its FormData", { todo: "owner: FormData reaches actions as a plain object" }, async () => {
+        const signedIn = await call("app/admin-actions.ts#adminFormAction$fn", { hint: "/admin", data: [{ note: "hi" }], headers: { cookie: "session=ok" } });
+        assert.deepEqual(signedIn.ran, ["admin form hi"]);
+      });
+    });
+    // The same build without its map (the Nitro plugin that hands it over removed): route functions and
+    // actions are refused, not run as ordinary server functions.
+    const entry = join(dir, ".output/server/index.mjs");
+    const handOver = "if (PAGES) globalThis.__nextToStartServerFunctionPages = PAGES;";
+    assert.ok(readFileSync(entry, "utf8").includes(handOver), "the map's hand-over is in the server");
+    writeFileSync(entry, readFileSync(entry, "utf8").replace(handOver, ""));
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      const call = caller(origin, ids);
+      for (const hint of [undefined, "/admin", "/public"])
+        assert.deepEqual((await call("src/routes/admin/index.tsx#loadPage", { hint, data: { params: {} } })).markers, [], `no map: admin data, hint ${hint}`);
+      assert.deepEqual((await call("src/routes/admin/extra/index.tsx#loadExtra", { hint: "/admin/extra", data: { params: {} } })).markers, []);
+      assert.deepEqual((await call("app/shared-actions.ts#sharedAction$fn", { hint: "/public", data: ["x"] })).ran, [], "no map: no action runs");
+    });
+    // vite dev with its map deleted, then corrupt: the same.
+    await withBuiltServer(dir, { framework: "dev", ready: "/public" }, async (origin: string) => {
+      const devIds = new Map<string, string>();
+      for (const [file, names] of [["src/routes/admin/index.tsx", ["loadPage"]], ["src/routes/admin/extra/index.tsx", ["loadExtra"]]] as const) {
+        const client = await (await fetch(`${origin}/${file}`)).text();
+        const found = [...client.matchAll(/createClientRpc\(\s*"([^"]+)"/g)].map((m) => m[1]!);
+        names.forEach((name, i) => found[i] && devIds.set(`${file}#${name}`, found[i]!));
+      }
+      assert.equal(devIds.size, 2, "the dev client modules name both server functions");
+      const call = caller(origin, devIds);
+      const map = join(dir, "node_modules/.next-to-start/server-function-pages.json");
+      for (const fn of devIds.keys()) await call(fn, { hint: "/admin", data: { params: {} } });
+      for (const damage of ["deleted", "corrupt", "empty"]) {
+        if (damage === "deleted") rmSync(map, { force: true });
+        else writeFileSync(map, damage === "corrupt" ? "{" : "{}");
+        for (const fn of devIds.keys())
+          for (const hint of [undefined, "/admin", "/public"])
+            assert.deepEqual((await call(fn, { hint, data: { params: {} } })).markers, [], `dev, map ${damage}: ${fn} hint ${hint}`);
       }
     });
   } finally {

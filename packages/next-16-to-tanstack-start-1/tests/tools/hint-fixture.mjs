@@ -128,8 +128,8 @@ export default function Public() {
   // (i) protected by proxy.ts's path rule only.
   "app/admin-actions.ts": `"use server";
 import { effect } from "./effects";
-export async function adminFormAction() {
-  effect("admin form");
+export async function adminFormAction(formData: FormData) {
+  effect("admin form " + formData.get("note"));
 }
 `,
   "app/admin/page.tsx": `import { adminFormAction } from "../admin-actions";
@@ -142,7 +142,7 @@ export default function Admin() {
     effect("inline admin");
     return "INLINE-SECRET-ADMIN";
   }
-  return <main><p id="secret">SECRET-ADMIN</p><SharedButton from="admin" /><InlineButton action={adminInline} /><form action={adminFormAction}><button id="form-action" type="submit">form</button></form></main>;
+  return <main><p id="secret">SECRET-ADMIN</p><SharedButton from="admin" /><InlineButton action={adminInline} /><form action={adminFormAction}><input name="note" defaultValue="hi" /><button id="form-action" type="submit">form</button></form></main>;
 }
 `,
   // (ii) protected by its layout's guard, which sends the user back to the page they asked for.
@@ -259,6 +259,19 @@ import { typedAction } from "./typed-actions";
 export function TypedButton() {
   return <button id="typed" onClick={() => typedAction()}>typed</button>;
 }
+`);
+  // A route file written by hand, with createFileRoute under another name, under proxy.ts's /admin rule.
+  write("src/routes/admin/extra/index.tsx", `import { createFileRoute as defineRoute } from "@tanstack/react-router";
+import { createServerFn } from "@tanstack/react-start";
+
+const loadExtra = createServerFn({ method: "GET" })
+  .validator((data: { params: Record<string, string> }) => data)
+  .handler(async () => "SECRET-EXTRA");
+
+export const Route = defineRoute("/admin/extra/")({
+  loader: ({ params }) => loadExtra({ data: { params } }),
+  component: () => null,
+});
 `);
   const admin = join(dir, "app/admin/page.tsx");
   writeFileSync(admin, readFileSync(admin, "utf8")

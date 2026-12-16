@@ -481,7 +481,7 @@ export interface RouteMatcher {
  * migration writes under a layout with no page (staticData.nextToStartNoPage), aren't pages: Next.js
  * answers 404 for a layout's URL with no page there.
  */
-export function exactMatch(router: RouteMatcher, pathname: string): { ids: string[]; params: Record<string, string> } | null {
+export function exactMatch(router: RouteMatcher, pathname: string): { ids: string[]; params: Record<string, string>; found: string } | null {
   let matched: ReturnType<RouteMatcher["getMatchedRoutes"]>;
   try {
     matched = router.getMatchedRoutes(pathname);
@@ -493,8 +493,29 @@ export function exactMatch(router: RouteMatcher, pathname: string): { ids: strin
   const route = found && router.routesById[found.id];
   // The index the migration writes under a layout with no page there only throws notFound().
   if (!found || "**" in params || route?.children || route?.options?.staticData?.nextToStartNoPage) return null;
-  return { ids: branch.map((route) => route.id), params };
+  return { ids: branch.map((route) => route.id), params, found: found.id };
 }
+
+/**
+ * The URL the router builds for a match: the policy runs for this, never for the URL as the client spelled
+ * it, so a loose match (`/ADMIN`, `/%61dmin`) is checked as the path that was matched. Null if it can't
+ * be rebuilt to the same route.
+ */
+function canonicalPath(router: RouteMatcher, match: { found: string; params: Record<string, string> }, origin: string): string | null {
+  const route = router.routesById[match.found];
+  if (!route) return null;
+  let pathname: string;
+  try {
+    pathname = new URL(router.buildLocation({ to: route.fullPath, params: match.params }).pathname, origin).pathname;
+  } catch {
+    return null;
+  }
+  const again = exactMatch(router, pathname);
+  return again?.found === match.found && agrees(again.params, match.params) ? pathname : null;
+}
+
+/** Whether `file` (relative to the app, as serverFnMeta names it) is a route file: its functions are route functions, map or not. */
+const isRouteFile = (file: string | undefined) => Boolean(file && /^src\/routes\/.+\.[cm]?[jt]sx?$/.test(file) && !/routeTree\.gen\./.test(file));
 
 /** Whether the params a match found are the call's (`*` is the router's alias of `_splat`). */
 function agrees(found: Record<string, string>, params: Record<string, string>): boolean {
@@ -556,19 +577,25 @@ export async function pageChecks(
   const hinted = localPage(request.headers.get(PAGE_LOCATION_HEADER), call.origin);
   const hintedBare = hinted && withoutBase(hinted.pathname, basePath);
   const hintedMatch = hintedBare && router ? exactMatch(router, hintedBare) : null;
-  const routeId = fn.filename ? pages?.routes[fn.filename] : undefined;
+  // The page the browser names, as the router rebuilds its match (with the client's search string).
+  const hintedPath = hinted && hintedMatch && router ? canonicalPath(router, hintedMatch, call.origin) : null;
+  const hintedPage = hinted && hintedPath !== null ? new URL(basePath + (hintedPath === "/" && basePath ? "" : hintedPath) + hinted.search, call.origin) : null;
+  const routeFile = isRouteFile(fn.filename);
+  const routeId = routeFile && fn.filename ? pages?.routes?.[fn.filename] : undefined;
   const action = isAction(fn.id) ? `${fn.filename ?? ""}#${fn.name ?? ""}` : null;
   let page = call;
   if (action) {
-    const includedBy = pages?.actions[action];
+    const includedBy = pages?.actions?.[action];
     const files = new Set(Object.entries(pages?.routes ?? {}).filter(([, id]) => hintedMatch?.ids.includes(id)).map(([file]) => file));
-    if (!hinted || !includedBy?.some((file) => files.has(file)))
+    if (!hintedPage || !includedBy?.some((file) => files.has(file)))
       throw new Error(`Server action not found: ${action} isn't part of the page this call came from`);
-    page = hinted;
-  } else if (routeId) {
+    page = hintedPage;
+  } else if (routeFile) {
+    // A route file's function: refused, not let through as an ordinary one, when its route can't be known.
+    if (!routeId) throw new Error(`${fn.filename} has no route id in the build's map of routes, so its call can't be checked`);
     if (!router) throw new Error(`The app's router isn't available to check a call of ${fn.filename}`);
     const params = stringParams(fn.params);
-    if (hinted && hintedMatch?.ids.includes(routeId) && agrees(hintedMatch.params, params)) page = hinted;
+    if (hintedPage && hintedMatch?.ids.includes(routeId) && agrees(hintedMatch.params, params)) page = hintedPage;
     // A layout's data comes only with a page under it, as under Next.js: without one, nothing.
     else if (router.routesById[routeId]?.children) throw new Error(`${fn.filename} isn't part of the page this call came from`);
     else {
