@@ -456,7 +456,7 @@ test("loader notFound renders a server boundary and throws with its data on the 
   assert.match(route, /if \(!isNotFound\(error\)\) throw error;/);
   assert.match(route, /missing: true as const, page: await renderServerComponent\(<Missing \/>\)/);
   assert.match(route, /throw notFound\(\{ data: \{ missingView: .+\.page \}, routeId: "\/story\/" \}\)/);
-  assert.match(route, /notFoundComponent: \(\{ data \}\) => data\?\.missingView/);
+  assert.match(route, /notFoundComponent: \(\{ data \}\) => \(data as \{ missingView\?: ReactNode \} \| undefined\)\?\.missingView/);
 });
 
 test("tsconfig's ES5 target becomes ES2017, which the support modules' syntax needs", async () => {

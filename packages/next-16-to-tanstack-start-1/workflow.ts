@@ -4044,6 +4044,7 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   `;
   if (ctx.serverNotFound) {
     imports.add(ROUTER_PACKAGE, "isNotFound", "notFound", "DefaultGlobalNotFound");
+    imports.add("react", "type ReactNode");
     imports.addDefault("Missing", relativeImport(route.routeFile, ctx.serverNotFound));
     work = `
     try {${work}} catch (error) {
@@ -4055,7 +4056,7 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   `;
     options.push({
       name: "notFoundComponent",
-      value: "({ data }) => data?.missingView ?? <DefaultGlobalNotFound />",
+      value: "({ data }) => (data as { missingView?: ReactNode } | undefined)?.missingView ?? <DefaultGlobalNotFound />",
     });
   }
   const deferred = pending && !facts.guards && !facts.component.returnsNothing && !head.option;
