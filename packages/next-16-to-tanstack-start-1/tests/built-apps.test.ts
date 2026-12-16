@@ -503,6 +503,26 @@ test("unauthenticated server function calls on a built app: forged page context,
         assert.deepEqual((await call(helper, { hint, data: undefined })).markers, [], `helper, hint ${hint}`);
       assert.deepEqual((await call(helper, { hint: "/admin/extra", data: undefined, headers: { cookie: "session=ok" } })).markers, ["SECRET-HELPER"], "signed in, from the page that imports it");
       assert.deepEqual((await call(helper, { hint: "/public", data: undefined, headers: { cookie: "session=ok" } })).markers, [], "signed in, from a page that doesn't");
+      // Morphic (miurla/morphic): its prettier writes no semicolons, so the build's map never reached the
+      // server and every action answered "Server action not found", sign-up and feedback included. With the
+      // map, sign-up runs from its page (a server page -> client form -> action, all through @/ paths), and
+      // feedback from any page (root layout -> client header -> client modal -> action).
+      const signUp = "lib/actions/auth.ts#signUp$fn";
+      const feedback = "lib/actions/site-feedback.ts#submitFeedback$fn";
+      assert.deepEqual((await call(signUp, { hint: "/signup", data: [{ email: "a@example.com", token: "t1" }] })).ran, ["signup a@example.com"], "sign-up from its page");
+      for (const hint of ["/", "/public", "/signup"])
+        assert.deepEqual((await call(feedback, { hint, data: [{ sentiment: "positive", message: "hi", pageUrl: hint }] })).ran, [`feedback hi ${hint}`], `feedback from ${hint}`);
+      // Strict, as before: sign-up from a page that doesn't import it is refused, and the client is told
+      // only what Next.js tells it about an action it doesn't know, nothing of the app's files.
+      const elsewhere = await call(signUp, { hint: "/public", data: [{ email: "x@example.com" }] });
+      assert.deepEqual(elsewhere.ran, [], "sign-up from /public");
+      assert.match(elsewhere.body, /Server action not found/);
+      assert.doesNotMatch(elsewhere.body, /lib\/actions|isn't part of|src\/routes/);
+      // A URL no page matches still renders the root layout, so its header's feedback runs there (under
+      // proxy.ts for that URL, which sends /admin/... to login); a page's action doesn't.
+      assert.deepEqual((await call(feedback, { hint: "/nope", data: [{ sentiment: "positive", message: "hi", pageUrl: "/nope" }] })).ran, ["feedback hi /nope"], "feedback on a 404");
+      assert.deepEqual((await call(feedback, { hint: "/admin/nope", data: [{ sentiment: "positive", message: "hi", pageUrl: "x" }] })).ran, [], "feedback on a 404 under /admin");
+      assert.deepEqual((await call(signUp, { hint: "/nope", data: [{ email: "n@example.com" }] })).ran, [], "sign-up on a 404");
       // A document request with a client's x-middleware-subrequest and x-pathname: proxy.ts still runs.
       const forgedPage = await request(origin, "/admin", { headers: forgedHeaders });
       assert.equal(forgedPage.status, 307);

@@ -222,6 +222,7 @@ export function serverFunctionPages(
   let scanned = false;
   let devFile: string | null = null;
   let devWrite: ReturnType<typeof setTimeout> | null = null;
+  let handedOver = false;
   const relative = (id: string) => nodePath.relative(root, id).split(nodePath.sep).join("/");
   const underRoutes = (id: string) => {
     const file = relative(id);
@@ -425,6 +426,11 @@ export function serverFunctionPages(
         return null;
       },
     },
+    buildEnd(error) {
+      // The server build that never loaded the hand-over (it isn't among Nitro's plugins) would run without the map.
+      if (!error && !serving && this.environment?.name === "nitro" && !handedOver)
+        this.error(`[next-to-start] the server build didn't load src/start/${RUNTIME}.ts (it must be in nitro({ plugins })), so the server can't be given the map of which pages include each server action`);
+    },
     load: {
       order: "pre",
       handler(id) {
@@ -438,7 +444,15 @@ export function serverFunctionPages(
           this.error(`[next-to-start] which pages include each server action can't be worked out:\n${unreadable.map((line) => `  ${line}`).join("\n")}`);
         for (const [key, routeFiles] of Object.entries(pages.actions))
           if (!routeFiles.length) log(`[next-to-start] server action ${key} isn't part of any page's modules: calls to it will fail as "Server action not found"; import it from the page or a layout that uses it`);
-        return readFileSync(file, "utf8").replace(/const PAGES: ServerFunctionPages \| null = null;/, `const PAGES: ServerFunctionPages | null = ${JSON.stringify(pages)};`);
+        // The placeholder as the app's formatter left it (the codemod formats stand-ins with the app's own
+        // config: no semicolons, other spacing). Not found, the server would run without the map and refuse
+        // every action: the build stops instead.
+        const source = readFileSync(file, "utf8");
+        const placeholder = /\bconst\s+PAGES\s*:\s*ServerFunctionPages\s*\|\s*null\s*=\s*null\b[ \t]*;?/;
+        if (!placeholder.test(source))
+          this.error(`[next-to-start] ${relative(file)} no longer has its \`const PAGES: ServerFunctionPages | null = null\` placeholder, so the server can't be given the map of which pages include each server action`);
+        handedOver = true;
+        return source.replace(placeholder, () => `const PAGES: ServerFunctionPages | null = ${JSON.stringify(pages)};`);
       },
     },
   };
