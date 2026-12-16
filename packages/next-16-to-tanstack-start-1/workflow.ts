@@ -2656,6 +2656,7 @@ function buildSetup(
         tsconfigPaths,
         nitroPlugins: [
           `${STAND_INS_DIR}/runtime-env.ts`,
+          `${STAND_INS_DIR}/exit-on-signal.ts`,
           ...(instrumentation ? [instrumentation] : []),
         ],
         inlinedReads: assets.inlined.map((asset) => ({

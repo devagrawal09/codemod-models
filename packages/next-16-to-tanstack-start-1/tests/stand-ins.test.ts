@@ -272,3 +272,42 @@ test("no stand-in uses a non-null assertion, which apps' lint configs (no-non-nu
   }
   assert.deepEqual(found, []);
 });
+
+/** Runs `code` as an ES module in a child Node, waits for it to print, sends SIGTERM; its exit code and how long it took. */
+async function sigterm(code: string): Promise<{ code: number | null; ms: number }> {
+  const { spawn } = await import("node:child_process");
+  const child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "inherit"] });
+  await new Promise<void>((resolve) => child.stdout!.once("data", () => resolve()));
+  const started = Date.now();
+  child.kill("SIGTERM");
+  const exit = await new Promise<number | null>((resolve) => child.once("exit", (c) => resolve(c)));
+  return { code: exit, ms: Date.now() - started };
+}
+
+const exitPlugin = new URL("../stand-ins/exit-on-signal.ts", import.meta.url).pathname;
+
+test("the server exits on SIGTERM once its HTTP server has closed, as next start does, though a reconnect loop keeps running", async () => {
+  // Nitro's Node server as srvx runs it: an HTTP server that closes on SIGTERM and doesn't exit;
+  // plus what kept codemod-app's server alive, a client retrying a connection on a timer.
+  const result = await sigterm(`
+    import { createServer } from "node:http";
+    import { exitOnSignal } from ${JSON.stringify(exitPlugin)};
+    exitOnSignal({ gracefulSeconds: 30 });
+    const server = createServer((_, res) => res.end("ok")).listen(0, "127.0.0.1", () => console.log("listening"));
+    process.on("SIGTERM", () => server.close());
+    setInterval(() => {}, 200);
+  `);
+  assert.equal(result.code, 143);
+  assert.ok(result.ms < 3000, `exited after ${result.ms}ms`);
+});
+
+test("a server that never closes still exits after the graceful timeout", async () => {
+  const result = await sigterm(`
+    import { createServer } from "node:http";
+    import { exitOnSignal } from ${JSON.stringify(exitPlugin)};
+    exitOnSignal({ gracefulSeconds: 0 });
+    createServer((_, res) => res.end("ok")).listen(0, "127.0.0.1", () => console.log("listening"));
+  `);
+  assert.equal(result.code, 143);
+  assert.ok(result.ms < 3000, `exited after ${result.ms}ms`);
+});
