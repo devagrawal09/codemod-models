@@ -144,6 +144,8 @@ Not every package passes on the published CLI yet. Measured with 2.2.1
 - **Specs that skip:** 220 workspaces skip their security specs unless
   `CODEMOD_BIN` points at a 2.1 CLI.
 
+Some packages have slower suites that build real apps (the Next.js to TanStack Start migration's `npm run test:built`, needed for any change to its route emission or stand-ins); each package's README says when to run them.
+
 Set `CODEMOD_BINARY` to run the specs through another build of the CLI (an
 engine checkout's `target/release/codemod`), as the packages above were
 written against. `npm test` with no `--workspace` runs every package.

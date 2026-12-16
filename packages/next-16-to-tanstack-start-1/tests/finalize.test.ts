@@ -81,11 +81,35 @@ test("finalize refreshes the lockfile, formats what the migration wrote, then ch
   });
 });
 
+test("finalize reports sorted files or a skip flag and allows opting out", async () => {
+  const target = monorepo({
+    "apps/web/package.json": manifest({ devDependencies: { eslint: "^9", "eslint-plugin-simple-import-sort": "^12" } }),
+  });
+  const step = "Apply only the existing import-sort rule to files the migration wrote";
+  const outcome = (result: unknown) => ({
+    ...given,
+    [step]: { stdout: `NEXT_IMPORT_SORT=${JSON.stringify(result)}\n`, stderr: "", exitCode: 0 },
+  });
+  const files = ["apps/web/vite.config.ts"];
+  const sorted = await run(target, {}, outcome({ files }));
+  assert.equal(sorted.status, "succeeded", sorted.error ?? "");
+  assert.match((sorted.output as { summary: string }).summary, /Sorted imports in 1 migrated files:\n {2}apps\/web\/vite\.config\.ts/);
+  const skipped = await run(target, {}, outcome({ files: [], skipped: "could not load config" }));
+  assert.equal(skipped.status, "succeeded", skipped.error ?? "");
+  assert.ok((skipped.output as { flagged: { why: string }[] }).flagged.some(({ why }) => why === "Import sorting skipped: could not load config"));
+  const disabled = await run(target, { sortImports: false }, given);
+  assert.equal(disabled.status, "succeeded", disabled.error ?? "");
+  assert.ok(!labels(disabled).includes(step));
+});
+
 test("every writer reports its files, which is what the format step is given", async () => {
   const r = await run(monorepo(), { finalize: true }, given);
   assert.equal(r.status, "succeeded", r.error ?? "");
   const written = (label: string) => (r.step(label).result as { written: string[] }).written;
-  assert.deepEqual(written("Write vite.config, app.config, server.ts and router.tsx from next.config"), ["apps/web/app.config.ts", "apps/web/vite.config.ts", "apps/web/src/server.ts", "apps/web/src/router.tsx"]);
+  assert.deepEqual(written("Write vite.config, app.config, server.ts and router.tsx from next.config"), [
+    "apps/web/app.config.ts", "apps/web/vite.config.ts", "apps/web/src/server.ts",
+    "apps/web/src/start/base-path-middleware.ts", "apps/web/src/router.tsx",
+  ]);
   const writeStep = r.step("Write every planned change and update package.json's dependencies and scripts").result as { manifestsEdited: string[]; created: string[] };
   assert.deepEqual(writeStep.manifestsEdited, ["apps/web/package.json"]);
   assert.ok(writeStep.created.includes("apps/web/src/routes/__root.tsx") && !writeStep.created.includes("apps/web/package.json"));
@@ -311,7 +335,11 @@ test("a target with neither a Next.js app nor a migrated one still says what it 
 });
 
 test("an app whose src/server.ts or src/routes/ are its own stops before anything is written, naming them", async () => {
-  const r = await runWithout(monorepo({ "apps/web/src/server.ts": "export const db = 1;\n", "apps/web/src/routes/users.ts": "export const users = [];\n" }), {});
+  const r = await runWithout(monorepo({
+    ".gitignore": "apps/web/src/routes/\n",
+    "apps/web/src/server.ts": "export const db = 1;\n",
+    "apps/web/src/routes/users.ts": "export const users = [];\n",
+  }), {});
   assert.notEqual(r.status, "succeeded");
   const error = r.steps.find((s) => s.error)?.error ?? r.error ?? "";
   assert.match(error, /apps\/web\/src\/routes\/users\.ts, apps\/web\/src\/server\.ts already exist where TanStack Start keeps/);

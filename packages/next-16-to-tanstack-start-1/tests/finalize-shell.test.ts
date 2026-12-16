@@ -27,6 +27,7 @@ function fakeTools() {
   };
   script("npm", `if [ "$1" = "--version" ]; then echo "\${FAKE_NPM_VERSION:-${NPM_VERSION}}"; exit 0; fi\nif [ -n "$FAKE_NPM_TOUCH_NPMRC" ] && [ "$1" = "install" ]; then echo "registry=https://example.com/" >> .npmrc; fi\nexit 0`);
   script("yarn", `if [ "$1" = "--version" ]; then echo "4.9.2"; exit 0; fi\nexit 0`);
+  script("pnpm", `if [ "$1" = "--version" ]; then echo "9.15.0"; exit 0; fi\nexit 0`);
   const oxfmt = script("oxfmt", `if [ -f "$FAKE_OXFMT_FAIL" ]; then echo "oxfmt failed" >&2; exit 3; fi\nfor f in "$@"; do case "$f" in *.json) ;; *) printf '// formatted\\n' >> "$f" ;; esac; done\nexit 0`);
   const calls = () =>
     existsSync(log)
@@ -135,6 +136,33 @@ test("an unpinned Yarn repo whose lockfile is Yarn 2+'s installs with --mode=ski
       "install --no-immutable --mode=skip-build",
       "install --immutable --mode=skip-build",
     ]);
+  } finally {
+    tools.cleanup();
+    rmSync(target, { recursive: true, force: true });
+  }
+});
+
+// codemod-app (T-881): the write step raised catalog entries in pnpm-workspace.yaml, which is also
+// pnpm's config, and finalizing stopped on "an earlier install changed the package manager's config".
+test("a catalog entry the migration raises in pnpm-workspace.yaml isn't taken for a config change an install made", async () => {
+  const tools = fakeTools();
+  const target = onDisk({
+    "package.json": JSON.stringify({ name: "root", private: true, packageManager: "pnpm@9.15.0", devDependencies: { oxfmt: "^0.45.0" } }),
+    "pnpm-workspace.yaml": "packages:\n  - apps/*\n  - packages/*\ncatalog:\n  react: ^19.2.3\n  react-dom: ^19.2.3\n",
+    // Another package on the catalog: the repository keeps one React, so the entry is raised.
+    "packages/ui/package.json": JSON.stringify({ name: "ui", dependencies: { react: "catalog:", "react-dom": "catalog:" } }),
+    "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+    ".oxfmtrc.json": "{}\n",
+    "apps/web/package.json": manifest({ name: "web", dependencies: { next: "16.2.0", react: "catalog:", "react-dom": "catalog:" } }),
+    "apps/web/app/layout.tsx": LAYOUT,
+    "apps/web/app/page.tsx": PAGE,
+  }, tools.oxfmt);
+  try {
+    const r = await run(target, { app: "apps/web" }, { TOOLS: tools.dir });
+    assert.equal(r.status, "succeeded", errorOf(r));
+    assert.match(readFileSync(join(r.dir, "pnpm-workspace.yaml"), "utf8"), /react: \^19\.2\.7/, "the migration raised the catalog entry");
+    assert.equal(JSON.parse(readFileSync(join(r.dir, "apps/web/src/start/migration.json"), "utf8")).finalized, true);
+    rmSync(r.dir, { recursive: true, force: true });
   } finally {
     tools.cleanup();
     rmSync(target, { recursive: true, force: true });
@@ -251,12 +279,12 @@ test("an install that changes the package manager's config stops; running again 
     assert.match(errorOf(first), /stopped at "Check the install left the package manager's config as it was": the install changed the package manager's config: \.npmrc/);
     assert.equal(marker(first.dir).finalized, false);
     // A retry without the flag doesn't take the changed config as its starting point: the marker
-    // recorded the config from before the first install, and the retry stops before installing.
+    // recorded the config as the migration left it, and the retry stops before installing.
     const before0 = tools.calls().length;
     const unaccepted = await run(first.dir, {}, { TOOLS: tools.dir });
     dirs.push(unaccepted.dir);
     assert.notEqual(unaccepted.status, "succeeded");
-    assert.match(errorOf(unaccepted), /stopped at "Check the package manager's config is as it was before the first install": an earlier install changed the package manager's config: \.npmrc/);
+    assert.match(errorOf(unaccepted), /stopped at "Check the package manager's config is as the migration left it": an earlier install changed the package manager's config: \.npmrc/);
     assert.deepEqual(tools.calls().slice(before0).map(([name, , arg]) => `${name} ${arg}`), ["npm --version"]);
     assert.equal(marker(unaccepted.dir).finalized, false);
     // The marker keeps a fingerprint of the config, not its text (an .npmrc can hold a token).

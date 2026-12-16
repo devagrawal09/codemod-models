@@ -8,19 +8,15 @@ export function registerActionReference<T>(action: T, _id: string | undefined, _
   return action;
 }
 
-let installed = false;
-export function installActionCallback(): void {
-  if (installed) return;
-  installed = true;
-  // The generated router owns this callback. Preserve a callback installed by
-  // another integration for any references it registered itself.
-  const previous = (globalThis as typeof globalThis & {
-    __viteRscCallServer?: Parameters<typeof setServerCallback>[0];
-  }).__viteRscCallServer;
-  setServerCallback(async (reference, args) => {
+type Callback = Parameters<typeof setServerCallback>[0];
+const callbackKey = "__viteRscCallServer";
+const callbacks = globalThis as typeof globalThis & { [callbackKey]?: Callback };
+let fallback: Callback | undefined;
+
+const dispatch: Callback = async (reference, args) => {
     const target = readActionReferenceId(reference);
     if (!target) {
-      if (previous) return previous(reference, args);
+      if (fallback) return fallback(reference, args);
       throw new Error("Unsupported Flight action reference");
     }
     // No additional action endpoint: keep Start's existing RPC IDs, POST
@@ -37,5 +33,24 @@ export function installActionCallback(): void {
       return response.result;
     }, target.arity);
     return execute(...args);
+};
+
+export function installActionCallback(): void {
+  if (callbacks[callbackKey] === dispatch) return;
+  fallback = callbacks[callbackKey];
+  // plugin-rsc reads this slot on every call and its setter assigns it. Keep
+  // our namespace routed even if another integration registers after hydration.
+  const property = Object.getOwnPropertyDescriptor(callbacks, callbackKey);
+  if (property?.configurable === false) {
+    if (property.writable || property.set) setServerCallback(dispatch);
+    return;
+  }
+  Object.defineProperty(callbacks, callbackKey, {
+    configurable: true,
+    enumerable: property?.enumerable ?? true,
+    get: () => dispatch,
+    set: (callback: Callback | undefined) => {
+      if (callback !== dispatch) fallback = callback;
+    },
   });
 }

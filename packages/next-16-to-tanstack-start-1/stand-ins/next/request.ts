@@ -36,6 +36,7 @@ export type Rewrites = Rewrite[] | { beforeFiles?: Rewrite[]; afterFiles?: Rewri
 export interface NextConfig {
   basePath?: string;
   trailingSlash?: boolean;
+  skipTrailingSlashRedirect?: boolean;
   headers?: () => Promise<HeaderRule[]> | HeaderRule[];
   redirects?: () => Promise<Redirect[]> | Redirect[];
   rewrites?: () => Promise<Rewrites> | Rewrites;
@@ -119,6 +120,13 @@ function fill(destination: string, params: Record<string, string>): string {
   return destination.replace(/:([A-Za-z_]\w*)([*+?])?/g, (_all, name: string) => params[name] ?? "");
 }
 
+function stripTrailingSlashes(path: string): string {
+  // Walk the suffix once rather than retrying a suffix match at each interior slash.
+  let end = path.length;
+  while (path.charAt(end - 1) === "/") end--;
+  return path.slice(0, end);
+}
+
 /**
  * The response for a next.config redirect that matches, as Next.js sends it. A destination that
  * starts with "/" stays a path on the same origin (`Location: /login?next=1`), not an absolute URL
@@ -129,7 +137,7 @@ function fill(destination: string, params: Record<string, string>): string {
  * where the destination doesn't set the same key.
  */
 function redirectOf(rule: Redirect, request: Request, url: URL, basePath = ""): Response | null {
-  const base = basePath && rule.basePath !== false ? basePath.replace(/\/+$/, "") : "";
+  const base = basePath && rule.basePath !== false ? stripTrailingSlashes(basePath) : "";
   if (base && url.pathname !== base && !url.pathname.startsWith(`${base}/`)) return null;
   const params = matchRule(rule, request, url, url.pathname.slice(base.length) || "/");
   if (!params) return null;
@@ -219,6 +227,42 @@ function matcherRegexes(matcher: string | string[] | undefined): RegExp[] | null
   return (Array.isArray(matcher) ? matcher : [matcher]).map((m) => compileSource(m).regex);
 }
 
+export function outsideBasePath(pathname: string, basePath?: string): boolean {
+  return Boolean(basePath && pathname !== basePath && !pathname.startsWith(`${basePath}/`));
+}
+
+function outsideMountResponse() {
+  return new Response(
+    '<!doctype html><html><head><meta name="robots" content="noindex"><title>404: This page could not be found.</title></head><body><h1>404</h1><h2>This page could not be found.</h2></body></html>',
+    { status: 404, headers: { "content-type": "text/html; charset=utf-8" } },
+  );
+}
+
+/** The canonical 308 location, without changing the request's raw query spelling. */
+export function basePathSlashLocation(
+  url: URL,
+  { basePath, trailingSlash, skipTrailingSlashRedirect }: Pick<NextConfig, "basePath" | "trailingSlash" | "skipTrailingSlashRedirect">,
+  isDataRequest = false,
+): string | null {
+  if (!basePath || skipTrailingSlashRedirect) return null;
+  const path = url.pathname;
+  const localPath = path.startsWith(`${basePath}/`) ? path.slice(basePath.length) : path;
+  const wellKnown = localPath === "/.well-known" || localPath.startsWith("/.well-known/");
+  const hasSlash = path.endsWith("/");
+  const dottedSegment = path.slice(path.lastIndexOf("/") + 1).includes(".");
+  let target: string;
+  if (trailingSlash && !wellKnown && (path === basePath || (!hasSlash && !dottedSegment))) {
+    target = `${path}/`;
+  } else if (hasSlash && path !== "/") {
+    const bare = stripTrailingSlashes(path);
+    if (trailingSlash && (wellKnown || isDataRequest || !/\.\w+$/.test(bare))) return null;
+    target = bare;
+  } else {
+    return null;
+  }
+  return target.replace(/^\/+/, "/") + url.search;
+}
+
 export async function runNextPipeline(
   request: Request,
   { config, proxy, matcher }: { config: NextConfig; proxy?: Proxy; matcher?: string | string[] },
@@ -234,10 +278,19 @@ export async function runNextPipeline(
     if (params) for (const { key, value } of rule.headers) responseHeaders.set(key, fill(value, params));
   }
 
+  const location = basePathSlashLocation(url, config, request.headers.has("x-nextjs-data"));
+  if (location !== null) {
+    return withHeaders(new Response(new TextEncoder().encode(location), { status: 308, headers: {
+      location, refresh: `0;url=${location}`,
+    } }), responseHeaders);
+  }
+
   for (const rule of (await config.redirects?.()) ?? []) {
     const redirect = redirectOf(rule, request, url, config.basePath);
     if (redirect) return withHeaders(redirect, responseHeaders);
   }
+
+  if (outsideBasePath(url.pathname, config.basePath)) return withHeaders(outsideMountResponse(), responseHeaders);
 
   const rewrites = await config.rewrites?.();
   let current = request;
@@ -286,6 +339,13 @@ export async function runNextPipeline(
       current = new Request(target, current);
       break;
     }
+  }
+  // The Router represents its internal "/" as "<base>/". Adapt only the
+  // request handed to Start, after Next-style headers, redirects and proxy.
+  const startUrl = new URL(current.url);
+  if (config.basePath && startUrl.pathname === config.basePath) {
+    startUrl.pathname += "/";
+    current = new Request(startUrl, current);
   }
   return withHeaders(await handle(current), responseHeaders);
 }
