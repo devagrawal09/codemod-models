@@ -435,6 +435,27 @@ test("a required external stays a require() that runs when the code does, and no
   assert.equal(ran.__ranNeedsEnv, undefined);
 });
 
+test("in vite dev's dependency optimizer, only a package's optionalDependencies are left unbundled, and it says so", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { optionalRequiresInDeps } = await import("../stand-ins/server-externals.ts");
+  const app = mkdtempSync(join(tmpdir(), "optional-deps-"));
+  mkdirSync(join(app, "node_modules", "ssh2", "lib"), { recursive: true });
+  writeFileSync(join(app, "node_modules", "ssh2", "package.json"), JSON.stringify({ name: "ssh2", optionalDependencies: { "cpu-features": "~0.0.10" } }));
+  const importer = join(app, "node_modules", "ssh2", "lib", "constants.js");
+  const logged: string[] = [];
+  const plugin = optionalRequiresInDeps((line) => logged.push(line));
+  assert.deepEqual(await plugin.resolveId("cpu-features", importer, { kind: "require-call" }), { id: "cpu-features", external: true });
+  assert.match(logged.join("\n"), /cpu-features.*optional dependency of ssh2/);
+  // Anything else is the optimizer's: an unguarded missing require still fails it, as Next.js dev reports it.
+  assert.equal(await plugin.resolveId("./fixture-absolutely-missing.cjs", importer, { kind: "require-call" }), null);
+  assert.equal(await plugin.resolveId("ssh2-streams", importer, { kind: "require-call" }), null);
+  assert.equal(await plugin.resolveId("cpu-features", importer, { kind: "import-statement" }), null);
+  assert.equal(await plugin.resolveId("cpu-features", join(app, "src", "app.ts"), { kind: "require-call" }), null);
+  assert.equal(logged.length, 1);
+});
+
 test("next/image's getImageProps gives the <img> attributes <Image> renders, with no srcSet since there's no optimizer", async () => {
   // codemod-app's apps/website builds <picture> sources from getImageProps().props.
   const ts = (await import("typescript")).default;

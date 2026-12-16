@@ -8515,7 +8515,7 @@ function viteConfigText({
     'import appConfig from "./app.config";',
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
     'import { actionReferenceEnvironments, devServer } from "./src/start/dev-server";',
-    'import { lazyRequireExternals, unresolvedRequiresInDeps } from "./src/start/server-externals";',
+    'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
   ];
   const plugins = [
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
@@ -8659,7 +8659,7 @@ ${alias}
   // mismatches); Rolldown fails the build. Shimmed names are undefined, as they were under Next.js.
   // vite dev's dependency optimizer bundles with Rolldown too, and its failure stops the dev server.
   build: { rolldownOptions: { shimMissingExports: true } },
-  optimizeDeps: { rolldownOptions: { shimMissingExports: true, plugins: [unresolvedRequiresInDeps()] } },
+  optimizeDeps: { rolldownOptions: { shimMissingExports: true, plugins: [optionalRequiresInDeps()] } },
   // A plugin package may resolve another installed copy of Vite (a monorepo's lockfile can keep one per
   // minor), and its types then don't match this one's.
   plugins: [

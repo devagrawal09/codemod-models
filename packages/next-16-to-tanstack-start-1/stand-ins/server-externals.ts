@@ -6,7 +6,9 @@
 // resolves a required external as a plain external first: Rolldown then keeps the require(), through
 // createRequire(import.meta.url), where it was, and Nitro still traces the package into .output. Nothing
 // is loaded at build time. Written by the Next.js to TanStack Start codemod.
+import { existsSync, readFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
+import * as nodePath from "node:path";
 import type { Plugin } from "vite";
 
 const NITRO_FACADE = "\0nitro-require-external:";
@@ -29,36 +31,45 @@ export function lazyRequireExternals(): Plugin {
   };
 }
 
-const UNRESOLVED = "\0next-to-start:unresolved-require:";
-
-/**
- * For `vite dev`'s dependency optimizer (optimizeDeps.rolldownOptions.plugins): it bundles whole
- * dependencies, so a require() inside try/catch of a file that isn't there (cpu-features' unbuilt
- * addon, under ssh2) fails the optimizer and stops the dev server. Such a require() throws when it
- * runs instead, inside the caller's try/catch.
- */
-export function unresolvedRequiresInDeps() {
-  return {
-    name: "next-to-start:unresolved-requires-in-deps",
-    async resolveId(
-      this: { resolve(id: string, importer?: string, options?: object): Promise<{ id: string } | null> },
-      id: string,
-      importer: string | undefined,
-      extra: { kind?: string } = {},
-    ) {
-      if (!importer || extra.kind !== "require-call" || isBuiltin(id) || id.startsWith("\0")) return null;
-      const resolved = await this.resolve(id, importer, { ...extra, skipSelf: true }).catch(() => null);
-      return resolved ? null : `${UNRESOLVED}${JSON.stringify({ id, why: `not found from ${importer}` })}`;
-    },
-    load(id: string) {
-      if (!id.startsWith(UNRESOLVED)) return null;
-      return unloadableModule(JSON.parse(id.slice(UNRESOLVED.length)) as { id: string; why: string });
-    },
-  };
+/** The package.json of the package `file` belongs to: the nearest one with a name. */
+function owningPackage(file: string): { name: string; optionalDependencies?: Record<string, string> } | null {
+  for (let dir = nodePath.dirname(file); ; dir = nodePath.dirname(dir)) {
+    const manifest = nodePath.join(dir, "package.json");
+    if (existsSync(manifest)) {
+      try {
+        const json = JSON.parse(readFileSync(manifest, "utf8")) as { name?: string; optionalDependencies?: Record<string, string> };
+        if (json.name) return { ...json, name: json.name };
+      } catch {
+        return null;
+      }
+    }
+    if (nodePath.dirname(dir) === dir) return null;
+  }
 }
 
-/** A CommonJS module that throws when it is required. */
-export function unloadableModule({ id, why }: { id: string; why: string }): string {
-  const message = `Cannot load ${id}: ${why}.`;
-  return `module.exports = {};\nthrow Object.assign(new Error(${JSON.stringify(message)}), { code: "MODULE_NOT_FOUND" });\n`;
+/**
+ * For `vite dev`'s dependency optimizer (optimizeDeps.rolldownOptions.plugins). The optimizer bundles
+ * whole dependencies, so a package's optional dependency that isn't usable here (ssh2's cpu-features,
+ * whose native addon wasn't built) failed it and stopped the dev server; the package itself requires
+ * it inside try/catch. A require() of a name the requiring package lists in its `optionalDependencies`
+ * stays unbundled (a require() that fails at the call, which the package expects), and each one is
+ * logged. Every other require(), a missing file included, is the optimizer's as before, so an ordinary
+ * missing dependency still fails it, as Next.js dev reports it.
+ */
+export function optionalRequiresInDeps(log: (line: string) => void = (line) => console.warn(line)) {
+  const logged = new Set<string>();
+  return {
+    name: "next-to-start:optional-requires-in-deps",
+    async resolveId(id: string, importer: string | undefined, extra: { kind?: string } = {}) {
+      if (!importer || extra.kind !== "require-call" || isBuiltin(id) || id.startsWith(".") || id.startsWith("\0")) return null;
+      const name = id.startsWith("@") ? id.split("/").slice(0, 2).join("/") : (id.split("/")[0] ?? id);
+      const owner = owningPackage(importer);
+      if (!owner?.optionalDependencies?.[name]) return null;
+      if (!logged.has(`${owner.name}>${id}`)) {
+        logged.add(`${owner.name}>${id}`);
+        log(`[next-to-start] vite dev: ${id} is an optional dependency of ${owner.name}; left unbundled, so it loads (or fails, as ${owner.name} allows) when required`);
+      }
+      return { id, external: true };
+    },
+  };
 }
