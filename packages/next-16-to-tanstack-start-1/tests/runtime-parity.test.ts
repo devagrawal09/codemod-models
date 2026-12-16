@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 const workflow = fileURLToPath(new URL("..", import.meta.url));
 const fixture = fileURLToPath(new URL("./fixtures/runtime-parity/", import.meta.url));
 const cli = join(workflow, "../../node_modules/.bin/codemod");
-type Probe = { url: string; status: number; type?: string; location?: string; body?: string };
+type Probe = { url: string; status: number; type?: string; location?: string; cache?: string; body?: string };
 const cases: Record<string, Probe[]> = JSON.parse(readFileSync(join(fixture, "expected.json"), "utf8"));
 
 function diskCheck(path: string) {
@@ -22,7 +22,7 @@ function diskCheck(path: string) {
   assert.ok(bavail * bsize >= 22 * 1024 ** 3, "need 22 GiB free for real installs/builds");
 }
 
-test("built Start matches Next's basePath status and slash policy in both modes", {
+test("built Start handles basePath, a server not-found and static metadata in both slash modes", {
   skip: process.env.NEXT_TO_START_HTTP ? false : "builds a real server: set NEXT_TO_START_HTTP=1",
   timeout: 600_000,
 }, async () => {
@@ -75,6 +75,7 @@ test("built Start matches Next's basePath status and slash policy in both modes"
           assert.equal(response.headers.get("location"), probe.location ?? null, label);
           assert.equal(response.headers.get("content-type"), probe.type ?? null, label);
           if (probe.location) assert.equal(response.headers.get("refresh"), `0;url=${probe.location}`, label);
+          if (probe.cache) assert.equal(response.headers.get("cache-control"), probe.cache, label);
           const html = await response.text();
           if (probe.body) assert.ok(html.includes(probe.body), label);
           if (response.ok) asset ??= html.match(/["'](\/docs\/assets\/[^"']+\.js)["']/)?.[1];

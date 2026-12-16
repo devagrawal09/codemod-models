@@ -6,7 +6,9 @@
     {"url":"/docs/x/","status":308,"location":"/docs/x"},
     {"url":"/docs/x","status":200,"type":"text/html; charset=utf-8","body":"Docs x"},
     {"url":"/docs/x/?q=one%20two","status":308,"location":"/docs/x?q=one%20two"},
-    {"url":"/docs?q=one%20two","status":200,"type":"text/html; charset=utf-8","body":"Docs home"}
+    {"url":"/docs?q=one%20two","status":200,"type":"text/html; charset=utf-8","body":"Docs home"},
+    {"url":"/docs/story","status":404,"type":"text/html; charset=utf-8","body":"Custom missing story"},
+    {"url":"/docs/x/icon.svg","status":200,"type":"image/svg+xml","cache":"public, max-age=0, must-revalidate","body":"<title>Docs icon</title>"}
   ],
   "true": [
     {"url":"/docs","status":308,"location":"/docs/"},
@@ -15,6 +17,8 @@
     {"url":"/x/","status":404,"type":"text/html; charset=utf-8"},
     {"url":"/docs/x/","status":200,"type":"text/html; charset=utf-8","body":"Docs x"},
     {"url":"/docs/x","status":308,"location":"/docs/x/"},
-    {"url":"/docs?q=one%20two","status":308,"location":"/docs/?q=one%20two"}
+    {"url":"/docs?q=one%20two","status":308,"location":"/docs/?q=one%20two"},
+    {"url":"/docs/story/","status":404,"type":"text/html; charset=utf-8","body":"Custom missing story"},
+    {"url":"/docs/x/icon.svg","status":200,"type":"image/svg+xml","cache":"public, max-age=0, must-revalidate","body":"<title>Docs icon</title>"}
   ]
 }
