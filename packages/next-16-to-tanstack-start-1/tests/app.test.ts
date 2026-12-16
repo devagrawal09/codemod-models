@@ -1,7 +1,51 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { stripTypeScriptTypes } from "node:module";
 
 import { manifest, migrate, outputOf } from "./harness.ts";
+
+test("next/root-params exposes only the root layout's params in page and layout server loads", async () => {
+  const out = await migrate({
+    "app/layout.tsx": null,
+    "app/page.tsx": null,
+    "app/[locale]/layout.tsx": `import { locale } from "next/root-params";
+export default async function Layout({ children }) {
+  return <html lang={await locale()}><body>{children}</body></html>;
+}`,
+    "app/[locale]/[slug]/page.tsx": `import { getLocale } from "./query";
+export default async function Page() { return <p>{await getLocale()}</p>; }`,
+    "app/[locale]/[slug]/query.ts": `import { locale as getLocale } from "next/root-params"; export { getLocale };`,
+    "app/[locale]/api/route.ts": `export const GET = () => new Response("ok");`,
+  });
+  assert.match(out["app/[locale]/[slug]/query.ts"]!, /from "\.\.\/\.\.\/\.\.\/src\/start\/next\/root-params"/);
+  assert.match(out["src/start/next/root-params.ts"]!, /export (?:async )?function locale\(/);
+  assert.doesNotMatch(out["src/start/next/root-params.ts"]!, /function slug\(/);
+  assert.match(out["src/routes/$locale/route.tsx"]!, /withRootParams\(\{ locale: data.params.locale \}/);
+  assert.match(out["src/routes/$locale/$slug/index.tsx"]!, /withRootParams\(\{ locale: data.params.locale \}/);
+  const handler = Object.values(out).find(text => text?.includes('createFileRoute("/$locale/api")'));
+  assert.ok(handler, "the route handler was converted too");
+  assert.doesNotMatch(handler, /withRootParams/);
+
+  const js = stripTypeScriptTypes(out["src/start/next/root-params.ts"]!
+    .replace('import "@tanstack/react-start/server-only";', ""));
+  const { withRootParams, locale } = await import(`data:text/javascript,${encodeURIComponent(js)}`);
+  const results = await Promise.all(["en", "fr"].map(lang => withRootParams({ locale: lang }, async () => {
+    await new Promise(resolve => setImmediate(resolve));
+    return locale();
+  })));
+  assert.deepEqual(results, ["en", "fr"]);
+  await assert.rejects(locale(), /not in route handlers or server actions/);
+});
+
+test("unsupported root-param shapes stop before writing with the import location", async () => {
+  await assert.rejects(migrate({
+    "app/layout.tsx": null,
+    "app/page.tsx": null,
+    "app/[...parts]/layout.tsx": `export default function Layout({ children }) { return <html><body>{children}</body></html>; }`,
+    "app/[...parts]/page.tsx": `import { parts } from "next/root-params";
+export default async function Page() { return <p>{(await parts()).join("/")}</p>; }`,
+  }), /catch-all[\s\S]*app\/\[\.\.\.parts\]\/page\.tsx:1/);
+});
 
 test("a module-level value the <body> attributes read moves to the root route", async () => {
   const out = await migrate({

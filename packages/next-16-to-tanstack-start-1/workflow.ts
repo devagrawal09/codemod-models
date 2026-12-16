@@ -231,6 +231,10 @@ export default async function nextToTanStackStart({
     });
   });
 
+  const rootParams = await step("Check next/root-params imports and the root layout before writing", () =>
+    planRootParams(inventory.sources, plan),
+  );
+
   const pagesApi = await step(
     "Map each pages API route to a TanStack Start server route at the same URL",
     () => {
@@ -243,7 +247,7 @@ export default async function nextToTanStackStart({
   const routes = await step(
     "Rewrite each page, layout and route handler as a TanStack Router file route",
     () => {
-      return fileRoutes(app, plan, inventory, pagesApi);
+      return fileRoutes(app, plan, inventory, pagesApi, rootParams);
     },
   );
 
@@ -292,6 +296,7 @@ export default async function nextToTanStackStart({
       !importedOutsideApp.outputs.flat().includes(specifier) &&
       !tests.routerTests.length,
   );
+  if (!rootParams) unusedStandIns.push(ROOT_PARAMS_MODULE);
 
   const standIns = await step(
     "Add stand-in modules for the next/* imports the app keeps",
@@ -299,6 +304,7 @@ export default async function nextToTanStackStart({
       return standInModules(app, inventory.fonts, {
         without: unusedStandIns,
         pagesApi: pagesApi.routes.length > 0,
+        rootParams,
       });
     },
   );
@@ -1043,6 +1049,52 @@ interface Plan {
   interceptions: Flag[];
 }
 
+interface RootParamsPlan {
+  dir: string;
+  names: string[];
+}
+
+const ROOT_PARAMS_MODULE = "next/root-params";
+
+/** A root-param getter belongs to the first Next layout, not to all params in a page. */
+function planRootParams(sources: readonly string[], plan: FromStep<Plan>): RootParamsPlan | null {
+  const imports = sources.flatMap(file => {
+    const text = files.read(file);
+    if (!text.includes(ROOT_PARAMS_MODULE)) return [];
+    const root = parse({ text, path: file, language: "tsx" }).root();
+    return specifierStrings(root)
+      .filter(node => /^["']next\/root-params(?:\.js)?["']$/.test(node.text()))
+      .map(node => ({
+        where: `${file}:${node.range().start.line + 1}`,
+        names: node.parent()?.findAll({ rule: { kind: "import_specifier" } })
+          .map(binding => binding.field("name")?.text()) ?? [],
+      }));
+  });
+  if (!imports.length) return null;
+  const fail = (why: string): never => {
+    throw new Error(`Cannot migrate next/root-params: ${why}. Imports: ${imports.map(({ where }) => where).join(", ")}`);
+  };
+  const root = plan.routes.find(route => route.kind === "root" && route.nestedRoot);
+  if (!root) return fail("expected a nested root layout with dynamic segments");
+  const dir = root.source.slice(0, root.source.lastIndexOf("/"));
+  if (!root.params.length) return fail("the root layout has no dynamic segments");
+  if (root.params.some(param => param.from !== "param"))
+    return fail("root catch-all params are not converted; Start splats do not preserve Next's segment boundaries");
+  const names = root.params.map(param => param.name);
+  if (new Set(names).size !== names.length || names.some(name =>
+    !/^[A-Za-z_$][\w$]*$/.test(name) || ["withRootParams", "readRootParam", "renderParams"].includes(name) ||
+    /^(?:await|yield|let|static|implements|interface|package|private|protected|public|enum|arguments|eval|break|case|catch|class|const|continue|debugger|default|delete|do|else|export|extends|false|finally|for|function|if|import|in|instanceof|new|null|return|super|switch|this|throw|true|try|typeof|var|void|while|with)$/.test(name)
+  )) return fail("the root params must have distinct supported JavaScript identifiers");
+  if (plan.routes.some(route =>
+    (route.kind === "page" || route.kind === "layout") &&
+    (!route.source.startsWith(`${dir}/`) ||
+      names.some(name => route.params.filter(param => param.name === name).length > 1))
+  )) return fail("multiple root layouts or shadowed root params need manual conversion");
+  const unknown = imports.flatMap(entry => entry.names).filter(name => !name || !names.includes(name));
+  if (unknown.length) return fail(`no root layout param named ${[...new Set(unknown)].join(", ")}`);
+  return { dir, names };
+}
+
 interface PlanOptions {
   /** The app's directory, relative to the target: routes go to `src/routes` under it unless `routesDir` says otherwise. */
   app?: string;
@@ -1630,6 +1682,7 @@ function fileRoutes(
   planned: FromStep<Plan>,
   inventory: FromStep<RouteFacts>,
   pagesApi: FromStep<PagesApiClassification> = { routes: [], diagnostics: [] },
+  rootParams: FromStep<RootParamsPlan> | null = null,
 ): Written & {
   routes: number;
   skipped: { file: string; why: string }[];
@@ -1733,6 +1786,8 @@ function fileRoutes(
           support: standIn,
           slots,
           fileImages: images.heads.get(route.routeFile),
+          rootParamNames: rootParams && route.source.startsWith(`${rootParams.dir}/`)
+            ? rootParams.names : undefined,
         }),
       ),
     );
@@ -2262,6 +2317,7 @@ interface StandInOptions {
    * neither is, since the adapter imports srvx and Node's types.
    */
   pagesApi?: boolean;
+  rootParams?: FromStep<RootParamsPlan> | null;
 }
 
 /**
@@ -2279,6 +2335,11 @@ function standInModules(
     standInTemplates().map((path) => [path, standInText(path)]),
   );
   all["next/font-google.ts"] = googleFontsModule(fonts.googleExports);
+  if (options.rootParams) {
+    all[`${ROOT_PARAMS_MODULE}.ts`] += options.rootParams.names.map(name =>
+      `\nexport function ${name}(): Promise<string> { return readRootParam(${JSON.stringify(name)}); }\n`,
+    ).join("");
+  } else delete all[`${ROOT_PARAMS_MODULE}.ts`];
   if (options.pagesApi) all["metadata.ts"] += PAGES_API_TYPES;
   else delete all[`${PAGES_API_STAND_IN}.ts`];
   const paths = Object.keys(all);
@@ -3163,6 +3224,15 @@ interface EmitContext {
   slots: (layoutFile: string) => string[];
   /** The route's image metadata files (opengraph-image.tsx), as metadataToHead()'s third argument. */
   fileImages?: string;
+  rootParamNames?: readonly string[];
+}
+
+/** Keep the scope open across direct calls, metadata and the RSC renderer's async work. */
+function renderHandler(body: string, imports: Imports, route: PlannedRoute, ctx: EmitContext): string {
+  if (!ctx.rootParamNames?.length) return `async (${handlerArgs(body)}) => ${body}`;
+  imports.add(ctx.support(route.routeFile, ROOT_PARAMS_MODULE), "withRootParams");
+  const params = paramsExpression(route.params.filter(param => ctx.rootParamNames?.includes(param.name)), "data.params");
+  return `async ({ data }) => withRootParams(${params}, async () => ${body})`;
 }
 
 /** The text of one planned route file that renders or calls the Next.js module it was planned for. The root route is `migrateRoot`'s. */
@@ -3413,7 +3483,7 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   `;
   const body = `
 ${propsAlias(source, handlerBody)}
-const loadPage = ${serverFn({ method: "GET", validator: "(data: { params: Record<string, string>; search: Record<string, unknown> }) => data", handler: `async (${handlerArgs(handlerBody)}) => {${handlerBody}}` })};
+const loadPage = ${serverFn({ method: "GET", validator: "(data: { params: Record<string, string>; search: Record<string, unknown> }) => data", handler: renderHandler(`{${handlerBody}}`, imports, route, ctx) })};
 
 ${router().fileRouteStatement(route.id, [
   ...(searchDeps
@@ -3537,7 +3607,7 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     ? `
 // Redirects and notFound() thrown while a server component renders are lost, so the layout runs
 // once before its children load, where they become real redirects.
-const guardLayout = ${serverFn({ method: "GET", validator: input, handler: `async (${handlerArgs(guardBody)}) => {${guardBody}}` })};
+const guardLayout = ${serverFn({ method: "GET", validator: input, handler: renderHandler(`{${guardBody}}`, imports, route, ctx) })};
 `
     : "";
   const loadBody = `({
@@ -3545,7 +3615,7 @@ const guardLayout = ${serverFn({ method: "GET", validator: input, handler: `asyn
   })`;
   const body = `
 ${propsAlias(source, guard + loadBody)}${guard}
-const loadLayout = ${serverFn({ method: "GET", validator: input, handler: `async (${handlerArgs(loadBody)}) => ${loadBody}` })};
+const loadLayout = ${serverFn({ method: "GET", validator: input, handler: renderHandler(loadBody, imports, route, ctx) })};
 
 ${router().fileRouteStatement(route.id, [
   ...(facts.guards
@@ -4437,6 +4507,7 @@ const MODULE_MAP: Record<string, { support: string } | { module: string }> = {
   "next/form": { support: "next/form" },
   "next/cache": { support: "next/cache" },
   "next/constants": { support: "next/constants" },
+  "next/root-params": { support: "next/root-params" },
   "geist/font/mono": { support: "geist/font" },
   "geist/font/sans": { support: "geist/font" },
   "next/og": { module: "@vercel/og" },
