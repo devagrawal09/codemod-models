@@ -48,7 +48,7 @@ import {
   type RouteOption,
 } from "@codemod-models/tanstack-router-1";
 import { STAND_IN_FILES } from "./stand-ins.generated.ts";
-import { jestSetup, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM } from "./jest-setup.ts";
+import { jestSetup, JEST_CONFIG_TYPES, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM } from "./jest-setup.ts";
 
 type Params = {
   /** The app's directory. Default: the target's only app router app; with several, the run asks. */
@@ -318,6 +318,7 @@ export default async function nextToTanStackStart({
         app,
         inventory.packagesImportingNext,
         unusedStandIns,
+        inventory.config,
       );
     },
   );
@@ -2791,6 +2792,7 @@ function typeAndTestSetup(
   app: NextApp,
   packagesImportingNext: readonly string[],
   unusedStandIns: readonly string[] = [],
+  nextConfig?: FromStep<NextConfigObject> | null,
 ): Written & { flagged: Flag[]; jest: boolean } {
   const at = (path: string) => inApp(app, path);
   const aliases = standInAliases(unusedStandIns);
@@ -2813,6 +2815,10 @@ function typeAndTestSetup(
       ),
     );
     written.push(tsconfig);
+  } else if (files.exists(at("jsconfig.json"))) {
+    const config = parseJsonc(files.read(at("jsconfig.json")));
+    inheritedPaths = !!config.extends;
+    tsOptions = config.compilerOptions ?? {};
   }
   const vitestConfig = [
     "vitest.config.ts",
@@ -2851,11 +2857,21 @@ function typeAndTestSetup(
       const source = sources.length === 1 ? sources[0] : undefined;
       const clause = source?.parent()?.children().find((child) => child.kind() === "import_clause");
       const binding = clause?.children().filter((child) => child.isNamed());
-      const name = binding?.length === 1 && binding[0]?.kind() === "identifier" ? binding[0].text() : "";
+      const required = source?.parent()?.parent();
+      const variable = required?.field("function")?.text() === "require" ? required.parent() : null;
+      const commonJs = variable?.kind() === "variable_declarator" && variable.field("name")?.kind() === "identifier";
+      const name = binding?.length === 1 && binding[0]?.kind() === "identifier"
+        ? binding[0].text() : commonJs ? variable.field("name")?.text() ?? "" : "";
       const calls = name ? root.findAll({ rule: { kind: "call_expression" } })
         .filter((call) => call.field("function")?.text() === name) : [];
+      const defaultExport = root.children().find((node) => node.kind() === "export_statement" && /^export\s+default\b/.test(node.text()));
+      const cjsExports = root.children().filter((node) => node.kind() === "expression_statement")
+        .flatMap((node) => node.children().filter((child) => child.kind() === "assignment_expression" && child.field("left")?.text() === "module.exports"));
+      const exported = defaultExport?.field("value") ?? defaultExport?.field("declaration") ??
+        (cjsExports.length === 1 ? cjsExports[0]?.field("right") : null);
       const paths = Object.entries(tsOptions.paths ?? {}) as [string, string[]][];
       const support = `${STAND_INS_DIR}/jest`;
+      const options = nextJestOptions(nextConfig);
       const generated = {
         "config.cjs": jestSetup({
           ...Object.fromEntries(paths.map(([key, values]) => [key, Array.isArray(values)
@@ -2863,28 +2879,44 @@ function typeAndTestSetup(
               `${tsOptions.baseUrl ?? "."}/${value.replace(/^\.\//, "")}`)
             : []])),
           ...aliases,
+        }, {
+          baseUrl: typeof tsOptions.baseUrl === "string" ? tsOptions.baseUrl : undefined,
+          transpilePackages: options.transpilePackages,
+          experimentalDecorators: tsOptions.experimentalDecorators === true,
+          emitDecoratorMetadata: tsOptions.emitDecoratorMetadata === true,
+          jsxImportSource: typeof tsOptions.jsxImportSource === "string" ? tsOptions.jsxImportSource : undefined,
         }),
-        "config.d.cts": `import type { Config } from "jest";\nexport = startJest;\ndeclare function startJest(options: { dir: string }): (config?: Config | (() => Config | Promise<Config>)) => () => Promise<Config>;\ndeclare namespace startJest { function withStartDeps(patterns: string[]): string[]; }\n`,
+        "config.d.cts": JEST_CONFIG_TYPES,
         "resolver.cjs": JEST_RESOLVER,
         "web-platform.cjs": JEST_WEB_PLATFORM,
         "node-web-platform.cjs": JEST_NODE_WEB_PLATFORM,
         "style.cjs": `module.exports = {};\n`,
         "asset.cjs": `module.exports = { src: "/img.jpg", height: 24, width: 24, blurDataURL: "data:image/png;base64,imagedata" };\n`,
       };
-      if (source && calls.length === 1 &&
+      if (source && exported && calls.length === 1 &&
           /^\(\s*\{\s*(?:(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)\s*)*dir\s*:\s*["']\.\/?["']\s*,?\s*\}\s*\)$/.test(calls[0]!.field("arguments")?.text() ?? "") &&
           !inheritedPaths &&
-          (tsOptions.baseUrl === undefined || /^(?:\.\/)?[\w./-]+$/.test(tsOptions.baseUrl) && !tsOptions.baseUrl.includes("..")) &&
+          (tsOptions.baseUrl === undefined || typeof tsOptions.baseUrl === "string" && /^(?:\.\/)?[\w./-]+$/.test(tsOptions.baseUrl) && !tsOptions.baseUrl.includes("..")) &&
           paths.every(([key, values]) => (key.match(/\*/g)?.length ?? 0) < 2 &&
             Array.isArray(values) && values.every((value) => typeof value === "string" && !value.startsWith("/") && !value.includes(".."))) &&
           !Object.keys(generated).some((file) => files.exists(at(`${support}/${file}`)))) {
         changes.push(replace(source, JSON.stringify(`./${support}/config.cjs`)));
-        for (const assignment of root.findAll({ rule: { kind: "assignment_expression" } })) {
-          const left = assignment.field("left");
-          const right = assignment.field("right");
-          if (left?.kind() === "member_expression" && left.field("property")?.text() === "transformIgnorePatterns" &&
-              right?.kind() === "array")
-            changes.push(replace(right, `${name}.withStartDeps(${right.text()})`));
+        const declared = defaultExport?.field("declaration")?.field("name")?.text();
+        if (declared && defaultExport) {
+          changes.push(replace(defaultExport, `${exported.text()}\nexport default ${name}.finalize(${declared});`));
+        } else {
+          changes.push(replace(exported, `${name}.finalize(${exported.text()})`));
+        }
+        flagged.push(...options.flagged);
+        for (const project of root.findAll({ rule: { kind: "pair" } })) {
+          if (project.field("key")?.text().replace(/^["']|["']$/g, "") !== "projects") continue;
+          const value = project.field("value");
+          if (value?.kind() === "array" && value.children().every((item) => !item.isNamed() || item.kind() === "object" || item.kind() === "comment")) continue;
+          flagged.push({
+            file: jestConfig,
+            line: project.range().start.line + 1,
+            why: "external Jest project configs are not changed by the Start finalizer; apply the generated Jest wrapper and its Start dependency transforms to each external project",
+          });
         }
         written.push(jestConfig);
         for (const [file, content] of Object.entries(generated)) {
@@ -2899,6 +2931,41 @@ function typeAndTestSetup(
     }
   }
   return { changes, written, flagged, jest };
+}
+
+function nextJestOptions(config?: FromStep<NextConfigObject> | null): { transpilePackages: string[]; flagged: Flag[] } {
+  const transpilePackages: string[] = [];
+  const flagged: Flag[] = [];
+  if (!config) return { transpilePackages, flagged };
+  const warn = (name: string, line?: number) => flagged.push({
+    file: config.file, line,
+    why: `Next's Jest transformer used ${name}; the generated SWC transform does not reproduce those custom options. Port the options to the Jest transformer or add the appropriate test aliases/mocks.`,
+  });
+  if (config.kind !== "object") {
+    warn("options from this unreadable config");
+    return { transpilePackages, flagged };
+  }
+  const root = parse({ path: config.file, text: files.read(config.file) }).root();
+  const object = root.findAll({ rule: { kind: "object" } })
+    .find((node) => node.range().start.index === config.start && node.range().end.index === config.end);
+  const properties = (node: SgNode | null | undefined) => node?.children().filter((child) => child.kind() === "pair") ?? [];
+  const keyOf = (pair: SgNode) => pair.field("key")?.text().replace(/^["']|["']$/g, "");
+  const warnPair = (pair: SgNode) => warn(keyOf(pair) ?? "an unknown option", pair.range().start.line + 1);
+  for (const pair of properties(object)) {
+    const key = keyOf(pair);
+    const value = pair.field("value");
+    if (key === "transpilePackages") {
+      const items = value?.children().filter((item) => item.isNamed() && item.kind() !== "comment") ?? [];
+      if (value?.kind() === "array" && items.every((item) => item.kind() === "string"))
+        transpilePackages.push(...items.map((item) => item.text().slice(1, -1)));
+      else warnPair(pair);
+    }
+    if (key === "compiler" || key === "modularizeImports" || key === "swcPlugins") warnPair(pair);
+    if (key === "experimental")
+      for (const option of properties(value))
+        if (keyOf(option) === "swcPlugins") warnPair(option);
+  }
+  return { transpilePackages, flagged };
 }
 
 function isAppJestConfig(path: string): boolean {
