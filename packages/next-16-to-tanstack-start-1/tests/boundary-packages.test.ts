@@ -54,7 +54,7 @@ const lockfile = JSON.stringify({
   },
 });
 
-async function lockfileFixture(files: Record<string, string>) {
+async function gitFixture(files: Record<string, string>, app?: string) {
   const target = mkdtempSync(join(tmpdir(), "boundary-lockfile-"));
   try {
     execFileSync("git", ["init", "-q", "--template=", target]);
@@ -64,13 +64,17 @@ async function lockfileFixture(files: Record<string, string>) {
       writeFileSync(dest, text);
     }
     const workflow = fileURLToPath(new URL("../workflow.ts", import.meta.url));
-    const run = await runWorkflow(workflow, { host: "quickjs", params: MIGRATION_ONLY, target });
-    assert.equal(run.status, "succeeded", run.steps.find(step => step.error)?.error ?? run.error ?? undefined);
-    const { flagged } = run.output as Awaited<ReturnType<typeof outputOf>>;
-    return { changes: run.changes, flagged };
+    return await runWorkflow(workflow, { host: "quickjs", params: { ...MIGRATION_ONLY, ...(app ? { app } : {}) }, target });
   } finally {
     rmSync(target, { recursive: true, force: true });
   }
+}
+
+async function lockfileFixture(files: Record<string, string>) {
+  const run = await gitFixture(files);
+  assert.equal(run.status, "succeeded", run.steps.find(step => step.error)?.error ?? run.error ?? undefined);
+  const { flagged } = run.output as Awaited<ReturnType<typeof outputOf>>;
+  return { changes: run.changes, flagged };
 }
 
 for (const [name, path, ignored, text] of [
@@ -92,7 +96,66 @@ for (const [name, path, ignored, text] of [
     });
     assert.doesNotMatch(changes["src/routes/data/index.tsx"]!, /notFoundComponent/);
     assert.ok(flagged.some(flag => flag.file === "app/data/not-found.tsx" && flag.why.includes("shared (server-only)")));
-    assert.ok(!flagged.some(flag => flag.file === path));
+    const graphGap = flagged.find(flag => flag.file === path);
+    if (ignored) {
+      assert.match(graphGap?.why ?? "", /installed Next\.js version and packages declaring Next\.js as a peer/);
+      assert.doesNotMatch(graphGap!.why, /server-only/);
+    } else assert.equal(graphGap, undefined);
+  });
+}
+
+for (const [path, text] of [
+  ["pnpm-lock.yaml", "lockfileVersion: '9.0'\n"],
+  ["yarn.lock", "__metadata:\n  version: 8\n  cacheKey: 10c0\n"],
+  ["bun.lock", JSON.stringify({ lockfileVersion: 1, workspaces: { "": { name: "app" } }, packages: {} })],
+] as const) {
+  test(`Git-ignored ${path} reports incomplete browser-boundary and Next peer checks`, async () => {
+    const { changes, flagged } = await lockfileFixture({
+      ".gitignore": `!/package.json\n/${path}\n`,
+      [path]: text,
+    });
+    const lockfileFlags = flagged.filter(flag => flag.file === path);
+    assert.equal(lockfileFlags.length, 1);
+    assert.match(lockfileFlags[0]!.why, /server-only transitive dependencies.*could not be fully checked/);
+    assert.match(lockfileFlags[0]!.why, /packages declaring Next\.js as a peer.*could not be fully checked/);
+    assert.match(changes["src/routes/data/index.tsx"]!, /notFoundComponent/);
+    assert.ok(flagged.some(flag => flag.file === "app/data/show.tsx" && flag.why.includes("unverified package import")));
+  });
+}
+
+test("reports an ignored lockfile even when no browser-boundary import needs it", async () => {
+  const { flagged } = await lockfileFixture({
+    ".gitignore": "!/package.json\n/pnpm-lock.yaml\n",
+    "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+    "app/data/not-found.tsx": `export default function Missing() { return <p>Not here</p>; }`,
+  });
+  assert.ok(flagged.some(flag => flag.file === "pnpm-lock.yaml" && flag.why.includes("packages declaring Next.js as a peer")));
+});
+
+test("reports an ignored workspace package even when the selected app is visible", async () => {
+  const { flagged } = await lockfileFixture({
+    ".gitignore": "!/package.json\n/packages/shared/\n",
+    "package.json": manifest({ workspaces: ["packages/*"] }),
+    "packages/shared/package.json": JSON.stringify({ name: "shared", version: "1.0.0" }),
+  });
+  assert.ok(flagged.some(flag => flag.file === "packages/shared/package.json" && /dependency inventory omitted/.test(flag.why)));
+});
+
+for (const dir of [".", "packages/site"]) {
+  test(`stops with a diagnostic before writes when the required manifest in ${dir} is ignored`, async () => {
+    const path = dir === "." ? "package.json" : `${dir}/package.json`;
+    const run = await gitFixture({
+      ".gitignore": `!/*.json\n/${path}\n`,
+      ...(dir === "." ? {} : {
+        "package.json": manifest({ dependencies: {}, workspaces: ["packages/*"] }),
+        [path]: manifest(),
+        [`${dir}/app/page.tsx`]: PAGE,
+      }),
+    }, dir);
+    assert.equal(run.status, "failed");
+    const error = run.steps.find(step => step.error)?.error ?? run.error ?? "";
+    assert.ok(error.includes(`${path}: dependency inventory omitted`), error);
+    assert.deepEqual(Object.keys(run.changes), []);
   });
 }
 

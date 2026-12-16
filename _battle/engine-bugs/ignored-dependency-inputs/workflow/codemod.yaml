@@ -1,0 +1,8 @@
+schema_version: "1.0"
+name: ignored-dependency-inputs
+version: "0.0.1"
+engine: "2.2"
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

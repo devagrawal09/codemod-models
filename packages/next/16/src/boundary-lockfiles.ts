@@ -53,13 +53,18 @@ function npmDependents(file: string): Map<string, Set<string>> {
   return reverse;
 }
 
-/** The engine's graph skips ignored lockfiles on both 2.2.1 and 2.3.0, even with literal globs. */
-export function boundaryLockfiles(manifest: string): { packages: Set<string>; flags: Flag[] } {
-  const deps = dependencies();
-  const present = ROOT_LOCKFILES.filter(path => {
+/** The root lockfiles physically present, even if Git or the engine excludes them. */
+export function rootLockfiles(): string[] {
+  return ROOT_LOCKFILES.filter(path => {
     try { return files.exists(path); }
     catch { return true; } // A path refused by the boundary is unreadable, not absent.
   });
+}
+
+/** The engine's graph skips ignored lockfiles on both 2.2.1 and 2.3.0, even with literal globs. */
+export function boundaryLockfiles(manifest: string): { packages: Set<string>; flags: Flag[] } {
+  const deps = dependencies();
+  const present = rootLockfiles();
   const graphFiles = new Set(deps.lockfiles);
   const fallbacks: Map<string, Set<string>>[] = [];
   const flags: Flag[] = [];
