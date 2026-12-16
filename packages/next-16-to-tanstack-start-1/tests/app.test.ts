@@ -683,6 +683,14 @@ test("vite.config keeps a required external that can't load lazy, ahead of Nitro
   assert.ok(config.indexOf("lazyRequireExternals(),") > 0 && config.indexOf("lazyRequireExternals(),") < config.indexOf("nitro({"));
 });
 
+test("server function calls from the browser name the page the router is loading: Start's entry is the page-request middleware", async () => {
+  const out = await migrate({});
+  assert.match(out["vite.config.ts"]!, /tanstackStart\(\{[^)]*start: \{ entry: "start\/next-page-request" \}/);
+  assert.match(out["src/router.tsx"]!, /import \{ setPageRouter \} from "\.\/start\/next-page-request";[\s\S]*setPageRouter\(router\);/);
+  assert.match(out["src/start/next-page-request.ts"]!, /export const startInstance = createStart/);
+  assert.ok(out["src/start/next/page-headers.ts"]);
+});
+
 test("next.config's turbopack.resolveAlias entries are Vite aliases", async () => {
   const out = await migrate({});
   assert.match(out["vite.config.ts"]!, /alias: \[\n\s*\.\.\.turbopackAliases\(\),/);

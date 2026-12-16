@@ -402,6 +402,51 @@ test("no stand-in uses a non-null assertion, which apps' lint configs (no-non-nu
   assert.deepEqual(found, []);
 });
 
+test("a server function call made while the router navigates runs next.config redirects and proxy.ts for its page, as Next.js's page request did", async () => {
+  // codemod-app: proxy.ts sets x-pathname from the request's URL; the protected layout redirects to
+  // /login?redirect=<x-pathname>. A client navigation reached the guard through /_serverFn/..., without it.
+  const { PAGE_LOCATION_HEADER, PAGE_REDIRECT_HEADER } = await import("../stand-ins/next/page-headers.ts");
+  const seen: { url: string; pathname: string | null; redirect: string | null; cookie: string | null }[] = [];
+  const handle = (request: Request) => {
+    seen.push({ url: request.url, pathname: request.headers.get("x-pathname"), redirect: request.headers.get(PAGE_REDIRECT_HEADER), cookie: request.headers.get("cookie") });
+    return new Response("fn");
+  };
+  const proxy = (request: InstanceType<typeof NextRequest>) => {
+    const url = new URL(request.url);
+    if (url.pathname === "/admin") return NextResponse.redirect(new URL(`/login?redirect=${encodeURIComponent(url.pathname)}`, request.url));
+    if (url.pathname === "/forbidden") return new Response("no", { status: 403 });
+    const headers = new Headers(request.headers);
+    headers.set("x-pathname", url.pathname + url.search);
+    const response = NextResponse.next({ request: { headers } });
+    response.cookies.set("visited", "1");
+    return response;
+  };
+  const config = { redirects: async () => [{ source: "/old", destination: "/new", permanent: false }] };
+  const call = (page: string | null, extra: Record<string, string> = {}) =>
+    runNextPipeline(
+      new Request("http://app.test/_serverFn/abc?payload=1", { headers: { ...(page ? { [PAGE_LOCATION_HEADER]: page } : {}), cookie: "session=s", ...extra } }),
+      { config, proxy: proxy as never },
+      handle,
+    );
+
+  const answer = await call("/settings?tab=1");
+  assert.equal(await answer.text(), "fn");
+  assert.match(answer.headers.get("set-cookie") ?? "", /visited=1/);
+  assert.deepEqual(seen.pop(), { url: "http://app.test/_serverFn/abc?payload=1", pathname: "/settings?tab=1", redirect: null, cookie: "session=s" });
+
+  await call("/admin");
+  assert.equal(seen.pop()!.redirect, "307 /login?redirect=%2Fadmin");
+  await call("/forbidden");
+  assert.equal(seen.pop()!.redirect, "reload /forbidden");
+  await call("/old");
+  assert.equal(seen.pop()!.redirect, "307 /new");
+  // Only the pipeline says where a page redirects; a call naming no page (or another origin) runs as it is.
+  await call(null, { [PAGE_REDIRECT_HEADER]: "307 https://evil.test/" });
+  assert.deepEqual(seen.pop(), { url: "http://app.test/_serverFn/abc?payload=1", pathname: null, redirect: null, cookie: "session=s" });
+  await call("//evil.test/settings");
+  assert.equal(seen.pop()!.pathname, null);
+});
+
 test("a required external stays a require() that runs when the code does, and nothing runs it at build time", async () => {
   const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");

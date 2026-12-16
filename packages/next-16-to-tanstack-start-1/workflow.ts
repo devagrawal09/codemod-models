@@ -8507,7 +8507,7 @@ function viteConfigText({
   const usesBabel = babelPresets.length + babelPlugins.length > 0;
   // Own files keep Next's semantics regardless of suffix; still use exact
   // paths rather than weakening Start's defaults for files added later.
-  const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles });
+  const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles, startEntry: "start/next-page-request" });
   const imports = [
     `import { existsSync${inlinedReads.length ? ", readFileSync" : ""} } from "node:fs";`,
     'import * as nodePath from "node:path";',
@@ -8884,6 +8884,7 @@ import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query
 
 import { routeTree } from "./routeTree.gen";
 import { setActionRouter } from "./start/actions";
+import { setPageRouter } from "./start/next-page-request";
 import { pathPrefixRewrite } from "./start/path-prefix";
 import { parseSearch, stringifySearch } from "./start/search";
 
@@ -8902,6 +8903,8 @@ export function getRouter() {
   });
   setupRouterSsrQueryIntegration({ router, queryClient });
   setActionRouter(router);
+  // Server function calls from the browser carry the page the router is loading (src/start/next-page-request.ts).
+  setPageRouter(router);
   return router;
 }
 

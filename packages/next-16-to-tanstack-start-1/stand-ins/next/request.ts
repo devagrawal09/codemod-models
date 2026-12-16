@@ -1,5 +1,6 @@
 // Next.js's request pipeline (next.config redirects, rewrites and headers, then proxy.ts) in front of
 // TanStack Start's handler. Written by the Next.js to TanStack Start codemod; src/server.ts calls it.
+import { PAGE_LOCATION_HEADER, PAGE_REDIRECT_HEADER } from "./page-headers";
 import { isNextResponseNext, NextFetchEvent, nextRequestHeaders, rewriteOf, toNextRequest, type NextRequest } from "./server";
 
 export interface Header {
@@ -224,8 +225,9 @@ export async function runNextPipeline(
   handle: (request: Request) => Promise<Response> | Response,
 ): Promise<Response> {
   const url = new URL(request.url);
-  // Start's server function calls aren't Next.js requests: the browser makes them to this fixed path.
-  if (url.pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/")) return handle(request);
+  // Start's server function calls go to a fixed path; the page they load for is in a header.
+  if (url.pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/"))
+    return serverFunctionCall(request, { config, proxy, matcher }, handle);
   const responseHeaders = new Headers();
   for (const rule of (await config.headers?.()) ?? []) {
     const params = matchRule(rule, request, url);
@@ -286,6 +288,64 @@ export async function runNextPipeline(
     }
   }
   return withHeaders(await handle(current), responseHeaders);
+}
+
+
+/**
+ * A server function call the router makes while it navigates (a route's loader or guard) is, under
+ * Next.js, a request for the page itself: next.config's redirects and proxy.ts run for the page's URL,
+ * and headers(), and what proxy.ts adds to them (`x-pathname`, say), describe the page. So for a call
+ * that names its page, they run against a GET of that page with the call's headers: the request
+ * headers the proxy passes on reach the server function, its response headers (cookies) come back with
+ * the call's answer, and a redirect goes to the server function as a header, which it throws as the
+ * router's redirect. A call without a page (made on the server, or by other clients) runs as it is.
+ */
+export async function serverFunctionCall(
+  request: Request,
+  { config, proxy, matcher }: { config: NextConfig; proxy?: Proxy; matcher?: string | string[] },
+  handle: (request: Request) => Promise<Response> | Response,
+): Promise<Response> {
+  const headers = new Headers(request.headers);
+  // Only this pipeline says where a page redirects.
+  headers.delete(PAGE_REDIRECT_HEADER);
+  const href = headers.get(PAGE_LOCATION_HEADER);
+  const withRequestHeaders = (from: Headers) =>
+    new Request(request.url, { method: request.method, headers: from, body: request.body, signal: request.signal, duplex: "half" } as RequestInit);
+  if (!href || !href.startsWith("/") || href.startsWith("//")) return handle(withRequestHeaders(headers));
+  const page = new URL(href, request.url);
+  const pageRequest = new Request(page, { method: "GET", headers });
+  const redirectTo = (response: Response) => {
+    const answered = proxyRedirect(response, page);
+    const location = answered.headers.get("location");
+    if (!location) return null;
+    headers.set(PAGE_REDIRECT_HEADER, `${answered.status} ${location}`);
+    return handle(withRequestHeaders(headers));
+  };
+  for (const rule of (await config.redirects?.()) ?? []) {
+    const redirect = redirectOf(rule, pageRequest, page, config.basePath);
+    if (redirect) return (await redirectTo(redirect)) ?? handle(withRequestHeaders(headers));
+  }
+  const proxyMatchers = matcherRegexes(matcher);
+  if (!proxy || (proxyMatchers && !proxyMatchers.some((r) => r.test(page.pathname)))) return handle(withRequestHeaders(headers));
+  const result = await proxy(toNextRequest(pageRequest), new NextFetchEvent(pageRequest));
+  if (!result) return handle(withRequestHeaders(headers));
+  if (!isNextResponseNext(result)) {
+    const redirected = rewriteOf(result) ? null : await redirectTo(result);
+    if (redirected) return redirected;
+    // A rewrite, or an answer of the proxy's own (a 403, say), is a whole page: Next.js's router loads
+    // the document when a navigation gets one, and so does this, where the pipeline serves it.
+    headers.set(PAGE_REDIRECT_HEADER, `reload ${page.pathname}${page.search}${page.hash}`);
+    return handle(withRequestHeaders(headers));
+  }
+  // The request headers proxy.ts passed on, over the call's own (its body's content type stays the call's).
+  const passed = new Headers(headers);
+  for (const [key, value] of nextRequestHeaders.get(result) ?? []) passed.set(key, value);
+  const answer = new Headers();
+  for (const [key, value] of result.headers) {
+    if (key === "set-cookie") answer.append(key, value);
+    else if (!key.startsWith("x-middleware-")) answer.set(key, value);
+  }
+  return withHeaders(await handle(withRequestHeaders(passed)), answer);
 }
 
 declare global {
