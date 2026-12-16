@@ -35,6 +35,24 @@ export function devServer({ appDir, replacedModules, nextPeers = [] }: DevServer
   ];
 }
 
+/** Keep Flight's server and browser reference APIs in their matching Vite environments. */
+export function actionReferenceEnvironments(file: string): Plugin {
+  const normalized = file.split(nodePath.sep).join("/");
+  return {
+    name: "next-to-start:flight-action-references",
+    enforce: "pre",
+    transform(_code, id) {
+      if (id.split("?")[0] !== normalized) return null;
+      const suffix = this.environment.name === "rsc"
+        ? "rsc"
+        : this.environment.config.consumer === "client" ? "browser" : null;
+      return suffix
+        ? `export { registerActionReference, installActionCallback } from "./action-references.${suffix}";`
+        : null;
+    },
+  };
+}
+
 type PackageJson = {
   name?: string;
   type?: string;
