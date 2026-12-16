@@ -1355,19 +1355,41 @@ test("experimental.serverActions.allowedOrigins is carried only when it can be r
   assert.match(vite, /rsc: \{ resolve: serverResolve, build: serverBuild, define: serverDefine \}/);
   assert.match(vite, /client: \{ define: \{ \.\.\.publicEnv, "process\.env": "\{\}" \} \}/, "the browser build doesn't get it");
   assert.match(vite, /publicOrigins: \$\{JSON\.stringify\(entry\)\} isn't an origin/, "publicOrigins is checked when the app builds");
-  // Ambiguous: a later spread (here one whose effective list is empty), a spread inside, a scalar, a computed value.
-  for (const [label, body] of [
-    ["a later spread", `{ experimental: { serverActions: { allowedOrigins: ["early.example"] } }, ...shared }`],
-    ["a spread inside experimental", `{ experimental: { serverActions: { allowedOrigins: ["early.example"] }, ...shared.experimental } }`],
-    ["a scalar", `{ experimental: { serverActions: { allowedOrigins: "early.example" } } }`],
-    ["a computed value", `{ experimental: { serverActions: { allowedOrigins: ["early.example"].concat([]) } } }`],
-    ["a non-literal entry", `{ experimental: { serverActions: { allowedOrigins: ["early.example", process.env.HOST] } } }`],
-  ] as const) {
-    const out = await migrate({ "next.config.ts": config(body) });
-    assert.doesNotMatch(out["app.config.ts"]!, /early\.example|allowedOrigins/, label);
-    const { flagged } = await outputOf({ "next.config.ts": config(body) });
-    assert.ok(flagged.some((f) => f.file === "next.config.ts" && /experimental\.serverActions\.allowedOrigins: .*no extra origins may call server functions/.test(f.why)), label);
+  // Anything but the one plain shape carries nothing, and says so: a later spread (here one whose effective list is
+  // empty), a spread inside, a computed key or a getter that can replace the list, an aliased value, a scalar,
+  // a computed value, a non-literal entry, a repeated key, a method beside it, a plugin wrapper, a mutation
+  // after, a `let`.
+  const shapes: [string, string][] = [
+    ["a later spread", config(`{ experimental: { serverActions: { allowedOrigins: ["early.example"] } }, ...shared }`)],
+    ["a spread inside experimental", config(`{ experimental: { serverActions: { allowedOrigins: ["early.example"] }, ...shared.experimental } }`)],
+    ["a computed key", config(`{ experimental: { serverActions: { allowedOrigins: ["early.example"] }, ["server" + "Actions"]: {} } }`)],
+    ["a getter", config(`{ experimental: { serverActions: { allowedOrigins: ["early.example"] }, get serverActions() { return {}; } } }`)],
+    ["an aliased experimental", `const experimental = { serverActions: { allowedOrigins: ["early.example"] } };\nconst nextConfig = { experimental };\nexport default nextConfig;\n`],
+    ["an aliased serverActions", `const actions = { allowedOrigins: ["early.example"] };\nconst nextConfig = { experimental: { serverActions: actions } };\nexport default nextConfig;\n`],
+    ["a scalar", config(`{ experimental: { serverActions: { allowedOrigins: "early.example" } } }`)],
+    ["a computed value", config(`{ experimental: { serverActions: { allowedOrigins: ["early.example"].concat([]) } } }`)],
+    ["a non-literal entry", config(`{ experimental: { serverActions: { allowedOrigins: ["early.example", process.env.HOST] } } }`)],
+    ["a repeated key", config(`{ experimental: { serverActions: { allowedOrigins: ["early.example"] } }, experimental: {} }`)],
+    ["a method beside it", config(`{ experimental: { serverActions: { allowedOrigins: ["early.example"] } }, webpack(c) { return c; } }`)],
+    ["a mutation after", `const nextConfig = { experimental: { serverActions: { allowedOrigins: ["early.example"] } } };\nnextConfig.experimental.serverActions.allowedOrigins = [];\nexport default nextConfig;\n`],
+    ["a let", `let nextConfig = { experimental: { serverActions: { allowedOrigins: ["early.example"] } } };\nexport default nextConfig;\n`],
+    ["a plugin wrapper", `import createNextIntlPlugin from "next-intl/plugin";\nconst nextConfig = { experimental: { serverActions: { allowedOrigins: ["early.example"] } } };\nexport default createNextIntlPlugin()(nextConfig);\n`],
+  ];
+  for (const [label, text] of shapes) {
+    const out = await migrate({ "next.config.ts": text });
+    assert.doesNotMatch(out["app.config.ts"] ?? "", /early\.example|allowedOrigins: \[/, label);
+    const { flagged } = await outputOf({ "next.config.ts": text });
+    assert.ok(flagged.some((f) => f.file === "next.config.ts" && /^allowedOrigins not carried: set it in app\.config.*no extra origins may call server functions/.test(f.why)), label);
   }
+  // The shape it carries, as a const exported directly, with satisfies, and module.exports.
+  for (const text of [
+    `export default { experimental: { serverActions: { allowedOrigins: ["kept.example"] } } };\n`,
+    `import type { NextConfig } from "next";\nconst nextConfig = { experimental: { "serverActions": { allowedOrigins: ["kept.example"] } } } satisfies NextConfig;\nexport default nextConfig;\n`,
+  ])
+    assert.match((await migrate({ "next.config.ts": text }))["app.config.ts"]!, /allowedOrigins: \["kept\.example"\]/, text);
+  // A config that doesn't mention serverActions isn't flagged for it, whatever its shape.
+  const { flagged: quiet } = await outputOf({ "next.config.ts": `const base = { reactStrictMode: true };\nconst nextConfig = { webpack(c: unknown) { return c; }, ...base };\nexport default nextConfig;\n` });
+  assert.ok(!quiet.some((f) => /allowedOrigins not carried/.test(f.why)));
   // A top-level serverActions is ignored by Next.js: not carried over, and said so; with both, the nested one counts.
   for (const body of [
     `{ serverActions: { allowedOrigins: ["top.example"] } }`,

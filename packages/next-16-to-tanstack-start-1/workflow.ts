@@ -8028,35 +8028,69 @@ const KEPT = new Set([
 const PUBLIC_ORIGINS_NOTE = `// publicOrigins: ["https://app.example.com"], // the origins browsers use, if a proxy in front rewrites the Host`;
 
 /**
- * next.config's experimental.serverActions.allowedOrigins, when it can be read without running anything: the
- * last `allowedOrigins` of the last `serverActions` of the experimental object, a literal array of string
- * literals, with no spread in the config object, the experimental object or serverActions that could replace it.
- * `carry` is what app.config keeps (`serverActions: { allowedOrigins: [...] }`); `why` says what couldn't be read,
- * and then nothing is carried, so no extra origins may call server functions.
+ * next.config's experimental.serverActions.allowedOrigins, carried into app.config only in the one shape whose
+ * value is certain: the config object, its `experimental` and its `serverActions` are each a plain object literal
+ * written in place, every key of each a plain identifier or string literal on a `key: value` pair (no spread,
+ * computed key, getter, setter, method or shorthand, and no key twice), the config isn't wrapped in a plugin
+ * call, its binding (if any) is a `const` used once besides its declaration, and allowedOrigins is an array
+ * literal of string literals. `carry` is what app.config keeps; anything else carries nothing (no extra
+ * origins may call server functions), and `why` says why when next.config mentions serverActions at all.
  */
-function experimentalServerActions(pair: SgNode, configObject: SgNode): { carry: string | null; why: string | null } {
-  const keyOf = (node: SgNode) => node.field("key")?.text().replace(/^["'`]|["'`]$/g, "") ?? "";
-  const last = (object: SgNode, key: string) =>
-    object.children().filter((child) => child.kind() === "pair" && keyOf(child) === key).at(-1) ?? null;
-  const hasSpread = (object: SgNode) => object.children().some((child) => child.kind() === "spread_element");
-  const unreadable = (what: string) => ({
+function staticAllowedOrigins(root: SgNode, configObject: SgNode, wrappers: readonly string[]): { carry: string | null; why: string | null } {
+  const mentions = /\b(?:serverActions|allowedOrigins)\b/.test(root.text());
+  const notCarried = (reason: string) => ({
     carry: null,
-    why: `experimental.serverActions.allowedOrigins: ${what}, so it isn't carried over and no extra origins may call server functions; if the app needs them, set experimental: { serverActions: { allowedOrigins: ["host.example"] } } in app.config.ts`,
+    why: mentions
+      ? `allowedOrigins not carried: set it in app.config (experimental: { serverActions: { allowedOrigins: ["host.example"] } }) if the app needs it. ${reason}, so its value isn't certain and no extra origins may call server functions`
+      : null,
   });
-  const experimental = pair.field("value");
-  const mentions = /serverActions/.test(pair.text());
-  if (experimental?.kind() !== "object") return mentions ? unreadable("experimental isn't an object literal") : { carry: null, why: null };
-  if (hasSpread(experimental) || hasSpread(configObject)) return mentions || hasSpread(experimental) ? unreadable("a spread in next.config could replace it") : { carry: null, why: null };
-  const serverActions = last(experimental, "serverActions");
-  if (!serverActions) return { carry: null, why: null };
-  const value = serverActions.field("value");
-  if (value?.kind() !== "object" || hasSpread(value)) return unreadable("serverActions isn't an object literal without spreads");
-  const allowed = last(value, "allowedOrigins");
-  if (!allowed) return { carry: null, why: null };
-  const list = allowed.field("value");
+  const keyOf = (pair: SgNode) => {
+    const key = pair.field("key");
+    if (key?.kind() === "property_identifier") return key.text();
+    if (key?.kind() === "string") return key.text().slice(1, -1);
+    return null;
+  };
+  /** The `key: value` pairs of a plain object literal, or null when it has anything else or a key twice. */
+  const plainPairs = (object: SgNode | null | undefined): Map<string, SgNode> | null => {
+    if (object?.kind() !== "object") return null;
+    const pairs = new Map<string, SgNode>();
+    for (const child of object.children()) {
+      if (!child.isNamed() || child.kind() === "comment") continue;
+      const key = child.kind() === "pair" ? keyOf(child) : null;
+      if (key === null || pairs.has(key)) return null;
+      pairs.set(key, child);
+    }
+    return pairs;
+  };
+  if (wrappers.length) return notCarried(`next.config is passed through ${wrappers.join(", ")}`);
+  // Where the object sits: a const used once more, or exported or assigned in place.
+  let holder = configObject.parent();
+  while (holder && ["satisfies_expression", "as_expression", "parenthesized_expression"].includes(holder.kind())) holder = holder.parent();
+  if (holder?.kind() === "variable_declarator") {
+    const name = holder.field("name");
+    const declaration = holder.parent();
+    if (name?.kind() !== "identifier" || declaration?.kind() !== "lexical_declaration" || !/^const\b/.test(declaration.text()))
+      return notCarried("next.config's object isn't a const");
+    const uses = root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }], regex: `^${name.text()}$` } });
+    if (uses.length !== 2) return notCarried(`next.config's ${name.text()} is used more than once after it's declared`);
+  } else if (holder?.kind() !== "export_statement" && holder?.kind() !== "assignment_expression")
+    return notCarried("next.config's object isn't exported as written");
+  const config = plainPairs(configObject);
+  if (!config) return notCarried("next.config's object has a spread, a computed or repeated key, a getter, setter, method or shorthand");
+  const experimentalPair = config.get("experimental");
+  if (!experimentalPair) return { carry: null, why: null };
+  const experimental = plainPairs(experimentalPair.field("value"));
+  if (!experimental) return notCarried("experimental isn't a plain object literal");
+  const serverActionsPair = experimental.get("serverActions");
+  if (!serverActionsPair) return { carry: null, why: null };
+  const serverActions = plainPairs(serverActionsPair.field("value"));
+  if (!serverActions) return notCarried("experimental.serverActions isn't a plain object literal");
+  const allowedPair = serverActions.get("allowedOrigins");
+  if (!allowedPair) return { carry: null, why: null };
+  const list = allowedPair.field("value");
   const items = list?.children().filter((child) => child.isNamed() && child.kind() !== "comment") ?? [];
   if (list?.kind() !== "array" || items.some((item) => item.kind() !== "string"))
-    return unreadable("it isn't a literal list of strings");
+    return notCarried("allowedOrigins isn't an array literal of string literals");
   return { carry: `serverActions: { allowedOrigins: [${items.map((item) => item.text()).join(", ")}] }`, why: null };
 }
 
@@ -8383,6 +8417,8 @@ function migrateNextConfig(
     if (node?.range().end.index === end) pairs.set(keyOf(node), node);
   }
   const kept: string[] = [];
+  const allowedOrigins = staticAllowedOrigins(root, configObject, wrappers);
+  if (allowedOrigins.why) facts.unreadableServerActions = { line: configObject.range().start.line + 1, why: allowedOrigins.why };
   for (const [key, pair] of pairs) {
     if (key.startsWith("outputFileTracing")) facts.runtimeFiles = true;
     if (key === "output" && couldExport(pair.field("value"))) {
@@ -8407,9 +8443,8 @@ function migrateNextConfig(
         why: "Next.js ignores a top-level serverActions (it reads experimental.serverActions), so it isn't carried over; move allowedOrigins under experimental.serverActions if the app needs it",
       });
     else if (key === "experimental") {
-      const { carry, why } = experimentalServerActions(pair, configObject);
+      const { carry } = allowedOrigins;
       if (carry) kept.push(`experimental: { ${carry} }`);
-      if (why) facts.unreadableServerActions = { line: pair.range().start.line + 1, why };
       facts.dropped.push({ key, why: carry ? `${DROPPED[key]}; only serverActions.allowedOrigins is kept` : DROPPED[key]! });
     } else if (DROPPED[key]) facts.dropped.push({ key, why: DROPPED[key] });
     else facts.unknown.push(key);

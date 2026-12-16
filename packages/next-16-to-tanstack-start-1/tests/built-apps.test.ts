@@ -729,32 +729,34 @@ test("server functions, an action and a page's data function alike, refuse cross
         const allowedHost = "https://allowed.example";
         // The decision table above the middleware in src/start/next-page-request.ts, row for row: an Origin of
         // each kind (a listed origin both from allowedOrigins and from publicOrigins) against each Sec-Fetch-Site.
-        const origins: [string, string | undefined][] = [["own", origin], ["listed (allowedOrigins)", allowedHost], ["listed (publicOrigins)", PUBLIC], ["other", evil], ["absent", undefined]];
-        const sites = [undefined, "same-origin", "same-site", "cross-site", "none"] as const;
+        const origins: [string, string | undefined][] = [["own", origin], ["publicOrigins (own)", PUBLIC], ["allowedOrigins host", allowedHost], ["other", evil], ["absent", undefined]];
+        // Sec-Fetch-Site: absent, the four values, and three others (empty, repeated, unknown), all refused.
+        const sites = [undefined, "same-origin", "same-site", "cross-site", "none", "", "same-origin, same-origin", "same-origin-ish"] as const;
         const table: Record<string, (string | null)[]> = {
-          //                          absent      same-origin same-site cross-site none
-          own: /*                  */ ["allow",   "allow",    "refuse", "refuse",  "refuse"],
-          "listed (allowedOrigins)": ["allow",   "allow",    "allow",  "allow",   "refuse"],
-          "listed (publicOrigins)": [ "allow",   "allow",    "allow",  "allow",   "refuse"],
-          other: /*                */ ["refuse",  "refuse",   "refuse", "refuse",  "refuse"],
-          absent: /*               */ [null,      "allow",    "refuse", "refuse",  "refuse"],
+          //                          absent    same-origin same-site cross-site none      ""        repeated  unknown
+          own: /*                  */ ["allow", "allow",    "refuse", "refuse",  "refuse", "refuse", "refuse", "refuse"],
+          "publicOrigins (own)": /**/ ["allow", "allow",    "refuse", "refuse",  "refuse", "refuse", "refuse", "refuse"],
+          "allowedOrigins host": /**/ ["allow", "refuse",   "allow",  "allow",   "refuse", "refuse", "refuse", "refuse"],
+          other: /*                */ ["refuse", "refuse",  "refuse", "refuse",  "refuse", "refuse", "refuse", "refuse"],
+          absent: /*               */ [null,    "allow",    "refuse", "refuse",  "refuse", "refuse", "refuse", "refuse"],
         };
         for (const [fn, method] of [[action!, "POST"], [loader!, "GET"]] as const) {
           for (const [kind, value] of origins)
             for (const [column, site] of sites.entries()) {
               const expected = table[kind]![column];
               if (expected === null) continue; // the Referer rows below
-              const headers: Record<string, string> = { ...(value ? { origin: value } : {}), ...(site ? { "sec-fetch-site": site } : {}) };
+              const headers: Record<string, string> = { ...(value ? { origin: value } : {}), ...(site !== undefined ? { "sec-fetch-site": site } : {}) };
               const result = await call(origin, fn, method, headers);
-              const label = `${method}: Origin ${kind}, Sec-Fetch-Site ${site ?? "absent"}`;
+              const label = `${method}: Origin ${kind}, Sec-Fetch-Site ${site === undefined ? "absent" : JSON.stringify(site)}`;
               if (expected === "allow") assert.equal(result.ran, true, label);
               else assert.deepEqual(result, { status: 403, ran: false, what: "" }, label);
+              console.log(`row ${label}: ${expected} ok`);
             }
-          // Neither Origin nor Sec-Fetch-Site: only a Referer of the app's own origin passes.
+          // Neither Origin nor Sec-Fetch-Site: only a Referer on one of the app's own origins passes.
           const referers: [string, string | undefined, boolean][] = [
             ["own", `${origin}/act`, true],
+            ["a publicOrigins origin (own)", `${PUBLIC}/x`, true],
             ["an allowedOrigins host", `${allowedHost}/x`, false],
-            ["a publicOrigins origin", `${PUBLIC}/x`, false],
             ["other", `${evil}/x`, false],
             ["absent (Start's default; Next.js allows)", undefined, false],
           ];
@@ -762,6 +764,7 @@ test("server functions, an action and a page's data function alike, refuse cross
             const result = await call(origin, fn, method, referer ? { referer } : {});
             if (runs) assert.equal(result.ran, true, `${method}: Referer ${label}`);
             else assert.deepEqual(result, { status: 403, ran: false, what: "" }, `${method}: Referer ${label}`);
+            console.log(`row ${method}: no Origin or Sec-Fetch-Site, Referer ${label}: ${runs ? "allow" : "refuse"} ok`);
           }
           // Other encodings and near misses with a foreign Origin.
           const refused: [string, Record<string, string>, BodyInit?][] = [
@@ -770,8 +773,10 @@ test("server functions, an action and a page's data function alike, refuse cross
             ["a subdomain of an allowed host", { origin: "https://sub.allowed.example", "sec-fetch-site": "cross-site" }],
             ["the same host on another scheme (Next.js allows)", { origin: origin.replace(/^http:/, "https:"), "sec-fetch-site": "same-site" }],
           ];
-          for (const [label, headers, body] of refused)
+          for (const [label, headers, body] of refused) {
             assert.deepEqual(await call(origin, fn, method, headers, body), { status: 403, ran: false, what: "" }, `${method}: ${label}`);
+            console.log(`row ${method}: ${label}: refuse ok`);
+          }
         }
         // Behind a proxy that rewrites the Host, the server sees its own URL, not the one the browser used: the
         // browser's Origin is the public one, which app.config's publicOrigins names.
