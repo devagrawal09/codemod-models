@@ -234,6 +234,18 @@ test("a server action runs through runAction, so a revalidatePath() in it re-run
   assert.match(out["src/router.tsx"]!, /setActionRouter\(router\);/);
 });
 
+test("a dynamic Next import inside a server action is rewritten before wrapping the body", async () => {
+  const out = await migrate({
+    "app/actions.ts": `"use server";\n\nexport async function read() {
+  const { cookies } = await import("next/headers");
+  return (await cookies()).get("example")?.value;
+}\n`,
+  });
+  const actions = out["app/actions.ts"]!;
+  assert.match(actions, /await import\("\.\.\/src\/start\/next\/headers"\)/);
+  assert.match(actions, /createServerOnlyFn\(async function read/);
+});
+
 test("an action built by a library call is a server action that passes on every argument", async () => {
   const out = await migrate({
     "app/actions.ts": `"use server";\nimport { client } from "./client";\n\nexport const upgrade = client.action(async ({ input }) => {\n  const session = (id: string) => input + id;\n  return session("a");\n});\n`,

@@ -4174,19 +4174,38 @@ function moduleEdits(
   const edits = [
     ...(native?.edits ?? []),
     ...rewriteModules(root, file, supportDir, native?.rewrittenImports),
-    ...migrateUseServer(root, file, supportDir, {
-      directive,
-      actions,
-      isRouteModule: isFrameworkModule,
-    }),
     ...migrateReactCache(root, file, supportDir, directive?.value ?? null),
     ...migrateWorkerUrls(root),
-    ...(module.isInstrumentation ? migrateInstrumentation(root) : []),
   ];
+  if (actions.length || module.isInstrumentation) {
+    // Actions and instrumentation can replace an entire function or runtime
+    // guard. First preserve edits inside it (for example, a dynamic next/headers
+    // import), then wrap the edited body and submit one write for this file.
+    const original = root.getRoot().source();
+    const intermediate = parse({
+      text: root.commitEdits(edits),
+      path: file,
+      language: "tsx",
+    }).root();
+    const migrated = intermediate.commitEdits([
+      ...migrateUseServer(intermediate, file, supportDir, {
+        directive: directiveOf(intermediate),
+        actions: actions.length ? serverActionExports(intermediate) : [],
+        isRouteModule: isFrameworkModule,
+      }),
+      ...(module.isInstrumentation ? migrateInstrumentation(intermediate) : []),
+    ]);
+    if (migrated === original) return { edits: [], native, hasServerActions: false };
+    const edit = replace(parse({ text: original, path: file, language: "tsx" }).root(), migrated);
+    edit.startPos = 0;
+    edit.endPos = utf8Length(original);
+    return { edits: [edit], native, hasServerActions: actions.length > 0 };
+  }
+  edits.push(...migrateUseServer(root, file, supportDir, { directive, actions, isRouteModule: isFrameworkModule }));
   return {
     edits,
     native,
-    hasServerActions: actions.length > 0,
+    hasServerActions: false,
   };
 }
 
