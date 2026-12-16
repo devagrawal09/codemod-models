@@ -424,6 +424,20 @@ export async function register() {
   assert.doesNotMatch(plugin, /use server|createServerFn|NEXT_RUNTIME/);
 });
 
+test("shared lint configs retain a Next lint plugin they still import", async () => {
+  const files = {
+    "package.json": manifest({ devDependencies: { "@next/eslint-plugin-next": "^16.0.0", "eslint-config-next": "^16.0.0" } }),
+    "eslint.config.mjs": `import nextPlugin from "@next/eslint-plugin-next";\nexport default [{ plugins: { "@next/next": nextPlugin }, rules: { ...nextPlugin.configs.recommended.rules, "no-eval": "error" } }];`,
+  };
+  const out = await migrate(files);
+  const tools = JSON.parse(out["package.json"]!).devDependencies;
+  assert.equal(tools["@next/eslint-plugin-next"], "^16.0.0");
+  assert.equal(tools["eslint-config-next"], undefined);
+  assert.equal(out["eslint.config.mjs"], undefined);
+  const { flagged } = await outputOf(files);
+  assert.ok(flagged.some((f) => f.file === "eslint.config.mjs" && /kept @next\/eslint-plugin-next/.test(f.why)));
+});
+
 test("a next.config plugin the migration drops is reported, with what replaces it", async () => {
   const { dropped } = await outputOf({
     "next.config.mjs": `import { withContentlayer } from "next-contentlayer";\n\nconst nextConfig = { reactStrictMode: true };\n\nexport default withContentlayer(nextConfig);\n`,

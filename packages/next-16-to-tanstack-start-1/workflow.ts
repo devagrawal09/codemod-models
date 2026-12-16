@@ -325,6 +325,7 @@ export default async function nextToTanStackStart({
       ...inventory.fonts.flagged,
       ...tests.flagged,
       ...code.flagged,
+      ...manifests.flagged,
       ...unknownTestLoads(testLoads, code.navigation),
       ...setup.flagged,
       ...typesAndTests.flagged,
@@ -2239,6 +2240,32 @@ interface ManifestPlan {
   add: { name: string; range: string; kind: DependencySection }[];
   raise: CatalogRaise[];
   scripts: { name: string; command: string }[];
+  flagged: Flag[];
+}
+
+/** Lint configs may compose Next rules with unrelated project/security rules. Keep their
+ * tooling dependencies until someone can remove the Next-specific entries separately. */
+function lintUsers(app: NextApp): Map<string, string> {
+  const names = ["eslint-config-next", "@next/eslint-plugin-next"];
+  const configs = [
+    "eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts",
+    "eslint.config.mts", "eslint.config.cts", ".eslintrc", ".eslintrc.js",
+    ".eslintrc.cjs", ".eslintrc.yml", ".eslintrc.yaml", ".eslintrc.json",
+  ];
+  const users = new Map<string, string>();
+  for (const config of new Set(configs.flatMap((file) => [inApp(app, file), file]))) {
+    const text = readIfThere(config);
+    if (!text) continue;
+    for (const name of names)
+      if (text.includes(name)) users.set(name, config);
+    if (/["']next(?:\/[^"']*)?["']|(?:^|\s)next(?:\/[\w-]+)?\s*$/m.test(text))
+      users.set("eslint-config-next", config);
+  }
+  const lint = JSON.stringify(JSON.parse(files.read(app.manifest)).eslintConfig ?? null);
+  for (const name of names)
+    if (lint.includes(name)) users.set(name, app.manifest);
+  if (/"next(?:\/[^"]*)?"/.test(lint)) users.set("eslint-config-next", app.manifest);
+  return users;
 }
 
 function manifestPlan(
@@ -2256,10 +2283,11 @@ function manifestPlan(
     devDependencies: declared("dev"),
   };
   const workspace = workspaceVersions(app);
+  const eslint = lintUsers(app);
   const after = startDependencies(
     before,
     setup.facts as ConfigFacts,
-    [...replaced],
+    replaced.filter((name) => !eslint.has(name)),
     workspace.versions,
   );
   const plan: ManifestPlan = {
@@ -2267,6 +2295,8 @@ function manifestPlan(
     add: [],
     raise: workspace.raise,
     scripts: [],
+    flagged: [...eslint].filter(([name]) => name in before.dependencies || name in before.devDependencies)
+      .map(([name, file]) => ({ file, why: `kept ${name} because the ESLint config still uses it; review the Next-specific rules` })),
   };
   for (const [section, kind] of [
     ["dependencies", "prod"],
