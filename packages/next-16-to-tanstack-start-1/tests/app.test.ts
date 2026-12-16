@@ -384,6 +384,25 @@ test("a boundary with an async JSX descendant uses Start's default boundary and 
   }
 });
 
+test("a synchronous boundary that reaches a server-only import names the affected route and falls back", async () => {
+  const app = {
+    "app/news/not-found.tsx": `import { Message } from "../../lib/message"; export default function Missing() { return <Message />; }`,
+    "app/news/page.tsx": `export default function News() { return <h1>News</h1>; }`,
+    "app/news/archive/page.tsx": `export default function Archive() { return <h1>Archive</h1>; }`,
+    "lib/message.tsx": `export { Message } from "./read";`,
+    "lib/read.tsx": `import { readFileSync } from "node:fs"; export function Message() { return <p>{readFileSync("data.txt", "utf8")}</p>; }`,
+    "app/safe/not-found.tsx": `import type { Stats } from "node:fs"; export default function Missing() { return <p>Missing</p>; }`,
+    "app/safe/page.tsx": `export default function Safe() { return <p>Safe</p>; }`,
+  };
+  const out = await migrate(app);
+  assert.doesNotMatch(out["src/routes/news/index.tsx"]!, /notFoundComponent/);
+  assert.match(out["src/routes/safe/index.tsx"]!, /notFoundComponent/);
+  const result = await outputOf(app);
+  const flag = result.flagged.find(entry => entry.file === "app/news/not-found.tsx");
+  assert.ok(flag && /lib\/read\.tsx.*node:fs/.test(flag.why));
+  assert.match(flag.why, /affected routes: \/news\/, \/news\/archive\//);
+});
+
 test("tsconfig's ES5 target becomes ES2017, which the support modules' syntax needs", async () => {
   const out = await migrate({ "tsconfig.json": `{ "compilerOptions": { "target": "es5" } }\n` });
   assert.equal(JSON.parse(out["tsconfig.json"]!).compilerOptions.target, "ES2017");

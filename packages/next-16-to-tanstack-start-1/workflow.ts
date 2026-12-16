@@ -1781,24 +1781,25 @@ function fileRoutes(
   const flags = [...slotFlags(plan), ...plan.interceptions, ...pagesApiFlags(pagesApi)];
   let appRouteFiles = 0;
   let rootLayout: string | null = null;
-  const unsupportedBoundaries = new Set<string>();
-  const browserBoundary = (file: string | null, kind: string) => {
+  const unsupportedBoundaries = new Map<string, { why: string; routes: Set<string> }>();
+  const browserBoundary = (file: string | null, kind: string, routeId: string) => {
     if (!file) return null;
-    const { async, asyncJsxDescendant } = facts(file).component;
-    if (!async && !asyncJsxDescendant) return file;
-    if (!unsupportedBoundaries.has(file)) {
-      unsupportedBoundaries.add(file);
-      const reason = async ? "is an async component" : `renders async component ${asyncJsxDescendant}`;
-      flags.push({ file, why: `${kind} ${reason}; Start uses its default boundary instead. Use a synchronous client-safe component to keep this UI` });
-    }
+    const { async, asyncJsxDescendant, serverOnlyImport } = facts(file).component;
+    if (!async && !asyncJsxDescendant && !serverOnlyImport) return file;
+    const reason = serverOnlyImport
+      ? `reaches ${serverOnlyImport.file}, which imports ${serverOnlyImport.specifier} (server-only)`
+      : async ? "is an async component" : `renders async component ${asyncJsxDescendant}`;
+    const gap = unsupportedBoundaries.get(file) ?? { why: `${kind} ${reason}`, routes: new Set<string>() };
+    gap.routes.add(routeId);
+    unsupportedBoundaries.set(file, gap);
     return null;
   };
   for (const plannedRoute of plan.routes) {
     const route = {
       ...plannedRoute,
-      pending: browserBoundary(plannedRoute.pending, "loading boundary"),
-      error: browserBoundary(plannedRoute.error, "error boundary"),
-      notFound: browserBoundary(plannedRoute.notFound, "not-found boundary"),
+      pending: browserBoundary(plannedRoute.pending, "loading boundary", plannedRoute.id),
+      error: browserBoundary(plannedRoute.error, "error boundary", plannedRoute.id),
+      notFound: browserBoundary(plannedRoute.notFound, "not-found boundary", plannedRoute.id),
     };
     if (route.kind === "handler" && facts(route.source).upgrade) {
       const why = "the next-ws UPGRADE export is not migrated; wire the WebSocket handler into the target server";
@@ -1894,6 +1895,10 @@ function fileRoutes(
     skipped: [...skipped, ...metadata.skipped, ...images.skipped],
     flagged: [
       ...flags,
+      ...[...unsupportedBoundaries].map(([file, gap]) => ({
+        file,
+        why: `${gap.why}; Start uses its default boundary instead. Use a synchronous client-safe component to keep this UI (affected routes: ${[...gap.routes].sort().join(", ")})`,
+      })),
       ...images.skipped,
       ...metadata.skipped,
       ...plan.routes.flatMap((route) => {
