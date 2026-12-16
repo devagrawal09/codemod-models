@@ -215,6 +215,7 @@ export default async function nextToTanStackStart({
   const inventory = await step("Inventory the Next.js app: routes, config, fonts, assets", () => {
     const nextjs = next();
     const sources = nextjs.sourceFiles(app, { outside: writtenDirs(app) });
+    const { modules, boundaryFlags } = nextjs.routeModuleInventory(app);
     return {
       sources,
       jsWithJsx: jsFilesWithJsx(sources),
@@ -222,7 +223,8 @@ export default async function nextToTanStackStart({
       webVitals: sources.some((file) => /["']next\/web-vitals(?:\.js)?["']/.test(files.read(file))),
       routeFiles: nextjs.appRouterFiles(app),
       documentLayouts: nextjs.documentLayouts(app),
-      routeModules: nextjs.routeModules(app),
+      routeModules: modules,
+      boundaryFlags,
       parallelSlots: nextjs.parallelSlots(app),
       metadataFiles: nextjs.metadataFiles(app),
       imageFiles: nextjs.imageFiles(app),
@@ -478,6 +480,7 @@ export default async function nextToTanStackStart({
     flagged: [
       ...(rootParams?.flagged ?? []),
       ...routes.flagged,
+      ...inventory.boundaryFlags,
       ...code.flagged,
       ...(app.pageExtensionsUnknown
         ? [

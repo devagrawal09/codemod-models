@@ -3,6 +3,7 @@ import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 
 import { findAssetReads, unresolvedAssetWorkspaces, workspacePackageSources, type Flag } from "./assets.ts";
+import { boundaryLockfiles } from "./boundary-lockfiles.ts";
 import { configMembers, configOptionOf, readConfig } from "./config.ts";
 import { unknownFact, type UnknownFact } from "./facts.ts";
 import { geistPackaged, scanFonts, type FontScan } from "./fonts.ts";
@@ -122,7 +123,7 @@ function resolveRelative(from: string, specifier: string): string | null {
 const RENDERED_KINDS = ["page", "layout", "route", "loading", "error", "not-found"];
 
 /** Classify runtime packages without executing their entries, even on a lockfile-only run. */
-function boundaryPackages() {
+function boundaryPackages(app: AppRouterApp, flags: Flag[]) {
   type Manifest = { exports?: unknown; dependencies?: object; peerDependencies?: object; optionalDependencies?: object };
   const manifests = new Map<string, Manifest | null>();
   const readManifest = (path: string) => {
@@ -146,18 +147,13 @@ function boundaryPackages() {
     }
   };
   let reverse: Set<string> | undefined;
-  const lockfileDependents = () => {
-    if (reverse) return reverse;
-    const deps = dependencies();
-    reverse = new Set(["server-only"]);
-    for (const marker of reverse) {
-      for (const edge of deps.dependents(marker, { includeThirdParty: true, kinds: ["prod", "optional", "peer"] }))
-        reverse.add(edge.from.name);
-    }
-    return reverse;
-  };
   const reachesMarker = (from: string, name: string, seen: Set<string>): boolean => {
-    if (lockfileDependents().has(name)) return true;
+    if (!reverse) {
+      const scan = boundaryLockfiles(app.manifest);
+      reverse = scan.packages;
+      flags.push(...scan.flags);
+    }
+    if (reverse.has(name)) return true;
     const found = manifestOf(from, name);
     if (!found || seen.has(found.path)) return false;
     seen.add(found.path);
@@ -206,7 +202,13 @@ function boundaryPackages() {
  * facts from the module that declares it; its metadata and the rest are its own.
  */
 export function routeModules(app: AppRouterApp): Record<string, RouteModule> {
-  const packageBoundary = boundaryPackages();
+  return routeModuleInventory(app).modules;
+}
+
+/** The same module facts, plus diagnostics from any browser-boundary package scan. */
+export function routeModuleInventory(app: AppRouterApp): { modules: Record<string, RouteModule>; boundaryFlags: Flag[] } {
+  const boundaryFlags: Flag[] = [];
+  const packageBoundary = boundaryPackages(app, boundaryFlags);
   const roots = new Map<string, ReturnType<ReturnType<typeof parse>["root"]>>();
   const rootOf = (file: string) => {
     let root = roots.get(file);
@@ -233,7 +235,7 @@ export function routeModules(app: AppRouterApp): Record<string, RouteModule> {
       modules[file] = readRouteModule(rootOf(file), file, resolve, ["loading", "error", "not-found"].includes(route.kind), packageBoundary);
     }
   }
-  return modules;
+  return { modules, boundaryFlags };
 }
 
 /** The parallel route slots next to each layout, by layout file: `modal` for an `@modal` folder. */

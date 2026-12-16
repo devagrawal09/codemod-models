@@ -77,6 +77,7 @@ export function next(options: project.NextOptions = {}) {
     appRouterFiles: appRouter.appRouterFiles,
     documentLayouts: appRouter.documentLayouts,
     routeModules: appRouter.routeModules,
+    routeModuleInventory: appRouter.routeModuleInventory,
     parallelSlots: appRouter.parallelSlots,
     metadataFiles: appRouter.metadataFiles,
     imageFiles: appRouter.imageFiles,
