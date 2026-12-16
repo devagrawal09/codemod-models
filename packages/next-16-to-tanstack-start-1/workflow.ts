@@ -729,6 +729,19 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
   const decorate = (dir: string, kind: string) =>
     app.find((f) => f.kind === kind && dirOf(f) === dir && f.slot === null)
       ?.file ?? null;
+  /**
+   * A segment's loading, error and not-found apply to every route below it, as in Next.js: the
+   * file in the page's own folder, else the nearest one above it. The root's not-found is the root
+   * route's (`withRoot`), so a page only takes one from below the root.
+   */
+  const nearest = (file: AppRouterFile, kind: string) => {
+    for (let dir = dirOf(file); ; dir = dir.slice(0, dir.lastIndexOf("/"))) {
+      if (kind === "not-found" && dir === file.routesDir) return null;
+      const found = decorate(dir, kind);
+      if (found) return found;
+      if (dir === file.routesDir || !dir.includes("/")) return null;
+    }
+  };
 
   for (const file of app) {
     if (file.slot !== null) {
@@ -775,9 +788,9 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
             : routeFilePath(routesRoot, dirs, "index"),
           id: routeIdOfFolders(dirs, splat ? "splat" : "index"),
           source: file.file,
-          pending: decorate(dir, "loading"),
-          error: decorate(dir, "error"),
-          notFound: null,
+          pending: nearest(file, "loading"),
+          error: nearest(file, "error"),
+          notFound: nearest(file, "not-found"),
           params,
         });
       } else {
