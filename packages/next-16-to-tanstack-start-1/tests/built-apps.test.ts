@@ -57,6 +57,132 @@ const manifest = (name: string) =>
 const documentLayout = `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n`;
 const text = (name: string, body = name) => `export default function ${name}() {\n  return <p>${body}</p>;\n}\n`;
 
+test("public assets use the Next proxy before static serving, including standalone output", options, async () => {
+  const root = mkdtempSync(join(tmpdir(), "next-to-start-static-proxy-"));
+  const checkDisk = () => {
+    if (process.platform !== "darwin") return;
+    const disk = spawnSync("df", ["-g", root], { encoding: "utf8" });
+    assert.equal(disk.status, 0, disk.stderr);
+    assert.ok(Number(disk.stdout.trim().split("\n").at(-1)!.trim().split(/\s+/)[3]) >= 22, "need 22 GiB free before install/build");
+  };
+  const conditional = (etag: string) => ({ headers: { "if-none-match": etag, "cache-control": "max-age=0" } });
+  const range = { headers: { range: "bytes=0-2" } };
+  try {
+    for (const mount of ["", "/mount"]) {
+      const dir = join(root, mount ? "mounted" : "root");
+      const login = `${mount}/login`;
+      const matcher = [
+        "/admin/:path*", "/vault/:path*", "/with-header/:path*", "/alias.txt",
+        "/robots.txt", "/favicon.ico", "/sitemap.xml", "/collision",
+        ...(mount ? ["/_next/static/:path*"] : []),
+      ];
+      const files = {
+        ".gitignore": "!/package.json\n!/package-lock.json\n/.next/\n/node_modules/\n",
+        "package.json": manifest("static-proxy"),
+        "next.config.mjs": `export default { basePath: ${JSON.stringify(mount)} };`,
+        "app/layout.tsx": documentLayout,
+        "app/page.tsx": text("Ready"),
+        "app/login/page.tsx": text("Login"),
+        ...(mount ? { "app/collision/page.tsx": text("CollisionPage") } : {}),
+        "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";
+export const config = { matcher: ${JSON.stringify(matcher)} };
+export function proxy(req: NextRequest) {
+  const pathname = req.nextUrl.pathname;
+  if (pathname === "/alias.txt") {
+    const result = NextResponse.rewrite(new URL(${JSON.stringify(`${mount}/${mount ? "with-header/file.txt" : "plain.txt"}`)}, req.url));
+    result.headers.set("x-proxy", "rewrite");
+    result.headers.set("x-proxy-source", "alias");
+    return result;
+  }
+  if (pathname.startsWith("/with-header/") || pathname === "/collision") {
+    const result = NextResponse.next();
+    result.headers.set("x-proxy", "continue");
+    return result;
+  }
+  return NextResponse.redirect(new URL(${JSON.stringify(login)}, req.url));
+}
+`,
+        ...Object.fromEntries(["admin/report.txt", "vault/x.txt", "plain.txt", "with-header/file.txt",
+          "robots.txt", "favicon.ico", "sitemap.xml", ...(mount ? ["collision"] : [])]
+          .map(name => [`public/${name}`, `fixture data:${name}\n`])),
+      };
+      for (const [path, content] of Object.entries(files)) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), content);
+      }
+      run(dir, "git", ["init", "-q", "--template="]);
+      checkDisk();
+      run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+      checkDisk();
+      run(dir, process.execPath, ["node_modules/next/dist/bin/next", "build", "--webpack"]);
+
+      // Next 16.2.0's status, body and policy headers, checked against the actual
+      // Next build before migrating the same fixture.
+      async function check(origin: string, framework: string) {
+        const get = (path: string, init?: unknown): Promise<Response> => request(origin, `${mount}${path}`, init);
+        const asRedirect = (r: Response, head = false) =>
+          assert.deepEqual([r.status, r.headers.location, r.body], [307, login, head ? "" : login]);
+        for (const path of ["/admin/report.txt", "/vault/x.txt", "/robots.txt", "/favicon.ico", "/sitemap.xml"])
+          asRedirect(await get(path));
+        asRedirect(await get("/admin/report.txt", { method: "HEAD" }), true);
+        asRedirect(await get("/admin/report.txt", range));
+        asRedirect(await get("/admin/report.txt", conditional("*")));
+        const plain = await get("/plain.txt");
+        assert.deepEqual([plain.status, plain.headers["x-proxy"], plain.body], [200, undefined, "fixture data:plain.txt\n"]);
+        const rewritten = await get("/alias.txt");
+        const pass = await get("/with-header/file.txt");
+        assert.deepEqual([pass.status, pass.headers["x-proxy"], pass.body], [200, "continue", "fixture data:with-header/file.txt\n"]);
+        assert.deepEqual([rewritten.status, rewritten.headers["x-proxy-source"], rewritten.headers["x-proxy"], rewritten.body],
+          [200, "alias", mount ? "continue" : "rewrite", mount ? pass.body : plain.body]);
+        const passHead = await get("/with-header/file.txt", { method: "HEAD" });
+        assert.deepEqual([passHead.status, passHead.headers["x-proxy"], passHead.body], [200, "continue", ""]);
+        const passRange = await get("/with-header/file.txt", range);
+        assert.deepEqual([passRange.status, passRange.headers["x-proxy"], passRange.headers["content-range"], passRange.body],
+          [206, "continue", "bytes 0-2/34", "fix"]);
+        assert.ok(pass.headers.etag);
+        const passConditional = await get("/with-header/file.txt", conditional(pass.headers.etag));
+        assert.deepEqual([passConditional.status, passConditional.headers["x-proxy"], passConditional.body], [304, "continue", ""]);
+        if (mount) {
+          const samePath = await get("/collision");
+          assert.deepEqual([samePath.status, samePath.headers["x-proxy"], samePath.body], [200, "continue", "fixture data:collision\n"]);
+          if (framework !== "dev") assert.equal((await request(origin, "/plain.txt")).status, 404);
+        }
+        if (framework !== "dev") {
+          const page: Response = await request(origin, mount || "/");
+          const asset = page.body.match(/["']([^"']*\/_next\/static\/[^"']+\.js)["']/)?.[1];
+          assert.ok(asset?.startsWith(`${mount}/_next/static/`), `${framework} did not emit a build asset in the matcher namespace`);
+          const result: Response = await request(origin, asset);
+          if (mount) asRedirect(result);
+          else assert.equal(result.status, 200);
+        }
+      }
+
+      const ready = mount || "/";
+      await withBuiltServer(dir, { framework: "next", ready, exactNextNetwork: true }, (origin: string) => check(origin, "next"));
+      checkDisk();
+      migrateFixture(dir);
+      checkDisk();
+      run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
+      await withBuiltServer(dir, { framework: "start", ready }, (origin: string) => check(origin, "start"));
+      await withBuiltServer(dir, { framework: "dev", ready }, async (origin: string) => {
+        await check(origin, "dev");
+        writeFileSync(join(dir, "public/with-header/added.txt"), "added while Vite was running");
+        const added: Response = await request(origin, `${mount}/with-header/added.txt`);
+        assert.deepEqual([added.status, added.headers["x-proxy"], added.body], [200, "continue", "added while Vite was running"]);
+      });
+      for (const name of readdirSync(dir)) if (name !== ".output") rmSync(join(dir, name), { recursive: true, force: true });
+      await withBuiltServer(dir, { framework: "start", ready }, (origin: string) => check(origin, "standalone"));
+      const relocated = join(dir, "relocated");
+      mkdirSync(relocated);
+      renameSync(join(dir, ".output"), join(relocated, ".output"));
+      await withBuiltServer(relocated, { framework: "start", ready, cwd: root }, (origin: string) => check(origin, "relocated"));
+      rmSync(dir, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("dev SSR keeps extensionless ESM in Vite and loads circular CommonJS on Node; the installed Flight wire is recognized", options, async () => {
   const dir = mkdtempSync(join(tmpdir(), "next-to-start-dev-deps-"));
   const write = (path: string, contents: string) => {

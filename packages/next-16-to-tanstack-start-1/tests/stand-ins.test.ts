@@ -18,7 +18,34 @@ registerHooks({
 
 const { DEFAULT_VIEWPORT, metadataToHead, routeHead } = await import("../stand-ins/metadata.ts");
 const { appRouteResponse, NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
-const { basePathSlashLocation, runNextPipeline } = await import("../stand-ins/next/request.ts");
+const { basePathSlashLocation, runNextPipeline, proxyCoversPath, continuePublicRequest, isPublicContinuation } = await import("../stand-ins/next/request.ts");
+
+test("the static candidate scan uses the page proxy's matcher without request conditions", async () => {
+  const pipeline = {
+    config: { basePath: "/mount" },
+    matcher: { source: "/reports/:path*", has: [{ type: "header" as const, key: "x-fixture" }] },
+    proxy: (req: { nextUrl: { pathname: string; href: string; basePath: string } }) =>
+      Response.json([req.nextUrl.pathname, req.nextUrl.href, req.nextUrl.basePath]),
+  };
+  const url = "https://example.com/mount/reports/sample.txt";
+  const pathname = new URL(url).pathname;
+  assert.equal(proxyCoversPath(pipeline, pathname), true);
+  assert.equal(proxyCoversPath(pipeline, "/reports/sample.txt"), false);
+  assert.equal(proxyCoversPath(pipeline, pathname, new Request(url)), false);
+  const matched = new Request(url, { headers: { "x-fixture": "1" } });
+  assert.deepEqual(await (await runNextPipeline(matched, pipeline, () => new Response(null, { status: 204 }))).json(),
+    ["/reports/sample.txt", url, "/mount"]);
+});
+
+test("a public request continuation marks only the original Request object", async () => {
+  const request = new Request("https://example.com/document.txt");
+  await continuePublicRequest(request, current => {
+    assert.equal(isPublicContinuation(new Request(current)), false);
+    assert.equal(isPublicContinuation(current), true);
+    assert.equal(isPublicContinuation(current), false);
+    return new Response();
+  });
+});
 const { clientStylesheetNames } = await import("../stand-ins/client-stylesheets.ts");
 const { devServer } = await import("../stand-ins/dev-server.ts");
 

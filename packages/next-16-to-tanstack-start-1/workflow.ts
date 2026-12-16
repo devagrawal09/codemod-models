@@ -339,7 +339,7 @@ export default async function nextToTanStackStart({
     "Add stand-in modules for the next/* imports the app keeps",
     () => {
       return standInModules(app, inventory.fonts, {
-        without: unusedStandIns,
+        without: inventory.proxyFile ? unusedStandIns : [...unusedStandIns, "static-proxy", "static-proxy-dev"],
         pagesApi: pagesApi.routes.length > 0,
         rootParams,
       });
@@ -3493,6 +3493,7 @@ function buildSetup(
     tailwind: inventory.tailwind,
     jsxInJs: inventory.jsWithJsx.length > 0,
     webVitals: inventory.webVitals ?? false,
+    proxyAssets: Boolean(inventory.proxyFile),
     // Next.js's MDX provider is mdx-components at the app's root or in src/.
     mdx: facts.mdx ? {
       ...facts.mdx,
@@ -3531,6 +3532,7 @@ function buildSetup(
           `${STAND_INS_DIR}/runtime-env.ts`,
           `${STAND_INS_DIR}/exit-on-signal.ts`,
           `${STAND_INS_DIR}/server-function-pages-runtime.ts`,
+          ...(proxyFile ? [`${STAND_INS_DIR}/static-proxy.ts`] : []),
           ...(instrumentation ? [instrumentation] : []),
         ],
         inlinedReads: assets.inlined.map((asset) => ({
@@ -3558,8 +3560,12 @@ function buildSetup(
           relativePath(`${START_SRC}/server.ts`, m).replace(/\.[jt]sx?$/, ""),
         ),
         `.${runtimeConfig}`,
-      ).replace('"./proxy"', JSON.stringify(proxyImport)),
+      ),
     ),
+    ...(proxyFile ? [createFile(
+      at(`${STAND_INS_DIR}/proxy-pipeline.ts`),
+      proxyPipelineText(proxyImport.startsWith("./") ? `.${proxyImport}` : `../${proxyImport}`, `../.${runtimeConfig}`),
+    )] : []),
     createFile(
       at(`${STAND_INS_DIR}/base-path-middleware.ts`),
       basePathMiddlewareText(`../.${runtimeConfig}`),
@@ -3567,6 +3573,7 @@ function buildSetup(
     createFile(at(`${START_SRC}/router.tsx`), routerText),
   );
   written.push(
+    ...(proxyFile ? [at(`${STAND_INS_DIR}/proxy-pipeline.ts`)] : []),
     viteConfig,
     at(`${START_SRC}/server.ts`),
     at(`${STAND_INS_DIR}/base-path-middleware.ts`),
@@ -8228,6 +8235,8 @@ interface ConfigFacts {
   mdx?: MdxFacts | null;
   /** Pages API routes became server routes: src/start/pages-api.ts imports srvx and Node's types. */
   pagesApi?: boolean;
+  /** Keep the app's request proxy in front of public and generated assets. */
+  proxyAssets?: boolean;
   /** The app writes JSX in .js files, which Next.js compiles and Vite doesn't. */
   jsxInJs?: boolean;
   workflow: boolean;
@@ -9274,8 +9283,10 @@ function viteConfigText({
     'import { actionReferenceEnvironments, devServer, flightControlDigests } from "./src/start/dev-server";',
     'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
     'import { serverFunctionPages } from "./src/start/server-function-pages";',
+    ...(facts.proxyAssets ? ['import { staticProxyDev } from "./src/start/static-proxy-dev";'] : []),
   ];
   const plugins = [
+    ...(facts.proxyAssets ? ["staticProxyDev(basePath)"] : []),
     ...(facts.runtimeFiles ? ["runtimeFileReads()"] : []),
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
     ...(facts.tailwind ? ["tailwindcss()"] : []),
@@ -9294,7 +9305,7 @@ function viteConfigText({
     `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)} })`,
     ...(facts.workflow ? ["...workflowOnce()"] : []),
     "lazyRequireExternals()",
-    `nitro({ wasm: false, traceDeps: workerPackageTraces, ${facts.runtimeFiles ? "hooks: { compiled: (nitro) => copyRuntimeFiles(nitro.options.output.dir) }, " : ""}features: { fastResponse: false }, handlers: basePath ? [{ route: "", handler: "./${STAND_INS_DIR}/base-path-middleware.ts", middleware: true }] : []${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
+    `nitro({ wasm: false, ${facts.proxyAssets ? 'buildAssetsDir: "_next/static", ' : ""}traceDeps: workerPackageTraces, ${facts.runtimeFiles ? "hooks: { compiled: (nitro) => copyRuntimeFiles(nitro.options.output.dir) }, " : ""}features: { fastResponse: false }, handlers: basePath ? [{ route: "", handler: "./${STAND_INS_DIR}/base-path-middleware.ts", middleware: true }] : []${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",
     ...(usesBabel
       ? [
@@ -10080,6 +10091,22 @@ function pathAliases(paths: Record<string, string[]>): string[] {
   return out;
 }
 
+const proxyPipelineText = (proxyImport: string, configImport: string) => `import appConfig from ${JSON.stringify(configImport)};
+import * as proxyModule from ${JSON.stringify(proxyImport)};
+import { type Pipeline, type Proxy, type ProxyMatcher } from "./next/request";
+
+// proxy.ts exports its function as \`proxy\` or as the default; middleware.ts as \`middleware\`.
+const { default: defaultProxy, proxy: namedProxy, middleware, config: proxyConfig } = proxyModule as unknown as {
+  default?: Proxy;
+  proxy?: Proxy;
+  middleware?: Proxy;
+  config?: { matcher?: ProxyMatcher | ProxyMatcher[] };
+};
+const proxy = defaultProxy ?? namedProxy ?? middleware;
+if (proxy !== undefined && typeof proxy !== "function") throw new TypeError("The migrated proxy must export a request handler");
+export const pipeline: Pipeline = { config: appConfig, proxy, matcher: proxyConfig?.matcher };
+`;
+
 const serverEntryText = (
   hasProxy: boolean,
   actionModules: readonly string[] = [],
@@ -10088,7 +10115,7 @@ const serverEntryText = (
 // then proxy.ts, run in front of TanStack Start, as they did in front of Next.js.
 import handler, { createServerEntry } from "${START_MODULES.serverEntry}";
 
-import appConfig from ${JSON.stringify(configImport)};
+${hasProxy ? 'import { pipeline } from "./start/proxy-pipeline";' : `import appConfig from ${JSON.stringify(configImport)};`}
 ${
   actionModules.length
     ? `// Start's RSC build lists the server functions it may run before it builds client components, from the
@@ -10097,27 +10124,10 @@ ${
 ${actionModules.map((m) => `import ${JSON.stringify(m)};`).join("\n")}
 `
     : ""
-}${hasProxy ? 'import * as proxyModule from "./proxy";\n' : ""}import { runNextPipeline${hasProxy ? ", type Proxy" : ""} } from "./start/next/request";
-${
-  hasProxy
-    ? `
-// proxy.ts exports its function as \`proxy\` or as the default; middleware.ts as \`middleware\`.
-const { default: defaultProxy, proxy: namedProxy, middleware, config: proxyConfig } = proxyModule as unknown as {
-  default?: Proxy;
-  proxy?: Proxy;
-  middleware?: Proxy;
-  config?: { matcher?: string | string[] };
-};
-const proxy = defaultProxy ?? namedProxy ?? middleware;
-if (proxy !== undefined && typeof proxy !== "function") {
-  throw new TypeError("The migrated proxy must export a request handler");
-}
-`
-    : ""
-}
+}import { runNextPipeline${hasProxy ? ", isPublicContinuation" : ""} } from "./start/next/request";
 export default createServerEntry({
   fetch(request, opts) {
-    return runNextPipeline(request, { config: appConfig${hasProxy ? ", proxy, matcher: proxyConfig?.matcher" : ""} }, (next) => handler.fetch(next, opts));
+    ${hasProxy ? "if (isPublicContinuation(request)) return handler.fetch(request, opts);\n    " : ""}return runNextPipeline(request, ${hasProxy ? "pipeline" : "{ config: appConfig }"}, (next) => handler.fetch(next, opts));
   },
 });
 `;
@@ -10367,7 +10377,7 @@ function startDependencies(
   if (facts.runtimeFiles) add("devDependencies", { ignore: "^7.0.5", picomatch: "^4.0.4", tinyglobby: "^0.2.17" });
   if (facts.mdx?.options) add("devDependencies", VERSIONS.mdx);
   if (facts.webVitals) add("dependencies", VERSIONS.webVitals);
-  if (facts.pagesApi) {
+  if (facts.proxyAssets || facts.pagesApi) {
     add("dependencies", VERSIONS.pagesApi);
     const has = (name: string) =>
       Boolean(out.dependencies?.[name] ?? out.devDependencies?.[name]);
