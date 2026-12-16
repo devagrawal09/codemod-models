@@ -490,11 +490,13 @@ test("app-owned .client filenames get exact server import-protection exemptions"
   const out = await migrate({
     "app/groups/[id]/panel.client.tsx": `"use client";\nexport default function Panel() { return <button />; }`,
     "app/groups/[id]/browser-only.client.ts": `export const browser = window;`,
+    "app/groups/[id]/shared.client.generated.ts": `export const value = 1;`,
   });
   const vite = out["vite.config.ts"]!;
   const exclusions = [...vite.matchAll(/new RegExp\(("(?:\\.|[^"\\])*")\)/g)].map((match) => new RegExp(JSON.parse(match[1]!)));
   assert.ok(exclusions.some((path) => path.test("app/groups/[id]/panel.client.tsx")));
   assert.ok(exclusions.some((path) => path.test("app/groups/[id]/browser-only.client.ts")));
+  assert.ok(exclusions.some((path) => path.test("app/groups/[id]/shared.client.generated.ts")));
   assert.ok(!exclusions.some((path) => path.test("app/groups/x/panel.client.tsx")));
 });
 

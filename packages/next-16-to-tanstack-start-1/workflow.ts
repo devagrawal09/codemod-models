@@ -2350,7 +2350,7 @@ function appCode(
   const actionModules: string[] = [];
   // Next doesn't assign semantics to *.client.* filenames. Only actual
   // directives mark RSC client references, even through transitive imports.
-  const clientReferenceFiles = inventory.sources.filter((path) => /\.client\.[cm]?[jt]sx?$/.test(path))
+  const clientReferenceFiles = inventory.sources.filter((path) => /\.client\.[^/]+$/.test(path))
     .map((path) => fromApp(app, path)).sort();
   const changes: CommitChange[] = [];
   const written: string[] = [];
