@@ -562,6 +562,14 @@ test("app route handlers return 405 for unsupported verbs and supply implicit HE
   assert.match(out["src/routes/api/hello/route.ts"]!, /Allow: "GET, HEAD, OPTIONS"/);
 });
 
+test("unquoted Next lint extends are retained, but a comment ending in next is not a dependency", async () => {
+  const files = { "package.json": manifest({ devDependencies: { "eslint-config-next": "^16" } }) };
+  const comment = await migrate({ ...files, "eslint.config.mjs": `// run the formatter next\nexport default [];\n` });
+  assert.equal(JSON.parse(comment["package.json"]!).devDependencies["eslint-config-next"], undefined);
+  const yaml = await migrate({ ...files, ".eslintrc.yml": "extends:\n  - next/core-web-vitals # framework rules\n" });
+  assert.equal(JSON.parse(yaml["package.json"]!).devDependencies["eslint-config-next"], "^16");
+});
+
 test("a synchronous server page's guard runs before serializing its render tree", async () => {
   const out = await migrate({
     "app/login/page.tsx": `import { redirect } from "next/navigation";

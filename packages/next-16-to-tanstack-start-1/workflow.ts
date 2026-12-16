@@ -2666,7 +2666,9 @@ function lintUsers(app: NextApp): Map<string, string> {
     if (!text) continue;
     for (const name of names)
       if (text.includes(name)) users.set(name, config);
-    if (/["']next(?:\/[^"']*)?["']|(?:^|\s)next(?:\/[\w-]+)?\s*$/m.test(text))
+    const bareYamlExtends = /(?:^|\/)\.eslintrc(?:\.ya?ml)?$/.test(config) &&
+      /^[ \t]*(?:extends:[ \t]*|-[ \t]+)next(?:\/[\w-]+)?[ \t]*(?:#[^\n]*)?$/m.test(text);
+    if (/["']next(?:\/[^"']*)?["']/.test(text) || bareYamlExtends)
       users.set("eslint-config-next", config);
   }
   const lint = JSON.stringify(JSON.parse(files.read(app.manifest)).eslintConfig ?? null);
