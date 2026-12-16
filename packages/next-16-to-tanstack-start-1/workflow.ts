@@ -8726,6 +8726,7 @@ function viteConfigText({
   const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles });
   const imports = [
     `import { existsSync${inlinedReads.length || facts.runtimeFiles ? ", readFileSync" : ""}${facts.runtimeFiles ? ", constants as fsConstants, copyFileSync, mkdirSync, realpathSync, statSync, writeFileSync" : ""} } from "node:fs";`,
+    ...(facts.runtimeFiles ? ['import { spawnSync } from "node:child_process";'] : []),
     ...(facts.runtimeFiles ? ['import { createRequire as buildRequire } from "node:module";'] : []),
     ...(facts.runtimeFiles ? ['import { globSync } from "tinyglobby";'] : []),
     'import * as nodePath from "node:path";',
@@ -8969,7 +8970,7 @@ function planRuntimeFiles() {
   const matchGlob = req("picomatch") as (patterns: string | string[], options: { dot: boolean; contains?: boolean }) => (path: string) => boolean;
   const ignore = req("ignore") as () => { add(text: string): void; test(path: string): { ignored: boolean; unignored: boolean } };
   const rules = new Map<string, ReturnType<typeof ignore>>();
-  const gitignored = (from: string) => {
+  const ignoredByFiles = (from: string) => {
     const parts = runtimeSegments(nodePath.relative(workspace, from));
     // A negation can't unignore an entry beneath an ignored directory.
     const inherited: { root: string; matcher: ReturnType<typeof ignore> }[] = [];
@@ -8993,6 +8994,20 @@ function planRuntimeFiles() {
     }
     return false;
   };
+  const ignoredPaths = (paths: string[]) => {
+    if (!paths.length) return new Set<string>();
+    if (!existsSync(nodePath.join(workspace, ".git"))) return new Set(paths.filter(ignoredByFiles));
+    // --no-index also tests paths tracked before being ignored; this keeps the
+    // result consistent with the Docker build stage, which has no index.
+    // Prefix ./ so names starting with : are not interpreted as pathspec magic.
+    const relative = paths.map(path => "./" + nodePath.relative(workspace, path).split(nodePath.sep).join("/"));
+    const result = spawnSync("git", ["check-ignore", "--no-index", "-z", "--stdin"], {
+      cwd: workspace, encoding: "utf8", input: relative.join("\\0") + "\\0", maxBuffer: 16 * 1024 * 1024,
+    });
+    if (result.error || (result.status !== 0 && result.status !== 1))
+      throw new Error("[runtime files] git check-ignore failed: " + (result.error?.message ?? result.stderr.trim()));
+    return new Set(result.stdout.split("\\0").filter(Boolean).map(path => nodePath.join(workspace, path)));
+  };
   const copies = new Map<string, RuntimeCopy>();
   let total = 0;
   const overLimit = (message: string) => {
@@ -9008,7 +9023,7 @@ function planRuntimeFiles() {
       const resolved = realpathSync(from);
       if (!withinRuntimeRoot(workspace, resolved) || forbiddenRuntimePath(nodePath.relative(workspace, resolved))) return;
       if (!explicit && (from !== resolved || runtimeSegments(nodePath.relative(workspace, resolved)).some(part =>
-          part.startsWith(".") || ["node_modules", "dist", "build", "coverage"].includes(part)) || gitignored(from))) return;
+          part.startsWith(".") || ["node_modules", "dist", "build", "coverage"].includes(part)))) return;
       const stat = statSync(resolved);
       if (stat.isFile()) return { from: resolved, to, bytes: stat.size };
     } catch (error) {
@@ -9141,7 +9156,7 @@ function planRuntimeFiles() {
     const pkg = Boolean(group[0]!.packageDirectory);
     const root = pkg ? workspace : appDir;
     const paths = group[0]!.file ? [key] : listDirectory(root, key);
-    const entries = paths.flatMap(path => {
+    const candidates = paths.flatMap(path => {
       const from = nodePath.join(root, path);
       const to = pkg ? nodePath.join(".packages", path) : path;
       if (!copies.has(to) && (!inferContentExtension.test(path) || !group.some(read => !read.extension || path.endsWith("." + read.extension)))) return [];
@@ -9149,6 +9164,8 @@ function planRuntimeFiles() {
       if (!item || (routeExcludes.length && routeExcludes.every(patterns => excluded(patterns, from)))) return [];
       return [item];
     });
+    const ignored = ignoredPaths(candidates.filter(item => !copies.has(item.to)).map(item => item.from));
+    const entries = candidates.filter(item => copies.has(item.to) || !ignored.has(item.from));
     if (!add(key, entries, true)) continue;
     if (pkg) packageMembers.set(key, entries.map(item => item.to.slice(".packages/".length)));
     for (const read of group) {
@@ -9206,17 +9223,19 @@ function runtimeFileReads(): Plugin {
           replacement = "__nextToStartLoadPackage(" + read.argument + ", " + JSON.stringify(lookup) + ", " + Boolean(read.require) + ")";
         } else if (read.glob === "pattern") {
           // A pattern like pages/**/*.mdx must still yield names starting with pages/.
+          const cwd = "__nextToStartPatternRoot(" + JSON.stringify(read.directory) + ", " + JSON.stringify(appDir) + ")";
           const nextOptions = !read.globHasOptions
-            ? read.argument + ', { cwd: __nextToStartRuntimeFile(".") }'
-            : "{ ...(" + read.argument + '), cwd: __nextToStartRuntimeFile(".") }';
+            ? read.argument + ", { cwd: " + cwd + " }"
+            : "{ ...(" + read.argument + "), cwd: " + cwd + " }";
           replacement = read.call.slice(0, offset) + nextOptions + read.call.slice(offset + read.argument.length);
         } else {
-          const path = read.glob === "cwd" ? "__nextToStartGlobOptions(" + read.argument + ", " +
-              (read.moduleRelative ? JSON.stringify([read.directory]) + ", " + JSON.stringify(appDir)
-                : JSON.stringify([...cwdDirs]) + ", process.cwd()") + ")"
-            : read.file ? "__nextToStartRuntimeFile(" + JSON.stringify(read.file) + ")"
-            : "__nextToStartContentPath(" + read.argument + ", " + JSON.stringify(read.directory) + ", " +
-              (read.moduleRelative ? JSON.stringify(appDir) : "process.cwd()") + ")";
+          const source = JSON.stringify(appDir);
+          const base = read.moduleRelative ? source : "process.cwd()";
+          const path = read.glob === "cwd"
+            ? "__nextToStartGlobOptions(" + read.argument + ", " +
+              JSON.stringify(read.moduleRelative ? [read.directory] : [...cwdDirs]) + ", " + base + ", " + source + ")"
+            : "__nextToStartContentPath(" + read.argument + ", " + JSON.stringify(read.file ?? read.directory) +
+              ", " + base + ", " + source + ")";
           replacement = read.call.slice(0, offset) + path + read.call.slice(offset + read.argument.length);
         }
         changed = true;
@@ -9252,15 +9271,31 @@ function __nextToStartRelative(path, base) {
 function __nextToStartUnder(relative, directory) {
   return relative === directory || relative.startsWith(directory + __nextToStartContentPaths.sep);
 }
-function __nextToStartContentPath(path, directory, base) {
-  const relative = __nextToStartRelative(path, base);
-  return __nextToStartUnder(relative, directory) ? __nextToStartRuntimeFile(relative) : path;
+function __nextToStartUsesCheckout(base, appDir) {
+  // Only this build's original checkout is live. For a relocated artifact,
+  // incidental files in the launch directory must not override packaged data.
+  const artifactApp = __nextToStartContentPaths.resolve(__nextToStartRuntimeFile("."), "../..");
+  return artifactApp === appDir && base === appDir;
 }
-function __nextToStartGlobOptions(options, dirs, base) {
+function __nextToStartSelectPath(path, relative, base, appDir) {
+  if (__nextToStartUsesCheckout(base, appDir)) return path;
+  const copied = __nextToStartRuntimeFile(relative);
+  return __nextToStartExists(copied) ? copied : path;
+}
+function __nextToStartContentPath(path, directory, base, appDir) {
+  const relative = __nextToStartRelative(path, base);
+  return __nextToStartUnder(relative, directory) ? __nextToStartSelectPath(path, relative, base, appDir) : path;
+}
+function __nextToStartGlobOptions(options, dirs, base, appDir) {
   if (typeof options.cwd !== "string" && !(options.cwd instanceof URL)) return options;
   const relative = __nextToStartRelative(options.cwd, base);
   if (!dirs.some(dir => __nextToStartUnder(relative, dir))) return options;
-  return { ...options, cwd: __nextToStartRuntimeFile(relative) };
+  return { ...options, cwd: __nextToStartSelectPath(options.cwd, relative, base, appDir) };
+}
+function __nextToStartPatternRoot(directory, appDir) {
+  const cwd = process.cwd();
+  if (__nextToStartUsesCheckout(cwd, appDir) || !__nextToStartExists(__nextToStartRuntimeFile(directory))) return cwd;
+  return __nextToStartRuntimeFile(".");
 }
 function __nextToStartLoadPackage(request, files, sync) {
   if (!Object.hasOwn(files, request)) {

@@ -271,7 +271,7 @@ function packageRead(
   const argument = arg.text();
   if (!path.dynamic && !directoryRead) {
     return PORTABLE_CONTENT.test(trimmed) && files.exists(target)
-      ? { module, call: call.text(), argument, file: trimmed, files: ignored(target) ? [] : [trimmed] } : null;
+      ? { module, call: call.text(), argument, file: trimmed, files: ignored(target) ? [] : [trimmed], moduleRelative: path.origin === "module" } : null;
   }
   const extension = !directoryRead ? path.extension : undefined;
   const visible = eligibleFiles(target, candidates, ignored);
@@ -554,7 +554,7 @@ export function findAssetReads(appDir: string): {
     const json = selected.filter(file => file.endsWith(".json"));
     const preview = selected.length ? ` (${selected.slice(0, 5).join(", ")}${selected.length > 5 ? "; full list in build log" : ""})` : "";
     const example = `${label.replace(/\/$/, "")}/extra.txt`;
-    const advice = !manual ? `the build copies ${selected.length} currently matched files into .output${preview} subject to runtimeFiles.maxFilesPerDirectory (default 256); for more data, set runtimeFiles.include to ["${example}"] in vite.config${json.length ? `; review JSON being shipped: ${json.join(", ")}` : ""}${path.dynamic ? "; the copy is a read-only build snapshot, not a target for runtime writes" : ""}`
+    const advice = !manual ? `the build copies ${selected.length} currently matched files into .output${preview} subject to runtimeFiles.maxFilesPerDirectory (default 256); for more data, set runtimeFiles.include to ["${example}"] in vite.config${json.length ? `; review JSON being shipped: ${json.join(", ")}` : ""}${path.dynamic ? "; writes use the application's paths, not the shipped copy" : ""}`
       : path.origin === "cwd"
       ? `ship ${label} in the server's working directory next to .output, or make the read use bundled server assets`
       : "ship these files as server assets and adjust the read; the deployed bundle is not next to the source module";
