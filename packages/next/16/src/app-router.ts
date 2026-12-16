@@ -202,12 +202,14 @@ export function imageFiles(app: AppRouterApp): ImageFile[] {
 }
 
 /**
- * The app's own modules: JS and TS under the app (or under `src/` and at the app's root), without
- * installed packages, build output, next.config, and anything under the directories in `outside`.
+ * The app's own modules: JS and TS under the app (or under `src/`, its root and sibling test
+ * directories), without installed packages, build output, next.config, or directories in `outside`.
  */
 export function sourceFiles(app: AppRouterApp, options: { outside?: readonly string[] } = {}): string[] {
   const exts = ["ts", "tsx", "js", "jsx", "mjs"];
-  const include = app.hasSrc ? exts.flatMap((e) => [`src/**/*.${e}`, `*.${e}`]) : exts.map((e) => `**/*.${e}`);
+  const include = app.hasSrc
+    ? exts.flatMap((e) => [`*.${e}`, ...["src", "__tests__", "test", "tests"].map((d) => `${d}/**/*.${e}`)])
+    : exts.map((e) => `**/*.${e}`);
   const skip = (options.outside ?? []).map((dir) => `${dir.replace(/\/$/, "")}/`);
   return [...new Set(include.flatMap((p) => files.list(inApp(app, p))))].filter(
     (path) => !skip.some((dir) => path.startsWith(dir)) && !/(^|\/)(node_modules|\.next|\.output)\//.test(path) && !/^next\.config\./.test(fromApp(app, path)),

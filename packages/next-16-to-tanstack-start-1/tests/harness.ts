@@ -38,11 +38,11 @@ export async function outputOf(files: FileTree): Promise<{ flagged: { file: stri
 }
 
 /** The files the workflow writes or changes (null for removed), on an app with a root layout and a home page unless `files` gives its own. */
-export async function migrate(files: FileTree): Promise<Record<string, string | null>> {
+export async function migrate(files: FileTree, appDir = "app"): Promise<Record<string, string | null>> {
   const run = await runWorkflow(WORKFLOW, {
     host: "quickjs",
     params: MIGRATION_ONLY,
-    target: { "package.json": manifest(), "app/layout.tsx": LAYOUT, "app/page.tsx": PAGE, ...files },
+    target: { "package.json": manifest(), [`${appDir}/layout.tsx`]: LAYOUT, [`${appDir}/page.tsx`]: PAGE, ...files },
   });
   if (run.status !== "succeeded") throw new Error(run.steps.find((s) => s.error)?.error ?? run.error ?? run.status);
   return { ...run.changes };
