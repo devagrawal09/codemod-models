@@ -684,6 +684,41 @@ export default config;
   assert.doesNotMatch(app, /unusedPure/);
 });
 
+test("app.config pruning keeps an unused read that may run a getter, so loading the config runs what next.config ran", async () => {
+  // Review of aa8978e9: a property read counted as pure, so a getter Next.js ran when it loaded the
+  // config didn't run after migration.
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { pathToFileURL } = await import("node:url");
+  const files = {
+    "next.config.mjs": `import { settings } from "./settings.mjs";
+const counter = { get hit() { globalThis.__getterRuns = (globalThis.__getterRuns ?? 0) + 1; return 1; } };
+const unusedRead = counter.hit;
+const unusedImported = settings.load;
+const unusedSpread = { ...counter };
+const unusedEnv = process.env.UNUSED_FLAG ?? "x";
+const unusedMeta = import.meta.url;
+export default { reactStrictMode: true };
+`,
+    "settings.mjs": `export const settings = { get load() { globalThis.__getterRuns = (globalThis.__getterRuns ?? 0) + 1; return 1; } };\n`,
+  };
+  const out = await migrate(files);
+  const runs = async (name: string, text: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "config-getters-"));
+    writeFileSync(join(dir, "settings.mjs"), files["settings.mjs"]);
+    writeFileSync(join(dir, name), text);
+    const state = globalThis as { __getterRuns?: number };
+    state.__getterRuns = 0;
+    await import(pathToFileURL(join(dir, name)).href);
+    return state.__getterRuns;
+  };
+  assert.equal(await runs("app.config.ts", out["app.config.ts"]!), await runs("next.config.mjs", files["next.config.mjs"]));
+  assert.equal(await runs("next.config.mjs", files["next.config.mjs"]), 3);
+  // Reads of process.env and import.meta run nothing: those consts still go.
+  assert.doesNotMatch(out["app.config.ts"]!, /unusedEnv|unusedMeta/);
+});
+
 test("@next/mdx becomes @mdx-js/rollup in vite.config with the same plugins, its imports and mdx-components as provider", async () => {
   // apps/website's next.config: plugin names as strings, a [name, options] tuple whose options use an import.
   const out = await migrate({

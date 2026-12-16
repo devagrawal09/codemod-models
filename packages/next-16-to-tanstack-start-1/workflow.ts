@@ -8654,6 +8654,12 @@ function sideEffectFree(node: SgNode | null | undefined, pure: (callee: string) 
   if (/^(new_expression|await_expression|assignment_expression|augmented_assignment_expression|update_expression|yield_expression|tagged_template|import)$/.test(kind)) return false;
   if (kind === "unary_expression" && node.text().startsWith("delete")) return false;
   if (/^(arrow_function|function_expression|function|class)$/.test(kind)) return true;
+  // A property read can run a getter, and a spread runs getters and iterators; reads of import.meta
+  // and process.env don't.
+  if (kind === "member_expression") return /^(import\.meta|process\.env)(\??\.\w+)*$/.test(node.text());
+  if (kind === "subscript_expression")
+    return /^process\.env$/.test(node.field("object")?.text() ?? "") && sideEffectFree(node.field("index"), pure);
+  if (kind === "spread_element") return false;
   return node.children().every((child) => sideEffectFree(child, pure));
 }
 
