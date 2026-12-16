@@ -3,13 +3,14 @@ import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 
 import { findAssetReads, unresolvedAssetWorkspaces, workspacePackageSources, type Flag, type InlinedRead } from "./assets.ts";
-import { configOf, configOptionOf, readConfig } from "./config.ts";
+import { configOptionOf, readConfig } from "./config.ts";
+import { unknownFact, type UnknownFact } from "./facts.ts";
 import { geistPackaged, scanFonts, type FontScan } from "./fonts.ts";
 import type { Segment } from "./paths.ts";
-import { MAJOR, appOf, findApps } from "./project.ts";
+import { MAJOR, appOf, findApps, supportedNextConfig } from "./project.ts";
 import { findRoutes } from "./read.ts";
 import { readRouteModule, type RouteModule } from "./route-module.ts";
-import { findExports } from "./syntax.ts";
+import { findExports, languageOfPath, parseFile } from "./syntax.ts";
 
 /** One Next.js app router app, as the readers below take it. Paths are relative to the target. */
 export interface AppRouterApp {
@@ -21,6 +22,8 @@ export interface AppRouterApp {
   appDir: string;
   /** True when the app's code lives under `src/`. */
   hasSrc: boolean;
+  /** If set, extension-sensitive inventory is provisional and may omit routes or conventions. */
+  pageExtensionsUnknown: UnknownFact | null;
 }
 
 /** One file of the app router: where it is and which segments lead to it. */
@@ -75,7 +78,7 @@ export function appRouterApp(wanted?: string): AppRouterApp {
   if (found.pagesDir && parent(found.pagesDir) !== parent(found.appDir!)) {
     throw new Error(`${found.dir}: Next.js requires app and pages directories at the same level; found ${found.appDir} and ${found.pagesDir}`);
   }
-  return { dir: found.dir, manifest: found.manifest, configFile: found.configFile, appDir: found.appDir!, hasSrc: found.appDir === inApp(found, "src/app") };
+  return { dir: found.dir, manifest: found.manifest, configFile: found.configFile, appDir: found.appDir!, hasSrc: found.appDir === inApp(found, "src/app"), pageExtensionsUnknown: found.pageExtensionsUnknown };
 }
 
 export function appRouterFiles(app: AppRouterApp): AppRouterFile[] {
@@ -272,48 +275,63 @@ export function usesEsModules(app: AppRouterApp): boolean {
   return JSON.parse(files.read(app.manifest)).type === "module";
 }
 
+export type ConventionFile = string | (UnknownFact & { candidates: string[] }) | null;
+
 /** The request boundary file, relative to the app, at the same level as its app directory. */
-export function proxyFile(app: AppRouterApp): string | null {
-  const proxy = conventionFile(app, "proxy");
-  const middleware = conventionFile(app, "middleware");
-  if (proxy && middleware) throw new Error(`${app.dir}: both ${proxy} and ${middleware} exist; Next.js only allows one request boundary`);
-  return proxy ?? middleware;
+export function proxyFile(app: AppRouterApp): ConventionFile {
+  const found = conventionFiles(app, ["proxy", "middleware"]);
+  return selectConvention(app, found, "Next.js only allows one request boundary");
 }
 
 /** The instrumentation file, relative to the target; null without one. */
-export function instrumentationFile(app: AppRouterApp): string | null {
-  const file = conventionFile(app, "instrumentation");
-  return file === null ? null : inApp(app, file);
+export function instrumentationFile(app: AppRouterApp): ConventionFile {
+  const found = conventionFiles(app, ["instrumentation"]);
+  const file = selectConvention(app, found, "multiple instrumentation files; cannot select one");
+  return typeof file === "string" ? inApp(app, file) : file;
 }
 
-function conventionFile(app: AppRouterApp, name: string): string | null {
+function conventionFiles(app: AppRouterApp, names: readonly string[]): string[] {
   const { pageExtensions } = appOf(inApp(app, "package.json"), { checkVersion: false });
-  const found = pageExtensions.map((ext) => `${app.hasSrc ? "src/" : ""}${name}.${ext}`).filter((f) => files.exists(inApp(app, f)));
-  if (found.length > 1) throw new Error(`${app.dir}: multiple ${name} files (${found.join(", ")}); can't select one`);
+  return [...new Set(names.flatMap(name => pageExtensions.map(ext => `${app.hasSrc ? "src/" : ""}${name}.${ext}`)))]
+    .filter(file => files.exists(inApp(app, file)));
+}
+
+function selectConvention(app: AppRouterApp, found: string[], why: string): ConventionFile {
+  const candidates = found.map(file => inApp(app, file));
+  if (app.pageExtensionsUnknown) return { ...app.pageExtensionsUnknown, candidates };
+  if (found.length > 1) return { ...unknownFact(candidates[0]!, 1, why), candidates };
   return found[0] ?? null;
 }
 
 /** Where next.config keeps its config object, and the plugins wrapped around it. */
-export interface NextConfigObject {
+export type NextConfigObject = {
   file: string;
-  /** The object literal's first and last byte in the file. */
-  start: number;
-  end: number;
   wrappers: string[];
-  /** Spread/computed keys can add or override options that are not visible in the object literal. */
+  /** Unreadable config, dynamic pageExtensions, or spreads/computed keys. */
   unknownOptions: { line: number; why: string }[];
-}
+} & ({ kind: "object"; start: number; end: number } | { kind: "unknown"; start: null; end: null });
 
 /** next.config's exported object; null without a config file. */
 export function nextConfig(app: AppRouterApp): NextConfigObject | null {
   if (!app.configFile) return null;
-  const config = configOf(app.configFile, { checkVersion: false });
-  if (!config) throw new Error(`${app.configFile}: the Next.js model found no config in it`);
+  const file = app.configFile;
+  const config = supportedNextConfig(file) ? readConfig(parseFile(file).root(), file) : null;
+  if (!config) return {
+    kind: "unknown", file, start: null, end: null, wrappers: [],
+    unknownOptions: [{ line: 1, why: supportedNextConfig(file)
+      ? "cannot identify a single static config object; phase-dependent or imported options are unknown"
+      : "Next.js does not support this next.config extension" }],
+  };
   const { start, end } = config.node.range();
   const unknownOptions = ["spread_element", "computed_property_name"].flatMap(kind =>
     config.node.findAll({ rule: { kind } }).map(node => ({ line: node.range().start.line + 1, why: kind === "spread_element" ? "spread options are not evaluated" : "computed option keys are not evaluated" })),
-  ).sort((a, b) => a.line - b.line);
-  return { file: config.file, start: start.index, end: end.index, wrappers: config.wrappers, unknownOptions };
+  );
+  const extensions = app.pageExtensionsUnknown;
+  if (extensions && !extensions.why.startsWith("spread or computed")) {
+    unknownOptions.push({ line: extensions.line, why: extensions.why });
+  }
+  unknownOptions.sort((a, b) => a.line - b.line);
+  return { kind: "object", file: config.file, start: start.index, end: end.index, wrappers: config.wrappers, unknownOptions };
 }
 
 /**
@@ -336,38 +354,58 @@ export function packagesImportingNext(app: AppRouterApp, nextPeers?: readonly st
   });
 }
 
-/** The @tailwindcss/postcss range the app or a package of its workspace declares, when the app has a PostCSS config; else null. */
-export function postcssTailwind(app: AppRouterApp): string | null {
+// Mirrors Next 16.5.2 turbopack-node/src/transforms/postcss.rs, in search order.
+const POSTCSS_RC_SUFFIXES = ["", ".json", ".yaml", ".yml", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"];
+const POSTCSS_CONFIG_NAMES = [
+  ...POSTCSS_RC_SUFFIXES.map(ext => `.postcssrc${ext}`),
+  ...POSTCSS_RC_SUFFIXES.map(ext => `.config/postcssrc${ext}`),
+  ...["js", "mjs", "cjs", "ts", "mts", "cts", "json"].map(ext => `postcss.config.${ext}`),
+];
+
+/** The enabled Tailwind PostCSS plugin's range, null for absence, or why it couldn't be determined. */
+export function postcssTailwind(app: AppRouterApp): string | UnknownFact | null {
   const name = "@tailwindcss/postcss";
-  const packageConfig = JSON.parse(files.read(app.manifest)).postcss as { plugins?: unknown } | undefined;
+  const manifest = JSON.parse(files.read(app.manifest));
   const dirs = [app.dir];
   while (dirs.at(-1) !== ".") dirs.push(dirs.at(-1)!.split("/").slice(0, -1).join("/") || ".");
-  const names = [".postcssrc.json", "postcss.config.json", ".postcssrc.js", "postcss.config.js", "postcss.config.mjs", "postcss.config.cjs"];
-  let plugins = packageConfig?.plugins;
-  if (!packageConfig || typeof packageConfig !== "object") {
-    const config = dirs.flatMap(dir => names.map(file => inApp({ dir }, file))).find(file => files.exists(file));
-    if (!config) return null;
-    const text = files.read(config);
-    if (config.endsWith(".json")) {
-      // Next permits JSON5. An unsupported expression must not become a plugin guess.
-      try { plugins = JSON.parse(text).plugins; } catch { return null; }
-    } else {
-      const root = parse({ path: config, text }).root();
-      const cfg = readConfig(root, config);
-      if (cfg) plugins = configOptionOf(cfg, "plugins")?.value;
+  // Turbopack only checks package.json in the starting directory, then walks
+  // up looking for named config files.
+  const file = Object.hasOwn(manifest, "postcss") ? app.manifest
+    : dirs.flatMap(dir => POSTCSS_CONFIG_NAMES.map(name => inApp({ dir }, name))).find(path => files.exists(path));
+  if (!file) return null;
+  const unknown = (why: string, line = 1) => unknownFact(file, line, why);
+  let plugins: unknown;
+  if (languageOfPath(file)) {
+    const root = parseFile(file).root();
+    const cfg = readConfig(root, file);
+    if (!cfg || cfg.wrappers.length || root.find({ rule: { kind: "ERROR" } })) {
+      return unknown("cannot read a static PostCSS config object");
     }
+    const option = configOptionOf(cfg, "plugins");
+    const opaque = cfg.node.children().find(node =>
+      (node.kind() === "spread_element" || (node.field("key") ?? node.field("name"))?.kind() === "computed_property_name") &&
+      (!option || node.range().start.index > option.pairNode.range().start.index));
+    if (opaque) return unknown("spread or computed PostCSS config entries may set plugins", opaque.range().start.line + 1);
+    if (option && (option.value === undefined || option.node.find({ rule: { kind: "computed_property_name" } }))) {
+      return unknown("cannot read the PostCSS plugin list statically", option.node.range().start.line + 1);
+    }
+    plugins = option?.value;
+  } else {
+    // Strict JSON is supported here; YAML, JSON5 and other formats are
+    // deliberately reported rather than treated as disabling Tailwind.
+    let config: unknown;
+    try { config = file === app.manifest ? manifest.postcss : JSON.parse(files.read(file)); }
+    catch { return unknown("cannot read the PostCSS config as JSON"); }
+    if (!config || typeof config !== "object" || Array.isArray(config)) return unknown("PostCSS config is not an object");
+    plugins = (config as Record<string, unknown>).plugins;
   }
   const enabled = Array.isArray(plugins)
-    ? plugins.some(plugin => plugin === name || (Array.isArray(plugin) && plugin[0] === name && enabledPostcssOptions(plugin[1])))
-    : plugins !== null && typeof plugins === "object" && Object.hasOwn(plugins, name) && enabledPostcssOptions((plugins as Record<string, unknown>)[name]);
+    ? plugins.some(plugin => plugin === name || (Array.isArray(plugin) && plugin[0] === name))
+    : plugins !== null && typeof plugins === "object" && Object.hasOwn(plugins, name) && Boolean((plugins as Record<string, unknown>)[name]);
   if (!enabled) return null;
   const packages = dependencies().packages({ all: true });
   const declaration = dirs.map(dir => packages.find(p => p.dir === dir)?.declaration(name)).find(Boolean);
-  return declaration?.resolved ?? null;
-}
-
-function enabledPostcssOptions(value: unknown): boolean {
-  return value === true || typeof value === "string" || (value !== null && typeof value === "object");
+  return declaration?.resolved ?? unknown(`cannot resolve the enabled ${name} package range`);
 }
 
 /**

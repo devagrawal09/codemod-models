@@ -1,6 +1,7 @@
 import { dependencies, semver } from "codemod/deps";
 import { files } from "codemod/files";
 import { readConfig, configOptionOf } from "./config.ts";
+import { unknownFact, type UnknownFact } from "./facts.ts";
 import { parseFile } from "./syntax.ts";
 import {
   appRouteFile,
@@ -34,8 +35,9 @@ export interface NextApp {
   pagesDir: string | null;
   /** next.config.*, relative to the target; null without one. */
   configFile: string | null;
-  /** From next.config's `pageExtensions` when it is a literal array, else Next.js's default. */
+  /** Known extensions, or a provisional default if `pageExtensionsUnknown` is set. */
   pageExtensions: string[];
+  pageExtensionsUnknown: UnknownFact | null;
 }
 
 export interface NextOptions {
@@ -45,6 +47,10 @@ export interface NextOptions {
 
 const CONFIG_NAMES = ["next.config.js", "next.config.mjs", "next.config.ts", "next.config.mts"];
 const UNSUPPORTED_CONFIG_NAMES = ["next.config.cjs", "next.config.cts", "next.config.json", "next.config.jsx", "next.config.tsx"];
+
+export function supportedNextConfig(file: string): boolean {
+  return CONFIG_NAMES.includes(file.split("/").at(-1)!);
+}
 
 function join(dir: string, path: string): string {
   return dir === "." || dir === "" ? path : `${dir}/${path}`;
@@ -57,14 +63,24 @@ function parentDir(path: string): string | null {
 }
 
 /** A literal `pageExtensions` array on the actual config object, not strings elsewhere in the file. */
-function pageExtensionsIn(file: string): string[] | null {
+function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageExtensionsUnknown"> {
+  const result = (flag: UnknownFact | null, extensions = [...DEFAULT_PAGE_EXTENSIONS]) =>
+    ({ pageExtensions: extensions, pageExtensionsUnknown: flag });
+  if (!supportedNextConfig(file)) return result(unknownFact(file, 1, "Next.js does not support this next.config extension"));
   const config = readConfig(parseFile(file).root(), file);
-  const option = config && configOptionOf(config, "pageExtensions");
-  if (!option) return null;
+  if (!config) return result(unknownFact(file, 1, "cannot determine pageExtensions: no single static config object"));
+  const option = configOptionOf(config, "pageExtensions");
+  const opaque = config.node.children().find(node => {
+    const key = node.field("key") ?? node.field("name");
+    return (node.kind() === "spread_element" || key?.kind() === "computed_property_name") &&
+      (!option || node.range().start.index > option.pairNode.range().start.index);
+  });
+  if (opaque) return result(unknownFact(file, opaque.range().start.line + 1, "spread or computed option may set pageExtensions"));
+  if (!option) return result(null);
   if (!Array.isArray(option.value) || !option.value.length || !option.value.every((ext) => typeof ext === "string" && ext.length > 0)) {
-    throw new Error(`${file}: can't determine pageExtensions statically; expected a non-empty array of strings`);
+    return result(unknownFact(file, option.node.range().start.line + 1, "cannot determine pageExtensions statically; expected a non-empty array of strings"));
   }
-  return option.value;
+  return result(null, option.value);
 }
 
 const appCache = new Map<string, NextApp | null>();
@@ -88,9 +104,7 @@ export function appAt(dir: string): NextApp | null {
       }
     })();
     const version = installed ?? decl.minVersion() ?? semver.coerce(decl.range) ?? "";
-    const configFile = CONFIG_NAMES.map((n) => join(dir, n)).find((p) => files.exists(p)) ?? null;
-    const unsupported = !configFile && UNSUPPORTED_CONFIG_NAMES.map((n) => join(dir, n)).find((p) => files.exists(p));
-    if (unsupported) throw new Error(`${unsupported}: Next.js does not support this next.config extension`);
+    const configFile = [...CONFIG_NAMES, ...UNSUPPORTED_CONFIG_NAMES].map((n) => join(dir, n)).find((p) => files.exists(p)) ?? null;
     const routerDir = (name: string) =>
       [join(dir, name), join(dir, `src/${name}`)].find((p) => files.exists(p)) ?? null;
     app = {
@@ -102,7 +116,7 @@ export function appAt(dir: string): NextApp | null {
       appDir: routerDir("app"),
       pagesDir: routerDir("pages"),
       configFile,
-      pageExtensions: (configFile && pageExtensionsIn(configFile)) || [...DEFAULT_PAGE_EXTENSIONS],
+      ...(configFile ? pageExtensionsIn(configFile) : { pageExtensions: [...DEFAULT_PAGE_EXTENSIONS], pageExtensionsUnknown: null }),
     };
   }
   appCache.set(dir, app);
