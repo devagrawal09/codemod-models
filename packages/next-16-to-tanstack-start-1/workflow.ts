@@ -3735,15 +3735,15 @@ function emitClientLayout(route: PlannedRoute, ctx: EmitContext): string {
     component = "RouteComponent";
     imports.add("react", "useMemo");
     const slotFields = ctx.slots(route.source).map((slot) => `${JSON.stringify(slot)}: null`);
-    const props = nextProps(facts, route, importing(imports, ctx, route), slotFields);
+    const props = nextProps(facts, route, importing(imports, ctx, route), ["children: <Outlet />", ...slotFields]);
+    const readsParams = props.text.includes("data.params");
     body = `
 ${propsAlias(source, props.text)}
 function RouteComponent() {
-  const params = Route.useParams() as Record<string, string>;
-  const props = useMemo(() => {
-    ${/\bdata\b/.test(props.text) ? "const data = { params };\n    " : ""}return ${props.text};
-  }, [params]);
-  return <Layout {...props}><Outlet /></Layout>;
+${readsParams ? "  const params = Route.useParams() as Record<string, string>;\n" : ""}  const props = useMemo(() => {
+    ${readsParams ? "const data = { params };\n    " : ""}return ${props.text};
+  }, [${readsParams ? "params" : ""}]);
+  return <Layout {...props} />;
 }
 `;
   }
