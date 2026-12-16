@@ -38,11 +38,16 @@ function standaloneCopy(instruction: Instruction, app: string): { copy: Copy; so
 
 function isStandaloneExtra(instruction: Instruction, app: string): boolean {
   const t = instruction.text;
+  // The image cache directory: `mkdir` and `chown` of .next or .next/cache, alone or joined with
+  // `&&` (`RUN mkdir -p .next/cache && chown nextjs:nodejs .next/cache`). A RUN that does anything
+  // else as well stays, and is flagged for naming .next.
+  const cacheDir = `\\S*${escape(app)}\\.next(?:/cache)?/?`;
+  const cacheCommand = new RegExp(`^(?:mkdir\\s+(?:-p\\s+)?${cacheDir}|chown\\s+(?:-R\\s+)?\\S+\\s+${cacheDir})$`, "i");
+  const run = /^RUN\s+(.+)$/is.exec(t)?.[1];
   return (
     /^RUN\s+ln\s+-s\s+\S*node_modules\/next\s+\S*node_modules\/next$/i.test(t) ||
     new RegExp(`^COPY\\s+(?:--\\S+\\s+)*\\S*${escape(app)}\\.next/static/?\\s+\\S+$`, "i").test(t) ||
-    new RegExp(`^RUN\\s+mkdir\\s+(-p\\s+)?\\S*${escape(app)}\\.next(/cache)?/?$`, "i").test(t) ||
-    new RegExp(`^RUN\\s+chown\\s+(-R\\s+)?\\S+\\s+\\S*${escape(app)}\\.next/?$`, "i").test(t) ||
+    (run !== undefined && run.split(/\s*&&\s*/).every((part) => cacheCommand.test(part.replace(/\s*\\\n\s*/g, " ").trim()))) ||
     /^ENV\s+NEXT_TELEMETRY_DISABLED(=\S+|\s+\S+)$/i.test(t)
   );
 }

@@ -37,6 +37,44 @@ test("scripts that still run the Next.js CLI, or lost an option, are flagged", a
   assert.ok(scripts.some((why) => /^script info: it still runs the Next\.js CLI/.test(why)));
 });
 
+// The harness's run diff normalizes line endings, so these read the files the run left on disk.
+test("package.json keeps its tabs, CRLF line endings and missing final newline, and a final newline isn't doubled", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const json = { name: "app", type: "module", dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" } };
+  const cases: [string, string, (text: string) => void][] = [
+    ["tabs, CRLF, no final newline", JSON.stringify(json, null, "\t").replace(/\n/g, "\r\n"), (text) => {
+      assert.ok(text.includes('\r\n\t"dependencies": {\r\n\t\t"@tanstack/'), JSON.stringify(text.slice(0, 200)));
+      assert.ok(text.includes('\t\t"@tanstack/react-start": "1.170.0",\r\n'), JSON.stringify(text));
+      assert.doesNotMatch(text.replace(/\r\n/g, ""), /\n/);
+      assert.ok(!text.endsWith("\n"));
+    }],
+    ["two spaces, LF, final newline", `${JSON.stringify(json, null, 2)}\n`, (text) => {
+      assert.ok(text.endsWith("}\n") && !text.endsWith("\n\n"), JSON.stringify(text.slice(-10)));
+      assert.doesNotMatch(text, /\r/);
+    }],
+  ];
+  for (const [name, text, check] of cases) {
+    const dir = mkdtempSync(join(tmpdir(), "manifest-style-"));
+    const files: Record<string, string> = { "package.json": text, "app/layout.tsx": LAYOUT, "app/page.tsx": PAGE };
+    for (const [path, body] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), body);
+    }
+    const run = await runWorkflow(WORKFLOW, { host: "quickjs", target: dir, params: { install: false, finalize: false }, keep: true });
+    try {
+      assert.equal(run.status, "succeeded", run.error ?? "");
+      check(readFileSync(join(run.dir, "package.json"), "utf8"));
+    } catch (error) {
+      throw new Error(`${name}: ${(error as Error).message}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(run.dir, { recursive: true, force: true });
+    }
+  }
+});
+
 test("a catalog ref to React 18 isn't kept: the app declares the React Start needs, and the run says the catalog is older", async () => {
   const target = {
     "package.json": JSON.stringify({ name: "root", private: true, packageManager: "pnpm@9.15.0" }),

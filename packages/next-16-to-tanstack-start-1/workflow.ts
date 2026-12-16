@@ -86,7 +86,9 @@ export default async function nextToTanStackStart({
   );
   // A second run, or a run on an app this workflow already moved: say so and stop, writing nothing.
   const wantedDir = params.app?.replace(/^\.\/|\/$/g, "") || null;
-  if (!apps.length || (wantedDir !== null && !apps.includes(wantedDir))) {
+  // Without --param app, a migrated app is checked for too: the next run must not quietly move on
+  // to another Next.js app of the repository.
+  if (wantedDir === null || !apps.includes(wantedDir)) {
     const moved = await step(
       "Look for apps this workflow already moved to TanStack Start",
       () => {
@@ -95,7 +97,7 @@ export default async function nextToTanStackStart({
         );
         return {
           found,
-          summary: found.length ? alreadyMigratedMessage(found) : null,
+          summary: found.length ? alreadyMigratedMessage(found, apps) : null,
         };
       },
     );
@@ -474,7 +476,11 @@ async function finalizeMigration(
     at = "Find the formatter the repository sets up at its root";
     const formatter = await step(at, () => rootFormatter());
     const toFormat = formatter.bin
-      ? written.filter((path) => FORMATTED_FILE.test(path))
+      ? written.filter(
+          (path) =>
+            FORMATTED_FILE.test(path) ||
+            (path.endsWith(".css") && FORMATS_CSS.has(formatter.name!)),
+        )
       : [];
     at = "Format the files the migration wrote";
     const formatted =
@@ -705,8 +711,10 @@ function configChanges(before: FromStep<Record<string, string | null>>): string[
     .map(([path]) => path);
 }
 
-/** The files the format step gives the formatter: code and JSON, not Dockerfiles or CSS it may not read. */
+/** The files the format step gives the formatter: code and JSON (and CSS, to the formatters in FORMATS_CSS), not Dockerfiles. */
 const FORMATTED_FILE = /\.(m|c)?[jt]sx?$|\.json$/;
+/** Formatters that format CSS out of the box, so the written CSS (fonts.css) passes their check too. Biome's CSS formatter is opt-in. */
+const FORMATS_CSS = new Set(["oxfmt", "prettier"]);
 
 /** The formatters the format step knows: what the root declares, its config files, and how to run it on files. */
 const FORMATTERS = [
@@ -827,11 +835,15 @@ function migrationMarkers(): {
 
 function alreadyMigratedMessage(
   markers: readonly { app: string; finalized: boolean }[],
+  otherApps: readonly string[] = [],
 ): string {
   const list = markers
     .map((m) => `${m.app === "." ? "the target" : m.app}${m.finalized ? "" : " (written, not finalized)"}`)
     .join(", ");
-  return `Nothing to do: this workflow already moved ${list} to TanStack Start (${markerPath(".")} in the app records it), and no Next.js 16 app router app is left to move. To migrate again, restore the Next.js app first (git checkout or git stash the migration's changes) and rerun; to move another app, pass --param app=<dir>.`;
+  const others = otherApps.length
+    ? `${otherApps.join(", ")} ${otherApps.length === 1 ? "is a different Next.js app" : "are different Next.js apps"}: pass --param app=${otherApps[0]} to migrate ${otherApps.length === 1 ? "it" : "one"}.`
+    : "No Next.js 16 app router app is left to move.";
+  return `Nothing to do: this workflow already moved ${list} to TanStack Start (${markerPath(".")} in the app records it). ${others} To migrate ${markers.length === 1 ? "it" : "them"} again, restore the Next.js app first (git checkout or git stash the migration's changes) and rerun.`;
 }
 
 /** What the migration writes under the app's src/: Start's entries, the route tree, the routes, the stand-ins. */
@@ -2692,6 +2704,9 @@ function buildSetup(
   );
   if (files.exists(at("next-env.d.ts")))
     changes.push(deleteFile(at("next-env.d.ts")));
+  const turbo = turboOutputs(app);
+  changes.push(...turbo.changes);
+  written.push(...turbo.written);
   return {
     changes,
     written,
@@ -2719,6 +2734,48 @@ function buildSetup(
         : []),
     ],
   };
+}
+
+/**
+ * Turborepo restores a task's `outputs` on a cache hit, so Next.js's `.next/**` there would bring
+ * back no server. The app's turbo.json, and the root's `<app>#task` entries, take `.output/**` in
+ * place of their `.next` globs; the root's shared tasks, which other Next.js apps may still use,
+ * take it beside them.
+ */
+function turboOutputs(app: NextApp): Written {
+  const changes: CommitChange[] = [];
+  const written: string[] = [];
+  const name = (parseJsonc(files.read(app.manifest)) as { name?: string }).name;
+  const isNext = (glob: string) => /^!?\.next\//.test(glob);
+  const replaced = (outputs: string[]) => [
+    ...new Set(outputs.flatMap((o) => (isNext(o) ? (o.startsWith("!") ? [] : [".output/**"]) : [o]))),
+  ];
+  const beside = (outputs: string[]) => {
+    if (outputs.includes(".output/**")) return outputs;
+    const last = outputs.reduce((at, o, i) => (isNext(o) ? i : at), -1);
+    return [...outputs.slice(0, last + 1), ".output/**", ...outputs.slice(last + 1)];
+  };
+  const appTurbo = inApp(app, "turbo.json");
+  for (const path of new Set([appTurbo, "turbo.json"])) {
+    if (!files.exists(path)) continue;
+    const text = files.read(path);
+    const config = parseJsonc(text) as { tasks?: Record<string, { outputs?: unknown }>; pipeline?: Record<string, { outputs?: unknown }> };
+    let changed = false;
+    for (const tasks of [config.tasks, config.pipeline]) {
+      for (const [task, options] of Object.entries(tasks ?? {})) {
+        const outputs = options?.outputs;
+        if (!Array.isArray(outputs) || !outputs.some((o) => typeof o === "string" && isNext(o))) continue;
+        const own = path === appTurbo || (name !== undefined && task.startsWith(`${name}#`));
+        options.outputs = own ? replaced(outputs) : beside(outputs);
+        changed = true;
+      }
+    }
+    if (!changed) continue;
+    const root = parse({ text, path }).root();
+    changes.push(replace(root.children().find((c) => c.isNamed()) ?? root, JSON.stringify(config, null, 2)));
+    written.push(path);
+  }
+  return { changes, written };
 }
 
 /**
@@ -3099,13 +3156,15 @@ function applyManifestPlan(
     json.scripts ??= {};
     json.scripts[name] = command;
   }
+  // The file's own style: its indentation (spaces or tabs), line endings and final newline.
   const indent = /\n([ \t]+)"/.exec(text)?.[1] ?? "  ";
-  const root = parse({ text, path: manifest }).root();
-  commitChanges([
-    root.replace(
-      `${JSON.stringify(json, null, indent)}${text.endsWith("\n") ? "\n" : ""}`,
-    ),
-  ]);
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const next = `${JSON.stringify(json, null, indent).replace(/\n/g, eol)}${/\r?\n$/.test(text) ? eol : ""}`;
+  // The whole file, final newline included (the JSON root may stop before it).
+  const edit = parse({ text, path: manifest }).root().replace(next);
+  edit.startPos = 0;
+  edit.endPos = utf8Length(text);
+  commitChanges([edit]);
   return [...edited, manifest];
 }
 
@@ -7619,7 +7678,9 @@ ${alias}
   },
   // webpack only warns when a package imports a name its dependency doesn't export (peer version
   // mismatches); Rolldown fails the build. Shimmed names are undefined, as they were under Next.js.
+  // vite dev's dependency optimizer bundles with Rolldown too, and its failure stops the dev server.
   build: { rolldownOptions: { shimMissingExports: true } },
+  optimizeDeps: { rolldownOptions: { shimMissingExports: true } },
   // A plugin package may resolve another installed copy of Vite (a monorepo's lockfile can keep one per
   // minor), and its types then don't match this one's.
   plugins: [
@@ -7678,7 +7739,7 @@ function jsxInJs(): Plugin {
     name: "next-to-start:jsx-in-js",
     enforce: "pre",
     async transform(code, id) {
-      const path = id.split("?")[0]!;
+      const path = id.split("?")[0] ?? id;
       if (!/\\.[cm]?js$/.test(path) || path.includes("/node_modules/") || !/<\\/?[A-Za-z>]/.test(code)) return;
       const result = await transformWithOxc(code, path, { lang: "jsx", jsx: { runtime: "automatic" } });
       return { code: result.code, map: result.map };

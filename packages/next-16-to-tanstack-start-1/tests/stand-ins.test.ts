@@ -300,3 +300,20 @@ test("a layout's title template applies to the titles below it, as in Next.js, a
   assert.equal(titleOf(routeHead(blog, { matches: matches(root, blog, post), match: { id: "1" } })), "Blog | Site");
   assert.equal(titleOf(routeHead(post, { matches: matches(root, blog, post), match: { id: "2" } })), "Hello - Blog");
 });
+
+test("no stand-in uses a non-null assertion, which apps' lint configs (no-non-null-assertion) reject", async () => {
+  const ts = (await import("typescript")).default;
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const dir = new URL("../stand-ins/", import.meta.url);
+  const found: string[] = [];
+  for (const file of readdirSync(dir, { recursive: true }) as string[]) {
+    if (!/\.tsx?$/.test(file)) continue;
+    const source = ts.createSourceFile(file, readFileSync(new URL(file, dir), "utf8"), ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const visit = (node: import("typescript").Node): void => {
+      if (ts.isNonNullExpression(node)) found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`);
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  assert.deepEqual(found, []);
+});
