@@ -10,6 +10,7 @@ test("loading plus an async page defers rendering and shows a recovered failure 
   });
   const route = out["src/routes/broken/index.tsx"]!;
   assert.match(route, /recoverRouteWork\(async \(\) =>/);
+  assert.doesNotMatch(route, /finishBlockingFlight/);
   assert.match(route, /\(\{ result: loadPage\(/);
   assert.match(route, /<Suspense fallback=\{<Pending \/>\}><Await promise=/);
   assert.match(route, /if \(result\.ok === false\) return <DeferredRouteResult/);
@@ -37,7 +38,7 @@ test("error-only pages use the blocking loader, not an HTTP-200 recovery result"
     "app/child/page.tsx": `export default async function Page() { throw new Error("unavailable"); }`,
   });
   const route = out["src/routes/child/index.tsx"]!;
-  assert.match(route, /blockingRouteWork\(async \(\) =>/);
+  assert.match(route, /blockingRouteWork\(async \(\) => \{[\s\S]*await finishBlockingFlight\(await renderServerComponent\(/);
   assert.doesNotMatch(route, /recoverRouteWork|Await promise/);
 });
 

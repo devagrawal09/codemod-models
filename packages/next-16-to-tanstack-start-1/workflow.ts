@@ -4203,6 +4203,8 @@ function deferredView(hasLoading: boolean, view: string): string {
   return hasLoading ? `<Suspense fallback={<Pending />}>${awaiter}</Suspense>` : awaiter;
 }
 
+// Changes here need `npm run test:built` (registry access, ~80 s warm):
+// source assertions cannot see Flight or HTML errors after status is committed.
 function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   const facts = ctx.facts(route.source);
   const imports = new Imports();
@@ -4233,9 +4235,12 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   );
   const options = boundaries(route, imports, ctx);
   const searchDeps = props.usesSearch || facts.metadata === "function";
+  if (!streamBoundary) imports.add(ctx.support(route.routeFile, "route-work"), "finishBlockingFlight");
   let work = `
     const page = ${called ? "await " : ""}${call};
-    const rendered = await renderServerComponent(page ?? null);
+    const rendered = ${streamBoundary
+      ? "await renderServerComponent(page ?? null)"
+      : "await finishBlockingFlight(await renderServerComponent(page ?? null))"};
     ${head.setup}
     return { page: rendered${head.returned.map((r) => `, ${r}`).join("")} };
   `;
