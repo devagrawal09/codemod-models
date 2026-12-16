@@ -6411,7 +6411,12 @@ function propRoutes(
     (use) =>
       !passedAlong.test(String(use.node.kind())) &&
       !passedAlong.test(String(use.node.parent()?.kind())) &&
-      use.node.range().start.index !== name.range().start.index,
+      // The declaration itself, told apart by file and span (another file's use can start at the same offset).
+      !(
+        fileOf(use.node) === fileOf(name) &&
+        use.node.range().start.index === name.range().start.index &&
+        use.node.range().end.index === name.range().end.index
+      ),
   );
   const renders = rendered.every((use) =>
     /^jsx_(opening|self_closing)_element$/.test(String(use.node.parent()?.kind())),
