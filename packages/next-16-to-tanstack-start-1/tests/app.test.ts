@@ -175,6 +175,21 @@ export default { ...site, ...platform, basePath: "/latest" };
   assert.ok(!result.flagged.some(flag => flag.why.includes("...site")));
 });
 
+test("literal and conditional static exports are reported as a server deployment change", async () => {
+  for (const value of [`"export"`, `process.env.STATIC ? "export" : undefined`, "process.env.BUILD_OUTPUT"]) {
+    const output = await outputOf({
+      "next.config.mjs": `const base = {\n  output: ${value},\n};\nexport default { ...base };\n`,
+      "app/[slug]/page.tsx": `export function generateStaticParams() { return [{ slug: "docs" }]; }\nexport default function Page() { return <p>Docs</p>; }\n`,
+    });
+    assert.ok(output.flagged.some(flag => flag.file === "next.config.mjs" && flag.line === 2 &&
+      /output.*export.*Nitro server.*prerender/i.test(flag.why)));
+    assert.ok(output.flagged.some(flag => flag.file === "app/[slug]/page.tsx" &&
+      /generateStaticParams.*prerender/i.test(flag.why)));
+  }
+  const standalone = await outputOf({ "next.config.mjs": `export default { output: process.env.SELF_HOSTED ? 'standalone' : undefined };` });
+  assert.ok(!standalone.flagged.some(flag => /static export/.test(flag.why)));
+});
+
 test("a name a dependency doesn't export is shimmed in vite dev's dependency optimizer as in the build", async () => {
   // codemod-app: @lexical/utils 0.44 imports names lexical 0.41 (pinned by an override) lacks; the
   // build shimmed them, and vite dev's optimizer failed and stopped the server.

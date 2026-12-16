@@ -309,6 +309,12 @@ export default async function nextToTanStackStart({
       return buildSetup(app, code, inventory, unusedStandIns);
     },
   );
+  if (setup.facts.staticExportLine !== undefined) {
+    await step("Static export is not migrated: this run writes a Nitro server; configure Start prerendering before deploying", () => ({
+      file: app.configFile,
+      line: setup.facts.staticExportLine,
+    }));
+  }
 
   const typesAndTests = await step(
     "Alias next/* to the stand-ins in tsconfig.json and the vitest config",
@@ -1769,6 +1775,10 @@ function fileRoutes(
 function routeModuleFlags(modules: Record<string, RouteModuleFacts>): Flag[] {
   const flags: Flag[] = [];
   for (const [file, facts] of Object.entries(modules)) {
+    if (facts.generateStaticParams) flags.push({
+      file,
+      why: "generateStaticParams is not used by Start; list those paths in the Start prerender configuration if they must be generated at build time",
+    });
     for (const unknown of facts.unknownExports ?? [])
       flags.push({
         file: unknown.file,
@@ -2750,6 +2760,9 @@ function buildSetup(
     inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`),
     flagged: [
       ...assets.flagged,
+      ...(config && facts.staticExportLine !== undefined
+        ? [{ file: config.file, line: facts.staticExportLine, why: STATIC_EXPORT_GAP }]
+        : []),
       // pageExtensions has a flag of its own (the run's inventory depends on it).
       ...(config?.unknownOptions ?? [])
         .filter(({ why }) => why !== app.pageExtensionsUnknown?.why)
@@ -6810,6 +6823,8 @@ const DROPPED: Record<string, string> = {
   staticPageGenerationTimeout: "Next.js only",
 };
 
+const STATIC_EXPORT_GAP = 'static export (output: "export") is not converted; the migration writes a Nitro server instead. Configure Start prerendering and verify its output before deploying to a static host';
+
 /** Options src/server.ts and vite.config.ts read from app.config at runtime and build time. */
 /**
  * next.config plugins kept around the exported config, by the package they come from: what they add
@@ -6832,6 +6847,8 @@ const KEPT = new Set([
 ]);
 
 interface ConfigFacts {
+  /** Line of an output option that requests or may request a static export. */
+  staticExportLine?: number;
   lingui: boolean;
   /**
    * The @tailwindcss/postcss range the app's PostCSS config runs, or null. Its Vite plugin compiles the
@@ -6892,6 +6909,16 @@ function keyOf(pair: SgNode): string {
   return key?.text().replace(/^["']|["']$/g, "") ?? "";
 }
 
+/** Unknown, including an env/identifier value, could request export. */
+function couldExport(value: SgNode | null): boolean {
+  if (value?.kind() === "string") return value.text().slice(1, -1) === "export";
+  if (value?.text() === "undefined") return false;
+  if (value?.kind() === "ternary_expression") return couldExport(value.field("consequence")) || couldExport(value.field("alternative"));
+  if (value && ["as_expression", "satisfies_expression", "parenthesized_expression"].includes(String(value.kind())))
+    return couldExport(value.children().find(node => node.isNamed() && node.kind() !== "comment") ?? null);
+  return true;
+}
+
 interface MigratedConfig {
   appConfig: string;
   /** Top-level statements that only make sense at build time (they read import.meta.url), with the imports they use. */
@@ -6932,6 +6959,11 @@ function migrateNextConfig(
   }
   const kept: string[] = [];
   for (const [key, pair] of pairs) {
+    if (key === "output" && couldExport(pair.field("value"))) {
+      facts.staticExportLine = pair.range().start.line + 1;
+      facts.dropped.push({ key, why: STATIC_EXPORT_GAP });
+      continue;
+    }
     if (key === "reactCompiler") facts.reactCompiler = true;
     if (key === "experimental" && /@lingui\/swc-plugin/.test(pair.text()))
       facts.lingui = true;
