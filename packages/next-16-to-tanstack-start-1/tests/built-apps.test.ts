@@ -74,6 +74,8 @@ test("public assets use the Next proxy before static serving, including standalo
       const matcher = [
         "/admin/:path*", "/vault/:path*", "/with-header/:path*", "/alias.txt",
         "/robots.txt", "/favicon.ico", "/sitemap.xml", "/collision",
+        // A proxy that decides in its own code, from nextUrl.pathname: any first segment matches.
+        "/:first/secret.txt",
         ...(mount ? ["/_next/static/:path*"] : []),
       ];
       const files = {
@@ -94,6 +96,9 @@ export function proxy(req: NextRequest) {
     result.headers.set("x-proxy-source", "alias");
     return result;
   }
+  // Only the one spelling it knows is protected; any other .../secret.txt passes.
+  if (pathname === "/gate/secret.txt") return NextResponse.redirect(new URL(${JSON.stringify(login)}, req.url));
+  if (pathname.endsWith("/secret.txt")) return NextResponse.next();
   if (pathname === "/with-header" || pathname.startsWith("/with-header/") || pathname === "/collision") {
     const result = NextResponse.next();
     result.headers.set("x-proxy", "continue");
@@ -102,7 +107,7 @@ export function proxy(req: NextRequest) {
   return NextResponse.redirect(new URL(${JSON.stringify(login)}, req.url));
 }
 `,
-        ...Object.fromEntries(["admin/index.html", "admin/report.txt", "vault/x.txt", "plain.txt", "with-header/file.txt",
+        ...Object.fromEntries(["admin/index.html", "admin/report.txt", "vault/x.txt", "plain.txt", "with-header/file.txt", "gate/secret.txt",
           "robots.txt", "favicon.ico", "sitemap.xml", ...(mount ? ["collision"] : [])]
           .map(name => [`public/${name}`, `fixture data:${name}\n`])),
       };
@@ -127,6 +132,24 @@ export function proxy(req: NextRequest) {
         const adminSlash = await get("/admin/");
         if (framework === "next" || mount) assert.deepEqual([adminSlash.status, adminSlash.headers.location], [308, `${mount}/admin`]);
         else asRedirect(adminSlash);
+        // Finding A of the seam review: a covered file asked for by another spelling than its own. proxy.ts
+        // runs on that spelling and its own check (pathname === "/gate/secret.txt") lets it through; Next.js
+        // then serves the file. The migrated app never serves a covered file by another spelling.
+        asRedirect(await get("/gate/secret.txt"));
+        // [spelling, Next.js 16.2's answer (measured on the Next build above), the migrated app's in every mode]
+        const spellings: [string, string, string][] = [
+          ["/%67ate/secret.txt", "200 file", "404"],
+          ["/g%61te/secret.txt", "200 file", "404"],
+          ["//gate/secret.txt", `308 ${mount}/gate/secret.txt`, "404"],
+          ["/gate//secret.txt", `308 ${mount}/gate/secret.txt`, "404"],
+          ["/GATE/secret.txt", "404", "404"],
+        ];
+        for (const [path, next, ours] of spellings) {
+          const spelled: Response = await rawRequest(origin, `${mount}${path}`);
+          const answer = spelled.body.includes("fixture data:gate/secret.txt") ? `${spelled.status} file`
+            : `${spelled.status}${spelled.headers.location ? ` ${spelled.headers.location}` : ""}`;
+          assert.equal(answer, framework === "next" ? next : ours, `${framework} ${mount}${path}`);
+        }
         asRedirect(await get("/admin/report.txt", { method: "HEAD" }), true);
         asRedirect(await get("/admin/report.txt", range));
         asRedirect(await get("/admin/report.txt", conditional("*")));

@@ -1,5 +1,6 @@
 // Nitro's public files are normally served before Start's server entry. Put
 // assets that may need proxy.ts through the same policy as the server entry.
+import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { definePlugin } from "nitro";
 import { staticMiddleware } from "srvx/static";
@@ -14,12 +15,34 @@ const isAssetMethod = (method: string) => method === "GET" || method === "HEAD";
 // themselves. Until page/static path normalization is shared, an ambiguous spelling
 // must never serve a file the canonical pathname would send through proxy.ts.
 function pathForAsset(pathname: string): string {
-  const path = pathname.endsWith("/") ? pathname.slice(0, -1) || "/" : pathname;
+  const path = withoutTrailingSlash(pathname);
+  let decoded = path;
   try {
-    return path.includes("%") ? decodeURIComponent(path.replace(/%2f/gi, "%252F")) : path;
+    decoded = path.includes("%") ? decodeURIComponent(path.replace(/%2f/gi, "%252F")) : path;
   } catch {
-    return path;
+    decoded = path;
   }
+  // `//admin/x` and `/admin//x` name the same file as `/admin/x` to a file server.
+  return posix.normalize(decoded).replace(/\/$/, "") || "/";
+}
+
+const withoutTrailingSlash = (pathname: string) => (pathname.endsWith("/") ? pathname.slice(0, -1) || "/" : pathname);
+
+/**
+ * Whether the request spells the file the way its URL is written canonically: the decoded, normalized
+ * identity, encoded back (`encodeURI`), ignoring a trailing slash. `/%61dmin/report.txt` and
+ * `//admin/report.txt` name `/admin/report.txt` but aren't its spelling: a proxy.ts that checks
+ * `nextUrl.pathname` in its own code wouldn't recognize them, so a covered file asked for that way is a
+ * 404, never served.
+ */
+function canonicalSpelling(pathname: string): boolean {
+  let encoded: string;
+  try {
+    encoded = encodeURI(pathForAsset(pathname));
+  } catch {
+    return false;
+  }
+  return encoded === withoutTrailingSlash(pathname);
 }
 
 // The generated Nitro entry supplies its virtual inventory and app-specific
@@ -68,6 +91,10 @@ export default (
   };
   const needsProxy = (pathname: string) =>
     isDev ? devNeedsProxy(devAsset(pathname)) : guarded.has(pathForAsset(pathname));
+  // One rule in every mode: the spelling must be the file's own. In dev, devPublicPath's "noncanonical"
+  // also catches a spelling the disk resolves differently (case, normalization); it takes a decoded
+  // escape (`/%67ate`) as canonical, which canonicalSpelling doesn't.
+  const canonical = (pathname: string) => canonicalSpelling(pathname) && (!isDev || devAsset(pathname) !== "noncanonical");
   const serve = async (request: Request): Promise<Response | undefined> => {
     if (!isAssetMethod(request.method)) return;
     const url = new URL(request.url);
@@ -93,6 +120,7 @@ export default (
   bindPublicAssets({
     has: indexed,
     needsProxy,
+    canonical,
     serve,
   });
 
@@ -106,6 +134,9 @@ export default (
       if (asset) return serve(request).then(response => response ?? fetch(request));
       return fetch(request);
     }
+    // A covered file by another spelling than its own: the proxy would see a path its code may not
+    // recognize, so it is never served.
+    if (!canonical(pathname)) return new Response(null, { status: 404 });
     if (!proxyCoversPath(policy, pathname)) return new Response(null, { status: 404 });
     return runNextPipeline(request, policy, next =>
       needsProxy(new URL(next.url).pathname)

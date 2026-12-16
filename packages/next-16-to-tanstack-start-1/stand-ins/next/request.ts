@@ -343,6 +343,10 @@ export async function runNextPipeline(
     if (target.origin !== url.origin || !assets.has(target.pathname)) return;
     if (assets.needsProxy(target.pathname) && !proxyCoversPath(pipeline, target.pathname))
       return withHeaders(new Response(null, { status: 404 }), responseHeaders);
+    // A covered file asked for by another spelling than its own (`/%61dmin/report.txt`): proxy.ts ran on
+    // that spelling, and its own code may not have recognized it. Never served.
+    if (assets.needsProxy(target.pathname) && assets.canonical && !assets.canonical(target.pathname))
+      return withHeaders(new Response(null, { status: 404 }), responseHeaders);
     if (target.href !== url.href && proxyCoversPath(pipeline, target.pathname, candidate)) {
       if (staticRewrites.length >= 5 || staticRewrites.includes(target.href))
         return withHeaders(new Response(null, { status: 508 }), responseHeaders);
@@ -428,6 +432,8 @@ const shared = globalThis as typeof globalThis & {
   __nextToStartPublicAssets?: {
     has(pathname: string): boolean;
     needsProxy(pathname: string): boolean;
+    /** Whether the pathname spells its file canonically; a covered file by any other spelling is a 404. */
+    canonical?(pathname: string): boolean;
     serve(request: Request): Promise<Response | undefined>;
   };
   __nextToStartPublicContinuations?: WeakSet<Request>;
