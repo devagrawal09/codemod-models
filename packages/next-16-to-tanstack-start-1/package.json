@@ -33,7 +33,7 @@
   },
   "scripts": {
     "embed": "node tests/tools/embed-stand-ins.mjs",
-    "test": "node tests/tools/embed-stand-ins.mjs --check && node --test tests/*.test.ts",
+    "test": "node tests/tools/embed-stand-ins.mjs --check && node --test tests/*.test.ts && node -e \"console.log('npm test builds no app: after changing route emission or stand-ins/, run npm run test:built (README, Developing)')\"",
     "test:built": "node tests/tools/streaming-parity.mjs",
     "test:built:browser": "node tests/tools/streaming-parity.mjs --browser",
     "typecheck": "tsc -p tsconfig.json",

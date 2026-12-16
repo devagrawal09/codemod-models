@@ -172,6 +172,8 @@ Grouped by what you do about it. Most of these are also in the run's output, und
 
 ### Behaves differently
 
+- A slow `generateMetadata` holds the whole response, even under `loading.tsx`: Start renders the head before it sends the shell. Measured with a 1.5 s `generateMetadata`, the first byte came at 1.5 s, where Next.js sent the shell in 4 ms (browsers) and streamed the metadata later.
+- Error recovery is still provisional for failures below the page function: a synchronous page rendering an async child that throws, with only an `error.tsx`, answers 200 where Next.js answers 500, and a client component that throws during server rendering answers 200 with or without `error.tsx` (Next.js: 500).
 - A server failure with only `error.tsx` still fails the loader with HTTP 500. A synchronous `loading.tsx` can give a nested page or layout an HTTP 200 shell; a layout's own segment loading file does not wrap the layout render. Deferred redirects and not-found use the streamed document, not a late HTTP status change. Recovered errors expose a digest, not the original error, and logs include that digest with the original error.
 - `generateMetadata` can recover separately for browsers; HTML-limited crawlers need loading or a proven Suspense around the outlet to get a recovered 200. Start can wait for dynamic head before sending the shell: it reports this timing gap and surfaces a correlated failure instead of silently rendering with missing metadata. Inspect this path if the app sets a custom HTML-limited bot list or wraps its outlet in an indirect Suspense component.
 - Root `robots`, `sitemap` and `manifest` metadata, nested static `sitemap.xml`, root `favicon.ico`, and static `opengraph-image`, `twitter-image`, `icon` and `apple-icon` in static segments become server routes. Static images and social alt text are named in route heads without Next's generated query hash or image dimensions.
@@ -188,6 +190,14 @@ Grouped by what you do about it. Most of these are also in the run's output, und
 
 ## Developing
 
-The package's `npm test` runs the workflow and stand-in checks without building an app. Before changing SSR, route loading, or HTTP status behavior, also run `npm run test:built` in this package. It installs a fixture, builds real Next 16 and the generated Start app once each, boots each on loopback, and asserts on HTTP responses and streamed chunk order. Use `npm run test:built:browser` for Flight actions or late navigation; it also installs a local Chromium and runs hydrated interaction checks. Both commands clean up their temporary fixture directory. Set `CODEMOD_CLI` to an absolute path to replay with a specific published binary.
+| command | what it runs | when |
+|---|---|---|
+| `npm test` | the workflow through the CLI on in-memory fixtures, the stand-ins under Node, the generated files under `tsc` and Node (about 70 s, offline) | every change |
+| `npm run test:built` | real Next 16 and the migrated Start app, built once each from one fixture and booted on loopback; HTTP status, headers, body and streamed chunk order for each boundary layout (about 80 s warm; needs the npm registry) | **any change to route emission (`emitServerPage`, `boundaries`, `headOptions`, the loaders) or to the stand-ins under `stand-ins/`** |
+| `npm run test:built:browser` | the same, plus hydrated checks in a local Chromium (Flight actions, late navigation, streamed redirects and not-found) | changes to server actions, navigation or streaming |
+| `NEXT_TO_START_HTTP=1 node --test tests/runtime-parity.test.ts tests/built-apps.test.ts` | built servers of fixed apps: pages API, basePath, metadata routes and not-found (runtime-parity); a combined app's URL list, a next.config function's phases, a failing `register()` (built-apps); about 80 s | changes to the request pipeline, next.config, metadata routes or instrumentation |
+| `NEXT_TO_START_REAL=1 node --test tests/real-npm.test.ts` | the published CLI with real npm on a Git checkout: lockfile refresh, frozen install, the dirty-tree retry (about 30 s) | changes to the installs, the marker or finalizing |
+
+`npm test` doesn't build an app; it ends by naming `test:built`, so a change to route emission isn't checked by the fast suite alone. Set `CODEMOD_CLI` to an absolute path to run the built suites with a specific CLI binary. Each suite cleans up its temporary directories.
 
 New built suites can reuse `tests/tools/built-fixture.mjs`: write one fixture, call `buildNext` or `buildMigrated`, then `withBuiltServer` with multiple `request` probes. The request helper preserves status, headers, body and the order of observable chunks; assert on marker ordering rather than exact milliseconds or framework-specific HTML.

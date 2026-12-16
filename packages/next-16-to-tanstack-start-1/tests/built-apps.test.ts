@@ -1,0 +1,140 @@
+// Migrated apps built and served for real, on tests/tools/built-fixture.mjs: the published CLI
+// migrates, Vite builds, and the probes ask the production server. Opt in, since each app installs
+// Next.js and then TanStack Start:
+//   NEXT_TO_START_HTTP=1 node --test tests/built-apps.test.ts
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+
+// @ts-expect-error: a plain .mjs module without types
+import { buildMigrated, request, run, withBuiltServer } from "./tools/built-fixture.mjs";
+
+type Response = { status: number; headers: Record<string, string>; body: string };
+const skip = process.env.NEXT_TO_START_HTTP ? false : "builds real servers: set NEXT_TO_START_HTTP=1";
+const options = { skip, timeout: 900_000 };
+
+/** A Next.js app from `files`, installed, migrated and built; removed after `check`. */
+async function builtApp(files: Record<string, string>, check: (dir: string) => Promise<void>) {
+  const dir = mkdtempSync(join(tmpdir(), "next-to-start-built-"));
+  try {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+    run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+    buildMigrated(dir);
+    await check(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const manifest = (name: string) =>
+  JSON.stringify({ name, private: true, type: "module", scripts: { build: "next build", start: "next start" }, dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" }, devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" } });
+const documentLayout = `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n`;
+const text = (name: string, body = name) => `export default function ${name}() {\n  return <p>${body}</p>;\n}\n`;
+
+// Many shapes in one app (src/app, groups, catch-alls, route handlers, pages API, proxy, metadata routes, redirects
+// and headers in next.config), each answered as next start answers it.
+const COMBO: Record<string, string> = {
+  "package.json": manifest("combo"),
+  "tsconfig.json": JSON.stringify({ compilerOptions: { target: "ES2017", lib: ["dom", "dom.iterable", "esnext"], strict: true, noEmit: true, module: "esnext", moduleResolution: "bundler", jsx: "preserve", paths: { "@/*": ["./src/*"] }, plugins: [{ name: "next" }] }, include: ["next-env.d.ts", "**/*.ts", "**/*.tsx"], exclude: ["node_modules"] }),
+  "next.config.ts": `import type { NextConfig } from "next";\nconst nextConfig: NextConfig = {\n  async redirects() {\n    return [{ source: "/old", destination: "/about", permanent: false }];\n  },\n  async headers() {\n    return [{ source: "/api/:path*", headers: [{ key: "x-api", value: "1" }] }];\n  },\n};\nexport default nextConfig;\n`,
+  "src/app/layout.tsx": `import type { Metadata } from "next";\nexport const metadata: Metadata = { title: { default: "Combo", template: "%s | Combo" } };\n${documentLayout}`,
+  "src/app/page.tsx": `import Link from "next/link";\nexport default function Home() {\n  return (\n    <main>\n      <h1>Home</h1>\n      <Link href="/about">About</Link>\n    </main>\n  );\n}\n`,
+  "src/app/not-found.tsx": text("NotFound", "Root not found"),
+  "src/app/about/page.tsx": `import type { Metadata } from "next";\nexport const metadata: Metadata = { title: "About" };\nexport default function About() {\n  return <p>About page</p>;\n}\n`,
+  "src/app/blog/[slug]/page.tsx": `import type { Metadata } from "next";\nexport async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {\n  return { title: "Post " + (await params).slug };\n}\nexport default async function Post({ params }: { params: Promise<{ slug: string }> }) {\n  return <article>Post {(await params).slug}</article>;\n}\n`,
+  "src/app/[team]/(dashboard)/layout.tsx": `export default function Dash({ children }: { children: React.ReactNode }) {\n  return <section data-layout="dash">{children}</section>;\n}\n`,
+  "src/app/[team]/(dashboard)/settings/page.tsx": `export default async function Settings({ params }: { params: Promise<{ team: string }> }) {\n  return <p>Settings for {(await params).team}</p>;\n}\n`,
+  "src/app/docs/[[...slug]]/page.tsx": `export default async function Docs({ params }: { params: Promise<{ slug?: string[] }> }) {\n  const { slug } = await params;\n  return <p>Docs {(slug ?? ["index"]).join("/")}</p>;\n}\n`,
+  "src/app/shop/[...path]/page.tsx": `export default async function Shop({ params }: { params: Promise<{ path: string[] }> }) {\n  return <p>Shop {(await params).path.join("/")}</p>;\n}\n`,
+  "src/app/files/[...rest]/route.ts": `export async function GET(_request: Request, { params }: { params: Promise<{ rest: string[] }> }) {\n  return new Response("files " + (await params).rest.join("/"));\n}\n`,
+  "src/app/api/items/[id]/route.ts": `import { NextResponse, type NextRequest } from "next/server";\nexport const dynamic = "force-dynamic";\nexport async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {\n  return NextResponse.json({ id: (await params).id, q: request.nextUrl.searchParams.get("q") });\n}\n`,
+  "src/app/robots.ts": `import type { MetadataRoute } from "next";\nexport default function robots(): MetadataRoute.Robots {\n  return { rules: { userAgent: "*", allow: "/" } };\n}\n`,
+  "src/proxy.ts": `import { NextResponse, type NextRequest } from "next/server";\nexport function proxy(request: NextRequest) {\n  const response = NextResponse.next();\n  response.headers.set("x-proxy", request.nextUrl.pathname);\n  return response;\n}\nexport const config = { matcher: ["/((?!_next/static|favicon.ico).*)"] };\n`,
+  "src/pages/api/legacy.ts": `import type { NextApiRequest, NextApiResponse } from "next";\nexport default function handler(req: NextApiRequest, res: NextApiResponse) {\n  res.status(200).json({ method: req.method, q: req.query.q ?? null });\n}\n`,
+};
+
+test("the combined app answers each URL as next start does", options, async () => {
+  await builtApp(COMBO, (dir) =>
+    withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      const get = (path: string): Promise<Response> => request(origin, path);
+      const page = async (path: string, status: number, body: RegExp) => {
+        const r = await get(path);
+        assert.equal(r.status, status, path);
+        assert.match(r.headers["content-type"] ?? "", /^text\/html/, path);
+        assert.match(r.body, body, path);
+        return r;
+      };
+      await page("/", 200, /<h1>Home<\/h1>/);
+      await page("/about", 200, /<title>About \| Combo<\/title>[\s\S]*About page/);
+      await page("/blog/hello", 200, /<title>Post hello \| Combo<\/title>[\s\S]*Post <!-- -->hello|Post hello/);
+      await page("/acme/settings", 200, /Settings for <!-- -->acme|Settings for acme/);
+      await page("/docs", 200, /Docs <!-- -->index|Docs index/);
+      await page("/docs/a/b", 200, /Docs <!-- -->a\/b|Docs a\/b/);
+      await page("/shop/x/y", 200, /Shop <!-- -->x\/y|Shop x\/y/);
+      // A required catch-all without a segment, and a URL no route serves: the root not-found UI.
+      await page("/shop", 404, /Root not found/);
+      await page("/nope", 404, /Root not found/);
+      const files = await get("/files/x/y");
+      assert.equal(files.status, 200);
+      assert.equal(files.body, "files x/y");
+      const item = await get("/api/items/7?q=z");
+      assert.deepEqual(JSON.parse(item.body), { id: "7", q: "z" });
+      assert.equal(item.headers["x-api"], "1", "next.config headers");
+      assert.equal(item.headers["x-proxy"], "/api/items/7", "proxy.ts ran");
+      const legacy = await get("/api/legacy?q=1");
+      assert.deepEqual(JSON.parse(legacy.body), { method: "GET", q: "1" });
+      const old = await get("/old");
+      assert.equal(old.status, 307, "next.config redirect, not permanent");
+      assert.match(old.headers.location ?? "", /\/about$/);
+      const robots = await get("/robots.txt");
+      assert.equal(robots.status, 200);
+      assert.match(robots.body, /User-Agent: \*\nAllow: \//);
+    }),
+  );
+});
+
+test("a next.config function of the phase gets the build phase in vite build and the production server's in the built server", options, async () => {
+  await builtApp(
+    {
+      "package.json": manifest("phases"),
+      "next.config.js": `import { appendFileSync } from "node:fs";\nexport default (phase) => {\n  appendFileSync("phases.log", phase + "\\n");\n  return { env: { CONFIG_PHASE: phase } };\n};\n`,
+      "app/layout.tsx": documentLayout,
+      "app/page.tsx": text("Home", "home"),
+    },
+    async (dir) => {
+      const phases = () => (existsSync(join(dir, "phases.log")) ? readFileSync(join(dir, "phases.log"), "utf8").trim().split("\n") : []);
+      assert.ok(phases().includes("phase-production-build"), phases().join(", "));
+      assert.ok(!phases().includes("phase-production-server"), "the build doesn't take the server's phase");
+      await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+        assert.equal((await request(origin, "/")).status, 200);
+      });
+      assert.equal(phases().at(-1), "phase-production-server");
+    },
+  );
+});
+
+test("a register() that rejects: the server keeps running, every request is a 500, the hook's error is logged, and no unhandled rejection", options, async () => {
+  await builtApp(
+    {
+      "package.json": manifest("instrumentation"),
+      "instrumentation.ts": `export async function register() {\n  await new Promise((resolve) => setTimeout(resolve, 300));\n  throw new Error("db down");\n}\n`,
+      "app/layout.tsx": documentLayout,
+      "app/page.tsx": text("Home", "home"),
+      "app/api/ping/route.ts": `export function GET() {\n  return Response.json("pong");\n}\n`,
+    },
+    async (dir) => {
+      let log = "";
+      await withBuiltServer(dir, { framework: "start", onServerLog: (text: string) => { log += text; } }, async (origin: string) => {
+        assert.equal((await request(origin, "/")).status, 500);
+        assert.equal((await request(origin, "/api/ping")).status, 500);
+      });
+      assert.match(log, /An error occurred while loading instrumentation hook: db down/);
+      assert.doesNotMatch(log, /unhandledRejection/);
+    },
+  );
+});
