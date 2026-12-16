@@ -423,6 +423,9 @@ test("a private Next cookie store type is migrated without pulling in its runtim
     "app/reader.ts": `import { ReadonlyRequestCookies as Store } from "next/dist/server/web/spec-extension/adapters/request-cookies";\nexport type Reader = (store: Store) => string;`,
   });
   assert.match(out["app/reader.ts"]!, /import type \{ ReadonlyRequestCookies as Store \} from "\.\.\/src\/start\/next\/headers"/);
+  const headers = out["src/start/next/headers.ts"]!;
+  assert.match(headers, /headers = createServerOnlyFn\(\(\): Promise<ReadonlyHeaders>/);
+  assert.match(headers, /cookies = createServerOnlyFn\(\(\): Promise<ReadonlyRequestCookies> => syncable/);
 });
 
 test("Vite and Nitro both keep packages that need their on-disk resource files", async () => {

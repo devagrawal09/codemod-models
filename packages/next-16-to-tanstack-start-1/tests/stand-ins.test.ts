@@ -249,13 +249,17 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
   const dep = (name: string, json: object = {}, files?: Record<string, string>) => pkg(join(app, "node_modules", name), { name, ...json }, files);
   pkg(app, {
     dependencies: Object.fromEntries(
-      ["cjs", "cjs-import-condition", "esm", "module-field", "react-peer", "on-react-peer", "react-dev", "react-server-export", "server-only"].map((name) => [name, "1"]),
+      ["cjs", "cjs-import-condition", "cjs-node-exports", "esm-subpath", "esm", "module-field", "react-peer", "on-react-peer", "react-dev", "react-server-export", "server-only"].map((name) => [name, "1"]),
     ),
   });
   dep("cjs", { dependencies: { "cjs-dep": "1" } });
   dep("cjs-dep");
   // An "import" condition pointing at CommonJS is still CommonJS.
   dep("cjs-import-condition", { exports: { ".": { import: "./index.js", require: "./index.js" } } });
+  dep("cjs-node-exports", { main: "index.js", module: "esm.js", exports: {
+    ".": { module: "./esm.js", default: "./index.js" }, "./http": { module: "./http.mjs", default: "./http.cjs" },
+  } });
+  dep("esm-subpath", { exports: { ".": "./index.js", "./http": { import: "./http.mjs", require: "./http.cjs" } } });
   dep("esm", { type: "module" });
   dep("module-field", { main: "index.js", module: "esm.js" });
   dep("react-peer", { peerDependencies: { react: "*" } });
@@ -266,7 +270,7 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
   // A nested copy that is ESM keeps the name in Vite.
   pkg(join(app, "node_modules", "esm", "node_modules", "cjs-dep"), { name: "cjs-dep", type: "module" });
   writeFileSync(join(app, "node_modules", "esm", "package.json"), JSON.stringify({ name: "esm", type: "module", dependencies: { "cjs-dep": "1" } }));
-  assert.deepEqual(commonJsOnlyPackages(app, ["server-only"]).sort(), ["cjs", "cjs-import-condition"]);
+  assert.deepEqual(commonJsOnlyPackages(app, ["server-only"]).sort(), ["cjs", "cjs-import-condition", "cjs-node-exports"]);
 });
 
 test("a layout's title template applies to the titles below it, as in Next.js, and not to its own default or an absolute title", () => {
