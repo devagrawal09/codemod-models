@@ -8,7 +8,9 @@
 //      SERVER_SHUTDOWN_TIMEOUT seconds, default 5).
 //   2. Work handed to after() (and NextFetchEvent.waitUntil) that is still running gets up to
 //      SERVER_SHUTDOWN_TIMEOUT seconds more.
-//   3. process.exit(143) for SIGTERM, 130 for SIGINT.
+//   3. process.exit(143) for SIGTERM, 130 for SIGINT, from inside this `close` hook: a `close` hook that
+//      Nitro calls after this one may not finish.
+// Steps 1 and 2 are two budgets one after the other, not one deadline.
 // If the `close` hook never comes (srvx's own handler is off under CI or TEST), the process exits
 // SERVER_SHUTDOWN_TIMEOUT + 2 seconds after the signal. Written by the Next.js to TanStack Start codemod.
 
