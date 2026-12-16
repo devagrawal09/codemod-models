@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { migrate } from "./harness.ts";
+import { migrate, outputOf } from "./harness.ts";
 
 const page = (name: string) => `export default function ${name}() {\n  return <p>${name}</p>;\n}\n`;
 
@@ -45,6 +45,18 @@ test("a layout's URL no page serves is a 404, as in Next.js, through an index ro
   );
   // A layout whose URL has a page gets no such route.
   assert.equal(out["src/routes/admin/index.tsx"]?.includes("throw notFound()"), false);
+});
+
+// Built and served with Start 1.170.0: the form renders with plugin-rsc's action field, and posting
+// it without JavaScript answers 200 without running the action, where Next.js runs it.
+test("an inline server action is flagged with its line; a \"use server\" module's are not", async () => {
+  const { flagged } = await outputOf({
+    "app/actions.ts": `"use server";\nexport async function save(form: FormData) {\n  return form.get("x");\n}\n`,
+    "app/form/page.tsx": `export default function FormPage() {\n  async function inline(form: FormData) {\n    "use server";\n    console.log(form.get("x"));\n  }\n  return <form action={inline}><input name="x" /></form>;\n}\n`,
+  });
+  const actions = flagged.filter((f) => /server action/.test(f.why));
+  assert.deepEqual(actions.map((f) => [f.file, f.line]), [["app/form/page.tsx", 2]]);
+  assert.match(actions[0]!.why, /^inline server action inline: /);
 });
 
 test("a next.config that exports a function of the phase is called with it, its requires as imports", async () => {

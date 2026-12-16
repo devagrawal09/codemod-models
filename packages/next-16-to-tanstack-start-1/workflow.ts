@@ -338,6 +338,7 @@ export default async function nextToTanStackStart({
     ),
     flagged: [
       ...routes.flagged,
+      ...code.flagged,
       ...inventory.fonts.flagged,
       ...tests.flagged,
       ...unknownTestLoads(testLoads, code.navigation),
@@ -1836,6 +1837,8 @@ interface AppCode {
   readonly navigation: NavigationReport;
   /** Of next/link and next/navigation, the ones some module of the app still imports. */
   readonly standInsKept: readonly string[];
+  /** Inline server actions (a function with its own "use server"), which stay for Start's RSC to run. */
+  readonly flagged: readonly Flag[];
 }
 
 interface AppCodeFacts {
@@ -1887,6 +1890,7 @@ function appCode(
   const actionModules: string[] = [];
   const changes: CommitChange[] = [];
   const written: string[] = [];
+  const flagged: Flag[] = [];
   for (const path of inventory.sources) {
     if (skipped.has(path)) {
       const text = files.read(path);
@@ -1901,6 +1905,14 @@ function appCode(
       language: "tsx",
     }).root();
     const isInstrumentation = path === inventory.instrumentationFile;
+    if (root.text().includes("use server"))
+      for (const action of next().findServerActions(root))
+        if (action.declared === "inline")
+          flagged.push({
+            file: path,
+            line: action.node.range().start.line + 1,
+            why: `inline server action${action.name ? ` ${action.name}` : ""}: it stays a "use server" function for Start's RSC build, which renders its form; a form posted without JavaScript doesn't run it (Next.js does), so check it in a browser or move it to a "use server" module, which becomes a server function`,
+          });
     const { edits, hasServerActions, native } = moduleEdits(
       root,
       path,
@@ -1929,6 +1941,7 @@ function appCode(
     actionModules,
     navigation,
     standInsKept: [...standInsKept].sort(),
+    flagged,
   };
 }
 
