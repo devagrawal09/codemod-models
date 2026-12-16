@@ -4,7 +4,7 @@
 //   NEXT_TO_START_HTTP=1 node --test tests/built-apps.test.ts
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -17,10 +17,10 @@ const skip = process.env.NEXT_TO_START_HTTP ? false : "builds real servers: set 
 const options = { skip, timeout: 900_000 };
 
 /** A Next.js app from `files`, installed, migrated and built; removed after `check`. */
-function viteBuild(dir: string) {
+function viteBuild(dir: string, env: NodeJS.ProcessEnv = {}) {
   const result = spawnSync(process.execPath, ["node_modules/vite/bin/vite.js", "build"], {
     cwd: dir, encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
-    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" },
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", ...env },
   });
   const log = (result.stdout ?? "") + (result.stderr ?? "");
   process.stderr.write(log);
@@ -28,8 +28,9 @@ function viteBuild(dir: string) {
   return { status: result.status, log };
 }
 
-async function builtApp(files: Record<string, string>, check: (dir: string, log: string) => Promise<void>, beforeBuild?: (dir: string) => void) {
-  const dir = mkdtempSync(join(tmpdir(), "next-to-start-built-"));
+async function builtApp(files: Record<string, string>, check: (dir: string, log: string) => Promise<void>, beforeBuild?: (dir: string) => void, subdir?: string) {
+  const root = mkdtempSync(join(tmpdir(), "next-to-start-built-"));
+  const dir = subdir ? join(root, subdir) : root;
   let log = "";
   try {
     for (const [path, text] of Object.entries(files)) {
@@ -47,7 +48,7 @@ async function builtApp(files: Record<string, string>, check: (dir: string, log:
     } else buildMigrated(dir);
     await check(dir, log);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   }
 }
 
@@ -187,11 +188,52 @@ export function readContent(group: string, locale: string) {
   const file = join(process.cwd(), "content", group, \`\${locale}.mdx\`);
   return readFile(file, "utf8");
 }`,
-  "src/app/api/runtime-cwd/route.ts": `import { readContent } from "./content";
-export async function GET() { return new Response(await readContent("examples", "en")); }`,
+  "src/app/api/runtime-cwd/route.ts": `import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { readContent } from "./content";
+export async function GET() { return new Response(await readContent("examples", "en")); }
+export async function POST() {
+  const tree = join(process.cwd(), "content", "examples");
+  await mkdir(tree, { recursive: true });
+  await writeFile(join(tree, "fresh.mdx"), "just written");
+  return new Response(await readContent("examples", "fresh"));
+}`,
   "src/app/api/runtime-module/data.txt": "module content shipped",
   "src/app/api/runtime-module/route.ts": `import { readFileSync } from "node:fs";
 export function GET() { return new Response(readFileSync(new URL("./data.txt", import.meta.url), "utf8")); }`,
+  "content/examples/fr.mdx": "packaged French",
+  "content/examples/nested/extra.mdx": "packaged nested",
+  "src/app/api/runtime-listing/route.ts": `import { existsSync, glob as globCallback, globSync, opendirSync, readdir as readdirCallback, readFileSync } from "node:fs";
+import { access, glob, opendir, readdir, stat } from "node:fs/promises";
+import { join } from "node:path";
+export async function GET() {
+  const root = join(process.cwd(), "content/examples");
+  const fr = join(root, "fr.mdx");
+  const relativeName = entry => entry.isFile() ? entry.name : entry.name + "/";
+  const dir = await opendir(root, { recursive: true });
+  const streamed = [];
+  for await (const entry of dir) streamed.push(relativeName(entry));
+  const sync = opendirSync(root);
+  const first = sync.readSync()?.name;
+  sync.closeSync();
+  const viaCallback = await new Promise((resolve, reject) =>
+    readdirCallback(root, (error, entries) => error ? reject(error) : resolve(entries)));
+  const viaGlobCallback = await new Promise((resolve, reject) =>
+    globCallback("content/**/*.mdx", (error, entries) => error ? reject(error) : resolve(entries)));
+  const dirents = await readdir(root, { withFileTypes: true, recursive: true });
+  const contents = Object.fromEntries(dirents.filter(entry => entry.isFile()).map(entry => [
+    entry.name, [readFileSync(join(entry.parentPath, entry.name), "utf8"), entry.path === entry.parentPath],
+  ]));
+  await access(root);
+  await access(fr);
+  return Response.json({
+    viaCallback, viaGlobCallback, streamed, first, contents, exists: [existsSync(root), existsSync(fr)],
+    stats: [(await stat(root)).isDirectory(), (await stat(fr)).size],
+    names: await readdir(root, { recursive: true }), matches: globSync("content/**/*.mdx"),
+    cwdMatches: await Array.fromAsync(glob("**/*.mdx", { cwd: root, withFileTypes: true })).then(
+      entries => entries.map(entry => readFileSync(join(entry.parentPath, entry.name), "utf8"))),
+  });
+}`,
   "src/app/api/runtime-tree/near.txt": "module directory marker",
   "src/app/api/runtime-tree/relative/near.txt": "relative glob marker",
   "src/app/api/runtime-tree/helper.ts": `import { glob } from "node:fs/promises";
@@ -374,6 +416,33 @@ async function comboProbes(origin: string) {
       });
 }
 
+async function checkReadAfterWrite(origin: string) {
+  const fresh: Response = await request(origin, "/api/runtime-cwd", { method: "POST" });
+  assert.equal(fresh.status, 200, fresh.body);
+  assert.equal(fresh.body, "just written");
+}
+
+async function checkRuntimeListing(origin: string, en: string, uploaded = false) {
+  const result: Response = await request(origin, "/api/runtime-listing");
+  assert.equal(result.status, 200, result.body);
+  const listing = JSON.parse(result.body);
+  const files = ["en.mdx", "fr.mdx", ...(uploaded ? ["fresh.mdx"] : []), "nested/extra.mdx"];
+  const matches = files.map(file => "content/examples/" + file);
+  assert.deepEqual(listing.viaCallback, ["en.mdx", "fr.mdx", ...(uploaded ? ["fresh.mdx"] : []), "nested"]);
+  assert.deepEqual(listing.streamed, ["en.mdx", "fr.mdx", ...(uploaded ? ["fresh.mdx"] : []), "nested/", "extra.mdx"]);
+  assert.deepEqual(listing.names, ["en.mdx", "fr.mdx", ...(uploaded ? ["fresh.mdx"] : []), "nested", "nested/extra.mdx"]);
+  assert.deepEqual(listing.matches, matches);
+  assert.deepEqual(listing.viaGlobCallback, matches);
+  assert.deepEqual(listing.cwdMatches, [en, "packaged French", ...(uploaded ? ["just written"] : []), "packaged nested"]);
+  assert.deepEqual(listing.contents, {
+    "en.mdx": [en, true], "fr.mdx": ["packaged French", true],
+    "extra.mdx": ["packaged nested", true], ...(uploaded ? { "fresh.mdx": ["just written", true] } : {}),
+  });
+  assert.deepEqual(listing.exists, [true, true]);
+  assert.deepEqual(listing.stats, [true, "packaged French".length]);
+  assert.equal(listing.first, "en.mdx");
+}
+
 test("the combined app serves fresh bounded runtime trees, module data and Twoslash from .output alone and other working directories", options, async () => {
   await builtApp(COMBO, async (dir, log) => {
     for (const prefix of ["traced", "config"]) {
@@ -383,7 +452,17 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
     for (const pattern of ["../outside.txt", "/etc/hosts", "./node_modules/**", "./.env.fake"])
       assert.ok(log.includes(`[runtime files] refused trace include ${pattern}`), pattern);
     assert.ok(log.includes("[runtime files] refused trace include symlink ./traced/outbound.txt"));
-    await withBuiltServer(dir, { framework: "start" }, comboProbes);
+    writeFileSync(join(dir, "content/examples/en.mdx"), "cwd content shipped, then edited live");
+    writeFileSync(join(dir, "src/app/api/runtime-module/data.txt"), "module content shipped, then edited live");
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      await comboProbes(origin);
+      assert.equal((await request(origin, "/api/runtime-cwd")).body, "cwd content shipped, then edited live");
+      assert.equal((await request(origin, "/api/runtime-module")).body, "module content shipped, then edited live");
+      // Nothing marks a checkout deletion versus a partial volume mount; it reveals the snapshot.
+      rmSync(join(dir, "content/examples/fr.mdx"));
+      await checkReadAfterWrite(origin);
+      await checkRuntimeListing(origin, "cwd content shipped, then edited live", true);
+    });
     // As the Dockerfile rewrite ships it: only .output, in a folder with no node_modules above it.
     const isolated = mkdtempSync(join(tmpdir(), "next-to-start-output-"));
     const unrelated = mkdtempSync(join(tmpdir(), "next-to-start-unrelated-"));
@@ -394,7 +473,7 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
       const assets = join(site, ".output", "runtime-files");
       for (const path of ["content/examples/en.mdx", "data-tree/one.txt", "data-tree/two.txt", "traced/keep.txt", "traced/.allowed", "config/keep.txt"])
         assert.ok(existsSync(join(assets, path)), path);
-      for (const path of ["content/examples/delete-me.mdx", "data-tree/remove.txt", "data-tree/ignored.txt", "data-tree/.env.fake",
+      for (const path of ["content/examples/delete-me.mdx", "content/examples/fresh.mdx", "data-tree/remove.txt", "data-tree/ignored.txt", "data-tree/.env.fake",
         "data-tree/blob.js", "data-tree/link.txt", "data-tree/newly-ignored.json", "data-tree/service-account-dev.json",
         "traced/omit.txt", "traced/outbound.txt", "unselected/only.txt", ".env.fake", "node_modules",
         ...["traced", "config"].flatMap(prefix => unsafeTrace.map(path => `${prefix}/${path}`))])
@@ -403,11 +482,43 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
         assert.ok(!existsSync(join(dir, "node_modules")), dir);
         if (dir === dirname(dir)) break;
       }
-      // Reject absolute paths back to the build checkout too, not just parent resolution.
+      // The runner may reuse the build stage's absolute directory but have only .output.
+      for (const entry of readdirSync(dir)) {
+        if (entry !== ".output") rmSync(join(dir, entry), { recursive: true, force: true });
+      }
+      assert.deepEqual(readdirSync(dir), [".output"]);
+      await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+        await comboProbes(origin);
+        await checkRuntimeListing(origin, "cwd content shipped");
+        mkdirSync(join(dir, "content/examples"), { recursive: true });
+        await checkRuntimeListing(origin, "cwd content shipped");
+        await checkReadAfterWrite(origin);
+        await checkRuntimeListing(origin, "cwd content shipped", true);
+        mkdirSync(join(dir, "data-tree"));
+        writeFileSync(join(dir, "data-tree/one.txt"), "live contents");
+        const tree = JSON.parse((await request(origin, "/api/runtime-tree")).body);
+        assert.deepEqual(tree.entries, ["one.txt", "two.txt"]);
+        assert.deepEqual(tree.globbed, ["one.txt", "two.txt"]);
+        assert.deepEqual(tree.pattern, ["data-tree/one.txt", "data-tree/two.txt"]);
+        assert.equal(tree.size, 13);
+        mkdirSync(join(dir, "src/app/api/runtime-module"), { recursive: true });
+        writeFileSync(join(dir, "src/app/api/runtime-module/data.txt"), "incidental baked-path contents");
+        assert.equal((await request(origin, "/api/runtime-module")).body, "module content shipped");
+      });
+      // Reject absolute paths back to the build checkout in the relocated case too.
       rmSync(dir, { recursive: true, force: true });
-      await withBuiltServer(site, { framework: "start" }, comboProbes);
-      await withBuiltServer(site, { framework: "start", cwd: join(isolated, "app") }, comboProbes);
-      await withBuiltServer(site, { framework: "start", cwd: unrelated }, comboProbes);
+      for (const cwd of [site, join(isolated, "app"), unrelated]) {
+        await withBuiltServer(site, { framework: "start", cwd }, async (origin: string) => {
+          await comboProbes(origin);
+          mkdirSync(join(cwd, "content/examples"), { recursive: true });
+          await checkRuntimeListing(origin, "cwd content shipped");
+          await checkReadAfterWrite(origin);
+          writeFileSync(join(cwd, "content/examples/en.mdx"), "unpackaged conflict");
+          await checkRuntimeListing(origin, "unpackaged conflict", true);
+          assert.equal((await request(origin, "/api/runtime-cwd")).body, "unpackaged conflict");
+          assert.equal((await request(origin, "/api/runtime-module")).body, "module content shipped");
+        });
+      }
     } finally {
       rmSync(isolated, { recursive: true, force: true });
       rmSync(unrelated, { recursive: true, force: true });
@@ -470,6 +581,65 @@ export async function GET() { return Response.json(await readdir(join(process.cw
     assert.match(warn.log, /5002 files, 50000005 bytes; hard total limit is 5000 files \/ 50000000 bytes/);
     for (const path of ["huge", "many", "big"]) assert.ok(!existsSync(join(artifact, path)), path);
   });
+});
+
+test("runtime file inference uses parent repo excludes and falls back when Git is missing or broken", options, async () => {
+  const gitOnly = ["info.txt", "global.txt"];
+  const ignored = ["root.txt", "nested/hide.txt", "tracked.txt", "parent.txt"];
+  const allowed = ["public.txt", "nested/keep.txt", "explicit.txt"];
+  await builtApp({
+    "package.json": manifest("runtime-git-excludes"),
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": text("Home"),
+    "app/api/data/route.ts": `import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+export async function GET() { return Response.json(await readdir(join(process.cwd(), "data"))); }`,
+    "app/api/more/route.ts": `import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+export async function GET() { return Response.json(await readdir(join(process.cwd(), "more"))); }`,
+    "more/live.txt": "data",
+    "more/parent.txt": "ignore",
+    "next.config.js": `export default { outputFileTracingIncludes: { "/api/data": ["data/explicit.txt"] } };`,
+    ".gitignore": "data/root.txt\ndata/tracked.txt\ndata/explicit.txt\n",
+    "data/nested/.gitignore": "*.txt\n!keep.txt\n",
+    ...Object.fromEntries([...gitOnly, ...ignored, ...allowed].map(path => [`data/${path}`, "data"])),
+  }, async dir => {
+    const artifactDir = join(dir, ".output", "runtime-files", "data");
+    const copied = (path: string) => existsSync(join(artifactDir, path));
+    for (const path of allowed) assert.ok(copied(path), path);
+    for (const path of [...ignored, ...gitOnly]) assert.ok(!copied(path), path);
+    const root = dirname(dir);
+    const warning = /\[runtime files\] git check-ignore failed/g;
+    const fallback = (reason?: RegExp, env?: NodeJS.ProcessEnv) => {
+      rmSync(join(dir, ".output"), { recursive: true, force: true });
+      const result = viteBuild(dir, env);
+      assert.equal(result.status, 0, result.log);
+      assert.equal([...result.log.matchAll(warning)].length, reason ? 1 : 0, result.log);
+      if (reason) assert.match(result.log, reason);
+      for (const path of [...allowed, ...gitOnly]) assert.ok(copied(path), path);
+      for (const path of ignored) assert.ok(!copied(path), path);
+      assert.ok(existsSync(join(artifactDir, "../more/live.txt")));
+      assert.ok(!existsSync(join(artifactDir, "../more/parent.txt")));
+    };
+    const bin = join(root, "bin-without-git");
+    mkdirSync(bin);
+    symlinkSync(process.execPath, join(bin, "node"));
+    fallback(/spawnSync git ENOENT/, { PATH: bin });
+    renameSync(join(root, ".git"), join(root, ".saved-git"));
+    writeFileSync(join(root, ".git"), "gitdir: former-build-stage/worktree\n");
+    fallback(/not a git repository/);
+    rmSync(join(root, ".git"));
+    fallback();
+  }, dir => {
+    const root = dirname(dir);
+    run(root, "git", ["init", "--quiet"]);
+    run(root, "git", ["add", "-f", "--", "app/data/tracked.txt"]);
+    appendFileSync(join(root, ".git/info/exclude"), "\n/app/data/info.txt\n");
+    writeFileSync(join(root, ".gitignore"), "/app/data/parent.txt\n/app/more/parent.txt\n");
+    const global = join(root, "global-excludes");
+    writeFileSync(global, "/app/data/global.txt\n");
+    run(root, "git", ["config", "--local", "core.excludesFile", global]);
+  }, "app");
 });
 
 test("a next.config function of the phase gets the build phase in vite build and the production server's in the built server", options, async () => {

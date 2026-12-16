@@ -8986,6 +8986,7 @@ function viteConfigText({
   const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles, startEntry: "start/next-page-request" });
   const imports = [
     `import { existsSync${inlinedReads.length || facts.runtimeFiles ? ", readFileSync" : ""}${facts.runtimeFiles ? ", constants as fsConstants, copyFileSync, mkdirSync, realpathSync, statSync, writeFileSync" : ""} } from "node:fs";`,
+    ...(facts.runtimeFiles ? ['import { spawnSync } from "node:child_process";'] : []),
     ...(facts.runtimeFiles ? ['import { createRequire as buildRequire } from "node:module";'] : []),
     ...(facts.runtimeFiles ? ['import { globSync } from "tinyglobby";'] : []),
     'import * as nodePath from "node:path";',
@@ -9211,7 +9212,7 @@ function runtimeFileReadsText(reads: readonly FromStep<RuntimeAssetRead>[], work
 // Only raise the inference limit after reviewing the directory. Use include for intentional extra data.
 const runtimeFiles = { maxFilesPerDirectory: 256, include: [] as string[], onLimit: "error" as "error" | "warn" };
 type RuntimeRead = { module: string; call: string; argument: string; file?: string; directory?: string; extension?: string;
-  glob?: "cwd" | "pattern"; globHasOptions?: boolean; moduleRelative?: boolean; packagePrefix?: string; packageDirectory?: string; require?: boolean };
+  glob?: "cwd" | "pattern"; listing?: string; moduleRelative?: boolean; packagePrefix?: string; packageDirectory?: string; require?: boolean };
 const runtimeReads: RuntimeRead[] = ${JSON.stringify(reads.map(({ files: _preview, ...read }) => read))};
 const traceRoutes: string[] = ${JSON.stringify([...new Set(traceRoutes)])};
 type RuntimeCopy = { from: string; to: string; bytes: number };
@@ -9230,13 +9231,21 @@ function planRuntimeFiles() {
   const req = buildRequire(import.meta.url);
   const matchGlob = req("picomatch") as (patterns: string | string[], options: { dot: boolean; contains?: boolean }) => (path: string) => boolean;
   const ignore = req("ignore") as () => { add(text: string): void; test(path: string): { ignored: boolean; unignored: boolean } };
+  // The application workspace can be nested inside the actual repository.
+  let ignoreRoot = workspace;
+  while (!existsSync(nodePath.join(ignoreRoot, ".git"))) {
+    const parent = nodePath.dirname(ignoreRoot);
+    if (parent === ignoreRoot) break;
+    ignoreRoot = parent;
+  }
+  let useGit = existsSync(nodePath.join(ignoreRoot, ".git"));
   const rules = new Map<string, ReturnType<typeof ignore>>();
-  const gitignored = (from: string) => {
-    const parts = runtimeSegments(nodePath.relative(workspace, from));
+  const ignoredByFiles = (from: string) => {
+    const parts = runtimeSegments(nodePath.relative(ignoreRoot, from));
     // A negation can't unignore an entry beneath an ignored directory.
     const inherited: { root: string; matcher: ReturnType<typeof ignore> }[] = [];
     for (let index = 0; index < parts.length; index++) {
-      const dir = nodePath.join(workspace, ...parts.slice(0, index));
+      const dir = nodePath.join(ignoreRoot, ...parts.slice(0, index));
       let matcher = rules.get(dir);
       if (!matcher) {
         matcher = ignore();
@@ -9255,6 +9264,24 @@ function planRuntimeFiles() {
     }
     return false;
   };
+  const ignoredPaths = (paths: string[]) => {
+    if (!paths.length) return new Set<string>();
+    if (!useGit) return new Set(paths.filter(ignoredByFiles));
+    // --no-index also tests paths tracked before being ignored; this keeps the
+    // result consistent with the Docker build stage, which has no index.
+    // Prefix ./ so names starting with : are not interpreted as pathspec magic.
+    const relative = paths.map(path => "./" + nodePath.relative(ignoreRoot, path).split(nodePath.sep).join("/"));
+    const result = spawnSync("git", ["check-ignore", "--no-index", "-z", "--stdin"], {
+      cwd: ignoreRoot, encoding: "utf8", input: relative.join("\\0") + "\\0", maxBuffer: 16 * 1024 * 1024,
+    });
+    if (result.error || (result.status !== 0 && result.status !== 1)) {
+      useGit = false;
+      console.warn("[runtime files] git check-ignore failed (" + (result.error?.message ?? result.stderr.trim()) +
+        "); using .gitignore files only");
+      return new Set(paths.filter(ignoredByFiles));
+    }
+    return new Set(result.stdout.split("\\0").filter(Boolean).map(path => nodePath.join(ignoreRoot, path)));
+  };
   const copies = new Map<string, RuntimeCopy>();
   let total = 0;
   const overLimit = (message: string) => {
@@ -9270,7 +9297,7 @@ function planRuntimeFiles() {
       const resolved = realpathSync(from);
       if (!withinRuntimeRoot(workspace, resolved) || forbiddenRuntimePath(nodePath.relative(workspace, resolved))) return;
       if (!explicit && (from !== resolved || runtimeSegments(nodePath.relative(workspace, resolved)).some(part =>
-          part.startsWith(".") || ["node_modules", "dist", "build", "coverage"].includes(part)) || gitignored(from))) return;
+          part.startsWith(".") || ["node_modules", "dist", "build", "coverage"].includes(part)))) return;
       const stat = statSync(resolved);
       if (stat.isFile()) return { from: resolved, to, bytes: stat.size };
     } catch (error) {
@@ -9403,7 +9430,7 @@ function planRuntimeFiles() {
     const pkg = Boolean(group[0]!.packageDirectory);
     const root = pkg ? workspace : appDir;
     const paths = group[0]!.file ? [key] : listDirectory(root, key);
-    const entries = paths.flatMap(path => {
+    const candidates = paths.flatMap(path => {
       const from = nodePath.join(root, path);
       const to = pkg ? nodePath.join(".packages", path) : path;
       if (!copies.has(to) && (!inferContentExtension.test(path) || !group.some(read => !read.extension || path.endsWith("." + read.extension)))) return [];
@@ -9411,6 +9438,8 @@ function planRuntimeFiles() {
       if (!item || (routeExcludes.length && routeExcludes.every(patterns => excluded(patterns, from)))) return [];
       return [item];
     });
+    const ignored = ignoredPaths(candidates.filter(item => !copies.has(item.to)).map(item => item.from));
+    const entries = candidates.filter(item => copies.has(item.to) || !ignored.has(item.from));
     if (!add(key, entries, true)) continue;
     if (pkg) packageMembers.set(key, entries.map(item => item.to.slice(".packages/".length)));
     for (const read of group) {
@@ -9441,12 +9470,15 @@ function copyRuntimeFiles(output: string) {
   }
 }
 function runtimeFileReads(): Plugin {
+  const helper = "virtual:next-to-start/runtime-files";
   return {
     name: "next-to-start:runtime-file-reads",
     apply: "build",
     enforce: "pre",
     applyToEnvironment: (environment) => environment.config.consumer === "server",
     buildStart() { runtimePlan ??= planRuntimeFiles(); },
+    resolveId(id) { if (id === helper) return "\\0" + helper; },
+    load(id) { if (id === "\\0" + helper) return runtimeFileHelpers(); },
     transform(code, id) {
       const file = id.split("?")[0];
       const reads = runtimeReads.filter(read => fileURLToPath(new URL(read.module, import.meta.url)) === file);
@@ -9466,28 +9498,36 @@ function runtimeFileReads(): Plugin {
           const lookup = Object.fromEntries((packageMembers.get(read.packageDirectory) ?? []).map(path =>
             [read.packagePrefix + path.slice(read.packageDirectory!.length + 1), nodePath.join(".packages", path)]));
           replacement = "__nextToStartLoadPackage(" + read.argument + ", " + JSON.stringify(lookup) + ", " + Boolean(read.require) + ")";
-        } else if (read.glob === "pattern") {
-          // A pattern like pages/**/*.mdx must still yield names starting with pages/.
-          const nextOptions = !read.globHasOptions
-            ? read.argument + ', { cwd: __nextToStartRuntimeFile(".") }'
-            : "{ ...(" + read.argument + '), cwd: __nextToStartRuntimeFile(".") }';
-          replacement = read.call.slice(0, offset) + nextOptions + read.call.slice(offset + read.argument.length);
         } else {
-          const path = read.glob === "cwd" ? "__nextToStartGlobOptions(" + read.argument + ", " +
-              (read.moduleRelative ? JSON.stringify([read.directory]) + ", " + JSON.stringify(appDir)
-                : JSON.stringify([...cwdDirs]) + ", process.cwd()") + ")"
-            : read.file ? "__nextToStartRuntimeFile(" + JSON.stringify(read.file) + ")"
-            : "__nextToStartContentPath(" + read.argument + ", " + JSON.stringify(read.directory) + ", " +
-              (read.moduleRelative ? JSON.stringify(appDir) : "process.cwd()") + ")";
-          replacement = read.call.slice(0, offset) + path + read.call.slice(offset + read.argument.length);
+          const base = read.moduleRelative ? JSON.stringify(appDir) : "process.cwd()";
+          const liveModule = read.moduleRelative ? JSON.stringify(file) : "null";
+          if (read.listing) {
+            const open = read.call.indexOf("(");
+            const dirs = read.glob === "cwd" && !read.moduleRelative ? [...cwdDirs] : [read.file ?? read.directory];
+            const params = [read.listing, read.glob ?? null, dirs].map(value => JSON.stringify(value)).join(", ");
+            replacement = "__nextToStartListing(" + params + ", " + base + ", " + liveModule +
+              ", " + read.call.slice(open + 1);
+          } else {
+            const path = "__nextToStartContentPath(" + read.argument + ", " + JSON.stringify(read.file ?? read.directory) +
+              ", " + base + ", " + liveModule + ")";
+            replacement = read.call.slice(0, offset) + path + read.call.slice(offset + read.argument.length);
+          }
         }
         changed = true;
         code = code.replaceAll(read.call, () => replacement);
       }
       if (!changed) return null;
       // Keep directives at the top. Module-scope and function-scope reads both use this resolver.
-      return code + "\\n" + \`import * as __nextToStartContentPaths from "node:path";
-import { existsSync as __nextToStartExists } from "node:fs";
+      return code + "\\nimport { __nextToStartContentPath, __nextToStartListing, __nextToStartLoadPackage } from " +
+        JSON.stringify(helper) + ";";
+    },
+  };
+}
+
+function runtimeFileHelpers() {
+  return \`import * as __nextToStartContentPaths from "node:path";
+import * as __nextToStartFs from "node:fs";
+import * as __nextToStartFsPromises from "node:fs/promises";
 import { createRequire as __nextToStartCreateRequire } from "node:module";
 import { fileURLToPath as __nextToStartFilePath, pathToFileURL as __nextToStartFileUrl } from "node:url";
 let __nextToStartRuntimeRoot;
@@ -9496,7 +9536,7 @@ function __nextToStartRuntimeFile(path) {
     // Bracket access leaves this URL alone in the source-module URL compatibility transform.
     for (let dir = __nextToStartContentPaths.dirname(__nextToStartFilePath(import.meta["url"]));;) {
       const root = __nextToStartContentPaths.join(dir, "runtime-files");
-      if (__nextToStartExists(__nextToStartContentPaths.join(root, ".next-to-start-runtime"))) {
+      if (__nextToStartFs.existsSync(__nextToStartContentPaths.join(root, ".next-to-start-runtime"))) {
         __nextToStartRuntimeRoot = root;
         break;
       }
@@ -9514,17 +9554,139 @@ function __nextToStartRelative(path, base) {
 function __nextToStartUnder(relative, directory) {
   return relative === directory || relative.startsWith(directory + __nextToStartContentPaths.sep);
 }
-function __nextToStartContentPath(path, directory, base) {
+function __nextToStartCanReadLive(module) {
+  return module === null || __nextToStartFs.existsSync(module);
+}
+function __nextToStartSelectPath(path, relative, module) {
+  if (__nextToStartCanReadLive(module) && __nextToStartFs.existsSync(path)) return path;
+  const copied = __nextToStartRuntimeFile(relative);
+  return __nextToStartFs.existsSync(copied) ? copied : path;
+}
+export function __nextToStartContentPath(path, directory, base, module) {
+  if (typeof path !== "string" && !(path instanceof URL)) return path;
   const relative = __nextToStartRelative(path, base);
-  return __nextToStartUnder(relative, directory) ? __nextToStartRuntimeFile(relative) : path;
+  return __nextToStartUnder(relative, directory) ? __nextToStartSelectPath(path, relative, module) : path;
 }
-function __nextToStartGlobOptions(options, dirs, base) {
-  if (typeof options.cwd !== "string" && !(options.cwd instanceof URL)) return options;
-  const relative = __nextToStartRelative(options.cwd, base);
-  if (!dirs.some(dir => __nextToStartUnder(relative, dir))) return options;
-  return { ...options, cwd: __nextToStartRuntimeFile(relative) };
+const __nextToStartSortNames = ([a], [b]) => a < b ? -1 : a > b ? 1 : 0;
+function __nextToStartMissing(error) {
+  return error?.code === "ENOENT";
 }
-function __nextToStartLoadPackage(request, files, sync) {
+function __nextToStartKey(root, entry) {
+  if (typeof entry === "string") return __nextToStartContentPaths.normalize(entry);
+  return __nextToStartContentPaths.join(
+    __nextToStartContentPaths.relative(root, entry.parentPath), entry.name.toString());
+}
+function __nextToStartMerge(live, copy, liveRoot, copyRoot) {
+  const entries = new Map();
+  const blocked = new Set();
+  for (const entry of live) {
+    const key = __nextToStartKey(liveRoot, entry);
+    entries.set(key, entry);
+    if (typeof entry !== "string" && !entry.isDirectory()) blocked.add(key);
+  }
+  for (const entry of copy) {
+    const key = __nextToStartKey(copyRoot, entry);
+    if (entries.has(key)) continue;
+    let parent = __nextToStartContentPaths.dirname(key);
+    while (parent !== "." && !blocked.has(parent)) {
+      const next = __nextToStartContentPaths.dirname(parent);
+      if (next === parent) break;
+      parent = next;
+    }
+    if (!blocked.has(parent)) entries.set(key, entry);
+  }
+  return [...entries].sort(__nextToStartSortNames);
+}
+function __nextToStartEntry([, entry]) {
+  // Older Node exposed this as path; parentPath is the native name on current Node.
+  if (typeof entry !== "string" && !("path" in entry))
+    Object.defineProperty(entry, "path", { configurable: true, get() { return this.parentPath; } });
+  return entry;
+}
+// A merged opendir has no single OS handle. Keep the Dir read/close and async iteration
+// contracts, retaining the real parentPath/path on each Dirent for direct filesystem reads.
+function __nextToStartMergedDir(path, entries) {
+  let cursor = 0, closed = false;
+  const check = () => {
+    if (closed) throw Object.assign(new Error("Directory handle was closed"), { code: "ERR_DIR_CLOSED" });
+  };
+  const readSync = () => { check(); return entries[cursor++] ?? null; };
+  const closeSync = () => { check(); closed = true; };
+  const callbackOrPromise = (action, callback) => {
+    const pending = Promise.resolve().then(action);
+    if (callback === undefined) return pending;
+    pending.then(value => callback(null, value), error => callback(error));
+  };
+  return {
+    path, readSync, closeSync,
+    read: callback => callbackOrPromise(readSync, callback),
+    close: callback => callbackOrPromise(closeSync, callback),
+    async *[Symbol.asyncIterator]() {
+      try { for (let entry; (entry = readSync()) !== null;) yield entry; }
+      finally { if (!closed) closeSync(); }
+    },
+  };
+}
+export function __nextToStartListing(operation, glob, dirs, base, module, ...args) {
+  const slash = operation.lastIndexOf("/");
+  const method = operation.slice(slash + 1);
+  const promise = operation.startsWith("fs/promises/");
+  const sync = method.endsWith("Sync");
+  const callback = !promise && !sync ? args.at(-1) : null;
+  const native = (promise ? __nextToStartFsPromises : __nextToStartFs)[method];
+  if (!promise && !sync && typeof callback !== "function") return native(...args);
+  const input = args[0];
+  const options = args[1] === callback ? undefined : args[1];
+  const root = glob === "pattern" ? base : glob ? options?.cwd : input;
+  if (typeof root !== "string" && !(root instanceof URL)) return native(...args);
+  const relative = __nextToStartRelative(root, base);
+  if (glob !== "pattern" && !dirs.some(dir => __nextToStartUnder(relative, dir))) return native(...args);
+  const copyRoot = __nextToStartRuntimeFile(relative);
+  const liveRoot = __nextToStartContentPaths.resolve(base, root instanceof URL ? __nextToStartFilePath(root) : root);
+  const useLive = __nextToStartCanReadLive(module);
+  const supplied = typeof options === "string" ? { encoding: options } : options;
+  if (glob) {
+    if (!__nextToStartFs.existsSync(glob === "pattern" ? __nextToStartRuntimeFile(dirs[0]) : copyRoot)) return native(...args);
+    const globOptions = cwd => ({ ...supplied, cwd });
+    const combine = (live, copy) => __nextToStartMerge(live, copy, liveRoot, copyRoot).map(__nextToStartEntry);
+    if (sync) return combine(useLive ? native(input, globOptions(liveRoot)) : [], native(input, globOptions(copyRoot)));
+    const list = async function* () {
+      const run = cwd => Array.fromAsync(__nextToStartFsPromises.glob(input, globOptions(cwd)));
+      const [live, copy] = await Promise.all([useLive ? run(liveRoot) : [], run(copyRoot)]);
+      yield* combine(live, copy);
+    };
+    if (promise) return list();
+    Array.fromAsync(list()).then(entries => callback(null, entries), error => callback(error));
+    return;
+  }
+  if (!__nextToStartFs.existsSync(copyRoot)) return native(...args);
+  const open = method.startsWith("opendir");
+  const dirOptions = { ...supplied, withFileTypes: true };
+  function combine(live, copy) {
+    const merged = __nextToStartMerge(live, copy, liveRoot, copyRoot);
+    if (open) return __nextToStartMergedDir(root instanceof URL ? __nextToStartFilePath(root) : root, merged.map(__nextToStartEntry));
+    if (supplied?.withFileTypes) return merged.map(__nextToStartEntry);
+    return merged.map(([key, entry]) => supplied?.encoding === "buffer"
+      ? dirOptions.recursive ? Buffer.from(key) : entry.name
+      : key);
+  }
+  const missing = error => { if (__nextToStartMissing(error)) return []; throw error; };
+  if (sync) {
+    let live = [];
+    if (useLive) {
+      try { live = __nextToStartFs.readdirSync(liveRoot, dirOptions); }
+      catch (error) { live = missing(error); }
+    }
+    return combine(live, __nextToStartFs.readdirSync(copyRoot, dirOptions));
+  }
+  const pending = Promise.all([
+    useLive ? __nextToStartFsPromises.readdir(liveRoot, dirOptions).catch(missing) : [],
+    __nextToStartFsPromises.readdir(copyRoot, dirOptions),
+  ]).then(([live, copy]) => combine(live, copy));
+  if (promise) return pending;
+  pending.then(entries => callback(null, entries), error => callback(error));
+}
+export function __nextToStartLoadPackage(request, files, sync) {
   if (!Object.hasOwn(files, request)) {
     if (!sync) return import(request);
     return __nextToStartCreateRequire(import.meta["url"])(request);
@@ -9534,8 +9696,6 @@ function __nextToStartLoadPackage(request, files, sync) {
   const url = __nextToStartFileUrl(path).href;
   return path.endsWith(".json") ? import(url, { with: { type: "json" } }) : import(url);
 }\`;
-    },
-  };
 }
 
 `;
