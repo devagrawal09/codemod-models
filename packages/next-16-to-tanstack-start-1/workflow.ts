@@ -2110,6 +2110,7 @@ function buildSetup(
         })),
         extraAliases: geistFonts ? [geistFontsAlias] : [],
         serverExternals: inventory.serverExternals,
+        packagesImportingNext: inventory.packagesImportingNext,
       }),
     ),
     createFile(
@@ -2637,7 +2638,9 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   imports.add(START_MODULES.rsc, "renderServerComponent");
   imports.addDefault("Page", source);
   const props = nextProps(facts, route, importing(imports, ctx, route));
-  const called = mayBeAsync(facts) || facts.component.returnsNothing;
+  // A synchronous guard can throw a redirect before returning its render tree.
+  // Run it in the loader so the router sees the redirect rather than an RSC error.
+  const called = mayBeAsync(facts) || facts.component.returnsNothing || facts.guards;
   const call = called
     ? `${importing(imports, ctx, route).settle()}(${facts.component.takesProps ? `Page(${props.text})` : "Page()"})`
     : facts.component.takesProps
@@ -2847,6 +2850,14 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
   });
   if (handlers.some(([, handler]) => handler.includes("toNextRequest(")))
     imports.add(ctx.support(route.routeFile, "next/server"), "toNextRequest");
+  const get = handlers.find(([method]) => method === "GET");
+  if (get && !handlers.some(([method]) => method === "HEAD"))
+    handlers.push(["HEAD", get[1]]);
+  if (!handlers.some(([method]) => method === "OPTIONS")) {
+    const allow = [...handlers.map(([method]) => method), "OPTIONS"].sort().join(", ");
+    handlers.push(["OPTIONS", `() => new Response(null, { status: 204, headers: { Allow: ${JSON.stringify(allow)} } })`]);
+  }
+  handlers.push(["ANY", "() => new Response(null, { status: 405 })"]);
   const body = `
 
 ${router().fileRouteStatement(route.id, [{ name: "server", value: start().serverHandlersOption(handlers) }])}`;
@@ -6434,6 +6445,8 @@ interface ViteConfigInput {
   tsconfigPaths: Record<string, string[]>;
   /** Nitro runtime plugins (the migrated instrumentation file). */
   nitroPlugins: string[];
+  /** Packages that need Next stand-in aliases even when directly imported in dev. */
+  packagesImportingNext: readonly string[];
   /** Reads of fonts and images the build inlines, with paths relative to the app. */
   inlinedReads?: {
     module: string;
@@ -6541,6 +6554,7 @@ function viteConfigText({
   inlinedReads = [],
   extraAliases = [],
   serverExternals,
+  packagesImportingNext,
 }: ViteConfigInput): string {
   const babelPresets = facts.reactCompiler
     ? [
@@ -6663,6 +6677,9 @@ function sourceModuleUrls(): Plugin {
 // @vercel/og (next/og's replacement) reads its font and wasm from next to its own files.
 const nextServerExternals = ${JSON.stringify([...serverExternals, "@vercel/og"]).replace(/","/g, '", "')};
 const transpilePackages = (appConfig.transpilePackages as string[] | undefined) ?? [];
+// Dev must transform packages importing Next so their imports reach resolve.alias.
+const nextPeerPackages: string[] = ${JSON.stringify(packagesImportingNext)};
+const bundledPackages = [...new Set([...transpilePackages, ...nextPeerPackages])];
 // An external import keeps its bare name, which the server resolves from the app's directory; a package
 // only a workspace package depends on (pnpm doesn't hoist it) is bundled instead.
 const resolvableFromApp = (name: string) => {
@@ -6672,8 +6689,8 @@ const resolvableFromApp = (name: string) => {
   }
 };
 const serverResolve = {
-  external: [...nextServerExternals, ...((appConfig.serverExternalPackages as string[] | undefined) ?? [])].filter((p) => !transpilePackages.includes(p) && resolvableFromApp(p)),
-  noExternal: transpilePackages,
+  external: [...nextServerExternals, ...((appConfig.serverExternalPackages as string[] | undefined) ?? [])].filter((p) => !bundledPackages.includes(p) && resolvableFromApp(p)),
+  noExternal: bundledPackages,
 };
 
 // Next.js inlines NEXT_PUBLIC_ variables into browser code at build time.

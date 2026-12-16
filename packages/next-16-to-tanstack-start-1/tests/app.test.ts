@@ -378,7 +378,7 @@ export const { GET, submit: POST, OPTIONS: helper } = handlers;`,
   assert.match(route, /import \{ GET, POST \}/);
   assert.match(route, /\bGET\b.*=>.*toNextRequest\(request\)/);
   assert.match(route, /\bPOST\b.*=>.*toNextRequest\(request\)/);
-  assert.doesNotMatch(route, /\bOPTIONS\b|\bhelper\b/);
+  assert.doesNotMatch(route, /OPTIONS:.*\bOPTIONS\(|\bhelper\b/);
 });
 
 test("Next-specific test configuration and private application imports are flagged", async () => {
@@ -436,6 +436,49 @@ test("shared lint configs retain a Next lint plugin they still import", async ()
   assert.equal(out["eslint.config.mjs"], undefined);
   const { flagged } = await outputOf(files);
   assert.ok(flagged.some((f) => f.file === "eslint.config.mjs" && /kept @next\/eslint-plugin-next/.test(f.why)));
+});
+
+test("app route handlers return 405 for unsupported verbs and supply implicit HEAD and OPTIONS", async () => {
+  const out = await migrate({
+    "app/api/task/route.ts": "export function POST() { return new Response('created'); }",
+    "app/api/hello/route.ts": "export function GET() { return new Response('hello'); }",
+  });
+  const post = out["src/routes/api/task/route.ts"]!;
+  assert.match(post, /ANY: \(\) => new Response\(null, \{ status: 405 \}\)/);
+  assert.match(post, /Allow: "OPTIONS, POST"/);
+  assert.doesNotMatch(post, /\bHEAD:/);
+  assert.match(out["src/routes/api/hello/route.ts"]!, /HEAD: \(\) => GET\(\)/);
+});
+
+test("a synchronous server page's guard runs before serializing its render tree", async () => {
+  const out = await migrate({
+    "app/login/page.tsx": `import { redirect } from "next/navigation";
+export default function Login() {
+  if (needsSetup()) redirect("/setup");
+  return <h1>Login</h1>;
+}
+declare function needsSetup(): boolean;`,
+  });
+  assert.match(out["src/routes/login/index.tsx"]!, /const page = await settle\(Page\(\)\)/);
+});
+
+test("server dependencies declaring a Next peer resolve through Vite rather than Node", async () => {
+  const dependencies = { next: "16.2.0", "peer-lib": "1.0.0" };
+  const out = await migrate({
+    "package.json": manifest({ dependencies }),
+    "package-lock.json": JSON.stringify({
+      name: "app",
+      lockfileVersion: 3,
+      packages: {
+        "": { name: "app", dependencies },
+        "node_modules/next": { version: "16.2.0" },
+        "node_modules/peer-lib": { version: "1.0.0", peerDependencies: { next: "^16.0.0" } },
+      },
+    }),
+  });
+  const vite = out["vite.config.ts"]!;
+  assert.match(vite, /const nextPeerPackages: string\[\] = \["peer-lib"\]/);
+  assert.match(vite, /noExternal: bundledPackages/);
 });
 
 test("a next.config plugin the migration drops is reported, with what replaces it", async () => {
