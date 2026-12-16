@@ -1150,8 +1150,19 @@ test("the allow-list is checked and frozen where it's defined, and the CSRF chec
   const { checkedOrigins, isAllowedOrigin } = await import("../stand-ins/next/allowed-origins.ts");
   assert.deepEqual(allowedOrigins, []);
   assert.ok(Object.isFrozen(allowedOrigins));
-  const list = checkedOrigins(["app.example.com", "*.example.com", "**.example.org", "localhost:3000", "Mixed.Example"]);
+  const list = checkedOrigins(["app.example.com", "*.example.com", "**.example.org", "localhost:3000", "Mixed.Example", "*.example.com:8443", "127.0.0.1:3000", "[::1]:3000", "[2001:db8::1]", "xn--bcher-kva.example", "a-b.example", "*.*.example.com"]);
   assert.ok(Object.isFrozen(list));
+  // Each accepted form matches a host a browser's Origin gives, as Next.js's matcher reads it.
+  for (const [entry, origin] of [
+    ["*.example.com:8443", "https://a.example.com:8443"],
+    ["127.0.0.1:3000", "http://127.0.0.1:3000"],
+    ["[::1]:3000", "http://[::1]:3000"],
+    ["[2001:db8::1]", "https://[2001:db8::1]"],
+    ["xn--bcher-kva.example", "https://bücher.example"],
+    ["*.*.example.com", "https://a.b.example.com"],
+    ["**.example.org", "https://a.b.c.example.org"],
+  ] as const)
+    assert.equal(isAllowedOrigin(origin, checkedOrigins([entry])), true, `${entry} matches ${origin}`);
   assert.throws(() => (list as string[]).push("evil.example"), TypeError);
   assert.throws(() => ((list as string[])[0] = "evil.example"), TypeError);
   assert.equal(isAllowedOrigin("https://evil.example", list), false, "decisions unchanged");
@@ -1163,14 +1174,30 @@ test("the allow-list is checked and frozen where it's defined, and the CSRF chec
   for (const [entry, why] of [
     [42, /entry 1 \(42\) isn't a string/],
     ["", /is empty/],
-    ["https://app.example.com", /scheme, path, credentials or a space/],
-    ["app.example.com/path", /scheme, path/],
+    ["app .example.com", /has a space/],
+    ["https://app.example.com", /scheme or a path/],
+    ["app.example.com/path", /scheme or a path/],
     ["user@app.example.com", /credentials/],
+    ["app.example.com?x=1", /query or fragment/],
+    ["app.example.com#top", /query or fragment/],
+    ["app.example.com:0", /port that isn't a number from 1 to 65535/],
+    ["app.example.com:65536", /port that isn't a number/],
+    ["app.example.com:80a", /port that isn't a number/],
+    ["app.example.com:", /port that isn't a number/],
     ["*", /lone wildcard/],
     ["**", /lone wildcard/],
     ["example.com.", /empty label/],
     [".example.com", /empty label/],
     ["a.**.example.com", /\*\* after the first label/],
+    ["a*b.example.com", /partial wildcard label \("a\*b"\)/],
+    ["*a.example.com", /partial wildcard label/],
+    ["bücher.example", /non-ASCII label \("bücher"\).*punycode/],
+    ["-app.example.com", /isn't a host name label \("-app"\)/],
+    ["app_1.example.com", /isn't a host name label/],
+    [`${"a".repeat(64)}.example.com`, /isn't a host name label/],
+    ["[::1", /scheme or a path|isn't a host name label|port/],
+    ["[not-ipv6]:3000", /isn't a valid IPv6 literal/],
+    ["[0:0:0:0:0:0:0:1]", /isn't an IPv6 literal as a browser's Origin writes it/],
   ] as const)
     assert.throws(() => checkedOrigins([entry]), why, String(entry));
   // The entry copies the list once, frozen, and its check reads only the copy.
