@@ -801,6 +801,18 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
       continue;
 
     const variants = expandOptional(file.segments);
+    // A segment TanStack Router's file routes can't spell back to the same URL (`$price`, `trail_`):
+    // that route is skipped and flagged; the rest of the app still moves.
+    try {
+      for (const segment of file.segments)
+        dirName(segment, segmentDir(file, segment), layoutDirs);
+    } catch (error) {
+      skipped.push({
+        file: file.file,
+        why: `${String((error as Error)?.message ?? error)}; write this route by hand`,
+      });
+      continue;
+    }
     for (const segments of variants) {
       const dirs = segments.map((s) =>
         dirName(s, segmentDir(file, s), layoutDirs),
@@ -1359,6 +1371,7 @@ function fileRoutes(
     skipped: [...plan.skipped, ...metadata.skipped, ...images.skipped],
     flagged: [
       ...slotFlags(plan),
+      ...plan.skipped.filter((s) => s.why.endsWith("write this route by hand")),
       ...routeModuleFlags(inventory.routeModules as Record<string, RouteModuleFacts>),
       ...pagesApiFlags(pagesApi),
     ],

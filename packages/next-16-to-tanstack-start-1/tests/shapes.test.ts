@@ -85,6 +85,15 @@ test("a next.config that exports a function of the phase is called with it, its 
   assert.ok(out["src/start/next/constants.ts"]);
 });
 
+test("a route whose segment TanStack can't spell back is skipped and flagged, and the rest still moves", async () => {
+  const files = { "app/$price/page.tsx": page("Price"), "app/ok/page.tsx": page("Ok") };
+  const out = await migrate(files);
+  assert.ok(out["src/routes/ok/index.tsx"]);
+  assert.equal(Object.keys(out).some((f) => f.includes("price")), false);
+  const { flagged } = await outputOf(files);
+  assert.match(flagged.find((f) => f.file === "app/$price/page.tsx")?.why ?? "", /no unambiguous TanStack file-route id for "\$price"; write this route by hand/);
+});
+
 test("a next.config only running it would give is flagged and kept, not guessed", async () => {
   const config = `export default (phase) => {\n  if (phase === "phase-development-server") return { basePath: "/dev" };\n  return { basePath: "" };\n};\n`;
   const out = await migrate({ "next.config.mjs": config });
