@@ -43,8 +43,9 @@ export function jestSetup(paths: Record<string, string | string[]>, options: Jes
     decoratorMetadata: options.emitDecoratorMetadata ?? false,
     react: { runtime: "automatic", importSource: options.jsxImportSource },
   };
-  return `const path = require("node:path");
-const { loadEnvConfig } = require("@next/env");
+  return `// Jest also loads this config from CommonJS; keep its loader bound to this module.
+const path = module.require("node:path");
+const { loadEnvConfig } = module.require("@next/env");
 const style = require.resolve("./style.cjs");
 const asset = require.resolve("./asset.cjs");
 const startDeps = ${JSON.stringify(START_DEPS)};
@@ -153,15 +154,15 @@ export const JEST_RESOLVER = `module.exports = (specifier, options) => {
 
 export const JEST_WEB_PLATFORM = `// Start's transport uses Web Streams, encoding and HTTP constructors. jsdom
 // leaves some of those out. Use Node's implementations only when missing.
-const { createRequire } = require("node:module");
+const { createRequire } = module.require("node:module");
 const native = createRequire(__filename)("./node-web-platform.cjs");
 for (const [name, implementation] of Object.entries(native))
   globalThis[name] ??= implementation;
 `;
 
 export const JEST_NODE_WEB_PLATFORM = `// Loaded by Node rather than inside the Jest sandbox.
-const { TextDecoder, TextEncoder } = require("node:util");
-const { ReadableStream, TransformStream, WritableStream, ByteLengthQueuingStrategy, CountQueuingStrategy } = require("node:stream/web");
+const { TextDecoder, TextEncoder } = module.require("node:util");
+const { ReadableStream, TransformStream, WritableStream, ByteLengthQueuingStrategy, CountQueuingStrategy } = module.require("node:stream/web");
 const { Request, Response, Headers, FormData } = globalThis;
 module.exports = { TextDecoder, TextEncoder, ReadableStream, TransformStream, WritableStream, ByteLengthQueuingStrategy, CountQueuingStrategy, Request, Response, Headers, FormData };
 `;

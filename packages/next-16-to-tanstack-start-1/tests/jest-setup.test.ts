@@ -27,7 +27,7 @@ function load(options?: JestSetupOptions) {
     if (specifier === "node:path") return { resolve };
     throw new Error(`Unexpected require: ${specifier}`);
   }, { resolve: (specifier: string) => specifier });
-  const module = { exports: undefined };
+  const module = { exports: undefined, require };
   runInNewContext(jestSetup({ "@/*": "./src/*", "@/specific/*": "./fixtures/*" }, options), { require, module });
   return { startJest: module.exports as unknown as StartJest, envDirs };
 }

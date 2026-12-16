@@ -72,7 +72,7 @@ test("Jest gets missing Web Platform APIs without replacing its environment's ex
     "jest.config.ts": `import nextJest from "next/jest"; export default nextJest({ dir: "." })({});`,
   });
   const require = createRequire(import.meta.url);
-  const module = { exports: {} };
+  const module = { exports: {}, require };
   runInNewContext(out["src/start/jest/node-web-platform.cjs"]!, {
     require,
     globalThis,
@@ -81,10 +81,10 @@ test("Jest gets missing Web Platform APIs without replacing its environment's ex
   const provided = class TestHeaders {};
   const sandbox = { Headers: provided };
   runInNewContext(out["src/start/jest/web-platform.cjs"]!, {
-    require: (name: string) => {
+    module: { require: (name: string) => {
       assert.equal(name, "node:module");
       return { createRequire: () => () => module.exports };
-    },
+    } },
     __filename: "/fixtures/start/jest/web-platform.cjs",
     globalThis: sandbox,
   });

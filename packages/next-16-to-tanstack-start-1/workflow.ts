@@ -49,6 +49,7 @@ import {
 } from "@codemod-models/tanstack-router-1";
 import { STAND_IN_FILES } from "./stand-ins.generated.ts";
 import { jestSetup, JEST_CONFIG_TYPES, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM } from "./jest-setup.ts";
+import { SORT_WRITTEN_IMPORTS } from "./sort-imports.ts";
 
 type Params = {
   /** The app's directory. Default: the target's only app router app; with several, the run asks. */
@@ -474,6 +475,16 @@ async function finalizeMigration(
         );
       return { changed };
     });
+    at = "Check for the repository's ESLint import sorter";
+    const sorterDir = await step(at, () => [appDir, "."].find((dir) => {
+      const manifest = JSON.parse(readIfThere(`${dir === "." ? "" : `${dir}/`}package.json`) ?? "{}");
+      const has = (name: string) => Boolean(manifest.devDependencies?.[name] ?? manifest.dependencies?.[name]);
+      return has("eslint") && has("eslint-plugin-simple-import-sort");
+    }) ?? null);
+    const imports = written.filter((path) => /\.[cm]?[jt]sx?$/.test(path));
+    const sortedImports = sorterDir && imports.length
+      ? await step("Apply only the existing import-sort rule to files the migration wrote", shell`node -e ${SORT_WRITTEN_IMPORTS} -- ${sorterDir} ${imports}`)
+      : null;
     at = "Find the formatter the repository sets up at its root";
     const formatter = await step(at, () => rootFormatter());
     const toFormat = formatter.bin
@@ -516,7 +527,7 @@ async function finalizeMigration(
       ]);
       return { marker: path };
     });
-    return { lockfile, formatted, frozenInstall };
+    return { lockfile, sortedImports, formatted, frozenInstall };
   } catch (error) {
     const why = String((error as Error)?.message ?? error).replace(
       /^(?:\w*Error: )*step '.*?' failed: /,
@@ -1739,11 +1750,12 @@ function fileRoutes(
       ...plan.routes.flatMap((route) => {
         if (route.kind !== "page" && route.kind !== "layout") return [];
         const module = facts(route.source);
-        if (module.client || !(module.metadata === "function" || module.guards ||
-            (mayBeAsync(module) && (route.pending || route.error)))) return [];
+        if (module.client || !(route.pending || route.error)) return [];
+        const dynamicHead = module.metadata === "function" || module.viewport === "function";
+        if (!module.guards && !dynamicHead && !(!route.pending && mayBeAsync(module))) return [];
         return [{
           file: route.source,
-          why: "Start awaits this route's server work before sending HTML; a rejection or redirect may send an HTTP 500 or 3xx where Next.js had already streamed a 200 shell. Check failed loads and move non-blocking data behind a streamed Suspense boundary if you need that behavior.",
+          why: "This route has a segment boundary, but Start can still await guarded work, dynamic head, or work without a loading component before sending HTML. A recovered failure can keep HTTP 200 without flushing as early as Next.js; a redirect can still send 3xx. Check timing and move non-blocking data behind Suspense if needed.",
         }];
       }),
       ...plan.skipped.filter((s) => s.why.endsWith("write this route by hand")),
@@ -2364,8 +2376,8 @@ function appCode(
   const routerDiagnosticFiles = new Set(options.routerDiagnosticFiles ?? []);
   let instrumentation: string | undefined;
   const actionModules: string[] = [];
-  // Next doesn't assign semantics to *.client.* filenames. Only actual
-  // directives mark RSC client references, even through transitive imports.
+  // Next doesn't assign semantics to *.client.* filenames. Exempt every owned
+  // match from Start's filename rule, including indirectly imported modules.
   const clientReferenceFiles = inventory.sources.filter((path) => /\.client\.[^/]+$/.test(path))
     .map((path) => fromApp(app, path)).sort();
   const changes: CommitChange[] = [];
@@ -3379,7 +3391,7 @@ function mayBeAsync(facts: RouteModuleFacts): boolean {
  */
 function propsAlias(source: string, code: string): string {
   return /\bProps\b/.test(code)
-    ? `\ntype Props = (Parameters<typeof import(${JSON.stringify(source)})["default"]> extends [infer P, ...unknown[]] ? P : {}) & Record<string, unknown>;\n`
+    ? `\ntype Props = (Parameters<typeof import(${JSON.stringify(source)})["default"]> extends [infer P, ...unknown[]] ? P : unknown) & Record<string, unknown>;\n`
     : "";
 }
 
@@ -3561,7 +3573,7 @@ function emitClientPage(route: PlannedRoute, ctx: EmitContext): string {
     const props = nextProps(facts, route, importing(imports, ctx, route));
     component = "RouteComponent";
     body = `
-type Props = (Parameters<typeof Page> extends [infer P, ...unknown[]] ? P : {}) & Record<string, unknown>;
+type Props = (Parameters<typeof Page> extends [infer P, ...unknown[]] ? P : unknown) & Record<string, unknown>;
 
 function RouteComponent() {
   const params = Route.useParams() as Record<string, string>;
