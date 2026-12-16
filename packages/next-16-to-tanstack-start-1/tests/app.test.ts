@@ -630,6 +630,28 @@ export default config;
   assert.match(app, /source: "\/docs\/:path\*"/);
 });
 
+test("app.config pruning reads the syntax tree: a regex with /* in it isn't a comment, and an initializer that may have side effects stays", async () => {
+  // Reviewer's fixture for 86f67d44: the text scanner took /* in the regex for a block comment, dropped
+  // both consts, and left redirects() reading rule.
+  const out = await migrate({
+    "next.config.ts": `const marker = "/kept";
+const rule = /[/*]/.test("x") ? "/unused" : marker;
+const registered = registerSomething();
+const unusedPure = { a: [1, "two"], b: \`t\${marker}\` };
+function registerSomething() { return 1; }
+const config = {
+  redirects: async () => [{ source: rule, destination: "/", permanent: false }],
+};
+export default config;
+`,
+  });
+  const app = out["app.config.ts"]!;
+  assert.match(app, /const marker = "\/kept";/);
+  assert.match(app, /const rule = \/\[\/\*\]\/\.test\("x"\) \? "\/unused" : marker;/);
+  assert.match(app, /const registered = registerSomething\(\);/);
+  assert.doesNotMatch(app, /unusedPure/);
+});
+
 test("a CommonJS next.config becomes an app.config module with a default export", async () => {
   const out = await migrate({ "next.config.ts": null as never, "next.config.js": `const nextConfig = { reactStrictMode: true, swcMinify: true };\nmodule.exports = nextConfig;\n` });
   assert.match(out["app.config.ts"]!, /\nexport default nextConfig;\n$/);

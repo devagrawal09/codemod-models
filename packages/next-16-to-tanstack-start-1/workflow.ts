@@ -8100,13 +8100,13 @@ function migrateNextConfig(
 
   let appConfig = applyText(text, edits);
   const buildImports = importsUsedBy(root, buildStatements.join("\n"));
-  appConfig = dropUnused(appConfig);
-  // Semicolon-free CommonJS config can leave a removed plugin's declaration
-  // behind, still evaluating its require() in Vite's ESM config loader.
-  const migratedRoot = parse({ text: appConfig, path: "app.config.ts" }).root();
   const droppedWrappers = wrappers.filter((name) =>
     /^[\w$]+$/.test(name) && !keptPlugins.includes(name),
   );
+  appConfig = dropUnused(appConfig, droppedWrappers);
+  // Semicolon-free CommonJS config can leave a removed plugin's declaration
+  // behind, still evaluating its require() in Vite's ESM config loader.
+  const migratedRoot = parse({ text: appConfig, path: "app.config.ts" }).root();
   const unusedWrappers = migratedRoot.children().filter((statement) => {
     if (!["lexical_declaration", "variable_declaration"].includes(String(statement.kind())))
       return false;
@@ -8115,7 +8115,7 @@ function migrateNextConfig(
     return !!name && droppedWrappers.includes(name) &&
       migratedRoot.findAll({ rule: { kind: "identifier", regex: `^${name.replace(/\$/g, "\\$")}$` } }).length === 1;
   });
-  appConfig = dropUnused(migratedRoot.commitEdits(unusedWrappers.map((statement) => remove(statement))));
+  appConfig = dropUnused(migratedRoot.commitEdits(unusedWrappers.map((statement) => remove(statement))), droppedWrappers);
   if (!keepBuildWrappers) {
     // Count identifiers, not occurrences in strings: e.g. `intl` also appears
     // in the import source "next-intl/plugin".
@@ -8265,112 +8265,109 @@ function importsUsedBy(root: SgNode, code: string): string[] {
   return out;
 }
 
-/** Removes imports and top-level `const`s that nothing references any more, until none is left. */
-function dropUnused(text: string): string {
-  for (let pass = 0; pass < 10; pass++) {
-    // A name after one `.` is a property (`obj.name`), after `...` a spread of the binding; one in a
-    // string or a comment (`"/:path*"`) isn't a use.
-    const code = codeOnly(text);
-    const uses = (name: string) =>
-      (
-        code.match(
-          new RegExp(
-            `(?<![\\w$])(?<![^.]\\.)${name.replace(/\$/g, "\\$")}(?![\\w$])`,
-            "g",
-          ),
-        ) ?? []
-      ).length;
-    let changed = false;
-    const lines = text.split("\n");
-    text = text.replace(
-      /^import\s+(type\s+)?\{([^}]*)\}\s+from\s+(["'][^"']+["']);?\n/gm,
-      (all, type: string | undefined, names: string, from: string) => {
-        const keep = names
-          .split(",")
-          .map((n) => n.trim())
-          .filter(Boolean)
-          .filter((n) => uses(n.split(/\s+as\s+/).pop()!) > 1);
-        if (
-          keep.length ===
-          names
-            .split(",")
-            .map((n) => n.trim())
-            .filter(Boolean).length
-        )
-          return all;
-        changed = true;
-        return keep.length
-          ? `import ${type ?? ""}{ ${keep.join(", ")} } from ${from};\n`
-          : "";
-      },
-    );
-    text = text.replace(
-      /^import\s+([A-Za-z_$][\w$]*)\s+from\s+(["'][^"']+["']);?\n/gm,
-      (all, name: string) => {
-        if (uses(name) > 1) return all;
-        changed = true;
-        return "";
-      },
-    );
-    // Top-level consts, found in the syntax tree: a type annotation (`const x: Array<{ a: string; }> = ...`)
-    // can hold `;`, so a pattern can't tell where one ends.
-    const root = parse({ text, path: "app.config.ts", language: "typescript" }).root();
-    const unused = root.children().filter((statement) => {
-      if (statement.kind() !== "lexical_declaration" || !statement.text().startsWith("const")) return false;
-      const declarators = statement.children().filter((c) => c.kind() === "variable_declarator");
-      const name = declarators.length === 1 ? declarators[0]!.field("name") : null;
-      // `nextConfigFunction` (a config function) is called below the text this sees, once it's done.
-      return name?.kind() === "identifier" && name.text() !== "config" && name.text() !== "nextConfigFunction" && uses(name.text()) <= 1;
-    });
-    if (unused.length) {
-      text = root.commitEdits(unused.map((statement) => remove(statement)));
-      changed = true;
+/** Names app.config.ts's appended export calls: never pruned. */
+const KEPT_CONFIG_NAMES = new Set(["config", "nextConfigFunction"]);
+
+/** Node's path functions and url's fileURLToPath compute a value and do nothing else. */
+const PURE_PATH_FUNCTIONS = /^(dirname|resolve|join|basename|extname|relative|normalize)$/;
+
+/**
+ * The callees that are pure in this module: `<x>.dirname(...)` and friends where `x` is imported from
+ * "path" or "node:path" (default or namespace), and `fileURLToPath` imported from "url" or "node:url".
+ */
+function pureCallees(root: SgNode): (callee: string) => boolean {
+  const pathNames = new Set<string>();
+  const urlNames = new Set<string>();
+  for (const statement of root.findAll({ rule: { kind: "import_statement" } })) {
+    const source = statement.field("source")?.text().slice(1, -1);
+    const clause = statement.children().find((c) => c.kind() === "import_clause");
+    if (!clause) continue;
+    if (source === "path" || source === "node:path") {
+      const local = clause.children().find((c) => c.kind() === "identifier")?.text() ?? clause.find({ rule: { kind: "namespace_import" } })?.find({ rule: { kind: "identifier" } })?.text();
+      if (local) pathNames.add(local);
     }
-    void lines;
-    if (!changed) break;
+    if (source === "url" || source === "node:url")
+      for (const specifier of clause.findAll({ rule: { kind: "import_specifier" } }))
+        if (specifier.field("name")?.text() === "fileURLToPath") urlNames.add((specifier.field("alias") ?? specifier.field("name"))!.text());
   }
-  return text;
+  return (callee) => {
+    const [object, method, ...rest] = callee.split(".");
+    if (method === undefined) return urlNames.has(callee);
+    return !rest.length && pathNames.has(object ?? "") && PURE_PATH_FUNCTIONS.test(method);
+  };
 }
 
-/** `text` with the insides of strings and comments blanked, so a name in them isn't a use; `${...}` in templates stays. */
-function codeOnly(text: string): string {
-  let out = "";
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i]!;
-    if (char === "/" && text[i + 1] === "/") {
-      const end = text.indexOf("\n", i);
-      const stop = end === -1 ? text.length : end;
-      out += " ".repeat(stop - i);
-      i = stop - 1;
-    } else if (char === "/" && text[i + 1] === "*") {
-      const end = text.indexOf("*/", i + 2);
-      const stop = end === -1 ? text.length : end + 2;
-      out += text.slice(i, stop).replace(/[^\n]/g, " ");
-      i = stop - 1;
-    } else if (char === '"' || char === "'") {
-      out += char;
-      for (i++; i < text.length && text[i] !== char && text[i] !== "\n"; i++) {
-        if (text[i] === "\\") (out += " "), i++;
-        out += " ";
-      }
-      if (i < text.length) out += text[i];
-    } else if (char === "`") {
-      out += char;
-      for (i++; i < text.length && text[i] !== "`"; i++) {
-        if (text[i] === "\\") (out += " "), i++;
-        else if (text[i] === "$" && text[i + 1] === "{") {
-          const close = matchingBrace(text, i + 1);
-          const stop = close === -1 ? text.length - 1 : close;
-          out += codeOnly(text.slice(i, stop + 1));
-          i = stop;
+/** Expressions that can't run code when evaluated: literals, names, member reads, functions, operators, pure calls. */
+function sideEffectFree(node: SgNode | null | undefined, pure: (callee: string) => boolean): boolean {
+  if (!node) return true;
+  const kind = String(node.kind());
+  if (kind === "call_expression") {
+    const callee = node.field("function")?.text() ?? "";
+    return pure(callee) && sideEffectFree(node.field("arguments"), pure);
+  }
+  if (/^(new_expression|await_expression|assignment_expression|augmented_assignment_expression|update_expression|yield_expression|tagged_template|import)$/.test(kind)) return false;
+  if (kind === "unary_expression" && node.text().startsWith("delete")) return false;
+  if (/^(arrow_function|function_expression|function|class)$/.test(kind)) return true;
+  return node.children().every((child) => sideEffectFree(child, pure));
+}
+
+/**
+ * Removes imports and top-level `const`s that nothing references any more, until none is left. Read from
+ * the syntax tree: a reference is an identifier (or a shorthand property), so names in strings, regexes,
+ * comments, property names and object keys don't count. A `const` whose initializer may have side effects
+ * stays, used or not, unless it is (or calls) a Next.js config plugin the migration drops (`droppedWrappers`).
+ */
+function dropUnused(text: string, droppedWrappers: readonly string[] = []): string {
+  // The Next.js config plugins the migration drops: building or calling one is gone with it by design.
+  const dropped = new Set(droppedWrappers);
+  for (let pass = 0; pass < 10; pass++) {
+    const root = parse({ text, path: "app.config.ts", language: "typescript" }).root();
+    const references = new Map<string, number>();
+    for (const node of root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] } }))
+      references.set(node.text(), (references.get(node.text()) ?? 0) + 1);
+    // Each binding's own declaration is one of its identifiers.
+    const used = (name: string) => (references.get(name) ?? 0) > 1;
+    const pureCallee = pureCallees(root);
+    const pure = (callee: string) => dropped.has(callee) || pureCallee(callee);
+    const edits: Edit[] = [];
+    for (const statement of root.children()) {
+      if (statement.kind() === "import_statement") {
+        const clause = statement.children().find((c) => c.kind() === "import_clause");
+        if (!clause) continue; // a side-effect import
+        const typeOnly = /^import\s+type\b/.test(statement.text());
+        const defaultName = clause.children().find((c) => c.kind() === "identifier")?.text();
+        const namespace = clause.find({ rule: { kind: "namespace_import" } });
+        const namespaceName = namespace?.find({ rule: { kind: "identifier" } })?.text();
+        const named = clause.findAll({ rule: { kind: "import_specifier" } }).map((specifier) => ({
+          text: specifier.text(),
+          local: (specifier.field("alias") ?? specifier.field("name"))?.text() ?? "",
+        }));
+        const keepDefault = defaultName && used(defaultName) ? defaultName : null;
+        const keepNamespace = namespaceName && used(namespaceName) ? namespace!.text() : null;
+        const keepNamed = named.filter((n) => used(n.local));
+        const total = (defaultName ? 1 : 0) + (namespaceName ? 1 : 0) + named.length;
+        const kept = (keepDefault ? 1 : 0) + (keepNamespace ? 1 : 0) + keepNamed.length;
+        if (kept === total) continue;
+        if (!kept) {
+          edits.push(remove(statement));
           continue;
         }
-        out += text[i] === "\n" ? "\n" : " ";
+        const source = statement.field("source")?.text() ?? "";
+        const parts = [keepDefault, keepNamespace, keepNamed.length ? `{ ${keepNamed.map((n) => n.text).join(", ")} }` : null].filter(Boolean);
+        edits.push(replace(statement, `import ${typeOnly ? "type " : ""}${parts.join(", ")} from ${source};`));
+        continue;
       }
-      if (i < text.length) out += "`";
-    } else out += char;
+      if (statement.kind() !== "lexical_declaration" || !statement.text().startsWith("const")) continue;
+      const declarators = statement.children().filter((c) => c.kind() === "variable_declarator");
+      const name = declarators.length === 1 ? declarators[0]!.field("name") : null;
+      if (name?.kind() !== "identifier" || KEPT_CONFIG_NAMES.has(name.text()) || used(name.text())) continue;
+      if (!dropped.has(name.text()) && !sideEffectFree(declarators[0]!.field("value"), pure)) continue;
+      edits.push(remove(statement));
+    }
+    if (!edits.length) break;
+    text = root.commitEdits(edits);
   }
-  return out;
+  return text;
 }
 
 interface ViteConfigInput {
