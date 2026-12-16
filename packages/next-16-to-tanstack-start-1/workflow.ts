@@ -5974,8 +5974,8 @@ function actionFacade(
   if (actions.length) lines.push(
     `import { createServerFn, createServerOnlyFn } from "${START_MODULES.start}";`,
     `import { runAction, serverAction } from ${JSON.stringify(relativeImport(file, `${supportDir}/actions.ts`))};`,
-    `import * as implementation from ${impl};`,
   );
+  if (ts && actions.length) lines.push(`import type * as implementation from ${impl};`);
   if (ts && types.length) lines.push(`export type { ${types.join(", ")} } from ${impl};`);
   if (!actions.length && (!ts || !types.length)) lines.push("export {};");
   const identifier = /^[$A-Z_a-z][$\w]*$/;
@@ -5991,10 +5991,12 @@ function actionFacade(
   const bindings = new Set(["createServerFn", "createServerOnlyFn", "runAction", "serverAction", "implementation", ...names.flatMap(name => [`${name}$fn`, `${name}$action`])]);
   const reserved = new Set("arguments await break case catch class const continue debugger default delete do else enum eval export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield".split(" "));
   // Keep the file and named $fn bindings stable for Start action IDs. The
-  // implementation binding occurs only inside compiler-erased closures.
+  // Start erases the whole server-only closure in the browser. In particular,
+  // there is no top-level value import for verbatimModuleSyntax to preserve.
   for (const [index, action] of actions.entries()) {
     const name = names[index]!;
-    const member = `implementation[${/^['"]/.test(action.name) ? action.name : JSON.stringify(action.name)}]`;
+    const key = /^['"]/.test(action.name) ? action.name : JSON.stringify(action.name);
+    const member = `implementation[${key}]`;
     const inner = `${name}$action`;
     const params = `Parameters<typeof ${member}>`;
     const reference = `serverAction${ts ? `<typeof ${member}>` : ""}(${name}$fn, ${action.arity}, ${inner});`;
@@ -6007,7 +6009,7 @@ function actionFacade(
     }
     lines.push(
       "",
-      `const ${inner} = createServerOnlyFn(${member});`,
+      `const ${inner} = createServerOnlyFn(${ts ? "(" : ""}async (...args${ts ? `: ${params}` : ""}) => (await import(${impl}))[${key}](...args)${ts ? `) as typeof ${member}` : ""});`,
       `const ${name}$fn = ${serverFn({ method: "POST", callee: "createServerFn", validator: ts ? "(data: unknown[]) => data" : "(data) => data", handler: `({ data }) => runAction(() => ${inner}(${ts ? `...(data as ${params})` : "...data"}))` })};`,
       declaration,
     );

@@ -1110,7 +1110,9 @@ test("a dynamic Next import inside a server action is rewritten before wrapping 
   });
   const actions = out["app/actions.ts"]!;
   assert.match(out["app/actions.next-action-implementation.server.ts"]!, /await import\("\.\.\/src\/start\/next\/headers"\)/);
-  assert.match(actions, /createServerOnlyFn\(implementation\["read"\]\)/);
+  assert.match(actions, /import type \* as implementation from "\.\/actions\.next-action-implementation\.server";/);
+  assert.match(actions, /createServerOnlyFn\(\(async \(\.\.\.args: Parameters<typeof implementation\["read"\]>\) => \(await import\("\.\/actions\.next-action-implementation\.server"\)\)\["read"\]\(\.\.\.args\)\) as typeof implementation\["read"\]\)/);
+  assert.doesNotMatch(actions, /^import (?!type\b).*\.next-action-implementation\.server"/m);
 });
 
 test("an action built by a library call is a server action that passes on every argument", async () => {
