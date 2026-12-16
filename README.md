@@ -118,18 +118,17 @@ import { solid as solid2 } from "@codemod-models/solid-2";
 
 ## Developing
 
-The models need jssg 2.1, which isn't published yet. Check out
-[codemod/codemod](https://github.com/codemod/codemod) on `engine/2.1` next to
-this repo and build its CLI:
+The models need the `codemod` CLI 2.2 or newer, which is on npm. The root
+devDependency installs it (with the platform binary `codemod/testing` runs the
+specs through):
 
 ```bash
-git clone -b engine/2.1 https://github.com/codemod/codemod ../codemod
-(cd ../codemod/crates/cli/report-ui && pnpm install && pnpm run build)
-(cd ../codemod && cargo build --release -p codemod --bin codemod)
-
 npm install
-CODEMOD_BINARY=../codemod/target/release/codemod npm test
+npm test
 ```
+
+Set `CODEMOD_BINARY` to run the specs through another build of the CLI (an
+engine checkout's `target/release/codemod`).
 
 `npm test` runs every package's specs through that CLI; add
 `--workspace packages/solid/2` to run one.
