@@ -1,4 +1,5 @@
 // The stand-in modules the model writes into an app, run as the app runs them.
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -17,7 +18,7 @@ registerHooks({
 
 const { DEFAULT_VIEWPORT, metadataToHead, routeHead } = await import("../stand-ins/metadata.ts");
 const { appRouteResponse, NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
-const { runNextPipeline } = await import("../stand-ins/next/request.ts");
+const { basePathSlashLocation, runNextPipeline } = await import("../stand-ins/next/request.ts");
 const { clientStylesheetNames } = await import("../stand-ins/client-stylesheets.ts");
 const { devServer } = await import("../stand-ins/dev-server.ts");
 
@@ -345,6 +346,32 @@ test("basePath trailing slash handling looks for a dot only in the last segment"
   assert.deepEqual(await redirected("/docs/v1.2", config), [200, null, null]);
   assert.deepEqual(await redirected("/docs/.env", config), [200, null, null]);
   assert.deepEqual(await redirected("/docs/file.", config), [200, null, null]);
+});
+
+test("basePath slash helper matches the built fixture and handles long dot and slash runs", () => {
+  const probes: Record<string, { url: string; location?: string }[]> = JSON.parse(
+    readFileSync(new URL("./fixtures/runtime-parity/expected.json", import.meta.url), "utf8"),
+  );
+  const url = (path: string) => new URL(`https://example.test${path}`);
+  const basePath = "/docs";
+  for (const [mode, rows] of Object.entries(probes)) {
+    for (const row of rows) {
+      assert.equal(basePathSlashLocation(url(row.url), { basePath, trailingSlash: mode === "true" }),
+        row.location ?? null, `trailingSlash=${mode} ${row.url}`);
+    }
+  }
+  const config = { basePath, trailingSlash: true };
+  const dots = ".".repeat(4096);
+  const slashes = "/".repeat(4096);
+  assert.equal(basePathSlashLocation(url(`/docs/${dots}`), config), null);
+  assert.equal(basePathSlashLocation(url(`/docs/${dots}/child`), config), `/docs/${dots}/child/`);
+  assert.equal(basePathSlashLocation(url(`/docs/${dots}/`), config), null);
+  assert.equal(basePathSlashLocation(url(`/docs${slashes}x${slashes}`), { basePath }), `/docs${slashes}x`);
+  assert.equal(basePathSlashLocation(url("/docs/file.svg/"), config), "/docs/file.svg");
+  assert.equal(basePathSlashLocation(url("/docs/file.svg/"), config, true), null);
+  assert.equal(basePathSlashLocation(url("/docs/.well-known/foo.svg/"), config), null);
+  assert.equal(basePathSlashLocation(url("/docs/.well-known/verify"), config), null);
+  assert.equal(basePathSlashLocation(url("/docs/x"), { ...config, skipTrailingSlashRedirect: true }), null);
 });
 
 test("vite dev loads on Node only the CommonJS packages that leave React, Next.js and Vite's conditions alone", async () => {
