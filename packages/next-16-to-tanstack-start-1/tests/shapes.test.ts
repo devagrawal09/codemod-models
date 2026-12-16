@@ -61,6 +61,17 @@ test("a required catch-all page or route handler answers its bare URL with a 404
   assert.doesNotMatch(out["src/routes/docs/$.tsx"] ?? "", /throw notFound/);
 });
 
+// Built and served: POST to a GET-only route.ts rendered the page's HTML with a 200; now 405, and
+// OPTIONS is a 204 with Allow, as next start answers (autoImplementMethods).
+test("a route handler answers the methods it doesn't export as Next.js does: OPTIONS with Allow, the rest 405", async () => {
+  const out = await migrate({ "app/api/items/route.ts": `export async function GET() {\n  return Response.json([]);\n}\nexport async function POST(request: Request) {\n  return Response.json(await request.json(), { status: 201 });\n}\n` });
+  const text = out["src/routes/api/items/route.ts"]!;
+  assert.match(text, /      OPTIONS: \(\) => new Response\(null, \{ status: 204, headers: \{ Allow: "GET, HEAD, OPTIONS, POST" \} \}\),\n/);
+  for (const method of ["PUT", "DELETE", "PATCH"]) assert.match(text, new RegExp(`      ${method}: \\(\\) => new Response\\(null, \\{ status: 405 \\}\\),\\n`));
+  // HEAD runs GET, which Start does itself.
+  assert.doesNotMatch(text, /HEAD:/);
+});
+
 // Built and served with Start 1.170.0: the form renders with plugin-rsc's action field, and posting
 // it without JavaScript answers 200 without running the action, where Next.js runs it.
 test("an inline server action is flagged with its line; a \"use server\" module's are not", async () => {

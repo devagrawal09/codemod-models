@@ -2970,6 +2970,25 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
   });
   if (handlers.some(([, handler]) => handler.includes("toNextRequest(")))
     imports.add(ctx.support(route.routeFile, "next/server"), "toNextRequest");
+  // What Next.js answers for the methods a route.ts doesn't export (autoImplementMethods in
+  // next/dist/server/route-modules/app-route/helpers/auto-implement-methods.js): OPTIONS is a 204
+  // with Allow, HEAD runs GET (Start does that itself), and any other method is an empty 405.
+  // Without them Start falls through to the page router and renders HTML with a 200.
+  const exported = new Set(handlers.map(([method]) => method));
+  const allow = [
+    "OPTIONS",
+    ...exported,
+    ...(exported.has("GET") && !exported.has("HEAD") ? ["HEAD"] : []),
+  ];
+  for (const method of ["GET", "HEAD", "OPTIONS", "POST", "PUT", "DELETE", "PATCH"]) {
+    if (exported.has(method) || (method === "HEAD" && exported.has("GET"))) continue;
+    handlers.push([
+      method,
+      method === "OPTIONS"
+        ? `() => new Response(null, { status: 204, headers: { Allow: ${JSON.stringify([...new Set(allow)].sort().join(", "))} } })`
+        : "() => new Response(null, { status: 405 })",
+    ] as const);
+  }
   // `[...slug]` needs at least one segment in Next.js, which answers `/files` with a 404; TanStack's `$` matches it.
   const guarded = route.params.some((p) => p.from === "splat")
     ? handlers.map(([method, handler]) => {
