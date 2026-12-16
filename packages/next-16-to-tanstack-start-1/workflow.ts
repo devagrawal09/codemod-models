@@ -4219,12 +4219,15 @@ function boundaries(
   ) => {
     if (!file) return;
     imports.addDefault(name, relativeImport(route.routeFile, file));
-    if (option === "errorComponent") imports.add(ROUTER_PACKAGE, "useRouter");
+    if (option === "errorComponent") {
+      imports.add(ROUTER_PACKAGE, "useRouter");
+      imports.add(ctx.support(route.routeFile, "client-navigation"), "NavigationError");
+    }
     options.push({
       name: option,
       value:
         option === "errorComponent"
-          ? `function RetryableRouteError({ error, reset }) { const router = useRouter(); const retry = () => { void router.invalidate().finally(reset); }; return <${name} {...{ error: error as Error & { digest?: string }, reset, retry, unstable_retry: retry }} />; }`
+          ? `function RetryableRouteError({ error, reset }) { const router = useRouter(); const retry = () => { void router.invalidate().finally(reset); }; return <NavigationError error={error} fallback={<${name} {...{ error: error as Error & { digest?: string }, reset, retry, unstable_retry: retry }} />} />; }`
           : name,
     });
   };
@@ -8025,6 +8028,7 @@ const VERSIONS = {
     [ROUTER_PACKAGE]: "1.170.46",
     "@tanstack/react-router-ssr-query": "1.167.3",
     "@tanstack/react-query": "5.108.4",
+    isbot: "5.2.6",
     react: "19.2.7",
     "react-dom": "19.2.7",
     "@vercel/og": "1.0.1",
@@ -9741,9 +9745,11 @@ const serverEntryText = (
   configImport = "../app.config",
 ) => `// Written by the Next.js to TanStack Start codemod: next.config's redirects, rewrites and headers,
 // then proxy.ts, run in front of TanStack Start, as they did in front of Next.js.
-import handler, { createServerEntry } from "${START_MODULES.serverEntry}";
+import { createServerEntry } from "${START_MODULES.serverEntry}";
+import { createStartHandler } from "${START_MODULES.server}";
 
 import appConfig from ${JSON.stringify(configImport)};
+import { streamWithNavigation } from "./start/html-navigation";
 ${
   actionModules.length
     ? `// Start's RSC build lists the server functions it may run before it builds client components, from the
@@ -9770,9 +9776,10 @@ if (proxy !== undefined && typeof proxy !== "function") {
 `
     : ""
 }
+const fetch = createStartHandler(streamWithNavigation);
 export default createServerEntry({
   fetch(request, opts) {
-    return runNextPipeline(request, { config: appConfig${hasProxy ? ", proxy, matcher: proxyConfig?.matcher" : ""} }, (next) => handler.fetch(next, opts));
+    return runNextPipeline(request, { config: appConfig${hasProxy ? ", proxy, matcher: proxyConfig?.matcher" : ""} }, (next) => fetch(next, opts));
   },
 });
 `;
@@ -9795,6 +9802,7 @@ import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query
 
 import { routeTree } from "./routeTree.gen";
 import { setActionRouter } from "./start/actions";
+import { NavigationError } from "./start/client-navigation";
 import { setPageRouter } from "./start/next-page-request";
 import { pathPrefixRewrite } from "./start/path-prefix";
 import { parseSearch, stringifySearch } from "./start/search";
@@ -9813,6 +9821,7 @@ export function getRouter() {
     trailingSlash: process.env.NEXT_TO_START_HAS_BASE_PATH ? "preserve" : "never",
     scrollRestoration: true,
     defaultPreload: "intent",
+    defaultErrorComponent: typeof document === "undefined" ? undefined : NavigationError,
   });
   setupRouterSsrQueryIntegration({ router, queryClient });
   setActionRouter(router);

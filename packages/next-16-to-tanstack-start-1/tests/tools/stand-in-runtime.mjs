@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -186,8 +188,8 @@ export default async function Page() {
 }`;
 
 const navigation = {
-  redirect: ["redirect('/en/server', RedirectType.replace)", 307, "/en/server"],
-  permanentRedirect: ["permanentRedirect('/en/server')", 308, "/en/server"],
+  redirect: ["redirect('/en/destination')", 307, "/en/destination"],
+  permanentRedirect: ["permanentRedirect('/en/destination')", 308, "/en/destination"],
   notFound: ["notFound()", 404, undefined],
   unstable_rethrow: ["try { notFound(); } catch (error) { unstable_rethrow(error); }", 404, undefined],
 };
@@ -235,6 +237,58 @@ const guardMarkers = {
   clientChild: "AUDIT_WRAPPED_CLIENT_CHILD",
   sibling: "AUDIT_LATER_SIBLING",
 };
+const destination = `export default function Destination() { return <p>fixture redirect destination</p>; }`;
+
+function writeBrowserNavigation(writer, prefix) {
+  writer("launcher/page.tsx", `
+    "use client";
+    import Link from "next/link";
+    export default function Launcher() {
+      return <main>
+        <p>fixture launcher</p>
+        ${controls.map(([name, slug]) => `<Link prefetch={false} href="${prefix}/client-control/${slug}">${name} link</Link>`).join("\n")}
+        <Link prefetch={false} href="${prefix}/render-redirect">state link</Link>
+      </main>;
+    }`);
+  writer("render-redirect/page.tsx", `
+    import { Suspense } from "react";
+    import RenderRedirect from "./render-redirect";
+    export default function Page() { return <Suspense><RenderRedirect /></Suspense>; }`);
+  writer("render-redirect/render-redirect.tsx", `
+    "use client";
+    import { useState } from "react";
+    import { notFound, redirect, permanentRedirect, RedirectType, unstable_rethrow, useSearchParams } from "next/navigation";
+    export default function Page() {
+      const [kind, setKind] = useState("");
+      const url = useSearchParams().get("target") ?? "/en/destination";
+      if (kind === "replace") redirect(url);
+      if (kind === "permanent") permanentRedirect(url);
+      if (kind === "push") redirect(url, RedirectType.push);
+      if (kind === "notFound") notFound();
+      if (kind === "unstable_rethrow") try { notFound(); } catch (error) { unstable_rethrow(error); }
+      return <main>
+        <p>fixture render state</p>
+        <button onClick={() => setKind("replace")}>replace from render</button>
+        <button onClick={() => setKind("permanent")}>permanent from render</button>
+        <button onClick={() => setKind("push")}>push from render</button>
+        <button onClick={() => setKind("notFound")}>notFound from render</button>
+        <button onClick={() => setKind("unstable_rethrow")}>unstable_rethrow from render</button>
+      </main>;
+    }`);
+  writer("client-control/redirect/error.tsx", `
+    "use client";
+    export default function Failed() { return <p>fixture user error boundary</p>; }`);
+  for (const [name, slug] of controls.filter(([name]) => navigation[name][2])) {
+    writer(`hydrate-control/${slug}/page.tsx`, `
+      "use client";
+      import { ${name} } from "next/navigation";
+      export default function Page() {
+        if (typeof window !== "undefined") ${navigation[name][0]};
+        return null;
+      }`);
+  }
+}
+
 function writeClientControl(writer, name, slug, module) {
   const route = `client-control/${slug}`;
   writer(`${route}/guard.tsx`, `
@@ -250,6 +304,40 @@ function writeClientControl(writer, name, slug, module) {
     export default function Page() {
       return <main><Guard><p>${guardMarkers.serverChild}</p></Guard><p>${guardMarkers.sibling}</p></main>;
     }`);
+  writer(`late-control/${slug}/page.tsx`, `
+    import { Suspense } from "react";
+    import Guard from "../../${route}/guard";
+    export const dynamic = "force-dynamic";
+    async function LateGuard() {
+      await new Promise(resolve => setTimeout(resolve, 350));
+      return <Guard><p>${guardMarkers.serverChild}</p></Guard>;
+    }
+    export default function Page() {
+      return <Suspense fallback={<p>fixture early shell</p>}><LateGuard /></Suspense>;
+    }`);
+}
+
+async function lateControls(origin, prefix, side) {
+  const rows = [];
+  for (const [name, slug] of controls) {
+    const result = await request(origin, `${prefix}/late-control/${slug}`, {
+      headers: { "user-agent": "Mozilla/5.0 Chrome/130.0.0.0 Safari/537.36" },
+    });
+    saveEvidence(`${side}-late-${slug}.html`, result.body);
+    const shellChunk = result.chunks.findIndex(({ text }) => text.includes("<p>fixture early shell</p>"));
+    const redirect = navigation[name][1] !== 404;
+    const refresh = result.body.match(/<meta\b[^>]*http-equiv="refresh"[^>]*>/i)?.[0];
+    const noindex = /<meta\b[^>]*name="robots"[^>]*content="noindex"/i.test(result.body);
+    const row = { name, status: result.status, shellChunk, first: result.first, end: result.end, refresh, noindex };
+    rows.push(row);
+    assert.equal(result.status, 200, `${side} late ${name}`);
+    assert.ok(shellChunk >= 0 && shellChunk < result.chunks.length - 1, JSON.stringify(row));
+    assert.ok(result.end - result.chunks[shellChunk].at >= 150, `${side} sent the shell late: ${JSON.stringify(row)}`);
+    if (redirect) assert.match(refresh ?? "", new RegExp(`content="${name === "redirect" ? 1 : 0};url=/en/destination"`, "i"));
+    else assert.ok(noindex, `${side} late ${name}: no noindex meta`);
+  }
+  saveEvidence(`${side}-late.json`, JSON.stringify(rows, null, 2) + "\n");
+  return rows;
 }
 
 function crawlerControls(origin, prefix, side) {
@@ -292,6 +380,7 @@ async function browserControls(origin, prefix, side) {
       const page = await browser.newPage();
       try {
         await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+        const errorFrames = await watchErrorFrames(page);
         const errors = [];
         const documents = [];
         page.on("pageerror", error => errors.push(error.message));
@@ -320,6 +409,7 @@ async function browserControls(origin, prefix, side) {
           visibleText: await page.locator("body").innerText(),
           errors,
           documents,
+          errorFrames: errorFrames(),
         };
         saveEvidence(`${side}-${slug}-browser.json`, JSON.stringify(outcome, null, 2) + "\n");
         saveEvidence(`${side}-${slug}-browser.html`, await page.content());
@@ -328,10 +418,126 @@ async function browserControls(origin, prefix, side) {
         await page.close();
       }
     }
+    for (const [name, slug] of controls.filter(([name]) => navigation[name][2])) {
+      for (const kind of ["hydrate", "late"]) {
+        // Late redirects must still work when meta refresh is the only signal.
+        const page = await browser.newPage({ javaScriptEnabled: kind !== "late" });
+        try {
+          await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+          const errorFrames = await watchErrorFrames(page);
+          const from = performance.now();
+          const response = await page.goto(`${origin}${prefix}/${kind}-control/${slug}`, { waitUntil: "commit" });
+          assert.equal(response?.status(), 200, `${side} ${kind} ${name} initial status`);
+          await page.getByText("fixture redirect destination", { exact: true }).waitFor({ timeout: 5000 });
+          const row = { status: response.status(), url: new URL(page.url()).pathname, terminalMs: Math.round(performance.now() - from), errorFrames: errorFrames() };
+          saveEvidence(`${side}-${kind}-${slug}-browser.json`, JSON.stringify(row, null, 2) + "\n");
+          console.log(`${side} ${kind} ${name}`, JSON.stringify(row));
+          assert.equal(row.url, "/en/destination");
+          assert.ok(row.errorFrames <= 2);
+        } finally {
+          await page.close();
+        }
+      }
+    }
     return results;
   } finally {
     await browser.close();
   }
+}
+
+async function watchErrorFrames(page) {
+  let frames = 0;
+  await page.exposeBinding("auditErrorFrame", () => { frames++; });
+  await page.addInitScript(() => {
+    const tick = () => {
+      if (/Something went wrong|fixture user error boundary/.test(document.body?.innerText ?? "")) void window.auditErrorFrame();
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  return () => frames;
+}
+
+async function browserNavigations(origin, prefix, side) {
+  const external = createServer((_req, res) => {
+    res.setHeader("content-type", "text/html");
+    res.end("<p>fixture external destination</p>");
+  });
+  external.listen(0, "127.0.0.1");
+  await once(external, "listening");
+  const foreign = `http://127.0.0.1:${external.address().port}`;
+  const { chromium } = await import(pathToFileURL(join(dir, "node_modules/playwright/index.mjs")).href);
+  const browser = await chromium.launch();
+  const cases = [
+    ...controls.map(([name]) => ({ id: `link-${name}`, link: `${name} link`, missing: navigation[name][1] === 404 })),
+    ...["replace", "permanent", "push"].map(kind => ({ id: `state-${kind}`, kind })),
+    ...["notFound", "unstable_rethrow"].map(kind => ({ id: `state-${kind}`, kind, missing: true })),
+    ...["replace", "permanent", "push"].map(kind => ({ id: `external-${kind}`, kind, foreign: true })),
+  ];
+  const results = {};
+  try {
+    for (const scenario of cases) {
+      const page = await browser.newPage();
+      try {
+        await page.route("**/*", route => [origin, foreign].includes(new URL(route.request().url()).origin) ? route.continue() : route.abort());
+        const errorFrames = await watchErrorFrames(page);
+        const documents = [];
+        page.on("response", response => {
+          if (response.request().isNavigationRequest()) documents.push([response.url(), response.status()]);
+        });
+        await page.goto(`${origin}${prefix}/launcher`);
+        const statePath = `${prefix}/render-redirect`;
+        if (scenario.kind) {
+          const search = scenario.foreign ? `?target=${encodeURIComponent(foreign + "/external")}` : "";
+          // Navigate from launcher so replace vs push can be tested by pressing Back.
+          if (search) await page.goto(`${origin}${statePath}${search}`);
+          else await page.getByText("state link", { exact: true }).click();
+          await page.getByText("fixture render state", { exact: true }).waitFor();
+        }
+        const before = await page.evaluate(() => history.length);
+        const from = performance.now();
+        const control = scenario.link ?? `${scenario.kind} from render`;
+        await page.getByText(control, { exact: true }).click();
+        const target = scenario.missing ? "fixture not found" : scenario.foreign ? "fixture external destination" : "fixture redirect destination";
+        let terminalMs = null;
+        try {
+          await page.getByText(target, { exact: true }).waitFor({ timeout: 5000 });
+          terminalMs = Math.round(performance.now() - from);
+        } catch (error) {
+          if (error.name !== "TimeoutError") throw error;
+        }
+        const result = {
+          url: page.url(), terminalMs, errorFrames: errorFrames(),
+          text: await page.locator("body").innerText(),
+          historyDelta: await page.evaluate(() => history.length) - before,
+          documents,
+        };
+        if (terminalMs !== null && !scenario.missing) {
+          await page.goBack({ waitUntil: "commit" });
+          const backPath = scenario.kind === "push" ? statePath : `${prefix}/launcher`;
+          const backMarker = scenario.kind === "push" ? "fixture render state" : "fixture launcher";
+          await page.getByText(backMarker, { exact: true }).waitFor({ timeout: 5000 });
+          result.back = new URL(page.url()).pathname;
+          assert.equal(result.back, backPath, `${side} ${scenario.id} Back`);
+        }
+        results[scenario.id] = result;
+        saveEvidence(`${side}-${scenario.id}.json`, JSON.stringify(result, null, 2) + "\n");
+        assert.notEqual(terminalMs, null, `${side} ${scenario.id}`);
+        assert.ok(result.errorFrames <= 2, `${side} ${scenario.id}: ${result.errorFrames} error frames`);
+        if (scenario.foreign) assert.equal(result.url, `${foreign}/external`);
+        else if (!scenario.missing) assert.equal(new URL(result.url).pathname, "/en/destination");
+        if (scenario.kind) assert.equal(result.historyDelta, scenario.kind === "push" ? 1 : 0, `${side} ${scenario.id} history`);
+        if (scenario.foreign) assert.ok(documents.some(([url]) => url === `${foreign}/external`), `${side} ${scenario.id} document load`);
+        else if (!scenario.missing) assert.equal(documents.length, 1, `${side} ${scenario.id} must be client navigation`);
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+    await new Promise(done => external.close(done));
+  }
+  return results;
 }
 async function clientControls(origin, prefix) {
   return Object.fromEntries(await Promise.all(controls.map(async ([name, slug]) => {
@@ -353,27 +559,24 @@ function assertCrawlerControls(results, side) {
   };
   for (const [name, row] of Object.entries(results)) {
     const [, nextStatus, nextLocation] = navigation[name];
+    const emptyRedirect = side === "start" && nextLocation;
     assert.deepEqual(row, {
-      status: side === "next" ? nextStatus : 200,
-      location: side === "next" ? nextLocation : undefined,
-      refresh: undefined, noindex: side === "next" && nextStatus === 404, bodyText: "", markers,
+      status: nextStatus,
+      location: nextLocation,
+      refresh: undefined, noindex: nextStatus === 404, bodyText: "",
+      markers: emptyRedirect ? Object.fromEntries(Object.keys(markers).map(key => [key, { raw: false, markup: false }])) : markers,
     }, `${side} crawler ${name}`);
   }
 }
 
-function assertBrowserControls(results, prefix, side) {
+function assertBrowserControls(results, side) {
   for (const [name, row] of Object.entries(results)) {
     const redirect = name === "redirect" || name === "permanentRedirect";
-    assert.equal(row.documents[0]?.status, side === "start" ? 200 : navigation[name][1], `${side} ${name} initial HTTP status`);
-    if (side === "start" && redirect) {
-      assert.equal(row.url, `${prefix}/client-control/${name.toLowerCase()}`);
-      assert.equal(row.terminalMs, null);
-      assert.match(row.visibleText, /Something went wrong/);
-    } else {
-      assert.notEqual(row.terminalMs, null, `${side} ${name} did not reach its terminal UI`);
-      assert.equal(row.visibleText, redirect ? "fixture redirect destination" : "fixture not found");
-      if (redirect) assert.equal(row.url, "/en/server");
-    }
+    assert.equal(row.documents[0]?.status, navigation[name][1], `${side} ${name} initial HTTP status`);
+    assert.notEqual(row.terminalMs, null, `${side} ${name} did not reach its terminal UI`);
+    assert.equal(row.visibleText, redirect ? "fixture redirect destination" : "fixture not found");
+    if (redirect) assert.equal(row.url, "/en/destination");
+    assert.ok(row.errorFrames <= 2);
     for (const marker of Object.values(guardMarkers)) assert.ok(!row.visibleText.includes(marker), marker);
   }
 }
@@ -396,7 +599,8 @@ try {
   assertNextDiagnostics();
   const missing = `export default function Missing() { return <p>fixture not found</p>; }`;
   write("app/not-found.tsx", missing);
-  write("app/en/server/page.tsx", `export default function Page() { return <p>fixture redirect destination</p>; }`);
+  write("app/en/destination/page.tsx", destination);
+  writeBrowserNavigation((path, body) => write(`app/${path}`, body), "");
   for (const [name, slug] of controls) writeClientControl((path, body) => write(`app/${path}`, body), name, slug, "next/navigation");
   run(dir, process.execPath, ["node_modules/next/dist/bin/next", "build", "--webpack"]);
   const nextClient = await withBuiltServer(dir, { framework: "next" }, async origin => {
@@ -404,10 +608,12 @@ try {
     const crawler = crawlerControls(origin, "", "next");
     console.log("Next crawler", JSON.stringify(crawler));
     assertCrawlerControls(crawler, "next");
+    console.log("Next late", JSON.stringify(await lateControls(origin, "", "next")));
     if (browserAudit) {
       const browser = await browserControls(origin, "", "next");
       console.log("Next browser", JSON.stringify(browser));
-      assertBrowserControls(browser, "", "next");
+      assertBrowserControls(browser, "next");
+      console.log("Next navigations", JSON.stringify(await browserNavigations(origin, "", "next")));
     }
     return result;
   });
@@ -418,6 +624,8 @@ try {
   writeApp("examples/lazy.tsx", `export default function Lazy() { return <b>fixture lazy content</b>; }`);
   writeApp("examples/shared.tsx", shared);
   writeApp("server/page.tsx", server);
+  writeApp("destination/page.tsx", destination);
+  writeBrowserNavigation(writeApp, locale);
   writeApp("server/fixture.woff2", "fixture font asset; not downloaded by these HTTP probes");
   writeApp("client/[slug]/page.tsx", client);
   writeApp("imports/page.tsx", imports);
@@ -498,10 +706,12 @@ try {
     const crawler = crawlerControls(origin, locale, "start");
     console.log("Start crawler", JSON.stringify(crawler));
     assertCrawlerControls(crawler, "start");
+    console.log("Start late", JSON.stringify(await lateControls(origin, locale, "start")));
     if (browserAudit) {
       const browser = await browserControls(origin, locale, "start");
       console.log("Start browser", JSON.stringify(browser));
-      assertBrowserControls(browser, locale, "start");
+      assertBrowserControls(browser, "start");
+      console.log("Start navigations", JSON.stringify(await browserNavigations(origin, locale, "start")));
     }
     return result;
   });
@@ -510,9 +720,7 @@ try {
   assert.deepEqual(nextClient, Object.fromEntries(Object.entries(navigation).map(([name, [, status, location]]) => [
     name, { status, location, notFoundBody: false },
   ])));
-  assert.deepEqual(startClient, Object.fromEntries(controls.map(([name]) => [
-    name, { status: 200, location: undefined, notFoundBody: false },
-  ])));
+  assert.deepEqual(startClient, nextClient);
   renameSync(parked, negative);
   const build = spawnSync(process.execPath, ["node_modules/vite/bin/vite.js", "build"], { cwd: dir, encoding: "utf8" });
   assert.ifError(build.error);

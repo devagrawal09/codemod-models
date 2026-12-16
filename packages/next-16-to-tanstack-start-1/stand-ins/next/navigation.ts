@@ -24,12 +24,12 @@ export function useServerInsertedHTML(_callback: () => ReactNode): void {
 }
 
 /** Throws a redirect, like Next.js (`never` returns). */
-export function redirect(url: string, _type?: RedirectType): never {
-  throw routerRedirect({ href: url });
+export function redirect(url: string, type?: `${RedirectType}`): never {
+  throw routerRedirect({ href: url, replace: type !== RedirectType.push });
 }
 
-export function permanentRedirect(url: string, _type?: RedirectType): never {
-  throw routerRedirect({ href: url, statusCode: 308 });
+export function permanentRedirect(url: string, type?: `${RedirectType}`): never {
+  throw routerRedirect({ href: url, statusCode: 308, replace: type !== RedirectType.push });
 }
 
 export function notFound(): never {
