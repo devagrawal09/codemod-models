@@ -167,3 +167,9 @@ test("JSON COPY preserves paths containing spaces and flags", () => {
   assert.equal(copy.destination, "/srv with spaces/");
   assert.equal(d.copyOf(d.read(`COPY --from=builder ["src","dest",]`).instructions[0]!), null);
 });
+
+test("an earlier stage's WORKDIR survives inheritance and relative WORKDIR instructions", () => {
+  const d = docker();
+  const [, stage] = d.read("FROM node AS base\nWORKDIR /srv/apps\nFROM base\nWORKDIR web\nWORKDIR ../store\nCMD node server.js").stages;
+  assert.equal(d.workdirAt(stage!, stage!.instructions.at(-1)!), "/srv/apps/store");
+});

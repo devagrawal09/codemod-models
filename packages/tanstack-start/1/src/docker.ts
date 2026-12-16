@@ -10,7 +10,7 @@ export const NITRO_SERVER = "server/index.mjs";
  * app's directory, where code that reads `process.cwd()` expects to run.
  */
 export function nitroServer(recipes: readonly ServerRecipe[], options: { workdirNote?: string; outputNote?: string } = {}): DockerEdit[] {
-  const { replace, remove, joinPath } = docker();
+  const { replace, remove, joinPath, workdirAt } = docker();
   const edits: DockerEdit[] = [];
   for (const recipe of recipes) {
     const { app } = recipe;
@@ -20,14 +20,15 @@ export function nitroServer(recipes: readonly ServerRecipe[], options: { workdir
     const appWorkdir = output.startsWith("/") ? joinPath("/", destination, app)
       : recipe.workdir?.startsWith("/") ? joinPath(workdir!, destination, app) : null;
     const server = appWorkdir ? `${NITRO_OUTPUT}/${NITRO_SERVER}` : `${output.replace(/^\.\//, "")}/${NITRO_SERVER}`;
-    const moveToApp = appWorkdir && (!recipe.workdir?.startsWith("/") || appWorkdir !== joinPath(workdir!))
-      ? `${options.workdirNote ? `# ${options.workdirNote}\n` : ""}WORKDIR ${appWorkdir}\n` : "";
     const flags = recipe.output.flags.map((flag) => `${flag} `).join("");
     const source = `${recipe.sourcePrefix}${app}${NITRO_OUTPUT}`;
     const copyArgs = /\s/.test(source + output) ? JSON.stringify([source, output]) : `${source} ${output}`;
     edits.push(replace(recipe.output.instruction, `COPY ${flags}${copyArgs}`));
     for (const extra of recipe.extras) edits.push(remove(extra));
     for (const command of recipe.commands) {
+      const commandDir = workdirAt(recipe.stage, command.instruction) ?? recipe.workdir;
+      const moveToApp = appWorkdir && (!commandDir?.startsWith("/") || appWorkdir !== joinPath(commandDir))
+        ? `${options.workdirNote ? `# ${options.workdirNote}\n` : ""}WORKDIR ${appWorkdir}\n` : "";
       const argv = JSON.stringify(["node", server]).replace(/^(\["node",)/, "$1 ");
       const shellPath = /^[\w./-]+$/.test(server) ? server : `'${server.replace(/'/g, `'\\''`)}'`;
       edits.push(replace(command.instruction, command.form === "exec" ? `${moveToApp}${command.keyword} ${argv}` : `${moveToApp}${command.keyword} node ${shellPath}`));

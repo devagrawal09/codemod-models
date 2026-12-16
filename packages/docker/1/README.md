@@ -22,10 +22,10 @@ await step(
 | --- | --- |
 | `read(text)` | `{ lines, instructions, stages }`. Each instruction has a source line range; continuations and heredoc bodies stay with their instruction. `text` and `args` describe the instruction header, not the heredoc body. |
 | `stageOf(dockerfile, instruction)` | the stage an instruction is in |
-| `copyOf(instruction)` | a `COPY` or `ADD`: `flags` as written, `from`, `sources`, `destination` |
+| `copyOf(instruction)` | shell or JSON `COPY`/`ADD`: `flags` as written, `from`, `sources`, `destination`; null for heredoc copies or unsupported argument syntax |
 | `commandOf(instruction)` | a `CMD` or `ENTRYPOINT`: `form` (`exec` or `shell`) and `argv` |
 | `envOf(instruction)` | the variables an `ENV` sets, in either spelling |
-| `workdirAt(stage, instruction)` | the stage's last `WORKDIR` before the instruction |
+| `workdirAt(stage, instruction)` | the working directory before the instruction, including a known directory inherited from an earlier stage. Does not expand variables or inspect external base images. |
 | `commentAbove(dockerfile, instruction)` | the comment directly above it |
 | `stagesCopying(dockerfile, matches)` | the stages that copy a source `matches` accepts: which stage takes which app or build output |
 | `joinPath(base, ...parts)` | an absolute container path, `.` and `..` resolved |

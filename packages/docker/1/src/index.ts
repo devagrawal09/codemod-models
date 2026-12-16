@@ -19,6 +19,8 @@ export interface Stage {
   /** The name after `AS`. */
   name: string | null;
   instructions: Instruction[];
+  /** A known absolute WORKDIR inherited from an earlier stage of this Dockerfile. */
+  inheritedWorkdir?: string;
 }
 
 export interface Dockerfile {
@@ -147,13 +149,19 @@ function readStages(instructions: Instruction[]): Stage[] {
     if (instruction.keyword === "FROM") groups.push([]);
     groups.at(-1)!.push(instruction);
   }
-  return groups
-    .filter((group) => group.length)
-    .map((group, index) => {
-      const from = group[0]!.keyword === "FROM" ? group[0]!.args.split(/\s+/).filter((word) => !word.startsWith("--")) : null;
-      const as = from ? from.findIndex((word) => word.toUpperCase() === "AS") : -1;
-      return { index, base: from?.[0] ?? null, name: as > 0 ? (from![as + 1] ?? null) : null, instructions: group };
+  const stages: Stage[] = [];
+  for (const group of groups.filter(group => group.length)) {
+    const from = group[0]!.keyword === "FROM" ? group[0]!.args.split(/\s+/).filter((word) => !word.startsWith("--")) : null;
+    const as = from ? from.findIndex((word) => word.toUpperCase() === "AS") : -1;
+    const base = from?.[0] ?? null;
+    const parent = base && stages.find(stage => stage.name?.toLowerCase() === base.toLowerCase());
+    const inherited = parent ? effectiveWorkdir(parent, parent.instructions) : null;
+    stages.push({
+      index: stages.length, base, name: as > 0 ? (from![as + 1] ?? null) : null, instructions: group,
+      ...(inherited?.startsWith("/") ? { inheritedWorkdir: inherited } : {}),
     });
+  }
+  return stages;
 }
 
 function read(text: string): Dockerfile {
@@ -220,8 +228,21 @@ function stageOf(dockerfile: Dockerfile, instruction: Instruction): Stage | null
 }
 
 function workdirAt(stage: Stage, instruction: Instruction): string | null {
-  const before = stage.instructions.slice(0, stage.instructions.indexOf(instruction));
-  return before.filter((i) => i.keyword === "WORKDIR").at(-1)?.args ?? null;
+  const index = stage.instructions.indexOf(instruction);
+  if (index < 0) return null;
+  const before = stage.instructions.slice(0, index);
+  return effectiveWorkdir(stage, before);
+}
+
+function effectiveWorkdir(stage: Stage, instructions: readonly Instruction[]): string | null {
+  let dir = stage.inheritedWorkdir ?? null;
+  for (const inst of instructions) {
+    if (inst.keyword !== "WORKDIR") continue;
+    const next = inst.args;
+    if (next.startsWith("/") || !dir) dir = next;
+    else dir = dir.startsWith("/") ? joinPath(dir, next) : `${dir}/${next}`;
+  }
+  return dir;
 }
 
 function commentAbove(dockerfile: Dockerfile, instruction: Instruction): Instruction | null {

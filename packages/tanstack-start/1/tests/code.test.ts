@@ -79,3 +79,19 @@ CMD ["node", "/server files/apps/web/server.js"]
     'WORKDIR /server files/apps/web\nCMD ["node", ".output/server/index.mjs"]',
   ]);
 });
+
+test("nitroServer restores the output directory when WORKDIR changes after COPY", () => {
+  const d = docker();
+  const [stage] = d.read(`FROM node:22
+WORKDIR /srv
+COPY --from=build /app/.next/standalone ./
+WORKDIR /elsewhere
+CMD ["node", "/srv/server.js"]
+`).stages;
+  const copy = stage!.instructions[2]!;
+  const recipe: ServerRecipe = {
+    stage: stage!, app: "", sourcePrefix: "/app/", output: d.copyOf(copy)!,
+    workdir: d.workdirAt(stage!, copy), extras: [], commands: [d.commandOf(stage!.instructions[4]!)!], note: null,
+  };
+  assert.equal(nitroServer([recipe])[1]!.text, 'WORKDIR /srv\nCMD ["node", ".output/server/index.mjs"]');
+});
