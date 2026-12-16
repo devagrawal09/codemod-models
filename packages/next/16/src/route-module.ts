@@ -18,7 +18,7 @@ export interface RouteModule {
     /** First async component a boundary renders through JSX, not including its own default export. */
     asyncJsxDescendant?: string;
     /** One runtime import in a boundary's local graph that precludes importing it in the browser. */
-    serverOnlyImport?: { file: string; specifier: string };
+    serverOnlyImport?: { file: string; specifier: string; incomplete?: string };
     returnsNothing: boolean;
   };
   metadata: "none" | "value" | "function";
@@ -43,7 +43,7 @@ const SEGMENT_CONFIG: readonly SegmentConfigKey[] = ["dynamic", "dynamicParams",
 type Source = { root: SgNode; file: string };
 type Binding = Source & { value: SgNode | null; declaration: SgNode; local: string; via?: string };
 type Resolve = (from: string, specifier: string) => Source | null;
-type PackageBoundary = (from: string, specifier: string) => "server-only" | "unverified" | undefined;
+export type PackageBoundary = (from: string, specifier: string) => "server-only" | "unverified" | { incomplete: string } | undefined;
 
 /** Ignore TypeScript exports that never become runtime bindings. */
 function typeOnly(node: SgNode): boolean {
@@ -80,6 +80,7 @@ function serverOnlyIn(
       if (target) continue;
       const verdict = packageBoundary?.(current.file, specifier);
       if (verdict === "server-only") return { file: current.file, specifier };
+      if (typeof verdict === "object") return { file: current.file, specifier, incomplete: verdict.incomplete };
       if (verdict === "unverified") flag(current, statement, `unverified package import in a browser boundary: ${specifier} (from ${source.file})`);
     }
   }

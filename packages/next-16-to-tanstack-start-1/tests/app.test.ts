@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stripTypeScriptTypes } from "node:module";
+import { createRequire, stripTypeScriptTypes } from "node:module";
+import { execFileSync } from "node:child_process";
 
 import { fileURLToPath } from "node:url";
 import { runWorkflow } from "codemod/testing";
@@ -265,21 +266,37 @@ test("a .js module's next/* imports are rewritten too", async () => {
   assert.equal(out["lib/nav.js"], `import Link from "../src/start/next/link";\nexport { Link };\n`);
 });
 
-test("Next's JSX in .mjs keeps navigation stand-ins without aborting semantic analysis", async () => {
+test("Next's JSX in .mjs migrates links or keeps stand-ins when the CLI cannot analyze it", async () => {
   const app = {
     "app/about/page.tsx": `import Link from "next/link";\nexport default function About() { return <Link href="/">Home</Link>; }\n`,
     "lib/jsx.mjs": `import Link from "next/link";\nexport const Jsx = () => <Link href="/about">About</Link>;\n`,
     "lib/other.mjs": `export const Other = () => <p>Other</p>;\n`,
   };
   const out = await migrate(app);
-  assert.match(out["app/about/page.tsx"]!, /from "\.\.\/\.\.\/src\/start\/next\/link"/);
-  assert.match(out["lib/jsx.mjs"]!, /from "\.\.\/src\/start\/next\/link"/);
-  assert.ok(out["src/start/next/link.tsx"]);
   assert.match(out["vite.config.ts"]!, /jsxInJs\(\)/);
   const result = await outputOf(app);
-  assert.deepEqual(result.flagged.filter(flag => flag.why.includes("navigation stand-ins"))
+  assert.deepEqual(result.flagged.filter(flag => flag.why.includes("Vite's dependency scan"))
     .map(({ file, line }) => [file, line]).sort(), [["lib/jsx.mjs", 2], ["lib/other.mjs", 1]]);
-  assert.match(result.summary, /Native navigation analysis skipped \(lib\/jsx\.mjs:2, lib\/other\.mjs:1\)/);
+  const fallback = result.flagged.filter(flag => flag.why.includes("navigation stand-ins"));
+  // 2.2.1 rejects .mjs JSX in semantic analysis; 2.3.0 parses it and rewrites both links.
+  const version = process.env.CODEMOD_BINARY
+    ? /\d+\.\d+\.\d+/.exec(execFileSync(process.env.CODEMOD_BINARY, ["--version"], { encoding: "utf8" }))?.[0]
+    : createRequire(import.meta.url)("codemod/package.json").version as string;
+  assert.match(version ?? "", /^\d+\.\d+\.\d+$/);
+  const [major, minor] = version!.split(".").map(Number);
+  if (major === 2 && minor! < 3) {
+    assert.deepEqual(fallback.map(({ file, line }) => [file, line]).sort(), [["lib/jsx.mjs", 2], ["lib/other.mjs", 1]]);
+    assert.match(result.summary, /Native navigation analysis skipped \(lib\/jsx\.mjs:2, lib\/other\.mjs:1\)/);
+    assert.match(out["app/about/page.tsx"]!, /from "\.\.\/\.\.\/src\/start\/next\/link"[\s\S]*<Link href="\/">/);
+    assert.match(out["lib/jsx.mjs"]!, /from "\.\.\/src\/start\/next\/link"[\s\S]*<Link href="\/about">/);
+    assert.ok(out["src/start/next/link.tsx"]);
+  } else {
+    assert.deepEqual(fallback, []);
+    assert.doesNotMatch(result.summary, /Native navigation analysis skipped/);
+    assert.match(out["app/about/page.tsx"]!, /import \{ Link \} from "@tanstack\/react-router"[\s\S]*<Link to="\/">/);
+    assert.match(out["lib/jsx.mjs"]!, /import \{ Link \} from "@tanstack\/react-router"[\s\S]*<Link to="\/about">/);
+    assert.ok(!out["src/start/next/link.tsx"]);
+  }
 });
 
 test("a tsconfig.json with block comments and comments after values keeps its options", async () => {

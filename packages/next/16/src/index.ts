@@ -14,6 +14,7 @@ import { fileOf, findNextImports, isNextApi, nextImportOf } from "./syntax.ts";
 export type { AppRouterApp, AppRouterFile, ConventionFile, ImageFile, MetadataFile, NextConfigObject } from "./app-router.ts";
 export type { Flag, InlinedRead, RuntimeAssetRead } from "./assets.ts";
 export { FORBIDDEN_RUNTIME_PATH } from "./runtime-path-policy.ts";
+export { rootLockfiles } from "./boundary-lockfiles.ts";
 export type { NextConfig, ConfigOption } from "./config.ts";
 export type { ImageFlag, NextImage } from "./docker.ts";
 export type { FontCall, FontFile, FontOptions, FontScan, FontSource } from "./fonts.ts";
@@ -77,6 +78,7 @@ export function next(options: project.NextOptions = {}) {
     appRouterFiles: appRouter.appRouterFiles,
     documentLayouts: appRouter.documentLayouts,
     routeModules: appRouter.routeModules,
+    routeModuleInventory: appRouter.routeModuleInventory,
     parallelSlots: appRouter.parallelSlots,
     metadataFiles: appRouter.metadataFiles,
     imageFiles: appRouter.imageFiles,

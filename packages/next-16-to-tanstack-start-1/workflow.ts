@@ -19,6 +19,7 @@ import { docker } from "@codemod-models/docker-1";
 import {
   FORBIDDEN_RUNTIME_PATH,
   next,
+  rootLockfiles,
   type AppRouterApp as NextApp,
   type AppRouterFile,
   type Flag,
@@ -85,11 +86,11 @@ export default async function nextToTanStackStart({
 }: {
   params: Params;
 }) {
-  const apps = await step("List the Next.js 16 app router apps in the target", () =>
-    next().appRouterApps(),
-  );
   // A second run, or a run on an app this workflow already moved: say so and stop, writing nothing.
   const wantedDir = params.app?.replace(/^\.\/|\/$/g, "") || null;
+  const { apps, manifestFlags } = await step("List the Next.js 16 app router apps in the target", () =>
+    inventoryAppManifests(wantedDir),
+  );
   // Without --param app, a migrated app is checked for too: the next run must not quietly move on
   // to another Next.js app of the repository.
   if (wantedDir === null || !apps.includes(wantedDir)) {
@@ -140,12 +141,13 @@ export default async function nextToTanStackStart({
         installer,
       );
       const sorting = sortReport(finalize.sortedImports, marker.app);
-      return { app: marker.app, finalizedOnly: true, checked: files, summary: `Finished finalizing ${marker.app === "." ? "the target" : marker.app}: the lockfile is refreshed, the written files are formatted and a frozen install passes.${sorting.summary}`, flagged: sorting.flagged, finalize };
+      return { app: marker.app, finalizedOnly: true, checked: files, summary: `Finished finalizing ${marker.app === "." ? "the target" : marker.app}: the lockfile is refreshed, the written files are formatted and a frozen install passes.${sorting.summary}`, flagged: [...manifestFlags, ...sorting.flagged], finalize };
     }
     if (moved.summary)
       return {
         alreadyMigrated: moved.found.map((marker) => marker.app),
         summary: moved.summary,
+        ...(manifestFlags.length ? { flagged: manifestFlags } : {}),
       };
   }
 
@@ -161,9 +163,13 @@ export default async function nextToTanStackStart({
           ),
         )
       : null);
-  const app = await step("Find the app that uses Next.js's app router", () =>
-    next().appRouterApp(wanted ?? undefined),
-  );
+  const app = await step("Find the app that uses Next.js's app router", () => {
+    try { return next().appRouterApp(wanted ?? undefined); }
+    catch (error) {
+      if (!manifestFlags.length) throw error;
+      throw new Error(`${error instanceof Error ? error.message : String(error)}. The engine omitted ${manifestFlags.map(flag => flag.file).join(", ")} from its package inventory. Make these manifests visible (check Git ignore rules and JSON syntax) and rerun.`);
+    }
+  });
 
   await step(
     "Check that the files TanStack Start writes are free in the app",
@@ -201,20 +207,28 @@ export default async function nextToTanStackStart({
       }));
   }
 
-  const packagesWithNextPeer = await step(
+  const nextPeers = await step(
     "List packages that declare next as a peer dependency",
     dependencyGraph((graph) => {
       const peers = graph.dependents("next", {
         includeThirdParty: true,
         kinds: "peer",
       });
-      return [...new Set(peers.map((edge) => edge.from.name))];
+      return { names: [...new Set(peers.map((edge) => edge.from.name))], lockfiles: [...graph.lockfiles] };
     }),
   );
 
   const inventory = await step("Inventory the Next.js app: routes, config, fonts, assets", () => {
     const nextjs = next();
     const sources = nextjs.sourceFiles(app, { outside: writtenDirs(app) });
+    const { modules, boundaryFlags } = nextjs.routeModuleInventory(app);
+    const lockfileFlags = new Map(boundaryFlags.map(flag => [flag.file, flag]));
+    for (const file of rootLockfiles()) {
+      if (nextPeers.lockfiles.includes(file)) continue;
+      const peerGap = "dependency graph did not read this lockfile: the installed Next.js version and packages declaring Next.js as a peer could not be fully checked";
+      const why = lockfileFlags.get(file)?.why;
+      lockfileFlags.set(file, { file, why: why ? `${why}; ${peerGap}` : peerGap });
+    }
     return {
       sources,
       jsWithJsx: jsFilesWithJsx(sources),
@@ -222,7 +236,9 @@ export default async function nextToTanStackStart({
       webVitals: sources.some((file) => /["']next\/web-vitals(?:\.js)?["']/.test(files.read(file))),
       routeFiles: nextjs.appRouterFiles(app),
       documentLayouts: nextjs.documentLayouts(app),
-      routeModules: nextjs.routeModules(app),
+      routeModules: modules,
+      lockfileFlags: [...lockfileFlags.values()],
+      incompleteSafetyChecks: boundaryFlags.length,
       parallelSlots: nextjs.parallelSlots(app),
       metadataFiles: nextjs.metadataFiles(app),
       imageFiles: nextjs.imageFiles(app),
@@ -237,7 +253,7 @@ export default async function nextToTanStackStart({
       serverFileAssetPackages: nextjs.serverFileAssetPackages(),
       packagesImportingNext: nextjs.packagesImportingNext(
         app,
-        packagesWithNextPeer,
+        nextPeers.names,
       ),
       ownPackages: nextjs.ownPackages(),
       pagesApiRoutes: nextjs.pagesApiRoutes(app),
@@ -478,6 +494,8 @@ export default async function nextToTanStackStart({
     flagged: [
       ...(rootParams?.flagged ?? []),
       ...routes.flagged,
+      ...manifestFlags,
+      ...inventory.lockfileFlags,
       ...code.flagged,
       ...(app.pageExtensionsUnknown
         ? [
@@ -512,7 +530,7 @@ export default async function nextToTanStackStart({
   const sorting = sortReport(finalize?.sortedImports, app.dir);
   migrated.flagged.push(...sorting.flagged);
   // The CLI prints the output's first hundred characters or so: the headline goes first.
-  migrated.summary = `${migrationHeadline(migrated, testLoadsFlag[0]?.why)}\n\n${migrated.summary}${sorting.summary}`;
+  migrated.summary = `${migrationHeadline(migrated, testLoadsFlag[0]?.why, inventory.incompleteSafetyChecks)}\n\n${migrated.summary}${sorting.summary}`;
   return finalize ? { ...migrated, finalize } : migrated;
 }
 
@@ -1095,6 +1113,26 @@ function rootFormatter(): {
   return { name: formatter!.name, bin: `./${bin}`, args: formatter!.args };
 }
 
+/** Check the dependency inventory against physical manifests, without widening source scans. */
+function inventoryAppManifests(wanted: string | null): { apps: string[]; manifestFlags: Flag[] } {
+  const visible = new Set(dependencies().packages({ all: true }).map(pkg => pkg.manifest));
+  // The 2.2.1 engine already includes ignored files in files.list; 2.3.0 needs the option.
+  const physical = (files.list as (glob: string, options: { includeIgnored: true }) => string[])(
+    "**/package.json", { includeIgnored: true },
+  );
+  const manifestFlags = physical
+    .filter(file => !visible.has(file) && !/(?:^|\/)(?:node_modules|\.git|\.next|\.output)\//.test(file))
+    .map(file => ({
+      file,
+      why: "dependency inventory omitted this package.json (check Git ignore rules and JSON syntax); app discovery, workspace packages, versions and install-script checks may be incomplete",
+    }));
+  const wantedFile = wanted ? inApp({ dir: wanted }, "package.json") : null;
+  const required = manifestFlags.find(flag => flag.file === "package.json" || flag.file === wantedFile);
+  if (required)
+    throw new Error(`${required.file}: ${required.why}. Make the manifest visible and rerun; nothing was installed or written.`);
+  return { apps: next().appRouterApps(), manifestFlags };
+}
+
 /**
  * The packages this workflow already moved: package.json declares TanStack Start and not `next`,
  * and the root route it writes is there. Sorted by directory.
@@ -1124,12 +1162,14 @@ function migrationHeadline(
     unknown: readonly string[];
   },
   testLoads: string | undefined,
+  incompleteSafetyChecks: number,
 ): string {
   const inlineActions = out.flagged.filter((flag) =>
     String((flag as { why?: string }).why ?? "").startsWith("inline server action"),
   ).length;
   const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   const parts = [
+    incompleteSafetyChecks ? `${plural(incompleteSafetyChecks, "safety check")} couldn't complete` : "",
     `${plural(out.flagged.length, "flag")} to review`,
     out.skipped.length ? `${plural(out.skipped.length, "route")} skipped` : "",
     out.lifecycleScriptsSkipped.length
@@ -2148,7 +2188,13 @@ function fileRoutes(
     if (!file) return null;
     const reason = boundaryReason(file);
     if (!reason) return file;
-    const gap = unsupportedBoundaries.get(file) ?? { why: `${kind} ${reason}`, routes: new Set<string>() };
+    const incomplete = facts(file).component.serverOnlyImport?.incomplete;
+    const gap = unsupportedBoundaries.get(file) ?? {
+      why: incomplete
+        ? `kept Start's default ${kind} because ${incomplete}; make the lockfile readable and visible to the migration (or install dependencies), then rerun to keep ${file}`
+        : `${kind} ${reason}; Start uses its default boundary instead. Use a synchronous client-safe component to keep this UI`,
+      routes: new Set<string>(),
+    };
     gap.routes.add(routeId);
     unsupportedBoundaries.set(file, gap);
     return null;
@@ -2161,7 +2207,8 @@ function fileRoutes(
     // A route under a loading boundary or a proven <Suspense> streams; its notFound() is the stream's.
     const serverNotFound = boundary && page && !page.client && !plannedRoute.pending && !plannedRoute.outletSuspenseAncestor &&
       (page.guards || mayBeAsync(page) || page.component.returnsNothing) &&
-      boundaryReason(boundary) && !facts(boundary).client && !facts(boundary).component.takesProps
+      boundaryReason(boundary) && !facts(boundary).component.serverOnlyImport?.incomplete &&
+      !facts(boundary).client && !facts(boundary).component.takesProps
       ? boundary : null;
     if (serverNotFound)
       serverRenderedNotFound.set(serverNotFound, [...(serverRenderedNotFound.get(serverNotFound) ?? []), plannedRoute.id]);
@@ -2276,7 +2323,7 @@ function fileRoutes(
       ...flags,
       ...[...unsupportedBoundaries].map(([file, gap]) => ({
         file,
-        why: `${gap.why}; Start uses its default boundary instead. Use a synchronous client-safe component to keep this UI (affected routes: ${[...gap.routes].sort().join(", ")})`,
+        why: `${gap.why} (affected routes: ${[...gap.routes].sort().join(", ")})`,
       })),
       ...[...serverRenderedNotFound].map(([file, routes]) => ({
         file,
