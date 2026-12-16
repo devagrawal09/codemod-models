@@ -213,6 +213,8 @@ export default async function nextToTanStackStart({
     return {
       sources,
       jsWithJsx: jsFilesWithJsx(sources),
+      // next/web-vitals gets a stand-in on the web-vitals package, which the app then depends on.
+      webVitals: sources.some((file) => /["']next\/web-vitals(?:\.js)?["']/.test(files.read(file))),
       routeFiles: nextjs.appRouterFiles(app),
       documentLayouts: nextjs.documentLayouts(app),
       routeModules: nextjs.routeModules(app),
@@ -310,6 +312,7 @@ export default async function nextToTanStackStart({
       !tests.routerTests.length,
   );
   if (!rootParams) unusedStandIns.push(ROOT_PARAMS_MODULE);
+  if (!inventory.webVitals) unusedStandIns.push("next/web-vitals");
 
   const standIns = await step(
     "Add stand-in modules for the next/* imports the app keeps",
@@ -3093,6 +3096,8 @@ interface BuildFacts {
   /** next.config the Next.js model can't read without running it: it stays, flagged. */
   configUnreadable?: { file: string; why: string } | null;
   jsWithJsx: readonly Flag[];
+  /** Whether the app imports next/web-vitals. */
+  webVitals?: boolean;
   /** Whether the app's package.json says `"type": "module"`. */
   esModules: boolean;
   proxyFile: string | null;
@@ -3209,6 +3214,7 @@ function buildSetup(
       (usesLingui && files.exists(at("lingui.config.js"))) || facts.lingui,
     tailwind: inventory.tailwind,
     jsxInJs: inventory.jsWithJsx.length > 0,
+    webVitals: inventory.webVitals ?? false,
     // Next.js's MDX provider is mdx-components at the app's root or in src/.
     mdx: facts.mdx ? {
       ...facts.mdx,
@@ -5291,6 +5297,7 @@ const MODULE_MAP: Record<string, { support: string } | { module: string }> = {
   "next/cache": { support: "next/cache" },
   "next/constants": { support: "next/constants" },
   "next/root-params": { support: "next/root-params" },
+  "next/web-vitals": { support: "next/web-vitals" },
   "geist/font/mono": { support: "geist/font" },
   "geist/font/sans": { support: "geist/font" },
   "next/og": { module: "@vercel/og" },
@@ -7700,6 +7707,7 @@ const VERSIONS = {
   },
   svgr: { "vite-plugin-svgr": "5.2.0" },
   mdx: { "@mdx-js/rollup": "^3.1.1" },
+  webVitals: { "web-vitals": "^6.2.3" },
   /** The pages API adapter's Node request and response: the srvx Nitro 3.0.261103-rc runs on. */
   pagesApi: { srvx: "1.0.8" },
   /** Only when the app has TypeScript but not Node's types, which the pages API adapter needs. */
@@ -7790,6 +7798,8 @@ interface ConfigFacts {
   reactCompiler: boolean;
   /** next.config runs @svgr/webpack: an `.svg` import is a React component. */
   svgr?: boolean;
+  /** The app imports next/web-vitals: its stand-in needs the web-vitals package. */
+  webVitals?: boolean;
   /** next.config wraps itself with @next/mdx: .mdx modules compile with @mdx-js/rollup. */
   mdx?: MdxFacts | null;
   /** Pages API routes became server routes: src/start/pages-api.ts imports srvx and Node's types. */
@@ -9235,6 +9245,7 @@ function startDependencies(
   if (facts.lingui) add("devDependencies", VERSIONS.lingui);
   if (facts.svgr) add("devDependencies", VERSIONS.svgr);
   if (facts.mdx?.options) add("devDependencies", VERSIONS.mdx);
+  if (facts.webVitals) add("dependencies", VERSIONS.webVitals);
   if (facts.pagesApi) {
     add("dependencies", VERSIONS.pagesApi);
     const has = (name: string) =>

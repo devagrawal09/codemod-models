@@ -142,6 +142,22 @@ test("React 18 and its types go to React 19", async () => {
   assert.deepEqual([pkg.dependencies.react, pkg.dependencies["react-dom"], pkg.devDependencies["@types/react"], pkg.devDependencies["@types/react-dom"]], ["19.2.7", "19.2.7", "^19.2.0", "^19.2.0"]);
 });
 
+test("next/web-vitals goes to a stand-in on the web-vitals package, which the app then depends on; an app without it gets neither", async () => {
+  // apps/website: Next's compiled web-vitals sets e.ab = __dirname, which throws in a Vite client and stopped hydration.
+  const files = {
+    "app/web-vitals.tsx": `"use client";\nimport { useReportWebVitals } from "next/web-vitals";\n\nexport function WebVitals() {\n  useReportWebVitals((metric) => console.log(metric.name));\n  return null;\n}\n`,
+  };
+  const out = await migrate(files);
+  assert.match(out["app/web-vitals.tsx"]!, /from "\.\.\/src\/start\/next\/web-vitals";/);
+  assert.match(out["src/start/next/web-vitals.ts"]!, /export function useReportWebVitals/);
+  assert.match(JSON.parse(out["package.json"]!).dependencies["web-vitals"], /^\^6/);
+  const { flagged } = await outputOf(files);
+  assert.equal(flagged.filter((f) => /web-vitals/.test(f.why)).length, 0);
+  const plain = await migrate({});
+  assert.equal(plain["src/start/next/web-vitals.ts"], undefined);
+  assert.equal(JSON.parse(plain["package.json"]!).dependencies["web-vitals"], undefined);
+});
+
 test("next/form imports go to the stand-in", async () => {
   const out = await migrate({
     "app/search.tsx": `import Form from "next/form";\nexport const Search = () => <Form action="/search"><input name="q" /></Form>;\n`,
