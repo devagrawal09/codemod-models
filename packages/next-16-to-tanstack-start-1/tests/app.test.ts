@@ -409,6 +409,16 @@ test("a private Next cookie store type is migrated without pulling in its runtim
   assert.match(out["app/reader.ts"]!, /import type \{ ReadonlyRequestCookies as Store \} from "\.\.\/src\/start\/next\/headers"/);
 });
 
+test("Vite and Nitro both keep packages that need their on-disk resource files", async () => {
+  const out = await migrate({
+    "next.config.ts": `export default { serverExternalPackages: ["worker-pkg"] };`,
+  });
+  const vite = out["vite.config.ts"]!;
+  assert.match(vite, /nextServerExternals = .*"jsdom"/);
+  assert.match(vite, /external: \[\.\.\.nextServerExternals, \.\.\.\(\(appConfig\.serverExternalPackages/);
+  assert.match(vite, /nitro\(\{ wasm: false, traceDeps: serverResolve\.external,/);
+});
+
 test("after() imports report that the stand-in cannot promise response lifetime", async () => {
   const { flagged } = await outputOf({
     "app/api/report/route.ts": `import { after as finish } from "next/server";

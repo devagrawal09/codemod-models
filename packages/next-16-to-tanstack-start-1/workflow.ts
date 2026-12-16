@@ -2702,8 +2702,10 @@ function nextProps(
     );
   }
   if (wants("searchParams") && route.kind === "page") {
+    // Next passed the raw search object even when the app annotated assumed
+    // keys narrowly; the generated loader keeps that contract without validating it.
     fields.push(
-      `searchParams: ${use.syncable()}(data.search) as Props["searchParams"]`,
+      `searchParams: ${use.syncable()}(data.search) as unknown as Props["searchParams"]`,
     );
     usesSearch = true;
   }
@@ -6874,7 +6876,7 @@ function viteConfigText({
     ...startVite.plugins,
     '...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules) })',
     ...(facts.workflow ? ["...workflowOnce()"] : []),
-    `nitro({ wasm: false, features: { fastResponse: false }${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
+    `nitro({ wasm: false, traceDeps: serverResolve.external, features: { fastResponse: false }${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",
     ...(usesBabel
       ? [
