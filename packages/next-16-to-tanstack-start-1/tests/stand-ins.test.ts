@@ -511,7 +511,16 @@ test("server function calls: the checks run for a URL the app's router says the 
   // the app's router matches it exactly to routes that include the function, with the call's params; a
   // route's URL built from params must come back to the same route; client internal headers are dropped.
   const { PAGE_LOCATION_HEADER } = await import("../stand-ins/next/page-headers.ts");
-  const { pageChecks, withPageHeaders } = await import("../stand-ins/next/request.ts");
+  const { pageChecks, withPageHeaders, refusalDetail } = await import("../stand-ins/next/request.ts");
+  // A refusal: the client's message names nothing of the app (no file, action or route); why is on the
+  // server, in the refusal's detail.
+  const refused = (why: RegExp) => (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.match(error.message, /^(Server action not found|This request isn't allowed from the page it came from)$/);
+    assert.deepEqual(Object.getOwnPropertyNames(error).sort(), ["message", "stack"], "nothing else for the client's copy of the error");
+    assert.match(refusalDetail(error) ?? "", why);
+    return true;
+  };
   const seen: { path: string; method: string; pathname: string | null; subrequest: string | null }[] = [];
   const proxy = (request: InstanceType<typeof NextRequest>) => {
     const url = new URL(request.url);
@@ -547,7 +556,7 @@ test("server function calls: the checks run for a URL the app's router says the 
   });
   // serverAction() marks these at runtime (src/start/actions.ts): that, not a name, makes a function an action.
   const marked = ((globalThis as { __nextToStartActionIds?: Set<string> }).__nextToStartActionIds ??= new Set<string>());
-  for (const id of ["shared", "adminOnly", "save", "unused", "added"]) marked.add(`id-${id}`);
+  for (const id of ["shared", "adminOnly", "save", "unused", "added", "feedback"]) marked.add(`id-${id}`);
   const rpc = "http://app.test/_serverFn/abc?payload=1";
   const pipeline = (config: object, withProxy = true) =>
     runNextPipeline(new Request(rpc), { config: { redirects: async () => [{ source: "/old", destination: "/new", permanent: false }], ...config }, ...(withProxy ? { proxy: proxy as never } : {}) }, () => new Response("fn"));
@@ -566,7 +575,7 @@ test("server function calls: the checks run for a URL the app's router says the 
   // A page outside this layout, or a URL no route serves, doesn't count: the layout's own URL would, but
   // no page of these routes is at "/" under it, so the call is refused.
   for (const hint of ["/public", "/settings/extra", "/settingsx", "//evil.example/settings", "/%2F%2Fevil.example", null])
-    await assert.rejects(check(hint, layout), /params don't name a URL/, String(hint));
+    await assert.rejects(check(hint, layout), refused(/params don't name a URL/), String(hint));
   // The admin page's loader: a hint for another page changes nothing; proxy.ts runs for /admin/users.
   const admin = "src/routes/_protected/admin/users/index.tsx";
   for (const hint of [null, "/settings", "/public", "/admin/other"])
@@ -581,13 +590,13 @@ test("server function calls: the checks run for a URL the app's router says the 
   const slug = "src/routes/docs/$slug/index.tsx";
   const splat = "src/routes/docs/$.tsx";
   assert.equal(await pathname("/docs/intro", slug, { slug: "intro" }), "/docs/intro");
-  await assert.rejects(check("/docs/intro", splat, { _splat: "intro" }), /params don't name a URL/);
+  await assert.rejects(check("/docs/intro", splat, { _splat: "intro" }), refused(/params don't name a URL/));
   assert.equal(await pathname("/docs/a/b", splat, { _splat: "a/b" }), "/docs/a/b");
   // Params that don't come back to the same route are refused: .., encoded slash, empty, a dot segment.
   for (const params of [{ _splat: "../admin/users" }, { _splat: "a/../../admin" }])
-    await assert.rejects(check(null, splat, params), /params don't name a URL/, params._splat);
+    await assert.rejects(check(null, splat, params), refused(/params don't name a URL/), params._splat);
   for (const params of [{ orgSlug: "" }, { orgSlug: ".." }])
-    await assert.rejects(check(null, org, params), /params don't name a URL/, params.orgSlug);
+    await assert.rejects(check(null, org, params), refused(/params don't name a URL/), params.orgSlug);
   // A slash, ? or # inside a param stays encoded in that one segment: the same route, as proxy.ts sees it.
   assert.equal(await pathname(null, org, { orgSlug: "a/b" }), "/organizations/a%2Fb/settings");
   assert.equal(await pathname(null, org, { orgSlug: "a?b#c" }), "/organizations/a%3Fb%23c/settings");
@@ -601,15 +610,33 @@ test("server function calls: the checks run for a URL the app's router says the 
   assert.equal(seen.at(-1)?.method, "POST");
   assert.equal((await check("/admin/users", "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn", id: "id-shared" })).redirect, "307 /login?redirect=%2Fadmin%2Fusers");
   for (const hint of [null, "/self", "/", "//evil.example/public", "/public/extra"])
-    await assert.rejects(check(hint, "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn", id: "id-shared" }), /Server action not found/, String(hint));
-  await assert.rejects(check("/public", "app/shared-actions.ts", {}, { ...post, name: "adminOnly$fn", id: "id-adminOnly" }), /Server action not found/);
+    await assert.rejects(check(hint, "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn", id: "id-shared" }), refused(/isn't part of the page this call came from/), String(hint));
+  await assert.rejects(check("/public", "app/shared-actions.ts", {}, { ...post, name: "adminOnly$fn", id: "id-adminOnly" }), refused(/isn't part of the page this call came from/));
   assert.equal(await pathname("/settings", "app/layout-actions.ts", {}, { ...post, name: "save$fn", id: "id-save" }), "/settings");
-  await assert.rejects(check("/public", "app/layout-actions.ts", {}, { ...post, name: "save$fn", id: "id-save" }), /Server action not found/);
-  await assert.rejects(check("/public", "app/orphan.ts", {}, { ...post, name: "unused$fn", id: "id-unused" }), /Server action not found/);
+  await assert.rejects(check("/public", "app/layout-actions.ts", {}, { ...post, name: "save$fn", id: "id-save" }), refused(/isn't part of the page this call came from/));
+  await assert.rejects(check("/public", "app/orphan.ts", {}, { ...post, name: "unused$fn", id: "id-unused" }), refused(/isn't part of the page this call came from/));
   // An action the map doesn't know, and any action when there is no map: never runs.
-  await assert.rejects(check("/public", "app/new.ts", {}, { ...post, name: "added$fn", id: "id-added" }), /Server action not found/);
+  await assert.rejects(check("/public", "app/new.ts", {}, { ...post, name: "added$fn", id: "id-added" }), refused(/isn't part of the page this call came from/));
   install(undefined);
-  await assert.rejects(check("/public", "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn", id: "id-shared" }), /Server action not found/);
+  await assert.rejects(check("/public", "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn", id: "id-shared" }), refused(/no map of which pages include each server action/));
+  // A URL no page matches renders the root layout (and the not-found UI), as under Next.js: the root
+  // layout's actions run there, under proxy.ts for that URL; a page's or a deeper layout's don't.
+  install({
+    routes: files,
+    actions: {
+      "app/header-actions.ts#feedback$fn": ["src/routes/__root.tsx"],
+      "app/shared-actions.ts#sharedAction$fn": ["src/routes/public/index.tsx"],
+      "app/layout-actions.ts#save$fn": ["src/routes/_protected/route.tsx"],
+    },
+  });
+  const rootAction = { ...post, name: "feedback$fn", id: "id-feedback" };
+  for (const hint of ["/nope", "/public/extra", "/settings/nope?x=1"]) assert.equal(await pathname(hint, "app/header-actions.ts", {}, rootAction), hint, hint);
+  assert.equal(await pathname("/public", "app/header-actions.ts", {}, rootAction), "/public");
+  assert.equal((await check("/admin/nope", "app/header-actions.ts", {}, rootAction)).redirect, "307 /login?redirect=%2Fadmin%2Fnope");
+  for (const hint of [null, "//evil.example/nope", "https://evil.example/nope"])
+    await assert.rejects(check(hint, "app/header-actions.ts", {}, rootAction), refused(/isn't part of the page/), String(hint));
+  await assert.rejects(check("/nope", "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn", id: "id-shared" }), refused(/isn't part of the page this call came from \(\/nope\)/));
+  await assert.rejects(check("/settings/nope", "app/layout-actions.ts", {}, { ...post, name: "save$fn", id: "id-save" }), refused(/isn't part of the page/));
   install({ routes: files, actions: {} });
   // An ordinary server function (not marked, whatever its name) runs proxy.ts for its own URL.
   assert.equal(await pathname("/public", "app/other.ts", {}, { name: "loadThing" }), "/_serverFn/abc?payload=1");
@@ -641,9 +668,9 @@ test("server function calls: the checks run for a URL the app's router says the 
   // (review of c26e12d8: it fell through to an ordinary function and returned the page's data).
   await pipeline({});
   install({ routes: {}, actions: {} });
-  await assert.rejects(check("/public", "src/routes/public/index.tsx"), /no route id/);
+  await assert.rejects(check("/public", "src/routes/public/index.tsx"), refused(/no route id/));
   install(undefined);
-  await assert.rejects(check("/public", "src/routes/public/index.tsx"), /no route id/);
+  await assert.rejects(check("/public", "src/routes/public/index.tsx"), refused(/no route id/));
   install({ routes: files, actions: { "app/shared-actions.ts#sharedAction$fn": ["src/routes/public/index.tsx"] } });
   // The rules run for the URL the router builds for its match, not the hint as spelled: with a router that
   // matched case-insensitively, /ADMIN/users is still checked as /admin/users.
@@ -655,6 +682,15 @@ test("server function calls: the checks run for a URL the app's router says the 
   for (const hint of ["/ADMIN/users", "/Admin/Users?x=1"])
     assert.match((await loosely(hint, admin)).redirect ?? "", /^307 \/login\?redirect=%2Fadmin%2Fusers/, hint);
   assert.equal((await loosely("/PUBLIC?q=1", "app/shared-actions.ts", { method: "POST", name: "sharedAction$fn", id: "id-shared" })).headers.get("x-pathname"), "/public?q=1");
+  // A server function in a file the router ignores (src/routes/.../-data.ts): only for a page whose routes
+  // import it, with that page's rules; refused for other pages, and without the map's rules.
+  install({ routes: files, actions: {}, helpers: { "src/routes/_protected/admin/users/-data.ts": ["src/routes/_protected/admin/users/index.tsx"] }, ignore: { prefix: "-", pattern: null } });
+  const helperFile = "src/routes/_protected/admin/users/-data.ts";
+  assert.equal((await check("/admin/users", helperFile, {}, { name: "loadHelper" })).redirect, "307 /login?redirect=%2Fadmin%2Fusers");
+  for (const hint of [null, "/public", "/settings"])
+    await assert.rejects(check(hint, helperFile, {}, { name: "loadHelper" }), refused(/isn't part of the page this call came from/), String(hint));
+  install({ routes: files, actions: {} });
+  await assert.rejects(check("/admin/users", helperFile, {}, { name: "loadHelper" }), refused(/no route id/));
   // A function id the server doesn't have answers 404, as Next.js answers an unknown action.
   const unknown = await runNextPipeline(new Request(rpc, { method: "POST" }), { config: {} }, () => new Response(JSON.stringify({ message: "Server function info not found for abc" }), { status: 500 }));
   assert.equal(unknown.status, 404);
@@ -715,6 +751,14 @@ export function Forms() { return null; }
     // createFileRoute under another name, and through a namespace import.
     "app/src/routes/aliased/index.tsx": `import { createFileRoute as defineRoute } from "@tanstack/react-router";\nexport const Route = defineRoute("/aliased/")({});\n`,
     "app/src/routes/spaced/index.tsx": `import * as Router from "@tanstack/react-router";\nexport const Route = Router.createFileRoute("/spaced/")({});\n`,
+    // Files the router ignores (its "-" prefix): not routes, no route id to read, mapped to the routes importing them.
+    "app/src/routes/helped/-data.ts": `export const loadHelped = createServerFn().handler(async () => 1);\n`,
+    "app/src/routes/helped/index.tsx": `import { createFileRoute } from "@tanstack/react-router";\nimport { loadHelped } from "./-data";\nexport const Route = createFileRoute("/helped/")({ loader: () => loadHelped() });\n`,
+    "app/src/routes/-unused/helper.ts": `export const nothing = 1;\n`,
+    // The migration's own stand-in calls serverAction() inside a function: no warning for it; a user's file
+    // in the same folder still gets one.
+    "app/src/start/action-references.browser.ts": `export function dispatch(rpc) { return serverAction(rpc, 0); }\n`,
+    "app/src/start/user-actions.ts": `export function make(rpc) { return serverAction(rpc, 0); }\n`,
     "app/src/start/server-function-pages-runtime.ts": `import type { ServerFunctionPages } from "./server-function-pages";\nconst PAGES: ServerFunctionPages | null = null;\nexport default function serverFunctionPagesPlugin() {}\n`,
   };
   const write = (path: string, text: string) => {
@@ -771,9 +815,51 @@ export function Forms() { return null; }
   assert.deepEqual(pages.routes, {
     "src/routes/__root.tsx": "__root__", "src/routes/admin/index.tsx": "/admin/", "src/routes/admin/route.tsx": "/admin",
     "src/routes/forms/index.tsx": "/forms/", "src/routes/lazy/index.tsx": "/lazy/", "src/routes/pkg/index.tsx": "/pkg/", "src/routes/public/index.tsx": "/public/",
-    "src/routes/aliased/index.tsx": "/aliased/", "src/routes/spaced/index.tsx": "/spaced/",
+    "src/routes/aliased/index.tsx": "/aliased/", "src/routes/spaced/index.tsx": "/spaced/", "src/routes/helped/index.tsx": "/helped/",
   });
   assert.match(warnings.join("\n"), /server action app\/orphan\.ts#unused\$fn isn't part of any page/);
+  assert.deepEqual(pages.helpers, { "src/routes/-unused/helper.ts": [], "src/routes/helped/-data.ts": ["src/routes/helped/index.tsx"] });
+  // The hand-over survives the app's formatter (morphic's prettier: no semicolons; another spacing). A
+  // placeholder the build can't find, or a server build that never loads the hand-over, stops the build:
+  // before, the server ran without the map and refused every action (\`Server action not found\` on sign-up).
+  {
+    const runtime = "app/src/start/server-function-pages-runtime.ts";
+    const handOver = async (text: string | null) => {
+      const plugin = serverFunctionPages({ log: () => {} });
+      (plugin.configResolved as Function)({ root: app, command: "build" });
+      const transform = (plugin.transform as { handler: Function }).handler;
+      for (const environment of ["client", "rsc"])
+        for (const [path, body] of Object.entries(sources)) if (path !== runtime) await transform.call(context(environment), body, join(root, path));
+      if (text !== null) {
+        writeFileSync(join(root, runtime), text);
+        const out = (plugin.load as { handler: Function }).handler.call(context("nitro"), join(root, runtime)) as string;
+        (plugin.buildEnd as Function).call(context("nitro"));
+        return out;
+      }
+      (plugin.buildEnd as Function).call(context("nitro"));
+      return null;
+    };
+    for (const text of [
+      `import type { ServerFunctionPages } from "./server-function-pages"\n\nconst PAGES: ServerFunctionPages | null = null\n\nexport default function serverFunctionPagesPlugin(): void {\n  if (PAGES) globalThis.x = PAGES\n}\n`,
+      `import type { ServerFunctionPages } from './server-function-pages';\nconst PAGES : ServerFunctionPages|null = null ;\nexport default function p() { if (PAGES) globalThis.x = PAGES }\n`,
+    ]) {
+      const out = (await handOver(text)) ?? "";
+      assert.equal(JSON.parse(out.match(/const PAGES: ServerFunctionPages \| null = (\{[\s\S]*?\});\s*\n/)?.[1] ?? "null")?.actions?.["app/actions.ts#first$fn"]?.[0], "src/routes/forms/index.tsx", text);
+    }
+    await assert.rejects(handOver(`const PAGES = null\nexport default function p() {}\n`), /no longer has its `const PAGES: ServerFunctionPages \| null = null` placeholder/);
+    await assert.rejects(handOver(null), /didn't load src\/start\/server-function-pages-runtime\.ts/);
+    writeFileSync(join(root, runtime), sources[runtime]!);
+  }
+  assert.deepEqual(pages.ignore, { prefix: "-", pattern: null });
+  assert.equal(pages.routes["src/routes/helped/index.tsx"], "/helped/");
+  const unplacedIn = warnings.filter((w) => /isn't a module-level/.test(w)).map((w) => w.match(/in (\S+):/)?.[1]);
+  assert.ok(unplacedIn.includes("src/start/user-actions.ts") && !unplacedIn.includes("src/start/action-references.browser.ts"), unplacedIn.join(", "));
+  // The router's ignore prefix from its config (tsr.config.json), not a fixed "-".
+  writeFileSync(join(app, "tsr.config.json"), JSON.stringify({ routeFileIgnorePrefix: "~" }));
+  const tilde = await built({ ...sources, "app/src/routes/helped/~notes.ts": `export const notes = 1;\n`, "app/src/routes/helped/index.tsx": sources["app/src/routes/helped/index.tsx"]!.replace('import { loadHelped } from "./-data";\n', 'import { loadHelped } from "./-data";\nimport { notes } from "./~notes";\n') }).catch((error) => error as Error);
+  assert.ok(tilde instanceof Error && /helped\/-data\.ts: its route id/.test(tilde.message), "with prefix ~, -data.ts is a route file again");
+  const { rmSync } = await import("node:fs");
+  rmSync(join(app, "tsr.config.json"));
   // An import that names something the action module doesn't export: the build stops instead of leaving
   // a page without its actions.
   await assert.rejects(built({ ...sources, "app/app/forms.tsx": `import { sevnth } from "./actions";\nexport function Forms() { return null; }\n` }), /forms\.tsx imports sevnth from app\/actions\.ts, which doesn't export it/);
@@ -781,7 +867,7 @@ export function Forms() { return null; }
   await assert.rejects(built({ ...sources, "app/src/routes/odd/index.tsx": `import { createFileRoute } from "./my-routes";\nexport const Route = createFileRoute("/odd/")({});\n` }), /src\/routes\/odd\/index\.tsx: its route id .* can't be read/);
   // Actions the graph can't attribute (wrapped, assigned later, made in a loop) are named at build time.
   const shapes = await built({ ...sources, "app/app/shapes.ts": `export const wrapped = withLog(serverAction(wrapped$fn, 0, wrapped$action));\nexport let later;\nlater = serverAction(later$fn, 0, later$action);\nfor (const fn of fns) register(serverAction(fn, 0));\n` });
-  assert.deepEqual(shapes.warnings.filter((w) => /isn't a module-level/.test(w)).map((w) => w.match(/in (\S+: \S+)/)?.[1]), ["app/shapes.ts: wrapped$fn", "app/shapes.ts: later$fn", "app/shapes.ts: fn"]);
+  assert.deepEqual(shapes.warnings.filter((w) => /isn't a module-level/.test(w) && w.includes("app/shapes.ts")).map((w) => w.match(/in (\S+: \S+)/)?.[1]), ["app/shapes.ts: wrapped$fn", "app/shapes.ts: later$fn", "app/shapes.ts: fn"]);
 
   // vite dev: an edit replaces what the module imported, a deletion drops it, and the map shrinks too.
   const { readFileSync } = await import("node:fs");

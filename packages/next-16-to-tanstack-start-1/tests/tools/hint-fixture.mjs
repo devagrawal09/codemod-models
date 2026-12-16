@@ -11,11 +11,14 @@ export const HINT_FIXTURE = {
     name: "hint-fixture", private: true, type: "module",
     scripts: { build: "next build --webpack", start: "next start" },
     dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" },
-    devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" },
+    devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0", prettier: "^3.6.2" },
   }, null, 2),
+  // As morphic (miurla/morphic): the app's formatter writes no semicolons, and the migration formats its
+  // stand-ins with it; every import below that starts with @/ goes through tsconfig paths.
+  ".prettierrc": JSON.stringify({ semi: false, singleQuote: true }),
   "next.config.ts": `export default {};\n`,
   "tsconfig.json": JSON.stringify({
-    compilerOptions: { target: "ES2022", lib: ["dom", "dom.iterable", "esnext"], strict: true, module: "esnext", moduleResolution: "bundler", jsx: "preserve", noEmit: true, esModuleInterop: true, skipLibCheck: true, isolatedModules: true, resolveJsonModule: true, incremental: true, plugins: [{ name: "next" }] },
+    compilerOptions: { target: "ES2022", lib: ["dom", "dom.iterable", "esnext"], strict: true, module: "esnext", moduleResolution: "bundler", jsx: "preserve", noEmit: true, esModuleInterop: true, skipLibCheck: true, isolatedModules: true, resolveJsonModule: true, incremental: true, plugins: [{ name: "next" }], paths: { "@/*": ["./*"] } },
     include: ["next-env.d.ts", "**/*.ts", "**/*.tsx"], exclude: ["node_modules"],
   }, null, 2),
   // Every page gets x-pathname (the return path a layout guard reads, as codemod-app does); /admin also
@@ -37,12 +40,13 @@ export function proxy(request: NextRequest) {
 
 export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"] };
 `,
-  "app/layout.tsx": `import { ActionProvider } from "./provider";
+  "app/layout.tsx": `import { Header } from "@/components/header";
+import { ActionProvider } from "./provider";
 import { rootAction } from "./root-actions";
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body><ActionProvider action={rootAction}>{children}</ActionProvider></body>
+      <body><Header /><ActionProvider action={rootAction}>{children}</ActionProvider></body>
     </html>
   );
 }
@@ -81,6 +85,56 @@ export default function Home() {
   "app/login/page.tsx": `export default async function Login({ searchParams }: { searchParams: Promise<{ redirect?: string }> }) {
   const { redirect } = await searchParams;
   return <p id="login">Login page, redirect={redirect ?? ""}</p>;
+}
+`,
+  // Morphic's two flows. Sign-up: a Server Component page -> a Client Component form -> the action, called
+  // from an event handler with a plain object. Feedback: the root layout -> a Client Component header ->
+  // a Client Component modal -> the action, from any page.
+  "app/signup/page.tsx": `import { SignUpForm } from "@/components/sign-up-form";
+export default function SignUp() {
+  return <main><h1>Sign up</h1><SignUpForm token="t1" /></main>;
+}
+`,
+  "components/sign-up-form.tsx": `"use client";
+import { useState } from "react";
+import { signUp } from "@/lib/actions/auth";
+export function SignUpForm({ token }: { token: string }) {
+  const [email, setEmail] = useState("a@example.com");
+  const [out, setOut] = useState("");
+  return <><input id="email" value={email} onChange={(e) => setEmail(e.target.value)} /><button id="sign-up" onClick={async () => setOut((await signUp({ email, token })).ok ? "SIGNED-UP" : "NO")}>sign up</button><output id="sign-up-out">{out}</output></>;
+}
+`,
+  "lib/actions/auth.ts": `"use server";
+import { effect } from "@/app/effects";
+export async function signUp(credentials: { email: string; token?: string }) {
+  effect("signup " + credentials.email);
+  return { ok: true };
+}
+`,
+  "components/header.tsx": `"use client";
+import { useState } from "react";
+import { usePathname } from "next/navigation";
+import { FeedbackModal } from "./feedback-modal";
+export function Header() {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  return <header><button id="feedback-open" onClick={() => setOpen(true)}>feedback</button>{open ? <FeedbackModal page={pathname} /> : null}</header>;
+}
+`,
+  "components/feedback-modal.tsx": `"use client";
+import { useState, useTransition } from "react";
+import { submitFeedback } from "@/lib/actions/site-feedback";
+export function FeedbackModal({ page }: { page: string }) {
+  const [pending, start] = useTransition();
+  const [out, setOut] = useState("");
+  return <><button id="feedback-send" disabled={pending} onClick={() => start(async () => setOut((await submitFeedback({ sentiment: "positive", message: "hi", pageUrl: page })).ok ? "FEEDBACK-SENT" : "NO"))}>send</button><output id="feedback-out">{out}</output></>;
+}
+`,
+  "lib/actions/site-feedback.ts": `"use server";
+import { effect } from "@/app/effects";
+export async function submitFeedback(data: { sentiment: string; message: string; pageUrl: string }) {
+  effect("feedback " + data.message + " " + data.pageUrl);
+  return { ok: true };
 }
 `,
   "app/effects.ts": `import { appendFileSync } from "node:fs";
@@ -261,24 +315,33 @@ export function TypedButton() {
 }
 `);
   // A route file written by hand, with createFileRoute under another name, under proxy.ts's /admin rule.
+  // A helper next to it that the router ignores (its "-" prefix), with a server function of its own.
+  write("src/routes/admin/extra/-data.ts", `import { createServerFn } from "@tanstack/react-start";
+
+export const loadHelper = createServerFn({ method: "GET" }).handler(async () => "SECRET-HELPER");
+`);
   write("src/routes/admin/extra/index.tsx", `import { createFileRoute as defineRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
+import { loadHelper } from "./-data";
 
 const loadExtra = createServerFn({ method: "GET" })
   .validator((data: { params: Record<string, string> }) => data)
   .handler(async () => "SECRET-EXTRA");
 
 export const Route = defineRoute("/admin/extra/")({
-  loader: ({ params }) => loadExtra({ data: { params } }),
+  loader: async ({ params }) => [await loadExtra({ data: { params } }), await loadHelper()],
   component: () => null,
 });
 `);
-  const admin = join(dir, "app/admin/page.tsx");
-  writeFileSync(admin, readFileSync(admin, "utf8")
-    .replace('import { effect } from "../effects";', 'import { effect } from "../effects";\nimport { TypedButton } from "../typed-button";')
-    .replace("<SharedButton from=\"admin\" />", "<SharedButton from=\"admin\" /><TypedButton />"));
-  const page = join(dir, "app/public/page.tsx");
-  writeFileSync(page, readFileSync(page, "utf8")
-    .replace('import { SharedButton } from "../shared-button";', 'import { SharedButton } from "../shared-button";\nimport { MoreButton } from "../more-button";')
-    .replace('<SharedButton from="public" />', '<SharedButton from="public" />\n      <MoreButton />'));
+  // The pages as the app's formatter left them (quotes, semicolons): an import on top, a button after the
+  // shared one. An edit that finds nothing throws, so a row can't pass on a page that wasn't changed.
+  const edit = (file, importLine, button, more) => {
+    const path = join(dir, file);
+    const before = readFileSync(path, "utf8");
+    const after = importLine + "\n" + before.replace(button, (found) => found + more);
+    if (after.length === importLine.length + 1 + before.length) throw new Error(`addAfterMigration: no ${button} in ${file}`);
+    writeFileSync(path, after);
+  };
+  edit("app/admin/page.tsx", 'import { TypedButton } from "../typed-button";', /<SharedButton from=["']admin["'] \/>/, "<TypedButton />");
+  edit("app/public/page.tsx", 'import { MoreButton } from "../more-button";', /<SharedButton from=["']public["'] \/>/, "<MoreButton />");
 }

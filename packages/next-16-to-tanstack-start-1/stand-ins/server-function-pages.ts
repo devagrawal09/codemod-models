@@ -22,7 +22,14 @@ export interface ServerFunctionPages {
    * createServerFn that serverAction() wraps) -> the route files that reach it.
    */
   actions: Record<string, string[]>;
+  /** Files under the routes directory the router ignores (a colocated `-data.ts`) -> the route files that import them. */
+  helpers: Record<string, string[]>;
+  /** The router's ignore rules, as the build read them (its config, else TanStack's defaults). */
+  ignore: { prefix: string; pattern: string | null };
 }
+
+/** The migration's own stand-ins that call serverAction() inside a function, as they must: never warned about. */
+const STAND_IN_ACTION_CALLERS = new Set(["src/start/action-references.browser.ts", "src/start/action-references.rsc.ts", "src/start/action-references.ts", "src/start/actions.ts"]);
 
 type Names = Set<string> | "*";
 interface ModuleFacts {
@@ -199,8 +206,13 @@ export function moduleFacts(program: Node): {
   return { imports, reexports, actions, localActions: localActions.map(([, fn]) => fn), routeId, exports: exportsAll ? null : exportNames, unplaced };
 }
 
-export function serverFunctionPages(options: { routesDir?: string; log?: (line: string) => void } = {}): Plugin {
+export function serverFunctionPages(
+  options: { routesDir?: string; routeFileIgnorePrefix?: string; routeFileIgnorePattern?: string; log?: (line: string) => void } = {},
+): Plugin {
   const routesDir = options.routesDir ?? "src/routes";
+  // The router's own rule for files under the routes directory that aren't routes: the options, else the
+  // app's tsr.config.json, else TanStack's defaults (a `-` prefix).
+  let ignore: { prefix: string; pattern: string | null } = { prefix: options.routeFileIgnorePrefix ?? "-", pattern: options.routeFileIgnorePattern ?? null };
   const log = options.log ?? ((line: string) => console.warn(line));
   // Per module, per environment: an edit replaces what that environment read, a deletion drops it.
   const modules = new Map<string, Map<string, ModuleFacts>>();
@@ -210,11 +222,18 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
   let scanned = false;
   let devFile: string | null = null;
   let devWrite: ReturnType<typeof setTimeout> | null = null;
+  let handedOver = false;
   const relative = (id: string) => nodePath.relative(root, id).split(nodePath.sep).join("/");
-  const isRoute = (id: string) => {
+  const underRoutes = (id: string) => {
     const file = relative(id);
     return file.startsWith(`${routesDir}/`) && /\.[cm]?[jt]sx?$/.test(file) && !/routeTree\.gen\./.test(file);
   };
+  /** A file the router skips: any segment of its path under the routes directory starts with the prefix or matches the pattern. */
+  const ignored = (id: string) => {
+    const parts = relative(id).slice(routesDir.length + 1).split("/");
+    return parts.some((part) => (ignore.prefix && part.startsWith(ignore.prefix)) || (ignore.pattern !== null && new RegExp(ignore.pattern).test(part)));
+  };
+  const isRoute = (id: string) => underRoutes(id) && !ignored(id);
   const merged = (id: string): ModuleFacts | undefined => {
     const views = modules.get(id);
     if (!views?.size) return undefined;
@@ -250,7 +269,9 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
     const routes = [...facts.keys()].filter(isRoute);
     // A route file whose id can't be read would leave its functions without a route: the server refuses them.
     for (const route of routes) if (!facts.get(route)?.routeId) unreadable.push(`${relative(route)}: its route id (createFileRoute("..."), through its import) can't be read`);
-    const unplaced = [...facts].flatMap(([id, f]) => f.unplaced.map((fn) => `${relative(id)}: ${fn}`));
+    const unplaced = [...facts].filter(([id]) => !STAND_IN_ACTION_CALLERS.has(relative(id))).flatMap(([id, f]) => f.unplaced.map((fn) => `${relative(id)}: ${fn}`));
+    const helpers: Record<string, Set<string>> = {};
+    for (const id of facts.keys()) if (underRoutes(id) && ignored(id)) helpers[relative(id)] = new Set();
     for (const route of routes) {
       const wanted = new Map<string, Names>();
       const queue: [string, Names][] = [[route, "*"]];
@@ -261,6 +282,7 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
         const asked: Names = names === "*" || before === undefined ? (names === "*" ? "*" : new Set(names)) : new Set([...before, ...names]);
         const first = before === undefined;
         wanted.set(id, asked);
+        helpers[relative(id)]?.add(relative(route));
         const f = facts.get(id);
         if (!f) continue;
         for (const [name, fn] of f.actions)
@@ -286,6 +308,8 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
           return routeId ? [[relative(id), routeId]] : [];
         }).sort(([a], [b]) => a.localeCompare(b))),
         actions: Object.fromEntries(Object.entries(actions).sort(([a], [b]) => a.localeCompare(b)).map(([key, files]) => [key, [...files].sort()])),
+        helpers: Object.fromEntries(Object.entries(helpers).sort(([a], [b]) => a.localeCompare(b)).map(([key, files]) => [key, [...files].sort()])),
+        ignore,
       },
       unreadable,
       unplaced,
@@ -310,6 +334,14 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
     enforce: "pre",
     configResolved(config) {
       root = config.root;
+      if (options.routeFileIgnorePrefix === undefined && options.routeFileIgnorePattern === undefined) {
+        try {
+          const tsr = JSON.parse(readFileSync(nodePath.join(root, "tsr.config.json"), "utf8")) as { routeFileIgnorePrefix?: string; routeFileIgnorePattern?: string };
+          ignore = { prefix: tsr.routeFileIgnorePrefix ?? ignore.prefix, pattern: tsr.routeFileIgnorePattern ?? ignore.pattern };
+        } catch {
+          // No tsr.config.json: TanStack's defaults.
+        }
+      }
       serving = config.command === "serve";
       if (serving) {
         devFile = nodePath.join(root, "node_modules", ".next-to-start", "server-function-pages.json");
@@ -378,7 +410,7 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
           return !target || resolved?.external || target.includes("/node_modules/") ? null : target;
         };
         const facts: ModuleFacts = { imports: [], reexports: [], actions: read.actions, localActions: read.localActions, routeId: read.routeId, exports: read.exports, unplaced: read.unplaced };
-        if (serving) for (const fn of read.unplaced) log(`[next-to-start] a server action in ${relative(file)}: ${fn} can't be attributed to a page (wrapped, assigned later or made in a loop); calls to it answer "Server action not found"`);
+        if (serving && !STAND_IN_ACTION_CALLERS.has(relative(file))) for (const fn of read.unplaced) log(`[next-to-start] a server action in ${relative(file)}: ${fn} can't be attributed to a page (wrapped, assigned later or made in a loop); calls to it answer "Server action not found"`);
         for (const { specifier, names } of read.imports) {
           const target = await resolve(specifier);
           if (target) facts.imports.push({ target, names });
@@ -394,6 +426,11 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
         return null;
       },
     },
+    buildEnd(error) {
+      // The server build that never loaded the hand-over (it isn't among Nitro's plugins) would run without the map.
+      if (!error && !serving && this.environment?.name === "nitro" && !handedOver)
+        this.error(`[next-to-start] the server build didn't load src/start/${RUNTIME}.ts (it must be in nitro({ plugins })), so the server can't be given the map of which pages include each server action`);
+    },
     load: {
       order: "pre",
       handler(id) {
@@ -407,7 +444,15 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
           this.error(`[next-to-start] which pages include each server action can't be worked out:\n${unreadable.map((line) => `  ${line}`).join("\n")}`);
         for (const [key, routeFiles] of Object.entries(pages.actions))
           if (!routeFiles.length) log(`[next-to-start] server action ${key} isn't part of any page's modules: calls to it will fail as "Server action not found"; import it from the page or a layout that uses it`);
-        return readFileSync(file, "utf8").replace(/const PAGES: ServerFunctionPages \| null = null;/, `const PAGES: ServerFunctionPages | null = ${JSON.stringify(pages)};`);
+        // The placeholder as the app's formatter left it (the codemod formats stand-ins with the app's own
+        // config: no semicolons, other spacing). Not found, the server would run without the map and refuse
+        // every action: the build stops instead.
+        const source = readFileSync(file, "utf8");
+        const placeholder = /\bconst\s+PAGES\s*:\s*ServerFunctionPages\s*\|\s*null\s*=\s*null\b[ \t]*;?/;
+        if (!placeholder.test(source))
+          this.error(`[next-to-start] ${relative(file)} no longer has its \`const PAGES: ServerFunctionPages | null = null\` placeholder, so the server can't be given the map of which pages include each server action`);
+        handedOver = true;
+        return source.replace(placeholder, () => `const PAGES: ServerFunctionPages | null = ${JSON.stringify(pages)};`);
       },
     },
   };

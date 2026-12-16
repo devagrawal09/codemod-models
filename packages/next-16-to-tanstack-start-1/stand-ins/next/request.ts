@@ -442,6 +442,10 @@ export interface ServerFunctionPages {
   routes: Readonly<Record<string, string>>;
   /** `<file>#<export>` of each server action -> the route files whose modules include it. */
   actions: Readonly<Record<string, readonly string[]>>;
+  /** Files under the routes directory the router ignores -> the route files that import them. */
+  helpers?: Readonly<Record<string, readonly string[]>>;
+  /** The router's ignore rules, as the build read them. */
+  ignore?: { prefix: string; pattern: string | null };
 }
 
 let devPages: { file: string; modified: number; pages: ServerFunctionPages | null } | null = null;
@@ -451,7 +455,15 @@ export function serverFunctionPages(): ServerFunctionPages | null {
   const built = (globalThis as { __nextToStartServerFunctionPages?: ServerFunctionPages }).__nextToStartServerFunctionPages;
   if (built) return built;
   const file = process.env.NEXT_TO_START_SERVER_FUNCTION_PAGES;
-  if (!file) return null;
+  if (!file) {
+    if (!missingMapLogged) {
+      missingMapLogged = true;
+      console.error(
+        "[next-to-start] this server has no map of which pages include each server action (the build hands it over through src/start/server-function-pages-runtime.ts, a Nitro plugin): every server action and route function call is refused",
+      );
+    }
+    return null;
+  }
   try {
     // Read again only when the dev server has rewritten it.
     const modified = statSync(file).mtimeMs;
@@ -461,6 +473,30 @@ export function serverFunctionPages(): ServerFunctionPages | null {
   } catch {
     return null;
   }
+}
+
+let missingMapLogged = false;
+
+const REFUSAL = Symbol.for("next-to-start.refusal");
+const refusalsLogged = new Set<string>();
+
+/**
+ * A refused call. The client gets a plain message (Next.js's own for an action it doesn't know); why it was
+ * refused stays on the server, in its log, and under a symbol key, which the error's serialization skips.
+ */
+function refuse(kind: "action" | "function", detail: string): Error {
+  const error = new Error(kind === "action" ? "Server action not found" : "This request isn't allowed from the page it came from");
+  Object.defineProperty(error, REFUSAL, { value: detail });
+  if (!refusalsLogged.has(detail) && refusalsLogged.size < 1000) {
+    refusalsLogged.add(detail);
+    console.warn(`[next-to-start] refused a server function call: ${detail}`);
+  }
+  return error;
+}
+
+/** Why pageChecks refused a call (its server-side detail), for logs and tests. */
+export function refusalDetail(error: unknown): string | undefined {
+  return error instanceof Error ? ((error as unknown as Record<symbol, unknown>)[REFUSAL] as string | undefined) : undefined;
 }
 
 /** Whether serverAction() made a server action of the server function with this id (src/start/actions.ts). */
@@ -514,8 +550,18 @@ function canonicalPath(router: RouteMatcher, match: { found: string; params: Rec
   return again?.found === match.found && agrees(again.params, match.params) ? pathname : null;
 }
 
+/** TanStack Router's id for the root route (src/routes/__root.tsx). */
+const ROOT_ROUTE_ID = "__root__";
+
 /** Whether `file` (relative to the app, as serverFnMeta names it) is a route file: its functions are route functions, map or not. */
 const isRouteFile = (file: string | undefined) => Boolean(file && /^src\/routes\/.+\.[cm]?[jt]sx?$/.test(file) && !/routeTree\.gen\./.test(file));
+
+/** Whether the router ignores this file under src/routes (a colocated `-data.ts`), by the rules in the build's map. */
+function ignoredRouteFile(file: string, pages: ServerFunctionPages | null): boolean {
+  const ignore = pages?.ignore;
+  if (!ignore) return false;
+  return file.slice("src/routes/".length).split("/").some((part) => (ignore.prefix !== "" && part.startsWith(ignore.prefix)) || (ignore.pattern !== null && new RegExp(ignore.pattern).test(part)));
+}
 
 /** Whether the params a match found are the call's (`*` is the router's alias of `_splat`). */
 function agrees(found: Record<string, string>, params: Record<string, string>): boolean {
@@ -580,24 +626,41 @@ export async function pageChecks(
   // The page the browser names, as the router rebuilds its match (with the client's search string).
   const hintedPath = hinted && hintedMatch && router ? canonicalPath(router, hintedMatch, call.origin) : null;
   const hintedPage = hinted && hintedPath !== null ? new URL(basePath + (hintedPath === "/" && basePath ? "" : hintedPath) + hinted.search, call.origin) : null;
-  const routeFile = isRouteFile(fn.filename);
+  // A URL of this app that no page matches renders the root layout and the not-found UI, as under Next.js:
+  // the root layout's actions are called from it too (a header, a user menu). They run there for that URL,
+  // under proxy.ts; nothing else does.
+  const notFoundPage = hinted && hintedBare !== null && router && !hintedMatch ? hinted : null;
+  const callerPage = hintedPage ?? notFoundPage;
+  const branch = hintedMatch?.ids ?? (notFoundPage ? [ROOT_ROUTE_ID] : []);
+  const pageFiles = new Set(Object.entries(pages?.routes ?? {}).filter(([, id]) => branch.includes(id)).map(([file]) => file));
+  const why = (what: string) =>
+    pages
+      ? `${what} isn't part of the page this call came from (${callerPage?.pathname ?? "no page"}): import it from that page or a layout above it`
+      : `${what} can't be checked: this server has no map of which pages include each server action`;
+  // Under src/routes: a route file, or (by the router's ignore rules) a helper module next to the routes.
+  // Without the map neither can be told apart nor checked, and both are refused.
+  const helper = isRouteFile(fn.filename) && fn.filename !== undefined && ignoredRouteFile(fn.filename, pages);
+  const routeFile = isRouteFile(fn.filename) && !helper;
   const routeId = routeFile && fn.filename ? pages?.routes?.[fn.filename] : undefined;
   const action = isAction(fn.id) ? `${fn.filename ?? ""}#${fn.name ?? ""}` : null;
   let page = call;
   if (action) {
     const includedBy = pages?.actions?.[action];
-    const files = new Set(Object.entries(pages?.routes ?? {}).filter(([, id]) => hintedMatch?.ids.includes(id)).map(([file]) => file));
-    if (!hintedPage || !includedBy?.some((file) => files.has(file)))
-      throw new Error(`Server action not found: ${action} isn't part of the page this call came from`);
-    page = hintedPage;
+    if (!callerPage || !includedBy?.some((file) => pageFiles.has(file))) throw refuse("action", why(action));
+    page = callerPage;
+  } else if (helper) {
+    // A server function in a module the router ignores runs only for a page whose routes import it, as an action does.
+    const importedBy = pages?.helpers?.[fn.filename ?? ""];
+    if (!callerPage || !importedBy?.some((file) => pageFiles.has(file))) throw refuse("action", why(fn.filename ?? "a server function"));
+    page = callerPage;
   } else if (routeFile) {
     // A route file's function: refused, not let through as an ordinary one, when its route can't be known.
-    if (!routeId) throw new Error(`${fn.filename} has no route id in the build's map of routes, so its call can't be checked`);
-    if (!router) throw new Error(`The app's router isn't available to check a call of ${fn.filename}`);
+    if (!routeId) throw refuse("function", `${fn.filename} has no route id in the build's map of routes, so its call can't be checked`);
+    if (!router) throw refuse("function", `the app's router isn't available to check a call of ${fn.filename}`);
     const params = stringParams(fn.params);
     if (hintedPage && hintedMatch?.ids.includes(routeId) && agrees(hintedMatch.params, params)) page = hintedPage;
     // A layout's data comes only with a page under it, as under Next.js: without one, nothing.
-    else if (router.routesById[routeId]?.children) throw new Error(`${fn.filename} isn't part of the page this call came from`);
+    else if (router.routesById[routeId]?.children) throw refuse("function", `${fn.filename} isn't part of the page this call came from`);
     else {
       const route = router.routesById[routeId];
       let own: string | null = null;
@@ -609,7 +672,7 @@ export async function pageChecks(
       }
       const again = own === null ? null : exactMatch(router, own);
       if (own === null || !again?.ids.includes(routeId) || !agrees(again.params, params))
-        throw new Error(`The call's params don't name a URL of ${fn.filename}`);
+        throw refuse("function", `the call's params don't name a URL of ${fn.filename}`);
       page = new URL(basePath + (own === "/" && basePath ? "" : own), call.origin);
     }
   }
