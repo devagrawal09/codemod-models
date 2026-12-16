@@ -87,6 +87,7 @@ For a codemod that moves an app off Next.js, or audits one. Each reader takes th
 | `fonts(app, sources)` | the `next/font` and `geist/font` calls of the app and of the workspace packages it uses, with their options and the local files that exist |
 | `nextConfig(app)` | where next.config keeps its config object (file and byte range) and the plugins around it |
 | `proxyFile(app)`, `instrumentationFile(app)`, `usesEsModules(app)` | the request boundary file; instrumentation.ts; whether package.json says `"type": "module"` |
+| `pagesApiRoutes(app)` | the pages router's API routes (`pages/api/**`, `src/pages/api/**`) beside the app router, sorted by file: each one's URL and segments, its default export (`function`, `callable` such as `withAuth(handler)`, `other`, `none`), its `config` (a literal's value, or `dynamic`) and its uses of what only Next.js's server runs (`res.revalidate()`, preview and draft mode, `res.socket.server`), with lines |
 | `tracedAssetReads(app)` | reads of fonts and images that Next.js's build traces and ships with the server |
 | `packagesImportingNext(app, nextPeers?)`, `postcssTailwind(app)` | the app's dependencies that list next as a peer; the Tailwind PostCSS plugin's range |
 | `serverExternalPackages()`, `ownPackages()` | Next.js's default server externals; the npm packages that are Next.js itself |

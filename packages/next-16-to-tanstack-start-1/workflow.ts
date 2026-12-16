@@ -29,6 +29,7 @@ import {
   type InlinedRead,
   type MetadataFile,
   type NextConfigObject,
+  type PagesApiRoute,
   type RouteModule as RouteModuleFacts,
   type Segment,
 } from "@codemod-models/next-16";
@@ -138,6 +139,7 @@ export default async function nextToTanStackStart({
         packagesWithNextPeer,
       ),
       ownPackages: nextjs.ownPackages(),
+      pagesApiRoutes: nextjs.pagesApiRoutes(app),
     };
   });
 
@@ -148,10 +150,19 @@ export default async function nextToTanStackStart({
     });
   });
 
+  const pagesApi = await step(
+    "Map each pages API route to a TanStack Start server route at the same URL",
+    () => {
+      return planPagesApiRoutes(app, inventory.pagesApiRoutes, {
+        taken: takenRoutes(inventory.routeFiles, plan),
+      });
+    },
+  );
+
   const routes = await step(
     "Rewrite each page, layout and route handler as a TanStack Router file route",
     () => {
-      return fileRoutes(app, plan, inventory);
+      return fileRoutes(app, plan, inventory, pagesApi);
     },
   );
 
@@ -203,7 +214,10 @@ export default async function nextToTanStackStart({
   const standIns = await step(
     "Add stand-in modules for the next/* imports the app keeps",
     () => {
-      return standInModules(app, inventory.fonts, { without: unusedStandIns });
+      return standInModules(app, inventory.fonts, {
+        without: unusedStandIns,
+        pagesApi: pagesApi.routes.length > 0,
+      });
     },
   );
 
@@ -228,7 +242,11 @@ export default async function nextToTanStackStart({
   const manifests = await step(
     "Plan package.json: Next.js's dependencies and scripts replaced with TanStack Start's",
     () => {
-      return manifestPlan(app, setup, inventory.ownPackages);
+      return manifestPlan(
+        app,
+        { facts: { ...setup.facts, pagesApi: pagesApi.routes.length > 0 } },
+        inventory.ownPackages,
+      );
     },
   );
 
@@ -879,14 +897,16 @@ function outside(
 
 /**
  * The planned route files: each page, layout and route handler rendered or called from a file
- * route, the root layout as the root route, and the metadata and image files as server routes.
- * The root layout itself loses its `<html>` and `<body>`, which move to the root route; it is
- * rewritten here in full, so `appCode` leaves it alone (`rootLayout`).
+ * route, the root layout as the root route, the metadata and image files as server routes, and
+ * each pages API route as a server route that calls its handler. The root layout itself loses its
+ * `<html>` and `<body>`, which move to the root route; it is rewritten here in full, so `appCode`
+ * leaves it alone (`rootLayout`).
  */
 function fileRoutes(
   app: NextApp,
   planned: FromStep<Plan>,
   inventory: FromStep<RouteFacts>,
+  pagesApi: FromStep<PagesApiClassification> = { routes: [], diagnostics: [] },
 ): Written & {
   routes: number;
   skipped: { file: string; why: string }[];
@@ -971,15 +991,404 @@ function fileRoutes(
   );
   changes.push(...metadata.changes, ...images.changes);
   written.push(...metadata.written, ...images.written);
+  const pagesApiModule = inApp(app, `${STAND_INS_DIR}/${PAGES_API_STAND_IN}.ts`);
+  let pagesApiFiles = 0;
+  for (const route of pagesApi.routes as PagesApiPlan[]) {
+    for (const file of route.routes) {
+      pagesApiFiles++;
+      written.push(file.routeFile);
+      changes.push(
+        createFile(
+          file.routeFile,
+          emitPagesApiRoute(route, file, pagesApiModule),
+        ),
+      );
+    }
+  }
   return {
     changes,
     written,
     routes:
-      plan.routes.length + metadata.changes.length + images.changes.length,
+      plan.routes.length +
+      metadata.changes.length +
+      images.changes.length +
+      pagesApiFiles,
     skipped: [...plan.skipped, ...metadata.skipped, ...images.skipped],
-    flagged: slotFlags(plan),
+    flagged: [...slotFlags(plan), ...pagesApiFlags(pagesApi)],
     rootLayout,
   };
+}
+
+/** The stand-in pages API routes call (stand-ins/pages-api.ts), by path under the stand-ins directory without extension. */
+const PAGES_API_STAND_IN = "pages-api";
+/** What metadata.ts (the stand-in `next` points at) adds when the app has pages API routes. */
+const PAGES_API_TYPES = `export type { NextApiHandler, NextApiRequest, NextApiResponse, PageConfig } from "./${PAGES_API_STAND_IN}";\n`;
+
+/** Why a pages API route is left out (`skipped`) or written but needs a look (`flagged`). */
+type PagesApiDiagnosticCode =
+  | "no-handler"
+  | "not-a-handler"
+  | "edge-runtime"
+  | "config-not-literal"
+  | "config-unsupported"
+  | "unsupported-api"
+  | "unsupported-segment"
+  | "duplicate-route"
+  | "optional-catch-all-conflict"
+  | "conflicts-with-app-route";
+
+interface PagesApiDiagnostic {
+  file: string;
+  line?: number;
+  code: PagesApiDiagnosticCode;
+  /** `skipped`: no route was written for the file. `flagged`: written, with this caveat. */
+  outcome: "skipped" | "flagged";
+  why: string;
+}
+
+/** A Next.js path segment as the stand-in reads it: text, or a param. */
+type PagesApiSegment =
+  | string
+  | { param: string; kind: "dynamic" | "catchAll" | "optionalCatchAll" };
+
+/** One pages API route to write as a server route at its URL. */
+interface PagesApiPlan {
+  /** The Next.js file the route calls. */
+  source: string;
+  /** The Next.js URL. */
+  path: string;
+  /** Route files, relative to the target: one, or two for an optional catch-all (`/x` and `/x/$`). */
+  routes: { routeFile: string; id: string }[];
+  segments: PagesApiSegment[];
+  /** Whether the file exports `config`, which the route passes on (body parser options). */
+  config: boolean;
+}
+
+interface PagesApiClassification {
+  routes: PagesApiPlan[];
+  diagnostics: PagesApiDiagnostic[];
+}
+
+/** An app router route the pages API routes must not collide with: its file, URL and route file. */
+interface TakenRoute {
+  source: string;
+  /** The Next.js URL, `[id]` style. */
+  path: string;
+  routeFile: string;
+}
+
+const PAGES_API_CONFIG_KEYS = new Set(["api", "runtime", "maxDuration"]);
+const PAGES_API_API_KEYS = new Set([
+  "bodyParser",
+  "responseLimit",
+  "externalResolver",
+]);
+
+/** The app router pages and route handlers the plan writes, each with its URL and route file. */
+function takenRoutes(
+  routeFiles: FromStep<AppRouterFile[]>,
+  plan: FromStep<Plan>,
+): TakenRoute[] {
+  return routeFiles
+    .filter(
+      (route) =>
+        (route.kind === "page" || route.kind === "route") &&
+        route.slot === null,
+    )
+    .flatMap((route) =>
+      plan.routes
+        .filter((planned) => planned.source === route.file)
+        .map((planned) => ({
+          source: route.file,
+          path: route.path,
+          routeFile: planned.routeFile,
+        })),
+    );
+}
+
+/**
+ * Which pages API routes become Start server routes, where, and what to tell the user. Each
+ * route keeps its URL: `pages/api/users/[id].ts` and `pages/api/users/[id]/index.ts` serve
+ * `/api/users/[id]`, written as `src/routes/api/users/$id/route.ts`. Edge runtime routes, a default
+ * export that isn't a function, a URL or route file another route has, and segments TanStack's
+ * file routes read otherwise are left out; ignored config and uses of what only Next.js's server
+ * runs are flagged on routes that are written.
+ */
+function planPagesApiRoutes(
+  app: Pick<NextApp, "dir">,
+  apiRoutes: FromStep<PagesApiRoute[]>,
+  { taken = [] }: { taken?: readonly TakenRoute[] } = {},
+): PagesApiClassification {
+  const routesRoot = inApp(app, ROUTES_DIR);
+  const apiFiles = apiRoutes as PagesApiRoute[];
+  const routes: PagesApiPlan[] = [];
+  const diagnostics: PagesApiDiagnostic[] = [];
+  const note =
+    (outcome: PagesApiDiagnostic["outcome"]) =>
+    (file: string, code: PagesApiDiagnosticCode, why: string, line?: number) =>
+      diagnostics.push({ file, ...(line ? { line } : {}), code, outcome, why });
+  const skip = note("skipped");
+  const flag = note("flagged");
+
+  const takenShapes = new Map<string, TakenRoute>();
+  for (const route of taken)
+    for (const shape of urlShapes(route.path)) takenShapes.set(shape, route);
+  const takenFiles = new Map(taken.map((route) => [route.routeFile, route]));
+  const ours = new Map<string, string>();
+
+  // `api/x.ts` before `api/x/index.ts`, as Next.js lists them.
+  for (const file of [...apiFiles].sort((a, b) => a.file.localeCompare(b.file))) {
+    if (file.handler === "none") {
+      skip(
+        file.file,
+        "no-handler",
+        "a pages API route without a default export; Next.js answers it with an error, so no route is written",
+      );
+      continue;
+    }
+    if (file.handler === "other") {
+      skip(
+        file.file,
+        "not-a-handler",
+        "the default export isn't a function; write its route by hand",
+      );
+      continue;
+    }
+    const config = file.config;
+    if (config.kind === "literal") {
+      const runtime = (config.value as { runtime?: unknown } | null)?.runtime;
+      if (runtime === "edge" || runtime === "experimental-edge") {
+        skip(
+          file.file,
+          "edge-runtime",
+          `config.runtime "${runtime}": an edge API route takes a web Request and returns a Response; move it to a Start server route by hand`,
+          config.line,
+        );
+        continue;
+      }
+      for (const why of unsupportedPagesApiConfig(config.value))
+        flag(file.file, "config-unsupported", why, config.line);
+    } else if (config.kind === "dynamic") {
+      flag(
+        file.file,
+        "config-not-literal",
+        "config isn't a literal, so the codemod can't check its runtime; the route passes it to the body parser as Next.js did",
+        config.line,
+      );
+    }
+    const bad = file.segments.find((segment) => !pagesApiFolder(segment));
+    if (bad) {
+      skip(
+        file.file,
+        "unsupported-segment",
+        `the path segment "${bad.raw}" means something else to TanStack Router's file routes; write this route by hand`,
+      );
+      continue;
+    }
+    const shapes = urlShapes(file.path);
+    const clash = shapes.map((shape) => takenShapes.get(shape)).find(Boolean);
+    if (clash) {
+      skip(
+        file.file,
+        "conflicts-with-app-route",
+        `${clash.source} serves ${clash.path} too (Next.js refuses an app and a pages route at one path); this route isn't written`,
+      );
+      continue;
+    }
+    const twin = shapes.map((shape) => ours.get(shape)).find(Boolean);
+    if (twin) {
+      const optional = [file, apiFiles.find((f) => f.file === twin)].some((f) =>
+        f?.segments.some((s) => s.kind === "optionalCatchAll"),
+      );
+      if (optional)
+        skip(
+          file.file,
+          "optional-catch-all-conflict",
+          `${twin} already serves ${file.path} through an optional catch-all (Next.js refuses both); this route isn't written`,
+        );
+      else
+        skip(
+          file.file,
+          "duplicate-route",
+          `${twin} already serves ${file.path} (Next.js refuses both); this route isn't written`,
+        );
+      continue;
+    }
+    const planned = pagesApiPlan(file, routesRoot);
+    const fileClash = planned.routes
+      .map((r) => takenFiles.get(r.routeFile))
+      .find(Boolean);
+    if (fileClash) {
+      skip(
+        file.file,
+        "conflicts-with-app-route",
+        `${fileClash.source} is written to ${fileClash.routeFile} too; this route isn't written`,
+      );
+      continue;
+    }
+    for (const shape of shapes) ours.set(shape, file.file);
+    for (const use of file.nextServerOnly)
+      flag(file.file, "unsupported-api", nextServerOnlyWhy(use.api), use.line);
+    routes.push(planned);
+  }
+  return { routes, diagnostics };
+}
+
+function unsupportedPagesApiConfig(value: unknown): string[] {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return [
+      "config isn't an object; Next.js reads config.api and config.runtime from one",
+    ];
+  const out: string[] = [];
+  const config = value as Record<string, unknown>;
+  for (const key of Object.keys(config)) {
+    if (!PAGES_API_CONFIG_KEYS.has(key))
+      out.push(`config.${key} has no TanStack Start equivalent and is ignored`);
+  }
+  if (config.maxDuration !== undefined)
+    out.push(
+      "config.maxDuration is a serverless platform limit; a Node server doesn't apply it",
+    );
+  const api = config.api as Record<string, unknown> | undefined;
+  if (api !== undefined && (typeof api !== "object" || api === null))
+    out.push("config.api isn't an object");
+  else if (api) {
+    for (const key of Object.keys(api))
+      if (!PAGES_API_API_KEYS.has(key))
+        out.push(
+          `config.api.${key} has no TanStack Start equivalent and is ignored`,
+        );
+    const parser = api.bodyParser;
+    if (parser !== undefined && parser !== false && parser !== true) {
+      if (typeof parser !== "object" || parser === null)
+        out.push("config.api.bodyParser is neither false nor { sizeLimit }");
+      else
+        for (const key of Object.keys(parser))
+          if (key !== "sizeLimit")
+            out.push(
+              `config.api.bodyParser.${key} has no TanStack Start equivalent and is ignored`,
+            );
+    }
+  }
+  return out;
+}
+
+function nextServerOnlyWhy(api: string): string {
+  if (api === "res.socket.server" || api === "req.socket.server")
+    return `${api}: the handler runs on Node request and response objects built from a web Request, with no HTTP server or socket behind them (Socket.IO-style upgrades don't work); this call fails`;
+  if (api === "res.revalidate")
+    return "res.revalidate(): on-demand ISR has no TanStack Start equivalent; the call throws, and the route answers 500";
+  if (api.startsWith("res."))
+    return `${api}(): Next.js's preview and draft mode have no TanStack Start equivalent; the call throws, and the route answers 500`;
+  return `${api}: Next.js's preview and draft mode have no TanStack Start equivalent; it reads as not in preview`;
+}
+
+/** The route folder for a pages router segment, or null when TanStack Router's file routes would read it as something else. */
+function pagesApiFolder(segment: Segment): string | null {
+  const { routeSegment } = router();
+  switch (segment.kind) {
+    case "dynamic":
+      return /^[A-Za-z_][\w]*$/.test(segment.name)
+        ? routeSegment.param(segment.name)
+        : null;
+    case "catchAll":
+    case "optionalCatchAll":
+      return routeSegment.splat();
+    default: {
+      // The pages router has no groups, slots or private folders: `(x)`, `@x` and `_x` are plain text there.
+      const raw = segment.raw;
+      if (
+        /^[-_(@$[{]/.test(raw) ||
+        /[$[\]{}()]/.test(raw) ||
+        raw === "index" ||
+        raw === "route" ||
+        raw === "lazy"
+      )
+        return null;
+      return routeSegment.literal(raw);
+    }
+  }
+}
+
+function pagesApiPlan(file: PagesApiRoute, routesRoot: string): PagesApiPlan {
+  const { routeFilePath, routeIdOfFolders } = router();
+  const folders = file.segments.map((segment) => pagesApiFolder(segment)!);
+  const routes: PagesApiPlan["routes"] = [];
+  if (file.segments.at(-1)?.kind === "optionalCatchAll") {
+    // Without the segment, a sibling index route: a parent route would also be the splat route's layout.
+    const parent = folders.slice(0, -1);
+    routes.push({
+      routeFile: routeFilePath(routesRoot, parent, "index", "ts"),
+      id: routeIdOfFolders(parent, "index"),
+    });
+  }
+  routes.push({
+    routeFile: routeFilePath(routesRoot, folders, "route", "ts"),
+    id: routeIdOfFolders(folders),
+  });
+  const segments: PagesApiSegment[] = file.segments.map((segment) =>
+    segment.kind === "dynamic" ||
+    segment.kind === "catchAll" ||
+    segment.kind === "optionalCatchAll"
+      ? { param: segment.name, kind: segment.kind }
+      : segment.raw,
+  );
+  return {
+    source: file.file,
+    path: file.path,
+    routes,
+    segments,
+    config: file.config.kind !== "none",
+  };
+}
+
+/**
+ * The URLs a Next.js path matches, as comparable shapes: params become `:` and catch-alls `*`, and
+ * an optional catch-all gives one shape with it and one without. `/api/[id]` and `/api/[slug]` collide.
+ */
+function urlShapes(path: string): string[] {
+  const parts = path.split("/").filter(Boolean);
+  const last = parts.at(-1) ?? "";
+  const shape = (list: string[]) =>
+    `/${list.map((p) => (/^\[\[?\.\.\./.test(p) ? "*" : /^\[.+\]$/.test(p) ? ":" : p)).join("/")}`;
+  if (/^\[\[\.\.\..+\]\]$/.test(last))
+    return [shape(parts.slice(0, -1)), shape(parts)];
+  return [shape(parts)];
+}
+
+/** The route file for one planned pages API route: every method reaches the handler, through the stand-in. */
+function emitPagesApiRoute(
+  plan: PagesApiPlan,
+  route: { routeFile: string; id: string },
+  standIn: string,
+): string {
+  const source = relativeImport(route.routeFile, plan.source);
+  const options = `{ segments: ${JSON.stringify(plan.segments)}${plan.config ? ", config" : ""} }`;
+  return `// Next.js served ${plan.source} at ${plan.path}. Written by the Next.js to TanStack Start codemod.
+import { createFileRoute } from "${ROUTER_PACKAGE}";
+import handler${plan.config ? ", { config }" : ""} from ${JSON.stringify(source)};
+import { pagesApiHandler } from ${JSON.stringify(relativeImport(route.routeFile, standIn))};
+
+${router().fileRouteStatement(route.id, [
+  { note: "Every method reaches the handler, as in Next.js, which leaves 405s to it." },
+  {
+    name: "server",
+    value: start().serverHandlersOption([
+      ["ANY", `pagesApiHandler(handler, ${options})`],
+    ]),
+  },
+])}`;
+}
+
+/** One flag per pages API route left out or written with a caveat. */
+function pagesApiFlags(
+  classification: FromStep<PagesApiClassification>,
+): Flag[] {
+  return classification.diagnostics.map(({ file, line, why }) => ({
+    file,
+    ...(line ? { line } : {}),
+    why,
+  }));
 }
 
 /** The stand-ins this package ships, by path under the stand-ins directory, without the router test helper. */
@@ -1026,6 +1435,12 @@ interface StandInOptions {
   only?: readonly string[];
   /** next/* modules nothing imports any more (`next/link`): their stand-ins are left out, unless another stand-in needs them. */
   without?: readonly string[];
+  /**
+   * The app has pages API routes the workflow writes as server routes: `pages-api.ts` is written,
+   * and `metadata.ts` (what `next` points at) gives its `NextApiRequest` and friends. Without them
+   * neither is, since the adapter imports srvx and Node's types.
+   */
+  pagesApi?: boolean;
 }
 
 /**
@@ -1046,6 +1461,8 @@ function standInModules(
     ]),
   );
   all["next/font-google.ts"] = googleFontsModule(fonts.googleExports);
+  if (options.pagesApi) all["metadata.ts"] += PAGES_API_TYPES;
+  else delete all[`${PAGES_API_STAND_IN}.ts`];
   const paths = Object.keys(all);
   let wanted = paths;
   const withoutExtension = (path: string) => path.replace(/\.(d\.ts|tsx?)$/, "");
@@ -5155,6 +5572,10 @@ const VERSIONS = {
     "@babel/core": "7.29.16",
   },
   svgr: { "vite-plugin-svgr": "5.2.0" },
+  /** The pages API adapter's Node request and response: the srvx Nitro 3.0.261103-rc runs on. */
+  pagesApi: { srvx: "1.0.8" },
+  /** Only when the app has TypeScript but not Node's types, which the pages API adapter needs. */
+  nodeTypes: { "@types/node": "^22.0.0" },
   lingui: {
     "@lingui/vite-plugin": "5.9.5",
     "@lingui/babel-plugin-lingui-macro": "5.9.5",
@@ -5233,6 +5654,8 @@ interface ConfigFacts {
   reactCompiler: boolean;
   /** next.config runs @svgr/webpack: an `.svg` import is a React component. */
   svgr?: boolean;
+  /** Pages API routes became server routes: src/start/pages-api.ts imports srvx and Node's types. */
+  pagesApi?: boolean;
   workflow: boolean;
   dropped: { key: string; why: string }[];
   unknown: string[];
@@ -6189,6 +6612,13 @@ function startDependencies(
   if (facts.reactCompiler) add("devDependencies", VERSIONS.reactCompiler);
   if (facts.lingui) add("devDependencies", VERSIONS.lingui);
   if (facts.svgr) add("devDependencies", VERSIONS.svgr);
+  if (facts.pagesApi) {
+    add("dependencies", VERSIONS.pagesApi);
+    const has = (name: string) =>
+      Boolean(out.dependencies?.[name] ?? out.devDependencies?.[name]);
+    if (has("typescript") && !has("@types/node"))
+      add("devDependencies", VERSIONS.nodeTypes);
+  }
   if (facts.tailwind)
     add("devDependencies", { "@tailwindcss/vite": facts.tailwind });
   for (const section of ["dependencies", "devDependencies"] as const) {

@@ -223,6 +223,8 @@ export async function runNextPipeline(
         // Cookies the proxy set are the route's to read in the same request, as under Next.js.
         const set = result.headers.getSetCookie().map((line) => line.split(";")[0] ?? "").filter((pair) => pair.includes("="));
         if (set.length) {
+          // Pages API routes don't see the cookies proxy.ts set, only the request's (src/start/pages-api.ts restores them).
+          passed.set("x-next-original-cookie", passed.get("cookie") ?? "");
           const cookies = new Map((passed.get("cookie") ?? "").split(";").map((p) => p.trim()).filter(Boolean).map((p) => [p.slice(0, p.indexOf("=")), p] as const));
           for (const pair of set) cookies.set(pair.slice(0, pair.indexOf("=")), pair);
           passed.set("cookie", [...cookies.values()].join("; "));

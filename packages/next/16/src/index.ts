@@ -4,6 +4,7 @@ import * as config from "./config.ts";
 import { leftInImage, nextImage } from "./docker.ts";
 import * as edits from "./edits.ts";
 import { NEXT_SERVER_EXTERNALS } from "./externals.ts";
+import { pagesApiRoutes } from "./pages-api.ts";
 import { nextEntryPointRules } from "./entries.ts";
 import * as project from "./project.ts";
 import * as read from "./read.ts";
@@ -16,6 +17,7 @@ export type { NextConfig, ConfigOption } from "./config.ts";
 export type { ImageFlag, NextImage } from "./docker.ts";
 export type { FontCall, FontFile, FontOptions, FontScan, FontSource } from "./fonts.ts";
 export type { RouteModule } from "./route-module.ts";
+export type { PagesApiRoute } from "./pages-api.ts";
 export type { Change } from "./edits.ts";
 export type { Router, Segment, SegmentKind, RouteFileKind, AppFileKind, PagesFileKind } from "./paths.ts";
 export type { BoundaryKind, NextApp, NextOptions } from "./project.ts";
@@ -85,6 +87,8 @@ export function next(options: project.NextOptions = {}) {
     postcssTailwind: appRouter.postcssTailwind,
     fonts: appRouter.fonts,
     tracedAssetReads: appRouter.tracedAssetReads,
+    /** The pages router's API routes beside the app router: each file's URL, default export, `config` and uses of what only Next.js's server runs. */
+    pagesApiRoutes,
     /** The packages Next.js keeps out of the server bundle by default. */
     serverExternalPackages: (): string[] => [...NEXT_SERVER_EXTERNALS],
     /** The npm packages that are Next.js itself or only work inside its build. */

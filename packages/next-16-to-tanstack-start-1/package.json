@@ -34,6 +34,7 @@
     "check-pages": "node --experimental-vm-modules tests/tools/check-pages.mjs"
   },
   "devDependencies": {
-    "jsdom": "^31.0.1"
+    "jsdom": "^31.0.1",
+    "srvx": "1.0.8"
   }
 }
