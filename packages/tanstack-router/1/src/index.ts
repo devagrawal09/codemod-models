@@ -10,7 +10,7 @@ import { routerApiOf, firstArgument, stringValue } from "./bindings.ts";
 import { fileRouteStatement, rootRouteStatement, routeFilePath, routeIdOfFolders, routeSegment } from "./file-routes.ts";
 
 export { ROOT_ROUTE_FILE, ROOT_ROUTE_ID, ROUTES_DIR, fileRouteStatement, rootRouteStatement, routeFilePath, routeIdOfFolders, routeSegment } from "./file-routes.ts";
-export type { RouteFileRole, RouteOption, RouteOptionName } from "./file-routes.ts";
+export type { RouteFileRole, RouteOption, RouteOptionName, RouteSegmentSpelling, UnknownRouteSegment } from "./file-routes.ts";
 export { fullPathOfId, toOfId, paramsOfId, routeIdOfFile, fileForRoutePath } from "./paths.ts";
 export { findRouteDefinitions, routeOptionOf, findLoaders, findBeforeLoads, findSearchValidators } from "./read.ts";
 export { setRouteOption } from "./write.ts";

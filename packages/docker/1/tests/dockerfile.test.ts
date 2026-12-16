@@ -173,3 +173,26 @@ test("an earlier stage's WORKDIR survives inheritance and relative WORKDIR instr
   const [, stage] = d.read("FROM node AS base\nWORKDIR /srv/apps\nFROM base\nWORKDIR web\nWORKDIR ../store\nCMD node server.js").stages;
   assert.equal(d.workdirAt(stage!, stage!.instructions.at(-1)!), "/srv/apps/store");
 });
+
+test("a variable in WORKDIR makes it unknown until a literal absolute directory resets it", () => {
+  const d = docker();
+  const [parent, stage] = d.read(`FROM node AS base
+WORKDIR /srv
+WORKDIR $HOME/app
+WORKDIR relative
+RUN example
+FROM base
+WORKDIR relative
+RUN example
+WORKDIR /known
+CMD node server.js`).stages;
+  assert.equal(d.workdirAt(parent!, parent!.instructions.at(-1)!), null);
+  assert.equal(d.workdirAt(stage!, stage!.instructions[2]!), null);
+  assert.equal(d.workdirAt(stage!, stage!.instructions.at(-1)!), "/known");
+});
+
+test("BuildKit continuation skips escaped trailing backslashes", () => {
+  const d = docker();
+  const text = ["FROM node", "RUN echo a" + "\\", " b", "RUN echo c" + "\\\\", "CMD node server.js"].join("\n");
+  assert.deepEqual(d.read(text).instructions.map(i => i.text), ["FROM node", "RUN echo a b", "RUN echo c" + "\\\\", "CMD node server.js"]);
+});

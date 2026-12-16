@@ -40,6 +40,7 @@ test("write-time Start API selection does not guess when given a range or anothe
   for (const version of ["^1.170.0", "catalog:", "latest", "2.170.0"]) {
     assert.throws(() => apisFor(version, "@tanstack/react-start"), /expected an exact Start 1.x version/);
   }
+  assert.equal(apisFor("1.999.0", "@tanstack/react-start").validator, "validator");
 });
 
 test("nitroServer copies and starts .output where a server recipe copied another build", () => {

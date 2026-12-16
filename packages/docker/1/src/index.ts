@@ -21,6 +21,8 @@ export interface Stage {
   instructions: Instruction[];
   /** A known absolute WORKDIR inherited from an earlier stage of this Dockerfile. */
   inheritedWorkdir?: string;
+  /** The base stage ended in a WORKDIR that depends on variable expansion. */
+  inheritedVariableWorkdir?: true;
 }
 
 export interface Dockerfile {
@@ -111,6 +113,8 @@ function readInstructions(lines: string[]): Instruction[] {
     if (!directive) break;
     if (directive[1]!.toLowerCase() === "escape" && ["\\", "`"].includes(directive[2]!)) escape = directive[2]!;
   }
+  // BuildKit treats a single trailing escape as a continuation, but not one
+  // immediately preceded by another escape (even in a run of three).
   const continuation = escape === "\\" ? /(^|[^\\])\\[ \t]*$/ : /(^|[^`])`[ \t]*$/;
   for (let i = 0; i < lines.length; i++) {
     const start = i;
@@ -158,7 +162,8 @@ function readStages(instructions: Instruction[]): Stage[] {
     const inherited = parent ? effectiveWorkdir(parent, parent.instructions) : null;
     stages.push({
       index: stages.length, base, name: as > 0 ? (from![as + 1] ?? null) : null, instructions: group,
-      ...(inherited?.startsWith("/") ? { inheritedWorkdir: inherited } : {}),
+      ...(inherited?.dir ? { inheritedWorkdir: inherited.dir } : {}),
+      ...(inherited?.variable ? { inheritedVariableWorkdir: true } : {}),
     });
   }
   return stages;
@@ -231,18 +236,29 @@ function workdirAt(stage: Stage, instruction: Instruction): string | null {
   const index = stage.instructions.indexOf(instruction);
   if (index < 0) return null;
   const before = stage.instructions.slice(0, index);
-  return effectiveWorkdir(stage, before);
+  return effectiveWorkdir(stage, before).dir;
 }
 
-function effectiveWorkdir(stage: Stage, instructions: readonly Instruction[]): string | null {
+function variableWorkdirAt(stage: Stage, instruction: Instruction): boolean {
+  const index = stage.instructions.indexOf(instruction);
+  return index >= 0 && effectiveWorkdir(stage, stage.instructions.slice(0, index)).variable;
+}
+
+function effectiveWorkdir(stage: Stage, instructions: readonly Instruction[]): { dir: string | null; variable: boolean } {
   let dir = stage.inheritedWorkdir ?? null;
+  let variable = !!stage.inheritedVariableWorkdir;
   for (const inst of instructions) {
     if (inst.keyword !== "WORKDIR") continue;
     const next = inst.args;
-    if (next.startsWith("/") || !dir) dir = next;
-    else dir = dir.startsWith("/") ? joinPath(dir, next) : `${dir}/${next}`;
+    if (next.includes("$")) {
+      dir = null;
+      variable = true;
+    } else if (next.startsWith("/")) {
+      dir = next;
+      variable = false;
+    } else if (dir !== null) dir = joinPath(dir, next);
   }
-  return dir;
+  return { dir, variable };
 }
 
 function commentAbove(dockerfile: Dockerfile, instruction: Instruction): Instruction | null {
@@ -323,6 +339,7 @@ export function docker(options: Record<string, never> = {}) {
     commandOf,
     envOf,
     workdirAt,
+    variableWorkdirAt,
     commentAbove,
     joinPath,
     /** The stages with a `COPY` or `ADD` whose source `matches`: the stages that take that part of the repository or of another stage. */

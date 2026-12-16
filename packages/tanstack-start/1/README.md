@@ -79,7 +79,7 @@ For a codemod that writes Start code where no Start app is declared yet (a migra
 
 | Piece | Gives |
 | --- | --- |
-| `apisFor(version, packageName)` | the API names for an exact Start 1.x version (`validator`, `serverRoutes`, `middlewareDefault`); rejects ranges or unknown versions |
+| `apisFor(version, packageName)` | the API names for an exact Start 1.x version (`validator`, `serverRoutes`, `middlewareDefault`); rejects ranges and versions outside 1.x. Applies version cutoffs without checking whether that release exists. |
 | `serverFnExpression({ method, validator?, handler, callee? }, apis)` | `createServerFn({ method }).validator(...).handler(...)`, with the validator method `apis` names |
 | `serverHandlersOption([[method, handler], ...])` | the value of a file route's `server` option: `{ handlers: { GET: ..., POST: ... } }`; accepts Start's method keys, including `ANY`, with no duplicate keys |
 | `vitePlugins(packageName, options?)` | the import and plugin call vite.config needs for a Start package; the adapter models add their library's plugins |

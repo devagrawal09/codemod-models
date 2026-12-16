@@ -8,6 +8,20 @@ const route = (id: string, options = "{}") => `import { createFileRoute } from '
 /** Parse one target file inside the step. */
 const PARSE = `const parseFile = (path: string) => parse({ text: files.read(path), path }).root();`;
 
+test("a bare Router model import reads cross-file Route definitions (engine 2.2)", async () => {
+  const target = app({
+    "src/routes/posts.tsx": route("/posts"),
+    "src/components/Post.tsx": `import { Route } from '../routes/posts'; export const post = Route.useParams();`,
+  });
+  const probe = (prime: string) => `${PARSE}
+    const use = parseFile("src/components/Post.tsx").find("Route.useParams()")!.field("function")!.field("object")!;
+    ${prime}
+    return tanstackRouter().routeOf(use)?.id ?? null;`;
+  const expected = "/posts";
+  const actual = (await inStep(target, probe(""), "", [], true)).output;
+  assert.equal(actual, expected);
+});
+
 test("routes nest under the nearest route whose id contains theirs", async () => {
   const run = await inStep(
     app({

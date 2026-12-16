@@ -159,11 +159,11 @@ export default async function nextToTanStackStart({
       metadataFiles: nextjs.metadataFiles(app),
       imageFiles: nextjs.imageFiles(app),
       fonts: nextjs.fonts(app, sources),
-      instrumentationFile: nextjs.instrumentationFile(app),
+      ...readInstrumentationFile(app),
       ...readNextConfig(app),
       esModules: nextjs.usesEsModules(app),
       ...readProxyFile(app),
-      tailwind: nextjs.postcssTailwind(app),
+      ...readTailwind(app),
       assetReads: nextjs.tracedAssetReads(app),
       serverExternals: nextjs.serverExternalPackages(),
       serverFileAssetPackages: nextjs.serverFileAssetPackages(),
@@ -351,7 +351,18 @@ export default async function nextToTanStackStart({
     flagged: [
       ...routes.flagged,
       ...code.flagged,
+      ...(app.pageExtensionsUnknown
+        ? [
+            {
+              file: app.pageExtensionsUnknown.file,
+              line: app.pageExtensionsUnknown.line,
+              why: `${app.pageExtensionsUnknown.why}: pageExtensions couldn't be read, so the routes and convention files were found with Next.js's default extensions; check that every route was moved`,
+            },
+          ]
+        : []),
       ...(inventory.proxyFlag ? [inventory.proxyFlag] : []),
+      ...(inventory.instrumentationFlag ? [inventory.instrumentationFlag] : []),
+      ...(inventory.tailwindFlag ? [inventory.tailwindFlag] : []),
       ...inventory.fonts.flagged,
       ...tests.flagged,
       ...manifests.flagged,
@@ -665,37 +676,80 @@ function readProxyFile(app: NextApp): {
   proxyFile: string | null;
   proxyFlag: Flag | null;
 } {
-  try {
-    return { proxyFile: next().proxyFile(app), proxyFlag: null };
-  } catch (error) {
-    const why = String((error as Error)?.message ?? error);
-    if (!/both proxy\.ts and middleware\.ts/.test(why)) throw error;
-    return {
-      proxyFile: null,
-      proxyFlag: {
-        file: inApp(app, "middleware.ts"),
-        why: `${why.replace(/^[^:]*: /, "")}: neither runs in front of Start. Keep one (Next.js 16 reads proxy.ts), delete the other, and run the migration again on the restored checkout`,
-      },
-    };
-  }
+  const found = next().proxyFile(app);
+  if (found === null || typeof found === "string")
+    return { proxyFile: found, proxyFlag: null };
+  // Nothing found with the default extensions: the pageExtensions flag already says the inventory is provisional.
+  if (!found.candidates.length) return { proxyFile: null, proxyFlag: null };
+  return {
+    proxyFile: null,
+    proxyFlag: {
+      file: found.file,
+      line: found.line,
+      why: `${found.why} (${found.candidates.join(", ") || "no candidate"}): no request boundary runs in front of Start. Keep one (Next.js 16 reads proxy.ts), delete the other, and run the migration again on the restored checkout`,
+    },
+  };
 }
+
+/** instrumentation.ts as the model found it; an uncertain one is flagged, not migrated. */
+function readInstrumentationFile(app: NextApp): {
+  instrumentationFile: string | null;
+  instrumentationFlag: Flag | null;
+} {
+  const found = next().instrumentationFile(app);
+  if (found === null || typeof found === "string")
+    return { instrumentationFile: found, instrumentationFlag: null };
+  if (!found.candidates.length)
+    return { instrumentationFile: null, instrumentationFlag: null };
+  return {
+    instrumentationFile: null,
+    instrumentationFlag: {
+      file: found.file,
+      line: found.line,
+      why: `${found.why} (${found.candidates.join(", ") || "no candidate"}): register() and onRequestError aren't moved to a Nitro plugin; do it by hand`,
+    },
+  };
+}
+
+/** The Tailwind PostCSS range, or a flag when the model couldn't read the PostCSS config. */
+function readTailwind(app: NextApp): {
+  tailwind: string | null;
+  tailwindFlag: Flag | null;
+} {
+  const found = next().postcssTailwind(app);
+  if (found === null || typeof found === "string")
+    return { tailwind: found, tailwindFlag: null };
+  return {
+    tailwind: null,
+    tailwindFlag: {
+      file: found.file,
+      line: found.line,
+      why: `${found.why}: @tailwindcss/vite isn't added; if the app uses Tailwind, add it to vite.config.ts`,
+    },
+  };
+}
+
+/** next.config's object when the model found one; an opaque config is flagged, not treated as absent. */
+type ReadConfig = Extract<NextConfigObject, { kind: "object" }>;
 
 /**
  * next.config as the Next.js model reads it, or why it can't: a config that only running it
  * would give (several returns, an imported object) is left for a person, not guessed.
  */
 function readNextConfig(app: NextApp): {
-  config: NextConfigObject | null;
+  config: ReadConfig | null;
   configUnreadable: { file: string; why: string } | null;
 } {
-  try {
-    return { config: next().nextConfig(app), configUnreadable: null };
-  } catch (error) {
-    const why = String((error as Error)?.message ?? error);
-    if (!app.configFile || !/can't find the config object|does not support/.test(why))
-      throw error;
-    return { config: null, configUnreadable: { file: app.configFile, why } };
-  }
+  const config = next().nextConfig(app);
+  if (!config || config.kind === "object")
+    return { config, configUnreadable: null };
+  return {
+    config: null,
+    configUnreadable: {
+      file: config.file,
+      why: config.unknownOptions.map((o) => o.why).join("; "),
+    },
+  };
 }
 
 /** A value as one step hands it to the next: JSON, deeply read-only. */
@@ -996,6 +1050,12 @@ function segmentDir(file: AppRouterFile, segment: Segment): string {
   ].join("/");
 }
 
+/** A folder name the Router model could spell; one it reports as unknown throws its why, which skips that route. */
+function spelled(segment: string | { why: string }): string {
+  if (typeof segment === "string") return segment;
+  throw new Error(segment.why);
+}
+
 function dirName(
   segment: Segment,
   appDir: string,
@@ -1004,16 +1064,18 @@ function dirName(
   const { routeSegment } = router();
   switch (segment.kind) {
     case "static":
-      return routeSegment.literal(segment.name);
+      return spelled(routeSegment.literal(segment.name));
     case "dynamic":
-      return routeSegment.param(segment.name);
+      return spelled(routeSegment.param(segment.name));
     case "catchAll":
     case "optionalCatchAll":
       return routeSegment.splat();
     case "group":
-      return layoutDirs.has(appDir)
-        ? routeSegment.pathlessLayout(segment.name)
-        : routeSegment.group(segment.name);
+      return spelled(
+        layoutDirs.has(appDir)
+          ? routeSegment.pathlessLayout(segment.name)
+          : routeSegment.group(segment.name),
+      );
     default:
       throw new Error(`no TanStack segment for ${segment.raw}`);
   }
@@ -1796,7 +1858,7 @@ function pagesApiFolderOrThrow(segment: Segment): string | null {
   switch (segment.kind) {
     case "dynamic":
       return /^[A-Za-z_][\w]*$/.test(segment.name)
-        ? routeSegment.param(segment.name)
+        ? spelled(routeSegment.param(segment.name))
         : null;
     case "catchAll":
     case "optionalCatchAll":
@@ -1812,7 +1874,7 @@ function pagesApiFolderOrThrow(segment: Segment): string | null {
         raw === "lazy"
       )
         return null;
-      return routeSegment.literal(raw);
+      return spelled(routeSegment.literal(raw));
     }
   }
 }
@@ -2137,6 +2199,16 @@ function appCode(
       });
     }
     const isInstrumentation = path === inventory.instrumentationFile;
+    // A barrel that re-exports next/link or next/navigation: what reaches it isn't followed, so its
+    // call sites stay on the stand-in the re-export now points at. Counted, so the summary shows them.
+    for (const statement of root.findAll({ rule: { kind: "export_statement" } })) {
+      const source = statement.field("source")?.text().slice(1, -1).replace(/\.js$/, "");
+      if (source !== LINK_MODULE && source !== NAVIGATION_MODULE) continue;
+      const names = statement.findAll({ rule: { kind: "export_specifier" } }).length || 1;
+      const why = `re-exported from ${source} by ${fromApp(app, path)}: uses through it keep the stand-in`;
+      navigation.kept[why] = (navigation.kept[why] ?? 0) + names;
+      standInsKept.add(source);
+    }
     const client = directiveOf(root)?.value === "use client";
     if (root.text().includes("use server"))
       for (const action of next().findServerActions(root))
@@ -2423,7 +2495,10 @@ function buildSetup(
     inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`),
     flagged: [
       ...assets.flagged,
-      ...(config?.unknownOptions ?? []).map(({ line, why }) => ({
+      // pageExtensions has a flag of its own (the run's inventory depends on it).
+      ...(config?.unknownOptions ?? [])
+        .filter(({ why }) => why !== app.pageExtensionsUnknown?.why)
+        .map(({ line, why }) => ({
         file: config!.file,
         line,
         why: `${why}: whatever they set isn't in app.config.ts or vite.config.ts; add it by hand`,
@@ -2692,13 +2767,22 @@ function manifestPlan(
     dependencies: declared("prod"),
     devDependencies: declared("dev"),
   };
+  const resolved = Object.fromEntries(
+    manifest
+      .declarations()
+      .filter((d) => d.protocol === "catalog" && d.resolved)
+      .map((d) => [d.name, d.resolved!]),
+  );
   const workspace = workspaceVersions(app);
   const eslint = lintUsers(app);
+  const overridden: [string, string][] = [];
   const after = startDependencies(
     before,
     setup.facts as ConfigFacts,
     replaced.filter((name) => !eslint.has(name)),
     workspace.versions,
+    resolved,
+    overridden,
   );
   if (setup.jest) {
     for (const [name, version] of Object.entries({
@@ -2715,8 +2799,14 @@ function manifestPlan(
     add: [],
     raise: workspace.raise,
     scripts: [],
-    flagged: [...eslint].filter(([name]) => name in before.dependencies || name in before.devDependencies)
-      .map(([name, file]) => ({ file, why: `kept ${name} because the ESLint config still uses it; review the Next-specific rules` })),
+    flagged: [
+      ...[...eslint].filter(([name]) => name in before.dependencies || name in before.devDependencies)
+        .map(([name, file]) => ({ file, why: `kept ${name} because the ESLint config still uses it; review the Next-specific rules` })),
+      ...overridden.map(([name, entry]) => ({
+        file: app.manifest,
+        why: `${name}: its catalog entry is ${entry}, older than TanStack Start needs, so this package now declares ${after.dependencies[name] ?? after.devDependencies[name]} itself; raise the catalog entry instead if the whole workspace should move`,
+      })),
+    ],
   };
   const originalReactTypes = before.devDependencies["@types/react"] ?? before.dependencies["@types/react"];
   if (originalReactTypes && majorOf(originalReactTypes) === 18)
@@ -2737,8 +2827,10 @@ function manifestPlan(
     JSON.parse(files.read(manifest.manifest)).scripts ?? {};
   for (const [name, command] of Object.entries(scripts)) {
     if (typeof command !== "string") continue;
-    const migrated = startScript(command);
+    const { command: migrated, problems } = migrateScript(command);
     if (migrated !== command) plan.scripts.push({ name, command: migrated });
+    for (const problem of problems)
+      plan.flagged.push({ file: app.manifest, why: `script ${name}: ${problem}` });
     if (/\.next\/(?:standalone|static)\b|\bnext-ws\s+patch\b/.test(migrated))
       plan.flagged.push({
         file: app.manifest,
@@ -6829,11 +6921,14 @@ function migrateNextConfig(
   appConfig = dropUnused(migratedRoot.commitEdits(unusedWrappers.map((statement) => remove(statement))));
   if (exportsFunction) {
     // Next.js calls a config function with the phase it runs in; app.config.ts is the config itself.
+    // Typed as Next.js calls it, so its parameters aren't implicit anys and a one-parameter
+    // function takes the two arguments.
     appConfig = appConfig.replace(
       /^export default /m,
-      "const nextConfigFunction = ",
+      "const nextConfigFunction: NextConfigFunction = ",
     );
-    appConfig += `\n// next.config exported a function of the phase, as Next.js calls it: the built server's phase, else the dev server's.\nexport default await nextConfigFunction(process.env.NODE_ENV === "production" ? "phase-production-server" : "phase-development-server", { defaultConfig: {} });\n`;
+    appConfig = `import type { NextConfig as AppConfig } from ${JSON.stringify(supportImport)};\nimport { currentPhase } from ${JSON.stringify(constantsImport)};\n${appConfig}`;
+    appConfig += `\n// next.config exported a function of the phase: Next.js calls it with PHASE_PRODUCTION_BUILD in \`next build\`,\n// PHASE_DEVELOPMENT_SERVER in \`next dev\` and PHASE_PRODUCTION_SERVER in \`next start\`; currentPhase() tells \`vite build\`,\n// \`vite dev\` and the built server apart the same way.\ntype NextConfigFunction = (phase: string, context: { defaultConfig: AppConfig }) => AppConfig | Promise<AppConfig>;\nexport default await nextConfigFunction(currentPhase(), { defaultConfig: {} });\n`;
   }
   const plugins = [
     ...appConfig.matchAll(
@@ -7517,12 +7612,59 @@ declare module "${ROUTER_PACKAGE}" {
 `;
 
 const NEXT_SCRIPTS: [RegExp, string][] = [
-  [/\bnext typegen\b/g, "tsr generate"],
-  [/\bnext dev\b(\s+--turbo(pack)?)?/, "vite dev"],
-  [/\bnext build\b(\s+--turbo(pack)?)?/, "vite build"],
-  [/\bnext start\b/, "node .output/server/index.mjs"],
+  [/\bnext\s+typegen\b/g, "tsr generate"],
   [/\bnode\s+(?:\.\/)?\.next\/standalone\/server\.js\b/, "node .output/server/index.mjs"],
 ];
+
+/** `next dev|build|start` and the options after it, up to the end of that command. */
+const NEXT_COMMAND =
+  /(?:\b(?:npx|bunx)\s+(?:-y\s+)?|\bpnpm\s+(?:exec\s+)?|\byarn\s+)?\bnext\s+(dev|build|start)\b((?:\s+[^\s;&|]+)*)/g;
+
+/** The bundler switches Vite replaces, and Next's lint switch, which Vite has no counterpart for. */
+const DROPPED_OPTIONS = new Set(["--turbo", "--turbopack", "--webpack", "--no-lint"]);
+
+/**
+ * One `next dev|build|start` command as Vite's or Nitro's: the bundler switches go, a dev port or
+ * host becomes Vite's, a start port or host becomes the server's PORT or HOST. Options it can't
+ * carry over are named in `left`.
+ */
+function migrateNextCommand(
+  command: "dev" | "build" | "start",
+  options: string,
+): { text: string; left: string[] } {
+  const tokens = options.trim().split(/\s+/).filter(Boolean);
+  const kept: string[] = [];
+  const env: string[] = [];
+  const left: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const [flag, inline] = tokens[i]!.split("=", 2) as [string, string | undefined];
+    const value = () => inline ?? tokens[++i];
+    if (DROPPED_OPTIONS.has(flag)) continue;
+    if ((flag === "-p" || flag === "--port") && command !== "build") {
+      const port = value();
+      if (command === "dev") kept.push(`--port ${port}`);
+      else env.push(`PORT=${port}`);
+      continue;
+    }
+    if ((flag === "-H" || flag === "--hostname") && command !== "build") {
+      const host = value();
+      if (command === "dev") kept.push(`--host ${host}`);
+      else env.push(`HOST=${host}`);
+      continue;
+    }
+    left.push(tokens[i]!);
+  }
+  const base =
+    command === "start" ? "node .output/server/index.mjs" : `vite ${command}`;
+  return {
+    text: [...env, base, ...kept].join(" "),
+    left,
+  };
+}
+
+/** A script that still runs the Next.js CLI after the migration (next info, next lint, npx next ...). */
+const RUNS_NEXT_CLI =
+  /(?:^|[\s;&|(])(?:(?:npx|bunx)\s+(?:-y\s+)?|pnpm\s+(?:exec\s+|dlx\s+)?|yarn\s+(?:dlx\s+)?)?next(?:\s|$)/;
 
 /**
  * The lowest version of a package the app already lists that Start's packages work with: plugin-react 6.0
@@ -7558,15 +7700,27 @@ function majorOf(range: string): number {
     : NaN;
 }
 
-/** A package.json script with the Next.js CLI's commands as Vite's, and the route tree generated before `tsc` reads it. */
-function startScript(script: string): string {
-  let next = script;
+/**
+ * A package.json script with the Next.js CLI's commands as Vite's and Nitro's, the route tree
+ * generated before `tsc` reads it, and what it couldn't carry over: options of next dev/build/start
+ * it doesn't know, and any other Next.js CLI command left (next info, next lint, ...).
+ */
+function migrateScript(script: string): { command: string; problems: string[] } {
+  const problems: string[] = [];
+  let next = script.replace(NEXT_COMMAND, (_all, command: "dev" | "build" | "start", options: string) => {
+    const migrated = migrateNextCommand(command, options);
+    if (migrated.left.length)
+      problems.push(`next ${command} ${migrated.left.join(" ")}: no Vite or Nitro counterpart, so ${migrated.left.length === 1 ? "it was" : "they were"} dropped`);
+    return migrated.text;
+  });
   for (const [pattern, replacement] of NEXT_SCRIPTS)
     next = next.replace(pattern, replacement);
   const tsc = /(?:^| )tsc\b/.exec(next);
   if (tsc && !/(?:^|&&)\s*tsr generate\s*&&/.test(next.slice(0, tsc.index + 1)))
     next = `tsr generate && ${next}`;
-  return next;
+  if (RUNS_NEXT_CLI.test(next))
+    problems.push("it still runs the Next.js CLI, which the migration removes; replace or delete that command");
+  return { command: next, problems };
 }
 
 /** The app's runtime and dev dependencies, by name, as `codemod/deps` declares them. */
@@ -7584,6 +7738,10 @@ function startDependencies(
   facts: ConfigFacts,
   remove: string[],
   workspace: Record<string, string> = {},
+  /** What the app's own catalog refs resolve to ("catalog:" gives its entry), by name. */
+  resolved: Record<string, string> = {},
+  /** Catalog refs of the app's that were too old and got an explicit range instead: name, entry. */
+  overridden: [string, string][] = [],
 ): ManifestSections {
   const out: ManifestSections = {
     dependencies: { ...json.dependencies },
@@ -7602,11 +7760,16 @@ function startDependencies(
         section === "dependencies" ? "devDependencies" : "dependencies";
       const existing: string | undefined =
         out[section][name] ?? out[other]?.[name] ?? workspace[name];
+      // A catalog ref of the app's own is checked by what its catalog entry says ("catalog:" has no major).
+      const own = existing !== undefined && existing !== workspace[name];
+      const effective =
+        own && /^catalog:/.test(existing) ? resolved[name] : existing;
       const floor = FLOORS[name];
       if (
         existing &&
-        !(majorOf(existing) < majorOf(version)) &&
-        !(floor && olderThan(existing, floor))
+        effective &&
+        !(majorOf(effective) < majorOf(version)) &&
+        !(floor && olderThan(effective, floor))
       ) {
         if (!out[section][name]) {
           out[section][name] = existing;
@@ -7614,9 +7777,11 @@ function startDependencies(
         }
         continue;
       }
+      if (own && existing !== effective)
+        overridden.push([name, effective ?? "an unreadable entry"]);
       delete out[other]?.[name];
       out[section][name] =
-        existing && floor && majorOf(existing) === majorOf(version)
+        effective && floor && majorOf(effective) === majorOf(version)
           ? floor
           : version;
     }

@@ -88,10 +88,9 @@ test("a next.config that exports a function of the phase is called with it, its 
   const out = await migrate({
     "next.config.js": `const { PHASE_DEVELOPMENT_SERVER } = require("next/constants");\nconst path = require("node:path");\nmodule.exports = (phase, { defaultConfig }) => {\n  return {\n    reactStrictMode: phase === PHASE_DEVELOPMENT_SERVER,\n    env: { ROOT: path.resolve(".") },\n    async rewrites() {\n      return [{ source: "/a", destination: "/b" }];\n    },\n  };\n};\n`,
   });
+  // tests/generated.test.ts typechecks this file and runs it; here, that its requires became imports.
   const config = out["app.config.ts"]!;
-  assert.match(config, /^import \{ PHASE_DEVELOPMENT_SERVER \} from "\.\/src\/start\/next\/constants";\nimport path from "node:path";\n/);
-  assert.match(config, /\nconst nextConfigFunction = \(phase, \{ defaultConfig \}\) => \{\n/);
-  assert.match(config, /\nexport default await nextConfigFunction\(process\.env\.NODE_ENV === "production" \? "phase-production-server" : "phase-development-server", \{ defaultConfig: \{\} \}\);\n$/);
+  assert.match(config, /\nimport \{ PHASE_DEVELOPMENT_SERVER \} from "\.\/src\/start\/next\/constants";\nimport path from "node:path";\n/);
   assert.doesNotMatch(config, /require\(/);
   assert.ok(out["src/start/next/constants.ts"]);
 });
@@ -124,7 +123,8 @@ test("both proxy.ts and middleware.ts (Next.js refuses to build) are flagged, no
   const out = await migrate(files);
   assert.doesNotMatch(out["src/server.ts"]!, /proxyModule/);
   const { flagged } = await outputOf(files);
-  assert.match(flagged.find((f) => f.file === "middleware.ts")?.why ?? "", /both proxy\.ts and middleware\.ts exist.*neither runs in front of Start/s);
+  const flag = flagged.find((f) => /one request boundary/.test(f.why));
+  assert.match(flag?.why ?? "", /\(proxy\.ts, middleware\.ts\): no request boundary runs in front of Start/);
 });
 
 test("a pages API route TanStack can't spell is left out and flagged; the others are written", async () => {
@@ -188,16 +188,45 @@ test("a next.config only running it would give is flagged and kept, not guessed"
   assert.equal(out["next.config.mjs"], undefined);
   assert.match(out["app.config.ts"]!, /export default \{\} satisfies NextConfig;/);
   const { flagged } = await outputOf({ "next.config.mjs": config });
-  const flag = flagged.find((f) => f.file === "next.config.mjs");
-  assert.match(flag?.why ?? "", /can't find the config object.*It stays as it is and app\.config\.ts is empty/s);
+  const whys = flagged.filter((f) => f.file === "next.config.mjs").map((f) => f.why);
+  assert.ok(whys.some((why) => /^cannot identify a single static config object.*It stays as it is and app\.config\.ts is empty/s.test(why)), whys.join("\n"));
+  // Its pageExtensions are unknown too, so the route inventory is provisional, and the run says so.
+  assert.ok(whys.some((why) => /pageExtensions couldn't be read/.test(why)), whys.join("\n"));
 });
 
 test("spread and computed next.config options are flagged with their line", async () => {
   const { flagged } = await outputOf({ "next.config.ts": `const base = { reactStrictMode: true };\nexport default { ...base, [process.env.KEY ?? "x"]: true };\n` });
   assert.deepEqual(
-    flagged.filter((f) => f.file === "next.config.ts").map((f) => [f.line, f.why.split(":")[0]]),
+    flagged
+      .filter((f) => f.file === "next.config.ts" && /evaluated/.test(f.why))
+      .map((f) => [f.line, f.why.split(":")[0]]),
     [[2, "spread options are not evaluated"], [2, "computed option keys are not evaluated"]],
   );
+});
+
+test("next/link and next/navigation re-exported through a barrel point at the stand-ins and are counted as kept", async () => {
+  const files = {
+    "app/ui/next.ts": `export { default as Link } from "next/link";\nexport { useRouter, notFound } from "next/navigation";\n`,
+    "app/ui/index.ts": `export * from "./next";\n`,
+    "app/page.tsx": `import { Link } from "./ui";\nexport default function Home() {\n  return <Link href="/">Home</Link>;\n}\n`,
+  };
+  const out = await migrate(files);
+  assert.equal(out["app/ui/next.ts"], `export { default as Link } from "../../src/start/next/link";\nexport { useRouter, notFound } from "../../src/start/next/navigation";\n`);
+  const { navigation } = (await outputOf(files)) as unknown as { navigation: { kept: Record<string, number> } };
+  assert.deepEqual(navigation.kept, {
+    "re-exported from next/link by app/ui/next.ts: uses through it keep the stand-in": 1,
+    "re-exported from next/navigation by app/ui/next.ts: uses through it keep the stand-in": 2,
+  });
+});
+
+test("pageExtensions built with a spread is flagged once and the run still moves the routes", async () => {
+  const config = `const exts = ["tsx", "ts"];\nexport default { pageExtensions: [...exts, "mdx"] };\n`;
+  const out = await migrate({ "next.config.mjs": config, "app/about/page.tsx": page("About") });
+  assert.ok(out["src/routes/about/index.tsx"]);
+  const { flagged } = await outputOf({ "next.config.mjs": config });
+  const pageExtensions = flagged.filter((f) => /pageExtensions/.test(f.why));
+  assert.deepEqual(pageExtensions.map((f) => [f.file, f.line]), [["next.config.mjs", 2]]);
+  assert.match(pageExtensions[0]!.why, /found with Next\.js's default extensions; check that every route was moved/);
 });
 
 test("route segment config Start has no counterpart for is flagged; force-dynamic and revalidate 0 are not", async () => {
@@ -219,6 +248,6 @@ test("an ES next.config's next/constants import goes to the stand-in, not away",
   const out = await migrate({
     "next.config.mjs": `import { PHASE_PRODUCTION_BUILD } from "next/constants";\nexport default function config(phase) {\n  return { env: { BUILDING: String(phase === PHASE_PRODUCTION_BUILD) } };\n}\n`,
   });
-  assert.match(out["app.config.ts"]!, /^import \{ PHASE_PRODUCTION_BUILD \} from "\.\/src\/start\/next\/constants";/);
-  assert.match(out["app.config.ts"]!, /const nextConfigFunction = function config\(phase\) \{/);
+  assert.match(out["app.config.ts"]!, /\nimport \{ PHASE_PRODUCTION_BUILD \} from "\.\/src\/start\/next\/constants";/);
+  assert.match(out["app.config.ts"]!, /= function config\(phase\) \{/);
 });

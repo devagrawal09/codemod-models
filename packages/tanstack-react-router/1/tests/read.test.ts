@@ -2,6 +2,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { app, inStep } from "./helpers.ts";
 
+test("a bare React Router model import reads cross-file Route definitions (engine 2.2)", async () => {
+  const target = app({
+    "src/routes/posts.tsx": `import { createFileRoute } from '@tanstack/react-router'; export const Route = createFileRoute('/posts')({});`,
+    "src/Post.tsx": `import { Route } from './routes/posts'; export const post = Route.useParams();`,
+  });
+  const probe = (prime: string) => `
+    const path = "src/Post.tsx";
+    const use = parse({ path, text: files.read(path) }).root().find("Route.useParams()")!.field("function")!.field("object")!;
+    ${prime}
+    return tanstackReactRouter().routeOf(use)?.id ?? null;`;
+  const expected = "/posts";
+  const actual = (await inStep(target, probe(""), true)).output;
+  assert.equal(actual, expected);
+});
+
 const route = (id: string, options = "{}") => `import { createFileRoute } from '@tanstack/react-router'\nexport const Route = createFileRoute('${id}')(${options})\n`;
 
 /** Parse one target file inside the step. */

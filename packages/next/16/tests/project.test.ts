@@ -50,3 +50,17 @@ test("app and pages routers can't split between the package root and src", async
     "src/pages/api/index.ts": "",
   })), /requires app and pages directories at the same level/);
 });
+
+test("competing convention files report candidates without aborting route inventory", async () => {
+  const target = app({ ...page, "proxy.ts": "", "middleware.ts": "", "instrumentation.ts": "", "instrumentation.js": "" });
+  const found = await inStep(() => {
+    const n = next();
+    const a = n.appRouterApp();
+    return [n.proxyFile(a), n.instrumentationFile(a), n.appRouterFiles(a).map(r => r.file)];
+  }, target);
+  assert.deepEqual(found, [
+    { kind: "unknown", file: "proxy.ts", line: 1, why: "Next.js only allows one request boundary", candidates: ["proxy.ts", "middleware.ts"] },
+    { kind: "unknown", file: "instrumentation.ts", line: 1, why: "multiple instrumentation files; cannot select one", candidates: ["instrumentation.ts", "instrumentation.js"] },
+    ["app/page.tsx"],
+  ]);
+});
