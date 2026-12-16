@@ -98,7 +98,7 @@ Not followed yet: URLs built by a helper function (`groupHref(id)`), URLs with a
 - `robots.ts`, `sitemap.ts` and `manifest.ts` at the app root become server routes; one with `generateSitemaps`, image metadata files (`opengraph-image`, `icon`) and metadata files in nested folders aren't converted.
 - Files a server module reads at runtime other than the two inlined shapes (Next's `outputFileTracingIncludes`): flagged, and a deploy has to ship them.
 - `nuqs` stays on its compat adapter; typed links (`<Link to>`) aren't generated yet, so hrefs stay strings.
-- Parallel route slots (`@modal`, flagged) and intercepting routes.
+- Parallel route slots and intercepting routes are skipped and flagged separately, including intercepts inside slots. The flag names the intercepted URL: keep or add a normal page at that URL and implement modal navigation in a page or layout.
 - `next-ws`'s `UPGRADE` route exports are flagged and are not wired into Start's server. Ordinary HTTP handlers in the same file are still migrated. Review any Next.js patching lifecycle scripts before installing.
 - Pages router pages (`pages/**` other than `pages/api`), `_app` and `_document` aren't migrated.
 - Pages API routes: Next.js's own error pages (a 404 for `[...slug]` without a segment, a 400 for a path it can't decode) are plain responses, and `/api/x/` isn't redirected to `/api/x` (`trailingSlash`), which the request pipeline doesn't do for any route yet. Nitro's Node server doesn't compress, where `next start` gzips.

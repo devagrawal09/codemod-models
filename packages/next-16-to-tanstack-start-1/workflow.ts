@@ -818,6 +818,7 @@ interface Plan {
   routes: PlannedRoute[];
   /** Files the plan does not place, with why (parallel slots, templates...). */
   skipped: { file: string; why: string }[];
+  interceptions: Flag[];
 }
 
 interface PlanOptions {
@@ -878,6 +879,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
   );
   const routes: PlannedRoute[] = [];
   const skipped: Plan["skipped"] = [];
+  const interceptions: Flag[] = [];
   const { routeFilePath, routeIdOfFolders } = router();
 
   const decorate = (dir: string, kind: string) =>
@@ -898,15 +900,20 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
   };
 
   for (const file of app) {
+    if (file.segments.some((s) => s.kind === "intercept")) {
+      const flag = {
+        file: file.file,
+        why: `intercepting route for ${file.path} isn't migrated; keep or add a normal route at that URL and implement modal navigation in a page or layout`,
+      };
+      skipped.push(flag);
+      interceptions.push(flag);
+      continue;
+    }
     if (file.slot !== null) {
       skipped.push({
         file: file.file,
         why: `parallel route slot @${file.slot}`,
       });
-      continue;
-    }
-    if (file.segments.some((s) => s.kind === "intercept")) {
-      skipped.push({ file: file.file, why: "intercepting route" });
       continue;
     }
     const dir = dirOf(file);
@@ -1015,6 +1022,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
   return {
     routes: routes.sort((a, b) => a.routeFile.localeCompare(b.routeFile)),
     skipped,
+    interceptions,
   };
 }
 
@@ -1421,7 +1429,7 @@ function fileRoutes(
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const skipped = [...plan.skipped];
-  const flags = [...slotFlags(plan), ...pagesApiFlags(pagesApi)];
+  const flags = [...slotFlags(plan), ...plan.interceptions, ...pagesApiFlags(pagesApi)];
   let appRouteFiles = 0;
   let rootLayout: string | null = null;
   for (const route of plan.routes) {

@@ -45,6 +45,24 @@ test("server.ts runs proxy.ts's named proxy export", async () => {
   assert.match(out["src/server.ts"]!, /import \* as proxyModule from "\.\.\/proxy";/);
 });
 
+test("an intercept inside a parallel slot is flagged separately and a link still targets the real page", async () => {
+  const intercepted = "app/feed/@modal/(..)photo/[id]/page.tsx";
+  const app = {
+    "app/feed/page.tsx": `import Link from "next/link";\nexport default function Feed() { return <Link href="/photo/42">Open photo</Link>; }\n`,
+    "app/feed/@modal/default.tsx": "export default function Default() { return null; }\n",
+    [intercepted]: "export default function PhotoModal() { return <p>Modal</p>; }\n",
+    "app/photo/[id]/page.tsx": "export default function Photo() { return <p>Photo</p>; }\n",
+  };
+  const result = await outputOf(app);
+  assert.ok(result.flagged.some(({ why }) => why.includes("parallel route slot @modal")));
+  assert.ok(result.flagged.some(({ file, why }) =>
+    file === intercepted && why.includes("intercepting route") && why.includes("/photo/[id]")));
+  const out = await migrate(app);
+  assert.ok(out["src/routes/photo/$id/index.tsx"]?.includes("app/photo/[id]/page"));
+  assert.match(out["app/feed/page.tsx"]!, /to="\/photo\/\$id" params=\{\{ id: "42" \}\}/);
+  assert.ok(!Object.keys(out).some(file => file.startsWith("src/routes/") && file.includes("@modal")));
+});
+
 test("a package that isn't an ES module gets vite.config.mts, which Vite loads as ESM", async () => {
   const out = await migrate({ "package.json": manifest({ type: undefined }) });
   assert.ok(out["vite.config.mts"]);
