@@ -300,6 +300,31 @@ test("what a layout renders in its <head> stays in the layout when the document 
   assert.doesNotMatch(layout, /<head>|<html|<body/);
 });
 
+test("a document layout that doesn't cover every page stops the run up front, naming the pages outside it", async () => {
+  // Reviewer's fixture for d68566f3: (fr) writes <html lang="fr">; (ja) renders it through an imported
+  // component, which the inventory doesn't see. Next.js renders each route in its own language.
+  for (const root of [`export default function RootLayout(props: { children: React.ReactNode }) {\n  return props.children;\n}\n`, null]) {
+    const run = await runWorkflow(WORKFLOW_PATH, {
+      host: "quickjs",
+      params: { install: false, finalize: false },
+      target: {
+        "package.json": manifest(),
+        ...(root ? { "app/layout.tsx": root } : {}),
+        "app/(fr)/layout.tsx": `export default function FrLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="fr">\n      <body>{children}</body>\n    </html>\n  );\n}\n`,
+        "app/(fr)/page.tsx": `export default function Accueil() {\n  return <h1>Bonjour</h1>;\n}\n`,
+        "app/(ja)/doc.tsx": `export function Doc({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="ja">\n      <body>{children}</body>\n    </html>\n  );\n}\n`,
+        "app/(ja)/layout.tsx": `import { Doc } from "./doc";\n\nexport default function JaLayout({ children }: { children: React.ReactNode }) {\n  return <Doc>{children}</Doc>;\n}\n`,
+        "app/(ja)/ja/page.tsx": `export default function Hajime() {\n  return <h1>Konnichiwa</h1>;\n}\n`,
+      },
+    });
+    assert.notEqual(run.status, "succeeded");
+    const error = run.steps.find((s) => s.error)?.error ?? run.error ?? "";
+    assert.match(error, /app\/\(fr\)\/layout\.tsx/);
+    assert.match(error, /app\/\(ja\)\/ja\/page\.tsx/);
+    assert.deepEqual(Object.keys(run.changes), []);
+  }
+});
+
 test("several layouts that render <html> (Next.js's multiple root layouts) stop the run before anything is written, saying why", async () => {
   const document = (name: string) => `export default function ${name}({ children }: { children: React.ReactNode }) {
   return (

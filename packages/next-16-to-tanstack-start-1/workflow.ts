@@ -1388,6 +1388,17 @@ function planFileRoutes(
     new Error(
       `${intro} ${layouts.length} layouts render <html> and <body> (${layouts.join(", ")}): Next.js's multiple root layouts, a full page load between them. TanStack Start renders one document, from src/routes/__root.tsx, so this isn't migrated: give the app one layout that renders <html> and <body> (the root layout, or one below it), then run the migration again. Nothing was written.`,
     );
+  // The one document TanStack Start renders has to be the one every page had: the layout that gives it
+  // has to sit above every page. A page outside it got its document from elsewhere (a layout of its own,
+  // maybe through an imported component the inventory can't see), so it isn't guessed.
+  const uncovered = (document: string) => {
+    const dir = document.slice(0, document.lastIndexOf("/") + 1);
+    return plan.routes.filter((route) => route.kind === "page" && !route.source.startsWith(dir)).map((route) => route.source);
+  };
+  const notEveryPage = (document: string, pages: readonly string[], intro: string) =>
+    new Error(
+      `${intro} ${document} renders <html> and <body>, but ${pages.length} page${pages.length === 1 ? "" : "s"} render outside it (${pages.join(", ")}): Next.js gives those the document of their own layouts (perhaps an imported component's <html>, which this can't see), and TanStack Start renders one document, from src/routes/__root.tsx, for every page. So this isn't migrated: give the app one layout that renders <html> and <body> above every page (the root layout, or one below it), then run the migration again. Nothing was written.`,
+    );
   const rootRoute = plan.routes.find((route) => route.kind === "root");
   if (rootRoute) {
     if (!options.documentLayouts || documents.includes(rootRoute.source)) return plan;
@@ -1395,6 +1406,8 @@ function planFileRoutes(
     if (below.length > 1)
       throw multipleRoots(below, `${rootRoute.source} renders no <html> and <body>, and`);
     if (!below.length) return plan;
+    const outside = uncovered(below[0]!);
+    if (outside.length) throw notEveryPage(below[0]!, outside, `${rootRoute.source} renders no <html> and <body>;`);
     return {
       ...plan,
       routes: plan.routes.map((route) =>
@@ -1409,6 +1422,8 @@ function planFileRoutes(
     )
     .sort((a, b) => a.source.split("/").length - b.source.split("/").length)[0];
   if (!nested) return plan;
+  const outsideNested = uncovered(nested.source);
+  if (outsideNested.length) throw notEveryPage(nested.source, outsideNested, "There is no root layout;");
   const root = {
     ...nested,
     kind: "root" as const,
