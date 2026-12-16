@@ -685,135 +685,154 @@ test("a register() that rejects: the server keeps running, every request is a 50
 
 // December 16: the migration's Start entry (src/start/next-page-request.ts) switched off Start's default CSRF
 // middleware, which Start installs only for apps without an entry, so a cross-site form post ran any server
-// function. Next.js refuses an action post whose Origin isn't the app's host or in
-// experimental.serverActions.allowedOrigins. Every row runs for a server action (POST) and for an ordinary
-// server function, the page's data function (GET), and the action's rows run again through a proxy that
-// rewrites the Host, with app.config's publicOrigins set; a malformed publicOrigins entry fails the build.
-test("server functions, an action and a page's data function alike, refuse cross-site requests and accept same-origin calls, allowedOrigins hosts and publicOrigins", options, async () => {
-  const PUBLIC = "https://app.example.com";
-  await builtApp(
-    {
-      "package.json": manifest("csrf"),
-      "next.config.ts": `const nextConfig = { experimental: { serverActions: { allowedOrigins: ["allowed.example"] } } };\nexport default nextConfig;\n`,
-      "app/layout.tsx": documentLayout,
-      "app/page.tsx": text("Home", "home"),
-      "app/act/actions.ts": `"use server";\nexport async function ping() {\n  const { appendFileSync } = await import("node:fs");\n  appendFileSync("actions.log", "ping\\n");\n}\n`,
-      "app/act/button.tsx": `"use client";\nexport function Button({ act }: { act: () => Promise<void> }) {\n  return <button onClick={() => act()}>ping</button>;\n}\n`,
-      // Async, so the route reads it through a server function (GET) besides the action (POST).
-      "app/act/page.tsx": `import { ping } from "./actions";\nimport { Button } from "./button";\nexport default async function Page() {\n  const { appendFileSync } = await import("node:fs");\n  appendFileSync("actions.log", "loader\\n");\n  return <Button act={ping} />;\n}\n`,
-    },
-    async (dir) => {
-      const logFile = join(dir, "actions.log");
-      const lines = () => (existsSync(logFile) ? readFileSync(logFile, "utf8").split("\n").filter(Boolean) : []);
+// function. The entry lists Start's own middleware again. Differential test: the control is the same migrated app
+// built without the entry (Start installs its default itself); every request in the matrix gets the same answer
+// from both, for a server action (POST) and an ordinary server function, the page's data function (GET), and
+// through a proxy that rewrites the Host. Then with app.config's allowedOrigins set, only rows whose Origin is a
+// listed host change.
+test("server functions answer every cross-site and same-origin request exactly as stock TanStack Start does, and an allowedOrigins host only adds its own rows", options, async () => {
+  const files = {
+    "package.json": manifest("csrf"),
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": text("Home", "home"),
+    "app/act/actions.ts": `"use server";\nexport async function ping() {\n  const { appendFileSync } = await import("node:fs");\n  appendFileSync("actions.log", "ping\\n");\n}\n`,
+    "app/act/button.tsx": `"use client";\nexport function Button({ act }: { act: () => Promise<void> }) {\n  return <button onClick={() => act()}>ping</button>;\n}\n`,
+    // Async, so the route reads it through a server function (GET) besides the action (POST).
+    "app/act/page.tsx": `import { ping } from "./actions";\nimport { Button } from "./button";\nexport default async function Page() {\n  const { appendFileSync } = await import("node:fs");\n  appendFileSync("actions.log", "loader\\n");\n  return <Button act={ping} />;\n}\n`,
+  };
+  const { createServer, request: forward } = await import("node:http");
+  type Row = { label: string; method: "POST" | "GET"; headers: Record<string, string>; via?: "proxy" | "proxy+xfh"; body?: string; type?: string };
+  type Answer = { status: number; ran: boolean };
+  /** Runs `rows` against the built app in `dir`: each row's status and whether the function ran. */
+  const answers = async (dir: string, rows: (origin: string, proxy: string) => Row[]) => {
+    const logFile = join(dir, "actions.log");
+    const lines = () => (existsSync(logFile) ? readFileSync(logFile, "utf8").split("\n").filter(Boolean) : []);
+    const out = new Map<string, Answer>();
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      const call = async (base: string, path: string, method: string, headers: Record<string, string>, body?: BodyInit) => {
+        const before = lines().length;
+        const response = await fetch(`${base}${path}`, { method, headers, body: method === "GET" ? undefined : body ?? new FormData(), redirect: "manual" });
+        await response.text();
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        return { status: response.status, ran: lines().length > before, what: lines().slice(before).join(" ") };
+      };
       // The ids are in the browser bundle and the page, where a cross-site attacker can read them too.
       const assets = join(dir, ".output/public/assets");
-      const ids = [...new Set((await import("node:fs")).readdirSync(assets).flatMap((file) => readFileSync(join(assets, file), "utf8").match(/\b[0-9a-f]{64}\b/g) ?? []))];
-      await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
-        const call = async (base: string, id: string, method: string, headers: Record<string, string>, body?: BodyInit) => {
-          const before = lines().length;
-          const response = await fetch(`${base}/_serverFn/${id}`, { method, headers, body: method === "GET" ? undefined : body ?? new FormData(), redirect: "manual" });
-          await response.text();
-          await new Promise((resolve) => setTimeout(resolve, 100));
-          return { status: response.status, ran: lines().length > before, what: lines().slice(before).join(" ") };
-        };
-        const page = (await request(origin, "/act")).body;
-        ids.push(...(page.match(/[0-9a-f]{64}/g) ?? []).filter((id: string) => !ids.includes(id)));
-        let action: string | undefined;
-        let loader: string | undefined;
-        for (const id of ids) {
-          if ((await call(origin, id, "POST", { origin, "sec-fetch-site": "same-origin" })).what === "ping") action = id;
-          else if ((await call(origin, id, "GET", { origin, "sec-fetch-site": "same-origin" })).what === "loader") loader = id;
-        }
-        assert.ok(action && loader, `found the action (${action}) and the data function (${loader}) among ${ids.length} ids`);
-        const evil = "https://evil.example";
-        const allowedHost = "https://allowed.example";
-        // The decision table above the middleware in src/start/next-page-request.ts, row for row: an Origin of
-        // each kind (a listed origin both from allowedOrigins and from publicOrigins) against each Sec-Fetch-Site.
-        const origins: [string, string | undefined][] = [["own", origin], ["publicOrigins (own)", PUBLIC], ["allowedOrigins host", allowedHost], ["other", evil], ["absent", undefined]];
-        // Sec-Fetch-Site: absent, the four values, and three others (empty, repeated, unknown), all refused.
-        const sites = [undefined, "same-origin", "same-site", "cross-site", "none", "", "same-origin, same-origin", "same-origin-ish"] as const;
-        const table: Record<string, (string | null)[]> = {
-          //                          absent    same-origin same-site cross-site none      ""        repeated  unknown
-          own: /*                  */ ["allow", "allow",    "refuse", "refuse",  "refuse", "refuse", "refuse", "refuse"],
-          "publicOrigins (own)": /**/ ["allow", "allow",    "refuse", "refuse",  "refuse", "refuse", "refuse", "refuse"],
-          "allowedOrigins host": /**/ ["allow", "refuse",   "allow",  "allow",   "refuse", "refuse", "refuse", "refuse"],
-          other: /*                */ ["refuse", "refuse",  "refuse", "refuse",  "refuse", "refuse", "refuse", "refuse"],
-          absent: /*               */ [null,    "allow",    "refuse", "refuse",  "refuse", "refuse", "refuse", "refuse"],
-        };
-        for (const [fn, method] of [[action!, "POST"], [loader!, "GET"]] as const) {
-          for (const [kind, value] of origins)
-            for (const [column, site] of sites.entries()) {
-              const expected = table[kind]![column];
-              if (expected === null) continue; // the Referer rows below
-              const headers: Record<string, string> = { ...(value ? { origin: value } : {}), ...(site !== undefined ? { "sec-fetch-site": site } : {}) };
-              const result = await call(origin, fn, method, headers);
-              const label = `${method}: Origin ${kind}, Sec-Fetch-Site ${site === undefined ? "absent" : JSON.stringify(site)}`;
-              if (expected === "allow") assert.equal(result.ran, true, label);
-              else assert.deepEqual(result, { status: 403, ran: false, what: "" }, label);
-              console.log(`row ${label}: ${expected} ok`);
-            }
-          // Neither Origin nor Sec-Fetch-Site: only a Referer on one of the app's own origins passes.
-          const referers: [string, string | undefined, boolean][] = [
-            ["own", `${origin}/act`, true],
-            ["a publicOrigins origin (own)", `${PUBLIC}/x`, true],
-            ["an allowedOrigins host", `${allowedHost}/x`, false],
-            ["other", `${evil}/x`, false],
-            ["absent (Start's default; Next.js allows)", undefined, false],
-          ];
-          for (const [label, referer, runs] of referers) {
-            const result = await call(origin, fn, method, referer ? { referer } : {});
-            if (runs) assert.equal(result.ran, true, `${method}: Referer ${label}`);
-            else assert.deepEqual(result, { status: 403, ran: false, what: "" }, `${method}: Referer ${label}`);
-            console.log(`row ${method}: no Origin or Sec-Fetch-Site, Referer ${label}: ${runs ? "allow" : "refuse"} ok`);
-          }
-          // Other encodings and near misses with a foreign Origin.
-          const refused: [string, Record<string, string>, BodyInit?][] = [
-            ["foreign Origin, url-encoded", { origin: evil, "content-type": "application/x-www-form-urlencoded" }, "x=1"],
-            ["foreign Origin, JSON with the client's header", { origin: evil, "content-type": "application/json", "x-tsr-serverfn": "true" }, "{}"],
-            ["a subdomain of an allowed host", { origin: "https://sub.allowed.example", "sec-fetch-site": "cross-site" }],
-            ["the same host on another scheme (Next.js allows)", { origin: origin.replace(/^http:/, "https:"), "sec-fetch-site": "same-site" }],
-          ];
-          for (const [label, headers, body] of refused) {
-            assert.deepEqual(await call(origin, fn, method, headers, body), { status: 403, ran: false, what: "" }, `${method}: ${label}`);
-            console.log(`row ${method}: ${label}: refuse ok`);
-          }
-        }
-        // Behind a proxy that rewrites the Host, the server sees its own URL, not the one the browser used: the
-        // browser's Origin is the public one, which app.config's publicOrigins names.
-        const { createServer, request: forward } = await import("node:http");
-        const target = new URL(origin);
-        const proxy = createServer((incoming, outgoing) => {
-          const upstream = forward({ host: target.hostname, port: target.port, path: incoming.url, method: incoming.method, headers: { ...incoming.headers, host: target.host } }, (response) => {
+      const ids = [...new Set(readdirSync(assets).flatMap((file) => readFileSync(join(assets, file), "utf8").match(/\b[0-9a-f]{64}\b/g) ?? []))];
+      ids.push(...((await request(origin, "/act")).body.match(/[0-9a-f]{64}/g) ?? []).filter((id: string) => !ids.includes(id)));
+      let action: string | undefined;
+      let loader: string | undefined;
+      for (const id of ids) {
+        if ((await call(origin, `/_serverFn/${id}`, "POST", { origin, "sec-fetch-site": "same-origin" })).what === "ping") action = id;
+        else if ((await call(origin, `/_serverFn/${id}`, "GET", { origin, "sec-fetch-site": "same-origin" })).what === "loader") loader = id;
+      }
+      assert.ok(action && loader, `found the action (${action}) and the data function (${loader}) among ${ids.length} ids`);
+      // A proxy in front that rewrites the Host to the server's own (as nginx's default proxy_set_header Host
+      // $proxy_host does), optionally adding X-Forwarded-Host with the public host.
+      const target = new URL(origin);
+      const proxies: Record<string, string> = {};
+      const servers: import("node:http").Server[] = [];
+      for (const kind of ["proxy", "proxy+xfh"] as const) {
+        const server = createServer((incoming, outgoing) => {
+          const headers = { ...incoming.headers, host: target.host, ...(kind === "proxy+xfh" ? { "x-forwarded-host": incoming.headers.host } : {}) };
+          const upstream = forward({ host: target.hostname, port: target.port, path: incoming.url, method: incoming.method, headers }, (response) => {
             outgoing.writeHead(response.statusCode ?? 502, response.headers);
             response.pipe(outgoing);
           });
           incoming.pipe(upstream);
         });
-        await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
-        const base = `http://127.0.0.1:${(proxy.address() as { port: number }).port}`;
-        try {
-          assert.equal((await call(base, action!, "POST", { origin: PUBLIC, "sec-fetch-site": "same-origin" })).ran, true, "through the proxy: the public origin");
-          assert.deepEqual(await call(base, action!, "POST", { origin: evil, "sec-fetch-site": "same-origin" }), { status: 403, ran: false, what: "" }, "through the proxy: a foreign Origin");
-        } finally {
-          proxy.close();
-        }
-        assert.equal((await request(origin, "/act")).status, 200, "pages are not checked");
-      });
-      const config = join(dir, "app.config.ts");
-      const good = readFileSync(config, "utf8");
-      for (const bad of [`${PUBLIC}/app`, "https://*.example.com", "https://user:pw@app.example.com", "app.example.com", "ftp://app.example.com"]) {
-        writeFileSync(config, good.replace(`publicOrigins: [${JSON.stringify(PUBLIC)}]`, `publicOrigins: [${JSON.stringify(bad)}]`));
-        const result = viteBuild(dir);
-        assert.notEqual(result.status, 0, bad);
-        assert.ok(result.log.includes(`publicOrigins: ${JSON.stringify(bad)} isn't an origin`), `${bad}: ${result.log.slice(-400)}`);
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        servers.push(server);
+        proxies[kind] = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
       }
-    },
-    // app.config's publicOrigins, as a user behind a proxy sets it after the migration.
-    (dir) => {
-      const config = join(dir, "app.config.ts");
-      writeFileSync(config, readFileSync(config, "utf8").replace(/\/\/ publicOrigins: [^\n]*/, `publicOrigins: [${JSON.stringify(PUBLIC)}],`));
-    },
-  );
+      try {
+        for (const row of rows(origin, proxies.proxy!)) {
+          const base = row.via ? proxies[row.via]! : origin;
+          const headers = { ...row.headers, ...(row.type ? { "content-type": row.type } : {}) };
+          const { status, ran } = await call(base, `/_serverFn/${row.method === "POST" ? action : loader}`, row.method, headers, row.body);
+          out.set(`${row.method} ${row.label}`, { status, ran });
+        }
+      } finally {
+        for (const server of servers) server.close();
+      }
+    });
+    return out;
+  };
+  const EVIL = "https://evil.example";
+  const ALLOWED = "https://allowed.example";
+  const sites = [undefined, "same-origin", "same-site", "cross-site", "none", "", "same-origin, same-origin", "same-origin-ish"];
+  /** Every Origin kind by every Sec-Fetch-Site value by every Referer kind, both methods, plus encodings and the proxy rows. */
+  const matrix = (origin: string, proxy: string): Row[] => {
+    const rows: Row[] = [];
+    const origins: [string, string | undefined][] = [["own", origin], ["foreign", EVIL], ["allowed host", ALLOWED], ["null", "null"], ["other scheme", origin.replace(/^http:/, "https:")], ["absent", undefined]];
+    const referers: [string, string | undefined][] = [["absent", undefined], ["own", `${origin}/act`], ["foreign", `${EVIL}/x`], ["allowed host", `${ALLOWED}/x`]];
+    for (const method of ["POST", "GET"] as const)
+      for (const [originKind, originValue] of origins)
+        for (const site of sites)
+          for (const [refererKind, refererValue] of referers)
+            rows.push({
+              method,
+              label: `Origin ${originKind}, Sec-Fetch-Site ${site === undefined ? "absent" : JSON.stringify(site)}, Referer ${refererKind}`,
+              headers: { ...(originValue ? { origin: originValue } : {}), ...(site !== undefined ? { "sec-fetch-site": site } : {}), ...(refererValue ? { referer: refererValue } : {}) },
+            });
+    for (const method of ["POST", "GET"] as const) {
+      rows.push({ method, label: "foreign Origin, url-encoded", headers: { origin: EVIL }, type: "application/x-www-form-urlencoded", body: "x=1" });
+      rows.push({ method, label: "foreign Origin, JSON with the client's header", headers: { origin: EVIL, "x-tsr-serverfn": "true" }, type: "application/json", body: "{}" });
+      for (const via of ["proxy", "proxy+xfh"] as const) {
+        // A browser on the public origin: Origin is the proxy's, Sec-Fetch-Site same-origin.
+        rows.push({ method, via, label: `${via}: public Origin, Sec-Fetch-Site same-origin (a current browser)`, headers: { origin: proxy, "sec-fetch-site": "same-origin" } });
+        rows.push({ method, via, label: `${via}: public Origin, no fetch metadata (an older browser)`, headers: { origin: proxy } });
+        rows.push({ method, via, label: `${via}: foreign Origin, Sec-Fetch-Site cross-site`, headers: { origin: EVIL, "sec-fetch-site": "cross-site" } });
+        rows.push({ method, via, label: `${via}: foreign Origin, no fetch metadata`, headers: { origin: EVIL } });
+      }
+    }
+    return rows;
+  };
+  await builtApp(files, async (dir) => {
+    // The control: the same app built without the migration's Start entry, so Start adds its own middleware.
+    const vite = join(dir, "vite.config.ts");
+    const withEntry = readFileSync(vite, "utf8");
+    assert.match(withEntry, /start: \{ entry: "start\/next-page-request" \}/);
+    writeFileSync(vite, withEntry.replace(/,?\s*start: \{ entry: "start\/next-page-request" \}/, ""));
+    assert.equal(viteBuild(dir).status, 0, "the control builds");
+    const control = await answers(dir, matrix);
+    writeFileSync(vite, withEntry);
+    assert.equal(viteBuild(dir).status, 0);
+    const migrated = await answers(dir, matrix);
+    const differences: string[] = [];
+    for (const [label, answer] of control) {
+      const ours = migrated.get(label);
+      if (ours?.status !== answer.status || ours.ran !== answer.ran) differences.push(`${label}: stock ${JSON.stringify(answer)}, migrated ${JSON.stringify(ours)}`);
+      else console.log(`row ${label}: ${answer.status}${answer.ran ? " ran" : ""} (stock and migrated)`);
+    }
+    assert.deepEqual(differences, []);
+    assert.ok(control.size >= 400, `${control.size} rows`);
+    assert.ok([...control.values()].some((a) => a.ran) && [...control.values()].some((a) => !a.ran && a.status === 403), "the matrix has both outcomes");
+
+    // app.config's allowedOrigins: only rows whose Origin is a listed host change; they also pass with
+    // Sec-Fetch-Site cross-site or same-site, or none sent.
+    const config = join(dir, "app.config.ts");
+    writeFileSync(config, readFileSync(config, "utf8").replace(/export default \{/, `export default {\n  allowedOrigins: ["allowed.example"],`));
+    assert.equal(viteBuild(dir).status, 0);
+    const listed = await answers(dir, matrix);
+    const changed: string[] = [];
+    for (const [label, answer] of control) {
+      const ours = listed.get(label)!;
+      const same = ours.status === answer.status && ours.ran === answer.ran;
+      const listedRow = /Origin allowed host, /.test(label);
+      const site = /Sec-Fetch-Site (absent|"[^"]*")/.exec(label)?.[1];
+      // What the list adds: a listed Origin with cross-site, same-site or no metadata. What stock Start already
+      // allows (same-origin metadata, which only the browser sets) stays allowed.
+      const passes = answer.ran || (listedRow && (site === "absent" || site === '"cross-site"' || site === '"same-site"'));
+      if (!listedRow) {
+        if (!same) changed.push(`${label}: not a listed Origin, but stock ${JSON.stringify(answer)}, migrated ${JSON.stringify(ours)}`);
+      } else {
+        if (ours.ran !== passes) changed.push(`${label}: listed Origin, expected ${passes ? "to run" : "refused"}, got ${JSON.stringify(ours)}`);
+        console.log(`allowlist row ${label}: ${ours.status}${ours.ran ? " ran" : ""}`);
+      }
+    }
+    assert.deepEqual(changed, []);
+  });
 });
 
 // December 16: the router matched paths case-insensitively and decoded escapes the proxy's matcher didn't, so

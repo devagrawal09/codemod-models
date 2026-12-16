@@ -910,7 +910,7 @@ export default withIntl({ basePath: "/docs", reactStrictMode: true });`,
 
 test("a plugin call wrapping an inline config object leaves a valid config", async () => {
   const out = await migrate({ "next.config.ts": `import createNextIntlPlugin from "next-intl/plugin";\nexport default createNextIntlPlugin()({ poweredByHeader: false, reactStrictMode: true });\n` });
-  assert.match(out["app.config.ts"]!, /export default createNextIntlPlugin\(\)\(\{\n  reactStrictMode: true,\n  \/\/ publicOrigins: [^\n]*\n\}\);/);
+  assert.match(out["app.config.ts"]!, /export default createNextIntlPlugin\(\)\(\{\n  reactStrictMode: true,\n\}\);/);
 });
 
 test("app.config without a plugin doesn't import turbopack-env", async () => {
@@ -928,7 +928,7 @@ test("Next's basePath mounts Start routes and Vite assets at the same prefix", a
 
 test("next.config text after a non-ASCII character is edited in place", async () => {
   const out = await migrate({ "next.config.ts": `// routes — redirects\nconst config = { reactStrictMode: true, poweredByHeader: false };\nexport default config;\n` });
-  assert.match(out["app.config.ts"]!, /^const config = \{\n {2}reactStrictMode: true,\n  \/\/ publicOrigins: [^\n]*\n\};\nexport default config;$/m);
+  assert.match(out["app.config.ts"]!, /^const config = \{\n {2}reactStrictMode: true,\n\};\nexport default config;$/m);
 });
 
 test("a config exported through a conditional of differently wrapped copies exports the config", async () => {
@@ -1342,66 +1342,52 @@ test("an onRequestError hook keeps the plugin's nitroApp, which it hooks into", 
 
 // The server functions' CSRF check reads allowedOrigins from app.config when the app builds (tests/built-apps.test.ts
 // runs it); next.config's serverActions (top-level, or under experimental) has to survive into app.config.
-test("experimental.serverActions.allowedOrigins is carried only when it can be read as a literal list; otherwise nothing is, and it's flagged", async () => {
-  // Next.js 16 reads only experimental.serverActions (its app-page template passes nextConfig.experimental.serverActions).
-  const config = (body: string) => `const shared = { experimental: { serverActions: { allowedOrigins: [] } } };\nconst nextConfig = ${body};\nexport default nextConfig;\n`;
-  const carried = await migrate({ "next.config.ts": config(`{ experimental: { serverActions: { allowedOrigins: ["my-proxy.com", "*.example.com"], bodySizeLimit: "2mb" }, ppr: true } }`) });
-  assert.match(carried["app.config.ts"]!, /experimental: \{ serverActions: \{ allowedOrigins: \["my-proxy\.com", "\*\.example\.com"\] \} \}/);
-  assert.doesNotMatch(carried["app.config.ts"]!, /ppr|bodySizeLimit/, "nothing else of experimental");
-  const vite = carried["vite.config.ts"]!;
-  assert.match(vite, /const allowedOrigins = serverActionsConfig\.experimental\?\.serverActions\?\.allowedOrigins;/);
-  assert.match(vite, /Array\.isArray\(allowedOrigins\) \? allowedOrigins\.filter/, "a non-array isn't promoted to a list");
+test("next.config's serverActions.allowedOrigins is never carried over: it's flagged, with the list as a suggestion, and app.config's own allowedOrigins is the one read", async () => {
+  const plain = `const nextConfig = { experimental: { serverActions: { allowedOrigins: ["my-proxy.com", "*.example.com"] } }, reactStrictMode: true };\nexport default nextConfig;\n`;
+  const out = await migrate({ "next.config.ts": plain });
+  assert.doesNotMatch(out["app.config.ts"]!, /allowedOrigins|my-proxy/, "nothing carried");
+  const { flagged } = await outputOf({ "next.config.ts": plain });
+  const flag = flagged.find((f) => f.file === "next.config.ts" && /this app set serverActions\.allowedOrigins in next\.config/.test(f.why));
+  assert.ok(flag, "flagged");
+  assert.match(flag!.why, /refused until you list those origins as allowedOrigins in app\.config/);
+  assert.match(flag!.why, /next\.config lists \["my-proxy\.com", "\*\.example\.com"\]/, "a plain list is suggested");
+  // Any mention flags it, a list that isn't plain without the suggestion; also through a file next.config imports.
+  for (const [label, files] of [
+    ["computed", { "next.config.ts": `const hosts = ["a.example"];\nexport default { experimental: { serverActions: { allowedOrigins: hosts.concat([]) } } };\n` }],
+    ["top-level", { "next.config.ts": `export default { serverActions: { allowedOrigins: ["b.example"] } };\n` }],
+    ["imported", { "next.config.ts": `import { experimental } from "./config/experimental";\nexport default { experimental };\n`, "config/experimental.ts": `export const experimental = { serverActions: { allowedOrigins: ["c.example"] } };\n` }],
+  ] as const) {
+    const result = await outputOf(files);
+    const why = result.flagged.find((f) => f.file === "next.config.ts" && /this app set serverActions\.allowedOrigins/.test(f.why))?.why;
+    assert.ok(why, label);
+    if (label !== "top-level") assert.doesNotMatch(why!, /next\.config lists/, label);
+    assert.doesNotMatch((await migrate(files))["app.config.ts"] ?? "", /allowedOrigins: \[/, label);
+  }
+  // No mention, no flag.
+  const { flagged: quiet } = await outputOf({ "next.config.ts": `export default { reactStrictMode: true };\n` });
+  assert.ok(!quiet.some((f) => /allowedOrigins/.test(f.why)));
+  // vite.config reads app.config's own top-level allowedOrigins, and only the server build gets it.
+  const vite = out["vite.config.ts"]!;
+  assert.match(vite, /const allowedOrigins = \(appConfig as \{ allowedOrigins\?: unknown \}\)\.allowedOrigins;/);
   assert.match(vite, /ssr: \{ resolve: serverResolve, build: serverBuild, define: serverDefine \}/);
   assert.match(vite, /rsc: \{ resolve: serverResolve, build: serverBuild, define: serverDefine \}/);
   assert.match(vite, /client: \{ define: \{ \.\.\.publicEnv, "process\.env": "\{\}" \} \}/, "the browser build doesn't get it");
-  assert.match(vite, /publicOrigins: \$\{JSON\.stringify\(entry\)\} isn't an origin/, "publicOrigins is checked when the app builds");
-  // Anything but the one plain shape carries nothing, and says so: a later spread (here one whose effective list is
-  // empty), a spread inside, a computed key or a getter that can replace the list, an aliased value, a scalar,
-  // a computed value, a non-literal entry, a repeated key, a method beside it, a plugin wrapper, a mutation
-  // after, a `let`.
-  const shapes: [string, string][] = [
-    ["a later spread", config(`{ experimental: { serverActions: { allowedOrigins: ["early.example"] } }, ...shared }`)],
-    ["a spread inside experimental", config(`{ experimental: { serverActions: { allowedOrigins: ["early.example"] }, ...shared.experimental } }`)],
-    ["a computed key", config(`{ experimental: { serverActions: { allowedOrigins: ["early.example"] }, ["server" + "Actions"]: {} } }`)],
-    ["a getter", config(`{ experimental: { serverActions: { allowedOrigins: ["early.example"] }, get serverActions() { return {}; } } }`)],
-    ["an aliased experimental", `const experimental = { serverActions: { allowedOrigins: ["early.example"] } };\nconst nextConfig = { experimental };\nexport default nextConfig;\n`],
-    ["an aliased serverActions", `const actions = { allowedOrigins: ["early.example"] };\nconst nextConfig = { experimental: { serverActions: actions } };\nexport default nextConfig;\n`],
-    ["a scalar", config(`{ experimental: { serverActions: { allowedOrigins: "early.example" } } }`)],
-    ["a computed value", config(`{ experimental: { serverActions: { allowedOrigins: ["early.example"].concat([]) } } }`)],
-    ["a non-literal entry", config(`{ experimental: { serverActions: { allowedOrigins: ["early.example", process.env.HOST] } } }`)],
-    ["a repeated key", config(`{ experimental: { serverActions: { allowedOrigins: ["early.example"] } }, experimental: {} }`)],
-    ["a method beside it", config(`{ experimental: { serverActions: { allowedOrigins: ["early.example"] } }, webpack(c) { return c; } }`)],
-    ["a mutation after", `const nextConfig = { experimental: { serverActions: { allowedOrigins: ["early.example"] } } };\nnextConfig.experimental.serverActions.allowedOrigins = [];\nexport default nextConfig;\n`],
-    ["a let", `let nextConfig = { experimental: { serverActions: { allowedOrigins: ["early.example"] } } };\nexport default nextConfig;\n`],
-    ["a plugin wrapper", `import createNextIntlPlugin from "next-intl/plugin";\nconst nextConfig = { experimental: { serverActions: { allowedOrigins: ["early.example"] } } };\nexport default createNextIntlPlugin()(nextConfig);\n`],
-  ];
-  for (const [label, text] of shapes) {
-    const out = await migrate({ "next.config.ts": text });
-    assert.doesNotMatch(out["app.config.ts"] ?? "", /early\.example|allowedOrigins: \[/, label);
-    const { flagged } = await outputOf({ "next.config.ts": text });
-    assert.ok(flagged.some((f) => f.file === "next.config.ts" && /^allowedOrigins not carried: set it in app\.config.*no extra origins may call server functions/.test(f.why)), label);
-  }
-  // The shape it carries, as a const exported directly, with satisfies, and module.exports.
-  for (const text of [
-    `export default { experimental: { serverActions: { allowedOrigins: ["kept.example"] } } };\n`,
-    `import type { NextConfig } from "next";\nconst nextConfig = { experimental: { "serverActions": { allowedOrigins: ["kept.example"] } } } satisfies NextConfig;\nexport default nextConfig;\n`,
-  ])
-    assert.match((await migrate({ "next.config.ts": text }))["app.config.ts"]!, /allowedOrigins: \["kept\.example"\]/, text);
-  // A config that doesn't mention serverActions isn't flagged for it, whatever its shape.
-  const { flagged: quiet } = await outputOf({ "next.config.ts": `const base = { reactStrictMode: true };\nconst nextConfig = { webpack(c: unknown) { return c; }, ...base };\nexport default nextConfig;\n` });
-  assert.ok(!quiet.some((f) => /allowedOrigins not carried/.test(f.why)));
-  // A top-level serverActions is ignored by Next.js: not carried over, and said so; with both, the nested one counts.
-  for (const body of [
-    `{ serverActions: { allowedOrigins: ["top.example"] } }`,
-    `{ serverActions: { allowedOrigins: ["top.example"] }, experimental: { serverActions: { allowedOrigins: ["nested.example"] } } }`,
-  ]) {
-    const out = await migrate({ "next.config.ts": config(body) });
-    assert.doesNotMatch(out["app.config.ts"]!, /top\.example/);
-    const { dropped } = await outputOf({ "next.config.ts": config(body) });
-    assert.match(dropped.find((d) => d.key === "serverActions")?.why ?? "", /Next\.js ignores a top-level serverActions/);
-  }
-  assert.match((await migrate({ "next.config.ts": config(`{ serverActions: { allowedOrigins: ["top.example"] }, experimental: { serverActions: { allowedOrigins: ["nested.example"] } } }`) }))["app.config.ts"]!, /nested\.example/);
   const entry = (await migrate({}))["src/start/next-page-request.ts"]!;
   assert.match(entry, /requestMiddleware: \[serverFunctionCsrf\]/);
-  assert.match(entry, /Removing it opens\s*(?:\/\/\s*)?every server function to cross-site form posts/);
+  assert.match(entry.replace(/\n\/\/ /g, " "), /Removing it opens every server function to cross-site form posts/);
+});
+
+test("code after next.config's object that uses a key the migration drops keeps that key in app.config, so it still runs", async () => {
+  const mutated = `const nextConfig = { experimental: { serverActions: { allowedOrigins: ["a.example"] }, ppr: true }, reactStrictMode: true };\nnextConfig.experimental.serverActions.bodySizeLimit = "2mb";\nnextConfig["eslint"] = { ignoreDuringBuilds: true };\nexport default nextConfig;\n`;
+  const out = (await migrate({ "next.config.ts": mutated }))["app.config.ts"]!;
+  assert.match(out, /experimental: \{ serverActions: \{ allowedOrigins: \["a\.example"\] \}, ppr: true \}/, "kept whole, as written");
+  assert.match(out, /nextConfig\.experimental\.serverActions\.bodySizeLimit = "2mb";/);
+  // It runs: evaluate it as app.config's module would be (types stripped).
+  const { stripTypeScriptTypes } = await import("node:module");
+  const body = stripTypeScriptTypes(out).replace(/^import[^\n]*\n/gm, "").replace(/export default /, "return ");
+  const value = new Function(body)() as { experimental: { serverActions: { bodySizeLimit: string } } };
+  assert.equal(value.experimental.serverActions.bodySizeLimit, "2mb");
+  // A use other than through a property keeps every key.
+  const passed = `const nextConfig = { experimental: { ppr: true }, reactStrictMode: true };\nconsole.log(Object.keys(nextConfig));\nexport default nextConfig;\n`;
+  assert.match((await migrate({ "next.config.ts": passed }))["app.config.ts"]!, /experimental: \{ ppr: true \}/);
 });

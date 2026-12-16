@@ -42,8 +42,8 @@ export interface NextConfig {
   headers?: () => Promise<HeaderRule[]> | HeaderRule[];
   redirects?: () => Promise<Redirect[]> | Redirect[];
   rewrites?: () => Promise<Rewrites> | Rewrites;
-  /** Not a Next.js option: the origins browsers use for the app when a proxy in front rewrites the Host (server functions' CSRF check). */
-  publicOrigins?: string | string[];
+  /** Not a Next.js option: hosts besides the app's own whose pages may call server functions, matched as Next.js matches next.config's experimental.serverActions.allowedOrigins (src/start/next-page-request.ts). */
+  allowedOrigins?: string[];
   [option: string]: unknown;
 }
 

@@ -3275,6 +3275,8 @@ function buildSetup(
       `./${STAND_INS_DIR}/next/request`,
     );
     facts = migrated.facts;
+    const allowedOrigins = allowedOriginsFlag(configRoot, config.file, (path) => (files.exists(path) ? files.read(path) : null));
+    if (allowedOrigins) facts.unreadableServerActions = allowedOrigins;
     buildStatements = migrated.buildStatements;
     buildImports = migrated.buildImports;
     changes.push(
@@ -3295,7 +3297,7 @@ function buildSetup(
     changes.push(
       createFile(
         at("app.config.ts"),
-        `import type { NextConfig } from "./${STAND_INS_DIR}/next/request";\n\nexport default {\n  ${PUBLIC_ORIGINS_NOTE}\n} satisfies NextConfig;\n`,
+        `import type { NextConfig } from "./${STAND_INS_DIR}/next/request";\n\nexport default {} satisfies NextConfig;\n`,
       ),
     );
   }
@@ -8027,80 +8029,41 @@ const KEPT = new Set([
 ]);
 
 /**
- * Written into app.config's object: the setting for a proxy that rewrites the Host, which server functions'
- * CSRF check would otherwise refuse calls through (their Origin isn't the URL the server sees).
+ * next.config's serverActions.allowedOrigins is never carried over: no reading of someone's config may let an
+ * origin call server functions. When next.config, or a local file it imports, mentions allowedOrigins at all
+ * (deliberately over-broad), the run flags it, with the list as a suggestion when it's a plain array of string
+ * literals. The app lists them itself as `allowedOrigins` in app.config.
  */
-const PUBLIC_ORIGINS_NOTE = `// publicOrigins: ["https://app.example.com"], // the origins browsers use, if a proxy in front rewrites the Host`;
-
-/**
- * next.config's experimental.serverActions.allowedOrigins, carried into app.config only in the one shape whose
- * value is certain: the config object, its `experimental` and its `serverActions` are each a plain object literal
- * written in place, every key of each a plain identifier or string literal on a `key: value` pair (no spread,
- * computed key, getter, setter, method or shorthand, and no key twice), the config isn't wrapped in a plugin
- * call, its binding (if any) is a `const` used once besides its declaration, and allowedOrigins is an array
- * literal of string literals. `carry` is what app.config keeps; anything else carries nothing (no extra
- * origins may call server functions), and `why` says why when next.config mentions serverActions at all.
- */
-function staticAllowedOrigins(root: SgNode, configObject: SgNode, wrappers: readonly string[]): { carry: string | null; why: string | null } {
-  const mentions = /\b(?:serverActions|allowedOrigins)\b/.test(root.text());
-  const notCarried = (reason: string) => ({
-    carry: null,
-    why: mentions
-      ? `allowedOrigins not carried: set it in app.config (experimental: { serverActions: { allowedOrigins: ["host.example"] } }) if the app needs it. ${reason}, so its value isn't certain and no extra origins may call server functions`
-      : null,
-  });
-  const keyOf = (pair: SgNode) => {
-    const key = pair.field("key");
-    if (key?.kind() === "property_identifier") return key.text();
-    if (key?.kind() === "string") return key.text().slice(1, -1);
-    return null;
-  };
-  /** The `key: value` pairs of a plain object literal, or null when it has anything else or a key twice. */
-  const plainPairs = (object: SgNode | null | undefined): Map<string, SgNode> | null => {
-    if (object?.kind() !== "object") return null;
-    const pairs = new Map<string, SgNode>();
-    for (const child of object.children()) {
-      if (!child.isNamed() || child.kind() === "comment") continue;
-      const key = child.kind() === "pair" ? keyOf(child) : null;
-      if (key === null || pairs.has(key)) return null;
-      pairs.set(key, child);
+function allowedOriginsFlag(root: SgNode, file: string, read: (path: string) => string | null): { line: number; why: string } | null {
+  const texts = [root.text()];
+  for (const source of root.findAll({ rule: { kind: "string", inside: { any: [{ kind: "import_statement" }, { kind: "call_expression" }] } } })) {
+    const spec = source.text().slice(1, -1);
+    if (!spec.startsWith(".")) continue;
+    const base = file.slice(0, file.lastIndexOf("/") + 1) + spec;
+    for (const candidate of [base, ...[".ts", ".mts", ".cts", ".js", ".mjs", ".cjs", ".json"].map((ext) => base + ext)]) {
+      const text = read(candidate);
+      if (text !== null) {
+        texts.push(text);
+        break;
+      }
     }
-    return pairs;
+  }
+  if (!texts.some((text) => /allowedOrigins/.test(text))) return null;
+  const literal = root
+    .findAll({ rule: { kind: "pair", has: { field: "key", regex: "^[\"']?allowedOrigins[\"']?$" } } })
+    .map((pair) => pair.field("value"))
+    .find((list) => list?.kind() === "array" && list.children().filter((c) => c.isNamed() && c.kind() !== "comment").every((c) => c.kind() === "string"));
+  const at = root.find({ rule: { pattern: "allowedOrigins" } }) ?? root.find({ rule: { regex: "allowedOrigins" } });
+  return {
+    line: (at ?? root).range().start.line + 1,
+    why: `this app set serverActions.allowedOrigins in next.config; cross-origin server-function calls are refused until you list those origins as allowedOrigins in app.config (allowedOrigins: ["host.example"])${literal ? `; next.config lists ${literal.text().replace(/\s+/g, " ")}` : ""}`,
   };
-  if (wrappers.length) return notCarried(`next.config is passed through ${wrappers.join(", ")}`);
-  // Where the object sits: a const used once more, or exported or assigned in place.
-  let holder = configObject.parent();
-  while (holder && ["satisfies_expression", "as_expression", "parenthesized_expression"].includes(holder.kind())) holder = holder.parent();
-  if (holder?.kind() === "variable_declarator") {
-    const name = holder.field("name");
-    const declaration = holder.parent();
-    if (name?.kind() !== "identifier" || declaration?.kind() !== "lexical_declaration" || !/^const\b/.test(declaration.text()))
-      return notCarried("next.config's object isn't a const");
-    const uses = root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }], regex: `^${name.text()}$` } });
-    if (uses.length !== 2) return notCarried(`next.config's ${name.text()} is used more than once after it's declared`);
-  } else if (holder?.kind() !== "export_statement" && holder?.kind() !== "assignment_expression")
-    return notCarried("next.config's object isn't exported as written");
-  const config = plainPairs(configObject);
-  if (!config) return notCarried("next.config's object has a spread, a computed or repeated key, a getter, setter, method or shorthand");
-  const experimentalPair = config.get("experimental");
-  if (!experimentalPair) return { carry: null, why: null };
-  const experimental = plainPairs(experimentalPair.field("value"));
-  if (!experimental) return notCarried("experimental isn't a plain object literal");
-  const serverActionsPair = experimental.get("serverActions");
-  if (!serverActionsPair) return { carry: null, why: null };
-  const serverActions = plainPairs(serverActionsPair.field("value"));
-  if (!serverActions) return notCarried("experimental.serverActions isn't a plain object literal");
-  const allowedPair = serverActions.get("allowedOrigins");
-  if (!allowedPair) return { carry: null, why: null };
-  const list = allowedPair.field("value");
-  const items = list?.children().filter((child) => child.isNamed() && child.kind() !== "comment") ?? [];
-  if (list?.kind() !== "array" || items.some((item) => item.kind() !== "string"))
-    return notCarried("allowedOrigins isn't an array literal of string literals");
-  return { carry: `serverActions: { allowedOrigins: [${items.map((item) => item.text()).join(", ")}] }`, why: null };
 }
 
 interface ConfigFacts {
-  /** next.config's experimental.serverActions.allowedOrigins couldn't be read statically: nothing was carried. */
+  /** Keys app.config keeps though the migration drops them elsewhere, because next.config's code uses them. */
+  keptForUse?: string[];
+  /** next.config mentions serverActions.allowedOrigins, which isn't carried over (allowedOriginsFlag). */
   unreadableServerActions?: { line: number; why: string };
   runtimeFiles?: boolean;
   /** next.config exported a function of the phase: vite.config.ts records the phase before importing app.config.ts. */
@@ -8422,8 +8385,6 @@ function migrateNextConfig(
     if (node?.range().end.index === end) pairs.set(keyOf(node), node);
   }
   const kept: string[] = [];
-  const allowedOrigins = staticAllowedOrigins(root, configObject, wrappers);
-  if (allowedOrigins.why) facts.unreadableServerActions = { line: configObject.range().start.line + 1, why: allowedOrigins.why };
   for (const [key, pair] of pairs) {
     if (key.startsWith("outputFileTracing")) facts.runtimeFiles = true;
     if (key === "output" && couldExport(pair.field("value"))) {
@@ -8447,17 +8408,47 @@ function migrateNextConfig(
         key,
         why: "Next.js ignores a top-level serverActions (it reads experimental.serverActions), so it isn't carried over; move allowedOrigins under experimental.serverActions if the app needs it",
       });
-    else if (key === "experimental") {
-      const { carry } = allowedOrigins;
-      if (carry) kept.push(`experimental: { ${carry} }`);
-      facts.dropped.push({ key, why: carry ? `${DROPPED[key]}; only serverActions.allowedOrigins is kept` : DROPPED[key]! });
-    } else if (DROPPED[key]) facts.dropped.push({ key, why: DROPPED[key] });
+    else if (DROPPED[key]) facts.dropped.push({ key, why: DROPPED[key] });
     else facts.unknown.push(key);
+  }
+  // Code after the object that reads or writes a key the object loses (`nextConfig.experimental.x = 1`) would
+  // fail in app.config: such a key is kept whole, with what it holds. A use of the object other than through a
+  // property (passed to a function, say) could read any key: then every key is kept, and that's flagged.
+  const keptKeys = new Set([...pairs.keys()].filter((key) => KEPT.has(key)));
+  const keepWhole = (key: string) => {
+    const pair = pairs.get(key);
+    if (!pair || keptKeys.has(key)) return;
+    keptKeys.add(key);
+    kept.push(pair.text());
+    facts.dropped = facts.dropped.filter((entry) => entry.key !== key);
+    facts.unknown = facts.unknown.filter((entry) => entry !== key);
+    facts.keptForUse = [...(facts.keptForUse ?? []), key];
+  };
+  let holder = configObject.parent();
+  while (holder && ["satisfies_expression", "as_expression", "parenthesized_expression"].includes(holder.kind())) holder = holder.parent();
+  const binding = holder?.kind() === "variable_declarator" && holder.field("name")?.kind() === "identifier" ? holder.field("name")!.text() : null;
+  if (binding) {
+    const exported = root.children().filter((child) =>
+      (child.kind() === "export_statement" && child.children().some((c) => c.kind() === "default")) ||
+      (child.kind() === "expression_statement" && child.child(0)?.kind() === "assignment_expression" && child.child(0)?.field("left")?.text() === "module.exports"));
+    const inside = (node: SgNode, outer: SgNode) => node.range().start.index >= outer.range().start.index && node.range().end.index <= outer.range().end.index;
+    for (const use of root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }], regex: `^${binding}$` } })) {
+      if (holder && inside(use, holder)) continue;
+      if (exported.some((statement) => inside(use, statement))) continue;
+      const parent = use.parent();
+      const property =
+        parent?.kind() === "member_expression" && parent.field("object")?.text() === binding
+          ? parent.field("property")?.text()
+          : parent?.kind() === "subscript_expression" && parent.field("object")?.text() === binding && parent.field("index")?.kind() === "string"
+            ? parent.field("index")!.text().slice(1, -1)
+            : undefined;
+      if (property !== undefined) keepWhole(property);
+      else for (const key of pairs.keys()) keepWhole(key);
+    }
   }
   const objectEdit = {
     ...range(configObject),
-    // Not a Next.js option: read by vite.config for the server functions' CSRF check (src/start/next-page-request.ts).
-    text: `{\n  ${[...kept, PUBLIC_ORIGINS_NOTE].join(",\n  ")},\n}`.replace(`${PUBLIC_ORIGINS_NOTE},`, PUBLIC_ORIGINS_NOTE),
+    text: kept.length ? `{\n  ${kept.join(",\n  ")},\n}` : "{}",
   };
   edits.push(objectEdit);
 
@@ -9232,29 +9223,12 @@ const publicEnv = Object.fromEntries(
     .map(([key, value]) => [\`process.env.\${key}\`, JSON.stringify(value)]),
 );
 
-// next.config's experimental.serverActions.allowedOrigins, for the server functions' CSRF check (src/start/next-page-request.ts):
-// read from app.config when the app builds, and given to the server build only.
-// Only experimental.serverActions, which is what Next.js 16 passes to its action handler.
-const serverActionsConfig = appConfig as { experimental?: { serverActions?: { allowedOrigins?: unknown } } };
-const allowedOrigins = serverActionsConfig.experimental?.serverActions?.allowedOrigins;
-// app.config's publicOrigins: the origins browsers use when a proxy in front rewrites the Host. Each must be
-// exactly an http(s) origin (no path, no wildcard, no credentials); anything else fails the build.
-const publicOriginsSetting = (appConfig as { publicOrigins?: unknown }).publicOrigins;
-const publicOrigins = (Array.isArray(publicOriginsSetting) ? publicOriginsSetting : publicOriginsSetting === undefined ? [] : [publicOriginsSetting]).map((entry) => {
-  let url: URL | undefined;
-  try {
-    url = typeof entry === "string" && !entry.includes("*") ? new URL(entry) : undefined;
-  } catch {
-    url = undefined;
-  }
-  if (!url || (url.protocol !== "http:" && url.protocol !== "https:") || url.origin !== entry)
-    throw new Error(\`app.config.ts publicOrigins: \${JSON.stringify(entry)} isn't an origin; write each as scheme://host[:port], http or https, with nothing after it\`);
-  return entry as string;
-});
+// app.config's allowedOrigins: hosts besides the app's own whose pages may call server functions, as the app
+// lists them (never carried from next.config), for the CSRF check in src/start/next-page-request.ts. Read when
+// the app builds and given to the server build only.
+const allowedOrigins = (appConfig as { allowedOrigins?: unknown }).allowedOrigins;
 const serverDefine = {
-  // As Next.js reads it: an array of strings, or nothing.
   "process.env.NEXT_TO_START_ALLOWED_ORIGINS": JSON.stringify(JSON.stringify(Array.isArray(allowedOrigins) ? allowedOrigins.filter((origin) => typeof origin === "string") : [])),
-  "process.env.NEXT_TO_START_PUBLIC_ORIGINS": JSON.stringify(JSON.stringify(publicOrigins)),
 };
 
 // The SSR build imports the RSC build as index.js; in a package that isn't "type": "module", Vite would name it index.mjs.

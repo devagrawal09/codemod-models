@@ -61,79 +61,47 @@ const nextPageRequest = createMiddleware({ type: "function" })
     return withPageHeaders(checks.headers, () => next());
   });
 
-/** A JSON list of strings vite.config gives the server build (an empty list in the browser, or if it isn't one). */
-function stringList(json: string | undefined): string[] {
+/**
+ * app.config's allowedOrigins, which vite.config gives the server build (an empty list in the browser): hosts
+ * besides the app's own whose pages may call server functions, matched as Next.js matches them.
+ */
+const allowedOrigins: string[] = (() => {
   try {
-    const value: unknown = JSON.parse(json ?? "[]");
+    const value: unknown = JSON.parse(process.env.NEXT_TO_START_ALLOWED_ORIGINS ?? "[]");
     return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item !== "") : [];
   } catch {
     return [];
   }
+})();
+
+/** Start's own Referer test (createCsrfMiddleware's isRefererSameOrigin): the Referer is a URL of the request's origin. */
+function isRefererSameOrigin(referer: string, request: Request): boolean {
+  const origin = new URL(request.url).origin;
+  if (referer === origin) return true;
+  if (!referer.startsWith(origin)) return false;
+  const next = referer.charCodeAt(origin.length);
+  return Number.isNaN(next) || next === 47 || next === 63 || next === 35;
 }
 
-/**
- * next.config's experimental.serverActions.allowedOrigins (what Next.js reads), from app.config when the app
- * builds: hosts besides the app's own that may call, matched as Next.js matches them (./next/allowed-origins).
- */
-const allowedOrigins = stringList(process.env.NEXT_TO_START_ALLOWED_ORIGINS);
-/**
- * app.config's publicOrigins: the origins browsers use for the app (`https://app.example.com`) when a proxy in
- * front of the server changes the Host, so the request's own URL doesn't show the origin the browser sends.
- */
-const publicOrigins = stringList(process.env.NEXT_TO_START_PUBLIC_ORIGINS);
-
-/** The app's own origins: the request's, and app.config's publicOrigins (its name behind a Host-rewriting proxy). */
-function isOwnOrigin(origin: string, request: Request): boolean {
-  return origin === new URL(request.url).origin || publicOrigins.includes(origin);
-}
-
-/** How an Origin header relates to the app: its own origin, a host in allowedOrigins, or another. */
-function originKind(origin: string, request: Request): "own" | "allowed" | "other" {
-  if (isOwnOrigin(origin, request)) return "own";
-  if (isAllowedOrigin(origin, allowedOrigins)) return "allowed";
-  return "other";
-}
-
-/** Whether a Referer is a page of one of the app's own origins. */
-function ownReferer(referer: string, request: Request): boolean {
-  try {
-    return isOwnOrigin(new URL(referer).origin, request);
-  } catch {
-    return false;
-  }
-}
-
-// Start's own CSRF protection for server functions (every one: server actions, data functions, ones added
-// later): a call has to show it comes from the app, or it gets 403. Start installs it by itself only in an app
-// without a Start entry, and this file is the app's Start entry, so it's listed here, first. Removing it opens
-// every server function to cross-site form posts.
+// TanStack Start's own CSRF protection for server functions (every one: server actions, data functions, ones
+// added later), exactly as Start installs it in an app without a Start entry: a call must show it's same-origin
+// (Sec-Fetch-Site, else Origin, else Referer), or it gets 403. This file is the app's Start entry, so Start
+// doesn't add it here by itself, and it's listed first. Removing it opens every server function to cross-site
+// form posts.
 //
-// A call must pass both Next.js's check (an Origin header, when there is one, must be the app's own origin or an
-// allowedOrigins host) and Start's (fetch metadata must be same-origin). "Own" includes app.config's
-// publicOrigins: other names of the app's own origin, treated exactly like it. Only the exact values in the table
-// pass; any other Sec-Fetch-Site (empty, repeated, unknown) is refused.
-//
-//   Origin \ Sec-Fetch-Site   absent            same-origin   same-site   cross-site   none     other
-//   own (or publicOrigins)     allow             allow         refuse      refuse       refuse   refuse
-//   allowedOrigins host        allow             refuse        allow       allow        refuse   refuse
-//   other                      refuse            refuse        refuse      refuse       refuse   refuse
-//   absent                     Referer (below)   allow         refuse      refuse       refuse   refuse
-//
-// The one widening over Start's default, by the app's own explicit config: an allowedOrigins host may call, with
-// metadata absent or cross-site or same-site (it is another site); same-origin from it is a contradiction.
-// With neither Origin nor Sec-Fetch-Site, a Referer on one of the app's own origins passes; any other Referer,
-// or none, is refused (Next.js lets a call without Origin through; Start doesn't).
+// With app.config's allowedOrigins set, the one change from Start's default: a call whose Origin is a listed
+// host (matched as Next.js matches allowedOrigins) passes with Sec-Fetch-Site cross-site or same-site, or none
+// sent. Every other request gets exactly Start's answer, Referer included (same-origin only).
 const serverFunctionCsrf = createCsrfMiddleware({
   filter: (ctx) => ctx.handlerType === "serverFn",
-  secFetchSite: (site, ctx) => {
-    const origin = ctx.request.headers.get("Origin");
-    const kind = origin === null ? "absent" : originKind(origin, ctx.request);
-    if (kind === "own" || kind === "absent") return site === "same-origin";
-    if (kind === "allowed") return site === "cross-site" || site === "same-site";
-    return false;
-  },
-  origin: (origin, ctx) => originKind(origin, ctx.request) !== "other",
-  referer: (referer, ctx) => ownReferer(referer, ctx.request),
+  ...(allowedOrigins.length
+    ? {
+        secFetchSite: (site: string, ctx: { request: Request }) =>
+          site === "same-origin" || ((site === "cross-site" || site === "same-site") && isAllowedOrigin(ctx.request.headers.get("Origin"), allowedOrigins)),
+        origin: (origin: string, ctx: { request: Request }) => origin === new URL(ctx.request.url).origin || isAllowedOrigin(origin, allowedOrigins),
+        referer: (referer: string, ctx: { request: Request }) => isRefererSameOrigin(referer, ctx.request),
+      }
+    : {}),
 });
 
 export const startInstance = createStart(() => ({
