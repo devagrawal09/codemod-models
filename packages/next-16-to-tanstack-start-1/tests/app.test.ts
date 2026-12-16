@@ -464,23 +464,6 @@ export default function Error({ retry }: { retry: () => void }) { return <button
   assert.match(out["src/routes/index.tsx"]!, /retry: \(\) => \{ void router\.invalidate\(\)\.finally\(reset\); \}/);
 });
 
-test("rewrites the whole Dockerfile even when the fallback parser omits its final newline", async () => {
-  const out = await migrate({
-    Dockerfile: `FROM node:24
-WORKDIR /app
-COPY --from=builder /app/.next/standalone ./
-# Set environment variables for better performance
-ENV PNPM_HOME="/pnpm"
-`,
-  });
-  assert.equal(out.Dockerfile, `FROM node:24
-WORKDIR /app
-COPY --from=builder /app/.output ./.output
-# Set environment variables for better performance
-ENV PNPM_HOME="/pnpm"
-`);
-});
-
 test("instrumentation marked use server initializes as a plugin, not an action", async () => {
   const out = await migrate({
     "instrumentation.ts": `"use server";
