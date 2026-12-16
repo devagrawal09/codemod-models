@@ -157,10 +157,11 @@ function images(prefix: "og" | "twitter", value: Images | undefined, base: URL |
 
 /** The routes the codemod wrote for a folder's opengraph-image, twitter-image, icon and apple-icon files. */
 export interface FileImages {
-  openGraph?: string;
-  twitter?: string;
-  icon?: string;
-  apple?: string;
+  openGraph?: Images;
+  twitter?: Images;
+  icon?: Icon | Icon[];
+  apple?: Icon | Icon[];
+  favicon?: string;
 }
 
 /** Like Next.js, a folder's image files win over the images its metadata names. */
@@ -210,6 +211,7 @@ export function routeHead(
 export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport | null, fileImages?: FileImages): RouteHead {
   const meta: Meta[] = [];
   const links: Link[] = [];
+  if (fileImages?.favicon) links.push({ rel: "icon", href: fileImages.favicon, type: "image/x-icon" });
   if (fileImages) metadata = withFileImages(metadata, fileImages);
   if (metadata) {
     const base = metadata.metadataBase;

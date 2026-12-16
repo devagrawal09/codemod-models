@@ -167,7 +167,7 @@ export function parallelSlots(app: AppRouterApp): Record<string, string[]> {
   return slots;
 }
 
-/** A robots, sitemap or manifest file at the app directory's root, and the URL Next.js serves it at. */
+/** A robots, sitemap or manifest metadata file and its route. */
 export interface MetadataFile {
   name: "robots" | "sitemap" | "manifest";
   file: string;
@@ -175,6 +175,8 @@ export interface MetadataFile {
   contentType: string;
   /** A text asset rather than a module that returns a metadata value. */
   static?: true;
+  /** Static metadata under an unsupported routing convention is still reported. */
+  unsupported?: string;
   /** `generateSitemaps`: one sitemap per id. */
   perId: boolean;
   /** Whether the default export may return a promise. */
@@ -189,7 +191,7 @@ const METADATA_FILES = [
 
 export function metadataFiles(app: AppRouterApp): MetadataFile[] {
   const { pageExtensions } = appOf(app.manifest, { checkVersion: false });
-  return METADATA_FILES.flatMap((route): MetadataFile[] => {
+  const root = METADATA_FILES.flatMap((route): MetadataFile[] => {
     const staticPaths = route.name === "manifest" ? [route.path, "/manifest.json"] : [route.path];
     const assets: MetadataFile[] = staticPaths.flatMap(path => {
       const file = `${app.appDir}${path}`;
@@ -216,6 +218,17 @@ export function metadataFiles(app: AppRouterApp): MetadataFile[] {
       },
     ];
   });
+  const sitemap = METADATA_FILES[1];
+  const nested = files.list(`${app.appDir}/**/sitemap.xml`).flatMap((file): MetadataFile[] => {
+    const dirs = file.slice(app.appDir.length + 1).split("/").slice(0, -1);
+    if (!dirs.length || dirs.some(dir => dir.startsWith("_"))) return [];
+    const unsupported = dirs.some(dir => dir.startsWith("[") || dir.startsWith("@") || /^\(\.{1,3}\)/.test(dir));
+    const path = `/${[...dirs.filter(dir => !/^\(.*\)$/.test(dir)), "sitemap.xml"].join("/")}`;
+    return [{ ...sitemap, file, path, static: true, async: false, perId: false,
+      ...(unsupported ? { unsupported: "static sitemap under dynamic routing, a slot or an intercept needs a manual route" } : {}),
+    }];
+  });
+  return [...root, ...nested];
 }
 
 function metadataMayReturnPromise(fn?: SgNode | null): boolean {
@@ -228,23 +241,39 @@ function metadataMayReturnPromise(fn?: SgNode | null): boolean {
   return !values.length || values.some(value => !["array", "object", "string"].includes(String(value?.kind())));
 }
 
-/** An opengraph-image, twitter-image, icon or apple-icon module, and the metadata key its image fills. */
+/** An image file or module, and the metadata key its image fills. */
 export interface ImageFile {
-  name: "opengraph-image" | "twitter-image" | "icon" | "apple-icon";
-  key: "openGraph" | "twitter" | "icon" | "apple";
+  name: "opengraph-image" | "twitter-image" | "icon" | "apple-icon" | "favicon";
+  key: "openGraph" | "twitter" | "icon" | "apple" | "favicon";
   file: string;
   /** The folders from the app directory to the file, as written. */
   dirs: string[];
   /** Under a catch-all, or with `generateImageMetadata`: one image per id or path. */
   perId: boolean;
+  asset?: { leaf: string; contentType: string; alt?: string };
 }
 
 const IMAGE_FILES = [
-  { name: "opengraph-image", key: "openGraph" },
-  { name: "twitter-image", key: "twitter" },
-  { name: "icon", key: "icon" },
-  { name: "apple-icon", key: "apple" },
+  { name: "opengraph-image", key: "openGraph", extensions: ["jpg", "jpeg", "png", "gif"] },
+  { name: "twitter-image", key: "twitter", extensions: ["jpg", "jpeg", "png", "gif"] },
+  { name: "icon", key: "icon", extensions: ["ico", "jpg", "jpeg", "png", "svg"] },
+  { name: "apple-icon", key: "apple", extensions: ["jpg", "jpeg", "png"] },
+  { name: "favicon", key: "favicon", extensions: ["ico"] },
 ] as const;
+
+const IMAGE_ROUTE_TYPES: Record<string, string> = {
+  ico: "image/x-icon", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", svg: "image/svg+xml",
+  gif: "text/plain", // Next 16's metadata route loader serves the bytes with its default MIME type.
+};
+
+/** Next suffixes grouped metadata (but not sitemaps) with a hash of the original directory. */
+function metadataImageLeaf(dirs: string[], stem: string, ext: string): string {
+  if (!dirs.some(dir => /^\(.*\)$/.test(dir))) return `${stem}.${ext}`;
+  const dirname = `/${dirs.join("/")}`;
+  let hash = 5381;
+  for (let i = 0; i < dirname.length; i++) hash = (hash * 33 + dirname.charCodeAt(i)) | 0;
+  return `${stem}-${(hash >>> 0).toString(36).slice(0, 6)}.${ext}`;
+}
 
 export function imageFiles(app: AppRouterApp): ImageFile[] {
   const out: ImageFile[] = [];
@@ -252,15 +281,32 @@ export function imageFiles(app: AppRouterApp): ImageFile[] {
   const extensions = pageExtensions.filter(ext => /\b[jt]sx?$/.test(ext));
   for (const file of files.list(`${app.appDir}/**/*`).sort()) {
     const leaf = file.split("/").at(-1)!;
-    const image = IMAGE_FILES.find(f => extensions.some(ext => leaf === `${f.name}.${ext}`));
-    if (!image) continue;
     const dirs = file.slice(app.appDir.length + 1).split("/").slice(0, -1);
-    if (dirs.some((d) => d.startsWith("_") || d.startsWith("@"))) continue;
+    if (dirs.some(dir => dir.startsWith("_"))) continue;
+    const [stem, ext] = leaf.split(".");
+    const asset = ext && IMAGE_FILES.find(shape => {
+      if (!shape.extensions.some(extension => ext === extension) || leaf !== `${stem}.${ext}`) return false;
+      if (shape.name === "favicon") return !dirs.length && stem === shape.name;
+      return stem === shape.name || new RegExp(`^${shape.name}\\d$`).test(stem ?? "");
+    });
+    if (asset && stem && ext) {
+      const altFile = file.slice(0, -ext.length) + "alt.txt";
+      const alt = ["openGraph", "twitter"].includes(asset.key) && files.exists(altFile)
+        ? files.read(altFile).trim() : undefined;
+      out.push({
+        name: asset.name, key: asset.key, file, dirs,
+        perId: dirs.some(dir => dir.startsWith("[") || dir.startsWith("@") || /^\(\.{1,3}\)/.test(dir)),
+        asset: { leaf: metadataImageLeaf(dirs, stem, ext), contentType: IMAGE_ROUTE_TYPES[ext]!, ...(alt ? { alt } : {}) },
+      });
+      continue;
+    }
+    const image = IMAGE_FILES.find(f => f.name !== "favicon" && extensions.some(ext => leaf === `${f.name}.${ext}`));
+    if (!image || dirs.some(dir => dir.startsWith("@"))) continue;
     const root = parse({ path: file, text: files.read(file) }).root();
     const perId = dirs.some((d) => d.startsWith("[..") || d.startsWith("[[..")) ||
       findExports(root).some(entry => entry.name === "generateImageMetadata") ||
       root.children().some(child => child.kind() === "export_statement" && child.children().some(c => c.kind() === "*"));
-    out.push({ ...image, file, dirs, perId });
+    out.push({ name: image.name, key: image.key, file, dirs, perId });
   }
   return out;
 }

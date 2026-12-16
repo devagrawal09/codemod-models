@@ -200,6 +200,38 @@ test("static metadata files under app are served at their original URL and MIME 
   }
 });
 
+test("file-based images and a nested static sitemap keep their Next paths", async () => {
+  const out = await migrate({
+    "app/favicon.ico": "fake ico",
+    "app/icon.png": "fake png",
+    "app/blog/page.tsx": `export default function Blog() { return <h1>Blog</h1>; }`,
+    "app/blog/apple-icon.png": "fake png",
+    "app/blog/opengraph-image.png": "fake png",
+    "app/blog/opengraph-image.alt.txt": "Blog alt\n",
+    "app/(group)/about/page.tsx": `export default function About() { return <h1>About</h1>; }`,
+    "app/(group)/about/twitter-image.gif": "fake gif",
+    "app/blog/sitemap.xml": "<urlset />",
+  });
+  for (const [path, type] of [
+    ["favicon.ico", "image/x-icon"],
+    ["icon.png", "image/png"],
+    ["blog/apple-icon.png", "image/png"],
+    ["blog/opengraph-image.png", "image/png"],
+    ["about/twitter-image-12x8i5.gif", "text/plain"],
+    ["blog/sitemap.xml", "application/xml"],
+  ]) {
+    const route = out[`src/routes/${path.replaceAll(".", "[.]")}.ts`];
+    assert.ok(route, path);
+    assert.ok(route.includes(`createFileRoute("/${path}")`));
+    assert.ok(route.includes(`"Content-Type": "${type}"`));
+    assert.ok(route.includes("public, max-age=0, must-revalidate"));
+  }
+  assert.match(out["src/routes/__root.tsx"]!, /favicon\.ico/);
+  assert.match(out["src/routes/__root.tsx"]!, /\/icon\.png/);
+  assert.match(out["src/routes/blog/index.tsx"]!, /\/blog\/apple-icon\.png/);
+  assert.match(out["src/routes/blog/index.tsx"]!, /alt: "Blog alt"/);
+});
+
 test("a next.config only running it would give is flagged and kept, not guessed", async () => {
   const config = `export default (phase) => {\n  if (phase === "phase-development-server") return { basePath: "/dev" };\n  return { basePath: "" };\n};\n`;
   const out = await migrate({ "next.config.mjs": config });

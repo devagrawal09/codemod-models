@@ -1518,6 +1518,7 @@ const METADATA_BODIES = {
     body: (value: string) => `JSON.stringify(${value})`,
   },
 } as const;
+const STATIC_METADATA_CACHE = ', "Cache-Control": process.env.NODE_ENV === "production" ? "public, max-age=0, must-revalidate" : "no-cache, no-store"';
 
 /**
  * robots, sitemap and manifest modules and assets as server routes. One that makes a sitemap
@@ -1542,6 +1543,10 @@ function metadataRouteFiles(
   const skipped: { file: string; why: string }[] = [];
   for (const route of metadataFiles) {
     const source = route.file;
+    if (route.unsupported) {
+      skipped.push({ file: source, why: route.unsupported });
+      continue;
+    }
     if (taken.has(route.path)) {
       skipped.push({ file: source, why: `${route.path} is already a route` });
       continue;
@@ -1568,9 +1573,8 @@ function metadataRouteFiles(
       ? `import body from ${JSON.stringify(`${relativePath(routeFile, source)}?raw`)};`
       : `import ${route.name} from ${JSON.stringify(relativeImport(routeFile, source))};`;
     const body = route.static ? "body" : METADATA_BODIES[route.name].body(`${awaited ? "await " : ""}${route.name}()`);
-    const cache = route.static
-      ? ', "Cache-Control": process.env.NODE_ENV === "production" ? "public, max-age=0, must-revalidate" : "no-cache, no-store"'
-      : "";
+    const cache = route.static ? STATIC_METADATA_CACHE : "";
+    taken.add(route.path);
     written.push(routeFile);
     changes.push(
       createFile(
@@ -1604,29 +1608,45 @@ function imageRouteFiles(
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const skipped: { file: string; why: string }[] = [];
-  const byDir = new Map<string, Record<string, string>>();
-  for (const { file: source, dirs, name, key, perId } of imageFiles) {
+  const byDir = new Map<string, Record<string, string[]>>();
+  const taken = new Set(plan.routes.map(route => route.id.replace(/\/\([^/]*\)/g, "").replace(/\/$/, "")));
+  for (const { file: source, dirs, name, key, perId, asset } of imageFiles) {
     if (perId) {
       skipped.push({
         file: source,
-        why: `${name}: Next.js served one image per id or path; write its route by hand`,
+        why: asset
+          ? `${name}: static metadata under dynamic routing, a slot or an intercept needs a manual route and head tag`
+          : `${name}: Next.js served one image per id or path; write its route by hand`,
       });
       continue;
     }
     const segments = dirs
       .filter((d) => !/^\(.*\)$/.test(d))
       .map((d) => d.replace(/^\[(.+)\]$/, "$$$1"));
-    const id = `/${[...segments, name].join("/")}`;
+    const leaf = asset?.leaf ?? name;
+    const id = `/${[...segments, leaf].join("/")}`;
+    if (taken.has(id)) {
+      skipped.push({ file: source, why: `${id}: the image URL is already a route; add its metadata tag by hand` });
+      continue;
+    }
+    taken.add(id);
     const routeFile = inApp(
       app,
-      `${ROUTES_DIR}/${[...segments, `${name}.ts`].join("/")}`,
+      `${ROUTES_DIR}/${[...segments, `${leaf.replaceAll(".", "[.]")}.ts`].join("/")}`,
     );
     const params = segments.filter((s) => s.startsWith("$"));
+    const svg = asset?.contentType === "image/svg+xml";
     written.push(routeFile);
     changes.push(
       createFile(
         routeFile,
-        `// Next.js served ${source.slice(app.appDir.length + 1)} as ${id}. Written by the Next.js to TanStack Start codemod.
+        asset
+          ? `// Next.js served ${source.slice(app.appDir.length + 1)} as ${id}.
+import { createFileRoute } from "${ROUTER_PACKAGE}";
+import asset from ${JSON.stringify(`${relativePath(routeFile, source)}?${svg ? "raw" : "inline"}`)};
+
+${router().fileRouteStatement(id, [{ name: "server", value: start().serverHandlersOption([["GET", `${svg ? "() => new Response(asset," : "async () => new Response(await (await fetch(asset)).arrayBuffer(),"} { headers: { "Content-Type": ${JSON.stringify(asset.contentType)}${STATIC_METADATA_CACHE} } })`]]) }])}`
+          : `// Next.js served ${source.slice(app.appDir.length + 1)} as ${id}. Written by the Next.js to TanStack Start codemod.
 import { createFileRoute } from "${ROUTER_PACKAGE}";
 import Image from ${JSON.stringify(relativeImport(routeFile, source))};
 import { syncable } from ${JSON.stringify(relativeImport(routeFile, inApp(app, `${STAND_INS_DIR}/next/syncable.ts`)))};
@@ -1637,11 +1657,15 @@ const render = Image as unknown as (props: { params: unknown }) => Response | Pr
 ${router().fileRouteStatement(id, [{ name: "server", value: start().serverHandlersOption([["GET", `async (${params.length ? "{ params }" : ""}) => render({ params: syncable(${params.length ? "params" : "{}"}) })`]]) }])}`,
       ),
     );
-    const url = `/${[...segments.map((s) => (s.startsWith("$") ? `\${data.params.${s.slice(1)}}` : s)), name].join("/")}`;
-    byDir.set(dirs.join("/"), {
-      ...byDir.get(dirs.join("/")),
-      [key]: params.length ? `\`${url}\`` : JSON.stringify(url),
-    });
+    const url = `/${[...segments.map((s) => (s.startsWith("$") ? `\${data.params.${s.slice(1)}}` : s)), leaf].join("/")}`;
+    const href = asset
+      ? `import.meta.env.BASE_URL.replace(/\\/$/, "") + ${JSON.stringify(url)}`
+      : params.length ? `\`${url}\`` : JSON.stringify(url);
+    const tag = asset?.alt ? `{ url: ${href}, alt: ${JSON.stringify(asset.alt)} }` : href;
+    const dir = dirs.join("/");
+    const entries = byDir.get(dir) ?? {};
+    entries[key] = [...(entries[key] ?? []), tag];
+    byDir.set(dir, entries);
   }
   const heads = new Map<string, string>();
   for (const [dir, images] of byDir) {
@@ -1663,7 +1687,7 @@ ${router().fileRouteStatement(id, [{ name: "server", value: start().serverHandle
       heads.set(
         route.routeFile,
         `{ ${Object.entries(images)
-          .map(([k, v]) => `${k}: ${v}`)
+          .map(([k, values]) => `${k}: ${values.length === 1 ? values[0] : `[${values.join(", ")}]`}`)
           .join(", ")} }`,
       );
   }
@@ -1870,6 +1894,8 @@ function fileRoutes(
     skipped: [...skipped, ...metadata.skipped, ...images.skipped],
     flagged: [
       ...flags,
+      ...images.skipped,
+      ...metadata.skipped,
       ...plan.routes.flatMap((route) => {
         if (route.kind !== "page" && route.kind !== "layout") return [];
         const module = facts(route.source);
