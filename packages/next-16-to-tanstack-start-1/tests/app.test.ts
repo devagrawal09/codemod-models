@@ -457,28 +457,25 @@ export function GET() {
   assert.ok(flagged.some((f) => f.file === "app/api/report/route.ts" && /after\(\).*request lifetime/.test(f.why)));
 });
 
-test("only explicit Next client references get exact server import-protection exemptions", async () => {
+test("app-owned .client filenames get exact server import-protection exemptions", async () => {
   const out = await migrate({
     "app/groups/[id]/panel.client.tsx": `"use client";\nexport default function Panel() { return <button />; }`,
     "app/groups/[id]/browser-only.client.ts": `export const browser = window;`,
   });
   const vite = out["vite.config.ts"]!;
-  const [literal] = /new RegExp\(("(?:\\.|[^"\\])*")\)\] \} \}/.exec(vite)?.slice(1) ?? [];
-  assert.ok(literal);
-  const path = new RegExp(JSON.parse(literal));
-  assert.ok(path.test("app/groups/[id]/panel.client.tsx"));
-  assert.ok(!path.test("app/groups/x/panel.client.tsx"));
-  assert.doesNotMatch(vite, /browser-only/);
+  const exclusions = [...vite.matchAll(/new RegExp\(("(?:\\.|[^"\\])*")\)/g)].map((match) => new RegExp(JSON.parse(match[1]!)));
+  assert.ok(exclusions.some((path) => path.test("app/groups/[id]/panel.client.tsx")));
+  assert.ok(exclusions.some((path) => path.test("app/groups/[id]/browser-only.client.ts")));
+  assert.ok(!exclusions.some((path) => path.test("app/groups/x/panel.client.tsx")));
 });
 
-test("a server route can keep an actual import of a shared component named .client", async () => {
+test("a src/ server route can keep a transitive import of a shared module named .client", async () => {
   const out = await migrate({
-    "app/page.tsx": `import Shared from "./shared.client";\nexport default function Page() { return <Shared />; }`,
-    "app/shared.client.tsx": "export default function Shared() { return <p>shared</p>; }",
-    "app/browser-only.client.ts": "export const browser = window;",
-  });
-  assert.match(out["vite.config.ts"]!, /importProtection:.*shared/);
-  assert.doesNotMatch(out["vite.config.ts"]!, /browser-only/);
+    "src/app/page.tsx": `import { format } from "../lib/format";\nexport default function Page() { return <p>{format(2)}</p>; }`,
+    "src/lib/format.ts": `export { format } from "./fmt.client";`,
+    "src/lib/fmt.client.ts": `export const format = (value: number) => value.toFixed(2);`,
+  }, "src/app");
+  assert.match(out["vite.config.ts"]!, /importProtection:.*src\/lib\/fmt/);
 });
 
 test("an error boundary that takes retry can rerun the route's loaders", async () => {

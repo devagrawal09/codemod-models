@@ -2082,11 +2082,10 @@ function appCode(
   const routerDiagnosticFiles = new Set(options.routerDiagnosticFiles ?? []);
   let instrumentation: string | undefined;
   const actionModules: string[] = [];
-  const clientReferenceFiles = new Set<string>();
-  const ownSources = new Set(inventory.sources);
-  const ownClientSuffix = /\.client\.[cm]?[jt]sx?$/;
-  const hasClientSuffix = inventory.sources.some((file) => ownClientSuffix.test(file));
-  const routeImports = hasClientSuffix ? symbols("tsx").imports : null;
+  // Next doesn't assign semantics to *.client.* filenames. Only actual
+  // directives mark RSC client references, even through transitive imports.
+  const clientReferenceFiles = inventory.sources.filter((path) => /\.client\.[cm]?[jt]sx?$/.test(path))
+    .map((path) => fromApp(app, path)).sort();
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const flagged: Flag[] = [];
@@ -2138,20 +2137,6 @@ function appCode(
     }
     const isInstrumentation = path === inventory.instrumentationFile;
     const client = directiveOf(root)?.value === "use client";
-    if (ownClientSuffix.test(path) && client) clientReferenceFiles.add(fromApp(app, path));
-    if (routeImports && routeModules.has(path) && !client) {
-      // Next sometimes names a shared/server component *.client.tsx without a client
-      // directive. A server route actually imported it before migration, so the filename
-      // alone should not prevent that exact import under Start.
-      const prefix = fileOf(root).slice(0, -path.length);
-      for (const { node } of routeImports.get(root) ?? []) {
-        const absolute = fileOf(node);
-        if (!absolute.startsWith(prefix)) continue;
-        const imported = absolute.slice(prefix.length);
-        if (ownSources.has(imported) && ownClientSuffix.test(imported))
-          clientReferenceFiles.add(fromApp(app, imported));
-      }
-    }
     if (root.text().includes("use server"))
       for (const action of next().findServerActions(root))
         if (action.declared === "inline")
@@ -2186,7 +2171,7 @@ function appCode(
     written,
     instrumentation: instrumentation ?? null,
     actionModules,
-    clientReferenceFiles: [...clientReferenceFiles].sort(),
+    clientReferenceFiles,
     navigation,
     standInsKept: [...standInsKept].sort(),
     flagged,
@@ -7166,8 +7151,8 @@ function viteConfigText({
     ? ['"@lingui/babel-plugin-lingui-macro"']
     : [];
   const usesBabel = babelPresets.length + babelPlugins.length > 0;
-  // Keep existing Next RSC references and proven server-side imports.
-  // Only exclude those exact files, not arbitrary *.client.* modules.
+  // Own files keep Next's semantics regardless of suffix; still use exact
+  // paths rather than weakening Start's defaults for files added later.
   const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles });
   const imports = [
     `import { existsSync${inlinedReads.length ? ", readFileSync" : ""} } from "node:fs";`,
