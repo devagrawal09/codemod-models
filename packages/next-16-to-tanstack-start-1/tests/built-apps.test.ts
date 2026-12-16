@@ -107,7 +107,7 @@ export function proxy(req: NextRequest) {
   return NextResponse.redirect(new URL(${JSON.stringify(login)}, req.url));
 }
 `,
-        ...Object.fromEntries(["admin/index.html", "admin/report.txt", "vault/x.txt", "plain.txt", "with-header/file.txt", "gate/secret.txt",
+        ...Object.fromEntries(["admin/index.html", "admin/report.txt", "vault/x.txt", "plain.txt", "with-header/file.txt", "gate/secret.txt", "open/secret.txt",
           "robots.txt", "favicon.ico", "sitemap.xml", ...(mount ? ["collision"] : [])]
           .map(name => [`public/${name}`, `fixture data:${name}\n`])),
       };
@@ -136,19 +136,30 @@ export function proxy(req: NextRequest) {
         // runs on that spelling and its own check (pathname === "/gate/secret.txt") lets it through; Next.js
         // then serves the file. The migrated app never serves a covered file by another spelling.
         asRedirect(await get("/gate/secret.txt"));
-        // [spelling, Next.js 16.2's answer (measured on the Next build above), the migrated app's in every mode]
-        const spellings: [string, string, string][] = [
-          ["/%67ate/secret.txt", "200 file", "404"],
-          ["/g%61te/secret.txt", "200 file", "404"],
-          ["//gate/secret.txt", `308 ${mount}/gate/secret.txt`, "404"],
-          ["/gate//secret.txt", `308 ${mount}/gate/secret.txt`, "404"],
-          ["/GATE/secret.txt", "404", "404"],
+        // [spelling, Next.js 16.2's answer (measured on the Next build above), the migrated app's in every
+        // mode, and the answer at the canonical path it redirects to]. A non-canonical spelling of a covered
+        // file is sent (308) to its own spelling, where proxy.ts runs on the path its code expects: the
+        // protected one goes on to login, the one proxy.ts allows is served; no spelling returns the bytes.
+        const answerOf = (r: Response) => /fixture data:\w+\/secret\.txt|fixture data:admin\/report\.txt/.test(r.body) ? `${r.status} file`
+          : `${r.status}${r.headers.location ? ` ${r.headers.location}` : ""}`;
+        const spellings: [string, string, string, string | null][] = [
+          ["/%67ate/secret.txt", "200 file", `308 ${mount}/gate/secret.txt`, `307 ${login}`],
+          ["/g%61te/secret.txt", "200 file", `308 ${mount}/gate/secret.txt`, `307 ${login}`],
+          ["//gate/secret.txt", `308 ${mount}/gate/secret.txt`, `308 ${mount}/gate/secret.txt`, `307 ${login}`],
+          ["/gate//secret.txt", `308 ${mount}/gate/secret.txt`, `308 ${mount}/gate/secret.txt`, `307 ${login}`],
+          ["/GATE/secret.txt", "404", "404", null],
+          ["/%6Fpen/secret.txt", "200 file", `308 ${mount}/open/secret.txt`, "200 file"],
+          ["/open//secret.txt", `308 ${mount}/open/secret.txt`, `308 ${mount}/open/secret.txt`, "200 file"],
+          ["//admin/report.txt", `308 ${mount}/admin/report.txt`, `308 ${mount}/admin/report.txt`, `307 ${login}`],
+          ["/admin//report.txt", `308 ${mount}/admin/report.txt`, `308 ${mount}/admin/report.txt`, `307 ${login}`],
         ];
-        for (const [path, next, ours] of spellings) {
+        for (const [path, next, ours, then] of spellings) {
           const spelled: Response = await rawRequest(origin, `${mount}${path}`);
-          const answer = spelled.body.includes("fixture data:gate/secret.txt") ? `${spelled.status} file`
-            : `${spelled.status}${spelled.headers.location ? ` ${spelled.headers.location}` : ""}`;
-          assert.equal(answer, framework === "next" ? next : ours, `${framework} ${mount}${path}`);
+          assert.equal(answerOf(spelled), framework === "next" ? next : ours, `${framework} ${mount}${path}`);
+          if (framework !== "next" && then) {
+            const followed: Response = await rawRequest(origin, spelled.headers.location!);
+            assert.equal(answerOf(followed), then, `${framework} ${mount}${path} -> ${spelled.headers.location}`);
+          }
         }
         asRedirect(await get("/admin/report.txt", { method: "HEAD" }), true);
         asRedirect(await get("/admin/report.txt", range));

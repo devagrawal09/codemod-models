@@ -101,6 +101,24 @@ export default (
   // also catches a spelling the disk resolves differently (case, normalization); it takes a decoded
   // escape (`/%67ate`) as canonical, which canonicalSpelling doesn't.
   const canonical = (pathname: string) => canonicalSpelling(pathname) && (!isDev || devAsset(pathname) !== "noncanonical");
+  /**
+   * Where a non-canonical spelling of a covered file is sent: that file's own canonical path (its indexed
+   * identity, encoded) with the request's query, never the request's raw path. Null (a 404) when the
+   * identity isn't a covered file, isn't itself canonical (no redirect loop), or wouldn't stay on this
+   * site; a spelling the disk resolves differently (case) stays a 404, as under Next.js.
+   */
+  const canonicalLocation = (url: URL): string | null => {
+    if (canonicalSpelling(url.pathname)) return null;
+    const identity = pathForAsset(url.pathname);
+    let path: string;
+    try {
+      path = encodeURI(identity);
+    } catch {
+      return null;
+    }
+    if (!path.startsWith("/") || path.startsWith("//") || !canonical(path) || !needsProxy(path)) return null;
+    return path + url.search;
+  };
   const serve = async (request: Request): Promise<Response | undefined> => {
     if (!isAssetMethod(request.method)) return;
     const url = new URL(request.url);
@@ -127,6 +145,7 @@ export default (
     has: indexed,
     needsProxy,
     canonical,
+    canonicalLocation: (pathname) => canonicalLocation(new URL(pathname, "http://n")),
     serve,
   });
 
@@ -135,14 +154,23 @@ export default (
     if (!isAssetMethod(request.method)) return fetch(request);
     const pathname = new URL(request.url).pathname;
     const asset = isDev ? devAsset(pathname) : undefined;
-    if (asset === "noncanonical") return new Response(null, { status: 404 });
+    if (asset === "noncanonical") {
+      // As below: a covered file's other spelling goes to its own (a disk-only difference such as case stays 404).
+      const location = canonicalLocation(new URL(request.url));
+      return location ? new Response(null, { status: 308, headers: { location } }) : new Response(null, { status: 404 });
+    }
     if (!(isDev ? devNeedsProxy(asset) : needsProxy(pathname))) {
       if (asset) return serve(request).then(response => response ?? fetch(request));
       return fetch(request);
     }
     // A covered file by another spelling than its own: the proxy would see a path its code may not
     // recognize, so it is never served.
-    if (!canonical(pathname)) return new Response(null, { status: 404 });
+    if (!canonical(pathname)) {
+      // Sent to its own spelling, where proxy.ts runs on the path its code expects (Next.js redirects a
+      // doubled slash the same way); the bytes are never served under another spelling.
+      const location = canonicalLocation(new URL(request.url));
+      return location ? new Response(null, { status: 308, headers: { location } }) : new Response(null, { status: 404 });
+    }
     if (!proxyCoversPath(policy, pathname)) return new Response(null, { status: 404 });
     return runNextPipeline(request, policy, next =>
       needsProxy(new URL(next.url).pathname)

@@ -82,12 +82,14 @@ export function staticProxyDev(base: string): Plugin {
         const blocked = publicFileAccess(server.config.root, dir, base, pathname);
         const asset = !blocked && (req.method === "GET" || req.method === "HEAD")
           ? devPublicPath(dir, base, pathname) : undefined;
-        if (blocked || asset === "noncanonical") {
+        if (blocked) {
           res.statusCode = 404;
           res.end();
           return;
         }
         if (!asset) return next();
+        // A non-canonical spelling goes to Nitro's public-file guard too: it sends a covered file's other
+        // spelling to its own (308) and answers 404 otherwise, never serving the file.
         void nitro.dispatchFetch(new NodeRequest({ req, res })).then(response => sendNodeResponse(res, response), next);
       });
     },

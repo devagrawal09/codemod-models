@@ -345,8 +345,10 @@ export async function runNextPipeline(
       return withHeaders(new Response(null, { status: 404 }), responseHeaders);
     // A covered file asked for by another spelling than its own (`/%61dmin/report.txt`): proxy.ts ran on
     // that spelling, and its own code may not have recognized it. Never served.
-    if (assets.needsProxy(target.pathname) && assets.canonical && !assets.canonical(target.pathname))
-      return withHeaders(new Response(null, { status: 404 }), responseHeaders);
+    if (assets.needsProxy(target.pathname) && assets.canonical && !assets.canonical(target.pathname)) {
+      const location = assets.canonicalLocation?.(target.pathname + target.search);
+      return withHeaders(new Response(null, location ? { status: 308, headers: { location } } : { status: 404 }), responseHeaders);
+    }
     if (target.href !== url.href && proxyCoversPath(pipeline, target.pathname, candidate)) {
       if (staticRewrites.length >= 5 || staticRewrites.includes(target.href))
         return withHeaders(new Response(null, { status: 508 }), responseHeaders);
@@ -434,6 +436,8 @@ const shared = globalThis as typeof globalThis & {
     needsProxy(pathname: string): boolean;
     /** Whether the pathname spells its file canonically; a covered file by any other spelling is a 404. */
     canonical?(pathname: string): boolean;
+    /** The canonical path (and query) a non-canonical spelling of a covered file is redirected to, or null. */
+    canonicalLocation?(pathAndQuery: string): string | null;
     serve(request: Request): Promise<Response | undefined>;
   };
   __nextToStartPublicContinuations?: WeakSet<Request>;
