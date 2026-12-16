@@ -16,10 +16,20 @@ export const ROOT_ROUTE_ID = "__root__";
  * ```
  */
 export const routeSegment = {
-  /** A literal segment. A dot would nest a route, so it is escaped: `robots.txt` is `robots[.]txt`. */
-  literal: (name: string): string => name.replace(/\./g, "[.]"),
+  /** A literal segment with a round-trippable route id. Dot and leading dash need escaping. */
+  literal: (name: string): string => {
+    if (!name || name === "." || name === ".." || /^[_$]|_$|^\(.*\)$|[\\/#?[\]{}]/.test(name)) {
+      throw new Error(`routeSegment.literal(): no unambiguous TanStack file-route id for ${JSON.stringify(name)}`);
+    }
+    return ["index", "route", "lazy"].includes(name) ? `[${name}]` : name.replace(/\./g, "[.]").replace(/^-/, "[-]");
+  },
   /** A path param: `$id`. */
-  param: (name: string): string => `$${name}`,
+  param: (name: string): string => {
+    if (!name || /[.\\/#?[\]{}$]/.test(name) || name.endsWith("_")) {
+      throw new Error(`routeSegment.param(): no unambiguous TanStack file-route parameter for ${JSON.stringify(name)}`);
+    }
+    return `$${name}`;
+  },
   /** The rest of the path, read as `params._splat`: `$`. */
   splat: (): string => "$",
   /** A layout route that adds nothing to the URL: `_auth`. */
@@ -37,9 +47,11 @@ export function routeFilePath(routesDir: string, folders: readonly string[], rol
   return [routesDir, ...folders, `${name}.${extension}`].join("/");
 }
 
-/** The id `createFileRoute` takes for a folder's route: the folders with escapes undone, and a trailing slash for an index route. */
+/** The id `createFileRoute` takes: undo escapes and append the index slash or splat segment. */
 export function routeIdOfFolders(folders: readonly string[], role: RouteFileRole = "route"): string {
-  const path = folders.map((folder) => folder.replace(/\[\.\]/g, "."));
+  const path = folders.map((folder) => folder.replace(/\[([^\]]+)\]/g, "$1"));
+  // Existing callers may already have the splat in the folder list.
+  if (role === "splat" && path.at(-1) !== "$") path.push("$");
   return `/${path.join("/")}${role === "index" && path.length ? "/" : ""}`;
 }
 
@@ -62,7 +74,7 @@ export type RouteOptionName =
 export type RouteOption = { name: RouteOptionName; value: string } | { note: string };
 
 function optionLines(options: readonly RouteOption[]): string {
-  return options.map((option) => ("note" in option ? `  // ${option.note}\n` : `  ${option.name}: ${option.value},\n`)).join("");
+  return options.map((option) => ("note" in option ? option.note.split(/\r\n|[\n\r\u2028\u2029]/).map(line => `  // ${line}\n`).join("") : `  ${option.name}: ${option.value},\n`)).join("");
 }
 
 /** The `export const Route = createFileRoute(id)({ ... })` statement of a route file. */
