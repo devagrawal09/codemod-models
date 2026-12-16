@@ -258,6 +258,25 @@ test("tsconfig's ES5 target becomes ES2017, which the support modules' syntax ne
   assert.equal(JSON.parse(out["tsconfig.json"]!).compilerOptions.target, "ES2017");
 });
 
+test("a next.config const read only through a spread stays in app.config, and one read nowhere goes", async () => {
+  // codemod-app's apps/website: redirects: async () => [...appProductRedirects, ...staticContentRedirects].
+  const out = await migrate({
+    "next.config.ts": `const productRedirects = [{ source: "/old", destination: "/new", permanent: true }];
+const frameAncestors = process.env.PREVIEW_URL ? [process.env.PREVIEW_URL] : [];
+const unused = { a: 1 };
+const config = {
+  redirects: async () => [...productRedirects],
+  headers: async () => [{ source: "/(.*)", headers: [{ key: "Content-Security-Policy", value: ["frame-ancestors 'self'", ...frameAncestors].join(" ") }] }],
+};
+export default config;
+`,
+  });
+  const app = out["app.config.ts"]!;
+  assert.match(app, /const productRedirects = /);
+  assert.match(app, /const frameAncestors = /);
+  assert.doesNotMatch(app, /const unused/);
+});
+
 test("a CommonJS next.config becomes an app.config module with a default export", async () => {
   const out = await migrate({ "next.config.ts": null as never, "next.config.js": `const nextConfig = { reactStrictMode: true, swcMinify: true };\nmodule.exports = nextConfig;\n` });
   assert.match(out["app.config.ts"]!, /\nexport default nextConfig;\n$/);

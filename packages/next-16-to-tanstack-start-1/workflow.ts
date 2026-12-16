@@ -7337,11 +7337,12 @@ function importsUsedBy(root: SgNode, code: string): string[] {
 /** Removes imports and top-level `const`s that nothing references any more, until none is left. */
 function dropUnused(text: string): string {
   for (let pass = 0; pass < 10; pass++) {
+    // A name after one `.` is a property (`obj.name`), after `...` a spread of the binding.
     const uses = (name: string) =>
       (
         text.match(
           new RegExp(
-            `(?<![\\w$.])${name.replace(/\$/g, "\\$")}(?![\\w$])`,
+            `(?<![\\w$])(?<![^.]\\.)${name.replace(/\$/g, "\\$")}(?![\\w$])`,
             "g",
           ),
         ) ?? []
