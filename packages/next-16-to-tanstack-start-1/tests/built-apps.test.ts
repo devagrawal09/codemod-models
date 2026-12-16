@@ -212,6 +212,18 @@ export function proxy(req: NextRequest) {
       const race = await bootRace(dir, { boots: 10, paths: coveredPaths, leak: /fixture data:(admin|vault|gate)/ });
       assert.deepEqual([race.boots, race.leaks], [10, []], JSON.stringify(race.leaks));
       assert.ok(race.answered > 0);
+      // If the guard ever ran after an async Nitro plugin, its override couldn't take effect: the server
+      // exits non-zero (it used to stay up answering 500 to everything, passing a port-only health check).
+      if (!mount) {
+        const late = join(root, "late-guard");
+        cpSync(join(dir, ".output"), join(late, ".output"), { recursive: true });
+        const lateEntry = join(late, ".output/server/index.mjs");
+        writeFileSync(lateEntry, readFileSync(lateEntry, "utf8").replace("var plugins = [", "var plugins = [\n\tasync () => { await new Promise((done) => setTimeout(done, 50)); },"));
+        const lateRun = spawnSync(process.execPath, [lateEntry], { cwd: late, encoding: "utf8", timeout: 30_000, env: { ...process.env, PORT: "0", HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1" } });
+        assert.equal(lateRun.status, 1, `${lateRun.status} ${lateRun.signal} ${lateRun.stderr.slice(-400)}`);
+        assert.match(lateRun.stderr, /ran after an async Nitro plugin/);
+        rmSync(late, { recursive: true, force: true });
+      }
       let previewLog = "";
       await assert.rejects(withBuiltServer(dir, { framework: "preview", ready, onServerLog: (chunk: string) => { previewLog += chunk; } }, () => {}));
       assert.match(previewLog, /vite preview is disabled for apps with a Next proxy\. Run npm start/);

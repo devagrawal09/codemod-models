@@ -58,8 +58,14 @@ export default (
   // was async (Nitro then sets nitro.ready and runs this one later), the override below would never be
   // called and covered files would be served without proxy.ts: don't start. The migration lists this
   // plugin first, so it always runs synchronously, before the server starts listening.
-  if ((nitro as { ready?: unknown }).ready !== undefined)
-    throw new Error("[next-to-start] src/start/static-proxy-entry.ts ran after an async Nitro plugin, so its public-file guard can't take effect; list it first in nitro({ plugins })");
+  if ((nitro as { ready?: unknown }).ready !== undefined) {
+    const message = "[next-to-start] src/start/static-proxy-entry.ts ran after an async Nitro plugin, so its public-file guard can't take effect; list it first in nitro({ plugins })";
+    console.error(message);
+    // A production server that stayed up would answer 500 to everything and pass a port-only health
+    // check: it exits instead. (vite dev reports the error and keeps the dev server.)
+    if ((import.meta as { env?: { PROD?: boolean } }).env?.PROD === true) process.exit(1);
+    throw new Error(message);
+  }
   const base = policy.config.basePath ?? "";
   const exact = new Set<string>();
   const guarded = new Set<string>();
