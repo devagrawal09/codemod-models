@@ -96,3 +96,15 @@ test("apply rebuilds the file: replaced text, dropped instructions with the comm
 test("docker() takes no options", () => {
   assert.throws(() => docker({ strict: true } as never), /unknown option strict/);
 });
+
+test("rewrite gives the changes that replace the file, and none when nothing changed", () => {
+  const { read, replace, rewrite } = docker();
+  const image = read(TEXT);
+  const cmd = image.instructions.find((i) => i.keyword === "CMD")!;
+  const rewritten = rewrite("apps/web/Dockerfile", image, [replace(cmd, "CMD node dist/main.js")]);
+  assert.deepEqual(rewritten.changes, [
+    { op: "delete", path: "apps/web/Dockerfile" },
+    { op: "create", path: "apps/web/Dockerfile", text: TEXT.replace("node dist/worker.js", "node dist/main.js") },
+  ]);
+  assert.deepEqual(rewrite("Dockerfile", image, []).changes, []);
+});

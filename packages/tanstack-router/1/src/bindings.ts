@@ -1,8 +1,6 @@
 import { type SgNode } from "codemod/ast-grep";
 import { symbols, type AnalysisLanguage } from "codemod/semantic";
-import { ADAPTERS } from "./project.ts";
-
-const MODULES = new Set<string>(Object.values(ADAPTERS));
+import { isRouterPackage } from "./adapter.ts";
 
 export function languageOf(path: string): AnalysisLanguage {
   if (path.endsWith(".tsx")) return "tsx";
@@ -22,7 +20,7 @@ function directImports(root: SgNode): Map<string, string> {
   const out = new Map<string, string>();
   for (const imp of root.findAll({ rule: { kind: "import_statement" } })) {
     const source = imp.field("source");
-    if (!source || !MODULES.has(unquote(source.text()))) continue;
+    if (!source || !isRouterPackage(unquote(source.text()))) continue;
     for (const spec of imp.findAll({ rule: { kind: "import_specifier" } })) {
       const name = spec.field("name")?.text();
       if (name) out.set(spec.field("alias")?.text() ?? name, name);
@@ -73,7 +71,7 @@ export function routerApiOf(node: SgNode | null | undefined): string | null {
   }
   if (!def || def.kind === "local") return null;
   const source = importSource(def.node);
-  if (!source || !MODULES.has(source)) return null;
+  if (!source || !isRouterPackage(source)) return null;
   return def.exportName ?? def.node.text();
 }
 

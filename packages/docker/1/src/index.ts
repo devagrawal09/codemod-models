@@ -37,7 +37,7 @@ export interface Copy {
   destination: string;
 }
 
-/** A `CMD` or `ENTRYPOINT`: exec form (`["node", "server.js"]`) or shell form (`node server.js`). */
+/** A `CMD` or `ENTRYPOINT`: exec form (`["node", "main.js"]`) or shell form (`node main.js`). */
 export interface Command {
   instruction: Instruction;
   /** The keyword as written. */
@@ -82,6 +82,14 @@ export interface Rewritten {
   text: string;
   /** The 1-based line in `text` each kept instruction starts at. */
   lineOf(instruction: Instruction): number | null;
+}
+
+/** A whole-file change, as `commitChanges()` from `codemod/workflow` takes it. */
+export type DockerfileChange = { op: "delete"; path: string } | { op: "create"; path: string; text: string };
+
+export interface RewrittenFile extends Rewritten {
+  /** The changes that replace the file with `text`; none when the edits leave it as it is. */
+  changes: DockerfileChange[];
 }
 
 function readInstructions(lines: string[]): Instruction[] {
@@ -201,6 +209,12 @@ function apply(dockerfile: Dockerfile, edits: readonly DockerEdit[]): Rewritten 
   return { text: out.join("\n"), lineOf: (instruction) => starts.get(instruction) ?? null };
 }
 
+function rewrite(path: string, dockerfile: Dockerfile, edits: readonly DockerEdit[]): RewrittenFile {
+  const rewritten = apply(dockerfile, edits);
+  const changed = rewritten.text !== dockerfile.lines.join("\n");
+  return { ...rewritten, changes: changed ? [{ op: "delete", path }, { op: "create", path, text: rewritten.text }] : [] };
+}
+
 const OPTION_KEYS = new Set<string>();
 
 /**
@@ -209,10 +223,10 @@ const OPTION_KEYS = new Set<string>();
  * model describes its own image recipe with these.
  *
  * ```ts
- * const { read, copyOf, replace, apply } = docker();
+ * const { read, copyOf, replace, rewrite } = docker();
  * const image = read(file.text);
  * const edits = image.instructions.flatMap((i) => (copyOf(i)?.from === "build" ? [replace(i, i.text.replace("build", "builder"))] : []));
- * file.write(apply(image, edits).text);
+ * commitChanges(rewrite(file.path, image, edits).changes);
  * ```
  */
 export function docker(options: Record<string, never> = {}) {
@@ -235,6 +249,8 @@ export function docker(options: Record<string, never> = {}) {
     remove: (instruction: Instruction): DockerEdit => ({ instruction, text: null }),
     /** The file with the edits made. Runs of blank lines left behind collapse to one. */
     apply,
+    /** `apply`, with the changes that replace the file at `path` for `commitChanges()`. */
+    rewrite,
   };
 }
 

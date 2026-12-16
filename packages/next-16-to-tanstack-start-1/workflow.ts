@@ -1,0 +1,6231 @@
+import { parse, type Edit, type SgNode } from "codemod/ast-grep";
+import { ensureImport, insertAfter, remove, replace } from "codemod/ast-edit";
+import { dependencies, dependencyGraph } from "codemod/deps";
+import { createFile, deleteFile, files, packageFiles } from "codemod/files";
+import {
+  callGraph,
+  dataflow,
+  languageServer,
+  symbols,
+  types,
+} from "codemod/semantic";
+import {
+  choose,
+  commitChanges,
+  forEachFile,
+  step,
+  type CommitChange,
+} from "codemod/workflow";
+import { docker } from "@codemod-models/docker-1";
+import {
+  next,
+  type AppRouterApp as NextApp,
+  type AppRouterFile,
+  type Flag,
+  type FontCall,
+  type FontOptions as NextFontOptions,
+  type FontScan,
+  type ImageFile,
+  type InlinedRead,
+  type MetadataFile,
+  type NextConfigObject,
+  type RouteModule as RouteModuleFacts,
+  type Segment,
+} from "@codemod-models/next-16";
+import { tanstackReactRouter } from "@codemod-models/tanstack-react-router-1";
+import { PACKAGE as ROUTER_PACKAGE } from "@codemod-models/tanstack-react-router-1/adapter";
+import {
+  tanstackReactStart,
+  type ServerFnCode,
+} from "@codemod-models/tanstack-react-start-1";
+import { MODULES as START_MODULES } from "@codemod-models/tanstack-react-start-1/adapter";
+import {
+  ROOT_ROUTE_FILE,
+  ROOT_ROUTE_ID,
+  ROUTES_DIR,
+  toOfId,
+  type RouteOption,
+} from "@codemod-models/tanstack-router-1";
+
+type Params = {
+  /** The app's directory. Default: the target's only app router app; with several, the run asks. */
+  app?: string;
+  /** Default true: install dependencies from the lockfile first, so what tests import resolves. */
+  install?: boolean;
+  /** Default true: refresh the lockfile, format what was written and check a frozen install. */
+  finalize?: boolean;
+  acceptConfigChanges?: boolean;
+};
+
+/**
+ * Moves one Next.js 16 app router app to TanStack Start. It finds the app (it asks when the
+ * target has several; `--param app=<dir>` picks one), installs dependencies from the lockfile
+ * first (`--param install=false` skips that), and after the migration refreshes the lockfile,
+ * formats what was written and checks a frozen install (`--param finalize=false` skips that).
+ *
+ * The models know one framework each: `next()` reads the app, `tanstackReactRouter()` and
+ * `tanstackReactStart()` (the React adapters of the Router and Start models) know how routes, server functions and the build are written, `docker()` reads
+ * and rewrites Dockerfiles. Everything that maps one onto the other is in this file, below the
+ * steps: nothing is written until "Write every planned change and update package.json's dependencies and scripts".
+ */
+export default async function nextToTanStackStart({
+  params,
+}: {
+  params: Params;
+}) {
+  const apps = await step("List the Next.js 16 app router apps in the target", () =>
+    next().appRouterApps(),
+  );
+  // A step callback gets the values it captures as JSON, so "none" is null.
+  const wanted: string | null =
+    params.app ??
+    (apps.length > 1
+      ? await step(
+          "Ask which Next.js app to move to TanStack Start",
+          choose(
+            "Which Next.js app should move to TanStack Start? (--param app=<dir> picks it without asking)",
+            apps,
+          ),
+        )
+      : null);
+  const app = await step("Find the app that uses Next.js's app router", () =>
+    next().appRouterApp(wanted ?? undefined),
+  );
+
+  // What tests load is found by following imports; one that resolves to no installed package
+  // makes it unknown, and every call site a test might reach keeps its stand-in.
+  if (params.install !== false)
+    await step(
+      "Install dependencies from the lockfile, so the modules tests import resolve",
+      dependencies().install({
+        frozen: true,
+        allowConfigChanges: params.acceptConfigChanges,
+      }),
+    );
+
+  const packagesWithNextPeer = await step(
+    "List packages that declare next as a peer dependency",
+    dependencyGraph((graph) => {
+      const peers = graph.dependents("next", {
+        includeThirdParty: true,
+        kinds: "peer",
+      });
+      return [...new Set(peers.map((edge) => edge.from.name))];
+    }),
+  );
+
+  const inventory = await step("Inventory the Next.js app: routes, config, fonts, assets", () => {
+    const nextjs = next();
+    const sources = nextjs.sourceFiles(app, { outside: writtenDirs(app) });
+    return {
+      sources,
+      routeFiles: nextjs.appRouterFiles(app),
+      documentLayouts: nextjs.documentLayouts(app),
+      routeModules: nextjs.routeModules(app),
+      parallelSlots: nextjs.parallelSlots(app),
+      metadataFiles: nextjs.metadataFiles(app),
+      imageFiles: nextjs.imageFiles(app),
+      fonts: nextjs.fonts(app, sources),
+      instrumentationFile: nextjs.instrumentationFile(app),
+      config: nextjs.nextConfig(app),
+      esModules: nextjs.usesEsModules(app),
+      proxyFile: nextjs.proxyFile(app),
+      tailwind: nextjs.postcssTailwind(app),
+      assetReads: nextjs.tracedAssetReads(app),
+      serverExternals: nextjs.serverExternalPackages(),
+      packagesImportingNext: nextjs.packagesImportingNext(
+        app,
+        packagesWithNextPeer,
+      ),
+      ownPackages: nextjs.ownPackages(),
+    };
+  });
+
+  const plan = await step("Map each app router file to a TanStack Router route file", () => {
+    return planFileRoutes(inventory.routeFiles, {
+      app: app.dir,
+      documentLayouts: inventory.documentLayouts,
+    });
+  });
+
+  const routes = await step(
+    "Rewrite each page, layout and route handler as a TanStack Router file route",
+    () => {
+      return fileRoutes(app, plan, inventory);
+    },
+  );
+
+  const tests = await step("Rewrite tests that mount Next.js's router contexts to render under TanStack Router", () => {
+    return routerTests(app, inventory);
+  });
+
+  const testLoads = await step(
+    "List the modules tests load, and which load them with next/navigation or next/link mocked",
+    () => {
+      return modulesTestsLoad(app, inventory);
+    },
+  );
+
+  const inApp = app.dir === "." ? "**" : `${app.dir}/**`;
+  const code = await step(
+    "Rewrite links, navigation, notFound and redirect for TanStack Router where proven, repoint other next/* imports at the stand-ins, and turn server actions into server functions",
+    () => {
+      return appCode(app, plan, inventory, {
+        except: [routes.rootLayout, ...tests.routerTests],
+        testLoads,
+      });
+    },
+  );
+
+  const importedOutsideApp = await step(
+    "Find modules outside the app that import next/link or next/navigation",
+    forEachFile(
+      {
+        include: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
+        exclude: [`${inApp}`, "**/node_modules/**"],
+      },
+      (file) => {
+        const found = [LINK_MODULE, NAVIGATION_MODULE].filter((specifier) =>
+          new RegExp(`["']${specifier}["']`).test(file.text),
+        );
+        return found.length ? found : undefined;
+      },
+    ),
+  );
+  const unusedStandIns = [LINK_MODULE, NAVIGATION_MODULE].filter(
+    (specifier) =>
+      !code.standInsKept.includes(specifier) &&
+      !inventory.packagesImportingNext.length &&
+      !importedOutsideApp.outputs.flat().includes(specifier) &&
+      !tests.routerTests.length,
+  );
+
+  const standIns = await step(
+    "Add stand-in modules for the next/* imports the app keeps",
+    () => {
+      return standInModules(app, inventory.fonts, { without: unusedStandIns });
+    },
+  );
+
+  const setup = await step(
+    "Write vite.config, app.config, server.ts and router.tsx from next.config",
+    () => {
+      return buildSetup(app, code, inventory, unusedStandIns);
+    },
+  );
+
+  const typesAndTests = await step(
+    "Alias next/* to the stand-ins in tsconfig.json and the vitest config",
+    () => {
+      return typeAndTestSetup(
+        app,
+        inventory.packagesImportingNext,
+        unusedStandIns,
+      );
+    },
+  );
+
+  const manifests = await step(
+    "Plan package.json: Next.js's dependencies and scripts replaced with TanStack Start's",
+    () => {
+      return manifestPlan(app, setup, inventory.ownPackages);
+    },
+  );
+
+  const dockerfileGlobs = [
+    `${inApp}/Dockerfile*`,
+    `${inApp}/*.Dockerfile`,
+    "Dockerfile*",
+    "*.Dockerfile",
+  ];
+  const dockerfiles = await step(
+    "Rewrite Dockerfiles to copy and start Nitro's .output instead of Next.js's standalone server",
+    forEachFile({ include: dockerfileGlobs }, (file) => {
+      const dockerfile = docker();
+      const image = next().dockerImage(file.path, dockerfile.read(file.text), app.dir);
+      if (!image) return undefined;
+      const nitro = tanstackReactStart().nitroServer(image.servers, {
+        workdirNote: RUNS_FROM_APP_DIR,
+      });
+      const rewritten = dockerfile.rewrite(file.path, image.dockerfile, nitro);
+      const written = rewritten.changes.length ? [file.path] : [];
+      return {
+        changes: rewritten.changes,
+        written,
+        flagged: next().leftInImage(image, rewritten),
+      };
+    }),
+  );
+
+  const pieces = [
+    routes,
+    standIns,
+    tests,
+    code,
+    setup,
+    typesAndTests,
+    ...dockerfiles.outputs,
+  ];
+
+  const editedManifests = await step("Write every planned change and update package.json's dependencies and scripts", () => {
+    commitChanges(pieces.flatMap((piece) => piece.changes));
+    return applyManifestPlan(app, manifests);
+  });
+
+  const migrated = {
+    summary: navigationSummary(code.navigation),
+    app: app.dir,
+    routes: routes.routes,
+    skipped: routes.skipped,
+    dropped: setup.dropped,
+    unknown: setup.unknown,
+    inlinedFiles: setup.inlinedFiles,
+    routerTests: tests.routerTests,
+    navigation: code.navigation,
+    dockerfiles: dockerfiles.outputs.flatMap(
+      (dockerfile) => dockerfile.written,
+    ),
+    flagged: [
+      ...routes.flagged,
+      ...inventory.fonts.flagged,
+      ...tests.flagged,
+      ...unknownTestLoads(testLoads, code.navigation),
+      ...setup.flagged,
+      ...typesAndTests.flagged,
+      ...dockerfiles.outputs.flatMap((dockerfile) => dockerfile.flagged),
+    ],
+  };
+  if (params.finalize === false) return migrated;
+
+  const written = [
+    ...pieces.flatMap((piece) => piece.written),
+    ...editedManifests,
+  ];
+  const install = dependencies().install({
+    allowConfigChanges: params.acceptConfigChanges,
+  });
+  const lockfile = await step("Install dependencies to refresh the lockfile", install);
+  const formatted = await step(
+    "Format the files the migration wrote",
+    languageServer("typescript").format(written),
+  );
+  const frozenInstall = await step(
+    "Check the refreshed lockfile passes a frozen install",
+    dependencies().install({ frozen: true }),
+  );
+  return { ...migrated, finalize: { lockfile, formatted, frozenInstall } };
+}
+
+/** A value as one step hands it to the next: JSON, deeply read-only. */
+type FromStep<T> = T extends readonly (infer U)[]
+  ? readonly FromStep<U>[]
+  : T extends object
+    ? { readonly [K in keyof T]: FromStep<T[K]> }
+    : T;
+
+/** A font call's options, with the family name the stand-in takes in place of the one it derives. */
+type FontOptions = NextFontOptions & { family?: string };
+
+/** The Start version the migration writes for, and the API names it takes. */
+const START_VERSION = "1.170.0";
+const models: {
+  start?: ReturnType<typeof tanstackReactStart>;
+  router?: ReturnType<typeof tanstackReactRouter>;
+} = {};
+const start = () => (models.start ??= tanstackReactStart());
+const router = () => (models.router ??= tanstackReactRouter());
+
+/** A server function as Start writes it for the version the migration installs. */
+function serverFn(code: ServerFnCode): string {
+  return start().serverFnExpression(code, start().apisFor(START_VERSION));
+}
+
+/** Why a rewritten Dockerfile changes directory before it starts the server. */
+const RUNS_FROM_APP_DIR =
+  "Next.js's server ran from the app's directory; process.cwd() reads expect it.";
+
+/** Import path from one file to another, both relative to the target, without the extension. */
+function relativeImport(fromFile: string, toFile: string): string {
+  const from = fromFile.split("/").slice(0, -1);
+  const to = toFile.replace(/\.(tsx?|jsx?|mjs)$/, "").split("/");
+  let i = 0;
+  while (i < from.length && i < to.length - 1 && from[i] === to[i]) i++;
+  const up = from.length - i;
+  const rest = to.slice(i).join("/");
+  return up === 0 ? `./${rest}` : `${"../".repeat(up)}${rest}`;
+}
+
+/** How a Next param is rebuilt from TanStack's params: `id`, or `slug` from `_splat`. */
+interface ParamSource {
+  name: string;
+  from: "param" | "splat" | "optionalSplat" | "none";
+}
+
+/** One file route to write, and the Next.js files it renders or calls. */
+interface PlannedRoute {
+  /** `page` (has a component), `layout` (wraps children), `handler` (server route only). */
+  kind: "root" | "page" | "layout" | "handler";
+  /** Route file, relative to the app: `src/routes/_auth/login/index.tsx`. */
+  routeFile: string;
+  /** The id `createFileRoute` takes: `/_auth/login/`. */
+  id: string;
+  /** The Next file the route renders or calls. */
+  source: string;
+  /** Files that decorate this route: loading, error, not-found. */
+  pending: string | null;
+  error: string | null;
+  notFound: string | null;
+  params: ParamSource[];
+  /** The root route when Next.js's root layout (`source`) sits under a segment and stays a layout route of its own. */
+  nestedRoot?: boolean;
+}
+
+interface Plan {
+  routes: PlannedRoute[];
+  /** Files the plan does not place, with why (parallel slots, templates...). */
+  skipped: { file: string; why: string }[];
+}
+
+interface PlanOptions {
+  /** The app's directory, relative to the target: routes go to `src/routes` under it unless `routesDir` says otherwise. */
+  app?: string;
+  routesDir?: string;
+  /** Layouts that render `<html>`. When no layout sits at the app directory's root, the shallowest of these gives the document. */
+  documentLayouts?: readonly string[];
+}
+
+/**
+ * Where each Next.js app router file lands in a TanStack Router file route tree: route groups
+ * become pathless layouts, `[id]` becomes `$id`, catch-alls become splats, and loading, error and
+ * not-found files decorate the route at their folder.
+ */
+function planFileRoutes(
+  files: FromStep<AppRouterFile[]>,
+  options: PlanOptions = {},
+): Plan {
+  const app =
+    options.app === undefined || options.app === "." || options.app === ""
+      ? ""
+      : `${options.app}/`;
+  const routesDir = options.routesDir ?? `${app}${ROUTES_DIR}`;
+  const plan = planRoutes(files as AppRouterFile[], routesDir);
+  if (plan.routes.some((route) => route.kind === "root")) return plan;
+  const documents = options.documentLayouts ?? [];
+  const nested = plan.routes
+    .filter(
+      (route) => route.kind === "layout" && documents.includes(route.source),
+    )
+    .sort((a, b) => a.source.split("/").length - b.source.split("/").length)[0];
+  if (!nested) return plan;
+  const root = {
+    ...nested,
+    kind: "root" as const,
+    routeFile: `${routesDir}/${ROOT_ROUTE_FILE}`,
+    id: ROOT_ROUTE_ID,
+    pending: null,
+    error: null,
+    notFound: null,
+    nestedRoot: true,
+  };
+  return {
+    ...plan,
+    routes: [...plan.routes, root].sort((a, b) =>
+      a.routeFile.localeCompare(b.routeFile),
+    ),
+  };
+}
+
+function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
+  const app = files.filter(
+    (f) => f.file.includes("/app/") || f.file.startsWith("app/"),
+  );
+  const layoutDirs = new Set(
+    app.filter((f) => f.kind === "layout").map((f) => dirOf(f)),
+  );
+  const routes: PlannedRoute[] = [];
+  const skipped: Plan["skipped"] = [];
+  const { routeFilePath, routeIdOfFolders } = router();
+
+  const decorate = (dir: string, kind: string) =>
+    app.find((f) => f.kind === kind && dirOf(f) === dir && f.slot === null)
+      ?.file ?? null;
+
+  for (const file of app) {
+    if (file.slot !== null) {
+      skipped.push({
+        file: file.file,
+        why: `parallel route slot @${file.slot}`,
+      });
+      continue;
+    }
+    if (file.segments.some((s) => s.kind === "intercept")) {
+      skipped.push({ file: file.file, why: "intercepting route" });
+      continue;
+    }
+    const dir = dirOf(file);
+    if (file.kind === "layout" && file.segments.length === 0) {
+      routes.push({
+        kind: "root",
+        routeFile: `${routesRoot}/${ROOT_ROUTE_FILE}`,
+        id: ROOT_ROUTE_ID,
+        source: file.file,
+        pending: null,
+        error: null,
+        notFound: decorate(dir, "not-found"),
+        params: [],
+      });
+      continue;
+    }
+    if (file.kind !== "page" && file.kind !== "layout" && file.kind !== "route")
+      continue;
+
+    const variants = expandOptional(file.segments);
+    for (const segments of variants) {
+      const dirs = segments.map((s) =>
+        dirName(s, segmentDir(file, s), layoutDirs),
+      );
+      const params = paramSources(file.segments, segments);
+      if (file.kind === "page") {
+        const idDirs = idSegments(dirs);
+        const splat = dirs.at(-1) === "$" && !decorate(dir, "layout");
+        routes.push({
+          kind: "page",
+          routeFile: splat
+            ? routeFilePath(routesRoot, dirs.slice(0, -1), "splat")
+            : routeFilePath(routesRoot, dirs, "index"),
+          id: routeIdOfFolders(dirs, splat ? "splat" : "index"),
+          source: file.file,
+          pending: decorate(dir, "loading"),
+          error: decorate(dir, "error"),
+          notFound: null,
+          params,
+        });
+      } else {
+        const idDirs = idSegments(dirs);
+        const leaf =
+          file.kind === "layout"
+            ? "route.tsx"
+            : params.some((p) => p.from === "none")
+              ? "index.ts"
+              : "route.ts";
+        routes.push({
+          kind: file.kind === "route" ? "handler" : "layout",
+          routeFile: routeFilePath(
+            routesRoot,
+            dirs,
+            leaf === "index.ts" ? "index" : "route",
+            file.kind === "layout" ? "tsx" : "ts",
+          ),
+          id: `${routeIdOfFolders(dirs)}${leaf === "index.ts" ? "/" : ""}`,
+          source: file.file,
+          pending: null,
+          error: file.kind === "layout" ? null : null,
+          notFound: file.kind === "layout" ? decorate(dir, "not-found") : null,
+          params,
+        });
+      }
+    }
+  }
+  return {
+    routes: routes.sort((a, b) => a.routeFile.localeCompare(b.routeFile)),
+    skipped,
+  };
+}
+
+/** Route id segments: `[.]` escapes become dots. A `(group)` folder stays in the id, as TanStack Router's generator writes it, though not in the URL. */
+function idSegments(dirs: string[]): string[] {
+  return dirs.map((d) => d.replace(/\[\.\]/g, "."));
+}
+
+function dirOf(file: AppRouterFile): string {
+  return file.file.slice(0, file.file.lastIndexOf("/"));
+}
+
+/** The app directory a segment belongs to, so groups can be checked for a layout. */
+function segmentDir(file: AppRouterFile, segment: Segment): string {
+  const index = file.segments.indexOf(segment);
+  return [
+    file.routesDir,
+    ...file.segments.slice(0, index + 1).map((s) => s.raw),
+  ].join("/");
+}
+
+function dirName(
+  segment: Segment,
+  appDir: string,
+  layoutDirs: Set<string>,
+): string {
+  const { routeSegment } = router();
+  switch (segment.kind) {
+    case "static":
+      return routeSegment.literal(segment.name);
+    case "dynamic":
+      return routeSegment.param(segment.name);
+    case "catchAll":
+    case "optionalCatchAll":
+      return routeSegment.splat();
+    case "group":
+      return layoutDirs.has(appDir)
+        ? routeSegment.pathlessLayout(segment.name)
+        : routeSegment.group(segment.name);
+    default:
+      throw new Error(`no TanStack segment for ${segment.raw}`);
+  }
+}
+
+/** `[[...x]]` serves both with and without the segment: one route each. */
+function expandOptional(segments: Segment[]): Segment[][] {
+  const index = segments.findIndex((s) => s.kind === "optionalCatchAll");
+  if (index < 0) return [segments];
+  return [segments.slice(0, index), segments];
+}
+
+function paramSources(all: Segment[], used: Segment[]): ParamSource[] {
+  const out: ParamSource[] = [];
+  for (const segment of all) {
+    if (segment.kind === "dynamic")
+      out.push({ name: segment.name, from: "param" });
+    if (segment.kind === "catchAll")
+      out.push({ name: segment.name, from: "splat" });
+    if (segment.kind === "optionalCatchAll")
+      out.push({
+        name: segment.name,
+        from: used.includes(segment) ? "optionalSplat" : "none",
+      });
+  }
+  return out;
+}
+
+/** The expression that rebuilds Next's `params` object from TanStack's `params`. */
+function paramsExpression(params: ParamSource[], from = "params"): string {
+  if (!params.length) return "{}";
+  const fields = params.map((p) => {
+    const key = /^[A-Za-z_$][\w$]*$/.test(p.name)
+      ? p.name
+      : JSON.stringify(p.name);
+    switch (p.from) {
+      case "param":
+        return `${key}: ${from}${key === p.name ? `.${p.name}` : `[${key}]`}`;
+      case "splat":
+        return `${key}: (${from}._splat ?? "").split("/")`;
+      case "optionalSplat":
+        return `${key}: ${from}._splat ? ${from}._splat.split("/") : undefined`;
+      case "none":
+        return `${key}: undefined`;
+    }
+  });
+  return `{ ${fields.join(", ")} }`;
+}
+
+/** Start's source directory, and where the stand-ins for next/* modules go, both under the app. */
+const START_SRC = "src";
+const STAND_INS_DIR = `${START_SRC}/start`;
+/** The folder of this package the stand-ins are copied from, and the one that is only written for router tests. */
+const STAND_IN_TEMPLATES = "stand-ins";
+const TEST_ROUTER_FILE = "next/test-router.tsx";
+
+const inApp = (app: Pick<NextApp, "dir">, path: string) =>
+  app.dir === "." || app.dir === "" ? path : `${app.dir}/${path}`;
+const fromApp = (app: Pick<NextApp, "dir">, path: string) =>
+  app.dir === "." || app.dir === "" ? path : path.slice(app.dir.length + 1);
+
+/** What a writer hands back: the changes for `commitChanges()`, and the files they create or edit. */
+interface Written {
+  changes: CommitChange[];
+  written: string[];
+}
+
+/** `to` (relative to the target, extension kept) as seen from the file `from`. */
+function relativePath(from: string, to: string): string {
+  const fromDir = from.split("/").slice(0, -1);
+  const parts = to.split("/");
+  let i = 0;
+  while (i < fromDir.length && i < parts.length - 1 && fromDir[i] === parts[i])
+    i++;
+  return `${"../".repeat(fromDir.length - i) || "./"}${parts.slice(i).join("/")}`;
+}
+
+/** JSON with comments and trailing commas, as tsconfig.json allows. */
+function parseJsonc(text: string): any {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === '"') {
+      const end = /"(?:[^"\\]|\\.)*"/y;
+      end.lastIndex = i;
+      const string = end.exec(text)?.[0] ?? c;
+      out += string;
+      i += string.length - 1;
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += "\n";
+    } else if (c === "/" && text[i + 1] === "*") {
+      i = text.indexOf("*/", i + 2);
+      if (i < 0) break;
+      i++;
+    } else out += c;
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+}
+
+/** The directories the writers fill, relative to the target: the app's own code is everything outside them. */
+function writtenDirs(app: Pick<NextApp, "dir">): string[] {
+  return [inApp(app, STAND_INS_DIR), inApp(app, ROUTES_DIR)];
+}
+
+const METADATA_BODIES = {
+  robots: {
+    file: "robots[.]txt.ts",
+    body: (value: string) => `robotsToText(${value})`,
+  },
+  sitemap: {
+    file: "sitemap[.]xml.ts",
+    body: (value: string) => `sitemapToXml(${value})`,
+  },
+  manifest: {
+    file: "manifest[.]webmanifest.ts",
+    body: (value: string) => `JSON.stringify(${value})`,
+  },
+} as const;
+
+/**
+ * robots.ts, sitemap.ts and manifest.ts as server routes that serialize what their default export
+ * returns. One that makes a sitemap per id, or whose URL another route already serves, is skipped.
+ */
+function metadataRouteFiles(
+  metadataFiles: readonly MetadataFile[],
+  app: NextApp,
+  plan: Plan,
+): {
+  changes: CommitChange[];
+  written: string[];
+  skipped: { file: string; why: string }[];
+} {
+  const taken = new Set(
+    plan.routes.map((route) =>
+      route.id.replace(/\/\([^/]*\)/g, "").replace(/\/$/, ""),
+    ),
+  );
+  const changes: CommitChange[] = [];
+  const written: string[] = [];
+  const skipped: { file: string; why: string }[] = [];
+  for (const route of metadataFiles) {
+    const source = route.file;
+    if (taken.has(route.path)) {
+      skipped.push({ file: source, why: `${route.path} is already a route` });
+      continue;
+    }
+    if (route.perId) {
+      skipped.push({
+        file: source,
+        why: "generateSitemaps: one sitemap per id",
+      });
+      continue;
+    }
+    const routeFile = inApp(
+      app,
+      `${ROUTES_DIR}/${METADATA_BODIES[route.name].file}`,
+    );
+    const awaited = route.async;
+    const serialize =
+      route.name === "manifest"
+        ? []
+        : [
+            `import { ${route.name === "robots" ? "robotsToText" : "sitemapToXml"} } from ${JSON.stringify(relativeImport(routeFile, inApp(app, `${STAND_INS_DIR}/metadata.ts`)))};`,
+          ];
+    written.push(routeFile);
+    changes.push(
+      createFile(
+        routeFile,
+        `// Next.js served ${source.slice(app.appDir.length + 1)} as ${route.path}. Written by the Next.js to TanStack Start codemod.
+import { createFileRoute } from "${ROUTER_PACKAGE}";
+import ${route.name} from ${JSON.stringify(relativeImport(routeFile, source))};
+${serialize.join("\n")}${serialize.length ? "\n" : ""}
+${router().fileRouteStatement(route.path, [{ name: "server", value: start().serverHandlersOption([["GET", `${awaited ? "async " : ""}() => new Response(${METADATA_BODIES[route.name].body(`${awaited ? "await " : ""}${route.name}()`)}, { headers: { "Content-Type": ${JSON.stringify(route.contentType)} } })`]]) }])}`,
+      ),
+    );
+  }
+  return { changes, written, skipped };
+}
+
+/**
+ * opengraph-image, twitter-image, icon and apple-icon modules as server routes at the URL Next.js
+ * served them from. `heads` gives the route at the same folder the `metadataToHead()` argument
+ * that adds their head tags, by route file.
+ */
+function imageRouteFiles(
+  imageFiles: readonly ImageFile[],
+  app: NextApp,
+  plan: Plan,
+): {
+  changes: CommitChange[];
+  written: string[];
+  skipped: { file: string; why: string }[];
+  heads: Map<string, string>;
+} {
+  const changes: CommitChange[] = [];
+  const written: string[] = [];
+  const skipped: { file: string; why: string }[] = [];
+  const byDir = new Map<string, Record<string, string>>();
+  for (const { file: source, dirs, name, key, perId } of imageFiles) {
+    if (perId) {
+      skipped.push({
+        file: source,
+        why: `${name}: Next.js served one image per id or path; write its route by hand`,
+      });
+      continue;
+    }
+    const segments = dirs
+      .filter((d) => !/^\(.*\)$/.test(d))
+      .map((d) => d.replace(/^\[(.+)\]$/, "$$$1"));
+    const id = `/${[...segments, name].join("/")}`;
+    const routeFile = inApp(
+      app,
+      `${ROUTES_DIR}/${[...segments, `${name}.ts`].join("/")}`,
+    );
+    const params = segments.filter((s) => s.startsWith("$"));
+    written.push(routeFile);
+    changes.push(
+      createFile(
+        routeFile,
+        `// Next.js served ${source.slice(app.appDir.length + 1)} as ${id}. Written by the Next.js to TanStack Start codemod.
+import { createFileRoute } from "${ROUTER_PACKAGE}";
+import Image from ${JSON.stringify(relativeImport(routeFile, source))};
+import { syncable } from ${JSON.stringify(relativeImport(routeFile, inApp(app, `${STAND_INS_DIR}/next/syncable.ts`)))};
+
+// Image functions written for Next.js 14 take params as a plain object, later ones as a promise.
+const render = Image as unknown as (props: { params: unknown }) => Response | Promise<Response>;
+
+${router().fileRouteStatement(id, [{ name: "server", value: start().serverHandlersOption([["GET", `async (${params.length ? "{ params }" : ""}) => render({ params: syncable(${params.length ? "params" : "{}"}) })`]]) }])}`,
+      ),
+    );
+    const url = `/${[...segments.map((s) => (s.startsWith("$") ? `\${data.params.${s.slice(1)}}` : s)), name].join("/")}`;
+    byDir.set(dirs.join("/"), {
+      ...byDir.get(dirs.join("/")),
+      [key]: params.length ? `\`${url}\`` : JSON.stringify(url),
+    });
+  }
+  const heads = new Map<string, string>();
+  for (const [dir, images] of byDir) {
+    const at = plan.routes.filter(
+      (r) =>
+        r.kind !== "handler" &&
+        r.source
+          .slice(app.appDir.length + 1)
+          .split("/")
+          .slice(0, -1)
+          .join("/") === dir,
+    );
+    const route =
+      at.find((r) => r.kind === "layout") ??
+      at.find((r) => r.kind === "root") ??
+      at.find((r) => r.kind === "page");
+    if (route)
+      heads.set(
+        route.routeFile,
+        `{ ${Object.entries(images)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join(", ")} }`,
+      );
+  }
+  return { changes, written, skipped, heads };
+}
+
+/**
+ * One flag per parallel route slot folder (`@modal`) the plan left out: Start has no slots, so
+ * what the slot rendered needs a page or layout of its own.
+ */
+function slotFlags(plan: Plan): Flag[] {
+  const folders = new Map<string, string[]>();
+  for (const { file } of plan.skipped) {
+    const folder = file.match(/^(.*?\/@[^/]+)\//)?.[1];
+    if (folder) folders.set(folder, [...(folders.get(folder) ?? []), file]);
+  }
+  return [...folders].map(([folder, inside]) => ({
+    file: inside.find((f) => /\/page\.[jt]sx?$/.test(f)) ?? inside[0]!,
+    why: `parallel route slot ${folder.split("/").at(-1)} isn't migrated (${inside.length} file${inside.length === 1 ? "" : "s"}); Start has no slots, so render it from a page or layout`,
+  }));
+}
+
+const fontsCssFileOf = (app: NextApp) =>
+  inApp(app, `${STAND_INS_DIR}/next/fonts.css`);
+
+/** What the Next.js model read of the app's routes: `routeModules()`, `parallelSlots()`, `metadataFiles()`, `imageFiles()` and `fonts()`. */
+interface RouteFacts {
+  routeModules: Record<string, RouteModuleFacts>;
+  parallelSlots: Record<string, string[]>;
+  metadataFiles: MetadataFile[];
+  imageFiles: ImageFile[];
+  fonts: Pick<FontScan, "calls">;
+}
+
+/** Edits of `edits` that don't fall inside one of `claimed`: the text those rewrite is theirs. */
+function outside(
+  edits: readonly Edit[],
+  claimed: readonly CommitChange[],
+): Edit[] {
+  const ranges = claimed.flatMap((change) =>
+    "startPos" in change ? [change] : [],
+  );
+  return edits.filter((edit) => {
+    const inserts = edit.startPos === edit.endPos;
+    return !ranges.some((range) =>
+      inserts
+        ? range.startPos < edit.startPos && edit.endPos < range.endPos
+        : range.startPos <= edit.startPos && edit.endPos <= range.endPos,
+    );
+  });
+}
+
+/**
+ * The planned route files: each page, layout and route handler rendered or called from a file
+ * route, the root layout as the root route, and the metadata and image files as server routes.
+ * The root layout itself loses its `<html>` and `<body>`, which move to the root route; it is
+ * rewritten here in full, so `appCode` leaves it alone (`rootLayout`).
+ */
+function fileRoutes(
+  app: NextApp,
+  planned: FromStep<Plan>,
+  inventory: FromStep<RouteFacts>,
+): Written & {
+  routes: number;
+  skipped: { file: string; why: string }[];
+  flagged: Flag[];
+  rootLayout: string | null;
+} {
+  const plan = planned as Plan;
+  const fonts = inventory.fonts as { calls: FontCall[] };
+  const facts = (file: string): RouteModuleFacts => {
+    const found = inventory.routeModules[file];
+    if (!found)
+      throw new Error(
+        `${file}: no route module facts for it; pass the Next.js model's routeModules(app)`,
+      );
+    return found as RouteModuleFacts;
+  };
+  const slots = (layoutFile: string) => [
+    ...(inventory.parallelSlots[layoutFile] ?? []),
+  ];
+  const standIn = (from: string, module: string) =>
+    relativeImport(from, inApp(app, `${STAND_INS_DIR}/${module}.ts`));
+  const images = imageRouteFiles(inventory.imageFiles as ImageFile[], app, plan);
+  const changes: CommitChange[] = [];
+  const written: string[] = [];
+  let rootLayout: string | null = null;
+  for (const route of plan.routes) {
+    written.push(route.routeFile);
+    if (route.kind === "root") {
+      const layout = parse({
+        text: files.read(route.source),
+        path: route.source,
+      }).root();
+      const rootFonts = fonts.calls.length
+        ? {
+            css: relativePath(route.routeFile, fontsCssFileOf(app)),
+            google: googleFontsHref(fonts.calls),
+          }
+        : undefined;
+      const root = migrateRoot(
+        layout,
+        route,
+        facts(route.source),
+        standIn,
+        rootFonts,
+        images.heads.get(route.routeFile),
+      );
+      const code = moduleEdits(
+        parse({
+          text: files.read(route.source),
+          path: route.source,
+          language: "tsx",
+        }).root(),
+        route.source,
+        inApp(app, STAND_INS_DIR),
+        { isRouteModule: true, isInstrumentation: false },
+      );
+      rootLayout = route.source;
+      written.push(route.source);
+      changes.push(
+        ...root.edits,
+        ...outside(code.edits, root.edits),
+        createFile(route.routeFile, root.routeText),
+      );
+      continue;
+    }
+    changes.push(
+      createFile(
+        route.routeFile,
+        emitRoute(route, {
+          facts,
+          support: standIn,
+          slots,
+          fileImages: images.heads.get(route.routeFile),
+        }),
+      ),
+    );
+  }
+  const metadata = metadataRouteFiles(
+    inventory.metadataFiles as MetadataFile[],
+    app,
+    plan,
+  );
+  changes.push(...metadata.changes, ...images.changes);
+  written.push(...metadata.written, ...images.written);
+  return {
+    changes,
+    written,
+    routes:
+      plan.routes.length + metadata.changes.length + images.changes.length,
+    skipped: [...plan.skipped, ...metadata.skipped, ...images.skipped],
+    flagged: slotFlags(plan),
+    rootLayout,
+  };
+}
+
+/** The stand-ins this package ships, by path under the stand-ins directory, without the router test helper. */
+function standInTemplates(): string[] {
+  const prefix = `${STAND_IN_TEMPLATES}/`;
+  return packageFiles
+    .list(`${prefix}**`)
+    .map((path) => path.slice(prefix.length))
+    .filter((path) => path !== TEST_ROUTER_FILE);
+}
+
+/** The relative imports of a stand-in, as stand-in paths: what it needs beside itself. */
+function standInsNeededBy(
+  path: string,
+  text: string,
+  all: readonly string[],
+): string[] {
+  const dir = path.split("/").slice(0, -1);
+  const needed: string[] = [];
+  for (const [, specifier] of text.matchAll(/from\s+["'](\.[^"']*)["']/g)) {
+    const parts = [...dir];
+    for (const part of specifier!.split("/")) {
+      if (part === ".") continue;
+      if (part === "..") parts.pop();
+      else parts.push(part);
+    }
+    const base = parts.join("/");
+    const found = all.find(
+      (candidate) =>
+        candidate.replace(/\.(d\.ts|tsx?|css)$/, "") === base ||
+        candidate === base,
+    );
+    if (found) needed.push(found);
+  }
+  return needed;
+}
+
+interface StandInOptions {
+  /**
+   * The stand-ins to write, by path under the stand-ins directory without extension (`next/link`,
+   * `metadata`), each with the stand-ins it imports. Default: all of them. A codemod that rewrote
+   * every use of an API natively leaves its stand-in out.
+   */
+  only?: readonly string[];
+  /** next/* modules nothing imports any more (`next/link`): their stand-ins are left out, unless another stand-in needs them. */
+  without?: readonly string[];
+}
+
+/**
+ * The stand-in modules under `src/start/` that keep next/* imports, metadata, server actions and
+ * the request pipeline working on Start, with one loader per Google font the app imports and
+ * fonts.css for the classes its font calls hand back.
+ */
+function standInModules(
+  app: NextApp,
+  fontScan: FromStep<Pick<FontScan, "calls" | "googleExports">>,
+  options: StandInOptions = {},
+): Written {
+  const fonts = fontScan as Pick<FontScan, "calls" | "googleExports">;
+  const all: Record<string, string> = Object.fromEntries(
+    standInTemplates().map((path) => [
+      path,
+      packageFiles.read(`${STAND_IN_TEMPLATES}/${path}`),
+    ]),
+  );
+  all["next/font-google.ts"] = googleFontsModule(fonts.googleExports);
+  const paths = Object.keys(all);
+  let wanted = paths;
+  const withoutExtension = (path: string) => path.replace(/\.(d\.ts|tsx?)$/, "");
+  const only =
+    options.only ??
+    (options.without?.length
+      ? paths
+          .map(withoutExtension)
+          .filter((name) => !options.without!.includes(name))
+      : undefined);
+  if (only) {
+    const names = new Set(only);
+    const queue = paths.filter((path) =>
+      names.has(path.replace(/\.(d\.ts|tsx?)$/, "")),
+    );
+    const kept = new Set<string>();
+    while (queue.length) {
+      const path = queue.pop()!;
+      if (kept.has(path)) continue;
+      kept.add(path);
+      queue.push(...standInsNeededBy(path, all[path]!, paths));
+    }
+    wanted = paths.filter((path) => kept.has(path));
+  }
+  const changes: CommitChange[] = [];
+  const written: string[] = [];
+  for (const path of wanted) {
+    written.push(inApp(app, `${STAND_INS_DIR}/${path}`));
+    changes.push(
+      createFile(inApp(app, `${STAND_INS_DIR}/${path}`), all[path]!),
+    );
+  }
+  if (fonts.calls.length) {
+    written.push(fontsCssFileOf(app));
+    changes.push(
+      createFile(
+        fontsCssFileOf(app),
+        fontsCss(fonts.calls, fontsCssFileOf(app)),
+      ),
+    );
+  }
+  return { changes, written };
+}
+
+/** What `appCode` found in the modules it rewrote, relative to the app. */
+interface AppCode {
+  readonly instrumentation: string | null;
+  /** Modules whose server actions became server functions. */
+  readonly actionModules: readonly string[];
+  /** Call sites of next/link and next/navigation: how many use TanStack Router's own API now. */
+  readonly navigation: NavigationReport;
+  /** Of next/link and next/navigation, the ones some module of the app still imports. */
+  readonly standInsKept: readonly string[];
+}
+
+interface AppCodeFacts {
+  /** The app's own modules: the Next.js model's `sourceFiles()`. */
+  sources: readonly string[];
+  /** The Next.js model's `instrumentationFile()`. */
+  instrumentationFile: string | null;
+}
+
+/**
+ * The app's own modules, rewritten: next/* imports point at the stand-ins, a `"use server"`
+ * module's exports become server functions that keep their call signature, React's `cache`
+ * becomes the per-request cache, bare-specifier worker URLs become Vite worker imports, and
+ * instrumentation.ts becomes a Nitro plugin. `except` names modules another writer rewrites in
+ * full: the root layout (`fileRoutes`) and the router tests (`routerTests`).
+ */
+function appCode(
+  app: NextApp,
+  plan: {
+    readonly routes: readonly Pick<
+      PlannedRoute,
+      "kind" | "id" | "source" | "pending" | "error" | "notFound"
+    >[];
+  },
+  inventory: FromStep<AppCodeFacts>,
+  options: {
+    except?: readonly (string | null)[];
+    testLoads?: FromStep<TestLoads>;
+  } = {},
+): Written & AppCode {
+  const navigationFacts: NavigationFacts | undefined = options.testLoads && {
+    pages: pagePaths(plan),
+    mockedNavigation: new Set(options.testLoads.mockedNavigation),
+    mockedLink: new Set(options.testLoads.mockedLink),
+    loadedByTests: new Set(options.testLoads.loadedByTests),
+  };
+  const navigation = emptyNavigationReport();
+  const standInsKept = new Set<string>();
+  const routeModules = new Set(
+    plan.routes.flatMap((route) =>
+      [route.source, route.pending, route.error, route.notFound].filter(
+        (f): f is string => Boolean(f),
+      ),
+    ),
+  );
+  const standInsDir = inApp(app, STAND_INS_DIR);
+  const skipped = new Set(options.except ?? []);
+  let instrumentation: string | undefined;
+  const actionModules: string[] = [];
+  const changes: CommitChange[] = [];
+  const written: string[] = [];
+  for (const path of inventory.sources) {
+    if (skipped.has(path)) {
+      const text = files.read(path);
+      for (const specifier of [LINK_MODULE, NAVIGATION_MODULE])
+        if (new RegExp(`["']${specifier}["']`).test(text))
+          standInsKept.add(specifier);
+      continue;
+    }
+    const root = parse({
+      text: files.read(path),
+      path,
+      language: "tsx",
+    }).root();
+    const isInstrumentation = path === inventory.instrumentationFile;
+    const { edits, hasServerActions, native } = moduleEdits(
+      root,
+      path,
+      standInsDir,
+      {
+        isRouteModule: routeModules.has(path),
+        isInstrumentation,
+        navigation: navigationFacts,
+      },
+    );
+    if (native) {
+      addNavigationReport(navigation, native.report);
+      if (native.keeps.link) standInsKept.add(LINK_MODULE);
+      if (native.keeps.navigation) standInsKept.add(NAVIGATION_MODULE);
+    }
+    if (hasServerActions) actionModules.push(fromApp(app, path));
+    if (!edits.length) continue;
+    changes.push(...edits);
+    written.push(path);
+    if (isInstrumentation) instrumentation = fromApp(app, path);
+  }
+  return {
+    changes,
+    written,
+    instrumentation: instrumentation ?? null,
+    actionModules,
+    navigation,
+    standInsKept: [...standInsKept].sort(),
+  };
+}
+
+/**
+ * Component tests that mount Next.js's private router contexts, rendered under a TanStack Router
+ * at the same URL instead, with their next/* imports pointed at the stand-ins. Ones the model
+ * can't follow are flagged and left to `appCode`.
+ */
+function routerTests(
+  app: NextApp,
+  inventory: FromStep<Pick<AppCodeFacts, "sources">>,
+): Written & { routerTests: string[]; flagged: Flag[] } {
+  const helper = inApp(app, `${STAND_INS_DIR}/${TEST_ROUTER_FILE}`);
+  const standInsDir = inApp(app, STAND_INS_DIR);
+  const changes: CommitChange[] = [];
+  const tests: string[] = [];
+  const flagged: Flag[] = [];
+  for (const path of inventory.sources) {
+    const text = files.read(path);
+    if (!ROUTER_CONTEXT_IMPORT.test(text)) continue;
+    const migrated = migrateRouterTest(
+      path,
+      text,
+      relativeImport(path, helper),
+    );
+    if (!migrated) continue;
+    flagged.push(...migrated.flagged);
+    if (migrated.text === undefined) continue;
+    const converted = parse({
+      text: migrated.text,
+      path,
+      language: "tsx",
+    }).root();
+    const pointed = converted.commitEdits(
+      moduleEdits(converted, path, standInsDir, {
+        isRouteModule: false,
+        isInstrumentation: false,
+      }).edits,
+    );
+    changes.push(
+      replace(parse({ text, path, language: "tsx" }).root(), pointed),
+    );
+    tests.push(path);
+  }
+  if (tests.length)
+    changes.push(
+      createFile(
+        helper,
+        packageFiles.read(`${STAND_IN_TEMPLATES}/${TEST_ROUTER_FILE}`),
+      ),
+    );
+  return {
+    changes,
+    written: tests.length ? [...tests, helper] : [],
+    routerTests: tests,
+    flagged,
+  };
+}
+
+/** What `buildSetup` read from next.config and the app, for the writers after it. */
+interface BuildSetup {
+  facts: ConfigFacts;
+  dropped: { key: string; why: string }[];
+  unknown: string[];
+  inlinedFiles: string[];
+  flagged: Flag[];
+}
+
+/** What the Next.js model read for the build: `nextConfig()`, `proxyFile()`, `postcssTailwind()`, `tracedAssetReads()`, `serverExternalPackages()` and `fonts()`. */
+interface BuildFacts {
+  config: NextConfigObject | null;
+  /** Whether the app's package.json says `"type": "module"`. */
+  esModules: boolean;
+  proxyFile: string | null;
+  tailwind: string | null;
+  assetReads: { inlined: InlinedRead[]; flagged: Flag[] };
+  serverExternals: string[];
+  fonts: Pick<FontScan, "calls">;
+}
+
+function standInAliases(
+  without: readonly string[] = [],
+): Record<string, string> {
+  const templates = standInTemplates();
+  const aliases: Record<string, string> = {};
+  for (const [specifier, target] of Object.entries(MODULE_MAP)) {
+    if ("support" in target && !without.includes(specifier))
+      aliases[specifier] =
+        `${STAND_INS_DIR}/${templates.find((p) => p.replace(/\.tsx?$/, "") === target.support)}`;
+  }
+  return aliases;
+}
+
+/**
+ * next.config as app.config.ts (what still runs per request) and vite.config.ts (the build), with
+ * Start's server and router entries. `code` is what `appCode` returned.
+ */
+function buildSetup(
+  app: NextApp,
+  code: AppCode,
+  inventory: FromStep<BuildFacts>,
+  unusedStandIns: readonly string[] = [],
+): Written & BuildSetup {
+  const { instrumentation } = code;
+  const at = (path: string) => inApp(app, path);
+  const aliases = standInAliases(unusedStandIns);
+  const packageAliases = Object.fromEntries(
+    Object.entries(MODULE_MAP).flatMap(([specifier, target]) =>
+      "module" in target ? [[specifier, target.module]] : [],
+    ),
+  );
+  const changes: CommitChange[] = [];
+  const written: string[] = [];
+  let facts: ConfigFacts = {
+    lingui: false,
+    reactCompiler: false,
+    workflow: false,
+    dropped: [],
+    unknown: [],
+  };
+  let buildStatements: string[] = [];
+  let buildImports: string[] = [];
+  const config = inventory.config;
+  if (config) {
+    const configRoot = parse({
+      text: files.read(config.file),
+      path: config.file,
+    }).root();
+    const object = configRoot
+      .findAll({ rule: { kind: "object" } })
+      .find(
+        (node) =>
+          node.range().start.index === config.start &&
+          node.range().end.index === config.end,
+      );
+    if (!object)
+      throw new Error(
+        `${config.file}: no object at ${config.start}..${config.end}; pass the Next.js model's nextConfig(app)`,
+      );
+    const migrated = migrateNextConfig(
+      configRoot,
+      object,
+      [...config.wrappers],
+      `./${STAND_INS_DIR}/next/request`,
+    );
+    facts = migrated.facts;
+    buildStatements = migrated.buildStatements;
+    buildImports = migrated.buildImports;
+    changes.push(
+      deleteFile(config.file),
+      createFile(at("app.config.ts"), migrated.appConfig),
+    );
+  } else {
+    changes.push(
+      createFile(
+        at("app.config.ts"),
+        `import type { NextConfig } from "./${STAND_INS_DIR}/next/request";\n\nexport default {} satisfies NextConfig;\n`,
+      ),
+    );
+  }
+  written.push(at("app.config.ts"));
+  const usesLingui = Boolean(
+    dependencies()
+      .package(app.dir)
+      ?.declaration("@lingui/core", { kinds: "prod" }),
+  );
+  const viteConfig = at(inventory.esModules ? "vite.config.ts" : "vite.config.mts");
+  facts = {
+    ...facts,
+    lingui:
+      (usesLingui && files.exists(at("lingui.config.js"))) || facts.lingui,
+    tailwind: inventory.tailwind,
+  };
+  const tsconfig = at("tsconfig.json");
+  const tsconfigPaths: Record<string, string[]> =
+    parseJsonc(files.exists(tsconfig) ? files.read(tsconfig) : "{}")
+      .compilerOptions?.paths ?? {};
+  const assets = inventory.assetReads as { inlined: InlinedRead[]; flagged: Flag[] };
+  const fromConfig = (path: string) => relativePath(viteConfig, path);
+  const geistFonts = inventory.fonts.calls.some((call) => call.kind === "geist");
+  const proxyFile = inventory.proxyFile;
+  const proxyImport = proxyFile
+    ? (proxyFile.startsWith("src/")
+        ? `./${proxyFile.slice(4)}`
+        : `../${proxyFile}`
+      ).replace(/\.ts$/, "")
+    : "./proxy";
+  changes.push(
+    createFile(
+      viteConfig,
+      viteConfigText({
+        facts,
+        buildStatements,
+        buildImports,
+        aliases,
+        packageAliases,
+        tsconfigPaths,
+        nitroPlugins: [
+          `${STAND_INS_DIR}/runtime-env.ts`,
+          ...(instrumentation ? [instrumentation] : []),
+        ],
+        inlinedReads: assets.inlined.map((asset) => ({
+          ...asset,
+          module: fromConfig(asset.module),
+          file: fromConfig(asset.file),
+        })),
+        extraAliases: geistFonts ? [geistFontsAlias] : [],
+        serverExternals: inventory.serverExternals,
+      }),
+    ),
+    createFile(
+      at(`${START_SRC}/server.ts`),
+      serverEntryText(
+        Boolean(proxyFile),
+        code.actionModules.map((m) =>
+          relativePath(`${START_SRC}/server.ts`, m).replace(/\.[jt]sx?$/, ""),
+        ),
+      ).replace('"./proxy"', JSON.stringify(proxyImport)),
+    ),
+    createFile(at(`${START_SRC}/router.tsx`), routerText),
+  );
+  written.push(
+    viteConfig,
+    at(`${START_SRC}/server.ts`),
+    at(`${START_SRC}/router.tsx`),
+  );
+  if (files.exists(at("next-env.d.ts")))
+    changes.push(deleteFile(at("next-env.d.ts")));
+  return {
+    changes,
+    written,
+    facts,
+    dropped: facts.dropped,
+    unknown: facts.unknown,
+    inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`),
+    flagged: [...assets.flagged],
+  };
+}
+
+/**
+ * tsconfig.json without Next.js's plugin and generated types, with the stand-ins as `paths`; and
+ * an existing vitest config with the same next/* aliases as vite.config.ts, running the packages
+ * that import next/* themselves (the Next.js model's `packagesImportingNext()`) through Vite so
+ * the aliases reach them.
+ */
+function typeAndTestSetup(
+  app: NextApp,
+  packagesImportingNext: readonly string[],
+  unusedStandIns: readonly string[] = [],
+): Written & { flagged: Flag[] } {
+  const at = (path: string) => inApp(app, path);
+  const aliases = standInAliases(unusedStandIns);
+  const changes: CommitChange[] = [];
+  const written: string[] = [];
+  const flagged: Flag[] = [];
+  const tsconfig = at("tsconfig.json");
+  if (files.exists(tsconfig)) {
+    const text = files.read(tsconfig);
+    const root = parse({ text, path: tsconfig }).root();
+    changes.push(
+      replace(
+        root.children().find((c) => c.isNamed()) ?? root,
+        JSON.stringify(migrateTsconfig(parseJsonc(text), aliases), null, 2),
+      ),
+    );
+    written.push(tsconfig);
+  }
+  const vitestConfig = [
+    "vitest.config.ts",
+    "vitest.config.mts",
+    "vitest.config.js",
+    "vitest.config.mjs",
+  ]
+    .map(at)
+    .find((f) => files.exists(f));
+  if (vitestConfig) {
+    const text = files.read(vitestConfig);
+    const migrated = migrateVitestConfig(text, nextAliasLines(aliases), [
+      ...packagesImportingNext,
+    ]);
+    if (migrated === null)
+      flagged.push({
+        file: vitestConfig,
+        why: "tests still resolve next/* to Next.js; add vite.config.ts's next/* aliases to this config",
+      });
+    else {
+      changes.push(
+        replace(parse({ text, path: vitestConfig }).root(), migrated),
+      );
+      written.push(vitestConfig);
+    }
+  }
+  return { changes, written, flagged };
+}
+
+const SAME_MAJOR = new Set([
+  "@babel/core",
+  "babel-plugin-react-compiler",
+  "@tanstack/react-query",
+]);
+
+const versionParts = (v: string) => v.split(/[.-]/).slice(0, 3).map(Number);
+function atLeast(version: string, floor: string): boolean {
+  const [a, b] = [versionParts(version), versionParts(floor)];
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! > b[i]!;
+  return true;
+}
+
+/** A catalog entry to raise to the version Start needs, and the packages that take the entry. */
+interface CatalogRaise {
+  file: string;
+  catalog: string;
+  name: string;
+  range: string;
+  /** Directories of the repository's packages that declare `name` through this catalog entry. */
+  packages: string[];
+}
+
+/**
+ * What other packages in the target declare for the dependencies Start needs, so the app shares
+ * their copy: a second copy of Vite breaks the plugins' types. A range new enough is reused as
+ * written ("catalog:test", "^5.90.0"); a catalog entry on the same major but too old is raised,
+ * and the app takes the catalog ref.
+ */
+function workspaceVersions(app: NextApp): {
+  versions: Record<string, string>;
+  raise: CatalogRaise[];
+} {
+  const wanted = Object.assign({}, ...Object.values(VERSIONS)) as Record<
+    string,
+    string
+  >;
+  const versions: Record<string, string> = {};
+  const raise: CatalogRaise[] = [];
+  const deps = dependencies();
+  for (const pkg of deps.packages({ all: true })) {
+    if (pkg.dir === app.dir) continue;
+    for (const [name, version] of Object.entries(wanted)) {
+      if (versions[name]) continue;
+      const declaration = pkg.declaration(name);
+      const min = declaration?.minVersion();
+      if (!declaration || !min) continue;
+      const sameMajor = versionParts(min)[0] === versionParts(version)[0];
+      if (atLeast(min, version) || (sameMajor && SAME_MAJOR.has(name))) {
+        versions[name] = declaration.range;
+      } else if (sameMajor && declaration.catalog) {
+        const { file, name: catalog } = declaration.catalog;
+        versions[name] = declaration.range;
+        raise.push({
+          file,
+          catalog,
+          name,
+          range: `^${version}`,
+          packages: deps
+            .declarations(name)
+            .flatMap((d) =>
+              d.catalog?.file === file && d.catalog.name === catalog
+                ? [d.package.dir]
+                : [],
+            ),
+        });
+      }
+    }
+  }
+  return { versions, raise };
+}
+
+type DependencySection = "prod" | "dev";
+
+/**
+ * What changes in the app's package.json and the catalogs, as plain data for `codemod/deps`: the
+ * packages that go, the ones Start needs (reusing a range or catalog ref another package of the
+ * repository already has), catalog entries to raise, and the scripts that ran the Next.js CLI.
+ */
+interface ManifestPlan {
+  remove: { name: string; kind: DependencySection }[];
+  add: { name: string; range: string; kind: DependencySection }[];
+  raise: CatalogRaise[];
+  scripts: { name: string; command: string }[];
+}
+
+function manifestPlan(
+  app: NextApp,
+  setup: FromStep<Pick<BuildSetup, "facts">>,
+  replaced: readonly string[],
+): ManifestPlan {
+  const manifest = dependencies().package(app.dir)!;
+  const declared = (kind: DependencySection) =>
+    Object.fromEntries(
+      manifest.declarations({ kinds: kind }).map((d) => [d.name, d.range]),
+    );
+  const before = {
+    dependencies: declared("prod"),
+    devDependencies: declared("dev"),
+  };
+  const workspace = workspaceVersions(app);
+  const after = startDependencies(
+    before,
+    setup.facts as ConfigFacts,
+    [...replaced],
+    workspace.versions,
+  );
+  const plan: ManifestPlan = {
+    remove: [],
+    add: [],
+    raise: workspace.raise,
+    scripts: [],
+  };
+  for (const [section, kind] of [
+    ["dependencies", "prod"],
+    ["devDependencies", "dev"],
+  ] as const) {
+    for (const name of Object.keys(before[section]))
+      if (!(name in after[section])) plan.remove.push({ name, kind });
+    for (const [name, range] of Object.entries(after[section]))
+      if (before[section][name] !== range) plan.add.push({ name, range, kind });
+  }
+  for (const [name, command] of Object.entries(manifest.scripts)) {
+    const migrated = startScript(command);
+    if (migrated !== command) plan.scripts.push({ name, command: migrated });
+  }
+  return plan;
+}
+
+/** Applies a manifest plan with `codemod/deps`, and names the files it edited. */
+function applyManifestPlan(
+  app: NextApp,
+  plan: FromStep<ManifestPlan>,
+): string[] {
+  const repository = dependencies();
+  const manifest = repository.package(app.dir)!;
+  for (const { name, range, packages } of plan.raise)
+    repository.bump(name, range, { in: packages });
+  for (const { name, kind } of plan.remove)
+    manifest.remove(name, { kinds: kind });
+  for (const { name, range, kind } of plan.add)
+    manifest.add(name, range, { kind });
+  for (const { name, command } of plan.scripts)
+    manifest.setScript(name, command);
+  return [...new Set(repository.edits.map((edit) => edit.file))];
+}
+
+interface EmitContext {
+  /** Facts for every source file the route uses (page, layout, loading, error, not-found). */
+  facts: (file: string) => RouteModuleFacts;
+  /** Import specifier of a generated support module from `fromFile`: `support(from, "metadata")`. */
+  support: (fromFile: string, module: string) => string;
+  /** Parallel-route slots next to a layout (`@modal` folders), by name. */
+  slots: (layoutFile: string) => string[];
+  /** The route's image metadata files (opengraph-image.tsx), as metadataToHead()'s third argument. */
+  fileImages?: string;
+}
+
+/** The text of one planned route file that renders or calls the Next.js module it was planned for. The root route is `migrateRoot`'s. */
+function emitRoute(route: PlannedRoute, ctx: EmitContext): string {
+  switch (route.kind) {
+    case "page":
+      return ctx.facts(route.source).client
+        ? emitClientPage(route, ctx)
+        : emitServerPage(route, ctx);
+    case "layout":
+      return ctx.facts(route.source).client
+        ? emitClientLayout(route, ctx)
+        : emitServerLayout(route, ctx);
+    case "handler":
+      return emitHandler(route, ctx);
+    case "root":
+      throw new Error("the root route is emitted by emitRoot");
+  }
+}
+
+/** Adds a support module's import to a route file when its text uses it. */
+interface Use {
+  syncable(): string;
+  settle(): string;
+}
+
+const importing = (
+  imports: Imports,
+  ctx: EmitContext,
+  route: PlannedRoute,
+): Use => ({
+  syncable() {
+    imports.addWhenUsed(
+      ctx.support(route.routeFile, "next/syncable"),
+      "syncable",
+    );
+    return "syncable";
+  },
+  settle() {
+    imports.addWhenUsed(ctx.support(route.routeFile, "settle"), "settle");
+    return "settle";
+  },
+});
+
+class Imports {
+  private named = new Map<string, Set<string>>();
+  private defaults: string[] = [];
+  private optional = new Map<string, string>();
+  add(from: string, ...names: string[]) {
+    const set = this.named.get(from) ?? new Set<string>();
+    for (const n of names) set.add(n);
+    this.named.set(from, set);
+  }
+  addWhenUsed(from: string, name: string) {
+    this.optional.set(name, from);
+  }
+  addDefault(name: string, from: string) {
+    this.defaults.push(`import ${name} from ${JSON.stringify(from)};`);
+  }
+  addNamespace(name: string, from: string) {
+    this.defaults.push(`import * as ${name} from ${JSON.stringify(from)};`);
+  }
+  /** The import lines for a file whose remaining text is `body`. */
+  text(body = ""): string {
+    for (const [name, from] of this.optional)
+      if (new RegExp(`\\b${name}\\(`).test(body)) this.add(from, name);
+    const named = [...this.named].map(
+      ([from, names]) =>
+        `import { ${[...names].sort().join(", ")} } from ${JSON.stringify(from)};`,
+    );
+    return [...named, ...this.defaults].join("\n");
+  }
+}
+
+/** Boundary components (loading, error, not-found) and their route options. */
+function boundaries(
+  route: PlannedRoute,
+  imports: Imports,
+  ctx: EmitContext,
+): RouteOption[] {
+  const options: RouteOption[] = [];
+  const add = (
+    file: string | null,
+    name: string,
+    option: "pendingComponent" | "errorComponent" | "notFoundComponent",
+  ) => {
+    if (!file) return;
+    if (ctx.facts(file).component.async) {
+      options.push({
+        note: `${option}: ${relativeImport(route.routeFile, file)} is an async server component, which TanStack can't render as a boundary.`,
+      });
+      return;
+    }
+    imports.addDefault(name, relativeImport(route.routeFile, file));
+    options.push({
+      name: option,
+      value:
+        option === "errorComponent"
+          ? `({ error, reset }) => <${name} {...{ error: error as Error & { digest?: string }, reset }} />`
+          : name,
+    });
+  };
+  add(route.pending, "Pending", "pendingComponent");
+  add(route.error, "RouteError", "errorComponent");
+  add(route.notFound, "NotFound", "notFoundComponent");
+  return options;
+}
+
+/** The props object a Next page or layout function receives, built from route data. */
+/** Emitted code awaits a component only when it may return a promise; awaiting a plain value fails lint. */
+function mayBeAsync(facts: RouteModuleFacts): boolean {
+  return facts.component.async || facts.component.kind === "reexport";
+}
+
+/**
+ * The `Props` alias, for code that refers to it. It names the module's type, not the imported
+ * component: a type that reads the import keeps it in the client bundle once the server function
+ * handlers are gone, and with it the server code the component imports.
+ */
+function propsAlias(source: string, code: string): string {
+  return /\bProps\b/.test(code)
+    ? `\ntype Props = (Parameters<typeof import(${JSON.stringify(source)})["default"]> extends [infer P, ...unknown[]] ? P : {}) & Record<string, unknown>;\n`
+    : "";
+}
+
+/** A server function handler's parameter list, naming `data` only when the body reads it. */
+function handlerArgs(code: string): string {
+  return /\bdata\b/.test(code) ? "{ data }" : "";
+}
+
+/**
+ * The props a page or layout gets. params and searchParams are promises that can also be read
+ * synchronously (support/next/syncable.ts), as in Next.js 15, so pages written for Next.js 14 keep working.
+ */
+function nextProps(
+  facts: RouteModuleFacts,
+  route: PlannedRoute,
+  use: Use,
+  extra: string[] = [],
+): { text: string; usesSearch: boolean } {
+  const wanted = facts.component.props;
+  const wants = (name: string) => wanted === null || wanted.includes(name);
+  const fields: string[] = [];
+  let usesSearch = false;
+  if (wants("params") && (route.params.length || wanted !== null)) {
+    fields.push(
+      `params: ${use.syncable()}(${paramsExpression(route.params, "data.params")}) as Props["params"]`,
+    );
+  }
+  if (wants("searchParams") && route.kind === "page") {
+    fields.push(
+      `searchParams: ${use.syncable()}(data.search) as Props["searchParams"]`,
+    );
+    usesSearch = true;
+  }
+  fields.push(...extra);
+  const text = `{ ${fields.join(", ")} }`;
+  return {
+    text: wanted === null && fields.length ? `(${text} as Props)` : text,
+    usesSearch,
+  };
+}
+
+function headOptions(
+  facts: RouteModuleFacts,
+  propsText: string,
+  imports: Imports,
+  sourceImport: string,
+  ctx: EmitContext,
+  routeFile: string,
+): { returned: string[]; option: RouteOption | null } {
+  let metadata = "undefined";
+  let viewport = "undefined";
+  if (facts.metadata === "value") {
+    imports.add(sourceImport, "metadata");
+    metadata = "metadata";
+  } else if (facts.metadata === "function") {
+    imports.add(sourceImport, "generateMetadata");
+    metadata = `await (generateMetadata as (...args: unknown[]) => ReturnType<typeof generateMetadata>)(${propsText}, undefined)`;
+  }
+  if (facts.viewport === "value") {
+    imports.add(sourceImport, "viewport");
+    viewport = "viewport";
+  } else if (facts.viewport === "function") {
+    imports.add(sourceImport, "generateViewport");
+    viewport = `await (generateViewport as (...args: unknown[]) => ReturnType<typeof generateViewport>)(${propsText})`;
+  }
+  if (metadata === "undefined" && viewport === "undefined" && !ctx.fileImages)
+    return { returned: [], option: null };
+  imports.add(ctx.support(routeFile, "metadata"), "metadataToHead");
+  return {
+    returned: [
+      `head: metadataToHead(${metadata}, ${viewport}${ctx.fileImages ? `, ${ctx.fileImages}` : ""})`,
+    ],
+    option: {
+      name: "head",
+      value: "({ loaderData }) => loaderData?.head ?? {}",
+    },
+  };
+}
+
+function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
+  const facts = ctx.facts(route.source);
+  const imports = new Imports();
+  const source = relativeImport(route.routeFile, route.source);
+  imports.add(ROUTER_PACKAGE, "createFileRoute");
+  imports.add(START_MODULES.start, "createServerFn");
+  imports.add(START_MODULES.rsc, "renderServerComponent");
+  imports.addDefault("Page", source);
+  const props = nextProps(facts, route, importing(imports, ctx, route));
+  const called = mayBeAsync(facts) || facts.component.returnsNothing;
+  const call = called
+    ? `${importing(imports, ctx, route).settle()}(${facts.component.takesProps ? `Page(${props.text})` : "Page()"})`
+    : facts.component.takesProps
+      ? `<Page {...${props.text}} />`
+      : "<Page />";
+  const head = headOptions(
+    facts,
+    props.text,
+    imports,
+    source,
+    ctx,
+    route.routeFile,
+  );
+  const options = boundaries(route, imports, ctx);
+  const searchDeps = props.usesSearch || facts.metadata === "function";
+  const handlerBody = `
+    const page = ${called ? "await " : ""}${call};
+    return { page: await renderServerComponent(page ?? null)${head.returned.map((r) => `, ${r}`).join("")} };
+  `;
+  const body = `
+${propsAlias(source, handlerBody)}
+const loadPage = ${serverFn({ method: "GET", validator: "(data: { params: Record<string, string>; search: Record<string, unknown> }) => data", handler: `async (${handlerArgs(handlerBody)}) => {${handlerBody}}` })};
+
+${router().fileRouteStatement(route.id, [
+  ...(searchDeps
+    ? [{ name: "loaderDeps", value: "({ search }) => ({ search })" } as const]
+    : []),
+  {
+    name: "loader",
+    value: `({ params${searchDeps ? ", deps" : ""} }) => loadPage({ data: { params: params as Record<string, string>, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`,
+  },
+  ...(head.option ? [head.option] : []),
+  ...options,
+  { name: "component", value: "RouteComponent" },
+])}
+function RouteComponent() {
+  return Route.useLoaderData().page;
+}
+`;
+  return imports.text(body) + body;
+}
+
+function emitClientPage(route: PlannedRoute, ctx: EmitContext): string {
+  const facts = ctx.facts(route.source);
+  const imports = new Imports();
+  imports.add(ROUTER_PACKAGE, "createFileRoute");
+  imports.addDefault("Page", relativeImport(route.routeFile, route.source));
+  const options = boundaries(route, imports, ctx);
+  let component = "Page";
+  let body = "";
+  if (facts.component.takesProps) {
+    imports.add("react", "useMemo");
+    const props = nextProps(facts, route, importing(imports, ctx, route));
+    component = "RouteComponent";
+    body = `
+type Props = (Parameters<typeof Page> extends [infer P, ...unknown[]] ? P : {}) & Record<string, unknown>;
+
+function RouteComponent() {
+  const params = Route.useParams() as Record<string, string>;
+  const search = Route.useSearch() as Record<string, unknown>;
+  const props = useMemo(() => {
+    const data = { params, search };
+    return ${props.text};
+  }, [params, search]);
+  return <Page {...(props as Props)} />;
+}
+`;
+  }
+  const text = `
+
+${router().fileRouteStatement(route.id, [...options, { name: "component", value: component }])}${body}`;
+  return imports.text(text) + text;
+}
+
+function emitClientLayout(route: PlannedRoute, ctx: EmitContext): string {
+  const imports = new Imports();
+  imports.add(ROUTER_PACKAGE, "createFileRoute", "Outlet");
+  imports.addDefault("Layout", relativeImport(route.routeFile, route.source));
+  const options = boundaries(route, imports, ctx);
+  const component =
+    "() => (\n    <Layout>\n      <Outlet />\n    </Layout>\n  )";
+  return `${imports.text()}
+
+${router().fileRouteStatement(route.id, [...options, { name: "component", value: component }])}`;
+}
+
+function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
+  const facts = ctx.facts(route.source);
+  const imports = new Imports();
+  const source = relativeImport(route.routeFile, route.source);
+  imports.add(ROUTER_PACKAGE, "createFileRoute", "Outlet");
+  imports.add(START_MODULES.start, "createServerFn");
+  imports.add(
+    START_MODULES.rsc,
+    "CompositeComponent",
+    "createCompositeComponent",
+  );
+  imports.addDefault("Layout", source);
+  const slots = (facts.component.props ?? []).filter((p) =>
+    ctx.slots(route.source).includes(p),
+  );
+  const slotFields = slots.map((s) => `${s}: null`);
+  const guardProps = nextProps(facts, route, importing(imports, ctx, route), [
+    "children: null",
+    ...slotFields,
+  ]);
+  const renderProps = nextProps(facts, route, importing(imports, ctx, route), [
+    "children: props.children",
+    ...slotFields,
+  ]);
+  const head = headOptions(
+    facts,
+    guardProps.text,
+    imports,
+    source,
+    ctx,
+    route.routeFile,
+  );
+  const options = boundaries(route, imports, ctx);
+  const input = "(data: { params: Record<string, string> }) => data";
+  const guardBody = facts.guards
+    ? `
+    await ${importing(imports, ctx, route).settle()}(Layout(${guardProps.text}));
+    return null;
+  `
+    : "";
+  const guard = facts.guards
+    ? `
+// Redirects and notFound() thrown while a server component renders are lost, so the layout runs
+// once before its children load, where they become real redirects.
+const guardLayout = ${serverFn({ method: "GET", validator: input, handler: `async (${handlerArgs(guardBody)}) => {${guardBody}}` })};
+`
+    : "";
+  const loadBody = `({
+    layout: await createCompositeComponent((props: { children?: ReactNode }) => Layout(${renderProps.text})),${head.returned.map((r) => `\n    ${r},`).join("")}
+  })`;
+  const body = `
+${propsAlias(source, guard + loadBody)}${guard}
+const loadLayout = ${serverFn({ method: "GET", validator: input, handler: `async (${handlerArgs(loadBody)}) => ${loadBody}` })};
+
+${router().fileRouteStatement(route.id, [
+  ...(facts.guards
+    ? [
+        {
+          name: "beforeLoad",
+          value:
+            "({ params }) => guardLayout({ data: { params: params as Record<string, string> } })",
+        } as const,
+      ]
+    : []),
+  {
+    name: "loader",
+    value:
+      "({ params }) => loadLayout({ data: { params: params as Record<string, string> } })",
+  },
+  {
+    note: "Like a Next.js layout, it keeps its rendered tree across navigations; router.invalidate() reloads it.",
+  },
+  { name: "staleTime", value: "Infinity" },
+  ...(head.option ? [head.option] : []),
+  ...options,
+  { name: "component", value: "RouteComponent" },
+])}
+function RouteComponent() {
+  return (
+    <CompositeComponent src={Route.useLoaderData().layout}>
+      <Outlet />
+    </CompositeComponent>
+  );
+}
+`;
+  return `import type { ReactNode } from "react";
+${imports.text(body)}${body}`;
+}
+
+function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
+  const facts = ctx.facts(route.source);
+  if (!facts.handlers.length)
+    throw new Error(
+      `${route.source}: a route handler that exports no HTTP method`,
+    );
+  const imports = new Imports();
+  imports.add(ROUTER_PACKAGE, "createFileRoute");
+  const source = relativeImport(route.routeFile, route.source);
+  imports.add(source, ...facts.handlers.map((h) => h.method));
+  const usesParams = route.params.length > 0;
+  const handlers = facts.handlers.map(({ method, arity }) => {
+    const args =
+      arity === 0
+        ? ""
+        : arity === 1 || (arity === null && !usesParams)
+          ? "toNextRequest(request)"
+          : `toNextRequest(request), { params: ${importing(imports, ctx, route).syncable()}(${paramsExpression(route.params, "params")}) }`;
+    const needsParams = args.includes("params");
+    const callee =
+      arity === null
+        ? `(${method} as (...args: unknown[]) => Response | Promise<Response>)`
+        : method;
+    const fields = [
+      args.includes("request") ? "request" : "",
+      needsParams ? "params" : "",
+    ].filter(Boolean);
+    return [
+      method,
+      `(${fields.length ? `{ ${fields.join(", ")} }` : ""}) => ${callee}(${args})`,
+    ] as const;
+  });
+  if (handlers.some(([, handler]) => handler.includes("toNextRequest(")))
+    imports.add(ctx.support(route.routeFile, "next/server"), "toNextRequest");
+  const body = `
+
+${router().fileRouteStatement(route.id, [{ name: "server", value: start().serverHandlersOption(handlers) }])}`;
+  return imports.text(body) + body;
+}
+
+interface RootParts {
+  /** Edits to the root layout: <html> and <body> unwrapped, global CSS imports moved out. */
+  edits: CommitChange[];
+  routeText: string;
+}
+
+interface Shell {
+  element: SgNode;
+  attributes: string;
+  /** Attributes that read values the layout computes as it renders, which the document can't read. */
+  dropped: string[];
+}
+
+/** next/font's stylesheet for the root route: fonts.css relative to the route file, and the Google Fonts URL. */
+interface RootFonts {
+  css: string;
+  google: string | null;
+}
+
+/**
+ * The root layout as Start's root route: its `<html>` and `<body>` become the document shell, and the
+ * rest stays a server component the root route renders around its children.
+ */
+function migrateRoot(
+  layout: SgNode,
+  route: PlannedRoute,
+  facts: RouteModuleFacts,
+  support: (from: string, module: string) => string,
+  fonts?: RootFonts,
+  fileImages?: string,
+): RootParts {
+  const edits: CommitChange[] = [];
+  const params = new Set(route.params.map((p) => p.name));
+  const renderLocals = new Set(
+    layout
+      .findAll({
+        rule: {
+          kind: "variable_declarator",
+          inside: { kind: "statement_block", stopBy: "end" },
+        },
+      })
+      .flatMap((d) => identifiersIn(d.field("name")?.text() ?? ""))
+      .filter((name) => !params.has(name)),
+  );
+  const html = shellElement(layout, "html", renderLocals);
+  const body = shellElement(layout, "body", renderLocals);
+  if (!html || !body)
+    throw new Error(
+      `${route.source}: the root layout renders no <html> and <body>`,
+    );
+  const innerOf = (element: SgNode) =>
+    element
+      .children()
+      .filter(
+        (c) =>
+          c.kind() !== "jsx_opening_element" &&
+          c.kind() !== "jsx_closing_element",
+      )
+      .map((c) => c.text())
+      .join("");
+  let content = innerOf(html.element).replace(
+    body.element.text(),
+    `<>${innerOf(body.element)}</>`,
+  );
+  for (const head of html.element.findAll({
+    rule: {
+      kind: "jsx_element",
+      has: {
+        kind: "jsx_opening_element",
+        has: { field: "name", regex: "^head$" },
+      },
+    },
+  })) {
+    content = content.replace(head.text(), "");
+  }
+  edits.push(replace(html.element, `<>${content}</>`));
+
+  const used = new Set([
+    ...identifiersIn(html.attributes),
+    ...identifiersIn(body.attributes),
+  ]);
+  const declarations = topLevelDeclarations(layout);
+  const copiedDeclarations: string[] = [];
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const declaration of declarations) {
+      if (
+        copiedDeclarations.includes(declaration.text) ||
+        !declaration.names.some((n) => used.has(n))
+      )
+        continue;
+      copiedDeclarations.push(declaration.text);
+      for (const name of identifiersIn(declaration.text)) used.add(name);
+      grew = true;
+    }
+  }
+  const declarationOrder = declarations
+    .map((d) => d.text)
+    .filter((t) => copiedDeclarations.includes(t));
+  let rest = layout.text().replace(html.element.text(), content);
+  const movable = declarations.filter(
+    (d) => copiedDeclarations.includes(d.text) && !d.exported,
+  );
+  const without = movable.reduce((text, d) => text.replace(d.text, ""), rest);
+  for (const declaration of movable) {
+    if (
+      declaration.names.some((n) =>
+        new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`).test(without),
+      )
+    )
+      continue;
+    edits.push(remove(declaration.node));
+    rest = rest.replace(declaration.text, "");
+  }
+  const remaining = layout
+    .findAll({ rule: { kind: "import_statement" } })
+    .reduce((text, statement) => text.replace(statement.text(), ""), rest);
+  const copied: string[] = [];
+  const css: { name: string; from: string }[] = [];
+  for (const statement of layout.findAll({
+    rule: { kind: "import_statement" },
+  })) {
+    const source = statement.field("source")?.text().slice(1, -1) ?? "";
+    const clause = statement
+      .children()
+      .find((c) => c.kind() === "import_clause");
+    if (!clause && /\.(css|scss|sass|less)$/.test(source)) {
+      css.push({ name: `css${css.length}`, from: rebase(source, route) });
+      edits.push(remove(statement));
+      continue;
+    }
+    const names = localNames(statement);
+    const wanted = names.filter((n) => used.has(n));
+    if (!wanted.length || statement.text().startsWith("import type")) continue;
+    copied.push(namedOrDefault(statement, wanted, rebase(source, route)));
+    const kept = names.filter(
+      (n) =>
+        !wanted.includes(n) ||
+        new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`).test(remaining),
+    );
+    if (!kept.length) edits.push(remove(statement));
+    else if (kept.length < names.length)
+      edits.push(
+        replace(
+          statement,
+          namedOrDefault(
+            statement,
+            kept,
+            mappedSpecifier(
+              route.source,
+              source,
+              route.routeFile.replace(/\/routes\/.*$/, "/start"),
+            ) ?? source,
+          ),
+        ),
+      );
+  }
+
+  const layoutImport = relativeImport(route.routeFile, route.source);
+  const named: string[] = [];
+  let metadata = "undefined";
+  let viewport = "undefined";
+  if (facts.metadata === "value") {
+    named.push("metadata");
+    metadata = "metadata";
+  }
+  if (facts.metadata === "function") {
+    named.push("generateMetadata");
+    metadata =
+      "await (generateMetadata as (...args: unknown[]) => ReturnType<typeof generateMetadata>)({}, undefined)";
+  }
+  if (facts.viewport === "value") {
+    named.push("viewport");
+    viewport = "viewport";
+  }
+  if (facts.viewport === "function") {
+    named.push("generateViewport");
+    viewport =
+      "await (generateViewport as (...args: unknown[]) => ReturnType<typeof generateViewport>)({})";
+  }
+  if (route.nestedRoot)
+    return {
+      edits,
+      routeText: nestedRootText(route, html, body, {
+        css,
+        fonts,
+        copied,
+        declarationOrder,
+      }),
+    };
+  const returned = [
+    `head: metadataToHead(${metadata}, ${viewport}${fileImages ? `, ${fileImages}` : ""})`,
+  ];
+  const notFound = route.notFound
+    ? `import NotFound from ${JSON.stringify(relativeImport(route.routeFile, route.notFound))};\n`
+    : "";
+  const routeText = `import type { ReactNode } from "react";
+import type { QueryClient } from "@tanstack/react-query";
+import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "${ROUTER_PACKAGE}";
+import { createServerFn } from "${START_MODULES.start}";
+import { CompositeComponent, createCompositeComponent } from "${START_MODULES.rsc}";
+import RootLayout${named.length ? `, { ${named.join(", ")} }` : ""} from ${JSON.stringify(layoutImport)};
+${notFound}import { metadataToHead } from ${JSON.stringify(support(route.routeFile, "metadata"))};
+${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
+${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
+${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
+const loadRoot = ${serverFn({ method: "GET", handler: `async () => ({\n  layout: await createCompositeComponent((props: { children?: ReactNode }) => RootLayout({ children: props.children })),${returned.map((r) => `\n  ${r},`).join("")}\n})` })};
+
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  loader: () => loadRoot(),
+  staleTime: Infinity,
+  head: ({ loaderData }) => {
+    const head = loaderData?.head ?? { meta: [], links: [] };
+    return {
+      ...head,
+      meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }, ...(head.meta ?? [])],
+      links: [${[...css.map((c) => `{ rel: "stylesheet", href: ${c.name} }`), ...fontLinks(fonts)].map((l) => `${l}, `).join("")}...(head.links ?? [])],
+    };
+  },
+  shellComponent: RootDocument,
+  component: RootComponent,
+${route.notFound ? "  notFoundComponent: NotFound,\n" : ""}});
+
+${droppedNote(html, body)}function RootDocument({ children }: { children: ReactNode }) {
+  return (
+    <html${html.attributes}>
+      <head>
+        <HeadContent />
+      </head>
+      <body${body.attributes}>
+        {children}
+        <Scripts />
+      </body>
+    </html>
+  );
+}
+
+function RootComponent() {
+  return (
+    <CompositeComponent src={Route.useLoaderData().layout}>
+      <Outlet />
+    </CompositeComponent>
+  );
+}
+`;
+  return { edits, routeText };
+}
+
+/**
+ * The root route when Next.js's root layout sits under a segment (`app/[locale]/layout.tsx`): the
+ * layout stays a layout route, and the root renders the document with its <html> and <body>
+ * attributes. Route params they read (`lang={locale}`) come from the matched route's params.
+ */
+function nestedRootText(
+  route: PlannedRoute,
+  html: Shell,
+  body: Shell,
+  {
+    css,
+    fonts,
+    copied,
+    declarationOrder,
+  }: {
+    css: { name: string; from: string }[];
+    fonts?: RootFonts;
+    copied: string[];
+    declarationOrder: string[];
+  },
+): string {
+  const readByDocument = new Set([
+    ...identifiersIn(html.attributes),
+    ...identifiersIn(body.attributes),
+  ]);
+  const params = route.params
+    .map((p) => p.name)
+    .filter((name) => readByDocument.has(name) && /^[A-Za-z_$][\w$]*$/.test(name));
+  const links = [
+    ...css.map((c) => `{ rel: "stylesheet", href: ${c.name} }`),
+    ...fontLinks(fonts),
+  ];
+  return `import type { ReactNode } from "react";
+import type { QueryClient } from "@tanstack/react-query";
+import { createRootRouteWithContext, HeadContent, Outlet, Scripts${params.length ? ", useParams" : ""} } from "${ROUTER_PACKAGE}";
+${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
+${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
+${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
+// Next.js's root layout is ${route.source}; it renders under this route, without <html> and <body>.
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  head: () => ({
+    meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }],
+    links: [${links.join(", ")}],
+  }),
+  shellComponent: RootDocument,
+  component: () => <Outlet />,
+});
+
+${droppedNote(html, body)}function RootDocument({ children }: { children: ReactNode }) {
+${params.length ? `  const { ${params.join(", ")} } = useParams({ strict: false }) as Record<string, string>;\n` : ""}  return (
+    <html${html.attributes}>
+      <head>
+        <HeadContent />
+      </head>
+      <body${body.attributes}>
+        {children}
+        <Scripts />
+      </body>
+    </html>
+  );
+}
+`;
+}
+
+function fontLinks(fonts: RootFonts | undefined): string[] {
+  if (!fonts) return [];
+  const google = fonts.google
+    ? [
+        `{ rel: "preconnect", href: "https://fonts.googleapis.com" }`,
+        `{ rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" }`,
+        `{ rel: "stylesheet", href: ${JSON.stringify(fonts.google)} }`,
+      ]
+    : [];
+  return [...google, `{ rel: "stylesheet", href: nextFonts }`];
+}
+
+interface Declaration {
+  node: SgNode;
+  names: string[];
+  text: string;
+  exported: boolean;
+}
+
+/** The module's own variable, function and class declarations (exported or not), with the names each declares. */
+function topLevelDeclarations(root: SgNode): Declaration[] {
+  const out: Declaration[] = [];
+  for (const child of root.children()) {
+    const exported = child.kind() === "export_statement";
+    const node = exported ? child.field("declaration") : child;
+    if (!node || child.text().startsWith("export default")) continue;
+    if (
+      node.kind() === "lexical_declaration" ||
+      node.kind() === "variable_declaration"
+    ) {
+      const names = node
+        .findAll({ rule: { kind: "variable_declarator" } })
+        .map((d) => d.field("name")?.text() ?? "");
+      out.push({ node: child, names, text: node.text(), exported });
+    } else if (
+      node.kind() === "function_declaration" ||
+      node.kind() === "class_declaration"
+    ) {
+      out.push({
+        node: child,
+        names: [node.field("name")?.text() ?? ""],
+        text: node.text(),
+        exported,
+      });
+    }
+  }
+  return out;
+}
+
+/** The names an import statement binds in the module. */
+function localNames(statement: SgNode): string[] {
+  const clause = statement.children().find((c) => c.kind() === "import_clause");
+  if (!clause) return [];
+  const names = clause
+    .children()
+    .filter((c) => c.kind() === "identifier")
+    .map((c) => c.text());
+  const namespace = clause
+    .find({ rule: { kind: "namespace_import" } })
+    ?.find({ rule: { kind: "identifier" } })
+    ?.text();
+  if (namespace) names.push(namespace);
+  for (const specifier of clause.findAll({
+    rule: { kind: "import_specifier" },
+  }))
+    names.push((specifier.field("alias") ?? specifier.field("name"))!.text());
+  return names;
+}
+
+function shellElement(
+  root: SgNode,
+  tag: string,
+  renderLocals: Set<string>,
+): Shell | null {
+  const element = root.find({
+    rule: {
+      kind: "jsx_element",
+      has: {
+        kind: "jsx_opening_element",
+        has: { field: "name", regex: `^${tag}$` },
+      },
+    },
+  });
+  if (!element) return null;
+  const opening = element
+    .children()
+    .find((c) => c.kind() === "jsx_opening_element")!;
+  const kept: string[] = [];
+  const dropped: string[] = [];
+  for (const attribute of opening
+    .children()
+    .filter(
+      (c) => c.kind() === "jsx_attribute" || c.kind() === "jsx_expression",
+    )) {
+    const value =
+      attribute.kind() === "jsx_attribute"
+        ? (attribute
+            .children()
+            .find((c) => c.kind() === "jsx_expression")
+            ?.text() ?? "")
+        : attribute.text();
+    (identifiersIn(value).some((name) => renderLocals.has(name))
+      ? dropped
+      : kept
+    ).push(attribute.text());
+  }
+  return { element, attributes: kept.map((a) => ` ${a}`).join(""), dropped };
+}
+
+/** A comment over the document naming the <html>/<body> attributes left with the layout. */
+function droppedNote(html: Shell, body: Shell): string {
+  const dropped = [
+    ...html.dropped.map((a) => `<html ${a}>`),
+    ...body.dropped.map((a) => `<body ${a}>`),
+  ];
+  return dropped.length
+    ? `// Not carried over: ${dropped.join(", ")}. The layout computes these as it renders, so the document can't read them.\n`
+    : "";
+}
+
+function identifiersIn(text: string): string[] {
+  return text.match(/[A-Za-z_$][\w$]*/g) ?? [];
+}
+
+/** An import path from the root layout, seen from the root route file; Next.js modules go to their stand-ins. */
+function rebase(source: string, route: PlannedRoute): string {
+  if (MODULE_MAP[source])
+    return mappedSpecifier(
+      route.routeFile,
+      source,
+      route.routeFile.replace(/\/routes\/.*$/, "/start"),
+    )!;
+  if (!source.startsWith(".")) return source;
+  const dir = route.source.split("/").slice(0, -1);
+  for (const part of source.split("/")) {
+    if (part === ".") continue;
+    if (part === "..") dir.pop();
+    else dir.push(part);
+  }
+  return relativeImport(route.routeFile, dir.join("/"));
+}
+
+function namedOrDefault(
+  statement: SgNode,
+  wanted: string[],
+  from: string,
+): string {
+  const clause = statement.children().find((c) => c.kind() === "import_clause");
+  const defaultName = clause
+    ?.children()
+    .find((c) => c.kind() === "identifier")
+    ?.text();
+  const namespace = clause
+    ?.find({ rule: { kind: "namespace_import" } })
+    ?.find({ rule: { kind: "identifier" } })
+    ?.text();
+  const parts: string[] = [];
+  if (defaultName && wanted.includes(defaultName)) parts.push(defaultName);
+  if (namespace && wanted.includes(namespace)) parts.push(`* as ${namespace}`);
+  const named = (
+    clause?.findAll({ rule: { kind: "import_specifier" } }) ?? []
+  ).flatMap((specifier) => {
+    const name = specifier.field("name")!.text();
+    const alias = specifier.field("alias")?.text();
+    return wanted.includes(alias ?? name)
+      ? [alias ? `${name} as ${alias}` : name]
+      : [];
+  });
+  if (named.length) parts.push(`{ ${named.join(", ")} }`);
+  return `import ${parts.join(", ")} from ${JSON.stringify(from)};`;
+}
+
+/** How the next/font stand-in names a font's classes and stack (stand-ins/next/font.ts); fonts.css is written from the same rules. */
+const fontSlug = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_|_$/g, "");
+const listOf = (value: string | string[] | undefined) =>
+  value === undefined ? [] : Array.isArray(value) ? value : [value];
+const GENERIC =
+  /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-\w+|emoji|math|fangsong|inherit)$/;
+const quoteFamily = (family: string) =>
+  GENERIC.test(family) || /^[A-Za-z][\w-]*$/.test(family)
+    ? family
+    : `"${family}"`;
+
+/** The family a next/font/local call declares: its first file's name (Next.js derives one too). */
+function localFamily(options: Pick<FontOptions, "src" | "family">): string {
+  if (options.family) return options.family;
+  const first =
+    typeof options.src === "string"
+      ? options.src
+      : (options.src?.[0]?.path ?? "local");
+  return `nf ${(first.split("/").at(-1) ?? first).replace(/\.[^.]+$/, "")}`;
+}
+
+/** The words of a family name: `nf GeistMono-Variable` is nf, geist, mono, variable. */
+const familyWords = (family: string) =>
+  family
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+
+/**
+ * The generic family after a font with no `fallback`, from whole words of its name: "Mono" or
+ * "Code" (Fira Code, Source Code Pro) is monospace, so "Codemod Sans" isn't; "Serif" (not "Sans
+ * Serif") and a few serif families are serif; the rest sans-serif.
+ */
+function genericFallback(family: string): string[] {
+  const name = familyWords(family);
+  const has = (word: string) => name.includes(word);
+  if (
+    has("mono") ||
+    has("monospace") ||
+    has("monospaced") ||
+    (has("code") && !has("sans") && !has("serif"))
+  )
+    return ["ui-monospace", "monospace"];
+  if (
+    !has("sans") &&
+    (has("serif") || ["playfair", "lora", "merriweather"].some(has))
+  )
+    return ["serif"];
+  return ["system-ui", "sans-serif"];
+}
+
+/** The class names, CSS variable and font-family stack a font call stands for; fonts.css is written from the same. */
+function fontParts(family: string, options: FontOptions = {}) {
+  const weights = listOf(options.weight).filter((w) => w !== "variable");
+  const styles = listOf(options.style);
+  const key = fontSlug(
+    [
+      family,
+      weights.length === 1 ? weights[0] : "",
+      styles.length === 1 ? styles[0] : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+  return {
+    family,
+    stack: [
+      quoteFamily(family),
+      ...(options.fallback ?? genericFallback(family)).map(quoteFamily),
+    ].join(", "),
+    className: `__nf_${key}`,
+    variableClass: options.variable
+      ? `__nfv_${fontSlug(`${options.variable} ${family}`)}`
+      : "",
+    variable: options.variable,
+    weight: weights.length === 1 ? Number(weights[0]) : undefined,
+    style: styles.length === 1 ? styles[0] : undefined,
+  };
+}
+
+const familyOf = (exportName: string) => exportName.replace(/_/g, " ");
+
+/** The family a call's classes are named after: the loader's, or for a local font the one its files give. */
+const familyNameOf = (call: FontCall) =>
+  call.family ?? localFamily(call.options);
+
+/** Where the geist package keeps its variable fonts, under dist/fonts: every version that has geist/font/sans (1.1 on) ships them. */
+const GEIST_FILES: Record<string, string> = {
+  Geist: "geist-sans/Geist-Variable.woff2",
+  "Geist Mono": "geist-mono/GeistMono-Variable.woff2",
+};
+
+/**
+ * The prefix fonts.css gives the geist package's font files. The package's exports don't include
+ * them, so vite.config.ts aliases the prefix to the package's dist/fonts (geistFontsAlias).
+ */
+const GEIST_FONTS_PREFIX = "next-to-start-geist-fonts/";
+
+/** The vite.config.ts import and resolve.alias entry that point GEIST_FONTS_PREFIX at the installed geist package's fonts. */
+const geistFontsAlias = {
+  imports: ['import { createRequire } from "node:module";'],
+  lines: [
+    `      { find: /^${GEIST_FONTS_PREFIX.replace(/\//g, "\\/")}/, replacement: \`\${nodePath.join(nodePath.dirname(createRequire(import.meta.url).resolve("geist/font/sans")), "fonts")}/\` },`,
+  ],
+};
+
+/** Weight ranges of common variable Google fonts: a call without `weight` loads the whole range. */
+const VARIABLE_WEIGHTS: Record<string, string> = {
+  Inter: "100..900",
+  Geist: "100..900",
+  "Geist Mono": "100..900",
+  Roboto: "100..900",
+  "Roboto Mono": "100..700",
+  "Open Sans": "300..800",
+  Montserrat: "100..900",
+  Raleway: "100..900",
+  Nunito: "200..1000",
+  "Nunito Sans": "200..1000",
+  "Work Sans": "100..900",
+  "DM Sans": "100..1000",
+  Manrope: "200..800",
+  "Plus Jakarta Sans": "200..800",
+  Outfit: "100..900",
+  "Space Grotesk": "300..700",
+  "JetBrains Mono": "100..800",
+  "Fira Code": "300..700",
+  "IBM Plex Sans": "100..700",
+  "Source Sans 3": "200..900",
+  "Noto Sans": "100..900",
+  Lexend: "100..900",
+  Figtree: "300..900",
+  Onest: "100..900",
+  Mulish: "200..1000",
+  Rubik: "300..900",
+  Karla: "200..800",
+  Archivo: "100..900",
+  Sora: "100..800",
+  Urbanist: "100..900",
+  "Playfair Display": "400..900",
+  Lora: "400..700",
+  Merriweather: "300..900",
+  Oswald: "200..700",
+  Quicksand: "300..700",
+  Cabin: "400..700",
+  Caveat: "400..700",
+  "Bricolage Grotesque": "200..800",
+  "Instrument Sans": "400..700",
+  "Red Hat Display": "300..900",
+};
+
+/** src/start/next/font-google.ts: one loader per font the app imports. */
+function googleFontsModule(exportNames: string[]): string {
+  return `// next/font/google without Next.js's font loader. Written by the Next.js to TanStack Start codemod:
+// one loader per font the app imports; fonts.css declares the classes they hand back.
+${exportNames.length ? 'import { nextFont, type FontOptions } from "./font";\n' : "export {};\n"}${exportNames.map((name) => `\nexport const ${name} = (options: FontOptions = {}) => nextFont(${JSON.stringify(familyOf(name))}, options);`).join("")}
+`;
+}
+
+function resolveFrom(file: string, path: string): string {
+  const dir = file.split("/").slice(0, -1);
+  for (const part of path.split("/")) {
+    if (part === "..") dir.pop();
+    else if (part !== ".") dir.push(part);
+  }
+  return dir.join("/");
+}
+
+const FORMATS: Record<string, string> = {
+  woff2: "woff2",
+  woff: "woff",
+  ttf: "truetype",
+  otf: "opentype",
+  eot: "embedded-opentype",
+};
+
+/** The Google Fonts stylesheet URL for the app's Google font calls, or null when there are none. */
+function googleFontsHref(calls: FontCall[]): string | null {
+  const families = new Map<
+    string,
+    { weights: Set<string>; range: boolean; italic: boolean; display: string }
+  >();
+  for (const call of calls.filter((c) => c.kind === "google")) {
+    const family = familyNameOf(call);
+    const entry = families.get(family) ?? {
+      weights: new Set(),
+      range: false,
+      italic: false,
+      display: call.options.display ?? "swap",
+    };
+    const weights = [call.options.weight ?? []]
+      .flat()
+      .filter((w) => w !== "variable");
+    if (!weights.length) entry.range = true;
+    for (const weight of weights) entry.weights.add(weight);
+    if ([call.options.style ?? []].flat().includes("italic"))
+      entry.italic = true;
+    families.set(family, entry);
+  }
+  if (!families.size) return null;
+  const params = [...families]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([family, entry]) => {
+      const range = entry.range ? VARIABLE_WEIGHTS[family] : undefined;
+      const weights = range
+        ? [range]
+        : [...entry.weights].sort((a, b) => Number(a) - Number(b));
+      let axes = "";
+      if (entry.italic)
+        axes = weights.length
+          ? `:ital,wght@${[0, 1].flatMap((i) => weights.map((w) => `${i},${w}`)).join(";")}`
+          : ":ital@0;1";
+      else if (weights.length) axes = `:wght@${weights.join(";")}`;
+      return `family=${family.replace(/ /g, "+")}${axes}`;
+    });
+  const display = [...families.values()][0]!.display;
+  return `https://fonts.googleapis.com/css2?${params.join("&")}&display=${display}`;
+}
+
+/** fonts.css, at `cssFile` (relative to the target): each call's classes and each local font's faces. */
+function fontsCss(calls: FontCall[], cssFile: string): string {
+  const rules = new Map<string, string>();
+  for (const call of calls) {
+    const family = familyNameOf(call);
+    const parts = fontParts(family, call.options);
+    if (call.kind === "geist") {
+      const face = [
+        `  font-family: "${family}";`,
+        `  src: url(${JSON.stringify(`${GEIST_FONTS_PREFIX}${GEIST_FILES[family]}`)}) format("woff2");`,
+        `  font-display: ${call.options.display ?? "swap"};`,
+        "  font-weight: 100 900;",
+        "  font-style: normal;",
+      ];
+      rules.set(`face ${family} geist`, `@font-face {\n${face.join("\n")}\n}`);
+    }
+    if (call.kind === "local") {
+      const sources = call.sources ?? [];
+      for (const source of sources) {
+        const url = relativePath(cssFile, resolveFrom(call.file, source.path));
+        const format = FORMATS[source.path.split(".").at(-1)!.toLowerCase()];
+        const face = [
+          `  font-family: "${family}";`,
+          `  src: url(${JSON.stringify(url)})${format ? ` format("${format}")` : ""};`,
+          `  font-display: ${call.options.display ?? "swap"};`,
+          ...(source.weight ? [`  font-weight: ${source.weight};`] : []),
+          ...(source.style ? [`  font-style: ${source.style};`] : []),
+        ];
+        rules.set(
+          `face ${family} ${url}`,
+          `@font-face {\n${face.join("\n")}\n}`,
+        );
+      }
+    }
+    const declarations = [
+      `  font-family: ${parts.stack};`,
+      ...(parts.weight ? [`  font-weight: ${parts.weight};`] : []),
+      ...(parts.style ? [`  font-style: ${parts.style};`] : []),
+    ];
+    rules.set(
+      parts.className,
+      `.${parts.className} {\n${declarations.join("\n")}\n}`,
+    );
+    if (parts.variableClass)
+      rules.set(
+        parts.variableClass,
+        `.${parts.variableClass} {\n  ${parts.variable}: ${parts.stack};\n}`,
+      );
+  }
+  return `/* next/font's classes and faces. Written by the Next.js to TanStack Start codemod from the app's font calls. */\n${[...rules.values()].join("\n\n")}\n`;
+}
+
+/** Where each Next.js-only module goes: a support module under src/start/, or another package. */
+const MODULE_MAP: Record<string, { support: string } | { module: string }> = {
+  next: { support: "metadata" },
+  "next/navigation": { support: "next/navigation" },
+  "next/link": { support: "next/link" },
+  "next/headers": { support: "next/headers" },
+  "next/server": { support: "next/server" },
+  "next/dynamic": { support: "next/dynamic" },
+  "next/image": { support: "next/image" },
+  "next/script": { support: "next/script" },
+  "next/error": { support: "next/error" },
+  "next/font/local": { support: "next/font" },
+  "next/font/google": { support: "next/font-google" },
+  "next/form": { support: "next/form" },
+  "next/cache": { support: "next/cache" },
+  "geist/font/mono": { support: "geist/font" },
+  "geist/font/sans": { support: "geist/font" },
+  "next/og": { module: "@vercel/og" },
+  "server-only": { module: START_MODULES.serverOnly },
+  "client-only": { module: START_MODULES.clientOnly },
+};
+
+/** The specifier `file` uses for a module of the map, or null when the map doesn't cover it. */
+function mappedSpecifier(
+  file: string,
+  specifier: string,
+  supportDir: string,
+): string | null {
+  const target = MODULE_MAP[specifier];
+  if (!target) return null;
+  return "module" in target
+    ? target.module
+    : relativeImport(file, `${supportDir}/${target.support}.ts`);
+}
+
+/** Module specifier strings in imports, re-exports, `import()` and `vi.mock()`/`jest.mock()`. */
+function specifierStrings(root: SgNode): SgNode[] {
+  const out: SgNode[] = [];
+  for (const statement of root.findAll({
+    rule: { any: [{ kind: "import_statement" }, { kind: "export_statement" }] },
+  })) {
+    const source = statement.field("source");
+    if (source) out.push(source);
+  }
+  for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
+    const fn = call.field("function");
+    const name = fn?.text() ?? "";
+    if (
+      !/^(import|require|vi\.mock|vi\.doMock|vi\.importActual|jest\.mock|jest\.requireActual)$/.test(
+        name,
+      )
+    )
+      continue;
+    const first = call
+      .field("arguments")
+      ?.children()
+      .find((c) => c.kind() === "string");
+    if (first) out.push(first);
+  }
+  return out;
+}
+
+function rewriteModules(
+  root: SgNode,
+  file: string,
+  supportDir: string,
+  rewritten: readonly SgNode[] = [],
+): Edit[] {
+  const edits: Edit[] = [];
+  for (const string of specifierStrings(root)) {
+    if (rewritten.some((statement) => within(string, statement))) continue;
+    const text = string.text();
+    const mapped = mappedSpecifier(file, text.slice(1, -1), supportDir);
+    if (mapped) edits.push(replace(string, `${text[0]}${mapped}${text[0]}`));
+  }
+  return edits;
+}
+
+/**
+ * A `"use server"` module's exported functions become server functions that keep their
+ * positional call signature. Route modules (pages and layouts) only lose the directive.
+ */
+function migrateUseServer(
+  root: SgNode,
+  file: string,
+  supportDir: string,
+  module: {
+    directive: { node: SgNode; value: string } | null;
+    actions: readonly ServerActionExport[];
+    isRouteModule: boolean;
+  },
+): Edit[] {
+  const { directive, actions, isRouteModule } = module;
+  if (directive?.value !== "use server") return [];
+  const edits: Edit[] = [remove(directive.node)];
+  if (isRouteModule) return edits;
+  if (!actions.length) return edits;
+  const createServerFn = ensureImport(root, {
+    from: START_MODULES.start,
+    name: "createServerFn",
+  });
+  const createServerOnlyFn = ensureImport(root, {
+    from: START_MODULES.start,
+    name: "createServerOnlyFn",
+  });
+  const actionsModule = relativeImport(file, `${supportDir}/actions.ts`);
+  const serverAction = ensureImport(root, {
+    from: actionsModule,
+    name: "serverAction",
+  });
+  const runAction = ensureImport(root, {
+    from: actionsModule,
+    name: "runAction",
+  });
+  for (const edit of [
+    createServerFn.edit,
+    createServerOnlyFn.edit,
+    serverAction.edit,
+    runAction.edit,
+  ])
+    if (edit) edits.push(edit);
+  const replaced = new Set<SgNode>();
+  for (const action of actions) {
+    if (replaced.has(action.node))
+      throw new Error(
+        `${file}: export with several server actions in one declaration`,
+      );
+    replaced.add(action.node);
+    const inner = `${action.name}$action`;
+    edits.push(
+      replace(
+        action.node,
+        `const ${inner} = ${createServerOnlyFn.name}(${action.valueText});\n\nconst ${action.name}$fn = ${serverFn({ method: "POST", callee: createServerFn.name, validator: "(data: unknown[]) => data", handler: `({ data }) => ${runAction.name}(() => ${inner}(...(data as Parameters<typeof ${inner}>)))` })};\n\nexport const ${action.name} = ${serverAction.name}<typeof ${inner}>(${action.name}$fn, ${Number.isFinite(action.arity) ? action.arity : "Infinity"}, ${inner});`,
+      ),
+    );
+  }
+  return edits;
+}
+
+/** React.cache in server modules becomes the per-request cache, which also memoizes outside a render. */
+function migrateReactCache(
+  root: SgNode,
+  file: string,
+  supportDir: string,
+  directive: string | null,
+): Edit[] {
+  if (directive === "use client") return [];
+  const edits: Edit[] = [];
+  const target = relativeImport(file, `${supportDir}/request-cache.ts`);
+  let local: string | null = null;
+  const useCache = () => {
+    if (local) return local;
+    const imported = ensureImport(root, { from: target, name: "cache" });
+    if (imported.edit) edits.push(imported.edit);
+    return (local = imported.name);
+  };
+  for (const statement of root.findAll({
+    rule: { kind: "import_statement" },
+  })) {
+    if (
+      statement.field("source")?.text().slice(1, -1) !== "react" ||
+      statement.text().startsWith("import type")
+    )
+      continue;
+    const specifiers = statement.findAll({
+      rule: { kind: "import_specifier" },
+    });
+    const cacheSpecifier = specifiers.find(
+      (s) => s.field("name")?.text() === "cache",
+    );
+    if (cacheSpecifier) {
+      const alias = cacheSpecifier.field("alias")?.text() ?? "cache";
+      const rest = specifiers
+        .filter((s) => s !== cacheSpecifier)
+        .map((s) => s.text());
+      const clause = statement
+        .children()
+        .find((c) => c.kind() === "import_clause")!;
+      const defaultOrNamespace = clause
+        .children()
+        .filter(
+          (c) => c.kind() === "identifier" || c.kind() === "namespace_import",
+        )
+        .map((c) => c.text());
+      const head = [
+        ...defaultOrNamespace,
+        rest.length ? `{ ${rest.join(", ")} }` : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
+      const importText = `import { cache${alias === "cache" ? "" : ` as ${alias}`} } from ${JSON.stringify(target)};`;
+      edits.push(
+        replace(
+          statement,
+          head ? `import ${head} from "react";\n${importText}` : importText,
+        ),
+      );
+      local = alias;
+    }
+    const namespace = statement
+      .find({ rule: { kind: "namespace_import" } })
+      ?.find({ rule: { kind: "identifier" } })
+      ?.text();
+    const defaultName = statement
+      .children()
+      .find((c) => c.kind() === "import_clause")
+      ?.children()
+      .find((c) => c.kind() === "identifier")
+      ?.text();
+    for (const name of [namespace, defaultName]) {
+      if (!name) continue;
+      for (const member of root.findAll({
+        rule: { kind: "member_expression", pattern: `${name}.cache` },
+      })) {
+        edits.push(replace(member, useCache()));
+      }
+    }
+  }
+  return edits;
+}
+
+/**
+ * instrumentation.ts becomes a Nitro runtime plugin: `register()` runs when the server starts (Node.js
+ * only, so its NEXT_RUNTIME check goes) and `onRequestError` hangs off Nitro's "error" hook.
+ */
+function migrateInstrumentation(root: SgNode): Edit[] {
+  const edits: Edit[] = [];
+  let register = false;
+  let onRequestError = false;
+  for (const statement of root
+    .children()
+    .filter((c) => c.kind() === "export_statement")) {
+    const declaration = statement.field("declaration");
+    const name =
+      declaration?.field("name")?.text() ??
+      declaration
+        ?.find({ rule: { kind: "variable_declarator" } })
+        ?.field("name")
+        ?.text();
+    if (name === "register") register = true;
+    if (name === "onRequestError") onRequestError = true;
+    if (name !== "register" || !declaration) continue;
+    for (const check of declaration.findAll({
+      rule: { kind: "if_statement" },
+    })) {
+      const condition = check.field("condition")?.text() ?? "";
+      const runtime = /process\.env\.NEXT_RUNTIME\s*===?\s*["'](\w+)["']/.exec(
+        condition,
+      )?.[1];
+      if (
+        !runtime ||
+        !/^\(\s*process\.env\.NEXT_RUNTIME\s*===?\s*["']\w+["']\s*\)$/.test(
+          condition,
+        )
+      )
+        continue;
+      const consequence = check.field("consequence");
+      if (runtime !== "nodejs") {
+        edits.push(
+          check.field("alternative")
+            ? replace(
+                check,
+                check
+                  .field("alternative")!
+                  .children()
+                  .filter((c) => c.isNamed())
+                  .map((c) => c.text())
+                  .join("\n"),
+              )
+            : remove(check),
+        );
+        continue;
+      }
+      const body =
+        consequence?.kind() === "statement_block"
+          ? consequence
+              .children()
+              .filter((c) => c.isNamed())
+              .map((c) => c.text())
+              .join("\n")
+          : (consequence?.text() ?? "");
+      edits.push(replace(check, body));
+    }
+  }
+  if (!register && !onRequestError) return edits;
+  const plugin = ensureImport(root, { from: "nitro", name: "definePlugin" });
+  if (plugin.edit) edits.push(plugin.edit);
+  const lines = [
+    "",
+    "// Written by the Next.js to TanStack Start codemod: Nitro runs this plugin when the server starts.",
+    `export default ${plugin.name}(async (nitroApp) => {`,
+    ...(register ? ["  await register();"] : []),
+    ...(onRequestError
+      ? [
+          '  nitroApp.hooks.hook("error", (error, { event }) => {',
+          "    const request = event?.req;",
+          "    void onRequestError(",
+          "      error,",
+          '      { path: request ? new URL(request.url).pathname : "", method: request?.method ?? "", headers: Object.fromEntries(request?.headers ?? []) },',
+          '      { routerKind: "App Router", routePath: request ? new URL(request.url).pathname : "", routeType: "render" },',
+          "    );",
+          "  });",
+        ]
+      : []),
+    "});",
+  ];
+  const last = root
+    .children()
+    .filter((c) => c.kind() !== "comment")
+    .at(-1)!;
+  edits.push(insertAfter(last, lines.join("\n")));
+  return edits;
+}
+
+/**
+ * `new Worker(new URL("pkg/worker", import.meta.url))`: webpack resolves the bare specifier, Vite only
+ * relative ones. Vite's `?worker` import builds the worker and gives a constructor.
+ */
+function migrateWorkerUrls(root: SgNode): Edit[] {
+  const edits: Edit[] = [];
+  for (const created of root.findAll({ rule: { kind: "new_expression" } })) {
+    const ctor = created.field("constructor")?.text();
+    if (ctor !== "Worker" && ctor !== "SharedWorker") continue;
+    const args =
+      created
+        .field("arguments")
+        ?.children()
+        .filter((c) => c.isNamed()) ?? [];
+    const url = args[0];
+    if (
+      url?.kind() !== "new_expression" ||
+      url.field("constructor")?.text() !== "URL"
+    )
+      continue;
+    const urlArgs =
+      url
+        .field("arguments")
+        ?.children()
+        .filter((c) => c.isNamed()) ?? [];
+    const specifier =
+      urlArgs[0]?.kind() === "string" ? urlArgs[0].text().slice(1, -1) : null;
+    if (
+      !specifier ||
+      specifier.startsWith(".") ||
+      specifier.startsWith("/") ||
+      /^[a-z]+:/.test(specifier) ||
+      urlArgs[1]?.text() !== "import.meta.url"
+    )
+      continue;
+    const base = specifier
+      .split("/")
+      .pop()!
+      .replace(/\W+(\w)/g, (_, c: string) => c.toUpperCase())
+      .replace(/^\w/, (c) => c.toUpperCase());
+    const imported = ensureImport(root, {
+      from: `${specifier}?${ctor === "Worker" ? "worker" : "sharedworker"}`,
+      default: `${base}${ctor}`,
+    });
+    if (imported.edit) edits.push(imported.edit);
+    edits.push(
+      replace(
+        created,
+        `new ${imported.name}(${args
+          .slice(1)
+          .map((a) => a.text())
+          .join(", ")})`,
+      ),
+    );
+  }
+  return edits;
+}
+
+/** The module-level directive (`"use client"`, `"use server"`), or null. */
+function directiveOf(root: SgNode): { node: SgNode; value: string } | null {
+  for (const child of root.children()) {
+    if (child.kind() === "comment") continue;
+    if (child.kind() !== "expression_statement") return null;
+    const string = child.children().find((c) => c.kind() === "string");
+    if (
+      !string ||
+      child.children().filter((c) => c.kind() !== ";").length !== 1
+    )
+      return null;
+    return { node: child, value: string.text().slice(1, -1) };
+  }
+  return null;
+}
+
+/** One function a `"use server"` module exports. */
+interface ServerActionExport {
+  name: string;
+  node: SgNode;
+  valueText: string;
+  /** How many arguments it takes; Infinity when the value isn't a function this can read. */
+  arity: number;
+}
+
+function parameterCount(params: SgNode): number {
+  if (params.kind() === "identifier") return 1;
+  return params
+    .children()
+    .filter(
+      (c) =>
+        /parameter|identifier|pattern/.test(String(c.kind())) &&
+        c.kind() !== "comment",
+    ).length;
+}
+
+/**
+ * The exports of a `"use server"` module. Such a module may only export async functions, so a
+ * value this can't read (`authActionClient.action(...)`) is one too.
+ */
+function serverActionExports(root: SgNode): ServerActionExport[] {
+  const actions: ServerActionExport[] = [];
+  for (const statement of root
+    .children()
+    .filter((c) => c.kind() === "export_statement")) {
+    const declaration = statement.field("declaration");
+    if (!declaration) continue;
+    if (declaration.kind() === "function_declaration") {
+      actions.push({
+        name: declaration.field("name")!.text(),
+        node: statement,
+        valueText: declaration.text(),
+        arity: parameterCount(declaration.field("parameters")!),
+      });
+    } else if (declaration.kind() === "lexical_declaration") {
+      for (const declarator of declaration
+        .children()
+        .filter((c) => c.kind() === "variable_declarator")) {
+        const value = declarator.field("value");
+        const name = declarator.field("name")!;
+        if (!value || name.kind() !== "identifier") continue;
+        const isFunction =
+          /^(arrow_function|function_expression|function)$/.test(
+            String(value.kind()),
+          );
+        const params = isFunction
+          ? (value.field("parameters") ?? value.field("parameter"))
+          : null;
+        actions.push({
+          name: name.text(),
+          node: statement,
+          valueText: value.text(),
+          arity: isFunction
+            ? params
+              ? parameterCount(params)
+              : 0
+            : Number.POSITIVE_INFINITY,
+        });
+      }
+    }
+  }
+  return actions;
+}
+
+/**
+ * Every rewrite of one module of the app: next/* imports to the stand-ins, server actions to
+ * server functions, React's `cache` to the per-request cache, worker URLs to Vite worker imports,
+ * and, for instrumentation.ts, the Nitro plugin.
+ */
+function moduleEdits(
+  root: SgNode,
+  file: string,
+  supportDir: string,
+  module: {
+    isRouteModule: boolean;
+    isInstrumentation: boolean;
+    /** Given, next/link and next/navigation call sites go to TanStack Router's own API where proven. */
+    navigation?: NavigationFacts;
+  },
+): { edits: Edit[]; hasServerActions: boolean; native: NativeNavigation | null } {
+  const directive = directiveOf(root);
+  const actions =
+    directive?.value === "use server" ? serverActionExports(root) : [];
+  const native = module.navigation
+    ? nativeNavigation(root, file, supportDir, {
+        ...module.navigation,
+        serverActions: actions.length > 0 && !module.isRouteModule,
+      })
+    : null;
+  const edits = [
+    ...(native?.edits ?? []),
+    ...rewriteModules(root, file, supportDir, native?.rewrittenImports),
+    ...migrateUseServer(root, file, supportDir, {
+      directive,
+      actions,
+      isRouteModule: module.isRouteModule,
+    }),
+    ...migrateReactCache(root, file, supportDir, directive?.value ?? null),
+    ...migrateWorkerUrls(root),
+    ...(module.isInstrumentation ? migrateInstrumentation(root) : []),
+  ];
+  return {
+    edits,
+    native,
+    hasServerActions:
+      directive?.value === "use server" &&
+      !module.isRouteModule &&
+      actions.length > 0,
+  };
+}
+
+const NAVIGATION_MODULE = "next/navigation";
+const LINK_MODULE = "next/link";
+const SCRIPT_FILE = /\.[cm]?[jt]sx?$/;
+/** Specifiers that name no module the analysis follows: assets, virtual modules, URLs. */
+const NOT_A_MODULE =
+  /^(node:|virtual:|data:|https?:|\0)|[?#]|\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|json|md|mdx|txt|wasm)$/;
+/** What a relative specifier may leave off: nothing, an extension, or an index file. */
+const MODULE_ENDINGS = ["", ...[".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"].flatMap(
+  (extension) => [extension, `/index${extension}`],
+)];
+const NODE_BUILTINS = new Set(
+  "assert async_hooks buffer child_process cluster crypto dns events fs http http2 https module net os path perf_hooks process querystring readline stream string_decoder timers tls url util v8 vm worker_threads zlib".split(
+    " ",
+  ),
+);
+const TEST_FILE = /(\.(test|spec)\.[cm]?[jt]sx?$)|(^|\/)__tests__\//;
+const mocks = (specifier: string) =>
+  new RegExp(`\\b(vi|jest)\\.(mock|doMock)\\(\\s*["']${specifier}["']`);
+
+/** The modules tests load, which decides where a rewrite could change what a test sees. */
+interface TestLoads {
+  /** Modules loaded by a test that mocks next/navigation: its mock must keep reaching them. */
+  mockedNavigation: string[];
+  /** Modules loaded by a test that mocks next/link. */
+  mockedLink: string[];
+  /** Modules any test loads: a test may render them without a router, where only the stand-in link renders. */
+  loadedByTests: string[];
+  /**
+   * Imports that resolve to no file of the repository and no installed package (a tsconfig path
+   * whose config isn't installed, say). With any, what tests load is unknown, and every module
+   * counts as loaded. The first of them, and how many there are.
+   */
+  unresolved: { first: Flag; count: number } | null;
+}
+
+/**
+ * Follows imports from the app's test files. A module a test loads with next/navigation or
+ * next/link mocked keeps its imports of that module, so the mock still replaces them.
+ */
+function modulesTestsLoad(
+  app: Pick<NextApp, "dir">,
+  inventory: FromStep<Pick<AppCodeFacts, "sources">>,
+): TestLoads {
+  const { imports } = symbols("tsx");
+  const tests: SgNode[] = [];
+  const mocking: Record<string, SgNode[]> = {
+    [NAVIGATION_MODULE]: [],
+    [LINK_MODULE]: [],
+  };
+  const mockedInSetup = new Set<string>();
+  let targetDir = "";
+  for (const path of inventory.sources) {
+    const isTest = TEST_FILE.test(path);
+    const text = files.read(path);
+    const mocked = Object.keys(mocking).filter((specifier) =>
+      mocks(specifier).test(text),
+    );
+    if (!isTest && !mocked.length) continue;
+    const root = parse({ text, path, language: "tsx" }).root();
+    targetDir ||= fileOf(root).slice(0, -path.length);
+    if (isTest) tests.push(root);
+    for (const specifier of mocked) {
+      if (isTest) mocking[specifier]!.push(root);
+      else mockedInSetup.add(specifier);
+    }
+  }
+  const unresolved: Flag[] = [];
+  const ownModule = (file: string) =>
+    app.dir === "." || app.dir === "" || file.startsWith(`${app.dir}/`);
+  const installed = new Map<string, boolean>();
+  /** A package linked from outside the target (a package manager's store) is installed too: `files` refuses to follow the link. */
+  const exists = (manifest: string) => {
+    try {
+      return files.exists(manifest);
+    } catch {
+      return true;
+    }
+  };
+  const isInstalled = (from: string, name: string) => {
+    const dirs = from.split("/").slice(0, -1);
+    for (let depth = dirs.length; depth >= 0; depth--) {
+      const dir = dirs.slice(0, depth).join("/");
+      const manifest = `${dir && `${dir}/`}node_modules/${name}/package.json`;
+      if (!installed.has(manifest)) installed.set(manifest, exists(manifest));
+      if (installed.get(manifest)) return true;
+    }
+    return false;
+  };
+  const loadedBy = (roots: SgNode[]) => {
+    const seen = new Set(roots.map(fileOf));
+    const queue = [...roots];
+    for (let module = queue.pop(); module; module = queue.pop()) {
+      const edges = imports.get(module) ?? [];
+      const resolved = new Set(edges.map((edge) => edge.specifier));
+      const file = fileOf(module).slice(targetDir.length);
+      for (const string of specifierStrings(module)) {
+        const specifier = string.text().slice(1, -1);
+        if (resolved.has(specifier) || NOT_A_MODULE.test(specifier)) continue;
+        const name = /^(@[^/]+\/[^/]+|[^./@][^/]*)/.exec(specifier)?.[0];
+        const typesOf = name && `@types/${name.replace(/^@/, "").replace("/", "__")}`;
+        if (
+          name &&
+          (NODE_BUILTINS.has(name) ||
+            isInstalled(file, name) ||
+            isInstalled(file, typesOf!))
+        )
+          continue;
+        const relative = specifier.startsWith(".")
+          ? MODULE_ENDINGS.map((ending) => resolveFrom(file, specifier) + ending).find(
+              (candidate) => SCRIPT_FILE.test(candidate) && exists(candidate),
+            )
+          : undefined;
+        if (relative) {
+          const reached = `${targetDir}${relative}`;
+          if (!seen.has(reached)) {
+            seen.add(reached);
+            queue.push(
+              parse({
+                text: files.read(relative),
+                path: relative,
+                language: "tsx",
+              }).root(),
+            );
+          }
+          continue;
+        }
+        if (!ownModule(file)) continue;
+        unresolved.push({
+          file,
+          line: string.range().start.line + 1,
+          why: `"${specifier}" resolves to no file and no installed package`,
+        });
+      }
+      for (const { node } of edges) {
+        const reached = fileOf(node);
+        if (seen.has(reached)) continue;
+        seen.add(reached);
+        if (SCRIPT_FILE.test(reached) && reached.startsWith(targetDir))
+          queue.push(node);
+      }
+    }
+    return [...seen]
+      .filter((file) => file.startsWith(targetDir))
+      .map((file) => file.slice(targetDir.length))
+      .sort();
+  };
+  const loadedByTests = loadedBy(tests);
+  const everything = [...inventory.sources].sort();
+  const mockedIn = (specifier: string) => {
+    if (mockedInSetup.has(specifier)) return loadedByTests;
+    const loaded = loadedBy(mocking[specifier]!);
+    return unresolved.length && loaded.length ? everything : loaded;
+  };
+  const mockedNavigation = mockedIn(NAVIGATION_MODULE);
+  const mockedLink = mockedIn(LINK_MODULE);
+  return {
+    mockedNavigation,
+    mockedLink,
+    loadedByTests: unresolved.length && tests.length ? everything : loadedByTests,
+    unresolved:
+      tests.length && unresolved.length
+        ? { first: unresolved[0]!, count: unresolved.length }
+        : null,
+  };
+}
+
+/**
+ * The flag for call sites that stayed on a stand-in only because what tests load is unknown:
+ * installing dependencies and running again may let them use TanStack Router's own API.
+ */
+function unknownTestLoads(
+  loads: FromStep<TestLoads>,
+  navigation: FromStep<NavigationReport>,
+): Flag[] {
+  const kept = Object.entries(navigation.kept)
+    .filter(([why]) => why.includes("a test "))
+    .reduce((sum, [, count]) => sum + count, 0);
+  if (!loads.unresolved || !kept) return [];
+  const { first, count } = loads.unresolved;
+  const more = count > 1 ? ` (and ${count - 1} more imports)` : "";
+  return [
+    {
+      ...first,
+      why: `${first.why}${more}, so what tests load is unknown: ${kept} next/link and next/navigation call sites keep their stand-ins in case a test reaches them. Install dependencies and run again`,
+    },
+  ];
+}
+
+/** A node's file, as an absolute path. */
+function fileOf(node: SgNode): string {
+  return node.getRoot().filename();
+}
+
+/** One navigation API's call sites: how many now call TanStack Router, how many stayed on the stand-in. */
+interface NativeCount {
+  native: number;
+  standIn: number;
+}
+
+/** What became of the app's next/link and next/navigation call sites. */
+interface NavigationReport {
+  /** `<Link href>` elements: `native` ones are TanStack Router's `<Link to params>`. */
+  link: NativeCount;
+  /** `useRouter()` calls: `native` ones are `useNavigate()` or TanStack Router's `useRouter()`. */
+  useRouter: NativeCount;
+  /** `router.push()` and `router.replace()` calls: `typed` navigate to a route, `href` to a URL the code computes. */
+  navigate: { typed: number; href: number; standIn: number };
+  notFound: NativeCount;
+  /** `redirect()` and `permanentRedirect()` calls. */
+  redirect: NativeCount;
+  /** Why call sites stayed on the stand-ins, with how many each. */
+  kept: Record<string, number>;
+}
+
+const emptyNavigationReport = (): NavigationReport => ({
+  link: { native: 0, standIn: 0 },
+  useRouter: { native: 0, standIn: 0 },
+  navigate: { typed: 0, href: 0, standIn: 0 },
+  notFound: { native: 0, standIn: 0 },
+  redirect: { native: 0, standIn: 0 },
+  kept: {},
+});
+
+function addNavigationReport(
+  total: NavigationReport,
+  one: NavigationReport,
+): void {
+  for (const api of ["link", "useRouter", "notFound", "redirect"] as const) {
+    total[api].native += one[api].native;
+    total[api].standIn += one[api].standIn;
+  }
+  total.navigate.typed += one.navigate.typed;
+  total.navigate.href += one.navigate.href;
+  total.navigate.standIn += one.navigate.standIn;
+  for (const [why, count] of Object.entries(one.kept))
+    total.kept[why] = (total.kept[why] ?? 0) + count;
+}
+
+/**
+ * The navigation report as a plain-text table, for a person to read at the end of the run: per
+ * API how many call sites use TanStack Router's own API and how many kept the stand-in, then
+ * why they were kept, most first.
+ */
+function navigationSummary(report: FromStep<NavigationReport>): string {
+  const rows: [string, number, number][] = [
+    ["<Link href>", report.link.native, report.link.standIn],
+    ["useRouter()", report.useRouter.native, report.useRouter.standIn],
+    [
+      "router.push/replace",
+      report.navigate.typed + report.navigate.href,
+      report.navigate.standIn,
+    ],
+    ["notFound()", report.notFound.native, report.notFound.standIn],
+    ["redirect()", report.redirect.native, report.redirect.standIn],
+  ];
+  const total = rows.reduce(
+    (sum, [, native, kept]) => [sum[0] + native, sum[1] + kept],
+    [0, 0],
+  );
+  const table = [
+    ["next/link, next/navigation", "native", "kept"],
+    ...rows.map(([api, native, kept]) => [api, String(native), String(kept)]),
+    ["total", String(total[0]), String(total[1])],
+  ];
+  const widths = [0, 1, 2].map((i) =>
+    Math.max(...table.map((row) => row[i]!.length)),
+  );
+  const line = (row: string[]) =>
+    [
+      row[0]!.padEnd(widths[0]!),
+      row[1]!.padStart(widths[1]!),
+      row[2]!.padStart(widths[2]!),
+    ].join("  ");
+  const rule = widths.map((w) => "-".repeat(w)).join("  ");
+  const lines = [line(table[0]!), rule, ...table.slice(1, -1).map(line), rule, line(table.at(-1)!)];
+  const reasons = Object.entries(report.kept).sort(
+    ([a, x], [b, y]) => y - x || a.localeCompare(b),
+  );
+  if (reasons.length) {
+    const width = Math.max(...reasons.map(([, count]) => String(count).length));
+    lines.push("", "Kept on the stand-in because:");
+    for (const [why, count] of reasons)
+      lines.push(`  ${String(count).padStart(width)}  ${why}`);
+  }
+  return lines.join("\n");
+}
+
+/** What `nativeNavigation` needs to know about the app beside the module it rewrites. */
+interface NavigationFacts {
+  /** The `to` of every page route: `/automations/$ruleId`. */
+  pages: readonly string[];
+  mockedNavigation: ReadonlySet<string>;
+  mockedLink: ReadonlySet<string>;
+  loadedByTests: ReadonlySet<string>;
+  /** The module's exports are server actions, which `migrateUseServer` rewrites whole. */
+  serverActions?: boolean;
+}
+
+/** The `to` paths links and navigations can name: the plan's pages, as TanStack Router spells them. */
+function pagePaths(plan: {
+  readonly routes: readonly Pick<PlannedRoute, "kind" | "id">[];
+}): string[] {
+  const paths = plan.routes
+    .filter((route) => route.kind === "page")
+    .map((route) => toOfId(route.id));
+  return [...new Set(paths)].sort();
+}
+
+type Flow = ReturnType<typeof dataflow>;
+
+/** A URL as the code builds it: static text, and the expressions interpolated into it. */
+interface BuiltUrl {
+  pieces: (string | SgNode)[];
+  /** The `const` names the URL was read through, innermost last. */
+  through: SgNode[];
+}
+
+/**
+ * The URL an expression evaluates to, when the code shows it: a string, a template, or a `const`
+ * holding one (followed with dataflow). Null for anything computed another way.
+ */
+function builtUrl(
+  node: SgNode,
+  flow: Flow,
+  through: SgNode[] = [],
+): BuiltUrl | null {
+  const kind = node.kind();
+  if (kind === "parenthesized_expression") {
+    const inner = node.children().find((child) => child.isNamed());
+    return inner ? builtUrl(inner, flow, through) : null;
+  }
+  if (kind === "string") {
+    const text = node.text().slice(1, -1);
+    return text.includes("\\") ? null : { pieces: [text], through };
+  }
+  if (kind === "template_string") {
+    const raw = node.text().slice(1, -1);
+    const pieces: (string | SgNode)[] = [];
+    let cursor = 0;
+    for (const hole of node.children()) {
+      if (hole.kind() !== "template_substitution") continue;
+      const at = raw.indexOf(hole.text(), cursor);
+      const inner = hole.children().find((child) => child.isNamed());
+      if (at < 0 || !inner) return null;
+      pieces.push(raw.slice(cursor, at));
+      const nested =
+        inner.kind() === "identifier" ? builtUrl(inner, flow, through) : null;
+      if (nested) {
+        pieces.push(...nested.pieces);
+        through = nested.through;
+      } else pieces.push(inner);
+      cursor = at + hole.text().length;
+    }
+    pieces.push(raw.slice(cursor));
+    if (pieces.some((piece) => typeof piece === "string" && piece.includes("\\")))
+      return null;
+    return { pieces, through };
+  }
+  if (kind !== "identifier") return null;
+  const read = flow.sources.get(node);
+  if (read?.length !== 1 || read[0]!.via !== "read") return null;
+  if (read[0]!.kind !== "variable") return null;
+  const name = read[0]!.node;
+  const declarator = name.parent();
+  if (declarator?.kind() !== "variable_declarator") return null;
+  if (!declarator.parent()?.text().startsWith("const ")) return null;
+  const assigned = flow.sources.get(name);
+  if (assigned?.length !== 1 || assigned[0]!.via !== "assign") return null;
+  const built = builtUrl(assigned[0]!.node, flow, [...through, name]);
+  if (!built) return null;
+  const holes = built.pieces.filter(
+    (piece): piece is SgNode => typeof piece !== "string",
+  );
+  return holes.some((hole) => rebound(hole, declarator, node)) ? null : built;
+}
+
+/** Whether a name `expression` reads is declared again between `declared` and `use`, so it means another value at `use`. */
+function rebound(expression: SgNode, declared: SgNode, use: SgNode): boolean {
+  const names = new Set(
+    [expression, ...expression.findAll({ rule: { kind: "identifier" } })]
+      .filter((node) => node.kind() === "identifier")
+      .map((node) => node.text()),
+  );
+  const outer = declared.ancestors().find((a) => kindIn(a, FUNCTION_KINDS));
+  for (const scope of use.ancestors()) {
+    if (!kindIn(scope, FUNCTION_KINDS)) continue;
+    if (outer && scope.range().start.index === outer.range().start.index) break;
+    const binds = scope.findAll({
+      rule: {
+        any: [
+          { kind: "identifier", inside: { kind: "variable_declarator", field: "name" } },
+          { kind: "identifier", inside: { kind: "required_parameter" } },
+          { kind: "shorthand_property_identifier_pattern" },
+          { kind: "identifier", inside: { kind: "formal_parameters" } },
+        ],
+      },
+    });
+    if (binds.some((bound) => names.has(bound.text()))) return true;
+  }
+  return false;
+}
+
+/** A route a URL names: the `to`, and each param with the expression or text that fills it. */
+interface RouteTarget {
+  to: string;
+  params: [name: string, value: string | SgNode][];
+}
+
+/**
+ * The page route a built URL names, or null when it isn't shown to be one: an absolute path with
+ * no query or hash, each interpolated expression a whole segment, matching one page (the one
+ * with the most static segments in common, as Next.js picks).
+ */
+function routeOfUrl(url: BuiltUrl, pages: readonly string[]): RouteTarget | null {
+  const holes: SgNode[] = [];
+  let path = "";
+  for (const piece of url.pieces) {
+    if (typeof piece === "string") path += piece;
+    else {
+      path += `\u0000${holes.length}\u0000`;
+      holes.push(piece);
+    }
+  }
+  if (!path.startsWith("/") || path.startsWith("//") || /[?#]/.test(path))
+    return null;
+  if (path.length > 1 && path.endsWith("/")) path = path.slice(0, -1);
+  const segments: (string | SgNode)[] = [];
+  for (const segment of path === "/" ? [] : path.slice(1).split("/")) {
+    const hole = /^\u0000(\d+)\u0000$/.exec(segment);
+    if (hole) segments.push(holes[Number(hole[1])]!);
+    else if (!segment || segment.includes("\u0000")) return null;
+    else segments.push(segment);
+  }
+  let best: { target: RouteTarget; score: number } | null = null;
+  let tied = false;
+  for (const to of pages) {
+    const parts = to === "/" ? [] : to.slice(1).split("/");
+    if (parts.length !== segments.length) continue;
+    if (parts.some((part) => part === "$" || part.startsWith("{"))) continue;
+    const params: RouteTarget["params"] = [];
+    let score = 0;
+    const matches = parts.every((part, i) => {
+      const segment = segments[i]!;
+      if (part.startsWith("$")) {
+        params.push([part.slice(1), segment]);
+        return true;
+      }
+      score++;
+      return segment === part;
+    });
+    if (!matches) continue;
+    if (best && best.score === score) tied = true;
+    else if (!best || score > best.score) {
+      best = { target: { to, params }, score };
+      tied = false;
+    }
+  }
+  return best && !tied ? best.target : null;
+}
+
+/** `to: "/a/$id", params: { id: x }` as object properties (`asProps`: as JSX attributes). */
+function routeTargetText(target: RouteTarget, asProps = false): string {
+  const params = target.params.map(([name, value]) => {
+    const text = typeof value === "string" ? JSON.stringify(value) : paramText(value);
+    const key = /^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name);
+    return text === name ? name : `${key}: ${text}`;
+  });
+  const object = `{ ${params.join(", ")} }`;
+  if (asProps)
+    return `to="${target.to}"${params.length ? ` params={${object}}` : ""}`;
+  return `to: "${target.to}"${params.length ? `, params: ${object}` : ""}`;
+}
+
+/** A type that is `string`, or a union of strings. */
+const STRING_TYPE = /^(string|"[^"]*")(\s*\|\s*(string|"[^"]*"))*$/;
+
+/** A param's value: the expression as a string, inside `String()` unless the checker says it is one. The router encodes it, so an `encodeURIComponent()` around it goes. */
+function paramText(value: SgNode): string {
+  if (value.kind() === "call_expression") {
+    const callee = value.field("function")?.text();
+    const args = value.field("arguments")?.children().filter((c) => c.isNamed());
+    if (callee === "encodeURIComponent" && args?.length === 1)
+      return paramText(args[0]!);
+  }
+  if (value.kind() === "string" || value.kind() === "template_string")
+    return value.text();
+  let type: string | undefined;
+  try {
+    type = types("tsx").typeOf.get(value);
+  } catch {
+    type = undefined;
+  }
+  return type && STRING_TYPE.test(type)
+    ? value.text()
+    : `String(${value.text()})`;
+}
+
+/** A call site that may go native, kept apart until the `const`s its URL was read through are settled. */
+interface UrlSite {
+  /** The URL expression. */
+  url: SgNode;
+  built: BuiltUrl | null;
+  target: RouteTarget | null;
+  /** Set when the URL is a prop every caller fills with a page route: the expression itself is the `to`. */
+  prop: PropRoutes | null;
+}
+
+function urlSite(url: SgNode, flow: Flow, pages: readonly string[]): UrlSite {
+  const built = builtUrl(url, flow);
+  return {
+    url,
+    built,
+    target: built ? routeOfUrl(built, pages) : null,
+    prop: built ? null : propRoutes(url, flow, pages),
+  };
+}
+
+const proven = (site: UrlSite | null | undefined) =>
+  Boolean(site && (site.target || site.prop));
+
+/** A prop that only ever holds page routes: the routes, and the `string` in its type to narrow to them. */
+interface PropRoutes {
+  paths: string[];
+  type: SgNode;
+}
+
+/**
+ * A URL that is a prop of the component around it, when the call graph shows every caller passing
+ * a page route without params, and the prop is read nowhere else. The prop's `string` type then
+ * narrows to those routes, so `to={href}` type-checks and a new caller can't pass anything else.
+ */
+function propRoutes(
+  url: SgNode,
+  flow: Flow,
+  pages: readonly string[],
+): PropRoutes | null {
+  if (url.kind() !== "identifier") return null;
+  const read = flow.sources.get(url);
+  if (read?.length !== 1 || read[0]!.kind !== "parameter" || read[0]!.index !== 0)
+    return null;
+  const binding = read[0]!.node;
+  const pattern = binding.parent();
+  const parameter = pattern?.parent();
+  if (
+    binding.kind() !== "shorthand_property_identifier_pattern" ||
+    pattern?.kind() !== "object_pattern" ||
+    parameter?.kind() !== "required_parameter"
+  )
+    return null;
+  if ((flow.uses.get(binding) ?? []).length !== 1) return null;
+  const component = parameter.ancestors().find((a) => kindIn(a, FUNCTION_KINDS));
+  const name =
+    component?.field("name") ??
+    (component?.parent()?.kind() === "variable_declarator"
+      ? component.parent()!.field("name")
+      : null);
+  const type = propStringType(parameter, binding.text());
+  if (!component || !name || !type) return null;
+
+  const { callers } = callGraph("tsx");
+  const calls = callers.get(component) ?? callers.get(name) ?? [];
+  if (!calls.length || calls.some((call) => call.via !== "jsx")) return null;
+  const passedAlong = /^(jsx_closing_element|import_specifier|export_specifier)$/;
+  const rendered = (symbols("tsx").references.get(name) ?? []).filter(
+    (use) =>
+      !passedAlong.test(String(use.node.kind())) &&
+      !passedAlong.test(String(use.node.parent()?.kind())),
+  );
+  const renders = rendered.every((use) =>
+    /^jsx_(opening|self_closing)_element$/.test(String(use.node.parent()?.kind())),
+  );
+  if (!renders || rendered.length !== calls.length) return null;
+
+  const paths = new Set<string>();
+  for (const { site } of calls) {
+    const tag = site.kind() === "jsx_element" ? site.field("open_tag")! : site;
+    let passed: SgNode | undefined;
+    for (const attribute of tag.children()) {
+      if (attribute.kind() === "jsx_expression") return null;
+      if (attribute.kind() !== "jsx_attribute") continue;
+      if (attribute.child(0)!.text() !== binding.text()) continue;
+      const value = attribute.children().find((c, i) => i > 0 && c.isNamed());
+      passed =
+        value?.kind() === "jsx_expression"
+          ? value.children().find((c) => c.isNamed())
+          : value;
+    }
+    const built = passed ? builtUrl(passed, flow) : null;
+    const target = built && !built.through.length ? routeOfUrl(built, pages) : null;
+    if (!target || target.params.length) return null;
+    paths.add(target.to);
+  }
+  return { paths: [...paths].sort(), type };
+}
+
+/** The `string` of `{ name: string }` in a destructured parameter's type, written inline or as an interface or type alias of the module. */
+function propStringType(parameter: SgNode, name: string): SgNode | null {
+  let type = parameter
+    .field("type")
+    ?.children()
+    .find((child) => child.isNamed());
+  if (type?.kind() === "type_identifier") {
+    const declared = symbols("tsx").definition.get(type)?.[0];
+    const declaration =
+      declared?.kind === "local"
+        ? [declared.node, ...declared.node.ancestors()].find((a) =>
+            /^(interface_declaration|type_alias_declaration)$/.test(String(a.kind())),
+          )
+        : undefined;
+    type =
+      declaration?.kind() === "interface_declaration"
+        ? (declaration.field("body") ?? undefined)
+        : (declaration?.field("value") ?? undefined);
+  }
+  if (!type || !/^(object_type|interface_body)$/.test(String(type.kind())))
+    return null;
+  for (const member of type.children()) {
+    if (member.kind() !== "property_signature") continue;
+    if (member.field("name")?.text() !== name) continue;
+    const declared = member
+      .field("type")
+      ?.children()
+      .find((child) => child.isNamed());
+    return declared?.text() === "string" && !member.text().includes("?")
+      ? declared
+      : null;
+  }
+  return null;
+}
+
+const within = (inner: SgNode, outer: SgNode) =>
+  inner.range().start.index >= outer.range().start.index &&
+  inner.range().end.index <= outer.range().end.index;
+
+/**
+ * A URL read through a `const` can only become `to` and `params` when every read of that `const`
+ * does, and then the `const` goes: otherwise it would be left unused, or two spellings of one
+ * URL would drift. Demotes the sites that can't, and returns the declarations to remove.
+ */
+function settleConstants(sites: UrlSite[]): SgNode[] {
+  const { references } = symbols("tsx");
+  for (let changed = true; changed; ) {
+    changed = false;
+    const proven = sites.filter((site) => site.target);
+    for (const site of proven) {
+      const every = site.built!.through.every((name) => {
+        const statement = name.parent()!.parent()!;
+        const exported = statement.parent()?.kind() === "export_statement";
+        const reads = references.get(name) ?? [];
+        return (
+          !exported &&
+          reads.every(
+            (read) =>
+              read.node.range().start.index === name.range().start.index ||
+              proven.some((other) => within(read.node, other.url)) ||
+              proven.some((other) =>
+                other.built!.through.some((via) => within(read.node, via.parent()!)),
+              ),
+          )
+        );
+      });
+      if (every) continue;
+      site.target = null;
+      changed = true;
+    }
+  }
+  const gone = new Map<number, SgNode>();
+  for (const site of sites) {
+    if (!site.target) continue;
+    for (const name of site.built!.through) {
+      const statement = name.parent()!.parent()!;
+      const declarators = statement
+        .children()
+        .filter((child) => child.kind() === "variable_declarator");
+      if (declarators.length !== 1) continue;
+      gone.set(statement.range().start.index, statement);
+    }
+  }
+  return [...gone.values()];
+}
+
+const LINK_PROPS_NEXT_ONLY = new Set([
+  "as",
+  "shallow",
+  "passHref",
+  "legacyBehavior",
+  "locale",
+  "onNavigate",
+]);
+
+/** One `<Link>` element: its tags, and how its props map to TanStack Router's when they all do. */
+interface LinkSite {
+  tags: SgNode[];
+  site: UrlSite | null;
+  /** Edits for props other than href: `scroll` to `resetScroll`, `prefetch={false}` to `preload={false}`. */
+  props: Edit[];
+  href: SgNode | null;
+  why: string | null;
+}
+
+function linkSite(
+  element: SgNode,
+  flow: Flow,
+  pages: readonly string[],
+): Omit<LinkSite, "tags"> {
+  const kept = (why: string) => ({ site: null, props: [], href: null, why });
+  const props: Edit[] = [];
+  let href: SgNode | null = null;
+  let site: UrlSite | null = null;
+  for (const attribute of element.children()) {
+    if (attribute.kind() === "jsx_expression") return kept("props spread into the link");
+    if (attribute.kind() !== "jsx_attribute") continue;
+    const name = attribute.child(0)!;
+    const value = attribute.children().find((c, i) => i > 0 && c.isNamed());
+    const expression =
+      value?.kind() === "jsx_expression"
+        ? value.children().find((c) => c.isNamed())
+        : value;
+    if (LINK_PROPS_NEXT_ONLY.has(name.text()))
+      return kept(`a ${name.text()} prop`);
+    if (name.text() === "href") {
+      if (!expression) return kept("no href value");
+      href = attribute;
+      site = urlSite(expression, flow, pages);
+    } else if (name.text() === "scroll") {
+      if (!expression || !/^(true|false)$/.test(expression.text()))
+        return kept("a computed scroll prop");
+      props.push(replace(name, "resetScroll"));
+    } else if (name.text() === "prefetch") {
+      if (expression?.text() === "false") props.push(replace(name, "preload"));
+      else if (!expression || /^(true|null|"auto")$/.test(expression.text()))
+        props.push(remove(attribute));
+      else return kept("a computed prefetch prop");
+    }
+  }
+  if (!href || !site) return kept("no href");
+  return { site, props, href, why: null };
+}
+
+/** The local names a module imports from `specifier` with a plain import, by imported name (`default` for the default). */
+function importedFrom(
+  root: SgNode,
+  specifier: string,
+): { statement: SgNode; names: Map<string, SgNode>; plain: boolean }[] {
+  const found = [];
+  for (const statement of root.findAll({ rule: { kind: "import_statement" } })) {
+    const source = statement.field("source");
+    if (source?.text().slice(1, -1) !== specifier) continue;
+    const names = new Map<string, SgNode>();
+    let plain = !/^import\s+type\b/.test(statement.text());
+    const clause = statement.children().find((c) => c.kind() === "import_clause");
+    for (const part of clause?.children() ?? []) {
+      if (part.kind() === "identifier") names.set("default", part);
+      else if (part.kind() === "namespace_import") plain = false;
+      else if (part.kind() === "named_imports") {
+        for (const one of part.children()) {
+          if (one.kind() !== "import_specifier") continue;
+          const imported = one.field("name")!;
+          const local = one.field("alias") ?? imported;
+          if (/^type\s/.test(one.text())) continue;
+          names.set(imported.text(), local);
+        }
+      }
+    }
+    found.push({ statement, names, plain });
+  }
+  return found;
+}
+
+/** The uses of an imported name in its module, without the import itself. */
+function usesOf(name: SgNode): SgNode[] {
+  const start = name.range().start.index;
+  return (symbols("tsx").references.get(name) ?? [])
+    .map((edge) => edge.node)
+    .filter(
+      (node) =>
+        fileOf(node) === fileOf(name) && node.range().start.index !== start,
+    );
+}
+
+/** The call a use of a function name makes, or null when the name is used another way. */
+function callOf(use: SgNode): SgNode | null {
+  const call = use.parent();
+  if (call?.kind() !== "call_expression") return null;
+  return call.field("function")?.range().start.index === use.range().start.index
+    ? call
+    : null;
+}
+
+const argumentsOf = (call: SgNode) =>
+  call
+    .field("arguments")
+    ?.children()
+    .filter((child) => child.isNamed()) ?? [];
+
+/** `void ` before a call that now returns a promise nobody waits for, where the call stood alone. */
+function floating(call: SgNode): string {
+  const parent = call.parent();
+  if (parent?.kind() === "expression_statement") return "void ";
+  const isBody =
+    parent?.kind() === "arrow_function" &&
+    parent.field("body")?.range().start.index === call.range().start.index;
+  return isBody ? "void " : "";
+}
+
+/** `{ scroll: false }` as `, resetScroll: false`; null for options this can't carry over. */
+function navigateOptions(options: SgNode | undefined): string | null {
+  if (!options) return "";
+  if (options.kind() !== "object") return null;
+  const pairs = options.children().filter((child) => child.isNamed());
+  if (pairs.length === 0) return "";
+  if (pairs.length !== 1 || pairs[0]!.kind() !== "pair") return null;
+  const key = pairs[0]!.field("key")?.text();
+  const value = pairs[0]!.field("value")?.text() ?? "";
+  if (key !== "scroll" || !/^(true|false)$/.test(value)) return null;
+  return `, resetScroll: ${value}`;
+}
+
+const HOOK_CALL = /^(React\.)?use[A-Z]\w*$/;
+
+/** One `useRouter()` call, with every use of the router it returns classified. */
+interface RouterSite {
+  call: SgNode;
+  name: SgNode;
+  navigations: { call: SgNode; replace: boolean; site: UrlSite; options: string }[];
+  refreshes: SgNode[];
+  backs: SgNode[];
+  dependencies: SgNode[];
+}
+
+/**
+ * A `useRouter()` call whose router is only used to push, replace, refresh or go back (dataflow:
+ * every read of the variable is one of those calls, or a hook's dependency list). Otherwise why not.
+ */
+function routerSite(
+  call: SgNode,
+  flow: Flow,
+  pages: readonly string[],
+): RouterSite | string {
+  const declarator = call.parent();
+  const name = declarator?.field("name");
+  if (declarator?.kind() !== "variable_declarator" || name?.kind() !== "identifier")
+    return "the router isn't kept in a variable";
+  const assigned = flow.uses.get(call) ?? [];
+  if (assigned.length !== 1 || assigned[0]!.via !== "assign")
+    return "the router is used as a value";
+  const site: RouterSite = {
+    call,
+    name,
+    navigations: [],
+    refreshes: [],
+    backs: [],
+    dependencies: [],
+  };
+  for (const { node: read, via } of flow.uses.get(name) ?? []) {
+    if (via !== "read") return "the router is used as a value";
+    const parent = read.parent()!;
+    const list = parent.parent();
+    if (
+      parent.kind() === "array" &&
+      list?.kind() === "arguments" &&
+      HOOK_CALL.test(list.parent()?.field("function")?.text() ?? "")
+    ) {
+      site.dependencies.push(read);
+      continue;
+    }
+    const method = parent.kind() === "member_expression" ? parent.field("property")?.text() : null;
+    const made = method ? callOf(parent) : null;
+    if (!made) return "the router is used as a value";
+    const args = argumentsOf(made);
+    if (method === "refresh" && args.length === 0) site.refreshes.push(made);
+    else if (method === "back" && args.length === 0) site.backs.push(made);
+    else if ((method === "push" || method === "replace") && args.length >= 1 && args.length <= 2) {
+      const options = navigateOptions(args[1]);
+      if (options === null) return `router.${method}() options other than scroll`;
+      site.navigations.push({
+        call: made,
+        replace: method === "replace",
+        site: urlSite(args[0]!, flow, pages),
+        options,
+      });
+    } else return `router.${method}()`;
+  }
+  return site;
+}
+
+/** A `notFound()`, `redirect()` or `permanentRedirect()` call that stands alone or is returned, as the statement to replace. */
+function throwable(call: SgNode): SgNode | null {
+  const parent = call.parent();
+  if (parent?.kind() === "expression_statement") return parent;
+  if (parent?.kind() === "return_statement") return parent;
+  return null;
+}
+
+/** What `nativeNavigation` changed in one module. */
+interface NativeNavigation {
+  edits: Edit[];
+  /** Import statements this rewrote in full: `rewriteModules` leaves their specifiers alone. */
+  rewrittenImports: SgNode[];
+  /** Whether the module still imports next/link or next/navigation (now the stand-ins). */
+  keeps: { link: boolean; navigation: boolean };
+  report: NavigationReport;
+}
+
+/**
+ * next/link and next/navigation call sites written with TanStack Router's own API where that is
+ * shown to do the same: `<Link href>` as `<Link to params>` when the URL names a page route,
+ * `useRouter()` as `useNavigate()` or the router's `invalidate()` and `history.back()` when the
+ * router is used for nothing else, `notFound()` and `redirect()` as the router's thrown values.
+ * Every other call site keeps the stand-in, and so does a whole module that a test loads with
+ * the Next.js module mocked.
+ */
+function nativeNavigation(
+  root: SgNode,
+  file: string,
+  supportDir: string,
+  facts: NavigationFacts,
+): NativeNavigation {
+  const report = emptyNavigationReport();
+  const keep = (why: string, count = 1) => {
+    if (count) report.kept[why] = (report.kept[why] ?? 0) + count;
+  };
+  const flow = dataflow("tsx");
+  const edits: Edit[] = [];
+  const rewrittenImports: SgNode[] = [];
+  const routerNames = new Set<string>();
+  const taken = (name: string) =>
+    root.find({ rule: { kind: "identifier", regex: `^${name}$` } }) !== null;
+  const moduleStays = facts.serverActions
+    ? "a server action module, rewritten as server functions"
+    : importedFrom(root, ROUTER_PACKAGE).length > 0
+      ? "the module already imports TanStack Router"
+      : null;
+
+  const linkImports = importedFrom(root, LINK_MODULE).filter(
+    (found) => found.plain && found.names.has("default"),
+  );
+  const links: LinkSite[] = [];
+  let otherLinkUses = 0;
+  const linkName = linkImports[0]?.names.get("default");
+  if (linkName) {
+    const tags = new Map<number, LinkSite>();
+    for (const use of usesOf(linkName)) {
+      const tag = use.parent()!;
+      if (tag.kind() === "jsx_closing_element") {
+        const open = tag.parent()!.field("open_tag")!;
+        tags.get(open.range().start.index)?.tags.push(use);
+      } else if (
+        tag.kind() === "jsx_opening_element" ||
+        tag.kind() === "jsx_self_closing_element"
+      ) {
+        const found = tags.get(tag.range().start.index);
+        if (found) found.tags.push(use);
+        else {
+          const link = { tags: [use], ...linkSite(tag, flow, facts.pages) };
+          tags.set(tag.range().start.index, link);
+          links.push(link);
+        }
+      } else otherLinkUses++;
+    }
+    const blocked = moduleStays
+      ? moduleStays
+      : linkImports.length > 1
+        ? "next/link imported twice"
+        : facts.mockedLink.has(file)
+          ? "a test mocks next/link for this module"
+          : facts.loadedByTests.has(file)
+            ? "a test loads this module, and may render it without a router"
+            : null;
+    if (blocked)
+      for (const link of links) {
+        link.why ??= blocked;
+        if (link.site) link.site.target = link.site.prop = null;
+      }
+  }
+
+  const navigationImports = importedFrom(root, NAVIGATION_MODULE).filter(
+    (found) => found.plain,
+  );
+  const navigationBlocked = moduleStays
+    ? moduleStays
+    : navigationImports.length > 1
+      ? "next/navigation imported twice"
+      : facts.mockedNavigation.has(file)
+        ? "a test mocks next/navigation for this module"
+        : null;
+  const imported = navigationImports[0]?.names ?? new Map<string, SgNode>();
+
+  const routers: RouterSite[] = [];
+  const useRouterName = imported.get("useRouter");
+  let useRouterKept = 0;
+  if (useRouterName) {
+    for (const use of usesOf(useRouterName)) {
+      const call = callOf(use);
+      const found = call
+        ? (navigationBlocked ?? routerSite(call, flow, facts.pages))
+        : "useRouter is used as a value";
+      if (typeof found === "string") {
+        keep(`useRouter(): ${found}`);
+        useRouterKept++;
+        if (call) {
+          const kept = call.parent()?.field("name");
+          const pushes = kept?.kind() === "identifier"
+            ? (flow.uses.get(kept) ?? []).filter(({ node }) =>
+                /^(push|replace)$/.test(node.parent()?.field("property")?.text() ?? ""),
+              ).length
+            : 0;
+          report.navigate.standIn += pushes;
+        }
+      } else routers.push(found);
+    }
+  }
+
+  const sites: UrlSite[] = [
+    ...links.flatMap((link) => (link.site && !link.why ? [link.site] : [])),
+    ...routers.flatMap((found) => found.navigations.map((n) => n.site)),
+  ];
+
+  type Thrown = { name: string; local: SgNode; calls: { call: SgNode; statement: SgNode; site: UrlSite | null }[] };
+  const thrown: Thrown[] = [];
+  for (const name of ["notFound", "redirect", "permanentRedirect"]) {
+    const local = imported.get(name);
+    if (!local) continue;
+    const api = name === "notFound" ? "notFound" : "redirect";
+    const uses = usesOf(local);
+    const calls: Thrown["calls"] = [];
+    let why = navigationBlocked;
+    if (!why && local.text() !== name) why = "imported under another name";
+    for (const use of uses) {
+      if (why) break;
+      const call = callOf(use);
+      const statement = call && throwable(call);
+      const args = call ? argumentsOf(call) : [];
+      if (!call) why = `${name} is used as a value`;
+      else if (!statement) why = `${name}() inside an expression`;
+      else if (args.length !== (name === "notFound" ? 0 : 1))
+        why = name === "notFound" ? "notFound() with arguments" : `${name}() with a redirect type`;
+      else
+        calls.push({
+          call,
+          statement,
+          site: name === "notFound" ? null : urlSite(args[0]!, flow, facts.pages),
+        });
+    }
+    if (why) {
+      keep(`${name}(): ${why}`, uses.length);
+      report[api].standIn += uses.length;
+      continue;
+    }
+    thrown.push({ name, local, calls });
+    sites.push(...calls.flatMap(({ site }) => (site ? [site] : [])));
+  }
+  const redirectStays =
+    imported.has("redirect") && !thrown.some((t) => t.name === "redirect");
+  const permanent = thrown.findIndex((t) => t.name === "permanentRedirect");
+  if (permanent >= 0 && redirectStays) {
+    const [stays] = thrown.splice(permanent, 1);
+    keep("permanentRedirect(): redirect() stays on the stand-in here", stays!.calls.length);
+    report.redirect.standIn += stays!.calls.length;
+  }
+
+  const onlyNavigates = (found: RouterSite) =>
+    !found.refreshes.length && !found.backs.length;
+  if (useRouterKept)
+    for (const found of routers.filter((one) => !onlyNavigates(one))) {
+      keep("useRouter(): another useRouter() here stays, and the names clash");
+      report.navigate.standIn += found.navigations.length;
+      for (const { site } of found.navigations) site.target = site.prop = null;
+      routers.splice(routers.indexOf(found), 1);
+      useRouterKept++;
+    }
+  let removedConstants = settleConstants(sites);
+  const linkLocal = linkName?.text() ?? "Link";
+  const goesNative = (link: LinkSite) => !link.why && proven(link.site);
+  const namesClash = linkLocal !== "Link" || taken("NextLink");
+  if (
+    namesClash &&
+    links.some(goesNative) &&
+    (otherLinkUses > 0 || !links.every(goesNative))
+  ) {
+    for (const link of links.filter(goesNative))
+      link.why = "other links here stay, and the names clash";
+    for (const link of links)
+      if (link.site) link.site.target = link.site.prop = null;
+    removedConstants = settleConstants(sites);
+  }
+  for (const statement of removedConstants) edits.push(remove(statement));
+
+  const nativeLinks = links.filter(goesNative);
+  const keptLinks = links.filter((link) => !goesNative(link));
+  for (const link of keptLinks)
+    keep(`<Link>: ${link.why ?? "the href isn't shown to be a page route"}`);
+  report.link.native += nativeLinks.length;
+  report.link.standIn += keptLinks.length;
+  const linkStays = keptLinks.length > 0 || otherLinkUses > 0;
+  const standInLink = linkStays && nativeLinks.length ? "NextLink" : linkLocal;
+  const narrowed = (site: UrlSite) =>
+    replace(site.prop!.type, site.prop!.paths.map((path) => `"${path}"`).join(" | "));
+  for (const link of nativeLinks) {
+    const site = link.site!;
+    const to = site.target
+      ? routeTargetText(site.target, true)
+      : `to={${site.url.text()}}`;
+    edits.push(replace(link.href!, to), ...link.props);
+    if (site.prop) edits.push(narrowed(site));
+  }
+  if (nativeLinks.length && linkStays) {
+    for (const link of keptLinks)
+      for (const tag of link.tags) edits.push(replace(tag, standInLink));
+    for (const use of usesOf(linkName!)) {
+      const parent = String(use.parent()!.kind());
+      if (!/^jsx_(opening|closing|self_closing)_element$/.test(parent))
+        edits.push(replace(use, standInLink));
+    }
+  }
+
+  for (const found of routers) {
+    const navigates = onlyNavigates(found);
+    const wanted = navigates ? "navigate" : found.name.text();
+    const local =
+      navigates && found.name.text() !== wanted && taken(wanted)
+        ? found.name.text()
+        : wanted;
+    const navigate = navigates ? local : `${local}.navigate`;
+    const hook = navigates ? "useNavigate" : "useRouter";
+    edits.push(replace(found.call.field("function")!, hook));
+    routerNames.add(hook);
+    if (local !== found.name.text()) {
+      edits.push(replace(found.name, local));
+      for (const dependency of found.dependencies) edits.push(replace(dependency, local));
+    }
+    for (const { call, replace: replaces, site, options } of found.navigations) {
+      const where = site.target
+        ? routeTargetText(site.target)
+        : site.prop
+          ? `to: ${site.url.text()}`
+          : site.url.kind() === "identifier" && site.url.text() === "href"
+            ? "href"
+            : `href: ${site.url.text()}`;
+      const how = `${replaces ? ", replace: true" : ""}${options}`;
+      edits.push(replace(call, `${floating(call)}${navigate}({ ${where}${how} })`));
+      if (site.prop) edits.push(narrowed(site));
+      report.navigate[proven(site) ? "typed" : "href"]++;
+    }
+    for (const call of found.refreshes)
+      edits.push(replace(call, `${floating(call)}${local}.invalidate()`));
+    for (const call of found.backs) edits.push(replace(call, `${local}.history.back()`));
+    report.useRouter.native++;
+  }
+  report.useRouter.standIn += useRouterKept;
+
+  for (const { name, calls } of thrown) {
+    for (const { statement, site } of calls) {
+      const semicolon = statement.text().trimEnd().endsWith(";") ? ";" : "";
+      const status = name === "permanentRedirect" ? ", statusCode: 308" : "";
+      const value =
+        name === "notFound"
+          ? "notFound()"
+          : `redirect({ ${site!.target ? routeTargetText(site!.target) : site!.prop ? `to: ${site!.url.text()}` : `href: ${site!.url.text()}`}${status} })`;
+      edits.push(replace(statement, `throw ${value}${semicolon}`));
+      if (site?.prop) edits.push(narrowed(site));
+    }
+    routerNames.add(name === "notFound" ? "notFound" : "redirect");
+    report[name === "notFound" ? "notFound" : "redirect"].native += calls.length;
+  }
+
+  const fromRouter = [...routerNames];
+  if (nativeLinks.length)
+    fromRouter.push(linkLocal === "Link" || linkStays ? "Link" : `Link as ${linkLocal}`);
+  const routerImport = fromRouter.length
+    ? `import { ${fromRouter.sort().join(", ")} } from "${ROUTER_PACKAGE}";`
+    : null;
+  let routerImported = false;
+  const putRouterImport = (statement: SgNode, rest = "") => {
+    const text = routerImported ? rest : `${routerImport}${rest && "\n"}${rest}`;
+    edits.push(text ? replace(statement, text) : remove(statement));
+    rewrittenImports.push(statement);
+    routerImported = true;
+  };
+  let linkStandInImported = false;
+  if (linkImports.length && nativeLinks.length) {
+    const { statement, names } = linkImports[0]!;
+    const others = [...names].filter(([name]) => name !== "default");
+    if (linkStays) edits.push(replace(linkName!, standInLink));
+    else if (!others.length) putRouterImport(statement);
+    else {
+      const list = others.map(([name, local]) =>
+        name === local.text() ? name : `${name} as ${local.text()}`,
+      );
+      const specifier = mappedSpecifier(file, LINK_MODULE, supportDir)!;
+      putRouterImport(statement, `import { ${list.join(", ")} } from "${specifier}";`);
+      linkStandInImported = true;
+    }
+  }
+  if (navigationImports.length) {
+    const { statement, names } = navigationImports[0]!;
+    const native = new Set(thrown.map(({ name }) => name));
+    if (routers.length && !useRouterKept) native.add("useRouter");
+    const typeOnly = statement
+      .findAll({ rule: { kind: "import_specifier" } })
+      .some((one) => /^type\s/.test(one.text()));
+    const stays = [...names.keys()].some((name) => !native.has(name)) || typeOnly;
+    if (native.size && !stays) putRouterImport(statement);
+    else
+      for (const [name, local] of names)
+        if (native.has(name)) edits.push(remove(local.parent()!));
+  }
+  if (routerImport && !routerImported) {
+    const anchor = (navigationImports[0] ?? linkImports[0])!.statement;
+    edits.push(insertAfter(anchor, routerImport));
+  }
+  const stillNames = (specifier: string) =>
+    specifierStrings(root).some(
+      (string) =>
+        string.text().slice(1, -1) === specifier &&
+        !rewrittenImports.some((statement) => within(string, statement)),
+    );
+  const keeps = {
+    link: linkStandInImported || stillNames(LINK_MODULE),
+    navigation: stillNames(NAVIGATION_MODULE),
+  };
+  return { edits, rewrittenImports, keeps, report };
+}
+
+const ROUTER_MODULE =
+  /^next\/dist\/shared\/lib\/app-router-context(\.shared-runtime)?(\.js)?$/;
+const HOOKS_MODULE =
+  /^next\/dist\/shared\/lib\/hooks-client-context(\.shared-runtime)?(\.js)?$/;
+/** Quick test of a file's text before parsing it. */
+const ROUTER_CONTEXT_IMPORT =
+  /["']next\/dist\/shared\/lib\/(app-router-context|hooks-client-context)/;
+
+type Context = "router" | "pathname" | "search";
+const CONTEXTS: Record<string, { module: RegExp; context: Context }> = {
+  AppRouterContext: { module: ROUTER_MODULE, context: "router" },
+  PathnameContext: { module: HOOKS_MODULE, context: "pathname" },
+  SearchParamsContext: { module: HOOKS_MODULE, context: "search" },
+};
+
+const FUNCTION_KINDS = [
+  "arrow_function",
+  "function_expression",
+  "function",
+  "function_declaration",
+];
+const TEST_CALLBACK =
+  /^((it|test)(\.(only|skip|todo|concurrent|sequential|fails|each|for|runIf|skipIf))*|beforeEach|beforeAll|afterEach|afterAll)$/;
+
+class Unsupported extends Error {
+  readonly node: SgNode;
+  constructor(node: SgNode, why: string) {
+    super(why);
+    this.node = node;
+  }
+}
+
+interface TestEdit {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** jssg ranges count UTF-8 bytes; JavaScript strings count UTF-16 units. */
+function indexer(text: string): (byte: number) => number {
+  if (!/[^\x00-\x7f]/.test(text)) return (byte) => byte;
+  const offsets: number[] = [];
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.codePointAt(i)!;
+    offsets[bytes] = i;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+    if (code >= 0x10000) i++;
+  }
+  offsets[bytes] = text.length;
+  return (byte) => offsets[byte] ?? text.length;
+}
+
+const unquote = (node: SgNode | null | undefined) => node?.text().slice(1, -1);
+const kindIn = (node: SgNode, kinds: readonly string[]) =>
+  kinds.includes(String(node.kind()));
+/** An element's children other than its tags and the whitespace between them. */
+const uiChildren = (element: SgNode) =>
+  element
+    .children()
+    .filter(
+      (c) =>
+        !kindIn(c, ["jsx_opening_element", "jsx_closing_element"]) &&
+        !(c.kind() === "jsx_text" && !c.text().trim()),
+    );
+const named = (node: SgNode) =>
+  node.children().filter((c) => c.isNamed() && c.kind() !== "comment");
+const unwrap = (node: SgNode): SgNode =>
+  node.kind() === "parenthesized_expression" ? unwrap(named(node)[0]!) : node;
+
+/** The test's router: push and replace that go to window.history, and methods that do nothing. */
+function checkRouter(value: SgNode): void {
+  if (value.kind() !== "object")
+    throw new Unsupported(
+      value,
+      "the router isn't an object literal, so the migration can't tell what it does",
+    );
+  const methods = new Map<string, SgNode>();
+  for (const member of named(value)) {
+    if (member.kind() === "pair")
+      methods.set(member.field("key")!.text(), unwrap(member.field("value")!));
+    else if (member.kind() === "method_definition")
+      methods.set(member.field("name")!.text(), member);
+    else if (member.kind() === "shorthand_property_identifier")
+      methods.set(member.text(), member);
+    else
+      throw new Unsupported(
+        member,
+        "the router has members the migration can't read",
+      );
+  }
+  for (const [name, fn] of methods) {
+    if (name === "bfcacheId") continue;
+    if (name === "push" || name === "replace") {
+      if (!historyCall(fn, name === "push" ? "pushState" : "replaceState")) {
+        throw new Unsupported(
+          fn,
+          `the router's ${name} isn't \`(href) => window.history.${name === "push" ? "pushState" : "replaceState"}(state, "", href)\`; a mock the test checks needs a hand-written router`,
+        );
+      }
+    } else if (
+      ["back", "forward", "refresh", "prefetch", "hmrRefresh"].includes(name)
+    ) {
+      if (!noop(fn) && !historyCall(fn, name))
+        throw new Unsupported(
+          fn,
+          `the router's ${name} does something the migration can't carry over`,
+        );
+    } else {
+      throw new Unsupported(
+        fn,
+        `the router has a ${name} the migration doesn't know`,
+      );
+    }
+  }
+  if (!methods.has("push") || !methods.has("replace"))
+    throw new Unsupported(
+      value,
+      "the router has no push or replace that goes to window.history",
+    );
+}
+
+function body(fn: SgNode): SgNode | null {
+  if (!kindIn(fn, [...FUNCTION_KINDS, "method_definition"])) return null;
+  const block = fn.field("body");
+  if (!block) return null;
+  if (block.kind() !== "statement_block") return block;
+  const statements = named(block);
+  if (statements.length === 0) return block;
+  if (
+    statements.length === 1 &&
+    statements[0]!.kind() === "expression_statement"
+  )
+    return named(statements[0]!)[0] ?? null;
+  return null;
+}
+
+function noop(fn: SgNode): boolean {
+  const b = body(fn);
+  return Boolean(
+    b && (b.kind() === "statement_block" || b.kind() === "undefined"),
+  );
+}
+
+/** `(href) => window.history.pushState(x, "", href)` (method `pushState`), or `() => window.history.back()`. */
+function historyCall(fn: SgNode, method: string): boolean {
+  const call = body(fn);
+  if (!call || call.kind() !== "call_expression") return false;
+  if (
+    !/^(window\.)?history\.\w+$/.test(call.field("function")!.text()) ||
+    !call.field("function")!.text().endsWith(`.${method}`)
+  )
+    return false;
+  const args = named(call.field("arguments")!);
+  if (method === "pushState" || method === "replaceState") {
+    const params = named(fn.field("parameters") ?? fn).filter(
+      (p) => p.kind() !== "type_annotation",
+    );
+    const first =
+      fn.field("parameter")?.text() ??
+      params[0]?.text().replace(/\s*[:?].*$/s, "");
+    return args.length === 3 && Boolean(first) && args[2]!.text() === first;
+  }
+  return args.length === 0;
+}
+
+/** The value={...} expression of a provider element, the only attribute it may have. */
+function providerValue(element: SgNode): SgNode {
+  const open =
+    element.field("open_tag") ??
+    element.children().find((c) => c.kind() === "jsx_opening_element")!;
+  const attributes = open
+    .children()
+    .filter(
+      (c) => c.kind() === "jsx_attribute" || c.kind() === "jsx_expression",
+    );
+  const value =
+    attributes.length === 1 &&
+    attributes[0]!.kind() === "jsx_attribute" &&
+    named(attributes[0]!)[0]?.text() === "value"
+      ? named(attributes[0]!)[1]
+      : undefined;
+  const expression =
+    value?.kind() === "jsx_expression"
+      ? named(value)[0]
+      : value?.kind() === "string"
+        ? value
+        : undefined;
+  if (!expression)
+    throw new Unsupported(
+      element,
+      "a router context provider takes only value={...} here",
+    );
+  return unwrap(expression);
+}
+
+const tagName = (element: SgNode) =>
+  (
+    element.field("open_tag") ??
+    element.children().find((c) => c.kind() === "jsx_opening_element")
+  )
+    ?.field("name")
+    ?.text();
+
+/** The content between an element's tags: its one element child as written, else a fragment of them all. */
+function innerUi(
+  element: SgNode,
+  at: (byte: number) => number,
+  text: string,
+): string {
+  const children = uiChildren(element);
+  if (
+    children.length === 1 &&
+    kindIn(children[0]!, ["jsx_element", "jsx_self_closing_element"])
+  )
+    return children[0]!.text();
+  const open =
+    element.field("open_tag") ??
+    element.children().find((c) => c.kind() === "jsx_opening_element")!;
+  const close =
+    element.field("close_tag") ??
+    element.children().find((c) => c.kind() === "jsx_closing_element")!;
+  return `<>${text.slice(at(open.range().end.index), at(close.range().start.index))}</>`;
+}
+
+interface RouterTestMigration {
+  /** The new text; undefined when the file is left as it is. */
+  text?: string;
+  flagged: Flag[];
+}
+
+/**
+ * A test file whose render() calls mount Next.js's router contexts, rendering under
+ * `nextRouterTestUi` (imported from `helper`) instead. Null when the file doesn't import them.
+ */
+function migrateRouterTest(
+  path: string,
+  text: string,
+  helper: string,
+): RouterTestMigration | null {
+  if (!ROUTER_CONTEXT_IMPORT.test(text)) return null;
+  const root = parse({ text, path, language: "tsx" }).root();
+  try {
+    return { text: convert(root, text, helper), flagged: [] };
+  } catch (error) {
+    if (!(error instanceof Unsupported)) throw error;
+    return {
+      flagged: [
+        {
+          file: path,
+          line: error.node.range().start.line + 1,
+          why: `test mounts Next.js's router contexts and was left as it is: ${error.message}`,
+        },
+      ],
+    };
+  }
+}
+
+function convert(
+  root: SgNode,
+  text: string,
+  helper: string,
+): string | undefined {
+  const at = indexer(text);
+  const edits: TestEdit[] = [];
+  const replaceNode = (node: SgNode, replacement: string) =>
+    edits.push({
+      start: at(node.range().start.index),
+      end: at(node.range().end.index),
+      text: replacement,
+    });
+  const insert = (byte: number, insertion: string) =>
+    edits.push({ start: at(byte), end: at(byte), text: insertion });
+
+  const providers = new Map<string, Context>();
+  const imports: SgNode[] = [];
+  const renderNames = new Set<string>();
+  for (const statement of root.findAll({
+    rule: { kind: "import_statement" },
+  })) {
+    const source = unquote(statement.field("source"));
+    if (!source) continue;
+    if (source === "@testing-library/react") {
+      for (const specifier of statement.findAll({
+        rule: { kind: "import_specifier" },
+      })) {
+        if (specifier.field("name")!.text() === "render")
+          renderNames.add(specifier.field("alias")?.text() ?? "render");
+      }
+      const namespace = statement.find({ rule: { kind: "namespace_import" } });
+      if (namespace) renderNames.add(`${named(namespace)[0]!.text()}.render`);
+      continue;
+    }
+    if (!ROUTER_MODULE.test(source) && !HOOKS_MODULE.test(source)) continue;
+    imports.push(statement);
+    if (/^import\s+type\b/.test(statement.text()))
+      throw new Unsupported(statement, "it imports Next.js's router types");
+    const namespace = statement.find({ rule: { kind: "namespace_import" } });
+    const specifiers = statement.findAll({
+      rule: { kind: "import_specifier" },
+    });
+    const clause = statement.find({ rule: { kind: "import_clause" } });
+    if (clause && named(clause).some((c) => c.kind() === "identifier"))
+      throw new Unsupported(
+        statement,
+        "it imports a default export from Next.js's internals",
+      );
+    for (const [name, { module, context }] of Object.entries(CONTEXTS)) {
+      if (namespace && module.test(source))
+        providers.set(`${named(namespace)[0]!.text()}.${name}`, context);
+    }
+    for (const specifier of specifiers) {
+      const name = specifier.field("name")!.text();
+      const known = CONTEXTS[name];
+      if (
+        !known ||
+        !known.module.test(source) ||
+        /^type\s/.test(specifier.text())
+      )
+        throw new Unsupported(
+          specifier,
+          `it imports ${name} from Next.js's internals`,
+        );
+      providers.set(specifier.field("alias")?.text() ?? name, known.context);
+    }
+  }
+  if (!imports.length) return undefined;
+
+  const importIds = new Set(
+    imports.flatMap((s) =>
+      s.findAll({ rule: { kind: "identifier" } }).map((n) => n.id()),
+    ),
+  );
+  const locals = new Set(
+    [...providers.keys()].map((name) => name.split(".")[0]!),
+  );
+  for (const id of root.findAll({ rule: { kind: "identifier" } })) {
+    if (!locals.has(id.text()) || importIds.has(id.id())) continue;
+    const element = id
+      .ancestors()
+      .find(
+        (a) =>
+          a.kind() === "jsx_opening_element" ||
+          a.kind() === "jsx_closing_element",
+      );
+    const tag = element?.field("name");
+    const inTag =
+      tag &&
+      id.range().start.index >= tag.range().start.index &&
+      id.range().end.index <= tag.range().end.index;
+    if (
+      !inTag ||
+      !tag.text().endsWith(".Provider") ||
+      !providers.has(tag.text().slice(0, -".Provider".length))
+    ) {
+      throw new Unsupported(
+        id,
+        `it uses ${id.text()} other than as a provider element`,
+      );
+    }
+  }
+
+  const contextOf = (element: SgNode) => {
+    const name =
+      element.kind() === "jsx_element" ? tagName(element) : undefined;
+    return name?.endsWith(".Provider")
+      ? providers.get(name.slice(0, -".Provider".length))
+      : undefined;
+  };
+  const elements = root
+    .findAll({ rule: { kind: "jsx_element" } })
+    .filter((e) => contextOf(e));
+  const outermost = elements.filter(
+    (e) =>
+      !e.ancestors().some((a) => a.kind() === "jsx_element" && contextOf(a)),
+  );
+  if (!outermost.length)
+    throw new Unsupported(
+      imports[0]!,
+      "it imports the contexts without rendering them",
+    );
+
+  const asyncFunctions = new Map<number, SgNode>();
+  for (const element of outermost) {
+    const values = new Map<Context, SgNode>();
+    let inner = element;
+    for (;;) {
+      const context = contextOf(inner)!;
+      if (values.has(context))
+        throw new Unsupported(inner, "a context is provided twice");
+      values.set(context, providerValue(inner));
+      const children = uiChildren(inner);
+      if (children.length === 1 && contextOf(children[0]!))
+        inner = children[0]!;
+      else break;
+    }
+    if (
+      inner
+        .findAll({ rule: { kind: "jsx_element" } })
+        .some((e) => e.id() !== inner.id() && contextOf(e))
+    )
+      throw new Unsupported(
+        inner,
+        "the contexts aren't provided one directly inside another",
+      );
+    const pathname = values.get("pathname");
+    if (!pathname)
+      throw new Unsupported(
+        element,
+        "no PathnameContext gives the router its path",
+      );
+    const router = values.get("router");
+    if (router) checkRouter(router);
+
+    let argument: SgNode = element;
+    while (argument.parent()?.kind() === "parenthesized_expression")
+      argument = argument.parent()!;
+    const call =
+      argument.parent()?.kind() === "arguments"
+        ? argument.parent()!.parent()
+        : null;
+    if (
+      !call ||
+      call.kind() !== "call_expression" ||
+      !renderNames.has(call.field("function")!.text()) ||
+      named(argument.parent()!)[0]?.id() !== argument.id()
+    ) {
+      throw new Unsupported(
+        element,
+        "the contexts aren't the first argument of Testing Library's render()",
+      );
+    }
+    const browser =
+      Boolean(router) || /\bwindow\.(location|history)\b/.test(text);
+    const search = values.get("search");
+    const expression = (node: SgNode) =>
+      node.parent()?.kind() === "jsx_attribute"
+        ? JSON.stringify(node.text().slice(1, -1))
+        : node.text();
+    const options = [
+      `pathname: ${expression(pathname)}`,
+      ...(search ? [`search: ${expression(search)}`] : []),
+      `history: ${JSON.stringify(browser ? "browser" : "memory")}`,
+    ];
+    replaceNode(
+      element,
+      `await nextRouterTestUi({ ${options.join(", ")} }, ${innerUi(inner, at, text)})`,
+    );
+    makeAsync(call, root, asyncFunctions, insert, new Set());
+  }
+  for (const fn of asyncFunctions.values()) {
+    if (!fn.text().startsWith("async"))
+      insert(fn.range().start.index, "async ");
+  }
+
+  for (const statement of imports) {
+    const start = statement.range().start.index;
+    let end = statement.range().end.index;
+    if (text.slice(at(end), at(end) + 1) === "\n") end++;
+    edits.push({ start: at(start), end: at(end), text: "" });
+  }
+  const helperImport = `import { nextRouterTestUi } from ${JSON.stringify(helper)};`;
+  const lastImport = root
+    .findAll({ rule: { kind: "import_statement" } })
+    .filter((s) => !imports.some((i) => i.id() === s.id()))
+    .at(-1);
+  if (lastImport) insert(lastImport.range().end.index, `\n${helperImport}`);
+  else insert(imports[0]!.range().start.index, `${helperImport}\n`);
+
+  let out = text;
+  for (const edit of edits.sort((a, b) => b.start - a.start || b.end - a.end))
+    out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+  return out;
+}
+
+/**
+ * Makes the function around `node` async, and awaits each call of it when it's a helper of the
+ * file, up to the tests that call it. A function the migration can't follow (exported, passed as a
+ * value, a describe() body) leaves the file unconverted.
+ */
+function makeAsync(
+  node: SgNode,
+  root: SgNode,
+  functions: Map<number, SgNode>,
+  insert: (byte: number, text: string) => void,
+  stack: Set<number>,
+): void {
+  const fn = node
+    .ancestors()
+    .find((a) => kindIn(a, [...FUNCTION_KINDS, "method_definition"]));
+  if (
+    !fn ||
+    fn.kind() === "method_definition" ||
+    /^(async\s+)?function\s*\*/.test(fn.text())
+  )
+    throw new Unsupported(
+      node,
+      "render() isn't in a function the migration can make async",
+    );
+  if (stack.has(fn.id()))
+    throw new Unsupported(node, "render() is in a recursive helper");
+  if (functions.has(fn.id())) return;
+  functions.set(fn.id(), fn);
+  if (fn.text().startsWith("async")) return;
+  if (fn.field("return_type"))
+    throw new Unsupported(
+      fn,
+      "the function around render() declares its return type, which an async function changes",
+    );
+  const parent = fn.parent();
+  if (parent?.kind() === "arguments") {
+    let callee = parent.parent()?.field("function");
+    while (callee?.kind() === "call_expression")
+      callee = callee.field("function");
+    if (callee && TEST_CALLBACK.test(callee.text())) return;
+    throw new Unsupported(
+      fn,
+      `render() is in a callback of ${callee?.text() ?? "a call"}, which the migration can't make async`,
+    );
+  }
+  const nameNode =
+    fn.kind() === "function_declaration"
+      ? fn.field("name")
+      : parent?.kind() === "variable_declarator"
+        ? parent.field("name")
+        : null;
+  if (!nameNode || nameNode.kind() !== "identifier")
+    throw new Unsupported(
+      fn,
+      "render() is in a function the migration can't follow to its callers",
+    );
+  if (fn.ancestors().some((a) => a.kind() === "export_statement"))
+    throw new Unsupported(
+      fn,
+      `${nameNode.text()} is exported, so its other callers can't be updated`,
+    );
+  const name = nameNode.text();
+  for (const id of root.findAll({
+    rule: { kind: "identifier", regex: `^${name}$` },
+  })) {
+    if (id.id() === nameNode.id()) continue;
+    const call = id.parent();
+    if (
+      call?.kind() !== "call_expression" ||
+      call.field("function")?.id() !== id.id()
+    )
+      throw new Unsupported(
+        id,
+        `${name} is used other than called, so it can't become async`,
+      );
+    const around = call.parent();
+    if (around?.kind() !== "await_expression") {
+      const wrap =
+        around &&
+        kindIn(around, [
+          "member_expression",
+          "subscript_expression",
+          "call_expression",
+          "non_null_expression",
+          "as_expression",
+        ]);
+      insert(call.range().start.index, wrap ? "(await " : "await ");
+      if (wrap) insert(call.range().end.index, ")");
+    }
+    stack.add(fn.id());
+    makeAsync(call, root, functions, insert, stack);
+    stack.delete(fn.id());
+  }
+}
+
+/** The helper test files render under: Next.js's router contexts, as a TanStack Router at the same URL. */
+
+/** Pinned target versions. */
+const VERSIONS = {
+  dependencies: {
+    [START_MODULES.start]: "1.170.0",
+    [ROUTER_PACKAGE]: "1.170.46",
+    "@tanstack/react-router-ssr-query": "1.167.3",
+    "@tanstack/react-query": "5.108.4",
+    react: "19.2.7",
+    "react-dom": "19.2.7",
+    "@vercel/og": "1.0.1",
+  },
+  devDependencies: {
+    vite: "8.4.1",
+    "@vitejs/plugin-rsc": "0.5.41",
+    "@vitejs/plugin-react": "6.3.0",
+    nitro: "3.0.261103-rc",
+    "@tanstack/router-cli": "1.168.1",
+  },
+  /** Only when the app already lists them: React 19's types. */
+  reactTypes: { "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0" },
+  /** Only when the app already lists it: tsconfig's "bundler" module resolution needs TypeScript 5. */
+  typescript: { typescript: "^5.9.3" },
+  reactCompiler: {
+    "babel-plugin-react-compiler": "1.0.0",
+    "@rolldown/plugin-babel": "0.3.2",
+    "@babel/core": "7.29.16",
+  },
+  svgr: { "vite-plugin-svgr": "5.2.0" },
+  lingui: {
+    "@lingui/vite-plugin": "5.9.5",
+    "@lingui/babel-plugin-lingui-macro": "5.9.5",
+    "@rolldown/plugin-babel": "0.3.2",
+    "@babel/core": "7.29.16",
+  },
+} as const;
+
+/** What to use in place of common next.config plugins, which the migration drops. */
+const PLUGIN_NOTES: Record<string, string> = {
+  withContentlayer:
+    "it ran Contentlayer inside next build; run `NODE_ENV=production contentlayer build` before `vite build` (otherwise MDX compiles for React's dev runtime, which server components can't run)",
+  withBundleAnalyzer:
+    "Next.js's bundle analyzer; rollup-plugin-visualizer does the same for Vite",
+  withSentryConfig:
+    "Sentry's Next.js build plugin; @sentry/vite-plugin uploads source maps for Vite",
+  withMDX: "@next/mdx compiled .mdx pages; @mdx-js/rollup does it for Vite",
+  withPWA:
+    "next-pwa generated the service worker; vite-plugin-pwa does it for Vite",
+  withAxiom: "Axiom's Next.js plugin; its rewrites need routes of their own",
+};
+
+/** next.config options that only Next.js reads; they are dropped, with why. */
+const DROPPED: Record<string, string> = {
+  output: "nitro builds the server (.output/)",
+  turbopack:
+    "Vite resolves modules; browser stubs for Node built-ins are Vite's default",
+  webpack: "Vite builds the app",
+  images: "next/image becomes a plain <img>; there is no image optimizer",
+  experimental: "Next.js experiments",
+  typescript: "type checking runs as its own script",
+  eslint: "lint runs as its own script",
+  outputFileTracingIncludes:
+    "nitro bundles the server; files read at runtime must be server assets",
+  outputFileTracingRoot: "nitro bundles the server",
+  agentRules: "Next.js dev scaffolding",
+  poweredByHeader: "TanStack Start sends no x-powered-by header",
+  productionBrowserSourceMaps: "Vite's build.sourcemap defaults to off",
+  compress: "the host compresses responses",
+  generateEtags: "Next.js only",
+  devIndicators: "Next.js only",
+  logging: "Next.js only",
+  cacheComponents: "Next.js caching",
+  cacheLife: "Next.js caching",
+  staticPageGenerationTimeout: "Next.js only",
+};
+
+/** Options src/server.ts and vite.config.ts read from app.config at runtime and build time. */
+/**
+ * next.config plugins kept around the exported config, by the package they come from: what they add
+ * is read from app.config. next-intl's adds the `next-intl/config` alias to the app's request config.
+ */
+const KEPT_PLUGINS = new Set(["next-intl/plugin"]);
+
+const KEPT = new Set([
+  "headers",
+  "redirects",
+  "rewrites",
+  "basePath",
+  "trailingSlash",
+  "env",
+  "transpilePackages",
+  "serverExternalPackages",
+  "allowedDevOrigins",
+  "reactCompiler",
+  "reactStrictMode",
+]);
+
+interface ConfigFacts {
+  lingui: boolean;
+  /**
+   * The @tailwindcss/postcss range the app's PostCSS config runs, or null. Its Vite plugin compiles the
+   * CSS before Vite inlines @imports, so `@plugin` in a shared package's stylesheet resolves from there.
+   */
+  tailwind?: string | null;
+  reactCompiler: boolean;
+  /** next.config runs @svgr/webpack: an `.svg` import is a React component. */
+  svgr?: boolean;
+  workflow: boolean;
+  dropped: { key: string; why: string }[];
+  unknown: string[];
+}
+
+interface TextEdit {
+  start: number;
+  end: number;
+  text: string;
+}
+
+function applyText(text: string, edits: TextEdit[]): string {
+  let out = text;
+  for (const edit of [...edits].sort((a, b) => b.start - a.start))
+    out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+  return out;
+}
+
+/** A node's range as indexes into its file's text: jssg counts UTF-8 bytes, JavaScript strings count UTF-16 units. */
+function range(node: SgNode): { start: number; end: number } {
+  const text = node.getRoot().root().text();
+  return {
+    start: stringIndex(text, node.range().start.index),
+    end: stringIndex(text, node.range().end.index),
+  };
+}
+
+function stringIndex(text: string, byteIndex: number): number {
+  if (!/[^\x00-\x7f]/.test(text)) return byteIndex;
+  let bytes = 0;
+  let i = 0;
+  while (i < text.length && bytes < byteIndex) {
+    const code = text.codePointAt(i)!;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+    i += code >= 0x10000 ? 2 : 1;
+  }
+  return i;
+}
+
+function keyOf(pair: SgNode): string {
+  const key =
+    pair.kind() === "shorthand_property_identifier"
+      ? pair
+      : (pair.field("key") ?? pair.field("name"));
+  return key?.text().replace(/^["']|["']$/g, "") ?? "";
+}
+
+interface MigratedConfig {
+  appConfig: string;
+  /** Top-level statements that only make sense at build time (they read import.meta.url), with the imports they use. */
+  buildStatements: string[];
+  buildImports: string[];
+  facts: ConfigFacts;
+}
+
+/**
+ * next.config's text, given the config object (from the Next.js model's configOf), as app.config.ts:
+ * Next-only options dropped, wrappers unwrapped, build-time statements moved out.
+ */
+function migrateNextConfig(
+  root: SgNode,
+  configObject: SgNode,
+  wrappers: string[],
+  supportImport: string,
+): MigratedConfig {
+  const text = root.text();
+  const edits: TextEdit[] = [];
+  const facts: ConfigFacts = {
+    lingui: false,
+    reactCompiler: false,
+    workflow: wrappers.includes("withWorkflow"),
+    dropped: [],
+    unknown: [],
+  };
+
+  const pairs = configObject
+    .children()
+    .filter((c) =>
+      ["pair", "method_definition", "shorthand_property_identifier"].includes(
+        String(c.kind()),
+      ),
+    );
+  const kept: string[] = [];
+  for (const pair of pairs) {
+    const key = keyOf(pair);
+    if (key === "reactCompiler") facts.reactCompiler = true;
+    if (key === "experimental" && /@lingui\/swc-plugin/.test(pair.text()))
+      facts.lingui = true;
+    if (key === "turbopack" && /@lingui\/loader/.test(pair.text()))
+      facts.lingui = true;
+    if (
+      (key === "turbopack" || key === "webpack") &&
+      /@svgr\/webpack/.test(pair.text())
+    )
+      facts.svgr = true;
+    if (KEPT.has(key)) kept.push(pair.text());
+    else if (DROPPED[key]) facts.dropped.push({ key, why: DROPPED[key] });
+    else facts.unknown.push(key);
+  }
+  const objectEdit = {
+    ...range(configObject),
+    text: kept.length ? `{\n  ${kept.join(",\n  ")},\n}` : "{}",
+  };
+  edits.push(objectEdit);
+
+  const keptNames = new Set(
+    root
+      .findAll({ rule: { kind: "import_statement" } })
+      .filter((statement) =>
+        KEPT_PLUGINS.has(statement.field("source")?.text().slice(1, -1) ?? ""),
+      )
+      .flatMap((statement) =>
+        statement
+          .findAll({
+            rule: {
+              kind: "identifier",
+              inside: { kind: "import_clause", stopBy: "end" },
+            },
+          })
+          .map((id) => id.text()),
+      ),
+  );
+  for (const declarator of root.findAll({
+    rule: {
+      kind: "variable_declarator",
+      has: { field: "value", kind: "call_expression" },
+    },
+  })) {
+    if (
+      keptNames.has(
+        /^[\w$]+/.exec(declarator.field("value")!.text())?.[0] ?? "",
+      )
+    )
+      keptNames.add(declarator.field("name")!.text());
+  }
+  const keptPlugins: string[] = [];
+  const unwrap = (node: SgNode | null): SgNode | null => {
+    for (let guard = 0; node && guard < 20; guard++) {
+      if (
+        node.kind() === "call_expression" &&
+        wrappers.includes(node.field("function")!.text())
+      ) {
+        const callee = node.field("function")!.text();
+        if (
+          keptNames.has(/^[\w$]+/.exec(callee)?.[0] ?? "") &&
+          !keptPlugins.includes(callee)
+        )
+          keptPlugins.push(callee);
+        node =
+          node
+            .field("arguments")
+            ?.children()
+            .find((c) => c.isNamed()) ?? null;
+      } else if (node.kind() === "ternary_expression") {
+        const [a, b] = [
+          unwrap(node.field("consequence")),
+          unwrap(node.field("alternative")),
+        ];
+        return a && b && a.text() === b.text() ? a : node;
+      } else if (node.kind() === "identifier") {
+        const value = topLevelValue(root, node.text());
+        if (
+          !value ||
+          value.kind() === "object" ||
+          unwrap(value)?.text() === value.text()
+        )
+          return node;
+        node = value;
+      } else return node;
+    }
+    return node;
+  };
+  for (const child of root.children()) {
+    let exported: SgNode | null = null;
+    if (
+      child.kind() === "export_statement" &&
+      child.children().some((c) => c.kind() === "default")
+    ) {
+      exported = child.field("value") ?? child.field("declaration");
+    } else {
+      const assignment =
+        child.kind() === "expression_statement" ? child.child(0) : null;
+      if (
+        assignment?.kind() !== "assignment_expression" ||
+        assignment.field("left")?.text() !== "module.exports"
+      )
+        continue;
+      exported = assignment.field("right");
+      const left = range(assignment.field("left")!);
+      edits.push({
+        start: left.start,
+        end: range(exported!).start,
+        text: "export default ",
+      });
+    }
+    const value = unwrap(exported);
+    if (value && exported && value.text() !== exported.text()) {
+      const at = range(value);
+      let inner = value.text();
+      if (objectEdit.start >= at.start && objectEdit.end <= at.end) {
+        inner =
+          inner.slice(0, objectEdit.start - at.start) +
+          objectEdit.text +
+          inner.slice(objectEdit.end - at.start);
+        edits.splice(edits.indexOf(objectEdit), 1);
+      }
+      edits.push({
+        ...range(exported),
+        text: keptPlugins.reduceRight(
+          (wrapped, plugin) => `${plugin}(${wrapped})`,
+          inner,
+        ),
+      });
+    }
+  }
+
+  for (const wrapper of wrappers) {
+    if (wrapper === "withWorkflow" || keptPlugins.includes(wrapper)) continue;
+    facts.dropped.push({
+      key: wrapper,
+      why:
+        PLUGIN_NOTES[wrapper] ??
+        "a Next.js config plugin; whatever it added to the build (a build step, generated files, aliases) needs a Vite plugin or script",
+    });
+  }
+
+  const buildStatements: string[] = [];
+  for (const child of root.children()) {
+    if (
+      child.kind() === "expression_statement" &&
+      /import\.meta\.url/.test(child.text())
+    ) {
+      const comment = child.prev();
+      const withComment =
+        comment?.kind() === "comment" &&
+        comment.range().end.line === child.range().start.line - 1
+          ? comment
+          : null;
+      buildStatements.push(
+        withComment ? `${withComment.text()}\n${child.text()}` : child.text(),
+      );
+      edits.push({
+        start: range(withComment ?? child).start,
+        end: range(child).end,
+        text: "",
+      });
+    }
+  }
+
+  for (const statement of root.findAll({
+    rule: { kind: "import_statement" },
+  })) {
+    const source = statement.field("source")?.text().slice(1, -1);
+    if (source === "next")
+      edits.push({
+        ...range(statement),
+        text: `import type { NextConfig } from ${JSON.stringify(supportImport)};`,
+      });
+    if (KEPT_PLUGINS.has(source ?? "")) continue;
+    if (
+      source?.startsWith("next/") ||
+      wrappers.some((w) => statement.text().includes(w))
+    ) {
+      if (source !== "next") edits.push({ ...range(statement), text: "" });
+    }
+  }
+
+  let appConfig = applyText(text, edits);
+  const buildImports = importsUsedBy(root, buildStatements.join("\n"));
+  appConfig = dropUnused(appConfig);
+  const plugins = [
+    ...appConfig.matchAll(
+      /^import\s+(?!type\b)[^;]*?from\s*["']([^"'./][^"']*)["']/gm,
+    ),
+  ].some(([, source]) => !source!.startsWith("node:"));
+  if (plugins)
+    appConfig = `import ${JSON.stringify(supportImport.replace(/\/request$/, "/turbopack-env"))};\n${appConfig}`;
+  return {
+    appConfig: appConfig.replace(/\n{3,}/g, "\n\n"),
+    buildStatements,
+    buildImports,
+    facts,
+  };
+}
+
+/** The value of the top-level `const name = value`, or null. */
+function topLevelValue(root: SgNode, name: string): SgNode | null {
+  for (const child of root.children()) {
+    if (
+      child.kind() !== "lexical_declaration" &&
+      child.kind() !== "variable_declaration"
+    )
+      continue;
+    for (const declarator of child
+      .children()
+      .filter((c) => c.kind() === "variable_declarator")) {
+      if (declarator.field("name")?.text() === name)
+        return declarator.field("value");
+    }
+  }
+  return null;
+}
+
+/** Import statements of `root` whose bindings `code` uses, rebuilt with only those names. */
+function importsUsedBy(root: SgNode, code: string): string[] {
+  const out: string[] = [];
+  for (const statement of root.findAll({
+    rule: { kind: "import_statement" },
+  })) {
+    const names = statement
+      .findAll({ rule: { kind: "identifier" } })
+      .map((i) => i.text());
+    if (names.some((n) => new RegExp(`\\b${n}\\b`).test(code)))
+      out.push(statement.text());
+  }
+  return out;
+}
+
+/** Removes imports and top-level `const`s that nothing references any more, until none is left. */
+function dropUnused(text: string): string {
+  for (let pass = 0; pass < 10; pass++) {
+    const uses = (name: string) =>
+      (
+        text.match(
+          new RegExp(
+            `(?<![\\w$.])${name.replace(/\$/g, "\\$")}(?![\\w$])`,
+            "g",
+          ),
+        ) ?? []
+      ).length;
+    let changed = false;
+    const lines = text.split("\n");
+    text = text.replace(
+      /^import\s+(type\s+)?\{([^}]*)\}\s+from\s+(["'][^"']+["']);?\n/gm,
+      (all, type: string | undefined, names: string, from: string) => {
+        const keep = names
+          .split(",")
+          .map((n) => n.trim())
+          .filter(Boolean)
+          .filter((n) => uses(n.split(/\s+as\s+/).pop()!) > 1);
+        if (
+          keep.length ===
+          names
+            .split(",")
+            .map((n) => n.trim())
+            .filter(Boolean).length
+        )
+          return all;
+        changed = true;
+        return keep.length
+          ? `import ${type ?? ""}{ ${keep.join(", ")} } from ${from};\n`
+          : "";
+      },
+    );
+    text = text.replace(
+      /^import\s+([A-Za-z_$][\w$]*)\s+from\s+(["'][^"']+["']);?\n/gm,
+      (all, name: string) => {
+        if (uses(name) > 1) return all;
+        changed = true;
+        return "";
+      },
+    );
+    text = text.replace(
+      /^const\s+([A-Za-z_$][\w$]*)\s*=[^;]*;\n/gm,
+      (all, name: string) => {
+        if (name === "config" || uses(name) > 1) return all;
+        changed = true;
+        return "";
+      },
+    );
+    void lines;
+    if (!changed) break;
+  }
+  return text;
+}
+
+interface ViteConfigInput {
+  facts: ConfigFacts;
+  buildStatements: string[];
+  buildImports: string[];
+  /** Specifier → support file (relative to the app), for workspace packages that import next/*. */
+  aliases: Record<string, string>;
+  /** Specifier → package, for modules Next.js provided that another package replaces (server-only, next/og). */
+  packageAliases: Record<string, string>;
+  /** tsconfig.json `paths`, which Next.js applies to every file it compiles, workspace packages included. */
+  tsconfigPaths: Record<string, string[]>;
+  /** Nitro runtime plugins (the migrated instrumentation file). */
+  nitroPlugins: string[];
+  /** Reads of fonts and images the build inlines, with paths relative to the app. */
+  inlinedReads?: {
+    module: string;
+    text: string;
+    file: string;
+    sync: boolean;
+    response?: boolean;
+  }[];
+  /** More resolve.alias entries (fonts.css's geist font files) and the imports they need. */
+  extraAliases?: { imports: string[]; lines: string[] }[];
+  /** Packages the old framework kept out of the server bundle by default. */
+  serverExternals: readonly string[];
+}
+
+/** resolve.alias entries that point next/* (and next/*.js, which packages built as Node ESM import) at the support modules. */
+function nextAliasLines(aliases: Record<string, string>): string[] {
+  return Object.entries(aliases).map(
+    ([from, to]) =>
+      `      { find: /^${from.replace(/[/.]/g, "\\$&")}(\\.js)?$/, replacement: fileURLToPath(new URL(${JSON.stringify(`./${to}`)}, import.meta.url)) },`,
+  );
+}
+
+/**
+ * An existing vitest config with the same next/* aliases as vite.config.ts, and
+ * `inline` (packages that import next/* themselves) run through Vite so the
+ * aliases reach them. Null when the config isn't a `defineConfig({ ... })` call
+ * this can edit as text.
+ */
+/** The index of the brace closing the one at `open`, skipping strings and comments; -1 when there is none. */
+function matchingBrace(text: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    const char = text[i]!;
+    if (char === '"' || char === "'" || char === "`") {
+      for (i++; i < text.length && text[i] !== char; i++)
+        if (text[i] === "\\") i++;
+    } else if (char === "/" && text[i + 1] === "/")
+      i = text.indexOf("\n", i) === -1 ? text.length : text.indexOf("\n", i);
+    else if (char === "/" && text[i + 1] === "*")
+      i =
+        text.indexOf("*/", i) === -1 ? text.length : text.indexOf("*/", i) + 1;
+    else if (char === "{") depth++;
+    else if (char === "}" && --depth === 0) return i;
+  }
+  return -1;
+}
+
+function migrateVitestConfig(
+  text: string,
+  aliasLines: string[],
+  inline: string[],
+): string | null {
+  if (
+    !/defineConfig\(\s*\{/.test(text) ||
+    (inline.length && /\bserver\s*:/.test(text))
+  )
+    return null;
+  let out = text;
+  const entries = aliasLines.join("\n");
+  const objectAlias = /\balias\s*:\s*\{/.exec(out);
+  if (/\balias\s*:\s*\[/.test(out))
+    out = out.replace(/(\balias\s*:\s*\[)[ \t]*\n?/, `$1\n${entries}\n`);
+  else if (objectAlias) {
+    const open = objectAlias.index + objectAlias[0].length - 1;
+    const close = matchingBrace(out, open);
+    if (close === -1) return null;
+    out = `${out.slice(0, objectAlias.index)}alias: [\n      ...Object.entries(${out.slice(open, close + 1)}).map(([find, replacement]) => ({ find, replacement })),\n${entries}\n    ]${out.slice(close + 1)}`;
+  } else if (/\bresolve\s*:\s*\{/.test(out))
+    out = out.replace(
+      /(\bresolve\s*:\s*\{)[ \t]*\n?/,
+      `$1\n    alias: [\n${entries}\n    ],\n`,
+    );
+  else if (/\balias\s*:/.test(out)) return null;
+  else
+    out = out.replace(
+      /(defineConfig\(\s*\{)[ \t]*\n?/,
+      `$1\n  resolve: {\n    alias: [\n${entries}\n    ],\n  },\n`,
+    );
+  if (inline.length) {
+    const server = `server: { deps: { inline: [${inline.map((name) => JSON.stringify(name)).join(", ")}] } },`;
+    if (/\btest\s*:\s*\{/.test(out))
+      out = out.replace(
+        /(\btest\s*:\s*\{)[ \t]*\n?/,
+        `$1\n    // Packages that import next/* themselves: Vitest loads dependencies outside Vite, past the aliases.\n    ${server}\n`,
+      );
+    else
+      out = out.replace(
+        /(defineConfig\(\s*\{)[ \t]*\n?/,
+        `$1\n  test: { ${server} },\n`,
+      );
+  }
+  if (!/\bfileURLToPath\b[^\n]*from\s*["'](node:)?url["']/.test(out))
+    out = `import { fileURLToPath } from "node:url";\n${out}`;
+  return out;
+}
+
+function viteConfigText({
+  facts,
+  buildStatements,
+  buildImports,
+  aliases,
+  packageAliases,
+  tsconfigPaths,
+  nitroPlugins,
+  inlinedReads = [],
+  extraAliases = [],
+  serverExternals,
+}: ViteConfigInput): string {
+  const babelPresets = facts.reactCompiler
+    ? [
+        "reactCompilerPreset((appConfig.reactCompiler === true ? {} : appConfig.reactCompiler) as Parameters<typeof reactCompilerPreset>[0])",
+      ]
+    : [];
+  const babelPlugins = facts.lingui
+    ? ['"@lingui/babel-plugin-lingui-macro"']
+    : [];
+  const usesBabel = babelPresets.length + babelPlugins.length > 0;
+  const startVite = start().vitePlugins({ rsc: true });
+  const imports = [
+    `import { existsSync${inlinedReads.length ? ", readFileSync" : ""} } from "node:fs";`,
+    'import * as nodePath from "node:path";',
+    'import { fileURLToPath, pathToFileURL } from "node:url";',
+    'import { defineConfig, type Plugin, type PluginOption } from "vite";',
+    startVite.imports[0]!,
+    `import viteReact${facts.reactCompiler ? ", { reactCompilerPreset }" : ""} from "@vitejs/plugin-react";`,
+    startVite.imports[1]!,
+    'import { nitro } from "nitro/vite";',
+    ...(usesBabel ? ['import babel from "@rolldown/plugin-babel";'] : []),
+    ...(facts.lingui ? ['import { lingui } from "@lingui/vite-plugin";'] : []),
+    ...(facts.tailwind ? ['import tailwindcss from "@tailwindcss/vite";'] : []),
+    ...(facts.svgr ? ['import svgr from "vite-plugin-svgr";'] : []),
+    ...(facts.workflow ? ['import { workflow } from "workflow/vite";'] : []),
+    ...buildImports.filter(
+      (i) =>
+        !/^import\s*\{\s*fileURLToPath\s*\}\s*from\s*["'](node:)?url["']/.test(
+          i,
+        ),
+    ),
+    ...extraAliases.flatMap((a) => a.imports),
+    'import appConfig from "./app.config";',
+    'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
+    'import { devServer } from "./src/start/dev-server";',
+  ];
+  const plugins = [
+    ...(facts.tailwind ? ["tailwindcss()"] : []),
+    "packageAliases()",
+    ...(facts.svgr ? ['svgr({ include: "**/*.svg" })'] : []),
+    "sourceModuleUrls()",
+    "clientStylesheetNames()",
+    ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
+    ...startVite.plugins,
+    '...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules) })',
+    ...(facts.workflow ? ["...workflowOnce()"] : []),
+    `nitro({ wasm: false, features: { fastResponse: false }${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
+    "viteReact()",
+    ...(usesBabel
+      ? [
+          `babel({ ${babelPresets.length ? `presets: [${babelPresets.join(", ")}], ` : ""}${babelPlugins.length ? `plugins: [${babelPlugins.join(", ")}]` : ""} })`,
+        ]
+      : []),
+    ...(facts.lingui ? ["lingui()"] : []),
+  ];
+  const alias = nextAliasLines(aliases)
+    .concat(
+      pathAliases(tsconfigPaths),
+      extraAliases.flatMap((a) => a.lines),
+    )
+    .join("\n");
+  return `// Written by the Next.js to TanStack Start codemod from next.config.
+// First: next.config's own imports (now app.config.ts's) read the .env files' values, as they did under Next.js.
+import "./src/start/load-env";
+${imports.join("\n")}
+
+${buildStatements.join("\n")}
+
+// next.config's turbopack.resolveAlias: plugins such as next-intl's put their module aliases there.
+// Relative targets are the app's files.
+function turbopackAliases(): { find: RegExp; replacement: string }[] {
+  const config = appConfig as { turbopack?: { resolveAlias?: Record<string, unknown> }; experimental?: { turbo?: { resolveAlias?: Record<string, unknown> } } };
+  return Object.entries({ ...config.experimental?.turbo?.resolveAlias, ...config.turbopack?.resolveAlias }).flatMap(([find, target]) => {
+    const value = typeof target === "string" ? target : Array.isArray(target) ? target[0] : (target as { default?: unknown } | null)?.default;
+    if (typeof value !== "string" || find.includes("*")) return [];
+    const replacement = value.startsWith(".") ? fileURLToPath(new URL(value, import.meta.url)) : value;
+    return [{ find: new RegExp(\`^\${find.replace(/[.+?^\${}()|[\\]\\\\/]/g, "\\\\$&")}$\`), replacement }];
+  });
+}
+
+// Modules Next.js provided that another package replaces. A plugin, not resolve.alias, so it runs before
+// @vitejs/plugin-rsc, which would otherwise reject server-only in server functions and server routes.
+const replacedModules: Record<string, string> = ${JSON.stringify(packageAliases, null, 2).replace(/\n/g, "\n")};
+
+function packageAliases(): Plugin {
+  return {
+    name: "next-to-start:replaced-modules",
+    enforce: "pre",
+    resolveId: {
+      order: "pre",
+      handler(source, importer, options) {
+        // Next.js renders client components on the server too, so "client-only" only rejects server components.
+        if (source === "client-only" && this.environment.name === "ssr") return EMPTY_MODULE;
+        const target = replacedModules[source] ?? replacedModules[source.replace(/\.js$/, "")];
+        return target ? this.resolve(target, importer, { ...options, skipSelf: true }) : null;
+      },
+    },
+    load: (id) => (id === EMPTY_MODULE ? "export {};" : null),
+  };
+}
+
+const EMPTY_MODULE = "\\0next-to-start:empty";
+
+${facts.workflow ? WORKFLOW_ONCE : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
+// their source (fonts, images, with outputFileTracingIncludes) keep working. Vite gives the chunk's URL.
+function sourceModuleUrls(): Plugin {
+  return {
+    name: "next-to-start:source-module-urls",
+    applyToEnvironment: (environment) => environment.config.consumer === "server",
+    transform(code, id) {
+      const file = id.split("?")[0] ?? id;
+      if (id.includes("/node_modules/") || !code.includes("import.meta.url") || !/\\.[cm]?[jt]sx?$/.test(file)) return null;
+      return code.replaceAll("import.meta.url", JSON.stringify(pathToFileURL(file).href));
+    },
+  };
+}
+
+// Next.js keeps these packages external on the server by default (native addons, packages that read
+// their own files at runtime), plus the app's serverExternalPackages; transpilePackages are bundled.
+// @vercel/og (next/og's replacement) reads its font and wasm from next to its own files.
+const nextServerExternals = ${JSON.stringify([...serverExternals, "@vercel/og"]).replace(/","/g, '", "')};
+const transpilePackages = (appConfig.transpilePackages as string[] | undefined) ?? [];
+// An external import keeps its bare name, which the server resolves from the app's directory; a package
+// only a workspace package depends on (pnpm doesn't hoist it) is bundled instead.
+const resolvableFromApp = (name: string) => {
+  for (let dir = fileURLToPath(new URL(".", import.meta.url)); ; dir = nodePath.dirname(dir)) {
+    if (existsSync(nodePath.join(dir, "node_modules", name, "package.json"))) return true;
+    if (nodePath.dirname(dir) === dir) return false;
+  }
+};
+const serverResolve = {
+  external: [...nextServerExternals, ...((appConfig.serverExternalPackages as string[] | undefined) ?? [])].filter((p) => !transpilePackages.includes(p) && resolvableFromApp(p)),
+  noExternal: transpilePackages,
+};
+
+// Next.js inlines NEXT_PUBLIC_ variables into browser code at build time.
+const publicEnv = Object.fromEntries(
+  Object.entries(process.env)
+    .filter(([key]) => key.startsWith("NEXT_PUBLIC_"))
+    .map(([key, value]) => [\`process.env.\${key}\`, JSON.stringify(value)]),
+);
+
+// The SSR build imports the RSC build as index.js; in a package that isn't "type": "module", Vite would name it index.mjs.
+const serverBuild = { rolldownOptions: { output: { entryFileNames: "[name].js", chunkFileNames: "assets/[name]-[hash].js" } } };
+
+export default defineConfig({
+  server: { port: 3000, allowedHosts: (appConfig.allowedDevOrigins as string[] | undefined) ?? [] },
+  resolve: {
+    tsconfigPaths: true,
+    // Workspace packages still import Next.js modules; these resolve to the app's support modules.
+    alias: [
+      ...turbopackAliases(),
+${alias}
+    ],
+  },
+  environments: {
+    client: { define: { ...publicEnv, "process.env": "{}" } },
+    ssr: { resolve: serverResolve, build: serverBuild },
+    rsc: { resolve: serverResolve, build: serverBuild },
+  },
+  // webpack only warns when a package imports a name its dependency doesn't export (peer version
+  // mismatches); Rolldown fails the build. Shimmed names are undefined, as they were under Next.js.
+  build: { rolldownOptions: { shimMissingExports: true } },
+  // A plugin package may resolve another installed copy of Vite (a monorepo's lockfile can keep one per
+  // minor), and its types then don't match this one's.
+  plugins: [
+    ${plugins.join(",\n    ")},
+  ] as unknown as PluginOption[],
+});
+`;
+}
+
+const inlineAssetReadsText = (
+  reads: NonNullable<ViteConfigInput["inlinedReads"]>,
+) => `// Next.js traced the fonts and images these modules read and shipped them with the server; Vite bundles the
+// modules and leaves the files behind. The build puts each file's bytes where it was read; the source
+// is unchanged, so a package other Next.js apps share keeps working there.
+const inlinedReads = ${JSON.stringify(
+  reads.map((r) => ({
+    ...r,
+    response: r.response ?? false,
+    module: r.module.replace(/^(?!\.)/, "./"),
+    file: r.file.replace(/^(?!\.)/, "./"),
+  })),
+  null,
+  2,
+)}.map((read) => ({
+  ...read,
+  module: fileURLToPath(new URL(read.module, import.meta.url)),
+  file: fileURLToPath(new URL(read.file, import.meta.url)),
+}));
+
+function inlineAssetReads(): Plugin {
+  return {
+    name: "next-to-start:inline-asset-reads",
+    enforce: "pre",
+    applyToEnvironment: (environment) => environment.config.consumer === "server",
+    transform(code, id) {
+      const reads = inlinedReads.filter((read) => read.module === id.split("?")[0]);
+      if (!reads.length) return null;
+      let out = code;
+      for (const read of reads) {
+        if (!out.includes(read.text)) this.error(\`\${read.module} no longer has \${read.text}; update inlinedReads in vite.config.ts\`);
+        this.addWatchFile(read.file);
+        const bytes = \`Buffer.from(\${JSON.stringify(readFileSync(read.file).toString("base64"))}, "base64")\`;
+        out = out.replaceAll(read.text, read.sync ? bytes : \`Promise.resolve(\${read.response ? \`new Response(\${bytes})\` : bytes})\`);
+      }
+      return out;
+    },
+  };
+}
+
+`;
+
+const WORKFLOW_ONCE = `// The Workflow SDK transform registers classes and isn't idempotent. Its Nitro module re-runs it on
+// Vite's server output, so modules already transformed get a second registration, which throws at boot.
+type TransformHook = (this: unknown, code: string, id: string) => unknown;
+function transformOnce<P extends { name?: string; transform?: unknown }>(plugin: P): P {
+  const transform = plugin.transform as TransformHook | undefined;
+  if (plugin.name !== "workflow:transform" || typeof transform !== "function") return plugin;
+  return { ...plugin, transform(this: unknown, code: string, id: string) { return code.includes("__wf_cls") ? null : transform.call(this, code, id); } };
+}
+
+function workflowOnce(): Plugin[] {
+  return (workflow() as Plugin[]).map((plugin) => {
+    const nitroHooks = (plugin as { nitro?: { setup?: (nitro: { hooks: { hook: (name: string, fn: (...args: never[]) => void) => void } }) => unknown } }).nitro;
+    if (!nitroHooks?.setup) return transformOnce(plugin);
+    const setup = nitroHooks.setup;
+    return {
+      ...plugin,
+      nitro: {
+        ...nitroHooks,
+        async setup(nitro: Parameters<typeof setup>[0]) {
+          await setup(nitro);
+          nitro.hooks.hook("rollup:before", (_nitro: unknown, config: { plugins: { name?: string }[] }) => {
+            config.plugins = config.plugins.map(transformOnce);
+          });
+        },
+      },
+    } as Plugin;
+  });
+}
+
+`;
+
+/** resolve.alias entries for tsconfig paths (the first target of each), wildcard or exact. */
+function pathAliases(paths: Record<string, string[]>): string[] {
+  const escape = (text: string) => text.replace(/[/.$^+?()[\]{}|\\]/g, "\\$&");
+  const out: string[] = [];
+  const prefix = (pattern: string) =>
+    pattern.includes("*") ? pattern.indexOf("*") : 1e9;
+  for (const [pattern, targets] of Object.entries(paths).sort(
+    ([a], [b]) => prefix(b) - prefix(a),
+  )) {
+    const target = targets[0];
+    if (!target) continue;
+    if (pattern.endsWith("/*") && target.endsWith("/*")) {
+      const url = JSON.stringify(target.slice(0, -1).replace(/^(?!\.)/, "./"));
+      out.push(
+        `      { find: /^${escape(pattern.slice(0, -1))}(.*)$/, replacement: \`\${fileURLToPath(new URL(${url}, import.meta.url))}$1\` },`,
+      );
+    } else if (!pattern.includes("*")) {
+      out.push(
+        `      { find: /^${escape(pattern)}$/, replacement: fileURLToPath(new URL(${JSON.stringify(target.replace(/^(?!\.)/, "./"))}, import.meta.url)) },`,
+      );
+    }
+  }
+  return out;
+}
+
+const serverEntryText = (
+  hasProxy: boolean,
+  actionModules: readonly string[] = [],
+) => `// Written by the Next.js to TanStack Start codemod: next.config's redirects, rewrites and headers,
+// then proxy.ts, run in front of TanStack Start, as they did in front of Next.js.
+import handler, { createServerEntry } from "${START_MODULES.serverEntry}";
+
+import appConfig from "../app.config";
+${
+  actionModules.length
+    ? `// Start's RSC build lists the server functions it may run before it builds client components, from the
+// modules the server reaches. Server actions only client components import would be missing from that
+// list, and calling one would fail with "Server function info not found".
+${actionModules.map((m) => `import ${JSON.stringify(m)};`).join("\n")}
+`
+    : ""
+}${hasProxy ? 'import * as proxyModule from "./proxy";\n' : ""}import { runNextPipeline${hasProxy ? ", type Proxy" : ""} } from "./start/next/request";
+${
+  hasProxy
+    ? `
+// proxy.ts exports its function as \`proxy\` or as the default; middleware.ts as \`middleware\`.
+const { default: defaultProxy, proxy: namedProxy, middleware, config: proxyConfig } = proxyModule as {
+  default?: Proxy;
+  proxy?: Proxy;
+  middleware?: Proxy;
+  config?: { matcher?: string | string[] };
+};
+const proxy = defaultProxy ?? namedProxy ?? middleware;
+`
+    : ""
+}
+export default createServerEntry({
+  fetch(request, opts) {
+    return runNextPipeline(request, { config: appConfig${hasProxy ? ", proxy, matcher: proxyConfig?.matcher" : ""} }, (next) => handler.fetch(next, opts));
+  },
+});
+`;
+
+const routerText = `// Written by the Next.js to TanStack Start codemod.
+import { QueryClient } from "@tanstack/react-query";
+import { createRouter } from "${ROUTER_PACKAGE}";
+import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
+
+import { routeTree } from "./routeTree.gen";
+import { setActionRouter } from "./start/actions";
+import { pathPrefixRewrite } from "./start/path-prefix";
+import { parseSearch, stringifySearch } from "./start/search";
+
+export function getRouter() {
+  const queryClient = new QueryClient();
+  const router = createRouter({
+    routeTree,
+    context: { queryClient },
+    // Search params stay strings, as Next.js pages read them.
+    parseSearch,
+    stringifySearch,
+    // Paths proxy.ts rewrites under a prefix (a locale) keep their URL in the browser, as in Next.js.
+    rewrite: pathPrefixRewrite(),
+    scrollRestoration: true,
+    defaultPreload: "intent",
+  });
+  setupRouterSsrQueryIntegration({ router, queryClient });
+  setActionRouter(router);
+  return router;
+}
+
+declare module "${ROUTER_PACKAGE}" {
+  interface Register {
+    router: ReturnType<typeof getRouter>;
+  }
+}
+`;
+
+const NEXT_SCRIPTS: [RegExp, string][] = [
+  [/\bnext dev\b(\s+--turbo(pack)?)?/, "vite dev"],
+  [/\bnext build\b(\s+--turbo(pack)?)?/, "vite build"],
+  [/\bnext start\b/, "node .output/server/index.mjs"],
+];
+
+/**
+ * The lowest version of a package the app already lists that Start's packages work with: plugin-react 6.0
+ * takes @rolldown/plugin-babel 0.2, not 0.3; react-router-ssr-query's peers want react-query 5.102.
+ */
+const FLOORS: Record<string, string> = {
+  "@vitejs/plugin-react": VERSIONS.devDependencies["@vitejs/plugin-react"],
+  "@vitejs/plugin-rsc": VERSIONS.devDependencies["@vitejs/plugin-rsc"],
+  vite: VERSIONS.devDependencies.vite,
+  nitro: VERSIONS.devDependencies.nitro,
+  "@tanstack/react-query": "^5.102.0",
+};
+
+/** True when the lowest version `range` allows is older than `version`; false when either can't be read. */
+function olderThan(range: string, version: string): boolean {
+  const parts = (text: string) =>
+    /(\d+)\.(\d+)(?:\.(\d+))?/
+      .exec(text)
+      ?.slice(1)
+      .map((n) => Number(n ?? 0));
+  const [a, b] = [parts(range), parts(version)];
+  if (!a || !b || /^(catalog|workspace|link|file|npm):/.test(range))
+    return false;
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! < b[i]!;
+  return false;
+}
+
+/** The major of a version range, or NaN for `catalog:`, `workspace:*` and the like (kept as they are). */
+function majorOf(range: string): number {
+  const match = /(\d+)(?:\.\d+)?/.exec(range);
+  return match && !/^(catalog|workspace|link|file|npm):/.test(range)
+    ? Number(match[1])
+    : NaN;
+}
+
+/** A package.json script with the Next.js CLI's commands as Vite's, and the route tree generated before `tsc` reads it. */
+function startScript(script: string): string {
+  let next = script;
+  for (const [pattern, replacement] of NEXT_SCRIPTS)
+    next = next.replace(pattern, replacement);
+  if (/^tsc\b/.test(next) || / tsc\b/.test(next))
+    next = `tsr generate && ${next}`;
+  return next;
+}
+
+/** The app's runtime and dev dependencies, by name, as `codemod/deps` declares them. */
+interface ManifestSections {
+  dependencies: Record<string, string>;
+  devDependencies: Record<string, string>;
+}
+
+/**
+ * `workspace`: what other packages in the repo declare for a dependency the
+ * migration adds ("catalog:test", "^8.3.6"), so the app shares their copy.
+ */
+function startDependencies(
+  json: ManifestSections,
+  facts: ConfigFacts,
+  remove: string[],
+  workspace: Record<string, string> = {},
+): ManifestSections {
+  const out: ManifestSections = {
+    dependencies: { ...json.dependencies },
+    devDependencies: { ...json.devDependencies },
+  };
+  for (const section of ["dependencies", "devDependencies"] as const) {
+    for (const name of remove) if (out[section]) delete out[section][name];
+  }
+  const add = (
+    section: "dependencies" | "devDependencies",
+    entries: Record<string, string>,
+  ) => {
+    out[section] ??= {};
+    for (const [name, version] of Object.entries(entries)) {
+      const other =
+        section === "dependencies" ? "devDependencies" : "dependencies";
+      const existing: string | undefined =
+        out[section][name] ?? out[other]?.[name] ?? workspace[name];
+      const floor = FLOORS[name];
+      if (
+        existing &&
+        !(majorOf(existing) < majorOf(version)) &&
+        !(floor && olderThan(existing, floor))
+      ) {
+        if (!out[section][name]) {
+          out[section][name] = existing;
+          delete out[other]?.[name];
+        }
+        continue;
+      }
+      delete out[other]?.[name];
+      out[section][name] =
+        existing && floor && majorOf(existing) === majorOf(version)
+          ? floor
+          : version;
+    }
+  };
+  add("dependencies", VERSIONS.dependencies);
+  add("devDependencies", VERSIONS.devDependencies);
+  for (const [name, version] of Object.entries({
+    ...VERSIONS.reactTypes,
+    ...VERSIONS.typescript,
+  })) {
+    const section = out.dependencies?.[name]
+      ? "dependencies"
+      : out.devDependencies?.[name]
+        ? "devDependencies"
+        : null;
+    if (section) add(section, { [name]: version });
+  }
+  if (facts.reactCompiler) add("devDependencies", VERSIONS.reactCompiler);
+  if (facts.lingui) add("devDependencies", VERSIONS.lingui);
+  if (facts.svgr) add("devDependencies", VERSIONS.svgr);
+  if (facts.tailwind)
+    add("devDependencies", { "@tailwindcss/vite": facts.tailwind });
+  for (const section of ["dependencies", "devDependencies"] as const) {
+    if (out[section])
+      out[section] = Object.fromEntries(
+        Object.entries(out[section]).sort(([a], [b]) => a.localeCompare(b)),
+      );
+  }
+  return out;
+}
+
+/** tsconfig.json without Next.js's plugin and generated types, with the workspace aliases as paths. */
+function migrateTsconfig(
+  json: Record<string, any>,
+  aliases: Record<string, string>,
+): Record<string, any> {
+  const out = JSON.parse(JSON.stringify(json));
+  const options = (out.compilerOptions ??= {});
+  if (Array.isArray(options.plugins)) {
+    options.plugins = options.plugins.filter(
+      (p: { name?: string }) => p.name !== "next",
+    );
+    if (!options.plugins.length) delete options.plugins;
+  }
+  if (typeof options.target === "string" && /^es(3|5)$/i.test(options.target))
+    options.target = "ES2017";
+  if (
+    typeof options.moduleResolution === "string" &&
+    /^(node|node10|classic)$/i.test(options.moduleResolution)
+  )
+    options.moduleResolution = "bundler";
+  options.paths ??= {};
+  for (const [from, to] of Object.entries(aliases))
+    options.paths[from] = [`./${to}`];
+  if (Array.isArray(out.include))
+    out.include = out.include.filter((p: string) => !p.includes(".next"));
+  if (Array.isArray(out.exclude))
+    out.exclude = out.exclude.filter((p: string) => p !== ".next");
+  return out;
+}

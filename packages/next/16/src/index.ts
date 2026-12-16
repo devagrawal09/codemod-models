@@ -10,7 +10,7 @@ import * as read from "./read.ts";
 import { security } from "./security.ts";
 import { fileOf, findNextImports, isNextApi, nextImportOf } from "./syntax.ts";
 
-export type { AppRouterApp, AppRouterFile, ImageFile, MetadataFile, ServerActionExport } from "./app-router.ts";
+export type { AppRouterApp, AppRouterFile, ImageFile, MetadataFile, NextConfigObject } from "./app-router.ts";
 export type { Flag, InlinedRead } from "./assets.ts";
 export type { NextConfig, ConfigOption } from "./config.ts";
 export type { ImageFlag, NextImage } from "./docker.ts";
@@ -69,6 +69,7 @@ export function next(options: project.NextOptions = {}) {
 
     /** The app router app at `dir`, else the target's only one; an app whose version can't be read counts. */
     appRouterApp: appRouter.appRouterApp,
+    appRouterApps: appRouter.appRouterApps,
     appRouterFiles: appRouter.appRouterFiles,
     documentLayouts: appRouter.documentLayouts,
     routeModules: appRouter.routeModules,
@@ -76,10 +77,9 @@ export function next(options: project.NextOptions = {}) {
     metadataFiles: appRouter.metadataFiles,
     imageFiles: appRouter.imageFiles,
     sourceFiles: appRouter.sourceFiles,
-    directiveOf: appRouter.directiveOf,
-    serverActionExports: appRouter.serverActionExports,
+    usesEsModules: appRouter.usesEsModules,
     proxyFile: appRouter.proxyFile,
-    isInstrumentationFile: appRouter.isInstrumentationFile,
+    instrumentationFile: appRouter.instrumentationFile,
     nextConfig: appRouter.nextConfig,
     packagesImportingNext: appRouter.packagesImportingNext,
     postcssTailwind: appRouter.postcssTailwind,

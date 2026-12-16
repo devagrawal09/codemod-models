@@ -161,7 +161,7 @@ export function addServerRoute(project: StartProject, routePath: string, handler
   const config = project.router.config;
   const naming = { indexToken: config.indexToken, routeToken: config.routeToken, ignorePrefix: config.routeFileIgnorePrefix };
   const { file, id } = fileForRoutePath(routePath, naming, { extension: options.extension ?? "ts" });
-  const check = tanstackRouter({ config: project.routerConfig, project: project.dir, checkVersion: false }).canAddRoute(routePath);
+  const check = tanstackRouter({ adapters: [project.adapter.router], config: project.routerConfig, project: project.dir, checkVersion: false }).canAddRoute(routePath);
   if (!check.ok) throw new Error(`addServerRoute('${routePath}'): ${check.reason}`);
   const path = joinPath(config.routesDirectory, file);
   const q = config.quoteStyle === "double" ? '"' : "'";

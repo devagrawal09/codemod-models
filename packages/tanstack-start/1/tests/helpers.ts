@@ -8,6 +8,28 @@ const TMP = join(PACKAGE, ".tmp");
 
 export type Tree = Record<string, string>;
 
+const routerAdapter = (name: string) => ({
+  name,
+  packageName: `@tanstack/${name}-router`,
+  api: {
+    link: "Link",
+    navigateComponent: "Navigate",
+    navigateHook: "useNavigate",
+    routerHook: "useRouter",
+    createLink: "createLink",
+    outlet: "Outlet",
+    paramsHook: "useParams",
+    searchHook: "useSearch",
+    routeHooks: ["useSearch", "useParams", "useLoaderData", "useLoaderDeps", "useRouteContext", "useMatch"],
+  },
+  routeComponent: null,
+});
+/** Two adapters as an adapter model would hand them to the core, for the specs here. */
+export const ADAPTERS = [
+  { name: "react", packageName: "@tanstack/react-start", earlierPackageNames: ["@tanstack/start"], router: routerAdapter("react") },
+  { name: "solid", packageName: "@tanstack/solid-start", earlierPackageNames: [], router: routerAdapter("solid") },
+];
+
 /** Dependencies of a React Start app at `version`. */
 export function startDeps(version = "^1.170.20"): Record<string, string> {
   return { "@tanstack/react-start": version, "@tanstack/react-router": "^1.170.0" };
@@ -39,8 +61,10 @@ export async function inStep(target: Tree, body: string, workflowBody = "", capa
     `import { step, commitChanges } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
 import { files } from "codemod/files";
-import { tanstackStart } from ${JSON.stringify(join(PACKAGE, "src/index.ts"))};
+import { tanstackStart as coreStart } from ${JSON.stringify(join(PACKAGE, "src/index.ts"))};
 import { generateRouteTrees } from ${JSON.stringify(join(PACKAGE, "src/tree.ts"))};
+const ADAPTERS = ${JSON.stringify(ADAPTERS)};
+const tanstackStart = (options: object = {}) => coreStart({ adapters: ADAPTERS, ...options });
 export default async function main() {
   const result = await step("model", () => {
 ${body}

@@ -28,8 +28,12 @@ and `@codemod-models/react-18-to-19` is in `packages/react/18-to-19`.
 | [`@codemod-models/react-router-6`](packages/react-router/6) | React Router 6: data and declarative routes, links, params, route edits |
 | [`@codemod-models/react-router-7`](packages/react-router/7) | React Router 7: framework, file, data and declarative routes, links, params, route edits |
 | [`@codemod-models/remix-2`](packages/remix/2) | Remix 2: file routes, loaders, actions, links, params, route edits |
-| [`@codemod-models/tanstack-router-1`](packages/tanstack-router/1) | TanStack Router 1 (React, Solid, Vue): file routes, route tree, loaders, search params, route moves |
-| [`@codemod-models/tanstack-start-1`](packages/tanstack-start/1) | TanStack Start 1: server functions, middleware, server routes, config and entries |
+| [`@codemod-models/tanstack-router-1`](packages/tanstack-router/1) | TanStack Router 1, the core: file routes, route tree, path syntax, loaders, `beforeLoad`, search validation, route moves |
+| [`@codemod-models/tanstack-react-router-1`](packages/tanstack-react-router/1) | TanStack Router 1 for React: the core plus links, navigation, route hooks and route components |
+| [`@codemod-models/tanstack-solid-router-1`](packages/tanstack-solid-router/1) | TanStack Router 1 for Solid: the core plus links, navigation, accessor reads and route components |
+| [`@codemod-models/tanstack-start-1`](packages/tanstack-start/1) | TanStack Start 1, the core: server functions, middleware, server routes, config and entries |
+| [`@codemod-models/tanstack-react-start-1`](packages/tanstack-react-start/1) | TanStack Start 1 for React: the core plus the React router model, the package's entries and RSC in the Vite config |
+| [`@codemod-models/tanstack-solid-start-1`](packages/tanstack-solid-start/1) | TanStack Start 1 for Solid: the core plus the Solid router model and the package's entries |
 | [`@codemod-models/tanstack-query-4`](packages/tanstack-query/4) | TanStack Query 4: queries and mutations in both call forms, clients, query keys and key edits |
 | [`@codemod-models/tanstack-query-5`](packages/tanstack-query/5) | TanStack Query 5: queries, mutations, clients, query keys and key edits |
 | [`@codemod-models/nuqs-1`](packages/nuqs/1) | nuqs 1: URL query state hooks, parsers, keys and key edits |
@@ -75,7 +79,7 @@ workflows can compose them.
 | [`@codemod-models/next-15-to-16`](packages/next/15-to-16) | Next.js 15 to 16 |
 | [`@codemod-models/zustand-4-to-5`](packages/zustand/4-to-5) | Zustand 4 to 5 |
 | [`@codemod-models/nuqs-1-to-2`](packages/nuqs/1-to-2) | nuqs 1 to 2 |
-| [`@codemod-models/next-16-to-tanstack-start-1`](packages/next/16-to-tanstack-start-1) | A Next.js 16 app router app to TanStack Start 1 |
+| [`@codemod-models/next-16-to-tanstack-start-1`](packages/next-16-to-tanstack-start-1) | A Next.js 16 app router app to TanStack Start 1 |
 | [`@codemod-models/drizzle-0-to-1`](packages/drizzle/0-to-1) | Drizzle ORM 0.x to 1.x |
 | [`@codemod-models/hono-3-to-4`](packages/hono/3-to-4) | Hono 3 to 4 |
 | [`@codemod-models/zod-3-to-4`](packages/zod/3-to-4) | Zod 3 to 4 |

@@ -8,6 +8,28 @@ const TMP = join(PACKAGE, ".tmp");
 
 export type Tree = Record<string, string>;
 
+const API = {
+  link: "Link",
+  navigateComponent: "Navigate",
+  navigateHook: "useNavigate",
+  routerHook: "useRouter",
+  createLink: "createLink",
+  outlet: "Outlet",
+  paramsHook: "useParams",
+  searchHook: "useSearch",
+  routeHooks: ["useSearch", "useParams", "useLoaderData", "useLoaderDeps", "useRouteContext", "useMatch"],
+};
+const COMPONENT = {
+  name: "RouteComponent",
+  page: 'function {name}() {\n  return <div>Hello "{id}"!</div>{end}\n}',
+  layout: "function {name}() {\n  return <Outlet />{end}\n}",
+};
+/** Two adapters as an adapter model would hand them to the core, for the specs here. */
+export const ADAPTERS = [
+  { name: "react", packageName: "@tanstack/react-router", api: API, routeComponent: COMPONENT },
+  { name: "solid", packageName: "@tanstack/solid-router", api: API, routeComponent: COMPONENT },
+];
+
 /** A React app on TanStack Router 1.x with these files. */
 export function app(files: Tree, deps: Record<string, string> = { "@tanstack/react-router": "^1.130.0" }): Tree {
   return { "package.json": JSON.stringify({ name: "app", dependencies: deps }), ...files };
@@ -26,8 +48,10 @@ export async function inStep(target: Tree, body: string, workflowBody = "", capa
     `import { step, commitChanges } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
 import { files } from "codemod/files";
-import { tanstackRouter } from ${JSON.stringify(join(PACKAGE, "src/index.ts"))};
+import { tanstackRouter as coreRouter } from ${JSON.stringify(join(PACKAGE, "src/index.ts"))};
 import { generateRouteTrees } from ${JSON.stringify(join(PACKAGE, "src/tree.ts"))};
+const ADAPTERS = ${JSON.stringify(ADAPTERS)};
+const tanstackRouter = (options: object = {}) => coreRouter({ adapters: ADAPTERS, ...options });
 export default async function main() {
   const result = await step("model", () => {
 ${body}

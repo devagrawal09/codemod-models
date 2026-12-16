@@ -1,0 +1,432 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { migrate, outputOf } from "./harness.ts";
+
+const PAGE = `export default function Page() {\n  return <h1>Page</h1>;\n}\n`;
+/** Pages at /login, /automations and /automations/[ruleId], beside the harness's home page. */
+/** vitest as an installed package, so a test file's imports all resolve. */
+const VITEST = { "node_modules/vitest/package.json": `{ "name": "vitest", "version": "4.0.0" }` };
+const ROUTES = {
+  "app/login/page.tsx": PAGE,
+  "app/automations/page.tsx": PAGE,
+  "app/automations/[ruleId]/page.tsx": PAGE,
+};
+
+test("a link to a page route becomes TanStack Router's Link with to and params", async () => {
+  const out = await migrate({
+    ...ROUTES,
+    "components/nav.tsx": `import Link from "next/link";
+
+export function Nav({ rule }: { rule: { id: string } }) {
+  return (
+    <nav>
+      <Link href="/login" className="item">Log in</Link>
+      <Link href={\`/automations/\${rule.id}\`} replace scroll={false} prefetch={false} />
+    </nav>
+  );
+}
+`,
+  });
+  assert.equal(
+    out["components/nav.tsx"],
+    `import { Link } from "@tanstack/react-router";
+
+export function Nav({ rule }: { rule: { id: string } }) {
+  return (
+    <nav>
+      <Link to="/login" className="item">Log in</Link>
+      <Link to="/automations/$ruleId" params={{ ruleId: String(rule.id) }} replace resetScroll={false} preload={false} />
+    </nav>
+  );
+}
+`,
+  );
+});
+
+test("a link whose URL isn't shown to be a page keeps the stand-in, as NextLink beside native links", async () => {
+  const out = await migrate({
+    ...ROUTES,
+    "components/nav.tsx": `import Link from "next/link";
+
+export function Nav({ href, id }: { href: string; id: number }) {
+  return (
+    <nav>
+      <Link href="/automations">All</Link>
+      <Link href={href}>There</Link>
+      <Link href="/login?next=/automations">Log in</Link>
+      <Link href={\`/automations/\${id}\`}>One</Link>
+    </nav>
+  );
+}
+`,
+  });
+  assert.equal(
+    out["components/nav.tsx"],
+    `import NextLink from "../src/start/next/link";
+import { Link } from "@tanstack/react-router";
+
+export function Nav({ href, id }: { href: string; id: number }) {
+  return (
+    <nav>
+      <Link to="/automations">All</Link>
+      <NextLink href={href}>There</NextLink>
+      <NextLink href="/login?next=/automations">Log in</NextLink>
+      <Link to="/automations/$ruleId" params={{ ruleId: String(id) }}>One</Link>
+    </nav>
+  );
+}
+`,
+  );
+});
+
+test("a URL read through a const becomes to and params when every read of the const does, and the const goes", async () => {
+  const out = await migrate({
+    ...ROUTES,
+    "components/rule.tsx": `import Link from "next/link";
+
+export function Rule({ rule }: { rule: { id: string } }) {
+  const href = \`/automations/\${encodeURIComponent(rule.id)}\`;
+  return <Link href={href}>{rule.id}</Link>;
+}
+
+export function Copyable({ rule }: { rule: { id: string } }) {
+  const href = \`/automations/\${rule.id}\`;
+  return <Link href={href} onClick={() => navigator.clipboard.writeText(href)}>{rule.id}</Link>;
+}
+`,
+  });
+  assert.equal(
+    out["components/rule.tsx"],
+    `import NextLink from "../src/start/next/link";
+import { Link } from "@tanstack/react-router";
+
+export function Rule({ rule }: { rule: { id: string } }) {
+  return <Link to="/automations/$ruleId" params={{ ruleId: String(rule.id) }}>{rule.id}</Link>;
+}
+
+export function Copyable({ rule }: { rule: { id: string } }) {
+  const href = \`/automations/\${rule.id}\`;
+  return <NextLink href={href} onClick={() => navigator.clipboard.writeText(href)}>{rule.id}</NextLink>;
+}
+`,
+  );
+});
+
+test("a router used only to push and replace becomes useNavigate, typed where the URL is a page route", async () => {
+  const out = await migrate({
+    ...ROUTES,
+    "components/actions.tsx": `"use client";
+import { useCallback } from "react";
+import { useRouter } from "next/navigation";
+
+export function Actions({ rule, next }: { rule: { id: string }; next: string }) {
+  const router = useRouter();
+  const open = useCallback(() => {
+    router.push(\`/automations/\${rule.id}\`);
+  }, [router, rule.id]);
+  return (
+    <>
+      <button onClick={open}>Open</button>
+      <button onClick={() => router.replace("/login", { scroll: false })}>Log in</button>
+      <button onClick={() => void router.push(next)}>Next</button>
+    </>
+  );
+}
+`,
+  });
+  assert.equal(
+    out["components/actions.tsx"],
+    `"use client";
+import { useCallback } from "react";
+import { useNavigate } from "@tanstack/react-router";
+
+export function Actions({ rule, next }: { rule: { id: string }; next: string }) {
+  const navigate = useNavigate();
+  const open = useCallback(() => {
+    void navigate({ to: "/automations/$ruleId", params: { ruleId: String(rule.id) } });
+  }, [navigate, rule.id]);
+  return (
+    <>
+      <button onClick={open}>Open</button>
+      <button onClick={() => void navigate({ to: "/login", replace: true, resetScroll: false })}>Log in</button>
+      <button onClick={() => void navigate({ href: next })}>Next</button>
+    </>
+  );
+}
+`,
+  );
+});
+
+test("a router that also refreshes or goes back becomes TanStack Router's useRouter", async () => {
+  const out = await migrate({
+    ...ROUTES,
+    "components/toolbar.tsx": `"use client";
+import { usePathname, useRouter } from "next/navigation";
+
+export function Toolbar() {
+  const router = useRouter();
+  const pathname = usePathname();
+  return (
+    <>
+      <button onClick={() => router.refresh()}>Reload {pathname}</button>
+      <button onClick={() => router.back()}>Back</button>
+      <button onClick={() => router.push("/automations")}>All</button>
+    </>
+  );
+}
+`,
+  });
+  assert.equal(
+    out["components/toolbar.tsx"],
+    `"use client";
+import { usePathname } from "../src/start/next/navigation";
+import { useRouter } from "@tanstack/react-router";
+
+export function Toolbar() {
+  const router = useRouter();
+  const pathname = usePathname();
+  return (
+    <>
+      <button onClick={() => void router.invalidate()}>Reload {pathname}</button>
+      <button onClick={() => router.history.back()}>Back</button>
+      <button onClick={() => void router.navigate({ to: "/automations" })}>All</button>
+    </>
+  );
+}
+`,
+  );
+});
+
+test("a router passed on as a value keeps the stand-in", async () => {
+  const source = `"use client";
+import { useRouter } from "next/navigation";
+import { track } from "./track";
+
+export function Tracked() {
+  const router = useRouter();
+  track(router);
+  return <button onClick={() => router.push("/login")}>Log in</button>;
+}
+`;
+  const out = await migrate({ ...ROUTES, "components/tracked.tsx": source, "components/track.ts": `export const track = (value: unknown) => value;\n` });
+  assert.equal(out["components/tracked.tsx"], source.replace("next/navigation", "../src/start/next/navigation"));
+});
+
+test("notFound() and redirect() statements throw TanStack Router's values", async () => {
+  const out = await migrate({
+    ...ROUTES,
+    "lib/guard.ts": `import { notFound, redirect } from "next/navigation";
+
+export function guard(user: { id: string } | null, rule: { id: string } | undefined, next: string) {
+  if (!user) redirect("/login");
+  if (next) return redirect(next);
+  if (!rule) notFound();
+  return rule;
+}
+`,
+  });
+  assert.equal(
+    out["lib/guard.ts"],
+    `import { notFound, redirect } from "@tanstack/react-router";
+
+export function guard(user: { id: string } | null, rule: { id: string } | undefined, next: string) {
+  if (!user) throw redirect({ to: "/login" });
+  if (next) throw redirect({ href: next });
+  if (!rule) throw notFound();
+  return rule;
+}
+`,
+  );
+});
+
+test("notFound() inside an expression keeps the stand-in for the module", async () => {
+  const source = `import { notFound } from "next/navigation";
+
+export const required = <T,>(value: T | null): T => value ?? notFound();
+export function check(ok: boolean) {
+  if (!ok) notFound();
+}
+`;
+  const out = await migrate({ ...ROUTES, "lib/required.tsx": source });
+  assert.equal(out["lib/required.tsx"], source.replace("next/navigation", "../src/start/next/navigation"));
+});
+
+test("a module a test loads with next/navigation mocked keeps the stand-in, so the mock still reaches it", async () => {
+  const component = `"use client";
+import { useRouter } from "next/navigation";
+
+export function Open() {
+  const router = useRouter();
+  return <button onClick={() => router.push("/login")}>Open</button>;
+}
+`;
+  const out = await migrate({
+    ...ROUTES,
+    ...VITEST,
+    "components/open.tsx": component,
+    "components/open.test.tsx": `import { expect, it, vi } from "vitest";
+import { Open } from "./open";
+
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
+it("opens", () => {
+  expect(Open).toBeDefined();
+});
+`,
+  });
+  assert.equal(out["components/open.tsx"], component.replace("next/navigation", "../src/start/next/navigation"));
+  assert.match(out["components/open.test.tsx"]!, /vi\.mock\("\.\.\/src\/start\/next\/navigation"/);
+});
+
+test("a link in a module a test loads keeps the stand-in, which renders without a router", async () => {
+  const component = `import Link from "next/link";\n\nexport const Home = () => <Link href="/login">Log in</Link>;\n`;
+  const out = await migrate({
+    ...ROUTES,
+    ...VITEST,
+    "components/home.tsx": component,
+    "components/home.test.tsx": `import { expect, it } from "vitest";\nimport { Home } from "./home";\n\nit("renders", () => {\n  expect(Home).toBeDefined();\n});\n`,
+  });
+  assert.equal(out["components/home.tsx"], component.replace("next/link", "../src/start/next/link"));
+});
+
+test("a test's import that resolves nowhere leaves every call site on its stand-in, and is flagged", async () => {
+  const component = `import Link from "next/link";\n\nexport const Other = () => <Link href="/login">Log in</Link>;\n`;
+  const files = {
+    ...ROUTES,
+    "components/other.tsx": component,
+    "components/home.test.tsx": `import { expect, it } from "vitest";\nimport { Home } from "~/components/home";\n\nit("renders", () => {\n  expect(Home).toBeDefined();\n});\n`,
+  };
+  const out = await migrate(files);
+  assert.equal(out["components/other.tsx"], component.replace("next/link", "../src/start/next/link"));
+  const { flagged } = await outputOf(files);
+  assert.deepEqual(flagged, [
+    {
+      file: "components/home.test.tsx",
+      line: 1,
+      why: `"vitest" resolves to no file and no installed package (and 1 more imports), so what tests load is unknown: 1 next/link and next/navigation call sites keep their stand-ins in case a test reaches them. Install dependencies and run again`,
+    },
+  ]);
+});
+
+test("a link whose href is a prop goes native when every caller passes a page route, and the prop's type narrows to them", async () => {
+  const out = await migrate({
+    ...ROUTES,
+    "components/item.tsx": `import Link from "next/link";
+
+interface ItemProps {
+  href: string;
+  label: string;
+}
+
+export function Item({ href, label }: ItemProps) {
+  return <Link href={href}>{label}</Link>;
+}
+`,
+    "components/menu.tsx": `import { Item } from "./item";
+
+export const Menu = () => (
+  <>
+    <Item href="/login" label="Log in" />
+    <Item href="/automations" label="All" />
+    <Item href="/login" label="Again" />
+  </>
+);
+`,
+  });
+  assert.equal(
+    out["components/item.tsx"],
+    `import { Link } from "@tanstack/react-router";
+
+interface ItemProps {
+  href: "/automations" | "/login";
+  label: string;
+}
+
+export function Item({ href, label }: ItemProps) {
+  return <Link to={href}>{label}</Link>;
+}
+`,
+  );
+  assert.equal(out["components/menu.tsx"], undefined);
+});
+
+test("a link whose href is a prop keeps the stand-in when a caller passes anything but a page route", async () => {
+  const item = `import Link from "next/link";
+
+export function Item({ href }: { href: string }) {
+  return <Link href={href}>Go</Link>;
+}
+`;
+  const out = await migrate({
+    ...ROUTES,
+    "components/item.tsx": item,
+    "components/menu.tsx": `import { Item } from "./item";
+
+export const Menu = ({ docs }: { docs: string }) => (
+  <>
+    <Item href="/login" />
+    <Item href={docs} />
+  </>
+);
+`,
+  });
+  assert.equal(out["components/item.tsx"], item.replace("next/link", "../src/start/next/link"));
+});
+
+test("the run reports how many call sites went native and why the others stayed", async () => {
+  const out = (await outputOf({
+    ...ROUTES,
+    "components/nav.tsx": `import Link from "next/link";
+import { useRouter } from "next/navigation";
+
+export function Nav({ href }: { href: string }) {
+  const router = useRouter();
+  return (
+    <nav>
+      <Link href="/login">Log in</Link>
+      <Link href={href}>There</Link>
+      <button onClick={() => router.push(href)}>Go</button>
+    </nav>
+  );
+}
+`,
+  })) as unknown as { navigation: unknown; summary: string };
+  assert.equal(
+    out.summary,
+    [
+      "next/link, next/navigation  native  kept",
+      "--------------------------  ------  ----",
+      "<Link href>                      1     1",
+      "useRouter()                      1     0",
+      "router.push/replace              1     0",
+      "notFound()                       0     0",
+      "redirect()                       0     0",
+      "--------------------------  ------  ----",
+      "total                            3     1",
+      "",
+      "Kept on the stand-in because:",
+      "  1  <Link>: the href isn't shown to be a page route",
+    ].join("\n"),
+  );
+  assert.deepEqual(out.navigation, {
+    link: { native: 1, standIn: 1 },
+    useRouter: { native: 1, standIn: 0 },
+    navigate: { typed: 0, href: 1, standIn: 0 },
+    notFound: { native: 0, standIn: 0 },
+    redirect: { native: 0, standIn: 0 },
+    kept: { "<Link>: the href isn't shown to be a page route": 1 },
+  });
+});
+
+test("the next/link stand-in isn't written when every link went native and nothing else imports it", async () => {
+  const out = await migrate({
+    ...ROUTES,
+    "components/nav.tsx": `import Link from "next/link";\n\nexport const Nav = () => <Link href="/login">Log in</Link>;\n`,
+  });
+  assert.equal(out["src/start/next/link.tsx"], undefined);
+  assert.ok(out["src/start/next/navigation.ts"] === undefined);
+  assert.ok(!/next\/link/.test(out["vite.config.ts"]!));
+  assert.ok(!JSON.stringify(JSON.parse(out["tsconfig.json"] ?? "{}")).includes("next/link"));
+});

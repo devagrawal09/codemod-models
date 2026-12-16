@@ -1,0 +1,26 @@
+{
+  "name": "@codemod-models/tanstack-react-router-1",
+  "version": "0.1.0",
+  "description": "A JSSG model of TanStack Router for React: the core Router model on @tanstack/react-router projects, with Link, Navigate, useNavigate, the hooks that read route data and the React components routes render.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./adapter": "./src/adapter.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tests/tsconfig.json"
+  },
+  "dependencies": {
+    "@codemod-models/react-19": "^0.1.0",
+    "@codemod-models/tanstack-router-1": "^0.1.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.1.0-0"
+  }
+}

@@ -4,25 +4,13 @@ import { parse, type SgNode } from "codemod/ast-grep";
 import type { Project as RouterProject, RouterConfig } from "@codemod-models/tanstack-router-1";
 import { stringValue } from "./bindings.ts";
 import { apisOf, eraOf, parseVersion, type Era, type StartApis } from "./apis.ts";
+import type { StartAdapter } from "./adapter.ts";
 
 export { apisOf, eraOf } from "./apis.ts";
 export type { Era, StartApis } from "./apis.ts";
 
-/** The Start packages, one per UI library. `@tanstack/start` is the React package of the vinxi era (to 1.120). */
-export const ADAPTERS = {
-  react: "@tanstack/react-start",
-  solid: "@tanstack/solid-start",
-  vue: "@tanstack/vue-start",
-} as const;
-export type Adapter = keyof typeof ADAPTERS;
-const LEGACY = "@tanstack/start";
 /** This model is TanStack Start 1. */
 const MAJOR = 1;
-const ROUTER_PACKAGES: Record<Adapter, string> = {
-  react: "@tanstack/react-router",
-  solid: "@tanstack/solid-router",
-  vue: "@tanstack/vue-router",
-};
 
 export interface StartEntries {
   router: string | null;
@@ -34,8 +22,9 @@ export interface StartEntries {
 export interface StartProject {
   /** The package's directory, relative to the target (`.` for the root). */
   dir: string;
-  adapter: Adapter;
-  /** The Start package, e.g. `@tanstack/react-start`. */
+  /** The adapter the app declares: its UI library's build of Start. */
+  adapter: StartAdapter;
+  /** The Start package the app declares: the adapter's, or an earlier name of it. */
   packageName: string;
   /** The version found: installed, else the declared range's minimum. */
   version: string;
@@ -55,6 +44,8 @@ export interface StartProject {
 }
 
 export interface ProjectOptions {
+  /** The adapters to look for, from the adapter models: a package that declares one of their packages is a Start app. */
+  adapters: readonly StartAdapter[];
   /** `false` reads an app whatever major its manifest declares, as the latest Start 1 (a migration writing into files whose manifest still names another major). */
   checkVersion?: boolean;
 }
@@ -146,10 +137,10 @@ const BUNDLER_CONFIGS = ["vite.config.ts", "vite.config.mts", "vite.config.js", 
 const APP_CONFIGS = ["app.config.ts", "app.config.js", "app.config.mjs"];
 
 /** The options object passed to Start's plugin (or `defineConfig` in the vinxi era), found by import binding. */
-function startOptions(dir: string, era: Era): { file: string; values: Values; unreadable: string[] } | null {
+function startOptions(dir: string, era: Era, adapter: StartAdapter): { file: string; values: Values; unreadable: string[] } | null {
   const vinxi = era === "vinxi";
   const modules = new Set(
-    [...Object.values(ADAPTERS), LEGACY].flatMap((p) => (vinxi ? [`${p}/config`] : [`${p}/plugin/vite`, `${p}/plugin/rsbuild`, `${p}/plugin`])),
+    [adapter.packageName, ...adapter.earlierPackageNames].flatMap((p) => (vinxi ? [`${p}/config`] : [`${p}/plugin/vite`, `${p}/plugin/rsbuild`, `${p}/plugin`])),
   );
   const names = vinxi ? new Set(["defineConfig"]) : new Set(["tanstackStart", "TanStackStartVitePlugin", "tanstackStartRsbuild", "default"]);
   for (const name of vinxi ? APP_CONFIGS : BUNDLER_CONFIGS) {
@@ -215,7 +206,7 @@ function footerOf(tree: string): string[] | null {
 }
 
 /** Start's own footer, as the current Start writes it, for a tree that doesn't exist yet. */
-function startFooter(adapter: Adapter, tree: string, entries: StartEntries): string[] {
+function startFooter(adapter: StartAdapter, tree: string, entries: StartEntries): string[] {
   const from = (file: string) => {
     const treeDir = tree.split("/").slice(0, -1);
     const parts = file.split("/");
@@ -227,8 +218,8 @@ function startFooter(adapter: Adapter, tree: string, entries: StartEntries): str
   };
   if (!entries.router) return [];
   const lines = [`import type { getRouter } from '${from(entries.router)}'`];
-  lines.push(entries.start ? `import type { startInstance } from '${from(entries.start)}'` : `import type { createStart } from '@tanstack/${adapter}-start'`);
-  lines.push(`declare module '@tanstack/${adapter}-start' {\n  interface Register {\n    ssr: true\n    router: Awaited<ReturnType<typeof getRouter>>`);
+  lines.push(entries.start ? `import type { startInstance } from '${from(entries.start)}'` : `import type { createStart } from '${adapter.packageName}'`);
+  lines.push(`declare module '${adapter.packageName}' {\n  interface Register {\n    ssr: true\n    router: Awaited<ReturnType<typeof getRouter>>`);
   if (entries.start) lines.push(`    config: Awaited<ReturnType<typeof startInstance.getOptions>>`);
   lines.push(`  }\n}`);
   return [lines.join("\n")];
@@ -244,7 +235,7 @@ function installedCore(adapter: { installed(): { dependencies(): { name: string;
 }
 
 function projectAt(pkg: NonNullable<ReturnType<ReturnType<typeof dependencies>["packageOf"]>>, options: ProjectOptions): StartProject | null {
-  const candidates: [Adapter, string][] = [...(Object.entries(ADAPTERS) as [Adapter, string][]), ["react", LEGACY]];
+  const candidates = options.adapters.flatMap((adapter) => [adapter.packageName, ...adapter.earlierPackageNames].map((name) => [adapter, name] as const));
   for (const [adapter, packageName] of candidates) {
     const decl = pkg.declaration(packageName);
     if (!decl) continue;
@@ -259,7 +250,7 @@ function projectAt(pkg: NonNullable<ReturnType<ReturnType<typeof dependencies>["
     const effective = declared === MAJOR ? version : `${MAJOR}.999.0`;
     const era = eraOf(packageName, effective);
     const dir = pkg.dir;
-    const found = startOptions(dir, era);
+    const found = startOptions(dir, era, adapter);
     const values = found?.values ?? {};
     const unreadable = found?.unreadable ?? [];
     const configSource = found?.file ?? "defaults";
@@ -314,18 +305,18 @@ function projectAt(pkg: NonNullable<ReturnType<ReturnType<typeof dependencies>["
     Object.assign(generatorOptions, {
       routesDirectory: routerConfig.routesDirectory,
       generatedRouteTree: routerConfig.generatedRouteTree,
-      target: adapter,
+      target: adapter.name,
       routeTreeFileFooter: footerOf(generatedRouteTree) ?? (era === "v1" ? startFooter(adapter, generatedRouteTree, entries) : []),
     });
-    const routerDecl = pkg.declaration(ROUTER_PACKAGES[adapter]);
+    const routerDecl = pkg.declaration(adapter.router.packageName);
     const routerVersion = routerDecl?.installed()?.version ?? routerDecl?.minVersion() ?? "1";
     const prefix = era === "v1" ? "router." : "tsr.";
     return {
       dir, adapter, packageName, version, major: MAJOR, era, apis: apisOf(era, effective, declared === MAJOR ? coreVersion : null), srcDirectory, configSource, entries, routerConfig,
       router: {
         dir,
-        adapter,
-        packageName: ROUTER_PACKAGES[adapter],
+        adapter: adapter.router,
+        packageName: adapter.router.packageName,
         major: Number(routerVersion.split(".")[0]),
         config: { ...routerConfig, routesDirectory, generatedRouteTree, virtualRouteConfig: router.virtualRouteConfig !== undefined || unreadable.includes(`${prefix}virtualRouteConfig`) },
         configSource,
@@ -339,7 +330,7 @@ function projectAt(pkg: NonNullable<ReturnType<ReturnType<typeof dependencies>["
 }
 
 /** Every package in the target that declares a TanStack Start adapter, deepest first. */
-export function findStartProjects(options: ProjectOptions = {}): StartProject[] {
+export function findStartProjects(options: ProjectOptions): StartProject[] {
   const out: StartProject[] = [];
   for (const pkg of dependencies().packages({ all: true })) {
     const project = projectAt(pkg, options);

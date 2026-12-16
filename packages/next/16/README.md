@@ -72,26 +72,26 @@ n.findRequestApis(root).filter((use) => use.access === "read");
 
 ## Reading one app router app
 
-For a codemod that moves an app off Next.js. Each reader takes the app (`appRouterApp()`) and returns plain facts, so a step can return them and a later step, or another model's writer, can use them. `@codemod-models/next-16-to-tanstack-start-1` is built from these.
+For a codemod that moves an app off Next.js, or audits one. Each reader takes the app (`appRouterApp()`) and returns plain facts, so a step can return them and a later step can use them. `@codemod-models/next-16-to-tanstack-start-1` reads the app with these.
 
 | Piece | Gives |
 | --- | --- |
+| `appRouterApps()` | the directories of the target's app router apps (the ones `appRouterApp()` counts), sorted: for a workflow that asks which one to take. |
 | `appRouterApp(dir?)` | the app router app at `dir`, else the target's only one: `{ dir, manifest, configFile, appDir, hasSrc }`. An app whose version can't be read (a `catalog:` ref outside the target) counts. |
 | `appRouterFiles(app)` | every file of the app router, with its kind, segments and slot |
 | `documentLayouts(app)` | the layouts that render `<html>` |
-| `routeModules()` | a reader of route modules by path: client or server, the component's props, metadata, viewport, HTTP methods; a re-exported component is followed |
-| `parallelSlots(layoutFile)` | the `@slot` folders next to a layout |
+| `routeModules(app)` | what each page, layout, boundary and route handler exports, by file: client or server, the component's props, metadata, viewport, HTTP methods; a re-exported component is followed |
+| `parallelSlots(app)` | the `@slot` folders next to each layout, by layout file |
 | `metadataFiles(app)`, `imageFiles(app)` | robots, sitemap and manifest files; opengraph-image, twitter-image, icon and apple-icon modules |
 | `sourceFiles(app, { outside? })` | the app's own JS and TS modules |
 | `fonts(app, sources)` | the `next/font` and `geist/font` calls of the app and of the workspace packages it uses, with their options and the local files that exist |
-| `directiveOf(root)`, `serverActionExports(root)` | the module directive; a `"use server"` module's exports with their arity |
-| `nextConfig(app)` | next.config's object and the plugins around it |
-| `proxyFile(app)`, `isInstrumentationFile(app, path)` | the request boundary file; whether a path is instrumentation.ts |
+| `nextConfig(app)` | where next.config keeps its config object (file and byte range) and the plugins around it |
+| `proxyFile(app)`, `instrumentationFile(app)`, `usesEsModules(app)` | the request boundary file; instrumentation.ts; whether package.json says `"type": "module"` |
 | `tracedAssetReads(app)` | reads of fonts and images that Next.js's build traces and ships with the server |
 | `packagesImportingNext(app, nextPeers?)`, `postcssTailwind(app)` | the app's dependencies that list next as a peer; the Tailwind PostCSS plugin's range |
 | `serverExternalPackages()`, `ownPackages()` | Next.js's default server externals; the npm packages that are Next.js itself |
 | `dockerImage(file, dockerfile, appDir)` | what a Dockerfile (read by `@codemod-models/docker-1`) does with the app: its standalone recipes as `ServerRecipe`s, and the instructions that name Next.js's output or CLI |
-| `leftInImage(image, rewritten)` | what still names Next.js once the recipes were rewritten, with its line in the new file |
+| `leftInImage(image, rewritten)` | what still names Next.js once the recipes were rewritten by something else, with its line in the new file |
 
 ## Editing
 
