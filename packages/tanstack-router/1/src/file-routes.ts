@@ -7,6 +7,13 @@ export const ROOT_ROUTE_FILE = "__root.tsx";
 /** The id the root route has. */
 export const ROOT_ROUTE_ID = "__root__";
 
+function escapeLabel(name: string): string {
+  if (!name || /[\\/#?[\]{}()]/.test(name) || name.endsWith("_")) {
+    throw new Error(`no unambiguous TanStack route label for ${JSON.stringify(name)}`);
+  }
+  return name.replace(/\./g, "[.]");
+}
+
 /**
  * How a folder or file name of the routes directory spells each kind of path segment.
  *
@@ -33,9 +40,9 @@ export const routeSegment = {
   /** The rest of the path, read as `params._splat`: `$`. */
   splat: (): string => "$",
   /** A layout route that adds nothing to the URL: `_auth`. */
-  pathlessLayout: (name: string): string => `_${name}`,
+  pathlessLayout: (name: string): string => `_${escapeLabel(name)}`,
   /** A folder that only groups routes: `(marketing)`. It stays in route ids, not in URLs. */
-  group: (name: string): string => `(${name})`,
+  group: (name: string): string => `(${escapeLabel(name)})`,
 };
 
 /** What a route file is to its folder: the index route, the folder's own route (a layout or a server route), or the splat route beside it. */

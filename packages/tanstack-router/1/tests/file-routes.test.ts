@@ -38,6 +38,12 @@ test("route notes spanning multiple lines remain comments", () => {
     'export const Route = createFileRoute("/space here")({\n  // first\n  // second\n  // third\n});\n');
 });
 
+test("dots in generated group and pathless layout labels don't introduce route segments", () => {
+  assert.equal(routeSegment.group("shop.v2"), "(shop[.]v2)");
+  assert.equal(routeSegment.pathlessLayout("shop.v2"), "_shop[.]v2");
+  assert.equal(routeIdOfFolders([routeSegment.group("shop.v2"), "products"], "index"), "/(shop.v2)/products/");
+});
+
 test("a route statement lists its options in the order given, with notes as comment lines", () => {
   assert.equal(
     fileRouteStatement("/users/$id/", [
