@@ -17,15 +17,18 @@ export interface DevServerOptions {
 }
 
 export function devServer({ appDir, replacedModules, nextPeers = [] }: DevServerOptions): Plugin[] {
+  let needsVite: string[] | undefined;
   return [
     {
       name: "next-to-start:dev-nitro-next-peers",
       apply: "serve",
       configEnvironment(name) {
-        // Nitro has its own dev worker for the request entry and runtime plugins;
-        // ssr/rsc noExternal doesn't reach imports from that worker (e.g. proxy.ts).
-        if (name === "nitro" && nextPeers.length)
-          return { resolve: { noExternal: [...nextPeers] } };
+        if (name !== "rsc" && name !== "nitro") return;
+        // The RSC and Nitro dev module runners can hand an unlisted package to
+        // Node, where a nested require("server-only") bypasses our alias.
+        needsVite ??= packagesUsingReplacements(installedPackages(appDir), replacedModules);
+        const noExternal = [...new Set(name === "nitro" ? [...nextPeers, ...needsVite] : needsVite)];
+        if (noExternal.length) return { resolve: { noExternal } };
       },
     },
     ...commonJsOnNode(appDir, replacedModules),
@@ -64,6 +67,63 @@ type PackageJson = {
   peerDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
 };
+
+function installedPackages(appDir: string): Map<string, { pkg: PackageJson; dir: string }[]> {
+  const packages = new Map<string, { pkg: PackageJson; dir: string }[]>();
+  const find = (name: string, from: string) => {
+    for (let dir = from; ; dir = nodePath.dirname(dir)) {
+      const candidate = nodePath.join(dir, "node_modules", name, "package.json");
+      if (existsSync(candidate)) return candidate;
+      if (nodePath.dirname(dir) === dir) return null;
+    }
+  };
+  const visited = new Set<string>();
+  const visit = (file: string) => {
+    const dir = realpathSync(nodePath.dirname(file));
+    if (visited.has(dir)) return;
+    visited.add(dir);
+    let pkg: PackageJson;
+    try {
+      pkg = JSON.parse(readFileSync(file, "utf8")) as PackageJson;
+    } catch {
+      return;
+    }
+    const workspace = !dir.includes(`${nodePath.sep}node_modules${nodePath.sep}`);
+    if (pkg.name && !workspace) packages.set(pkg.name, [...(packages.get(pkg.name) ?? []), { pkg, dir }]);
+    const deps = {
+      ...pkg.dependencies,
+      ...pkg.optionalDependencies,
+      ...pkg.peerDependencies,
+      ...(workspace ? pkg.devDependencies : {}),
+    };
+    for (const name of Object.keys(deps)) {
+      const next = find(name, dir);
+      if (next) visit(next);
+    }
+  };
+  visit(nodePath.join(appDir, "package.json"));
+  return packages;
+}
+
+function packagesUsingReplacements(packages: ReturnType<typeof installedPackages>, replacedModules: readonly string[]): string[] {
+  if (!replacedModules.length) return [];
+  const affected = new Set(replacedModules);
+  // Grow the reverse closure to a fixed point so a dependency cycle cannot
+  // hide an import of a marker (including through a nested installed copy).
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const [name, copies] of packages) {
+      if (affected.has(name)) continue;
+      if (copies.some(({ pkg }) => Object.keys({
+        ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.peerDependencies,
+      }).some(dep => affected.has(dep)))) {
+        affected.add(name);
+        grown = true;
+      }
+    }
+  }
+  return [...affected].filter(name => !replacedModules.includes(name)).sort();
+}
 
 type ExportNode = {
   type: string;
@@ -186,39 +246,8 @@ export function commonJsOnlyPackages(appDir: string, replacedModules: readonly s
   // A package that exports something else under react-server (server-only) needs Vite's conditions.
   const conditional = (pkg: PackageJson) => JSON.stringify(pkg.exports ?? null).includes('"react-server"');
 
-  const packages = new Map<string, { pkg: PackageJson; dir: string }[]>();
-  const find = (name: string, from: string) => {
-    for (let dir = from; ; dir = nodePath.dirname(dir)) {
-      const candidate = nodePath.join(dir, "node_modules", name, "package.json");
-      if (existsSync(candidate)) return candidate;
-      if (nodePath.dirname(dir) === dir) return null;
-    }
-  };
-  const visited = new Set<string>();
-  const visit = (file: string) => {
-    const dir = realpathSync(nodePath.dirname(file));
-    if (visited.has(dir)) return;
-    visited.add(dir);
-    let pkg: PackageJson;
-    try {
-      pkg = JSON.parse(readFileSync(file, "utf8")) as PackageJson;
-    } catch {
-      return;
-    }
-    const workspace = !dir.includes(`${nodePath.sep}node_modules${nodePath.sep}`);
-    if (pkg.name && !workspace) packages.set(pkg.name, [...(packages.get(pkg.name) ?? []), { pkg, dir }]);
-    const deps = {
-      ...pkg.dependencies,
-      ...pkg.optionalDependencies,
-      ...pkg.peerDependencies,
-      ...(workspace ? pkg.devDependencies : {}),
-    };
-    for (const name of Object.keys(deps)) {
-      const next = find(name, dir);
-      if (next) visit(next);
-    }
-  };
-  visit(nodePath.join(appDir, "package.json"));
+  const packages = installedPackages(appDir);
+  const usesReplacement = new Set([...replacedModules, ...packagesUsingReplacements(packages, replacedModules)]);
 
   const tainted = new Map<string, boolean>();
   const isTainted = (name: string, seen = new Set<string>()): boolean => {
@@ -241,7 +270,7 @@ export function commonJsOnlyPackages(appDir: string, replacedModules: readonly s
   return [...packages.entries()]
     .filter(
       ([name, copies]) =>
-        !replacedModules.includes(name) &&
+        !usesReplacement.has(name) &&
         copies.every(({ pkg, dir }) => nodeEntriesAreCommonJs(pkg, dir) && !conditional(pkg)) &&
         !isTainted(name),
     )

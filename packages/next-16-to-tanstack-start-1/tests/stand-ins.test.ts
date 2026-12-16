@@ -327,7 +327,7 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
   const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const { commonJsOnlyPackages } = await import("../stand-ins/dev-server.ts");
+  const { commonJsOnlyPackages, devServer } = await import("../stand-ins/dev-server.ts");
   const app = mkdtempSync(join(tmpdir(), "dev-server-"));
   const pkg = (dir: string, json: object, files: Record<string, string> = { "index.js": "module.exports = {};" }) => {
     mkdirSync(dir, { recursive: true });
@@ -337,7 +337,7 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
   const dep = (name: string, json: object = {}, files?: Record<string, string>) => pkg(join(app, "node_modules", name), { name, ...json }, files);
   pkg(app, {
     dependencies: Object.fromEntries(
-      ["cjs", "cjs-import-condition", "cjs-node-exports", "esm-subpath", "esm", "module-field", "react-peer", "on-react-peer", "react-dev", "react-server-export", "server-only"].map((name) => [name, "1"]),
+      ["cjs", "cjs-import-condition", "cjs-node-exports", "esm-subpath", "esm", "module-field", "react-peer", "on-react-peer", "react-dev", "react-server-export", "server-only", "outer-marked"].map((name) => [name, "1"]),
     ),
   });
   dep("cjs", { dependencies: { "cjs-dep": "1" } });
@@ -355,10 +355,18 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
   dep("react-dev", { devDependencies: { "@testing-library/preact": "*" } });
   dep("react-server-export", { exports: { ".": { "react-server": "./empty.js", default: "./index.js" } } });
   dep("server-only");
+  dep("inner-marked", { dependencies: { "server-only": "1" } }, { "index.js": `require("server-only"); module.exports = {};` });
+  dep("outer-marked", { dependencies: { "inner-marked": "1" } });
   // A nested copy that is ESM keeps the name in Vite.
   pkg(join(app, "node_modules", "esm", "node_modules", "cjs-dep"), { name: "cjs-dep", type: "module" });
   writeFileSync(join(app, "node_modules", "esm", "package.json"), JSON.stringify({ name: "esm", type: "module", dependencies: { "cjs-dep": "1" } }));
   assert.deepEqual(commonJsOnlyPackages(app, ["server-only"]).sort(), ["cjs", "cjs-import-condition", "cjs-node-exports"]);
+  const plugin = devServer({ appDir: app, replacedModules: ["server-only"], nextPeers: ["next-peer"] })
+    .find(entry => entry.name === "next-to-start:dev-nitro-next-peers");
+  const config = plugin?.configEnvironment;
+  assert.equal(typeof config, "function");
+  assert.deepEqual((config as (name: string) => unknown)("rsc"), { resolve: { noExternal: ["inner-marked", "outer-marked"] } });
+  assert.deepEqual((config as (name: string) => unknown)("nitro"), { resolve: { noExternal: ["next-peer", "inner-marked", "outer-marked"] } });
 });
 
 test("a layout's title template applies to the titles below it, as in Next.js, and not to its own default or an absolute title", () => {
