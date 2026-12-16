@@ -225,6 +225,53 @@ export const opaque = readFile(join(process.cwd(), "assets/cwd.woff2"));`,
   assert.deepEqual(got.flagged.map(f => [f.file, f.line]), [["app/assets.ts", 7], ["app/assets.ts", 9], ["app/opaque.ts", 3]]);
 });
 
+test("runtime asset inventory groups helper reads and distinguishes traceable content from manual deployment work", async () => {
+  const got = await inStep(() => {
+    const n = next();
+    return n.tracedAssetReads(n.appRouterApp());
+  }, app({
+    "app/page.tsx": `import { readContent } from "./reader";
+export default async function Page() { return await readContent("hello", "en"); }`,
+    "content/hello/en.mdx": "example",
+    "content/hello/other.json": "{}",
+    "app/near.txt": "example",
+    "app/reader.ts": `import { readFile as load, readdir } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { join, normalize } from "node:path";
+import { createRequire } from "node:module";
+import { createTwoslasher } from "twoslash";
+export function readContent(slug: string, locale: string) {
+  const input = join(process.cwd(), "content", slug, \`\${locale}.mdx\`);
+  return load(input, "utf8");
+}
+export function readAgain(slug: string, locale: string) {
+  return load(join(process.cwd(), "content", slug, \`\${locale}.mdx\`));
+}
+export const file = readFileSync(new URL("./near.txt", import.meta.url));
+export const list = readdir(join(process.cwd(), "data"));
+const req = createRequire(import.meta.url);
+export const packageAsset = req.resolve("some-package/data.bin");
+export function loadPage(locale: string, filename: string) {
+  const pages = join(process.cwd(), "pages");
+  return load(normalize(\`\${pages}/\${locale}/\${filename}\`), "utf8");
+}
+export const loadLocale = (locale: string) => import(\`@test/i18n/locales/\${locale}.json\`);`,
+    "app/browser.tsx": `"use client"; import { readFileSync } from "fs"; export const data = readFileSync("skip.json");`,
+  }));
+  assert.deepEqual(got.runtimeAssets.map(({ files }) => files), [
+    ["content/hello/en.mdx"], ["content/hello/en.mdx"], ["app/near.txt"],
+  ]);
+  const content = got.runtimeFlags.filter((flag) => flag.why.startsWith("runtime file read: content/"));
+  assert.equal(content.length, 1);
+  assert.match(content[0]!.why, /app\/page\.tsx.*build copies/);
+  assert.ok(got.runtimeFlags.some((flag) => /ship data in the server's working directory/.test(flag.why)));
+  assert.ok(got.runtimeFlags.some((flag) => /require.resolve.*server output/.test(flag.why)));
+  assert.ok(got.runtimeFlags.some((flag) => flag.why.startsWith("runtime file read: pages/")));
+  assert.ok(got.runtimeFlags.some((flag) => flag.why.startsWith("runtime package files: dynamic import under @test/i18n/locales/")));
+  assert.ok(!got.runtimeFlags.some((flag) => flag.file === "app/browser.tsx"));
+  assert.deepEqual(got.runtimePackages, ["typescript"]);
+});
+
 test("pages API config forwarded or computed elsewhere is unknown rather than absent", async () => {
   const got = await inStep(() => {
     const n = next();

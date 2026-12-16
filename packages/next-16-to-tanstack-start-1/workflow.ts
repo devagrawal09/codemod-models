@@ -26,6 +26,7 @@ import {
   type FontScan,
   type ImageFile,
   type InlinedRead,
+  type RuntimeAssetRead,
   type MetadataFile,
   type NextConfigObject,
   type PagesApiRoute,
@@ -339,6 +340,9 @@ export default async function nextToTanStackStart({
       file: app.configFile,
       line: setup.facts.staticExportLine,
     }));
+  }
+  if (inventory.assetReads.runtimeFlags.length) {
+    await step("Review runtime file and package reads before shipping .output", () => inventory.assetReads.runtimeFlags);
   }
 
   const typesAndTests = await step(
@@ -3181,7 +3185,7 @@ interface BuildFacts {
   esModules: boolean;
   proxyFile: string | null;
   tailwind: string | null;
-  assetReads: { inlined: InlinedRead[]; flagged: Flag[] };
+  assetReads: { inlined: InlinedRead[]; flagged: Flag[]; runtimeFlags: Flag[]; runtimePackages: string[]; runtimeAssets: RuntimeAssetRead[] };
   serverExternals: string[];
   serverFileAssetPackages: string[];
   packagesImportingNext: string[];
@@ -3305,7 +3309,7 @@ function buildSetup(
   const tsconfigPaths: Record<string, string[]> =
     parseJsonc(files.exists(tsconfig) ? files.read(tsconfig) : "{}")
       .compilerOptions?.paths ?? {};
-  const assets = inventory.assetReads as { inlined: InlinedRead[]; flagged: Flag[] };
+  const assets = inventory.assetReads;
   const fromConfig = (path: string) => relativePath(viteConfig, path);
   const geistFonts = inventory.fonts.calls.some((call) => call.kind === "geist");
   const proxyFile = inventory.proxyFile;
@@ -3335,6 +3339,8 @@ function buildSetup(
           module: fromConfig(asset.module),
           file: fromConfig(asset.file),
         })),
+        runtimeAssets: assets.runtimeAssets.map((asset) => ({ ...asset, module: fromConfig(asset.module) })),
+        runtimePackages: assets.runtimePackages,
         extraAliases: geistFonts ? [geistFontsAlias] : [],
         serverExternals: inventory.serverExternals,
         serverFileAssetPackages: inventory.serverFileAssetPackages,
@@ -3378,6 +3384,7 @@ function buildSetup(
     inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`),
     flagged: [
       ...assets.flagged,
+      ...assets.runtimeFlags,
       ...(config && facts.staticExportLine !== undefined
         ? [{ file: config.file, line: facts.staticExportLine, why: STATIC_EXPORT_GAP }]
         : []),
@@ -8835,6 +8842,8 @@ interface ViteConfigInput {
     sync: boolean;
     response?: boolean;
   }[];
+  runtimeAssets?: readonly FromStep<RuntimeAssetRead>[];
+  runtimePackages?: readonly string[];
   /** More resolve.alias entries (fonts.css's geist font files) and the imports they need. */
   extraAliases?: { imports: string[]; lines: string[] }[];
   /** Packages the old framework kept out of the server bundle by default. */
@@ -8935,6 +8944,8 @@ function viteConfigText({
   tsconfigPaths,
   nitroPlugins,
   inlinedReads = [],
+  runtimeAssets = [],
+  runtimePackages = [],
   extraAliases = [],
   serverExternals,
   serverFileAssetPackages,
@@ -8954,7 +8965,7 @@ function viteConfigText({
   // paths rather than weakening Start's defaults for files added later.
   const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles, startEntry: "start/next-page-request" });
   const imports = [
-    `import { existsSync${inlinedReads.length ? ", readFileSync" : ""} } from "node:fs";`,
+    `import { existsSync${inlinedReads.length ? ", readFileSync" : ""}${runtimeAssets.length ? ", copyFileSync, mkdirSync, realpathSync" : ""} } from "node:fs";`,
     'import * as nodePath from "node:path";',
     'import { fileURLToPath, pathToFileURL } from "node:url";',
     `import { defineConfig, ${facts.jsxInJs ? "transformWithOxc, " : ""}type Plugin, type PluginOption } from "vite";`,
@@ -8986,6 +8997,7 @@ function viteConfigText({
     "packageAliases()",
     ...(facts.svgr ? ['svgr({ include: "**/*.svg" })'] : []),
     ...(facts.mdx ? [mdxPlugin(facts.mdx)] : []),
+    ...(runtimeAssets.length ? ["runtimeFileReads()"] : []),
     "sourceModuleUrls()",
     "clientStylesheetNames()",
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
@@ -8995,7 +9007,7 @@ function viteConfigText({
     `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)} })`,
     ...(facts.workflow ? ["...workflowOnce()"] : []),
     "lazyRequireExternals()",
-    `nitro({ wasm: false, traceDeps: workerPackageTraces, features: { fastResponse: false }, handlers: basePath ? [{ route: "", handler: "./${STAND_INS_DIR}/base-path-middleware.ts", middleware: true }] : []${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
+    `nitro({ wasm: false, traceDeps: workerPackageTraces, ${runtimeAssets.length ? "hooks: { compiled: (nitro) => copyRuntimeFiles(nitro.options.output.dir) }, " : ""}features: { fastResponse: false }, handlers: basePath ? [{ route: "", handler: "./${STAND_INS_DIR}/base-path-middleware.ts", middleware: true }] : []${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",
     ...(usesBabel
       ? [
@@ -9056,7 +9068,7 @@ function packageAliases(): Plugin {
 
 const EMPTY_MODULE = "\\0next-to-start:empty";
 
-${facts.workflow ? WORKFLOW_ONCE : ""}${facts.jsxInJs ? JSX_IN_JS : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
+${facts.workflow ? WORKFLOW_ONCE : ""}${facts.jsxInJs ? JSX_IN_JS : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}${runtimeAssets.length ? runtimeFileReadsText(runtimeAssets) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
 // their source (fonts, images, with outputFileTracingIncludes) keep working. Vite gives the chunk's URL.
 function sourceModuleUrls(): Plugin {
   return {
@@ -9091,7 +9103,9 @@ const serverResolve = {
 // force Nitro to trace every Vite external: it can bundle ordinary dependencies
 // and choose their correct runtime entry points itself.
 const serverFileAssets = new Set(${JSON.stringify(serverFileAssetPackages)});
-const workerPackageTraces = serverResolve.external.filter((p) => serverFileAssets.has(p));
+const workerPackageTraces = serverResolve.external.filter((p) => serverFileAssets.has(p));${runtimePackages.length ? `
+// Runtime consumers such as Twoslash need the physical compiler and declarations, not only bundled JS.
+workerPackageTraces.push(...${JSON.stringify(runtimePackages)}.filter(resolvableFromApp).map((p) => p + "*"));` : ""}
 
 // Next.js inlines NEXT_PUBLIC_ variables into browser code at build time.
 const publicEnv = Object.fromEntries(
@@ -9167,6 +9181,62 @@ ${body}
 
 return ${config.trimEnd()};
 });
+`;
+}
+
+function runtimeFileReadsText(reads: readonly FromStep<RuntimeAssetRead>[]): string {
+  const files = [...new Set(reads.flatMap((read) => read.files))].sort();
+  const rewrites = reads.flatMap(({ module, call, argument, file, directory }) => {
+    const offset = call.indexOf(argument, call.indexOf("(") + 1);
+    if (offset < 0) return [];
+    const path = file
+      ? `process.cwd() + ${JSON.stringify(`/.output/runtime-files/${file}`)}`
+      : `__nextToStartContentPath(${argument}, ${JSON.stringify(directory)})`;
+    return [{ module, call, replacement: call.slice(0, offset) + path + call.slice(offset + argument.length), dynamic: Boolean(directory) }];
+  });
+  return `// Keep proven source data inside the one directory the deployment copies.
+const runtimeFiles = ${JSON.stringify(files)};
+const runtimeReads = ${JSON.stringify(rewrites)};
+function copyRuntimeFiles(output: string) {
+  const appDir = realpathSync(fileURLToPath(new URL(".", import.meta.url)));
+  for (const path of runtimeFiles) {
+    const from = nodePath.join(appDir, path);
+    if (realpathSync(from) !== from) throw new Error("Refusing to package a symlink as runtime content: " + path);
+    const to = nodePath.join(output, "runtime-files", path);
+    mkdirSync(nodePath.dirname(to), { recursive: true });
+    copyFileSync(from, to);
+  }
+}
+function runtimeFileReads(): Plugin {
+  return {
+    name: "next-to-start:runtime-file-reads",
+    apply: "build",
+    enforce: "pre",
+    applyToEnvironment: (environment) => environment.config.consumer === "server",
+    transform(code, id) {
+      const file = id.split("?")[0];
+      const reads = runtimeReads.filter((read) => fileURLToPath(new URL(read.module, import.meta.url)) === file);
+      let changed = false, dynamic = false;
+      for (const read of reads) {
+        if (!code.includes(read.call)) continue;
+        changed = true;
+        dynamic ||= read.dynamic;
+        code = code.replaceAll(read.call, () => read.replacement);
+      }
+      if (!changed) return null;
+      if (!dynamic) return code;
+      // Keep directives at the top. Module-scope and function-scope reads both use this resolver.
+      return code + "\\n" + \`import * as __nextToStartContentPaths from "node:path";
+function __nextToStartContentPath(path, directory) {
+  const cwd = process.cwd();
+  const relative = __nextToStartContentPaths.relative(cwd, __nextToStartContentPaths.resolve(cwd, path));
+  if (!relative.startsWith(__nextToStartContentPaths.normalize(directory) + __nextToStartContentPaths.sep)) return path;
+  return __nextToStartContentPaths.join(cwd, ".output", "runtime-files", relative);
+}\`;
+    },
+  };
+}
+
 `;
 }
 
