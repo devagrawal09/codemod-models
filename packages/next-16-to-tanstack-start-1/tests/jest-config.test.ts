@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
+import { createRequire } from "node:module";
 import { migrate, outputOf } from "./harness.ts";
 
 test("replaces a conventional next/jest factory without flattening multi-project config", async () => {
@@ -16,7 +18,7 @@ export default async () => {
   return { projects: [{ ...project, displayName: "America" }, { ...project, displayName: "Pacific" }] };
 };
 `,
-    "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } }),
+    "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"], "@/test/*": ["./fixtures/*"] } } }),
   };
   const out = await migrate(files);
   const config = out["jest.config.ts"]!;
@@ -28,9 +30,36 @@ export default async () => {
   assert.match(helper, /@swc\/jest/);
   assert.match(helper, /identity-obj-proxy/);
   assert.ok(helper.includes(`"^@/(.*)$": "<rootDir>/src/$1"`));
+  assert.ok(helper.indexOf("^@/test/(.*)$") < helper.indexOf("^@/(.*)$"));
   assert.ok(helper.includes(JSON.stringify("^next/headers(?:\\.js)?$")));
   assert.ok(JSON.parse(out["package.json"]!).devDependencies["@swc/jest"]);
   assert.equal((await outputOf(files)).flagged.some((f) => f.file === "jest.config.ts"), false);
+});
+
+test("Jest gets missing Web Platform APIs without replacing its environment's existing globals", async () => {
+  const out = await migrate({
+    "jest.config.ts": `import nextJest from "next/jest"; export default nextJest({ dir: "." })({});`,
+  });
+  const require = createRequire(import.meta.url);
+  const module = { exports: {} };
+  runInNewContext(out["src/start/jest/node-web-platform.cjs"]!, {
+    require,
+    globalThis,
+    module,
+  });
+  const provided = class TestHeaders {};
+  const sandbox = { Headers: provided };
+  runInNewContext(out["src/start/jest/web-platform.cjs"]!, {
+    require: (name: string) => {
+      assert.equal(name, "node:module");
+      return { createRequire: () => () => module.exports };
+    },
+    __filename: "/fixtures/start/jest/web-platform.cjs",
+    globalThis: sandbox,
+  });
+  assert.equal(sandbox.Headers, provided);
+  assert.equal(Object.getOwnPropertyDescriptor(sandbox, "ByteLengthQueuingStrategy")?.value, ByteLengthQueuingStrategy);
+  assert.equal(Object.getOwnPropertyDescriptor(sandbox, "Request")?.value, Request);
 });
 
 test("reports an actionable gap instead of guessing an arbitrary next/jest root", async () => {

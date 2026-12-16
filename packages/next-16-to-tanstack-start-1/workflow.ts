@@ -48,7 +48,7 @@ import {
   type RouteOption,
 } from "@codemod-models/tanstack-router-1";
 import { STAND_IN_FILES } from "./stand-ins.generated.ts";
-import { jestSetup, JEST_RESOLVER, JEST_WEB_ENCODING } from "./jest-setup.ts";
+import { jestSetup, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM } from "./jest-setup.ts";
 
 type Params = {
   /** The app's directory. Default: the target's only app router app; with several, the run asks. */
@@ -2537,7 +2537,8 @@ function typeAndTestSetup(
         }),
         "config.d.cts": `import type { Config } from "jest";\nexport = startJest;\ndeclare function startJest(options: { dir: string }): (config?: Config | (() => Config | Promise<Config>)) => () => Promise<Config>;\ndeclare namespace startJest { function withStartDeps(patterns: string[]): string[]; }\n`,
         "resolver.cjs": JEST_RESOLVER,
-        "web-encoding.cjs": JEST_WEB_ENCODING,
+        "web-platform.cjs": JEST_WEB_PLATFORM,
+        "node-web-platform.cjs": JEST_NODE_WEB_PLATFORM,
         "style.cjs": `module.exports = {};\n`,
         "asset.cjs": `module.exports = { src: "/img.jpg", height: 24, width: 24, blurDataURL: "data:image/png;base64,imagedata" };\n`,
       };

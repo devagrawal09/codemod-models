@@ -2,7 +2,10 @@
 // wrapper. Keep the app's Jest options and any post-processing of the result.
 export function jestSetup(paths: Record<string, string | string[]>): string {
   const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const entries = Object.entries(paths).map(([key, value]) => {
+  const entries = Object.entries(paths).sort(([a], [b]) => {
+    const prefixLength = (key: string) => key.includes("*") ? key.indexOf("*") : Infinity;
+    return prefixLength(b) - prefixLength(a);
+  }).map(([key, value]) => {
     const targets = (Array.isArray(value) ? value : [value]).map((path) =>
       `<rootDir>/${path.replace(/^\.\//, "").replace("*", "$1")}`,
     );
@@ -46,7 +49,7 @@ function startJest({ dir }) {
         ...Object.fromEntries(Object.entries(transforms).filter(([key]) => !Object.hasOwn(config.transform ?? {}, key))),
       },
       resolver: config.resolver ?? require.resolve("./resolver.cjs"),
-      setupFiles: [require.resolve("./web-encoding.cjs"), ...(config.setupFiles ?? [])],
+      setupFiles: [require.resolve("./web-platform.cjs"), ...(config.setupFiles ?? [])],
       transformIgnorePatterns: startJest.withStartDeps(ignores),
       testPathIgnorePatterns: ["<rootDir>/.next/", "<rootDir>/.output/", ...(config.testPathIgnorePatterns ?? ["/node_modules/"])],
     };
@@ -77,7 +80,17 @@ export const JEST_RESOLVER = `module.exports = (specifier, options) => {
 };
 `;
 
-export const JEST_WEB_ENCODING = `const { TextDecoder, TextEncoder } = require("node:util");
-globalThis.TextDecoder ??= TextDecoder;
-globalThis.TextEncoder ??= TextEncoder;
+export const JEST_WEB_PLATFORM = `// Start's transport uses Web Streams, encoding and HTTP constructors. jsdom
+// leaves some of those out. Use Node's implementations only when missing.
+const { createRequire } = require("node:module");
+const native = createRequire(__filename)("./node-web-platform.cjs");
+for (const [name, implementation] of Object.entries(native))
+  globalThis[name] ??= implementation;
+`;
+
+export const JEST_NODE_WEB_PLATFORM = `// Loaded by Node rather than inside the Jest sandbox.
+const { TextDecoder, TextEncoder } = require("node:util");
+const { ReadableStream, TransformStream, WritableStream, ByteLengthQueuingStrategy, CountQueuingStrategy } = require("node:stream/web");
+const { Request, Response, Headers, FormData } = globalThis;
+module.exports = { TextDecoder, TextEncoder, ReadableStream, TransformStream, WritableStream, ByteLengthQueuingStrategy, CountQueuingStrategy, Request, Response, Headers, FormData };
 `;
