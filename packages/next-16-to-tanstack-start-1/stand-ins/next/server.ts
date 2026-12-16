@@ -256,10 +256,17 @@ export function rewriteOf(response: Response): string | null {
   return response.headers.get(REWRITE);
 }
 
-/** Runs `task` after the response, like Next.js's after(): errors are logged, never thrown. */
+/**
+ * Runs `task` after the response, like Next.js's after(): errors are logged, never thrown. While it
+ * runs it is in the set exit-on-signal.ts waits on, so a shutdown lets it finish, as next start does.
+ */
 export function after(task: Promise<unknown> | (() => unknown)): void {
   const run = typeof task === "function" ? Promise.resolve().then(task) : task;
-  void Promise.resolve(run).catch((error: unknown) => console.error("after() task failed", error));
+  const pending = Promise.resolve(run).catch((error: unknown) => console.error("after() task failed", error));
+  const store = globalThis as typeof globalThis & { __nextToStartAfterWork?: Set<Promise<unknown>> };
+  const work = (store.__nextToStartAfterWork ??= new Set());
+  work.add(pending);
+  void pending.finally(() => work.delete(pending));
 }
 
 /** The event proxy.ts gets beside the request: waitUntil runs a task after the response, like after(). */
