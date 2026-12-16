@@ -1,36 +1,34 @@
 import { ErrorComponent, isNotFound, isRedirect, useRouter, type AnyRedirect, type AnyRouter } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 const redirectLimit = 20;
-type Location = AnyRouter["state"]["location"];
 interface RedirectChain {
   count: number;
   pending: number;
-  redirecting?: string;
+  input: number;
 }
-const locationKey = (location: Location) => location.state.__TSR_key ?? location.href;
 const chains = new WeakMap<AnyRouter, RedirectChain>();
+let input = 0;
+let watchingInput = false;
+
+function noteInput(event: Event) {
+  if (event.isTrusted) input++;
+}
 
 function redirectChain(router: AnyRouter) {
   const previous = chains.get(router);
   if (previous) return previous;
-  const chain: RedirectChain = { count: 0, pending: 0 };
+  if (!watchingInput) {
+    watchingInput = true;
+    for (const type of ["click", "keydown", "submit", "popstate"]) {
+      window.addEventListener(type, noteInput, { capture: true });
+    }
+  }
+  const chain: RedirectChain = { count: 0, pending: 0, input };
   chains.set(router, chain);
   router.subscribe("onBeforeNavigate", () => {
-    // A Link, Back or imperative navigation can start another chain.
+    // A navigation not started by a render redirect can start another chain.
     if (!chain.pending) chain.count = 0;
-  });
-  router.subscribe("onRendered", ({ toLocation }) => {
-    const key = locationKey(toLocation);
-    // The redirect boundary marks its committed location in a layout effect,
-    // before its passive effect navigates. A rendered destination without
-    // that mark settled normally: the next user-triggered redirect is new.
-    queueMicrotask(() => {
-      if (locationKey(router.state.location) === key && chain.redirecting !== key) {
-        chain.count = 0;
-        chain.redirecting = undefined;
-      }
-    });
   });
   return chain;
 }
@@ -50,14 +48,16 @@ function RenderRedirect({ error, fallback }: { error: AnyRedirect; fallback?: Re
   const pending = useRef<unknown>(null);
   const [failure, setFailure] = useState<Error>();
   const { options } = router.resolveRedirect(error);
-  const key = locationKey(router.state.location);
-  useLayoutEffect(() => {
-    redirectChain(router).redirecting = key;
-  }, [key, router]);
   useEffect(() => {
     if (pending.current === error) return;
     pending.current = error;
     const chain = redirectChain(router);
+    // A committed frame is not user intent: effects can redirect after every
+    // commit. Only fresh input/history traversal can break that chain.
+    if (chain.input !== input) {
+      chain.input = input;
+      chain.count = 0;
+    }
     if (chain.count >= redirectLimit) {
       setFailure(redirectLoopError);
       return;

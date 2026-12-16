@@ -251,6 +251,7 @@ function writeBrowserNavigation(writer, prefix) {
         <Link prefetch={false} href="${prefix}/render-redirect">state link</Link>
         <Link prefetch={false} href="${prefix}/loop-self">self loop</Link>
         <Link prefetch={false} href="${prefix}/loop-a">mutual loop</Link>
+        <Link prefetch={false} href="${prefix}/loop-effect-a">effect loop</Link>
       </main>;
     }`);
   for (const [from, to] of [["self", "self"], ["a", "b"], ["b", "a"]]) {
@@ -260,6 +261,25 @@ function writeBrowserNavigation(writer, prefix) {
       export default function Page() {
         if (typeof window !== "undefined") redirect("${prefix}/loop-${to}");
         return null;
+      }`);
+  }
+  for (const [from, to] of [["a", "b"], ["b", "a"]]) {
+    writer(`loop-effect-${from}/page.tsx`, `
+      "use client";
+      import { useEffect, useState } from "react";
+      import { redirect } from "next/navigation";
+      export default function Page() {
+        const [leaving, setLeaving] = useState(false);
+        // A bare effect update can flush before the browser paints. Leave a
+        // real frame for the old onRendered reset to observe.
+        useEffect(() => {
+          let frame = requestAnimationFrame(() => {
+            frame = requestAnimationFrame(() => setLeaving(true));
+          });
+          return () => cancelAnimationFrame(frame);
+        }, []);
+        if (leaving) redirect("${prefix}/loop-effect-${to}");
+        return <p>normal frame on effect loop ${from}</p>;
       }`);
   }
   for (const [from, to] of [["first", "second"], ["second", "first"]]) {
@@ -640,7 +660,7 @@ async function browserNavigations(origin, prefix, side) {
       }
     }
     if (side === "start") {
-      for (const link of ["self loop", "mutual loop"]) {
+      for (const link of ["self loop", "mutual loop", "effect loop"]) {
         const page = await browser.newPage({ userAgent: desktopChrome, serviceWorkers: "block" });
         let requests = 0;
         let crashed = false;
@@ -648,7 +668,8 @@ async function browserNavigations(origin, prefix, side) {
         page.on("crash", () => { crashed = true; });
         try {
           await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
-          await page.goto(`${origin}${prefix}/launcher`);
+          const launcher = `${origin}${prefix}/launcher`;
+          await page.goto(launcher);
           await page.getByRole("link", { name: link, exact: true }).click();
           const alert = page.getByRole("alert").filter({ hasText: "Too many redirects during render" });
           await alert.waitFor({ timeout: 5000 });
@@ -658,7 +679,11 @@ async function browserNavigations(origin, prefix, side) {
           assert.equal(crashed, false, link);
           assert.ok(atFallback < 100, `${link} made ${atFallback} requests`);
           assert.equal(requests, atFallback, `${link} kept issuing requests after fallback`);
-          saveEvidence(`${side}-${link.replaceAll(" ", "-")}.json`, JSON.stringify({ requests, crashed }, null, 2) + "\n");
+          await page.goBack({ waitUntil: "commit", timeout: 5000 });
+          await page.waitForURL(launcher, { timeout: 5000 });
+          await page.getByText("fixture launcher", { exact: true }).waitFor({ timeout: 5000 });
+          assert.equal(await alert.count(), 0, `${link} did not escape on Back`);
+          saveEvidence(`${side}-${link.replaceAll(" ", "-")}.json`, JSON.stringify({ requests: atFallback, crashed, escapedOnBack: true }, null, 2) + "\n");
         } finally {
           await page.close();
         }
