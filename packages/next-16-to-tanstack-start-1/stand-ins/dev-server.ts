@@ -5,6 +5,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as nodePath from "node:path";
+import { compileFunction } from "node:vm";
 import type { Plugin } from "vite";
 
 export interface DevServerOptions {
@@ -230,45 +231,67 @@ export function commonJsOnlyPackages(appDir: string, replacedModules: readonly s
   // Follow Node's own import conditions, in the package's order. In particular,
   // "module" might be an alternate bundler build, while the actual Node entry
   // (which a CommonJS dependency can import) still has CommonJS cycles.
-  const exportTarget = (value: unknown, mode: "import" | "require"): string | null => {
+  const exportTarget = (value: unknown, mode: "import" | "require"): string | null | undefined => {
     if (typeof value === "string") return value;
     if (Array.isArray(value)) return null;
     if (!value || typeof value !== "object") return null;
     const map = value as Record<string, unknown>;
-    for (const [condition, target] of Object.entries(map))
-      if (condition === "node" || condition === mode || condition === "default")
-        return exportTarget(target, mode);
-    return null;
-  };
-  const entryIsCommonJs = (entry: string, dir: string) => {
-    if (entry.includes("*")) return false; // Can't check what a wildcard subpath would resolve to.
-    if (entry.endsWith(".json")) return true;
-    const file = nodePath.join(dir, nodePath.extname(entry) ? entry : `${entry}.js`);
-    if (file.endsWith(".mjs")) return false;
-    if (file.endsWith(".cjs")) return true;
-    for (let up = nodePath.dirname(file); up.startsWith(dir); up = nodePath.dirname(up)) {
-      const json = nodePath.join(up, "package.json");
-      if (!existsSync(json)) continue;
-      try {
-        const type = (JSON.parse(readFileSync(json, "utf8")) as PackageJson).type;
-        if (type || up === dir) return type !== "module";
-      } catch {
-        return false;
+    for (const [condition, target] of Object.entries(map)) {
+      if (condition === "node" || condition === "node-addons" || condition === "module-sync" || condition === mode || condition === "default") {
+        const entry = exportTarget(target, mode);
+        if (entry !== undefined) return entry;
       }
+    }
+  };
+  const syntax = new Map<string, boolean>();
+  const entryIsCommonJs = (entry: string, dir: string, legacy = false) => {
+    if (entry.includes("*")) return false; // Can't check what a wildcard subpath would resolve to.
+    if (!legacy && !entry.startsWith("./")) return false;
+    try {
+      const path = nodePath.resolve(dir, entry);
+      const file = legacy ? createRequire(nodePath.join(dir, "package.json")).resolve(path) : path;
+      if (!file.startsWith(dir + nodePath.sep) || !existsSync(file)) return false;
+      if (file.endsWith(".cjs") || file.endsWith(".json")) return true;
+      if (!file.endsWith(".js")) return false;
+      for (let up = nodePath.dirname(file); up === dir || up.startsWith(dir + nodePath.sep); up = nodePath.dirname(up)) {
+        const json = nodePath.join(up, "package.json");
+        if (!existsSync(json)) continue;
+        if ((JSON.parse(readFileSync(json, "utf8")) as PackageJson).type === "module") return false;
+        break;
+      }
+      // Some dual packages ship actual ESM as untyped .js in the `import`
+      // branch. A CommonJS `main` or `require` branch says nothing about that
+      // entry. Ask V8 to parse it as a CommonJS body, without executing it.
+      const cached = syntax.get(file);
+      if (cached !== undefined) return cached;
+      try {
+        compileFunction(readFileSync(file, "utf8").replace(/^#![^\n]*/, ""), ["exports", "require", "module", "__filename", "__dirname"]);
+        syntax.set(file, true);
+        return true;
+      } catch {
+        syntax.set(file, false);
+      }
+    } catch {
+      // A target we couldn't establish as CommonJS stays with Vite.
     }
     return false;
   };
   const nodeEntriesAreCommonJs = (pkg: PackageJson, dir: string) => {
     // Without exports a bundler's module entry is already unambiguously picked
     // over main; don't change it. With exports, verify all Node-facing subpaths.
-    if (!pkg.exports) return !pkg.module && entryIsCommonJs(pkg.main ?? "index.js", dir);
+    if (pkg.exports === undefined) return !pkg.module && entryIsCommonJs(pkg.main ?? "index.js", dir, true);
+    if (pkg.exports === null) return false;
     const table = pkg.exports as Record<string, unknown>;
     const paths = typeof table === "object" && Object.keys(table).some((key) => key.startsWith("."))
       ? Object.values(table)
       : [pkg.exports];
     return paths.every((value) => {
-      const entries = [exportTarget(value, "import"), exportTarget(value, "require")].filter((entry): entry is string => entry !== null);
-      return entries.length > 0 && entries.every((entry) => entryIsCommonJs(entry, dir));
+      const imported = exportTarget(value, "import");
+      const required = exportTarget(value, "require");
+      // Vite hands SSR imports to Node's import loader, not createRequire.
+      // A require-only root can't safely be externalized by package name.
+      return typeof imported === "string" && entryIsCommonJs(imported, dir) &&
+        (required === undefined || typeof required === "string" && entryIsCommonJs(required, dir));
     });
   };
   // A package that exports something else under react-server (server-only) needs Vite's conditions.
