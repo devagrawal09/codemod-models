@@ -177,6 +177,11 @@ test("robots.ts in a monorepo app's src/app becomes the /robots.txt server route
   assert.ok(out["apps/nextjs/src/routes/llms[.]txt/route.ts"]);
 });
 
+test("a root layout whose <html> held only <body> keeps one fragment, not a fragment in a fragment", async () => {
+  const out = await migrate({});
+  assert.equal(out["app/layout.tsx"], `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <>{children}</>\n  );\n}\n`);
+});
+
 test("a next.config only running it would give is flagged and kept, not guessed", async () => {
   const config = `export default (phase) => {\n  if (phase === "phase-development-server") return { basePath: "/dev" };\n  return { basePath: "" };\n};\n`;
   const out = await migrate({ "next.config.mjs": config });

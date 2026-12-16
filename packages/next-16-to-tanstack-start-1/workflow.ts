@@ -3122,7 +3122,14 @@ function migrateRoot(
   })) {
     content = content.replace(head.text(), "");
   }
-  edits.push(replace(html.element, `<>${content}</>`));
+  // <html> that held only <body> leaves one fragment, not one inside another (a lint error).
+  const only = /^<>([\s\S]*)<\/>$/.exec(content.trim());
+  edits.push(
+    replace(
+      html.element,
+      only && !/<\/?>/.test(only[1]!) ? content.trim() : `<>${content}</>`,
+    ),
+  );
 
   const used = new Set([
     ...identifiersIn(html.attributes),
