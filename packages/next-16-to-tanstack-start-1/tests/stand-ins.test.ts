@@ -20,6 +20,34 @@ const { appRouteResponse, NextResponse, NextRequest } = await import("../stand-i
 const { runNextPipeline } = await import("../stand-ins/next/request.ts");
 const { clientStylesheetNames } = await import("../stand-ins/client-stylesheets.ts");
 
+test("a built server without NODE_ENV loads production dotenv files before app imports", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const cwd = mkdtempSync(join(tmpdir(), "start-runtime-env-"));
+  try {
+    writeFileSync(join(cwd, ".env.production"), "DOTENV_RUNTIME_TEST=production-file\n");
+    writeFileSync(join(cwd, ".env.development"), "DOTENV_RUNTIME_TEST=development-file\n");
+    writeFileSync(join(cwd, ".env.test"), "DOTENV_RUNTIME_TEST=test-file\n");
+    writeFileSync(join(cwd, ".env.local"), "DOTENV_RUNTIME_LOCAL=local\n");
+    const env = { ...process.env };
+    delete env.NODE_ENV;
+    delete env.DOTENV_RUNTIME_TEST;
+    delete env.DOTENV_RUNTIME_LOCAL;
+    const module = new URL("../stand-ins/runtime-env.ts", import.meta.url);
+    const run = (env: NodeJS.ProcessEnv) => execFileSync(process.execPath, [
+      "--input-type=module", "--eval",
+      `await import(${JSON.stringify(module.href)}); console.log(process.env.NODE_ENV, process.env.DOTENV_RUNTIME_TEST, process.env.DOTENV_RUNTIME_LOCAL ?? "none");`,
+    ], { cwd, env, encoding: "utf8" }).trim();
+    assert.equal(run(env), "production production-file local");
+    assert.equal(run({ ...env, NODE_ENV: "development" }), "development development-file local");
+    assert.equal(run({ ...env, NODE_ENV: "test" }), "test test-file none");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("an icons list in metadata becomes link tags with their own rel", () => {
   const { links } = metadataToHead({ icons: [{ rel: "apple-touch-icon", url: "/apple.png" }, { rel: "icon", type: "image/png", sizes: "32x32", url: "/32.png" }] });
   assert.deepEqual(links, [
