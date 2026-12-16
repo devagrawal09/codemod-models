@@ -42,6 +42,7 @@
   },
   "devDependencies": {
     "jsdom": "^31.0.1",
-    "srvx": "1.0.8"
+    "srvx": "1.0.8",
+    "vite": "8.4.1"
   }
 }
