@@ -78,6 +78,22 @@ export default async function nextToTanStackStart({
   const apps = await step("List the Next.js 16 app router apps in the target", () =>
     next().appRouterApps(),
   );
+  // A second run, or a run on an app this workflow already moved: say so and stop, writing nothing.
+  const wantedDir = params.app?.replace(/^\.\/|\/$/g, "") || null;
+  if (!apps.length || (wantedDir !== null && !apps.includes(wantedDir))) {
+    const moved = await step(
+      "Look for apps this workflow already moved to TanStack Start",
+      () => {
+        const dirs = movedApps().filter(
+          (dir) => wantedDir === null || dir === wantedDir,
+        );
+        return { dirs, summary: dirs.length ? alreadyMigratedMessage(dirs) : null };
+      },
+    );
+    if (moved.summary)
+      return { alreadyMigrated: moved.dirs, summary: moved.summary };
+  }
+
   // A step callback gets the values it captures as JSON, so "none" is null.
   const wanted: string | null =
     params.app ??
@@ -557,6 +573,31 @@ function rootFormatter(): {
       why: `${formatter!.name} is set up but ${bin} isn't installed`,
     };
   return { name: formatter!.name, bin: `./${bin}`, args: formatter!.args };
+}
+
+/**
+ * The packages this workflow already moved: package.json declares TanStack Start and not `next`,
+ * and the root route it writes is there. Sorted by directory.
+ */
+function movedApps(): string[] {
+  const moved: string[] = [];
+  for (const pkg of dependencies().packages({ all: true })) {
+    if (!pkg.declaration(START_MODULES.start) || pkg.declaration("next")) continue;
+    const rootRoute = inApp(pkg, `${ROUTES_DIR}/${ROOT_ROUTE_FILE}`);
+    let written = false;
+    try {
+      written = files.exists(rootRoute) && /Next\.js to TanStack Start codemod|createRootRouteWithContext/.test(files.read(rootRoute));
+    } catch {
+      written = false;
+    }
+    if (written) moved.push(pkg.dir);
+  }
+  return moved.sort();
+}
+
+function alreadyMigratedMessage(dirs: readonly string[]): string {
+  const list = dirs.map((dir) => (dir === "." ? "the target" : dir)).join(", ");
+  return `Nothing to do: ${list} ${dirs.length === 1 ? "looks" : "look"} already moved to TanStack Start (package.json declares ${START_MODULES.start} and not next, and ${ROUTES_DIR}/${ROOT_ROUTE_FILE} is there), and no Next.js 16 app router app is left to move. To migrate again, restore the Next.js app first (git checkout or git stash the migration's changes) and rerun; to move another app, pass --param app=<dir>.`;
 }
 
 /** A value as one step hands it to the next: JSON, deeply read-only. */

@@ -139,6 +139,45 @@ test("a target with no Next.js app router app says what it looked for", async ()
   assert.match(error, /No Next\.js 16 app router app in the target/);
 });
 
+/** The tree after a run: `target` with the run's changes applied (null removes a file). */
+const applied = (target: FileTree, changes: Record<string, string | null>): FileTree => {
+  const out: FileTree = { ...target };
+  for (const [path, text] of Object.entries(changes)) {
+    if (text === null) delete out[path];
+    else out[path] = text;
+  }
+  return out;
+};
+
+test("a second run on the migrated app ends cleanly, says it looks migrated and what to do, and writes nothing", async () => {
+  const first = await runWithout(monorepo(), {});
+  assert.equal(first.status, "succeeded", first.error ?? "");
+  const migrated = applied(monorepo(), first.changes);
+  for (const params of [{}, { app: "apps/web" }]) {
+    const second = await runWithout(migrated, params);
+    assert.equal(second.status, "succeeded", second.steps.find((s) => s.error)?.error ?? second.error ?? "");
+    const output = second.output as { alreadyMigrated: string[]; summary: string };
+    assert.deepEqual(output.alreadyMigrated, ["apps/web"]);
+    assert.match(output.summary, /^Nothing to do: apps\/web looks already moved to TanStack Start/);
+    assert.match(output.summary, /restore the Next\.js app first/);
+    assert.deepEqual(Object.keys(second.changes), []);
+  }
+});
+
+test("a target with neither a Next.js app nor a migrated one still says what it looked for", async () => {
+  const r = await runWithout({ "package.json": JSON.stringify({ name: "x", dependencies: { "@tanstack/react-start": "1.170.0" } }) }, {});
+  assert.notEqual(r.status, "succeeded");
+  assert.match(r.steps.find((s) => s.error)?.error ?? r.error ?? "", /No Next\.js 16 app router app in the target/);
+});
+
+test("a run that fails before the write step leaves every file as it was", async () => {
+  // A route handler that exports no HTTP method fails the route step, after the plan and before anything is written.
+  const r = await runWithout(monorepo({ "apps/web/app/api/empty/route.ts": "export const dynamic = \"force-dynamic\";\n" }), {});
+  assert.notEqual(r.status, "succeeded");
+  assert.match(r.steps.find((s) => s.error)?.error ?? r.error ?? "", /exports no HTTP method/);
+  assert.deepEqual(Object.keys(r.changes), []);
+});
+
 // The README runs the package's folder (`codemod workflow run -w <package>`), which reads codemod.yaml:
 // its engine line and its workflow. The other specs run workflow.ts directly.
 test("the package's folder runs as the README runs it, through codemod.yaml", async () => {
