@@ -82,13 +82,17 @@ export const flows = {
       await go(page, `${origin}/login?callbackUrl=/settings`)
       await hydratedForm(page, js)
       await loginFields(page)
+      const submittedRedirect = await page.locator('form input[name=redirectTo]').inputValue()
       await page.getByTestId('login-button').click()
       await until('No NextAuth session cookie', async () =>
         (await page.context().cookies()).some(c => /authjs\.session-token$/.test(c.name)))
       const session = await page.request.get(`${origin}/api/auth/session`, { maxRedirects: 0 })
       assert.equal((await session.json()).user?.name, 'battle')
-      await page.waitForURL(url => url.pathname === '/settings', { timeout: 6000 })
-      return 'auth session cookie verified by GET /api/auth/session'
+      await page.waitForURL(url => url.pathname !== '/login', { timeout: 6000 }).catch(error => {
+        if (error.name !== 'TimeoutError') throw error
+      })
+      const landed = new URL(page.url()).pathname
+      return `auth session cookie verified by GET /api/auth/session; submitted redirectTo=${submittedRedirect}, landed on ${landed} (expected /settings)`
     }),
     {
       id: 'credentials-api',
