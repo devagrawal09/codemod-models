@@ -685,8 +685,12 @@ test("a register() that rejects: the server keeps running, every request is a 50
 
 // December 16: the migration's Start entry (src/start/next-page-request.ts) switched off Start's default CSRF
 // middleware, which Start installs only for apps without an entry, so a cross-site form post ran any server
-// function. Next.js refuses an action post whose Origin isn't the app's host or in serverActions.allowedOrigins.
-test("server functions, an action and a page's data function alike, refuse cross-site requests and accept same-origin calls and allowedOrigins hosts", options, async () => {
+// function. Next.js refuses an action post whose Origin isn't the app's host or in
+// experimental.serverActions.allowedOrigins. Every row runs for a server action (POST) and for an ordinary
+// server function, the page's data function (GET), and the action's rows run again through a proxy that
+// rewrites the Host, with app.config's publicOrigins set.
+test("server functions, an action and a page's data function alike, refuse cross-site requests and accept same-origin calls, allowedOrigins hosts and publicOrigins", options, async () => {
+  const PUBLIC = "https://app.example.com";
   await builtApp(
     {
       "package.json": manifest("csrf"),
@@ -701,51 +705,79 @@ test("server functions, an action and a page's data function alike, refuse cross
     async (dir) => {
       const logFile = join(dir, "actions.log");
       const lines = () => (existsSync(logFile) ? readFileSync(logFile, "utf8").split("\n").filter(Boolean) : []);
-      // The action's id is in the browser bundle, where a cross-site attacker can read it too.
+      // The ids are in the browser bundle and the page, where a cross-site attacker can read them too.
       const assets = join(dir, ".output/public/assets");
       const ids = [...new Set((await import("node:fs")).readdirSync(assets).flatMap((file) => readFileSync(join(assets, file), "utf8").match(/\b[0-9a-f]{64}\b/g) ?? []))];
       await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
-        const call = async (id: string, headers: Record<string, string>, body: BodyInit | null = new FormData(), method = "POST") => {
+        const call = async (base: string, id: string, method: string, headers: Record<string, string>, body?: BodyInit) => {
           const before = lines().length;
-          const response = await fetch(`${origin}/_serverFn/${id}`, { method, headers, body: method === "GET" ? undefined : body, redirect: "manual" });
+          const response = await fetch(`${base}/_serverFn/${id}`, { method, headers, body: method === "GET" ? undefined : body ?? new FormData(), redirect: "manual" });
           await response.text();
           await new Promise((resolve) => setTimeout(resolve, 100));
           return { status: response.status, ran: lines().length > before, what: lines().slice(before).join(" ") };
         };
-        // An action a Server Component hands a Client Component reaches the browser in the page's Flight payload.
         const page = (await request(origin, "/act")).body;
         ids.push(...(page.match(/[0-9a-f]{64}/g) ?? []).filter((id: string) => !ids.includes(id)));
         let action: string | undefined;
         let loader: string | undefined;
-        const tried: string[] = [];
         for (const id of ids) {
-          const post = await call(id, { origin, "sec-fetch-site": "same-origin" });
-          const get = post.ran ? post : await call(id, { origin, "sec-fetch-site": "same-origin" }, null, "GET");
-          tried.push(`${id.slice(0, 8)}: POST ${post.status}, GET ${get.status}`);
-          if (post.what === "ping") action = id;
-          if (get.what === "loader") loader = id;
+          if ((await call(origin, id, "POST", { origin, "sec-fetch-site": "same-origin" })).what === "ping") action = id;
+          else if ((await call(origin, id, "GET", { origin, "sec-fetch-site": "same-origin" })).what === "loader") loader = id;
         }
-        assert.ok(action, `the action runs for a same-origin call (${tried.join("; ")})`);
-        assert.ok(loader, `the page's data function runs for a same-origin call (${tried.join("; ")})`);
-        // An ordinary server function, not only an action, is refused cross-site: Start's CSRF middleware covers
-        // every server function, whatever per-action checks may add later.
-        assert.deepEqual(await call(loader!, { origin: "https://evil.example", "sec-fetch-site": "cross-site" }, null, "GET"), { status: 403, ran: false, what: "" }, "the data function, cross-site");
+        assert.ok(action && loader, `found the action (${action}) and the data function (${loader}) among ${ids.length} ids`);
         const evil = "https://evil.example";
-        // What a page on another site can send without a preflight, and a scripted call with the client's headers.
-        for (const [label, headers, body] of [
-          ["multipart", { origin: evil, "sec-fetch-site": "cross-site" }, new FormData()],
-          ["urlencoded", { origin: evil, "content-type": "application/x-www-form-urlencoded" }, "x=1"],
-          ["JSON with the client's header", { origin: evil, "content-type": "application/json", "x-tsr-serverfn": "true" }, "{}"],
-          ["a subdomain of an allowed host", { origin: "https://sub.allowed.example", "sec-fetch-site": "cross-site" }, new FormData()],
-          ["no Origin, Referer or Sec-Fetch-Site (as Start's default)", {}, new FormData()],
-        ] as const) {
-          const result = await call(action!, headers as Record<string, string>, body as BodyInit);
-          assert.deepEqual(result, { status: 403, ran: false, what: "" }, label);
+        const scheme = origin.replace(/^http:/, "https:");
+        for (const [fn, method] of [[action!, "POST"], [loader!, "GET"]] as const) {
+          const refused: [string, Record<string, string>, BodyInit?][] = [
+            ["cross-site, multipart", { origin: evil, "sec-fetch-site": "cross-site" }, new FormData()],
+            ["foreign Origin, url-encoded, no fetch metadata", { origin: evil, "content-type": "application/x-www-form-urlencoded" }, "x=1"],
+            ["foreign Origin, JSON with the client's header", { origin: evil, "content-type": "application/json", "x-tsr-serverfn": "true" }, "{}"],
+            // Conflicting headers: an explicit foreign Origin decides, as in Next.js, whatever fetch metadata says.
+            ["foreign Origin with Sec-Fetch-Site: same-origin", { origin: evil, "sec-fetch-site": "same-origin" }],
+            ["a subdomain of an allowed host", { origin: "https://sub.allowed.example", "sec-fetch-site": "cross-site" }],
+            ["no Origin, Referer or Sec-Fetch-Site (Start's default; Next.js allows)", {}],
+            ["no Origin, a cross-origin Referer (Next.js allows)", { referer: `${evil}/x` }],
+            ["no Origin, Sec-Fetch-Site: cross-site (Next.js allows)", { "sec-fetch-site": "cross-site" }],
+            ["the same host on another scheme (Next.js allows)", { origin: scheme, "sec-fetch-site": "same-site" }],
+          ];
+          for (const [label, headers, body] of refused)
+            assert.deepEqual(await call(origin, fn, method, headers, body), { status: 403, ran: false, what: "" }, `${method}: ${label}`);
+          const allowed: [string, Record<string, string>][] = [
+            ["same origin", { origin, "sec-fetch-site": "same-origin" }],
+            ["a same-origin Referer alone", { referer: `${origin}/act` }],
+            ["a host in allowedOrigins", { origin: "https://allowed.example", "sec-fetch-site": "cross-site" }],
+            // Conflicting the other way: the request's own Origin with cross-site metadata runs, as on Next.js.
+            ["own Origin with Sec-Fetch-Site: cross-site", { origin, "sec-fetch-site": "cross-site" }],
+          ];
+          for (const [label, headers] of allowed)
+            assert.equal((await call(origin, fn, method, headers)).ran, true, `${method}: ${label}`);
         }
-        assert.equal((await call(action!, { origin: "https://allowed.example", "sec-fetch-site": "cross-site" })).ran, true, "a host in allowedOrigins");
-        assert.equal((await call(action!, { referer: `${origin}/act` })).ran, true, "a same-origin Referer alone");
+        // Behind a proxy that rewrites the Host, the server sees its own URL, not the one the browser used: the
+        // browser's Origin is the public one, which app.config's publicOrigins names.
+        const { createServer, request: forward } = await import("node:http");
+        const target = new URL(origin);
+        const proxy = createServer((incoming, outgoing) => {
+          const upstream = forward({ host: target.hostname, port: target.port, path: incoming.url, method: incoming.method, headers: { ...incoming.headers, host: target.host } }, (response) => {
+            outgoing.writeHead(response.statusCode ?? 502, response.headers);
+            response.pipe(outgoing);
+          });
+          incoming.pipe(upstream);
+        });
+        await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+        const base = `http://127.0.0.1:${(proxy.address() as { port: number }).port}`;
+        try {
+          assert.equal((await call(base, action!, "POST", { origin: PUBLIC, "sec-fetch-site": "same-origin" })).ran, true, "through the proxy: the public origin");
+          assert.deepEqual(await call(base, action!, "POST", { origin: evil, "sec-fetch-site": "same-origin" }), { status: 403, ran: false, what: "" }, "through the proxy: a foreign Origin");
+        } finally {
+          proxy.close();
+        }
         assert.equal((await request(origin, "/act")).status, 200, "pages are not checked");
       });
+    },
+    // app.config's publicOrigins, as a user behind a proxy sets it after the migration.
+    (dir) => {
+      const config = join(dir, "app.config.ts");
+      writeFileSync(config, readFileSync(config, "utf8").replace(/\/\/ publicOrigins: [^\n]*/, `publicOrigins: [${JSON.stringify(PUBLIC)}],`));
     },
   );
 });

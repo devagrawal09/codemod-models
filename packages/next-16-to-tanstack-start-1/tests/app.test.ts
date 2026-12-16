@@ -910,7 +910,7 @@ export default withIntl({ basePath: "/docs", reactStrictMode: true });`,
 
 test("a plugin call wrapping an inline config object leaves a valid config", async () => {
   const out = await migrate({ "next.config.ts": `import createNextIntlPlugin from "next-intl/plugin";\nexport default createNextIntlPlugin()({ poweredByHeader: false, reactStrictMode: true });\n` });
-  assert.match(out["app.config.ts"]!, /export default createNextIntlPlugin\(\)\(\{\n  reactStrictMode: true,\n\}\);/);
+  assert.match(out["app.config.ts"]!, /export default createNextIntlPlugin\(\)\(\{\n  reactStrictMode: true,\n  \/\/ publicOrigins: [^\n]*\n\}\);/);
 });
 
 test("app.config without a plugin doesn't import turbopack-env", async () => {
@@ -928,7 +928,7 @@ test("Next's basePath mounts Start routes and Vite assets at the same prefix", a
 
 test("next.config text after a non-ASCII character is edited in place", async () => {
   const out = await migrate({ "next.config.ts": `// routes — redirects\nconst config = { reactStrictMode: true, poweredByHeader: false };\nexport default config;\n` });
-  assert.match(out["app.config.ts"]!, /^const config = \{\n {2}reactStrictMode: true,\n\};\nexport default config;$/m);
+  assert.match(out["app.config.ts"]!, /^const config = \{\n {2}reactStrictMode: true,\n  \/\/ publicOrigins: [^\n]*\n\};\nexport default config;$/m);
 });
 
 test("a config exported through a conditional of differently wrapped copies exports the config", async () => {
@@ -1342,20 +1342,27 @@ test("an onRequestError hook keeps the plugin's nitroApp, which it hooks into", 
 
 // The server functions' CSRF check reads allowedOrigins from app.config when the app builds (tests/built-apps.test.ts
 // runs it); next.config's serverActions (top-level, or under experimental) has to survive into app.config.
-test("next.config's serverActions.allowedOrigins is kept in app.config, and only the server build gets it", async () => {
-  for (const [config, kept] of [
-    [`const nextConfig = { serverActions: { allowedOrigins: ["my-proxy.com"] } };\nexport default nextConfig;\n`, /serverActions: \{ allowedOrigins: \["my-proxy\.com"\] \}/],
-    [`const nextConfig = { experimental: { serverActions: { allowedOrigins: ["my-proxy.com"] }, ppr: true } };\nexport default nextConfig;\n`, /experimental: \{ serverActions: \{ allowedOrigins: \["my-proxy\.com"\] \} \}/],
-  ] as const) {
+test("next.config's experimental.serverActions is kept in app.config, a top-level serverActions isn't, and only the server build gets it", async () => {
+  // Next.js 16 reads only experimental.serverActions (its app-page template passes nextConfig.experimental.serverActions).
+  const nested = await migrate({ "next.config.ts": `const nextConfig = { experimental: { serverActions: { allowedOrigins: ["my-proxy.com"] }, ppr: true } };\nexport default nextConfig;\n` });
+  assert.match(nested["app.config.ts"]!, /experimental: \{ serverActions: \{ allowedOrigins: \["my-proxy\.com"\] \} \}/);
+  assert.doesNotMatch(nested["app.config.ts"]!, /ppr/, "the rest of experimental is still dropped");
+  const vite = nested["vite.config.ts"]!;
+  assert.match(vite, /const allowedOrigins = serverActionsConfig\.experimental\?\.serverActions\?\.allowedOrigins;/);
+  assert.match(vite, /ssr: \{ resolve: serverResolve, build: serverBuild, define: serverDefine \}/);
+  assert.match(vite, /rsc: \{ resolve: serverResolve, build: serverBuild, define: serverDefine \}/);
+  assert.match(vite, /client: \{ define: \{ \.\.\.publicEnv, "process\.env": "\{\}" \} \}/, "the browser build doesn't get it");
+  // A top-level serverActions is ignored by Next.js: not carried over, and said so; with both, the nested one counts.
+  for (const config of [
+    `const nextConfig = { serverActions: { allowedOrigins: ["top.example"] } };\nexport default nextConfig;\n`,
+    `const nextConfig = { serverActions: { allowedOrigins: ["top.example"] }, experimental: { serverActions: { allowedOrigins: ["nested.example"] } } };\nexport default nextConfig;\n`,
+  ]) {
     const out = await migrate({ "next.config.ts": config });
-    assert.match(out["app.config.ts"]!, kept);
-    assert.doesNotMatch(out["app.config.ts"]!, /ppr/, "the rest of experimental is still dropped");
-    const vite = out["vite.config.ts"]!;
-    assert.match(vite, /ssr: \{ resolve: serverResolve, build: serverBuild, define: serverDefine \}/);
-    assert.match(vite, /rsc: \{ resolve: serverResolve, build: serverBuild, define: serverDefine \}/);
-    assert.match(vite, /client: \{ define: \{ \.\.\.publicEnv, "process\.env": "\{\}" \} \}/, "the browser build doesn't get it");
+    assert.doesNotMatch(out["app.config.ts"]!, /top\.example/);
+    const { dropped } = await outputOf({ "next.config.ts": config });
+    assert.match(dropped.find((d) => d.key === "serverActions")?.why ?? "", /Next\.js ignores a top-level serverActions/);
   }
   const entry = (await migrate({}))["src/start/next-page-request.ts"]!;
   assert.match(entry, /requestMiddleware: \[serverFunctionCsrf\]/);
-  assert.match(entry, /Removing it opens every server function to cross-site form posts/);
+  assert.match(entry, /Removing it opens every server function to\s*(?:\/\/\s*)?cross-site form posts/);
 });

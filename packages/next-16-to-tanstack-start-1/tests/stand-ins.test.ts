@@ -686,24 +686,41 @@ test("next/server's after() work is in the set the shutdown waits on until it fi
   assert.equal(pendingAfterWork().size, 0);
 });
 
-// next.config's serverActions.allowedOrigins, matched as Next.js matches them (csrf-protection.ts): against the
-// Origin header's host (port included), exactly or with `*` (one label) and a leading `**` (one or more).
-test("allowedOrigins hosts match as Next.js matches them, and nothing else is allowed", async () => {
-  const { matchWildcardDomain, isAllowedOrigin } = await import("../stand-ins/next/allowed-origins.ts");
-  assert.equal(matchWildcardDomain("sub.example.com", "*.example.com"), true);
-  assert.equal(matchWildcardDomain("example.com", "*.example.com"), false);
-  assert.equal(matchWildcardDomain("a.b.example.com", "*.example.com"), false);
-  assert.equal(matchWildcardDomain("a.b.example.com", "**.example.com"), true);
-  assert.equal(matchWildcardDomain("example.com", "**.example.com"), false);
-  assert.equal(matchWildcardDomain("evil.com", "*.example.com"), false);
-  const allowed = ["my-proxy.com", "*.example.com", "localhost:3001"];
-  assert.equal(isAllowedOrigin("https://my-proxy.com", allowed), true);
-  assert.equal(isAllowedOrigin("https://app.example.com", allowed), true);
-  assert.equal(isAllowedOrigin("http://localhost:3001", allowed), true);
-  assert.equal(isAllowedOrigin("http://localhost:3000", allowed), false, "the port is part of the host");
-  assert.equal(isAllowedOrigin("https://my-proxy.com.evil.com", allowed), false);
-  assert.equal(isAllowedOrigin("https://evil.example", allowed), false);
-  assert.equal(isAllowedOrigin("null", allowed), false, "an opaque origin");
-  assert.equal(isAllowedOrigin(null, allowed), false);
-  assert.equal(isAllowedOrigin("https://my-proxy.com", []), false, "no allow-list, nothing extra");
+// next.config's experimental.serverActions.allowedOrigins: our port of Next.js's matcher against the one the
+// installed Next.js (16.2.0) runs, on every pattern and host below. Any difference fails.
+test("allowedOrigins hosts match exactly as the installed Next.js matches them", async () => {
+  const { createRequire } = await import("node:module");
+  const next = createRequire(import.meta.url)("next/dist/server/app-render/csrf-protection.js") as {
+    isCsrfOriginAllowed(originDomain: string, allowedOrigins?: string[]): boolean;
+  };
+  const ours = await import("../stand-ins/next/allowed-origins.ts");
+  const patterns = [
+    "example.com", "*.example.com", "**.example.com", "*", "**", "*.*", "**.*", "*.com", "a.*.example.com",
+    "example.*", "example.com.*", "example.**", "*.example.**", "localhost:3000", "*.localhost:3000", "Example.COM",
+    "*.EXAMPLE.com", "example.com.", "", ".", "..", "https://example.com", "http://example.com:80",
+    "xn--bcher-kva.example", "bücher.example", "*.xn--bcher-kva.example", "**.com", "*.*.example.com",
+  ];
+  const hosts = [
+    "example.com", "sub.example.com", "a.b.example.com", "EXAMPLE.com", "Sub.Example.Com", "example.com.", "example.org",
+    "evil.com", "com", "localhost:3000", "localhost:3001", "a.localhost:3000", "", "null", "xn--bcher-kva.example",
+    "bücher.example", "sub.xn--bcher-kva.example", "example.com:443", "a.example.com.evil.com", "example.com.evil.com",
+  ];
+  const differences: string[] = [];
+  for (const host of hosts)
+    for (const pattern of patterns) {
+      const theirs = next.isCsrfOriginAllowed(host, [pattern]);
+      const mine = ours.isCsrfOriginAllowed(host, [pattern]);
+      if (theirs !== mine) differences.push(`${JSON.stringify(host)} vs ${JSON.stringify(pattern)}: Next ${theirs}, ours ${mine}`);
+    }
+  assert.deepEqual(differences, []);
+  // A lone wildcard never allows anything, as in Next.js.
+  for (const host of hosts) assert.equal(ours.isCsrfOriginAllowed(host, ["*", "**"]), false, host);
+  // The Origin header becomes the host Next.js checks (action-handler.js): "null" stays "null"; garbage refuses.
+  assert.equal(ours.isAllowedOrigin("https://Sub.Example.com", ["*.example.com"]), true);
+  assert.equal(ours.isAllowedOrigin("http://localhost:3001", ["localhost:3001"]), true);
+  assert.equal(ours.isAllowedOrigin("http://localhost:3000", ["localhost:3001"]), false);
+  assert.equal(ours.isAllowedOrigin("null", ["*.example.com"]), false);
+  assert.equal(ours.isAllowedOrigin("not a url", ["*.example.com"]), false);
+  assert.equal(ours.isAllowedOrigin(null, ["*.example.com"]), false);
+  assert.equal(ours.isAllowedOrigin("https://example.com", []), false);
 });

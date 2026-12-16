@@ -61,32 +61,44 @@ const nextPageRequest = createMiddleware({ type: "function" })
     return withPageHeaders(checks.headers, () => next());
   });
 
-/**
- * next.config's serverActions.allowedOrigins (or experimental.serverActions.allowedOrigins), which
- * vite.config gives the server build from app.config when the app builds: hosts, as Next.js compares
- * them with the Origin header's host, with `*` and `**` wildcards. Empty in the browser.
- */
-const allowedOrigins: string[] = (() => {
+/** A JSON list of strings vite.config gives the server build (an empty list in the browser, or if it isn't one). */
+function stringList(json: string | undefined): string[] {
   try {
-    const value: unknown = JSON.parse(process.env.NEXT_TO_START_ALLOWED_ORIGINS ?? "[]");
-    return Array.isArray(value) ? value.filter((origin): origin is string => typeof origin === "string" && origin !== "") : [];
+    const value: unknown = JSON.parse(json ?? "[]");
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item !== "") : [];
   } catch {
     return [];
   }
-})();
+}
 
-// Start's own CSRF protection for server functions (server actions included): a call has to prove it's
-// same-origin by Sec-Fetch-Site, Origin or Referer, or it gets 403. Start installs it by itself only in
-// an app without a Start entry, and this file is the app's Start entry, so it's listed here, first.
-// Removing it opens every server function to cross-site form posts. A host in allowedOrigins may also call.
+/**
+ * next.config's experimental.serverActions.allowedOrigins (what Next.js reads), from app.config when the app
+ * builds: hosts besides the app's own that may call, matched as Next.js matches them (./next/allowed-origins).
+ */
+const allowedOrigins = stringList(process.env.NEXT_TO_START_ALLOWED_ORIGINS);
+/**
+ * app.config's publicOrigins: the origins browsers use for the app (`https://app.example.com`) when a proxy in
+ * front of the server changes the Host, so the request's own URL doesn't show the origin the browser sends.
+ */
+const publicOrigins = stringList(process.env.NEXT_TO_START_PUBLIC_ORIGINS);
+
+/** Whether an Origin header may call: the request's own origin, a public origin, or a host in allowedOrigins. */
+function originMayCall(origin: string, request: Request): boolean {
+  return origin === new URL(request.url).origin || publicOrigins.includes(origin) || isAllowedOrigin(origin, allowedOrigins);
+}
+
+// Start's own CSRF protection for server functions (every one, server actions included): a call has to prove
+// it's same-origin, or it gets 403. Start installs it by itself only in an app without a Start entry, and this
+// file is the app's Start entry, so it's listed here, first. Removing it opens every server function to
+// cross-site form posts. As in Next.js, an Origin header decides when there is one, whatever Sec-Fetch-Site
+// says; without one, Sec-Fetch-Site must be same-origin, else a same-origin Referer, else the call is refused.
 const serverFunctionCsrf = createCsrfMiddleware({
   filter: (ctx) => ctx.handlerType === "serverFn",
-  ...(allowedOrigins.length
-    ? {
-        secFetchSite: (site, ctx) => site === "same-origin" || isAllowedOrigin(ctx.request.headers.get("Origin"), allowedOrigins),
-        origin: (origin, ctx) => origin === new URL(ctx.request.url).origin || isAllowedOrigin(origin, allowedOrigins),
-      }
-    : {}),
+  secFetchSite: (site, ctx) => {
+    const origin = ctx.request.headers.get("Origin");
+    return origin !== null ? originMayCall(origin, ctx.request) : site === "same-origin";
+  },
+  origin: (origin, ctx) => originMayCall(origin, ctx.request),
 });
 
 export const startInstance = createStart(() => ({

@@ -275,7 +275,7 @@ test("a next.config only running it would give is flagged and kept, not guessed"
   const config = `export default (phase) => {\n  if (phase === "phase-development-server") return { basePath: "/dev" };\n  return { basePath: "" };\n};\n`;
   const out = await migrate({ "next.config.mjs": config });
   assert.equal(out["next.config.mjs"], undefined);
-  assert.match(out["app.config.ts"]!, /export default \{\} satisfies NextConfig;/);
+  assert.match(out["app.config.ts"]!, /export default \{\n  \/\/ publicOrigins: [^\n]*\n\} satisfies NextConfig;/);
   const { flagged } = await outputOf({ "next.config.mjs": config });
   const whys = flagged.filter((f) => f.file === "next.config.mjs").map((f) => f.why);
   assert.ok(whys.some((why) => /^cannot identify a single static config object.*It stays as it is and app\.config\.ts is empty/s.test(why)), whys.join("\n"));

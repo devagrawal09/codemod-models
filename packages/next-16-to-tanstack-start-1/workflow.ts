@@ -3290,7 +3290,7 @@ function buildSetup(
     changes.push(
       createFile(
         at("app.config.ts"),
-        `import type { NextConfig } from "./${STAND_INS_DIR}/next/request";\n\nexport default {} satisfies NextConfig;\n`,
+        `import type { NextConfig } from "./${STAND_INS_DIR}/next/request";\n\nexport default {\n  ${PUBLIC_ORIGINS_NOTE}\n} satisfies NextConfig;\n`,
       ),
     );
   }
@@ -8016,9 +8016,13 @@ const KEPT = new Set([
   "outputFileTracingIncludes",
   "outputFileTracingExcludes",
   "outputFileTracingRoot",
-  // allowedOrigins: the hosts besides the app's own whose pages may call server actions (src/start/next-page-request.ts).
-  "serverActions",
 ]);
+
+/**
+ * Written into app.config's object: the setting for a proxy that rewrites the Host, which server functions'
+ * CSRF check would otherwise refuse calls through (their Origin isn't the URL the server sees).
+ */
+const PUBLIC_ORIGINS_NOTE = `// publicOrigins: ["https://app.example.com"], // the origins browsers use, if a proxy in front rewrites the Host`;
 
 /** `serverActions: { ... }` inside next.config's experimental object, as written, or null. */
 function experimentalServerActions(pair: SgNode): string | null {
@@ -8369,6 +8373,11 @@ function migrateNextConfig(
     )
       facts.svgr = true;
     if (KEPT.has(key)) kept.push(pair.text());
+    else if (key === "serverActions")
+      facts.dropped.push({
+        key,
+        why: "Next.js ignores a top-level serverActions (it reads experimental.serverActions), so it isn't carried over; move allowedOrigins under experimental.serverActions if the app needs it",
+      });
     else if (key === "experimental" && experimentalServerActions(pair)) {
       kept.push(`experimental: { ${experimentalServerActions(pair)} }`);
       facts.dropped.push({ key, why: `${DROPPED[key]}; only its serverActions option is kept` });
@@ -8377,7 +8386,8 @@ function migrateNextConfig(
   }
   const objectEdit = {
     ...range(configObject),
-    text: kept.length ? `{\n  ${kept.join(",\n  ")},\n}` : "{}",
+    // Not a Next.js option: read by vite.config for the server functions' CSRF check (src/start/next-page-request.ts).
+    text: `{\n  ${[...kept, PUBLIC_ORIGINS_NOTE].join(",\n  ")},\n}`.replace(`${PUBLIC_ORIGINS_NOTE},`, PUBLIC_ORIGINS_NOTE),
   };
   edits.push(objectEdit);
 
@@ -9152,12 +9162,17 @@ const publicEnv = Object.fromEntries(
     .map(([key, value]) => [\`process.env.\${key}\`, JSON.stringify(value)]),
 );
 
-// next.config's serverActions.allowedOrigins, for the server functions' CSRF check (src/start/next-page-request.ts):
+// next.config's experimental.serverActions.allowedOrigins, for the server functions' CSRF check (src/start/next-page-request.ts):
 // read from app.config when the app builds, and given to the server build only.
-const serverActionsConfig = appConfig as { serverActions?: { allowedOrigins?: unknown }; experimental?: { serverActions?: { allowedOrigins?: unknown } } };
-const allowedOrigins = serverActionsConfig.serverActions?.allowedOrigins ?? serverActionsConfig.experimental?.serverActions?.allowedOrigins;
+// Only experimental.serverActions, which is what Next.js 16 passes to its action handler.
+const serverActionsConfig = appConfig as { experimental?: { serverActions?: { allowedOrigins?: unknown } } };
+const allowedOrigins = serverActionsConfig.experimental?.serverActions?.allowedOrigins;
+// app.config's publicOrigins: the origins browsers use when a proxy in front rewrites the Host.
+const publicOrigins = (appConfig as { publicOrigins?: unknown }).publicOrigins;
+const stringsOf = (value: unknown) => (Array.isArray(value) ? value : typeof value === "string" ? [value] : []).filter((item) => typeof item === "string");
 const serverDefine = {
-  "process.env.NEXT_TO_START_ALLOWED_ORIGINS": JSON.stringify(JSON.stringify(Array.isArray(allowedOrigins) ? allowedOrigins.filter((origin) => typeof origin === "string") : [])),
+  "process.env.NEXT_TO_START_ALLOWED_ORIGINS": JSON.stringify(JSON.stringify(stringsOf(allowedOrigins))),
+  "process.env.NEXT_TO_START_PUBLIC_ORIGINS": JSON.stringify(JSON.stringify(stringsOf(publicOrigins))),
 };
 
 // The SSR build imports the RSC build as index.js; in a package that isn't "type": "module", Vite would name it index.mjs.
