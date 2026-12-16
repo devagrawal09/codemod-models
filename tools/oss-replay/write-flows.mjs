@@ -270,6 +270,7 @@ export const flows = {
         const { id, title } = await morphicChat(db, userId)
         await go(page, `${origin}/search/${id}`)
         const link = page.getByRole('link').filter({ hasText: title })
+        await page.getByRole('button', { name: 'Toggle Sidebar', exact: true }).first().click()
         await link.locator('..').getByRole('button', { name: 'Chat Actions' }).click()
         await page.getByRole('menuitem', { name: 'Delete Chat', exact: true }).click()
         await button(page.getByRole('alertdialog'), 'Delete').click()

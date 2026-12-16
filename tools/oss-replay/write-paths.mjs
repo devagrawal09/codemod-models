@@ -117,7 +117,7 @@ try {
     NODE_ENV: 'production', NO_PROXY: '127.0.0.1', FAVICON_PROVIDER_URL: 'off',
     ...(app === 'spliit' && { POSTGRES_PRISMA_URL: dbUrl, POSTGRES_URL_NON_POOLING: dbUrl, BASE_URL: origin }),
       ...(app === 'morphic' && {
-        DATABASE_URL: dbUrl, DATABASE_SSL_DISABLED: 'true', AUTH_PROVIDER: 'better-auth', BETTER_AUTH_URL: origin,
+        DATABASE_URL: dbUrl, DATABASE_SSL_DISABLED: 'true', AUTH_PROVIDER: 'better-auth', BETTER_AUTH_URL: origin, ENABLE_SHARE: 'true',
         BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
       }),
       ...(app === 'peanut' && {
@@ -209,10 +209,13 @@ try {
       page.on('request', r => {
         if (r.method() === 'GET' && !r.isNavigationRequest() && !new URL(r.url()).pathname.includes('/api/')) return
         if (new URL(r.url()).origin !== origin) return
+        const headers = r.headers()
+        const pageHint = headers['x-next-to-start-page']
         const entry = {
           method: r.method(), path: new URL(r.url()).pathname,
           kind: r.isNavigationRequest() ? 'document' : r.resourceType(),
-          form: r.headers()['content-type'], action: Object.hasOwn(r.headers(), 'next-action'),
+          form: headers['content-type'], action: Object.hasOwn(headers, 'next-action'),
+          ...(pageHint && { pageHint: pageHint.split(/[?#]/, 1)[0] }),
         }
         watched.set(r, entry)
         network.push(entry)

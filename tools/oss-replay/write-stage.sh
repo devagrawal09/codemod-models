@@ -56,6 +56,9 @@ if [[ ${BATTLE_USE_NEXT_RESULT:-} != 1 ]]; then
   esac
   rm -rf "$work/pnpm" "$work/npm" "$work/bun"
   guard 720 node node_modules/next/dist/bin/next build
+  if [[ ${BATTLE_ASSET_AUDIT:-0} == 1 ]]; then
+    node "$root/tools/oss-replay/asset-markers.mjs" "$app" .next/static >"$out/next-assets.json"
+  fi
 ) >"$out/next-build.log" 2>&1
 probe next "$work/source"
 else
@@ -70,7 +73,12 @@ rm -rf "$work/pnpm" "$work/npm" "$work/bun"
 (
   cd "$work/start"
   if [[ $app == spliit ]]; then guard 180 node_modules/.bin/prisma generate; fi
-  guard 720 node node_modules/vite/bin/vite.js build
+  if [[ ${BATTLE_ASSET_AUDIT:-0} == 1 ]]; then
+    guard 720 node "$root/tools/oss-replay/asset-build.mjs" "$out/client-modules.json"
+    node "$root/tools/oss-replay/asset-markers.mjs" "$app" .output/public >"$out/start-assets.json"
+  else
+    guard 720 node node_modules/vite/bin/vite.js build
+  fi
 ) >"$out/start-build.log" 2>&1
 probe checkout "$work/start"
 disk || exit 22
@@ -93,3 +101,4 @@ for link in output.rglob('*'):
 PY
 probe isolated "$isolated/.output"
 node "$root/tools/oss-replay/write-matrix.mjs" "$out"
+node "$root/tools/oss-replay/hydration-matrix.mjs" "$out"

@@ -63,6 +63,10 @@ console errors (e.g. the deliberately blocked service worker registration).
 
 ## Public asset audit
 
+Set `BATTLE_ASSET_AUDIT=1` to collect asset inventories during the write
+stage without a second build. This neither changes the app's files nor sets
+credential canaries.
+
 `asset-stage.sh <app> next|start <absolute evidence dir>` builds the same
 pin in an independent scratch directory. On Start it records the client
 output module graph and rendered lengths, without enabling source maps or

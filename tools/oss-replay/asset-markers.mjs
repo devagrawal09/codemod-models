@@ -28,6 +28,8 @@ const markers = {
     'database connection env name': 'DATABASE_RESTRICTED_URL',
     'database guard error': 'DATABASE_URL or DATABASE_RESTRICTED_URL environment variable is not set',
     'SQL RLS setting': 'app.current_user_id',
+    'Better Auth table field': 'impersonated_by',
+    'Better Auth ban field': 'ban_reason',
     'server DB operation': 'DB - upsertMessage called',
     'Better Auth credential env name': 'BETTER_AUTH_SECRET',
     'site feedback action catch': 'Failed to save feedback:',
