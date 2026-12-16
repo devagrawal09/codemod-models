@@ -128,7 +128,7 @@ router.push("/photo");`);
   ]);
 });
 
-test("[known CLI bug] bare Next model import loses a cross-file router binding", async () => {
+test("a bare Next model import reads a cross-file router binding (engine 2.2)", async () => {
   const target = onFile("app/page.tsx", `import { router } from "./router";\nrouter.push("/photo");`, {
     "app/router.tsx": `import { useRouter } from "next/navigation";\nexport const router = useRouter();`,
   });
@@ -139,14 +139,7 @@ test("[known CLI bug] bare Next model import loses a cross-file router binding",
   };
   const expected = "next/navigation";
   const result = await inStep(probe, target, {}, true);
-  assert.notDeepEqual(result, expected, "CLI bug fixed: remove the expected failure");
-  assert.deepEqual(result, { kind: "unknown", file: "app/page.tsx", line: 2, why: "cannot resolve the origin of router" });
-  assert.equal(await inStep(() => {
-    const root = parseFile("app/page.tsx").root();
-    const use = root.find("router.push($URL)")!.field("function")!.field("object")!;
-    symbols("tsx").definition.get(use);
-    return next().routerModule(use);
-  }, target, {}, true), expected);
+  assert.deepEqual(result, expected);
 });
 
 test("Next.js 16 reads proxy.ts as the request boundary", async () => {
