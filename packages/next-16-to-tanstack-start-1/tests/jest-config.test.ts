@@ -73,3 +73,13 @@ test("reports an actionable gap instead of guessing an arbitrary next/jest root"
   assert.ok(flagged.some((f) => f.file === "jest.config.ts" && /transformer.*moduleNameMapper/.test(f.why)));
   assert.ok(flagged.some((f) => f.file === "example.test.ts" && /no Start stand-in/.test(f.why)));
 });
+
+test("whole-file action rewrites fail loudly if another writer claims the module", async () => {
+  await assert.rejects(migrate({
+    "jest.config.ts": `"use server";
+import nextJest from "next/jest";
+export async function example() { return 1; }
+export default nextJest({ dir: "." })({});
+`,
+  }), /jest\.config\.ts: the action\/instrumentation rewrite owns the whole file, but another migration step also planned to edit it/);
+});

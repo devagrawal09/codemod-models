@@ -322,8 +322,12 @@ export default async function nextToTanStackStart({
     typesAndTests,
     ...dockerfiles.outputs,
   ];
+  const otherWrites = pieces.filter((piece) => piece !== code).flatMap(({ written }) => written);
 
   const editedManifests = await step("Write every planned change and update package.json's dependencies and scripts", () => {
+    const contested = code.wholeFileWrites.find((file) => otherWrites.includes(file));
+    if (contested)
+      throw new Error(`${contested}: the action/instrumentation rewrite owns the whole file, but another migration step also planned to edit it; compose the edits before writing`);
     commitChanges([
       ...pieces.flatMap((piece) => piece.changes),
       ...dockerfiles.outputs.flatMap((dockerfile) =>
@@ -2086,7 +2090,9 @@ interface AppCode {
   readonly instrumentation: string | null;
   /** Modules whose server actions became server functions. */
   readonly actionModules: readonly string[];
-  /** Next client references or actual server imports whose names Start treats as client-only. */
+  /** Repository paths exclusively owned by the action or instrumentation writer. */
+  readonly wholeFileWrites: readonly string[];
+  /** Existing app sources whose filenames Start would treat as client-only. */
   readonly clientReferenceFiles: readonly string[];
   /** Call sites of next/link and next/navigation: how many use TanStack Router's own API now. */
   readonly navigation: NavigationReport;
@@ -2151,6 +2157,7 @@ function appCode(
     .map((path) => fromApp(app, path)).sort();
   const changes: CommitChange[] = [];
   const written: string[] = [];
+  const wholeFileWrites: string[] = [];
   const flagged: Flag[] = [];
   for (const path of inventory.sources) {
     if (skipped.has(path)) {
@@ -2237,11 +2244,13 @@ function appCode(
     if (!edits.length) continue;
     changes.push(...edits);
     written.push(path);
+    if (hasServerActions || isInstrumentation) wholeFileWrites.push(path);
     if (isInstrumentation) instrumentation = fromApp(app, path);
   }
   return {
     changes,
     written,
+    wholeFileWrites,
     instrumentation: instrumentation ?? null,
     actionModules,
     clientReferenceFiles,
