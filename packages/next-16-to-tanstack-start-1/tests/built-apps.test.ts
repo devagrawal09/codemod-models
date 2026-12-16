@@ -1027,10 +1027,11 @@ test("server functions answer every cross-site and same-origin request exactly a
     assert.ok(control.size >= 400, `${control.size} rows`);
     assert.ok([...control.values()].some((a) => a.ran) && [...control.values()].some((a) => !a.ran && a.status === 403), "the matrix has both outcomes");
 
-    // app.config's allowedOrigins: only rows whose Origin is a listed host change; they also pass with
+    // src/start/allowed-origins.ts: only rows whose Origin is a listed host change; they also pass with
     // Sec-Fetch-Site cross-site or same-site, or none sent.
-    const config = join(dir, "app.config.ts");
-    writeFileSync(config, readFileSync(config, "utf8").replace(/export default \{/, `export default {\n  nextToStart: { allowedOrigins: ["allowed.example"] },`));
+    // Written by hand into the app's own list, as a user does.
+    const list = join(dir, "src/start/allowed-origins.ts");
+    writeFileSync(list, readFileSync(list, "utf8").replace(/= \[\];/, `= ["allowed.example"];`));
     assert.equal(viteBuild(dir).status, 0);
     const listed = await answers(dir, matrix);
     const changed: string[] = [];
@@ -1211,15 +1212,43 @@ test("a URL that matches only a layout gets the root 404, and the layout never r
   );
 });
 
-// No value of next.config becomes the server functions' allow-list, wherever it sits; and a CommonJS next.config
-// with __dirname and an inline require() builds and serves (it answered 500 to every request: __dirname isn't
-// defined in the ES module app.config).
+// No value of next.config becomes the server functions' allow-list, wherever it sits or whatever its code does
+// to the config (the list is its own module, src/start/allowed-origins.ts); and a CommonJS next.config with
+// __dirname and require() builds and serves (it answered 500 to every request: __dirname isn't defined in the ES
+// module app.config).
 test("next.config's allowedOrigins in any placement leave the built server's allow-list empty, and a CommonJS config with __dirname serves", options, async () => {
   await builtApp(
     {
       "package.json": JSON.stringify({ name: "cjs-config", private: true, scripts: { build: "next build" }, dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" }, devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" } }),
-      "next.config.js": `const path = require("path");\nconst shared = { experimental: { serverActions: { allowedOrigins: ["allowed.example"] } } };\nmodule.exports = {\n  ...shared,\n  allowedOrigins: ["allowed.example"],\n  nextToStart: { allowedOrigins: ["allowed.example"] },\n  serverActions: { allowedOrigins: ["allowed.example"] },\n  experimental: { serverActions: { allowedOrigins: ["allowed.example"] } },\n  env: { nextToStart: { allowedOrigins: ["allowed.example"] }, SITE_NAME: require("./site.json").name },\n  outputFileTracingRoot: path.join(__dirname, ".."),\n};\n`,
+      "next.config.js": [
+        `const path = require("path");`,
+        `const shared = { experimental: { serverActions: { allowedOrigins: ["allowed.example"] } } };`,
+        `const config = {`,
+        `  ...shared,`,
+        `  allowedOrigins: ["allowed.example"],`,
+        `  nextToStart: { allowedOrigins: ["allowed.example"] },`,
+        `  serverActions: { allowedOrigins: ["allowed.example"] },`,
+        `  experimental: { serverActions: { allowedOrigins: ["allowed.example"] } },`,
+        `  env: { nextToStart: { allowedOrigins: ["allowed.example"] }, SITE_NAME: require("./site.json").name },`,
+        `  outputFileTracingRoot: path.join(__dirname, ".."),`,
+        `  async headers() {`,
+        `    const extra = require("./headers.json");`,
+        `    return [{ source: "/:path*", headers: [{ key: "x-extra", value: extra.value }] }];`,
+        `  },`,
+        `};`,
+        // After the fact: Object.assign, an alias, and every key name the allow-list has had.
+        `Object.assign(config, { allowedOrigins: ["allowed.example"], nextToStart: { allowedOrigins: ["allowed.example"] } });`,
+        `const c = config;`,
+        `c.nextToStart = { allowedOrigins: ["allowed.example"] };`,
+        `c.publicOrigins = ["https://allowed.example"];`,
+        `c.start = { serverFunctions: { allowedOrigins: ["allowed.example"] } };`,
+        `c.experimental.serverActions.allowedOrigins.push("allowed.example");`,
+        `if (process.env.ANALYZE === "true") require("@next/bundle-analyzer");`,
+        `module.exports = config;`,
+        ``,
+      ].join("\n"),
       "site.json": `{ "name": "cjs site" }\n`,
+      "headers.json": `{ "value": "from-json" }\n`,
       "app/layout.tsx": documentLayout,
       "app/page.tsx": text("Home", "CJS-HOME"),
       "app/act/actions.ts": `"use server";\nexport async function ping() {\n  const { appendFileSync } = await import("node:fs");\n  appendFileSync("actions.log", "ping\\n");\n}\n`,
@@ -1227,9 +1256,8 @@ test("next.config's allowedOrigins in any placement leave the built server's all
       "app/act/page.tsx": `import { ping } from "./actions";\nimport { Button } from "./button";\nexport default function Page() {\n  return <Button act={ping} />;\n}\n`,
     },
     async (dir) => {
-      const appConfig = readFileSync(join(dir, "app.config.ts"), "utf8");
-      assert.doesNotMatch(appConfig, /allowed\.example|allowedOrigins|nextToStart|serverActions/);
-      assert.doesNotMatch(appConfig, /__dirname|require\(/);
+      assert.match(readFileSync(join(dir, "src/start/allowed-origins.ts"), "utf8"), /export const allowedOrigins: readonly string\[\] = \[\];/);
+      assert.doesNotMatch(readFileSync(join(dir, "app.config.ts"), "utf8"), /__dirname/);
       // outputFileTracingRoot is the directory Next.js gave it, as Vite loads app.config.
       const probe = spawnSync(process.execPath, ["--input-type=module", "-e", `const { loadConfigFromFile } = await import(${JSON.stringify(pathToFileURL(join(dir, "node_modules/vite/dist/node/index.js")).href)}); const r = await loadConfigFromFile({ command: "build", mode: "production" }, ${JSON.stringify(join(dir, "app.config.ts"))}, ${JSON.stringify(dir)}); console.log(JSON.stringify(r.config));`], { cwd: dir, encoding: "utf8" });
       const loaded = JSON.parse(probe.stdout.trim().split("\n").at(-1)!) as { outputFileTracingRoot: string; env: Record<string, string> };
@@ -1241,6 +1269,7 @@ test("next.config's allowedOrigins in any placement leave the built server's all
         const home = await request(origin, "/");
         assert.equal(home.status, 200);
         assert.match(home.body, /CJS-HOME/);
+        assert.equal(home.headers["x-extra"], "from-json", "headers() ran its require()");
         const page = (await request(origin, "/act")).body;
         const assets = join(dir, ".output/public/assets");
         const ids = [...new Set([...readdirSync(assets).flatMap((file) => readFileSync(join(assets, file), "utf8").match(/\b[0-9a-f]{64}\b/g) ?? []), ...(page.match(/[0-9a-f]{64}/g) ?? [])])];

@@ -43,8 +43,6 @@ export interface NextConfig {
   headers?: () => Promise<HeaderRule[]> | HeaderRule[];
   redirects?: () => Promise<Redirect[]> | Redirect[];
   rewrites?: () => Promise<Rewrites> | Rewrites;
-  /** Not Next.js options: what the migration adds. allowedOrigins: hosts besides the app's own whose pages may call server functions, matched as Next.js matches next.config's experimental.serverActions.allowedOrigins (src/start/next-page-request.ts). */
-  nextToStart?: { allowedOrigins?: string[] };
   [option: string]: unknown;
 }
 

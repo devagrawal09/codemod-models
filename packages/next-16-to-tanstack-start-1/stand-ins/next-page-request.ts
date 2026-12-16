@@ -6,6 +6,7 @@
 // to (src/start/next/request.ts, pageChecks) and throws the redirect they answer with, which the router
 // follows. The browser sends the location it is going to; the server uses it only when the app's router
 // says that URL is one the function serves, with the call's params (src/start/next/request.ts).
+import { allowedOrigins } from "./allowed-origins";
 import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
 import { appendResponseHeader, getRequest, setResponseHeader } from "@tanstack/react-start/server";
 import { redirect, type AnyRouter } from "@tanstack/react-router";
@@ -62,19 +63,6 @@ const nextPageRequest = createMiddleware({ type: "function" })
     return withPageHeaders(checks.headers, () => next());
   });
 
-/**
- * app.config's nextToStart.allowedOrigins, which vite.config gives the server build (an empty list in the browser): hosts
- * besides the app's own whose pages may call server functions, matched as Next.js matches them.
- */
-const allowedOrigins: string[] = (() => {
-  try {
-    const value: unknown = JSON.parse(process.env.NEXT_TO_START_ALLOWED_ORIGINS ?? "[]");
-    return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item !== "") : [];
-  } catch {
-    return [];
-  }
-})();
-
 /** Start's own Referer test (createCsrfMiddleware's isRefererSameOrigin): the Referer is a URL of the request's origin. */
 function isRefererSameOrigin(referer: string, request: Request): boolean {
   const origin = new URL(request.url).origin;
@@ -90,7 +78,7 @@ function isRefererSameOrigin(referer: string, request: Request): boolean {
 // doesn't add it here by itself, and it's listed first. Removing it opens every server function to cross-site
 // form posts.
 //
-// With app.config's nextToStart.allowedOrigins set, the one change from Start's default: a call whose Origin is a listed
+// With hosts in ./allowed-origins (the app's own list), the one change from Start's default: a call whose Origin is a listed
 // host (matched as Next.js matches allowedOrigins) passes with Sec-Fetch-Site cross-site or same-site, or none
 // sent. Every other request gets exactly Start's answer, Referer included (same-origin only).
 const serverFunctionCsrf = createCsrfMiddleware({
