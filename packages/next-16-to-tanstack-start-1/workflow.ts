@@ -1635,7 +1635,25 @@ function fileRoutes(
   const flags = [...slotFlags(plan), ...plan.interceptions, ...pagesApiFlags(pagesApi)];
   let appRouteFiles = 0;
   let rootLayout: string | null = null;
-  for (const route of plan.routes) {
+  const unsupportedBoundaries = new Set<string>();
+  const browserBoundary = (file: string | null, kind: string) => {
+    if (!file) return null;
+    const { async, asyncJsxDescendant } = facts(file).component;
+    if (!async && !asyncJsxDescendant) return file;
+    if (!unsupportedBoundaries.has(file)) {
+      unsupportedBoundaries.add(file);
+      const reason = async ? "is an async component" : `renders async component ${asyncJsxDescendant}`;
+      flags.push({ file, why: `${kind} ${reason}; Start uses its default boundary instead. Use a synchronous client-safe component to keep this UI` });
+    }
+    return null;
+  };
+  for (const plannedRoute of plan.routes) {
+    const route = {
+      ...plannedRoute,
+      pending: browserBoundary(plannedRoute.pending, "loading boundary"),
+      error: browserBoundary(plannedRoute.error, "error boundary"),
+      notFound: browserBoundary(plannedRoute.notFound, "not-found boundary"),
+    };
     if (route.kind === "handler" && facts(route.source).upgrade) {
       const why = "the next-ws UPGRADE export is not migrated; wire the WebSocket handler into the target server";
       flags.push({ file: route.source, why });
@@ -3167,12 +3185,6 @@ function boundaries(
     option: "pendingComponent" | "errorComponent" | "notFoundComponent",
   ) => {
     if (!file) return;
-    if (ctx.facts(file).component.async) {
-      options.push({
-        note: `${option}: ${relativeImport(route.routeFile, file)} is an async server component, which TanStack can't render as a boundary.`,
-      });
-      return;
-    }
     imports.addDefault(name, relativeImport(route.routeFile, file));
     const retry = option === "errorComponent" && ctx.facts(file).component.props?.includes("retry");
     if (retry) imports.add(ROUTER_PACKAGE, "useRouter");

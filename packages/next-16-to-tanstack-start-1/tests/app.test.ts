@@ -213,6 +213,23 @@ test("an error page that takes only reset still gets the error, without a type e
   assert.match(out["src/routes/index.tsx"]!, /errorComponent: \(\{ error, reset \}\) => <RouteError \{\.\.\.\{ error: error as Error & \{ digest\?: string \}, reset \}\} \/>/);
 });
 
+test("a boundary with an async JSX descendant uses Start's default boundary and reports why", async () => {
+  const app = {
+    "app/not-found.tsx": `import { Outer } from "../components/outer";\nexport default function Missing() { return <Outer />; }\n`,
+    "app/news/not-found.tsx": `export { default } from "../not-found";\n`,
+    "app/news/page.tsx": `export default function News() { return <h1>News</h1>; }\n`,
+    "components/outer.tsx": `import { Inner as Child } from "./inner";\nexport function Outer() { return <Child />; }\n`,
+    "components/inner.tsx": `export async function Inner() { return <h1>Missing</h1>; }\n`,
+  };
+  const out = await migrate(app);
+  assert.doesNotMatch(out["src/routes/__root.tsx"]!, /import NotFound|notFoundComponent/);
+  assert.doesNotMatch(out["src/routes/news/index.tsx"]!, /import NotFound|notFoundComponent/);
+  const result = await outputOf(app);
+  for (const file of ["app/not-found.tsx", "app/news/not-found.tsx"]) {
+    assert.ok(result.flagged.some(flag => flag.file === file && /renders async component Inner/.test(flag.why)));
+  }
+});
+
 test("tsconfig's ES5 target becomes ES2017, which the support modules' syntax needs", async () => {
   const out = await migrate({ "tsconfig.json": `{ "compilerOptions": { "target": "es5" } }\n` });
   assert.equal(JSON.parse(out["tsconfig.json"]!).compilerOptions.target, "ES2017");

@@ -150,7 +150,7 @@ export function routeModules(app: AppRouterApp): Record<string, RouteModule> {
       facts.unknownExports.push({ file, line: 1, why: "route uses an extension whose compiler output is unknown" });
       modules[file] = facts;
     } else {
-      modules[file] = readRouteModule(rootOf(file), file, resolve);
+      modules[file] = readRouteModule(rootOf(file), file, resolve, ["loading", "error", "not-found"].includes(route.kind));
     }
   }
   return modules;
