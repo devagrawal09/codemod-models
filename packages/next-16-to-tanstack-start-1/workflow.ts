@@ -7011,6 +7011,8 @@ const DROPPED: Record<string, string> = {
     "nitro bundles the server; files read at runtime must be server assets",
   outputFileTracingRoot: "nitro bundles the server",
   agentRules: "Next.js dev scaffolding",
+  typedRoutes:
+    "TanStack Router types links and navigation from the route tree already (the links the migration made native; string hrefs on the stand-ins aren't checked)",
   poweredByHeader: "TanStack Start sends no x-powered-by header",
   productionBrowserSourceMaps: "Vite's build.sourcemap defaults to off",
   compress: "the host compresses responses",

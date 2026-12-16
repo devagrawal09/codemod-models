@@ -765,6 +765,13 @@ test("a next.config plugin the migration drops is reported, with what replaces i
   assert.match(dropped.find((d) => d.key === "withContentlayer")!.why, /contentlayer build/);
 });
 
+// PeaNUT: typedRoutes came back under `unknown`, with nothing saying what to do about it.
+test("typedRoutes is dropped with what types links now, not reported as unknown", async () => {
+  const out = (await outputOf({ "next.config.ts": `const nextConfig = { typedRoutes: true };\nexport default nextConfig;\n` })) as unknown as { dropped: { key: string; why: string }[]; unknown: string[] };
+  assert.match(out.dropped.find((d) => d.key === "typedRoutes")?.why ?? "", /TanStack Router types links/);
+  assert.ok(!out.unknown.includes("typedRoutes"), out.unknown.join(", "));
+});
+
 test("a page written for Next.js 14 gets params it can read without await", async () => {
   const out = await migrate({
     "app/blog/[slug]/page.tsx": `export default function Post({ params }: { params: { slug: string } }) {\n  return <p>{params.slug}</p>;\n}\n`,
