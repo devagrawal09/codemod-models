@@ -8,16 +8,13 @@ The goal is a best-effort first pass that installs, typechecks, builds and boots
 
 ## Run it on a Mac
 
-You need git, Node 22+, pnpm, and Rust (`curl https://sh.rustup.rs -sSf | sh`). jssg 2.1 isn't published yet, so build the CLI from `engine/2.1` next to this repo (as in the [root README](../../../README.md#developing)):
+You need git, Node 22+, pnpm, and the `codemod` CLI 2.2 or newer (`package.json` asks for `codemod >=2.2.0-0`), which is on npm. This package isn't published yet, so run it from a checkout of this repo:
 
 ```bash
+npm install -g codemod@latest   # 2.2.1 or newer; `codemod --version` to check
 mkdir -p ~/src && cd ~/src
-git clone -b engine/2.1 https://github.com/codemod/codemod
-(cd codemod/crates/cli/report-ui && pnpm install && pnpm run build)
-(cd codemod && cargo build --release -p codemod --bin codemod)   # a few minutes the first time
 git clone https://github.com/devagrawal09/codemod-models
 (cd codemod-models && npm install)
-alias codemod=~/src/codemod/target/release/codemod
 ```
 
 Then, on a clean checkout of your app (commit or stash first; build output that git ignores, such as Workflow SDK's generated `app/.well-known/workflow`, would be read as routes):
