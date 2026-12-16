@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { get } from "node:http";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -74,7 +75,7 @@ export function buildMigrated(dir) {
 }
 
 /** Run every probe against the same production server, or opt into Vite dev. */
-export async function withBuiltServer(dir, { framework, ready = "/", onServerLog, cwd = dir }, check) {
+export async function withBuiltServer(dir, { framework, ready = "/", onServerLog, cwd = dir, exactNextNetwork = false }, check) {
   const socket = createServer();
   socket.listen(0, "127.0.0.1");
   await once(socket, "listening");
@@ -83,15 +84,20 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
   const origin = `http://127.0.0.1:${port}`;
   const entry = framework === "next"
     ? ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)]
-    : framework === "dev"
-      ? ["node_modules/vite/bin/vite.js", "dev", "--host", "127.0.0.1", "--strictPort", "--port", String(port)]
+    : framework === "dev" || framework === "preview"
+      ? ["node_modules/vite/bin/vite.js", framework, "--host", "127.0.0.1", "--strictPort", "--port", String(port)]
       : [resolve(dir, ".output/server/index.mjs")];
   const server = spawn(process.execPath, entry, {
     cwd,
-    stdio: ["ignore", process.stderr, onServerLog ? "pipe" : process.stderr],
+    stdio: ["ignore", exactNextNetwork ? "pipe" : process.stderr, onServerLog ? "pipe" : process.stderr],
     env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", PORT: String(port), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1" },
   });
   const exited = once(server, "exit");
+  let nextLog = "";
+  server.stdout?.setEncoding("utf8").on("data", (text) => {
+    process.stderr.write(text);
+    nextLog += text;
+  });
   server.stderr?.setEncoding("utf8").on("data", (text) => {
     process.stderr.write(text);
     onServerLog(text);
@@ -99,6 +105,8 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
   try {
     for (let tries = 0;; tries++) {
       try {
+        if (exactNextNetwork && !nextLog.split(/\r?\n/).some(line => line.trim().match(/^-\s+Network:\s+(\S+)$/)?.[1] === origin))
+          throw new Error(`Next did not announce the exact loopback Network address ${origin}`);
         await (await fetch(`${origin}${ready}`, { signal: AbortSignal.timeout(framework === "dev" ? 15000 : 1000) })).text();
         break;
       } catch (e) {
@@ -135,4 +143,19 @@ export async function request(origin, path, { headers = {}, ...options } = {}) {
     status: response.status, headers: Object.fromEntries(response.headers),
     body: chunks.map(({ text }) => text).join(""), chunks, first, end: elapsed(),
   };
+}
+
+/** Send the request target as written, without Fetch/URL path normalization. */
+export function rawRequest(origin, path) {
+  return new Promise((resolve, reject) => {
+    const req = get(origin, { path }, res => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", chunk => { body += chunk; });
+      res.on("error", reject);
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    });
+    req.setTimeout(15_000, () => req.destroy(new Error("request timed out")));
+    req.on("error", reject);
+  });
 }

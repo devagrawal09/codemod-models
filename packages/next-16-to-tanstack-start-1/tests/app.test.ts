@@ -161,12 +161,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   assert.match(out["app/layout.tsx"]!, /^const theme = "dark";/);
 });
 
-test("server.ts runs proxy.ts's named proxy export", async () => {
+test("the server entry and public asset handler share proxy.ts's named export", async () => {
   const out = await migrate({
     "proxy.ts": `import { NextResponse } from "next/server";\nexport function proxy() {\n  return NextResponse.next();\n}\n`,
   });
-  assert.match(out["src/server.ts"]!, /const proxy = defaultProxy \?\? namedProxy \?\? middleware;/);
-  assert.match(out["src/server.ts"]!, /import \* as proxyModule from "\.\.\/proxy";/);
+  assert.match(out["src/start/proxy-pipeline.ts"]!, /const proxy = defaultProxy \?\? namedProxy \?\? middleware;/);
+  assert.match(out["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/proxy";/);
+  assert.match(out["src/server.ts"]!, /import \{ pipeline \} from "\.\/start\/proxy-pipeline";/);
+  assert.match(out["src/start/static-proxy.ts"]!, /import \{ pipeline \} from "\.\/proxy-pipeline";/);
 });
 
 test("an intercept inside a parallel slot is flagged separately and a link still targets the real page", async () => {

@@ -1,6 +1,8 @@
 // The stand-in modules the model writes into an app, run as the app runs them.
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -18,7 +20,57 @@ registerHooks({
 
 const { DEFAULT_VIEWPORT, metadataToHead, routeHead } = await import("../stand-ins/metadata.ts");
 const { appRouteResponse, NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
-const { basePathSlashLocation, runNextPipeline } = await import("../stand-ins/next/request.ts");
+const { basePathSlashLocation, runNextPipeline, proxyCoversPath, continuePublicRequest, isPublicContinuation } = await import("../stand-ins/next/request.ts");
+const { devPublicPath } = await import("../stand-ins/static-proxy-path.ts");
+
+test("dev public paths keep exact filesystem spelling and identify a directory index", () => {
+  const dir = mkdtempSync(join(tmpdir(), "dev-public-path-"));
+  try {
+    mkdirSync(join(dir, "Docs"));
+    const index = join(dir, "Docs/index.html");
+    writeFileSync(index, "docs");
+    for (const path of ["/preview/Docs", "/preview/Docs/"]) {
+      assert.deepEqual(devPublicPath(dir, "/preview", path), { path: "/preview/Docs", file: "/preview/Docs/index.html" });
+    }
+    assert.equal(devPublicPath(dir, "/preview", "//preview/Docs/index.html"), "noncanonical");
+    assert.equal(devPublicPath(dir, "/preview", "/preview/Docs//index.html"), "noncanonical");
+    assert.notEqual(typeof devPublicPath(dir, "/preview", "/preview/docs/index.html"), "object");
+    assert.equal(devPublicPath(dir, "/preview", "/Docs/index.html"), undefined);
+    rmSync(index);
+    assert.equal(devPublicPath(dir, "/preview", "/preview/Docs"), undefined);
+    writeFileSync(join(dir, "Docs/index"), "extensionless");
+    assert.equal(devPublicPath(dir, "/preview", "/preview/Docs"), "noncanonical");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the static candidate scan uses the page proxy's matcher without request conditions", async () => {
+  const pipeline = {
+    config: { basePath: "/mount" },
+    matcher: { source: "/reports/:path*", has: [{ type: "header" as const, key: "x-fixture" }] },
+    proxy: (req: { nextUrl: { pathname: string; href: string; basePath: string } }) =>
+      Response.json([req.nextUrl.pathname, req.nextUrl.href, req.nextUrl.basePath]),
+  };
+  const url = "https://example.com/mount/reports/sample.txt";
+  const pathname = new URL(url).pathname;
+  assert.equal(proxyCoversPath(pipeline, pathname), true);
+  assert.equal(proxyCoversPath(pipeline, "/reports/sample.txt"), false);
+  assert.equal(proxyCoversPath(pipeline, pathname, new Request(url)), false);
+  const matched = new Request(url, { headers: { "x-fixture": "1" } });
+  assert.deepEqual(await (await runNextPipeline(matched, pipeline, () => new Response(null, { status: 204 }))).json(),
+    ["/reports/sample.txt", url, "/mount"]);
+});
+
+test("a public request continuation marks only the original Request object", async () => {
+  const request = new Request("https://example.com/document.txt");
+  await continuePublicRequest(request, current => {
+    assert.equal(isPublicContinuation(new Request(current)), false);
+    assert.equal(isPublicContinuation(current), true);
+    assert.equal(isPublicContinuation(current), false);
+    return new Response();
+  });
+});
 const { clientStylesheetNames } = await import("../stand-ins/client-stylesheets.ts");
 const { devServer } = await import("../stand-ins/dev-server.ts");
 

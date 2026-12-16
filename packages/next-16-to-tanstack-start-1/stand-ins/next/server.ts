@@ -158,15 +158,30 @@ export class ResponseCookies {
   }
 }
 
-/** Next.js's URL: a URL with clone() and the basePath, locale and buildId Next.js's routing adds (none here). */
+/** Next.js's proxy sees a pathname relative to its mount, but serializes the mounted URL. */
 export class NextURL extends URL {
   basePath = "";
   buildId: string | undefined;
   locale = "";
   defaultLocale: string | undefined;
   domainLocale: undefined;
+  override get href(): string {
+    if (!this.basePath) return super.href;
+    const url = new URL(super.href);
+    url.pathname = this.basePath + (url.pathname === "/" ? "" : url.pathname);
+    return url.href;
+  }
+  override set href(value: string) {
+    super.href = value;
+    if (this.basePath && (this.pathname === this.basePath || this.pathname.startsWith(`${this.basePath}/`)))
+      this.pathname = this.pathname.slice(this.basePath.length) || "/";
+  }
+  override toString(): string { return this.href; }
+  override toJSON(): string { return this.href; }
   clone(): NextURL {
-    return new NextURL(this.href);
+    const copy = new NextURL(super.href);
+    copy.basePath = this.basePath;
+    return copy;
   }
 }
 

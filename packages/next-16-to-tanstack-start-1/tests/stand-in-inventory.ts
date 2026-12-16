@@ -29,7 +29,7 @@ export const infrastructure = {
   "next/client-hook.ts": ["rsc", "requireClientComponent"],
   "next/constants.ts": ["config", "PHASE_EXPORT PHASE_PRODUCTION_BUILD PHASE_PRODUCTION_SERVER PHASE_DEVELOPMENT_SERVER PHASE_TEST PHASE_INFO setPhase phaseOfViteCommand currentPhase"],
   "next/page-headers.ts": ["rsc", "PAGE_LOCATION_HEADER"],
-  "next/request.ts": ["rsc", "compileSource outsideBasePath basePathSlashLocation runNextPipeline serverFunctionCall localPage serverFunctionPages exactMatch withoutInternalHeaders pageChecks withPageHeaders refusalDetail"],
+  "next/request.ts": ["rsc", "compileSource proxyCoversPath outsideBasePath basePathSlashLocation runNextPipeline bindPublicAssets continuePublicRequest isPublicContinuation serverFunctionCall localPage serverFunctionPages exactMatch withoutInternalHeaders pageChecks withPageHeaders refusalDetail"],
   "next/root-params.ts": ["rsc", "withRootParams"],
   "next/syncable.ts": ["rsc", "syncable"],
   "next/test-router.tsx": ["test", "nextRouterTestUi"],
@@ -46,6 +46,9 @@ export const infrastructure = {
   "server-function-pages.ts": ["config", "SERVER_FUNCTION_PAGES_PROTOCOL moduleFacts serverFunctionPages"],
   "server-function-pages-runtime.ts": ["nitro", "default"],
   "settle.ts": ["rsc", "settle"],
+  "static-proxy-dev.ts": ["config", "staticProxyDev"],
+  "static-proxy-path.ts": ["config/nitro", "devPublicPath"],
+  "static-proxy.ts": ["nitro", "default"],
   "vite-env.d.ts": ["types", ""],
 } as const;
 
