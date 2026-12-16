@@ -262,6 +262,19 @@ function writeBrowserNavigation(writer, prefix) {
         return null;
       }`);
   }
+  for (const [from, to] of [["first", "second"], ["second", "first"]]) {
+    writer(`deliberate-${from}/page.tsx`, `
+      "use client";
+      import { useEffect, useState } from "react";
+      import { redirect } from "next/navigation";
+      export default function Page() {
+        const [ready, setReady] = useState(false);
+        const [leaving, setLeaving] = useState(false);
+        useEffect(() => setReady(true), []);
+        if (leaving) redirect("${prefix}/deliberate-${to}");
+        return <button disabled={!ready} onClick={() => setLeaving(true)}>leave ${from}</button>;
+      }`);
+  }
   writer("render-redirect/page.tsx", `
     import { Suspense } from "react";
     import RenderRedirect from "./render-redirect";
@@ -605,6 +618,27 @@ async function browserNavigations(origin, prefix, side) {
         await page.close();
       }
     }
+    {
+      const page = await browser.newPage({ userAgent: desktopChrome, serviceWorkers: "block" });
+      try {
+        await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+        const errorFrames = await watchErrorFrames(page);
+        await page.goto(`${origin}${prefix}/deliberate-first`);
+        for (let click = 1; click <= 25; click++) {
+          const [from, to] = click % 2 ? ["first", "second"] : ["second", "first"];
+          await page.getByRole("button", { name: `leave ${from}`, exact: true }).click({ timeout: 5000 });
+          const destination = `${origin}${prefix}/deliberate-${to}`;
+          await page.waitForURL(destination, { timeout: 5000 }).catch(error => {
+            throw new Error(`${side} deliberate redirect ${click} did not reach ${destination}`, { cause: error });
+          });
+        }
+        await page.getByRole("button", { name: "leave second", exact: true }).waitFor({ timeout: 5000 });
+        assert.equal(errorFrames(), 0, `${side} deliberate redirects`);
+        saveEvidence(`${side}-deliberate-redirects.json`, JSON.stringify({ clicks: 25, url: page.url(), errorFrames: errorFrames() }) + "\n");
+      } finally {
+        await page.close();
+      }
+    }
     if (side === "start") {
       for (const link of ["self loop", "mutual loop"]) {
         const page = await browser.newPage({ userAgent: desktopChrome, serviceWorkers: "block" });
@@ -616,9 +650,8 @@ async function browserNavigations(origin, prefix, side) {
           await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
           await page.goto(`${origin}${prefix}/launcher`);
           await page.getByRole("link", { name: link, exact: true }).click();
-          await page.getByText("Something went wrong!", { exact: true }).waitFor({ timeout: 5000 });
-          await page.getByRole("button", { name: "Show Error", exact: true }).click();
-          await page.getByText("Too many redirects during render", { exact: true }).waitFor();
+          const alert = page.getByRole("alert").filter({ hasText: "Too many redirects during render" });
+          await alert.waitFor({ timeout: 5000 });
           const atFallback = requests;
           await page.waitForTimeout(150);
           assert.equal(await page.evaluate(() => 6 * 7), 42);

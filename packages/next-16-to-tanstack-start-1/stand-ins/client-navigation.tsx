@@ -1,17 +1,36 @@
 import { ErrorComponent, isNotFound, isRedirect, useRouter, type AnyRedirect, type AnyRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 const redirectLimit = 20;
-const chains = new WeakMap<AnyRouter, { count: number; pending: number }>();
+type Location = AnyRouter["state"]["location"];
+interface RedirectChain {
+  count: number;
+  pending: number;
+  redirecting?: string;
+}
+const locationKey = (location: Location) => location.state.__TSR_key ?? location.href;
+const chains = new WeakMap<AnyRouter, RedirectChain>();
 
 function redirectChain(router: AnyRouter) {
   const previous = chains.get(router);
   if (previous) return previous;
-  const chain = { count: 0, pending: 0 };
+  const chain: RedirectChain = { count: 0, pending: 0 };
   chains.set(router, chain);
   router.subscribe("onBeforeNavigate", () => {
     // A Link, Back or imperative navigation can start another chain.
     if (!chain.pending) chain.count = 0;
+  });
+  router.subscribe("onRendered", ({ toLocation }) => {
+    const key = locationKey(toLocation);
+    // The redirect boundary marks its committed location in a layout effect,
+    // before its passive effect navigates. A rendered destination without
+    // that mark settled normally: the next user-triggered redirect is new.
+    queueMicrotask(() => {
+      if (locationKey(router.state.location) === key && chain.redirecting !== key) {
+        chain.count = 0;
+        chain.redirecting = undefined;
+      }
+    });
   });
   return chain;
 }
@@ -31,6 +50,10 @@ function RenderRedirect({ error, fallback }: { error: AnyRedirect; fallback?: Re
   const pending = useRef<unknown>(null);
   const [failure, setFailure] = useState<Error>();
   const { options } = router.resolveRedirect(error);
+  const key = locationKey(router.state.location);
+  useLayoutEffect(() => {
+    redirectChain(router).redirecting = key;
+  }, [key, router]);
   useEffect(() => {
     if (pending.current === error) return;
     pending.current = error;
@@ -45,5 +68,6 @@ function RenderRedirect({ error, fallback }: { error: AnyRedirect; fallback?: Re
       .catch(reason => setFailure(reason instanceof Error ? reason : new Error("Render redirect failed")))
       .finally(() => { chain.pending--; });
   }, [error, options, router]);
+  if (failure === redirectLoopError) return <><p role="alert">{redirectLoopError.message}</p>{fallback}</>;
   return failure ? fallback ?? <ErrorComponent error={failure} /> : null;
 }
