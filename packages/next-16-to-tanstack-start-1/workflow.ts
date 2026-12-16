@@ -3007,9 +3007,15 @@ function typeAndTestSetup(
           changes.push(replace(exported, `${name}.finalize(${exported.text()})`));
         }
         flagged.push(...options.flagged);
-        for (const project of root.findAll({ rule: { kind: "pair" } })) {
-          if (project.field("key")?.text().replace(/^["']|["']$/g, "") !== "projects") continue;
-          const value = project.field("value");
+        const projectEntries = root.findAll({ rule: { any: [
+          { kind: "pair" }, { kind: "assignment_expression" }, { kind: "shorthand_property_identifier" },
+        ] } });
+        for (const project of projectEntries) {
+          const left = project.field("left");
+          const key = project.kind() === "shorthand_property_identifier" ? project.text()
+            : (project.field("key") ?? left?.field("property") ?? left?.field("index"))?.text().replace(/^["']|["']$/g, "");
+          if (key !== "projects") continue;
+          const value = project.field("value") ?? project.field("right");
           if (value?.kind() === "array" && value.children().every((item) => !item.isNamed() || item.kind() === "object" || item.kind() === "comment")) continue;
           flagged.push({
             file: jestConfig,
