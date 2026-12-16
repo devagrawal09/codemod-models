@@ -43,3 +43,10 @@ test("proxy and instrumentation use Next's app directory level and configured ex
     return [n.proxyFile(a), n.instrumentationFile(a)];
   }, target), ["src/proxy.tsx", "src/instrumentation.js"]);
 });
+
+test("app and pages routers can't split between the package root and src", async () => {
+  assert.match(await errorOf(() => next().appRouterApp(), app({
+    "app/page.tsx": "",
+    "src/pages/api/index.ts": "",
+  })), /requires app and pages directories at the same level/);
+});

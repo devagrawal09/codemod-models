@@ -71,6 +71,10 @@ export function appRouterApp(wanted?: string): AppRouterApp {
     const list = apps.map((a) => a.dir).join(", ") || "none";
     throw new Error(dir ? `No Next.js ${MAJOR} app router app at ${wanted} (found: ${list})` : `Pass --param app=<dir> to pick one Next.js ${MAJOR} app router app (found: ${list})`);
   }
+  const parent = (dir: string) => dir.slice(0, dir.lastIndexOf("/") + 1);
+  if (found.pagesDir && parent(found.pagesDir) !== parent(found.appDir!)) {
+    throw new Error(`${found.dir}: Next.js requires app and pages directories at the same level; found ${found.appDir} and ${found.pagesDir}`);
+  }
   return { dir: found.dir, manifest: found.manifest, configFile: found.configFile, appDir: found.appDir!, hasSrc: found.appDir === inApp(found, "src/app") };
 }
 
