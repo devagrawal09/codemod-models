@@ -652,6 +652,53 @@ export default config;
   assert.doesNotMatch(app, /unusedPure/);
 });
 
+test("@next/mdx becomes @mdx-js/rollup in vite.config with the same plugins, its imports and mdx-components as provider", async () => {
+  // apps/website's next.config: plugin names as strings, a [name, options] tuple whose options use an import.
+  const out = await migrate({
+    "next.config.ts": `import createMDX from "@next/mdx";
+import { darkTheme } from "./theme";
+
+const withMDX = createMDX({
+  extension: /\\.mdx?$/,
+  options: {
+    remarkPlugins: ["remark-gfm", ["remark-mdx-frontmatter", { name: "frontmatter" }]],
+    rehypePlugins: ["rehype-slug", ["rehype-pretty-code", { theme: darkTheme, keepBackground: false }]],
+  },
+});
+
+export default withMDX({ reactStrictMode: true });
+`,
+    "theme.ts": `export const darkTheme = { name: "dark" };\n`,
+    "mdx-components.tsx": `export function useMDXComponents(components: Record<string, unknown>) {\n  return components;\n}\n`,
+  });
+  const config = out["vite.config.ts"]!;
+  assert.match(config, /import mdx from "@mdx-js\/rollup";/);
+  assert.match(config, /import mdxRemarkGfm from "remark-gfm";/);
+  assert.match(config, /import mdxRemarkMdxFrontmatter from "remark-mdx-frontmatter";/);
+  assert.match(config, /import mdxRehypePrettyCode from "rehype-pretty-code";/);
+  assert.match(config, /import \{ darkTheme \} from "\.\/theme";/);
+  assert.match(config, /\{ enforce: "pre", \.\.\.mdx\(\{ \.\.\.\{ remarkPlugins: \[mdxRemarkGfm, \[mdxRemarkMdxFrontmatter, \{ name: "frontmatter" \}\]\], rehypePlugins: \[mdxRehypeSlug, \[mdxRehypePrettyCode, \{ theme: darkTheme, keepBackground: false \}\]\] \}, include: \/\\\.mdx\?\$\/, providerImportSource: fileURLToPath\(new URL\("\.\/mdx-components\.tsx", import\.meta\.url\)\) \}\) \}/);
+  assert.match(JSON.parse(out["package.json"]!).devDependencies["@mdx-js/rollup"], /^\^3/);
+  const { dropped, flagged } = await outputOf({ "next.config.ts": `import createMDX from "@next/mdx";\nconst withMDX = createMDX({});\nexport default withMDX({});\n` });
+  assert.match(dropped.find((d) => d.key === "withMDX")!.why, /converted/);
+  assert.equal(flagged.filter((f) => /mdx/i.test(f.why)).length, 0);
+});
+
+test("@next/mdx options built at runtime are flagged, with a commented @mdx-js/rollup stub in vite.config", async () => {
+  const next = `import createMDX from "@next/mdx";
+import { plugins } from "./mdx-plugins";
+
+const withMDX = createMDX({ options: { remarkPlugins: plugins() } });
+export default withMDX({});
+`;
+  const files = { "next.config.ts": next, "mdx-plugins.ts": "export const plugins = () => [];\n" };
+  const out = await migrate(files);
+  assert.match(out["vite.config.ts"]!, /\/\/ next\.config's @next\/mdx options weren't converted \(remarkPlugins isn't an array literal\)/);
+  assert.doesNotMatch(out["vite.config.ts"]!, /import mdx from/);
+  const { flagged } = await outputOf(files);
+  assert.ok(flagged.some((f) => f.file === "next.config.ts" && f.line === 4 && /@next\/mdx's options aren't converted/.test(f.why)), JSON.stringify(flagged));
+});
+
 test("a CommonJS next.config becomes an app.config module with a default export", async () => {
   const out = await migrate({ "next.config.ts": null as never, "next.config.js": `const nextConfig = { reactStrictMode: true, swcMinify: true };\nmodule.exports = nextConfig;\n` });
   assert.match(out["app.config.ts"]!, /\nexport default nextConfig;\n$/);

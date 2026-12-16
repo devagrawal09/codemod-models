@@ -3209,6 +3209,12 @@ function buildSetup(
       (usesLingui && files.exists(at("lingui.config.js"))) || facts.lingui,
     tailwind: inventory.tailwind,
     jsxInJs: inventory.jsWithJsx.length > 0,
+    // Next.js's MDX provider is mdx-components at the app's root or in src/.
+    mdx: facts.mdx ? {
+      ...facts.mdx,
+      provider:
+        ["", "src/"].flatMap((dir) => ["tsx", "ts", "jsx", "js"].map((ext) => `${dir}mdx-components.${ext}`)).find((file) => files.exists(at(file))) ?? null,
+    } : null,
   };
   const tsconfig = at("tsconfig.json");
   const tsconfigPaths: Record<string, string[]> =
@@ -3286,6 +3292,9 @@ function buildSetup(
         ? [{ file: config.file, line: facts.staticExportLine, why: STATIC_EXPORT_GAP }]
         : []),
       ...turbo.flagged,
+      ...(config && facts.mdx && !facts.mdx.options
+        ? [{ file: config.file, line: facts.mdx.line, why: `@next/mdx's options aren't converted (${facts.mdx.why}); .mdx won't compile until vite.config.ts's commented @mdx-js/rollup stub is filled in` }]
+        : []),
       // pageExtensions has a flag of its own (the run's inventory depends on it).
       ...(config?.unknownOptions ?? [])
         .filter(({ why }) => why !== app.pageExtensionsUnknown?.why)
@@ -7690,6 +7699,7 @@ const VERSIONS = {
     "@babel/core": "7.29.16",
   },
   svgr: { "vite-plugin-svgr": "5.2.0" },
+  mdx: { "@mdx-js/rollup": "^3.1.1" },
   /** The pages API adapter's Node request and response: the srvx Nitro 3.0.261103-rc runs on. */
   pagesApi: { srvx: "1.0.8" },
   /** Only when the app has TypeScript but not Node's types, which the pages API adapter needs. */
@@ -7780,6 +7790,8 @@ interface ConfigFacts {
   reactCompiler: boolean;
   /** next.config runs @svgr/webpack: an `.svg` import is a React component. */
   svgr?: boolean;
+  /** next.config wraps itself with @next/mdx: .mdx modules compile with @mdx-js/rollup. */
+  mdx?: MdxFacts | null;
   /** Pages API routes became server routes: src/start/pages-api.ts imports srvx and Node's types. */
   pagesApi?: boolean;
   /** The app writes JSX in .js files, which Next.js compiles and Vite doesn't. */
@@ -7854,6 +7866,115 @@ interface MigratedConfig {
  * next.config's text, given the config object (from the Next.js model's configOf), as app.config.ts:
  * Next-only options dropped, wrappers unwrapped, build-time statements moved out.
  */
+/** next.config's @next/mdx, as @mdx-js/rollup takes it (vite.config.ts), or why it couldn't be read. */
+interface MdxFacts {
+  /** The name next.config bound createMDX()'s result to (`withMDX`), which the migration unwraps. */
+  wrapper: string | null;
+  line: number;
+  /** `@mdx-js/rollup`'s options as code, with plugin names imported; null when they couldn't be read. */
+  options: string | null;
+  /** Import statements the options need: the plugins named by string, and next.config's own imports they use. */
+  imports: string[];
+  /** next.config's `extension` (a regex), which becomes `include`; null for @next/mdx's default, `.mdx`. */
+  extension: string | null;
+  /** Why the options weren't converted. */
+  why?: string;
+  /** `mdx-components.tsx` (Next.js's providerImportSource), relative to vite.config, when the app has one. */
+  provider?: string | null;
+}
+
+/** An identifier for the default import of a plugin package: "remark-gfm" -> mdxRemarkGfm. */
+function mdxPluginName(pkg: string): string {
+  const words = pkg.replace(/^@/, "").split(/[^A-Za-z0-9]+/).filter(Boolean);
+  return `mdx${words.map((w) => w[0]!.toUpperCase() + w.slice(1)).join("")}`;
+}
+
+/**
+ * Reads `createMDX({ extension, options: { remarkPlugins, rehypePlugins, ... } })` from `@next/mdx`. Plugins
+ * written as package names (strings, as Turbopack needs) become default imports; plugins and option values
+ * that are expressions are kept as written, with the imports from next.config they use. Anything that isn't
+ * an object or array literal there (a variable, a spread, a call that builds the plugin list) isn't read.
+ */
+function readMdx(root: SgNode): MdxFacts | null {
+  const statement = root.findAll({ rule: { kind: "import_statement" } }).find((s) => s.field("source")?.text().slice(1, -1) === "@next/mdx");
+  const local = statement?.children().find((c) => c.kind() === "import_clause")?.children().find((c) => c.kind() === "identifier")?.text();
+  if (!statement || !local) return null;
+  const call = root.findAll({ rule: { kind: "call_expression" } }).find((c) => c.field("function")?.text() === local);
+  if (!call) return null;
+  const declarator = call.parent()?.kind() === "variable_declarator" ? call.parent() : null;
+  const facts: MdxFacts = {
+    wrapper: declarator?.field("name")?.text() ?? null,
+    line: call.range().start.line + 1,
+    options: null,
+    imports: [],
+    extension: null,
+  };
+  const unread = (why: string, node: SgNode = call) => ({ ...facts, line: node.range().start.line + 1, why });
+  const args = call.field("arguments")?.children().filter((c) => c.isNamed()) ?? [];
+  if (args.length > 1 || (args[0] && args[0].kind() !== "object")) return unread("createMDX() isn't called with an object literal");
+  const pairsOf = (object: SgNode) => object.children().filter((c) => c.isNamed());
+  const keyOf = (pair: SgNode) => pair.field("key")?.text().replace(/^["']|["']$/g, "") ?? "";
+  let optionsNode: SgNode | null = null;
+  for (const member of args[0] ? pairsOf(args[0]) : []) {
+    if (member.kind() !== "pair") return unread("createMDX()'s object has a spread or a method", member);
+    if (keyOf(member) === "extension") facts.extension = member.field("value")!.text();
+    else if (keyOf(member) === "options") optionsNode = member.field("value");
+  }
+  const generated = new Map<string, string>();
+  const converted: string[] = [];
+  if (optionsNode) {
+    if (optionsNode.kind() !== "object") return unread("@next/mdx's options aren't an object literal", optionsNode);
+    for (const member of pairsOf(optionsNode)) {
+      if (member.kind() !== "pair") return unread("@next/mdx's options have a spread or a shorthand", member);
+      const key = keyOf(member);
+      const value = member.field("value")!;
+      if (key !== "remarkPlugins" && key !== "rehypePlugins") {
+        converted.push(member.text());
+        continue;
+      }
+      if (value.kind() !== "array") return unread(`${key} isn't an array literal`, value);
+      const plugins: string[] = [];
+      for (const entry of value.children().filter((c) => c.isNamed())) {
+        const pluginOf = (node: SgNode) => {
+          if (node.kind() !== "string") return node.kind() === "identifier" || node.kind() === "member_expression" ? node.text() : null;
+          const pkg = node.text().slice(1, -1);
+          if (!generated.has(pkg)) generated.set(pkg, mdxPluginName(pkg));
+          return generated.get(pkg)!;
+        };
+        if (entry.kind() === "array") {
+          const [plugin, ...options] = entry.children().filter((c) => c.isNamed());
+          const name = plugin ? pluginOf(plugin) : null;
+          if (!name) return unread(`a ${key} entry isn't a plugin name, a plugin or [plugin, options]`, entry);
+          plugins.push(`[${[name, ...options.map((o) => o.text())].join(", ")}]`);
+        } else {
+          const name = pluginOf(entry);
+          if (!name) return unread(`a ${key} entry isn't a plugin name, a plugin or [plugin, options]`, entry);
+          plugins.push(name);
+        }
+      }
+      converted.push(`${key}: [${plugins.join(", ")}]`);
+    }
+  }
+  const options = `{ ${converted.join(", ")} }`;
+  facts.options = options;
+  facts.imports = [
+    ...[...generated].map(([pkg, name]) => `import ${name} from ${JSON.stringify(pkg)};`),
+    ...importsUsedBy(root, options).filter((s) => !/@next\/mdx/.test(s)),
+  ];
+  return facts;
+}
+
+/** vite.config's @mdx-js/rollup plugin for next.config's @next/mdx, or a commented stub saying why not. */
+function mdxPlugin(mdx: FromStep<MdxFacts>): string {
+  const provider = mdx.provider ? `, providerImportSource: fileURLToPath(new URL(${JSON.stringify(`./${mdx.provider}`)}, import.meta.url))` : "";
+  const include = `include: ${mdx.extension ?? "/\\.mdx$/"}`;
+  if (mdx.options)
+    return `// next.config's @next/mdx: .mdx modules compile with the same options; mdx-components is the provider, as in Next.js.
+    { enforce: "pre", ...mdx({ ...${mdx.options}, ${include}${provider} }) }`;
+  return `// next.config's @next/mdx options weren't converted (${mdx.why}). Add @mdx-js/rollup with them:
+    // { enforce: "pre", ...mdx({ remarkPlugins: [/* ... */], rehypePlugins: [/* ... */], ${include}${provider ? `, providerImportSource: "./${mdx.provider}"` : ""} }) },`;
+}
+
 function migrateNextConfig(
   root: SgNode,
   configObject: SgNode,
@@ -7871,6 +7992,7 @@ function migrateNextConfig(
     workflow: wrappers.includes("withWorkflow"),
     dropped: [],
     unknown: [],
+    mdx: readMdx(root),
   };
 
   const membersByOffset = new Map(root.findAll({
@@ -8040,11 +8162,15 @@ function migrateNextConfig(
 
   for (const wrapper of wrappers) {
     if (wrapper === "withWorkflow" || keptPlugins.includes(wrapper)) continue;
+    const mdx = facts.mdx?.wrapper === wrapper ? facts.mdx : null;
     facts.dropped.push({
       key: wrapper,
-      why:
-        PLUGIN_NOTES[wrapper] ??
-        "a Next.js config plugin; whatever it added to the build (a build step, generated files, aliases) needs a Vite plugin or script",
+      why: mdx?.options
+        ? "@next/mdx: converted, @mdx-js/rollup compiles .mdx in vite.config.ts with the same options"
+        : mdx
+          ? `${PLUGIN_NOTES[wrapper] ?? "@next/mdx compiled .mdx"}; its options weren't converted (${mdx.why}): vite.config.ts has a commented stub`
+          : PLUGIN_NOTES[wrapper] ??
+            "a Next.js config plugin; whatever it added to the build (a build step, generated files, aliases) needs a Vite plugin or script",
     });
   }
 
@@ -8521,6 +8647,7 @@ function viteConfigText({
     ...(facts.lingui ? ['import { lingui } from "@lingui/vite-plugin";'] : []),
     ...(facts.tailwind ? ['import tailwindcss from "@tailwindcss/vite";'] : []),
     ...(facts.svgr ? ['import svgr from "vite-plugin-svgr";'] : []),
+    ...(facts.mdx?.options ? ['import mdx from "@mdx-js/rollup";', ...facts.mdx.imports] : []),
     ...(facts.workflow ? ['import { workflow } from "workflow/vite";'] : []),
     ...buildImports.filter(
       (i) =>
@@ -8539,6 +8666,7 @@ function viteConfigText({
     ...(facts.tailwind ? ["tailwindcss()"] : []),
     "packageAliases()",
     ...(facts.svgr ? ['svgr({ include: "**/*.svg" })'] : []),
+    ...(facts.mdx ? [mdxPlugin(facts.mdx)] : []),
     "sourceModuleUrls()",
     "clientStylesheetNames()",
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
@@ -9106,6 +9234,7 @@ function startDependencies(
   if (facts.reactCompiler) add("devDependencies", VERSIONS.reactCompiler);
   if (facts.lingui) add("devDependencies", VERSIONS.lingui);
   if (facts.svgr) add("devDependencies", VERSIONS.svgr);
+  if (facts.mdx?.options) add("devDependencies", VERSIONS.mdx);
   if (facts.pagesApi) {
     add("dependencies", VERSIONS.pagesApi);
     const has = (name: string) =>
