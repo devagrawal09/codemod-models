@@ -8,8 +8,8 @@ import { existsSync } from "node:fs";
 // Node.js 20.12 added loadEnvFile; the app's @types/node may be older.
 const node = process as typeof process & { loadEnvFile(path: string): void };
 // `next start` defaults to production, while `node .output/server/index.mjs` sets nothing.
-process.env.NODE_ENV ??= "production";
-const mode = process.env.NODE_ENV === "test" ? "test" : process.env.NODE_ENV === "production" ? "production" : "development";
+process.env["NODE_ENV"] ??= "production";
+const mode = process.env["NODE_ENV"] === "test" ? "test" : process.env["NODE_ENV"] === "production" ? "production" : "development";
 for (const file of [`.env.${mode}.local`, ...(mode === "test" ? [] : [".env.local"]), `.env.${mode}`, ".env"]) {
   if (existsSync(file)) node.loadEnvFile(file);
 }
@@ -17,6 +17,6 @@ for (const file of [`.env.${mode}.local`, ...(mode === "test" ? [] : [".env.loca
 // Next.js's server code reads process.env.NEXT_RUNTIME as "nodejs" (Next inlines it into every server
 // module); apps branch on it, such as an auth secret generated only `if (process.env.NEXT_RUNTIME ===
 // "nodejs")`. Nitro's server is Node.js too.
-process.env.NEXT_RUNTIME ??= "nodejs";
+process.env["NEXT_RUNTIME"] ??= "nodejs";
 
 export default function runtimeEnv() {}

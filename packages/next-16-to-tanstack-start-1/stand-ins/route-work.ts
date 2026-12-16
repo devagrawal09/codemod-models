@@ -10,7 +10,7 @@ export const ROUTE_FAILURE_MESSAGE = "Something went wrong";
 
 export type RouteFailure = { kind: "error"; digest: string };
 export type RouteTerminal = RouteFailure | { kind: "not-found" } | {
-  kind: "redirect"; href?: string; to?: string; params?: Record<string, string>;
+  kind: "redirect"; href?: string | undefined; to?: string | undefined; params?: Record<string, string> | undefined;
 };
 type Result<T, Failure = RouteTerminal> = { ok: true; value: T } | { ok: false; failure: Failure };
 

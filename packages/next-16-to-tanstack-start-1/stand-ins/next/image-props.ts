@@ -34,18 +34,18 @@ function resolve(src: ImageProps["src"]): { src: string; width?: number; height?
 }
 
 /** The <img> attributes `<Image>` renders: next/image's getImageProps(). Without an optimizer there is no srcSet. */
-export type ImgProps = ImgHTMLAttributes<HTMLImageElement> & { src: string; srcSet?: string; width?: number; height?: number };
+export type ImgProps = ImgHTMLAttributes<HTMLImageElement> & { src: string; srcSet?: string | undefined; width?: number | undefined; height?: number | undefined };
 
 export function getImageProps({ src, width, height, fill, quality, priority, preload, loading, placeholder: _placeholder, blurDataURL: _blur, unoptimized: _unoptimized, overrideSrc, loader, onLoadingComplete: _onLoadingComplete, style, ref: _ref, ...rest }: ImageProps): { props: ImgProps } {
   const resolved = resolve(src);
   const w = width !== undefined ? Number(width) : fill ? undefined : resolved.width;
   const h = height !== undefined ? Number(height) : fill ? undefined : resolved.height;
-  const url = overrideSrc ?? (loader ? loader({ src: resolved.src, width: w ?? 0, quality: quality === undefined ? undefined : Number(quality) }) : resolved.src);
+  const url = overrideSrc ?? (loader ? loader({ src: resolved.src, width: w ?? 0, ...(quality === undefined ? {} : { quality: Number(quality) }) }) : resolved.src);
   const fillStyle: CSSProperties | undefined = fill ? { position: "absolute", inset: 0, width: "100%", height: "100%" } : undefined;
   return {
     props: {
       decoding: "async",
-      fetchPriority: priority || preload ? "high" : undefined,
+      ...(priority || preload ? { fetchPriority: "high" as const } : {}),
       ...rest,
       src: url,
       width: w,

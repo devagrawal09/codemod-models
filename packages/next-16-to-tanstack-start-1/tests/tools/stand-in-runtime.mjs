@@ -1,7 +1,7 @@
 // One migrated production app; use Start's actual separate RSC and SSR graphs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { STAND_IN_FILES } from "../../stand-ins.generated.ts";
 import { infrastructure, runtimeExports, scenarios, serverHooks } from "../stand-in-inventory.ts";
 import { buildMigrated, migrateFixture, request, run, withBuiltServer } from "./built-fixture.mjs";
+import { strictReport, strictTypecheck } from "./strict-typecheck.mjs";
 
 const startedAt = performance.now();
 const browserAudit = process.argv.includes("--browser");
@@ -811,6 +812,16 @@ try {
   const parked = join(dir, "negative-routes");
   renameSync(negative, parked);
   run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
+  // Every stand-in and the generated config, server and router, with React, TanStack and Nitro's own types,
+  // under the strictest flags and codemod-app's (the build wrote the route tree the router imports).
+  const walk = (at) => readdirSync(at, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? walk(join(at, entry.name)) : /\.tsx?$/.test(entry.name) ? [join(at, entry.name)] : []);
+  const strict = strictReport(strictTypecheck(dir, [
+    ...walk(join(dir, "src/start")),
+    ...["vite.config.ts", "app.config.ts", "src/server.ts", "src/router.tsx"].map((file) => join(dir, file)),
+  ]));
+  assert.equal(strict, "", `the migration's own files typecheck under strict flags:\n${strict}`);
+  console.log("stand-ins, vite.config.ts, app.config.ts, src/server.ts and src/router.tsx typecheck under the strictest flags and codemod-app's");
 
   const failures = [];
   const check = (label, fn) => {

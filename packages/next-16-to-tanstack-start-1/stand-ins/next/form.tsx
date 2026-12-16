@@ -33,7 +33,7 @@ export default function Form({ action, replace, scroll, prefetch: _prefetch, onS
     for (const [name, value] of new FormData(event.currentTarget, submitter)) {
       if (typeof value === "string") url.searchParams.append(name, value);
     }
-    void router.navigate({ href: `${url.pathname}${url.search}${url.hash}`, replace, resetScroll: scroll ?? true });
+    void router.navigate({ href: `${url.pathname}${url.search}${url.hash}`, ...(replace === undefined ? {} : { replace }), resetScroll: scroll ?? true });
   };
   return <form ref={ref} action={action} onSubmit={handleSubmit} {...rest} />;
 }

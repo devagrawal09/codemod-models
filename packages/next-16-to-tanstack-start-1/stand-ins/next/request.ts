@@ -312,7 +312,7 @@ export async function runNextPipeline(
       duplex: "half",
     } as RequestInit);
   // Start's server function calls go to a fixed path; the page they load for is in a header.
-  if (url.pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/"))
+  if (url.pathname.startsWith(process.env["TSS_SERVER_FN_BASE"] ?? "/_serverFn/"))
     return serverFunctionCall(request, pipeline, handle);
   const responseHeaders = new Headers();
   for (const rule of (await config.headers?.()) ?? []) {
@@ -424,7 +424,7 @@ export async function runNextPipeline(
 }
 
 
-export type Pipeline = { config: NextConfig; proxy?: Proxy; matcher?: ProxyMatcher | ProxyMatcher[] };
+export type Pipeline = { config: NextConfig; proxy?: Proxy | undefined; matcher?: ProxyMatcher | ProxyMatcher[] | undefined };
 
 // Shared through globalThis: the function middleware that reads them (src/start/next-page-request.ts)
 // may run in another bundle of the server than src/server.ts.
@@ -501,8 +501,14 @@ function pathSegments(pathname: string): string[] | null {
  * or `/\host`, no control characters), parse to this very origin without credentials, and hide no
  * `/` or `\` in an encoded segment.
  */
+/** A backslash, a C0 control character or DEL (as code points, not a regex of control characters). */
+const isControlOrBackslash = (char: string) => {
+  const code = char.codePointAt(0) ?? 0;
+  return char === "\\" || code <= 0x1f || code === 0x7f;
+};
+
 export function localPage(hint: string | null | undefined, origin: string): URL | null {
-  if (!hint || !hint.startsWith("/") || /^\/[/\\]/.test(hint) || /[\\\u0000-\u001f\u007f]/.test(hint)) return null;
+  if (!hint || !hint.startsWith("/") || /^\/[/\\]/.test(hint) || [...hint].some(isControlOrBackslash)) return null;
   let url: URL;
   try {
     url = new URL(hint, origin);
@@ -550,7 +556,7 @@ let devPages: { file: string; modified: number; pages: ServerFunctionPages | nul
 export function serverFunctionPages(): ServerFunctionPages | null {
   const built = (globalThis as { __nextToStartServerFunctionPages?: ServerFunctionPages }).__nextToStartServerFunctionPages;
   if (built) return built;
-  const file = process.env.NEXT_TO_START_SERVER_FUNCTION_PAGES;
+  const file = process.env["NEXT_TO_START_SERVER_FUNCTION_PAGES"];
   if (!file) {
     // Once in development; on every call in production, where it means every server action is refused.
     if (!missingMapLogged || (import.meta as { env?: { PROD?: boolean } }).env?.PROD === true) {
@@ -709,7 +715,7 @@ export function withoutInternalHeaders(from: Headers): Headers {
  */
 export async function pageChecks(
   request: Request,
-  fn: { id?: string; filename?: string; name?: string; params?: unknown; router?: RouteMatcher | null },
+  fn: { id?: string | undefined; filename?: string | undefined; name?: string | undefined; params?: unknown; router?: RouteMatcher | null | undefined },
 ): Promise<PageChecks> {
   const headers = trustedHeaders(request.headers);
   const call = new URL(request.url);
