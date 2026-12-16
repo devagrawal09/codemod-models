@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stripTypeScriptTypes } from "node:module";
+import { createRequire, stripTypeScriptTypes } from "node:module";
+import { execFileSync } from "node:child_process";
 
 import { fileURLToPath } from "node:url";
 import { runWorkflow } from "codemod/testing";
@@ -278,13 +279,19 @@ test("Next's JSX in .mjs migrates links or keeps stand-ins when the CLI cannot a
     .map(({ file, line }) => [file, line]).sort(), [["lib/jsx.mjs", 2], ["lib/other.mjs", 1]]);
   const fallback = result.flagged.filter(flag => flag.why.includes("navigation stand-ins"));
   // 2.2.1 rejects .mjs JSX in semantic analysis; 2.3.0 parses it and rewrites both links.
-  if (fallback.length) {
+  const version = process.env.CODEMOD_BINARY
+    ? /\d+\.\d+\.\d+/.exec(execFileSync(process.env.CODEMOD_BINARY, ["--version"], { encoding: "utf8" }))?.[0]
+    : createRequire(import.meta.url)("codemod/package.json").version as string;
+  assert.match(version ?? "", /^\d+\.\d+\.\d+$/);
+  const [major, minor] = version!.split(".").map(Number);
+  if (major === 2 && minor! < 3) {
     assert.deepEqual(fallback.map(({ file, line }) => [file, line]).sort(), [["lib/jsx.mjs", 2], ["lib/other.mjs", 1]]);
     assert.match(result.summary, /Native navigation analysis skipped \(lib\/jsx\.mjs:2, lib\/other\.mjs:1\)/);
     assert.match(out["app/about/page.tsx"]!, /from "\.\.\/\.\.\/src\/start\/next\/link"[\s\S]*<Link href="\/">/);
     assert.match(out["lib/jsx.mjs"]!, /from "\.\.\/src\/start\/next\/link"[\s\S]*<Link href="\/about">/);
     assert.ok(out["src/start/next/link.tsx"]);
   } else {
+    assert.deepEqual(fallback, []);
     assert.doesNotMatch(result.summary, /Native navigation analysis skipped/);
     assert.match(out["app/about/page.tsx"]!, /import \{ Link \} from "@tanstack\/react-router"[\s\S]*<Link to="\/">/);
     assert.match(out["lib/jsx.mjs"]!, /import \{ Link \} from "@tanstack\/react-router"[\s\S]*<Link to="\/about">/);
