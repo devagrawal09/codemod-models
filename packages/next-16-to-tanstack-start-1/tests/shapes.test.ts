@@ -116,6 +116,26 @@ test("app/%5Fsecret (Next.js serves /_secret) is skipped and flagged, and a link
   assert.ok(flagged.some((f) => f.file === "app/%5Fsecret/page.tsx" && /"_secret"/.test(f.why)));
 });
 
+test("both proxy.ts and middleware.ts (Next.js refuses to build) are flagged, not fatal; neither is wired into server.ts", async () => {
+  const files = {
+    "proxy.ts": `import { NextResponse } from "next/server";\nexport function proxy() {\n  return NextResponse.next();\n}\n`,
+    "middleware.ts": `import { NextResponse } from "next/server";\nexport function middleware() {\n  return NextResponse.next();\n}\n`,
+  };
+  const out = await migrate(files);
+  assert.doesNotMatch(out["src/server.ts"]!, /proxyModule/);
+  const { flagged } = await outputOf(files);
+  assert.match(flagged.find((f) => f.file === "middleware.ts")?.why ?? "", /both proxy\.ts and middleware\.ts exist.*neither runs in front of Start/s);
+});
+
+test("a pages API route TanStack can't spell is left out and flagged; the others are written", async () => {
+  const handler = `export default function handler(req, res) {\n  res.end("x");\n}\n`;
+  const files = { "pages/api/foo_.ts": handler, "pages/api/ok.ts": handler };
+  const out = await migrate(files);
+  assert.ok(out["src/routes/api/ok/route.ts"]);
+  const { flagged } = await outputOf(files);
+  assert.match(flagged.find((f) => f.file === "pages/api/foo_.ts")?.why ?? "", /"foo_" means something else to TanStack Router's file routes/);
+});
+
 test("a next.config only running it would give is flagged and kept, not guessed", async () => {
   const config = `export default (phase) => {\n  if (phase === "phase-development-server") return { basePath: "/dev" };\n  return { basePath: "" };\n};\n`;
   const out = await migrate({ "next.config.mjs": config });
