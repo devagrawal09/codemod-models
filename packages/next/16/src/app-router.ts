@@ -263,7 +263,7 @@ export function sourceFiles(app: AppRouterApp, options: { outside?: readonly str
   return files.list(inApp(app, "**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}")).filter(
     (path) => !skip.some((dir) => path.startsWith(dir)) &&
       !/(^|\/)(node_modules|\.next|\.output|\.git)\//.test(path) &&
-      !/^(?:next\.config\.|(?:dist|build|coverage)\/)/.test(fromApp(app, path)),
+      !/^(?:next\.config\.|(?:dist|build|coverage|public)\/)/.test(fromApp(app, path)),
   );
 }
 
