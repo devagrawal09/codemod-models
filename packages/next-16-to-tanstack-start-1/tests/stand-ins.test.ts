@@ -576,6 +576,41 @@ test("a required external stays a require() that runs when the code does, and no
   assert.equal(ran.__ranNeedsEnv, undefined);
 });
 
+test("shipped externals keep the name the caller requires and the version it resolves, or the build fails", async () => {
+  // Review of c8cc861f: an npm alias was copied under the package's own name (MODULE_NOT_FOUND from
+  // .output), and where the importer resolved v2 the output kept Nitro's v1 after only a warning.
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { createRequire } = await import("node:module");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { shipRequiredExternals } = await import("../stand-ins/server-externals.ts");
+  const root = mkdtempSync(join(tmpdir(), "ship-externals-"));
+  const pkg = (dir: string, manifest: object, main: string) => {
+    mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(join(root, dir, "package.json"), JSON.stringify({ main: "index.js", ...manifest }));
+    writeFileSync(join(root, dir, "index.js"), main);
+  };
+  // "my-alias": "npm:real-pkg@1", which needs dep-y@2 while the app (and Nitro's output) has dep-y@1.
+  pkg("app/node_modules/my-alias", { name: "real-pkg", version: "1.0.0", dependencies: { "dep-y": "2" } }, `module.exports = "real+" + require("dep-y");`);
+  pkg("app/node_modules/my-alias/node_modules/dep-y", { name: "dep-y", version: "2.0.0" }, `module.exports = "dep-y@2";`);
+  pkg("app/node_modules/dep-y", { name: "dep-y", version: "1.0.0" }, `module.exports = "dep-y@1";`);
+  pkg("app/node_modules/gate", { name: "gate", version: "1.0.0" }, ``);
+  pkg("app/node_modules/gate/node_modules/conflict", { name: "conflict", version: "2.0.0" }, `module.exports = 2;`);
+  const importer = join(root, "app/node_modules/gate/index.js");
+  const server = join(root, "out/server");
+  pkg("out/server/node_modules/dep-y", { name: "dep-y", version: "1.0.0" }, `module.exports = "dep-y@1";`);
+  pkg("out/server/node_modules/conflict", { name: "conflict", version: "1.0.0" }, `module.exports = 1;`);
+  const logged: string[] = [];
+  shipRequiredExternals([{ id: "my-alias", importer }], server, (line) => logged.push(line));
+  // A chunk in .output requires it by the alias, and gets the alias's own dep-y@2.
+  const fromChunk = createRequire(join(server, "_ssr", "chunk.mjs"));
+  assert.equal(fromChunk("my-alias"), "real+dep-y@2");
+  assert.equal(fromChunk("dep-y"), "dep-y@1", "the top-level dep-y others use is left alone");
+  assert.match(logged.join("\n"), /shipped my-alias \(real-pkg\)@1\.0\.0/);
+  // The importer resolves conflict@2, but the output's node_modules/conflict is 1: the build fails.
+  assert.throws(() => shipRequiredExternals([{ id: "conflict", importer }], server, () => {}), /requires conflict \(conflict@2\.0\.0 here\), but \.output\/server\/node_modules\/conflict is already conflict@1\.0\.0/);
+});
+
 test("in vite dev's dependency optimizer, only a package's optionalDependencies are left unbundled, and it says so", async () => {
   const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
