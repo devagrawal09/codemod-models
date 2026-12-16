@@ -69,16 +69,18 @@ async function morphicChat(db, userId) {
 }
 export const flows = {
   peanut: [
-    form('setup', async ({ page, origin, state }) => {
+    form('setup', async ({ page, origin, state, js }) => {
       await go(page, `${origin}/setup`)
+      await hydratedForm(page, js)
       await loginFields(page)
       await page.locator('form button[type=submit]').click()
       await until('No new user in auth.yaml', () => /^username: battle$/m.test(read(join(state, 'auth.yaml'))))
       await page.waitForURL(url => url.pathname === '/login', { timeout: 6000 })
       return 'auth.yaml has new user; redirected to login'
     }),
-    form('login', async ({ page, origin }) => {
+    form('login', async ({ page, origin, js }) => {
       await go(page, `${origin}/login?callbackUrl=/settings`)
+      await hydratedForm(page, js)
       await loginFields(page)
       await page.getByTestId('login-button').click()
       await until('No NextAuth session cookie', async () =>

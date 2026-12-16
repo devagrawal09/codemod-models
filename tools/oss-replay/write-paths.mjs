@@ -246,6 +246,14 @@ try {
         url: new URL(page.url()).pathname, visible: await page.locator('body').innerText({ timeout: 1000 }).then(t => t.slice(0, 1200), () => ''),
         network, errors, hydration, blocked: [...new Set(blocked)],
       })
+      if (app === 'peanut' && !javaScriptEnabled && flow.id === 'login') {
+        row.loginVisibility = await page.locator('input[name=username]').evaluateAll(inputs =>
+          inputs.map(input => ({
+            visible: input.getClientRects().length > 0,
+            hiddenAncestor: input.closest('[hidden]')?.id ?? null,
+          })),
+        )
+      }
       await context.close()
       if (!shared) await stop(proc)
       console.log(JSON.stringify(row, (_, value) => {
