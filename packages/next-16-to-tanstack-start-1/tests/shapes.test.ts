@@ -47,6 +47,20 @@ test("a layout's URL no page serves is a 404, as in Next.js, through an index ro
   assert.equal(out["src/routes/admin/index.tsx"]?.includes("throw notFound()"), false);
 });
 
+// Built and served: /shop and /files were 200 with an empty path; they are 404, as in Next.js.
+test("a required catch-all page or route handler answers its bare URL with a 404, as Next.js does", async () => {
+  const out = await migrate({
+    "app/shop/[...path]/page.tsx": `export default async function Shop({ params }: { params: Promise<{ path: string[] }> }) {\n  return <p>{(await params).path.join("/")}</p>;\n}\n`,
+    "app/files/[...rest]/route.ts": `export async function GET(_request: Request, { params }: { params: Promise<{ rest: string[] }> }) {\n  return new Response((await params).rest.join("/"));\n}\n`,
+    "app/docs/[[...slug]]/page.tsx": page("Docs"),
+  });
+  assert.match(out["src/routes/shop/$.tsx"]!, /\n  beforeLoad: \(\{ params \}\) => \{\n    if \(!params\._splat\) throw notFound\(\);\n  \},\n/);
+  assert.match(out["src/routes/shop/$.tsx"]!, /import \{ createFileRoute, notFound \} from "@tanstack\/react-router";/);
+  assert.match(out["src/routes/files/$/route.ts"]!, /GET: \(\{ request, params \}\) => \(params\._splat \? GET\(toNextRequest\(request\), \{ params: syncable\(\{ rest: \(params\._splat \?\? ""\)\.split\("\/"\) \}\) \}\) : new Response\("Not Found", \{ status: 404 \}\)\),/);
+  // An optional catch-all serves its bare URL.
+  assert.doesNotMatch(out["src/routes/docs/$.tsx"] ?? "", /throw notFound/);
+});
+
 // Built and served with Start 1.170.0: the form renders with plugin-rsc's action field, and posting
 // it without JavaScript answers 200 without running the action, where Next.js runs it.
 test("an inline server action is flagged with its line; a \"use server\" module's are not", async () => {

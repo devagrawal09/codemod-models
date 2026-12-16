@@ -2548,6 +2548,14 @@ function boundaries(
           : name,
     });
   };
+  // `[...slug]` needs at least one segment in Next.js; TanStack's `$` also matches none (`/shop`).
+  if (route.kind === "page" && route.params.some((p) => p.from === "splat")) {
+    imports.add(ROUTER_PACKAGE, "notFound");
+    options.push({
+      name: "beforeLoad",
+      value: "({ params }) => {\n    if (!params._splat) throw notFound();\n  }",
+    });
+  }
   add(route.pending, "Pending", "pendingComponent");
   add(route.error, "RouteError", "errorComponent");
   add(route.notFound, "NotFound", "notFoundComponent");
@@ -2867,9 +2875,21 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
   });
   if (handlers.some(([, handler]) => handler.includes("toNextRequest(")))
     imports.add(ctx.support(route.routeFile, "next/server"), "toNextRequest");
+  // `[...slug]` needs at least one segment in Next.js, which answers `/files` with a 404; TanStack's `$` matches it.
+  const guarded = route.params.some((p) => p.from === "splat")
+    ? handlers.map(([method, handler]) => {
+        const [, fields = "", call = ""] =
+          /^\((?:\{ ([^}]*) \})?\) => ([\s\S]*)$/.exec(handler) ?? [];
+        const names = new Set([...fields.split(", ").filter(Boolean), "params"]);
+        return [
+          method,
+          `({ ${[...names].join(", ")} }) => (params._splat ? ${call} : new Response("Not Found", { status: 404 }))`,
+        ] as const;
+      })
+    : handlers;
   const body = `
 
-${router().fileRouteStatement(route.id, [{ name: "server", value: start().serverHandlersOption(handlers) }])}`;
+${router().fileRouteStatement(route.id, [{ name: "server", value: start().serverHandlersOption(guarded) }])}`;
   return imports.text(body) + body;
 }
 
