@@ -6876,7 +6876,7 @@ function viteConfigText({
     ...startVite.plugins,
     '...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules) })',
     ...(facts.workflow ? ["...workflowOnce()"] : []),
-    `nitro({ wasm: false, traceDeps: serverResolve.external, features: { fastResponse: false }${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
+    `nitro({ wasm: false, traceDeps: workerPackageTraces, features: { fastResponse: false }${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",
     ...(usesBabel
       ? [
@@ -6964,6 +6964,10 @@ const serverResolve = {
   external: [...nextServerExternals, ...((appConfig.serverExternalPackages as string[] | undefined) ?? [])].filter((p) => !transpilePackages.includes(p) && resolvableFromApp(p)),
   noExternal: transpilePackages,
 };
+// These dependencies resolve worker files from their original install. Do not
+// force Nitro to trace every Vite external: it can bundle ordinary dependencies
+// and choose their correct runtime entry points itself.
+const workerPackageTraces = serverResolve.external.filter((p) => p === "jsdom");
 
 // Next.js inlines NEXT_PUBLIC_ variables into browser code at build time.
 const publicEnv = Object.fromEntries(

@@ -416,7 +416,8 @@ test("Vite and Nitro both keep packages that need their on-disk resource files",
   const vite = out["vite.config.ts"]!;
   assert.match(vite, /nextServerExternals = .*"jsdom"/);
   assert.match(vite, /external: \[\.\.\.nextServerExternals, \.\.\.\(\(appConfig\.serverExternalPackages/);
-  assert.match(vite, /nitro\(\{ wasm: false, traceDeps: serverResolve\.external,/);
+  assert.match(vite, /workerPackageTraces = serverResolve\.external\.filter\(\(p\) => p === "jsdom"\)/);
+  assert.match(vite, /nitro\(\{ wasm: false, traceDeps: workerPackageTraces,/);
 });
 
 test("after() imports report that the stand-in cannot promise response lifetime", async () => {
