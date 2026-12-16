@@ -137,6 +137,10 @@ The fast suite checks every embedded file and runtime export against `tests/stan
 
 Grouped by what you do about it. Most of these are also in the run's output, under `flagged` (each with its file and line), `skipped`, `unknown` or `dropped`; see [Reading the result](#run-it-on-a-mac).
 
+### Doesn't work yet: fix before you ship
+
+- **Inline server actions don't run.** A `"use server"` function defined inside a component (a page, a layout, or one passed to a Client Component as a prop) is left where it is and flagged with its file and line; on the migrated app, with JavaScript the browser throws "Unsupported Flight action reference", and a form posted without JavaScript gets the page back without running the action. Checked on a built app in Chromium for a page form, a prop, one that closes over a value, and a layout. Move each to a `"use server"` module (export it there, import it in the component): module actions become server functions and work. A value an inline action closed over becomes an argument, which a client can change (Next.js encrypts it), so validate it and check the session inside the function. The run's headline counts them.
+
 ### Review before you commit
 
 - **Check the session inside server functions and server actions; don't rely on proxy rules keyed on page paths to protect them.** A server function is its own endpoint: a client can call it directly, and an action shared by a protected and a public page is one function. This is true of Next.js too. Until the migration's page-location handling is narrowed (in progress), the proxy and `headers()` a server function sees can come from the page the client says it's on.

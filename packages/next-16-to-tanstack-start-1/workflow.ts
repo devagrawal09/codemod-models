@@ -1125,6 +1125,9 @@ function migrationHeadline(
   },
   testLoads: string | undefined,
 ): string {
+  const inlineActions = out.flagged.filter((flag) =>
+    String((flag as { why?: string }).why ?? "").startsWith("inline server action"),
+  ).length;
   const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   const parts = [
     `${plural(out.flagged.length, "flag")} to review`,
@@ -1143,6 +1146,11 @@ function migrationHeadline(
     ...(out.lifecycleScriptsSkipped.length
       ? [
           "Install scripts didn't run (lifecycleScriptsSkipped lists them): run their code generators, not database migrations, before you typecheck or test this app or any other package of the workspace, since generated code they import may be missing.",
+        ]
+      : []),
+    ...(inlineActions
+      ? [
+          `${plural(inlineActions, "inline server action")} (a "use server" function inside a component) won't run: move ${inlineActions === 1 ? "it" : "each"} to a "use server" module; flagged with ${inlineActions === 1 ? "its" : "each"} file and line.`,
         ]
       : []),
     ...(testLoads ? [`Native navigation: ${testLoads}.`] : []),
@@ -3074,7 +3082,7 @@ function appCode(
           flagged.push({
             file: path,
             line: action.node.range().start.line + 1,
-            why: `inline server action${action.name ? ` ${action.name}` : ""}: it stays a "use server" function for Start's RSC build, which renders its form; a form posted without JavaScript doesn't run it (Next.js does), so check it in a browser or move it to a "use server" module, which becomes a server function`,
+            why: `inline server action${action.name ? ` ${action.name}` : ""} doesn't run on the migrated app: with JavaScript the browser throws "Unsupported Flight action reference", and a form posted without JavaScript gets the page back without running it. Move it to a "use server" module (export it there and import it here), which becomes a server function; a value it closes over becomes an argument, which a client can change, so check it (and the session) inside the function`,
           });
     const { edits, hasServerActions, native } = moduleEdits(
       root,
