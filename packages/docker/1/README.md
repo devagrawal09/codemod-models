@@ -20,7 +20,7 @@ await step(
 
 | Piece | Gives |
 | --- | --- |
-| `read(text)` | `{ lines, instructions, stages }`. Every line is in an instruction (comments have the keyword `#`, blank lines an empty one), and backslash continuations are joined. |
+| `read(text)` | `{ lines, instructions, stages }`. Each instruction has a source line range; continuations and heredoc bodies stay with their instruction. `text` and `args` describe the instruction header, not the heredoc body. |
 | `stageOf(dockerfile, instruction)` | the stage an instruction is in |
 | `copyOf(instruction)` | a `COPY` or `ADD`: `flags` as written, `from`, `sources`, `destination` |
 | `commandOf(instruction)` | a `CMD` or `ENTRYPOINT`: `form` (`exec` or `shell`) and `argv` |
@@ -32,7 +32,7 @@ await step(
 
 ## Writing
 
-`replace(instruction, text)` and `remove(instruction)` return edits; `apply(dockerfile, edits)` returns the new text and `lineOf(instruction)`, the line each kept instruction starts at. Removing an instruction also removes the comments directly above it, and runs of blank lines left behind collapse to one. `rewrite(path, dockerfile, edits)` is `apply` with `changes`: the whole-file changes that replace the file, for `commitChanges()` in the same step or a later one. Nothing is written by the model.
+`replace(instruction, text)` and `remove(instruction)` return edits; `apply(dockerfile, edits)` returns the new text and `lineOf(instruction)`, the line each kept instruction starts at. Removing an instruction also removes the comments directly above it (except Dockerfile parser directives). Unchanged lines retain their whitespace; replacement lines retain CRLF in a CRLF file. `rewrite(path, dockerfile, edits)` is `apply` with `changes`: the whole-file changes that replace the file, for `commitChanges()` in the same step or a later one. Nothing is written by the model.
 
 ## Server recipes
 
