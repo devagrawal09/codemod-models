@@ -43,16 +43,22 @@ const SEGMENT_CONFIG: readonly SegmentConfigKey[] = ["dynamic", "dynamicParams",
 type Source = { root: SgNode; file: string };
 type Binding = Source & { value: SgNode | null; declaration: SgNode; local: string; via?: string };
 type Resolve = (from: string, specifier: string) => Source | null;
+type PackageBoundary = (from: string, specifier: string) => "server-only" | "unverified" | undefined;
 
 /** Ignore TypeScript exports that never become runtime bindings. */
 function typeOnly(node: SgNode): boolean {
   return node.children().some(child => !child.isNamed() && child.kind() === "type");
 }
 
-const SERVER_MODULES = /^(?:node:|(?:server-only|next\/(?:headers|root-params))(?:\.js)?$|(?:assert|async_hooks|buffer|child_process|cluster|console|crypto|dgram|diagnostics_channel|dns|events|fs|http|http2|https|module|net|os|path|perf_hooks|process|querystring|readline|repl|stream|string_decoder|timers|tls|tty|url|util|v8|vm|worker_threads|zlib)(?:\/|$))/;
+const SERVER_MODULES = /^(?:node:|(?:server-only|next\/(?:headers|root-params)|@prisma\/client(?:\/edge)?)(?:\.js)?$|(?:assert|async_hooks|buffer|child_process|cluster|console|crypto|dgram|diagnostics_channel|dns|events|fs|http|http2|https|module|net|os|path|perf_hooks|process|querystring|readline|repl|stream|string_decoder|timers|tls|tty|url|util|v8|vm|worker_threads|zlib)(?:\/|$))/;
 
 /** The browser loads static runtime imports, even when the default component itself is sync. */
-function serverOnlyIn(source: Source, resolve: Resolve): RouteModule["component"]["serverOnlyImport"] {
+function serverOnlyIn(
+  source: Source,
+  resolve: Resolve,
+  packageBoundary: PackageBoundary | undefined,
+  flag: (source: Source, node: SgNode, why: string) => void,
+): RouteModule["component"]["serverOnlyImport"] {
   const queue = [source];
   const seen = new Set<string>();
   for (const current of queue) {
@@ -71,6 +77,10 @@ function serverOnlyIn(source: Source, resolve: Resolve): RouteModule["component"
       if (SERVER_MODULES.test(specifier)) return { file: current.file, specifier };
       const target = resolve(current.file, specifier);
       if (target && !seen.has(target.file)) queue.push(target);
+      if (target) continue;
+      const verdict = packageBoundary?.(current.file, specifier);
+      if (verdict === "server-only") return { file: current.file, specifier };
+      if (verdict === "unverified") flag(current, statement, `unverified package import in a browser boundary: ${specifier} (from ${source.file})`);
     }
   }
   return undefined;
@@ -111,7 +121,7 @@ function returnsNothing(fn: SgNode): boolean {
 }
 
 /** Resolve local exports and relative barrels without executing app code. */
-export function readRouteModule(root: SgNode, file: string, resolve: Resolve, boundary = false): RouteModule {
+export function readRouteModule(root: SgNode, file: string, resolve: Resolve, boundary = false, packageBoundary?: PackageBoundary): RouteModule {
   const unknownExports: RouteModule["unknownExports"] = [];
   const flag = (source: Source, node: SgNode, why: string) => {
     const line = node.range().start.line + 1;
@@ -186,7 +196,7 @@ export function readRouteModule(root: SgNode, file: string, resolve: Resolve, bo
     flag(component, component.declaration, "default export is not a statically visible function");
   }
   let asyncJsxDescendant: string | undefined;
-  const serverOnlyImport = boundary ? serverOnlyIn({ root, file }, resolve) : undefined;
+  const serverOnlyImport = boundary ? serverOnlyIn({ root, file }, resolve, packageBoundary, flag) : undefined;
   if (boundary && fn && !/^async\b/.test(fn.text())) {
     try {
       const { callees } = callGraph("tsx");
