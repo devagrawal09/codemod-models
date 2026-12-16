@@ -116,6 +116,15 @@ test("vite.config loads the .env files before next.config's imports run", async 
   assert.match(out["vite.config.ts"]!, /^\/\/ Written by[^\n]*\n\/\/[^\n]*\nimport "\.\/src\/start\/load-env";\n/);
 });
 
+test("a name a dependency doesn't export is shimmed in vite dev's dependency optimizer as in the build", async () => {
+  // codemod-app: @lexical/utils 0.44 imports names lexical 0.41 (pinned by an override) lacks; the
+  // build shimmed them, and vite dev's optimizer failed and stopped the server.
+  const out = await migrate({});
+  const config = out["vite.config.ts"]!;
+  assert.match(config, /\n {2}build: \{ rolldownOptions: \{ shimMissingExports: true \} \},/);
+  assert.match(config, /\n {2}optimizeDeps: \{ rolldownOptions: \{ shimMissingExports: true \} \},/);
+});
+
 test("a synchronous page renders as an element, so the hooks it calls run inside React", async () => {
   const out = await migrate({ "app/about/page.tsx": `export default function About() {\n  return <h1>About</h1>;\n}\n` });
   assert.match(out["src/routes/about/index.tsx"]!, /const page = <Page \/>;/);

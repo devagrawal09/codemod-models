@@ -7325,7 +7325,9 @@ ${alias}
   },
   // webpack only warns when a package imports a name its dependency doesn't export (peer version
   // mismatches); Rolldown fails the build. Shimmed names are undefined, as they were under Next.js.
+  // vite dev's dependency optimizer bundles with Rolldown too, and its failure stops the dev server.
   build: { rolldownOptions: { shimMissingExports: true } },
+  optimizeDeps: { rolldownOptions: { shimMissingExports: true } },
   // A plugin package may resolve another installed copy of Vite (a monorepo's lockfile can keep one per
   // minor), and its types then don't match this one's.
   plugins: [
