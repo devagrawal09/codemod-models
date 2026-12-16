@@ -6,6 +6,7 @@
   "license": "Apache-2.0",
   "files": [
     "workflow.ts",
+    "jest-setup.ts",
     "stand-ins.generated.ts",
     "stand-ins",
     "codemod.yaml",
