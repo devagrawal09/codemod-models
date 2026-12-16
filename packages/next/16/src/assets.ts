@@ -3,6 +3,7 @@ import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 import { symbols } from "codemod/semantic";
 import { fileOf, languageOf } from "./syntax.ts";
+import { runtimeIgnoredPaths } from "./runtime-ignore.ts";
 
 /** One read of a font or image the build replaces with the file's bytes. Paths are relative to the target. */
 export interface InlinedRead {
@@ -31,6 +32,14 @@ export interface RuntimeAssetRead {
   /** Exact file within the app, or a cwd-relative directory with a known data file extension. */
   file?: string;
   directory?: string;
+  /** Paths are relative to the workspace instead of the app for package assets. */
+  packagePrefix?: string;
+  packageDirectory?: string;
+  require?: boolean;
+  glob?: "cwd" | "pattern";
+  globHasOptions?: boolean;
+  moduleRelative?: boolean;
+  extension?: string;
 }
 
 const ASSET = "ttf|otf|woff2?|png|jpe?g|gif|webp|avif|svg|ico";
@@ -39,7 +48,7 @@ const ASSET_IN_TEXT = new RegExp(`\\.(${ASSET})["'\`]`, "i");
 const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
 const SKIP = /(^|\/)(node_modules|\.next|\.output|dist|build|coverage)\//;
 const FS_READ = /^(?:fs|fs\/promises)\/(?:readFile(?:Sync)?|readdir(?:Sync)?|createReadStream|opendir(?:Sync)?|open(?:Sync)?|readlink(?:Sync)?|realpath(?:Sync)?|stat(?:Sync)?|lstat(?:Sync)?|access(?:Sync)?|existsSync)$/;
-const READ_TEXT = /\b(?:readFile(?:Sync)?|readdir(?:Sync)?|createReadStream|opendir(?:Sync)?|open(?:Sync)?|readlink(?:Sync)?|realpath(?:Sync)?|stat(?:Sync)?|lstat(?:Sync)?|access(?:Sync)?|existsSync|createRequire|twoslash|glob)\b|\brequire\s*\.\s*resolve\b|\b(?:import|fetch)\(\s*(?:`|new URL\()/;
+const READ_TEXT = /\b(?:readFile(?:Sync)?|readdir(?:Sync)?|createReadStream|opendir(?:Sync)?|open(?:Sync)?|readlink(?:Sync)?|realpath(?:Sync)?|stat(?:Sync)?|lstat(?:Sync)?|access(?:Sync)?|existsSync|createRequire|twoslash|glob(?:Sync)?)\b|\brequire\s*\.\s*resolve\b|\b(?:import|require|fetch)\(\s*(?:`|new URL\()/;
 
 /**
  * The source modules of the workspace packages the app depends on (directly or through another of
@@ -245,37 +254,40 @@ function readPath(arg: SgNode | undefined, constants: ReturnType<typeof localCon
   return { origin: root.origin, prefix, dynamic, extension };
 }
 
-// Copy ordinary, visible content, never hidden files, arbitrary directories or opaque formats.
 const PORTABLE_CONTENT = /\.(?:mdx?|html|[ct]sv|txt|json|ya?ml|xml)$/i;
 const CONTENT_PATH = /^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*$/;
 
 function packageRead(
   appDir: string, module: string, call: SgNode, arg: SgNode, path: ReadPath, candidates: Map<string, string[]>,
+  ignored: (file: string) => boolean, directoryRead = false,
 ): RuntimeAssetRead | null {
+  if (path.prefix.split("/").includes("..")) return null;
   const root = path.origin === "cwd" ? appDir : parentDir(module);
   const target = join(root, path.prefix);
   if (!target || (appDir && appDir !== "." && !target.startsWith(`${appDir}/`))) return null;
   const trimmed = appDir && appDir !== "." ? target.slice(appDir.length + 1) : target;
   if (!CONTENT_PATH.test(trimmed) || SKIP.test(trimmed)) return null;
   const argument = arg.text();
-  if (!path.dynamic) {
+  if (!path.dynamic && !directoryRead) {
     return PORTABLE_CONTENT.test(trimmed) && files.exists(target)
-      ? { module, call: call.text(), argument, file: trimmed, files: [trimmed] } : null;
+      ? { module, call: call.text(), argument, file: trimmed, files: ignored(target) ? [] : [trimmed] } : null;
   }
-  if (path.origin !== "cwd" || !path.extension || !PORTABLE_CONTENT.test(`file.${path.extension}`)) return null;
-  // Only a bounded selector with a known content extension: arbitrary siblings are not copied.
-  const key = `${target}:${path.extension}`;
-  let matches = candidates.get(key);
-  if (!matches) {
-    matches = files.list(`${target}/**/*.${path.extension}`).flatMap((file) => {
-      if (!file.startsWith(`${target}/`)) return [];
-      const local = `${trimmed}/${file.slice(target.length + 1)}`;
-      return CONTENT_PATH.test(local) && !SKIP.test(local) ? [local] : [];
-    }).sort();
-    candidates.set(key, matches);
+  const extension = !directoryRead ? path.extension : undefined;
+  const visible = eligibleFiles(target, candidates, ignored);
+  const matches = visible.filter(file => PORTABLE_CONTENT.test(file) && (!extension || file.endsWith(`.${extension}`)))
+    .map(file => `${trimmed}/${file.slice(target.length + 1)}`);
+  return visible.length || (path.dynamic && extension && PORTABLE_CONTENT.test(`file.${extension}`))
+    ? { module, call: call.text(), argument, directory: trimmed, files: matches, ...(extension ? { extension } : {}), moduleRelative: path.origin === "module" } : null;
+}
+
+function eligibleFiles(target: string, candidates: Map<string, string[]>, ignored: (file: string) => boolean): string[] {
+  if (!candidates.has(target)) {
+    const physical = files.list as (glob: string, options: { includeIgnored: boolean }) => string[];
+    candidates.set(target, physical(`${target}/**/*`, { includeIgnored: true }).filter(file =>
+      file.startsWith(`${target}/`) && CONTENT_PATH.test(file) && !SKIP.test(file) && !ignored(file),
+    ).sort());
   }
-  return matches.length > 0 && matches.length <= 256
-    ? { module, call: call.text(), argument, directory: trimmed, files: matches } : null;
+  return candidates.get(target)!;
 }
 
 function readerCallers(call: SgNode): string[] {
@@ -348,7 +360,9 @@ export function findAssetReads(appDir: string): {
   const packageFlags = new Map<string, Flag>();
   const runtimePackages = new Set<string>();
   const runtimeAssets: RuntimeAssetRead[] = [];
+  const deferredGlobs: RuntimeAssetRead[] = [];
   const contentCandidates = new Map<string, string[]>();
+  const ignored = runtimeIgnoredPaths();
   const reached = new Set(dirs);
   const packages = dependencies().packages({ all: true }).sort((a, b) => b.dir.length - a.dir.length);
   const modules = new Set(dirs.flatMap(dir => files.list(dir === "." ? "**/*" : `${dir}/**/*`)));
@@ -378,7 +392,19 @@ export function findAssetReads(appDir: string): {
           `runtime package files: ${pkg} can resolve typescript and read its compiler lib/*.d.ts from disk; include the TypeScript package and its libraries in the Nitro server output, and verify from .output alone`);
       }
     }
-    for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
+    const calls = root.findAll({ rule: { kind: "call_expression" } });
+    const scope = (call: SgNode) => {
+      let node = call.parent();
+      while (node && !["arrow_function", "function_declaration", "function_expression", "method_definition", "program"].includes(node.kind())) node = node.parent();
+      return node?.range().start.index;
+    };
+    const creates = calls.flatMap(call => {
+      const name = bindings.native(call.field("function"));
+      if (!name || !/^fs(?:\/promises)?\/(?:mkdir(?:Sync)?|writeFile(?:Sync)?|appendFile(?:Sync)?|createWriteStream)$/.test(name)) return [];
+      const path = readPath(argsOf(call)[0], constants, moduleDirs, bindings);
+      return path ? [{ path, scope: scope(call), start: call.range().start.index }] : [];
+    });
+    for (const call of calls) {
       const callee = call.field("function")?.text() ?? "";
       if (callee === "fetch" && bindings.global("fetch") && bindings.global("URL")) {
         const asset = fetchedAsset(call, module);
@@ -404,11 +430,50 @@ export function findAssetReads(appDir: string): {
           flagPackage(pkg, line, `runtime package files: resolves ${JSON.stringify(request)} on disk with require.resolve(); if used at runtime, keep that package and its data files in the Nitro server output, and verify from .output alone`);
         }
       }
-      if (review && callee === "import" && args[0]?.kind() === "template_string") {
+      const factory = constants.get(callee);
+      const isRequire = callee === "require" && bindings.global("require") ||
+        factory?.kind() === "call_expression" && bindings.native(factory.field("function")) === "module/createRequire";
+      if (review && (callee === "import" || isRequire) &&
+        args.length === 1 && args[0]?.kind() === "template_string") {
         const request = args[0].text().slice(1).split("${", 1)[0]!;
         const pkg = /^(?:@[\w-]+\/)?[\w-]+(?=\/)/.exec(request)?.[0];
-        if (pkg) flagPackage(pkg, line,
-          `runtime package files: dynamic import under ${request} has no statically known file; bundle an explicit import map or ship the package and its runtime data in .output`);
+        if (pkg) {
+          const prefix = request.slice(pkg.length + 1);
+          const local = packages.find(p => p.name === pkg && p.dir !== "." && reached.has(p.dir));
+          const suffix = args[0].text().slice(args[0].text().lastIndexOf("}") + 1, -1);
+          let matched: string[] = [], directory = "";
+          if (local && prefix.endsWith("/") && CONTENT_PATH.test(prefix.slice(0, -1))) {
+            const exports = JSON.parse(files.read(local.manifest)).exports;
+            const requestKey = `./${prefix}`;
+            const exportEntries = exports === undefined ? [["./*", "./*"]] : Object.entries(exports ?? {});
+            const mappings = exportEntries
+              .filter(([key]) => typeof key === "string" && key.endsWith("*") && requestKey.startsWith(key.slice(0, -1)))
+              .sort(([a], [b]) => String(b).length - String(a).length)[0];
+            if (mappings) {
+              const [key, value] = mappings;
+              for (const mapping of Array.isArray(value) ? value : [value]) {
+                if (typeof mapping !== "string" || !mapping.startsWith("./") || !mapping.endsWith("*")) continue;
+                const candidate = mapping.slice(2, -1) + requestKey.slice(String(key).length - 1);
+                if (!CONTENT_PATH.test(candidate.replace(/\/$/, ""))) continue;
+                const target = join(local.dir, candidate);
+                if (!target || !target.startsWith(`${local.dir}/`)) continue;
+                const members = eligibleFiles(target, contentCandidates, ignored).filter(file => PORTABLE_CONTENT.test(file));
+                if (members.some(file => file.endsWith(suffix))) {
+                  matched = members;
+                  directory = target;
+                  break;
+                }
+              }
+            }
+          }
+          if (matched.length) runtimeAssets.push({
+            module, call: call.text(), argument: args[0].text(), files: matched, packagePrefix: request,
+            packageDirectory: directory, require: isRequire,
+          });
+          flagPackage(request, line, matched.length
+            ? `runtime package files: ${request} maps to ${directory}/; the build checks ${matched.length} currently matched files for .output subject to the runtimeFiles budget${matched.some(file => file.endsWith(".json")) ? `; review JSON being shipped: ${matched.filter(file => file.endsWith(".json")).join(", ")}` : ""}`
+            : `runtime package files: dynamic ${isRequire ? "require" : "import"} under ${request} has no statically known file; bundle an explicit import map or ship the package and its runtime data in .output`);
+        }
       }
       if (!fsRead && !globRead && !/(^|\.)(readFile|readFileSync)$/.test(callee)) continue;
       const asset = sync || promise ? assetPath(call, module, appDir, moduleDirs, bindings) : null;
@@ -420,13 +485,44 @@ export function findAssetReads(appDir: string): {
         flagged.push({ file: module, line, why: "reads a font or image in a way the migration doesn't follow; ship the file with the server or inline it" });
       } else if (review && (fsRead || globRead)) {
         const options = args[1];
-        const cwd = globRead && options?.kind() === "object" ? options.children().find((prop) =>
-          prop.kind() === "pair" && prop.field("key")?.text() === "cwd")?.field("value") : null;
-        const path = readPath(globRead ? cwd ?? undefined : args[0], constants, moduleDirs, bindings);
-        if (!path) continue;
-        const portable = /\/(?:readFile(?:Sync)?|createReadStream)$/.test(native ?? "") && args[0]
-          ? packageRead(appDir, module, call, args[0], path, contentCandidates) : null;
+        const cwdProperty = globRead && options?.kind() === "object" ? options.children().find(prop =>
+          prop.kind() === "shorthand_property_identifier" && prop.text() === "cwd" ||
+          prop.kind() === "pair" && ["cwd", "'cwd'", '"cwd"'].includes(prop.field("key")?.text() ?? "")) : undefined;
+        const cwd = cwdProperty?.field("value");
+        const pattern = globRead && args[0] && (stringValue(args[0]) ??
+          (args[0].kind() === "template_string" ? args[0].text().slice(1).split("${", 1)[0] : ""));
+        const patternDir = !cwdProperty && pattern ? /^(?:\.\/)?((?:[\w-][\w.-]*\/)+)/.exec(pattern)?.[1] : undefined;
+        const path = patternDir ? { origin: "cwd" as const, prefix: patternDir, dynamic: true }
+          : readPath(globRead ? cwd ?? undefined : args[0], constants, moduleDirs, bindings);
+        const safeGlob = globRead && native !== "fs/glob" && (!options || options.kind() === "object");
+        const directoryRead = globRead || /\/(?:readdir|opendir|stat|lstat|access)(?:Sync)?$|\/existsSync$/.test(native ?? "");
+        const globArg = options ?? args[0];
+        const portable = path && (safeGlob && globArg
+          ? packageRead(appDir, module, call, globArg, path, contentCandidates, ignored, true)
+          : !globRead && args[0] && (directoryRead || /\/(?:readFile(?:Sync)?|createReadStream)$/.test(native ?? ""))
+            ? directoryRead
+              ? packageRead(appDir, module, call, args[0], path, contentCandidates, ignored) ??
+                packageRead(appDir, module, call, args[0], path, contentCandidates, ignored, true)
+              : packageRead(appDir, module, call, args[0], path, contentCandidates, ignored) : null);
+        if (path && /\/(?:stat|lstat|access)(?:Sync)?$|\/existsSync$/.test(native ?? "") && (
+          path.prefix.split("/").some(part => part.startsWith(".") && part !== ".") ||
+          creates.some(create => create.start > call.range().start.index && create.scope === scope(call) &&
+            create.path.origin === path.origin && create.path.prefix === path.prefix && !create.path.dynamic && !path.dynamic)
+        )) continue;
+        if (safeGlob && globArg && (cwdProperty || patternDir)) {
+          const glob = patternDir ? "pattern" : "cwd";
+          if (portable) {
+            portable.glob = glob;
+            portable.globHasOptions = Boolean(options);
+          }
+          else if (!path && cwdProperty) deferredGlobs.push({ module, call: call.text(), argument: globArg.text(), files: [], glob });
+        }
         if (portable) runtimeAssets.push(portable);
+        if (!path) {
+          const key = `unknown:${module}:${line}`;
+          runtimeReads.set(key, { file: module, line, path: { prefix: "?", origin: "cwd", dynamic: true }, callers: new Set(), manual: true });
+          continue;
+        }
         const prefix = join(path.origin === "module" ? parentDir(module) : "", path.prefix);
         const key = `${path.origin}:${prefix ?? path.prefix}:${path.dynamic}`;
         let result = runtimeReads.get(key);
@@ -440,16 +536,28 @@ export function findAssetReads(appDir: string): {
     }
   }
   const runtimeFlags = [...runtimeReads.values()].map<Flag>(({ file, line, path, callers, manual }) => {
+    if (path.prefix === "?")
+      return { file, line, why: "runtime file read: the directory cannot be determined; review the runtime input and ship any additional files explicitly" };
+    if (path.origin === "cwd" && (!path.prefix || path.prefix === "."))
+      return { file, line, why: "runtime file read: this reads from the app root at runtime; decide which files the deployment needs" };
+    if (path.prefix.split("/").some(part => part.startsWith(".") && part !== "."))
+      return { file, line, why: "runtime file read: a hidden path was not copied; review the read and configure it separately without packaging secrets" };
     const prefix = path.prefix || ".";
     const label = path.dynamic && !prefix.endsWith("/") ? `${prefix}/` : prefix;
     const readers = [...callers].sort();
     const via = readers.length ? ` (called from ${readers.slice(0, 6).join(", ")}${readers.length > 6 ? ` and ${readers.length - 6} more` : ""})` : "";
-    const advice = !manual ? "the build copies the matched content files into .output; include any additional files explicitly and verify the isolated server"
+    const appPrefix = path.origin === "cwd" || appDir === "." ? path.prefix : path.prefix.slice(appDir.length + 1);
+    const selected = [...new Set(runtimeAssets.filter(asset => asset.directory === appPrefix || asset.file === appPrefix).flatMap(asset => asset.files))];
+    const json = selected.filter(file => file.endsWith(".json"));
+    const preview = selected.length ? ` (${selected.slice(0, 5).join(", ")}${selected.length > 5 ? "; full list in build log" : ""})` : "";
+    const example = `${label.replace(/\/$/, "")}/extra.txt`;
+    const advice = !manual ? `the build copies ${selected.length} currently matched files into .output${preview} subject to runtimeFiles.maxFilesPerDirectory (default 256); for more data, set runtimeFiles.include to ["${example}"] in vite.config${json.length ? `; review JSON being shipped: ${json.join(", ")}` : ""}${path.dynamic ? "; the copy is a read-only build snapshot, not a target for runtime writes" : ""}`
       : path.origin === "cwd"
       ? `ship ${label} in the server's working directory next to .output, or make the read use bundled server assets`
       : "ship these files as server assets and adjust the read; the deployed bundle is not next to the source module";
     return { file, line, why: `runtime file read: ${label} relative to ${path.origin === "cwd" ? "process.cwd()" : "the source module tree"}${via}; ${advice}` };
   }).concat([...packageFlags.values()]);
+  if (runtimeAssets.some(asset => asset.directory && !asset.moduleRelative)) runtimeAssets.push(...deferredGlobs);
   return { inlined, flagged, runtimeFlags, runtimePackages: [...runtimePackages].sort(), runtimeAssets };
 }
 

@@ -288,3 +288,48 @@ test("pages API config forwarded or computed elsewhere is unknown rather than ab
     ["/api/star", "callable", { kind: "dynamic", line: 2 }],
   ]);
 });
+
+test("runtime content skips gitignored files and names the selected JSON", async () => {
+  const got = await inStep(() => {
+    const n = next();
+    return n.tracedAssetReads(n.appRouterApp());
+  }, app({
+    ".gitignore": "data/generated/\ndata/*.json\n!data/public.json\n",
+    "data/private/.gitignore": "/ignored.json\n",
+    "data/generated/secret.json": "{}",
+    "data/private/credentials.json": "{}",
+    "data/private/ignored.json": "{}",
+    "data/ignore.json": "{}",
+    "data/public.json": "{}",
+    "app/page.tsx": `import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+export default async function Page() { return readData("public"); }
+function readData(name: string) { return readFile(join(process.cwd(), "data", \`\${name}.json\`), "utf8"); }`,
+  }));
+  assert.deepEqual(got.runtimeAssets[0]?.files, ["data/private/credentials.json", "data/public.json"]);
+  assert.match(got.runtimeFlags[0]?.why ?? "", /2 currently matched files.*data\/private\/credentials\.json, data\/public\.json/);
+});
+
+test("runtime file diagnostics never suggest shipping the app root, hidden files or create probes", async () => {
+  const got = await inStep(() => {
+    const n = next();
+    return n.tracedAssetReads(n.appRouterApp());
+  }, app({
+    "app/page.tsx": `import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+export default function Page(name: string) {
+  existsSync(join(process.cwd(), ".env.local"));
+  const cache = join(process.cwd(), ".cache/app");
+  if (!existsSync(cache)) mkdirSync(cache, { recursive: true });
+  const output = join(process.cwd(), "generated.txt");
+  if (!statSync(output, { throwIfNoEntry: false })) writeFileSync(output, "");
+  readdirSync(process.cwd());
+  readFileSync(\`./\${name}.json\`);
+  readFileSync(".env.runtime");
+}`,
+  }));
+  assert.equal(got.runtimeAssets.length, 0);
+  assert.equal(got.runtimeFlags.filter(flag => flag.why.includes("reads from the app root")).length, 2);
+  assert.equal(got.runtimeFlags.filter(flag => flag.why.includes("hidden path was not copied")).length, 1);
+  assert.ok(!got.runtimeFlags.some(flag => /ship \.|generated.txt/.test(flag.why)));
+});
