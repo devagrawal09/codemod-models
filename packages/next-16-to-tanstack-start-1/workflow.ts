@@ -2423,12 +2423,30 @@ function appCode(
       path,
       language: "tsx",
     }).root();
+    for (const tag of root.findAll({ rule: { kind: "jsx_opening_element" } })) {
+      if (tag.field("name")?.text() === "style" && tag.children().some(attribute =>
+        attribute.kind() === "jsx_attribute" && attribute.child(0)?.text() === "jsx"
+      )) flagged.push({
+        file: path,
+        line: tag.range().start.line + 1,
+        why: "styled-jsx style scoping is not converted; move these styles to a CSS Module or a stylesheet before removing the jsx attribute",
+      });
+    }
     for (const literal of specifierStrings(root)) {
       const specifier = literal.text().slice(1, -1);
       const unqualified = specifier.replace(/\.js$/, "");
       if (!navigationFacts && [LINK_MODULE, NAVIGATION_MODULE].includes(unqualified))
         standInsKept.add(unqualified);
       const statement = literal.parent();
+      if (unqualified === "next/image" && statement?.kind() === "import_statement" &&
+          statement.findAll({ rule: { kind: "import_specifier" } })
+            .some(binding => binding.field("name")?.text() === "StaticImageData")) {
+        flagged.push({
+          file: path,
+          line: literal.range().start.line + 1,
+          why: "Vite static image imports are URLs, not StaticImageData objects; update app types or provide image dimensions explicitly",
+        });
+      }
       if (/^next\/server(?:\.js)?$/.test(specifier) && statement?.kind() === "import_statement") {
         const after = statement.findAll({ rule: { kind: "import_specifier" } })
           .find((binding) => binding.field("name")?.text() === "after");

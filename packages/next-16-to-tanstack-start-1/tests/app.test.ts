@@ -95,6 +95,16 @@ test("only recognized metadata types from next/types use the metadata stand-in",
   assert.deepEqual(flagged.map(flag => flag.file), ["app/other.ts"]);
 });
 
+test("Next-specific CSS scoping and static image object types are flagged, not silently rewritten", async () => {
+  const page = `import type { StaticImageData } from "next/image";
+export type Image = StaticImageData;
+export default function Page() { return <style jsx>{\`p { color: red; }\`}</style>; }
+`;
+  const output = await outputOf({ "app/page.tsx": page });
+  assert.ok(output.flagged.some(flag => flag.file === "app/page.tsx" && flag.line === 1 && flag.why.includes("StaticImageData")));
+  assert.ok(output.flagged.some(flag => flag.file === "app/page.tsx" && flag.line === 3 && flag.why.includes("styled-jsx")));
+});
+
 test("CJS environment markers resolve through Start's import-only package exports", async () => {
   const out = await migrate({
     "lib/server.cjs": `require("server-only");\nmodule.exports = { server: true };\n`,
