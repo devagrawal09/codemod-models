@@ -5,7 +5,7 @@
 import { parse, type SgNode } from "codemod/ast-grep";
 import { files } from "codemod/files";
 
-import type { AppRouterApp } from "./app-router.ts";
+import { inApp, type AppRouterApp } from "./app-router.ts";
 import type { Segment } from "./paths.ts";
 import { findRouteHandlers, findRoutes } from "./read.ts";
 
@@ -30,7 +30,7 @@ export interface PagesApiRoute {
 
 /** The app's pages API routes (under `pages/api` or `src/pages/api`), sorted by file: `api/x.ts` before `api/x/index.ts`, as Next.js lists them. */
 export function pagesApiRoutes(app: Pick<AppRouterApp, "dir">): PagesApiRoute[] {
-  return findRoutes(undefined, { checkVersion: false, kinds: ["api"] })
+  return findRoutes(inApp(app, "package.json"), { checkVersion: false, kinds: ["api"] })
     .filter((route) => route.app === app.dir && route.router === "pages" && route.kind === "api")
     .sort((a, b) => a.file.localeCompare(b.file))
     .map((route): PagesApiRoute => {
@@ -83,8 +83,16 @@ function kindOfValue(root: SgNode, exportNode: SgNode): PagesApiRoute["handler"]
 
 /** `export const config = ...`, or `const config = ...` exported by name. */
 function configOf(root: SgNode): PagesApiRoute["config"] {
+  let star: SgNode | undefined;
   for (const statement of root.children()) {
-    if (statement.kind() !== "export_statement" || statement.field("source")) continue;
+    if (statement.kind() !== "export_statement") continue;
+    if (statement.field("source")) {
+      if (statement.findAll({ rule: { kind: "export_specifier" } }).some(spec => (spec.field("alias") ?? spec.field("name"))?.text() === "config")) {
+        return { kind: "dynamic", line: line(statement) };
+      }
+      if (statement.children().some(c => c.kind() === "*")) star = statement;
+      continue;
+    }
     const decl = statement.field("declaration");
     let value: SgNode | null | undefined;
     if (decl?.kind() === "lexical_declaration" || decl?.kind() === "variable_declaration") {
@@ -101,7 +109,7 @@ function configOf(root: SgNode): PagesApiRoute["config"] {
     const literal = literalValue(value);
     return literal === undefined ? { kind: "dynamic", line: line(statement) } : { kind: "literal", value: literal, line: line(statement) };
   }
-  return { kind: "none" };
+  return star ? { kind: "dynamic", line: line(star) } : { kind: "none" };
 }
 
 /** A literal's value (strings, numbers, booleans, null, arrays and objects of them); undefined for anything else. */
@@ -130,7 +138,7 @@ function literalValue(node: SgNode | null | undefined): unknown {
         if (pair.kind() !== "pair") return undefined;
         const key = pair.field("key")!;
         const value = literalValue(pair.field("value"));
-        if (value === undefined) return undefined;
+        if (value === undefined || !["property_identifier", "identifier", "string", "number"].includes(String(key.kind()))) return undefined;
         out[key.kind() === "string" ? key.text().slice(1, -1) : key.text()] = value;
       }
       return out;

@@ -92,3 +92,146 @@ test("a configured MDX page is a route but its compiled exports are unknown", as
   }));
   assert.match(got["app/page.mdx"]!.unknownExports[0]!.why, /compiler output is unknown/);
 });
+
+test("inventory reads src apps, adjacent libraries, document JSX, slots and metadata modules", async () => {
+  const got = await inStep(() => {
+    const n = next();
+    const a = n.appRouterApp();
+    return {
+      apps: n.appRouterApps(),
+      sources: n.sourceFiles(a),
+      documents: n.documentLayouts(a),
+      slots: n.parallelSlots(a),
+      metadata: n.metadataFiles(a),
+      images: n.imageFiles(a),
+      esm: n.usesEsModules(a),
+    };
+  }, app({
+    "package.json": JSON.stringify({ name: "example", type: "module", dependencies: { next: "^16.0.0" } }),
+    "src/app/layout.tsx": `export default function Layout() { return <html lang="en"><body /></html>; }`,
+    "src/app/a/layout.tsx": `// <html lang="en">\nexport default function Nested() { return "<html >"; }`,
+    "src/app/a/@modal/default.jsx": `export default function Modal() { return null; }`,
+    "src/app/robots.js": `export default function robots() { return { rules: [] }; }`,
+    "src/app/sitemap.ts": `const perId = () => [{ id: "one" }]; export { perId as generateSitemaps };\nexport default () => Promise.resolve([]);`,
+    "src/app/opengraph-image.tsx": `export const generateImageMetadata = () => [{ id: "home" }];`,
+    "src/app/_private/icon.tsx": "",
+    "lib/shared.mts": "",
+    "tools/tool.cjs": "",
+    ".next/app/fake/page.tsx": "",
+    "dist/app/fake/page.tsx": "",
+    "src/.output/app/fake/page.tsx": "",
+  }));
+  assert.deepEqual(got.apps, ["."]);
+  assert.equal(got.esm, true);
+  assert.ok(got.sources.includes("lib/shared.mts"));
+  assert.ok(got.sources.includes("tools/tool.cjs"));
+  assert.ok(got.sources.every(f => !f.includes("/fake/")));
+  assert.deepEqual(got.documents, ["src/app/layout.tsx"]);
+  assert.deepEqual(got.slots["src/app/a/layout.tsx"], ["modal"]);
+  assert.deepEqual(got.metadata.map(m => [m.path, m.perId, m.async]),
+    [["/robots.txt", false, false], ["/sitemap.xml", true, true]]);
+  assert.deepEqual(got.images.map(m => [m.file, m.key, m.perId]),
+    [["src/app/opengraph-image.tsx", "openGraph", true]]);
+});
+
+test("source and font inventory reaches declared workspace packages; opaque font options are flagged", async () => {
+  const got = await inStep(() => {
+    const n = next();
+    const a = n.appRouterApp("apps/web");
+    return {
+      apps: n.appRouterApps(),
+      fonts: n.fonts(a, n.sourceFiles(a)),
+      tailwind: n.postcssTailwind(a),
+      nextPeers: n.packagesImportingNext(a, ["next", "nuqs", "dev-addon", "@demo/ui"]),
+      externals: n.serverExternalPackages(),
+    };
+  }, {
+    "package.json": JSON.stringify({ name: "root", private: true }),
+    "pnpm-workspace.yaml": `packages:\n  - apps/*\n  - packages/*\ncatalog:\n  next: ^16.2.0\n  '@tailwindcss/postcss': ^4.1.0\ncatalogs:\n  old:\n    next: ^15.0.0\n`,
+    "apps/web/package.json": JSON.stringify({
+      name: "web",
+      dependencies: { next: "catalog:", "@demo/ui": "workspace:*", nuqs: "^2.0.0" },
+      devDependencies: { "@tailwindcss/postcss": "catalog:", "dev-addon": "^1.0.0" },
+    }),
+    "apps/old/package.json": JSON.stringify({ name: "old", dependencies: { next: "catalog:old" } }),
+    "apps/old/app/page.tsx": "",
+    "apps/web/postcss.config.mjs": `export default { plugins: { "@tailwindcss/postcss": {} } };`,
+    "apps/web/app/page.tsx": `import { Inter as Font, Roboto_Mono } from "next/font/google";
+const opt = { subsets: ["latin"] };
+const unknown = Font(opt);
+const mono = Roboto_Mono({ display: "block", variable: "--mono" });
+export default function Page() { return mono.className; }`,
+    "packages/ui/package.json": JSON.stringify({ name: "@demo/ui", peerDependencies: { next: "*" } }),
+    "packages/ui/fonts.ts": `import local from "next/font/local";
+export const brand = local({ src: [{ path: "./regular.woff2" }, { path: "./bold.woff2", weight: "700" }],
+  weight: "400", style: "normal", display: "fallback", variable: "--brand" });`,
+    "packages/ui/regular.woff2": "placeholder",
+    "packages/ui/bold.woff2": "placeholder",
+    "packages/ui/dist/fonts.js": `import { Inter } from "next/font/google"; const ignored = Inter({ variable: "--build" });`,
+  });
+  assert.deepEqual(got.apps, ["apps/web"]);
+  assert.equal(got.tailwind, "^4.1.0");
+  assert.deepEqual(got.nextPeers, ["nuqs", "dev-addon"]);
+  assert.ok(got.externals.includes("@next/safe-image-optimization"));
+  assert.deepEqual(got.fonts.googleExports, ["Inter", "Roboto_Mono"]);
+  assert.deepEqual(got.fonts.calls.map(f => [f.file, f.options.variable, f.options.display]), [
+    ["apps/web/app/page.tsx", "--mono", "block"],
+    ["packages/ui/fonts.ts", "--brand", "fallback"],
+  ], JSON.stringify(got.fonts));
+  assert.deepEqual(got.fonts.calls[1]!.sources, [
+    { path: "./regular.woff2", weight: "400", style: "normal" },
+    { path: "./bold.woff2", weight: "700", style: "normal" },
+  ]);
+  assert.deepEqual(got.fonts.flagged.map(flag => flag.line), [3]);
+});
+
+test("asset inventory proves Node imports and path origins, and flags uncertain reads", async () => {
+  const got = await inStep(() => {
+    const n = next();
+    return n.tracedAssetReads(n.appRouterApp());
+  }, app({
+    "app/page.tsx": "",
+    "assets/cwd.woff2": "",
+    "app/module.otf": "",
+    "app/icons.svg": "",
+    "app/assets.ts": `import { readFile as load } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import * as link from "node:path";
+import { fileURLToPath as toPath } from "node:url";
+const here = link.dirname(toPath(import.meta.url));
+export const one = load(link.join(process.cwd(), "assets/cwd.woff2"));
+export const two = readFileSync(link.join(here, "module.otf"));
+export const three = fetch(new URL("./icons.svg", import.meta.url));
+export const callback = (readFileSync: Function) => readFileSync(link.join(here, "module.otf"));`,
+    "app/module.ts": `import { promises as fs } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+const here = dirname(fileURLToPath(import.meta.url));
+export const font = fs.readFile(join(here, "module.otf"));`,
+    "app/opaque.ts": `import { readFile } from "custom-fs";
+import { join } from "node:path";
+export const opaque = readFile(join(process.cwd(), "assets/cwd.woff2"));`,
+  }));
+  // A module with a shadowed readFileSync binding is conservatively not rewritten.
+  assert.deepEqual(got.inlined.map(r => [r.file, r.sync, r.response ?? false]), [
+    ["assets/cwd.woff2", false, false], ["app/icons.svg", false, true], ["app/module.otf", false, false],
+  ]);
+  assert.deepEqual(got.flagged.map(f => [f.file, f.line]), [["app/assets.ts", 7], ["app/assets.ts", 9], ["app/opaque.ts", 3]]);
+});
+
+test("pages API config forwarded or computed elsewhere is unknown rather than absent", async () => {
+  const got = await inStep(() => {
+    const n = next();
+    return n.pagesApiRoutes(n.appRouterApp());
+  }, app({
+    "app/page.tsx": "",
+    "pages/api/star.ts": `export { default } from "../../shared";\nexport * from "../../shared";`,
+    "pages/api/named.ts": `export { default, options as config } from "../../shared";`,
+    "pages/api/computed.ts": `const key = "api";\nexport const config = { [key]: { bodyParser: false } };\nexport default function handler() {}`,
+  }));
+  assert.deepEqual(got.map(r => [r.path, r.handler, r.config]), [
+    ["/api/computed", "function", { kind: "dynamic", line: 2 }],
+    ["/api/named", "callable", { kind: "dynamic", line: 1 }],
+    ["/api/star", "callable", { kind: "dynamic", line: 2 }],
+  ]);
+});

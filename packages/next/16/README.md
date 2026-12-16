@@ -79,18 +79,18 @@ For a codemod that moves an app off Next.js, or audits one. Each reader takes th
 | `appRouterApps()` | the directories of the target's app router apps (the ones `appRouterApp()` counts), sorted: for a workflow that asks which one to take. |
 | `appRouterApp(dir?)` | the app router app at `dir`, else the target's only one: `{ dir, manifest, configFile, appDir, hasSrc }`. An app whose version can't be read (a `catalog:` ref outside the target) counts. |
 | `appRouterFiles(app)` | every file of the app router, with its kind, segments and slot |
-| `documentLayouts(app)` | the layouts that render `<html>` |
+| `documentLayouts(app)` | layouts with a JSX `<html>` opening tag; not a render analysis through imported components |
 | `routeModules(app)` | page, layout, boundary and route-handler exports: component props, metadata, viewport, HTTP methods, `generateStaticParams` and segment config. Follows relative named and star re-exports; `unknownExports` flags opaque components, unresolvable exports and unsupported source extensions. |
 | `parallelSlots(app)` | the `@slot` folders next to each layout, by layout file |
-| `metadataFiles(app)`, `imageFiles(app)` | robots, sitemap and manifest files; opengraph-image, twitter-image, icon and apple-icon modules |
-| `sourceFiles(app, { outside? })` | the app's own JS and TS modules |
+| `metadataFiles(app)`, `imageFiles(app)` | root robots, sitemap and manifest script modules; opengraph-image, twitter-image, icon and apple-icon script modules. Static image variants and numbered metadata files are not enumerated. |
+| `sourceFiles(app, { outside? })` | JS and TS modules in the app package (even alongside `src/`), excluding nested packages and conventional build output |
 | `fonts(app, sources)` | the `next/font` and `geist/font` calls of the app and of the workspace packages it uses, with their options and the local files that exist |
-| `nextConfig(app)` | where next.config keeps its config object (file and byte range) and the plugins around it |
+| `nextConfig(app)` | the config object's file and byte range, wrapper names, and `unknownOptions` for spreads/computed keys. It doesn't execute plugins or choose between different return objects. |
 | `proxyFile(app)`, `instrumentationFile(app)`, `usesEsModules(app)` | the request boundary (app-relative) and instrumentation file (target-relative) at the selected router's level, using its `pageExtensions`; whether package.json says `"type": "module"` |
 | `pagesApiRoutes(app)` | the pages router's API routes (`pages/api/**`, `src/pages/api/**`) beside the app router, sorted by file: each one's URL and segments, its default export (`function`, `callable` such as `withAuth(handler)`, `other`, `none`), its `config` (a literal's value, or `dynamic`) and its uses of what only Next.js's server runs (`res.revalidate()`, preview and draft mode, `res.socket.server`), with lines |
-| `tracedAssetReads(app)` | reads of fonts and images that Next.js's build traces and ships with the server |
-| `packagesImportingNext(app, nextPeers?)`, `postcssTailwind(app)` | the app's dependencies that list next as a peer; the Tailwind PostCSS plugin's range |
-| `serverExternalPackages()`, `ownPackages()` | Next.js's default server externals; the npm packages that are Next.js itself |
+| `tracedAssetReads(app)` | statically recognized Node font/image reads and module-relative asset fetches, plus flags for ambiguous reads. This is not Next's complete build trace. |
+| `packagesImportingNext(app, nextPeers?)`, `postcssTailwind(app)` | the app's non-workspace dependencies that list next as a peer (not a source import analysis); the resolved Tailwind PostCSS range when a literal config enables the plugin |
+| `serverExternalPackages()`, `ownPackages()` | Next.js 16.5.2's default server externals snapshot; Next.js and the build-only dependencies this model recognizes |
 | `dockerImage(file, dockerfile, appDir)` | what a Dockerfile (read by `@codemod-models/docker-1`) does with the app: its standalone recipes as `ServerRecipe`s, and the instructions that name Next.js's output or CLI |
 | `leftInImage(image, rewritten)` | what still names Next.js once the recipes were rewritten by something else, with its line in the new file |
 

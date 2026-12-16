@@ -1,14 +1,15 @@
-import { parse } from "codemod/ast-grep";
+import { parse, type SgNode } from "codemod/ast-grep";
 import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 
-import { findAssetReads, workspacePackageSources, type Flag, type InlinedRead } from "./assets.ts";
-import { configOf } from "./config.ts";
+import { findAssetReads, unresolvedAssetWorkspaces, workspacePackageSources, type Flag, type InlinedRead } from "./assets.ts";
+import { configOf, configOptionOf, readConfig } from "./config.ts";
 import { geistPackaged, scanFonts, type FontScan } from "./fonts.ts";
 import type { Segment } from "./paths.ts";
 import { MAJOR, appOf, findApps } from "./project.ts";
 import { findRoutes } from "./read.ts";
 import { readRouteModule, type RouteModule } from "./route-module.ts";
+import { findExports } from "./syntax.ts";
 
 /** One Next.js app router app, as the readers below take it. Paths are relative to the target. */
 export interface AppRouterApp {
@@ -74,15 +75,21 @@ export function appRouterApp(wanted?: string): AppRouterApp {
 }
 
 export function appRouterFiles(app: AppRouterApp): AppRouterFile[] {
-  return findRoutes(undefined, { checkVersion: false })
+  return findRoutes(app.manifest, { checkVersion: false })
     .filter((route) => route.app === app.dir && route.router === "app")
     .map(({ node: _node, app: _app, ...route }: { node?: unknown; app: string } & AppRouterFile) => route);
 }
 
-/** The layouts that render `<html>`: the root layout, or several when route groups each have their own. */
+/** Layout modules containing an actual JSX `<html>` element, not a comment or string. */
 export function documentLayouts(app: AppRouterApp): string[] {
   return appRouterFiles(app)
-    .filter((route) => route.kind === "layout" && /<html[\s>]/.test(files.read(route.file)))
+    .filter((route) => {
+      if (route.kind !== "layout" || !/\.[jt]sx?$/.test(route.file)) return false;
+      const text = files.read(route.file);
+      if (!text.includes("<html")) return false;
+      const root = parse({ path: route.file, text, language: "tsx" }).root();
+      return root.findAll({ rule: { kind: "jsx_opening_element" } }).some(element => element.field("name")?.text() === "html");
+    })
     .map((route) => route.file);
 }
 
@@ -172,19 +179,35 @@ const METADATA_FILES = [
 ] as const;
 
 export function metadataFiles(app: AppRouterApp): MetadataFile[] {
+  const { pageExtensions } = appOf(app.manifest, { checkVersion: false });
   return METADATA_FILES.flatMap((route) => {
-    const file = ["ts", "js"].map((ext) => `${app.appDir}/${route.name}.${ext}`).find((f) => files.exists(f));
+    const file = pageExtensions
+      .filter(ext => /\b[jt]sx?$/.test(ext))
+      .map((ext) => `${app.appDir}/${route.name}.${ext}`).find((f) => files.exists(f));
     if (!file) return [];
-    const text = files.read(file);
+    const root = parse({ path: file, text: files.read(file) }).root();
+    const exports = findExports(root);
+    const def = exports.find(entry => entry.name === "default");
     return [
       {
         ...route,
         file,
-        perId: /export\s+(async\s+)?function\s+generateSitemaps\b/.test(text),
-        async: !/export\s+default\s+function\b/.test(text) || /\bPromise\s*</.test(text),
+        perId: exports.some(entry => entry.name === "generateSitemaps") ||
+          root.children().some(child => child.kind() === "export_statement" && child.children().some(c => c.kind() === "*")),
+        async: metadataMayReturnPromise(def?.functionNode),
       },
     ];
   });
+}
+
+function metadataMayReturnPromise(fn?: SgNode | null): boolean {
+  if (!fn || /^async\b/.test(fn.text())) return true;
+  const body = fn.field("body");
+  if (!body) return true;
+  const values = body.kind() === "statement_block"
+    ? body.findAll({ rule: { kind: "return_statement" } }).map(node => node.children().find(c => c.isNamed() && c.kind() !== "comment"))
+    : [body];
+  return !values.length || values.some(value => !["array", "object", "string"].includes(String(value?.kind())));
 }
 
 /** An opengraph-image, twitter-image, icon or apple-icon module, and the metadata key its image fills. */
@@ -207,26 +230,36 @@ const IMAGE_FILES = [
 
 export function imageFiles(app: AppRouterApp): ImageFile[] {
   const out: ImageFile[] = [];
-  for (const file of files.list(`${app.appDir}/**/{${IMAGE_FILES.map((f) => f.name).join(",")}}.{tsx,ts,jsx,js}`).sort()) {
+  const { pageExtensions } = appOf(app.manifest, { checkVersion: false });
+  const extensions = pageExtensions.filter(ext => /\b[jt]sx?$/.test(ext));
+  for (const file of files.list(`${app.appDir}/**/*`).sort()) {
+    const leaf = file.split("/").at(-1)!;
+    const image = IMAGE_FILES.find(f => extensions.some(ext => leaf === `${f.name}.${ext}`));
+    if (!image) continue;
     const dirs = file.slice(app.appDir.length + 1).split("/").slice(0, -1);
-    const name = file.split("/").at(-1)!.replace(/\.[jt]sx?$/, "") as ImageFile["name"];
     if (dirs.some((d) => d.startsWith("_") || d.startsWith("@"))) continue;
-    const perId = dirs.some((d) => d.startsWith("[..") || d.startsWith("[[..")) || /export\s+(async\s+)?function\s+generateImageMetadata\b/.test(files.read(file));
-    out.push({ name, key: IMAGE_FILES.find((f) => f.name === name)!.key, file, dirs, perId });
+    const root = parse({ path: file, text: files.read(file) }).root();
+    const perId = dirs.some((d) => d.startsWith("[..") || d.startsWith("[[..")) ||
+      findExports(root).some(entry => entry.name === "generateImageMetadata") ||
+      root.children().some(child => child.kind() === "export_statement" && child.children().some(c => c.kind() === "*"));
+    out.push({ ...image, file, dirs, perId });
   }
   return out;
 }
 
 /**
- * The app's own modules: JS and TS under the app (or under `src/` and at the app's root), without
+ * The app's own modules: JS and TS under the app, without
  * installed packages, build output, next.config, and anything under the directories in `outside`.
  */
 export function sourceFiles(app: AppRouterApp, options: { outside?: readonly string[] } = {}): string[] {
-  const exts = ["ts", "tsx", "js", "jsx", "mjs"];
-  const include = app.hasSrc ? exts.flatMap((e) => [`src/**/*.${e}`, `*.${e}`]) : exts.map((e) => `**/*.${e}`);
-  const skip = (options.outside ?? []).map((dir) => `${dir.replace(/\/$/, "")}/`);
-  return [...new Set(include.flatMap((p) => files.list(inApp(app, p))))].filter(
-    (path) => !skip.some((dir) => path.startsWith(dir)) && !/(^|\/)(node_modules|\.next|\.output)\//.test(path) && !/^next\.config\./.test(fromApp(app, path)),
+  const descendants = dependencies().packages({ all: true })
+    .map(pkg => pkg.dir)
+    .filter(dir => dir !== app.dir && (app.dir === "." || dir.startsWith(`${app.dir}/`)));
+  const skip = [...descendants, ...(options.outside ?? [])].map((dir) => `${dir.replace(/\/$/, "")}/`);
+  return files.list(inApp(app, "**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}")).filter(
+    (path) => !skip.some((dir) => path.startsWith(dir)) &&
+      !/(^|\/)(node_modules|\.next|\.output|\.git)\//.test(path) &&
+      !/^(?:next\.config\.|(?:dist|build|coverage)\/)/.test(fromApp(app, path)),
   );
 }
 
@@ -286,7 +319,7 @@ export function nextConfig(app: AppRouterApp): NextConfigObject | null {
  */
 export function packagesImportingNext(app: AppRouterApp, nextPeers?: readonly string[]): string[] {
   const pkg = JSON.parse(files.read(app.manifest));
-  const deps: Record<string, string> = { ...pkg.dependencies, ...pkg.devDependencies };
+  const deps: Record<string, string> = { ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies };
   const names = Object.keys(deps).filter((name) => name !== "next" && !/^(workspace|link|file):/.test(deps[name]!));
   if (nextPeers) return names.filter((name) => nextPeers.includes(name));
   return names.filter((name) => {
@@ -301,11 +334,36 @@ export function packagesImportingNext(app: AppRouterApp, nextPeers?: readonly st
 
 /** The @tailwindcss/postcss range the app or a package of its workspace declares, when the app has a PostCSS config; else null. */
 export function postcssTailwind(app: AppRouterApp): string | null {
-  if (!["postcss.config.mjs", "postcss.config.js", "postcss.config.cjs", "postcss.config.ts", ".postcssrc.json"].some((f) => files.exists(inApp(app, f)))) return null;
+  const name = "@tailwindcss/postcss";
+  const packageConfig = JSON.parse(files.read(app.manifest)).postcss as { plugins?: unknown } | undefined;
+  const dirs = [app.dir];
+  while (dirs.at(-1) !== ".") dirs.push(dirs.at(-1)!.split("/").slice(0, -1).join("/") || ".");
+  const names = [".postcssrc.json", "postcss.config.json", ".postcssrc.js", "postcss.config.js", "postcss.config.mjs", "postcss.config.cjs"];
+  let plugins = packageConfig?.plugins;
+  if (!packageConfig || typeof packageConfig !== "object") {
+    const config = dirs.flatMap(dir => names.map(file => inApp({ dir }, file))).find(file => files.exists(file));
+    if (!config) return null;
+    const text = files.read(config);
+    if (config.endsWith(".json")) {
+      // Next permits JSON5. An unsupported expression must not become a plugin guess.
+      try { plugins = JSON.parse(text).plugins; } catch { return null; }
+    } else {
+      const root = parse({ path: config, text }).root();
+      const cfg = readConfig(root, config);
+      if (cfg) plugins = configOptionOf(cfg, "plugins")?.value;
+    }
+  }
+  const enabled = Array.isArray(plugins)
+    ? plugins.some(plugin => plugin === name || (Array.isArray(plugin) && plugin[0] === name && enabledPostcssOptions(plugin[1])))
+    : plugins !== null && typeof plugins === "object" && Object.hasOwn(plugins, name) && enabledPostcssOptions((plugins as Record<string, unknown>)[name]);
+  if (!enabled) return null;
   const packages = dependencies().packages({ all: true });
-  const own = packages.find((p) => p.dir === app.dir)?.declaration("@tailwindcss/postcss");
-  const declaration = own ?? packages.map((p) => p.declaration("@tailwindcss/postcss")).find(Boolean);
-  return declaration?.range ?? null;
+  const declaration = dirs.map(dir => packages.find(p => p.dir === dir)?.declaration(name)).find(Boolean);
+  return declaration?.resolved ?? null;
+}
+
+function enabledPostcssOptions(value: unknown): boolean {
+  return value === true || typeof value === "string" || (value !== null && typeof value === "object");
 }
 
 /**
@@ -314,7 +372,9 @@ export function postcssTailwind(app: AppRouterApp): string | null {
  */
 export function fonts(app: AppRouterApp, sources: readonly string[]): FontScan {
   const geist = dependencies().packages({ all: true }).find((p) => p.dir === app.dir)?.declaration("geist");
-  return scanFonts([...sources, ...workspacePackageSources(app.dir)], { geistFiles: geistPackaged(geist && { minVersion: geist.minVersion(), acceptsNextMajor: geist.accepts("2.0.0") }) });
+  const scan = scanFonts([...sources, ...workspacePackageSources(app.dir)], { geistFiles: geistPackaged(geist && { minVersion: geist.minVersion(), acceptsNextMajor: geist.accepts("2.0.0") }) });
+  scan.flagged.push(...unresolvedAssetWorkspaces(app.dir));
+  return scan;
 }
 
 /** Reads of fonts and images that Next.js's build traces and ships with the server, in the app and the workspace packages it uses. */
