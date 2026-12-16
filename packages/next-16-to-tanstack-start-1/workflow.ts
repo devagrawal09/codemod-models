@@ -7341,10 +7341,12 @@ function importsUsedBy(root: SgNode, code: string): string[] {
 /** Removes imports and top-level `const`s that nothing references any more, until none is left. */
 function dropUnused(text: string): string {
   for (let pass = 0; pass < 10; pass++) {
-    // A name after one `.` is a property (`obj.name`), after `...` a spread of the binding.
+    // A name after one `.` is a property (`obj.name`), after `...` a spread of the binding; one in a
+    // string or a comment (`"/:path*"`) isn't a use.
+    const code = codeOnly(text);
     const uses = (name: string) =>
       (
-        text.match(
+        code.match(
           new RegExp(
             `(?<![\\w$])(?<![^.]\\.)${name.replace(/\$/g, "\\$")}(?![\\w$])`,
             "g",
@@ -7383,18 +7385,64 @@ function dropUnused(text: string): string {
         return "";
       },
     );
-    text = text.replace(
-      /^const\s+([A-Za-z_$][\w$]*)\s*=[^;]*;\n/gm,
-      (all, name: string) => {
-        if (name === "config" || uses(name) > 1) return all;
-        changed = true;
-        return "";
-      },
-    );
+    // Top-level consts, found in the syntax tree: a type annotation (`const x: Array<{ a: string; }> = ...`)
+    // can hold `;`, so a pattern can't tell where one ends.
+    const root = parse({ text, path: "app.config.ts", language: "typescript" }).root();
+    const unused = root.children().filter((statement) => {
+      if (statement.kind() !== "lexical_declaration" || !statement.text().startsWith("const")) return false;
+      const declarators = statement.children().filter((c) => c.kind() === "variable_declarator");
+      const name = declarators.length === 1 ? declarators[0]!.field("name") : null;
+      return name?.kind() === "identifier" && name.text() !== "config" && uses(name.text()) <= 1;
+    });
+    if (unused.length) {
+      text = root.commitEdits(unused.map((statement) => remove(statement)));
+      changed = true;
+    }
     void lines;
     if (!changed) break;
   }
   return text;
+}
+
+/** `text` with the insides of strings and comments blanked, so a name in them isn't a use; `${...}` in templates stays. */
+function codeOnly(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]!;
+    if (char === "/" && text[i + 1] === "/") {
+      const end = text.indexOf("\n", i);
+      const stop = end === -1 ? text.length : end;
+      out += " ".repeat(stop - i);
+      i = stop - 1;
+    } else if (char === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      const stop = end === -1 ? text.length : end + 2;
+      out += text.slice(i, stop).replace(/[^\n]/g, " ");
+      i = stop - 1;
+    } else if (char === '"' || char === "'") {
+      out += char;
+      for (i++; i < text.length && text[i] !== char && text[i] !== "\n"; i++) {
+        if (text[i] === "\\") (out += " "), i++;
+        out += " ";
+      }
+      if (i < text.length) out += text[i];
+    } else if (char === "`") {
+      out += char;
+      for (i++; i < text.length && text[i] !== "`"; i++) {
+        if (text[i] === "\\") (out += " "), i++;
+        else if (text[i] === "$" && text[i + 1] === "{") {
+          const close = matchingBrace(text, i + 1);
+          const stop = close === -1 ? text.length - 1 : close;
+          out += codeOnly(text.slice(i, stop + 1));
+          i = stop;
+          continue;
+        }
+        out += text[i] === "\n" ? "\n" : " ";
+      }
+      if (i < text.length) out += "`";
+    } else out += char;
+  }
+  return out;
 }
 
 interface ViteConfigInput {

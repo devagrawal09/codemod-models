@@ -298,6 +298,27 @@ export default config;
   assert.doesNotMatch(app, /const unused/);
 });
 
+test("an import or const app.config no longer uses goes, though a string or comment names it or its type holds ';'", async () => {
+  // apps/website: images.remotePatterns goes, leaving baseRemotePatterns (typed) unused; path's only
+  // other mention was a redirect's "/:path*".
+  const out = await migrate({
+    "next.config.ts": `import path from "path";
+
+const baseRemotePatterns: Array<{ protocol: "https"; hostname: string }> = [{ protocol: "https", hostname: "example.com" }];
+// path and baseRemotePatterns are named here too
+const dirname = path.dirname("/x");
+const config = {
+  images: { remotePatterns: baseRemotePatterns },
+  redirects: async () => [{ source: "/docs/:path*", destination: \`/new/\${"x"}/:path*\`, permanent: true }],
+};
+export default config;
+`,
+  });
+  const app = out["app.config.ts"]!;
+  assert.doesNotMatch(app, /import path|baseRemotePatterns: Array|const dirname/);
+  assert.match(app, /source: "\/docs\/:path\*"/);
+});
+
 test("a CommonJS next.config becomes an app.config module with a default export", async () => {
   const out = await migrate({ "next.config.ts": null as never, "next.config.js": `const nextConfig = { reactStrictMode: true, swcMinify: true };\nmodule.exports = nextConfig;\n` });
   assert.match(out["app.config.ts"]!, /\nexport default nextConfig;\n$/);
