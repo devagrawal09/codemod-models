@@ -402,55 +402,37 @@ test("no stand-in uses a non-null assertion, which apps' lint configs (no-non-nu
   assert.deepEqual(found, []);
 });
 
-test("an external a package requires that can't load here stays a lazy require that throws at the call, as under Next.js", async () => {
+test("a required external stays a require() that runs when the code does, and nothing runs it at build time", async () => {
   const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const { unloadableRequireExternals, unloadableModule } = await import("../stand-ins/server-externals.ts");
-  // ssh2 and cpu-features as codemod-app installs them with install scripts skipped: the addon was never built.
+  const { lazyRequireExternals } = await import("../stand-ins/server-externals.ts");
+  // codemod-app: ssh2 requires cpu-features inside try/catch; Nitro hoists that require to a static import,
+  // so an unbuilt addon failed every page. The reviewer's second case: a package that needs an env var at load.
   const app = mkdtempSync(join(tmpdir(), "server-externals-"));
   const dep = (name: string, main: string) => {
     mkdirSync(join(app, "node_modules", name), { recursive: true });
     writeFileSync(join(app, "node_modules", name, "package.json"), JSON.stringify({ name, main: "index.js" }));
     writeFileSync(join(app, "node_modules", name, "index.js"), main);
   };
-  dep("cpu-features", `module.exports = require("./build/Release/cpufeatures.node");`);
-  dep("loads", `module.exports = 1;`);
+  dep("cpu-features", `globalThis.__ranCpuFeatures = true; module.exports = require("./build/Release/cpufeatures.node");`);
+  dep("needs-env", `globalThis.__ranNeedsEnv = true; if (!process.env.NEEDS_ENV) throw new Error("NEEDS_ENV is not set");`);
   const importer = join(app, "node_modules", "ssh2", "constants.js");
-  const plugin = unloadableRequireExternals();
+  const plugin = lazyRequireExternals();
   const handler = (plugin.resolveId as { handler: Function }).handler;
   // Nitro answers a required external with its facade, which imports it at the top of the chunk.
-  const context = { resolve: async (id: string) => ({ id: `\0nitro-require-external:${id}`, external: false }) };
-  const resolve = (id: string, kind = "require-call") => handler.call(context, id, importer, { kind });
-  const broken = await resolve("cpu-features");
-  assert.match(String(broken), /^\0next-to-start:unloadable-external:/);
-  assert.equal(await resolve("loads"), null);
+  const nitro = { resolve: async (id: string) => ({ id: `\0nitro-require-external:${id}`, external: false }) };
+  const resolve = (id: string, kind = "require-call", context: object = nitro) => handler.call(context, id, importer, { kind });
+  assert.deepEqual(await resolve("cpu-features"), { id: "cpu-features", external: true });
+  assert.deepEqual(await resolve("needs-env"), { id: "needs-env", external: true });
+  // An external Vite resolves itself is kept a require() the same way; imports and bundled modules are left alone.
+  assert.deepEqual(await resolve("pg", "require-call", { resolve: async () => ({ id: "pg", external: true }) }), { id: "pg", external: true });
   assert.equal(await resolve("cpu-features", "import-statement"), null);
-  // The module the facade loads throws only when required: ssh2's try/catch sees it.
-  const code = (plugin.load as (id: string) => string)(String(broken));
-  assert.equal(code, unloadableModule({ id: "cpu-features", why: JSON.parse(String(broken).slice("\0next-to-start:unloadable-external:".length)).why }));
-  const required = () => new Function("module", code)({ exports: {} });
-  let cpuInfo: unknown = "unset";
-  try {
-    cpuInfo = required();
-  } catch (error) {
-    assert.equal((error as { code?: string }).code, "MODULE_NOT_FOUND");
-    cpuInfo = undefined;
-  }
-  assert.equal(cpuInfo, undefined);
-});
-
-test("in vite dev's dependency optimizer, a require() of a file that isn't there throws when it runs instead of failing the optimizer", async () => {
-  const { unresolvedRequiresInDeps } = await import("../stand-ins/server-externals.ts");
-  const plugin = unresolvedRequiresInDeps();
-  const importer = "/app/node_modules/cpu-features/lib/index.js";
-  const context = { resolve: async (id: string) => (id === "./present" ? { id: "/app/node_modules/x/present.js" } : null) };
-  const missing = await plugin.resolveId.call(context, "../build/Release/cpufeatures.node", importer, { kind: "require-call" });
-  assert.match(String(missing), /^\0next-to-start:unresolved-require:/);
-  assert.equal(await plugin.resolveId.call(context, "./present", importer, { kind: "require-call" }), null);
-  assert.equal(await plugin.resolveId.call(context, "./absent", importer, { kind: "import-statement" }), null);
-  const code = plugin.load(String(missing))!;
-  assert.throws(() => new Function("module", code)({ exports: {} }), (error: { code?: string }) => error.code === "MODULE_NOT_FOUND");
+  assert.equal(await resolve("bundled", "require-call", { resolve: async () => ({ id: join(app, "node_modules", "bundled", "index.js"), external: false }) }), null);
+  assert.equal(await resolve("node:fs"), null);
+  const ran = globalThis as { __ranCpuFeatures?: boolean; __ranNeedsEnv?: boolean };
+  assert.equal(ran.__ranCpuFeatures, undefined);
+  assert.equal(ran.__ranNeedsEnv, undefined);
 });
 
 test("next/image's getImageProps gives the <img> attributes <Image> renders, with no srcSet since there's no optimizer", async () => {
