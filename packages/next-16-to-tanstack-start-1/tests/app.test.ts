@@ -390,6 +390,17 @@ test("Next-specific test configuration and private application imports are flagg
   assert.ok(flagged.some((f) => f.file === "app/private.ts" && /next\/dist\//.test(f.why)));
 });
 
+test("after() imports report that the stand-in cannot promise response lifetime", async () => {
+  const { flagged } = await outputOf({
+    "app/api/report/route.ts": `import { after as finish } from "next/server";
+export function GET() {
+  finish(() => undefined);
+  return new Response("ok");
+}`,
+  });
+  assert.ok(flagged.some((f) => f.file === "app/api/report/route.ts" && /after\(\).*request lifetime/.test(f.why)));
+});
+
 test("rewrites the whole Dockerfile even when the fallback parser omits its final newline", async () => {
   const out = await migrate({
     Dockerfile: `FROM node:24

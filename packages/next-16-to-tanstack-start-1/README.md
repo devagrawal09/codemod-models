@@ -102,6 +102,7 @@ Not followed yet: URLs built by a helper function (`groupHref(id)`), URLs with a
 - Pages API routes: Next.js's own error pages (a 404 for `[...slug]` without a segment, a 400 for a path it can't decode) are plain responses, and `/api/x/` isn't redirected to `/api/x` (`trailingSlash`), which the request pipeline doesn't do for any route yet. Nitro's Node server doesn't compress, where `next start` gzips.
 - Tests that mount Next.js internals other than the router contexts step 6 converts (or in a shape it flags) keep failing: render them under a TanStack `RouterProvider` instead.
 - `next/jest` configurations and unsupported imports from `next/dist/*` are reported, not rewritten. Jest configs need a transformer and any module mapping that Next.js previously supplied.
+- `after()` from `next/server` is flagged: the stand-in schedules work asynchronously but does not guarantee it happens after response completion or survives the request on a serverless deployment.
 - pnpm still installs `next` as an auto-installed peer of packages that declare it (nuqs, workflow); nothing imports it.
 - With `--param finalize=false` its output isn't run through your formatter: run it (`oxfmt`, `prettier --write`, `biome format`) before committing. On codemod-app that reformatted 255 of the 302 files.
 

@@ -1867,6 +1867,16 @@ function appCode(
     }).root();
     for (const literal of specifierStrings(root)) {
       const specifier = literal.text().slice(1, -1);
+      const statement = literal.parent();
+      if (/^next\/server(?:\.js)?$/.test(specifier) && statement?.kind() === "import_statement") {
+        const after = statement.findAll({ rule: { kind: "import_specifier" } })
+          .find((binding) => binding.field("name")?.text() === "after");
+        if (after) flagged.push({
+          file: path,
+          line: after.range().start.line + 1,
+          why: "next/server after() work is scheduled asynchronously but is not tied to response completion or the deployment's request lifetime",
+        });
+      }
       if (!specifier.startsWith("next/") || MODULE_MAP[specifier.replace(/\.js$/, "")])
         continue;
       flagged.push({
