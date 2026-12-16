@@ -1095,6 +1095,11 @@ function migrationHeadline(
   return [
     `Moved ${where} to TanStack Start (${plural(out.routes, "route")}): ${parts.join(", ")}.`,
     `The whole output (flagged, skipped, lifecycleScriptsSkipped, unknown) is in \`codemod workflow status --id <run id> --format json\` (the id is printed below).`,
+    ...(out.lifecycleScriptsSkipped.length
+      ? [
+          "Install scripts didn't run (lifecycleScriptsSkipped lists them): run their code generators, not database migrations, before you typecheck or test this app or any other package of the workspace, since generated code they import may be missing.",
+        ]
+      : []),
     ...(testLoads ? [`Native navigation: ${testLoads}.`] : []),
   ].join("\n");
 }
