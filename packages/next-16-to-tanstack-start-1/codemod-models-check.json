@@ -1,1 +1,1 @@
-{ "emitted": ["stand-ins/**"] }
+{ "emitted": ["stand-ins/**", "stand-ins.generated.ts"] }

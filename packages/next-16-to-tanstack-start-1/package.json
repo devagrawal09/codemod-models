@@ -6,6 +6,7 @@
   "license": "Apache-2.0",
   "files": [
     "workflow.ts",
+    "stand-ins.generated.ts",
     "stand-ins",
     "codemod.yaml",
     "README.md",
@@ -29,7 +30,8 @@
     "codemod": ">=2.2.0-0"
   },
   "scripts": {
-    "test": "node --test tests/*.test.ts",
+    "embed": "node tests/tools/embed-stand-ins.mjs",
+    "test": "node tests/tools/embed-stand-ins.mjs --check && node --test tests/*.test.ts",
     "typecheck": "tsc -p tsconfig.json",
     "check-pages": "node --experimental-vm-modules tests/tools/check-pages.mjs",
     "parity:pages-api": "node tests/tools/pages-api-parity.mjs"

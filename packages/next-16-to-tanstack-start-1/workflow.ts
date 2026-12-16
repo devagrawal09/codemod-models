@@ -1,11 +1,10 @@
 import { parse, type Edit, type SgNode } from "codemod/ast-grep";
 import { ensureImport, insertAfter, remove, replace } from "codemod/ast-edit";
 import { dependencies, dependencyGraph } from "codemod/deps";
-import { createFile, deleteFile, files, packageFiles } from "codemod/files";
+import { createFile, deleteFile, files } from "codemod/files";
 import {
   callGraph,
   dataflow,
-  languageServer,
   symbols,
   types,
 } from "codemod/semantic";
@@ -13,6 +12,7 @@ import {
   choose,
   commitChanges,
   forEachFile,
+  shell,
   step,
   type CommitChange,
 } from "codemod/workflow";
@@ -47,6 +47,7 @@ import {
   toOfId,
   type RouteOption,
 } from "@codemod-models/tanstack-router-1";
+import { STAND_IN_FILES } from "./stand-ins.generated.ts";
 
 type Params = {
   /** The app's directory. Default: the target's only app router app; with several, the run asks. */
@@ -95,14 +96,19 @@ export default async function nextToTanStackStart({
 
   // What tests load is found by following imports; one that resolves to no installed package
   // makes it unknown, and every call site a test might reach keeps its stand-in.
-  if (params.install !== false)
-    await step(
-      "Install dependencies from the lockfile, so the modules tests import resolve",
-      dependencies().install({
-        frozen: true,
-        allowConfigChanges: params.acceptConfigChanges,
-      }),
+  if (params.install !== false) {
+    const installer = await step(
+      "Find the repository's package manager and how it installs",
+      () => installCommands(),
     );
+    const label =
+      "Install dependencies from the lockfile, so the modules tests import resolve";
+    if (installer.lockfile) await step(label, shell(installer.frozen));
+    else
+      await step(label, () => ({
+        skipped: `no ${installer.manager} lockfile at the root, so nothing is installed first; what tests load may read as unknown`,
+      }));
+  }
 
   const packagesWithNextPeer = await step(
     "List packages that declare next as a peer dependency",
@@ -268,7 +274,11 @@ export default async function nextToTanStackStart({
       const rewritten = dockerfile.rewrite(file.path, image.dockerfile, nitro);
       const written = rewritten.changes.length ? [file.path] : [];
       return {
-        changes: rewritten.changes,
+        // Replaced in the step that writes everything: see replaceWholeFile.
+        changes: [] as CommitChange[],
+        replaced: rewritten.changes.length
+          ? [{ path: file.path, text: rewritten.text }]
+          : [],
         written,
         flagged: next().leftInImage(image, rewritten),
       };
@@ -286,7 +296,14 @@ export default async function nextToTanStackStart({
   ];
 
   const editedManifests = await step("Write every planned change and update package.json's dependencies and scripts", () => {
-    commitChanges(pieces.flatMap((piece) => piece.changes));
+    commitChanges([
+      ...pieces.flatMap((piece) => piece.changes),
+      ...dockerfiles.outputs.flatMap((dockerfile) =>
+        dockerfile.replaced.map(({ path, text }) =>
+          replaceWholeFile(path, text),
+        ),
+      ),
+    ]);
     return applyManifestPlan(app, manifests);
   });
 
@@ -319,19 +336,227 @@ export default async function nextToTanStackStart({
     ...pieces.flatMap((piece) => piece.written),
     ...editedManifests,
   ];
-  const install = dependencies().install({
-    allowConfigChanges: params.acceptConfigChanges,
-  });
-  const lockfile = await step("Install dependencies to refresh the lockfile", install);
-  const formatted = await step(
-    "Format the files the migration wrote",
-    languageServer("typescript").format(written),
+  const installer = await step(
+    "Read the package manager and its config before refreshing the lockfile",
+    () => installCommands(),
   );
+  const lockfile = await step(
+    "Install dependencies to refresh the lockfile",
+    shell(installer.refresh),
+  );
+  await step(
+    "Check the install left the package manager's config as it was",
+    () => {
+      const changed = configChanges(installer.config);
+      if (changed.length && !params.acceptConfigChanges)
+        throw new Error(
+          `the install changed the package manager's config: ${changed.join(", ")}. Review the change (git diff ${changed.join(" ")}), then keep it with --param acceptConfigChanges=true or revert it`,
+        );
+      return { changed };
+    },
+  );
+  const formatter = await step(
+    "Find the formatter the repository sets up at its root",
+    () => rootFormatter(),
+  );
+  const toFormat = formatter.bin
+    ? written.filter((path) => FORMATTED_FILE.test(path))
+    : [];
+  const formatLabel = "Format the files the migration wrote";
+  const formatted =
+    formatter.bin && toFormat.length
+      ? await step(
+          formatLabel,
+          shell`${formatter.bin} ${[...formatter.args]} ${toFormat}`,
+        )
+      : await step(formatLabel, () => ({
+          formatter: formatter.name,
+          formatted: false,
+          why: formatter.why ?? "the migration wrote no file the formatter reads",
+        }));
   const frozenInstall = await step(
     "Check the refreshed lockfile passes a frozen install",
-    dependencies().install({ frozen: true }),
+    shell(installer.frozen),
   );
   return { ...migrated, finalize: { lockfile, formatted, frozenInstall } };
+}
+
+/**
+ * One edit that replaces a whole file without a grammar of its own (a Dockerfile). The docker
+ * model's `rewrite()` gives `deleteFile` + `createFile` of the path, which `createFile`'s docs
+ * allow in one commit but CLI 2.2.1 refuses ("is created and also created, moved or deleted in
+ * the same commit"), so the text is parsed with a lenient grammar whose root spans every byte,
+ * and the root is replaced.
+ */
+function replaceWholeFile(path: string, next: string): Edit {
+  const text = files.read(path);
+  const root = parse({ text, path, language: "yaml" }).root();
+  const { start, end } = root.range();
+  if (start.index !== 0 || end.index !== utf8Length(text))
+    throw new Error(
+      `${path}: can't replace the file in one edit (its parse doesn't span the text)`,
+    );
+  return root.replace(next);
+}
+
+/** The length of `text` in UTF-8 bytes, which edit positions count. */
+function utf8Length(text: string): number {
+  let bytes = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0)!;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+/** Config files an install may change (pnpm adds to minimumReleaseAgeExclude in pnpm-workspace.yaml). */
+const PACKAGE_MANAGER_CONFIG = [
+  "pnpm-workspace.yaml",
+  ".npmrc",
+  ".yarnrc.yml",
+  "bunfig.toml",
+];
+
+const readIfThere = (path: string): string | null => {
+  try {
+    return files.exists(path) ? files.read(path) : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The repository's package manager (from `dependencies().packageManager`: the packageManager
+ * field, the lockfile, pnpm-workspace.yaml) and its install commands at the root: `frozen`
+ * installs what the lockfile says and fails when it doesn't match package.json, `refresh`
+ * updates the lockfile. `config` is the text of its config files now, for `configChanges`.
+ * (The engine branch the workflow was first written on had `dependencies().install()`; the
+ * published CLI 2.2 doesn't, so the steps run these through `shell`.)
+ */
+function installCommands(): {
+  manager: string;
+  version: string | null;
+  lockfile: string | null;
+  frozen: string;
+  refresh: string;
+  config: Record<string, string | null>;
+} {
+  const pm = dependencies().packageManager;
+  const manager = pm?.name ?? "npm";
+  const major = Number((pm?.version ?? "").split(".")[0]);
+  const berry =
+    manager === "yarn" && (major >= 2 || readIfThere(".yarnrc.yml") !== null);
+  const [frozen, refresh] = {
+    npm: ["npm ci", "npm install"],
+    pnpm: [
+      "pnpm install --frozen-lockfile",
+      "pnpm install --no-frozen-lockfile",
+    ],
+    yarn: berry
+      ? ["yarn install --immutable", "yarn install --no-immutable"]
+      : ["yarn install --frozen-lockfile", "yarn install"],
+    bun: ["bun install --frozen-lockfile", "bun install"],
+  }[manager]!;
+  return {
+    manager,
+    version: pm?.version ?? null,
+    lockfile: pm?.lockfile ?? null,
+    frozen: frozen!,
+    refresh: refresh!,
+    config: Object.fromEntries(
+      PACKAGE_MANAGER_CONFIG.map((path) => [path, readIfThere(path)]),
+    ),
+  };
+}
+
+/** The package manager's config files whose text differs from `before`. */
+function configChanges(before: FromStep<Record<string, string | null>>): string[] {
+  return Object.entries(before)
+    .filter(([path, text]) => readIfThere(path) !== text)
+    .map(([path]) => path);
+}
+
+/** The files the format step gives the formatter: code and JSON, not Dockerfiles or CSS it may not read. */
+const FORMATTED_FILE = /\.(m|c)?[jt]sx?$|\.json$/;
+
+/** The formatters the format step knows: what the root declares, its config files, and how to run it on files. */
+const FORMATTERS = [
+  {
+    name: "oxfmt",
+    configs: [".oxfmtrc.json", ".oxfmtrc.jsonc"],
+    args: [] as string[],
+  },
+  {
+    name: "prettier",
+    configs: [
+      ".prettierrc",
+      ".prettierrc.json",
+      ".prettierrc.yaml",
+      ".prettierrc.yml",
+      ".prettierrc.js",
+      ".prettierrc.cjs",
+      ".prettierrc.mjs",
+      "prettier.config.js",
+      "prettier.config.cjs",
+      "prettier.config.mjs",
+      "prettier.config.ts",
+    ],
+    args: ["--write"],
+  },
+  {
+    name: "biome",
+    pkg: "@biomejs/biome",
+    configs: ["biome.json", "biome.jsonc"],
+    args: ["format", "--write"],
+  },
+];
+
+/**
+ * The formatter the repository sets up: declared in the root package.json, configured at the root
+ * and installed. None, or more than one, and nothing is formatted, with why. (The CLI's
+ * `languageServer().format()` did this on the engine branch the workflow was first written on; the
+ * published 2.2 has no `languageServer`, so the step runs the formatter's own bin.)
+ */
+function rootFormatter(): {
+  name: string | null;
+  bin: string | null;
+  args: string[];
+  why?: string;
+} {
+  const exists = (path: string) => {
+    try {
+      return files.exists(path);
+    } catch {
+      return false;
+    }
+  };
+  const root = exists("package.json") ? JSON.parse(files.read("package.json")) : {};
+  const declared = (name: string) =>
+    Boolean(root.devDependencies?.[name] ?? root.dependencies?.[name]);
+  const set = FORMATTERS.filter(
+    (f) =>
+      declared(f.pkg ?? f.name) &&
+      (f.configs.some(exists) || (f.name === "prettier" && root.prettier)),
+  );
+  if (set.length !== 1)
+    return {
+      name: null,
+      bin: null,
+      args: [],
+      why: set.length
+        ? `the root sets up ${set.map((f) => f.name).join(" and ")}; format the written files with the one you use`
+        : "the root package.json declares no oxfmt, prettier or biome with its config at the root",
+    };
+  const [formatter] = set;
+  const bin = `node_modules/.bin/${formatter!.name}`;
+  if (!exists(bin))
+    return {
+      name: formatter!.name,
+      bin: null,
+      args: [],
+      why: `${formatter!.name} is set up but ${bin} isn't installed`,
+    };
+  return { name: formatter!.name, bin: `./${bin}`, args: formatter!.args };
 }
 
 /** A value as one step hands it to the next: JSON, deeply read-only. */
@@ -1393,11 +1618,19 @@ function pagesApiFlags(
 
 /** The stand-ins this package ships, by path under the stand-ins directory, without the router test helper. */
 function standInTemplates(): string[] {
-  const prefix = `${STAND_IN_TEMPLATES}/`;
-  return packageFiles
-    .list(`${prefix}**`)
-    .map((path) => path.slice(prefix.length))
-    .filter((path) => path !== TEST_ROUTER_FILE);
+  return Object.keys(STAND_IN_FILES).filter(
+    (path) => path !== TEST_ROUTER_FILE,
+  );
+}
+
+/** A stand-in's text, by path under the stand-ins directory. */
+function standInText(path: string): string {
+  const text = STAND_IN_FILES[path];
+  if (text === undefined)
+    throw new Error(
+      `${STAND_IN_TEMPLATES}/${path} isn't in stand-ins.generated.ts: run npm run embed`,
+    );
+  return text;
 }
 
 /** The relative imports of a stand-in, as stand-in paths: what it needs beside itself. */
@@ -1455,10 +1688,7 @@ function standInModules(
 ): Written {
   const fonts = fontScan as Pick<FontScan, "calls" | "googleExports">;
   const all: Record<string, string> = Object.fromEntries(
-    standInTemplates().map((path) => [
-      path,
-      packageFiles.read(`${STAND_IN_TEMPLATES}/${path}`),
-    ]),
+    standInTemplates().map((path) => [path, standInText(path)]),
   );
   all["next/font-google.ts"] = googleFontsModule(fonts.googleExports);
   if (options.pagesApi) all["metadata.ts"] += PAGES_API_TYPES;
@@ -1655,10 +1885,7 @@ function routerTests(
   }
   if (tests.length)
     changes.push(
-      createFile(
-        helper,
-        packageFiles.read(`${STAND_IN_TEMPLATES}/${TEST_ROUTER_FILE}`),
-      ),
+      createFile(helper, standInText(TEST_ROUTER_FILE)),
     );
   return {
     changes,
@@ -2026,29 +2253,74 @@ function manifestPlan(
     for (const [name, range] of Object.entries(after[section]))
       if (before[section][name] !== range) plan.add.push({ name, range, kind });
   }
-  for (const [name, command] of Object.entries(manifest.scripts)) {
+  const scripts: Record<string, unknown> =
+    JSON.parse(files.read(manifest.manifest)).scripts ?? {};
+  for (const [name, command] of Object.entries(scripts)) {
+    if (typeof command !== "string") continue;
     const migrated = startScript(command);
     if (migrated !== command) plan.scripts.push({ name, command: migrated });
   }
   return plan;
 }
 
-/** Applies a manifest plan with `codemod/deps`, and names the files it edited. */
+const SECTION_OF: Record<DependencySection, "dependencies" | "devDependencies"> = {
+  prod: "dependencies",
+  dev: "devDependencies",
+};
+
+/**
+ * Applies a manifest plan: the app's package.json as one edit (its dependencies and scripts; the
+ * published CLI's `codemod/deps` has no script edits, and a deps edit and a committed edit can't
+ * share a file in one step), and the catalog entries to raise with `codemod/deps`, which edits the
+ * catalog's file. Call it inside the step that commits: it commits the package.json edit itself.
+ * Names the files it edited.
+ */
 function applyManifestPlan(
   app: NextApp,
   plan: FromStep<ManifestPlan>,
 ): string[] {
   const repository = dependencies();
-  const manifest = repository.package(app.dir)!;
   for (const { name, range, packages } of plan.raise)
     repository.bump(name, range, { in: packages });
-  for (const { name, kind } of plan.remove)
-    manifest.remove(name, { kinds: kind });
-  for (const { name, range, kind } of plan.add)
-    manifest.add(name, range, { kind });
-  for (const { name, command } of plan.scripts)
-    manifest.setScript(name, command);
-  return [...new Set(repository.edits.map((edit) => edit.file))];
+  const manifest = inApp(app, "package.json");
+  const edited = [...new Set(repository.edits.map((edit) => edit.file))];
+  if (edited.includes(manifest))
+    throw new Error(
+      `${manifest}: raising a catalog entry edited the app's package.json, which this step also rewrites`,
+    );
+  if (!plan.remove.length && !plan.add.length && !plan.scripts.length)
+    return edited;
+  const text = files.read(manifest);
+  const json = JSON.parse(text);
+  const touched = new Set<string>();
+  for (const { name, kind } of plan.remove) {
+    const section = SECTION_OF[kind];
+    if (json[section]) delete json[section][name];
+    touched.add(section);
+  }
+  for (const { name, range, kind } of plan.add) {
+    const section = SECTION_OF[kind];
+    json[section] ??= {};
+    json[section][name] = range;
+    touched.add(section);
+  }
+  for (const section of touched)
+    if (json[section])
+      json[section] = Object.fromEntries(
+        Object.entries(json[section]).sort(([a], [b]) => a.localeCompare(b)),
+      );
+  for (const { name, command } of plan.scripts) {
+    json.scripts ??= {};
+    json.scripts[name] = command;
+  }
+  const indent = /\n([ \t]+)"/.exec(text)?.[1] ?? "  ";
+  const root = parse({ text, path: manifest }).root();
+  commitChanges([
+    root.replace(
+      `${JSON.stringify(json, null, indent)}${text.endsWith("\n") ? "\n" : ""}`,
+    ),
+  ]);
+  return [...edited, manifest];
 }
 
 interface EmitContext {
