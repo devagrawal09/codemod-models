@@ -4,6 +4,7 @@ import { files } from "codemod/files";
 import { symbols } from "codemod/semantic";
 import { fileOf, languageOf } from "./syntax.ts";
 import { runtimeIgnoredPaths } from "./runtime-ignore.ts";
+import { FORBIDDEN_RUNTIME_PATH } from "./runtime-path-policy.ts";
 
 /** One read of a font or image the build replaces with the file's bytes. Paths are relative to the target. */
 export interface InlinedRead {
@@ -266,7 +267,7 @@ function packageRead(
   const target = join(root, path.prefix);
   if (!target || (appDir && appDir !== "." && !target.startsWith(`${appDir}/`))) return null;
   const trimmed = appDir && appDir !== "." ? target.slice(appDir.length + 1) : target;
-  if (!CONTENT_PATH.test(trimmed) || SKIP.test(trimmed)) return null;
+  if (!CONTENT_PATH.test(trimmed) || SKIP.test(trimmed) || FORBIDDEN_RUNTIME_PATH.test(target)) return null;
   const argument = arg.text();
   if (!path.dynamic && !directoryRead) {
     return PORTABLE_CONTENT.test(trimmed) && files.exists(target)
@@ -284,7 +285,7 @@ function eligibleFiles(target: string, candidates: Map<string, string[]>, ignore
   if (!candidates.has(target)) {
     const physical = files.list as (glob: string, options: { includeIgnored: boolean }) => string[];
     candidates.set(target, physical(`${target}/**/*`, { includeIgnored: true }).filter(file =>
-      file.startsWith(`${target}/`) && CONTENT_PATH.test(file) && !SKIP.test(file) && !ignored(file),
+      file.startsWith(`${target}/`) && CONTENT_PATH.test(file) && !SKIP.test(file) && !FORBIDDEN_RUNTIME_PATH.test(file) && !ignored(file),
     ).sort());
   }
   return candidates.get(target)!;
@@ -542,6 +543,8 @@ export function findAssetReads(appDir: string): {
       return { file, line, why: "runtime file read: this reads from the app root at runtime; decide which files the deployment needs" };
     if (path.prefix.split("/").some(part => part.startsWith(".") && part !== "."))
       return { file, line, why: "runtime file read: a hidden path was not copied; review the read and configure it separately without packaging secrets" };
+    if (FORBIDDEN_RUNTIME_PATH.test(path.prefix))
+      return { file, line, why: "runtime file read: a credential path was not copied; use a runtime secret mount" };
     const prefix = path.prefix || ".";
     const label = path.dynamic && !prefix.endsWith("/") ? `${prefix}/` : prefix;
     const readers = [...callers].sort();
