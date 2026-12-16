@@ -3,6 +3,7 @@ import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 import { symbols } from "codemod/semantic";
 import { fileOf, languageOf } from "./syntax.ts";
+import { runtimeIgnoredPaths } from "./runtime-ignore.ts";
 
 /** One read of a font or image the build replaces with the file's bytes. Paths are relative to the target. */
 export interface InlinedRead {
@@ -251,6 +252,7 @@ const CONTENT_PATH = /^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*$/;
 
 function packageRead(
   appDir: string, module: string, call: SgNode, arg: SgNode, path: ReadPath, candidates: Map<string, string[]>,
+  ignored: (file: string) => boolean,
 ): RuntimeAssetRead | null {
   const root = path.origin === "cwd" ? appDir : parentDir(module);
   const target = join(root, path.prefix);
@@ -259,7 +261,7 @@ function packageRead(
   if (!CONTENT_PATH.test(trimmed) || SKIP.test(trimmed)) return null;
   const argument = arg.text();
   if (!path.dynamic) {
-    return PORTABLE_CONTENT.test(trimmed) && files.exists(target)
+    return PORTABLE_CONTENT.test(trimmed) && files.exists(target) && !ignored(target)
       ? { module, call: call.text(), argument, file: trimmed, files: [trimmed] } : null;
   }
   if (path.origin !== "cwd" || !path.extension || !PORTABLE_CONTENT.test(`file.${path.extension}`)) return null;
@@ -267,8 +269,9 @@ function packageRead(
   const key = `${target}:${path.extension}`;
   let matches = candidates.get(key);
   if (!matches) {
-    matches = files.list(`${target}/**/*.${path.extension}`).flatMap((file) => {
-      if (!file.startsWith(`${target}/`)) return [];
+    const physical = files.list as (glob: string, options: { includeIgnored: boolean }) => string[];
+    matches = physical(`${target}/**/*.${path.extension}`, { includeIgnored: true }).flatMap((file) => {
+      if (!file.startsWith(`${target}/`) || ignored(file)) return [];
       const local = `${trimmed}/${file.slice(target.length + 1)}`;
       return CONTENT_PATH.test(local) && !SKIP.test(local) ? [local] : [];
     }).sort();
@@ -349,6 +352,7 @@ export function findAssetReads(appDir: string): {
   const runtimePackages = new Set<string>();
   const runtimeAssets: RuntimeAssetRead[] = [];
   const contentCandidates = new Map<string, string[]>();
+  const ignored = runtimeIgnoredPaths();
   const reached = new Set(dirs);
   const packages = dependencies().packages({ all: true }).sort((a, b) => b.dir.length - a.dir.length);
   const modules = new Set(dirs.flatMap(dir => files.list(dir === "." ? "**/*" : `${dir}/**/*`)));
@@ -425,7 +429,7 @@ export function findAssetReads(appDir: string): {
         const path = readPath(globRead ? cwd ?? undefined : args[0], constants, moduleDirs, bindings);
         if (!path) continue;
         const portable = /\/(?:readFile(?:Sync)?|createReadStream)$/.test(native ?? "") && args[0]
-          ? packageRead(appDir, module, call, args[0], path, contentCandidates) : null;
+          ? packageRead(appDir, module, call, args[0], path, contentCandidates, ignored) : null;
         if (portable) runtimeAssets.push(portable);
         const prefix = join(path.origin === "module" ? parentDir(module) : "", path.prefix);
         const key = `${path.origin}:${prefix ?? path.prefix}:${path.dynamic}`;
@@ -444,7 +448,9 @@ export function findAssetReads(appDir: string): {
     const label = path.dynamic && !prefix.endsWith("/") ? `${prefix}/` : prefix;
     const readers = [...callers].sort();
     const via = readers.length ? ` (called from ${readers.slice(0, 6).join(", ")}${readers.length > 6 ? ` and ${readers.length - 6} more` : ""})` : "";
-    const advice = !manual ? "the build copies the matched content files into .output; include any additional files explicitly and verify the isolated server"
+    const expected = path.origin === "module" && appDir !== "." ? prefix.slice(appDir.length + 1) : prefix;
+    const selected = [...new Set(runtimeAssets.filter(asset => asset.directory === expected || asset.file === expected).flatMap(asset => asset.files))];
+    const advice = !manual ? `the build copies ${selected.length} matched files into .output (${selected.slice(0, 5).join(", ")}${selected.length > 5 ? "; full list in generated vite.config and the build log" : ""}); review these files and verify the isolated server`
       : path.origin === "cwd"
       ? `ship ${label} in the server's working directory next to .output, or make the read use bundled server assets`
       : "ship these files as server assets and adjust the read; the deployed bundle is not next to the source module";

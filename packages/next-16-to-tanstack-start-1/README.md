@@ -151,6 +151,8 @@ Grouped by what you do about it. Most of these are also in the run's output, und
 - `useServerInsertedHTML` is flagged and its compatibility hook does not insert HTML. Move critical styles and theme bootstrap scripts into the root document.
 - Next-specific ESLint dependencies still referenced by an ESLint config are kept and flagged. Review those rules without discarding the rest of the lint config.
 
+Dynamic runtime content reads select every matching file below the identified directory, recursively. The copy skips files matched by `.gitignore` even on older CLI versions. Check the flag's preview and the complete path list in the build log: a file such as a tracked `data/private/credentials.json` that is not ignored can still be included.
+
 ### Run yourself afterwards
 
 - Install lifecycle scripts don't run unless `--param lifecycleScripts=true` (see [Before and after the migration](#before-and-after-the-migration)); `lifecycleScriptsSkipped` lists them, for every package of the workspace. Run the code generators among them (`npx prisma generate`), not database migrations that share the script, before you typecheck or test: the app and other packages of the workspace may import what they generate (on codemod-app, 3 of 24 packages fail typecheck and one package's tests fail without them).

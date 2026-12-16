@@ -8951,7 +8951,9 @@ function copyRuntimeFiles(output: string) {
     const to = nodePath.join(output, "runtime-files", path);
     mkdirSync(nodePath.dirname(to), { recursive: true });
     copyFileSync(from, to);
+    console.log("[runtime files] copied " + path);
   }
+  console.log("[runtime files] " + runtimeFiles.length + " files copied");
 }
 function runtimeFileReads(): Plugin {
   return {

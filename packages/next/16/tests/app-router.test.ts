@@ -288,3 +288,24 @@ test("pages API config forwarded or computed elsewhere is unknown rather than ab
     ["/api/star", "callable", { kind: "dynamic", line: 2 }],
   ]);
 });
+
+test("runtime content skips gitignored files and names the selected JSON", async () => {
+  const got = await inStep(() => {
+    const n = next();
+    return n.tracedAssetReads(n.appRouterApp());
+  }, app({
+    ".gitignore": "data/generated/\ndata/*.json\n!data/public.json\n",
+    "data/private/.gitignore": "/ignored.json\n",
+    "data/generated/secret.json": "{}",
+    "data/private/credentials.json": "{}",
+    "data/private/ignored.json": "{}",
+    "data/ignore.json": "{}",
+    "data/public.json": "{}",
+    "app/page.tsx": `import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+export default async function Page() { return readData("public"); }
+function readData(name: string) { return readFile(join(process.cwd(), "data", \`\${name}.json\`), "utf8"); }`,
+  }));
+  assert.deepEqual(got.runtimeAssets[0]?.files, ["data/private/credentials.json", "data/public.json"]);
+  assert.match(got.runtimeFlags[0]?.why ?? "", /2 matched files.*data\/private\/credentials\.json, data\/public\.json/);
+});

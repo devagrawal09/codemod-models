@@ -20,7 +20,8 @@
   ],
   "dependencies": {
     "@codemod-models/docker-1": "^0.1.0",
-    "@codemod-models/security-facts-1": "^0.1.0"
+    "@codemod-models/security-facts-1": "^0.1.0",
+    "minimatch": "^11.0.13"
   },
   "peerDependencies": {
     "codemod": ">=2.2.0-0"
