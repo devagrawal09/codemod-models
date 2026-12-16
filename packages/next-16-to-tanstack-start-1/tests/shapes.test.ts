@@ -105,6 +105,17 @@ test("a route whose segment TanStack can't spell back is skipped and flagged, an
   assert.match(flagged.find((f) => f.file === "app/$price/page.tsx")?.why ?? "", /no unambiguous TanStack file-route id for "\$price"; write this route by hand/);
 });
 
+test("app/%5Fsecret (Next.js serves /_secret) is skipped and flagged, and a link to it keeps the stand-in", async () => {
+  const files = {
+    "app/page.tsx": `import Link from "next/link";\nexport default function Home() {\n  return <Link href="/_secret">secret</Link>;\n}\n`,
+    "app/%5Fsecret/page.tsx": page("Secret"),
+  };
+  const out = await migrate(files);
+  assert.match(out["app/page.tsx"]!, /^import Link from "\.\.\/src\/start\/next\/link";/);
+  const { flagged } = await outputOf(files);
+  assert.ok(flagged.some((f) => f.file === "app/%5Fsecret/page.tsx" && /"_secret"/.test(f.why)));
+});
+
 test("a next.config only running it would give is flagged and kept, not guessed", async () => {
   const config = `export default (phase) => {\n  if (phase === "phase-development-server") return { basePath: "/dev" };\n  return { basePath: "" };\n};\n`;
   const out = await migrate({ "next.config.mjs": config });

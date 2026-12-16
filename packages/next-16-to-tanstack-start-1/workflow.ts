@@ -1947,7 +1947,7 @@ function appCode(
   plan: {
     readonly routes: readonly Pick<
       PlannedRoute,
-      "kind" | "id" | "source" | "pending" | "error" | "notFound"
+      "kind" | "id" | "routeFile" | "source" | "pending" | "error" | "notFound"
     >[];
   },
   inventory: FromStep<AppCodeFacts>,
@@ -4580,10 +4580,15 @@ interface NavigationFacts {
 
 /** The `to` paths links and navigations can name: the plan's pages, as TanStack Router spells them. */
 function pagePaths(plan: {
-  readonly routes: readonly Pick<PlannedRoute, "kind" | "id">[];
+  readonly routes: readonly Pick<PlannedRoute, "kind" | "id" | "routeFile">[];
 }): string[] {
+  // An id can't say a folder was escaped (`[_]x` reads as a pathless `_x`), so toOfId can't give
+  // such a page's path back: links to it keep the stand-in. `[.]` comes back as a dot, which is right.
   const paths = plan.routes
-    .filter((route) => route.kind === "page")
+    .filter(
+      (route) =>
+        route.kind === "page" && !/\[(?!\.\])/.test(route.routeFile),
+    )
     .map((route) => toOfId(route.id));
   return [...new Set(paths)].sort();
 }
