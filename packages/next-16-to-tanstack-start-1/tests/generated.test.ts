@@ -39,14 +39,50 @@ function written(changes: Record<string, string | null>): string {
 }
 
 /** Strict tsc on one file of `dir` (and what it imports); its diagnostics, or "". */
-function typecheck(dir: string, file: string): string {
+function typecheck(dir: string, ...files: string[]): string {
   try {
-    execFileSync(process.execPath, [TSC, "--noEmit", "--strict", "--skipLibCheck", "--target", "es2022", "--module", "esnext", "--moduleResolution", "bundler", "--lib", "es2023,dom,dom.iterable", "--types", "node", "--typeRoots", NODE_TYPES, join(dir, file)], { cwd: dir, encoding: "utf8" });
+    execFileSync(process.execPath, [TSC, "--noEmit", "--strict", "--skipLibCheck", "--target", "es2022", "--module", "esnext", "--moduleResolution", "bundler", "--jsx", "preserve", "--lib", "es2023,dom,dom.iterable", "--types", "node", "--typeRoots", NODE_TYPES, ...files.map(file => join(dir, file))], { cwd: dir, encoding: "utf8" });
     return "";
   } catch (error) {
     return String((error as { stdout?: string }).stdout ?? error);
   }
 }
+
+test("static and dynamic client layouts with required children and params typecheck under strict", async () => {
+  const layout = (params: string) => `"use client";
+export default function Layout({ children }: { children: React.ReactNode; params: Promise<${params}> }) {
+  return <main>{children}</main>;
+}`;
+  const routes = [
+    "src/routes/settings/route.tsx",
+    "src/routes/$lang/settings/route.tsx",
+  ];
+  const stubs = `declare namespace JSX {
+    interface Element { readonly jsx: unique symbol }
+    interface ElementChildrenAttribute { children: {} }
+    interface IntrinsicElements { main: { children: React.ReactNode } }
+  }
+  declare namespace React { type ReactNode = JSX.Element | string | null }
+  declare module "react" { export function useMemo<T>(value: () => T, deps: readonly unknown[]): T }
+  declare module "@tanstack/react-router" {
+    export function Outlet(): JSX.Element;
+    export function createFileRoute(path: string): (options: { component: () => JSX.Element }) => { useParams: () => object };
+  }`;
+  const app = {
+    "app/settings/layout.tsx": layout("{}"),
+    "app/[lang]/settings/layout.tsx": layout("{ lang: string }"),
+  };
+  const out = await migrate(app);
+  const dir = written({ ...app, ...out, "stubs.d.ts": stubs });
+  try {
+    assert.equal(typecheck(dir, ...routes, "stubs.d.ts"), "");
+    for (const route of routes) assert.match(out[route]!, /children: <Outlet \/>/);
+    assert.doesNotMatch(out[routes[0]!]!, /Route\.useParams|\[params\]/);
+    assert.match(out[routes[1]!]!, /Route\.useParams[\s\S]*\[params\]/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const ONE_PARAMETER = `module.exports = (phase) => {\n  return {\n    reactStrictMode: phase === "phase-development-server",\n    env: { PHASE: phase },\n  };\n};\n`;
 

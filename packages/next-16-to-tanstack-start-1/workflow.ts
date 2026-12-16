@@ -213,7 +213,7 @@ export default async function nextToTanStackStart({
     const sources = nextjs.sourceFiles(app, { outside: writtenDirs(app) });
     return {
       sources,
-      jsWithJsx: firstJsWithJsx(sources),
+      jsWithJsx: jsFilesWithJsx(sources),
       routeFiles: nextjs.appRouterFiles(app),
       documentLayouts: nextjs.documentLayouts(app),
       routeModules: nextjs.routeModules(app),
@@ -245,6 +245,10 @@ export default async function nextToTanStackStart({
     });
   });
 
+  const rootParams = await step("Check next/root-params imports and the root layout before writing", () =>
+    planRootParams(inventory.sources, plan),
+  );
+
   const pagesApi = await step(
     "Map each pages API route to a TanStack Start server route at the same URL",
     () => {
@@ -257,7 +261,7 @@ export default async function nextToTanStackStart({
   const routes = await step(
     "Rewrite each page, layout and route handler as a TanStack Router file route",
     () => {
-      return fileRoutes(app, plan, inventory, pagesApi);
+      return fileRoutes(app, plan, inventory, pagesApi, rootParams);
     },
   );
 
@@ -306,6 +310,7 @@ export default async function nextToTanStackStart({
       !importedOutsideApp.outputs.flat().includes(specifier) &&
       !tests.routerTests.length,
   );
+  if (!rootParams) unusedStandIns.push(ROOT_PARAMS_MODULE);
 
   const standIns = await step(
     "Add stand-in modules for the next/* imports the app keeps",
@@ -313,6 +318,7 @@ export default async function nextToTanStackStart({
       return standInModules(app, inventory.fonts, {
         without: unusedStandIns,
         pagesApi: pagesApi.routes.length > 0,
+        rootParams,
       });
     },
   );
@@ -424,8 +430,8 @@ export default async function nextToTanStackStart({
     skippedScripts: installer.skippedScripts,
   });
   const migrated = {
-    summary: inventory.jsWithJsx
-      ? `Native navigation analysis skipped (${inventory.jsWithJsx.file}:${inventory.jsWithJsx.line}); imports use the navigation stand-ins instead.`
+    summary: code.navigationJsxFallback.length
+      ? `Native navigation analysis skipped (${code.navigationJsxFallback.map(({ file, line }) => `${file}:${line}`).join(", ")}); imports use the navigation stand-ins instead.`
       : navigationSummary(code.navigation),
     app: app.dir,
     routes: routes.routes,
@@ -1303,6 +1309,52 @@ interface Plan {
   interceptions: Flag[];
 }
 
+interface RootParamsPlan {
+  dir: string;
+  names: string[];
+}
+
+const ROOT_PARAMS_MODULE = "next/root-params";
+
+/** A root-param getter belongs to the first Next layout, not to all params in a page. */
+function planRootParams(sources: readonly string[], plan: FromStep<Plan>): RootParamsPlan | null {
+  const imports = sources.flatMap(file => {
+    const text = files.read(file);
+    if (!text.includes(ROOT_PARAMS_MODULE)) return [];
+    const root = parse({ text, path: file, language: "tsx" }).root();
+    return specifierStrings(root)
+      .filter(node => /^["']next\/root-params(?:\.js)?["']$/.test(node.text()))
+      .map(node => ({
+        where: `${file}:${node.range().start.line + 1}`,
+        names: node.parent()?.findAll({ rule: { kind: "import_specifier" } })
+          .map(binding => binding.field("name")?.text()) ?? [],
+      }));
+  });
+  if (!imports.length) return null;
+  const fail = (why: string): never => {
+    throw new Error(`Cannot migrate next/root-params: ${why}. Imports: ${imports.map(({ where }) => where).join(", ")}`);
+  };
+  const root = plan.routes.find(route => route.kind === "root" && route.nestedRoot);
+  if (!root) return fail("expected a nested root layout with dynamic segments");
+  const dir = root.source.slice(0, root.source.lastIndexOf("/"));
+  if (!root.params.length) return fail("the root layout has no dynamic segments");
+  if (root.params.some(param => param.from !== "param"))
+    return fail("root catch-all params are not converted; Start splats do not preserve Next's segment boundaries");
+  const names = root.params.map(param => param.name);
+  if (new Set(names).size !== names.length || names.some(name =>
+    !/^[A-Za-z_$][\w$]*$/.test(name) || ["withRootParams", "readRootParam", "renderParams"].includes(name) ||
+    /^(?:await|yield|let|static|implements|interface|package|private|protected|public|enum|arguments|eval|break|case|catch|class|const|continue|debugger|default|delete|do|else|export|extends|false|finally|for|function|if|import|in|instanceof|new|null|return|super|switch|this|throw|true|try|typeof|var|void|while|with)$/.test(name)
+  )) return fail("the root params must have distinct supported JavaScript identifiers");
+  if (plan.routes.some(route =>
+    (route.kind === "page" || route.kind === "layout") &&
+    (!route.source.startsWith(`${dir}/`) ||
+      names.some(name => route.params.filter(param => param.name === name).length > 1))
+  )) return fail("multiple root layouts or shadowed root params need manual conversion");
+  const unknown = imports.flatMap(entry => entry.names).filter(name => !name || !names.includes(name));
+  if (unknown.length) return fail(`no root layout param named ${[...new Set(unknown)].join(", ")}`);
+  return { dir, names };
+}
+
 interface PlanOptions {
   /** The app's directory, relative to the target: routes go to `src/routes` under it unless `routesDir` says otherwise. */
   app?: string;
@@ -1681,6 +1733,7 @@ const METADATA_BODIES = {
     body: (value: string) => `JSON.stringify(${value})`,
   },
 } as const;
+const STATIC_METADATA_CACHE = ', "Cache-Control": process.env.NODE_ENV === "production" ? "public, max-age=0, must-revalidate" : "no-cache, no-store"';
 
 /**
  * robots, sitemap and manifest modules and assets as server routes. One that makes a sitemap
@@ -1705,6 +1758,10 @@ function metadataRouteFiles(
   const skipped: { file: string; why: string }[] = [];
   for (const route of metadataFiles) {
     const source = route.file;
+    if (route.unsupported) {
+      skipped.push({ file: source, why: route.unsupported });
+      continue;
+    }
     if (taken.has(route.path)) {
       skipped.push({ file: source, why: `${route.path} is already a route` });
       continue;
@@ -1731,9 +1788,8 @@ function metadataRouteFiles(
       ? `import body from ${JSON.stringify(`${relativePath(routeFile, source)}?raw`)};`
       : `import ${route.name} from ${JSON.stringify(relativeImport(routeFile, source))};`;
     const body = route.static ? "body" : METADATA_BODIES[route.name].body(`${awaited ? "await " : ""}${route.name}()`);
-    const cache = route.static
-      ? ', "Cache-Control": process.env.NODE_ENV === "production" ? "public, max-age=0, must-revalidate" : "no-cache, no-store"'
-      : "";
+    const cache = route.static ? STATIC_METADATA_CACHE : "";
+    taken.add(route.path);
     written.push(routeFile);
     changes.push(
       createFile(
@@ -1767,29 +1823,45 @@ function imageRouteFiles(
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const skipped: { file: string; why: string }[] = [];
-  const byDir = new Map<string, Record<string, string>>();
-  for (const { file: source, dirs, name, key, perId } of imageFiles) {
+  const byDir = new Map<string, Record<string, string[]>>();
+  const taken = new Set(plan.routes.map(route => route.id.replace(/\/\([^/]*\)/g, "").replace(/\/$/, "")));
+  for (const { file: source, dirs, name, key, perId, asset } of imageFiles) {
     if (perId) {
       skipped.push({
         file: source,
-        why: `${name}: Next.js served one image per id or path; write its route by hand`,
+        why: asset
+          ? `${name}: static metadata under dynamic routing, a slot or an intercept needs a manual route and head tag`
+          : `${name}: Next.js served one image per id or path; write its route by hand`,
       });
       continue;
     }
     const segments = dirs
       .filter((d) => !/^\(.*\)$/.test(d))
       .map((d) => d.replace(/^\[(.+)\]$/, "$$$1"));
-    const id = `/${[...segments, name].join("/")}`;
+    const leaf = asset?.leaf ?? name;
+    const id = `/${[...segments, leaf].join("/")}`;
+    if (taken.has(id)) {
+      skipped.push({ file: source, why: `${id}: the image URL is already a route; add its metadata tag by hand` });
+      continue;
+    }
+    taken.add(id);
     const routeFile = inApp(
       app,
-      `${ROUTES_DIR}/${[...segments, `${name}.ts`].join("/")}`,
+      `${ROUTES_DIR}/${[...segments, `${leaf.replaceAll(".", "[.]")}.ts`].join("/")}`,
     );
     const params = segments.filter((s) => s.startsWith("$"));
+    const svg = asset?.contentType === "image/svg+xml";
     written.push(routeFile);
     changes.push(
       createFile(
         routeFile,
-        `// Next.js served ${source.slice(app.appDir.length + 1)} as ${id}. Written by the Next.js to TanStack Start codemod.
+        asset
+          ? `// Next.js served ${source.slice(app.appDir.length + 1)} as ${id}.
+import { createFileRoute } from "${ROUTER_PACKAGE}";
+import asset from ${JSON.stringify(`${relativePath(routeFile, source)}?${svg ? "raw" : "inline"}`)};
+
+${router().fileRouteStatement(id, [{ name: "server", value: start().serverHandlersOption([["GET", `${svg ? "() => new Response(asset," : "async () => new Response(await (await fetch(asset)).arrayBuffer(),"} { headers: { "Content-Type": ${JSON.stringify(asset.contentType)}${STATIC_METADATA_CACHE} } })`]]) }])}`
+          : `// Next.js served ${source.slice(app.appDir.length + 1)} as ${id}. Written by the Next.js to TanStack Start codemod.
 import { createFileRoute } from "${ROUTER_PACKAGE}";
 import Image from ${JSON.stringify(relativeImport(routeFile, source))};
 import { syncable } from ${JSON.stringify(relativeImport(routeFile, inApp(app, `${STAND_INS_DIR}/next/syncable.ts`)))};
@@ -1800,11 +1872,15 @@ const render = Image as unknown as (props: { params: unknown }) => Response | Pr
 ${router().fileRouteStatement(id, [{ name: "server", value: start().serverHandlersOption([["GET", `async (${params.length ? "{ params }" : ""}) => render({ params: syncable(${params.length ? "params" : "{}"}) })`]]) }])}`,
       ),
     );
-    const url = `/${[...segments.map((s) => (s.startsWith("$") ? `\${data.params.${s.slice(1)}}` : s)), name].join("/")}`;
-    byDir.set(dirs.join("/"), {
-      ...byDir.get(dirs.join("/")),
-      [key]: params.length ? `\`${url}\`` : JSON.stringify(url),
-    });
+    const url = `/${[...segments.map((s) => (s.startsWith("$") ? `\${data.params.${s.slice(1)}}` : s)), leaf].join("/")}`;
+    const href = asset
+      ? `import.meta.env.BASE_URL.replace(/\\/$/, "") + ${JSON.stringify(url)}`
+      : params.length ? `\`${url}\`` : JSON.stringify(url);
+    const tag = asset?.alt ? `{ url: ${href}, alt: ${JSON.stringify(asset.alt)} }` : href;
+    const dir = dirs.join("/");
+    const entries = byDir.get(dir) ?? {};
+    entries[key] = [...(entries[key] ?? []), tag];
+    byDir.set(dir, entries);
   }
   const heads = new Map<string, string>();
   for (const [dir, images] of byDir) {
@@ -1826,7 +1902,7 @@ ${router().fileRouteStatement(id, [{ name: "server", value: start().serverHandle
       heads.set(
         route.routeFile,
         `{ ${Object.entries(images)
-          .map(([k, v]) => `${k}: ${v}`)
+          .map(([k, values]) => `${k}: ${values.length === 1 ? values[0] : `[${values.join(", ")}]`}`)
           .join(", ")} }`,
       );
   }
@@ -1891,6 +1967,7 @@ function fileRoutes(
   planned: FromStep<Plan>,
   inventory: FromStep<RouteFacts>,
   pagesApi: FromStep<PagesApiClassification> = { routes: [], diagnostics: [] },
+  rootParams: FromStep<RootParamsPlan> | null = null,
 ): Written & {
   routes: number;
   skipped: { file: string; why: string }[];
@@ -1919,24 +1996,39 @@ function fileRoutes(
   const flags = [...slotFlags(plan), ...plan.interceptions, ...pagesApiFlags(pagesApi)];
   let appRouteFiles = 0;
   let rootLayout: string | null = null;
-  const unsupportedBoundaries = new Set<string>();
-  const browserBoundary = (file: string | null, kind: string) => {
+  const unsupportedBoundaries = new Map<string, { why: string; routes: Set<string> }>();
+  const serverRenderedNotFound = new Map<string, string[]>();
+  const boundaryReason = (file: string) => {
+    const { async, asyncJsxDescendant, serverOnlyImport } = facts(file).component;
+    return serverOnlyImport
+      ? `reaches ${serverOnlyImport.file}, which imports ${serverOnlyImport.specifier} (server-only)`
+      : async ? "is an async component" : asyncJsxDescendant ? `renders async component ${asyncJsxDescendant}` : null;
+  };
+  const browserBoundary = (file: string | null, kind: string, routeId: string) => {
     if (!file) return null;
-    const { async, asyncJsxDescendant } = facts(file).component;
-    if (!async && !asyncJsxDescendant) return file;
-    if (!unsupportedBoundaries.has(file)) {
-      unsupportedBoundaries.add(file);
-      const reason = async ? "is an async component" : `renders async component ${asyncJsxDescendant}`;
-      flags.push({ file, why: `${kind} ${reason}; Start uses its default boundary instead. Use a synchronous client-safe component to keep this UI` });
-    }
+    const reason = boundaryReason(file);
+    if (!reason) return file;
+    const gap = unsupportedBoundaries.get(file) ?? { why: `${kind} ${reason}`, routes: new Set<string>() };
+    gap.routes.add(routeId);
+    unsupportedBoundaries.set(file, gap);
     return null;
   };
   for (const plannedRoute of plan.routes) {
+    const boundary = plannedRoute.notFound;
+    const page = plannedRoute.kind === "page" ? facts(plannedRoute.source) : null;
+    // Only this path has a loader that can prepare Flight data before the
+    // router handles a 404. Do not make existing loading boundaries blocking.
+    const serverNotFound = boundary && page && !page.client && !plannedRoute.pending &&
+      (page.guards || mayBeAsync(page) || page.component.returnsNothing) &&
+      boundaryReason(boundary) && !facts(boundary).client && !facts(boundary).component.takesProps
+      ? boundary : null;
+    if (serverNotFound)
+      serverRenderedNotFound.set(serverNotFound, [...(serverRenderedNotFound.get(serverNotFound) ?? []), plannedRoute.id]);
     const route = {
       ...plannedRoute,
-      pending: browserBoundary(plannedRoute.pending, "loading boundary"),
-      error: browserBoundary(plannedRoute.error, "error boundary"),
-      notFound: browserBoundary(plannedRoute.notFound, "not-found boundary"),
+      pending: browserBoundary(plannedRoute.pending, "loading boundary", plannedRoute.id),
+      error: browserBoundary(plannedRoute.error, "error boundary", plannedRoute.id),
+      notFound: serverNotFound ? null : browserBoundary(plannedRoute.notFound, "not-found boundary", plannedRoute.id),
     };
     if (route.kind === "handler" && facts(route.source).upgrade) {
       const why = "the next-ws UPGRADE export is not migrated; wire the WebSocket handler into the target server";
@@ -1994,6 +2086,9 @@ function fileRoutes(
           support: standIn,
           slots,
           fileImages: images.heads.get(route.routeFile),
+          serverNotFound,
+          rootParamNames: rootParams && route.source.startsWith(`${rootParams.dir}/`)
+            ? rootParams.names : undefined,
         }),
       ),
     );
@@ -2030,6 +2125,16 @@ function fileRoutes(
     skipped: [...skipped, ...metadata.skipped, ...images.skipped],
     flagged: [
       ...flags,
+      ...[...unsupportedBoundaries].map(([file, gap]) => ({
+        file,
+        why: `${gap.why}; Start uses its default boundary instead. Use a synchronous client-safe component to keep this UI (affected routes: ${[...gap.routes].sort().join(", ")})`,
+      })),
+      ...[...serverRenderedNotFound].map(([file, routes]) => ({
+        file,
+        why: `custom server not-found is rendered only for notFound() thrown during the page loader (${routes.sort().join(", ")}); unmatched URLs and render-time failures outside that loader use Start's boundary`,
+      })),
+      ...images.skipped,
+      ...metadata.skipped,
       ...plan.routes.flatMap((route) => {
         if (route.kind !== "page" && route.kind !== "layout") return [];
         const module = facts(route.source);
@@ -2534,6 +2639,7 @@ interface StandInOptions {
    * neither is, since the adapter imports srvx and Node's types.
    */
   pagesApi?: boolean;
+  rootParams?: FromStep<RootParamsPlan> | null;
 }
 
 /**
@@ -2551,6 +2657,11 @@ function standInModules(
     standInTemplates().map((path) => [path, standInText(path)]),
   );
   all["next/font-google.ts"] = googleFontsModule(fonts.googleExports);
+  if (options.rootParams) {
+    all[`${ROOT_PARAMS_MODULE}.ts`] += options.rootParams.names.map(name =>
+      `\nexport function ${name}(): Promise<string> { return readRootParam(${JSON.stringify(name)}); }\n`,
+    ).join("");
+  } else delete all[`${ROOT_PARAMS_MODULE}.ts`];
   if (options.pagesApi) all["metadata.ts"] += PAGES_API_TYPES;
   else delete all[`${PAGES_API_STAND_IN}.ts`];
   const paths = Object.keys(all);
@@ -2608,6 +2719,7 @@ interface AppCode {
   readonly clientReferenceFiles: readonly string[];
   /** Call sites of next/link and next/navigation: how many use TanStack Router's own API now. */
   readonly navigation: NavigationReport;
+  readonly navigationJsxFallback: readonly Flag[];
   /** Of next/link and next/navigation, the ones some module of the app still imports. */
   readonly standInsKept: readonly string[];
   /** Imports and server-action shapes the migration could not fully convert. */
@@ -2617,27 +2729,76 @@ interface AppCode {
 interface AppCodeFacts {
   /** The app's own modules: the Next.js model's `sourceFiles()`. */
   sources: readonly string[];
-  jsWithJsx: Flag | null;
+  jsWithJsx: readonly Flag[];
   /** The Next.js model's `instrumentationFile()`. */
   instrumentationFile: string | null;
 }
 
-/** Next parses JSX in .js/.mjs/.cjs; the CLI's workspace-wide symbols lookup does not. */
-function firstJsWithJsx(sources: readonly string[]): Flag | null {
-  for (const file of sources) {
-    if (!/\.[cm]?js$/.test(file)) continue;
+/** Next parses JSX in .js/.mjs/.cjs; Vite needs a transform for those sources. */
+function jsFilesWithJsx(sources: readonly string[]): Flag[] {
+  return sources.flatMap(file => {
+    if (!/\.[cm]?js$/.test(file)) return [];
     const text = files.read(file);
-    if (!/<[A-Za-z>]/.test(text)) continue;
+    if (!/<[A-Za-z>]/.test(text)) return [];
     const jsx = parse({ text, path: file, language: "tsx" }).root().find({
       rule: { any: [{ kind: "jsx_element" }, { kind: "jsx_self_closing_element" }] },
     });
-    if (jsx) return {
+    return jsx ? [{
       file,
       line: jsx.range().start.line + 1,
-      why: "the CLI's semantic analysis cannot read JSX in JavaScript's non-JSX extensions; navigation stand-ins are kept. Rename JSX modules to .jsx and update their imports for native navigation",
-    };
+      why: "Vite's dependency scan can reject JSX in JavaScript's non-JSX extensions; rename JSX modules to .jsx and update their imports if dev prebundling fails",
+    }] : [];
+  });
+}
+
+/** CLI 2.2.1's references parser rejects JSX in .mjs; probe it rather than
+ * disabling navigation on future engines that parse exactly the same source. */
+function navigationJsxFallback(candidates: readonly Flag[]): Flag[] {
+  try {
+    for (const { file } of candidates) {
+      const root = parse({ text: files.read(file), path: file, language: "tsx" }).root();
+      const name = root.find({ rule: { kind: "identifier" } });
+      if (name) usesOf(name);
+    }
+  } catch (error) {
+    if (!String(error).includes("Unexpected JSX expression")) throw error;
+    return candidates.map(flag => ({
+      ...flag,
+      why: `this CLI's semantic parser rejected JSX in a JavaScript extension; navigation stand-ins are kept. ${flag.why}`,
+    }));
   }
-  return null;
+  return [];
+}
+
+/** Next's default image import is an object; Vite's is a URL string. */
+function staticImagePropertyFlags(literal: SgNode, file: string, semanticUnavailable: boolean): Flag[] {
+  if (!/\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp)["']$/i.test(literal.text())) return [];
+  const statement = literal.parent();
+  if (statement?.kind() !== "import_statement" || /^import\s+type\b/.test(statement.text())) return [];
+  const clause = statement.children().find(child => child.kind() === "import_clause");
+  const binding = clause?.children().find(child => child.kind() === "identifier") ??
+    clause?.findAll({ rule: { kind: "import_specifier" } }).flatMap(specifier =>
+      specifier.field("name")?.text() === "default" ? [specifier.field("alias")] : [],
+    )[0];
+  if (!binding) return [];
+  const properties = new Set(["src", "width", "height", "blurDataURL"]);
+  // An older CLI with the JSX-in-JS parser failure can't prove the binding.
+  // Report possible reads in that case rather than silently hiding the gap.
+  const uses = semanticUnavailable
+    ? statement.getRoot().root().findAll({ rule: { kind: "identifier" } }).filter(node => node.text() === binding.text())
+    : usesOf(binding);
+  return uses.flatMap(use => {
+    const access = use.parent();
+    if (access?.field("object")?.id() !== use.id()) return [];
+    const key = access.field("property")?.text() ??
+      access.field("index")?.text().match(/^["'](\w+)["']$/)?.[1];
+    if (!key || !properties.has(key)) return [];
+    return [{
+      file,
+      line: access.range().start.line + 1,
+      why: `${semanticUnavailable ? "possible " : ""}static image property read (${binding.text()}.${key}): Vite imports a URL string, not Next.js's image object. Use the URL directly or provide the image metadata explicitly`,
+    }];
+  });
 }
 
 /**
@@ -2662,7 +2823,8 @@ function appCode(
     testLoads?: FromStep<TestLoads>;
   } = {},
 ): Written & AppCode {
-  const navigationFacts: NavigationFacts | undefined = !inventory.jsWithJsx && options.testLoads ? {
+  const jsxFallback = options.testLoads ? navigationJsxFallback(inventory.jsWithJsx) : [];
+  const navigationFacts: NavigationFacts | undefined = !jsxFallback.length && options.testLoads ? {
     pages: pagePaths(plan),
     mockedNavigation: new Set(options.testLoads.mockedNavigation),
     mockedLink: new Set(options.testLoads.mockedLink),
@@ -2689,7 +2851,7 @@ function appCode(
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const wholeFileWrites: string[] = [];
-  const flagged: Flag[] = inventory.jsWithJsx ? [inventory.jsWithJsx] : [];
+  const flagged: Flag[] = [...(jsxFallback.length ? jsxFallback : inventory.jsWithJsx)];
   for (const path of inventory.sources) {
     if (skipped.has(path)) {
       const text = files.read(path);
@@ -2714,6 +2876,7 @@ function appCode(
     }
     for (const literal of specifierStrings(root)) {
       const specifier = literal.text().slice(1, -1);
+      flagged.push(...staticImagePropertyFlags(literal, path, jsxFallback.length > 0));
       const unqualified = specifier.replace(/\.js$/, "");
       if (!navigationFacts && [LINK_MODULE, NAVIGATION_MODULE].includes(unqualified))
         standInsKept.add(unqualified);
@@ -2807,6 +2970,7 @@ function appCode(
     actionModules,
     clientReferenceFiles,
     navigation,
+    navigationJsxFallback: jsxFallback,
     standInsKept: [...standInsKept].sort(),
     flagged,
   };
@@ -2879,7 +3043,7 @@ interface BuildFacts {
   config: ReadConfig | null;
   /** next.config the Next.js model can't read without running it: it stays, flagged. */
   configUnreadable?: { file: string; why: string } | null;
-  jsWithJsx: Flag | null;
+  jsWithJsx: readonly Flag[];
   /** Whether the app's package.json says `"type": "module"`. */
   esModules: boolean;
   proxyFile: string | null;
@@ -2933,6 +3097,7 @@ function buildSetup(
   };
   let buildStatements: string[] = [];
   let buildImports: string[] = [];
+  let runtimeConfig = "./app.config";
   const config = inventory.config;
   if (config) {
     const configRoot = parse({
@@ -2964,6 +3129,16 @@ function buildSetup(
       deleteFile(config.file),
       createFile(at("app.config.ts"), migrated.appConfig),
     );
+    if (migrated.hasBuildWrapper) {
+      const path = at("app.runtime.config.ts");
+      if (files.exists(path))
+        throw new Error(`${path} already exists; move it before migrating the app`);
+      runtimeConfig = "./app.runtime.config";
+      changes.push(createFile(path, migrateNextConfig(
+        configRoot, object, config.members, [...config.wrappers], `./${STAND_INS_DIR}/next/request`, false,
+      ).appConfig));
+      written.push(path);
+    }
   } else {
     changes.push(
       createFile(
@@ -2984,7 +3159,7 @@ function buildSetup(
     lingui:
       (usesLingui && files.exists(at("lingui.config.js"))) || facts.lingui,
     tailwind: inventory.tailwind,
-    jsxInJs: Boolean(inventory.jsWithJsx),
+    jsxInJs: inventory.jsWithJsx.length > 0,
   };
   const tsconfig = at("tsconfig.json");
   const tsconfigPaths: Record<string, string[]> =
@@ -3033,6 +3208,7 @@ function buildSetup(
         code.actionModules.map((m) =>
           relativePath(`${START_SRC}/server.ts`, m).replace(/\.[jt]sx?$/, ""),
         ),
+        `.${runtimeConfig}`,
       ).replace('"./proxy"', JSON.stringify(proxyImport)),
     ),
     createFile(at(`${START_SRC}/router.tsx`), routerText),
@@ -3602,6 +3778,16 @@ interface EmitContext {
   slots: (layoutFile: string) => string[];
   /** The route's image metadata files (opengraph-image.tsx), as metadataToHead()'s third argument. */
   fileImages?: string;
+  rootParamNames?: readonly string[];
+  serverNotFound?: string | null;
+}
+
+/** Keep the scope open across direct calls, metadata and the RSC renderer's async work. */
+function renderHandler(body: string, imports: Imports, route: PlannedRoute, ctx: EmitContext): string {
+  if (!ctx.rootParamNames?.length) return `async (${handlerArgs(body)}) => ${body}`;
+  imports.add(ctx.support(route.routeFile, ROOT_PARAMS_MODULE), "withRootParams");
+  const params = paramsExpression(route.params.filter(param => ctx.rootParamNames?.includes(param.name)), "data.params");
+  return `async ({ data }) => withRootParams(${params}, async () => ${body})`;
 }
 
 /** The text of one planned route file that renders or calls the Next.js module it was planned for. The root route is `migrateRoot`'s. */
@@ -3852,10 +4038,27 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   );
   const options = boundaries(route, imports, ctx);
   const searchDeps = props.usesSearch || facts.metadata === "function";
-  const work = `
+  let work = `
     const page = ${called ? "await " : ""}${call};
     return { page: await renderServerComponent(page ?? null)${head.returned.map((r) => `, ${r}`).join("")} };
   `;
+  if (ctx.serverNotFound) {
+    imports.add(ROUTER_PACKAGE, "isNotFound", "notFound", "DefaultGlobalNotFound");
+    imports.add("react", "type ReactNode");
+    imports.addDefault("Missing", relativeImport(route.routeFile, ctx.serverNotFound));
+    work = `
+    try {${work}} catch (error) {
+      if (!isNotFound(error)) throw error;
+      // Start's server-function notFound errors use plain JSON, not the Flight
+      // transport. Return the view as a normal result and throw in the loader.
+      return { missing: true as const, page: await renderServerComponent(<Missing />), head: undefined };
+    }
+  `;
+    options.push({
+      name: "notFoundComponent",
+      value: "({ data }) => (data as { missingView?: ReactNode } | undefined)?.missingView ?? <DefaultGlobalNotFound />",
+    });
+  }
   const deferred = pending && !facts.guards && !facts.component.returnsNothing && !head.option;
   if (recover) imports.add(ctx.support(route.routeFile, "route-work"), "recoverRouteWork", "ROUTE_FAILURE_MESSAGE");
   if (recover && errorBoundary) imports.add(ROUTER_PACKAGE, "useRouter");
@@ -3865,6 +4068,15 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   }
   const handlerBody = recover ? `return recoverRouteWork(async () => {${work}});` : work;
   const load = `loadPage({ data: { params: params as Record<string, string>, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`;
+  const loaderArgs = `({ params${searchDeps ? ", deps" : ""} })`;
+  const loader = ctx.serverNotFound
+    ? `async ${loaderArgs} => {
+    const result = await ${load};
+    const value = ${recover ? "result.ok ? result.value : null" : "result"};
+    if (value && "missing" in value && value.missing) throw notFound({ data: { missingView: value.page }, routeId: ${JSON.stringify(route.id)} });
+    return result;
+  }`
+    : `${loaderArgs} => ${deferred ? `({ result: ${load} })` : load}`;
   const renderResult = recover
     ? `
 function RenderPageResult({ result }: { result: Awaited<ReturnType<typeof loadPage>> }) {
@@ -3879,7 +4091,7 @@ ${errorBoundary ? `  const router = useRouter();
     : "";
   const body = `
 ${propsAlias(source, handlerBody)}
-const loadPage = ${serverFn({ method: "GET", validator: "(data: { params: Record<string, string>; search: Record<string, unknown> }) => data", handler: `async (${handlerArgs(handlerBody)}) => {${handlerBody}}` })};
+const loadPage = ${serverFn({ method: "GET", validator: "(data: { params: Record<string, string>; search: Record<string, unknown> }) => data", handler: renderHandler(`{${handlerBody}}`, imports, route, ctx) })};
 
 ${router().fileRouteStatement(route.id, [
   ...(searchDeps
@@ -3887,7 +4099,7 @@ ${router().fileRouteStatement(route.id, [
     : []),
   {
     name: "loader",
-    value: `({ params${searchDeps ? ", deps" : ""} }) => ${deferred ? `({ result: ${load} })` : load}`,
+    value: loader,
   },
   ...(head.option ? [recover ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
   ...options,
@@ -3907,7 +4119,7 @@ function emitClientPage(route: PlannedRoute, ctx: EmitContext): string {
   const imports = new Imports();
   imports.add(ROUTER_PACKAGE, "createFileRoute");
   imports.addDefault("Page", relativeImport(route.routeFile, route.source));
-  const options = boundaries(route, imports, ctx);
+  const options = [...boundaries(route, imports, ctx), ...clientImageHead(route, imports, ctx)];
   let component = "Page";
   let body = "";
   if (facts.component.takesProps) {
@@ -3934,28 +4146,41 @@ ${router().fileRouteStatement(route.id, [...options, { name: "component", value:
   return imports.text(text) + text;
 }
 
+/** A client route has no server loader, but file-based head tags need only URLs. */
+function clientImageHead(route: PlannedRoute, imports: Imports, ctx: EmitContext): RouteOption[] {
+  if (!ctx.fileImages) return [];
+  imports.add(ctx.support(route.routeFile, "metadata"), "metadataToHead");
+  const head = `metadataToHead(undefined, undefined, ${ctx.fileImages})`;
+  return [{
+    name: "head",
+    value: ctx.fileImages.includes("data.params")
+      ? `({ params }) => { const data = { params: params as Record<string, string> }; return ${head}; }`
+      : `() => ${head}`,
+  }];
+}
+
 function emitClientLayout(route: PlannedRoute, ctx: EmitContext): string {
   const facts = ctx.facts(route.source);
   const imports = new Imports();
   imports.add(ROUTER_PACKAGE, "createFileRoute", "Outlet");
   const source = relativeImport(route.routeFile, route.source);
   imports.addDefault("Layout", source);
-  const options = boundaries(route, imports, ctx);
+  const options = [...boundaries(route, imports, ctx), ...clientImageHead(route, imports, ctx)];
   let body = "";
   let component = "Layout";
   if (facts.component.takesProps) {
     component = "RouteComponent";
     imports.add("react", "useMemo");
     const slotFields = ctx.slots(route.source).map((slot) => `${JSON.stringify(slot)}: null`);
-    const props = nextProps(facts, route, importing(imports, ctx, route), slotFields);
+    const props = nextProps(facts, route, importing(imports, ctx, route), ["children: <Outlet />", ...slotFields]);
+    const readsParams = props.text.includes("data.params");
     body = `
 ${propsAlias(source, props.text)}
 function RouteComponent() {
-  const params = Route.useParams() as Record<string, string>;
-  const props = useMemo(() => {
-    ${/\bdata\b/.test(props.text) ? "const data = { params };\n    " : ""}return ${props.text};
-  }, [params]);
-  return <Layout {...props}><Outlet /></Layout>;
+${readsParams ? "  const params = Route.useParams() as Record<string, string>;\n" : ""}  const props = useMemo(() => {
+    ${readsParams ? "const data = { params };\n    " : ""}return ${props.text};
+  }, [${readsParams ? "params" : ""}]);
+  return <Layout {...props} />;
 }
 `;
   }
@@ -4006,7 +4231,7 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     ? `
 // Redirects and notFound() thrown while a server component renders are lost, so the layout runs
 // once before its children load, where they become real redirects.
-const guardLayout = ${serverFn({ method: "GET", validator: input, handler: `async (${handlerArgs(guardBody)}) => {${guardBody}}` })};
+const guardLayout = ${serverFn({ method: "GET", validator: input, handler: renderHandler(`{${guardBody}}`, imports, route, ctx) })};
 `
     : "";
   const loadBody = `({
@@ -4014,7 +4239,7 @@ const guardLayout = ${serverFn({ method: "GET", validator: input, handler: `asyn
   })`;
   const body = `
 ${propsAlias(source, guard + loadBody)}${guard}
-const loadLayout = ${serverFn({ method: "GET", validator: input, handler: `async (${handlerArgs(loadBody)}) => ${loadBody}` })};
+const loadLayout = ${serverFn({ method: "GET", validator: input, handler: renderHandler(loadBody, imports, route, ctx) })};
 
 ${router().fileRouteStatement(route.id, [
   ...(facts.guards
@@ -4157,6 +4382,13 @@ function migrateRoot(
 ): RootParts {
   const edits: CommitChange[] = [];
   const params = new Set(route.params.map((p) => p.name));
+  const rootGetters = new Map(
+    (route.nestedRoot ? [ROOT_PARAMS_MODULE, `${ROOT_PARAMS_MODULE}.js`] : [])
+      .flatMap(specifier => importedFrom(layout, specifier))
+      .flatMap(({ names }) => [...names])
+      .filter(([name]) => params.has(name))
+      .map(([name, binding]) => [binding.text(), name]),
+  );
   const renderLocals = new Set(
     layout
       .findAll({
@@ -4168,8 +4400,8 @@ function migrateRoot(
       .flatMap((d) => identifiersIn(d.field("name")?.text() ?? ""))
       .filter((name) => !params.has(name)),
   );
-  const html = shellElement(layout, "html", renderLocals);
-  const body = shellElement(layout, "body", renderLocals);
+  const html = shellElement(layout, "html", renderLocals, rootGetters);
+  const body = shellElement(layout, "body", renderLocals, rootGetters);
   if (!html || !body)
     throw new Error(
       `${route.source}: the root layout renders no <html> and <body>`,
@@ -4254,6 +4486,9 @@ function migrateRoot(
     rule: { kind: "import_statement" },
   })) {
     const source = statement.field("source")?.text().slice(1, -1) ?? "";
+    // The shell uses Router's params, not the server-only getters used by
+    // the layout body. Don't copy a same-named getter into the shell.
+    if (rootGetters.size && source.replace(/\.js$/, "") === ROOT_PARAMS_MODULE) continue;
     const clause = statement
       .children()
       .find((c) => c.kind() === "import_clause");
@@ -4516,6 +4751,7 @@ function shellElement(
   root: SgNode,
   tag: string,
   renderLocals: Set<string>,
+  rootGetters: ReadonlyMap<string, string>,
 ): Shell | null {
   const element = root.find({
     rule: {
@@ -4544,6 +4780,16 @@ function shellElement(
             .find((c) => c.kind() === "jsx_expression")
             ?.text() ?? "")
         : attribute.text();
+    const getter = /^\{\s*await\s+([A-Za-z_$][\w$]*)\s*\(\s*\)\s*\}$/.exec(value)?.[1];
+    const param = getter && !renderLocals.has(getter) ? rootGetters.get(getter) : undefined;
+    if (param) {
+      kept.push(attribute.text().replace(value, `{${param}}`));
+      continue;
+    }
+    if (/\bawait\b/.test(value) && identifiersIn(value).some(name => rootGetters.has(name))) {
+      dropped.push(attribute.text());
+      continue;
+    }
     (identifiersIn(value).some((name) => renderLocals.has(name))
       ? dropped
       : kept
@@ -4906,6 +5152,7 @@ const MODULE_MAP: Record<string, { support: string } | { module: string }> = {
   "next/form": { support: "next/form" },
   "next/cache": { support: "next/cache" },
   "next/constants": { support: "next/constants" },
+  "next/root-params": { support: "next/root-params" },
   "geist/font/mono": { support: "geist/font" },
   "geist/font/sans": { support: "geist/font" },
   "next/og": { module: "@vercel/og" },
@@ -7459,6 +7706,7 @@ function couldExport(value: SgNode | null): boolean {
 
 interface MigratedConfig {
   appConfig: string;
+  hasBuildWrapper: boolean;
   /** Top-level statements that only make sense at build time (they read import.meta.url), with the imports they use. */
   buildStatements: string[];
   buildImports: string[];
@@ -7475,6 +7723,7 @@ function migrateNextConfig(
   members: readonly { start: number; end: number }[],
   wrappers: string[],
   supportImport: string,
+  keepBuildWrappers = true,
 ): MigratedConfig {
   const text = root.text();
   const edits: TextEdit[] = [];
@@ -7561,7 +7810,7 @@ function migrateNextConfig(
       ) {
         const callee = node.field("function")!.text();
         if (
-          keptNames.has(/^[\w$]+/.exec(callee)?.[0] ?? "") &&
+          keepBuildWrappers && keptNames.has(/^[\w$]+/.exec(callee)?.[0] ?? "") &&
           !keptPlugins.includes(callee)
         )
           keptPlugins.push(callee);
@@ -7730,6 +7979,19 @@ function migrateNextConfig(
       migratedRoot.findAll({ rule: { kind: "identifier", regex: `^${name.replace(/\$/g, "\\$")}$` } }).length === 1;
   });
   appConfig = dropUnused(migratedRoot.commitEdits(unusedWrappers.map((statement) => remove(statement))));
+  if (!keepBuildWrappers) {
+    // Count identifiers, not occurrences in strings: e.g. `intl` also appears
+    // in the import source "next-intl/plugin".
+    const runtime = parse({ text: appConfig, path: "app.runtime.config.ts" }).root();
+    const identifiers = runtime.findAll({ rule: { kind: "identifier" } }).map(node => node.text());
+    const unusedPlugins = runtime.findAll({ rule: { kind: "import_statement" } }).filter(statement => {
+      const source = statement.field("source")?.text().slice(1, -1);
+      const names = localNames(statement);
+      return KEPT_PLUGINS.has(source ?? "") && names.length > 0 &&
+        names.every(name => identifiers.filter(identifier => identifier === name).length <= 1);
+    });
+    appConfig = runtime.commitEdits(unusedPlugins.map(statement => remove(statement)));
+  }
   if (exportsFunction) {
     // Next.js calls a config function with the phase it runs in; app.config.ts is the config itself.
     // Typed as Next.js calls it, so its parameters aren't implicit anys and a one-parameter
@@ -7747,6 +8009,7 @@ function migrateNextConfig(
     appConfig = `import ${JSON.stringify(supportImport.replace(/\/request$/, "/turbopack-env"))};\n${appConfig}`;
   return {
     appConfig: appConfig.replace(/\n{3,}/g, "\n\n"),
+    hasBuildWrapper: keptPlugins.length > 0,
     buildStatements,
     buildImports,
     facts,
@@ -8207,6 +8470,8 @@ const publicEnv = Object.fromEntries(
 const serverBuild = { rolldownOptions: { output: { entryFileNames: "[name].js", chunkFileNames: "assets/[name]-[hash].js" } } };
 
 export default defineConfig({
+  // Start derives its router and server function base paths from Vite's base.
+  base: (appConfig as { basePath?: string }).basePath || "/",
   server: { port: 3000, allowedHosts: (appConfig.allowedDevOrigins as string[] | undefined) ?? [] },
   resolve: {
     tsconfigPaths: true,
@@ -8387,11 +8652,12 @@ function pathAliases(paths: Record<string, string[]>): string[] {
 const serverEntryText = (
   hasProxy: boolean,
   actionModules: readonly string[] = [],
+  configImport = "../app.config",
 ) => `// Written by the Next.js to TanStack Start codemod: next.config's redirects, rewrites and headers,
 // then proxy.ts, run in front of TanStack Start, as they did in front of Next.js.
 import handler, { createServerEntry } from "${START_MODULES.serverEntry}";
 
-import appConfig from "../app.config";
+import appConfig from ${JSON.stringify(configImport)};
 ${
   actionModules.length
     ? `// Start's RSC build lists the server functions it may run before it builds client components, from the

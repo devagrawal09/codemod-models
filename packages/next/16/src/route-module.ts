@@ -17,6 +17,8 @@ export interface RouteModule {
     async: boolean;
     /** First async component a boundary renders through JSX, not including its own default export. */
     asyncJsxDescendant?: string;
+    /** One runtime import in a boundary's local graph that precludes importing it in the browser. */
+    serverOnlyImport?: { file: string; specifier: string };
     returnsNothing: boolean;
   };
   metadata: "none" | "value" | "function";
@@ -45,6 +47,33 @@ type Resolve = (from: string, specifier: string) => Source | null;
 /** Ignore TypeScript exports that never become runtime bindings. */
 function typeOnly(node: SgNode): boolean {
   return node.children().some(child => !child.isNamed() && child.kind() === "type");
+}
+
+const SERVER_MODULES = /^(?:node:|(?:server-only|next\/(?:headers|root-params))(?:\.js)?$|(?:assert|async_hooks|buffer|child_process|cluster|console|crypto|dgram|diagnostics_channel|dns|events|fs|http|http2|https|module|net|os|path|perf_hooks|process|querystring|readline|repl|stream|string_decoder|timers|tls|tty|url|util|v8|vm|worker_threads|zlib)(?:\/|$))/;
+
+/** The browser loads static runtime imports, even when the default component itself is sync. */
+function serverOnlyIn(source: Source, resolve: Resolve): RouteModule["component"]["serverOnlyImport"] {
+  const queue = [source];
+  const seen = new Set<string>();
+  for (const current of queue) {
+    if (seen.has(current.file)) continue;
+    seen.add(current.file);
+    for (const statement of current.root.children()) {
+      if (!["import_statement", "export_statement"].includes(String(statement.kind())) || typeOnly(statement))
+        continue;
+      const clause = statement.children().find(child => child.kind() === "import_clause" || child.kind() === "export_clause");
+      const bindings = clause?.children().filter(child => child.isNamed() && child.kind() !== "comment") ?? [];
+      const named = bindings.length === 1 && bindings[0]?.kind() === "named_imports"
+        ? bindings[0].children().filter(child => child.kind() === "import_specifier") : bindings;
+      if (named.length && named.every(typeOnly)) continue;
+      const specifier = stringValue(statement.field("source"));
+      if (!specifier) continue;
+      if (SERVER_MODULES.test(specifier)) return { file: current.file, specifier };
+      const target = resolve(current.file, specifier);
+      if (target && !seen.has(target.file)) queue.push(target);
+    }
+  }
+  return undefined;
 }
 
 function explicitName(entry: ModuleExport): string {
@@ -157,6 +186,7 @@ export function readRouteModule(root: SgNode, file: string, resolve: Resolve, bo
     flag(component, component.declaration, "default export is not a statically visible function");
   }
   let asyncJsxDescendant: string | undefined;
+  const serverOnlyImport = boundary ? serverOnlyIn({ root, file }, resolve) : undefined;
   if (boundary && fn && !/^async\b/.test(fn.text())) {
     try {
       const { callees } = callGraph("tsx");
@@ -188,6 +218,7 @@ export function readRouteModule(root: SgNode, file: string, resolve: Resolve, bo
       reexportFrom: component?.via ?? null,
       async: Boolean(fn && /^async\b/.test(fn.text())),
       ...(asyncJsxDescendant ? { asyncJsxDescendant } : {}),
+      ...(serverOnlyImport ? { serverOnlyImport } : {}),
       returnsNothing: Boolean(fn && returnsNothing(fn)),
     },
     metadata,
