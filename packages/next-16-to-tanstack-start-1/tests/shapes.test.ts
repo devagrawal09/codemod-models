@@ -232,6 +232,16 @@ test("file-based images and a nested static sitemap keep their Next paths", asyn
   assert.match(out["src/routes/blog/index.tsx"]!, /alt: "Blog alt"/);
 });
 
+test("conflicting robots file and module are flagged instead of silently choosing the file", async () => {
+  const app = {
+    "app/robots.txt": "User-agent: *\n",
+    "app/robots.ts": `export default function robots() { return { rules: { userAgent: "*" } }; }`,
+  };
+  const result = await outputOf(app);
+  assert.ok(result.flagged.some(flag => flag.file === "app/robots.txt" && /app\/robots\.ts.*both serve.*\/robots\.txt/.test(flag.why)));
+  assert.equal((await migrate(app))["src/routes/robots[.]txt.ts"], undefined);
+});
+
 test("a next.config only running it would give is flagged and kept, not guessed", async () => {
   const config = `export default (phase) => {\n  if (phase === "phase-development-server") return { basePath: "/dev" };\n  return { basePath: "" };\n};\n`;
   const out = await migrate({ "next.config.mjs": config });

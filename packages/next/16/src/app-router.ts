@@ -199,10 +199,16 @@ export function metadataFiles(app: AppRouterApp): MetadataFile[] {
         ? [{ ...route, path, file, static: true, async: false, perId: false }]
         : [];
     });
-    if (assets.some(asset => asset.path === route.path)) return assets;
     const file = pageExtensions
       .filter(ext => /\b[jt]sx?$/.test(ext))
       .map((ext) => `${app.appDir}/${route.name}.${ext}`).find((f) => files.exists(f));
+    if (assets.some(asset => asset.path === route.path)) {
+      if (route.name === "robots" && file)
+        return assets.map(asset => ({
+          ...asset, unsupported: `${asset.file} and ${file} both serve ${route.path} in Next.js; keep either the file or the module and rerun`,
+        }));
+      return assets;
+    }
     if (!file) return assets;
     const root = parse({ path: file, text: files.read(file) }).root();
     const exports = findExports(root);
