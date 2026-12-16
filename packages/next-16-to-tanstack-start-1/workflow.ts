@@ -8449,7 +8449,7 @@ function sideEffectFree(node: SgNode | null | undefined, pure: (callee: string) 
 
 /**
  * Removes imports and top-level `const`s that nothing references any more, until none is left. Read from
- * the syntax tree: a reference is an identifier (or a shorthand property), so names in strings, regexes,
+ * the syntax tree: a reference is an identifier, a type name or a shorthand property, so names in strings, regexes,
  * comments, property names and object keys don't count. A `const` whose initializer may have side effects
  * stays, used or not, unless it is (or calls) a Next.js config plugin the migration drops (`droppedWrappers`).
  */
@@ -8459,7 +8459,7 @@ function dropUnused(text: string, droppedWrappers: readonly string[] = []): stri
   for (let pass = 0; pass < 10; pass++) {
     const root = parse({ text, path: "app.config.ts", language: "typescript" }).root();
     const references = new Map<string, number>();
-    for (const node of root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] } }))
+    for (const node of root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }, { kind: "type_identifier" }] } }))
       references.set(node.text(), (references.get(node.text()) ?? 0) + 1);
     // Each binding's own declaration is one of its identifiers.
     const used = (name: string) => (references.get(name) ?? 0) > 1;

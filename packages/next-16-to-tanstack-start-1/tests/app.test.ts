@@ -715,6 +715,17 @@ export default withMDX({});
   assert.ok(flagged.some((f) => f.file === "next.config.ts" && f.line === 4 && /@next\/mdx's options aren't converted/.test(f.why)), JSON.stringify(flagged));
 });
 
+test("an import app.config uses only as a type stays", async () => {
+  // apps/website: `import { NextConfig } from "next"` read only in `const config: NextConfig`.
+  const out = await migrate({
+    "next.config.ts": `import { NextConfig } from "next";\nimport type { Redirect } from "./types";\n\nconst extra: Redirect[] = [];\nconst config: NextConfig = { redirects: async () => extra };\nexport default config;\n`,
+    "types.ts": `export type Redirect = { source: string; destination: string; permanent: boolean };\n`,
+  });
+  const app = out["app.config.ts"]!;
+  assert.match(app, /import \{ NextConfig \} from "\.\/src\/start\/next\/request";|import type \{ NextConfig \} from "\.\/src\/start\/next\/request";/);
+  assert.match(app, /import type \{ Redirect \} from "\.\/types";/);
+});
+
 test("a CommonJS next.config becomes an app.config module with a default export", async () => {
   const out = await migrate({ "next.config.ts": null as never, "next.config.js": `const nextConfig = { reactStrictMode: true, swcMinify: true };\nmodule.exports = nextConfig;\n` });
   assert.match(out["app.config.ts"]!, /\nexport default nextConfig;\n$/);
