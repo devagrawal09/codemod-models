@@ -38,6 +38,7 @@
     "test:action-isolation": "node tests/tools/action-isolation.mjs",
     "test:built:browser": "node tests/tools/streaming-parity.mjs --browser",
     "test:stand-ins": "node --test tests/stand-in-inventory.test.ts && node tests/tools/stand-in-runtime.mjs",
+    "test:stand-ins:browser": "node tests/tools/stand-in-runtime.mjs --browser",
     "typecheck": "tsc -p tsconfig.json",
     "check-pages": "node --experimental-vm-modules tests/tools/check-pages.mjs",
     "parity:pages-api": "node tests/tools/pages-api-parity.mjs"
