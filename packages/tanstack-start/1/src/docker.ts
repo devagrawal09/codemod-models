@@ -26,7 +26,7 @@ export function nitroServer(recipes: readonly ServerRecipe[], options: { workdir
     edits.push(replace(recipe.output.instruction, `COPY ${flags}${copyArgs}`));
     for (const extra of recipe.extras) edits.push(remove(extra));
     for (const command of recipe.commands) {
-      const commandDir = workdirAt(recipe.stage, command.instruction) ?? recipe.workdir;
+      const commandDir = workdirAt(recipe.stage, command.instruction);
       const moveToApp = appWorkdir && (!commandDir?.startsWith("/") || appWorkdir !== joinPath(commandDir))
         ? `${options.workdirNote ? `# ${options.workdirNote}\n` : ""}WORKDIR ${appWorkdir}\n` : "";
       const argv = JSON.stringify(["node", server]).replace(/^(\["node",)/, "$1 ");

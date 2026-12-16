@@ -79,6 +79,8 @@ export function nextImage(file: string, dockerfile: Dockerfile, appDir: string):
   const suspects: NextImage["suspects"] = [];
   const ambiguous = new Set<Instruction>();
   const noCommand = new Set<Instruction>();
+  const variablePaths = new Set<Instruction>();
+  const { variableWorkdirAt } = docker();
   let standalone = false;
   for (const stage of dockerfile.stages) {
     const copies = stage.instructions.flatMap((i) => standaloneCopy(i, app) ?? []);
@@ -86,7 +88,11 @@ export function nextImage(file: string, dockerfile: Dockerfile, appDir: string):
     if (copies.length > 1) for (const { copy } of copies) ambiguous.add(copy.instruction);
     if (copies.length === 1) {
       const recipe = standaloneServer(dockerfile, stage, copies[0]!, app);
-      if (recipe.commands.length) servers.push(recipe);
+      if ([...recipe.output.sources, recipe.output.destination].some(path => path.includes("$")) ||
+          variableWorkdirAt(stage, recipe.output.instruction) ||
+          recipe.commands.some(cmd => cmd.argv[1]?.includes("$") || variableWorkdirAt(stage, cmd.instruction))) {
+        variablePaths.add(recipe.output.instruction);
+      } else if (recipe.commands.length) servers.push(recipe);
       else noCommand.add(recipe.output.instruction);
     }
   }
@@ -96,6 +102,7 @@ export function nextImage(file: string, dockerfile: Dockerfile, appDir: string):
   }
   for (const instruction of dockerfile.instructions) {
     if (ambiguous.has(instruction)) suspects.push({ instruction, why: "copies Next.js's standalone build more than once in one stage, so the migration left the stage as it is" });
+    else if (variablePaths.has(instruction)) suspects.push({ instruction, why: "standalone recipe uses a variable-dependent path; the migration left the stage as it is" });
     else if (noCommand.has(instruction)) suspects.push({ instruction, why: "copies Next.js's standalone build but does not start it with a recognized command in the same stage" });
     else if (NAMES_NEXT_SERVER.test(instruction.text) && instruction.keyword !== "#") suspects.push({ instruction, why: "still refers to Next.js's build output or CLI" });
   }

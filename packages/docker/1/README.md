@@ -25,7 +25,7 @@ await step(
 | `copyOf(instruction)` | shell or JSON `COPY`/`ADD`: `flags` as written, `from`, `sources`, `destination`; null for heredoc copies or unsupported argument syntax |
 | `commandOf(instruction)` | a `CMD` or `ENTRYPOINT`: `form` (`exec` or `shell`) and `argv` |
 | `envOf(instruction)` | the variables an `ENV` sets, in either spelling |
-| `workdirAt(stage, instruction)` | the working directory before the instruction, including a known directory inherited from an earlier stage. Does not expand variables or inspect external base images. |
+| `workdirAt(stage, instruction)`, `variableWorkdirAt(stage, instruction)` | the known absolute working directory before the instruction (including inheritance from an earlier stage), or null; whether it depends on a variable in a `WORKDIR`. Neither expands variables nor inspects external base images. |
 | `commentAbove(dockerfile, instruction)` | the comment directly above it |
 | `stagesCopying(dockerfile, matches)` | the stages that copy a source `matches` accepts: which stage takes which app or build output |
 | `joinPath(base, ...parts)` | an absolute container path, `.` and `..` resolved |
