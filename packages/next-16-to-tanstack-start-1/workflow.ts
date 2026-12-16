@@ -2738,6 +2738,7 @@ function buildSetup(
   };
   let buildStatements: string[] = [];
   let buildImports: string[] = [];
+  let runtimeConfig = "./app.config";
   const config = inventory.config;
   if (config) {
     const configRoot = parse({
@@ -2769,6 +2770,16 @@ function buildSetup(
       deleteFile(config.file),
       createFile(at("app.config.ts"), migrated.appConfig),
     );
+    if (migrated.hasBuildWrapper) {
+      const path = at("app.runtime.config.ts");
+      if (files.exists(path))
+        throw new Error(`${path} already exists; move it before migrating the app`);
+      runtimeConfig = "./app.runtime.config";
+      changes.push(createFile(path, migrateNextConfig(
+        configRoot, object, config.members, [...config.wrappers], `./${STAND_INS_DIR}/next/request`, false,
+      ).appConfig));
+      written.push(path);
+    }
   } else {
     changes.push(
       createFile(
@@ -2838,6 +2849,7 @@ function buildSetup(
         code.actionModules.map((m) =>
           relativePath(`${START_SRC}/server.ts`, m).replace(/\.[jt]sx?$/, ""),
         ),
+        `.${runtimeConfig}`,
       ).replace('"./proxy"', JSON.stringify(proxyImport)),
     ),
     createFile(at(`${START_SRC}/router.tsx`), routerText),
@@ -7129,6 +7141,7 @@ function couldExport(value: SgNode | null): boolean {
 
 interface MigratedConfig {
   appConfig: string;
+  hasBuildWrapper: boolean;
   /** Top-level statements that only make sense at build time (they read import.meta.url), with the imports they use. */
   buildStatements: string[];
   buildImports: string[];
@@ -7145,6 +7158,7 @@ function migrateNextConfig(
   members: readonly { start: number; end: number }[],
   wrappers: string[],
   supportImport: string,
+  keepBuildWrappers = true,
 ): MigratedConfig {
   const text = root.text();
   const edits: TextEdit[] = [];
@@ -7231,7 +7245,7 @@ function migrateNextConfig(
       ) {
         const callee = node.field("function")!.text();
         if (
-          keptNames.has(/^[\w$]+/.exec(callee)?.[0] ?? "") &&
+          keepBuildWrappers && keptNames.has(/^[\w$]+/.exec(callee)?.[0] ?? "") &&
           !keptPlugins.includes(callee)
         )
           keptPlugins.push(callee);
@@ -7388,6 +7402,19 @@ function migrateNextConfig(
       migratedRoot.findAll({ rule: { kind: "identifier", regex: `^${name.replace(/\$/g, "\\$")}$` } }).length === 1;
   });
   appConfig = dropUnused(migratedRoot.commitEdits(unusedWrappers.map((statement) => remove(statement))));
+  if (!keepBuildWrappers) {
+    // Count identifiers, not occurrences in strings: e.g. `intl` also appears
+    // in the import source "next-intl/plugin".
+    const runtime = parse({ text: appConfig, path: "app.runtime.config.ts" }).root();
+    const identifiers = runtime.findAll({ rule: { kind: "identifier" } }).map(node => node.text());
+    const unusedPlugins = runtime.findAll({ rule: { kind: "import_statement" } }).filter(statement => {
+      const source = statement.field("source")?.text().slice(1, -1);
+      const names = localNames(statement);
+      return KEPT_PLUGINS.has(source ?? "") && names.length > 0 &&
+        names.every(name => identifiers.filter(identifier => identifier === name).length <= 1);
+    });
+    appConfig = runtime.commitEdits(unusedPlugins.map(statement => remove(statement)));
+  }
   if (exportsFunction) {
     // Next.js calls a config function with the phase it runs in; app.config.ts is the config itself.
     // Typed as Next.js calls it, so its parameters aren't implicit anys and a one-parameter
@@ -7408,6 +7435,7 @@ function migrateNextConfig(
     appConfig = `import ${JSON.stringify(supportImport.replace(/\/request$/, "/turbopack-env"))};\n${appConfig}`;
   return {
     appConfig: appConfig.replace(/\n{3,}/g, "\n\n"),
+    hasBuildWrapper: keptPlugins.length > 0,
     buildStatements,
     buildImports,
     facts,
@@ -8013,11 +8041,12 @@ function pathAliases(paths: Record<string, string[]>): string[] {
 const serverEntryText = (
   hasProxy: boolean,
   actionModules: readonly string[] = [],
+  configImport = "../app.config",
 ) => `// Written by the Next.js to TanStack Start codemod: next.config's redirects, rewrites and headers,
 // then proxy.ts, run in front of TanStack Start, as they did in front of Next.js.
 import handler, { createServerEntry } from "${START_MODULES.serverEntry}";
 
-import appConfig from "../app.config";
+import appConfig from ${JSON.stringify(configImport)};
 ${
   actionModules.length
     ? `// Start's RSC build lists the server functions it may run before it builds client components, from the

@@ -431,6 +431,20 @@ test("next-intl's plugin stays around the exported config, after turbopack-env, 
   assert.match(out["app.config.ts"]!, /export default createNextIntlPlugin\("\.\/i18n\.ts"\)\(config\);/);
 });
 
+test("a next-intl wrapper configures Vite without loading build tooling at runtime", async () => {
+  const out = await migrate({
+    "next.config.mjs": `import intl from "next-intl/plugin";
+const withIntl = intl("./i18n/request.ts");
+export default withIntl({ basePath: "/docs", reactStrictMode: true });`,
+    "i18n/request.ts": `export default () => ({ locale: "en", messages: {} });`,
+  });
+  assert.match(out["app.config.ts"]!, /export default withIntl\(/);
+  assert.match(out["app.runtime.config.ts"]!, /export default \{\s*basePath: "\/docs"/);
+  assert.doesNotMatch(out["app.runtime.config.ts"]!, /next-intl\/plugin|withIntl\s*\(/);
+  assert.match(out["src/server.ts"]!, /import appConfig from "\.\.\/app.runtime.config"/);
+  assert.match(out["vite.config.ts"]!, /\.\.\.turbopackAliases\(\)/);
+});
+
 test("a plugin call wrapping an inline config object leaves a valid config", async () => {
   const out = await migrate({ "next.config.ts": `import createNextIntlPlugin from "next-intl/plugin";\nexport default createNextIntlPlugin()({ poweredByHeader: false, reactStrictMode: true });\n` });
   assert.match(out["app.config.ts"]!, /export default createNextIntlPlugin\(\)\(\{\n  reactStrictMode: true,\n\}\);/);
