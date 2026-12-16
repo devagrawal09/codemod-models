@@ -90,12 +90,17 @@ function resolveRelative(from: string, specifier: string): string | null {
   const dir = from.split("/").slice(0, -1);
   for (const part of specifier.split("/")) {
     if (part === ".") continue;
-    if (part === "..") dir.pop();
+    if (part === "..") {
+      if (!dir.length) return null;
+      dir.pop();
+    }
     else dir.push(part);
   }
   const base = dir.join("/");
-  for (const ext of [".tsx", ".ts", ".jsx", ".js", "/index.tsx", "/index.ts"]) {
-    if (files.exists(base + ext)) return base + ext;
+  const candidates = /\.[cm]?[jt]sx?$/.test(base) ? [base] :
+    [".tsx", ".ts", ".jsx", ".js", "/index.tsx", "/index.ts", "/index.jsx", "/index.js"].map(ext => base + ext);
+  for (const file of candidates) {
+    if (files.exists(file)) return file;
   }
   return null;
 }
@@ -108,21 +113,32 @@ const RENDERED_KINDS = ["page", "layout", "route", "loading", "error", "not-foun
  * facts from the module that declares it; its metadata and the rest are its own.
  */
 export function routeModules(app: AppRouterApp): Record<string, RouteModule> {
-  const cache = new Map<string, RouteModule>();
-  const read = (file: string): RouteModule => {
-    let found = cache.get(file);
-    if (!found) {
-      found = readRouteModule(parse({ text: files.read(file), path: file }).root(), file);
-      if (found.component.kind === "reexport" && found.component.reexportFrom?.startsWith(".")) {
-        const target = resolveRelative(file, found.component.reexportFrom);
-        if (target) found = { ...found, client: read(target).client, guards: read(target).guards, component: { ...read(target).component, kind: "reexport", reexportFrom: found.component.reexportFrom } };
-      }
-      cache.set(file, found);
+  const roots = new Map<string, ReturnType<ReturnType<typeof parse>["root"]>>();
+  const rootOf = (file: string) => {
+    let root = roots.get(file);
+    if (!root) {
+      root = parse({ text: files.read(file), path: file }).root();
+      roots.set(file, root);
     }
-    return found;
+    return root;
+  };
+  const resolve = (from: string, specifier: string) => {
+    if (!specifier.startsWith(".")) return null;
+    const file = resolveRelative(from, specifier);
+    return file ? { file, root: rootOf(file) } : null;
   };
   const modules: Record<string, RouteModule> = {};
-  for (const route of appRouterFiles(app)) if (RENDERED_KINDS.includes(route.kind)) modules[route.file] = read(route.file);
+  for (const route of appRouterFiles(app)) {
+    if (!RENDERED_KINDS.includes(route.kind)) continue;
+    const file = route.file;
+    if (!/\.[cm]?[jt]sx?$/.test(file)) {
+      const facts = readRouteModule(parse({ text: "", path: `${file}.ts` }).root(), file, resolve);
+      facts.unknownExports.push({ file, line: 1, why: "route uses an extension whose compiler output is unknown" });
+      modules[file] = facts;
+    } else {
+      modules[file] = readRouteModule(rootOf(file), file, resolve);
+    }
+  }
   return modules;
 }
 

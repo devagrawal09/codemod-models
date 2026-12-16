@@ -33,7 +33,7 @@ export default async () => {
 ## Install
 
 ```bash
-pnpm add -D codemod   # the peer: codemod >= 2.1 (engine/2.1)
+pnpm add -D codemod   # the peer: codemod >= 2.2.0-0
 ```
 
 Import it as `@codemod-models/next-16`. `src/index.ts` is the entry; the package ships TypeScript.
@@ -80,13 +80,13 @@ For a codemod that moves an app off Next.js, or audits one. Each reader takes th
 | `appRouterApp(dir?)` | the app router app at `dir`, else the target's only one: `{ dir, manifest, configFile, appDir, hasSrc }`. An app whose version can't be read (a `catalog:` ref outside the target) counts. |
 | `appRouterFiles(app)` | every file of the app router, with its kind, segments and slot |
 | `documentLayouts(app)` | the layouts that render `<html>` |
-| `routeModules(app)` | what each page, layout, boundary and route handler exports, by file: client or server, the component's props, metadata, viewport, HTTP methods; a re-exported component is followed |
+| `routeModules(app)` | page, layout, boundary and route-handler exports: component props, metadata, viewport, HTTP methods, `generateStaticParams` and segment config. Follows relative named and star re-exports; `unknownExports` flags opaque components, unresolvable exports and unsupported source extensions. |
 | `parallelSlots(app)` | the `@slot` folders next to each layout, by layout file |
 | `metadataFiles(app)`, `imageFiles(app)` | robots, sitemap and manifest files; opengraph-image, twitter-image, icon and apple-icon modules |
 | `sourceFiles(app, { outside? })` | the app's own JS and TS modules |
 | `fonts(app, sources)` | the `next/font` and `geist/font` calls of the app and of the workspace packages it uses, with their options and the local files that exist |
 | `nextConfig(app)` | where next.config keeps its config object (file and byte range) and the plugins around it |
-| `proxyFile(app)`, `instrumentationFile(app)`, `usesEsModules(app)` | the request boundary file; instrumentation.ts; whether package.json says `"type": "module"` |
+| `proxyFile(app)`, `instrumentationFile(app)`, `usesEsModules(app)` | the request boundary (app-relative) and instrumentation file (target-relative) at the selected router's level, using its `pageExtensions`; whether package.json says `"type": "module"` |
 | `pagesApiRoutes(app)` | the pages router's API routes (`pages/api/**`, `src/pages/api/**`) beside the app router, sorted by file: each one's URL and segments, its default export (`function`, `callable` such as `withAuth(handler)`, `other`, `none`), its `config` (a literal's value, or `dynamic`) and its uses of what only Next.js's server runs (`res.revalidate()`, preview and draft mode, `res.socket.server`), with lines |
 | `tracedAssetReads(app)` | reads of fonts and images that Next.js's build traces and ships with the server |
 | `packagesImportingNext(app, nextPeers?)`, `postcssTailwind(app)` | the app's dependencies that list next as a peer; the Tailwind PostCSS plugin's range |
@@ -124,7 +124,7 @@ next().movePagesRouteToApp(root);
 
 ## Tests
 
-49 specs. Each one is a function that runs as a workflow step in the engine/2.1 CLI on an inline app, so a test reads as the codemod it checks:
+Reader and writer tests run as workflow steps in the codemod CLI on inline apps:
 
 ```ts
 test("awaitRequestApis awaits params reads in a page", async () => {
@@ -135,8 +135,8 @@ test("awaitRequestApis awaits params reads in a page", async () => {
 ```
 
 ```bash
-CODEMOD_BINARY=<engine/2.1 build>/codemod node --test "tests/**/*.test.ts"
-pnpm typecheck
+npm test
+npm run typecheck
 ```
 
 GAPS.md lists what jssg would need for this model to do more.
