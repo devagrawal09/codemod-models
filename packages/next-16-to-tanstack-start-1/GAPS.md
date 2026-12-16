@@ -2,7 +2,7 @@
 
 - **A package can't export a step.** `step()` and `forEachFile()` callbacks are only extracted from the workflow file; the build copies the module-level functions a callback uses into its isolate, which is how one `workflow.ts` holds all the mapping.
 - **A step's values are JSON.** A model object or a parsed file can't cross from one step to the next, so every step builds its models again (`next()`, `tanstackStart()`), and readers hand writers plain facts. Edits from `codemod/ast-edit` and file changes are JSON and do cross: the writers return them, and one step commits them all.
-- **`dependencies()` edits and committed edits can't share a file in one step.** package.json is edited only through `dependencies()` (dependencies and scripts), so the step that writes every planned change can also commit every other change.
+- **`dependencies()` edits and committed edits can't share a file in one step.** The app's package.json (dependencies and scripts) is written as one edit with the other committed changes, from its own text with its indentation, line endings and final newline kept; `dependencies()` only raises catalog entries, which live in another file.
 - **Edits don't say which file they change.** A writer returns the paths it creates or edits beside its changes (`written`), which is how the format step knows what the migration wrote.
 - **A workflow sees only its target.** Files outside `-t` can't be read or written, so a monorepo whose shared packages need edits has to run at its root with `--param app=...`.
 - **pnpm catalogs.** On an app's directory, `next: "catalog:"` points at a pnpm-workspace.yaml outside the target, so the version reads as unknown; `next().appRouterApp()` accepts 16 or unknown.
