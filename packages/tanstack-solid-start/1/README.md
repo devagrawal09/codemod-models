@@ -21,7 +21,7 @@ move them across Start's API changes, `nitroServer`) plus:
 | `adapter`, `packageName` | `ADAPTER`, the adapter the core was given, and `@tanstack/solid-start`. |
 | `modules` | Start's entries for Solid: `start`, `server`, `serverEntry`, `vitePlugin`. |
 | `router(opts?)` | The Solid router model with the app's router options. |
-| `apisFor(version)` | The API names a version of `@tanstack/solid-start` takes. |
+| `apisFor(version)` | The API names for an exact 1.x version of `@tanstack/solid-start`. |
 | `vitePlugins()` | The imports and plugin calls vite.config needs: Start's plugin, then `vite-plugin-solid` with `ssr: true`. |
 
 `@codemod-models/tanstack-solid-start-1/adapter` exports the data alone (`PACKAGE`, `MODULES`,

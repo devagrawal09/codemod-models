@@ -28,3 +28,25 @@ test("a file belongs to the nearest package that declares next", async () => {
     return { dir, appDir };
   }, target), { dir: "apps/web", appDir: "apps/web/src/app" });
 });
+test("proxy and instrumentation use Next's app directory level and configured extensions", async () => {
+  const target = app({
+    "src/app/page.js": "export default function Page() {}",
+    "next.config.mjs": `export default { pageExtensions: ['js', 'tsx'] }`,
+    "proxy.js": "",
+    "src/proxy.tsx": "",
+    "src/instrumentation.ts": "",
+    "src/instrumentation.js": "",
+  });
+  assert.deepEqual(await inStep(() => {
+    const n = next();
+    const a = n.appRouterApp();
+    return [n.proxyFile(a), n.instrumentationFile(a)];
+  }, target), ["src/proxy.tsx", "src/instrumentation.js"]);
+});
+
+test("app and pages routers can't split between the package root and src", async () => {
+  assert.match(await errorOf(() => next().appRouterApp(), app({
+    "app/page.tsx": "",
+    "src/pages/api/index.ts": "",
+  })), /requires app and pages directories at the same level/);
+});

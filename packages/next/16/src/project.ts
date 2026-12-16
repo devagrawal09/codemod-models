@@ -1,5 +1,7 @@
 import { dependencies, semver } from "codemod/deps";
 import { files } from "codemod/files";
+import { readConfig, configOptionOf } from "./config.ts";
+import { parseFile } from "./syntax.ts";
 import {
   appRouteFile,
   DEFAULT_PAGE_EXTENSIONS,
@@ -41,7 +43,8 @@ export interface NextOptions {
   checkVersion?: boolean;
 }
 
-const CONFIG_NAMES = ["next.config.ts", "next.config.mts", "next.config.mjs", "next.config.js", "next.config.cjs"];
+const CONFIG_NAMES = ["next.config.js", "next.config.mjs", "next.config.ts", "next.config.mts"];
+const UNSUPPORTED_CONFIG_NAMES = ["next.config.cjs", "next.config.cts", "next.config.json", "next.config.jsx", "next.config.tsx"];
 
 function join(dir: string, path: string): string {
   return dir === "." || dir === "" ? path : `${dir}/${path}`;
@@ -53,12 +56,15 @@ function parentDir(path: string): string | null {
   return i < 0 ? "." : path.slice(0, i);
 }
 
-/** The literal `pageExtensions` array in a config's text, else null. */
-function pageExtensionsIn(text: string): string[] | null {
-  const match = text.match(/pageExtensions\s*:\s*\[([^\]]*)\]/);
-  if (!match) return null;
-  const items = [...match[1].matchAll(/["'`]([^"'`]+)["'`]/g)].map((m) => m[1]);
-  return items.length ? items : null;
+/** A literal `pageExtensions` array on the actual config object, not strings elsewhere in the file. */
+function pageExtensionsIn(file: string): string[] | null {
+  const config = readConfig(parseFile(file).root(), file);
+  const option = config && configOptionOf(config, "pageExtensions");
+  if (!option) return null;
+  if (!Array.isArray(option.value) || !option.value.length || !option.value.every((ext) => typeof ext === "string" && ext.length > 0)) {
+    throw new Error(`${file}: can't determine pageExtensions statically; expected a non-empty array of strings`);
+  }
+  return option.value;
 }
 
 const appCache = new Map<string, NextApp | null>();
@@ -83,6 +89,8 @@ export function appAt(dir: string): NextApp | null {
     })();
     const version = installed ?? decl.minVersion() ?? semver.coerce(decl.range) ?? "";
     const configFile = CONFIG_NAMES.map((n) => join(dir, n)).find((p) => files.exists(p)) ?? null;
+    const unsupported = !configFile && UNSUPPORTED_CONFIG_NAMES.map((n) => join(dir, n)).find((p) => files.exists(p));
+    if (unsupported) throw new Error(`${unsupported}: Next.js does not support this next.config extension`);
     const routerDir = (name: string) =>
       [join(dir, name), join(dir, `src/${name}`)].find((p) => files.exists(p)) ?? null;
     app = {
@@ -94,7 +102,7 @@ export function appAt(dir: string): NextApp | null {
       appDir: routerDir("app"),
       pagesDir: routerDir("pages"),
       configFile,
-      pageExtensions: (configFile && pageExtensionsIn(files.read(configFile))) || [...DEFAULT_PAGE_EXTENSIONS],
+      pageExtensions: (configFile && pageExtensionsIn(configFile)) || [...DEFAULT_PAGE_EXTENSIONS],
     };
   }
   appCache.set(dir, app);

@@ -1,152 +1,175 @@
 import type { SgNode } from "codemod/ast-grep";
+import { findExports, hasDirective, isFunction, localDeclaration, stringValue, type ModuleExport } from "./syntax.ts";
+import { literalValue, type SegmentConfigKey } from "./read.ts";
 
 /** What a page, layout, boundary or route handler module exports. */
 export interface RouteModule {
   file: string;
   client: boolean;
-  /** The default export: a function (its props), a re-export, or missing. */
   component: {
+    /** A directly visible function, or a binding forwarded from another module. */
     kind: "function" | "reexport" | "none";
-    /** Prop names destructured from the first parameter; null when props are taken whole. */
+    /** Prop names destructured from the first parameter; null when props are taken whole or unknown. */
     props: string[] | null;
-    /** Whether the function takes a parameter at all. */
     takesProps: boolean;
     reexportFrom: string | null;
-    /** An async function: a server component, which can't render on the client. */
     async: boolean;
-    /** A function that never returns a value, such as a page that only calls notFound(). */
     returnsNothing: boolean;
   };
   metadata: "none" | "value" | "function";
   viewport: "none" | "value" | "function";
   /** `redirect`/`notFound`/`forbidden`/`unauthorized` imported from next/navigation. */
   guards: boolean;
-  /** HTTP methods a route handler exports, with how many parameters each takes (null: unknown). */
+  /** HTTP methods the module exports, with their declared parameter count (null if unknown). */
   handlers: { method: string; arity: number | null }[];
-  /** `export default` of robots.ts / sitemap.ts style metadata routes. */
   hasDefault: boolean;
+  generateStaticParams: boolean;
+  /** Route segment config exports. Values Next cannot analyze in the route itself have kind "unknown". */
+  segmentConfig: Partial<Record<SegmentConfigKey, { kind: "literal"; value: unknown } | { kind: "unknown" }>>;
+  /** Exports that could not be traced statically. These may hide more framework exports. */
+  unknownExports: { file: string; line: number; why: string }[];
 }
 
 const METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
-const FUNCTION_KINDS = ["function_declaration", "function_expression", "arrow_function", "generator_function_declaration"];
+const SEGMENT_CONFIG: readonly SegmentConfigKey[] = ["dynamic", "dynamicParams", "revalidate", "fetchCache", "runtime", "preferredRegion", "maxDuration", "experimental_ppr"];
 
-/** A function whose block body has no `return <value>` of its own (nested functions don't count). */
+type Source = { root: SgNode; file: string };
+type Binding = Source & { value: SgNode | null; declaration: SgNode; local: string; via?: string };
+type Resolve = (from: string, specifier: string) => Source | null;
+
+/** Ignore TypeScript exports that never become runtime bindings. */
+function typeOnly(node: SgNode): boolean {
+  return node.children().some(child => !child.isNamed() && child.kind() === "type");
+}
+
+function explicitName(entry: ModuleExport): string {
+  const spec = entry.node.findAll({ rule: { kind: "export_specifier" } }).find((s) =>
+    ((s.field("alias") ?? s.field("name"))?.text() === entry.name));
+  return spec?.field("name")?.text() ?? (entry.valueNode?.kind() === "identifier" ? entry.valueNode.text() : entry.name);
+}
+
+function guardsOf(root: SgNode): boolean {
+  return root.children().some(statement =>
+    statement.kind() === "import_statement" && stringValue(statement.field("source")) === "next/navigation" &&
+    statement.findAll({ rule: { kind: "import_specifier" } }).some(spec =>
+      ["redirect", "notFound", "permanentRedirect", "forbidden", "unauthorized"].includes(spec.field("name")?.text() ?? "")));
+}
+
+function functionOf(root: SgNode, value: SgNode | null, seen = new Set<string>()): SgNode | null {
+  if (!value) return null;
+  if (isFunction(value)) return value;
+  if (["parenthesized_expression", "as_expression", "satisfies_expression", "non_null_expression"].includes(String(value.kind()))) {
+    return functionOf(root, value.children().find(c => c.isNamed() && c.kind() !== "comment") ?? null, seen);
+  }
+  if (value.kind() === "identifier" && !seen.has(value.text())) {
+    seen.add(value.text());
+    return functionOf(root, localDeclaration(root, value.text())?.valueNode ?? null, seen);
+  }
+  return null;
+}
+
 function returnsNothing(fn: SgNode): boolean {
   const body = fn.field("body");
   if (body?.kind() !== "statement_block") return false;
-  const own = (node: SgNode) => node.ancestors().find((a) => [...FUNCTION_KINDS, "method_definition"].includes(String(a.kind())))?.id() === fn.id();
-  return !body.findAll({ rule: { kind: "return_statement" } }).some((r) => own(r) && r.children().some((c) => c.isNamed() && c.kind() !== "comment"));
+  return !body.findAll({ rule: { kind: "return_statement" } }).some(r =>
+    r.ancestors().find(a => isFunction(a) || a.kind() === "method_definition")?.id() === fn.id() &&
+    r.children().some(c => c.isNamed() && c.kind() !== "comment"));
 }
 
-export function readRouteModule(root: SgNode, file: string): RouteModule {
-  const facts: RouteModule = {
-    file,
-    client: hasDirective(root, "use client"),
-    component: { kind: "none", props: null, takesProps: false, reexportFrom: null, async: false, returnsNothing: false },
-    metadata: "none",
-    viewport: "none",
-    guards: false,
-    handlers: [],
-    hasDefault: false,
+/** Resolve local exports and relative barrels without executing app code. */
+export function readRouteModule(root: SgNode, file: string, resolve: Resolve): RouteModule {
+  const unknownExports: RouteModule["unknownExports"] = [];
+  const flag = (source: Source, node: SgNode, why: string) => {
+    const line = node.range().start.line + 1;
+    if (!unknownExports.some(flag => flag.file === source.file && flag.line === line && flag.why === why)) {
+      unknownExports.push({ file: source.file, line, why });
+    }
   };
-  for (const statement of root.children()) {
-    if (statement.kind() === "import_statement") {
-      const from = unquote(statement.field("source")?.text() ?? "");
-      if (from === "next/navigation") {
-        const names = statement.findAll({ rule: { kind: "import_specifier" } }).map((s) => s.field("name")?.text());
-        if (names.some((n) => n === "redirect" || n === "notFound" || n === "permanentRedirect" || n === "forbidden" || n === "unauthorized")) facts.guards = true;
+  const walk = (source: Source, active: ReadonlySet<string>): Map<string, Binding> => {
+    const seen = new Set(active).add(source.file);
+    const explicit = new Map<string, Binding>();
+    for (const entry of findExports(source.root)) {
+      const named = entry.node.findAll({ rule: { kind: "export_specifier" } }).find(spec =>
+        (spec.field("alias") ?? spec.field("name"))?.text() === entry.name);
+      if (typeOnly(entry.node) || (named && typeOnly(named)) ||
+          ["type_alias_declaration", "interface_declaration"].includes(String(entry.valueNode?.kind()))) continue;
+      const local = explicitName(entry);
+      let binding: Binding = { ...source, value: entry.valueNode, declaration: entry.node, local };
+      if (entry.from) {
+        const target = resolve(source.file, entry.from);
+        const found = target && !seen.has(target.file) ? walk(target, seen).get(local) : null;
+        if (!found) flag(source, entry.node, `cannot resolve ${entry.name} from ${entry.from}`);
+        binding = { ...(found ?? binding), via: entry.from };
       }
-      continue;
+      explicit.set(entry.name, binding);
     }
-    if (statement.kind() !== "export_statement") continue;
-    const isDefault = statement.children().some((c) => c.kind() === "default");
-    const source = statement.field("source");
-    if (source) {
-      for (const spec of statement.findAll({ rule: { kind: "export_specifier" } })) {
-        const exported = (spec.field("alias") ?? spec.field("name"))?.text();
-        if (exported === "default") {
-          facts.hasDefault = true;
-          facts.component = { kind: "reexport", props: null, takesProps: true, reexportFrom: unquote(source.text()), async: false, returnsNothing: false };
-        }
-        if (exported && METHODS.includes(exported)) facts.handlers.push({ method: exported, arity: null });
+    const stars = new Map<string, Binding>();
+    const ambiguous = new Set<string>();
+    for (const statement of source.root.children()) {
+      if (statement.kind() !== "export_statement" || typeOnly(statement) || !statement.children().some(c => c.kind() === "*")) continue;
+      const specifier = stringValue(statement.field("source"));
+      const target = specifier && resolve(source.file, specifier);
+      if (!target) {
+        flag(source, statement, `cannot enumerate export * from ${specifier ?? "unknown module"}`);
+        continue;
       }
-      continue;
-    }
-    if (isDefault) {
-      facts.hasDefault = true;
-      const target = statement.field("declaration") ?? statement.field("value");
-      const fn = target && functionOf(root, target);
-      if (fn) facts.component = { kind: "function", ...propsOf(fn), reexportFrom: null, async: /^async\b/.test(fn.text()), returnsNothing: returnsNothing(fn) };
-      continue;
-    }
-    for (const [name, value, local] of declaredNames(statement)) {
-      if (METHODS.includes(name)) facts.handlers.push({ method: name, arity: arityOf(root, value ?? (local ? identifierLike(root, local) : null)) });
-      if (name === "metadata") facts.metadata = "value";
-      if (name === "generateMetadata") facts.metadata = "function";
-      if (name === "viewport") facts.viewport = value && FUNCTION_KINDS.includes(String(value.kind())) ? "function" : "value";
-      if (name === "generateViewport") facts.viewport = "function";
-    }
-  }
-  return facts;
-}
-
-function declaredNames(statement: SgNode): [string, SgNode | null, string | null][] {
-  const out: [string, SgNode | null, string | null][] = [];
-  const decl = statement.field("declaration");
-  if (decl) {
-    if (decl.kind() === "lexical_declaration" || decl.kind() === "variable_declaration") {
-      for (const d of decl.findAll({ rule: { kind: "variable_declarator" } })) {
-        const name = d.field("name");
-        if (name?.kind() === "identifier") out.push([name.text(), d.field("value"), null]);
-      }
-    } else {
-      const name = decl.field("name");
-      if (name) out.push([name.text(), decl, null]);
-    }
-    return out;
-  }
-  for (const spec of statement.findAll({ rule: { kind: "export_specifier" } })) {
-    const exported = spec.field("alias") ?? spec.field("name");
-    if (exported) out.push([exported.text(), null, spec.field("name")?.text() ?? null]);
-  }
-  return out;
-}
-
-function identifierLike(root: SgNode, name: string): SgNode | null {
-  return root.find({ rule: { kind: "identifier", regex: `^${name}$` } });
-}
-
-/** Parameters of the function a handler export names; null when it isn't a local function. */
-function arityOf(root: SgNode, value: SgNode | null, depth = 0): number | null {
-  if (!value || depth > 5) return null;
-  const fn = functionOf(root, value);
-  if (fn) {
-    const params = fn.field("parameters") ?? fn.field("parameter");
-    if (!params) return 0;
-    if (params.kind() === "identifier") return 1;
-    return params.children().filter((c) => c.isNamed() && c.kind() !== "comment").length;
-  }
-  return null;
-}
-
-function functionOf(root: SgNode, node: SgNode): SgNode | null {
-  if (FUNCTION_KINDS.includes(String(node.kind()))) return node;
-  if (node.kind() === "identifier") {
-    for (const fn of root.findAll({ rule: { kind: "function_declaration" } })) {
-      if (fn.field("name")?.text() === node.text()) return fn;
-    }
-    for (const d of root.findAll({ rule: { kind: "variable_declarator" } })) {
-      if (d.field("name")?.text() === node.text()) {
-        const value = d.field("value");
-        return value ? functionOf(root, value) : null;
+      if (seen.has(target.file)) continue;
+      for (const [name, binding] of walk(target, seen)) {
+        if (name === "default" || explicit.has(name)) continue;
+        const old = stars.get(name);
+        if (old && (old.file !== binding.file || old.local !== binding.local)) {
+          ambiguous.add(name);
+          flag(source, statement, `ambiguous export * binding ${name}`);
+        } else stars.set(name, binding);
       }
     }
+    for (const [name, binding] of stars) if (!ambiguous.has(name)) explicit.set(name, binding);
+    return explicit;
+  };
+
+  const exports = walk({ root, file }, new Set());
+  const component = exports.get("default");
+  const fn = component && functionOf(component.root, component.value);
+  const metadata = exports.has("generateMetadata") ? "function" : exports.has("metadata") ? "value" : "none";
+  const viewport = exports.has("generateViewport") ? "function" : exports.has("viewport") ? "value" : "none";
+  const handlers = [...exports].flatMap(([method, binding]) => {
+    if (!METHODS.includes(method)) return [];
+    const handler = functionOf(binding.root, binding.value);
+    const params = handler?.field("parameters") ?? handler?.field("parameter");
+    const arity = !handler ? null : !params ? 0 : params.kind() === "identifier" ? 1 : params.children().filter(c => c.isNamed() && c.kind() !== "comment").length;
+    return [{ method, arity }];
+  });
+  const segmentConfig: RouteModule["segmentConfig"] = {};
+  for (const key of SEGMENT_CONFIG) {
+    const binding = exports.get(key);
+    if (!binding) continue;
+    const decl = binding.declaration.field("declaration");
+    const value = !binding.via && binding.file === file && decl?.kind() === "lexical_declaration"
+      ? literalValue(binding.value) : undefined;
+    segmentConfig[key] = value === undefined ? { kind: "unknown" } : { kind: "literal", value };
   }
-  if (node.kind() === "call_expression") {
-    const arg = node.field("arguments")?.children().find((c) => c.isNamed());
-    return arg ? functionOf(root, arg) : null;
+  if (component && !fn && !component.via) {
+    flag(component, component.declaration, "default export is not a statically visible function");
   }
-  return null;
+  return {
+    file,
+    client: hasDirective(root, "use client") || Boolean(component && hasDirective(component.root, "use client")),
+    guards: guardsOf(root) || Boolean(component && guardsOf(component.root)),
+    component: {
+      kind: component?.via ? "reexport" : fn ? "function" : "none",
+      ...(fn ? propsOf(fn) : { props: null, takesProps: Boolean(component) }),
+      reexportFrom: component?.via ?? null,
+      async: Boolean(fn && /^async\b/.test(fn.text())),
+      returnsNothing: Boolean(fn && returnsNothing(fn)),
+    },
+    metadata,
+    viewport,
+    handlers,
+    hasDefault: exports.has("default"),
+    generateStaticParams: exports.has("generateStaticParams"),
+    segmentConfig,
+    unknownExports,
+  };
 }
 
 function propsOf(fn: SgNode): { props: string[] | null; takesProps: boolean } {
@@ -165,19 +188,4 @@ function propsOf(fn: SgNode): { props: string[] | null; takesProps: boolean } {
     return { props: names, takesProps: true };
   }
   return { props: null, takesProps: true };
-}
-
-export function hasDirective(root: SgNode, directive: string): boolean {
-  for (const child of root.children()) {
-    if (child.kind() === "comment") continue;
-    if (child.kind() !== "expression_statement") return false;
-    const expr = child.children()[0];
-    if (expr?.kind() !== "string") return false;
-    if (unquote(expr.text()) === directive) return true;
-  }
-  return false;
-}
-
-export function unquote(text: string): string {
-  return text.replace(/^['"`]|['"`]$/g, "");
 }

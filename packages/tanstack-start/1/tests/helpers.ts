@@ -61,8 +61,8 @@ export async function inStep(target: Tree, body: string, workflowBody = "", capa
     `import { step, commitChanges } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
 import { files } from "codemod/files";
-import { tanstackStart as coreStart } from ${JSON.stringify(join(PACKAGE, "src/index.ts"))};
-import { generateRouteTrees } from ${JSON.stringify(join(PACKAGE, "src/tree.ts"))};
+import { tanstackStart as coreStart } from "../../src/index.ts";
+import { generateRouteTrees } from "../../src/tree.ts";
 const ADAPTERS = ${JSON.stringify(ADAPTERS)};
 const tanstackStart = (options: object = {}) => coreStart({ adapters: ADAPTERS, ...options });
 export default async function main() {
