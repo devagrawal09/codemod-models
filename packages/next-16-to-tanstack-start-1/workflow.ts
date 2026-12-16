@@ -401,18 +401,14 @@ export default async function nextToTanStackStart({
  * One edit that replaces a whole file without a grammar of its own (a Dockerfile). The docker
  * model's `rewrite()` gives `deleteFile` + `createFile` of the path, which `createFile`'s docs
  * allow in one commit but CLI 2.2.1 refuses ("is created and also created, moved or deleted in
- * the same commit"), so the text is parsed with a lenient grammar whose root spans every byte,
- * and the root is replaced.
+ * the same commit"), so the text is parsed with a lenient grammar and the root is replaced. The
+ * root doesn't always span every byte (YAML's stops before the last newline of a Dockerfile with
+ * a comment line), so the edit is widened to the whole file.
  */
 function replaceWholeFile(path: string, next: string): Edit {
   const text = files.read(path);
-  const root = parse({ text, path, language: "yaml" }).root();
-  const { start, end } = root.range();
-  if (start.index !== 0 || end.index !== utf8Length(text))
-    throw new Error(
-      `${path}: can't replace the file in one edit (its parse doesn't span the text)`,
-    );
-  return root.replace(next);
+  const edit = parse({ text, path, language: "yaml" }).root().replace(next);
+  return Object.assign(edit, { startPos: 0, endPos: utf8Length(text) });
 }
 
 /** The length of `text` in UTF-8 bytes, which edit positions count. */

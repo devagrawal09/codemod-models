@@ -96,6 +96,13 @@ test("nothing is written until one step applies the migration", async () => {
   assert.equal(r.changes["apps/web/Dockerfile"], "FROM node:22\nWORKDIR /app\nCOPY --from=build /app/apps/web/.output ./apps/web/.output\n# Next.js's server ran from the app's directory; process.cwd() reads expect it.\nWORKDIR /app/apps/web\nCMD [\"node\", \".output/server/index.mjs\"]\n");
 });
 
+test("a Dockerfile with comments is replaced whole (YAML's parse of it stops before the last newline)", async () => {
+  const dockerfile = "FROM node:22 AS runner\nCOPY --from=build /app/apps/web/.next/standalone ./\n# Start the server (it listens on 3000)\nCMD [\"node\", \"apps/web/server.js\"]\n";
+  const r = await run(monorepo({ "apps/web/Dockerfile": dockerfile }), { install: false, finalize: false }, {});
+  assert.equal(r.status, "succeeded", r.error ?? r.steps.find((s) => s.error)?.error ?? "");
+  assert.equal(r.changes["apps/web/Dockerfile"], "FROM node:22 AS runner\nCOPY --from=build /app/apps/web/.output ./apps/web/.output\n# Start the server (it listens on 3000)\nCMD [\"node\", \"apps/web/.output/server/index.mjs\"]\n");
+});
+
 const migrationOnly = { install: false, finalize: false };
 const runWithout = (target: FileTree, params: Record<string, unknown>, results: Record<string, unknown> = {}) =>
   runWorkflow(WORKFLOW, { host: "quickjs", target, params: { ...migrationOnly, ...params }, given: results as never });
