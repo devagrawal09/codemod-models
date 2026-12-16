@@ -33,7 +33,12 @@ const INSTALL_FIRST = "Install dependencies from the lockfile, so the modules te
 const ASK_APP = "Ask which Next.js app to move to TanStack Start";
 const FINALIZE = ["Install dependencies to refresh the lockfile", "Format the files the migration wrote", "Check the refreshed lockfile passes a frozen install"];
 
+// The version check runs `pnpm --version`; given here, so the specs don't depend on the pnpm on the
+// PATH of whoever runs them (tests/finalize-shell.test.ts runs it through the shell, on a stand-in).
+const VERSION_CHECK = "Check the package manager is the version package.json declares (pnpm@9.15.0)";
+
 const given = {
+  [VERSION_CHECK]: { stdout: "9.15.0\n", stderr: "", exitCode: 0 },
   [INSTALL_FIRST]: installed(true),
   "Install dependencies to refresh the lockfile": installed(false),
   "Format the files the migration wrote": { formatter: "oxfmt", files: ["apps/web/vite.config.ts"] },
@@ -90,7 +95,7 @@ test("every writer reports its files, which is what the format step is given", a
 test("nothing is written until one step applies the migration", async () => {
   const r = await run(monorepo(), { install: false, finalize: false }, {});
   assert.equal(r.status, "succeeded", r.error ?? "");
-  const before = await runWorkflow(WORKFLOW, { host: "quickjs", target: monorepo(), params: { app: "apps/web", install: false }, until: DOCKER_STEP });
+  const before = await runWorkflow(WORKFLOW, { host: "quickjs", target: monorepo(), params: { app: "apps/web", install: false }, given: given as never, until: DOCKER_STEP });
   assert.equal(before.stoppedAt, DOCKER_STEP);
   assert.deepEqual(Object.keys(before.changes), []);
   assert.equal(r.changes["apps/web/Dockerfile"], "FROM node:22\nWORKDIR /app\nCOPY --from=build /app/apps/web/.output ./apps/web/.output\n# Next.js's server ran from the app's directory; process.cwd() reads expect it.\nWORKDIR /app/apps/web\nCMD [\"node\", \".output/server/index.mjs\"]\n");
