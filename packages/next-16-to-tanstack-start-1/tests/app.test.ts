@@ -168,7 +168,9 @@ test("the server entry and public asset handler share proxy.ts's named export", 
   assert.match(out["src/start/proxy-pipeline.ts"]!, /const proxy = defaultProxy \?\? namedProxy \?\? middleware;/);
   assert.match(out["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/proxy";/);
   assert.match(out["src/server.ts"]!, /import \{ pipeline \} from "\.\/start\/proxy-pipeline";/);
-  assert.match(out["src/start/static-proxy.ts"]!, /import \{ pipeline \} from "\.\/proxy-pipeline";/);
+  assert.match(out["vite.config.ts"]!, /src\/start\/static-proxy-entry\.ts/);
+  assert.match(out["src/start/static-proxy-entry.ts"]!, /import \{ pipeline \} from "\.\/proxy-pipeline";/);
+  assert.match(out["src/start/static-proxy-entry.ts"]!, /export default staticProxy\(inventory, pipeline, request\);/);
 });
 
 test("an intercept inside a parallel slot is flagged separately and a link still targets the real page", async () => {

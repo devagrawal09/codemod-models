@@ -4,7 +4,8 @@ import { realpathSync } from "node:fs";
 import { posix, resolve } from "node:path";
 import { NodeRequest, sendNodeResponse } from "srvx/node";
 import { normalizePath, type DevEnvironment, type Plugin } from "vite";
-import { devPublicPath } from "./static-proxy-path";
+// @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
+import { devPublicPath } from "./static-proxy-path.ts";
 
 // Match conservatively on filesystems that ignore case or Unicode normalization.
 const fold = (path: string) => path.normalize("NFC").toLowerCase();
