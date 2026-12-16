@@ -1979,7 +1979,6 @@ interface BuildFacts {
   tailwind: string | null;
   assetReads: { inlined: InlinedRead[]; flagged: Flag[] };
   serverExternals: string[];
-  packagesImportingNext: string[];
   fonts: Pick<FontScan, "calls">;
 }
 
@@ -2111,7 +2110,6 @@ function buildSetup(
         })),
         extraAliases: geistFonts ? [geistFontsAlias] : [],
         serverExternals: inventory.serverExternals,
-        packagesImportingNext: inventory.packagesImportingNext,
       }),
     ),
     createFile(
@@ -6446,8 +6444,6 @@ interface ViteConfigInput {
   tsconfigPaths: Record<string, string[]>;
   /** Nitro runtime plugins (the migrated instrumentation file). */
   nitroPlugins: string[];
-  /** Packages that need Next stand-in aliases even when directly imported in dev. */
-  packagesImportingNext: readonly string[];
   /** Reads of fonts and images the build inlines, with paths relative to the app. */
   inlinedReads?: {
     module: string;
@@ -6555,7 +6551,6 @@ function viteConfigText({
   inlinedReads = [],
   extraAliases = [],
   serverExternals,
-  packagesImportingNext,
 }: ViteConfigInput): string {
   const babelPresets = facts.reactCompiler
     ? [
@@ -6678,9 +6673,6 @@ function sourceModuleUrls(): Plugin {
 // @vercel/og (next/og's replacement) reads its font and wasm from next to its own files.
 const nextServerExternals = ${JSON.stringify([...serverExternals, "@vercel/og"]).replace(/","/g, '", "')};
 const transpilePackages = (appConfig.transpilePackages as string[] | undefined) ?? [];
-// Dev must transform packages importing Next so their imports reach resolve.alias.
-const nextPeerPackages: string[] = ${JSON.stringify(packagesImportingNext)};
-const bundledPackages = [...new Set([...transpilePackages, ...nextPeerPackages])];
 // An external import keeps its bare name, which the server resolves from the app's directory; a package
 // only a workspace package depends on (pnpm doesn't hoist it) is bundled instead.
 const resolvableFromApp = (name: string) => {
@@ -6690,8 +6682,8 @@ const resolvableFromApp = (name: string) => {
   }
 };
 const serverResolve = {
-  external: [...nextServerExternals, ...((appConfig.serverExternalPackages as string[] | undefined) ?? [])].filter((p) => !bundledPackages.includes(p) && resolvableFromApp(p)),
-  noExternal: bundledPackages,
+  external: [...nextServerExternals, ...((appConfig.serverExternalPackages as string[] | undefined) ?? [])].filter((p) => !transpilePackages.includes(p) && resolvableFromApp(p)),
+  noExternal: transpilePackages,
 };
 
 // Next.js inlines NEXT_PUBLIC_ variables into browser code at build time.

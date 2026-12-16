@@ -462,25 +462,6 @@ declare function needsSetup(): boolean;`,
   assert.match(out["src/routes/login/index.tsx"]!, /const page = await settle\(Page\(\)\)/);
 });
 
-test("server dependencies declaring a Next peer resolve through Vite rather than Node", async () => {
-  const dependencies = { next: "16.2.0", "peer-lib": "1.0.0" };
-  const out = await migrate({
-    "package.json": manifest({ dependencies }),
-    "package-lock.json": JSON.stringify({
-      name: "app",
-      lockfileVersion: 3,
-      packages: {
-        "": { name: "app", dependencies },
-        "node_modules/next": { version: "16.2.0" },
-        "node_modules/peer-lib": { version: "1.0.0", peerDependencies: { next: "^16.0.0" } },
-      },
-    }),
-  });
-  const vite = out["vite.config.ts"]!;
-  assert.match(vite, /const nextPeerPackages: string\[\] = \["peer-lib"\]/);
-  assert.match(vite, /noExternal: bundledPackages/);
-});
-
 test("a next.config plugin the migration drops is reported, with what replaces it", async () => {
   const { dropped } = await outputOf({
     "next.config.mjs": `import { withContentlayer } from "next-contentlayer";\n\nconst nextConfig = { reactStrictMode: true };\n\nexport default withContentlayer(nextConfig);\n`,
