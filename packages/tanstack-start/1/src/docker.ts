@@ -14,17 +14,23 @@ export function nitroServer(recipes: readonly ServerRecipe[], options: { workdir
   const edits: DockerEdit[] = [];
   for (const recipe of recipes) {
     const { app } = recipe;
-    const destination = recipe.output.destination.replace(/\/$/, "");
-    const output = `${destination === "." ? "." : destination}/${app}${NITRO_OUTPUT}`;
+    const destination = recipe.output.destination.replace(/\/+$/, "");
+    const output = `${destination}/${app}${NITRO_OUTPUT}`;
     const workdir = recipe.workdir?.replace(/\/$/, "");
-    const appWorkdir = workdir?.startsWith("/") ? joinPath(workdir, destination, app) : null;
+    const appWorkdir = output.startsWith("/") ? joinPath("/", destination, app)
+      : recipe.workdir?.startsWith("/") ? joinPath(workdir!, destination, app) : null;
     const server = appWorkdir ? `${NITRO_OUTPUT}/${NITRO_SERVER}` : `${output.replace(/^\.\//, "")}/${NITRO_SERVER}`;
-    const moveToApp = appWorkdir && appWorkdir !== joinPath(workdir!) ? `${options.workdirNote ? `# ${options.workdirNote}\n` : ""}WORKDIR ${appWorkdir}\n` : "";
+    const moveToApp = appWorkdir && (!recipe.workdir?.startsWith("/") || appWorkdir !== joinPath(workdir!))
+      ? `${options.workdirNote ? `# ${options.workdirNote}\n` : ""}WORKDIR ${appWorkdir}\n` : "";
     const flags = recipe.output.flags.map((flag) => `${flag} `).join("");
-    edits.push(replace(recipe.output.instruction, `COPY ${flags}${recipe.sourcePrefix}${app}${NITRO_OUTPUT} ${output}`.replace(/\s+/g, " ")));
+    const source = `${recipe.sourcePrefix}${app}${NITRO_OUTPUT}`;
+    const copyArgs = /\s/.test(source + output) ? JSON.stringify([source, output]) : `${source} ${output}`;
+    edits.push(replace(recipe.output.instruction, `COPY ${flags}${copyArgs}`));
     for (const extra of recipe.extras) edits.push(remove(extra));
     for (const command of recipe.commands) {
-      edits.push(replace(command.instruction, command.form === "exec" ? `${moveToApp}${command.keyword} ["node", "${server}"]` : `${moveToApp}${command.keyword} node ${server}`));
+      const argv = JSON.stringify(["node", server]).replace(/^(\["node",)/, "$1 ");
+      const shellPath = /^[\w./-]+$/.test(server) ? server : `'${server.replace(/'/g, `'\\''`)}'`;
+      edits.push(replace(command.instruction, command.form === "exec" ? `${moveToApp}${command.keyword} ${argv}` : `${moveToApp}${command.keyword} node ${shellPath}`));
     }
     if (recipe.note) edits.push(replace(recipe.note, `# ${options.outputNote ?? "Copy Start's server build: .output holds the server and the dependencies it traced"}`));
   }

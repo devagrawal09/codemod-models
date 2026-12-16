@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { apisFor, serverFnExpression, serverHandlersOption, vitePlugins } from "../src/code.ts";
 import { nitroServer } from "../src/docker.ts";
+import { docker, type ServerRecipe } from "@codemod-models/docker-1";
 
 test("a server function is written with the validator method its Start version takes", () => {
   const code = { method: "POST", validator: "(id: string) => id", handler: "({ data }) => load(data)" } as const;
@@ -44,4 +45,23 @@ test("nitroServer copies and starts .output where a server recipe copied another
     nitroServer([recipe], { workdirNote: "run where the app is" }).map((edit) => edit.text),
     ["COPY --from=build /app/apps/web/.output ./apps/web/.output", '# run where the app is\nWORKDIR /srv/apps/web\nCMD ["node", ".output/server/index.mjs"]'],
   );
+});
+
+test("nitroServer resolves absolute COPY destinations from the container root, not WORKDIR", () => {
+  const d = docker();
+  const image = d.read(`FROM node:22
+WORKDIR /unrelated
+COPY --from=build ["/build files/apps/web/.next/standalone", "/server files/"]
+CMD ["node", "/server files/apps/web/server.js"]
+`);
+  const [stage] = image.stages;
+  const instruction = stage!.instructions[2]!;
+  const recipe: ServerRecipe = {
+    stage: stage!, app: "apps/web/", sourcePrefix: "/build files/", output: d.copyOf(instruction)!,
+    workdir: d.workdirAt(stage!, instruction), extras: [], commands: [d.commandOf(stage!.instructions[3]!)!], note: null,
+  };
+  assert.deepEqual(nitroServer([recipe]).map(e => e.text), [
+    `COPY --from=build ["/build files/apps/web/.output","/server files/apps/web/.output"]`,
+    'WORKDIR /server files/apps/web\nCMD ["node", ".output/server/index.mjs"]',
+  ]);
 });
