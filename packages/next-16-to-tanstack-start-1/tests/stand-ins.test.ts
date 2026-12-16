@@ -324,6 +324,23 @@ test("in vite dev's dependency optimizer, a require() of a file that isn't there
   assert.throws(() => new Function("module", code)({ exports: {} }), (error: { code?: string }) => error.code === "MODULE_NOT_FOUND");
 });
 
+test("next/image's getImageProps gives the <img> attributes <Image> renders, with no srcSet since there's no optimizer", async () => {
+  // codemod-app's apps/website builds <picture> sources from getImageProps().props.
+  const ts = (await import("typescript")).default;
+  const { mkdtempSync, writeFileSync, readFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const source = readFileSync(new URL("../stand-ins/next/image.tsx", import.meta.url), "utf8");
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, jsxFactory: "__h" } }).outputText;
+  const file = join(mkdtempSync(join(tmpdir(), "image-")), "image.mjs");
+  writeFileSync(file, `const __h = () => null;\n${js}`);
+  const { getImageProps } = await import(file);
+  const { props } = getImageProps({ src: "/light.png", alt: "Feature", width: 900, height: 780, sizes: "50vw", quality: 80, loading: "lazy", className: "rounded", decoding: "async" });
+  assert.deepEqual(props, { decoding: "async", fetchPriority: undefined, alt: "Feature", sizes: "50vw", className: "rounded", src: "/light.png", width: 900, height: 780, loading: "lazy", style: {} });
+  assert.equal(props.srcSet, undefined);
+  assert.deepEqual(getImageProps({ src: { src: "/a.png", width: 10, height: 20 }, alt: "", priority: true }).props, { decoding: "async", fetchPriority: "high", alt: "", src: "/a.png", width: 10, height: 20, loading: "eager", style: {} });
+});
+
 /** Runs `code` as an ES module in a child Node, waits for it to print, sends SIGTERM; its exit code and how long it took. */
 async function sigterm(code: string): Promise<{ code: number | null; ms: number }> {
   const { spawn } = await import("node:child_process");
