@@ -643,8 +643,8 @@ interface ParamSource {
 
 /** One file route to write, and the Next.js files it renders or calls. */
 interface PlannedRoute {
-  /** `page` (has a component), `layout` (wraps children), `handler` (server route only). */
-  kind: "root" | "page" | "layout" | "handler";
+  /** `page` (has a component), `layout` (wraps children), `handler` (server route only), `missing` (a layout's URL no page serves: a 404). */
+  kind: "root" | "page" | "layout" | "handler" | "missing";
   /** Route file, relative to the app: `src/routes/_auth/login/index.tsx`. */
   routeFile: string;
   /** The id `createFileRoute` takes: `/_auth/login/`. */
@@ -819,10 +819,49 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
       }
     }
   }
+  // A layout's own URL is a 404 in Next.js when no page serves it; TanStack Router renders the
+  // layout with nothing in its outlet. An index route under the layout answers notFound().
+  const urlOf = (id: string) =>
+    `/${id
+      .split("/")
+      .filter((s) => s && !s.startsWith("_") && !/^\(.*\)$/.test(s))
+      .join("/")}`;
+  const served = new Set(
+    routes
+      .filter((r) => r.kind === "page" || r.kind === "handler")
+      .map((r) => urlOf(r.id)),
+  );
+  for (const layout of routes.filter((r) => r.kind === "layout")) {
+    const url = urlOf(layout.id);
+    if (served.has(url)) continue;
+    served.add(url);
+    routes.push({
+      kind: "missing",
+      routeFile: layout.routeFile.replace(/route\.tsx$/, "index.tsx"),
+      id: `${layout.id}/`,
+      source: layout.source,
+      pending: null,
+      error: null,
+      notFound: null,
+      params: [],
+    });
+  }
   return {
     routes: routes.sort((a, b) => a.routeFile.localeCompare(b.routeFile)),
     skipped,
   };
+}
+
+/** The index route under a layout no page serves the URL of: Next.js answered it with a 404. */
+function emitMissingPage(route: PlannedRoute): string {
+  return `import { createFileRoute, notFound } from "${ROUTER_PACKAGE}";
+
+${router().fileRouteStatement(route.id, [
+  {
+    note: `Next.js had no page here, only ${route.source.split("/").pop()}, so the URL was a 404.`,
+  },
+  { name: "beforeLoad", value: "() => {\n    throw notFound();\n  }" },
+])}`;
 }
 
 /** Route id segments: `[.]` escapes become dots. A `(group)` folder stays in the id, as TanStack Router's generator writes it, though not in the URL. */
@@ -1103,6 +1142,7 @@ ${router().fileRouteStatement(id, [{ name: "server", value: start().serverHandle
     const at = plan.routes.filter(
       (r) =>
         r.kind !== "handler" &&
+        r.kind !== "missing" &&
         r.source
           .slice(app.appDir.length + 1)
           .split("/")
@@ -2397,6 +2437,8 @@ function emitRoute(route: PlannedRoute, ctx: EmitContext): string {
         : emitServerLayout(route, ctx);
     case "handler":
       return emitHandler(route, ctx);
+    case "missing":
+      return emitMissingPage(route);
     case "root":
       throw new Error("the root route is emitted by emitRoot");
   }

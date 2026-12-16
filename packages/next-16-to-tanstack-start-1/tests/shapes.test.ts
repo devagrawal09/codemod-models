@@ -32,6 +32,21 @@ test("a segment's loading, error and not-found apply to the pages below it, as i
   assert.doesNotMatch(about, /notFoundComponent/);
 });
 
+test("a layout's URL no page serves is a 404, as in Next.js, through an index route that throws notFound()", async () => {
+  const out = await migrate({
+    "app/[team]/(dashboard)/layout.tsx": `export default function Dash({ children }: { children: React.ReactNode }) {\n  return <section>{children}</section>;\n}\n`,
+    "app/[team]/(dashboard)/settings/page.tsx": page("Settings"),
+    "app/admin/layout.tsx": `export default function Admin({ children }: { children: React.ReactNode }) {\n  return <div>{children}</div>;\n}\n`,
+    "app/admin/page.tsx": page("Admin"),
+  });
+  assert.equal(
+    out["src/routes/$team/_dashboard/index.tsx"],
+    `import { createFileRoute, notFound } from "@tanstack/react-router";\n\nexport const Route = createFileRoute("/$team/_dashboard/")({\n  // Next.js had no page here, only layout.tsx, so the URL was a 404.\n  beforeLoad: () => {\n    throw notFound();\n  },\n});\n`,
+  );
+  // A layout whose URL has a page gets no such route.
+  assert.equal(out["src/routes/admin/index.tsx"]?.includes("throw notFound()"), false);
+});
+
 test("a next.config that exports a function of the phase is called with it, its requires as imports", async () => {
   const out = await migrate({
     "next.config.js": `const { PHASE_DEVELOPMENT_SERVER } = require("next/constants");\nconst path = require("node:path");\nmodule.exports = (phase, { defaultConfig }) => {\n  return {\n    reactStrictMode: phase === PHASE_DEVELOPMENT_SERVER,\n    env: { ROOT: path.resolve(".") },\n    async rewrites() {\n      return [{ source: "/a", destination: "/b" }];\n    },\n  };\n};\n`,
