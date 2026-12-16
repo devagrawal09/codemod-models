@@ -48,7 +48,7 @@ import {
 } from "@codemod-models/tanstack-router-1";
 import { STAND_IN_FILES } from "./stand-ins.generated.ts";
 import { jestSetup, JEST_CONFIG_TYPES, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM } from "./jest-setup.ts";
-import { SORT_WRITTEN_IMPORTS } from "./sort-imports.ts";
+import { importSortOutcome, SORT_WRITTEN_IMPORTS } from "./sort-imports.ts";
 
 type Params = {
   /** The app's directory. Default: the target's only app router app; with several, the run asks. */
@@ -57,6 +57,8 @@ type Params = {
   install?: boolean;
   /** Default true: refresh the lockfile, format what was written and check a frozen install. */
   finalize?: boolean;
+  /** Default true: apply the project's configured simple-import-sort rule to written files. */
+  sortImports?: boolean;
   acceptConfigChanges?: boolean;
   /**
    * Default false: installs skip lifecycle scripts (preinstall, install, postinstall, prepare), which
@@ -135,7 +137,8 @@ export default async function nextToTanStackStart({
         params,
         installer,
       );
-      return { app: marker.app, finalizedOnly: true, checked: files, summary: `Finished finalizing ${marker.app === "." ? "the target" : marker.app}: the lockfile is refreshed, the written files are formatted and a frozen install passes.`, finalize };
+      const sorting = sortReport(finalize.sortedImports, marker.app);
+      return { app: marker.app, finalizedOnly: true, checked: files, summary: `Finished finalizing ${marker.app === "." ? "the target" : marker.app}: the lockfile is refreshed, the written files are formatted and a frozen install passes.${sorting.summary}`, flagged: sorting.flagged, finalize };
     }
     if (moved.summary)
       return {
@@ -488,20 +491,32 @@ export default async function nextToTanStackStart({
       ...dockerfiles.outputs.flatMap((dockerfile) => dockerfile.flagged),
     ],
   };
-  // The CLI prints the output's first hundred characters or so: the headline goes first.
-  migrated.summary = `${migrationHeadline(migrated, testLoadsFlag[0]?.why)}\n\n${migrated.summary}`;
-  if (params.finalize === false) return migrated;
-
   const written = [
     ...pieces.flatMap((piece) => piece.written),
     ...editedManifests.manifestsEdited,
   ];
-  const finalize = await finalizeMigration(
+  const finalize = params.finalize === false ? undefined : await finalizeMigration(
     { app: app.dir, written, created: editedManifests.created, config: configAfterWrite },
     params,
     installer,
   );
-  return { ...migrated, finalize };
+  const sorting = sortReport(finalize?.sortedImports, app.dir);
+  migrated.flagged.push(...sorting.flagged);
+  // The CLI prints the output's first hundred characters or so: the headline goes first.
+  migrated.summary = `${migrationHeadline(migrated, testLoadsFlag[0]?.why)}\n\n${migrated.summary}${sorting.summary}`;
+  return finalize ? { ...migrated, finalize } : migrated;
+}
+
+function sortReport(sort: ReturnType<typeof importSortOutcome> | null | undefined, app: string) {
+  const flagged: Flag[] = sort?.skipped
+    ? [{ file: inApp({ dir: app }, "package.json"), why: `Import sorting skipped: ${sort.skipped}` }]
+    : [];
+  return {
+    flagged,
+    summary: flagged.length ? `\n\n${flagged[0]!.why}` : sort?.files.length
+      ? `\n\nSorted imports in ${sort.files.length} migrated files:\n${sort.files.map((file) => `  ${file}`).join("\n")}`
+      : "",
+  };
 }
 
 /**
@@ -538,15 +553,16 @@ async function finalizeMigration(
       checkConfig(migration.config, "the install", params.acceptConfigChanges === true),
     );
     at = "Check for the repository's ESLint import sorter";
-    const sorterDir = await step(at, () => [appDir, "."].find((dir) => {
+    const sorterDir = params.sortImports === false ? null : await step(at, () => [appDir, "."].find((dir) => {
       const manifest = JSON.parse(readIfThere(`${dir === "." ? "" : `${dir}/`}package.json`) ?? "{}");
       const has = (name: string) => Boolean(manifest.devDependencies?.[name] ?? manifest.dependencies?.[name]);
       return has("eslint") && has("eslint-plugin-simple-import-sort");
     }) ?? null);
     const imports = written.filter((path) => /\.[cm]?[jt]sx?$/.test(path));
-    const sortedImports = sorterDir && imports.length
+    const sort = sorterDir && imports.length
       ? await step("Apply only the existing import-sort rule to files the migration wrote", shell`node -e ${SORT_WRITTEN_IMPORTS} -- ${sorterDir} ${imports}`)
       : null;
+    const sortedImports = sort ? importSortOutcome(sort.stdout ?? "") : null;
     at = "Find the formatter the repository sets up at its root";
     const formatter = await step(at, () => rootFormatter());
     const toFormat = formatter.bin
@@ -1319,8 +1335,10 @@ interface PlannedRoute {
   pending: string | null;
   error: string | null;
   notFound: string | null;
-  /** A segment boundary exists, including a layout's own outlet boundary. */
-  recoverMetadata?: boolean;
+  /** A layout's own loading covers its outlet (and metadata), not its render. */
+  metadataPending?: string | null;
+  /** A layout known to return a Suspense around the outlet, outside this component. */
+  outletSuspenseAncestor?: boolean;
   params: ParamSource[];
   /** The root route when Next.js's root layout (`source`) sits under a segment and stays a layout route of its own. */
   nestedRoot?: boolean;
@@ -1459,6 +1477,16 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
   const layoutDirs = new Set(
     app.filter((f) => f.kind === "layout").map((f) => dirOf(f)),
   );
+  const suspenseDirs = new Set(
+    app.filter((f) => f.kind === "layout" && f.slot === null && hasOutletSuspense(f.file)).map((f) => dirOf(f)),
+  );
+  const underOutletSuspense = (file: AppRouterFile) => {
+    const start = dirOf(file);
+    for (let dir = start; ; dir = dir.slice(0, dir.lastIndexOf("/"))) {
+      if (!(file.kind === "layout" && dir === start) && suspenseDirs.has(dir)) return true;
+      if (dir === file.routesDir || !dir.includes("/")) return false;
+    }
+  };
   const routes: PlannedRoute[] = [];
   const skipped: Plan["skipped"] = [];
   const interceptions: Flag[] = [];
@@ -1472,10 +1500,11 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
    * file in the page's own folder, else the nearest one above it. The root's not-found is the root
    * route's (`withRoot`), so a page only takes one from below the root.
    */
-  const nearest = (file: AppRouterFile, kind: string) => {
-    for (let dir = dirOf(file); ; dir = dir.slice(0, dir.lastIndexOf("/"))) {
+  const nearest = (file: AppRouterFile, kind: string, ancestorsOnly = false) => {
+    const start = dirOf(file);
+    for (let dir = start; ; dir = dir.slice(0, dir.lastIndexOf("/"))) {
       if (kind === "not-found" && dir === file.routesDir) return null;
-      const found = decorate(dir, kind);
+      const found = ancestorsOnly && dir === start ? null : decorate(dir, kind);
       if (found) return found;
       if (dir === file.routesDir || !dir.includes("/")) return null;
     }
@@ -1546,6 +1575,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
           pending: nearest(file, "loading"),
           error: nearest(file, "error"),
           notFound: nearest(file, "not-found"),
+          outletSuspenseAncestor: underOutletSuspense(file),
           params,
         });
       } else {
@@ -1566,9 +1596,10 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
           ),
           id: `${routeIdOfFolders(dirs)}${leaf === "index.ts" ? "/" : ""}`,
           source: file.file,
-          pending: null,
-          error: file.kind === "layout" ? null : null,
-          recoverMetadata: file.kind === "layout" && Boolean(nearest(file, "error") || nearest(file, "loading")),
+          pending: file.kind === "layout" ? nearest(file, "loading", true) : null,
+          error: file.kind === "layout" ? nearest(file, "error", true) : null,
+          metadataPending: file.kind === "layout" ? nearest(file, "loading") : null,
+          outletSuspenseAncestor: file.kind === "layout" && underOutletSuspense(file),
           notFound: file.kind === "layout" ? decorate(dir, "not-found") : null,
           params,
         });
@@ -2069,7 +2100,8 @@ function fileRoutes(
     const page = plannedRoute.kind === "page" ? facts(plannedRoute.source) : null;
     // Only this path has a loader that can prepare Flight data before the
     // router handles a 404. Do not make existing loading boundaries blocking.
-    const serverNotFound = boundary && page && !page.client && !plannedRoute.pending &&
+    // A route under a loading boundary or a proven <Suspense> streams; its notFound() is the stream's.
+    const serverNotFound = boundary && page && !page.client && !plannedRoute.pending && !plannedRoute.outletSuspenseAncestor &&
       (page.guards || mayBeAsync(page) || page.component.returnsNothing) &&
       boundaryReason(boundary) && !facts(boundary).client && !facts(boundary).component.takesProps
       ? boundary : null;
@@ -2080,6 +2112,7 @@ function fileRoutes(
       pending: browserBoundary(plannedRoute.pending, "loading boundary", plannedRoute.id),
       error: browserBoundary(plannedRoute.error, "error boundary", plannedRoute.id),
       notFound: serverNotFound ? null : browserBoundary(plannedRoute.notFound, "not-found boundary", plannedRoute.id),
+      metadataPending: browserBoundary(plannedRoute.metadataPending ?? null, "loading boundary", plannedRoute.id),
     };
     if (route.kind === "handler" && facts(route.source).upgrade) {
       const why = "the next-ws UPGRADE export is not migrated; wire the WebSocket handler into the target server";
@@ -2196,12 +2229,10 @@ function fileRoutes(
       ...plan.routes.flatMap((route) => {
         if (route.kind !== "page" && route.kind !== "layout") return [];
         const module = facts(route.source);
-        if (module.client || !(route.pending || route.error)) return [];
-        const dynamicHead = module.metadata === "function" || module.viewport === "function";
-        if (!module.guards && !dynamicHead && !(!route.pending && mayBeAsync(module))) return [];
+        if (module.client || (module.metadata !== "function" && !(route.pending && (module.viewport === "function" || (route.kind === "layout" && module.guards))))) return [];
         return [{
           file: route.source,
-          why: "This route has a segment boundary, but Start can still await guarded work, dynamic head, or work without a loading component before sending HTML. A recovered failure can keep HTTP 200 without flushing as early as Next.js; a redirect can still send 3xx. Check timing and move non-blocking data behind Suspense if needed.",
+          why: "Start can await dynamic head or layout guards before sending HTML. A recovered metadata failure is shown in the route, but can flush later than Next.js. Check timing and move non-blocking data behind Suspense if needed.",
         }];
       }),
       ...plan.skipped.filter((s) => s.why.endsWith("write this route by hand")),
@@ -4092,19 +4123,21 @@ function headOptions(
   sourceImport: string,
   ctx: EmitContext,
   routeFile: string,
-  recover = false,
-): { returned: string[]; option: RouteOption | null } {
+  metadataBoundary?: boolean,
+): { setup: string; returned: string[]; option: RouteOption | null; metadataResult: boolean } {
   let metadata = "undefined";
   let viewport = "undefined";
+  let setup = "";
   if (facts.metadata === "value") {
     imports.add(sourceImport, "metadata");
     metadata = "metadata";
   } else if (facts.metadata === "function") {
     imports.add(sourceImport, "generateMetadata");
     metadata = `await (generateMetadata as (...args: unknown[]) => ReturnType<typeof generateMetadata>)(${propsText}, undefined)`;
-    if (recover) {
-      imports.add(ctx.support(routeFile, "route-work"), "recoverMetadata");
-      metadata = `await recoverMetadata(async () => ${metadata})`;
+    if (metadataBoundary !== undefined) {
+      imports.add(ctx.support(routeFile, "route-work"), "readRouteMetadata");
+      setup = `const metadataResult = await readRouteMetadata(async () => ${metadata}, ${metadataBoundary});`;
+      metadata = "metadataResult.ok === true ? metadataResult.value : undefined";
     }
   }
   if (facts.viewport === "value") {
@@ -4115,11 +4148,14 @@ function headOptions(
     viewport = `await (generateViewport as (...args: unknown[]) => ReturnType<typeof generateViewport>)(${propsText})`;
   }
   if (metadata === "undefined" && viewport === "undefined" && !ctx.fileImages)
-    return { returned: [], option: null };
+    return { setup, returned: [], option: null, metadataResult: false };
   imports.add(ctx.support(routeFile, "metadata"), "metadataToHead", "routeHead");
   return {
+    setup,
+    metadataResult: Boolean(setup),
     returned: [
       `head: metadataToHead(${metadata}, ${viewport}${ctx.fileImages ? `, ${ctx.fileImages}` : ""})`,
+      ...(setup ? ["metadataFailure: metadataResult.ok === false ? metadataResult.failure : undefined"] : []),
     ],
     // routeHead applies the nearest layout's title template, as Next.js does.
     option: {
@@ -4127,6 +4163,22 @@ function headOptions(
       value: "(ctx) => routeHead(ctx.loaderData?.head, ctx)",
     },
   };
+}
+
+function failureView(route: PlannedRoute, imports: Imports, ctx: EmitContext): string {
+  imports.add(ctx.support(route.routeFile, "route-result"), route.error ? "publicRouteError" : "ROUTE_FAILURE_MESSAGE");
+  return `
+function PageFailure({ digest }: { digest: string }) {
+${route.error ? `  const router = useRouter();
+  const retry = () => { void router.invalidate(); };
+  return <RouteError {...{ error: publicRouteError(digest), reset: retry, retry, unstable_retry: retry }} />;` : `  return <p role="alert" data-error-digest={digest}>{ROUTE_FAILURE_MESSAGE}</p>;`}
+}
+`;
+}
+
+function deferredView(hasLoading: boolean, view: string): string {
+  const awaiter = `<Await promise={Route.useLoaderData().result}>{(result) => <${view} result={result} />}</Await>`;
+  return hasLoading ? `<Suspense fallback={<Pending />}>${awaiter}</Suspense>` : awaiter;
 }
 
 function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
@@ -4146,9 +4198,8 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
     : facts.component.takesProps
       ? `<Page {...${props.text}} />`
       : "<Page />";
-  const errorBoundary = Boolean(route.error && !ctx.facts(route.error).component.async);
-  const pending = Boolean(route.pending && !ctx.facts(route.pending).component.async);
-  const recover = errorBoundary || pending;
+  const pending = Boolean(route.pending);
+  const streamBoundary = pending || Boolean(route.outletSuspenseAncestor);
   const head = headOptions(
     facts,
     props.text,
@@ -4156,18 +4207,23 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
     source,
     ctx,
     route.routeFile,
-    recover,
+    streamBoundary,
   );
   const options = boundaries(route, imports, ctx);
   const searchDeps = props.usesSearch || facts.metadata === "function";
   let work = `
     const page = ${called ? "await " : ""}${call};
-    return { page: await renderServerComponent(page ?? null)${head.returned.map((r) => `, ${r}`).join("")} };
+    const rendered = await renderServerComponent(page ?? null);
+    ${head.setup}
+    return { page: rendered${head.returned.map((r) => `, ${r}`).join("")} };
   `;
-  if (ctx.serverNotFound) {
+  // A not-found UI the browser can't render, on a route that doesn't stream: rendered on the
+  // server and thrown from the loader as a 404 (a streaming route's is DeferredRouteResult's).
+  const serverNotFound = streamBoundary ? null : ctx.serverNotFound;
+  if (serverNotFound) {
     imports.add(ROUTER_PACKAGE, "isNotFound", "notFound", "DefaultGlobalNotFound");
     imports.add("react", "type ReactNode");
-    imports.addDefault("Missing", relativeImport(route.routeFile, ctx.serverNotFound));
+    imports.addDefault("Missing", relativeImport(route.routeFile, serverNotFound));
     work = `
     try {${work}} catch (error) {
       if (!isNotFound(error)) throw error;
@@ -4181,33 +4237,36 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
       value: "({ data }) => (data as { missingView?: ReactNode } | undefined)?.missingView ?? <DefaultGlobalNotFound />",
     });
   }
-  const deferred = pending && !facts.guards && !facts.component.returnsNothing && !head.option;
-  if (recover) imports.add(ctx.support(route.routeFile, "route-work"), "recoverRouteWork", "ROUTE_FAILURE_MESSAGE");
-  if (recover && errorBoundary) imports.add(ROUTER_PACKAGE, "useRouter");
+  const deferred = streamBoundary && !head.option;
+  const bubbleMetadata = head.metadataResult && !pending && route.outletSuspenseAncestor;
+  imports.add(ctx.support(route.routeFile, "route-work"), streamBoundary ? "recoverRouteWork" : "blockingRouteWork");
+  if (streamBoundary) imports.add(ctx.support(route.routeFile, "route-result"), "DeferredRouteResult");
+  if (bubbleMetadata) imports.add(ctx.support(route.routeFile, "route-result"), "BlockedMetadata");
   if (deferred) {
     imports.add(ROUTER_PACKAGE, "Await");
-    imports.add("react", "Suspense");
+    if (pending) imports.add("react", "Suspense");
   }
-  const handlerBody = recover ? `return recoverRouteWork(async () => {${work}});` : work;
+  const handlerBody = streamBoundary
+    ? `return recoverRouteWork(async () => {${work}}, ${deferred});`
+    : `return blockingRouteWork(async () => {${work}});`;
   const load = `loadPage({ data: { params: params as Record<string, string>, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`;
   const loaderArgs = `({ params${searchDeps ? ", deps" : ""} })`;
-  const loader = ctx.serverNotFound
+  const loader = serverNotFound
     ? `async ${loaderArgs} => {
     const result = await ${load};
-    const value = ${recover ? "result.ok ? result.value : null" : "result"};
+    const value = result;
     if (value && "missing" in value && value.missing) throw notFound({ data: { missingView: value.page }, routeId: ${JSON.stringify(route.id)} });
     return result;
   }`
     : `${loaderArgs} => ${deferred ? `({ result: ${load} })` : load}`;
-  const renderResult = recover
-    ? `
+  const renderResult = streamBoundary || head.metadataResult
+    ? `${failureView(route, imports, ctx)}
 function RenderPageResult({ result }: { result: Awaited<ReturnType<typeof loadPage>> }) {
-  return result.ok ? result.value.page : <PageFailure />;
-}
-function PageFailure() {
-${errorBoundary ? `  const router = useRouter();
-  const retry = () => { void router.invalidate(); };
-  return <RouteError {...{ error: new Error(ROUTE_FAILURE_MESSAGE), reset: retry, retry, unstable_retry: retry }} />;` : `  return <p role="alert">{ROUTE_FAILURE_MESSAGE}</p>;`}
+  ${streamBoundary ? `if (result.ok === false) return <DeferredRouteResult failure={result.failure} error={(digest) => <PageFailure digest={digest} />}${route.notFound ? " missing={<NotFound />}" : ""} />;` : ""}
+  const { page${head.metadataResult ? ", metadataFailure" : ""} } = ${streamBoundary ? "result.value" : "result"};
+  ${bubbleMetadata ? `if (metadataFailure?.blocked) return <BlockedMetadata digest={metadataFailure.digest}><PageFailure digest={metadataFailure.digest} /></BlockedMetadata>;` : ""}
+  ${head.metadataResult ? `if (metadataFailure) return <>{${pending ? "metadataFailure.blocked ? <Pending /> : " : ""}page}<PageFailure digest={metadataFailure.digest} /></>;` : ""}
+  return page;
 }
 `
     : "";
@@ -4223,13 +4282,13 @@ ${router().fileRouteStatement(route.id, [
     name: "loader",
     value: loader,
   },
-  ...(head.option ? [recover ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
+  ...(head.option ? [streamBoundary ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
   ...options,
   { name: "component", value: "RouteComponent" },
 ])}
 function RouteComponent() {
-  ${deferred ? `return <Suspense fallback={<Pending />}><Await promise={Route.useLoaderData().result}>{(result) => <RenderPageResult result={result} />}</Await></Suspense>;`
-    : recover ? `return <RenderPageResult result={Route.useLoaderData()} />;`
+  ${deferred ? `return ${deferredView(pending, "RenderPageResult")};`
+    : renderResult ? `return <RenderPageResult result={Route.useLoaderData()} />;`
     : `return Route.useLoaderData().page;`}
 }${renderResult}
 `;
@@ -4311,6 +4370,47 @@ ${readsParams ? "  const params = Route.useParams() as Record<string, string>;\n
 ${router().fileRouteStatement(route.id, [...options, { name: "component", value: component }])}${body}`;
 }
 
+/** Only count a local React Suspense that wraps the outlet, not an unrelated
+ * Suspense elsewhere in the layout (for example a progress indicator). */
+function hasOutletSuspense(file: string): boolean {
+  if (!/\.[cm]?[jt]sx?$/.test(file)) return false;
+  const text = files.read(file);
+  if (!text.includes("Suspense")) return false;
+  const root = parse({ path: file, text }).root();
+  const names = new Set<string>();
+  for (const statement of root.findAll({ rule: { kind: "import_statement" } })) {
+    if (!/^["']react["']$/.test(statement.field("source")?.text() ?? "")) continue;
+    for (const specifier of statement.findAll({ rule: { kind: "import_specifier" } })) {
+      if (specifier.field("name")?.text() === "Suspense")
+        names.add((specifier.field("alias") ?? specifier.field("name"))!.text());
+    }
+  }
+  if (!names.size) return false;
+  // Don't count a Suspense in a helper, an alternative branch, or a local
+  // element that the layout never actually returns.
+  const exported = root.children().find((node) =>
+    node.kind() === "export_statement" && /^export\s+default\b/.test(node.text()),
+  );
+  const fn = exported?.field("declaration");
+  if (fn?.kind() !== "function_declaration") return false;
+  if (!fn.field("parameters")?.find({ rule: { kind: "shorthand_property_identifier_pattern", regex: "^children$" } })) return false;
+  const body = fn.field("body");
+  const returns = body?.findAll({ rule: { kind: "return_statement" } }) ?? [];
+  if (returns.length !== 1 || returns[0]?.parent()?.id() !== body?.id()) return false;
+  let element = returns[0]?.children().find((node) => node.isNamed());
+  while (element?.kind() === "parenthesized_expression")
+    element = element.children().find((node) => node.isNamed());
+  const containsOutlet = (node: SgNode): boolean => node.children().some((child) => {
+    if (child.kind() === "jsx_expression") return /^\{\s*children\s*\}$/.test(child.text());
+    return child.kind() === "jsx_element" &&
+      /^[a-z][\w:-]*$/.test(child.field("open_tag")?.field("name")?.text() ?? "") &&
+      containsOutlet(child);
+  });
+  return Boolean(element?.kind() === "jsx_element" &&
+    names.has(element.field("open_tag")?.field("name")?.text() ?? "") &&
+    containsOutlet(element));
+}
+
 function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
   const facts = ctx.facts(route.source);
   const imports = new Imports();
@@ -4332,6 +4432,10 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     "children: props.children",
     ...slotFields,
   ]);
+  const pending = Boolean(route.pending);
+  const streamBoundary = pending || Boolean(route.outletSuspenseAncestor);
+  const fallback = route.metadataPending && route.metadataPending !== route.pending ? "MetadataPending" : pending ? "Pending" : null;
+  const explicitOutlet = facts.metadata === "function" && hasOutletSuspense(route.source);
   const head = headOptions(
     facts,
     guardProps.text,
@@ -4339,9 +4443,23 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     source,
     ctx,
     route.routeFile,
-    route.recoverMetadata,
+    Boolean(fallback) || explicitOutlet || streamBoundary,
   );
   const options = boundaries(route, imports, ctx);
+  if (explicitOutlet) imports.add(ctx.support(route.routeFile, "route-work"), "metadataOutletFallback");
+  if (head.metadataResult && fallback === "MetadataPending" && route.metadataPending)
+    imports.addDefault(fallback, relativeImport(route.routeFile, route.metadataPending));
+  const deferred = streamBoundary && !head.option && !facts.guards;
+  const bubbleMetadata = head.metadataResult && !fallback && !explicitOutlet && route.outletSuspenseAncestor;
+  if (bubbleMetadata) imports.add(ctx.support(route.routeFile, "route-result"), "BlockedMetadata");
+  if (deferred) {
+    imports.add(ROUTER_PACKAGE, "Await");
+    if (pending) imports.add("react", "Suspense");
+  }
+  if (streamBoundary) {
+    imports.add(ctx.support(route.routeFile, "route-work"), "recoverRouteWork");
+    imports.add(ctx.support(route.routeFile, "route-result"), "DeferredRouteResult");
+  } else if (head.metadataResult) imports.add(ctx.support(route.routeFile, "route-work"), "blockingRouteWork");
   const input = "(data: { params: Record<string, string> }) => data";
   const guardBody = facts.guards
     ? `
@@ -4356,9 +4474,46 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
 const guardLayout = ${serverFn({ method: "GET", validator: input, handler: renderHandler(`{${guardBody}}`, imports, route, ctx) })};
 `
     : "";
-  const loadBody = `({
-    layout: await createCompositeComponent(${facts.component.takesProps ? "(props: { children?: ReactNode })" : "()"} => Layout(${facts.component.takesProps ? renderProps.text : ""})),${head.returned.map((r) => `\n    ${r},`).join("")}
+  const layoutCall = `Layout(${facts.component.takesProps ? renderProps.text : ""})`;
+  const useOutletFallback = explicitOutlet && facts.component.takesProps;
+  const renderLayout = useOutletFallback
+    ? `async (props: { children?: ReactNode }) => {
+      const outlet = props.children;
+      const layout = await ${layoutCall.replace("children: props.children", "children: outlet")};
+      return metadataResult.ok === false && metadataResult.failure.blocked ? metadataOutletFallback(layout, outlet) : layout;
+    }`
+    : `${facts.component.takesProps ? "(props: { children?: ReactNode })" : "()"} => ${layoutCall}`;
+  const value = `({
+    layout: await createCompositeComponent(${renderLayout}),${head.returned.map((r) => `\n    ${r},`).join("")}
   })`;
+  const work = `async () => {${head.setup} return ${value}; }`;
+  const loadBody = streamBoundary ? `recoverRouteWork(${work}, ${deferred})`
+    : head.metadataResult ? `blockingRouteWork(${work})` : value;
+  const metadataOutlet = fallback && !pending ? `<${fallback} />` : explicitOutlet && !pending ? "null" : "<Outlet />";
+  const render = useOutletFallback ? `(
+    <>
+      <CompositeComponent src={data.layout}>
+        {data.metadataFailure?.blocked ? null : <Outlet />}
+      </CompositeComponent>
+      {data.metadataFailure ? <PageFailure digest={data.metadataFailure.digest} /> : null}
+    </>
+  )` : `(
+    <CompositeComponent src={${streamBoundary || head.metadataResult ? "data.layout" : "Route.useLoaderData().layout"}}>
+      ${head.metadataResult ? `{data.metadataFailure
+        ? <>{data.metadataFailure.blocked ? ${metadataOutlet} : <Outlet />}<PageFailure digest={data.metadataFailure.digest} /></>
+        : <Outlet />}` : "<Outlet />"}
+    </CompositeComponent>
+  )`;
+  const renderResult = streamBoundary || head.metadataResult ? `${failureView(route, imports, ctx)}
+function RenderLayoutResult({ result }: { result: Awaited<ReturnType<typeof loadLayout>> }) {
+  ${streamBoundary ? `if (result.ok === false) return <DeferredRouteResult failure={result.failure} error={(digest) => <PageFailure digest={digest} />}${route.notFound ? " missing={<NotFound />}" : ""} />;` : ""}
+  const data = ${streamBoundary ? "result.value" : "result"};
+  ${bubbleMetadata ? `if (data.metadataFailure?.blocked) return <BlockedMetadata digest={data.metadataFailure.digest}><PageFailure digest={data.metadataFailure.digest} /></BlockedMetadata>;` : ""}
+  ${head.metadataResult && pending ? `if (data.metadataFailure?.blocked) return <><Pending /><PageFailure digest={data.metadataFailure.digest} /></>;` : ""}
+  return ${render};
+}
+` : "";
+  const load = "loadLayout({ data: { params: params as Record<string, string> } })";
   const body = `
 ${propsAlias(source, guard + loadBody)}${guard}
 const loadLayout = ${serverFn({ method: "GET", validator: input, handler: renderHandler(loadBody, imports, route, ctx) })};
@@ -4375,24 +4530,21 @@ ${router().fileRouteStatement(route.id, [
     : []),
   {
     name: "loader",
-    value:
-      "({ params }) => loadLayout({ data: { params: params as Record<string, string> } })",
+    value: `({ params }) => ${deferred ? `({ result: ${load} })` : load}`,
   },
   {
     note: "Like a Next.js layout, it keeps its rendered tree across navigations; router.invalidate() reloads it.",
   },
   { name: "staleTime", value: "Infinity" },
-  ...(head.option ? [head.option] : []),
+  ...(head.option ? [streamBoundary ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
   ...options,
   { name: "component", value: "RouteComponent" },
 ])}
 function RouteComponent() {
-  return (
-    <CompositeComponent src={Route.useLoaderData().layout}>
-      <Outlet />
-    </CompositeComponent>
-  );
-}
+  ${deferred ? `return ${deferredView(pending, "RenderLayoutResult")};`
+    : renderResult ? "return <RenderLayoutResult result={Route.useLoaderData()} />;"
+    : `return ${render};`}
+}${renderResult}
 `;
   return `${facts.component.takesProps ? 'import type { ReactNode } from "react";\n' : ""}${imports.text(body)}${body}`;
 }

@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { createServer } from "node:net";
+import { once } from "node:events";
+import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+const workflow = fileURLToPath(new URL("../../", import.meta.url));
+const cli = process.env.CODEMOD_CLI ?? fileURLToPath(new URL("../../../../node_modules/.bin/codemod", import.meta.url));
+
+export function run(cwd, bin, args) {
+  const r = spawnSync(bin, args, {
+    cwd, stdio: ["ignore", process.stderr, process.stderr],
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" },
+  });
+  assert.equal(r.status, 0, `${bin} ${args.join(" ")}: ${r.error ?? r.signal ?? r.status}`);
+}
+
+export function buildNext(dir) {
+  run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+  run(dir, process.execPath, ["node_modules/next/dist/bin/next", "build", "--webpack"]);
+}
+
+export function buildMigrated(dir) {
+  run(dir, resolve(cli), [
+    "workflow", "run", "-w", workflow, "-t", dir,
+    "--param", "install=false",
+    "--allow-dirty", "--no-interactive", "--disable-analytics",
+  ]);
+  run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
+}
+
+/** Build once, then run every probe against the same production server. */
+export async function withBuiltServer(dir, { framework, ready = "/", onServerLog }, check) {
+  const socket = createServer();
+  socket.listen(0, "127.0.0.1");
+  await once(socket, "listening");
+  const { port } = socket.address();
+  await new Promise((done) => socket.close(done));
+  const origin = `http://127.0.0.1:${port}`;
+  const entry = framework === "next"
+    ? ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)]
+    : [".output/server/index.mjs"];
+  const server = spawn(process.execPath, entry, {
+    cwd: dir,
+    stdio: ["ignore", process.stderr, onServerLog ? "pipe" : process.stderr],
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", PORT: String(port), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1" },
+  });
+  const exited = once(server, "exit");
+  server.stderr?.setEncoding("utf8").on("data", (text) => {
+    process.stderr.write(text);
+    onServerLog(text);
+  });
+  try {
+    for (let tries = 0;; tries++) {
+      try {
+        await (await fetch(`${origin}${ready}`, { signal: AbortSignal.timeout(1000) })).text();
+        break;
+      } catch (e) {
+        if (tries === 60 || server.exitCode !== null || server.signalCode !== null) throw e;
+        await delay(150);
+      }
+    }
+    return await check(origin);
+  } finally {
+    if (server.pid && server.exitCode === null && server.signalCode === null) server.kill("SIGTERM");
+    // Close only the process this harness started, even if graceful shutdown stalls.
+    const stop = setTimeout(() => server.pid && server.kill("SIGKILL"), 7000);
+    try { await exited; } finally { clearTimeout(stop); }
+  }
+}
+
+/** Fetch without following redirects; preserve observable chunks and their order. */
+export async function request(origin, path, { headers = {}, ...options } = {}) {
+  const start = performance.now();
+  const elapsed = () => Math.round(performance.now() - start);
+  const response = await fetch(new URL(path, origin), {
+    redirect: "manual", signal: AbortSignal.timeout(15_000), ...options,
+    headers: { "accept-encoding": "identity", ...headers },
+  });
+  const first = elapsed();
+  const chunks = [];
+  const decoder = new TextDecoder();
+  if (response.body) {
+    for await (const chunk of response.body) chunks.push({ at: elapsed(), text: decoder.decode(chunk, { stream: true }) });
+    const rest = decoder.decode();
+    if (rest) chunks.push({ at: elapsed(), text: rest });
+  }
+  return {
+    status: response.status, headers: Object.fromEntries(response.headers),
+    body: chunks.map(({ text }) => text).join(""), chunks, first, end: elapsed(),
+  };
+}

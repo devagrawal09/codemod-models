@@ -81,6 +81,27 @@ test("finalize refreshes the lockfile, formats what the migration wrote, then ch
   });
 });
 
+test("finalize reports sorted files or a skip flag and allows opting out", async () => {
+  const target = monorepo({
+    "apps/web/package.json": manifest({ devDependencies: { eslint: "^9", "eslint-plugin-simple-import-sort": "^12" } }),
+  });
+  const step = "Apply only the existing import-sort rule to files the migration wrote";
+  const outcome = (result: unknown) => ({
+    ...given,
+    [step]: { stdout: `NEXT_IMPORT_SORT=${JSON.stringify(result)}\n`, stderr: "", exitCode: 0 },
+  });
+  const files = ["apps/web/vite.config.ts"];
+  const sorted = await run(target, {}, outcome({ files }));
+  assert.equal(sorted.status, "succeeded", sorted.error ?? "");
+  assert.match((sorted.output as { summary: string }).summary, /Sorted imports in 1 migrated files:\n {2}apps\/web\/vite\.config\.ts/);
+  const skipped = await run(target, {}, outcome({ files: [], skipped: "could not load config" }));
+  assert.equal(skipped.status, "succeeded", skipped.error ?? "");
+  assert.ok((skipped.output as { flagged: { why: string }[] }).flagged.some(({ why }) => why === "Import sorting skipped: could not load config"));
+  const disabled = await run(target, { sortImports: false }, given);
+  assert.equal(disabled.status, "succeeded", disabled.error ?? "");
+  assert.ok(!labels(disabled).includes(step));
+});
+
 test("every writer reports its files, which is what the format step is given", async () => {
   const r = await run(monorepo(), { finalize: true }, given);
   assert.equal(r.status, "succeeded", r.error ?? "");

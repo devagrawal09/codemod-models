@@ -82,7 +82,7 @@ A formatter that stopped partway leaves its edits; running again formats again.
 **Finalize** (`--param finalize=false` skips it):
 
 1. **Install dependencies to refresh the lockfile:** the package manager the repo uses installs at the target's root, where the lockfile is (`pnpm install --no-frozen-lockfile`, `npm install`, `yarn install`, `bun install`). The repo's own settings apply. **Check the install left the package manager's config as it was** then compares pnpm-workspace.yaml, .npmrc, .yarnrc.yml and bunfig.toml with their text before the install (pnpm adds a release newer than `minimumReleaseAge` to `minimumReleaseAgeExclude`) and fails, naming them, so the change is reviewed rather than slipped in; `--param acceptConfigChanges=true` keeps such changes.
-2. **Format the files the migration wrote:** if the project declares ESLint and `eslint-plugin-simple-import-sort`, apply only its configured import-sort fixes, and only to written code files. Then the formatter the root sets up (`oxfmt`, `prettier` or `biome`: declared in the root package.json, with its config at the root and its bin in `node_modules/.bin`) runs on the code and JSON files the steps wrote, and only those; oxfmt and Prettier also get the CSS it wrote (`src/start/next/fonts.css`), Biome doesn't, even with its CSS formatter on. With none, or more than one, none of those formatters runs and the result says why.
+2. **Format the files the migration wrote:** if the project declares ESLint and `eslint-plugin-simple-import-sort`, apply only its configured import-sort fixes, and only to written code files. This can regroup side-effect imports (including CSS) or move rewritten imports in existing files. The summary lists the changed files and flags an ESLint config failure. Pass `--param sortImports=false` to skip ESLint sorting. Then the formatter the root sets up (`oxfmt`, `prettier` or `biome`: declared in the root package.json, with its config at the root and its bin in `node_modules/.bin`) runs on the code and JSON files the steps wrote, and only those; oxfmt and Prettier also get the CSS it wrote (`src/start/next/fonts.css`), Biome doesn't, even with its CSS formatter on. With none, or more than one, none of those formatters runs and the result says why.
 3. **Check the refreshed lockfile passes a frozen install:** the frozen install CI runs has to pass, and leave the config as it was.
 4. **Record in the migration marker that the migration is finalized.**
 
@@ -150,7 +150,6 @@ Grouped by what you do about it. Most of these are also in the run's output, und
 - `after()` from `next/server` is flagged: the stand-in schedules work asynchronously but does not guarantee it happens after response completion or survives the request on a serverless deployment. Move work that needs those guarantees to the deployment's background-task API or a durable job.
 - `useServerInsertedHTML` is flagged and its compatibility hook does not insert HTML. Move critical styles and theme bootstrap scripts into the root document.
 - Next-specific ESLint dependencies still referenced by an ESLint config are kept and flagged. Review those rules without discarding the rest of the lint config.
-- Server route loaders can fail before Start sends HTML. Checked server routes that have loading/error components, dynamic metadata or redirect guards are flagged: exercise the failure path and confirm whether an HTTP 500/3xx is acceptable where Next.js would have streamed a 200 shell.
 
 ### Run yourself afterwards
 
@@ -161,6 +160,7 @@ Grouped by what you do about it. Most of these are also in the run's output, und
 
 ### Not converted: do it by hand
 
+- Positional server-action props can use the existing Start POST transport after hydration. A native form submission before hydration (`<form action={serverRef}>` and React's `$ACTION_ID` POST to the page URL) is not translated; use a hydrated interaction or implement a form endpoint for no-JavaScript clients.
 - Pages router pages (`pages/**` other than `pages/api`), `_app` and `_document` aren't migrated.
 - Parallel route slots and intercepting routes are skipped and flagged separately, including intercepts inside slots. The flag names the intercepted URL: keep or add a normal page at that URL and implement modal navigation in a page or layout.
 - `next-ws`'s `UPGRADE` route exports are flagged and are not wired into Start's server. Ordinary HTTP handlers in the same file are still migrated. Review any Next.js patching lifecycle scripts before installing.
@@ -172,6 +172,8 @@ Grouped by what you do about it. Most of these are also in the run's output, und
 
 ### Behaves differently
 
+- A server failure with only `error.tsx` still fails the loader with HTTP 500. A synchronous `loading.tsx` can give a nested page or layout an HTTP 200 shell; a layout's own segment loading file does not wrap the layout render. Deferred redirects and not-found use the streamed document, not a late HTTP status change. Recovered errors expose a digest, not the original error, and logs include that digest with the original error.
+- `generateMetadata` can recover separately for browsers; HTML-limited crawlers need loading or a proven Suspense around the outlet to get a recovered 200. Start can wait for dynamic head before sending the shell: it reports this timing gap and surfaces a correlated failure instead of silently rendering with missing metadata. Inspect this path if the app sets a custom HTML-limited bot list or wraps its outlet in an indirect Suspense component.
 - Root `robots`, `sitemap` and `manifest` metadata, nested static `sitemap.xml`, root `favicon.ico`, and static `opengraph-image`, `twitter-image`, `icon` and `apple-icon` in static segments become server routes. Static images and social alt text are named in route heads without Next's generated query hash or image dimensions.
 - `next/font/google`, `next/font/local` and `geist/font`: each call hands back class names derived from its family and options, and `src/start/next/fonts.css` (written from the font calls of the app and of the workspace packages it uses, directly or through another of them) declares them and the local fonts' `@font-face` rules, with each file resolved from the module that makes the call. A local font file that isn't there or isn't a relative path, `declarations`, and a `next/font/local` import that isn't a default import are flagged; Google fonts load from Google Fonts, linked from the root route. `geist/font` is served from the geist package's own variable fonts (vite.config.ts aliases their directory) when the app declares geist on a 1.x range from 1.1; on any other range it loads from Google Fonts and is flagged, since a Content-Security-Policy has to allow that. A call whose options aren't literals is flagged. There is no size-adjusted fallback font, so text can shift as a font loads.
 - Pages API routes: Next.js's own error pages (a 404 for `[...slug]` without a segment, a 400 for a path it can't decode) are plain responses, and `/api/x/` isn't redirected to `/api/x` (`trailingSlash`), which the request pipeline doesn't do for any route yet. Nitro's Node server doesn't compress, where `next start` gzips.
@@ -181,3 +183,9 @@ Grouped by what you do about it. Most of these are also in the run's output, und
 - `next/image` is a plain `<img>`: there is no image optimizer. Nitro's Node server doesn't compress, where `next start` gzips.
 
 [GAPS.md](GAPS.md) lists the jssg gaps it works around.
+
+## Developing
+
+The package's `npm test` runs the workflow and stand-in checks without building an app. Before changing SSR, route loading, or HTTP status behavior, also run `npm run test:built` in this package. It installs a fixture, builds real Next 16 and the generated Start app once each, boots each on loopback, and asserts on HTTP responses and streamed chunk order. Use `npm run test:built:browser` for Flight actions or late navigation; it also installs a local Chromium and runs hydrated interaction checks. Both commands clean up their temporary fixture directory. Set `CODEMOD_CLI` to an absolute path to replay with a specific published binary.
+
+New built suites can reuse `tests/tools/built-fixture.mjs`: write one fixture, call `buildNext` or `buildMigrated`, then `withBuiltServer` with multiple `request` probes. The request helper preserves status, headers, body and the order of observable chunks; assert on marker ordering rather than exact milliseconds or framework-specific HTML.

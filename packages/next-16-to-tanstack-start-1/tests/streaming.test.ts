@@ -12,18 +12,45 @@ test("loading plus an async page defers rendering and shows a recovered failure 
   assert.match(route, /recoverRouteWork\(async \(\) =>/);
   assert.match(route, /\(\{ result: loadPage\(/);
   assert.match(route, /<Suspense fallback=\{<Pending \/>\}><Await promise=/);
-  assert.match(route, /result\.ok \? result\.value\.page : <PageFailure/);
+  assert.match(route, /if \(result\.ok === false\) return <DeferredRouteResult/);
   assert.match(route, /<RouteError /);
 });
 
-test("layout metadata errors don't reject the loader when Next has an outlet boundary", async () => {
+test("layout metadata carries an explicit failure rather than dropping it, with no same-segment error UI", async () => {
   const out = await migrate({
     "app/group/layout.tsx": `export async function generateMetadata() { throw new Error("unavailable"); } export default function Layout({ children }: { children: React.ReactNode }) { return <main>{children}</main>; }`,
     "app/group/page.tsx": `export default function Page() { return <p>Body</p>; }`,
     "app/group/error.tsx": `"use client"; export default function Error() { return <p>Error</p>; }`,
   });
   const route = out["src/routes/group/route.tsx"]!;
-  assert.match(route, /recoverMetadata\(async \(\) => await \(generateMetadata/);
+  assert.match(route, /readRouteMetadata\(async \(\) => await \(generateMetadata/);
+  assert.match(route, /metadataFailure: metadataResult.ok === false \? metadataResult.failure : undefined/);
   assert.match(route, /layout: await createCompositeComponent/);
   assert.match(route, /<Outlet \/>/);
+  assert.match(route, /<PageFailure digest=\{data.metadataFailure.digest\}/);
+  assert.doesNotMatch(route, /import RouteError/);
+});
+
+test("error-only pages use the blocking loader, not an HTTP-200 recovery result", async () => {
+  const out = await migrate({
+    "app/error.tsx": `"use client"; export default function Error() { return <p>Error</p>; }`,
+    "app/child/page.tsx": `export default async function Page() { throw new Error("unavailable"); }`,
+  });
+  const route = out["src/routes/child/index.tsx"]!;
+  assert.match(route, /blockingRouteWork\(async \(\) =>/);
+  assert.doesNotMatch(route, /recoverRouteWork|Await promise/);
+});
+
+test("only a proven outlet Suspense can defer across a layout without loading.tsx", async () => {
+  const throwing = `export default async function Page() { throw new Error("unavailable"); }`;
+  const out = await migrate({
+    "app/covered/layout.tsx": `import { Suspense } from "react"; export default function Layout({ children }) { return <Suspense><main>{children}</main></Suspense>; }`,
+    "app/covered/child/page.tsx": throwing,
+    "app/sibling/layout.tsx": `import { Suspense } from "react"; export default function Layout({ children }) { return <main><Suspense><p>Progress</p></Suspense>{children}</main>; }`,
+    "app/sibling/child/page.tsx": throwing,
+  });
+  const covered = out["src/routes/covered/child/index.tsx"]!;
+  assert.match(covered, /return <Await promise=/);
+  assert.doesNotMatch(covered, /<Suspense fallback=/);
+  assert.match(out["src/routes/sibling/child/index.tsx"]!, /return blockingRouteWork/);
 });
