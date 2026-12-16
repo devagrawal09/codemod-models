@@ -37,6 +37,15 @@ test("scripts that still run the Next.js CLI, or lost an option, are flagged", a
   assert.ok(scripts.some((why) => /^script info: it still runs the Next\.js CLI/.test(why)));
 });
 
+// PeaNUT's start script is `node server.js`, Next.js's standalone server inside its Docker image.
+test("a script that runs server.js is flagged when the app has no server.js of its own, and left alone when it has one", async () => {
+  const scripts = { start: "node server.js", "start:prod": "NODE_ENV=production node ./server.js --port 3000" };
+  const flagsOf = async (extra: Record<string, string>) =>
+    (await outputOf({ "package.json": manifest({ scripts }), ...extra })).flagged.filter((f) => /runs server\.js/.test(f.why)).map((f) => f.why.split(" runs")[0]);
+  assert.deepEqual(await flagsOf({}), ["script start", "script start:prod"]);
+  assert.deepEqual(await flagsOf({ "server.js": "require('http').createServer().listen(3000);\n" }), []);
+});
+
 // The harness's run diff normalizes line endings, so these read the files the run left on disk.
 test("package.json keeps its tabs, CRLF line endings and missing final newline, and a final newline isn't doubled", async () => {
   const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } = await import("node:fs");

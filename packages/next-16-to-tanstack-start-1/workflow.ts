@@ -3229,6 +3229,16 @@ function manifestPlan(
         file: app.manifest,
         why: `script ${name} still references Next.js build output or patches Next.js; review it for the Start deployment`,
       });
+    // `node server.js` with no server.js in the app is the server Next.js's standalone build writes
+    // (PeaNUT's start script, run inside its Docker image).
+    else if (
+      /(?:^|[\s;&|(])node\s+(?:\.\/)?server\.js\b/.test(migrated) &&
+      !files.exists(app.dir === "." ? "server.js" : `${app.dir}/server.js`)
+    )
+      plan.flagged.push({
+        file: app.manifest,
+        why: `script ${name} runs server.js, which the app doesn't have: it's the server Next.js's standalone build writes. The build now writes Nitro's server; run it with node .output/server/index.mjs from the app's directory`,
+      });
   }
   return plan;
 }
