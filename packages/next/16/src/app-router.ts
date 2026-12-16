@@ -121,12 +121,89 @@ function resolveRelative(from: string, specifier: string): string | null {
 
 const RENDERED_KINDS = ["page", "layout", "route", "loading", "error", "not-found"];
 
+/** Classify runtime packages without executing their entries, even on a lockfile-only run. */
+function boundaryPackages() {
+  type Manifest = { exports?: unknown; dependencies?: object; peerDependencies?: object; optionalDependencies?: object };
+  const manifests = new Map<string, Manifest | null>();
+  const readManifest = (path: string) => {
+    if (!manifests.has(path)) {
+      try {
+        manifests.set(path, files.exists(path) ? JSON.parse(files.read(path)) as Manifest : null);
+      } catch {
+        manifests.set(path, null);
+      }
+    }
+    return manifests.get(path);
+  };
+  const manifestOf = (from: string, name: string) => {
+    const dirs = from.split("/").slice(0, -1);
+    for (;;) {
+      const path = [...dirs, "node_modules", name, "package.json"].join("/");
+      const manifest = readManifest(path);
+      if (manifest) return { manifest, path };
+      if (!dirs.length) return null;
+      dirs.pop();
+    }
+  };
+  let reverse: Set<string> | undefined;
+  const lockfileDependents = () => {
+    if (reverse) return reverse;
+    const deps = dependencies();
+    reverse = new Set(["server-only"]);
+    for (const marker of reverse) {
+      for (const edge of deps.dependents(marker, { includeThirdParty: true, kinds: ["prod", "optional", "peer"] }))
+        reverse.add(edge.from.name);
+    }
+    return reverse;
+  };
+  const reachesMarker = (from: string, name: string, seen: Set<string>): boolean => {
+    if (lockfileDependents().has(name)) return true;
+    const found = manifestOf(from, name);
+    if (!found || seen.has(found.path)) return false;
+    seen.add(found.path);
+    const { manifest, path } = found;
+    return Object.keys({
+      ...manifest.dependencies, ...manifest.optionalDependencies, ...manifest.peerDependencies,
+    }).some(dep => reachesMarker(path, dep, seen));
+  };
+  const hasReactServerCondition = (target: unknown): boolean =>
+    Boolean(target && typeof target === "object" &&
+      Object.entries(target).some(([key, value]) => key === "react-server" || hasReactServerCondition(value)));
+  const virtualStore = new Map<string, Manifest[]>();
+  const pnpmCopies = (name: string) => {
+    let copies = virtualStore.get(name);
+    if (!copies) {
+      // The CLI deliberately doesn't follow symlinks, including pnpm's
+      // workspace node_modules links. Read the physical pnpm manifests instead.
+      const folder = `${name.replace("/", "+")}@*`;
+      copies = files.list(`node_modules/.pnpm/${folder}/node_modules/${name}/package.json`)
+        .flatMap(path => readManifest(path) ?? []);
+      virtualStore.set(name, copies);
+    }
+    return copies;
+  };
+  return (from: string, specifier: string): "server-only" | "unverified" | undefined => {
+    const name = /^(?:@[\w.-]+\/)?[\w-][\w.-]*(?=\/|$)/.exec(specifier)?.[0];
+    if (!name) return undefined;
+    // React's browser entry and these Next APIs are deliberately isomorphic or
+    // replaced by the migration; conditional exports alone don't imply otherwise.
+    if (/^(?:react(?:\/(?:jsx-runtime|jsx-dev-runtime))?|react-dom(?:\/client)?|next-intl(?:\/navigation)?|next\/(?:navigation|link|image|script|dynamic|font\/(?:google|local)))(?:\.js)?$/.test(specifier)) return undefined;
+    const direct = manifestOf(from, name)?.manifest;
+    const candidates = direct ? [direct] : pnpmCopies(name);
+    // An ambiguous store path is only positive when all available copies agree.
+    if ((candidates.length && candidates.every(pkg => hasReactServerCondition(pkg.exports))) ||
+        reachesMarker(from, name, new Set())) return "server-only";
+    return "unverified";
+  };
+}
+
 /**
  * What each page, layout, boundary and route handler of the app exports, by file. A module that
  * re-exports its component (`export { default } from "../projects/page"`) takes the component's
  * facts from the module that declares it; its metadata and the rest are its own.
  */
 export function routeModules(app: AppRouterApp): Record<string, RouteModule> {
+  const packageBoundary = boundaryPackages();
   const roots = new Map<string, ReturnType<ReturnType<typeof parse>["root"]>>();
   const rootOf = (file: string) => {
     let root = roots.get(file);
@@ -150,7 +227,7 @@ export function routeModules(app: AppRouterApp): Record<string, RouteModule> {
       facts.unknownExports.push({ file, line: 1, why: "route uses an extension whose compiler output is unknown" });
       modules[file] = facts;
     } else {
-      modules[file] = readRouteModule(rootOf(file), file, resolve, ["loading", "error", "not-found"].includes(route.kind));
+      modules[file] = readRouteModule(rootOf(file), file, resolve, ["loading", "error", "not-found"].includes(route.kind), packageBoundary);
     }
   }
   return modules;
@@ -269,7 +346,7 @@ const IMAGE_FILES = [
 
 const IMAGE_ROUTE_TYPES: Record<string, string> = {
   ico: "image/x-icon", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", svg: "image/svg+xml",
-  gif: "text/plain", // Next 16's metadata route loader serves the bytes with its default MIME type.
+  gif: "image/gif",
 };
 
 /** Next suffixes grouped metadata (but not sitemaps) with a hash of the original directory. */

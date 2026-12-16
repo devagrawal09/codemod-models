@@ -319,8 +319,22 @@ test("with basePath, a redirect matches under it and a path destination goes und
   const config = { basePath: "/docs", redirects };
   assert.deepEqual(await redirected("/docs/old?x=1", config), [307, "/docs/new?x=1", null]);
   assert.deepEqual(await redirected("/docs/home", config), [307, "/docs", null]);
-  assert.deepEqual(await redirected("/old", config), [200, null, null]);
+  assert.deepEqual(await redirected("/old", config), [404, null, null]);
   assert.deepEqual(await redirected("/legacy", config), [307, "/elsewhere", null]);
+});
+
+test("the request pipeline rejects an unmounted URL before invoking the router", async () => {
+  const config = { basePath: "/docs" };
+  const status = (path: string, trailingSlash = false) => runNextPipeline(
+    new Request(`http://app.test${path}`),
+    { config: { ...config, trailingSlash } },
+    () => new Response("matched by Start"),
+  );
+  assert.equal((await status("/docs/x")).status, 200);
+  assert.equal((await status("/docset/x")).status, 404);
+  assert.equal((await status("/x/")).status, 308);
+  assert.equal((await status("/x/", true)).status, 404);
+  assert.equal((await status("/x", true)).headers.get("location"), "/x/");
 });
 
 test("vite dev loads on Node only the CommonJS packages that leave React, Next.js and Vite's conditions alone", async () => {
@@ -367,6 +381,10 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
   assert.equal(typeof config, "function");
   assert.deepEqual((config as (name: string) => unknown)("rsc"), { resolve: { noExternal: ["inner-marked", "outer-marked"] } });
   assert.deepEqual((config as (name: string) => unknown)("nitro"), { resolve: { noExternal: ["next-peer", "inner-marked", "outer-marked"] } });
+  const logged: string[] = [];
+  const resolved = plugin?.configResolved as (config: { logger: { info(message: string): void } }) => void;
+  resolved({ logger: { info: message => logged.push(message) } });
+  assert.deepEqual(logged, ["[next-to-start] Dev packages that depend on remapped modules: inner-marked, outer-marked"]);
 });
 
 test("a layout's title template applies to the titles below it, as in Next.js, and not to its own default or an absolute title", () => {

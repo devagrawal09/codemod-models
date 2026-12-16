@@ -248,7 +248,7 @@ export default async function nextToTanStackStart({
   });
 
   const rootParams = await step("Check next/root-params imports and the root layout before writing", () =>
-    planRootParams(inventory.sources, plan),
+    planRootParams(inventory.sources, plan, inventory.routeFiles),
   );
 
   const pagesApi = await step(
@@ -468,6 +468,7 @@ export default async function nextToTanStackStart({
     ),
     lifecycleScriptsSkipped: installer.skippedScripts,
     flagged: [
+      ...(rootParams?.flagged ?? []),
       ...routes.flagged,
       ...code.flagged,
       ...(app.pageExtensionsUnknown
@@ -1360,27 +1361,37 @@ interface Plan {
 interface RootParamsPlan {
   dir: string;
   names: string[];
+  flagged: Flag[];
 }
 
 const ROOT_PARAMS_MODULE = "next/root-params";
 
 /** A root-param getter belongs to the first Next layout, not to all params in a page. */
-function planRootParams(sources: readonly string[], plan: FromStep<Plan>): RootParamsPlan | null {
+function planRootParams(
+  sources: readonly string[],
+  plan: FromStep<Plan>,
+  routeFiles: readonly { file: string; kind: string }[],
+): RootParamsPlan | null {
+  const handlers = new Set(routeFiles.filter(route => route.kind === "route").map(route => route.file));
   const imports = sources.flatMap(file => {
     const text = files.read(file);
     if (!text.includes(ROOT_PARAMS_MODULE)) return [];
     const root = parse({ text, path: file, language: "tsx" }).root();
+    const client = directiveOf(root)?.value === "use client";
+    const invalidIn = client ? "Client Components" : handlers.has(file) ? "Route Handlers" : null;
     return specifierStrings(root)
       .filter(node => /^["']next\/root-params(?:\.js)?["']$/.test(node.text()))
       .map(node => ({
-        where: `${file}:${node.range().start.line + 1}`,
+        file,
+        line: node.range().start.line + 1,
+        invalidIn,
         names: node.parent()?.findAll({ rule: { kind: "import_specifier" } })
           .map(binding => binding.field("name")?.text()) ?? [],
       }));
   });
   if (!imports.length) return null;
   const fail = (why: string): never => {
-    throw new Error(`Cannot migrate next/root-params: ${why}. Imports: ${imports.map(({ where }) => where).join(", ")}`);
+    throw new Error(`Cannot migrate next/root-params: ${why}. Imports: ${imports.map(({ file, line }) => `${file}:${line}`).join(", ")}`);
   };
   const root = plan.routes.find(route => route.kind === "root" && route.nestedRoot);
   if (!root) return fail("expected a nested root layout with dynamic segments");
@@ -1400,7 +1411,11 @@ function planRootParams(sources: readonly string[], plan: FromStep<Plan>): RootP
   )) return fail("multiple root layouts or shadowed root params need manual conversion");
   const unknown = imports.flatMap(entry => entry.names).filter(name => !name || !names.includes(name));
   if (unknown.length) return fail(`no root layout param named ${[...new Set(unknown)].join(", ")}`);
-  return { dir, names };
+  const flagged = imports.flatMap(({ file, line, invalidIn }) => invalidIn ? [{
+    file, line,
+    why: `next/root-params is only available in Server Components and cannot be used in ${invalidIn}; pass the params as props or read the Route Handler's params instead`,
+  }] : []);
+  return { dir, names, flagged };
 }
 
 interface PlanOptions {
@@ -3302,11 +3317,16 @@ function buildSetup(
         `.${runtimeConfig}`,
       ).replace('"./proxy"', JSON.stringify(proxyImport)),
     ),
+    createFile(
+      at(`${STAND_INS_DIR}/base-path-middleware.ts`),
+      basePathMiddlewareText(`../.${runtimeConfig}`),
+    ),
     createFile(at(`${START_SRC}/router.tsx`), routerText),
   );
   written.push(
     viteConfig,
     at(`${START_SRC}/server.ts`),
+    at(`${STAND_INS_DIR}/base-path-middleware.ts`),
     at(`${START_SRC}/router.tsx`),
   );
   if (files.exists(at("next-env.d.ts")))
@@ -3939,6 +3959,8 @@ interface EmitContext {
 function renderHandler(body: string, imports: Imports, route: PlannedRoute, ctx: EmitContext): string {
   if (!ctx.rootParamNames?.length) return `async (${handlerArgs(body)}) => ${body}`;
   imports.add(ctx.support(route.routeFile, ROOT_PARAMS_MODULE), "withRootParams");
+  // Like the page's params, these come from the loader's RPC data, not a server route match.
+  // They are render inputs, not trusted request data for authorization.
   const params = paramsExpression(route.params.filter(param => ctx.rootParamNames?.includes(param.name)), "data.params");
   return `async ({ data }) => withRootParams(${params}, async () => ${body})`;
 }
@@ -7915,6 +7937,7 @@ const KEPT = new Set([
   "rewrites",
   "basePath",
   "trailingSlash",
+  "skipTrailingSlashRedirect",
   "env",
   "transpilePackages",
   "serverExternalPackages",
@@ -8707,7 +8730,7 @@ function viteConfigText({
     `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)} })`,
     ...(facts.workflow ? ["...workflowOnce()"] : []),
     "unloadableRequireExternals()",
-    `nitro({ wasm: false, traceDeps: workerPackageTraces, features: { fastResponse: false }${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
+    `nitro({ wasm: false, traceDeps: workerPackageTraces, features: { fastResponse: false }, handlers: basePath ? [{ route: "", handler: "./${STAND_INS_DIR}/base-path-middleware.ts", middleware: true }] : []${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",
     ...(usesBabel
       ? [
@@ -8814,10 +8837,12 @@ const publicEnv = Object.fromEntries(
 
 // The SSR build imports the RSC build as index.js; in a package that isn't "type": "module", Vite would name it index.mjs.
 const serverBuild = { rolldownOptions: { output: { entryFileNames: "[name].js", chunkFileNames: "assets/[name]-[hash].js" } } };
+const basePath = (appConfig as { basePath?: string }).basePath || "";
 
 export default defineConfig({
   // Start derives its router and server function base paths from Vite's base.
-  base: (appConfig as { basePath?: string }).basePath || "/",
+  base: basePath || "/",
+  define: { "process.env.NEXT_TO_START_HAS_BASE_PATH": JSON.stringify(Boolean(basePath)) },
   server: { port: 3000, allowedHosts: (appConfig.allowedDevOrigins as string[] | undefined) ?? [] },
   resolve: {
     tsconfigPaths: true,
@@ -9037,6 +9062,17 @@ export default createServerEntry({
 });
 `;
 
+const basePathMiddlewareText = (configImport: string) => `// Nitro normally redirects an unmounted URL into its baseURL before Start can see it.
+import appConfig from ${JSON.stringify(configImport)};
+import { outsideBasePath, runNextPipeline } from "./next/request";
+
+export default function mountGuard({ req, url }: { req: Request; url: URL }) {
+  const basePath = (appConfig as { basePath?: string }).basePath;
+  if (!outsideBasePath(url.pathname, basePath)) return;
+  return runNextPipeline(req, { config: appConfig }, () => new Response(null, { status: 404 }));
+}
+`;
+
 const routerText = `// Written by the Next.js to TanStack Start codemod.
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "${ROUTER_PACKAGE}";
@@ -9057,6 +9093,8 @@ export function getRouter() {
     stringifySearch,
     // Paths proxy.ts rewrites under a prefix (a locale) keep their URL in the browser, as in Next.js.
     rewrite: pathPrefixRewrite(),
+    // The request pipeline applies Next's configured slash policy before matching.
+    trailingSlash: process.env.NEXT_TO_START_HAS_BASE_PATH ? "preserve" : "never",
     scrollRestoration: true,
     defaultPreload: "intent",
   });

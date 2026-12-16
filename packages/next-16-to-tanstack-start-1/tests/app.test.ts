@@ -68,6 +68,22 @@ export default async function Page() { return <p>{(await parts()).join("/")}</p>
 
 const WORKFLOW_PATH = fileURLToPath(new URL("../workflow.ts", import.meta.url));
 
+test("root-param imports in Client Components and Route Handlers are flagged at the import line", async () => {
+  const report = await outputOf({
+    "app/layout.tsx": null,
+    "app/page.tsx": null,
+    "app/[locale]/layout.tsx": `export default function Layout({ children }) { return <html><body>{children}</body></html>; }`,
+    "app/[locale]/page.tsx": `import { locale } from "next/root-params"; export default async function Page() { return <p>{await locale()}</p>; }`,
+    "app/[locale]/client.tsx": `"use client";\nimport { locale } from "next/root-params"; export default function Client() { return <p>{locale.name}</p>; }`,
+    "app/[locale]/api/route.ts": `import { locale } from "next/root-params"; export const GET = async () => new Response(await locale());`,
+  });
+  assert.deepEqual(report.flagged.filter(flag => /next\/root-params is only available/.test(flag.why))
+    .map(flag => [flag.file, flag.line, flag.why.match(/cannot be used in ([^;]+)/)?.[1]]).sort(), [
+    ["app/[locale]/api/route.ts", 1, "Route Handlers"],
+    ["app/[locale]/client.tsx", 2, "Client Components"],
+  ]);
+});
+
 test("a module-level value the <body> attributes read moves to the root route", async () => {
   const out = await migrate({
     "app/layout.tsx": `const theme = "dark";
@@ -688,7 +704,7 @@ test("Next's basePath mounts Start routes and Vite assets at the same prefix", a
     "next.config.mjs": `export default { basePath: process.env.DOCS_BASE || "/docs" };`,
   });
   assert.match(out["app.config.ts"]!, /basePath: process\.env\.DOCS_BASE \|\| "\/docs"/);
-  assert.match(out["vite.config.ts"]!, /base: \(appConfig as \{ basePath\?: string \}\)\.basePath \|\| "\/"/);
+  assert.match(out["vite.config.ts"]!, /base: basePath \|\| "\/"/);
 });
 
 test("next.config text after a non-ASCII character is edited in place", async () => {
