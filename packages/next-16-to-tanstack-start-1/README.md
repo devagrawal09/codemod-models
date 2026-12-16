@@ -20,9 +20,9 @@ git clone https://github.com/devagrawal09/codemod-models
 Then, on a clean checkout of your app (commit or stash first; build output that git ignores, such as Workflow SDK's generated `app/.well-known/workflow`, would be read as routes):
 
 ```bash
-# An app at the repo root, or one app's directory:
+# An app that is its own repository (its package.json and lockfile at the root):
 time codemod workflow run -w ~/src/codemod-models/packages/next-16-to-tanstack-start-1 -t path/to/app
-# A monorepo: run at the root, so a pnpm catalog version and shared packages are in reach.
+# A monorepo: run at the workspace root, where the lockfile, the catalog and the shared packages are.
 # With one Next.js app it finds it; with several it asks (--param app=apps/web picks one):
 time codemod workflow run -w ~/src/codemod-models/packages/next-16-to-tanstack-start-1 -t .
 
@@ -39,13 +39,25 @@ On codemod-app (82 routes, a pnpm monorepo with two Next.js apps, so pass `--par
 
 By default the run installs dependencies before it reads the app, and finalizes after it, so its result is ready to commit. Run it on a clean git checkout at the workspace root.
 
-**Install first** (`--param install=false` skips it): the repo's package manager (from `dependencies().packageManager`: the `packageManager` field, the lockfile, pnpm-workspace.yaml) installs what the lockfile already says (`pnpm install --frozen-lockfile`, `npm ci`, `yarn install --immutable` or `--frozen-lockfile`, `bun install --frozen-lockfile`), run with `shell()` at the target's root, before the app is read. Without a lockfile nothing is installed first. What tests load is found by following imports from every test file, and an import of a package that isn't installed makes that unknown (see [Native navigation](#native-navigation)).
+**Checked before anything is installed or written** (step "Check where the dependencies install, and with which package manager"):
+
+- **A package of a workspace, run on its own directory:** when the target's package.json (or the app's) uses `catalog:` or `workspace:` ranges and the target's root declares no workspace (no `workspaces`, no pnpm-workspace.yaml), the run stops: the catalog and the other packages are outside what the workflow can see, and installing from there would pick the wrong package manager. Run at the workspace root with `--param app=<dir>`.
+- **The package manager's version:** when the root package.json pins one (`"packageManager": "pnpm@9.15.0"`), the run asks the one on the PATH for its version (`pnpm --version`) and stops if it differs: enable Corepack (`corepack enable`) or install that version. With `--param install=false --param finalize=false` nothing is installed and the version isn't checked.
+
+**Lifecycle scripts** (`--param lifecycleScripts=true` runs them): every install the run makes skips `preinstall`, `install`, `postinstall` and `prepare` (`--ignore-scripts`; Yarn 2+ `--mode=skip-build`), since they can write files or reach a database before the migration is written. The output's `lifecycleScriptsSkipped` lists the ones the root's and the app's package.json define, with their commands, so you can run them yourself. Some apps need them for a clean typecheck afterwards: a `postinstall` of `prisma generate` writes the Prisma client the app imports.
+
+**The migration marker:** the write step also writes `src/start/migration.json` in the app: the files the migration wrote and whether it was finalized. A second run reads it: when the migration is finalized it says there is nothing to do; when it isn't (an install, the format step or a check failed), the second run only finalizes (refreshes the lockfile, formats the files the marker lists, checks a frozen install, checks the config, and marks it finalized). A TanStack Start app without the marker isn't taken for a migrated one.
+
+**When finalizing fails** the run says what is written already (and where it's listed), where it stopped, how to finish (fix it, then run again; add `--param acceptConfigChanges=true` when the config change it reports is wanted) and how to undo (`git checkout -- . && git clean -fd` in the clean checkout the run started from). A formatter that stopped partway leaves its edits; running again formats again.
+
+**Install first** (`--param install=false` skips it): the repo's package manager (from `dependencies().packageManager`: the `packageManager` field, the lockfile, pnpm-workspace.yaml) installs what the lockfile already says (`pnpm install --frozen-lockfile`, `npm ci`, `yarn install --immutable` or `--frozen-lockfile`, `bun install --frozen-lockfile`), run with `shell()` at the target's root, before the app is read, and the package manager's config is checked as after the other installs. Without a lockfile nothing is installed first. What tests load is found by following imports from every test file, and an import of a package that isn't installed makes that unknown (see [Native navigation](#native-navigation)).
 
 **Finalize** (`--param finalize=false` skips it):
 
 1. **Install dependencies to refresh the lockfile:** the package manager the repo uses installs at the target's root, where the lockfile is (`pnpm install --no-frozen-lockfile`, `npm install`, `yarn install`, `bun install`). The repo's own settings apply. **Check the install left the package manager's config as it was** then compares pnpm-workspace.yaml, .npmrc, .yarnrc.yml and bunfig.toml with their text before the install (pnpm adds a release newer than `minimumReleaseAge` to `minimumReleaseAgeExclude`) and fails, naming them, so the change is reviewed rather than slipped in; `--param acceptConfigChanges=true` keeps such changes.
 2. **Format the files the migration wrote:** the formatter the root sets up (`oxfmt`, `prettier` or `biome`: declared in the root package.json, with its config at the root and its bin in `node_modules/.bin`) runs on the code and JSON files the steps wrote, and only those. With none, or more than one, nothing is formatted and the result says why.
-3. **Check the refreshed lockfile passes a frozen install:** the frozen install CI runs has to pass.
+3. **Check the refreshed lockfile passes a frozen install:** the frozen install CI runs has to pass, and leave the config as it was.
+4. **Record in the migration marker that the migration is finalized.**
 
 The CLI 2.2 the package runs on has no `dependencies().install()` or `languageServer().format()` (the engine build this workflow was first written on did), so these steps run the commands through `shell()` from `codemod/workflow`.
 
@@ -95,9 +107,9 @@ Not followed yet: URLs built by a helper function (`groupHref(id)`), URLs with a
 ## What it leaves
 
 - `next/font/google`, `next/font/local` and `geist/font`: each call hands back class names derived from its family and options, and `src/start/next/fonts.css` (written from the font calls of the app and of the workspace packages it uses, directly or through another of them) declares them and the local fonts' `@font-face` rules, with each file resolved from the module that makes the call. A local font file that isn't there or isn't a relative path, `declarations`, and a `next/font/local` import that isn't a default import are flagged; Google fonts load from Google Fonts, linked from the root route. `geist/font` is served from the geist package's own variable fonts (vite.config.ts aliases their directory) when the app declares geist on a 1.x range from 1.1; on any other range it loads from Google Fonts and is flagged, since a Content-Security-Policy has to allow that. A call whose options aren't literals is flagged. There is no size-adjusted fallback font, so text can shift as a font loads.
-- `robots.ts`, `sitemap.ts` and `manifest.ts` at the app root become server routes; one with `generateSitemaps`, image metadata files (`opengraph-image`, `icon`) and metadata files in nested folders aren't converted.
+- `robots.ts`, `sitemap.ts` and `manifest.ts` at the app root become server routes; one with `generateSitemaps` and metadata files in nested folders aren't converted. `opengraph-image`, `twitter-image`, `icon` and `apple-icon` modules become server routes at the URL Next.js served them from, and the page in their folder names them in its head; one under a catch-all or with `generateImageMetadata` (one image per id) is skipped.
 - Files a server module reads at runtime other than the two inlined shapes (Next's `outputFileTracingIncludes`): flagged, and a deploy has to ship them.
-- `nuqs` stays on its compat adapter; typed links (`<Link to>`) aren't generated yet, so hrefs stay strings.
+- `nuqs` stays on its compat adapter. Links and navigation use TanStack Router's own `<Link to params>` and `useNavigate()` only where [Native navigation](#native-navigation) proves it; the rest keep string hrefs on the stand-ins.
 - Parallel route slots (`@modal`, flagged) and intercepting routes.
 - `next-ws`'s `UPGRADE` route exports are flagged and are not wired into Start's server. Ordinary HTTP handlers in the same file are still migrated. Review any Next.js patching lifecycle scripts before installing.
 - Pages router pages (`pages/**` other than `pages/api`), `_app` and `_document` aren't migrated.
@@ -106,7 +118,8 @@ Not followed yet: URLs built by a helper function (`groupHref(id)`), URLs with a
 - `next/jest` configurations and unsupported imports from `next/dist/*` are reported, not rewritten. Jest configs need a transformer and any module mapping that Next.js previously supplied.
 - `after()` from `next/server` is flagged: the stand-in schedules work asynchronously but does not guarantee it happens after response completion or survives the request on a serverless deployment.
 - `useServerInsertedHTML` is flagged and its compatibility hook does not insert HTML. Move critical styles and theme bootstrap scripts into the root document.
-- Install lifecycle scripts still run. If an npm app's `postinstall` connects to a database, use `npm_config_ignore_scripts=true` for an offline migration, then run its required offline generation steps separately (for example `npx prisma generate`).
+- Install lifecycle scripts don't run unless `--param lifecycleScripts=true` (see [Before and after the migration](#before-and-after-the-migration)); `lifecycleScriptsSkipped` lists them, and generation steps such as `npx prisma generate` are yours to run.
+- When `instrumentation.ts`'s `register()` rejects, the built server answers every request with a 500 and keeps running, as `next start` does, and names the hook in the error the same way. Nitro also logs `[unhandledRejection]` once at startup, where Next.js logs "Failed to prepare server": a Nitro plugin's rejection isn't kept for the request gate, and an error thrown from Nitro's `request` hook is captured rather than answered.
 - Next-specific ESLint dependencies still referenced by an ESLint config are kept and flagged. Review those rules without discarding the rest of the lint config.
 - pnpm still installs `next` as an auto-installed peer of packages that declare it (nuqs, workflow); nothing imports it.
 - With `--param finalize=false` its output isn't run through your formatter: run it (`oxfmt`, `prettier --write`, `biome format`) before committing. On codemod-app that reformatted 255 of the 302 files.

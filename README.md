@@ -118,17 +118,32 @@ import { solid as solid2 } from "@codemod-models/solid-2";
 
 ## Developing
 
-The models need the `codemod` CLI 2.2 or newer, which is on npm. The root
-devDependency installs it (with the platform binary `codemod/testing` runs the
-specs through):
+The root devDependency is the published `codemod` CLI (2.2.1 on npm), with the
+platform binary `codemod/testing` runs the specs through, so a fresh clone
+installs without an engine checkout beside it:
 
 ```bash
 npm install
-npm test
+npm test --workspace packages/next-16-to-tanstack-start-1   # one package
 ```
 
-Set `CODEMOD_BINARY` to run the specs through another build of the CLI (an
-engine checkout's `target/release/codemod`).
+Not every package passes on the published CLI yet. Measured with 2.2.1
+(December 16):
 
-`npm test` runs every package's specs through that CLI; add
-`--workspace packages/solid/2` to run one.
+- **Specs that fail:** 23 workspaces, 123 tests (axum, better-auth,
+  drizzle, express, hono, next/15, orpc, react/18 and 19, sqlalchemy,
+  tanstack-query, websocket-client). Most come from their test harnesses
+  writing a `codemod.yaml` without `engine: "2.2"`, so the CLI runs those
+  workflows in its 2.1 compatibility mode: with the line added, express/4 and
+  axum/0.8 pass, and hono/4, drizzle/0 and next/15 drop to one failure each.
+- **APIs 2.2.1 doesn't have:** `SgRoot.resolveExport` (better-auth/1,
+  drizzle/0, drizzle/1, drizzle/0-to-1), `crawl` from `codemod/ast-grep`
+  (hono/3 and hono/4, in tests), and the taint model's `Reached.crossing`
+  and `boundary` (taint/1 and the models built on it, such as multer/2).
+  Their typechecks fail; they need the engine build they were written on.
+- **Specs that skip:** 220 workspaces skip their security specs unless
+  `CODEMOD_BIN` points at a 2.1 CLI.
+
+Set `CODEMOD_BINARY` to run the specs through another build of the CLI (an
+engine checkout's `target/release/codemod`), as the packages above were
+written against. `npm test` with no `--workspace` runs every package.
