@@ -1,6 +1,7 @@
 // Next.js's request pipeline (next.config redirects, rewrites and headers, then proxy.ts) in front of
 // TanStack Start's handler. Written by the Next.js to TanStack Start codemod; src/server.ts calls it.
 import { AsyncLocalStorage } from "node:async_hooks";
+import { readFileSync, statSync } from "node:fs";
 
 import { PAGE_LOCATION_HEADER } from "./page-headers";
 import { isNextResponseNext, NextFetchEvent, nextRequestHeaders, rewriteOf, toNextRequest, type NextRequest } from "./server";
@@ -326,6 +327,16 @@ export async function runNextPipeline(
   handle: (request: Request) => Promise<Response> | Response,
 ): Promise<Response> {
   const url = new URL(request.url);
+  // Next.js strips its internal headers (x-middleware-*) from every incoming request: a client can't set
+  // what proxy.ts or the pipeline would. What the app's own proxy.ts sets later still reaches the page.
+  if ([...request.headers.keys()].some((key) => key.startsWith("x-middleware-")))
+    request = new Request(request.url, {
+      method: request.method,
+      headers: withoutInternalHeaders(request.headers),
+      body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
+      signal: request.signal,
+      duplex: "half",
+    } as RequestInit);
   // Start's server function calls go to a fixed path; the page they load for is in a header.
   if (url.pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/"))
     return serverFunctionCall(request, { config, proxy, matcher }, handle);
@@ -440,63 +451,11 @@ export async function serverFunctionCall(
   handle: (request: Request) => Promise<Response> | Response,
 ): Promise<Response> {
   shared.__nextToStartPipeline = pipeline;
-  return handle(request);
-}
-
-type Segment = { kind: "literal"; value: string } | { kind: "param"; name: string; optional: boolean } | { kind: "splat" };
-type RoutePattern = { segments: Segment[]; prefix: boolean };
-
-/**
- * The URL pattern of the route a file under src/routes defines, from TanStack's file names:
- * `route` is a layout (it covers the URLs below it), `index` the page itself, `_name` and `(group)`
- * add nothing to the URL, `$name` is a param, `{-$name}` an optional one, `$` the rest of the path,
- * and `[x]` escapes x. Null for a file that isn't a route.
- */
-export function routeOfFile(filename: string | undefined): RoutePattern | null {
-  const file = filename?.replace(/\\/g, "/").match(/(?:^|\/)routes\/(.+)\.[cm]?[jt]sx?$/)?.[1];
-  if (!file) return null;
-  const parts = file.split("/").flatMap((part) => part.split(/\.(?![^[]*\])/));
-  const last = parts.pop();
-  let prefix = true;
-  if (last === "index") prefix = false;
-  else if (last !== "route" && last !== "__root" && last !== undefined) parts.push(last);
-  const segments: Segment[] = [];
-  for (const part of parts) {
-    if (part.startsWith("_") || /^\(.*\)$/.test(part)) continue;
-    if (part === "$") segments.push({ kind: "splat" });
-    else if (/^\$\w+$/.test(part)) segments.push({ kind: "param", name: part.slice(1), optional: false });
-    else if (/^\{-\$\w+\}$/.test(part)) segments.push({ kind: "param", name: part.slice(3, -1), optional: true });
-    else segments.push({ kind: "literal", value: part.replace(/\[(.)\]/g, "$1").replace(/_$/, "") });
-  }
-  return { segments, prefix };
-}
-
-/** The params `path` (decoded segments) gives the route, or null when the route doesn't serve it. */
-function matchRoute(route: RoutePattern, path: string[], i = 0, j = 0, params: Record<string, string> = {}): Record<string, string> | null {
-  const segment = route.segments[i];
-  if (!segment) return route.prefix || j === path.length ? params : null;
-  if (segment.kind === "splat") return { ...params, _splat: path.slice(j).join("/") };
-  if (segment.kind === "literal") return path[j] === segment.value ? matchRoute(route, path, i + 1, j + 1, params) : null;
-  const value = path[j];
-  const taken = value ? matchRoute(route, path, i + 1, j + 1, { ...params, [segment.name]: value }) : null;
-  return taken ?? (segment.optional ? matchRoute(route, path, i + 1, j, params) : null);
-}
-
-/** The route's URL for `params`, or null when they don't fill it. */
-function routePath(route: RoutePattern, params: Record<string, string>): string | null {
-  const out: string[] = [];
-  for (const segment of route.segments) {
-    if (segment.kind === "literal") out.push(encodeURIComponent(segment.value));
-    else if (segment.kind === "splat") {
-      const rest = params._splat ?? params["*"] ?? "";
-      if (rest) out.push(...rest.split("/").map(encodeURIComponent));
-    } else {
-      const value = params[segment.name];
-      if (value) out.push(encodeURIComponent(value));
-      else if (!segment.optional) return null;
-    }
-  }
-  return `/${out.join("/")}`;
+  const response = await handle(request);
+  // A function id the server doesn't have: Start answers 500; Next.js answers an unknown action 404.
+  if (response.status === 500 && /Server function info not found for /.test(await response.clone().text().catch(() => "")))
+    return new Response("Server function not found", { status: 404, headers: { "content-type": "text/plain" } });
+  return response;
 }
 
 /** The decoded path segments of `pathname`, or null when one hides a `/` or `\` (an encoded `//host`). */
@@ -538,50 +497,262 @@ function stringParams(value: unknown): Record<string, string> {
 export type PageChecks = {
   /** `<status> <location>` or `reload <path>`: the page's redirect, which the router follows. */
   redirect: string | null;
-  /** The request headers proxy.ts passed on, which headers() reports in the function. */
-  headers: Headers | null;
+  /** What headers() reports in the function: the call's headers without the ones a client mustn't set, plus what proxy.ts passed on. */
+  headers: Headers;
   /** What proxy.ts set on its response (cookies), for the call's answer. */
   responseHeaders: Headers;
 };
 
+/** Which pages include each server action, from the build (or the dev server): src/start/server-function-pages.ts. */
+export interface ServerFunctionPages {
+  /** Route file -> the route id its createFileRoute() names. */
+  routes: Readonly<Record<string, string>>;
+  /** `<file>#<export>` of each server action -> the route files whose modules include it. */
+  actions: Readonly<Record<string, readonly string[]>>;
+  /** Files under the routes directory the router ignores -> the route files that import them. */
+  helpers?: Readonly<Record<string, readonly string[]>>;
+  /** The router's ignore rules, as the build read them. */
+  ignore?: { prefix: string; pattern: string | null };
+}
+
+let devPages: { file: string; modified: number; pages: ServerFunctionPages | null } | null = null;
+
+/** The build's map (set at startup by server-function-pages-runtime.ts), or `vite dev`'s live one, or null. */
+export function serverFunctionPages(): ServerFunctionPages | null {
+  const built = (globalThis as { __nextToStartServerFunctionPages?: ServerFunctionPages }).__nextToStartServerFunctionPages;
+  if (built) return built;
+  const file = process.env.NEXT_TO_START_SERVER_FUNCTION_PAGES;
+  if (!file) {
+    if (!missingMapLogged) {
+      missingMapLogged = true;
+      console.error(
+        "[next-to-start] this server has no map of which pages include each server action (the build hands it over through src/start/server-function-pages-runtime.ts, a Nitro plugin): every server action and route function call is refused",
+      );
+    }
+    return null;
+  }
+  try {
+    // Read again only when the dev server has rewritten it.
+    const modified = statSync(file).mtimeMs;
+    if (devPages?.file !== file || devPages.modified !== modified)
+      devPages = { file, modified, pages: JSON.parse(readFileSync(file, "utf8")) as ServerFunctionPages };
+    return devPages.pages;
+  } catch {
+    return null;
+  }
+}
+
+let missingMapLogged = false;
+
+const REFUSAL = Symbol.for("next-to-start.refusal");
+const refusalsLogged = new Set<string>();
+
+/**
+ * A refused call. The client gets a plain message (Next.js's own for an action it doesn't know); why it was
+ * refused stays on the server, in its log, and under a symbol key, which the error's serialization skips.
+ */
+function refuse(kind: "action" | "function", detail: string): Error {
+  const error = new Error(kind === "action" ? "Server action not found" : "This request isn't allowed from the page it came from");
+  Object.defineProperty(error, REFUSAL, { value: detail });
+  if (!refusalsLogged.has(detail) && refusalsLogged.size < 1000) {
+    refusalsLogged.add(detail);
+    console.warn(`[next-to-start] refused a server function call: ${detail}`);
+  }
+  return error;
+}
+
+/** Why pageChecks refused a call (its server-side detail), for logs and tests. */
+export function refusalDetail(error: unknown): string | undefined {
+  return error instanceof Error ? ((error as unknown as Record<symbol, unknown>)[REFUSAL] as string | undefined) : undefined;
+}
+
+/** Whether serverAction() made a server action of the server function with this id (src/start/actions.ts). */
+function isAction(id: string | undefined): boolean {
+  return Boolean(id && (globalThis as { __nextToStartActionIds?: Set<string> }).__nextToStartActionIds?.has(id));
+}
+
+/** What pageChecks asks of the app's router (src/router.tsx's getRouter()): the match the app renders with. */
+export interface RouteMatcher {
+  getMatchedRoutes(pathname: string): readonly [ReadonlyArray<{ id: string }>, Record<string, string>, { id: string } | undefined];
+  routesById: Record<string, { fullPath: string; children?: unknown; options?: { staticData?: { nextToStartNoPage?: boolean } } }>;
+  buildLocation(options: { to: string; params: Record<string, string> }): { pathname: string };
+}
+
+/**
+ * The routes (ids, root first) that render the page at `pathname` and their params, when the router matches
+ * it exactly to a page. A layout the router can match on its own (one with a path), and the index the
+ * migration writes under a layout with no page (staticData.nextToStartNoPage), aren't pages: Next.js
+ * answers 404 for a layout's URL with no page there.
+ */
+export function exactMatch(router: RouteMatcher, pathname: string): { ids: string[]; params: Record<string, string>; found: string } | null {
+  let matched: ReturnType<RouteMatcher["getMatchedRoutes"]>;
+  try {
+    matched = router.getMatchedRoutes(pathname);
+  } catch {
+    return null;
+  }
+  const [branch, params, found] = matched;
+  // `**` marks the router's fuzzy fallback: no route serves this URL.
+  const route = found && router.routesById[found.id];
+  // The index the migration writes under a layout with no page there only throws notFound().
+  if (!found || "**" in params || route?.children || route?.options?.staticData?.nextToStartNoPage) return null;
+  return { ids: branch.map((route) => route.id), params, found: found.id };
+}
+
+/**
+ * The URL the router builds for a match: the policy runs for this, never for the URL as the client spelled
+ * it, so a loose match (`/ADMIN`, `/%61dmin`) is checked as the path that was matched. Null if it can't
+ * be rebuilt to the same route.
+ */
+function canonicalPath(router: RouteMatcher, match: { found: string; params: Record<string, string> }, origin: string): string | null {
+  const route = router.routesById[match.found];
+  if (!route) return null;
+  let pathname: string;
+  try {
+    pathname = new URL(router.buildLocation({ to: route.fullPath, params: match.params }).pathname, origin).pathname;
+  } catch {
+    return null;
+  }
+  const again = exactMatch(router, pathname);
+  return again?.found === match.found && agrees(again.params, match.params) ? pathname : null;
+}
+
+/** TanStack Router's id for the root route (src/routes/__root.tsx). */
+const ROOT_ROUTE_ID = "__root__";
+
+/** Whether `file` (relative to the app, as serverFnMeta names it) is a route file: its functions are route functions, map or not. */
+const isRouteFile = (file: string | undefined) => Boolean(file && /^src\/routes\/.+\.[cm]?[jt]sx?$/.test(file) && !/routeTree\.gen\./.test(file));
+
+/** Whether the router ignores this file under src/routes (a colocated `-data.ts`), by the rules in the build's map. */
+function ignoredRouteFile(file: string, pages: ServerFunctionPages | null): boolean {
+  const ignore = pages?.ignore;
+  if (!ignore) return false;
+  return file.slice("src/routes/".length).split("/").some((part) => (ignore.prefix !== "" && part.startsWith(ignore.prefix)) || (ignore.pattern !== null && new RegExp(ignore.pattern).test(part)));
+}
+
+/** Whether the params a match found are the call's (`*` is the router's alias of `_splat`). */
+function agrees(found: Record<string, string>, params: Record<string, string>): boolean {
+  return Object.entries(found).every(([name, value]) => name === "*" || params[name] === value);
+}
+
+const withoutBase = (pathname: string, basePath: string) =>
+  !basePath ? pathname : pathname === basePath ? "/" : pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : null;
+
+/**
+ * The call's headers without what a client mustn't decide on a server function call: the page hint,
+ * `x-middleware-*` (Next.js's internal headers, which runNextPipeline also drops from every request) and
+ * `x-pathname`, which proxy.ts sets for the page.
+ */
+function trustedHeaders(from: Headers): Headers {
+  const headers = withoutInternalHeaders(from);
+  headers.delete(PAGE_LOCATION_HEADER);
+  headers.delete("x-pathname");
+  return headers;
+}
+
+/** `from` without Next.js's internal `x-middleware-*` headers, which Next.js strips from every incoming request. */
+export function withoutInternalHeaders(from: Headers): Headers {
+  const headers = new Headers(from);
+  for (const key of [...headers.keys()]) if (key.startsWith("x-middleware-")) headers.delete(key);
+  return headers;
+}
+
 /**
  * Under Next.js a client navigation requests the page itself, so next.config's redirects and proxy.ts
- * run for the page's URL and headers() (with what proxy.ts adds, `x-pathname` say) describes it. For a
- * server function a route file defines (its loader or guard), this runs them for that route's URL:
- * the server knows the route from the function, and the call's params fill it. The browser's page
- * location is taken only when it is a URL of this origin that the same route serves with the same
- * params (then its search string comes along, for a `?redirect=` back to it); otherwise it is ignored,
- * so it can't pick which rules run. Any other server function runs proxy.ts for its own URL.
+ * run for the page's URL and headers() (with what proxy.ts adds, `x-pathname` say) describes it; and a
+ * server action is posted to a page URL the client chooses, but runs only if that page includes it
+ * (Next.js's action manifest), under that page's proxy rules.
+ *
+ * The app's router (`router`) says which routes a URL is, as it does when it renders:
+ * - A server action (serverAction() marks it; the build's map, server-function-pages.ts, lists the routes
+ *   whose modules include it) runs only for a page the browser names that the router matches exactly to
+ *   routes including it, with that page's redirects and proxy.ts and the call's method, as when Next.js
+ *   gets the action posted to that page; otherwise the call fails, as Next.js answers an action that page
+ *   doesn't have. An action the map doesn't list, or any action without the map, never runs.
+ * - A server function a route file defines (its loader or guard) gets them for the page the browser is
+ *   loading, when the router matches that URL exactly to routes that include this one, with the call's
+ *   params: a URL this function serves, as the URL Next.js would have been asked for. A layout's function
+ *   needs that page (its data comes only with a page under it); a page's function otherwise gets its own
+ *   URL, built from the call's params, which must come back (as the URL parser reads it) to that same
+ *   route with the same params, or the call fails.
+ * - Any other server function runs proxy.ts for its own URL.
  */
-export async function pageChecks(request: Request, fn: { filename?: string; params?: unknown }): Promise<PageChecks> {
-  const none: PageChecks = { redirect: null, headers: null, responseHeaders: new Headers() };
-  const pipeline = shared.__nextToStartPipeline;
-  if (!pipeline) return none;
-  const { config, proxy, matcher } = pipeline;
+export async function pageChecks(
+  request: Request,
+  fn: { id?: string; filename?: string; name?: string; params?: unknown; router?: RouteMatcher | null },
+): Promise<PageChecks> {
+  const headers = trustedHeaders(request.headers);
   const call = new URL(request.url);
-  const route = routeOfFile(fn.filename);
+  const pipeline = shared.__nextToStartPipeline;
+  const basePath = pipeline?.config.basePath ?? "";
+  const pages = serverFunctionPages();
+  const router = fn.router ?? null;
+  const hinted = localPage(request.headers.get(PAGE_LOCATION_HEADER), call.origin);
+  const hintedBare = hinted && withoutBase(hinted.pathname, basePath);
+  const hintedMatch = hintedBare && router ? exactMatch(router, hintedBare) : null;
+  // The page the browser names, as the router rebuilds its match (with the client's search string).
+  const hintedPath = hinted && hintedMatch && router ? canonicalPath(router, hintedMatch, call.origin) : null;
+  const hintedPage = hinted && hintedPath !== null ? new URL(basePath + (hintedPath === "/" && basePath ? "" : hintedPath) + hinted.search, call.origin) : null;
+  // A URL of this app that no page matches renders the root layout and the not-found UI, as under Next.js:
+  // the root layout's actions are called from it too (a header, a user menu). They run there for that URL,
+  // under proxy.ts; nothing else does.
+  const notFoundPage = hinted && hintedBare !== null && router && !hintedMatch ? hinted : null;
+  const callerPage = hintedPage ?? notFoundPage;
+  const branch = hintedMatch?.ids ?? (notFoundPage ? [ROOT_ROUTE_ID] : []);
+  const pageFiles = new Set(Object.entries(pages?.routes ?? {}).filter(([, id]) => branch.includes(id)).map(([file]) => file));
+  const why = (what: string) =>
+    pages
+      ? `${what} isn't part of the page this call came from (${callerPage?.pathname ?? "no page"}): import it from that page or a layout above it`
+      : `${what} can't be checked: this server has no map of which pages include each server action`;
+  // Under src/routes: a route file, or (by the router's ignore rules) a helper module next to the routes.
+  // Without the map neither can be told apart nor checked, and both are refused.
+  const helper = isRouteFile(fn.filename) && fn.filename !== undefined && ignoredRouteFile(fn.filename, pages);
+  const routeFile = isRouteFile(fn.filename) && !helper;
+  const routeId = routeFile && fn.filename ? pages?.routes?.[fn.filename] : undefined;
+  const action = isAction(fn.id) ? `${fn.filename ?? ""}#${fn.name ?? ""}` : null;
   let page = call;
-  if (route) {
+  if (action) {
+    const includedBy = pages?.actions?.[action];
+    if (!callerPage || !includedBy?.some((file) => pageFiles.has(file))) throw refuse("action", why(action));
+    page = callerPage;
+  } else if (helper) {
+    // A server function in a module the router ignores runs only for a page whose routes import it, as an action does.
+    const importedBy = pages?.helpers?.[fn.filename ?? ""];
+    if (!callerPage || !importedBy?.some((file) => pageFiles.has(file))) throw refuse("action", why(fn.filename ?? "a server function"));
+    page = callerPage;
+  } else if (routeFile) {
+    // A route file's function: refused, not let through as an ordinary one, when its route can't be known.
+    if (!routeId) throw refuse("function", `${fn.filename} has no route id in the build's map of routes, so its call can't be checked`);
+    if (!router) throw refuse("function", `the app's router isn't available to check a call of ${fn.filename}`);
     const params = stringParams(fn.params);
-    const hinted = localPage(request.headers.get(PAGE_LOCATION_HEADER), call.origin);
-    const path = hinted && pathSegments(hinted.pathname);
-    const served = path && matchRoute(route, path);
-    if (hinted && served && Object.entries(served).every(([name, value]) => (params[name] ?? (name === "_splat" ? params["*"] : undefined)) === value)) page = hinted;
+    if (hintedPage && hintedMatch?.ids.includes(routeId) && agrees(hintedMatch.params, params)) page = hintedPage;
+    // A layout's data comes only with a page under it, as under Next.js: without one, nothing.
+    else if (router.routesById[routeId]?.children) throw refuse("function", `${fn.filename} isn't part of the page this call came from`);
     else {
-      const own = routePath(route, params);
-      if (own === null) throw new Error(`The call's params don't fill the URL of ${fn.filename}`);
-      page = new URL(own, call.origin);
+      const route = router.routesById[routeId];
+      let own: string | null = null;
+      try {
+        // Read as the URL parser reads it (`..` and `.` resolved): that is the URL the checks run for.
+        own = route ? new URL(router.buildLocation({ to: route.fullPath, params }).pathname, call.origin).pathname : null;
+      } catch {
+        own = null;
+      }
+      const again = own === null ? null : exactMatch(router, own);
+      if (own === null || !again?.ids.includes(routeId) || !agrees(again.params, params))
+        throw refuse("function", `the call's params don't name a URL of ${fn.filename}`);
+      page = new URL(basePath + (own === "/" && basePath ? "" : own), call.origin);
     }
   }
-  const headers = new Headers(request.headers);
-  headers.delete(PAGE_LOCATION_HEADER);
-  const pageRequest = new Request(page, { method: "GET", headers });
+  const none: PageChecks = { redirect: null, headers, responseHeaders: new Headers() };
+  if (!pipeline) return none;
+  const { config, proxy, matcher } = pipeline;
+  const pageRequest = new Request(page, { method: request.method, headers });
   // What the router matches for the page, as the pipeline matches it (requestPath); a path it would send
   // elsewhere or refuse can't be served, so the call isn't either.
   const pageForm = requestPath(page.pathname);
-  if (!pageForm || !("path" in pageForm)) throw new Error(`No page is served at ${page.pathname}`);
+  if (!pageForm || !("path" in pageForm)) throw refuse("function", `no page is served at ${page.pathname}`);
   const pagePath = pageForm.path;
-  if (route) {
+  if (page !== call) {
     for (const rule of (await config.redirects?.()) ?? []) {
       const redirect = redirectOf(rule, pageRequest, page, config.basePath, pagePath);
       const location = redirect && proxyRedirect(redirect, page).headers.get("location");
@@ -594,16 +765,18 @@ export async function pageChecks(request: Request, fn: { filename?: string; para
   if (!result) return none;
   if (!isNextResponseNext(result)) {
     const rewrite = rewriteOf(result);
-    const location = rewrite ? null : proxyRedirect(result, page).headers.get("location");
-    if (location) return { ...none, redirect: `${proxyRedirect(result, page).status} ${location}` };
+    const answered = rewrite ? null : proxyRedirect(result, page);
+    const location = answered?.headers.get("location");
+    if (answered && location) return { ...none, redirect: `${answered.status} ${location}` };
     // A rewrite, or an answer of the proxy's own (a 403, say), is a whole page: Next.js's router loads
     // the document when a navigation gets one, and so does this, where the pipeline serves it.
-    if (route) return { ...none, redirect: `reload ${page.pathname}${page.search}` };
+    if (routeId) return { ...none, redirect: `reload ${page.pathname}${page.search}` };
     if (!rewrite) throw new Error(`proxy.ts answered ${result.status} for this server function call`);
     return none;
   }
   const passed = new Headers(headers);
   for (const [key, value] of nextRequestHeaders.get(result) ?? []) passed.set(key, value);
+  passed.delete(PAGE_LOCATION_HEADER);
   const responseHeaders = new Headers();
   for (const [key, value] of result.headers) {
     if (key === "set-cookie") responseHeaders.append(key, value);
@@ -613,8 +786,8 @@ export async function pageChecks(request: Request, fn: { filename?: string; para
 }
 
 /** Runs `run` with `headers` as what headers() reports (src/start/next/headers.ts reads them). */
-export function withPageHeaders<T>(headers: Headers | null, run: () => T): T {
-  return headers ? pageHeaders.run(headers, run) : run();
+export function withPageHeaders<T>(headers: Headers, run: () => T): T {
+  return pageHeaders.run(headers, run);
 }
 
 declare global {

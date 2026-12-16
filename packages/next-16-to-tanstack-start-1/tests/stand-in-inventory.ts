@@ -26,7 +26,7 @@ export const infrastructure = {
   "metadata-route-types.ts": ["rsc", ""],
   "next/constants.ts": ["config", "PHASE_EXPORT PHASE_PRODUCTION_BUILD PHASE_PRODUCTION_SERVER PHASE_DEVELOPMENT_SERVER PHASE_TEST PHASE_INFO setPhase phaseOfViteCommand currentPhase"],
   "next/page-headers.ts": ["rsc", "PAGE_LOCATION_HEADER"],
-  "next/request.ts": ["rsc", "compileSource requestPath outsideBasePath basePathSlashLocation runNextPipeline serverFunctionCall routeOfFile localPage pageChecks withPageHeaders"],
+  "next/request.ts": ["rsc", "compileSource requestPath outsideBasePath basePathSlashLocation runNextPipeline serverFunctionCall localPage serverFunctionPages exactMatch withoutInternalHeaders pageChecks withPageHeaders refusalDetail"],
   "next/root-params.ts": ["rsc", "withRootParams"],
   "next/syncable.ts": ["rsc", "syncable"],
   "next/test-router.tsx": ["test", "nextRouterTestUi"],
@@ -41,6 +41,8 @@ export const infrastructure = {
   "runtime-env.ts": ["nitro", "default"],
   "search.ts": ["rsc", "parseSearch stringifySearch"],
   "server-externals.ts": ["config", "lazyRequireExternals shipRequiredExternals optionalRequiresInDeps"],
+  "server-function-pages.ts": ["config", "moduleFacts serverFunctionPages"],
+  "server-function-pages-runtime.ts": ["nitro", "default"],
   "settle.ts": ["rsc", "settle"],
   "vite-env.d.ts": ["types", ""],
 } as const;

@@ -33,6 +33,9 @@ export async function runAction<Value>(body: () => Value): Promise<ActionResult<
  * The action as the app calls it. Called outside a Start request (a unit test, a script), it runs its body
  * directly, as a Next.js action called from server code does: the server function can't run there.
  */
+/** The ids of the server functions serverAction() made actions of: the request checks refuse these unless a page includes them. */
+const actionIds = ((globalThis as { __nextToStartActionIds?: Set<string> }).__nextToStartActionIds ??= new Set<string>());
+
 export function serverAction<Action extends (...args: never[]) => unknown>(
   fn: ((options: { data: unknown[] }) => Promise<ActionResult>) & { serverFnMeta?: { id: string } },
   arity: number,
@@ -55,6 +58,8 @@ export function serverAction<Action extends (...args: never[]) => unknown>(
       throw error;
     }
   };
+  // The request checks (src/start/next/request.ts) know a server action by this mark, not by its source.
+  if (fn.serverFnMeta?.id) actionIds.add(fn.serverFnMeta.id);
   // Next requires action exports to be async. The transport round trip doesn't
   // change their type, including relationships between generic input and output.
   return registerActionReference(invoke, fn.serverFnMeta?.id, arity) as unknown as Action;

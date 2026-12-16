@@ -174,6 +174,39 @@ test("next/web-vitals goes to a stand-in on the web-vitals package, which the ap
   assert.equal(JSON.parse(plain["package.json"]!).dependencies["web-vitals"], undefined);
 });
 
+test("the build derives which pages include each server action (vite.config's plugin and its Nitro plugin), and a shared action is flagged when proxy.ts answers by path", async () => {
+  // Reviews of 7b942ddb: an action runs only for a page that includes it, as Next.js's action manifest
+  // says; the migration's own map went stale as soon as a page was added, so the build makes it.
+  const files = {
+    "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./*"] } } }),
+    "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";\nexport function proxy(request: NextRequest) {\n  if (request.nextUrl.pathname.startsWith("/admin")) return NextResponse.redirect(new URL("/login", request.url));\n  return NextResponse.next();\n}\n`,
+    "app/actions.ts": `"use server";\nexport async function save() {\n  return 1;\n}\n`,
+    "app/only.ts": `"use server";\nexport async function once() {\n  return 1;\n}\n`,
+    "app/button.tsx": `"use client";\nimport { save } from "@/app/actions";\nexport function Button() {\n  return <button onClick={() => save()}>x</button>;\n}\n`,
+    "app/public/page.tsx": `import { Button } from "../button";\nexport default function Public() {\n  return <Button />;\n}\n`,
+    "app/admin/layout.tsx": `import { save } from "../actions";\nexport default function AdminLayout({ children }: { children: React.ReactNode }) {\n  return <form action={save}>{children}</form>;\n}\n`,
+    "app/admin/page.tsx": `import { once } from "../only";\nexport default function Admin() {\n  return <form action={once} />;\n}\n`,
+  };
+  const out = await migrate(files);
+  const vite = out["vite.config.ts"]!;
+  assert.match(vite, /import \{ serverFunctionPages \} from "\.\/src\/start\/server-function-pages";/);
+  assert.ok(vite.indexOf("serverFunctionPages(),") < vite.indexOf("tanstackStart("), "before Start's compiler");
+  assert.match(vite, /plugins: \[[^\]]*"\.\/src\/start\/server-function-pages-runtime\.ts"/);
+  assert.match(out["src/start/server-function-pages.ts"]!, /export function serverFunctionPages\(/);
+  const { flagged } = await outputOf(files);
+  assert.deepEqual(flagged.filter((f) => /part of 2 pages/.test(f.why)).map((f) => f.file), ["app/actions.ts"]);
+});
+
+test("next/dynamic with ssr: false in a Server Component is flagged; in a Client Component it isn't", async () => {
+  // Review of 209f4440: Next.js refuses it at build time; the stand-in renders it on the server there.
+  const { flagged } = await outputOf({
+    "app/page.tsx": `import load from "next/dynamic";\nconst Chart = load(() => import("./chart"), { ssr: false });\nexport default function Page() {\n  return <Chart />;\n}\n`,
+    "app/chart.tsx": `"use client";\nexport default function Chart() {\n  return <canvas />;\n}\n`,
+    "app/client.tsx": `"use client";\nimport dynamic from "next/dynamic";\nexport const Map = dynamic(() => import("./chart"), { ssr: false });\n`,
+  });
+  assert.deepEqual(flagged.filter((f) => /ssr: false/.test(f.why)).map((f) => [f.file, f.line]), [["app/page.tsx", 2]]);
+});
+
 test("next/form imports go to the stand-in", async () => {
   const out = await migrate({
     "app/search.tsx": `import Form from "next/form";\nexport const Search = () => <Form action="/search"><input name="q" /></Form>;\n`,
@@ -758,20 +791,64 @@ export default withMDX({ pageExtensions: ["ts", "tsx", "mdx"] });
   assert.match(vite, /import \{ mdxExtension \} from "\.\/mdx-extension\.mjs";/);
   assert.match(vite, /function remarkLocal\(\)[\s\S]*const theme = "github-dark";[\s\S]*const prettyOptions = \{ theme, keepBackground: false \};[\s\S]*include: mdxExtension/);
   const { flagged } = await outputOf(files);
-  assert.deepEqual(flagged.filter((f) => f.file === "app/docs/page.mdx" || /@next\/mdx/.test(f.why)), []);
+  assert.deepEqual(flagged.filter((f) => /@next\/mdx/.test(f.why)), []);
+  // An extension that isn't a regex literal: which files it matches isn't known here, so page.mdx keeps its flag.
+  assert.ok(flagged.some((f) => f.file === "app/docs/page.mdx" && /compiler output is unknown/.test(f.why)));
+  // A literal extension that matches it: the plugin compiles page.mdx, so it isn't flagged.
+  const literal = { ...files, "next.config.mjs": files["next.config.mjs"].replace(/import \{ mdxExtension \} from "\.\/mdx-extension\.mjs";\n/, "").replace("extension: mdxExtension", "extension: /\\.mdx?$/") };
+  assert.deepEqual((await outputOf(literal)).flagged.filter((f) => f.file === "app/docs/page.mdx"), []);
 
-  // A binding vite.config.ts can't run (CommonJS) isn't carried: flagged, with the commented stub.
-  const cjs = {
+  // What vite.config.ts can't evaluate as next.config did isn't carried: flagged, with the commented stub,
+  // and no undefined name. Review of 5d1430f9: a bare `phase`, and a declaration changed before createMDX().
+  const refusedFor = async (config: Record<string, string>, why: RegExp) => {
+    const out = await migrate(config);
+    assert.deepEqual(unknownNames(out["vite.config.ts"]!), [], String(why));
+    assert.match(out["vite.config.ts"]!, /\/\/ next\.config's @next\/mdx options weren't converted/, String(why));
+    const flag = (await outputOf(config)).flagged.find((f) => /@next\/mdx's options aren't converted/.test(f.why));
+    assert.match(flag?.why ?? "", why);
+  };
+  await refusedFor({
+    "next.config.mjs": `import createMDX from "@next/mdx";
+export default (phase) => {
+  const withMDX = createMDX({ options: { remarkPlugins: [], rehypePlugins: [["rehype-pretty-code", { keepBackground: phase === "phase-development-server" }]] } });
+  return withMDX({});
+};
+`,
+  }, /the options use phase, which isn't an import or a top-level declaration/);
+  await refusedFor({
+    "next.config.mjs": `import createMDX from "@next/mdx";
+const prettyOptions = { theme: "github-dark" };
+prettyOptions.theme = "github-light";
+const withMDX = createMDX({ options: { rehypePlugins: [["rehype-pretty-code", prettyOptions]] } });
+export default withMDX({});
+`,
+  }, /the options use prettyOptions, which another statement of next\.config also uses/);
+  await refusedFor({
+    "next.config.mjs": `import createMDX from "@next/mdx";
+const withMDX = createMDX({ options: { rehypePlugins: [["rehype-pretty-code", { theme: process.env.CODE_THEME }]] } });
+export default withMDX({});
+`,
+  }, /process\.env/);
+  await refusedFor({
     "next.config.mjs": `import createMDX from "@next/mdx";
 const remarkLocal = require("./remark-local.cjs");
 const withMDX = createMDX({ options: { remarkPlugins: [remarkLocal] } });
 export default withMDX({});
 `,
+  }, /the options use remarkLocal, whose declaration uses CommonJS/);
+  // A CommonJS next.config: @next/mdx is required, not imported. Nothing is converted, and it is flagged.
+  const commonJs = {
+    "next.config.js": `const withMDX = require("@next/mdx")({ options: { remarkPlugins: [require("remark-gfm")] } });
+module.exports = withMDX({ pageExtensions: ["ts", "tsx", "mdx"] });
+`,
   };
-  const refused = await migrate(cjs);
-  assert.deepEqual(unknownNames(refused["vite.config.ts"]!), []);
-  assert.match(refused["vite.config.ts"]!, /\/\/ next\.config's @next\/mdx options weren't converted \(the options use remarkLocal, whose declaration uses CommonJS/);
-  assert.ok((await outputOf(cjs)).flagged.some((f) => /@next\/mdx's options aren't converted/.test(f.why)));
+  const commonJsOut = await migrate(commonJs);
+  for (const file of Object.keys(commonJsOut).filter((f) => /^vite\.config\.m?ts$/.test(f))) {
+    assert.deepEqual(unknownNames(commonJsOut[file]!), [], file);
+    assert.doesNotMatch(commonJsOut[file]!, /^(?!\s*\/\/).*\.\.\.mdx\(/m, file);
+    assert.match(commonJsOut[file]!, /\/\/ next\.config's @next\/mdx options weren't converted \(next\.config requires @next\/mdx/, file);
+  }
+  assert.ok((await outputOf(commonJs)).flagged.some((f) => /withMDX|@next\/mdx/.test(f.why)), "flagged");
 });
 
 test("@next/mdx becomes @mdx-js/rollup in vite.config with the same plugins, its imports and mdx-components as provider", async () => {
