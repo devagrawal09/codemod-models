@@ -2,7 +2,7 @@ import type { Edit, SgNode } from "codemod/ast-grep";
 import { code, remove, replace } from "codemod/ast-edit";
 import { appOf, type NextOptions } from "./project.ts";
 import { literalValue } from "./read.ts";
-import { fileOf, localDeclaration, parseFile, stringValue, where } from "./syntax.ts";
+import { fileOf, findExports, isFunction, localDeclaration, parseFile, stringValue, where } from "./syntax.ts";
 
 export interface NextConfig {
   /** The config object literal. */
@@ -29,9 +29,9 @@ export interface ConfigOption {
 }
 
 /** The value `node` stands for: looks through identifiers bound at the top level, wrappers, `as`/`satisfies`. */
-function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[]): { node: SgNode; shape: NextConfig["shape"] } | null {
+function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[], depth = 0): { node: SgNode; shape: NextConfig["shape"] } | null {
   let current = node;
-  for (let guard = 0; current && guard < 20; guard++) {
+  for (let guard = depth; current && guard < 20; guard++) {
     switch (current.kind()) {
       case "object":
         return { node: current, shape: "object" };
@@ -50,7 +50,7 @@ function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[]): {
       case "ternary_expression": {
         const branches = [current.field("consequence"), current.field("alternative")].map((branch) => {
           const own: string[] = [];
-          return { found: resolveConfig(branch, root, own), wrappers: own };
+          return { found: resolveConfig(branch, root, own, guard + 1), wrappers: own };
         });
         const [a, b] = branches;
         if (!a!.found || !b!.found || a!.found.node.range().start.index !== b!.found.node.range().start.index) return null;
@@ -66,10 +66,7 @@ function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[]): {
       case "function_expression":
       case "function_declaration": {
         const body = current.field("body");
-        const returned = body?.kind() === "statement_block"
-          ? body.findAll({ rule: { kind: "return_statement" } }).at(-1)?.child(1) ?? null
-          : body ?? null;
-        const found = resolveConfig(returned, root, wrappers);
+        const found = resolveConfig(returnedValue(body), root, wrappers, guard + 1);
         return found && { node: found.node, shape: "function" };
       }
       default:
@@ -79,16 +76,31 @@ function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[]): {
   return null;
 }
 
+/** Only a single unconditional return can stand in for an unevaluated config function. */
+function returnedValue(body: SgNode | null): SgNode | null {
+  if (body?.kind() !== "statement_block") return body;
+  const returns = body.findAll({ rule: { kind: "return_statement" } }).filter(node =>
+    !node.ancestors().slice(0, node.ancestors().findIndex(a => a.id() === body.id()))
+      .some(a => isFunction(a) || a.kind() === "method_definition"));
+  if (returns.length !== 1 || returns[0]!.parent()?.id() !== body.id()) return null;
+  return returns[0]!.children().find(node => node.isNamed() && node.kind() !== "comment") ?? null;
+}
+
 /** The config of `node`'s Next.js app, or null when it has no next.config. */
 export function configOf(node: SgNode | string, options: NextOptions = {}): NextConfig | null {
   const app = appOf(typeof node === "string" ? node : fileOf(node), options);
   if (!app.configFile) return null;
-  const root = parseFile(app.configFile).root();
-  let exported: SgNode | null = null;
+  const found = readConfig(parseFile(app.configFile).root(), app.configFile);
+  if (!found) {
+    throw new Error(`${app.configFile}: can't find the config object it exports (expected an object, a wrapper around one, or a function returning one unconditionally)`);
+  }
+  return found;
+}
+
+/** The statically visible object in this config, before any plugins run. */
+export function readConfig(root: SgNode, file: string): NextConfig | null {
+  let exported = findExports(root).find(entry => entry.name === "default")?.valueNode ?? null;
   for (const child of root.children()) {
-    if (child.kind() === "export_statement" && child.children().some((c) => c.kind() === "default")) {
-      exported = child.field("declaration") ?? child.field("value");
-    }
     const assignment = child.kind() === "expression_statement" ? child.child(0) : null;
     if (assignment?.kind() === "assignment_expression" && assignment.field("left")?.text() === "module.exports") {
       exported = assignment.field("right");
@@ -96,10 +108,7 @@ export function configOf(node: SgNode | string, options: NextOptions = {}): Next
   }
   const wrappers: string[] = [];
   const found = resolveConfig(exported, root, wrappers);
-  if (!found) {
-    throw new Error(`${app.configFile}: can't find the config object it exports (it isn't an object, a variable holding one, a wrapper call or a function returning one)`);
-  }
-  return { node: found.node, file: app.configFile, shape: found.shape, wrappers };
+  return found ? { node: found.node, file, shape: found.shape, wrappers } : null;
 }
 
 function pairs(object: SgNode): SgNode[] {
@@ -115,7 +124,8 @@ function keyOf(pair: SgNode): string {
 export function findConfigOptions(config: NextConfig): ConfigOption[] {
   const out: ConfigOption[] = [];
   const walk = (object: SgNode, prefix: string) => {
-    for (const pair of pairs(object)) {
+    const effective = new Map(pairs(object).map(pair => [keyOf(pair), pair]));
+    for (const pair of effective.values()) {
       const key = prefix + keyOf(pair);
       const value = pair.kind() === "pair" ? pair.field("value")! : pair;
       out.push({ node: value, pairNode: pair, key, value: literalValue(value) });
@@ -136,11 +146,7 @@ export function configRoutesOf(config: NextConfig, kind: "redirects" | "rewrites
   const option = configOptionOf(config, kind);
   if (!option) return null;
   const fn = option.node;
-  const body = fn.field("body");
-  const returned = body?.kind() === "statement_block"
-    ? body.findAll({ rule: { kind: "return_statement" } }).at(-1)?.child(1)
-    : body;
-  return literalValue(returned) ?? null;
+  return literalValue(returnedValue(fn.field("body"))) ?? null;
 }
 
 /**

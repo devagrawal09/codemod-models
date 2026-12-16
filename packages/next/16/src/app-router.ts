@@ -263,6 +263,8 @@ export interface NextConfigObject {
   start: number;
   end: number;
   wrappers: string[];
+  /** Spread/computed keys can add or override options that are not visible in the object literal. */
+  unknownOptions: { line: number; why: string }[];
 }
 
 /** next.config's exported object; null without a config file. */
@@ -271,7 +273,10 @@ export function nextConfig(app: AppRouterApp): NextConfigObject | null {
   const config = configOf(app.configFile, { checkVersion: false });
   if (!config) throw new Error(`${app.configFile}: the Next.js model found no config in it`);
   const { start, end } = config.node.range();
-  return { file: config.file, start: start.index, end: end.index, wrappers: config.wrappers };
+  const unknownOptions = ["spread_element", "computed_property_name"].flatMap(kind =>
+    config.node.findAll({ rule: { kind } }).map(node => ({ line: node.range().start.line + 1, why: kind === "spread_element" ? "spread options are not evaluated" : "computed option keys are not evaluated" })),
+  ).sort((a, b) => a.line - b.line);
+  return { file: config.file, start: start.index, end: end.index, wrappers: config.wrappers, unknownOptions };
 }
 
 /**
