@@ -170,6 +170,7 @@ test("Next's JSX in .mjs keeps navigation stand-ins without aborting semantic an
   const app = {
     "app/about/page.tsx": `import Link from "next/link";\nexport default function About() { return <Link href="/">Home</Link>; }\n`,
     "lib/jsx.mjs": `import Link from "next/link";\nexport const Jsx = () => <Link href="/about">About</Link>;\n`,
+    "lib/other.mjs": `export const Other = () => <p>Other</p>;\n`,
   };
   const out = await migrate(app);
   assert.match(out["app/about/page.tsx"]!, /from "\.\.\/\.\.\/src\/start\/next\/link"/);
@@ -177,8 +178,9 @@ test("Next's JSX in .mjs keeps navigation stand-ins without aborting semantic an
   assert.ok(out["src/start/next/link.tsx"]);
   assert.match(out["vite.config.ts"]!, /jsxInJs\(\)/);
   const result = await outputOf(app);
-  assert.ok(result.flagged.some(flag => flag.file === "lib/jsx.mjs" && flag.why.includes("navigation stand-ins")));
-  assert.match(result.summary, /Native navigation analysis skipped \(lib\/jsx\.mjs:2\)/);
+  assert.deepEqual(result.flagged.filter(flag => flag.why.includes("navigation stand-ins"))
+    .map(({ file, line }) => [file, line]).sort(), [["lib/jsx.mjs", 2], ["lib/other.mjs", 1]]);
+  assert.match(result.summary, /Native navigation analysis skipped \(lib\/jsx\.mjs:2, lib\/other\.mjs:1\)/);
 });
 
 test("a tsconfig.json with block comments and comments after values keeps its options", async () => {

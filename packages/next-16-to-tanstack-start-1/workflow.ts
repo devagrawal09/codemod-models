@@ -213,7 +213,7 @@ export default async function nextToTanStackStart({
     const sources = nextjs.sourceFiles(app, { outside: writtenDirs(app) });
     return {
       sources,
-      jsWithJsx: firstJsWithJsx(sources),
+      jsWithJsx: jsFilesWithJsx(sources),
       routeFiles: nextjs.appRouterFiles(app),
       documentLayouts: nextjs.documentLayouts(app),
       routeModules: nextjs.routeModules(app),
@@ -430,8 +430,8 @@ export default async function nextToTanStackStart({
     skippedScripts: installer.skippedScripts,
   });
   const migrated = {
-    summary: inventory.jsWithJsx
-      ? `Native navigation analysis skipped (${inventory.jsWithJsx.file}:${inventory.jsWithJsx.line}); imports use the navigation stand-ins instead.`
+    summary: code.navigationJsxFallback.length
+      ? `Native navigation analysis skipped (${code.navigationJsxFallback.map(({ file, line }) => `${file}:${line}`).join(", ")}); imports use the navigation stand-ins instead.`
       : navigationSummary(code.navigation),
     app: app.dir,
     routes: routes.routes,
@@ -2678,6 +2678,7 @@ interface AppCode {
   readonly clientReferenceFiles: readonly string[];
   /** Call sites of next/link and next/navigation: how many use TanStack Router's own API now. */
   readonly navigation: NavigationReport;
+  readonly navigationJsxFallback: readonly Flag[];
   /** Of next/link and next/navigation, the ones some module of the app still imports. */
   readonly standInsKept: readonly string[];
   /** Imports and server-action shapes the migration could not fully convert. */
@@ -2687,27 +2688,45 @@ interface AppCode {
 interface AppCodeFacts {
   /** The app's own modules: the Next.js model's `sourceFiles()`. */
   sources: readonly string[];
-  jsWithJsx: Flag | null;
+  jsWithJsx: readonly Flag[];
   /** The Next.js model's `instrumentationFile()`. */
   instrumentationFile: string | null;
 }
 
-/** Next parses JSX in .js/.mjs/.cjs; the CLI's workspace-wide symbols lookup does not. */
-function firstJsWithJsx(sources: readonly string[]): Flag | null {
-  for (const file of sources) {
-    if (!/\.[cm]?js$/.test(file)) continue;
+/** Next parses JSX in .js/.mjs/.cjs; Vite needs a transform for those sources. */
+function jsFilesWithJsx(sources: readonly string[]): Flag[] {
+  return sources.flatMap(file => {
+    if (!/\.[cm]?js$/.test(file)) return [];
     const text = files.read(file);
-    if (!/<[A-Za-z>]/.test(text)) continue;
+    if (!/<[A-Za-z>]/.test(text)) return [];
     const jsx = parse({ text, path: file, language: "tsx" }).root().find({
       rule: { any: [{ kind: "jsx_element" }, { kind: "jsx_self_closing_element" }] },
     });
-    if (jsx) return {
+    return jsx ? [{
       file,
       line: jsx.range().start.line + 1,
-      why: "the CLI's semantic analysis cannot read JSX in JavaScript's non-JSX extensions; navigation stand-ins are kept. Rename JSX modules to .jsx and update their imports for native navigation",
-    };
+      why: "Vite's dependency scan can reject JSX in JavaScript's non-JSX extensions; rename JSX modules to .jsx and update their imports if dev prebundling fails",
+    }] : [];
+  });
+}
+
+/** CLI 2.2.1's references parser rejects JSX in .mjs; probe it rather than
+ * disabling navigation on future engines that parse exactly the same source. */
+function navigationJsxFallback(candidates: readonly Flag[]): Flag[] {
+  try {
+    for (const { file } of candidates) {
+      const root = parse({ text: files.read(file), path: file, language: "tsx" }).root();
+      const name = root.find({ rule: { kind: "identifier" } });
+      if (name) usesOf(name);
+    }
+  } catch (error) {
+    if (!String(error).includes("Unexpected JSX expression")) throw error;
+    return candidates.map(flag => ({
+      ...flag,
+      why: `this CLI's semantic parser rejected JSX in a JavaScript extension; navigation stand-ins are kept. ${flag.why}`,
+    }));
   }
-  return null;
+  return [];
 }
 
 /**
@@ -2732,7 +2751,8 @@ function appCode(
     testLoads?: FromStep<TestLoads>;
   } = {},
 ): Written & AppCode {
-  const navigationFacts: NavigationFacts | undefined = !inventory.jsWithJsx && options.testLoads ? {
+  const jsxFallback = options.testLoads ? navigationJsxFallback(inventory.jsWithJsx) : [];
+  const navigationFacts: NavigationFacts | undefined = !jsxFallback.length && options.testLoads ? {
     pages: pagePaths(plan),
     mockedNavigation: new Set(options.testLoads.mockedNavigation),
     mockedLink: new Set(options.testLoads.mockedLink),
@@ -2759,7 +2779,7 @@ function appCode(
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const wholeFileWrites: string[] = [];
-  const flagged: Flag[] = inventory.jsWithJsx ? [inventory.jsWithJsx] : [];
+  const flagged: Flag[] = [...(jsxFallback.length ? jsxFallback : inventory.jsWithJsx)];
   for (const path of inventory.sources) {
     if (skipped.has(path)) {
       const text = files.read(path);
@@ -2877,6 +2897,7 @@ function appCode(
     actionModules,
     clientReferenceFiles,
     navigation,
+    navigationJsxFallback: jsxFallback,
     standInsKept: [...standInsKept].sort(),
     flagged,
   };
@@ -2949,7 +2970,7 @@ interface BuildFacts {
   config: ReadConfig | null;
   /** next.config the Next.js model can't read without running it: it stays, flagged. */
   configUnreadable?: { file: string; why: string } | null;
-  jsWithJsx: Flag | null;
+  jsWithJsx: readonly Flag[];
   /** Whether the app's package.json says `"type": "module"`. */
   esModules: boolean;
   proxyFile: string | null;
@@ -3065,7 +3086,7 @@ function buildSetup(
     lingui:
       (usesLingui && files.exists(at("lingui.config.js"))) || facts.lingui,
     tailwind: inventory.tailwind,
-    jsxInJs: Boolean(inventory.jsWithJsx),
+    jsxInJs: inventory.jsWithJsx.length > 0,
   };
   const tsconfig = at("tsconfig.json");
   const tsconfigPaths: Record<string, string[]> =
