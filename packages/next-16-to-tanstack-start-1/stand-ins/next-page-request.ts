@@ -6,10 +6,11 @@
 // to (src/start/next/request.ts, pageChecks) and throws the redirect they answer with, which the router
 // follows. The browser sends the location it is going to only as a hint, which the server takes just
 // when that route serves it with the call's params.
-import { createMiddleware, createStart } from "@tanstack/react-start";
+import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
 import { appendResponseHeader, getRequest, setResponseHeader } from "@tanstack/react-start/server";
 import { redirect, type AnyRouter } from "@tanstack/react-router";
 
+import { isAllowedOrigin } from "./next/allowed-origins";
 import { PAGE_LOCATION_HEADER } from "./next/page-headers";
 
 let pageRouter: AnyRouter | undefined;
@@ -60,4 +61,35 @@ const nextPageRequest = createMiddleware({ type: "function" })
     return withPageHeaders(checks.headers, () => next());
   });
 
-export const startInstance = createStart(() => ({ functionMiddleware: [nextPageRequest] }));
+/**
+ * next.config's serverActions.allowedOrigins (or experimental.serverActions.allowedOrigins), which
+ * vite.config gives the server build from app.config when the app builds: hosts, as Next.js compares
+ * them with the Origin header's host, with `*` and `**` wildcards. Empty in the browser.
+ */
+const allowedOrigins: string[] = (() => {
+  try {
+    const value: unknown = JSON.parse(process.env.NEXT_TO_START_ALLOWED_ORIGINS ?? "[]");
+    return Array.isArray(value) ? value.filter((origin): origin is string => typeof origin === "string" && origin !== "") : [];
+  } catch {
+    return [];
+  }
+})();
+
+// Start's own CSRF protection for server functions (server actions included): a call has to prove it's
+// same-origin by Sec-Fetch-Site, Origin or Referer, or it gets 403. Start installs it by itself only in
+// an app without a Start entry, and this file is the app's Start entry, so it's listed here, first.
+// Removing it opens every server function to cross-site form posts. A host in allowedOrigins may also call.
+const serverFunctionCsrf = createCsrfMiddleware({
+  filter: (ctx) => ctx.handlerType === "serverFn",
+  ...(allowedOrigins.length
+    ? {
+        secFetchSite: (site, ctx) => site === "same-origin" || isAllowedOrigin(ctx.request.headers.get("Origin"), allowedOrigins),
+        origin: (origin, ctx) => origin === new URL(ctx.request.url).origin || isAllowedOrigin(origin, allowedOrigins),
+      }
+    : {}),
+});
+
+export const startInstance = createStart(() => ({
+  requestMiddleware: [serverFunctionCsrf],
+  functionMiddleware: [nextPageRequest],
+}));

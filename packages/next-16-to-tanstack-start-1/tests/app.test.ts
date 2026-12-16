@@ -1339,3 +1339,23 @@ test("an onRequestError hook keeps the plugin's nitroApp, which it hooks into", 
   assert.match(out["instrumentation.ts"]!, /definePlugin\(async \(nitroApp\) => \{/);
   assert.match(out["instrumentation.ts"]!, /nitroApp\.hooks\.hook\("error"/);
 });
+
+// The server functions' CSRF check reads allowedOrigins from app.config when the app builds (tests/built-apps.test.ts
+// runs it); next.config's serverActions (top-level, or under experimental) has to survive into app.config.
+test("next.config's serverActions.allowedOrigins is kept in app.config, and only the server build gets it", async () => {
+  for (const [config, kept] of [
+    [`const nextConfig = { serverActions: { allowedOrigins: ["my-proxy.com"] } };\nexport default nextConfig;\n`, /serverActions: \{ allowedOrigins: \["my-proxy\.com"\] \}/],
+    [`const nextConfig = { experimental: { serverActions: { allowedOrigins: ["my-proxy.com"] }, ppr: true } };\nexport default nextConfig;\n`, /experimental: \{ serverActions: \{ allowedOrigins: \["my-proxy\.com"\] \} \}/],
+  ] as const) {
+    const out = await migrate({ "next.config.ts": config });
+    assert.match(out["app.config.ts"]!, kept);
+    assert.doesNotMatch(out["app.config.ts"]!, /ppr/, "the rest of experimental is still dropped");
+    const vite = out["vite.config.ts"]!;
+    assert.match(vite, /ssr: \{ resolve: serverResolve, build: serverBuild, define: serverDefine \}/);
+    assert.match(vite, /rsc: \{ resolve: serverResolve, build: serverBuild, define: serverDefine \}/);
+    assert.match(vite, /client: \{ define: \{ \.\.\.publicEnv, "process\.env": "\{\}" \} \}/, "the browser build doesn't get it");
+  }
+  const entry = (await migrate({}))["src/start/next-page-request.ts"]!;
+  assert.match(entry, /requestMiddleware: \[serverFunctionCsrf\]/);
+  assert.match(entry, /Removing it opens every server function to cross-site form posts/);
+});

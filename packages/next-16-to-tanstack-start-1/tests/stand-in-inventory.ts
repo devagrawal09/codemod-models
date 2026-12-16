@@ -32,6 +32,7 @@ export const infrastructure = {
   "next/test-router.tsx": ["test", "nextRouterTestUi"],
   "next/turbopack-env.ts": ["rsc", ""],
   "next-page-request.ts": ["rsc", "setPageRouter pageLocation pageRedirect startInstance"],
+  "next/allowed-origins.ts": ["rsc", "matchWildcardDomain isAllowedOrigin"],
   "pages-api.ts": ["rsc", "pagesApiHandler paramsOf parseBytes"],
   "path-prefix.ts": ["rsc", "pathPrefixRewrite"],
   "request-cache.ts": ["rsc", "cache"],

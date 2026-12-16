@@ -685,3 +685,25 @@ test("next/server's after() work is in the set the shutdown waits on until it fi
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(pendingAfterWork().size, 0);
 });
+
+// next.config's serverActions.allowedOrigins, matched as Next.js matches them (csrf-protection.ts): against the
+// Origin header's host (port included), exactly or with `*` (one label) and a leading `**` (one or more).
+test("allowedOrigins hosts match as Next.js matches them, and nothing else is allowed", async () => {
+  const { matchWildcardDomain, isAllowedOrigin } = await import("../stand-ins/next/allowed-origins.ts");
+  assert.equal(matchWildcardDomain("sub.example.com", "*.example.com"), true);
+  assert.equal(matchWildcardDomain("example.com", "*.example.com"), false);
+  assert.equal(matchWildcardDomain("a.b.example.com", "*.example.com"), false);
+  assert.equal(matchWildcardDomain("a.b.example.com", "**.example.com"), true);
+  assert.equal(matchWildcardDomain("example.com", "**.example.com"), false);
+  assert.equal(matchWildcardDomain("evil.com", "*.example.com"), false);
+  const allowed = ["my-proxy.com", "*.example.com", "localhost:3001"];
+  assert.equal(isAllowedOrigin("https://my-proxy.com", allowed), true);
+  assert.equal(isAllowedOrigin("https://app.example.com", allowed), true);
+  assert.equal(isAllowedOrigin("http://localhost:3001", allowed), true);
+  assert.equal(isAllowedOrigin("http://localhost:3000", allowed), false, "the port is part of the host");
+  assert.equal(isAllowedOrigin("https://my-proxy.com.evil.com", allowed), false);
+  assert.equal(isAllowedOrigin("https://evil.example", allowed), false);
+  assert.equal(isAllowedOrigin("null", allowed), false, "an opaque origin");
+  assert.equal(isAllowedOrigin(null, allowed), false);
+  assert.equal(isAllowedOrigin("https://my-proxy.com", []), false, "no allow-list, nothing extra");
+});

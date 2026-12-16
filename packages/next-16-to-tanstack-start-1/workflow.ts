@@ -8016,7 +8016,19 @@ const KEPT = new Set([
   "outputFileTracingIncludes",
   "outputFileTracingExcludes",
   "outputFileTracingRoot",
+  // allowedOrigins: the hosts besides the app's own whose pages may call server actions (src/start/next-page-request.ts).
+  "serverActions",
 ]);
+
+/** `serverActions: { ... }` inside next.config's experimental object, as written, or null. */
+function experimentalServerActions(pair: SgNode): string | null {
+  const value = pair.field("value");
+  if (value?.kind() !== "object") return null;
+  const inner = value
+    .children()
+    .find((child) => child.kind() === "pair" && child.field("key")?.text().replace(/^["']|["']$/g, "") === "serverActions");
+  return inner ? inner.text() : null;
+}
 
 interface ConfigFacts {
   runtimeFiles?: boolean;
@@ -8357,7 +8369,10 @@ function migrateNextConfig(
     )
       facts.svgr = true;
     if (KEPT.has(key)) kept.push(pair.text());
-    else if (DROPPED[key]) facts.dropped.push({ key, why: DROPPED[key] });
+    else if (key === "experimental" && experimentalServerActions(pair)) {
+      kept.push(`experimental: { ${experimentalServerActions(pair)} }`);
+      facts.dropped.push({ key, why: `${DROPPED[key]}; only its serverActions option is kept` });
+    } else if (DROPPED[key]) facts.dropped.push({ key, why: DROPPED[key] });
     else facts.unknown.push(key);
   }
   const objectEdit = {
@@ -9137,6 +9152,14 @@ const publicEnv = Object.fromEntries(
     .map(([key, value]) => [\`process.env.\${key}\`, JSON.stringify(value)]),
 );
 
+// next.config's serverActions.allowedOrigins, for the server functions' CSRF check (src/start/next-page-request.ts):
+// read from app.config when the app builds, and given to the server build only.
+const serverActionsConfig = appConfig as { serverActions?: { allowedOrigins?: unknown }; experimental?: { serverActions?: { allowedOrigins?: unknown } } };
+const allowedOrigins = serverActionsConfig.serverActions?.allowedOrigins ?? serverActionsConfig.experimental?.serverActions?.allowedOrigins;
+const serverDefine = {
+  "process.env.NEXT_TO_START_ALLOWED_ORIGINS": JSON.stringify(JSON.stringify(Array.isArray(allowedOrigins) ? allowedOrigins.filter((origin) => typeof origin === "string") : [])),
+};
+
 // The SSR build imports the RSC build as index.js; in a package that isn't "type": "module", Vite would name it index.mjs.
 const serverBuild = { rolldownOptions: { output: { entryFileNames: "[name].js", chunkFileNames: "assets/[name]-[hash].js" } } };
 const basePath = (appConfig as { basePath?: string }).basePath || "";
@@ -9156,8 +9179,8 @@ ${alias}
   },
   environments: {
     client: { define: { ...publicEnv, "process.env": "{}" } },
-    ssr: { resolve: serverResolve, build: serverBuild },
-    rsc: { resolve: serverResolve, build: serverBuild },
+    ssr: { resolve: serverResolve, build: serverBuild, define: serverDefine },
+    rsc: { resolve: serverResolve, build: serverBuild, define: serverDefine },
   },
   // webpack only warns when a package imports a name its dependency doesn't export (peer version
   // mismatches); Rolldown fails the build. Shimmed names are undefined, as they were under Next.js.
