@@ -19,6 +19,14 @@ const subscribe = () => () => {};
 const clientSnapshot = () => true;
 const serverSnapshot = () => false;
 
+// In a Server Component (React's react-server build, which has no useSyncExternalStore) nothing
+// hydrates: the component renders on the server, as next/dynamic does there. Chosen once per build of
+// React, so the hook is never called conditionally.
+const useHydrated: () => boolean =
+  typeof useSyncExternalStore === "function"
+    ? () => useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot)
+    : () => true;
+
 export default function dynamic<P extends object = object>(loader: Loader<P>, options: DynamicOptions = {}): ComponentType<P> {
   const Lazy = lazy(async () => {
     const loaded = await loader();
@@ -27,7 +35,7 @@ export default function dynamic<P extends object = object>(loader: Loader<P>, op
   const Loading = options.loading;
   const fallback = Loading ? <Loading isLoading pastDelay error={null} /> : null;
   function Dynamic(props: P) {
-    const hydrated = useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot);
+    const hydrated = useHydrated();
     if (options.ssr === false && !hydrated) return fallback;
     return (
       <Suspense fallback={fallback}>

@@ -223,6 +223,27 @@ test(".output copied away from the app's node_modules serves the packages server
   }
 });
 
+test("next/dynamic in a Server Component renders the loaded component on the server, as next start does", options, async () => {
+  // apps/website's landing page: a Server Component that loads its sections with next/dynamic. The
+  // stand-in called useSyncExternalStore, which React's react-server build doesn't have: the page was a 500.
+  await builtApp(
+    {
+      "package.json": manifest("dynamic-server"),
+      "app/layout.tsx": documentLayout,
+      "app/page.tsx": `import dynamic from "next/dynamic";\nconst Section = dynamic(() => import("./section").then((mod) => mod.Section));\nconst Widget = dynamic(() => import("./widget"));\nexport default function Page() {\n  return <main><Section /><Widget /></main>;\n}\n`,
+      "app/section.tsx": `export function Section() {\n  return <h2>Server section</h2>;\n}\n`,
+      "app/widget.tsx": `"use client";\nexport default function Widget() {\n  return <p>Client widget</p>;\n}\n`,
+    },
+    (dir) =>
+      withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+        const page: Response = await request(origin, "/");
+        assert.equal(page.status, 200, page.body.slice(0, 300));
+        assert.match(page.body, /<h2>Server section<\/h2>/);
+        assert.match(page.body, /<p>Client widget<\/p>/);
+      }),
+  );
+});
+
 /** The combined app's URLs, answered as next start answers them. */
 async function comboProbes(origin: string) {
       const get = (path: string): Promise<Response> => request(origin, path);
