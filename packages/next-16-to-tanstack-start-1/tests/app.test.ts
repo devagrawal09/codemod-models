@@ -1518,3 +1518,95 @@ test("an onRequestError hook keeps the plugin's nitroApp, which it hooks into", 
   assert.match(out["instrumentation.ts"]!, /definePlugin\(async \(nitroApp\) => \{/);
   assert.match(out["instrumentation.ts"]!, /nitroApp\.hooks\.hook\("error"/);
 });
+
+// The server functions' CSRF check reads allowedOrigins from app.config when the app builds (tests/built-apps.test.ts
+// runs it); next.config's serverActions (top-level, or under experimental) has to survive into app.config.
+test("the server functions' allow-list is its own module, written once and empty; next.config's allowedOrigins never reaches it and is flagged", async () => {
+  const EMPTY = /export const allowedOrigins: readonly string\[\] = checkedOrigins\(\[\n  \/\/ "app\.example\.com",\n\]\);/;
+  const plain = `const nextConfig = { experimental: { serverActions: { allowedOrigins: ["my-proxy.com", "*.example.com"] } }, reactStrictMode: true };\nexport default nextConfig;\n`;
+  const out = await migrate({ "next.config.ts": plain });
+  assert.match(out["src/start/allowed-origins.ts"]!, EMPTY);
+  assert.doesNotMatch(out["src/start/allowed-origins.ts"]!, /my-proxy/);
+  const { flagged } = await outputOf({ "next.config.ts": plain });
+  const flag = flagged.find((f) => f.file === "next.config.ts" && /this app set serverActions\.allowedOrigins in next\.config/.test(f.why));
+  assert.ok(flag, "flagged");
+  assert.match(flag!.why, /refused until you add those origins to src\/start\/allowed-origins\.ts/);
+  assert.match(flag!.why, /next\.config lists \["my-proxy\.com", "\*\.example\.com"\]/, "a plain list is suggested");
+  // Whatever next.config does with the name, the list stays empty: it lives in its own module.
+  for (const [label, files] of [
+    ["top level", { "next.config.ts": `export default { allowedOrigins: ["a.example"], serverActions: { allowedOrigins: ["b.example"] } };\n` }],
+    ["spread", { "next.config.ts": `const shared = { experimental: { serverActions: { allowedOrigins: ["c.example"] } } };\nexport default { ...shared, reactStrictMode: true };\n` }],
+    ["Object.assign", { "next.config.ts": `const config = { reactStrictMode: true };\nObject.assign(config, { allowedOrigins: ["d.example"], nextToStart: { allowedOrigins: ["d.example"] } });\nexport default config;\n` }],
+    ["alias", { "next.config.ts": `const config = { reactStrictMode: true };\nconst c = config;\nc.nextToStart = { allowedOrigins: ["e.example"] };\n(c as any).allowedOrigins = ["e.example"];\nexport default config;\n` }],
+    ["inside a kept key", { "next.config.ts": `export default { env: { allowedOrigins: ["f.example"], SITE: "x" } };\n` }],
+    ["computed", { "next.config.ts": `const hosts = ["g.example"];\nexport default { experimental: { serverActions: { allowedOrigins: hosts.concat([]) } } };\n` }],
+    ["imported", { "next.config.ts": `import { experimental } from "./config/experimental";\nexport default { experimental };\n`, "config/experimental.ts": `export const experimental = { serverActions: { allowedOrigins: ["h.example"] } };\n` }],
+  ] as const) {
+    const migrated = await migrate(files);
+    assert.match(migrated["src/start/allowed-origins.ts"]!, EMPTY, label);
+    const result = await outputOf(files);
+    assert.ok(result.flagged.some((f) => f.file === "next.config.ts" && /serverActions\.allowedOrigins/.test(f.why)), label);
+  }
+  // The scan never stops the run: a directory's index is read; a missing file and one it can't parse are named;
+  // an import cycle is followed once, and a mention in its second file still flags.
+  const dirImport = await outputOf({ "next.config.ts": `import shared from "./config";\nexport default { reactStrictMode: shared.strict };\n`, "config/index.ts": `export default { strict: true };\n` });
+  assert.ok(!dirImport.flagged.some((f) => /allowedOrigins/.test(f.why)), "a directory's index is read");
+  const missing = await outputOf({ "next.config.ts": `import shared from "./nowhere";\nexport default { reactStrictMode: shared.strict };\n` });
+  assert.ok(missing.flagged.some((f) => f.file === "next.config.ts" && /couldn't check "\.\/nowhere" for allowedOrigins/.test(f.why)));
+  const broken = await outputOf({ "next.config.ts": `import shared from "./broken";\nexport default { reactStrictMode: shared.strict };\n`, "broken.ts": `export default { strict: true ;\n` });
+  assert.ok(broken.flagged.some((f) => f.file === "next.config.ts" && /couldn't check "\.\/broken" for allowedOrigins/.test(f.why)), "a file it can't parse is named");
+  const cycle = await outputOf({ "next.config.ts": `import { a } from "./a";\nexport default { reactStrictMode: a };\n`, "a.ts": `import { b } from "./b";\nexport const a = b;\n`, "b.ts": `import { a } from "./a";\nexport const b = true;\nexport const later = () => ({ serverActions: { allowedOrigins: ["i.example"] }, a });\n` });
+  assert.ok(cycle.flagged.some((f) => f.file === "next.config.ts" && /this app set serverActions\.allowedOrigins/.test(f.why)), "followed through a cycle");
+  // No mention, no flag.
+  const { flagged: quiet } = await outputOf({ "next.config.ts": `export default { reactStrictMode: true };\n` });
+  assert.ok(!quiet.some((f) => /allowedOrigins/.test(f.why)));
+  // The entry reads the list from that module and nowhere else; vite.config has no allow-list of its own.
+  const entry = (await migrate({}))["src/start/next-page-request.ts"]!;
+  assert.match(entry, /^import \{ allowedOrigins \} from "\.\/allowed-origins";$/m);
+  assert.doesNotMatch(entry, /ALLOWED_ORIGINS|appConfig/);
+  assert.doesNotMatch(out["vite.config.ts"]!, /ALLOWED_ORIGINS|allowedOrigins/);
+  assert.match(entry, /requestMiddleware: \[serverFunctionCsrf\]/);
+  assert.match(entry.replace(/\n\/\/ /g, " "), /Removing it opens every server function to cross-site form posts/);
+});
+
+test("code after next.config's object that uses a key the migration drops keeps that key in app.config, so it still runs", async () => {
+  const { stripTypeScriptTypes } = await import("node:module");
+  const evaluate = (text: string) => new Function(stripTypeScriptTypes(text).replace(/^import[^\n]*\n/gm, "").replace(/export default /, "return "))();
+  const mutated = `const nextConfig = { experimental: { serverActions: { bodySizeLimit: "1mb" }, ppr: true }, reactStrictMode: true };\nnextConfig.experimental.serverActions.bodySizeLimit = "2mb";\nnextConfig.experimental.ppr = false;\nnextConfig["eslint"] = { ignoreDuringBuilds: true };\nexport default nextConfig;\n`;
+  const out = (await migrate({ "next.config.ts": mutated }))["app.config.ts"]!;
+  assert.match(out, /experimental: \{ serverActions: \{ bodySizeLimit: "1mb" \}, ppr: true \}/, "kept whole, as written");
+  const value = evaluate(out) as { experimental: { ppr: boolean; serverActions: { bodySizeLimit: string } } };
+  assert.equal(value.experimental.ppr, false, "it runs");
+  assert.equal(value.experimental.serverActions.bodySizeLimit, "2mb");
+  // A use other than through a property keeps every key.
+  const passed = `const nextConfig = { experimental: { ppr: true }, reactStrictMode: true };\nconsole.log(Object.keys(nextConfig));\nexport default nextConfig;\n`;
+  assert.match((await migrate({ "next.config.ts": passed }))["app.config.ts"]!, /experimental: \{ ppr: true \}/);
+  // Inside an exported function, an arrow and module.exports = () => ...: what the model reads is carried and
+  // still runs; what it can't is flagged with the keys it saw, never a broken app.config.
+  for (const [label, file, text] of [
+    ["function", "next.config.ts", `export default function config() {\n  const c = { reactStrictMode: true, poweredByHeader: false, experimental: { serverActions: { bodySizeLimit: "1mb" } } };\n  c.experimental.serverActions.bodySizeLimit = "2mb";\n  return c;\n}\n`],
+    ["arrow", "next.config.ts", `export default () => {\n  const c = { reactStrictMode: true, experimental: { ppr: true } };\n  c.experimental.ppr = false;\n  return c;\n};\n`],
+    ["module.exports", "next.config.js", `module.exports = () => {\n  const c = { reactStrictMode: true, experimental: { ppr: true } };\n  c.experimental.ppr = false;\n  return c;\n};\n`],
+  ] as const) {
+    const appConfig = (await migrate({ [file]: text }))["app.config.ts"]!;
+    const result = await outputOf({ [file]: text });
+    const flag = result.flagged.find((f) => f.file === file && /couldn't read this config's options/.test(f.why));
+    if (flag) assert.match(flag.why, /reactStrictMode/, `${label}: the keys it saw are named`);
+    else assert.match(appConfig, /reactStrictMode: true/, `${label}: carried`);
+    if (/\bc\.experimental\b/.test(appConfig)) assert.match(appConfig, /experimental:/, `${label}: no write through a dropped key`);
+  }
+});
+
+test("a CommonJS next.config's __dirname, __filename and require() work in the ES module app.config", async () => {
+  const out = (await migrate({ "next.config.js": `const path = require("path");\nmodule.exports = {\n  outputFileTracingRoot: path.join(__dirname, ".."),\n  basePath: require("./site.json").base,\n  env: { FILE: __filename },\n  async headers() {\n    if (process.env.EXTRA) return require("./extra.json");\n    return [];\n  },\n};\n`, "site.json": `{ "base": "" }\n`, "extra.json": `[]\n` }))["app.config.ts"]!;
+  assert.match(out, /path\.join\(import\.meta\.dirname, "\.\."\)/);
+  assert.match(out, /^import \{ createRequire \} from "node:module";\nconst require = createRequire\(import\.meta\.url\);$/m, "a real require");
+  assert.match(out, /basePath: require\("\.\/site\.json"\)\.base/, "calls left as they were");
+  assert.match(out, /if \(process\.env\.EXTRA\) return require\("\.\/extra\.json"\);/, "lazy and conditional, as before");
+  assert.doesNotMatch(out, /__dirname|__filename/);
+  // A config that declares its own __dirname (an ES module config) keeps it, and gets no require it doesn't use.
+  const own = (await migrate({ "next.config.mjs": `import path from "node:path";\nimport { fileURLToPath } from "node:url";\nconst __dirname = path.dirname(fileURLToPath(import.meta.url));\nexport default { outputFileTracingRoot: path.join(__dirname, "..") };\n` }))["app.config.ts"]!;
+  assert.match(own, /const __dirname = path\.dirname/);
+  assert.match(own, /path\.join\(__dirname, "\.\."\)/);
+  assert.doesNotMatch(own, /createRequire/);
+});

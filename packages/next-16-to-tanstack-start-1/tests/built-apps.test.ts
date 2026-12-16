@@ -4,10 +4,12 @@
 //   NEXT_TO_START_HTTP=1 node --test tests/built-apps.test.ts
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+
 
 // @ts-expect-error: a plain .mjs module without types
 import { bootRace, buildMigrated, migrateFixture, rawRequest, request, run, setRuntimeFiles, withBuiltServer } from "./tools/built-fixture.mjs";
@@ -646,7 +648,9 @@ test("unauthenticated server function calls on a built app: forged page context,
         const response = await fetch(url, {
           method: post ? "POST" : "GET",
           redirect: "manual",
-          headers: { "x-tsr-serverFn": "true", accept: "application/x-ndjson, application/json", ...(post ? { "content-type": "application/json" } : {}), ...(hint === undefined ? {} : { "x-next-to-start-page": hint }), ...headers },
+          // A same-origin browser's fetch metadata, which Start's CSRF check (src/start/next-page-request.ts) requires:
+          // these calls are an unauthenticated client on the app's own origin, not a cross-site page.
+          headers: { "x-tsr-serverFn": "true", accept: "application/x-ndjson, application/json", "sec-fetch-site": "same-origin", ...(post ? { "content-type": "application/json" } : {}), ...(hint === undefined ? {} : { "x-next-to-start-page": hint }), ...headers },
           body: post ? payload : undefined,
         });
         const body = await response.text();
@@ -731,8 +735,8 @@ test("unauthenticated server function calls on a built app: forged page context,
           const r = await call(fn, { hint, data: { params: {} } });
           assert.deepEqual(r.markers, [], `${fn} hint ${hint}: ${r.body.slice(0, 200)}`);
         }
-      // An action id the server doesn't have: 404, as Next.js answers.
-      assert.equal((await fetch(`${origin}/_serverFn/${"0".repeat(64)}`, { method: "POST", headers: { "x-tsr-serverFn": "true", "content-type": "application/json" }, body: "{}" })).status, 404);
+      // An action id the server doesn't have, called same-origin (Start's CSRF check answers 403 before that otherwise): 404, as Next.js answers.
+      assert.equal((await fetch(`${origin}/_serverFn/${"0".repeat(64)}`, { method: "POST", headers: { "x-tsr-serverFn": "true", "content-type": "application/json", "sec-fetch-site": "same-origin" }, body: "{}" })).status, 404);
       // A cross-origin form post (what another site's <form> can send: no custom header) runs no action.
       // Next.js refuses an action POST whose Origin isn't the host's.
       for (const body of [new URLSearchParams({ from: "evil" }), (() => { const form = new FormData(); form.set("from", "evil"); return form; })()]) {
@@ -1175,6 +1179,263 @@ test("a register() that rejects: the server keeps running, every request is a 50
   );
 });
 
+// December 16: the migration's Start entry (src/start/next-page-request.ts) switched off Start's default CSRF
+// middleware, which Start installs only for apps without an entry, so a cross-site form post ran any server
+// function. The entry lists Start's own middleware again. Differential test: the control is the same migrated app
+// built without the entry (Start installs its default itself); every request in the matrix gets the same answer
+// from both, for a server action (POST) and an ordinary server function, the page's data function (GET), and
+// through a proxy that rewrites the Host. Then with app.config's allowedOrigins set, only rows whose Origin is a
+// listed host change.
+test("server functions answer every cross-site and same-origin request exactly as stock TanStack Start does, and an allowedOrigins host only adds its own rows", options, async () => {
+  const files = {
+    "package.json": manifest("csrf"),
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": text("Home", "home"),
+    "app/act/actions.ts": `"use server";\nexport async function ping() {\n  const { appendFileSync } = await import("node:fs");\n  appendFileSync("actions.log", "ping\\n");\n}\n`,
+    "app/act/button.tsx": `"use client";\nexport function Button({ act }: { act: () => Promise<void> }) {\n  return <button onClick={() => act()}>ping</button>;\n}\n`,
+    // Async, so the route reads it through a server function (GET) besides the action (POST).
+    "app/act/page.tsx": `import { ping } from "./actions";\nimport { Button } from "./button";\nexport default async function Page() {\n  const { appendFileSync } = await import("node:fs");\n  appendFileSync("actions.log", "loader\\n");\n  return <Button act={ping} />;\n}\n`,
+  };
+  const { createServer, request: forward } = await import("node:http");
+  type Row = { label: string; method: "POST" | "GET"; headers: Record<string, string>; via?: "proxy" | "proxy+xfh"; body?: string; type?: string };
+  type Answer = { status: number; ran: boolean };
+  /** Runs `rows` against the built app in `dir`: each row's status and whether the function ran. */
+  const answers = async (dir: string, rows: (origin: string, proxy: string) => Row[]) => {
+    const logFile = join(dir, "actions.log");
+    const lines = () => (existsSync(logFile) ? readFileSync(logFile, "utf8").split("\n").filter(Boolean) : []);
+    const out = new Map<string, Answer>();
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      const call = async (base: string, path: string, method: string, headers: Record<string, string>, body?: BodyInit) => {
+        const before = lines().length;
+        // The page the call comes from, as the browser names it: the page checks (src/start/next/request.ts) run an
+        // action only for a page that includes it. Without the entry (the control) nothing reads it.
+        headers = { "x-next-to-start-page": "/act", ...headers };
+        const response = await fetch(`${base}${path}`, { method, headers, body: method === "GET" ? undefined : body ?? new FormData(), redirect: "manual" });
+        await response.text();
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        return { status: response.status, ran: lines().length > before, what: lines().slice(before).join(" ") };
+      };
+      // The ids are in the browser bundle and the page, where a cross-site attacker can read them too.
+      const assets = join(dir, ".output/public/assets");
+      const ids = [...new Set(readdirSync(assets).flatMap((file) => readFileSync(join(assets, file), "utf8").match(/\b[0-9a-f]{64}\b/g) ?? []))];
+      ids.push(...((await request(origin, "/act")).body.match(/[0-9a-f]{64}/g) ?? []).filter((id: string) => !ids.includes(id)));
+      let action: string | undefined;
+      let loader: string | undefined;
+      for (const id of ids) {
+        if ((await call(origin, `/_serverFn/${id}`, "POST", { origin, "sec-fetch-site": "same-origin" })).what === "ping") action = id;
+        else if ((await call(origin, `/_serverFn/${id}`, "GET", { origin, "sec-fetch-site": "same-origin" })).what === "loader") loader = id;
+      }
+      assert.ok(action && loader, `found the action (${action}) and the data function (${loader}) among ${ids.length} ids`);
+      // A proxy in front that rewrites the Host to the server's own (as nginx's default proxy_set_header Host
+      // $proxy_host does), optionally adding X-Forwarded-Host with the public host.
+      const target = new URL(origin);
+      const proxies: Record<string, string> = {};
+      const servers: import("node:http").Server[] = [];
+      for (const kind of ["proxy", "proxy+xfh"] as const) {
+        const server = createServer((incoming, outgoing) => {
+          const headers = { ...incoming.headers, host: target.host, ...(kind === "proxy+xfh" ? { "x-forwarded-host": incoming.headers.host } : {}) };
+          const upstream = forward({ host: target.hostname, port: target.port, path: incoming.url, method: incoming.method, headers }, (response) => {
+            outgoing.writeHead(response.statusCode ?? 502, response.headers);
+            response.pipe(outgoing);
+          });
+          incoming.pipe(upstream);
+        });
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        servers.push(server);
+        proxies[kind] = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+      }
+      try {
+        for (const row of rows(origin, proxies.proxy!)) {
+          const base = row.via ? proxies[row.via]! : origin;
+          const headers = { ...row.headers, ...(row.type ? { "content-type": row.type } : {}) };
+          const { status, ran } = await call(base, `/_serverFn/${row.method === "POST" ? action : loader}`, row.method, headers, row.body);
+          out.set(`${row.method} ${row.label}`, { status, ran });
+        }
+      } finally {
+        for (const server of servers) server.close();
+      }
+    });
+    return out;
+  };
+  const EVIL = "https://evil.example";
+  const ALLOWED = "https://allowed.example";
+  const sites = [undefined, "same-origin", "same-site", "cross-site", "none", "", "same-origin, same-origin", "same-origin-ish"];
+  /** Every Origin kind by every Sec-Fetch-Site value by every Referer kind, both methods, plus encodings and the proxy rows. */
+  const matrix = (origin: string, proxy: string): Row[] => {
+    const rows: Row[] = [];
+    const origins: [string, string | undefined][] = [["own", origin], ["foreign", EVIL], ["allowed host", ALLOWED], ["null", "null"], ["other scheme", origin.replace(/^http:/, "https:")], ["absent", undefined]];
+    const referers: [string, string | undefined][] = [["absent", undefined], ["own", `${origin}/act`], ["foreign", `${EVIL}/x`], ["allowed host", `${ALLOWED}/x`]];
+    for (const method of ["POST", "GET"] as const)
+      for (const [originKind, originValue] of origins)
+        for (const site of sites)
+          for (const [refererKind, refererValue] of referers)
+            rows.push({
+              method,
+              label: `Origin ${originKind}, Sec-Fetch-Site ${site === undefined ? "absent" : JSON.stringify(site)}, Referer ${refererKind}`,
+              headers: { ...(originValue ? { origin: originValue } : {}), ...(site !== undefined ? { "sec-fetch-site": site } : {}), ...(refererValue ? { referer: refererValue } : {}) },
+            });
+    for (const method of ["POST", "GET"] as const) {
+      rows.push({ method, label: "foreign Origin, url-encoded", headers: { origin: EVIL }, type: "application/x-www-form-urlencoded", body: "x=1" });
+      rows.push({ method, label: "foreign Origin, JSON with the client's header", headers: { origin: EVIL, "x-tsr-serverfn": "true" }, type: "application/json", body: "{}" });
+      for (const via of ["proxy", "proxy+xfh"] as const) {
+        // A browser on the public origin: Origin is the proxy's, Sec-Fetch-Site same-origin.
+        rows.push({ method, via, label: `${via}: public Origin, Sec-Fetch-Site same-origin (a current browser)`, headers: { origin: proxy, "sec-fetch-site": "same-origin" } });
+        rows.push({ method, via, label: `${via}: public Origin, no fetch metadata (an older browser)`, headers: { origin: proxy } });
+        rows.push({ method, via, label: `${via}: foreign Origin, Sec-Fetch-Site cross-site`, headers: { origin: EVIL, "sec-fetch-site": "cross-site" } });
+        rows.push({ method, via, label: `${via}: foreign Origin, no fetch metadata`, headers: { origin: EVIL } });
+      }
+    }
+    return rows;
+  };
+  await builtApp(files, async (dir) => {
+    // The control: the same app built without the migration's Start entry, so Start adds its own middleware.
+    const vite = join(dir, "vite.config.ts");
+    const withEntry = readFileSync(vite, "utf8");
+    const entryOption = /,?\s*start:\s*\{\s*entry:\s*["']start\/next-page-request["'],?\s*\}/;
+    assert.match(withEntry, entryOption);
+    writeFileSync(vite, withEntry.replace(entryOption, ""));
+    assert.equal(viteBuild(dir).status, 0, "the control builds");
+    const control = await answers(dir, matrix);
+    writeFileSync(vite, withEntry);
+    assert.equal(viteBuild(dir).status, 0);
+    const migrated = await answers(dir, matrix);
+    const differences: string[] = [];
+    for (const [label, answer] of control) {
+      const ours = migrated.get(label);
+      if (ours?.status !== answer.status || ours.ran !== answer.ran) differences.push(`${label}: stock ${JSON.stringify(answer)}, migrated ${JSON.stringify(ours)}`);
+      else console.log(`row ${label}: ${answer.status}${answer.ran ? " ran" : ""} (stock and migrated)`);
+    }
+    assert.deepEqual(differences, []);
+    assert.ok(control.size >= 400, `${control.size} rows`);
+    assert.ok([...control.values()].some((a) => a.ran) && [...control.values()].some((a) => !a.ran && a.status === 403), "the matrix has both outcomes");
+
+    // src/start/allowed-origins.ts: only rows whose Origin is a listed host change; they also pass with
+    // Sec-Fetch-Site cross-site or same-site, or none sent.
+    // Written by hand into the app's own list, as a user does.
+    const list = join(dir, "src/start/allowed-origins.ts");
+    writeFileSync(list, readFileSync(list, "utf8").replace(/checkedOrigins\(\s*\[/, `checkedOrigins([\n  "allowed.example",`));
+    assert.equal(viteBuild(dir).status, 0);
+    const listed = await answers(dir, matrix);
+    const changed: string[] = [];
+    for (const [label, answer] of control) {
+      const ours = listed.get(label)!;
+      const same = ours.status === answer.status && ours.ran === answer.ran;
+      const listedRow = /Origin allowed host, /.test(label);
+      const site = /Sec-Fetch-Site (absent|"[^"]*")/.exec(label)?.[1];
+      // What the list adds: a listed Origin with cross-site, same-site or no metadata. What stock Start already
+      // allows (same-origin metadata, which only the browser sets) stays allowed.
+      const passes = answer.ran || (listedRow && (site === "absent" || site === '"cross-site"' || site === '"same-site"'));
+      if (!listedRow) {
+        if (!same) changed.push(`${label}: not a listed Origin, but stock ${JSON.stringify(answer)}, migrated ${JSON.stringify(ours)}`);
+      } else {
+        if (ours.ran !== passes) changed.push(`${label}: listed Origin, expected ${passes ? "to run" : "refused"}, got ${JSON.stringify(ours)}`);
+        console.log(`allowlist row ${label}: ${ours.status}${ours.ran ? " ran" : ""}`);
+      }
+    }
+    assert.deepEqual(changed, []);
+
+    // An entry that could never match fails the build, named (the server loads the list lazily: checked only
+    // there, it would fail every request instead).
+    writeFileSync(list, readFileSync(list, "utf8").replace(/"allowed\.example",/, `"https://allowed.example",`));
+    const bad = viteBuild(dir);
+    assert.notEqual(bad.status, 0, "the build fails");
+    assert.match(bad.log, /src\/start\/allowed-origins\.ts: entry 1 \("https:\/\/allowed\.example"\) has a scheme/);
+  });
+});
+
+// December 16: the router matched paths case-insensitively and decoded escapes the proxy's matcher didn't, so
+// /ADMIN, /%61dmin and /admin%20 rendered the /admin page that proxy.ts guards. Each row is a path sent as
+// written, with Next.js 16.2's answer (measured on a built Next.js server) beside the migrated app's, which must
+// be the same or stricter: never the protected content.
+test("a path that differs from a protected route only by case or spelling never renders it", options, async () => {
+  const PROTECTED = ["ADMIN-MARKER", "SETTINGS-MARKER", "GUARDED-LAYOUT-MARKER", "GUARDED-MARKER", "API-MARKER"];
+  await builtApp(
+    {
+      "package.json": manifest("paths"),
+      "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";\nexport function proxy(request: NextRequest) {\n  if (!request.cookies.get("session")) return NextResponse.redirect(new URL("/login", request.url));\n  return NextResponse.next();\n}\nexport const config = { matcher: ["/admin", "/admin/:path*", "/api/secret", "/api/secret/:path*"] };\n`,
+      "app/layout.tsx": documentLayout,
+      "app/page.tsx": text("Home", "home"),
+      "app/login/page.tsx": text("Login", "LOGIN-PAGE"),
+      "app/admin/page.tsx": text("Admin", "ADMIN-MARKER"),
+      "app/admin/settings/page.tsx": text("Settings", "SETTINGS-MARKER"),
+      "app/guarded/layout.tsx": `import { cookies } from "next/headers";\nimport { redirect } from "next/navigation";\nexport default async function Guarded({ children }: { children: React.ReactNode }) {\n  if (!(await cookies()).get("session")) redirect("/login");\n  return <section><p>GUARDED-LAYOUT-MARKER</p>{children}</section>;\n}\n`,
+      "app/guarded/page.tsx": text("GuardedPage", "GUARDED-MARKER"),
+      "app/api/secret/route.ts": `export function GET() { return new Response("API-MARKER"); }\n`,
+    },
+    async (dir) => {
+      await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+        const { request: send } = await import("node:http");
+        const get = (path: string) =>
+          new Promise<{ answer: string; body: string }>((done, fail) => {
+            const { hostname, port } = new URL(origin);
+            const req = send({ host: hostname, port, path, method: "GET", headers: { accept: "text/html" } }, (res) => {
+              let body = "";
+              res.setEncoding("utf8");
+              res.on("data", (chunk: string) => (body += chunk));
+              res.on("end", () => {
+                const location = res.headers.location?.replace(origin, "");
+                done({ answer: `${res.statusCode}${location ? ` ${location}` : ""}`, body });
+              });
+            });
+            req.on("error", fail);
+            req.end();
+          });
+        // [path as sent, Next.js 16.2's answer, the migrated app's answer]
+        const rows: [string, string, string][] = [
+          // proxy.ts guards /admin and /admin/:path*
+          ["/admin", "307 /login", "307 /login"],
+          ["/Admin", "404", "404"],
+          ["/ADMIN", "404", "404"],
+          ["/%61dmin", "307 /login", "308 /admin"],
+          ["/%2561dmin", "404", "404"],
+          ["/admin/", "308 /admin", "307 /login"],
+          ["//admin", "308 /admin", "308 /admin"],
+          ["/./admin", "307 /login", "307 /login"],
+          ["/admin/%2e%2e/admin", "307 /login", "307 /login"],
+          ["/admin.", "404", "404"],
+          ["/%EF%BD%81dmin", "404", "404"],
+          ["/admin;x=1", "404", "404"],
+          ["/admin%00", "404", "404"],
+          ["/admin%20", "404", "404"],
+          ["/admin/settings", "307 /login", "307 /login"],
+          ["/Admin/settings", "404", "404"],
+          ["/ADMIN/SETTINGS", "404", "404"],
+          ["/%61dmin/settings", "307 /login", "308 /admin/settings"],
+          ["/admin/settings%20", "307 /login", "404"],
+          ["/admin//settings", "308 /admin/settings", "307 /admin/settings"],
+          ["/admin%2Fsettings", "307 /login", "404"],
+          ["/admin\\settings", "308 /admin/settings", "307 /login"],
+          ["/admin%5Csettings", "404", "404"],
+          // a layout that redirects without a session cookie
+          ["/guarded", "307 /login", "307 /login"],
+          ["/Guarded", "404", "404"],
+          ["/GUARDED", "404", "404"],
+          ["/%67uarded", "404", "308 /guarded"],
+          ["/guarded%20", "404", "404"],
+          // a route handler proxy.ts guards
+          ["/api/secret", "307 /login", "307 /login"],
+          ["/Api/secret", "404", "404"],
+          ["/API/SECRET", "404", "404"],
+          ["/%61pi/secret", "307 /login", "308 /api/secret"],
+          ["/api/secret%20", "404", "404"],
+          ["/api%2Fsecret", "307 /login", "404"],
+          ["/api//secret", "308 /api/secret", "307 /api/secret"],
+        ];
+        const differing: string[] = [];
+        for (const [path, next, ours] of rows) {
+          const { answer, body } = await get(path);
+          const leaked = PROTECTED.filter((marker) => body.includes(marker));
+          if (answer !== ours || leaked.length) differing.push(`${path}: got ${answer}${leaked.length ? ` LEAKED ${leaked}` : ""}, expected ${ours} (Next.js answers ${next})`);
+        }
+        assert.deepEqual(differing, []);
+        // An escaped spelling goes to the plain one, where the proxy runs.
+        assert.equal((await get("/admin")).answer, "307 /login");
+        assert.equal((await request(origin, "/admin", { headers: { cookie: "session=1" } })).status, 200, "with a session the page renders");
+      });
+    },
+  );
+});
+
 // December 16: a URL that matched only a layout (app/vault/layout.tsx, no page) answered 404 with the layout's
 // content in the HTML and in the page's data: the not-found rendered inside the layout, whose loader had run.
 // Next.js renders its root not-found and never runs the layout. Next.js 16.2's answer is beside each row.
@@ -1237,4 +1498,245 @@ test("a URL that matches only a layout gets the root 404, and the layout never r
       });
     },
   );
+});
+
+// No value of next.config becomes the server functions' allow-list, wherever it sits or whatever its code does
+// to the config (the list is its own module, src/start/allowed-origins.ts); and a CommonJS next.config with
+// __dirname and require() builds and serves (it answered 500 to every request: __dirname isn't defined in the ES
+// module app.config).
+test("next.config's allowedOrigins in any placement leave the built server's allow-list empty, and a CommonJS config with __dirname serves", options, async () => {
+  await builtApp(
+    {
+      "package.json": JSON.stringify({ name: "cjs-config", private: true, scripts: { build: "next build" }, dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" }, devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" } }),
+      "next.config.js": [
+        `const path = require("path");`,
+        `const shared = { experimental: { serverActions: { allowedOrigins: ["allowed.example"] } } };`,
+        `const config = {`,
+        `  ...shared,`,
+        `  allowedOrigins: ["allowed.example"],`,
+        `  nextToStart: { allowedOrigins: ["allowed.example"] },`,
+        `  serverActions: { allowedOrigins: ["allowed.example"] },`,
+        `  experimental: { serverActions: { allowedOrigins: ["allowed.example"] } },`,
+        `  env: { nextToStart: { allowedOrigins: ["allowed.example"] }, SITE_NAME: require("./site.json").name },`,
+        `  outputFileTracingRoot: path.join(__dirname, ".."),`,
+        `  async headers() {`,
+        `    const extra = require("./headers.json");`,
+        `    return [{ source: "/:path*", headers: [{ key: "x-extra", value: extra.value }] }];`,
+        `  },`,
+        `};`,
+        // After the fact: Object.assign, an alias, and every key name the allow-list has had.
+        `Object.assign(config, { allowedOrigins: ["allowed.example"], nextToStart: { allowedOrigins: ["allowed.example"] } });`,
+        `const c = config;`,
+        `c.nextToStart = { allowedOrigins: ["allowed.example"] };`,
+        `c.publicOrigins = ["https://allowed.example"];`,
+        `c.start = { serverFunctions: { allowedOrigins: ["allowed.example"] } };`,
+        `c.experimental.serverActions.allowedOrigins.push("allowed.example");`,
+        `if (process.env.ANALYZE === "true") require("@next/bundle-analyzer");`,
+        `module.exports = config;`,
+        ``,
+      ].join("\n"),
+      "site.json": `{ "name": "cjs site" }\n`,
+      "headers.json": `{ "value": "from-json" }\n`,
+      "app/layout.tsx": documentLayout,
+      "app/page.tsx": text("Home", "CJS-HOME"),
+      "app/act/actions.ts": `"use server";\nexport async function ping() {\n  const { appendFileSync } = await import("node:fs");\n  appendFileSync("actions.log", "ping\\n");\n}\n`,
+      "app/act/button.tsx": `"use client";\nexport function Button({ act }: { act: () => Promise<void> }) {\n  return <button onClick={() => act()}>ping</button>;\n}\n`,
+      "app/act/page.tsx": `import { ping } from "./actions";\nimport { Button } from "./button";\nexport default function Page() {\n  return <Button act={ping} />;\n}\n`,
+    },
+    async (dir) => {
+      const written = readFileSync(join(dir, "src/start/allowed-origins.ts"), "utf8").replace(/\r\n/g, "\n");
+      assert.match(written, /checkedOrigins\(\[\s*(?:\/\/[^\n]*\s*)*\]\)/, "the list as the migration writes it: empty (whatever the app's formatter made of it)");
+      assert.doesNotMatch(readFileSync(join(dir, "app.config.ts"), "utf8"), /__dirname/);
+      // outputFileTracingRoot is the directory Next.js gave it, as Vite loads app.config.
+      const probe = spawnSync(process.execPath, ["--input-type=module", "-e", `const { loadConfigFromFile } = await import(${JSON.stringify(pathToFileURL(join(dir, "node_modules/vite/dist/node/index.js")).href)}); const r = await loadConfigFromFile({ command: "build", mode: "production" }, ${JSON.stringify(join(dir, "app.config.ts"))}, ${JSON.stringify(dir)}); console.log(JSON.stringify(r.config));`], { cwd: dir, encoding: "utf8" });
+      const loaded = JSON.parse(probe.stdout.trim().split("\n").at(-1)!) as { outputFileTracingRoot: string; env: Record<string, string> };
+      assert.equal(realpathSync(loaded.outputFileTracingRoot), realpathSync(join(dir, "..")));
+      assert.equal(loaded.env.SITE_NAME, "cjs site");
+      const logFile = join(dir, "actions.log");
+      const ran = () => (existsSync(logFile) ? readFileSync(logFile, "utf8").split("\n").filter(Boolean).length : 0);
+      await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+        const home = await request(origin, "/");
+        assert.equal(home.status, 200);
+        assert.match(home.body, /CJS-HOME/);
+        assert.equal(home.headers["x-extra"], "from-json", "headers() ran its require()");
+        const page = (await request(origin, "/act")).body;
+        const assets = join(dir, ".output/public/assets");
+        const ids = [...new Set([...readdirSync(assets).flatMap((file) => readFileSync(join(assets, file), "utf8").match(/\b[0-9a-f]{64}\b/g) ?? []), ...(page.match(/[0-9a-f]{64}/g) ?? [])])];
+        const post = async (id: string, headers: Record<string, string>) => {
+          const before = ran();
+          const response = await fetch(`${origin}/_serverFn/${id}`, { method: "POST", headers: { "x-next-to-start-page": "/act", ...headers }, body: new FormData(), redirect: "manual" });
+          await response.text();
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          return { status: response.status, ran: ran() > before };
+        };
+        let action: string | undefined;
+        for (const id of ids) if ((await post(id, { origin, "sec-fetch-site": "same-origin" })).ran) action = id;
+        assert.ok(action, "the action runs same-origin");
+        // The host next.config listed everywhere isn't allowed: the allow-list is empty.
+        for (const site of ["cross-site", "same-site"]) assert.deepEqual(await post(action!, { origin: "https://allowed.example", "sec-fetch-site": site }), { status: 403, ran: false }, site);
+        assert.deepEqual(await post(action!, { origin: "https://allowed.example" }), { status: 403, ran: false }, "no metadata");
+      });
+    },
+  );
+});
+
+// December 16: with basePath, proxy.ts protected nothing: its matcher was tested against the path with the
+// basePath (Next.js puts the basePath in front of the matcher), and nextUrl.pathname kept it (`/base/admin/`
+// where Next.js gives `/admin/`), so a proxy checking the path in code let everything through. And a path spelled
+// with lowercase hex (`/%c3%bcber`) rendered `/über` while proxy.ts read another string. The proxy here needs both:
+// its matcher must match and its own check of nextUrl.pathname must too. Next.js 16.2's answer beside each row.
+test("with basePath and trailingSlash, proxy.ts's matcher and its own nextUrl.pathname check protect pages, and every spelling reaches the proxy as one string", options, async () => {
+  const PROTECTED = ["ADMIN-MARKER", "SETTINGS-MARKER", "API-MARKER", "UBER-MARKER"];
+  await builtApp(
+    {
+      "package.json": manifest("base-paths"),
+      "next.config.ts": `const nextConfig = { basePath: "/base", trailingSlash: true };\nexport default nextConfig;\n`,
+      "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";\nconst guarded = ["/admin", "/api/secret", "/%C3%BCber"];\nexport function proxy(request: NextRequest) {\n  const path = request.nextUrl.pathname;\n  if (guarded.some((p) => path === p || path.startsWith(p + "/")) && !request.cookies.get("session")) {\n    const url = request.nextUrl.clone();\n    url.pathname = "/login/";\n    return NextResponse.redirect(url);\n  }\n  return NextResponse.next();\n}\nexport const config = { matcher: ["/admin/:path*", "/api/secret/:path*", "/über/:path*"] };\n`,
+      "app/layout.tsx": documentLayout,
+      "app/page.tsx": text("Home", "home"),
+      "app/login/page.tsx": text("Login", "LOGIN-PAGE"),
+      "app/admin/page.tsx": text("Admin", "ADMIN-MARKER"),
+      "app/admin/settings/page.tsx": text("Settings", "SETTINGS-MARKER"),
+      "app/über/page.tsx": text("Uber", "UBER-MARKER"),
+      "app/api/secret/route.ts": `export function GET() { return new Response("API-MARKER"); }\n`,
+    },
+    async (dir) => {
+      await withBuiltServer(dir, { framework: "start", ready: "/base/" }, async (origin: string) => {
+        const { request: send } = await import("node:http");
+        const get = (path: string, cookie?: string) =>
+          new Promise<{ answer: string; body: string }>((done, fail) => {
+            const { hostname, port } = new URL(origin);
+            const req = send({ host: hostname, port, path, method: "GET", headers: { accept: "text/html", ...(cookie ? { cookie } : {}) } }, (res) => {
+              let body = "";
+              res.setEncoding("utf8");
+              res.on("data", (chunk: string) => (body += chunk));
+              res.on("end", () => done({ answer: `${res.statusCode}${res.headers.location ? ` ${res.headers.location.replace(origin, "")}` : ""}`, body }));
+            });
+            req.on("error", fail);
+            req.end();
+          });
+        // [path as sent, Next.js 16.2's answer, the migrated app's answer]
+        const rows: [string, string, string][] = [
+          ["/base/admin/", "307 /base/login/", "307 /base/login/"],
+          ["/base/admin", "308 /base/admin/", "308 /base/admin/"],
+          ["/base/admin/settings/", "307 /base/login/", "307 /base/login/"],
+          ["/base/api/secret/", "307 /base/login/", "307 /base/login/"],
+          ["/base/%C3%BCber/", "307 /base/login/", "307 /base/login/"],
+          ["/base/%c3%bcber/", "404", "308 /base/%C3%BCber/"],
+          ["/base/%C3%9Cber/", "404", "404"],
+          ["/base/ADMIN/", "404", "404"],
+          ["/base/%61dmin/", "404", "308 /base/admin/"],
+          ["/base/admin%2Fsettings/", "404", "404"],
+          ["/admin/", "404", "404"],
+          ["/BASE/admin/", "404", "404"],
+          ["/base//admin/", "308 /base/admin/", "307 /base/admin/"],
+          ["/base/./admin/", "307 /base/login/", "307 /base/login/"],
+        ];
+        const differing: string[] = [];
+        for (const [path, next, ours] of rows) {
+          const { answer, body } = await get(path);
+          const leaked = PROTECTED.filter((marker) => body.includes(marker));
+          if (answer !== ours || leaked.length) differing.push(`${path}: got ${answer}${leaked.length ? ` LEAKED ${leaked}` : ""}, expected ${ours} (Next.js answers ${next})`);
+        }
+        assert.deepEqual(differing, []);
+        // Where a 308 goes, the proxy answers: the one spelling reaches it.
+        for (const target of ["/base/%C3%BCber/", "/base/admin/"]) assert.equal((await get(target)).answer, "307 /base/login/", target);
+        // Signed in, the pages render.
+        for (const [path, marker] of [["/base/admin/", "ADMIN-MARKER"], ["/base/%C3%BCber/", "UBER-MARKER"]] as const)
+          assert.match((await get(path, "session=1")).body, new RegExp(marker), path);
+      });
+    },
+  );
+});
+
+// One redirect, never two: the pipeline's canonical step (requestPath, then the public file index's
+// canonicalPathOf, then the basePath and trailingSlash policy) answers every wrong spelling with a single 308, for a
+// covered public file, an uncovered one and a page, with and without basePath and trailingSlash. Followed hop by hop
+// with a session (so proxy.ts lets everything through): at most one 308, and exactly one where the spelling isn't the
+// path's own; the end is the right content. A proxy.ts rewrite to another spelling of a covered file is the one way
+// to reach the static guard's own redirect without the canonical step: logged as an observation.
+test("every wrong spelling of a public file or a page takes exactly one redirect, with and without basePath and trailingSlash", options, async () => {
+  for (const basePath of ["", "/base"]) {
+    const slash = basePath ? "/" : "";
+    await builtApp(
+      {
+        "package.json": manifest("one-redirect"),
+        ...(basePath ? { "next.config.ts": `const nextConfig = { basePath: "${basePath}", trailingSlash: true };\nexport default nextConfig;\n` } : {}),
+        "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";\nexport function proxy(request: NextRequest) {\n  if (request.nextUrl.pathname === "/admin/rewrite.txt") return NextResponse.rewrite(new URL("${basePath}/admin//report.txt", request.url));\n  if (!request.cookies.get("session")) return NextResponse.redirect(new URL("${basePath}/login${slash}", request.url));\n  return NextResponse.next();\n}\nexport const config = { matcher: ["/admin/:path*", "/admin"] };\n`,
+        "public/admin/report.txt": "COVERED-FILE\n",
+        "public/open/note.txt": "OPEN-FILE\n",
+        "public/café.txt": "UNICODE-FILE\n",
+        "app/layout.tsx": documentLayout,
+        "app/page.tsx": text("Home", "home"),
+        "app/login/page.tsx": text("Login", "LOGIN-PAGE"),
+        "app/admin/page.tsx": text("Admin", "ADMIN-PAGE"),
+        "app/about/page.tsx": text("About", "ABOUT-PAGE"),
+      },
+      async (dir) => {
+        await withBuiltServer(dir, { framework: "start", ready: `${basePath}/` }, async (origin: string) => {
+          const { request: send } = await import("node:http");
+          const get = (path: string) =>
+            new Promise<{ status: number; location?: string; body: string }>((done, fail) => {
+              const { hostname, port } = new URL(origin);
+              const req = send({ host: hostname, port, path, method: "GET", headers: { accept: "text/html", cookie: "session=1" } }, (res) => {
+                let body = "";
+                res.setEncoding("utf8");
+                res.on("data", (chunk: string) => (body += chunk));
+                res.on("end", () => done({ status: res.statusCode ?? 0, location: res.headers.location, body }));
+              });
+              req.on("error", fail);
+              req.end();
+            });
+          /** Follows redirects from `path`: the 308s taken, the final status and body. */
+          const follow = async (path: string) => {
+            const hops: string[] = [];
+            let current = path;
+            for (let i = 0; i < 5; i++) {
+              const answer = await get(current);
+              if (answer.status < 300 || answer.status >= 400 || !answer.location) return { hops, status: answer.status, body: answer.body };
+              hops.push(`${answer.status} ${answer.location.replace(origin, "")}`);
+              current = new URL(answer.location, origin + current).pathname + new URL(answer.location, origin + current).search;
+            }
+            return { hops, status: 0, body: "" };
+          };
+          const b = basePath;
+          // [spelling as sent, marker at the end, whether a redirect is required (the spelling isn't the path's own)]
+          const rows: [string, string, boolean][] = [
+            // a covered public file
+            [`${b}/admin/report.txt`, "COVERED-FILE", false],
+            [`${b}/%61dmin/report.txt`, "COVERED-FILE", true],
+            [`${b}/admin/rep%6Frt.txt`, "COVERED-FILE", true],
+            [`${b}/admin//report.txt`, "COVERED-FILE", true],
+            // Without basePath the pipeline applies no slash policy yet (a known gap): a 404, not a second hop.
+            ...(b ? [[`${b}/admin/report.txt/`, "COVERED-FILE", true] as [string, string, boolean]] : []),
+            [`${b}/%61dmin//report.txt?x=1`, "COVERED-FILE", true],
+            // an uncovered public file, and one with a non-ASCII name
+            [`${b}/open/note.txt`, "OPEN-FILE", false],
+            // Uncovered files: Nitro's static fast path serves any spelling it decodes, without a redirect.
+            [`${b}/%6Fpen/note.txt`, "OPEN-FILE", false],
+            [`${b}/open//note.txt`, "OPEN-FILE", true],
+            [`${b}/caf%C3%A9.txt`, "UNICODE-FILE", false],
+            [`${b}/caf%c3%a9.txt`, "UNICODE-FILE", false],
+            // pages, covered and not
+            [`${b}/admin${slash}`, "ADMIN-PAGE", false],
+            [`${b}/%61dmin${slash}`, "ADMIN-PAGE", true],
+            [`${b}/%61dmin`, "ADMIN-PAGE", true],
+            [`${b}/about${slash}`, "ABOUT-PAGE", false],
+            [`${b}/%61bout`, "ABOUT-PAGE", true],
+          ];
+          const wrong: string[] = [];
+          for (const [path, marker, required] of rows) {
+            const { hops, status, body } = await follow(path);
+            const ok = status === 200 && body.includes(marker) && hops.length <= 1 && (!required || hops.length === 1) && hops.every((hop) => hop.startsWith("308 "));
+            console.log(`one-redirect ${basePath || "(no basePath)"} ${path}: ${hops.length ? hops.join(" -> ") + " -> " : ""}${status}${body.includes(marker) ? ` ${marker}` : ""}`);
+            if (!ok) wrong.push(`${path}: hops [${hops.join(", ")}], ended ${status}${body.includes(marker) ? "" : ` without ${marker}`}`);
+          }
+          assert.deepEqual(wrong, [], basePath || "no basePath");
+          // The static guard's own redirect, reached only through a proxy rewrite to another spelling: observed.
+          const rewritten = await follow(`${b}/admin/rewrite.txt`);
+          console.log(`backstop ${basePath || "(no basePath)"} rewrite to ${b}/admin//report.txt: ${rewritten.hops.join(" -> ") || "(no redirect)"} -> ${rewritten.status}${rewritten.body.includes("COVERED-FILE") ? " COVERED-FILE" : ""}`);
+        });
+      },
+    );
+  }
 });
