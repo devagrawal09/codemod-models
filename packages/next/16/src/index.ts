@@ -11,7 +11,7 @@ import * as read from "./read.ts";
 import { security } from "./security.ts";
 import { fileOf, findNextImports, isNextApi, nextImportOf } from "./syntax.ts";
 
-export type { AppRouterApp, AppRouterFile, ImageFile, MetadataFile, NextConfigObject } from "./app-router.ts";
+export type { AppRouterApp, AppRouterFile, ConventionFile, ImageFile, MetadataFile, NextConfigObject } from "./app-router.ts";
 export type { Flag, InlinedRead } from "./assets.ts";
 export type { NextConfig, ConfigOption } from "./config.ts";
 export type { ImageFlag, NextImage } from "./docker.ts";
@@ -37,7 +37,8 @@ export type {
   SegmentConfigKey,
   ServerAction,
 } from "./read.ts";
-export type { NextImport } from "./syntax.ts";
+export type { NextImport, NextImportResolution } from "./syntax.ts";
+export type { UnknownFact } from "./facts.ts";
 export { MAJOR } from "./project.ts";
 export { appPathForPagesFile, movedHref, parseSegment, routeForHref, routeMatches, urlPath } from "./paths.ts";
 
@@ -117,6 +118,7 @@ export function next(options: project.NextOptions = {}) {
     findSegmentConfig: read.findSegmentConfig,
     findRequestApis: (node: SgNode) => read.findRequestApis(node, o),
     findNavigations: read.findNavigations,
+    routerModule: read.routerModule,
     /** proxy.ts, else the deprecated middleware.ts. */
     middlewareOf: (node: SgNode | string) => read.middlewareOf(node, o),
     entryPointRules: () => nextEntryPointRules(o),

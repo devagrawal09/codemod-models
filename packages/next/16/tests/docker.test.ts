@@ -5,6 +5,25 @@ import { nextImage, leftInImage } from "../src/docker.ts";
 
 const d = docker();
 
+test("standalone recipes with variable-dependent paths are left alone and flagged", () => {
+  const image = nextImage("Dockerfile", d.read(`FROM node:22 AS base
+WORKDIR /srv
+WORKDIR $HOME/app
+FROM base AS runtime
+COPY --from=build /repo/.next/standalone ./
+CMD node server.js
+FROM node:22 AS other
+COPY --from=build /repo/.next/standalone $DEPLOYMENT/
+CMD node server.js
+FROM base AS reset
+WORKDIR /server
+COPY --from=build /repo/.next/standalone ./
+CMD node server.js
+`), ".")!;
+  assert.deepEqual(image.servers.map(recipe => recipe.stage.name), ["reset"]);
+  assert.deepEqual(leftInImage(image, d.rewrite("Dockerfile", image.dockerfile, [])).filter(f => /variable-dependent/.test(f.why)).map(f => f.line), [5, 8]);
+});
+
 test("do not infer standalone recipes from suffixes or rewrite ambiguous copies and commands", () => {
   const image = nextImage("Dockerfile", d.read(`FROM node:22 AS other
 COPY --from=build /repo/notapps/web/.next/standalone ./

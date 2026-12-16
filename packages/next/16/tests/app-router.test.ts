@@ -119,12 +119,18 @@ test("inventory reads src apps, adjacent libraries, document JSX, slots and meta
     "tools/tool.cjs": "",
     ".next/app/fake/page.tsx": "",
     "dist/app/fake/page.tsx": "",
+    "public/static.js": "",
+    "scripts/tool.ts": "",
+    "e2e/smoke.ts": "",
     "src/.output/app/fake/page.tsx": "",
   }));
   assert.deepEqual(got.apps, ["."]);
   assert.equal(got.esm, true);
   assert.ok(got.sources.includes("lib/shared.mts"));
   assert.ok(got.sources.includes("tools/tool.cjs"));
+  assert.ok(!got.sources.includes("public/static.js"));
+  assert.ok(got.sources.includes("scripts/tool.ts"));
+  assert.ok(got.sources.includes("e2e/smoke.ts"));
   assert.ok(got.sources.every(f => !f.includes("/fake/")));
   assert.deepEqual(got.documents, ["src/app/layout.tsx"]);
   assert.deepEqual(got.slots["src/app/a/layout.tsx"], ["modal"]);

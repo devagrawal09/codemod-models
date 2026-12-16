@@ -2,6 +2,23 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { app, inStep } from "./helpers.ts";
 
+test("[known CLI bug] bare React Router model import loses cross-file Route definitions", async () => {
+  const target = app({
+    "src/routes/posts.tsx": `import { createFileRoute } from '@tanstack/react-router'; export const Route = createFileRoute('/posts')({});`,
+    "src/Post.tsx": `import { Route } from './routes/posts'; export const post = Route.useParams();`,
+  });
+  const probe = (prime: string) => `
+    const path = "src/Post.tsx";
+    const use = parse({ path, text: files.read(path) }).root().find("Route.useParams()")!.field("function")!.field("object")!;
+    ${prime}
+    return tanstackReactRouter().routeOf(use)?.id ?? null;`;
+  const expected = "/posts";
+  const actual = (await inStep(target, probe(""), true)).output;
+  assert.notEqual(actual, expected, "CLI bug fixed: remove the expected failure");
+  assert.equal(actual, null);
+  assert.equal((await inStep(target, probe('symbols("tsx").definition.get(use);'), true)).output, expected);
+});
+
 const route = (id: string, options = "{}") => `import { createFileRoute } from '@tanstack/react-router'\nexport const Route = createFileRoute('${id}')(${options})\n`;
 
 /** Parse one target file inside the step. */

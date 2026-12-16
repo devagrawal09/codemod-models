@@ -1,7 +1,7 @@
 // next.config: finding the object through wrappers, reading and editing options.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { app, errorOf, inStep } from "./harness.ts";
+import { app, inStep } from "./harness.ts";
 
 const withConfig = (text: string, file = "next.config.ts") => app({ [file]: text, "app/page.tsx": "" });
 
@@ -24,7 +24,7 @@ test("Next accepts CommonJS in .js and ESM in .mjs or .ts, and missing config is
   const probe = () => {
     const n = next();
     const config = n.nextConfig(n.appRouterApp());
-    return config && [config.file, config.wrappers, files.read(config.file).slice(config.start, config.end)];
+    return config?.kind === "object" ? [config.file, config.wrappers, files.read(config.file).slice(config.start, config.end)] : config;
   };
   assert.deepEqual(await inStep(probe, withConfig(`module.exports = { output: "standalone" };`, "next.config.js")),
     ["next.config.js", [], `{ output: "standalone" }`]);
@@ -36,7 +36,9 @@ test("Next accepts CommonJS in .js and ESM in .mjs or .ts, and missing config is
 }
 export { config as default };`)), ["next.config.ts", ["pluginA", "pluginB"], `{ output: "standalone" }`]);
   assert.equal(await inStep(probe, app({ "app/page.tsx": "" })), null);
-  assert.match(await errorOf(probe, withConfig(`module.exports = {};`, "next.config.cjs")), /does not support/);
+  const unsupported = await inStep(probe, withConfig(`module.exports = {};`, "next.config.cjs"));
+  assert.ok(unsupported && !Array.isArray(unsupported) && unsupported.kind === "unknown");
+  assert.match(unsupported.unknownOptions[0]!.why, /does not support/);
 });
 
 test("config functions with multiple possible results and imported config are unknown", async () => {
@@ -44,11 +46,16 @@ test("config functions with multiple possible results and imported config are un
     const n = next();
     return n.nextConfig(n.appRouterApp());
   };
-  assert.match(await errorOf(probe, withConfig(`export default phase => {
+  for (const input of [`export default phase => {
   if (phase === "dev") return { basePath: "/dev" };
   return { basePath: "/production" };
-};`)), /can't find the config object/);
-  assert.match(await errorOf(probe, withConfig(`import config from "./shared"; export default config;`)), /can't find the config object/);
+};`, `import config from "./shared"; export default config;`]) {
+    const config = await inStep(probe, withConfig(input));
+    assert.equal(config?.kind, "unknown");
+    assert.equal(config?.start, null);
+    assert.equal(config?.end, null);
+    assert.match(config?.unknownOptions[0]?.why ?? "", /cannot identify a single static config object/);
+  }
 });
 
 test("spread and computed options are flagged, and unrelated pageExtensions mentions are ignored", async () => {
@@ -68,6 +75,58 @@ export default { ...base, [process.env.KEY!]: true, poweredByHeader: Boolean(pro
     { line: 3, why: "spread options are not evaluated" },
     { line: 3, why: "computed option keys are not evaluated" },
   ]]);
-  assert.match(await errorOf(() => next().appRouterApps(), withConfig(`export default { pageExtensions: [...base, "mdx"] };`)),
-    /can't determine pageExtensions statically/);
+});
+
+test("dynamic pageExtensions flags provisional inventory without aborting app discovery", async () => {
+  const target = withConfig(`import { base } from "./base";
+export default { pageExtensions: [...base, "mdx"] };`);
+  const got = await inStep(() => {
+    const n = next();
+    const a = n.appRouterApp();
+    return {
+      apps: n.appRouterApps(), routes: n.appRouterFiles(a).map(r => r.file),
+      flag: a.pageExtensionsUnknown, config: n.nextConfig(a), proxy: n.proxyFile(a),
+    };
+  }, target);
+  assert.deepEqual(got.apps, ["."]);
+  assert.deepEqual(got.routes, ["app/page.tsx"]);
+  assert.deepEqual(got.flag, {
+    kind: "unknown", file: "next.config.ts", line: 2,
+    why: "cannot determine pageExtensions statically; expected a non-empty array of strings",
+  });
+  assert.equal(got.config?.kind, "object");
+  assert.ok(got.config?.unknownOptions.some(option => option.line === 2 && option.why.includes("pageExtensions")));
+  assert.deepEqual(got.proxy, { ...got.flag, candidates: [] });
+});
+
+test("Turbopack script PostCSS configs include TS, MTS, CTS, and nested rc variants", async () => {
+  for (const file of ["postcss.config.ts", "postcss.config.mts", "postcss.config.cts", ".config/postcssrc.mts", ".postcssrc"]) {
+    const target = {
+      "app/page.tsx": "",
+      "package.json": JSON.stringify({ dependencies: { next: "^16.0.0", "@tailwindcss/postcss": "^4.1.18" } }),
+      [file]: file === ".postcssrc" ? `{"plugins":{"@tailwindcss/postcss":{}}}`
+        : `const config = { plugins: { "@tailwindcss/postcss": {} } } satisfies object;\nexport default config;`,
+    };
+    assert.equal(await inStep(() => next().postcssTailwind(next().appRouterApp()), target), "^4.1.18", file);
+  }
+});
+
+test("unreadable PostCSS configs are flagged instead of falling through to another config or null", async () => {
+  const probe = () => next().postcssTailwind(next().appRouterApp());
+  const config = `export default { plugins: opts };`;
+  for (const [file, text, reason] of [
+    [".postcssrc.yaml", "plugins:\n  '@tailwindcss/postcss': {}", /JSON/],
+    [".config/postcssrc.yml", "plugins:\n  '@tailwindcss/postcss': {}", /JSON/],
+    [".postcssrc.mts", config, /plugin list/],
+    [".postcssrc.cjs", `module.exports = loadConfig();`, /static PostCSS/],
+  ] as const) {
+    const found = await inStep(probe, app({
+      "app/page.tsx": "", [file]: text,
+      "postcss.config.ts": `export default { plugins: [] };`,
+    }));
+    assert.ok(found && typeof found !== "string", file);
+    assert.equal(found.file, file);
+    assert.match(found.why, reason);
+  }
+  assert.equal(await inStep(probe, app({ "app/page.tsx": "", "postcss.config.ts": `export default { plugins: { "@tailwindcss/postcss": false } };` })), null);
 });

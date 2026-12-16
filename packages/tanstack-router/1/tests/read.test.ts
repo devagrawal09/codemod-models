@@ -8,6 +8,22 @@ const route = (id: string, options = "{}") => `import { createFileRoute } from '
 /** Parse one target file inside the step. */
 const PARSE = `const parseFile = (path: string) => parse({ text: files.read(path), path }).root();`;
 
+test("[known CLI bug] bare Router model import loses cross-file Route definitions", async () => {
+  const target = app({
+    "src/routes/posts.tsx": route("/posts"),
+    "src/components/Post.tsx": `import { Route } from '../routes/posts'; export const post = Route.useParams();`,
+  });
+  const probe = (prime: string) => `${PARSE}
+    const use = parseFile("src/components/Post.tsx").find("Route.useParams()")!.field("function")!.field("object")!;
+    ${prime}
+    return tanstackRouter().routeOf(use)?.id ?? null;`;
+  const expected = "/posts";
+  const actual = (await inStep(target, probe(""), "", [], true)).output;
+  assert.notEqual(actual, expected, "CLI bug fixed: remove the expected failure");
+  assert.equal(actual, null);
+  assert.equal((await inStep(target, probe('symbols("tsx").definition.get(use);'), "", [], true)).output, expected);
+});
+
 test("routes nest under the nearest route whose id contains theirs", async () => {
   const run = await inStep(
     app({
