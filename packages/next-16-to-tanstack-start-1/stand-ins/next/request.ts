@@ -438,6 +438,12 @@ const shared = globalThis as typeof globalThis & {
     canonical?(pathname: string): boolean;
     /** The canonical path (and query) a non-canonical spelling of a covered file is redirected to, or null. */
     canonicalLocation?(pathAndQuery: string): string | null;
+    /**
+     * The public file's own path (base included, uppercase-hex escapes) when `pathname` names a public file
+     * by any other spelling; undefined when it already is that spelling or names no public file. For the
+     * request pipeline's canonical step (one 308 for any wrong spelling of a path).
+     */
+    canonicalPathOf?(pathname: string): string | undefined;
     serve(request: Request): Promise<Response | undefined>;
   };
   __nextToStartPublicContinuations?: WeakSet<Request>;

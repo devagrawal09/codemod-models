@@ -47,7 +47,7 @@ export const infrastructure = {
   "server-function-pages-runtime.ts": ["nitro", "default"],
   "settle.ts": ["rsc", "settle"],
   "static-proxy-dev.ts": ["config", "staticProxyDev"],
-  "static-proxy-path.ts": ["config/nitro", "devPublicPath"],
+  "static-proxy-path.ts": ["config/nitro", "devPublicPath assetIdentity canonicalSpelling canonicalPathOf"],
   "static-proxy.ts": ["nitro", "default"],
   "vite-env.d.ts": ["types", ""],
 } as const;

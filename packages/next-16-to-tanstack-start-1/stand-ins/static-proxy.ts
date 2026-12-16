@@ -6,44 +6,14 @@ import { definePlugin } from "nitro";
 import { staticMiddleware } from "srvx/static";
 import type * as RequestPipeline from "./next/request.ts";
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
-import { devPublicPath } from "./static-proxy-path.ts";
+import { assetIdentity, canonicalPathOf, canonicalSpelling, devPublicPath } from "./static-proxy-path.ts";
 
 const isAssetMethod = (method: string) => method === "GET" || method === "HEAD";
 
-// Nitro indexes decoded filename IDs, including an implicit directory index and
-// precompressed variants. Keep these aliases in the guard as well as the files
-// themselves. Until page/static path normalization is shared, an ambiguous spelling
-// must never serve a file the canonical pathname would send through proxy.ts.
-function pathForAsset(pathname: string): string {
-  const path = withoutTrailingSlash(pathname);
-  let decoded = path;
-  try {
-    decoded = path.includes("%") ? decodeURIComponent(path.replace(/%2f/gi, "%252F")) : path;
-  } catch {
-    decoded = path;
-  }
-  // `//admin/x` and `/admin//x` name the same file as `/admin/x` to a file server.
-  return posix.normalize(decoded).replace(/\/$/, "") || "/";
-}
-
-const withoutTrailingSlash = (pathname: string) => (pathname.endsWith("/") ? pathname.slice(0, -1) || "/" : pathname);
-
-/**
- * Whether the request spells the file the way its URL is written canonically: the decoded, normalized
- * identity, encoded back (`encodeURI`), ignoring a trailing slash. `/%61dmin/report.txt` and
- * `//admin/report.txt` name `/admin/report.txt` but aren't its spelling: a proxy.ts that checks
- * `nextUrl.pathname` in its own code wouldn't recognize them, so a covered file asked for that way is a
- * 404, never served.
- */
-function canonicalSpelling(pathname: string): boolean {
-  let encoded: string;
-  try {
-    encoded = encodeURI(pathForAsset(pathname));
-  } catch {
-    return false;
-  }
-  return encoded === withoutTrailingSlash(pathname);
-}
+// Nitro indexes decoded filename IDs, including an implicit directory index and precompressed variants.
+// Keep these aliases in the guard as well as the files themselves. A spelling other than a file's own
+// (static-proxy-path.ts: assetIdentity, canonicalSpelling) is never served: it's sent to the file's own.
+const pathForAsset = assetIdentity;
 
 // The generated Nitro entry supplies its virtual inventory and app-specific
 // pipeline. This module can also be loaded by Node without the bundler.
@@ -113,17 +83,12 @@ export default (
    * identity isn't a covered file, isn't itself canonical (no redirect loop), or wouldn't stay on this
    * site; a spelling the disk resolves differently (case) stays a 404, as under Next.js.
    */
+  // The public file's own path for another spelling of it (every public file; see static-proxy-path.ts).
+  const ownPath = (pathname: string) =>
+    canonicalPathOf(pathname, (identity) => (isDev ? typeof devAsset(identity) === "object" : exact.has(identity)));
   const canonicalLocation = (url: URL): string | null => {
-    if (canonicalSpelling(url.pathname)) return null;
-    const identity = pathForAsset(url.pathname);
-    let path: string;
-    try {
-      path = encodeURI(identity);
-    } catch {
-      return null;
-    }
-    if (!path.startsWith("/") || path.startsWith("//") || !canonical(path) || !needsProxy(path)) return null;
-    return path + url.search;
+    const path = ownPath(url.pathname);
+    return path && canonical(path) && needsProxy(path) ? path + url.search : null;
   };
   const serve = async (request: Request): Promise<Response | undefined> => {
     if (!isAssetMethod(request.method)) return;
@@ -152,6 +117,7 @@ export default (
     needsProxy,
     canonical,
     canonicalLocation: (pathname) => canonicalLocation(new URL(pathname, "http://n")),
+    canonicalPathOf: ownPath,
     serve,
   });
 

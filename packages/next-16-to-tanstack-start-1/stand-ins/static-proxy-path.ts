@@ -37,3 +37,53 @@ export function devPublicPath(dir: string, base: string, pathname: string) {
   }
   return { path: normalized, file: base + file };
 }
+
+const withoutTrailingSlash = (pathname: string) => (pathname.endsWith("/") ? pathname.slice(0, -1) || "/" : pathname);
+
+/**
+ * The file a pathname names, as the asset index keys it: escapes decoded (an encoded slash kept), dot
+ * and empty segments collapsed (`//admin/x` and `/admin//x` are `/admin/x` to a file server), no trailing
+ * slash.
+ */
+export function assetIdentity(pathname: string): string {
+  const path = withoutTrailingSlash(pathname);
+  let decoded = path;
+  try {
+    decoded = path.includes("%") ? decodeURIComponent(path.replace(/%2f/gi, "%252F")) : path;
+  } catch {
+    decoded = path;
+  }
+  return posix.normalize(decoded).replace(/\/$/, "") || "/";
+}
+
+/**
+ * Whether the pathname is the file's own spelling: its identity encoded back (`encodeURI`: uppercase hex,
+ * as URL produces), ignoring a trailing slash (that's the trailingSlash policy's, not the file's).
+ */
+export function canonicalSpelling(pathname: string): boolean {
+  try {
+    return encodeURI(assetIdentity(pathname)) === withoutTrailingSlash(pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The public file's own path (base included, as the index keys it) when `pathname` names a public file
+ * by any other spelling; undefined when it already is that spelling or names no public file. `isFile`
+ * answers for an identity: the built index, or the disk in vite dev. Every public file, covered by
+ * proxy.ts or not.
+ */
+export function canonicalPathOf(pathname: string, isFile: (identity: string) => boolean): string | undefined {
+  if (!pathname.startsWith("/") || canonicalSpelling(pathname)) return undefined;
+  const identity = assetIdentity(pathname);
+  let path: string;
+  try {
+    path = encodeURI(identity);
+  } catch {
+    return undefined;
+  }
+  // Stays on this site and is itself the canonical spelling: following it never redirects again.
+  if (!path.startsWith("/") || path.startsWith("//") || !canonicalSpelling(path) || !isFile(identity)) return undefined;
+  return path;
+}

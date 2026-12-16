@@ -1245,3 +1245,43 @@ test("next/server's after() work is in the set the shutdown waits on until it fi
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(pendingAfterWork().size, 0);
 });
+
+test("canonicalPathOf: a public file's own path for any other spelling of it, undefined otherwise", async () => {
+  const { canonicalPathOf } = await import("../stand-ins/static-proxy-path.ts");
+  for (const base of ["", "/mount"]) {
+    // The index keys files with the base, as Nitro's does; one covered by proxy.ts, one not, one with a space
+    // and one with a non-ASCII name.
+    const files = new Set(["/admin/report.txt", "/gate/secret.txt", "/open/secret.txt", "/a b.txt", "/café.txt"].map((file) => base + file));
+    const isFile = (identity: string) => files.has(identity);
+    const rows: [string, string | undefined][] = [
+      // An escaped letter, upper or lower hex.
+      ["/%67ate/secret.txt", "/gate/secret.txt"],
+      ["/g%61te/secret.txt", "/gate/secret.txt"],
+      ["/%6Fpen/secret.txt", "/open/secret.txt"],
+      ["/%6fpen/secret.txt", "/open/secret.txt"],
+      // Doubled slashes, dot segments as a raw path carries them.
+      ["//gate/secret.txt", "/gate/secret.txt"],
+      ["/gate//secret.txt", "/gate/secret.txt"],
+      ["/admin//report.txt", "/admin/report.txt"],
+      ["/admin/./report.txt", "/admin/report.txt"],
+      // Escapes in their own spelling are uppercase hex, as URL writes them.
+      ["/caf%c3%a9.txt", "/caf%C3%A9.txt"],
+      ["/a%20b.txt", undefined],
+      ["/caf%C3%A9.txt", undefined],
+      // Canonical already: undefined (a trailing slash is the trailingSlash policy's, not the file's).
+      ["/gate/secret.txt", undefined],
+      ["/admin/report.txt/", undefined],
+      // No such file (by any spelling), or a different file by case: undefined.
+      ["/%67ate/missing.txt", undefined],
+      ["/GATE/secret.txt", undefined],
+      ["//evil.example/x", undefined],
+    ];
+    for (const [path, own] of rows)
+      assert.equal(canonicalPathOf(base + path, isFile), own === undefined ? undefined : base + own, `${base}${path}`);
+    // Every public file, covered by proxy.ts or not: the method doesn't know about the proxy.
+    assert.equal(canonicalPathOf(`${base}//open/secret.txt`, isFile), `${base}/open/secret.txt`);
+  }
+  // The base itself spelled another way is part of the path the file is named by.
+  assert.equal(canonicalPathOf("/%6Dount/gate/secret.txt", (identity) => identity === "/mount/gate/secret.txt"), "/mount/gate/secret.txt");
+  assert.equal(canonicalPathOf("relative/x", () => true), undefined);
+});
