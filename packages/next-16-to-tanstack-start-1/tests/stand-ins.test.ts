@@ -311,6 +311,19 @@ test("an external a package requires that can't load here stays a lazy require t
   assert.equal(cpuInfo, undefined);
 });
 
+test("in vite dev's dependency optimizer, a require() of a file that isn't there throws when it runs instead of failing the optimizer", async () => {
+  const { unresolvedRequiresInDeps } = await import("../stand-ins/server-externals.ts");
+  const plugin = unresolvedRequiresInDeps();
+  const importer = "/app/node_modules/cpu-features/lib/index.js";
+  const context = { resolve: async (id: string) => (id === "./present" ? { id: "/app/node_modules/x/present.js" } : null) };
+  const missing = await plugin.resolveId.call(context, "../build/Release/cpufeatures.node", importer, { kind: "require-call" });
+  assert.match(String(missing), /^\0next-to-start:unresolved-require:/);
+  assert.equal(await plugin.resolveId.call(context, "./present", importer, { kind: "require-call" }), null);
+  assert.equal(await plugin.resolveId.call(context, "./absent", importer, { kind: "import-statement" }), null);
+  const code = plugin.load(String(missing))!;
+  assert.throws(() => new Function("module", code)({ exports: {} }), (error: { code?: string }) => error.code === "MODULE_NOT_FOUND");
+});
+
 /** Runs `code` as an ES module in a child Node, waits for it to print, sends SIGTERM; its exit code and how long it took. */
 async function sigterm(code: string): Promise<{ code: number | null; ms: number }> {
   const { spawn } = await import("node:child_process");

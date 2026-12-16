@@ -122,7 +122,8 @@ test("a name a dependency doesn't export is shimmed in vite dev's dependency opt
   const out = await migrate({});
   const config = out["vite.config.ts"]!;
   assert.match(config, /\n {2}build: \{ rolldownOptions: \{ shimMissingExports: true \} \},/);
-  assert.match(config, /\n {2}optimizeDeps: \{ rolldownOptions: \{ shimMissingExports: true \} \},/);
+  assert.match(config, /\n {2}optimizeDeps: \{ rolldownOptions: \{ shimMissingExports: true, plugins: \[unresolvedRequiresInDeps\(\)\] \} \},/);
+  assert.match(config, /import \{ unloadableRequireExternals, unresolvedRequiresInDeps \} from "\.\/src\/start\/server-externals";/);
 });
 
 test("the code it writes has no non-null assertions, which apps' lint configs (no-non-null-assertion) reject", async () => {
@@ -205,7 +206,7 @@ test("the built server exits on SIGTERM and SIGINT as next start does (a Nitro p
 
 test("vite.config keeps a required external that can't load lazy, ahead of Nitro's require-to-import facade", async () => {
   const config = (await migrate({}))["vite.config.ts"]!;
-  assert.match(config, /import \{ unloadableRequireExternals \} from "\.\/src\/start\/server-externals";/);
+  assert.match(config, /import \{ unloadableRequireExternals(, unresolvedRequiresInDeps)? \} from "\.\/src\/start\/server-externals";/);
   assert.ok(config.indexOf("unloadableRequireExternals(),") > 0 && config.indexOf("unloadableRequireExternals(),") < config.indexOf("nitro({"));
 });
 
