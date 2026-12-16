@@ -116,6 +116,36 @@ test("vite.config loads the .env files before next.config's imports run", async 
   assert.match(out["vite.config.ts"]!, /^\/\/ Written by[^\n]*\n\/\/[^\n]*\nimport "\.\/src\/start\/load-env";\n/);
 });
 
+test("a name a dependency doesn't export is shimmed in vite dev's dependency optimizer as in the build", async () => {
+  // codemod-app: @lexical/utils 0.44 imports names lexical 0.41 (pinned by an override) lacks; the
+  // build shimmed them, and vite dev's optimizer failed and stopped the server.
+  const out = await migrate({});
+  const config = out["vite.config.ts"]!;
+  assert.match(config, /\n {2}build: \{ rolldownOptions: \{ shimMissingExports: true \} \},/);
+  assert.match(config, /\n {2}optimizeDeps: \{ rolldownOptions: \{ shimMissingExports: true \} \},/);
+});
+
+test("the code it writes has no non-null assertions, which apps' lint configs (no-non-null-assertion) reject", async () => {
+  // codemod-app lints with oxlint's no-non-null-assertion; vite.config's jsxInJs plugin had id.split("?")[0]!.
+  const ts = (await import("typescript")).default;
+  const out = await migrate({
+    "app/page.tsx": `import Widget from "./widget.js";\nexport default function Home() {\n  return <Widget />;\n}\n`,
+    "app/widget.js": `export default function Widget() {\n  return <p>hi</p>;\n}\n`,
+  });
+  assert.match(out["vite.config.ts"]!, /jsxInJs\(\)/);
+  const found: string[] = [];
+  for (const [file, text] of Object.entries(out)) {
+    if (!text || !/\.(m|c)?tsx?$/.test(file)) continue;
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const visit = (node: import("typescript").Node): void => {
+      if (ts.isNonNullExpression(node)) found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`);
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  assert.deepEqual(found, []);
+});
+
 test("a synchronous page renders as an element, so the hooks it calls run inside React", async () => {
   const out = await migrate({ "app/about/page.tsx": `export default function About() {\n  return <h1>About</h1>;\n}\n` });
   assert.match(out["src/routes/about/index.tsx"]!, /const page = <Page \/>;/);

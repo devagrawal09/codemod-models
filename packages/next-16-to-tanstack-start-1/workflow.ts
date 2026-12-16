@@ -468,7 +468,11 @@ async function finalizeMigration(
     at = "Find the formatter the repository sets up at its root";
     const formatter = await step(at, () => rootFormatter());
     const toFormat = formatter.bin
-      ? written.filter((path) => FORMATTED_FILE.test(path))
+      ? written.filter(
+          (path) =>
+            FORMATTED_FILE.test(path) ||
+            (path.endsWith(".css") && FORMATS_CSS.has(formatter.name!)),
+        )
       : [];
     at = "Format the files the migration wrote";
     const formatted =
@@ -699,8 +703,10 @@ function configChanges(before: FromStep<Record<string, string | null>>): string[
     .map(([path]) => path);
 }
 
-/** The files the format step gives the formatter: code and JSON, not Dockerfiles or CSS it may not read. */
+/** The files the format step gives the formatter: code and JSON (and CSS, to the formatters in FORMATS_CSS), not Dockerfiles. */
 const FORMATTED_FILE = /\.(m|c)?[jt]sx?$|\.json$/;
+/** Formatters that format CSS out of the box, so the written CSS (fonts.css) passes their check too. Biome's CSS formatter is opt-in. */
+const FORMATS_CSS = new Set(["oxfmt", "prettier"]);
 
 /** The formatters the format step knows: what the root declares, its config files, and how to run it on files. */
 const FORMATTERS = [
@@ -2680,6 +2686,9 @@ function buildSetup(
   );
   if (files.exists(at("next-env.d.ts")))
     changes.push(deleteFile(at("next-env.d.ts")));
+  const turbo = turboOutputs(app);
+  changes.push(...turbo.changes);
+  written.push(...turbo.written);
   return {
     changes,
     written,
@@ -2707,6 +2716,48 @@ function buildSetup(
         : []),
     ],
   };
+}
+
+/**
+ * Turborepo restores a task's `outputs` on a cache hit, so Next.js's `.next/**` there would bring
+ * back no server. The app's turbo.json, and the root's `<app>#task` entries, take `.output/**` in
+ * place of their `.next` globs; the root's shared tasks, which other Next.js apps may still use,
+ * take it beside them.
+ */
+function turboOutputs(app: NextApp): Written {
+  const changes: CommitChange[] = [];
+  const written: string[] = [];
+  const name = (parseJsonc(files.read(app.manifest)) as { name?: string }).name;
+  const isNext = (glob: string) => /^!?\.next\//.test(glob);
+  const replaced = (outputs: string[]) => [
+    ...new Set(outputs.flatMap((o) => (isNext(o) ? (o.startsWith("!") ? [] : [".output/**"]) : [o]))),
+  ];
+  const beside = (outputs: string[]) => {
+    if (outputs.includes(".output/**")) return outputs;
+    const last = outputs.reduce((at, o, i) => (isNext(o) ? i : at), -1);
+    return [...outputs.slice(0, last + 1), ".output/**", ...outputs.slice(last + 1)];
+  };
+  const appTurbo = inApp(app, "turbo.json");
+  for (const path of new Set([appTurbo, "turbo.json"])) {
+    if (!files.exists(path)) continue;
+    const text = files.read(path);
+    const config = parseJsonc(text) as { tasks?: Record<string, { outputs?: unknown }>; pipeline?: Record<string, { outputs?: unknown }> };
+    let changed = false;
+    for (const tasks of [config.tasks, config.pipeline]) {
+      for (const [task, options] of Object.entries(tasks ?? {})) {
+        const outputs = options?.outputs;
+        if (!Array.isArray(outputs) || !outputs.some((o) => typeof o === "string" && isNext(o))) continue;
+        const own = path === appTurbo || (name !== undefined && task.startsWith(`${name}#`));
+        options.outputs = own ? replaced(outputs) : beside(outputs);
+        changed = true;
+      }
+    }
+    if (!changed) continue;
+    const root = parse({ text, path }).root();
+    changes.push(replace(root.children().find((c) => c.isNamed()) ?? root, JSON.stringify(config, null, 2)));
+    written.push(path);
+  }
+  return { changes, written };
 }
 
 /**
@@ -7518,7 +7569,9 @@ ${alias}
   },
   // webpack only warns when a package imports a name its dependency doesn't export (peer version
   // mismatches); Rolldown fails the build. Shimmed names are undefined, as they were under Next.js.
+  // vite dev's dependency optimizer bundles with Rolldown too, and its failure stops the dev server.
   build: { rolldownOptions: { shimMissingExports: true } },
+  optimizeDeps: { rolldownOptions: { shimMissingExports: true } },
   // A plugin package may resolve another installed copy of Vite (a monorepo's lockfile can keep one per
   // minor), and its types then don't match this one's.
   plugins: [
@@ -7577,7 +7630,7 @@ function jsxInJs(): Plugin {
     name: "next-to-start:jsx-in-js",
     enforce: "pre",
     async transform(code, id) {
-      const path = id.split("?")[0]!;
+      const path = id.split("?")[0] ?? id;
       if (!/\\.[cm]?js$/.test(path) || path.includes("/node_modules/") || !/<\\/?[A-Za-z>]/.test(code)) return;
       const result = await transformWithOxc(code, path, { lang: "jsx", jsx: { runtime: "automatic" } });
       return { code: result.code, map: result.map };
