@@ -651,6 +651,10 @@ test("the build's map of which pages include each server action follows names th
   });
   assert.deepEqual(pages.routes, ["src/routes/admin/index.tsx", "src/routes/admin/route.tsx", "src/routes/lazy/index.tsx", "src/routes/pkg/index.tsx", "src/routes/public/index.tsx"]);
   assert.match(warnings.join("\n"), /server action app\/orphan\.ts#unused isn't part of any page/);
+  // In vite dev, Start's import protection throws when another plugin's transform resolves through it:
+  // the graph skips that import, and the module still transforms (it broke every page before).
+  const throwing = { resolve: () => Promise.reject(new Error('The "code" property of ModuleInfo is not supported.')), environment: { name: "client" } };
+  assert.equal(await transform.call(throwing, sources["app/app/public/page.tsx"], join(root, "app/app/public/page.tsx")), null);
 });
 
 test("a required external stays a require() that runs when the code does, and nothing runs it at build time", async () => {

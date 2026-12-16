@@ -152,7 +152,9 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
           if (typeOnly) continue;
           const specifier = from ?? bare ?? dynamic;
           if (!specifier) continue;
-          const resolved = await this.resolve(specifier, file, { skipSelf: true });
+          // Reading the graph must never break a transform: a specifier that doesn't resolve here (some
+          // resolvers refuse to run from another plugin's transform in vite dev) is left out.
+          const resolved = await this.resolve(specifier, file, { skipSelf: true }).catch(() => null);
           const target = resolved?.id.split("?")[0];
           if (!target || resolved?.external || target.includes("/node_modules/")) continue;
           if (dynamic || bare) facts.imports.push({ target, names: dynamic ? "*" : new Set() });
