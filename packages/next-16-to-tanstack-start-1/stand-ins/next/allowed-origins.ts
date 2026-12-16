@@ -54,60 +54,64 @@ export function originHostOf(origin: string): string | null {
   }
 }
 
+/** An entry's host and port, as `host[:port]` or `[ipv6][:port]` split them; port undefined when there's none. */
+function splitEntry(entry: string): { host: string; port: string | undefined; ipv6: boolean } {
+  const bracketed = /^(\[[^\]]*\])(?::(.*))?$/.exec(entry);
+  if (bracketed) return { host: bracketed[1] ?? entry, port: bracketed[2], ipv6: true };
+  const at = entry.lastIndexOf(":");
+  return at < 0 || entry.indexOf(":") !== at ? { host: entry, port: undefined, ipv6: false } : { host: entry.slice(0, at), port: entry.slice(at + 1), ipv6: false };
+}
+
 /**
- * Why an allow-list entry could never match an Origin's host as matchWildcardDomain reads it, or null when it can.
- * An entry is a host and an optional `:port` (digits, 1 to 65535). The host is either an IPv6 literal in brackets,
- * matched exactly, or dot-separated labels, each a DNS label (letters, digits and inner hyphens, at most 63
- * characters; IDNs in their punycode form, `xn--…`, which is how a browser's Origin spells them), a whole `*`, or a
- * leading `**`.
+ * Why an allow-list entry isn't a host pattern at all (a URL was pasted: a scheme, path, query, fragment,
+ * credentials, whitespace, or a port that isn't 1 to 65535), or null. Everything else is matched exactly as Next.js
+ * matches it (matchWildcardDomain), as written: trailing dots, underscores, `a*b` labels and Unicode included.
  */
-function entryProblem(entry: unknown): string | null {
+function notAHostPattern(entry: unknown): string | null {
   if (typeof entry !== "string") return "isn't a string";
-  if (entry === "") return "is empty";
-  if (/\s/.test(entry)) return "has a space";
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(entry) || entry.includes("/")) return "has a scheme or a path (write the host only, as app.example.com)";
-  if (entry.includes("@")) return "has credentials (write the host only, as app.example.com)";
+  if (/\s/.test(entry)) return "has whitespace";
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(entry)) return "has a scheme (write the host only, as app.example.com)";
+  if (entry.includes("/")) return "has a path (write the host only, as app.example.com)";
   if (/[?#]/.test(entry)) return "has a query or fragment (write the host only, as app.example.com)";
-  const ipv6 = /^\[([^\]]*)\](?::(.*))?$/.exec(entry);
-  const [host, port] = ipv6 ? [`[${ipv6[1]}]`, ipv6[2]] : (() => {
-    const at = entry.lastIndexOf(":");
-    return at < 0 ? [entry, undefined] : [entry.slice(0, at), entry.slice(at + 1)];
-  })();
-  if (port !== undefined && !(/^\d{1,5}$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)) return `has a port that isn't a number from 1 to 65535 (${JSON.stringify(port)})`;
-  if (ipv6) {
-    try {
-      if (new URL(`http://${host}`).host !== host.toLowerCase()) return "isn't an IPv6 literal as a browser's Origin writes it (compressed, lowercase)";
-    } catch {
-      return "isn't a valid IPv6 literal";
-    }
-    return null;
-  }
-  if (host === "*" || host === "**") return "is a lone wildcard, which Next.js never matches";
-  const labels = host.split(".");
-  for (const [index, label] of labels.entries()) {
-    if (label === "") return "has an empty label";
-    if (label === "**") {
-      if (index !== 0) return "has ** after the first label, which never matches";
-      continue;
-    }
-    if (label === "*") continue;
-    if (label.includes("*")) return `has a partial wildcard label (${JSON.stringify(label)}): a label is a whole * or **, or a name`;
-    if (/[^\x00-\x7f]/.test(label)) return `has a non-ASCII label (${JSON.stringify(label)}): write the IDN in its punycode form (xn--…), as browsers send it`;
-    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label)) return `has a label that isn't a host name label (${JSON.stringify(label)})`;
-  }
+  if (entry.includes("@")) return "has credentials (write the host only, as app.example.com)";
+  const { port } = splitEntry(entry);
+  if (port !== undefined && !(/^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)) return `has a port that isn't a number from 1 to 65535 (${JSON.stringify(port)})`;
   return null;
 }
 
 /**
- * The app's list of other origins (src/start/allowed-origins.ts), checked and frozen: every entry one that can
- * match (entryProblem). An entry that could never match throws, named, so a typo fails the build (vite.config
- * imports the list) instead of silently refusing that origin. The array is a frozen copy: code elsewhere in the
- * server can't add to it.
+ * Why an entry that is a host pattern can never equal a browser's Origin host (so it's inert), with what was
+ * probably meant, or null. Only a warning: Next.js accepts these too, and they add no origin.
+ */
+function neverMatches(entry: string): string | null {
+  if (entry === "") return "is empty, which Next.js never matches";
+  if (entry === "*" || entry === "**") return "is a lone wildcard, which Next.js never matches";
+  const { host, port, ipv6 } = splitEntry(entry);
+  if (port !== undefined && port !== String(Number(port))) return `has a zero-padded port; did you mean ${host}:${Number(port)}?`;
+  if (host.includes("*")) return null;
+  let canonical: string;
+  try {
+    canonical = new URL(`http://${host}`).hostname;
+  } catch {
+    return ipv6 ? "isn't a valid IPv6 literal" : `isn't a host a browser can have`;
+  }
+  const written = host.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  if (canonical !== written) return `can't match any browser origin, which would spell it ${canonical}; did you mean ${canonical}${port ? `:${port}` : ""}?`;
+  return null;
+}
+
+/**
+ * The app's list of other origins (src/start/allowed-origins.ts), checked and frozen. An entry that isn't a host
+ * pattern at all throws, named (vite.config imports the list, so that fails the build); one that can never equal a
+ * browser's Origin warns, named. The entries are kept as written and matched as Next.js matches them. The array is
+ * a frozen copy: code elsewhere in the server can't add to it.
  */
 export function checkedOrigins(entries: readonly unknown[]): readonly string[] {
   const checked = entries.map((entry, index) => {
-    const why = entryProblem(entry);
+    const why = notAHostPattern(entry);
     if (why) throw new Error(`src/start/allowed-origins.ts: entry ${index + 1} (${JSON.stringify(entry)}) ${why}`);
+    const inert = neverMatches(entry as string);
+    if (inert) console.warn(`src/start/allowed-origins.ts: entry ${index + 1} (${JSON.stringify(entry)}) ${inert}`);
     return entry as string;
   });
   return Object.freeze(checked);

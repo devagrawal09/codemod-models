@@ -1097,11 +1097,13 @@ test("allowedOrigins hosts match exactly as the installed Next.js matches them",
     "example.*", "example.com.*", "example.**", "*.example.**", "localhost:3000", "*.localhost:3000", "Example.COM",
     "*.EXAMPLE.com", "example.com.", "", ".", "..", "https://example.com", "http://example.com:80",
     "xn--bcher-kva.example", "bücher.example", "*.xn--bcher-kva.example", "**.com", "*.*.example.com",
+    "a_b.example.com", "a*b.example.com", "*.example.com.", "example.com:00080", "127.1", "999.999.999.999",
   ];
   const hosts = [
     "example.com", "sub.example.com", "a.b.example.com", "EXAMPLE.com", "Sub.Example.Com", "example.com.", "example.org",
     "evil.com", "com", "localhost:3000", "localhost:3001", "a.localhost:3000", "", "null", "xn--bcher-kva.example",
     "bücher.example", "sub.xn--bcher-kva.example", "example.com:443", "a.example.com.evil.com", "example.com.evil.com",
+    "a_b.example.com", "a*b.example.com", "x.example.com.", "example.com:00080", "127.1", "999.999.999.999",
   ];
   const differences: string[] = [];
   for (const host of hosts)
@@ -1111,6 +1113,16 @@ test("allowedOrigins hosts match exactly as the installed Next.js matches them",
       if (theirs !== mine) differences.push(`${JSON.stringify(host)} vs ${JSON.stringify(pattern)}: Next ${theirs}, ours ${mine}`);
     }
   assert.deepEqual(differences, []);
+  // The app's list accepts every pattern Next.js matches anything for, unchanged (only a pasted URL fails).
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    for (const pattern of patterns)
+      if (hosts.some((host) => next.isCsrfOriginAllowed(host, [pattern])))
+        assert.deepEqual(ours.checkedOrigins([pattern]), [pattern], `accepted as written: ${pattern}`);
+  } finally {
+    console.warn = warn;
+  }
   // A lone wildcard never allows anything, as in Next.js.
   for (const host of hosts) assert.equal(ours.isCsrfOriginAllowed(host, ["*", "**"]), false, host);
   // The Origin header becomes the host Next.js checks (action-handler.js): "null" stays "null"; garbage refuses.
@@ -1150,7 +1162,7 @@ test("the allow-list is checked and frozen where it's defined, and the CSRF chec
   const { checkedOrigins, isAllowedOrigin } = await import("../stand-ins/next/allowed-origins.ts");
   assert.deepEqual(allowedOrigins, []);
   assert.ok(Object.isFrozen(allowedOrigins));
-  const list = checkedOrigins(["app.example.com", "*.example.com", "**.example.org", "localhost:3000", "Mixed.Example", "*.example.com:8443", "127.0.0.1:3000", "[::1]:3000", "[2001:db8::1]", "xn--bcher-kva.example", "a-b.example", "*.*.example.com"]);
+  const list = checkedOrigins(["app.example.com", "*.example.com", "**.example.org", "localhost:3000", "Mixed.Example", "*.example.com:8443", "127.0.0.1:3000", "[::1]:3000", "[2001:db8::1]", "xn--bcher-kva.example", "a-b.example", "*.*.example.com", "example.com.", "a_b.example.com", "a*b.example.com"]);
   assert.ok(Object.isFrozen(list));
   // Each accepted form matches a host a browser's Origin gives, as Next.js's matcher reads it.
   for (const [entry, origin] of [
@@ -1171,12 +1183,12 @@ test("the allow-list is checked and frozen where it's defined, and the CSRF chec
   const copy = checkedOrigins(source);
   source.push("evil.example");
   assert.deepEqual(copy, ["app.example.com"], "a copy: the array it was given can't reach it later");
+  // A pasted URL, not a host pattern: the build fails, naming the entry.
   for (const [entry, why] of [
     [42, /entry 1 \(42\) isn't a string/],
-    ["", /is empty/],
-    ["app .example.com", /has a space/],
-    ["https://app.example.com", /scheme or a path/],
-    ["app.example.com/path", /scheme or a path/],
+    ["app .example.com", /whitespace/],
+    ["https://app.example.com", /has a scheme/],
+    ["app.example.com/path", /has a path/],
     ["user@app.example.com", /credentials/],
     ["app.example.com?x=1", /query or fragment/],
     ["app.example.com#top", /query or fragment/],
@@ -1184,22 +1196,36 @@ test("the allow-list is checked and frozen where it's defined, and the CSRF chec
     ["app.example.com:65536", /port that isn't a number/],
     ["app.example.com:80a", /port that isn't a number/],
     ["app.example.com:", /port that isn't a number/],
-    ["*", /lone wildcard/],
-    ["**", /lone wildcard/],
-    ["example.com.", /empty label/],
-    [".example.com", /empty label/],
-    ["a.**.example.com", /\*\* after the first label/],
-    ["a*b.example.com", /partial wildcard label \("a\*b"\)/],
-    ["*a.example.com", /partial wildcard label/],
-    ["bücher.example", /non-ASCII label \("bücher"\).*punycode/],
-    ["-app.example.com", /isn't a host name label \("-app"\)/],
-    ["app_1.example.com", /isn't a host name label/],
-    [`${"a".repeat(64)}.example.com`, /isn't a host name label/],
-    ["[::1", /scheme or a path|isn't a host name label|port/],
-    ["[not-ipv6]:3000", /isn't a valid IPv6 literal/],
-    ["[0:0:0:0:0:0:0:1]", /isn't an IPv6 literal as a browser's Origin writes it/],
+    ["[::1]:x", /port that isn't a number/],
   ] as const)
     assert.throws(() => checkedOrigins([entry]), why, String(entry));
+  // Inert entries (no browser Origin can equal them) are kept as written, with a warning that names them.
+  const warnings: string[] = [];
+  const warn = console.warn;
+  console.warn = (message: string) => void warnings.push(message);
+  try {
+    for (const [entry, why] of [
+      ["example.com:00080", /zero-padded port; did you mean example\.com:80\?/],
+      ["127.1", /would spell it 127\.0\.0\.1; did you mean 127\.0\.0\.1\?/],
+      ["999.999.999.999", /isn't a host a browser can have/],
+      ["[0:0:0:0:0:0:0:1]:3000", /would spell it \[::1\]; did you mean \[::1\]:3000\?/],
+      ["bücher.example", /would spell it xn--bcher-kva\.example/],
+      ["*", /lone wildcard/],
+      ["", /is empty/],
+    ] as const) {
+      warnings.length = 0;
+      assert.deepEqual(checkedOrigins([entry]), [entry], `kept: ${entry}`);
+      assert.match(warnings.join("\n"), why, entry);
+    }
+    // What Next.js matches as written: no warning.
+    for (const entry of ["example.com.", "a_b.example.com", "a*b.example.com", "Mixed.Example", "xn--bcher-kva.example", "[::1]:3000", "**.example.org"]) {
+      warnings.length = 0;
+      assert.deepEqual(checkedOrigins([entry]), [entry]);
+      assert.deepEqual(warnings, [], entry);
+    }
+  } finally {
+    console.warn = warn;
+  }
   // The entry copies the list once, frozen, and its check reads only the copy.
   const entry = readFileSync(new URL("../stand-ins/next-page-request.ts", import.meta.url), "utf8");
   assert.match(entry, /^const listedOrigins: readonly string\[\] = Object\.freeze\(\[\.\.\.allowedOrigins\]\);$/m);
