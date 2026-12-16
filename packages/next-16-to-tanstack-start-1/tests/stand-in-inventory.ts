@@ -33,7 +33,7 @@ export const infrastructure = {
   "next/turbopack-env.ts": ["rsc", ""],
   "allowed-origins.ts": ["rsc", "allowedOrigins"],
   "next-page-request.ts": ["rsc", "setPageRouter pageLocation pageRedirect startInstance"],
-  "next/allowed-origins.ts": ["rsc", "matchWildcardDomain isCsrfOriginAllowed originHostOf isAllowedOrigin"],
+  "next/allowed-origins.ts": ["rsc", "matchWildcardDomain isCsrfOriginAllowed originHostOf checkedOrigins isAllowedOrigin"],
   "pages-api.ts": ["rsc", "pagesApiHandler paramsOf parseBytes"],
   "path-prefix.ts": ["rsc", "pathPrefixRewrite"],
   "request-cache.ts": ["rsc", "cache"],

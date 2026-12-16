@@ -10,6 +10,8 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
+import { STAND_IN_FILES } from "../stand-ins.generated.ts";
+
 // @ts-expect-error: a plain .mjs module without types
 import { buildMigrated, migrateFixture, request, run, withBuiltServer } from "./tools/built-fixture.mjs";
 
@@ -1031,7 +1033,7 @@ test("server functions answer every cross-site and same-origin request exactly a
     // Sec-Fetch-Site cross-site or same-site, or none sent.
     // Written by hand into the app's own list, as a user does.
     const list = join(dir, "src/start/allowed-origins.ts");
-    writeFileSync(list, readFileSync(list, "utf8").replace(/= \[\];/, `= ["allowed.example"];`));
+    writeFileSync(list, readFileSync(list, "utf8").replace(/checkedOrigins\(\[/, `checkedOrigins([\n  "allowed.example",`));
     assert.equal(viteBuild(dir).status, 0);
     const listed = await answers(dir, matrix);
     const changed: string[] = [];
@@ -1051,6 +1053,13 @@ test("server functions answer every cross-site and same-origin request exactly a
       }
     }
     assert.deepEqual(changed, []);
+
+    // An entry that could never match fails the build, named (the server loads the list lazily: checked only
+    // there, it would fail every request instead).
+    writeFileSync(list, readFileSync(list, "utf8").replace(/"allowed\.example",/, `"https://allowed.example",`));
+    const bad = viteBuild(dir);
+    assert.notEqual(bad.status, 0, "the build fails");
+    assert.match(bad.log, /src\/start\/allowed-origins\.ts: entry 1 \("https:\/\/allowed\.example"\) has a scheme/);
   });
 });
 
@@ -1256,7 +1265,7 @@ test("next.config's allowedOrigins in any placement leave the built server's all
       "app/act/page.tsx": `import { ping } from "./actions";\nimport { Button } from "./button";\nexport default function Page() {\n  return <Button act={ping} />;\n}\n`,
     },
     async (dir) => {
-      assert.match(readFileSync(join(dir, "src/start/allowed-origins.ts"), "utf8"), /export const allowedOrigins: readonly string\[\] = \[\];/);
+      assert.equal(readFileSync(join(dir, "src/start/allowed-origins.ts"), "utf8"), STAND_IN_FILES["allowed-origins.ts"], "the list as the migration writes it: empty");
       assert.doesNotMatch(readFileSync(join(dir, "app.config.ts"), "utf8"), /__dirname/);
       // outputFileTracingRoot is the directory Next.js gave it, as Vite loads app.config.
       const probe = spawnSync(process.execPath, ["--input-type=module", "-e", `const { loadConfigFromFile } = await import(${JSON.stringify(pathToFileURL(join(dir, "node_modules/vite/dist/node/index.js")).href)}); const r = await loadConfigFromFile({ command: "build", mode: "production" }, ${JSON.stringify(join(dir, "app.config.ts"))}, ${JSON.stringify(dir)}); console.log(JSON.stringify(r.config));`], { cwd: dir, encoding: "utf8" });

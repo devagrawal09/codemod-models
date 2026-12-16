@@ -9479,6 +9479,9 @@ function viteConfigText({
 // First: next.config's own imports (now app.config.ts's) read the .env files' values, as they did under Next.js.
 import "./src/start/load-env";
 ${imports.join("\n")}
+// The server functions' list of other origins, checked as the app builds: an entry that could never match fails
+// the build, named, rather than every request of the built server (which loads it lazily).
+import "./src/start/allowed-origins";
 
 ${buildStatements.join("\n")}
 

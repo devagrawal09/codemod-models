@@ -78,16 +78,18 @@ function isRefererSameOrigin(referer: string, request: Request): boolean {
 // doesn't add it here by itself, and it's listed first. Removing it opens every server function to cross-site
 // form posts.
 //
-// With hosts in ./allowed-origins (the app's own list), the one change from Start's default: a call whose Origin is a listed
-// host (matched as Next.js matches allowedOrigins) passes with Sec-Fetch-Site cross-site or same-site, or none
-// sent. Every other request gets exactly Start's answer, Referer included (same-origin only).
+// With hosts in ./allowed-origins (the app's own list), the one change from Start's default: a call whose Origin is a
+// listed host (matched as Next.js matches allowedOrigins) passes with Sec-Fetch-Site cross-site or same-site, or none
+// sent. Every other request gets exactly Start's answer, Referer included (same-origin only). The check holds its
+// own frozen copy of the list, taken when this module loads: nothing that runs later in the server can change it.
+const listedOrigins: readonly string[] = Object.freeze([...allowedOrigins]);
 const serverFunctionCsrf = createCsrfMiddleware({
   filter: (ctx) => ctx.handlerType === "serverFn",
-  ...(allowedOrigins.length
+  ...(listedOrigins.length
     ? {
         secFetchSite: (site: string, ctx: { request: Request }) =>
-          site === "same-origin" || ((site === "cross-site" || site === "same-site") && isAllowedOrigin(ctx.request.headers.get("Origin"), allowedOrigins)),
-        origin: (origin: string, ctx: { request: Request }) => origin === new URL(ctx.request.url).origin || isAllowedOrigin(origin, allowedOrigins),
+          site === "same-origin" || ((site === "cross-site" || site === "same-site") && isAllowedOrigin(ctx.request.headers.get("Origin"), listedOrigins)),
+        origin: (origin: string, ctx: { request: Request }) => origin === new URL(ctx.request.url).origin || isAllowedOrigin(origin, listedOrigins),
         referer: (referer: string, ctx: { request: Request }) => isRefererSameOrigin(referer, ctx.request),
       }
     : {}),

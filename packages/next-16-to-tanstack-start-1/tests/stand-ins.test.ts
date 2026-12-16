@@ -1141,3 +1141,41 @@ test("requestPath gives the router's path, the plain spelling to go to, or a ref
   assert.equal(localPage("/admin%20", "http://x.test"), null);
   assert.equal(localPage("/admin", "http://x.test")?.pathname, "/admin");
 });
+
+// The app's list of other origins can't change once the server has it: frozen where it's defined, checked there
+// (an entry that could never match fails the start, named), and the CSRF check holds its own frozen copy.
+test("the allow-list is checked and frozen where it's defined, and the CSRF check keeps its own frozen copy", async () => {
+  "use strict";
+  const { allowedOrigins } = await import("../stand-ins/allowed-origins.ts");
+  const { checkedOrigins, isAllowedOrigin } = await import("../stand-ins/next/allowed-origins.ts");
+  assert.deepEqual(allowedOrigins, []);
+  assert.ok(Object.isFrozen(allowedOrigins));
+  const list = checkedOrigins(["app.example.com", "*.example.com", "**.example.org", "localhost:3000", "Mixed.Example"]);
+  assert.ok(Object.isFrozen(list));
+  assert.throws(() => (list as string[]).push("evil.example"), TypeError);
+  assert.throws(() => ((list as string[])[0] = "evil.example"), TypeError);
+  assert.equal(isAllowedOrigin("https://evil.example", list), false, "decisions unchanged");
+  assert.equal(isAllowedOrigin("https://app.example.com", list), true);
+  const source = ["app.example.com"];
+  const copy = checkedOrigins(source);
+  source.push("evil.example");
+  assert.deepEqual(copy, ["app.example.com"], "a copy: the array it was given can't reach it later");
+  for (const [entry, why] of [
+    [42, /entry 1 \(42\) isn't a string/],
+    ["", /is empty/],
+    ["https://app.example.com", /scheme, path, credentials or a space/],
+    ["app.example.com/path", /scheme, path/],
+    ["user@app.example.com", /credentials/],
+    ["*", /lone wildcard/],
+    ["**", /lone wildcard/],
+    ["example.com.", /empty label/],
+    [".example.com", /empty label/],
+    ["a.**.example.com", /\*\* after the first label/],
+  ] as const)
+    assert.throws(() => checkedOrigins([entry]), why, String(entry));
+  // The entry copies the list once, frozen, and its check reads only the copy.
+  const entry = readFileSync(new URL("../stand-ins/next-page-request.ts", import.meta.url), "utf8");
+  assert.match(entry, /^const listedOrigins: readonly string\[\] = Object\.freeze\(\[\.\.\.allowedOrigins\]\);$/m);
+  const code = entry.split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n");
+  assert.equal(code.match(/\ballowedOrigins\b/g)?.length, 2, "imported, then copied: used nowhere else");
+});

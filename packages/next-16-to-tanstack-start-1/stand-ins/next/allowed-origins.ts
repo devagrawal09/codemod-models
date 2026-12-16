@@ -54,6 +54,29 @@ export function originHostOf(origin: string): string | null {
   }
 }
 
+/**
+ * The app's list of other origins (src/start/allowed-origins.ts), checked and frozen: every entry a host pattern
+ * that can match a host as matchWildcardDomain reads it (no scheme, path, credentials or spaces; no empty label;
+ * `**` only as the first label; not a lone `*` or `**`). An entry that could never match throws, named, so a typo
+ * fails the server's start instead of silently refusing that origin. The array is a frozen copy: code elsewhere in
+ * the server can't add to it.
+ */
+export function checkedOrigins(entries: readonly unknown[]): readonly string[] {
+  const checked = entries.map((entry, index) => {
+    const why =
+      typeof entry !== "string" ? "isn't a string"
+      : entry === "" ? "is empty"
+      : /[\s/@]/.test(entry) ? "has a scheme, path, credentials or a space (write the host only, as app.example.com)"
+      : entry === "*" || entry === "**" ? "is a lone wildcard, which Next.js never matches"
+      : entry.split(".").some((label) => label === "") ? "has an empty label"
+      : entry.split(".").slice(1).includes("**") ? "has ** after the first label, which never matches"
+      : null;
+    if (why) throw new Error(`src/start/allowed-origins.ts: entry ${index + 1} (${JSON.stringify(entry)}) ${why}`);
+    return entry as string;
+  });
+  return Object.freeze(checked);
+}
+
 /** Whether an Origin header names a host next.config's allowedOrigins lets call server actions. */
 export function isAllowedOrigin(origin: string | null, allowed: readonly string[]): boolean {
   if (!origin || !allowed.length) return false;

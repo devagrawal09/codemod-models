@@ -1420,7 +1420,7 @@ test("an onRequestError hook keeps the plugin's nitroApp, which it hooks into", 
 // The server functions' CSRF check reads allowedOrigins from app.config when the app builds (tests/built-apps.test.ts
 // runs it); next.config's serverActions (top-level, or under experimental) has to survive into app.config.
 test("the server functions' allow-list is its own module, written once and empty; next.config's allowedOrigins never reaches it and is flagged", async () => {
-  const EMPTY = /export const allowedOrigins: readonly string\[\] = \[\];/;
+  const EMPTY = /export const allowedOrigins: readonly string\[\] = checkedOrigins\(\[\n  \/\/ "app\.example\.com",\n\]\);/;
   const plain = `const nextConfig = { experimental: { serverActions: { allowedOrigins: ["my-proxy.com", "*.example.com"] } }, reactStrictMode: true };\nexport default nextConfig;\n`;
   const out = await migrate({ "next.config.ts": plain });
   assert.match(out["src/start/allowed-origins.ts"]!, EMPTY);
