@@ -36,24 +36,36 @@ function resolve(src: ImageProps["src"]): { src: string; width?: number; height?
   return { src: data.src, width: data.width, height: data.height };
 }
 
-export default function Image({ src, width, height, fill, quality, priority, preload, loading, placeholder: _placeholder, blurDataURL: _blur, unoptimized: _unoptimized, overrideSrc, loader, onLoadingComplete, style, ref, ...rest }: ImageProps) {
+/** The <img> attributes `<Image>` renders: next/image's getImageProps(). Without an optimizer there is no srcSet. */
+export type ImgProps = ImgHTMLAttributes<HTMLImageElement> & { src: string; srcSet?: string; width?: number; height?: number };
+
+export function getImageProps({ src, width, height, fill, quality, priority, preload, loading, placeholder: _placeholder, blurDataURL: _blur, unoptimized: _unoptimized, overrideSrc, loader, onLoadingComplete: _onLoadingComplete, style, ref: _ref, ...rest }: ImageProps): { props: ImgProps } {
   const resolved = resolve(src);
   const w = width !== undefined ? Number(width) : fill ? undefined : resolved.width;
   const h = height !== undefined ? Number(height) : fill ? undefined : resolved.height;
   const url = overrideSrc ?? (loader ? loader({ src: resolved.src, width: w ?? 0, quality: quality === undefined ? undefined : Number(quality) }) : resolved.src);
   const fillStyle: CSSProperties | undefined = fill ? { position: "absolute", inset: 0, width: "100%", height: "100%" } : undefined;
+  return {
+    props: {
+      decoding: "async",
+      fetchPriority: priority || preload ? "high" : undefined,
+      ...rest,
+      src: url,
+      width: w,
+      height: h,
+      loading: loading ?? (priority || preload ? "eager" : "lazy"),
+      style: { ...fillStyle, ...style },
+    },
+  };
+}
+
+export default function Image(props: ImageProps) {
+  const { onLoadingComplete, ref } = props;
   return (
     <img
       ref={ref}
-      src={url}
-      width={w}
-      height={h}
-      loading={loading ?? (priority || preload ? "eager" : "lazy")}
-      fetchPriority={priority || preload ? "high" : undefined}
-      decoding="async"
-      style={{ ...fillStyle, ...style }}
-      onLoad={onLoadingComplete ? (event) => onLoadingComplete(event.currentTarget) : undefined}
-      {...rest}
+      {...getImageProps(props).props}
+      onLoad={props.onLoad ?? (onLoadingComplete ? (event) => onLoadingComplete(event.currentTarget) : undefined)}
     />
   );
 }

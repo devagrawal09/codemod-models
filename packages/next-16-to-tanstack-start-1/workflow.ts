@@ -3,7 +3,6 @@ import { ensureImport, insertAfter, remove, replace } from "codemod/ast-edit";
 import { dependencies, dependencyGraph } from "codemod/deps";
 import { createFile, deleteFile, files } from "codemod/files";
 import {
-  callGraph,
   dataflow,
   symbols,
   types,
@@ -281,7 +280,7 @@ export default async function nextToTanStackStart({
     "Rewrite links, navigation, notFound and redirect for TanStack Router where proven, repoint other next/* imports at the stand-ins, and turn server actions into server functions",
     () => {
       return appCode(app, plan, inventory, {
-        except: [routes.rootLayout, ...tests.routerTests],
+        except: [routes.rootLayout, routes.documentLayout, ...tests.routerTests],
         routerDiagnosticFiles: tests.flagged.map(({ file }) => file),
         testLoads,
       });
@@ -1300,6 +1299,12 @@ interface PlannedRoute {
   params: ParamSource[];
   /** The root route when Next.js's root layout (`source`) sits under a segment and stays a layout route of its own. */
   nestedRoot?: boolean;
+  /**
+   * On the root route, when the root layout renders no `<html>` and `<body>` and the one layout below
+   * it that does is this file (`app/(site)/layout.tsx`): the document comes from it, and it stays a
+   * layout route without them.
+   */
+  document?: string;
 }
 
 interface Plan {
@@ -1378,8 +1383,26 @@ function planFileRoutes(
       : `${options.app}/`;
   const routesDir = options.routesDir ?? `${app}${ROUTES_DIR}`;
   const plan = planRoutes(files as AppRouterFile[], routesDir);
-  if (plan.routes.some((route) => route.kind === "root")) return plan;
   const documents = options.documentLayouts ?? [];
+  const multipleRoots = (layouts: readonly string[], intro: string) =>
+    new Error(
+      `${intro} ${layouts.length} layouts render <html> and <body> (${layouts.join(", ")}): Next.js's multiple root layouts, a full page load between them. TanStack Start renders one document, from src/routes/__root.tsx, so this isn't migrated: give the app one layout that renders <html> and <body> (the root layout, or one below it), then run the migration again. Nothing was written.`,
+    );
+  const rootRoute = plan.routes.find((route) => route.kind === "root");
+  if (rootRoute) {
+    if (!options.documentLayouts || documents.includes(rootRoute.source)) return plan;
+    const below = documents.filter((file) => file !== rootRoute.source);
+    if (below.length > 1)
+      throw multipleRoots(below, `${rootRoute.source} renders no <html> and <body>, and`);
+    if (!below.length) return plan;
+    return {
+      ...plan,
+      routes: plan.routes.map((route) =>
+        route === rootRoute ? { ...route, document: below[0]! } : route,
+      ),
+    };
+  }
+  if (documents.length > 1) throw multipleRoots(documents, "There is no root layout, and");
   const nested = plan.routes
     .filter(
       (route) => route.kind === "layout" && documents.includes(route.source),
@@ -1973,6 +1996,8 @@ function fileRoutes(
   skipped: { file: string; why: string }[];
   flagged: Flag[];
   rootLayout: string | null;
+  /** The layout below the root that renders the document (`PlannedRoute.document`), rewritten here in full too. */
+  documentLayout: string | null;
 } {
   const plan = planned as Plan;
   const fonts = inventory.fonts as { calls: FontCall[] };
@@ -1996,6 +2021,7 @@ function fileRoutes(
   const flags = [...slotFlags(plan), ...plan.interceptions, ...pagesApiFlags(pagesApi)];
   let appRouteFiles = 0;
   let rootLayout: string | null = null;
+  let documentLayout: string | null = null;
   const unsupportedBoundaries = new Map<string, { why: string; routes: Set<string> }>();
   const serverRenderedNotFound = new Map<string, string[]>();
   const boundaryReason = (file: string) => {
@@ -2051,6 +2077,9 @@ function fileRoutes(
             google: googleFontsHref(fonts.calls),
           }
         : undefined;
+      const document = route.document
+        ? { layout: parse({ text: files.read(route.document), path: route.document }).root(), source: route.document }
+        : undefined;
       const root = migrateRoot(
         layout,
         route,
@@ -2058,24 +2087,28 @@ function fileRoutes(
         standIn,
         rootFonts,
         images.heads.get(route.routeFile),
+        document,
       );
-      const code = moduleEdits(
-        parse({
-          text: files.read(route.source),
-          path: route.source,
-          language: "tsx",
-        }).root(),
-        route.source,
-        inApp(app, STAND_INS_DIR),
-        { isRouteModule: true, isInstrumentation: false },
-      );
+      const codeOf = (file: string) =>
+        moduleEdits(
+          parse({ text: files.read(file), path: file, language: "tsx" }).root(),
+          file,
+          inApp(app, STAND_INS_DIR),
+          { isRouteModule: true, isInstrumentation: false },
+        ).edits;
       rootLayout = route.source;
       written.push(route.source);
       changes.push(
         ...root.edits,
-        ...outside(code.edits, root.edits),
+        ...outside(codeOf(route.source), root.edits),
         createFile(route.routeFile, root.routeText),
       );
+      if (route.document) {
+        // The document layout's own route is written below like any layout; its module is edited here.
+        documentLayout = route.document;
+        written.push(route.document);
+        changes.push(...root.documentEdits, ...outside(codeOf(route.document), root.documentEdits));
+      }
       continue;
     }
     changes.push(
@@ -2150,6 +2183,7 @@ function fileRoutes(
       ...routeModuleFlags(inventory.routeModules as Record<string, RouteModuleFacts>),
     ],
     rootLayout,
+    documentLayout,
   };
 }
 
@@ -3187,6 +3221,7 @@ function buildSetup(
         tsconfigPaths,
         nitroPlugins: [
           `${STAND_INS_DIR}/runtime-env.ts`,
+          `${STAND_INS_DIR}/exit-on-signal.ts`,
           ...(instrumentation ? [instrumentation] : []),
         ],
         inlinedReads: assets.inlined.map((asset) => ({
@@ -3235,6 +3270,7 @@ function buildSetup(
       ...(config && facts.staticExportLine !== undefined
         ? [{ file: config.file, line: facts.staticExportLine, why: STATIC_EXPORT_GAP }]
         : []),
+      ...turbo.flagged,
       // pageExtensions has a flag of its own (the run's inventory depends on it).
       ...(config?.unknownOptions ?? [])
         .filter(({ why }) => why !== app.pageExtensionsUnknown?.why)
@@ -3257,44 +3293,105 @@ function buildSetup(
 
 /**
  * Turborepo restores a task's `outputs` on a cache hit, so Next.js's `.next/**` there would bring
- * back no server. The app's turbo.json, and the root's `<app>#task` entries, take `.output/**` in
- * place of their `.next` globs; the root's shared tasks, which other Next.js apps may still use,
- * take it beside them.
+ * back no server. Only outputs that resolve to the migrated app change, and only those entries, in
+ * place: comments and formatting stay byte for byte. In the app's own `turbo.json`/`turbo.jsonc` and
+ * the root's `<app>#task` entries a positive `.next` glob becomes `.output/**`; in the root's shared
+ * tasks, which other Next.js apps may still use, `.output/**` goes beside the last one. A
+ * `$TURBO_ROOT$/<app>/.next/...` glob is the app's wherever it is written. Tasks scoped to another
+ * package, and tasks with only `!.next/...` globs, are left alone; an app config that `extends`
+ * something other than the root is flagged, since what it inherits isn't checked.
  */
-function turboOutputs(app: NextApp): Written {
+function turboOutputs(app: NextApp): Written & { flagged: Flag[] } {
   const changes: CommitChange[] = [];
   const written: string[] = [];
+  const flagged: Flag[] = [];
   const name = (parseJsonc(files.read(app.manifest)) as { name?: string }).name;
-  const isNext = (glob: string) => /^!?\.next\//.test(glob);
-  const replaced = (outputs: string[]) => [
-    ...new Set(outputs.flatMap((o) => (isNext(o) ? (o.startsWith("!") ? [] : [".output/**"]) : [o]))),
-  ];
-  const beside = (outputs: string[]) => {
-    if (outputs.includes(".output/**")) return outputs;
-    const last = outputs.reduce((at, o, i) => (isNext(o) ? i : at), -1);
-    return [...outputs.slice(0, last + 1), ".output/**", ...outputs.slice(last + 1)];
+  const appDir = app.dir === "." || app.dir === "" ? "" : app.dir.replace(/\/$/, "");
+  const anchoredPrefix = `$TURBO_ROOT$/${appDir ? `${appDir}/` : ""}`;
+  const isNextGlob = (glob: string) => /^(\.\/)?\.next(\/|$)/.test(glob);
+  const configsIn = (dir: string) =>
+    ["turbo.json", "turbo.jsonc"]
+      .map((file) => (dir ? `${dir}/${file}` : file))
+      .filter((file) => files.exists(file));
+  const appConfigs = configsIn(appDir);
+  const rootConfigs = appDir ? configsIn("") : [];
+  const pairsOf = (object: SgNode) => object.children().filter((c) => c.kind() === "pair");
+  const keyOf = (pair: SgNode): string | null => {
+    try {
+      return JSON.parse(pair.field("key")?.text() ?? "") as string;
+    } catch {
+      return null;
+    }
   };
-  const appTurbo = inApp(app, "turbo.json");
-  for (const path of new Set([appTurbo, "turbo.json"])) {
-    if (!files.exists(path)) continue;
+  for (const path of [...appConfigs, ...rootConfigs]) {
+    const isAppConfig = appConfigs.includes(path);
     const text = files.read(path);
-    const config = parseJsonc(text) as { tasks?: Record<string, { outputs?: unknown }>; pipeline?: Record<string, { outputs?: unknown }> };
-    let changed = false;
-    for (const tasks of [config.tasks, config.pipeline]) {
-      for (const [task, options] of Object.entries(tasks ?? {})) {
-        const outputs = options?.outputs;
-        if (!Array.isArray(outputs) || !outputs.some((o) => typeof o === "string" && isNext(o))) continue;
-        const own = path === appTurbo || (name !== undefined && task.startsWith(`${name}#`));
-        options.outputs = own ? replaced(outputs) : beside(outputs);
-        changed = true;
+    const top = parse({ text, path }, { language: "json" })
+      .root()
+      .children()
+      .find((c) => c.kind() === "object");
+    if (!top) continue;
+    if (isAppConfig && appDir) {
+      const extendsPair = pairsOf(top).find((p) => keyOf(p) === "extends");
+      const extended: unknown = extendsPair ? parseJsonc(extendsPair.field("value")?.text() ?? "[]") : [];
+      if (Array.isArray(extended) && extended.some((e) => e !== "//"))
+        flagged.push({
+          file: path,
+          line: extendsPair!.range().start.line + 1,
+          why: `extends ${JSON.stringify(extended)}: outputs inherited from there aren't checked; make sure the build caches .output/** instead of .next`,
+        });
+    }
+    const lines = text.split("\n");
+    const edits: CommitChange[] = [];
+    for (const section of pairsOf(top)) {
+      if (!/^(tasks|pipeline)$/.test(keyOf(section) ?? "")) continue;
+      const tasks = section.field("value");
+      if (tasks?.kind() !== "object") continue;
+      for (const task of pairsOf(tasks)) {
+        const taskName = keyOf(task) ?? "";
+        const scope = taskName.includes("#") ? taskName.slice(0, taskName.lastIndexOf("#")) : null;
+        // Which package a relative glob resolves to: the config's own in a package config, every
+        // package for a shared root task, the named one for `pkg#task` (the root for `//#task`).
+        const own = isAppConfig ? scope === null : scope !== null && scope === name;
+        const shared = !isAppConfig && scope === null;
+        const options = task.field("value");
+        const outputs =
+          options?.kind() === "object"
+            ? pairsOf(options).find((p) => keyOf(p) === "outputs")?.field("value")
+            : undefined;
+        if (outputs?.kind() !== "array") continue;
+        const entries = outputs.children().filter((c) => c.kind() === "string");
+        const values = entries.map((entry) => {
+          try {
+            return JSON.parse(entry.text()) as string;
+          } catch {
+            return "";
+          }
+        });
+        let lastShared: SgNode | null = null;
+        for (const [i, entry] of entries.entries()) {
+          const value = values[i]!;
+          if (value.startsWith("!")) continue;
+          if (value.startsWith(anchoredPrefix) && isNextGlob(value.slice(anchoredPrefix.length)))
+            edits.push(replace(entry, JSON.stringify(`${anchoredPrefix}.output/**`)));
+          else if (own && isNextGlob(value)) edits.push(replace(entry, JSON.stringify(".output/**")));
+          else if (shared && isNextGlob(value)) lastShared = entry;
+        }
+        if (lastShared && !values.includes(".output/**")) {
+          // The engine indents an edit's later lines as the node's first line.
+          const lineText = lines[lastShared.range().start.line] ?? "";
+          const ownLine = lineText.trimStart().startsWith(lastShared.text());
+          edits.push(
+            replace(lastShared, `${lastShared.text()}${ownLine ? ",\n" : ", "}".output/**"`),
+          );
+        }
       }
     }
-    if (!changed) continue;
-    const root = parse({ text, path }).root();
-    changes.push(replace(root.children().find((c) => c.isNamed()) ?? root, JSON.stringify(config, null, 2)));
+    if (!edits.length) continue;
+    changes.push(...edits);
     written.push(path);
   }
-  return { changes, written };
+  return { changes, written, flagged };
 }
 
 /**
@@ -4352,6 +4449,8 @@ ${router().fileRouteStatement(route.id, [{ name: "server", value: start().server
 interface RootParts {
   /** Edits to the root layout: <html> and <body> unwrapped, global CSS imports moved out. */
   edits: CommitChange[];
+  /** With a `document` layout: the edits to it (its <html> and <body> unwrapped, imports only they used). */
+  documentEdits: CommitChange[];
   routeText: string;
 }
 
@@ -4379,8 +4478,13 @@ function migrateRoot(
   support: (from: string, module: string) => string,
   fonts?: RootFonts,
   fileImages?: string,
+  document?: { layout: SgNode; source: string },
 ): RootParts {
   const edits: CommitChange[] = [];
+  // The file that renders <html> and <body>: the root layout, or the one layout below it that does.
+  const shellLayout = document?.layout ?? layout;
+  const shellRoute = document ? { ...route, source: document.source } : route;
+  const shellEdits: CommitChange[] = document ? [] : edits;
   const params = new Set(route.params.map((p) => p.name));
   const rootGetters = new Map(
     (route.nestedRoot ? [ROOT_PARAMS_MODULE, `${ROOT_PARAMS_MODULE}.js`] : [])
@@ -4390,7 +4494,7 @@ function migrateRoot(
       .map(([name, binding]) => [binding.text(), name]),
   );
   const renderLocals = new Set(
-    layout
+    shellLayout
       .findAll({
         rule: {
           kind: "variable_declarator",
@@ -4400,11 +4504,11 @@ function migrateRoot(
       .flatMap((d) => identifiersIn(d.field("name")?.text() ?? ""))
       .filter((name) => !params.has(name)),
   );
-  const html = shellElement(layout, "html", renderLocals, rootGetters);
-  const body = shellElement(layout, "body", renderLocals, rootGetters);
+  const html = shellElement(shellLayout, "html", renderLocals, rootGetters);
+  const body = shellElement(shellLayout, "body", renderLocals, rootGetters);
   if (!html || !body)
     throw new Error(
-      `${route.source}: the root layout renders no <html> and <body>`,
+      `${shellRoute.source}: the root layout renders no <html> and <body>`,
     );
   const innerOf = (element: SgNode) =>
     element
@@ -4429,11 +4533,15 @@ function migrateRoot(
       },
     },
   })) {
-    content = content.replace(head.text(), "");
+    // The document's <head> is the root route's (<HeadContent />). What the layout put in its <head>
+    // stays where it was rendered: React 19 hoists <title>, <meta> and <link> to the head, and a
+    // script (JSON-LD, say) works from the body.
+    const inner = innerOf(head);
+    content = content.replace(head.text(), inner.trim() ? `<>${inner}</>` : "");
   }
   // <html> that held only <body> leaves one fragment, not one inside another (a lint error).
   const only = /^<>([\s\S]*)<\/>$/.exec(content.trim());
-  edits.push(
+  shellEdits.push(
     replace(
       html.element,
       only && !/<\/?>/.test(only[1]!) ? content.trim() : `<>${content}</>`,
@@ -4444,7 +4552,7 @@ function migrateRoot(
     ...identifiersIn(html.attributes),
     ...identifiersIn(body.attributes),
   ]);
-  const declarations = topLevelDeclarations(layout);
+  const declarations = topLevelDeclarations(shellLayout);
   const copiedDeclarations: string[] = [];
   for (let grew = true; grew; ) {
     grew = false;
@@ -4462,7 +4570,7 @@ function migrateRoot(
   const declarationOrder = declarations
     .map((d) => d.text)
     .filter((t) => copiedDeclarations.includes(t));
-  let rest = layout.text().replace(html.element.text(), content);
+  let rest = shellLayout.text().replace(html.element.text(), content);
   const movable = declarations.filter(
     (d) => copiedDeclarations.includes(d.text) && !d.exported,
   );
@@ -4474,17 +4582,20 @@ function migrateRoot(
       )
     )
       continue;
-    edits.push(remove(declaration.node));
+    shellEdits.push(remove(declaration.node));
     rest = rest.replace(declaration.text, "");
   }
-  const remaining = layout
+  const remaining = shellLayout
     .findAll({ rule: { kind: "import_statement" } })
     .reduce((text, statement) => text.replace(statement.text(), ""), rest);
   const copied: string[] = [];
   const css: { name: string; from: string }[] = [];
-  for (const statement of layout.findAll({
-    rule: { kind: "import_statement" },
-  })) {
+  const importsOf = (file: SgNode, from: PlannedRoute, fileEdits: CommitChange[]) =>
+    file.findAll({ rule: { kind: "import_statement" } }).map((statement) => ({ statement, from, fileEdits }));
+  for (const { statement, from, fileEdits } of [
+    ...(document ? importsOf(layout, route, edits) : []),
+    ...importsOf(shellLayout, shellRoute, shellEdits),
+  ]) {
     const source = statement.field("source")?.text().slice(1, -1) ?? "";
     // The shell uses Router's params, not the server-only getters used by
     // the layout body. Don't copy a same-named getter into the shell.
@@ -4493,29 +4604,30 @@ function migrateRoot(
       .children()
       .find((c) => c.kind() === "import_clause");
     if (!clause && /\.(css|scss|sass|less)$/.test(source)) {
-      css.push({ name: `css${css.length}`, from: rebase(source, route) });
-      edits.push(remove(statement));
+      css.push({ name: `css${css.length}`, from: rebase(source, from) });
+      fileEdits.push(remove(statement));
       continue;
     }
+    if (from !== shellRoute) continue;
     const names = localNames(statement);
     const wanted = names.filter((n) => used.has(n));
     if (!wanted.length || statement.text().startsWith("import type")) continue;
-    copied.push(namedOrDefault(statement, wanted, rebase(source, route)));
+    copied.push(namedOrDefault(statement, wanted, rebase(source, shellRoute)));
     const kept = names.filter(
       (n) =>
         !wanted.includes(n) ||
         new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`).test(remaining),
     );
-    if (!kept.length) edits.push(remove(statement));
+    if (!kept.length) shellEdits.push(remove(statement));
     else if (kept.length < names.length)
-      edits.push(
+      shellEdits.push(
         replace(
           statement,
           namedOrDefault(
             statement,
             kept,
             mappedSpecifier(
-              route.source,
+              shellRoute.source,
               source,
               route.routeFile.replace(/\/routes\/.*$/, "/start"),
             ) ?? source,
@@ -4546,9 +4658,11 @@ function migrateRoot(
     viewport =
       "await (generateViewport as (...args: unknown[]) => ReturnType<typeof generateViewport>)({})";
   }
+  const documentEdits = document ? shellEdits : [];
   if (route.nestedRoot)
     return {
       edits,
+      documentEdits,
       routeText: nestedRootText(route, html, body, {
         css,
         fonts,
@@ -4611,7 +4725,7 @@ function RootComponent() {
   );
 }
 `;
-  return { edits, routeText };
+  return { edits, documentEdits, routeText };
 }
 
 /**
@@ -6288,19 +6402,22 @@ function propRoutes(
   const type = propStringType(parameter, binding.text());
   if (!component || !name || !type) return null;
 
-  const { callers } = callGraph("tsx");
-  const calls = callers.get(component) ?? callers.get(name) ?? [];
-  if (!calls.length || calls.some((call) => call.via !== "jsx")) return null;
+  // The component's callers are its references (through imports, aliases and re-exports): each has
+  // to render it (`<Component ...>`), so every place it is used is one of these call sites. A call
+  // graph would give the same sites, but building it for the whole repository took codemod-app's
+  // run ~180 s for this one question.
   const passedAlong = /^(jsx_closing_element|import_specifier|export_specifier)$/;
   const rendered = (symbols("tsx").references.get(name) ?? []).filter(
     (use) =>
       !passedAlong.test(String(use.node.kind())) &&
-      !passedAlong.test(String(use.node.parent()?.kind())),
+      !passedAlong.test(String(use.node.parent()?.kind())) &&
+      use.node.range().start.index !== name.range().start.index,
   );
   const renders = rendered.every((use) =>
     /^jsx_(opening|self_closing)_element$/.test(String(use.node.parent()?.kind())),
   );
-  if (!renders || rendered.length !== calls.length) return null;
+  if (!rendered.length || !renders) return null;
+  const calls = rendered.map((use) => ({ site: use.node.parent()! }));
 
   const paths = new Set<string>();
   for (const { site } of calls) {
@@ -8131,11 +8248,14 @@ function importsUsedBy(root: SgNode, code: string): string[] {
 /** Removes imports and top-level `const`s that nothing references any more, until none is left. */
 function dropUnused(text: string): string {
   for (let pass = 0; pass < 10; pass++) {
+    // A name after one `.` is a property (`obj.name`), after `...` a spread of the binding; one in a
+    // string or a comment (`"/:path*"`) isn't a use.
+    const code = codeOnly(text);
     const uses = (name: string) =>
       (
-        text.match(
+        code.match(
           new RegExp(
-            `(?<![\\w$.])${name.replace(/\$/g, "\\$")}(?![\\w$])`,
+            `(?<![\\w$])(?<![^.]\\.)${name.replace(/\$/g, "\\$")}(?![\\w$])`,
             "g",
           ),
         ) ?? []
@@ -8172,18 +8292,65 @@ function dropUnused(text: string): string {
         return "";
       },
     );
-    text = text.replace(
-      /^const\s+([A-Za-z_$][\w$]*)\s*=[^;]*;\n/gm,
-      (all, name: string) => {
-        if (name === "config" || uses(name) > 1) return all;
-        changed = true;
-        return "";
-      },
-    );
+    // Top-level consts, found in the syntax tree: a type annotation (`const x: Array<{ a: string; }> = ...`)
+    // can hold `;`, so a pattern can't tell where one ends.
+    const root = parse({ text, path: "app.config.ts", language: "typescript" }).root();
+    const unused = root.children().filter((statement) => {
+      if (statement.kind() !== "lexical_declaration" || !statement.text().startsWith("const")) return false;
+      const declarators = statement.children().filter((c) => c.kind() === "variable_declarator");
+      const name = declarators.length === 1 ? declarators[0]!.field("name") : null;
+      // `nextConfigFunction` (a config function) is called below the text this sees, once it's done.
+      return name?.kind() === "identifier" && name.text() !== "config" && name.text() !== "nextConfigFunction" && uses(name.text()) <= 1;
+    });
+    if (unused.length) {
+      text = root.commitEdits(unused.map((statement) => remove(statement)));
+      changed = true;
+    }
     void lines;
     if (!changed) break;
   }
   return text;
+}
+
+/** `text` with the insides of strings and comments blanked, so a name in them isn't a use; `${...}` in templates stays. */
+function codeOnly(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]!;
+    if (char === "/" && text[i + 1] === "/") {
+      const end = text.indexOf("\n", i);
+      const stop = end === -1 ? text.length : end;
+      out += " ".repeat(stop - i);
+      i = stop - 1;
+    } else if (char === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      const stop = end === -1 ? text.length : end + 2;
+      out += text.slice(i, stop).replace(/[^\n]/g, " ");
+      i = stop - 1;
+    } else if (char === '"' || char === "'") {
+      out += char;
+      for (i++; i < text.length && text[i] !== char && text[i] !== "\n"; i++) {
+        if (text[i] === "\\") (out += " "), i++;
+        out += " ";
+      }
+      if (i < text.length) out += text[i];
+    } else if (char === "`") {
+      out += char;
+      for (i++; i < text.length && text[i] !== "`"; i++) {
+        if (text[i] === "\\") (out += " "), i++;
+        else if (text[i] === "$" && text[i + 1] === "{") {
+          const close = matchingBrace(text, i + 1);
+          const stop = close === -1 ? text.length - 1 : close;
+          out += codeOnly(text.slice(i, stop + 1));
+          i = stop;
+          continue;
+        }
+        out += text[i] === "\n" ? "\n" : " ";
+      }
+      if (i < text.length) out += "`";
+    } else out += char;
+  }
+  return out;
 }
 
 interface ViteConfigInput {
@@ -8348,6 +8515,7 @@ function viteConfigText({
     'import appConfig from "./app.config";',
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
     'import { actionReferenceEnvironments, devServer } from "./src/start/dev-server";',
+    'import { unloadableRequireExternals, unresolvedRequiresInDeps } from "./src/start/server-externals";',
   ];
   const plugins = [
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
@@ -8361,6 +8529,7 @@ function viteConfigText({
     'actionReferenceEnvironments(fileURLToPath(new URL("./src/start/action-references.ts", import.meta.url)))',
     `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)} })`,
     ...(facts.workflow ? ["...workflowOnce()"] : []),
+    "unloadableRequireExternals()",
     `nitro({ wasm: false, traceDeps: workerPackageTraces, features: { fastResponse: false }${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",
     ...(usesBabel
@@ -8490,7 +8659,7 @@ ${alias}
   // mismatches); Rolldown fails the build. Shimmed names are undefined, as they were under Next.js.
   // vite dev's dependency optimizer bundles with Rolldown too, and its failure stops the dev server.
   build: { rolldownOptions: { shimMissingExports: true } },
-  optimizeDeps: { rolldownOptions: { shimMissingExports: true } },
+  optimizeDeps: { rolldownOptions: { shimMissingExports: true, plugins: [unresolvedRequiresInDeps()] } },
   // A plugin package may resolve another installed copy of Vite (a monorepo's lockfile can keep one per
   // minor), and its types then don't match this one's.
   plugins: [

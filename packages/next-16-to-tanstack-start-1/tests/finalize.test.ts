@@ -148,20 +148,72 @@ test("the CSS it writes (fonts.css) goes to a formatter that reads CSS", async (
   assert.ok(formatted.includes("apps/web/vite.config.ts"));
 });
 
-test("Turborepo caches .output where it cached .next: in the app's turbo.json instead, in the root's beside it", async () => {
-  const appTurbo = { extends: ["//"], tasks: { build: { dependsOn: ["^build"], outputs: [".next/**", "!.next/cache/**", "public/runtime.js"] }, dev: { persistent: true } } };
-  const rootTurbo = { tasks: { build: { outputs: [".next/**", "!.next/cache/**", "dist/**"] }, "web#lint": { outputs: [] }, "web#build": { outputs: [".next/**"] } } };
-  const r = await run(monorepo({ "turbo.json": JSON.stringify(rootTurbo), "apps/web/turbo.json": JSON.stringify(appTurbo) }), { install: false, finalize: false }, {});
+const migrateTurbo = async (configs: Record<string, string>) => {
+  const r = await run(monorepo(configs), { install: false, finalize: false }, {});
   assert.equal(r.status, "succeeded", r.error ?? r.steps.find((s) => s.error)?.error ?? "");
-  assert.deepEqual(JSON.parse(r.changes["apps/web/turbo.json"]!).tasks, { build: { dependsOn: ["^build"], outputs: [".output/**", "public/runtime.js"] }, dev: { persistent: true } });
-  // Another Next.js app may share the root's build task; the app's own task is its alone.
-  assert.deepEqual(JSON.parse(r.changes["turbo.json"]!).tasks, { build: { outputs: [".next/**", "!.next/cache/**", ".output/**", "dist/**"] }, "web#lint": { outputs: [] }, "web#build": { outputs: [".output/**"] } });
+  return r;
+};
+
+test("the app's turbo.jsonc caches .output where it cached .next, editing only those entries: comments and layout stay", async () => {
+  const before = `// Turbo settings for the web app
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"], // the root's tasks
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      /* what the build leaves */
+      "outputs": [
+        ".next/**", // the server
+        "!.next/cache/**",
+        "public/runtime.js"
+      ]
+    },
+    "dev": { "persistent": true }
+  }
+}
+`;
+  const r = await migrateTurbo({ "apps/web/turbo.jsonc": before });
+  assert.equal(r.changes["apps/web/turbo.jsonc"], before.replace(`".next/**", // the server`, `".output/**", // the server`));
 });
 
-test("a turbo.json that doesn't name .next is left as it is", async () => {
-  const r = await run(monorepo({ "turbo.json": JSON.stringify({ tasks: { build: { outputs: ["dist/**"] } } }) }), { install: false, finalize: false }, {});
-  assert.equal(r.status, "succeeded", r.error ?? "");
+test("the root turbo.json: a shared task gets .output/** beside .next, the app's own task and $TURBO_ROOT$ paths to it are rewritten, other packages' tasks are left", async () => {
+  const before = `// root Turbo config
+{
+  "tasks": {
+    "build": {
+      "outputs": [
+        ".next/**",
+        "!.next/cache/**",
+        "dist/**"
+      ]
+    },
+    "lint": { "outputs": ["!.next/cache/**"] },
+    "@test/alpha#build": { "outputs": [".next/**"] },
+    "web#build": { "outputs": [".next/**", "!.next/cache/**"] },
+    "//#bundle": { "outputs": ["$TURBO_ROOT$/apps/web/.next/**", "$TURBO_ROOT$/apps/other/.next/**", ".next/**"] }
+  }
+}
+`;
+  const r = await migrateTurbo({ "turbo.json": before });
+  const after = before
+    .replace(`        ".next/**",\n        "!.next/cache/**",\n        "dist/**"`, `        ".next/**",\n        ".output/**",\n        "!.next/cache/**",\n        "dist/**"`)
+    .replace(`"web#build": { "outputs": [".next/**", "!.next/cache/**"] }`, `"web#build": { "outputs": [".output/**", "!.next/cache/**"] }`)
+    .replace(`"$TURBO_ROOT$/apps/web/.next/**"`, `"$TURBO_ROOT$/apps/web/.output/**"`);
+  assert.equal(r.changes["turbo.json"], after);
+});
+
+test("a turbo.json that doesn't name the app's .next is left as it is", async () => {
+  const r = await migrateTurbo({
+    "turbo.json": JSON.stringify({ tasks: { build: { outputs: ["dist/**"] }, "@test/alpha#build": { outputs: [".next/**"] } } }),
+  });
   assert.equal(r.changes["turbo.json"], undefined);
+});
+
+test("an app turbo.json that extends another package's config is flagged: its inherited outputs aren't checked", async () => {
+  const r = await migrateTurbo({ "apps/web/turbo.json": JSON.stringify({ extends: ["//", "shared-config"], tasks: {} }) });
+  const flagged = (r.output as { flagged: { file: string; why: string }[] }).flagged;
+  assert.ok(flagged.some((f) => f.file === "apps/web/turbo.json" && /extends/.test(f.why)), JSON.stringify(flagged));
 });
 
 const migrationOnly = { install: false, finalize: false };
