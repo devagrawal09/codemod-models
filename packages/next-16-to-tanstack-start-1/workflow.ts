@@ -1979,6 +1979,7 @@ interface BuildFacts {
   tailwind: string | null;
   assetReads: { inlined: InlinedRead[]; flagged: Flag[] };
   serverExternals: string[];
+  packagesImportingNext: string[];
   fonts: Pick<FontScan, "calls">;
 }
 
