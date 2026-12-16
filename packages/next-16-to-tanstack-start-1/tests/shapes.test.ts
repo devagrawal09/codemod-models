@@ -242,6 +242,18 @@ test("conflicting robots file and module are flagged instead of silently choosin
   assert.equal((await migrate(app))["src/routes/robots[.]txt.ts"], undefined);
 });
 
+test("file-based metadata images reach the head of a client page or layout", async () => {
+  const out = await migrate({
+    "app/contact/page.tsx": `"use client"; export default function Contact() { return <p>Contact</p>; }`,
+    "app/contact/opengraph-image.png": "fixture",
+    "app/portal/layout.tsx": `"use client"; export default function Layout({ children }) { return <main>{children}</main>; }`,
+    "app/portal/page.tsx": `export default function Portal() { return <p>Portal</p>; }`,
+    "app/portal/icon.png": "fixture",
+  });
+  assert.match(out["src/routes/contact/index.tsx"]!, /head: \(\) => metadataToHead[\s\S]*\/contact\/opengraph-image\.png/);
+  assert.match(out["src/routes/portal/route.tsx"]!, /head: \(\) => metadataToHead[\s\S]*\/portal\/icon\.png/);
+});
+
 test("a next.config only running it would give is flagged and kept, not guessed", async () => {
   const config = `export default (phase) => {\n  if (phase === "phase-development-server") return { basePath: "/dev" };\n  return { basePath: "" };\n};\n`;
   const out = await migrate({ "next.config.mjs": config });

@@ -4096,7 +4096,7 @@ function emitClientPage(route: PlannedRoute, ctx: EmitContext): string {
   const imports = new Imports();
   imports.add(ROUTER_PACKAGE, "createFileRoute");
   imports.addDefault("Page", relativeImport(route.routeFile, route.source));
-  const options = boundaries(route, imports, ctx);
+  const options = [...boundaries(route, imports, ctx), ...clientImageHead(route, imports, ctx)];
   let component = "Page";
   let body = "";
   if (facts.component.takesProps) {
@@ -4123,13 +4123,26 @@ ${router().fileRouteStatement(route.id, [...options, { name: "component", value:
   return imports.text(text) + text;
 }
 
+/** A client route has no server loader, but file-based head tags need only URLs. */
+function clientImageHead(route: PlannedRoute, imports: Imports, ctx: EmitContext): RouteOption[] {
+  if (!ctx.fileImages) return [];
+  imports.add(ctx.support(route.routeFile, "metadata"), "metadataToHead");
+  const head = `metadataToHead(undefined, undefined, ${ctx.fileImages})`;
+  return [{
+    name: "head",
+    value: ctx.fileImages.includes("data.params")
+      ? `({ params }) => { const data = { params: params as Record<string, string> }; return ${head}; }`
+      : `() => ${head}`,
+  }];
+}
+
 function emitClientLayout(route: PlannedRoute, ctx: EmitContext): string {
   const facts = ctx.facts(route.source);
   const imports = new Imports();
   imports.add(ROUTER_PACKAGE, "createFileRoute", "Outlet");
   const source = relativeImport(route.routeFile, route.source);
   imports.addDefault("Layout", source);
-  const options = boundaries(route, imports, ctx);
+  const options = [...boundaries(route, imports, ctx), ...clientImageHead(route, imports, ctx)];
   let body = "";
   let component = "Layout";
   if (facts.component.takesProps) {
