@@ -2133,6 +2133,8 @@ interface BuildFacts {
   config: NextConfigObject | null;
   /** next.config the Next.js model can't read without running it: it stays, flagged. */
   configUnreadable?: { file: string; why: string } | null;
+  /** The app's own modules (`sourceFiles()`). */
+  sources?: string[];
   /** Whether the app's package.json says `"type": "module"`. */
   esModules: boolean;
   proxyFile: string | null;
@@ -2234,6 +2236,10 @@ function buildSetup(
     lingui:
       (usesLingui && files.exists(at("lingui.config.js"))) || facts.lingui,
     tailwind: inventory.tailwind,
+    jsxInJs: (inventory.sources ?? []).some(
+      (path) =>
+        /\.[cm]?js$/.test(path) && /<\/?[A-Za-z>]/.test(files.read(path)),
+    ),
   };
   const tsconfig = at("tsconfig.json");
   const tsconfigPaths: Record<string, string[]> =
@@ -6227,6 +6233,8 @@ interface ConfigFacts {
   svgr?: boolean;
   /** Pages API routes became server routes: src/start/pages-api.ts imports srvx and Node's types. */
   pagesApi?: boolean;
+  /** The app writes JSX in .js files, which Next.js compiles and Vite doesn't. */
+  jsxInJs?: boolean;
   workflow: boolean;
   dropped: { key: string; why: string }[];
   unknown: string[];
@@ -6841,7 +6849,7 @@ function viteConfigText({
     `import { existsSync${inlinedReads.length ? ", readFileSync" : ""} } from "node:fs";`,
     'import * as nodePath from "node:path";',
     'import { fileURLToPath, pathToFileURL } from "node:url";',
-    'import { defineConfig, type Plugin, type PluginOption } from "vite";',
+    `import { defineConfig, ${facts.jsxInJs ? "transformWithOxc, " : ""}type Plugin, type PluginOption } from "vite";`,
     startVite.imports[0]!,
     `import viteReact${facts.reactCompiler ? ", { reactCompilerPreset }" : ""} from "@vitejs/plugin-react";`,
     startVite.imports[1]!,
@@ -6863,6 +6871,7 @@ function viteConfigText({
     'import { devServer } from "./src/start/dev-server";',
   ];
   const plugins = [
+    ...(facts.jsxInJs ? ["jsxInJs()"] : []),
     ...(facts.tailwind ? ["tailwindcss()"] : []),
     "packageAliases()",
     ...(facts.svgr ? ['svgr({ include: "**/*.svg" })'] : []),
@@ -6929,7 +6938,7 @@ function packageAliases(): Plugin {
 
 const EMPTY_MODULE = "\\0next-to-start:empty";
 
-${facts.workflow ? WORKFLOW_ONCE : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
+${facts.workflow ? WORKFLOW_ONCE : ""}${facts.jsxInJs ? JSX_IN_JS : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
 // their source (fonts, images, with outputFileTracingIncludes) keep working. Vite gives the chunk's URL.
 function sourceModuleUrls(): Plugin {
   return {
@@ -7034,6 +7043,23 @@ function inlineAssetReads(): Plugin {
         out = out.replaceAll(read.text, read.sync ? bytes : \`Promise.resolve(\${read.response ? \`new Response(\${bytes})\` : bytes})\`);
       }
       return out;
+    },
+  };
+}
+
+`;
+
+const JSX_IN_JS = `// Next.js compiles JSX in .js files; Vite only in .jsx and .tsx. The app's own .js modules that hold
+// JSX are compiled before the other plugins see them.
+function jsxInJs(): Plugin {
+  return {
+    name: "next-to-start:jsx-in-js",
+    enforce: "pre",
+    async transform(code, id) {
+      const path = id.split("?")[0]!;
+      if (!/\\.[cm]?js$/.test(path) || path.includes("/node_modules/") || !/<\\/?[A-Za-z>]/.test(code)) return;
+      const result = await transformWithOxc(code, path, { lang: "jsx", jsx: { runtime: "automatic" } });
+      return { code: result.code, map: result.map };
     },
   };
 }

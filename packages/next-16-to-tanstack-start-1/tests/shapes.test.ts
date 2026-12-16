@@ -136,6 +136,22 @@ test("a pages API route TanStack can't spell is left out and flagged; the others
   assert.match(flagged.find((f) => f.file === "pages/api/foo_.ts")?.why ?? "", /"foo_" means something else to TanStack Router's file routes/);
 });
 
+// Built with Vite 8: "Unexpected JSX expression" in app/about/page.js until vite.config compiled it.
+test("an app with JSX in .js files gets a Vite plugin that compiles it, as Next.js did; a TypeScript app doesn't", async () => {
+  const out = await migrate({
+    "app/layout.tsx": null as never,
+    "app/page.tsx": null as never,
+    "app/layout.jsx": `export default function RootLayout({ children }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n`,
+    "app/page.jsx": page("Home"),
+    "app/about/page.js": page("About"),
+  });
+  const config = out["vite.config.ts"]!;
+  assert.match(config, /import \{ defineConfig, transformWithOxc, type Plugin, type PluginOption \} from "vite";/);
+  assert.match(config, /\n  plugins: \[\n    jsxInJs\(\),\n/);
+  assert.match(config, /if \(!\/\\\.\[cm\]\?js\$\/\.test\(path\)/);
+  assert.doesNotMatch((await migrate({}))["vite.config.ts"]!, /jsxInJs/);
+});
+
 test("a next.config only running it would give is flagged and kept, not guessed", async () => {
   const config = `export default (phase) => {\n  if (phase === "phase-development-server") return { basePath: "/dev" };\n  return { basePath: "" };\n};\n`;
   const out = await migrate({ "next.config.mjs": config });
