@@ -7431,7 +7431,7 @@ function jsxInJs(): Plugin {
     name: "next-to-start:jsx-in-js",
     enforce: "pre",
     async transform(code, id) {
-      const path = id.split("?")[0]!;
+      const path = id.split("?")[0] ?? id;
       if (!/\\.[cm]?js$/.test(path) || path.includes("/node_modules/") || !/<\\/?[A-Za-z>]/.test(code)) return;
       const result = await transformWithOxc(code, path, { lang: "jsx", jsx: { runtime: "automatic" } });
       return { code: result.code, map: result.map };
