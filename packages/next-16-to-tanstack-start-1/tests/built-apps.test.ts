@@ -295,6 +295,12 @@ test("unauthenticated server function calls on a built app: forged page context,
           }
       const guardedPage = await call("src/routes/guarded/index.tsx#loadPage", { hint: "/public", data: { params: {} } });
       assert.deepEqual(guardedPage.markers.filter((m) => m !== "SECRET-LAYOUT"), [], "as on Next.js, only the layout-guarded page's own payload");
+      // Overlapping routes, decided by the app's router: /docs/intro is the [slug] page's, so the checks run
+      // for it there, and the catch-all called for it is refused; the catch-all's own URLs still work.
+      const slugPage = [...ids.keys()].find((key) => /^src\/routes\/docs\/\$slug[^#]*#loadPage$/.test(key))!;
+      assert.match((await call(slugPage, { hint: "/docs/intro", data: { params: { slug: "intro" } } })).body, /Doc intro x-pathname=\/docs\/intro/);
+      assert.doesNotMatch((await call("src/routes/docs/$.tsx#loadPage", { hint: "/docs/intro", data: { params: { _splat: "intro" } } })).body, /Docs catch-all/);
+      assert.match((await call("src/routes/docs/$.tsx#loadPage", { hint: "/docs/a/b", data: { params: { _splat: "a/b" } } })).body, /Docs catch-all a\/b x-pathname=\/docs\/a\/b/);
       // Crafted catch-all params that would leave the route are refused; the route itself still answers.
       assert.match((await call("src/routes/docs/$.tsx#loadPage", { data: { params: { _splat: "a/b" } } })).body, /Docs/);
       for (const _splat of ["../admin", "x/../../admin", "..", "%2E%2E/admin"]) {

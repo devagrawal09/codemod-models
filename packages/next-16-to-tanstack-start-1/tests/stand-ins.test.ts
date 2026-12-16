@@ -467,12 +467,51 @@ test("no stand-in uses a non-null assertion, which apps' lint configs (no-non-nu
   assert.deepEqual(found, []);
 });
 
-test("server function calls: a route's function gets the checks for its own URL, an action only for a page that includes it, and the browser's page location is only a return value", async () => {
-  // Reviews of 8a820159, 7b942ddb and 7eb37d70: the location the browser sends never chooses the rules,
-  // the URL proxy.ts sees or what headers() reports; a route's URL must come back to the same route; an
-  // action runs only for a page whose routes include that action; client-set internal headers go.
+/**
+ * A stand-in for the app's router in these tests: route ids and full paths, matched with the router's
+ * precedence (static, then a param, then a splat), `**` when nothing matches exactly. The real router
+ * decides in the app; tests/built-apps.test.ts checks overlapping routes against it.
+ */
+function testRouter(routes: Record<string, string>) {
+  const pattern = (fullPath: string) => fullPath.split("/").filter(Boolean);
+  const parents = (id: string) => Object.keys(routes).filter((other) => other !== id && (other === "__root__" || id.startsWith(other.replace(/\/$/, "") + "/") || (other.endsWith("/route") && id.startsWith(other.slice(0, -6)))));
+  const score = (parts: string[]) => parts.map((p) => (p === "$" ? 0 : p.startsWith("$") ? 1 : 2));
+  return {
+    routesById: Object.fromEntries(Object.entries(routes).map(([id, fullPath]) => [id, { fullPath }])),
+    getMatchedRoutes(pathname: string) {
+      const path = pathname.split("/").filter(Boolean).map((p) => decodeURIComponent(p));
+      let best: { id: string; params: Record<string, string>; score: number[] } | null = null;
+      for (const [id, fullPath] of Object.entries(routes)) {
+        if (!id.endsWith("/") && !id.endsWith("/$") && id !== "/$slug/") continue; // pages only
+        const parts = pattern(fullPath);
+        const params: Record<string, string> = {};
+        let ok = true;
+        for (let i = 0; i < parts.length && ok; i++) {
+          const part = parts[i]!;
+          if (part === "$") { params._splat = path.slice(i).join("/"); params["*"] = params._splat; ok = path.length > i; break; }
+          if (part.startsWith("$")) { if (path[i]) params[part.slice(1)] = path[i]!; else ok = false; }
+          else if (path[i] !== part) ok = false;
+          if (i === parts.length - 1 && part !== "$" && path.length !== parts.length) ok = false;
+        }
+        if (!parts.length && path.length) ok = false;
+        const s = score(parts);
+        if (ok && (!best || s.join() > best.score.join())) best = { id, params, score: s };
+      }
+      if (!best) return [[{ id: "__root__" }], { "**": pathname }, undefined] as const;
+      return [[{ id: "__root__" }, ...parents(best.id).filter((p) => p !== "__root__").map((id) => ({ id })), { id: best.id }], best.params, { id: best.id }] as const;
+    },
+    buildLocation({ to, params }: { to: string; params: Record<string, string> }) {
+      return { pathname: "/" + pattern(to).map((part) => (part === "$" ? (params._splat ?? "").split("/").map(encodeURIComponent).join("/") : part.startsWith("$") ? encodeURIComponent(params[part.slice(1)] ?? "") : part)).join("/") };
+    },
+  };
+}
+
+test("server function calls: the checks run for a URL the app's router says the function serves; an action only for a page that includes it", async () => {
+  // Reviews of 8a820159, 7b942ddb, 7eb37d70 and 1d288917: the location the browser sends counts only when
+  // the app's router matches it exactly to routes that include the function, with the call's params; a
+  // route's URL built from params must come back to the same route; client internal headers are dropped.
   const { PAGE_LOCATION_HEADER } = await import("../stand-ins/next/page-headers.ts");
-  const { pageChecks, withPageHeaders, routeChain } = await import("../stand-ins/next/request.ts");
+  const { pageChecks, withPageHeaders } = await import("../stand-ins/next/request.ts");
   const seen: { path: string; method: string; pathname: string | null; subrequest: string | null }[] = [];
   const proxy = (request: InstanceType<typeof NextRequest>) => {
     const url = new URL(request.url);
@@ -485,177 +524,249 @@ test("server function calls: a route's function gets the checks for its own URL,
     response.cookies.set("visited", "1");
     return response;
   };
-  const routes = [
-    "src/routes/__root.tsx", "src/routes/_protected/route.tsx", "src/routes/_protected/settings/index.tsx",
-    "src/routes/_protected/admin/users/index.tsx", "src/routes/_protected/organizations/$orgSlug/settings/index.tsx",
-    "src/routes/public/index.tsx", "src/routes/self/index.tsx", "src/routes/docs/$/index.tsx", "src/routes/old/index.tsx",
-    "src/routes/forbidden/index.tsx", "src/routes/index.tsx",
-  ];
-  (globalThis as { __nextToStartServerFunctionPages?: unknown }).__nextToStartServerFunctionPages = {
-    routes,
+  const router = testRouter({
+    __root__: "/", "/_protected": "/", "/_protected/settings/": "/settings/", "/_protected/admin/users/": "/admin/users/",
+    "/_protected/organizations/$orgSlug/settings/": "/organizations/$orgSlug/settings/", "/public/": "/public/", "/self/": "/self/",
+    "/docs/$slug/": "/docs/$slug/", "/docs/$": "/docs/$", "/old/": "/old/", "/forbidden/": "/forbidden/",
+  });
+  const files: Record<string, string> = {
+    "src/routes/__root.tsx": "__root__", "src/routes/_protected/route.tsx": "/_protected", "src/routes/_protected/settings/index.tsx": "/_protected/settings/",
+    "src/routes/_protected/admin/users/index.tsx": "/_protected/admin/users/", "src/routes/_protected/organizations/$orgSlug/settings/index.tsx": "/_protected/organizations/$orgSlug/settings/",
+    "src/routes/public/index.tsx": "/public/", "src/routes/self/index.tsx": "/self/", "src/routes/docs/$slug/index.tsx": "/docs/$slug/", "src/routes/docs/$.tsx": "/docs/$",
+    "src/routes/old/index.tsx": "/old/", "src/routes/forbidden/index.tsx": "/forbidden/",
+  };
+  const install = (map: unknown) => ((globalThis as { __nextToStartServerFunctionPages?: unknown }).__nextToStartServerFunctionPages = map);
+  install({
+    routes: files,
     actions: {
       "app/shared-actions.ts#sharedAction": ["src/routes/_protected/admin/users/index.tsx", "src/routes/public/index.tsx"],
       "app/shared-actions.ts#adminOnly": ["src/routes/_protected/admin/users/index.tsx"],
       "app/layout-actions.ts#save": ["src/routes/_protected/route.tsx"],
       "app/orphan.ts#unused": [],
     },
-  };
+  });
   const rpc = "http://app.test/_serverFn/abc?payload=1";
-  const install = (config: object, withProxy = true) =>
+  const pipeline = (config: object, withProxy = true) =>
     runNextPipeline(new Request(rpc), { config: { redirects: async () => [{ source: "/old", destination: "/new", permanent: false }], ...config }, ...(withProxy ? { proxy: proxy as never } : {}) }, () => new Response("fn"));
-  await install({});
+  await pipeline({});
   const check = (hint: string | null, filename: string, params: Record<string, string> = {}, more: { name?: string; method?: string; headers?: Record<string, string> } = {}) =>
-    pageChecks(new Request(rpc, { method: more.method ?? "GET", headers: { ...(hint === null ? {} : { [PAGE_LOCATION_HEADER]: hint }), cookie: "session=s", ...more.headers } }), { filename, name: more.name, params });
+    pageChecks(new Request(rpc, { method: more.method ?? "GET", headers: { ...(hint === null ? {} : { [PAGE_LOCATION_HEADER]: hint }), cookie: "session=s", ...more.headers } }), { filename, name: more.name, params, router });
   const pathname = async (...args: Parameters<typeof check>) => (await check(...args)).headers.get("x-pathname");
 
-  // The protected layout's guard, from a client navigation to /settings?tab=general: proxy.ts and
-  // headers() see the layout's own URL; the guard's /login?redirect=/ gets the page as its return value.
+  // The protected layout's guard, on a client navigation to /settings?tab=general: the router says that
+  // page is under this layout, so the checks run for it, and the guard's x-pathname is the page.
   const layout = "src/routes/_protected/route.tsx";
   const settings = await check("/settings?tab=general", layout);
-  assert.equal(settings.headers.get("x-pathname"), "/");
+  assert.equal(settings.headers.get("x-pathname"), "/settings?tab=general");
   assert.equal(settings.headers.get(PAGE_LOCATION_HEADER), null);
   assert.match(settings.responseHeaders.get("set-cookie") ?? "", /visited=1/);
-  assert.equal(settings.returnTo("/login?redirect=/"), "/login?redirect=%2Fsettings%3Ftab%3Dgeneral");
-  // Only the one return value of a redirect elsewhere: not two values naming the route, not a redirect to the route itself.
-  assert.equal(settings.returnTo("/login?redirect=/&from=/"), "/login?redirect=/&from=/");
-  assert.equal(settings.returnTo("/?redirect=/"), "/?redirect=/");
-  assert.equal(settings.returnTo("https://evil.example/login?redirect=/"), "https://evil.example/login?redirect=/");
-  // A page under no route of this layout, or one that only shares its prefix, gives no return value.
-  for (const hint of ["/public", "/settings/extra", "/settingsx"])
-    assert.equal((await check(hint, layout)).returnTo("/login?redirect=/"), "/login?redirect=/", hint);
-  // The admin page's loader: whatever the location says, proxy.ts runs for /admin/users.
+  // A page outside this layout, or a URL no route serves, doesn't count: the layout's own URL would, but
+  // no page of these routes is at "/" under it, so the call is refused.
+  for (const hint of ["/public", "/settings/extra", "/settingsx", "//evil.example/settings", "/%2F%2Fevil.example", null])
+    await assert.rejects(check(hint, layout), /params don't name a URL/, String(hint));
+  // The admin page's loader: a hint for another page changes nothing; proxy.ts runs for /admin/users.
   const admin = "src/routes/_protected/admin/users/index.tsx";
   for (const hint of [null, "/settings", "/public", "/admin/other"])
     assert.equal((await check(hint, admin)).redirect, "307 /login?redirect=%2Fadmin%2Fusers", String(hint));
-  // Its own page, named exactly: the policy sees the page's search too, and the return value is that page.
   assert.equal((await check("/admin/users?x=1", admin)).redirect, "307 /login?redirect=%2Fadmin%2Fusers%3Fx%3D1");
-  // A page's URL comes from the call's params; the location's search counts only with the same params.
+  // The page named with other params than the call's isn't the call's page.
   const org = "src/routes/_protected/organizations/$orgSlug/settings/index.tsx";
   assert.equal(await pathname("/organizations/mine/settings?tab=1", org, { orgSlug: "theirs" }), "/organizations/theirs/settings");
   assert.equal(await pathname("/organizations/theirs/settings?tab=1", org, { orgSlug: "theirs" }), "/organizations/theirs/settings?tab=1");
-  // Params that don't come back to the same route are refused: a catch-all with .., an encoded slash, an empty segment.
-  const docs = "src/routes/docs/$/index.tsx";
+  // Overlapping routes: the router gives /docs/intro to $slug, so it isn't the catch-all's page, and the
+  // catch-all called with params naming it is refused.
+  const slug = "src/routes/docs/$slug/index.tsx";
+  const splat = "src/routes/docs/$.tsx";
+  assert.equal(await pathname("/docs/intro", slug, { slug: "intro" }), "/docs/intro");
+  await assert.rejects(check("/docs/intro", splat, { _splat: "intro" }), /params don't name a URL/);
+  assert.equal(await pathname("/docs/a/b", splat, { _splat: "a/b" }), "/docs/a/b");
+  // Params that don't come back to the same route are refused: .., encoded slash, empty, a dot segment.
   for (const params of [{ _splat: "../admin/users" }, { _splat: "a/../../admin" }])
-    await assert.rejects(check(null, docs, params), /params don't name a URL/, params._splat);
-  for (const params of [{ orgSlug: "a/b" }, { orgSlug: "" }, { orgSlug: ".." }])
+    await assert.rejects(check(null, splat, params), /params don't name a URL/, params._splat);
+  for (const params of [{ orgSlug: "" }, { orgSlug: ".." }])
     await assert.rejects(check(null, org, params), /params don't name a URL/, params.orgSlug);
-  // ? and # inside a segment stay in that segment: the same route, and proxy.ts sees it encoded.
+  // A slash, ? or # inside a param stays encoded in that one segment: the same route, as proxy.ts sees it.
+  assert.equal(await pathname(null, org, { orgSlug: "a/b" }), "/organizations/a%2Fb/settings");
   assert.equal(await pathname(null, org, { orgSlug: "a?b#c" }), "/organizations/a%3Fb%23c/settings");
-  assert.equal(await pathname(null, docs, { _splat: "a/b c" }), "/docs/a/b%20c");
-  // Not a local path of this origin: no return value either.
-  const insights = "src/routes/public/index.tsx";
-  for (const hint of ["//evil.example/public", "/\\evil.example", "http://user:pw@app.test/public", "https://evil.example/public", "/%2F%2Fevil.example", "/%5Cevil.example", "/pub\tlic", "/%E0%A4%A"])
-    assert.equal((await check(hint, insights)).returnTo("/login?redirect=/public"), "/login?redirect=/public", hint);
   assert.equal((await check("/old", "src/routes/old/index.tsx")).redirect, "307 /new");
-  assert.equal((await check("/anything", "src/routes/forbidden/index.tsx")).redirect, "reload /forbidden");
+  assert.equal((await check(null, "src/routes/forbidden/index.tsx")).redirect, "reload /forbidden");
 
   // Actions: only for a page whose routes include that action, with that page's rules and the call's method.
   const post = { method: "POST" };
   seen.length = 0;
   assert.equal(await pathname("/public?x=1", "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn" }), "/public?x=1");
-  assert.deepEqual(seen.at(-1)?.method, "POST");
+  assert.equal(seen.at(-1)?.method, "POST");
   assert.equal((await check("/admin/users", "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn" })).redirect, "307 /login?redirect=%2Fadmin%2Fusers");
   for (const hint of [null, "/self", "/", "//evil.example/public", "/public/extra"])
     await assert.rejects(check(hint, "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn" }), /Server action not found/, String(hint));
-  // Per action: the public page includes sharedAction, not adminOnly from the same module.
   await assert.rejects(check("/public", "app/shared-actions.ts", {}, { ...post, name: "adminOnly$fn" }), /Server action not found/);
-  // A layout's action is part of every page below it; a known action no page includes never runs.
   assert.equal(await pathname("/settings", "app/layout-actions.ts", {}, { ...post, name: "save$fn" }), "/settings");
   await assert.rejects(check("/public", "app/layout-actions.ts", {}, { ...post, name: "save$fn" }), /Server action not found/);
   await assert.rejects(check("/public", "app/orphan.ts", {}, { ...post, name: "unused$fn" }), /Server action not found/);
+  // An action the map doesn't know, and any action when there is no map: never runs.
+  await assert.rejects(check("/public", "app/new.ts", {}, { ...post, name: "added$fn" }), /Server action not found/);
+  install(undefined);
+  await assert.rejects(check("/public", "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn" }), /Server action not found/);
+  install({ routes: files, actions: {} });
   // An ordinary server function (not an action) runs proxy.ts for its own URL.
   assert.equal(await pathname("/public", "app/other.ts", {}, { name: "loadThing" }), "/_serverFn/abc?payload=1");
 
-  // headers() never sees the location or a client's x-middleware-* and x-pathname, with or without proxy.ts.
+  // headers() and proxy.ts never get the location or a client's x-middleware-* and x-pathname.
   seen.length = 0;
   const forged = { headers: { "x-pathname": "/admin", "x-middleware-subrequest": "proxy" } };
   await check(null, "src/routes/public/index.tsx", {}, forged);
-  assert.deepEqual([seen[0]?.pathname, seen[0]?.subrequest], [null, null], "proxy.ts doesn't get them either");
-  await install({}, false);
+  assert.deepEqual([seen[0]?.pathname, seen[0]?.subrequest], [null, null]);
+  await pipeline({}, false);
   const bare = await check("/settings", layout, {}, forged);
   assert.deepEqual([bare.headers.get(PAGE_LOCATION_HEADER), bare.headers.get("x-pathname"), bare.headers.get("x-middleware-subrequest")], [null, null, null]);
   const store = () => (globalThis as { __nextToStartPageHeaders?: { getStore(): Headers | undefined } }).__nextToStartPageHeaders?.getStore();
-  assert.equal(withPageHeaders(settings.headers, () => store()?.get("x-pathname")), "/");
-
-  // basePath: the route's URL and the page's carry it.
-  await install({ basePath: "/app" });
+  assert.equal(withPageHeaders(settings.headers, () => store()?.get("x-pathname")), "/settings?tab=general");
+  // basePath: the URL the checks run for carries it.
+  await pipeline({ basePath: "/app" });
   assert.equal(await pathname("/app/settings?tab=1", "src/routes/_protected/settings/index.tsx"), "/app/settings?tab=1");
-  assert.equal((await check("/app/settings?tab=1", layout)).returnTo("/app/login?redirect=/app"), "/app/login?redirect=%2Fapp%2Fsettings%3Ftab%3D1");
-
-  assert.deepEqual(routeChain(routes, ["settings"]), ["src/routes/_protected/settings/index.tsx", "src/routes/__root.tsx", "src/routes/_protected/route.tsx"]);
-  delete (globalThis as { __nextToStartServerFunctionPages?: unknown }).__nextToStartServerFunctionPages;
+  assert.equal(await pathname(null, "src/routes/_protected/settings/index.tsx"), "/app/settings");
+  // A page request: a client's x-middleware-* never reaches proxy.ts; what proxy.ts sets reaches the page.
+  seen.length = 0;
+  let pageHeaders: Headers | null = null;
+  await runNextPipeline(new Request("http://app.test/public", { headers: { "x-middleware-subrequest": "proxy:proxy", "x-middleware-rewrite": "/admin" } }), { config: {}, proxy: proxy as never }, (request) => {
+    pageHeaders = request.headers;
+    return new Response("page");
+  });
+  assert.deepEqual([seen[0]?.subrequest, pageHeaders!.get("x-middleware-subrequest"), pageHeaders!.get("x-pathname")], [null, null, "/public"]);
+  install(undefined);
 });
 
-test("the build's map of which pages include each server action follows names through barrels, re-exports, import(), layouts, Client Components and workspace packages", async () => {
-  // Review of 7eb37d70: the map was written once by the migration, so a page or action added later
-  // answered "Server action not found"; it was per module, not per action; a workspace package was missed.
+test("the build's map of which pages include each server action reads parsed imports through barrels, re-exports, import(), layouts, Client Components and workspace packages", async () => {
+  // Reviews of 7eb37d70 and 1d288917: the map went stale after migration, was per module, missed a
+  // workspace package, and read import names with a regex (an inline comment emptied a page's list).
   const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { dirname, join, resolve } = await import("node:path");
+  const { parseAst } = await import("rolldown/parseAst");
   const { serverFunctionPages } = await import("../stand-ins/server-function-pages.ts");
   const root = mkdtempSync(join(tmpdir(), "fn-pages-"));
   const app = join(root, "app");
   const action = (name: string) => `export const ${name} = serverAction<typeof ${name}$action>(${name}$fn, 1, ${name}$action);\n`;
+  const route = (id: string, page: string) => `import { createFileRoute } from "@tanstack/react-router";\nimport Page from "${page}";\nexport const Route = createFileRoute("${id}")({ component: Page });\n`;
   const sources: Record<string, string> = {
-    // Actions (migrated "use server" modules).
-    "app/app/actions.ts": action("shared") + action("adminOnly"),
+    "app/app/actions.ts": action("shared") + action("adminOnly") + action("first") + action("second") + action("third") + action("fourth") + action("fifth") + action("sixth"),
     "app/app/layout-actions.ts": action("save"),
     "app/app/lazy-actions.ts": action("later"),
     "app/app/orphan.ts": action("unused"),
     "ui/src/actions.ts": action("fromPackage"),
-    // A barrel that re-exports one action by name and everything of another module.
     "app/app/barrel.ts": `export { shared as sharedAgain } from "./actions";\nexport * from "./layout-actions";\n`,
     "app/app/button.tsx": `"use client";\nimport { sharedAgain } from "./barrel";\nexport function Button() { return null; }\n`,
     "app/app/takes-action.tsx": `"use client";\nexport function TakesAction({ action }: { action: () => void }) { return null; }\n`,
-    // Pages and the routes that render them.
+    // Every way of writing a named import: comments in each place, a trailing comma, several lines,
+    // a rename, a type-only neighbour, a default next to named ones.
+    "app/app/forms.tsx": `import {
+  /* before */ first,
+  second /* after */,
+  // a line comment
+  third as renamed,
+  type Thing,
+  fourth,
+} from "./actions";
+import Default, { /* between */ fifth } from "./with-default";
+export function Forms() { return null; }
+`,
+    "app/app/with-default.ts": `export { fifth } from "./actions";\nexport default function Default() { return null; }\n`,
     "app/app/public/page.tsx": `import { Button } from "../button";\nimport type { Thing } from "../orphan";\nexport default function Public() { return null; }\n`,
     "app/app/admin/page.tsx": `import { adminOnly } from "../actions";\nimport { TakesAction } from "../takes-action";\nconst hoisted = serverAction<typeof hoisted$action>(hoisted$fn, 0, hoisted$action);\nexport default function Admin() { return <TakesAction action={adminOnly} />; }\n`,
     "app/app/admin/layout.tsx": `import { save } from "../barrel";\nexport default function Layout() { return null; }\n`,
     "app/app/lazy/page.tsx": `export default async function Lazy() { const { later } = await import("../lazy-actions"); return null; }\n`,
     "app/app/pkg/page.tsx": `import { fromPackage } from "@acme/ui/actions";\nexport default function Pkg() { return null; }\n`,
-    "app/src/routes/public/index.tsx": `import Page from "../../../app/public/page";\n`,
-    "app/src/routes/admin/route.tsx": `import Layout from "../../../app/admin/layout";\n`,
-    "app/src/routes/admin/index.tsx": `import Page from "../../../app/admin/page";\n`,
-    "app/src/routes/lazy/index.tsx": `import Page from "../../../app/lazy/page";\n`,
-    "app/src/routes/pkg/index.tsx": `import Page from "../../../app/pkg/page";\n`,
+    "app/app/forms/page.tsx": `import { Forms } from "../forms";\nexport default function FormsPage() { return null; }\n`,
+    "app/src/routes/__root.tsx": `import { createRootRoute } from "@tanstack/react-router";\nexport const Route = createRootRoute({});\n`,
+    "app/src/routes/public/index.tsx": route("/public/", "../../../app/public/page"),
+    "app/src/routes/admin/route.tsx": route("/admin", "../../../app/admin/layout"),
+    "app/src/routes/admin/index.tsx": route("/admin/", "../../../app/admin/page"),
+    "app/src/routes/lazy/index.tsx": route("/lazy/", "../../../app/lazy/page"),
+    "app/src/routes/pkg/index.tsx": route("/pkg/", "../../../app/pkg/page"),
+    "app/src/routes/forms/index.tsx": route("/forms/", "../../../app/forms/page"),
     "app/src/start/server-function-pages-runtime.ts": `import type { ServerFunctionPages } from "./server-function-pages";\nconst PAGES: ServerFunctionPages | null = null;\nexport default function serverFunctionPagesPlugin() {}\n`,
   };
-  for (const [path, text] of Object.entries(sources)) {
+  const write = (path: string, text: string) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
-  }
+  };
+  for (const [path, text] of Object.entries(sources)) write(path, text);
   const resolveId = async (specifier: string, importer: string) => {
+    if (specifier.startsWith("@tanstack/")) return { id: join(root, "node_modules", specifier, "index.js"), external: false };
     const base = specifier === "@acme/ui/actions" ? join(root, "ui/src/actions") : resolve(dirname(importer), specifier);
     for (const ext of ["", ".ts", ".tsx"]) if (sources[`${base}${ext}`.slice(root.length + 1)] !== undefined) return { id: `${base}${ext}`, external: false };
     return null;
   };
-  const warnings: string[] = [];
-  const plugin = serverFunctionPages({ log: (line) => warnings.push(line) });
-  (plugin.configResolved as Function)({ root: app, command: "build" });
-  const transform = (plugin.transform as { handler: Function }).handler;
-  // Every module once in "client" and once in "rsc", as the builds transform them.
-  for (const environment of ["client", "rsc"])
-    for (const path of Object.keys(sources)) await transform.call({ resolve: resolveId, environment: { name: environment } }, sources[path], join(root, path));
-  const load = (plugin.load as { handler: Function }).handler;
-  const runtime = join(app, "src/start/server-function-pages-runtime.ts");
-  assert.equal(load.call({ environment: { name: "ssr" } }, runtime), null, "only the Nitro build fills it in");
-  const text = load.call({ environment: { name: "nitro" } }, runtime) as string;
-  const pages = JSON.parse(text.match(/const PAGES: ServerFunctionPages \| null = (\{[\s\S]*\});/)![1]!);
+  const context = (environment: string) => ({
+    resolve: resolveId,
+    environment: { name: environment },
+    parse: (code: string, options: object) => parseAst(code, options as never),
+    error: (message: string) => {
+      throw new Error(message);
+    },
+  });
+  const built = async (files: Record<string, string>) => {
+    const warnings: string[] = [];
+    const plugin = serverFunctionPages({ log: (line) => warnings.push(line) });
+    (plugin.configResolved as Function)({ root: app, command: "build" });
+    const transform = (plugin.transform as { handler: Function }).handler;
+    // Every module once in "client" and once in "rsc", as the builds transform them.
+    for (const environment of ["client", "rsc"])
+      for (const [path, text] of Object.entries(files)) await transform.call(context(environment), text, join(root, path));
+    const load = (plugin.load as { handler: Function }).handler;
+    const runtime = join(app, "src/start/server-function-pages-runtime.ts");
+    assert.equal(load.call(context("ssr"), runtime), null, "only the Nitro build fills it in");
+    const text = load.call(context("nitro"), runtime) as string;
+    return { pages: JSON.parse(text.match(/const PAGES: ServerFunctionPages \| null = (\{[\s\S]*\});/)![1]!), warnings };
+  };
+  const { pages, warnings } = await built(sources);
   assert.deepEqual(pages.actions, {
-    "app/actions.ts#shared": ["src/routes/public/index.tsx"],
+    "../ui/src/actions.ts#fromPackage": ["src/routes/pkg/index.tsx"],
     "app/actions.ts#adminOnly": ["src/routes/admin/index.tsx"],
+    "app/actions.ts#fifth": ["src/routes/forms/index.tsx"],
+    "app/actions.ts#first": ["src/routes/forms/index.tsx"],
+    "app/actions.ts#fourth": ["src/routes/forms/index.tsx"],
+    "app/actions.ts#second": ["src/routes/forms/index.tsx"],
+    "app/actions.ts#shared": ["src/routes/public/index.tsx"],
+    "app/actions.ts#sixth": [],
+    "app/actions.ts#third": ["src/routes/forms/index.tsx"],
     "app/admin/page.tsx#hoisted": ["src/routes/admin/index.tsx"],
     "app/layout-actions.ts#save": ["src/routes/admin/route.tsx"],
     "app/lazy-actions.ts#later": ["src/routes/lazy/index.tsx"],
-    "../ui/src/actions.ts#fromPackage": ["src/routes/pkg/index.tsx"],
     "app/orphan.ts#unused": [],
   });
-  assert.deepEqual(pages.routes, ["src/routes/admin/index.tsx", "src/routes/admin/route.tsx", "src/routes/lazy/index.tsx", "src/routes/pkg/index.tsx", "src/routes/public/index.tsx"]);
+  assert.deepEqual(pages.routes, {
+    "src/routes/__root.tsx": "__root__", "src/routes/admin/index.tsx": "/admin/", "src/routes/admin/route.tsx": "/admin",
+    "src/routes/forms/index.tsx": "/forms/", "src/routes/lazy/index.tsx": "/lazy/", "src/routes/pkg/index.tsx": "/pkg/", "src/routes/public/index.tsx": "/public/",
+  });
   assert.match(warnings.join("\n"), /server action app\/orphan\.ts#unused isn't part of any page/);
+  // An import that names something the action module doesn't export: the build stops instead of leaving
+  // a page without its actions.
+  await assert.rejects(built({ ...sources, "app/app/forms.tsx": `import { sevnth } from "./actions";\nexport function Forms() { return null; }\n` }), /forms\.tsx imports sevnth from app\/actions\.ts, which doesn't export it/);
+
+  // vite dev: an edit replaces what the module imported, a deletion drops it, and the map shrinks too.
+  const { readFileSync } = await import("node:fs");
+  const { EventEmitter } = await import("node:events");
+  const dev = serverFunctionPages({ log: () => {} });
+  (dev.configResolved as Function)({ root: app, command: "serve" });
+  const watcher = new EventEmitter();
+  (dev.configureServer as Function)({ watcher });
+  const devTransform = (dev.transform as { handler: Function }).handler;
+  for (const [path, text] of Object.entries(sources)) await devTransform.call(context("client"), text, join(root, path));
+  const devMap = async () => {
+    await new Promise((done) => setTimeout(done, 80));
+    return JSON.parse(readFileSync(join(app, "node_modules/.next-to-start/server-function-pages.json"), "utf8")).actions;
+  };
+  assert.deepEqual((await devMap())["app/actions.ts#adminOnly"], ["src/routes/admin/index.tsx"]);
+  await devTransform.call(context("client"), `export default function Admin() { return null; }\n`, join(root, "app/app/admin/page.tsx"));
+  assert.deepEqual((await devMap())["app/actions.ts#adminOnly"], [], "the import is gone, so is the page");
+  watcher.emit("unlink", join(root, "app/app/lazy/page.tsx"));
+  assert.deepEqual((await devMap())["app/lazy-actions.ts#later"], []);
+
   // In vite dev, Start's import protection throws when another plugin's transform resolves through it:
-  // the graph skips that import, and the module still transforms (it broke every page before).
-  const throwing = { resolve: () => Promise.reject(new Error('The "code" property of ModuleInfo is not supported.')), environment: { name: "client" } };
-  assert.equal(await transform.call(throwing, sources["app/app/public/page.tsx"], join(root, "app/app/public/page.tsx")), null);
+  // the graph skips that import, and the module still transforms.
+  const throwing = { ...context("client"), resolve: () => Promise.reject(new Error('The "code" property of ModuleInfo is not supported.')) };
+  assert.equal(await devTransform.call(throwing, sources["app/app/public/page.tsx"], join(root, "app/app/public/page.tsx")), null);
 });
 
 test("a required external stays a require() that runs when the code does, and nothing runs it at build time", async () => {

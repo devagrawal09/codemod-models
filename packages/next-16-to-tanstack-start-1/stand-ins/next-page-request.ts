@@ -4,13 +4,14 @@
 // `/login?redirect=<path>` gets the path. Under Start the router calls route loaders as server functions
 // at a fixed URL. On the server, this middleware runs those checks for the route the function belongs
 // to (src/start/next/request.ts, pageChecks) and throws the redirect they answer with, which the router
-// follows. The browser sends the location it is going to only as a hint, which the server takes just
-// when that route serves it with the call's params.
+// follows. The browser sends the location it is going to; the server uses it only when the app's router
+// says that URL is one the function serves, with the call's params (src/start/next/request.ts).
 import { createMiddleware, createStart } from "@tanstack/react-start";
 import { appendResponseHeader, getRequest, setResponseHeader } from "@tanstack/react-start/server";
-import { isRedirect, redirect, type AnyRouter } from "@tanstack/react-router";
+import { redirect, type AnyRouter } from "@tanstack/react-router";
 
 import { PAGE_LOCATION_HEADER } from "./next/page-headers";
+import type { RouteMatcher } from "./next/request";
 
 let pageRouter: AnyRouter | undefined;
 
@@ -50,36 +51,21 @@ const nextPageRequest = createMiddleware({ type: "function" })
     if (!request || !new URL(request.url).pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/")) return next();
     const { pageChecks, withPageHeaders } = await import("./next/request");
     const { serverFnMeta, data } = call as { serverFnMeta?: { filename?: string; name?: string }; data?: { params?: unknown } };
-    const checks = await pageChecks(request, { filename: serverFnMeta?.filename, name: serverFnMeta?.name, params: data?.params });
+    const checks = await pageChecks(request, { filename: serverFnMeta?.filename, name: serverFnMeta?.name, params: data?.params, router: await appRouter() });
     for (const [key, value] of checks.responseHeaders) {
       if (key === "set-cookie") appendResponseHeader(key, value);
       else setResponseHeader(key, value);
     }
     const thrown = pageRedirect(checks.redirect);
     if (thrown) throw thrown;
-    try {
-      return await withPageHeaders(checks.headers, () => next());
-    } catch (error) {
-      throw withReturnTo(error, checks.returnTo);
-    }
+    return withPageHeaders(checks.headers, () => next());
   });
 
-/** A redirect the function threw, with the page the browser was going to as its return value (pageChecks). */
-function withReturnTo(error: unknown, returnTo: (location: string) => string): unknown {
-  if (!isRedirect(error)) return error;
-  const options = error.options as { href?: string; to?: unknown; search?: unknown };
-  if (typeof options.href === "string") {
-    const href = returnTo(options.href);
-    return href === options.href ? error : redirect({ ...error.options, href });
-  }
-  if (typeof options.to === "string" && options.search && typeof options.search === "object") {
-    const query = new URLSearchParams(Object.entries(options.search as Record<string, unknown>).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : [])));
-    const location = returnTo(`${options.to}?${query}`);
-    if (location === `${options.to}?${query}`) return error;
-    const search = { ...(options.search as Record<string, unknown>), ...Object.fromEntries(new URL(location, "http://local").searchParams) };
-    return redirect({ ...error.options, search } as Parameters<typeof redirect>[0]);
-  }
-  return error;
+// The app's own router (src/router.tsx), made once on the server: the checks ask it which routes a URL is,
+// with the same tree and options it renders with.
+let checksRouter: Promise<RouteMatcher | null> | undefined;
+function appRouter(): Promise<RouteMatcher | null> {
+  return (checksRouter ??= import("../router").then((module) => module.getRouter() as unknown as RouteMatcher).catch(() => null));
 }
 
 export const startInstance = createStart(() => ({ functionMiddleware: [nextPageRequest] }));

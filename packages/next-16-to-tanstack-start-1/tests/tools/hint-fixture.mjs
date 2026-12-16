@@ -134,9 +134,17 @@ export default async function Self() {
   return <main><p id="secret">SECRET-PAGE</p><InlineButton action={selfInline} /></main>;
 }
 `,
-  // A public catch-all page, for crafted catch-all params.
-  "app/docs/[...slug]/page.tsx": `export default async function Docs({ params }: { params: Promise<{ slug: string[] }> }) {
-  return <p id="docs">Docs {(await params).slug.join("/")}</p>;
+  // A public catch-all page, for crafted catch-all params, and a named-param page that overlaps it
+  // (/docs/intro is [slug]'s, as Next.js and TanStack's router both rank it). Each shows, as one string
+  // (one Flight text), the x-pathname proxy.ts gave it: the URL the checks ran for.
+  "app/docs/[...slug]/page.tsx": `import { headers } from "next/headers";
+export default async function Docs({ params }: { params: Promise<{ slug: string[] }> }) {
+  return <p id="docs">{\`Docs catch-all \${(await params).slug.join("/")} x-pathname=\${(await headers()).get("x-pathname")}\`}</p>;
+}
+`,
+  "app/docs/[slug]/page.tsx": `import { headers } from "next/headers";
+export default async function Doc({ params }: { params: Promise<{ slug: string }> }) {
+  return <p id="doc">{\`Doc \${(await params).slug} x-pathname=\${(await headers()).get("x-pathname")}\`}</p>;
 }
 `,
 };
