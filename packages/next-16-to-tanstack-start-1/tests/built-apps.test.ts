@@ -93,6 +93,7 @@ const COMBO: Record<string, string> = {
   "package.json": (() => {
     const pkg = JSON.parse(manifest("combo"));
     pkg.dependencies.ms = "2.1.3";
+    pkg.dependencies.twoslash = "0.3.9";
     pkg.devDependencies["@types/ms"] = "2.1.0";
     return JSON.stringify(pkg);
   })(),
@@ -113,6 +114,23 @@ const COMBO: Record<string, string> = {
   "src/proxy.ts": `import { NextResponse, type NextRequest } from "next/server";\nexport function proxy(request: NextRequest) {\n  const response = NextResponse.next();\n  response.headers.set("x-proxy", request.nextUrl.pathname);\n  return response;\n}\nexport const config = { matcher: ["/((?!_next/static|favicon.ico).*)"] };\n`,
   "src/app/api/ms/route.ts": `import ms from "ms";\nexport function GET() {\n  return Response.json({ ms: ms("2h") });\n}\n`,
   "src/pages/api/legacy.ts": `import type { NextApiRequest, NextApiResponse } from "next";\nexport default function handler(req: NextApiRequest, res: NextApiResponse) {\n  res.status(200).json({ method: req.method, q: req.query.q ?? null });\n}\n`,
+  "content/examples/en.mdx": "cwd content shipped",
+  "src/app/api/runtime-cwd/content.ts": `import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+export function readContent(group: string, locale: string) {
+  const file = join(process.cwd(), "content", group, \`\${locale}.mdx\`);
+  return readFile(file, "utf8");
+}`,
+  "src/app/api/runtime-cwd/route.ts": `import { readContent } from "./content";
+export async function GET() { return new Response(await readContent("examples", "en")); }`,
+  "src/app/api/runtime-module/data.txt": "module content shipped",
+  "src/app/api/runtime-module/route.ts": `import { readFileSync } from "node:fs";
+export function GET() { return new Response(readFileSync(new URL("./data.txt", import.meta.url), "utf8")); }`,
+  "src/app/api/runtime-package/route.ts": `import { createTwoslasher } from "twoslash";
+export function GET() {
+  const result = createTwoslasher()("const answer: number = 42;\\nconsole.log(answer);", "ts");
+  return new Response(result.code);
+}`,
 };
 
 /** The combined app's URLs, answered as next start answers them. */
@@ -154,16 +172,32 @@ async function comboProbes(origin: string) {
       const duration = await get("/api/ms");
       assert.equal(duration.status, 200, duration.body.slice(0, 300));
       assert.deepEqual(JSON.parse(duration.body), { ms: 7_200_000 });
+      const missing: string[] = [];
+      for (const [path, marker] of [
+        ["/api/runtime-cwd", "cwd content shipped"],
+        ["/api/runtime-module", "module content shipped"],
+        ["/api/runtime-package", "console.log(answer)"],
+      ] as const) {
+        const result = await get(path);
+        if (result.status !== 200 || !result.body.includes(marker))
+          missing.push(`${path}: ${result.status} ${result.body.slice(0, 300)}`);
+      }
+      assert.deepEqual(missing, [], "each runtime file must resolve");
 }
 
-test("the combined app answers each URL as next start does, in the checkout and from .output alone", options, async () => {
+test("the combined app serves cwd content, module data and Twoslash from .output alone", options, async () => {
   await builtApp(COMBO, async (dir) => {
     await withBuiltServer(dir, { framework: "start" }, comboProbes);
     // As the Dockerfile rewrite ships it: only .output, in a folder with no node_modules above it.
     const isolated = mkdtempSync(join(tmpdir(), "next-to-start-output-"));
     try {
       cpSync(join(dir, ".output"), join(isolated, ".output"), { recursive: true, dereference: true });
-      assert.ok(!existsSync(join(isolated, "node_modules")));
+      for (let dir = isolated;; dir = dirname(dir)) {
+        assert.ok(!existsSync(join(dir, "node_modules")), dir);
+        if (dir === dirname(dir)) break;
+      }
+      // Reject absolute paths back to the build checkout too, not just parent resolution.
+      rmSync(dir, { recursive: true, force: true });
       await withBuiltServer(isolated, { framework: "start" }, comboProbes);
     } finally {
       rmSync(isolated, { recursive: true, force: true });

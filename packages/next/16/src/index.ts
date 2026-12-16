@@ -12,7 +12,7 @@ import { security } from "./security.ts";
 import { fileOf, findNextImports, isNextApi, nextImportOf } from "./syntax.ts";
 
 export type { AppRouterApp, AppRouterFile, ConventionFile, ImageFile, MetadataFile, NextConfigObject } from "./app-router.ts";
-export type { Flag, InlinedRead } from "./assets.ts";
+export type { Flag, InlinedRead, RuntimeAssetRead } from "./assets.ts";
 export type { NextConfig, ConfigOption } from "./config.ts";
 export type { ImageFlag, NextImage } from "./docker.ts";
 export type { FontCall, FontFile, FontOptions, FontScan, FontSource } from "./fonts.ts";
