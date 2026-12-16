@@ -805,6 +805,15 @@ export function withPageHeaders<T>(headers: Headers, run: () => T): T {
   return pageHeaders.run(headers, run);
 }
 
+/**
+ * Whether this runs inside a server function whose call was already checked (withPageHeaders): a server
+ * function it calls is the app's own server code calling its own function, as under Next.js, not a
+ * request from a browser.
+ */
+export function withinCheckedCall(): boolean {
+  return pageHeaders.getStore() !== undefined;
+}
+
 declare global {
   // Next.js's fetch options; plain fetch ignores them.
   interface RequestInit {

@@ -29,7 +29,7 @@ export const infrastructure = {
   "next/client-hook.ts": ["rsc", "requireClientComponent"],
   "next/constants.ts": ["config", "PHASE_EXPORT PHASE_PRODUCTION_BUILD PHASE_PRODUCTION_SERVER PHASE_DEVELOPMENT_SERVER PHASE_TEST PHASE_INFO setPhase phaseOfViteCommand currentPhase"],
   "next/page-headers.ts": ["rsc", "PAGE_LOCATION_HEADER"],
-  "next/request.ts": ["rsc", "compileSource proxyCoversPath outsideBasePath basePathSlashLocation runNextPipeline bindPublicAssets continuePublicRequest isPublicContinuation serverFunctionCall localPage serverFunctionPages exactMatch withoutInternalHeaders pageChecks withPageHeaders refusalDetail"],
+  "next/request.ts": ["rsc", "compileSource proxyCoversPath outsideBasePath basePathSlashLocation runNextPipeline bindPublicAssets continuePublicRequest isPublicContinuation serverFunctionCall localPage serverFunctionPages exactMatch withoutInternalHeaders pageChecks withPageHeaders refusalDetail withinCheckedCall"],
   "next/root-params.ts": ["rsc", "withRootParams"],
   "next/syncable.ts": ["rsc", "syncable"],
   "next/test-router.tsx": ["test", "nextRouterTestUi"],

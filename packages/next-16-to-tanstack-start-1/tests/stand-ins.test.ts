@@ -945,6 +945,31 @@ export function Forms() { return null; }
     for (const protocol of ["", `const PROTOCOL = "next-to-start/server-function-pages@1";\n`])
       await assert.rejects(handOver(`${protocol}const PAGES: ServerFunctionPages | null = null;\nexport default function p() {}\n`), /isn't the runtime file this plugin hands its map to/);
     await assert.rejects(handOver(null), /didn't load src\/start\/server-function-pages-runtime\.ts/);
+    // vite dev, cold: the action facade loads its implementation with import() inside the server-only
+    // function, so nothing transforms the implementation (or what it imports) until the first call. The
+    // plugin reads them from disk when it sees the import(), so the dev map has them before any call, as a
+    // build does (seam review of 41c0ee89: an action calling another was refused on its first dev call).
+    {
+      const devFiles: Record<string, string> = {
+        "app/app/lazy-feat.ts": action("feat"),
+        "app/app/lazy-other.next-action-implementation.server.ts": `import { feat } from "./lazy-feat";\nexport async function other() { return feat(); }\n`,
+        "app/app/lazy-other.ts": `const other$action = createServerOnlyFn(async (...args) => (await import("./lazy-other.next-action-implementation.server")).other(...args));\nexport const other = serverAction(other$fn, 0, other$action);\n`,
+        "app/app/lazy-page/page.tsx": `import { other } from "../lazy-other";\nexport default function Page() { return other; }\n`,
+        "app/src/routes/lazy-page/index.tsx": route("/lazy-page/", "../../../app/lazy-page/page"),
+      };
+      Object.assign(sources, devFiles);
+      for (const [path, text] of Object.entries(devFiles)) write(path, text);
+      const plugin = serverFunctionPages({ log: () => {} });
+      (plugin.configResolved as Function)({ root: app, command: "serve" });
+      const transform = (plugin.transform as { handler: Function }).handler;
+      // Only what a cold dev session has loaded before the first call: the route, the page, the facade.
+      for (const path of ["app/src/routes/lazy-page/index.tsx", "app/app/lazy-page/page.tsx", "app/app/lazy-other.ts"])
+        await transform.call(context("rsc"), devFiles[path], join(root, path));
+      await new Promise((done) => setTimeout(done, 200));
+      const devMap = JSON.parse((await import("node:fs")).readFileSync(join(app, "node_modules/.next-to-start/server-function-pages.json"), "utf8"));
+      assert.deepEqual(devMap.actions["app/lazy-other.ts#other$fn"], ["src/routes/lazy-page/index.tsx"]);
+      assert.deepEqual(devMap.actions["app/lazy-feat.ts#feat$fn"], ["src/routes/lazy-page/index.tsx"], "the implementation's import, read before any call");
+    }
     // src/server.ts imports the action modules the server must register: what it imports is read by parsing,
     // so an import of app/actions-old (or a comment naming app/actions) doesn't count as app/actions.
     {

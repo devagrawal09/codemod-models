@@ -99,7 +99,8 @@ function* walk(node: unknown): Generator<Node> {
 
 /** The imports, re-exports, actions and route id of a parsed module; specifiers still unresolved. */
 export function moduleFacts(program: Node): {
-  imports: { specifier: string; names: Names }[];
+  /** `lazy`: an `import()` of a literal specifier, which a module loads only when that code runs. */
+  imports: { specifier: string; names: Names; lazy?: boolean }[];
   reexports: { specifier: string; names: Map<string, string> | "*" }[];
   actions: [string, string][];
   localActions: string[];
@@ -116,7 +117,7 @@ export function moduleFacts(program: Node): {
   const ROUTE_FNS: Record<string, "file" | "root"> = { createFileRoute: "file", createLazyFileRoute: "file", createRootRoute: "root", createRootRouteWithContext: "root" };
   const placed = new Set<unknown>();
   let exportsAll = false;
-  const imports: { specifier: string; names: Names }[] = [];
+  const imports: { specifier: string; names: Names; lazy?: boolean }[] = [];
   const reexports: { specifier: string; names: Map<string, string> | "*" }[] = [];
   const actions: [string, string][] = [];
   const localActions: [string, string][] = [];
@@ -235,7 +236,7 @@ export function moduleFacts(program: Node): {
   for (const node of walk(program)) {
     if (node.type === "ImportExpression") {
       const source = node.source as Node;
-      if (source?.type === "Literal" && typeof source.value === "string") imports.push({ specifier: source.value, names: "*" });
+      if (source?.type === "Literal" && typeof source.value === "string") imports.push({ specifier: source.value, names: "*", lazy: true });
     } else if (node.type === "CallExpression") {
       const callee = node.callee as Node;
       const first = (node.arguments as Node[])?.[0];
@@ -463,37 +464,60 @@ export function serverFunctionPages(
           if (missing.length) return `${code}\n${missing.map((path) => `import ${JSON.stringify(path)};`).join("\n")}\n`;
           return null;
         }
-        let program: Node;
-        try {
-          program = this.parse(code, { lang: langOf(file) } as never) as unknown as Node;
-        } catch (error) {
-          // Failing safe: a module whose imports can't be read would leave actions out of their pages.
-          const message = `[next-to-start] can't read the imports of ${relative(file)} for which pages include each server action: ${error instanceof Error ? error.message : String(error)}`;
-          if (serving) log(message);
-          else this.error(message);
-          return null;
-        }
-        const read = moduleFacts(program);
-        const resolve = async (specifier: string) => {
-          // Reading the graph must never break a transform: a specifier that doesn't resolve here (some
-          // resolvers refuse to run from another plugin's transform in vite dev) is left out.
-          const resolved = await this.resolve(specifier, file, { skipSelf: true }).catch(() => null);
-          const target = resolved?.id.split("?")[0];
-          return !target || resolved?.external || target.includes("/node_modules/") ? null : target;
+        // `walked`: read from disk because nothing has loaded it yet; then everything it imports is followed too.
+        const record = async (source: string, module: string, followed: Set<string>, walked = false): Promise<void> => {
+          let program: Node;
+          try {
+            program = this.parse(source, { lang: langOf(module) } as never) as unknown as Node;
+          } catch (error) {
+            // Failing safe: a module whose imports can't be read would leave actions out of their pages.
+            const message = `[next-to-start] can't read the imports of ${relative(module)} for which pages include each server action: ${error instanceof Error ? error.message : String(error)}`;
+            if (serving) log(message);
+            else this.error(message);
+            return;
+          }
+          const read = moduleFacts(program);
+          const resolve = async (specifier: string) => {
+            // Reading the graph must never break a transform: a specifier that doesn't resolve here (some
+            // resolvers refuse to run from another plugin's transform in vite dev) is left out.
+            const resolved = await this.resolve(specifier, module, { skipSelf: true }).catch(() => null);
+            const target = resolved?.id.split("?")[0];
+            return !target || resolved?.external || target.includes("/node_modules/") ? null : target;
+          };
+          const facts: ModuleFacts = { imports: [], reexports: [], actions: read.actions, localActions: read.localActions, routeId: read.routeId, exports: read.exports, unplaced: read.unplaced };
+          if (serving && !STAND_IN_ACTION_CALLERS.has(relative(module))) for (const fn of read.unplaced) log(`[next-to-start] a server action in ${relative(module)}: ${fn} can't be attributed to a page (wrapped, assigned later or made in a loop); calls to it answer "Server action not found"`);
+          const lazy: string[] = [];
+          for (const { specifier, names, lazy: isLazy } of read.imports) {
+            const target = await resolve(specifier);
+            if (!target) continue;
+            facts.imports.push({ target, names });
+            if (isLazy) lazy.push(target);
+          }
+          for (const { specifier, names } of read.reexports) {
+            const target = await resolve(specifier);
+            if (target) facts.reexports.push({ target, names });
+          }
+          const toFollow = walked ? [...facts.imports, ...facts.reexports].map(({ target }) => target) : lazy;
+          const views = modules.get(module) ?? new Map<string, ModuleFacts>();
+          views.set(environment, facts);
+          modules.set(module, views);
+          // vite dev transforms a module only when it's first loaded, and an import() runs only when its
+          // code does: the action facade loads its implementation that way. Read such a module from disk
+          // now, so what it imports is in the map before any call, as it is in a build.
+          if (serving)
+            for (const target of toFollow) {
+              if (followed.has(target) || modules.get(target)?.has(environment) || !/\.[cm]?[jt]sx?$/.test(target)) continue;
+              followed.add(target);
+              let text: string;
+              try {
+                text = readFileSync(target, "utf8");
+              } catch {
+                continue;
+              }
+              await record(text, target, followed, true);
+            }
         };
-        const facts: ModuleFacts = { imports: [], reexports: [], actions: read.actions, localActions: read.localActions, routeId: read.routeId, exports: read.exports, unplaced: read.unplaced };
-        if (serving && !STAND_IN_ACTION_CALLERS.has(relative(file))) for (const fn of read.unplaced) log(`[next-to-start] a server action in ${relative(file)}: ${fn} can't be attributed to a page (wrapped, assigned later or made in a loop); calls to it answer "Server action not found"`);
-        for (const { specifier, names } of read.imports) {
-          const target = await resolve(specifier);
-          if (target) facts.imports.push({ target, names });
-        }
-        for (const { specifier, names } of read.reexports) {
-          const target = await resolve(specifier);
-          if (target) facts.reexports.push({ target, names });
-        }
-        const views = modules.get(file) ?? new Map<string, ModuleFacts>();
-        views.set(environment, facts);
-        modules.set(file, views);
+        await record(code, file, new Set([file]));
         if (serving) writeDev();
         return null;
       },

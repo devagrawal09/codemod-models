@@ -49,7 +49,10 @@ const nextPageRequest = createMiddleware({ type: "function" })
     const request = getRequest();
     // A call made on the server while it renders a document: the pipeline already ran for that URL.
     if (!request || !new URL(request.url).pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/")) return next();
-    const { pageChecks, withPageHeaders } = await import("./next/request");
+    const { pageChecks, withPageHeaders, withinCheckedCall } = await import("./next/request");
+    // A server function called by one already checked for this request (an action calling another): the
+    // app's own server code, which Next.js runs as a plain function call. The browser's call was checked.
+    if (withinCheckedCall()) return next();
     const { serverFnMeta, data } = call as { serverFnMeta?: { id?: string; filename?: string; name?: string }; data?: { params?: unknown } };
     const checks = await pageChecks(request, { id: serverFnMeta?.id, filename: serverFnMeta?.filename, name: serverFnMeta?.name, params: data?.params, router: await appRouter() });
     for (const [key, value] of checks.responseHeaders) {

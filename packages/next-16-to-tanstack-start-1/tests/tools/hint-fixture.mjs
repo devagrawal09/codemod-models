@@ -337,6 +337,48 @@ export function FacadeButton() {
   return <><button id="facade" onClick={() => send("button").then(setOut)}>facade</button><output id="facade-out">{out}</output></>;
 }
 `);
+  // An action that calls another (seam review of 41c0ee89), in the facade's shape: chainOther's facade
+  // loads its implementation with import() inside the server-only function, and the implementation calls
+  // chainFeat. /public's button imports only chainOther.
+  write("app/chain-feat.ts", `import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
+import { runAction, serverAction } from "../src/start/actions";
+import { effect } from "./effects";
+
+const chainFeat$action = createServerOnlyFn(async function chainFeat() {
+  effect("chain feat");
+  return "CHAIN-FEAT";
+});
+const chainFeat$fn = createServerFn({ method: "POST" })
+  .validator((data: unknown[]) => data)
+  .handler(({ data }) => runAction(() => chainFeat$action(...(data as []))));
+export const chainFeat = serverAction<typeof chainFeat$action>(chainFeat$fn, 0, chainFeat$action);
+`);
+  write("app/chain-other.next-action-implementation.server.ts", `import { chainFeat } from "./chain-feat";
+import { effect } from "./effects";
+export async function chainOther() {
+  effect("chain other");
+  return chainFeat();
+}
+`);
+  write("app/chain-other.ts", `// Generated RPC references. The implementation is never loaded by the browser.
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
+import { runAction, serverAction } from "../src/start/actions";
+import type * as implementation from "./chain-other.next-action-implementation.server";
+
+const chainOther$action = createServerOnlyFn((async (...args: Parameters<(typeof implementation)["chainOther"]>) => (await import("./chain-other.next-action-implementation.server"))["chainOther"](...args)) as typeof implementation["chainOther"]);
+const chainOther$fn = createServerFn({ method: "POST" })
+  .validator((data: unknown[]) => data)
+  .handler(({ data }) => runAction(() => chainOther$action(...(data as []))));
+export const chainOther = serverAction<typeof implementation["chainOther"]>(chainOther$fn, 0, chainOther$action);
+`);
+  write("app/chain-button.tsx", `"use client";
+import { useState } from "react";
+import { chainOther } from "./chain-other";
+export function ChainButton() {
+  const [out, setOut] = useState("");
+  return <><button id="chain" onClick={() => chainOther().then(setOut)}>chain</button><output id="chain-out">{out}</output></>;
+}
+`);
   write("app/typed-actions.ts", `import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { runAction, serverAction } from "../src/start/actions";
 import { effect } from "./effects";
@@ -385,5 +427,5 @@ export const Route = defineRoute("/admin/extra/")({
     writeFileSync(path, after);
   };
   edit("app/admin/page.tsx", 'import { TypedButton } from "../typed-button";', /<SharedButton from=["']admin["'] \/>/, "<TypedButton />");
-  edit("app/public/page.tsx", 'import { MoreButton } from "../more-button";\nimport { FacadeButton } from "../facade-button";', /<SharedButton from=["']public["'] \/>/, "<MoreButton /><FacadeButton />");
+  edit("app/public/page.tsx", 'import { MoreButton } from "../more-button";\nimport { FacadeButton } from "../facade-button";\nimport { ChainButton } from "../chain-button";', /<SharedButton from=["']public["'] \/>/, "<MoreButton /><FacadeButton /><ChainButton />");
 }

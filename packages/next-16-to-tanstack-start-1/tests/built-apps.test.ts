@@ -674,6 +674,16 @@ test("unauthenticated server function calls on a built app: forged page context,
       for (const hint of ["/admin", "/self", "/signup", undefined])
         assert.deepEqual((await call("app/facade-actions.ts#facadeAction$fn", { hint, data: ["x"] })).ran, [], `facade action, hint ${hint}`);
       assert.deepEqual((await call("app/facade-actions.ts#facadeOther$fn", { hint: "/public", data: [] })).ran, [], "facade action no page imports");
+      // An action that calls another server-side (chainOther's implementation calls chainFeat): the nested
+      // call is the app's own server code, not page-checked again, as under Next.js. /public imports only
+      // chainOther; chainFeat is part of /public through chainOther's implementation, so the browser may
+      // call it from there, and from no page that doesn't reach it.
+      assert.deepEqual((await call("app/chain-other.ts#chainOther$fn", { hint: "/public", data: [] })).ran, ["chain other", "chain feat"], "chained, production");
+      assert.deepEqual((await call("app/chain-feat.ts#chainFeat$fn", { hint: "/public", data: [] })).ran, ["chain feat"], "the nested action directly, from the page that reaches it");
+      for (const hint of ["/self", "/signup"]) {
+        assert.deepEqual((await call("app/chain-other.ts#chainOther$fn", { hint, data: [] })).ran, [], `chained, from ${hint}`);
+        assert.deepEqual((await call("app/chain-feat.ts#chainFeat$fn", { hint, data: [] })).ran, [], `nested action directly, from ${hint}`);
+      }
       // A Server Component's <form action> (/admin) and a root layout provider's action (every page): the
       // browser sends them through the Flight dispatch, which carries the page too (the battle harness
       // checks that with a browser); here, what an unauthenticated client gets from them.
@@ -780,6 +790,23 @@ test("unauthenticated server function calls on a built app: forged page context,
         assert.deepEqual((await call("src/routes/admin/index.tsx#loadPage", { hint, data: { params: {} } })).markers, [], `no map: admin data, hint ${hint}`);
       assert.deepEqual((await call("src/routes/admin/extra/index.tsx#loadExtra", { hint: "/admin/extra", data: { params: {} } })).markers, []);
       assert.deepEqual((await call("app/shared-actions.ts#sharedAction$fn", { hint: "/public", data: ["x"] })).ran, [], "no map: no action runs");
+    });
+    // A fresh vite dev session, after one visit to /public and before any action has run (so nothing has
+    // loaded chainOther's implementation yet): the first call of chainOther runs, chainFeat with it, and
+    // chainFeat called directly from /public runs on its first call too. (Before, the dev map learned
+    // chainOther's implementation only once a call had loaded it, so the nested call was refused.)
+    await withBuiltServer(dir, { framework: "dev", ready: "/public" }, async (origin: string) => {
+      const devIds = new Map<string, string>();
+      for (const [file, names] of [["app/chain-other.ts", ["chainOther$fn"]], ["app/chain-feat.ts", ["chainFeat$fn"]]] as const) {
+        const client = await (await fetch(`${origin}/${file}`)).text();
+        const found = [...client.matchAll(/createClientRpc\(\s*"([^"]+)"/g)].map((m) => m[1]!);
+        names.forEach((name, i) => found[i] && devIds.set(`${file}#${name}`, found[i]!));
+      }
+      assert.equal(devIds.size, 2, "the dev client modules name both actions");
+      const call = caller(origin, devIds);
+      assert.deepEqual((await call("app/chain-feat.ts#chainFeat$fn", { hint: "/public", data: [] })).ran, ["chain feat"], "dev, cold: the nested action directly, first call");
+      assert.deepEqual((await call("app/chain-other.ts#chainOther$fn", { hint: "/public", data: [] })).ran, ["chain other", "chain feat"], "dev, cold: chained, first call");
+      assert.deepEqual((await call("app/chain-feat.ts#chainFeat$fn", { hint: "/self", data: [] })).ran, [], "dev: not from a page that doesn't reach it");
     });
     // vite dev with its map deleted, then corrupt: the same.
     await withBuiltServer(dir, { framework: "dev", ready: "/public" }, async (origin: string) => {
