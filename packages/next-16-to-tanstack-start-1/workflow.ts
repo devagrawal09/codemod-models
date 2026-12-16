@@ -4479,7 +4479,7 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
   if (explicitOutlet) imports.add(ctx.support(route.routeFile, "route-work"), "metadataOutletFallback");
   if (head.metadataResult && fallback === "MetadataPending" && route.metadataPending)
     imports.addDefault(fallback, relativeImport(route.routeFile, route.metadataPending));
-  const deferred = streamBoundary && !head.option && !facts.guards;
+  const deferred = streamBoundary && !head.option;
   const bubbleMetadata = head.metadataResult && !fallback && !explicitOutlet && route.outletSuspenseAncestor;
   if (bubbleMetadata) imports.add(ctx.support(route.routeFile, "route-result"), "BlockedMetadata");
   if (deferred) {
@@ -4489,7 +4489,8 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
   if (streamBoundary) {
     imports.add(ctx.support(route.routeFile, "route-work"), "recoverRouteWork");
     imports.add(ctx.support(route.routeFile, "route-result"), "DeferredRouteResult");
-  } else if (head.metadataResult) imports.add(ctx.support(route.routeFile, "route-work"), "blockingRouteWork");
+  } else imports.add(ctx.support(route.routeFile, "route-work"), "blockingRouteWork");
+  imports.add(ctx.support(route.routeFile, "route-work"), "finishBlockingFlight");
   const input = "(data: { params: Record<string, string> }) => data";
   const guardBody = facts.guards
     ? `
@@ -4499,8 +4500,8 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     : "";
   const guard = facts.guards
     ? `
-// Redirects and notFound() thrown while a server component renders are lost, so the layout runs
-// once before its children load, where they become real redirects.
+// Run a direct layout guard before its children load. Nested signals are also checked in Flight,
+// but only after the actual layout starts rendering.
 const guardLayout = ${serverFn({ method: "GET", validator: input, handler: renderHandler(`{${guardBody}}`, imports, route, ctx) })};
 `
     : "";
@@ -4514,11 +4515,11 @@ const guardLayout = ${serverFn({ method: "GET", validator: input, handler: rende
     }`
     : `${facts.component.takesProps ? "(props: { children?: ReactNode })" : "()"} => ${layoutCall}`;
   const value = `({
-    layout: await createCompositeComponent(${renderLayout}),${head.returned.map((r) => `\n    ${r},`).join("")}
+    layout: await finishBlockingFlight(() => createCompositeComponent(${renderLayout})),${head.returned.map((r) => `\n    ${r},`).join("")}
   })`;
   const work = `async () => {${head.setup} return ${value}; }`;
   const loadBody = streamBoundary ? `recoverRouteWork(${work}, ${deferred})`
-    : head.metadataResult ? `blockingRouteWork(${work})` : value;
+    : `blockingRouteWork(${work})`;
   const metadataOutlet = fallback && !pending ? `<${fallback} />` : explicitOutlet && !pending ? "null" : "<Outlet />";
   const render = useOutletFallback ? `(
     <>
@@ -4890,10 +4891,11 @@ import { createServerFn } from "${START_MODULES.start}";
 import { CompositeComponent, createCompositeComponent } from "${START_MODULES.rsc}";
 import RootLayout${named.length ? `, { ${named.join(", ")} }` : ""} from ${JSON.stringify(layoutImport)};
 ${notFound}import { DEFAULT_VIEWPORT, metadataToHead } from ${JSON.stringify(support(route.routeFile, "metadata"))};
+import { blockingRouteWork, finishBlockingFlight } from ${JSON.stringify(support(route.routeFile, "route-work"))};
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
 ${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
 ${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
-const loadRoot = ${serverFn({ method: "GET", handler: `async () => ({\n  layout: await createCompositeComponent((props: { children?: ReactNode }) => RootLayout({ children: props.children })),${returned.map((r) => `\n  ${r},`).join("")}\n})` })};
+const loadRoot = ${serverFn({ method: "GET", handler: `async () => blockingRouteWork(async () => ({\n  layout: await finishBlockingFlight(() => createCompositeComponent((props: { children?: ReactNode }) => RootLayout({ children: props.children }))),${returned.map((r) => `\n  ${r},`).join("")}\n}))` })};
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   loader: () => loadRoot(),
