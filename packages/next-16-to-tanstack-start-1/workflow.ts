@@ -158,11 +158,11 @@ export default async function nextToTanStackStart({
       metadataFiles: nextjs.metadataFiles(app),
       imageFiles: nextjs.imageFiles(app),
       fonts: nextjs.fonts(app, sources),
-      instrumentationFile: nextjs.instrumentationFile(app),
+      ...readInstrumentationFile(app),
       ...readNextConfig(app),
       esModules: nextjs.usesEsModules(app),
       ...readProxyFile(app),
-      tailwind: nextjs.postcssTailwind(app),
+      ...readTailwind(app),
       assetReads: nextjs.tracedAssetReads(app),
       serverExternals: nextjs.serverExternalPackages(),
       packagesImportingNext: nextjs.packagesImportingNext(
@@ -349,7 +349,18 @@ export default async function nextToTanStackStart({
     flagged: [
       ...routes.flagged,
       ...code.flagged,
+      ...(app.pageExtensionsUnknown
+        ? [
+            {
+              file: app.pageExtensionsUnknown.file,
+              line: app.pageExtensionsUnknown.line,
+              why: `${app.pageExtensionsUnknown.why}: pageExtensions couldn't be read, so the routes and convention files were found with Next.js's default extensions; check that every route was moved`,
+            },
+          ]
+        : []),
       ...(inventory.proxyFlag ? [inventory.proxyFlag] : []),
+      ...(inventory.instrumentationFlag ? [inventory.instrumentationFlag] : []),
+      ...(inventory.tailwindFlag ? [inventory.tailwindFlag] : []),
       ...inventory.fonts.flagged,
       ...tests.flagged,
       ...manifests.flagged,
@@ -663,37 +674,80 @@ function readProxyFile(app: NextApp): {
   proxyFile: string | null;
   proxyFlag: Flag | null;
 } {
-  try {
-    return { proxyFile: next().proxyFile(app), proxyFlag: null };
-  } catch (error) {
-    const why = String((error as Error)?.message ?? error);
-    if (!/both proxy\.ts and middleware\.ts/.test(why)) throw error;
-    return {
-      proxyFile: null,
-      proxyFlag: {
-        file: inApp(app, "middleware.ts"),
-        why: `${why.replace(/^[^:]*: /, "")}: neither runs in front of Start. Keep one (Next.js 16 reads proxy.ts), delete the other, and run the migration again on the restored checkout`,
-      },
-    };
-  }
+  const found = next().proxyFile(app);
+  if (found === null || typeof found === "string")
+    return { proxyFile: found, proxyFlag: null };
+  // Nothing found with the default extensions: the pageExtensions flag already says the inventory is provisional.
+  if (!found.candidates.length) return { proxyFile: null, proxyFlag: null };
+  return {
+    proxyFile: null,
+    proxyFlag: {
+      file: found.file,
+      line: found.line,
+      why: `${found.why} (${found.candidates.join(", ") || "no candidate"}): no request boundary runs in front of Start. Keep one (Next.js 16 reads proxy.ts), delete the other, and run the migration again on the restored checkout`,
+    },
+  };
 }
+
+/** instrumentation.ts as the model found it; an uncertain one is flagged, not migrated. */
+function readInstrumentationFile(app: NextApp): {
+  instrumentationFile: string | null;
+  instrumentationFlag: Flag | null;
+} {
+  const found = next().instrumentationFile(app);
+  if (found === null || typeof found === "string")
+    return { instrumentationFile: found, instrumentationFlag: null };
+  if (!found.candidates.length)
+    return { instrumentationFile: null, instrumentationFlag: null };
+  return {
+    instrumentationFile: null,
+    instrumentationFlag: {
+      file: found.file,
+      line: found.line,
+      why: `${found.why} (${found.candidates.join(", ") || "no candidate"}): register() and onRequestError aren't moved to a Nitro plugin; do it by hand`,
+    },
+  };
+}
+
+/** The Tailwind PostCSS range, or a flag when the model couldn't read the PostCSS config. */
+function readTailwind(app: NextApp): {
+  tailwind: string | null;
+  tailwindFlag: Flag | null;
+} {
+  const found = next().postcssTailwind(app);
+  if (found === null || typeof found === "string")
+    return { tailwind: found, tailwindFlag: null };
+  return {
+    tailwind: null,
+    tailwindFlag: {
+      file: found.file,
+      line: found.line,
+      why: `${found.why}: @tailwindcss/vite isn't added; if the app uses Tailwind, add it to vite.config.ts`,
+    },
+  };
+}
+
+/** next.config's object when the model found one; an opaque config is flagged, not treated as absent. */
+type ReadConfig = Extract<NextConfigObject, { kind: "object" }>;
 
 /**
  * next.config as the Next.js model reads it, or why it can't: a config that only running it
  * would give (several returns, an imported object) is left for a person, not guessed.
  */
 function readNextConfig(app: NextApp): {
-  config: NextConfigObject | null;
+  config: ReadConfig | null;
   configUnreadable: { file: string; why: string } | null;
 } {
-  try {
-    return { config: next().nextConfig(app), configUnreadable: null };
-  } catch (error) {
-    const why = String((error as Error)?.message ?? error);
-    if (!app.configFile || !/can't find the config object|does not support/.test(why))
-      throw error;
-    return { config: null, configUnreadable: { file: app.configFile, why } };
-  }
+  const config = next().nextConfig(app);
+  if (!config || config.kind === "object")
+    return { config, configUnreadable: null };
+  return {
+    config: null,
+    configUnreadable: {
+      file: config.file,
+      why: config.unknownOptions.map((o) => o.why).join("; "),
+    },
+  };
 }
 
 /** A value as one step hands it to the next: JSON, deeply read-only. */
@@ -994,6 +1048,12 @@ function segmentDir(file: AppRouterFile, segment: Segment): string {
   ].join("/");
 }
 
+/** A folder name the Router model could spell; one it reports as unknown throws its why, which skips that route. */
+function spelled(segment: string | { why: string }): string {
+  if (typeof segment === "string") return segment;
+  throw new Error(segment.why);
+}
+
 function dirName(
   segment: Segment,
   appDir: string,
@@ -1002,16 +1062,18 @@ function dirName(
   const { routeSegment } = router();
   switch (segment.kind) {
     case "static":
-      return routeSegment.literal(segment.name);
+      return spelled(routeSegment.literal(segment.name));
     case "dynamic":
-      return routeSegment.param(segment.name);
+      return spelled(routeSegment.param(segment.name));
     case "catchAll":
     case "optionalCatchAll":
       return routeSegment.splat();
     case "group":
-      return layoutDirs.has(appDir)
-        ? routeSegment.pathlessLayout(segment.name)
-        : routeSegment.group(segment.name);
+      return spelled(
+        layoutDirs.has(appDir)
+          ? routeSegment.pathlessLayout(segment.name)
+          : routeSegment.group(segment.name),
+      );
     default:
       throw new Error(`no TanStack segment for ${segment.raw}`);
   }
@@ -1784,7 +1846,7 @@ function pagesApiFolderOrThrow(segment: Segment): string | null {
   switch (segment.kind) {
     case "dynamic":
       return /^[A-Za-z_][\w]*$/.test(segment.name)
-        ? routeSegment.param(segment.name)
+        ? spelled(routeSegment.param(segment.name))
         : null;
     case "catchAll":
     case "optionalCatchAll":
@@ -1800,7 +1862,7 @@ function pagesApiFolderOrThrow(segment: Segment): string | null {
         raw === "lazy"
       )
         return null;
-      return routeSegment.literal(raw);
+      return spelled(routeSegment.literal(raw));
     }
   }
 }
@@ -2124,6 +2186,16 @@ function appCode(
       });
     }
     const isInstrumentation = path === inventory.instrumentationFile;
+    // A barrel that re-exports next/link or next/navigation: what reaches it isn't followed, so its
+    // call sites stay on the stand-in the re-export now points at. Counted, so the summary shows them.
+    for (const statement of root.findAll({ rule: { kind: "export_statement" } })) {
+      const source = statement.field("source")?.text().slice(1, -1).replace(/\.js$/, "");
+      if (source !== LINK_MODULE && source !== NAVIGATION_MODULE) continue;
+      const names = statement.findAll({ rule: { kind: "export_specifier" } }).length || 1;
+      const why = `re-exported from ${source} by ${fromApp(app, path)}: uses through it keep the stand-in`;
+      navigation.kept[why] = (navigation.kept[why] ?? 0) + names;
+      standInsKept.add(source);
+    }
     const client = directiveOf(root)?.value === "use client";
     if (ownClientSuffix.test(path) && client) clientReferenceFiles.add(fromApp(app, path));
     if (routeImports && routeModules.has(path) && !client) {
@@ -2420,7 +2492,10 @@ function buildSetup(
     inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`),
     flagged: [
       ...assets.flagged,
-      ...(config?.unknownOptions ?? []).map(({ line, why }) => ({
+      // pageExtensions has a flag of its own (the run's inventory depends on it).
+      ...(config?.unknownOptions ?? [])
+        .filter(({ why }) => why !== app.pageExtensionsUnknown?.why)
+        .map(({ line, why }) => ({
         file: config!.file,
         line,
         why: `${why}: whatever they set isn't in app.config.ts or vite.config.ts; add it by hand`,

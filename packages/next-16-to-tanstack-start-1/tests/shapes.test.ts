@@ -124,7 +124,8 @@ test("both proxy.ts and middleware.ts (Next.js refuses to build) are flagged, no
   const out = await migrate(files);
   assert.doesNotMatch(out["src/server.ts"]!, /proxyModule/);
   const { flagged } = await outputOf(files);
-  assert.match(flagged.find((f) => f.file === "middleware.ts")?.why ?? "", /both proxy\.ts and middleware\.ts exist.*neither runs in front of Start/s);
+  const flag = flagged.find((f) => /one request boundary/.test(f.why));
+  assert.match(flag?.why ?? "", /\(proxy\.ts, middleware\.ts\): no request boundary runs in front of Start/);
 });
 
 test("a pages API route TanStack can't spell is left out and flagged; the others are written", async () => {
@@ -188,16 +189,45 @@ test("a next.config only running it would give is flagged and kept, not guessed"
   assert.equal(out["next.config.mjs"], undefined);
   assert.match(out["app.config.ts"]!, /export default \{\} satisfies NextConfig;/);
   const { flagged } = await outputOf({ "next.config.mjs": config });
-  const flag = flagged.find((f) => f.file === "next.config.mjs");
-  assert.match(flag?.why ?? "", /can't find the config object.*It stays as it is and app\.config\.ts is empty/s);
+  const whys = flagged.filter((f) => f.file === "next.config.mjs").map((f) => f.why);
+  assert.ok(whys.some((why) => /^cannot identify a single static config object.*It stays as it is and app\.config\.ts is empty/s.test(why)), whys.join("\n"));
+  // Its pageExtensions are unknown too, so the route inventory is provisional, and the run says so.
+  assert.ok(whys.some((why) => /pageExtensions couldn't be read/.test(why)), whys.join("\n"));
 });
 
 test("spread and computed next.config options are flagged with their line", async () => {
   const { flagged } = await outputOf({ "next.config.ts": `const base = { reactStrictMode: true };\nexport default { ...base, [process.env.KEY ?? "x"]: true };\n` });
   assert.deepEqual(
-    flagged.filter((f) => f.file === "next.config.ts").map((f) => [f.line, f.why.split(":")[0]]),
+    flagged
+      .filter((f) => f.file === "next.config.ts" && /evaluated/.test(f.why))
+      .map((f) => [f.line, f.why.split(":")[0]]),
     [[2, "spread options are not evaluated"], [2, "computed option keys are not evaluated"]],
   );
+});
+
+test("next/link and next/navigation re-exported through a barrel point at the stand-ins and are counted as kept", async () => {
+  const files = {
+    "app/ui/next.ts": `export { default as Link } from "next/link";\nexport { useRouter, notFound } from "next/navigation";\n`,
+    "app/ui/index.ts": `export * from "./next";\n`,
+    "app/page.tsx": `import { Link } from "./ui";\nexport default function Home() {\n  return <Link href="/">Home</Link>;\n}\n`,
+  };
+  const out = await migrate(files);
+  assert.equal(out["app/ui/next.ts"], `export { default as Link } from "../../src/start/next/link";\nexport { useRouter, notFound } from "../../src/start/next/navigation";\n`);
+  const { navigation } = (await outputOf(files)) as unknown as { navigation: { kept: Record<string, number> } };
+  assert.deepEqual(navigation.kept, {
+    "re-exported from next/link by app/ui/next.ts: uses through it keep the stand-in": 1,
+    "re-exported from next/navigation by app/ui/next.ts: uses through it keep the stand-in": 2,
+  });
+});
+
+test("pageExtensions built with a spread is flagged once and the run still moves the routes", async () => {
+  const config = `const exts = ["tsx", "ts"];\nexport default { pageExtensions: [...exts, "mdx"] };\n`;
+  const out = await migrate({ "next.config.mjs": config, "app/about/page.tsx": page("About") });
+  assert.ok(out["src/routes/about/index.tsx"]);
+  const { flagged } = await outputOf({ "next.config.mjs": config });
+  const pageExtensions = flagged.filter((f) => /pageExtensions/.test(f.why));
+  assert.deepEqual(pageExtensions.map((f) => [f.file, f.line]), [["next.config.mjs", 2]]);
+  assert.match(pageExtensions[0]!.why, /found with Next\.js's default extensions; check that every route was moved/);
 });
 
 test("route segment config Start has no counterpart for is flagged; force-dynamic and revalidate 0 are not", async () => {
