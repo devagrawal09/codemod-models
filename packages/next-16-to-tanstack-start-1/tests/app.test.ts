@@ -140,7 +140,9 @@ test("tsconfig's node10 module resolution becomes bundler, which reads Start's p
 
 test("an error page that takes only reset still gets the error, without a type error", async () => {
   const out = await migrate({ "app/error.tsx": `"use client";\nexport default function Error({ reset }: { reset: () => void }) {\n  return <button onClick={reset}>retry</button>;\n}\n` });
-  assert.match(out["src/routes/index.tsx"]!, /errorComponent: \(\{ error, reset \}\) => <RouteError \{\.\.\.\{ error: error as Error & \{ digest\?: string \}, reset \}\} \/>/);
+  const route = out["src/routes/index.tsx"]!;
+  assert.match(route, /errorComponent: function RetryableRouteError\(\{ error, reset \}\)/);
+  assert.match(route, /<RouteError \{\.\.\.\{ error: error as Error & \{ digest\?: string \}, reset, retry, unstable_retry: retry \}\} \/>/);
 });
 
 test("tsconfig's ES5 target becomes ES2017, which the support modules' syntax needs", async () => {
