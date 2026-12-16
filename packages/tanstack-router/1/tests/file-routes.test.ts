@@ -23,14 +23,19 @@ test("a folder's index, own and splat routes have their files and ids", () => {
 
 test("literal route spellings match the generator for escaped, unicode and nested names", () => {
   const folders = ["café au lait", "-draft", "a.b", "money$here"].map(routeSegment.literal);
+  assert.ok(folders.every(folder => typeof folder === "string"));
   assert.equal(routeFilePath("src/routes", folders, "route"), "src/routes/café au lait/[-]draft/a[.]b/money$here/route.tsx");
   assert.equal(routeIdOfFolders(folders), "/café au lait/-draft/a.b/money$here");
   assert.equal(routeIdOfFolders(["[index]", "(blog)", "$id", "中"], "index"), "/index/(blog)/$id/中/");
   assert.deepEqual(["index", "route", "lazy"].map(routeSegment.literal), ["[index]", "[route]", "[lazy]"]);
-  for (const ambiguous of ["$price", "_literal", "literal_", "(group)", "[value]"]) {
-    assert.throws(() => routeSegment.literal(ambiguous), /no unambiguous TanStack file-route id/);
+  for (const ambiguous of ["$price", "_foo", "literal_", "(group)", "[value]"]) {
+    assert.deepEqual(routeSegment.literal(ambiguous), {
+      kind: "unknown", name: ambiguous, why: `no unambiguous TanStack file-route id for ${JSON.stringify(ambiguous)}`,
+    });
   }
-  assert.throws(() => routeSegment.param("a.b"), /no unambiguous TanStack file-route parameter/);
+  for (const unknown of [routeSegment.param("a.b"), routeSegment.group("g)"), routeSegment.pathlessLayout("x_")]) {
+    assert.ok(typeof unknown !== "string" && unknown.kind === "unknown");
+  }
 });
 
 test("route notes spanning multiple lines remain comments", () => {
@@ -39,9 +44,11 @@ test("route notes spanning multiple lines remain comments", () => {
 });
 
 test("dots in generated group and pathless layout labels don't introduce route segments", () => {
-  assert.equal(routeSegment.group("shop.v2"), "(shop[.]v2)");
+  const group = routeSegment.group("shop.v2");
+  assert.equal(group, "(shop[.]v2)");
+  assert.ok(typeof group === "string");
   assert.equal(routeSegment.pathlessLayout("shop.v2"), "_shop[.]v2");
-  assert.equal(routeIdOfFolders([routeSegment.group("shop.v2"), "products"], "index"), "/(shop.v2)/products/");
+  assert.equal(routeIdOfFolders([group, "products"], "index"), "/(shop.v2)/products/");
 });
 
 test("a route statement lists its options in the order given, with notes as comment lines", () => {

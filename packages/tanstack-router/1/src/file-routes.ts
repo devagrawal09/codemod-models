@@ -7,11 +7,23 @@ export const ROOT_ROUTE_FILE = "__root.tsx";
 /** The id the root route has. */
 export const ROOT_ROUTE_ID = "__root__";
 
-function escapeLabel(name: string): string {
+export interface UnknownRouteSegment {
+  kind: "unknown";
+  name: string;
+  why: string;
+}
+
+export type RouteSegmentSpelling = string | UnknownRouteSegment;
+
+function unknownSegment(name: string, what: string): UnknownRouteSegment {
+  return { kind: "unknown", name, why: `no unambiguous TanStack ${what} for ${JSON.stringify(name)}` };
+}
+
+function escapeLabel(name: string, prefix: string, suffix = ""): RouteSegmentSpelling {
   if (!name || /[\\/#?[\]{}()]/.test(name) || name.endsWith("_")) {
-    throw new Error(`no unambiguous TanStack route label for ${JSON.stringify(name)}`);
+    return unknownSegment(name, "route label");
   }
-  return name.replace(/\./g, "[.]");
+  return `${prefix}${name.replace(/\./g, "[.]")}${suffix}`;
 }
 
 /**
@@ -19,30 +31,31 @@ function escapeLabel(name: string): string {
  *
  * ```ts
  * const { param, splat, pathlessLayout } = routeSegment;
- * [pathlessLayout("auth"), "users", param("id"), splat()].join("/"); // "_auth/users/$id/$"
+ * const folders = [pathlessLayout("auth"), "users", param("id"), splat()];
+ * if (folders.every(folder => typeof folder === "string")) folders.join("/"); // "_auth/users/$id/$"
  * ```
  */
 export const routeSegment = {
   /** A literal segment with a round-trippable route id. Dot and leading dash need escaping. */
-  literal: (name: string): string => {
+  literal: (name: string): RouteSegmentSpelling => {
     if (!name || name === "." || name === ".." || /^[_$]|_$|^\(.*\)$|[\\/#?[\]{}]/.test(name)) {
-      throw new Error(`routeSegment.literal(): no unambiguous TanStack file-route id for ${JSON.stringify(name)}`);
+      return unknownSegment(name, "file-route id");
     }
     return ["index", "route", "lazy"].includes(name) ? `[${name}]` : name.replace(/\./g, "[.]").replace(/^-/, "[-]");
   },
   /** A path param: `$id`. */
-  param: (name: string): string => {
+  param: (name: string): RouteSegmentSpelling => {
     if (!name || /[.\\/#?[\]{}$]/.test(name) || name.endsWith("_")) {
-      throw new Error(`routeSegment.param(): no unambiguous TanStack file-route parameter for ${JSON.stringify(name)}`);
+      return unknownSegment(name, "file-route parameter");
     }
     return `$${name}`;
   },
   /** The rest of the path, read as `params._splat`: `$`. */
   splat: (): string => "$",
   /** A layout route that adds nothing to the URL: `_auth`. */
-  pathlessLayout: (name: string): string => `_${escapeLabel(name)}`,
+  pathlessLayout: (name: string): RouteSegmentSpelling => escapeLabel(name, "_"),
   /** A folder that only groups routes: `(marketing)`. It stays in route ids, not in URLs. */
-  group: (name: string): string => `(${escapeLabel(name)})`,
+  group: (name: string): RouteSegmentSpelling => escapeLabel(name, "(", ")"),
 };
 
 /** What a route file is to its folder: the index route, the folder's own route (a layout or a server route), or the splat route beside it. */
