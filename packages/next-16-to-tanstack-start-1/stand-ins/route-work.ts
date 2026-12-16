@@ -73,7 +73,9 @@ export async function readRouteMetadata<T>(
 /** For blocked metadata, render a proven local outlet Suspense's fallback,
  * without re-running the layout or using the failing normal outlet. */
 export function metadataOutletFallback(node: ReactNode, outlet: ReactNode): ReactNode {
-  if (Array.isArray(node)) return node.map((child) => metadataOutletFallback(child, outlet));
+  // The input is already a ReactNode; native TypeScript can narrow the array
+  // branch through ReactNode's Iterable member to unknown[].
+  if (Array.isArray(node)) return (node as ReactNode[]).map((child) => metadataOutletFallback(child, outlet));
   if (!isValidElement(node)) return node;
   const { children, fallback } = node.props as { children?: ReactNode; fallback?: ReactNode };
   if (node.type === Suspense && containsOutlet(children, outlet)) return fallback;
@@ -84,7 +86,7 @@ export function metadataOutletFallback(node: ReactNode, outlet: ReactNode): Reac
 
 function containsOutlet(node: ReactNode, outlet: ReactNode): boolean {
   if (node === outlet) return outlet !== null && outlet !== undefined;
-  if (Array.isArray(node)) return node.some((child) => containsOutlet(child, outlet));
+  if (Array.isArray(node)) return (node as ReactNode[]).some((child) => containsOutlet(child, outlet));
   return isValidElement(node) && typeof node.type === "string" &&
     containsOutlet((node.props as { children?: ReactNode }).children, outlet);
 }
