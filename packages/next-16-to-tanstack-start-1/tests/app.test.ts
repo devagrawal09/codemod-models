@@ -213,6 +213,17 @@ test("a config exported through a conditional of differently wrapped copies expo
   assert.doesNotMatch(out["app.config.ts"]!, /withSentryConfig|withBundleAnalyzer/);
 });
 
+test("a removed CommonJS config wrapper doesn't leave a require in an ESM config", async () => {
+  const out = await migrate({
+    "next.config.js": `const withBundleAnalyzer = require('@next/bundle-analyzer')({ enabled: true })
+const config = { reactStrictMode: true }
+module.exports = process.env.ANALYZE ? withBundleAnalyzer(config) : config
+`,
+  });
+  assert.match(out["app.config.ts"]!, /export default config/);
+  assert.doesNotMatch(out["app.config.ts"]!, /require\(|withBundleAnalyzer/);
+});
+
 test("a server action runs through runAction, so a revalidatePath() in it re-runs the page's loaders", async () => {
   const out = await migrate({
     "app/actions.ts": `"use server";\nimport { revalidatePath } from "next/cache";\n\nexport async function save(name: string) {\n  revalidatePath("/");\n  return name;\n}\n`,

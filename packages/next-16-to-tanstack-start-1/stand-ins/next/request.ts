@@ -135,7 +135,7 @@ function redirectOf(rule: Redirect, request: Request, url: URL, basePath = ""): 
   const internal = rule.destination.startsWith("/");
   const destination = internal && base ? `${base}${rule.destination === "/" ? "" : rule.destination}` : rule.destination;
   // Next.js parses the destination as a URL first, so the "?" in `/post/:slug?tab=a` starts its query.
-  const [, path = "", rest = ""] = /^([^?#]*)(.*)$/s.exec(destination) ?? [];
+  const [, path = "", rest = ""] = /^([^?#]*)([\s\S]*)$/.exec(destination) ?? [];
   const filled = fill(path, params) + fill(rest, params);
   // An internal destination is resolved on a fixed origin: only its path, query and hash are used.
   const target = new URL(internal ? `/${filled.replace(/^[\\/]+/, "")}` : filled, internal ? "http://n" : url);

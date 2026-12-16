@@ -6220,6 +6220,21 @@ function migrateNextConfig(
   let appConfig = applyText(text, edits);
   const buildImports = importsUsedBy(root, buildStatements.join("\n"));
   appConfig = dropUnused(appConfig);
+  // Semicolon-free CommonJS config can leave a removed plugin's declaration
+  // behind, still evaluating its require() in Vite's ESM config loader.
+  const migratedRoot = parse({ text: appConfig, path: "app.config.ts" }).root();
+  const droppedWrappers = wrappers.filter((name) =>
+    /^[\w$]+$/.test(name) && !keptPlugins.includes(name),
+  );
+  const unusedWrappers = migratedRoot.children().filter((statement) => {
+    if (!["lexical_declaration", "variable_declaration"].includes(String(statement.kind())))
+      return false;
+    const bindings = statement.children().filter((c) => c.kind() === "variable_declarator");
+    const name = bindings.length === 1 ? bindings[0]!.field("name")?.text() : undefined;
+    return !!name && droppedWrappers.includes(name) &&
+      migratedRoot.findAll({ rule: { kind: "identifier", regex: `^${name.replace(/\$/g, "\\$")}$` } }).length === 1;
+  });
+  appConfig = migratedRoot.commitEdits(unusedWrappers.map((statement) => remove(statement)));
   const plugins = [
     ...appConfig.matchAll(
       /^import\s+(?!type\b)[^;]*?from\s*["']([^"'./][^"']*)["']/gm,
@@ -6736,13 +6751,16 @@ ${
   hasProxy
     ? `
 // proxy.ts exports its function as \`proxy\` or as the default; middleware.ts as \`middleware\`.
-const { default: defaultProxy, proxy: namedProxy, middleware, config: proxyConfig } = proxyModule as {
+const { default: defaultProxy, proxy: namedProxy, middleware, config: proxyConfig } = proxyModule as unknown as {
   default?: Proxy;
   proxy?: Proxy;
   middleware?: Proxy;
   config?: { matcher?: string | string[] };
 };
 const proxy = defaultProxy ?? namedProxy ?? middleware;
+if (proxy !== undefined && typeof proxy !== "function") {
+  throw new TypeError("The migrated proxy must export a request handler");
+}
 `
     : ""
 }
