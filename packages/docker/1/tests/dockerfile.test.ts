@@ -157,3 +157,13 @@ test("rewrites keep untouched whitespace, CRLF, parser directives and line mappi
 test("an unterminated heredoc is an error, not a stage or recipe guess", () => {
   assert.throws(() => docker().read("FROM node:22\nRUN <<EOF\nCOPY /app/.next/standalone /\n"), /line 2: unterminated heredoc EOF/);
 });
+
+test("JSON COPY preserves paths containing spaces and flags", () => {
+  const d = docker();
+  const image = d.read(`FROM node:22\ncopy --from=build --chown=node:node ["/app with spaces/.next/standalone", "/srv with spaces/"]\n`);
+  const copy = d.copyOf(image.instructions[1]!)!;
+  assert.deepEqual(copy.flags, ["--from=build", "--chown=node:node"]);
+  assert.deepEqual(copy.sources, ["/app with spaces/.next/standalone"]);
+  assert.equal(copy.destination, "/srv with spaces/");
+  assert.equal(d.copyOf(d.read(`COPY --from=builder ["src","dest",]`).instructions[0]!), null);
+});

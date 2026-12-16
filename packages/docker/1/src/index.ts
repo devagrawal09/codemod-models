@@ -165,9 +165,27 @@ function read(text: string): Dockerfile {
 function copyOf(instruction: Instruction): Copy | null {
   if (instruction.keyword !== "COPY" && instruction.keyword !== "ADD") return null;
   if (heredocs(instruction.args).length) return null;
-  const words = instruction.args.split(/\s+/).filter(Boolean);
+  let args = instruction.args;
   const flags: string[] = [];
-  while (words[0]?.startsWith("--")) flags.push(words.shift()!);
+  while (args.startsWith("--")) {
+    const flag = /^--(?:[^ \t"']|"[^"]*"|'[^']*')+/.exec(args)?.[0];
+    if (!flag) return null;
+    flags.push(flag);
+    args = args.slice(flag.length).trimStart();
+  }
+  let words: string[];
+  if (args.startsWith("[")) {
+    try {
+      const parsed: unknown = JSON.parse(args);
+      if (!Array.isArray(parsed) || !parsed.every(word => typeof word === "string")) return null;
+      words = parsed;
+    } catch {
+      return null;
+    }
+  } else {
+    if (/["'\\]/.test(args)) return null;
+    words = args.split(/\s+/).filter(Boolean);
+  }
   if (words.length < 2) return null;
   const from = flags.find((flag) => flag.startsWith("--from="))?.slice("--from=".length) ?? null;
   return { instruction, flags, from, sources: words.slice(0, -1), destination: words.at(-1)! };
