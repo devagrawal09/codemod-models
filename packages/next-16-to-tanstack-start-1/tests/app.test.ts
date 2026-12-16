@@ -163,6 +163,27 @@ test("props for a page whose props type the workflow can't read are cast to that
   assert.match(out["src/routes/$slug/index.tsx"]!, /Page\(\(\{ params: [^\n]*searchParams: [^\n]* as Props\)\)/);
 });
 
+test("a narrow Promise searchParams annotation keeps the raw query and avoids TS2352", async () => {
+  const out = await migrate({
+    "app/search/page.tsx": `type Props = { searchParams: Promise<{ q: string }> };
+export default async function Page({ searchParams }: Props) {
+  return <h1>{(await searchParams).q}</h1>;
+}`,
+  });
+  const route = out["src/routes/search/index.tsx"]!;
+  // Next never validated q against the annotation; keep the same runtime object,
+  // with an explicit type boundary from Start's Record<string, unknown>.
+  assert.match(route, /searchParams: syncable\(data\.search\) as unknown as Props\["searchParams"\]/);
+  assert.match(route, /loaderDeps: \(\{ search \}\) => \(\{ search \}\)/);
+});
+
+test("the root provides the default viewport when no viewport is exported", async () => {
+  const out = await migrate({});
+  const root = out["src/routes/__root.tsx"]!;
+  assert.match(root, /entry\.name === "viewport"\) \? \[\] : \[DEFAULT_VIEWPORT\]/);
+  assert.match(out["src/start/metadata.ts"]!, /DEFAULT_VIEWPORT = \{ name: "viewport", content: "width=device-width, initial-scale=1" \}/);
+});
+
 test("tsconfig's node10 module resolution becomes bundler, which reads Start's package exports", async () => {
   const out = await migrate({ "tsconfig.json": `{ "compilerOptions": { "module": "esnext", "moduleResolution": "node" } }\n` });
   assert.equal(JSON.parse(out["tsconfig.json"]!).compilerOptions.moduleResolution, "bundler");
@@ -170,7 +191,9 @@ test("tsconfig's node10 module resolution becomes bundler, which reads Start's p
 
 test("an error page that takes only reset still gets the error, without a type error", async () => {
   const out = await migrate({ "app/error.tsx": `"use client";\nexport default function Error({ reset }: { reset: () => void }) {\n  return <button onClick={reset}>retry</button>;\n}\n` });
-  assert.match(out["src/routes/index.tsx"]!, /errorComponent: \(\{ error, reset \}\) => <RouteError \{\.\.\.\{ error: error as Error & \{ digest\?: string \}, reset \}\} \/>/);
+  const route = out["src/routes/index.tsx"]!;
+  assert.match(route, /errorComponent: function RetryableRouteError\(\{ error, reset \}\)/);
+  assert.match(route, /<RouteError \{\.\.\.\{ error: error as Error & \{ digest\?: string \}, reset, retry, unstable_retry: retry \}\} \/>/);
 });
 
 test("tsconfig's ES5 target becomes ES2017, which the support modules' syntax needs", async () => {
@@ -383,13 +406,20 @@ test("TypeScript 4 goes to TypeScript 5, which reads tsconfig's bundler module r
 test("a Next typegen script generates the Start route tree once before tsc", async () => {
   const out = await migrate({
     "package.json": manifest({
-      scripts: { "type-check": "next typegen && tsc --noEmit", typegen: "next typegen" },
+      scripts: {
+        "type-check": "next typegen && tsc --noEmit",
+        "build": "next typegen && next build",
+        "build-and-check": "next typegen && next build && tsc --noEmit",
+        typegen: "next typegen",
+      },
       devDependencies: { typescript: "^5.9.0" },
     }),
   });
   const scripts = JSON.parse(out["package.json"]!).scripts;
   assert.equal(scripts["type-check"], "tsr generate && tsc --noEmit");
   assert.equal(scripts.typegen, "tsr generate");
+  assert.equal(scripts.build, "tsr generate && vite build");
+  assert.equal(scripts["build-and-check"], "tsr generate && vite build && tsc --noEmit");
 });
 
 test("standalone start scripts follow Nitro and other Next-only packaging commands are flagged", async () => {
@@ -441,10 +471,10 @@ export const { GET, submit: POST, OPTIONS: helper } = handlers;`,
 
 test("Next-specific test configuration and private application imports are flagged", async () => {
   const { flagged } = await outputOf({
-    "jest.config.ts": `import nextJest from "next/jest.js";\nexport default nextJest({ dir: "./" })({});`,
+    "jest.config.ts": `import nextJest from "next/jest.js";\nexport default nextJest({ dir: process.cwd() })({});`,
     "app/private.ts": `import { RequestCookiesAdapter } from "next/dist/server/web/spec-extension/adapters/request-cookies";\nexport const adapter = RequestCookiesAdapter;`,
   });
-  assert.ok(flagged.some((f) => f.file === "jest.config.ts" && /next\/jest\.js/.test(f.why)));
+  assert.ok(flagged.some((f) => f.file === "jest.config.ts" && /next\/jest.*plain Jest/.test(f.why)));
   assert.ok(flagged.some((f) => f.file === "app/private.ts" && /next\/dist\//.test(f.why)));
 });
 
@@ -453,6 +483,9 @@ test("a private Next cookie store type is migrated without pulling in its runtim
     "app/reader.ts": `import { ReadonlyRequestCookies as Store } from "next/dist/server/web/spec-extension/adapters/request-cookies";\nexport type Reader = (store: Store) => string;`,
   });
   assert.match(out["app/reader.ts"]!, /import type \{ ReadonlyRequestCookies as Store \} from "\.\.\/src\/start\/next\/headers"/);
+  const headers = out["src/start/next/headers.ts"]!;
+  assert.match(headers, /headers = createServerOnlyFn\(\(\): Promise<ReadonlyHeaders>/);
+  assert.match(headers, /cookies = createServerOnlyFn\(\(\): Promise<ReadonlyRequestCookies> => syncable/);
 });
 
 test("Vite and Nitro both keep packages that need their on-disk resource files", async () => {
@@ -462,7 +495,13 @@ test("Vite and Nitro both keep packages that need their on-disk resource files",
   const vite = out["vite.config.ts"]!;
   assert.match(vite, /nextServerExternals = .*"jsdom"/);
   assert.match(vite, /external: \[\.\.\.nextServerExternals, \.\.\.\(\(appConfig\.serverExternalPackages/);
-  assert.match(vite, /workerPackageTraces = serverResolve\.external\.filter\(\(p\) => p === "jsdom"\)/);
+  const traceList = /const serverFileAssets = new Set\((\[[^\n]+\])\);/.exec(vite)?.[1];
+  assert.ok(traceList);
+  const packages: string[] = JSON.parse(traceList);
+  for (const name of ["jsdom", "pino", "pino-pretty", "thread-stream", "playwright-core", "@sparticuz/chromium"])
+    assert.ok(packages.includes(name));
+  assert.ok(!packages.includes("worker-pkg"));
+  assert.match(vite, /workerPackageTraces = serverResolve\.external\.filter\(\(p\) => serverFileAssets\.has\(p\)\)/);
   assert.match(vite, /nitro\(\{ wasm: false, traceDeps: workerPackageTraces,/);
 });
 
@@ -474,40 +513,42 @@ export function GET() {
   return new Response("ok");
 }`,
   });
-  assert.ok(flagged.some((f) => f.file === "app/api/report/route.ts" && /after\(\).*request lifetime/.test(f.why)));
+  assert.ok(flagged.some((f) => f.file === "app/api/report/route.ts" && /after\(\).*request lifetime.*durable job/.test(f.why)));
 });
 
-test("only explicit Next client references get exact server import-protection exemptions", async () => {
+test("app-owned .client filenames get exact server import-protection exemptions", async () => {
   const out = await migrate({
     "app/groups/[id]/panel.client.tsx": `"use client";\nexport default function Panel() { return <button />; }`,
     "app/groups/[id]/browser-only.client.ts": `export const browser = window;`,
+    "app/groups/[id]/shared.client.generated.ts": `export const value = 1;`,
   });
   const vite = out["vite.config.ts"]!;
-  const [literal] = /new RegExp\(("(?:\\.|[^"\\])*")\)\] \} \}/.exec(vite)?.slice(1) ?? [];
-  assert.ok(literal);
-  const path = new RegExp(JSON.parse(literal));
-  assert.ok(path.test("app/groups/[id]/panel.client.tsx"));
-  assert.ok(!path.test("app/groups/x/panel.client.tsx"));
-  assert.doesNotMatch(vite, /browser-only/);
+  const exclusions = [...vite.matchAll(/new RegExp\(("(?:\\.|[^"\\])*")\)/g)].map((match) => new RegExp(JSON.parse(match[1]!)));
+  assert.ok(exclusions.some((path) => path.test("app/groups/[id]/panel.client.tsx")));
+  assert.ok(exclusions.some((path) => path.test("app/groups/[id]/browser-only.client.ts")));
+  assert.ok(exclusions.some((path) => path.test("app/groups/[id]/shared.client.generated.ts")));
+  assert.ok(!exclusions.some((path) => path.test("app/groups/x/panel.client.tsx")));
 });
 
-test("a server route can keep an actual import of a shared component named .client", async () => {
+test("a src/ server route can keep a transitive import of a shared module named .client", async () => {
   const out = await migrate({
-    "app/page.tsx": `import Shared from "./shared.client";\nexport default function Page() { return <Shared />; }`,
-    "app/shared.client.tsx": "export default function Shared() { return <p>shared</p>; }",
-    "app/browser-only.client.ts": "export const browser = window;",
-  });
-  assert.match(out["vite.config.ts"]!, /importProtection:.*shared/);
-  assert.doesNotMatch(out["vite.config.ts"]!, /browser-only/);
+    "src/app/page.tsx": `import { format } from "../lib/format";\nexport default function Page() { return <p>{format(2)}</p>; }`,
+    "src/lib/format.ts": `export { format } from "./fmt.client";`,
+    "src/lib/fmt.client.ts": `export const format = (value: number) => value.toFixed(2);`,
+  }, "src/app");
+  assert.match(out["vite.config.ts"]!, /importProtection:.*src\/lib\/fmt/);
 });
 
-test("an error boundary that takes retry can rerun the route's loaders", async () => {
+test("an error boundary gets both versions of retry without requiring destructured props", async () => {
   const out = await migrate({
     "app/error.tsx": `"use client";
-export default function Error({ retry }: { retry: () => void }) { return <button onClick={retry}>Retry</button>; }`,
+export default function Error(props: { retry: () => void; unstable_retry: () => void }) {
+  return <><button onClick={props.retry}>Retry</button><button onClick={props.unstable_retry}>Legacy retry</button></>;
+}`,
   });
   assert.match(out["src/routes/index.tsx"]!, /const router = useRouter\(\)/);
-  assert.match(out["src/routes/index.tsx"]!, /retry: \(\) => \{ void router\.invalidate\(\)\.finally\(reset\); \}/);
+  assert.match(out["src/routes/index.tsx"]!, /const retry = \(\) => \{ void router\.invalidate\(\)\.finally\(reset\); \}/);
+  assert.match(out["src/routes/index.tsx"]!, /reset, retry, unstable_retry: retry/);
 });
 
 test("instrumentation marked use server initializes as a plugin, not an action", async () => {
@@ -551,6 +592,14 @@ test("app route handlers return 405 for unsupported verbs and supply implicit HE
   assert.match(post, /Allow: "OPTIONS, POST"/);
   assert.match(post, /\bHEAD: \(\) => new Response\(null, \{ status: 405 \}\)/);
   assert.match(out["src/routes/api/hello/route.ts"]!, /Allow: "GET, HEAD, OPTIONS"/);
+});
+
+test("unquoted Next lint extends are retained, but a comment ending in next is not a dependency", async () => {
+  const files = { "package.json": manifest({ devDependencies: { "eslint-config-next": "^16" } }) };
+  const comment = await migrate({ ...files, "eslint.config.mjs": `// run the formatter next\nexport default [];\n` });
+  assert.equal(JSON.parse(comment["package.json"]!).devDependencies["eslint-config-next"], undefined);
+  const yaml = await migrate({ ...files, ".eslintrc.yml": "extends:\n  - next/core-web-vitals # framework rules\n" });
+  assert.equal(JSON.parse(yaml["package.json"]!).devDependencies["eslint-config-next"], "^16");
 });
 
 test("a synchronous server page's guard runs before serializing its render tree", async () => {

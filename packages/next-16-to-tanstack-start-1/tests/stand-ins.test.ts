@@ -15,10 +15,20 @@ registerHooks({
   },
 });
 
-const { metadataToHead, routeHead } = await import("../stand-ins/metadata.ts");
+const { DEFAULT_VIEWPORT, metadataToHead, routeHead } = await import("../stand-ins/metadata.ts");
 const { appRouteResponse, NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
 const { runNextPipeline } = await import("../stand-ins/next/request.ts");
 const { clientStylesheetNames } = await import("../stand-ins/client-stylesheets.ts");
+const { devServer } = await import("../stand-ins/dev-server.ts");
+
+test("Next peers run through Vite in Nitro's dev worker without changing build resolution", () => {
+  const plugin = devServer({ appDir: ".", replacedModules: [], nextPeers: ["a-next-peer"] })[0]!;
+  assert.equal(plugin.apply, "serve");
+  const config = plugin.configEnvironment as (name: string) => unknown;
+  assert.equal(config("ssr"), undefined);
+  assert.equal(config("client"), undefined);
+  assert.deepEqual(config("nitro"), { resolve: { noExternal: ["a-next-peer"] } });
+});
 
 // PeaNUT generates its Auth.js secret only `if (process.env.NEXT_RUNTIME === "nodejs")`; on the built
 // server that read undefined, so every auth call failed with MissingSecret.
@@ -57,8 +67,20 @@ test("a route wrapper preserves a Response and throws if the handler returned no
 
 test("viewport limits produce one explicit viewport value", () => {
   assert.ok(metadataToHead(null, { width: "device-width", minimumScale: 1, userScalable: false }).meta.some(
-    (meta) => meta.name === "viewport" && meta.content === "width=device-width, minimum-scale=1, user-scalable=no",
+    (meta) => meta.name === "viewport" && meta.content === "width=device-width, initial-scale=1, minimum-scale=1, user-scalable=no",
   ));
+});
+
+test("partial viewport exports retain defaults and serialize the other Next viewport fields", () => {
+  assert.deepEqual(metadataToHead(null, { maximumScale: 1 }).meta, [
+    { name: "viewport", content: "width=device-width, initial-scale=1, maximum-scale=1" },
+  ]);
+  assert.deepEqual(metadataToHead(null, { height: "device-height", viewportFit: "cover", interactiveWidget: "resizes-content" }).meta, [
+    { name: "viewport", content: "width=device-width, height=device-height, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" },
+  ]);
+  // A child without a viewport must not replace a parent viewport. The document owns the fallback.
+  assert.deepEqual(metadataToHead(null).meta, []);
+  assert.equal(DEFAULT_VIEWPORT.content, "width=device-width, initial-scale=1");
 });
 
 test("nextUrl.clone() is a copy the proxy can change", () => {
@@ -96,6 +118,25 @@ test("a proxy rewrite passes only its selected request headers and hides the int
     return new Response("ok");
   });
   assert.equal(response.headers.get("x-middleware-override-headers"), null);
+});
+
+test("proxy redirects use Next's status, relative same-origin Location and URL body", async () => {
+  const request = new Request("https://example.com/devices/a");
+  const run = (target: string, status: number) => runNextPipeline(request, {
+    config: {},
+    proxy: () => NextResponse.redirect(target, { status, headers: { "set-cookie": "a=b" } }),
+  }, () => assert.fail("redirects must not render the route"));
+  const response = await run("https://example.com/login?callback=/devices/a#form", 307);
+  assert.equal(response.status, 307);
+  assert.equal(response.headers.get("location"), "/login?callback=/devices/a#form");
+  assert.equal(response.headers.get("content-type"), null);
+  assert.equal(response.headers.get("set-cookie"), "a=b");
+  assert.equal(await response.text(), "/login?callback=/devices/a#form");
+  const external = await run("https://other.example/login", 308);
+  assert.equal(external.headers.get("location"), "https://other.example/login");
+  assert.equal(external.headers.get("refresh"), "0;url=https://other.example/login");
+  assert.equal(await external.text(), "https://other.example/login");
+  assert.equal((await run("https://example.com//path", 302)).headers.get("location"), "https://example.com//path");
 });
 
 test("a proxy rewrite that prefixes the whole path keeps the URL and tells the router the prefix", async () => {
@@ -235,13 +276,17 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
   const dep = (name: string, json: object = {}, files?: Record<string, string>) => pkg(join(app, "node_modules", name), { name, ...json }, files);
   pkg(app, {
     dependencies: Object.fromEntries(
-      ["cjs", "cjs-import-condition", "esm", "module-field", "react-peer", "on-react-peer", "react-dev", "react-server-export", "server-only"].map((name) => [name, "1"]),
+      ["cjs", "cjs-import-condition", "cjs-node-exports", "esm-subpath", "esm", "module-field", "react-peer", "on-react-peer", "react-dev", "react-server-export", "server-only"].map((name) => [name, "1"]),
     ),
   });
   dep("cjs", { dependencies: { "cjs-dep": "1" } });
   dep("cjs-dep");
   // An "import" condition pointing at CommonJS is still CommonJS.
   dep("cjs-import-condition", { exports: { ".": { import: "./index.js", require: "./index.js" } } });
+  dep("cjs-node-exports", { main: "index.js", module: "esm.js", exports: {
+    ".": { module: "./esm.js", default: "./index.js" }, "./http": { module: "./http.mjs", default: "./http.cjs" },
+  } });
+  dep("esm-subpath", { exports: { ".": "./index.js", "./http": { import: "./http.mjs", require: "./http.cjs" } } });
   dep("esm", { type: "module" });
   dep("module-field", { main: "index.js", module: "esm.js" });
   dep("react-peer", { peerDependencies: { react: "*" } });
@@ -252,7 +297,7 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
   // A nested copy that is ESM keeps the name in Vite.
   pkg(join(app, "node_modules", "esm", "node_modules", "cjs-dep"), { name: "cjs-dep", type: "module" });
   writeFileSync(join(app, "node_modules", "esm", "package.json"), JSON.stringify({ name: "esm", type: "module", dependencies: { "cjs-dep": "1" } }));
-  assert.deepEqual(commonJsOnlyPackages(app, ["server-only"]).sort(), ["cjs", "cjs-import-condition"]);
+  assert.deepEqual(commonJsOnlyPackages(app, ["server-only"]).sort(), ["cjs", "cjs-import-condition", "cjs-node-exports"]);
 });
 
 test("a layout's title template applies to the titles below it, as in Next.js, and not to its own default or an absolute title", () => {

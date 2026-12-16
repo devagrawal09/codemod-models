@@ -12,10 +12,22 @@ export interface DevServerOptions {
   appDir: string;
   /** Modules vite.config replaces with another package (server-only): they have to go through Vite. */
   replacedModules: readonly string[];
+  /** Packages using Next as a peer: Nitro has to resolve their next/* imports through Vite. */
+  nextPeers?: readonly string[];
 }
 
-export function devServer({ appDir, replacedModules }: DevServerOptions): Plugin[] {
+export function devServer({ appDir, replacedModules, nextPeers = [] }: DevServerOptions): Plugin[] {
   return [
+    {
+      name: "next-to-start:dev-nitro-next-peers",
+      apply: "serve",
+      configEnvironment(name) {
+        // Nitro has its own dev worker for the request entry and runtime plugins;
+        // ssr/rsc noExternal doesn't reach imports from that worker (e.g. proxy.ts).
+        if (name === "nitro" && nextPeers.length)
+          return { resolve: { noExternal: [...nextPeers] } };
+      },
+    },
     ...commonJsOnNode(appDir, replacedModules),
     reexportPrebundledCommonJs(),
     clientReferencesFromPackageEntry(),
@@ -71,8 +83,8 @@ function exportNames(body: ExportNode[], stars: "unknown" | "skip"): Set<string>
 // plugin-rsc's CommonJS shim hoists a require() made inside a function to a top-level import, which
 // runs the required module early: packages whose modules require each other (samlify's node-rsa,
 // ioredis, ssh2) then read one another half-loaded and throw. Node runs CommonJS as written, so the
-// server loads CommonJS-only packages with Node, as the rsc environment does with every package
-// outside React's. Not those that use React, Preact or Next.js, themselves or through their
+// server loads packages whose Node entries are CommonJS out of process-level Node's native loader,
+// including ones that also ship a separate bundler build. Not those that use React, Preact or Next.js, themselves or through their
 // dependencies: Node's copy of React isn't the one the page renders with, and next/* resolves to the
 // app's stand-ins only through Vite.
 function commonJsOnNode(appDir: string, replacedModules: readonly string[]): Plugin[] {
@@ -105,43 +117,53 @@ function commonJsOnNode(appDir: string, replacedModules: readonly string[]): Plu
   ];
 }
 
-/** The app's installed dependencies, all the way down, whose every copy is CommonJS only and safe on Node. */
+/** Installed dependencies whose Node-facing entries are CommonJS and safe outside Vite's module runner. */
 export function commonJsOnlyPackages(appDir: string, replacedModules: readonly string[] = []): string[] {
   const usesUi = (name: string) =>
     /^(react|react-dom|preact|next)$/.test(name) || /(^|[/-])(react|preact)([/.-]|$)/.test(name);
-  // The entry Vite would load on the server, and whether that file is ESM.
-  const exportTarget = (value: unknown): string | null => {
+  // Follow Node's own import conditions, in the package's order. In particular,
+  // "module" might be an alternate bundler build, while the actual Node entry
+  // (which a CommonJS dependency can import) still has CommonJS cycles.
+  const exportTarget = (value: unknown, mode: "import" | "require"): string | null => {
     if (typeof value === "string") return value;
-    if (Array.isArray(value)) return exportTarget(value[0]);
+    if (Array.isArray(value)) return null;
     if (!value || typeof value !== "object") return null;
     const map = value as Record<string, unknown>;
-    if ("." in map) return exportTarget(map["."]);
-    for (const condition of ["node", "import", "default"])
-      if (condition in map) {
-        const target = exportTarget(map[condition]);
-        if (target) return target;
-      }
+    for (const [condition, target] of Object.entries(map))
+      if (condition === "node" || condition === mode || condition === "default")
+        return exportTarget(target, mode);
     return null;
   };
-  const hasEsm = (pkg: PackageJson, dir: string) => {
-    // Bundlers read a "module" field or condition as ESM, whatever the file's extension.
-    if (pkg.module || JSON.stringify(pkg.exports ?? null).includes('"module"')) return true;
-    const entry = pkg.exports ? exportTarget(pkg.exports) : (pkg.main ?? "index.js");
-    if (!entry) return true;
+  const entryIsCommonJs = (entry: string, dir: string) => {
+    if (entry.includes("*")) return false; // Can't check what a wildcard subpath would resolve to.
+    if (entry.endsWith(".json")) return true;
     const file = nodePath.join(dir, nodePath.extname(entry) ? entry : `${entry}.js`);
-    if (file.endsWith(".mjs")) return true;
-    if (file.endsWith(".cjs")) return false;
+    if (file.endsWith(".mjs")) return false;
+    if (file.endsWith(".cjs")) return true;
     for (let up = nodePath.dirname(file); up.startsWith(dir); up = nodePath.dirname(up)) {
       const json = nodePath.join(up, "package.json");
       if (!existsSync(json)) continue;
       try {
         const type = (JSON.parse(readFileSync(json, "utf8")) as PackageJson).type;
-        if (type || up === dir) return type === "module";
+        if (type || up === dir) return type !== "module";
       } catch {
-        return true;
+        return false;
       }
     }
-    return true;
+    return false;
+  };
+  const nodeEntriesAreCommonJs = (pkg: PackageJson, dir: string) => {
+    // Without exports a bundler's module entry is already unambiguously picked
+    // over main; don't change it. With exports, verify all Node-facing subpaths.
+    if (!pkg.exports) return !pkg.module && entryIsCommonJs(pkg.main ?? "index.js", dir);
+    const table = pkg.exports as Record<string, unknown>;
+    const paths = typeof table === "object" && Object.keys(table).some((key) => key.startsWith("."))
+      ? Object.values(table)
+      : [pkg.exports];
+    return paths.every((value) => {
+      const entries = [exportTarget(value, "import"), exportTarget(value, "require")].filter((entry): entry is string => entry !== null);
+      return entries.length > 0 && entries.every((entry) => entryIsCommonJs(entry, dir));
+    });
   };
   // A package that exports something else under react-server (server-only) needs Vite's conditions.
   const conditional = (pkg: PackageJson) => JSON.stringify(pkg.exports ?? null).includes('"react-server"');
@@ -202,7 +224,7 @@ export function commonJsOnlyPackages(appDir: string, replacedModules: readonly s
     .filter(
       ([name, copies]) =>
         !replacedModules.includes(name) &&
-        copies.every(({ pkg, dir }) => !hasEsm(pkg, dir) && !conditional(pkg)) &&
+        copies.every(({ pkg, dir }) => nodeEntriesAreCommonJs(pkg, dir) && !conditional(pkg)) &&
         !isTainted(name),
     )
     .map(([name]) => name);

@@ -53,3 +53,8 @@ test("the validator method follows the version of @tanstack/react-start", async 
   const run = await inStep(app({}), `return [apisFor("1.140.0").validator, apisFor("1.170.0").validator, MODULES.rsc, ADAPTER.router.packageName];`);
   assert.deepEqual(run.output, ["inputValidator", "validator", "@tanstack/react-start/rsc", "@tanstack/react-router"]);
 });
+
+test("explicit server file exclusions retain Start's default node_modules exclusion", async () => {
+  const run = await inStep(app({}), `return vitePlugins({ rsc: true, serverFileExclusions: ["src/util.client.ts"] }).plugins;`);
+  assert.match((run.output as string[])[0]!, /excludeFiles: \["\*\*\/node_modules\/\*\*", new RegExp/);
+});
