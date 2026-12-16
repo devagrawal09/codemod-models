@@ -3724,7 +3724,11 @@ function migrateRoot(
       },
     },
   })) {
-    content = content.replace(head.text(), "");
+    // The document's <head> is the root route's (<HeadContent />). What the layout put in its <head>
+    // stays where it was rendered: React 19 hoists <title>, <meta> and <link> to the head, and a
+    // script (JSON-LD, say) works from the body.
+    const inner = innerOf(head);
+    content = content.replace(head.text(), inner.trim() ? `<>${inner}</>` : "");
   }
   // <html> that held only <body> leaves one fragment, not one inside another (a lint error).
   const only = /^<>([\s\S]*)<\/>$/.exec(content.trim());

@@ -140,6 +140,27 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
   assert.ok(out["src/routes/_site/route.tsx"]);
 });
 
+test("what a layout renders in its <head> stays in the layout when the document moves to the root route", async () => {
+  // apps/website's (landing)/layout.tsx put JSON-LD scripts in <head>; they were dropped with it.
+  const out = await migrate({
+    "app/layout.tsx": `export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const baseUrl = "https://example.com";
+  return (
+    <html lang="en">
+      <head>
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ url: baseUrl }) }} />
+      </head>
+      <body>{children}</body>
+    </html>
+  );
+}
+`,
+  });
+  const layout = out["app/layout.tsx"]!;
+  assert.match(layout, /<script type="application\/ld\+json" dangerouslySetInnerHTML=\{\{ __html: JSON\.stringify\(\{ url: baseUrl \}\) \}\} \/>/);
+  assert.doesNotMatch(layout, /<head>|<html|<body/);
+});
+
 test("several layouts that render <html> (Next.js's multiple root layouts) stop the run before anything is written, saying why", async () => {
   const document = (name: string) => `export default function ${name}({ children }: { children: React.ReactNode }) {
   return (
