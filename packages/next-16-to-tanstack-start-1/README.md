@@ -103,6 +103,8 @@ Not followed yet: URLs built by a helper function (`groupHref(id)`), URLs with a
 - Tests that mount Next.js internals other than the router contexts step 6 converts (or in a shape it flags) keep failing: render them under a TanStack `RouterProvider` instead.
 - `next/jest` configurations and unsupported imports from `next/dist/*` are reported, not rewritten. Jest configs need a transformer and any module mapping that Next.js previously supplied.
 - `after()` from `next/server` is flagged: the stand-in schedules work asynchronously but does not guarantee it happens after response completion or survives the request on a serverless deployment.
+- Install lifecycle scripts still run. If an npm app's `postinstall` connects to a database, use `npm_config_ignore_scripts=true` for an offline migration, then run its required offline generation steps separately (for example `npx prisma generate`).
+- Next-specific ESLint dependencies still referenced by an ESLint config are kept and flagged. Review those rules without discarding the rest of the lint config.
 - pnpm still installs `next` as an auto-installed peer of packages that declare it (nuqs, workflow); nothing imports it.
 - With `--param finalize=false` its output isn't run through your formatter: run it (`oxfmt`, `prettier --write`, `biome format`) before committing. On codemod-app that reformatted 255 of the 302 files.
 

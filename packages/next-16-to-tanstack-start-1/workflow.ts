@@ -1810,7 +1810,7 @@ interface AppCode {
   readonly flagged: readonly Flag[];
   /** Modules whose server actions became server functions. */
   readonly actionModules: readonly string[];
-  /** Next's explicit client references whose names Start treats as client-only. */
+  /** Next client references or actual server imports whose names Start treats as client-only. */
   readonly clientReferenceFiles: readonly string[];
   /** Call sites of next/link and next/navigation: how many use TanStack Router's own API now. */
   readonly navigation: NavigationReport;
@@ -1867,7 +1867,11 @@ function appCode(
   const routerDiagnosticFiles = new Set(options.routerDiagnosticFiles ?? []);
   let instrumentation: string | undefined;
   const actionModules: string[] = [];
-  const clientReferenceFiles: string[] = [];
+  const clientReferenceFiles = new Set<string>();
+  const ownSources = new Set(inventory.sources);
+  const ownClientSuffix = /\.client\.[cm]?[jt]sx?$/;
+  const hasClientSuffix = inventory.sources.some((file) => ownClientSuffix.test(file));
+  const routeImports = hasClientSuffix ? symbols("tsx").imports : null;
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const flagged: Flag[] = [];
@@ -1907,8 +1911,21 @@ function appCode(
       });
     }
     const isInstrumentation = path === inventory.instrumentationFile;
-    if (/\.client\.[cm]?[jt]sx?$/.test(path) && directiveOf(root)?.value === "use client")
-      clientReferenceFiles.push(fromApp(app, path));
+    const client = directiveOf(root)?.value === "use client";
+    if (ownClientSuffix.test(path) && client) clientReferenceFiles.add(fromApp(app, path));
+    if (routeImports && routeModules.has(path) && !client) {
+      // Next sometimes names a shared/server component *.client.tsx without a client
+      // directive. A server route actually imported it before migration, so the filename
+      // alone should not prevent that exact import under Start.
+      const prefix = fileOf(root).slice(0, -path.length);
+      for (const { node } of routeImports.get(root) ?? []) {
+        const absolute = fileOf(node);
+        if (!absolute.startsWith(prefix)) continue;
+        const imported = absolute.slice(prefix.length);
+        if (ownSources.has(imported) && ownClientSuffix.test(imported))
+          clientReferenceFiles.add(fromApp(app, imported));
+      }
+    }
     const { edits, hasServerActions, native } = moduleEdits(
       root,
       path,
@@ -1936,7 +1953,7 @@ function appCode(
     flagged,
     instrumentation: instrumentation ?? null,
     actionModules,
-    clientReferenceFiles,
+    clientReferenceFiles: [...clientReferenceFiles].sort(),
     navigation,
     standInsKept: [...standInsKept].sort(),
   };
@@ -6707,7 +6724,7 @@ function viteConfigText({
     ? ['"@lingui/babel-plugin-lingui-macro"']
     : [];
   const usesBabel = babelPresets.length + babelPlugins.length > 0;
-  // RSC may reference Next's explicit client components from server modules.
+  // Keep existing Next RSC references and proven server-side imports.
   // Only exclude those exact files, not arbitrary *.client.* modules.
   const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles });
   const imports = [

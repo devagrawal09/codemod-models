@@ -415,6 +415,16 @@ test("only explicit Next client references get exact server import-protection ex
   assert.doesNotMatch(vite, /browser-only/);
 });
 
+test("a server route can keep an actual import of a shared component named .client", async () => {
+  const out = await migrate({
+    "app/page.tsx": `import Shared from "./shared.client";\nexport default function Page() { return <Shared />; }`,
+    "app/shared.client.tsx": "export default function Shared() { return <p>shared</p>; }",
+    "app/browser-only.client.ts": "export const browser = window;",
+  });
+  assert.match(out["vite.config.ts"]!, /importProtection:.*shared/);
+  assert.doesNotMatch(out["vite.config.ts"]!, /browser-only/);
+});
+
 test("an error boundary that takes retry can rerun the route's loaders", async () => {
   const out = await migrate({
     "app/error.tsx": `"use client";
