@@ -2936,6 +2936,111 @@ function staticImagePropertyFlags(literal: SgNode, file: string, semanticUnavail
   });
 }
 
+const CLIENT_HOOKS: Readonly<Record<string, readonly string[]>> = {
+  "next/navigation": [
+    "useRouter", "usePathname", "useSearchParams", "useParams",
+    "useSelectedLayoutSegment", "useSelectedLayoutSegments", "useServerInsertedHTML",
+  ],
+  "next/web-vitals": ["useReportWebVitals"],
+};
+
+function typeOnlySpecifier(node: SgNode): boolean {
+  return /^(?:(?:import|export)\s+)?type\s+(?!as\b)/.test(node.text());
+}
+
+/** Find hooks on the App Router's server side of the client boundary. Lack of a
+ * directive alone doesn't make a helper a Server Component: an unmarked helper
+ * reached only from client entries belongs to the client graph. */
+function serverClientHookFlags(
+  source: ReadonlyMap<string, string>,
+  routes: readonly Pick<PlannedRoute, "kind" | "source" | "pending" | "error" | "notFound">[],
+  semanticUnavailable: boolean,
+): Flag[] {
+  const flagged = new Map<string, Flag[]>();
+  const ast = (path: string) => {
+    const text = source.get(path);
+    return text === undefined ? undefined : parse({ text, path, language: "tsx" }).root();
+  };
+  for (const [file, text] of source) {
+    if (!/\bnext\/(?:navigation|web-vitals)\b/.test(text)) continue;
+    const root = ast(file);
+    if (!root || directiveOf(root)?.value === "use client") continue;
+    for (const literal of specifierStrings(root)) {
+      const specifier = literal.text().slice(1, -1).replace(/\.js$/, "");
+      const hooks = CLIENT_HOOKS[specifier];
+      const statement = literal.parent();
+      if (!hooks || !statement || !["import_statement", "export_statement"].includes(statement.kind()) ||
+          typeOnlySpecifier(statement)) continue;
+      const report = (name: string, at: SgNode) => {
+        if (!hooks.includes(name)) return;
+        const line = at.range().start.line + 1;
+        const entries = flagged.get(file) ?? [];
+        const why = `${specifier}'s ${name} needs a Client Component; Next rejects this at build time`;
+        if (!entries.some(entry => entry.line === line && entry.why === why)) entries.push({ file, line, why });
+        flagged.set(file, entries);
+      };
+      for (const binding of statement.findAll({ rule: { any: [{ kind: "import_specifier" }, { kind: "export_specifier" }] } })) {
+        if (!typeOnlySpecifier(binding)) report(binding.field("name")?.text() ?? "", binding);
+      }
+      const namespace = statement.find({ rule: { kind: "namespace_import" } })
+        ?.find({ rule: { kind: "identifier" } });
+      if (namespace && !semanticUnavailable) {
+        for (const use of usesOf(namespace)) {
+          const access = use.parent();
+          if (access?.field("object")?.id() !== use.id()) continue;
+          report(access.field("property")?.text() ?? access.field("index")?.text().match(/^["'](\w+)["']$/)?.[1] ?? "", use);
+        }
+      }
+    }
+  }
+  if (flagged.size === 0) return [];
+  const pending = routes.filter(route => route.kind !== "handler")
+    .flatMap(route => [route.source, route.pending, route.error, route.notFound].filter((path): path is string => !!path));
+  const reached = new Set<string>();
+  const result: Flag[] = [];
+  while (pending.length && flagged.size) {
+    const path = pending.pop();
+    if (!path || reached.has(path)) continue;
+    reached.add(path);
+    const root = ast(path);
+    if (!root || directiveOf(root)?.value === "use client") continue;
+    result.push(...(flagged.get(path) ?? []));
+    flagged.delete(path);
+    if (flagged.size === 0) break;
+    let resolved: Map<string, string> | undefined;
+    for (const literal of specifierStrings(root)) {
+      const parent = literal.parent();
+      const statement = parent?.kind() === "arguments" ? parent.parent() : parent;
+      if (!statement || typeOnlySpecifier(statement) ||
+          !/^(?:import_statement|export_statement|call_expression)$/.test(statement.kind())) continue;
+      if (statement.kind() === "call_expression" && !/^(import|require)$/.test(statement.field("function")?.text() ?? "")) continue;
+      const bindings = statement.findAll({ rule: { any: [{ kind: "import_specifier" }, { kind: "export_specifier" }] } });
+      if (bindings.length && bindings.every(typeOnlySpecifier) &&
+          !statement.find({ rule: { kind: "import_clause" } })?.children().some(n => n.kind() === "identifier")) continue;
+      const specifier = literal.text().slice(1, -1);
+      if (NOT_A_MODULE.test(specifier) || /^(next|react|react-dom)(\/|$)/.test(specifier)) continue;
+      const relative = specifier.startsWith(".") ? resolveFrom(path, specifier) : undefined;
+      const local = relative && MODULE_ENDINGS.map(ending => relative + ending).find(candidate => source.has(candidate));
+      if (local) {
+        pending.push(local);
+      } else if (!semanticUnavailable) {
+        // Resolve aliases and extension substitutions with the same semantic
+        // imports used by test-load analysis. Only walk files owned by this app.
+        if (!resolved) {
+          const target = fileOf(root).slice(0, -path.length);
+          resolved = new Map((symbols("tsx").imports.get(root) ?? []).flatMap(({ specifier, node }) => {
+            const filename = fileOf(node);
+            return filename.startsWith(target) ? [[specifier, filename.slice(target.length)] as const] : [];
+          }));
+        }
+        const nextFile = resolved.get(specifier);
+        if (nextFile && source.has(nextFile)) pending.push(nextFile);
+      }
+    }
+  }
+  return result.sort((a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0) || a.why.localeCompare(b.why));
+}
+
 /**
  * The app's own modules, rewritten: next/* imports point at the stand-ins, a `"use server"`
  * module's exports become server functions that keep their call signature, React's `cache`
@@ -2986,17 +3091,20 @@ function appCode(
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const wholeFileWrites: string[] = [];
-  const flagged: Flag[] = [...(jsxFallback.length ? jsxFallback : inventory.jsWithJsx)];
+  const source = new Map(inventory.sources.map(path => [path, files.read(path)]));
+  const clientHookFlags = serverClientHookFlags(source, plan.routes, jsxFallback.length > 0);
+  const badHookFiles = new Set(clientHookFlags.map(({ file }) => file));
+  const flagged: Flag[] = [...(jsxFallback.length ? jsxFallback : inventory.jsWithJsx), ...clientHookFlags];
   for (const path of inventory.sources) {
     if (skipped.has(path)) {
-      const text = files.read(path);
+      const text = source.get(path) ?? "";
       for (const specifier of [LINK_MODULE, NAVIGATION_MODULE])
         if (new RegExp(`["']${specifier}["']`).test(text))
           standInsKept.add(specifier);
       continue;
     }
     const root = parse({
-      text: files.read(path),
+      text: source.get(path) ?? "",
       path,
       language: "tsx",
     }).root();
@@ -3037,7 +3145,7 @@ function appCode(
       if (/^next\/navigation(?:\.js)?$/.test(specifier) && statement?.kind() === "import_statement") {
         const insertion = statement.findAll({ rule: { kind: "import_specifier" } })
           .find((binding) => binding.field("name")?.text() === "useServerInsertedHTML");
-        if (insertion) flagged.push({
+        if (insertion && !clientHookFlags.some(flag => flag.file === path && flag.line === insertion.range().start.line + 1 && flag.why.includes("useServerInsertedHTML"))) flagged.push({
           file: path,
           line: insertion.range().start.line + 1,
           why: "useServerInsertedHTML is inert in Start; move important scripts or styles to the root document",
@@ -3082,13 +3190,21 @@ function appCode(
       {
         isRouteModule: routeModules.has(path),
         isInstrumentation,
-        navigation: navigationFacts,
+        navigation: badHookFiles.has(path) ? undefined : navigationFacts,
       },
     );
     if (native) {
       addNavigationReport(navigation, native.report);
       if (native.keeps.link) standInsKept.add(LINK_MODULE);
       if (native.keeps.navigation) standInsKept.add(NAVIGATION_MODULE);
+    }
+    if (badHookFiles.has(path)) {
+      // Don't convert an invalid hook into a different hook that loses the
+      // original stand-in's named RSC diagnostic.
+      for (const pathImport of specifierStrings(root)) {
+        const name = pathImport.text().slice(1, -1).replace(/\.js$/, "");
+        if (name === LINK_MODULE || name === NAVIGATION_MODULE) standInsKept.add(name);
+      }
     }
     if (hasServerActions) actionModules.push(fromApp(app, path));
     if (!edits.length) continue;

@@ -7,6 +7,48 @@ import { runWorkflow } from "codemod/testing";
 
 import { manifest, migrate, outputOf } from "./harness.ts";
 
+test("client hooks are flagged only from the server side of the app's client boundaries", async () => {
+  const files = {
+    "tsconfig.json": JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@/*": ["src/*"] } } }),
+    "app/bad/page.tsx": `import { useRouter } from "next/navigation";
+      export default function Page() { const router = useRouter(); return <button onClick={() => router.push("/")}>Home</button>; }`,
+    "app/layout.tsx": `import { useServerInsertedHTML } from "next/navigation";
+      export default function Layout({children}) { useServerInsertedHTML(() => null); return <html><body>{children}</body></html>; }`,
+    "app/page.tsx": `import Client from "./client"; import { web, router, path, params } from "@/barrel";
+      import type { Type } from "@/only-type";
+      import { type Only } from "@/mixed-type";
+      export default function Page() { return <><Client />{web()}{router()}{path()}{params()}</>; }`,
+    "app/client.tsx": `"use client"; import { useClientSearch } from "@/client-only-hooks";
+      import { router } from "@/barrel";
+      export default function Client() { useClientSearch(); router(); return null; }`,
+    "src/barrel/index.ts": `export { useReportWebVitals as web } from "next/web-vitals";
+      export { router, path, params } from "../shared";`,
+    "src/shared.ts": `import { useRouter as useNextRouter } from "next/navigation.js";
+      import * as nav from "next/navigation";
+      export const router = () => useNextRouter();
+      export const path = () => nav.usePathname();
+      export const params = () => nav["useParams"]();`,
+    "src/client-only-hooks.ts": `import { useSearchParams } from "next/navigation"; export const useClientSearch = useSearchParams;`,
+    "src/only-type.ts": `import { usePathname } from "next/navigation"; export type Type = ReturnType<typeof usePathname>;`,
+    "src/mixed-type.ts": `import { useSearchParams } from "next/navigation"; export type Only = typeof useSearchParams;`,
+    "src/orphan.test.ts": `import { useRouter } from "next/navigation"; useRouter();`,
+  };
+  const { flagged } = await outputOf(files);
+  const hooks = flagged.filter(flag => flag.why.includes("Next rejects this at build time"));
+  assert.deepEqual(hooks.map(({ file, line, why }) => [file, line, why.match(/'s (\w+)/)?.[1]]), [
+    ["app/bad/page.tsx", 1, "useRouter"],
+    ["app/layout.tsx", 1, "useServerInsertedHTML"],
+    ["src/barrel/index.ts", 1, "useReportWebVitals"],
+    ["src/shared.ts", 1, "useRouter"],
+    ["src/shared.ts", 4, "usePathname"],
+    ["src/shared.ts", 5, "useParams"],
+  ]);
+  const migrated = await migrate(files);
+  assert.match(migrated["app/bad/page.tsx"] ?? "", /import \{ useRouter \} from "\.\.\/\.\.\/src\/start\/next\/navigation"/);
+  assert.match(migrated["src/shared.ts"] ?? "", /import \{ useRouter as useNextRouter \} from "next\/navigation\.js"/);
+  assert.match(migrated["vite.config.ts"] ?? "", /start\/next\/navigation\.ts/);
+});
+
 test("next/root-params exposes only the root layout's params in page and layout server loads", async () => {
   const out = await migrate({
     "app/layout.tsx": null,

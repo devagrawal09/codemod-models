@@ -24,6 +24,7 @@ export const infrastructure = {
   "instrumentation-types.ts": ["rsc", ""],
   "load-env.ts": ["config", ""],
   "metadata-route-types.ts": ["rsc", ""],
+  "next/client-hook.ts": ["rsc", "requireClientComponent"],
   "next/constants.ts": ["config", "PHASE_EXPORT PHASE_PRODUCTION_BUILD PHASE_PRODUCTION_SERVER PHASE_DEVELOPMENT_SERVER PHASE_TEST PHASE_INFO setPhase phaseOfViteCommand currentPhase"],
   "next/page-headers.ts": ["rsc", "PAGE_LOCATION_HEADER"],
   "next/request.ts": ["rsc", "compileSource outsideBasePath basePathSlashLocation runNextPipeline serverFunctionCall routeOfFile localPage pageChecks withPageHeaders"],

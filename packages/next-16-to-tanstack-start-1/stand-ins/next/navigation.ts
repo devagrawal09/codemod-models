@@ -10,6 +10,7 @@ import {
   useParams as useRouterParams,
   useRouter as useTanStackRouter,
 } from "@tanstack/react-router";
+import { requireClientComponent } from "./client-hook";
 
 export enum RedirectType {
   push = "push",
@@ -18,7 +19,9 @@ export enum RedirectType {
 
 /** Next's incremental HTML insertion has no equivalent in Start's SSR response.
  * This compatibility hook is intentionally inert; move essential markup into the document. */
-export function useServerInsertedHTML(_callback: () => ReactNode): void {}
+export function useServerInsertedHTML(_callback: () => ReactNode): void {
+  requireClientComponent("useServerInsertedHTML");
+}
 
 /** Throws a redirect, like Next.js (`never` returns). */
 export function redirect(url: string, _type?: RedirectType): never {
@@ -51,6 +54,7 @@ export interface AppRouterInstance {
 }
 
 export function useRouter(): AppRouterInstance {
+  requireClientComponent("useRouter");
   const router = useTanStackRouter();
   return useMemo<AppRouterInstance>(
     () => ({
@@ -66,6 +70,7 @@ export function useRouter(): AppRouterInstance {
 }
 
 export function usePathname(): string {
+  requireClientComponent("usePathname");
   return useLocation({ select: (location) => location.pathname });
 }
 
@@ -86,11 +91,13 @@ export class ReadonlyURLSearchParams extends URLSearchParams {
 }
 
 export function useSearchParams(): ReadonlyURLSearchParams {
+  requireClientComponent("useSearchParams");
   const searchStr = useLocation({ select: (location) => location.searchStr });
   return useMemo(() => new ReadonlyURLSearchParams(searchStr), [searchStr]);
 }
 
 export function useParams<T extends Record<string, string | string[]> = Record<string, string | string[]>>(): T {
+  requireClientComponent("useParams");
   return useRouterParams({ strict: false }) as unknown as T;
 }
 
@@ -99,6 +106,7 @@ export function useParams<T extends Record<string, string | string[]> = Record<s
  * stands for that layout. Route groups aren't segments here, as they are in Next.js.
  */
 export function useSelectedLayoutSegments(_parallelRoutesKey?: string): string[] {
+  requireClientComponent("useSelectedLayoutSegments");
   const base = useMatch({ strict: false, select: (match) => match.pathname });
   const pathname = usePathname();
   return useMemo(() => {
@@ -108,5 +116,6 @@ export function useSelectedLayoutSegments(_parallelRoutesKey?: string): string[]
 }
 
 export function useSelectedLayoutSegment(parallelRoutesKey?: string): string | null {
+  requireClientComponent("useSelectedLayoutSegment");
   return useSelectedLayoutSegments(parallelRoutesKey)[0] ?? null;
 }

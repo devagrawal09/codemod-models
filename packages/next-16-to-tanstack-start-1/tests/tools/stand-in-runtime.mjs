@@ -4,13 +4,19 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
-import { isDeepStrictEqual } from "node:util";
+import { pathToFileURL } from "node:url";
 import { STAND_IN_FILES } from "../../stand-ins.generated.ts";
 import { infrastructure, runtimeExports, scenarios, serverHooks } from "../stand-in-inventory.ts";
 import { migrateFixture, request, run, withBuiltServer } from "./built-fixture.mjs";
 
 const startedAt = performance.now();
+const browserAudit = process.argv.includes("--browser");
+const evidence = process.env.STAND_IN_EVIDENCE;
+function saveEvidence(name, text) {
+  if (!evidence) return;
+  mkdirSync(evidence, { recursive: true });
+  writeFileSync(join(evidence, name), text);
+}
 const dir = mkdtempSync(join(tmpdir(), "next-to-start-stand-ins-"));
 const write = (path, contents) => {
   const target = join(dir, path);
@@ -201,7 +207,7 @@ function writeForbidden(compat) {
   for (const hook of clientOnlyCalls) {
     const module = hook === "useReportWebVitals" ? "web-vitals" : "navigation";
     writeApp(`forbidden/${hook.toLowerCase()}/page.tsx`, `
-      import { ${hook} } from "../../../src/start/next/${module}";
+      import { ${hook} } from "next/${module}";
       export default function Page() { ${hook}(${hook === "useReportWebVitals" || hook === "useServerInsertedHTML" ? "() => null" : ""}); return <p>unexpected hook continuation</p>; }`);
   }
 }
@@ -220,11 +226,113 @@ function assertNextDiagnostics() {
 }
 
 const controls = Object.keys(navigation).map(name => [name, name.toLowerCase().replaceAll("_", "-")]);
-const controlBody = (name, module, client) => `
-  ${client ? '"use client";' : ""}
+const controlBody = (name, module) => `
   import { RedirectType, redirect, permanentRedirect, notFound, unstable_rethrow } from ${JSON.stringify(module)};
   export default function Page() { ${navigation[name][0]}; return <p>unexpected terminal continuation</p>; }
 `;
+const guardMarkers = {
+  serverChild: "AUDIT_WRAPPED_SERVER_CHILD",
+  clientChild: "AUDIT_WRAPPED_CLIENT_CHILD",
+  sibling: "AUDIT_LATER_SIBLING",
+};
+function writeClientControl(writer, name, slug, module) {
+  const route = `client-control/${slug}`;
+  writer(`${route}/guard.tsx`, `
+    "use client";
+    import type { ReactNode } from "react";
+    import { RedirectType, redirect, permanentRedirect, notFound, unstable_rethrow } from ${JSON.stringify(module)};
+    export default function Guard({children}: {children: ReactNode}) {
+      ${navigation[name][0]};
+      return <section><p>${guardMarkers.clientChild}</p>{children}</section>;
+    }`);
+  writer(`${route}/page.tsx`, `
+    import Guard from "./guard";
+    export default function Page() {
+      return <main><Guard><p>${guardMarkers.serverChild}</p></Guard><p>${guardMarkers.sibling}</p></main>;
+    }`);
+}
+
+function crawlerControls(origin, prefix, side) {
+  return Object.fromEntries(controls.map(([name, slug]) => {
+    const result = spawnSync("curl", [
+      "--silent", "--show-error", "--max-time", "15", "--dump-header", "-", "--user-agent", "Twitterbot/1.0",
+      `${origin}${prefix}/client-control/${slug}`,
+    ], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.error ?? result.stderr);
+    const separator = result.stdout.indexOf("\r\n\r\n");
+    assert.notEqual(separator, -1);
+    const headers = result.stdout.slice(0, separator);
+    const html = result.stdout.slice(separator + 4);
+    saveEvidence(`${side}-${slug}-crawler.headers`, headers + "\n");
+    saveEvidence(`${side}-${slug}-crawler.html`, html);
+    const markers = Object.fromEntries(Object.entries(guardMarkers).map(([key, marker]) => [
+      key, { raw: html.includes(marker), markup: html.includes(`<p>${marker}</p>`) },
+    ]));
+    const body = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)?.[1] ?? "";
+    const bodyText = body.replace(/<(script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+      .replace(/<!--[\s\S]*?-->|<[^>]*>/g, "").trim();
+    return [name, {
+      status: Number(headers.split(" ")[1]),
+      location: headers.match(/^location:\s*(.+)$/im)?.[1],
+      refresh: headers.match(/^refresh:\s*(.+)$/im)?.[1] ?? html.match(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh\b[^>]*>/i)?.[0],
+      noindex: /^x-robots-tag:[^\r\n]*\bnoindex\b/im.test(headers) ||
+        /<meta\b(?=[^>]*\bname=["']robots["'])(?=[^>]*\bcontent=["'][^"']*\bnoindex\b)[^>]*>/i.test(html),
+      bodyText,
+      markers,
+    }];
+  }));
+}
+
+async function browserControls(origin, prefix, side) {
+  const { chromium } = await import(pathToFileURL(join(dir, "node_modules/playwright/index.mjs")).href);
+  const browser = await chromium.launch();
+  try {
+    const results = {};
+    for (const [name, slug] of controls) {
+      const page = await browser.newPage();
+      try {
+        await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+        const errors = [];
+        const documents = [];
+        page.on("pageerror", error => errors.push(error.message));
+        page.on("response", response => {
+          if (response.request().isNavigationRequest()) {
+            documents.push({ url: new URL(response.url()).pathname, status: response.status(), location: response.headers().location });
+          }
+        });
+        const from = performance.now();
+        const result = await page.goto(`${origin}${prefix}/client-control/${slug}`, { waitUntil: "commit" });
+        const commitMs = Math.round(performance.now() - from);
+        const redirect = name === "redirect" || name === "permanentRedirect";
+        let terminalMs = null;
+        try {
+          await page.getByText(redirect ? "fixture redirect destination" : "fixture not found", { exact: true }).waitFor({ timeout: 5000 });
+          terminalMs = Math.round(performance.now() - from);
+        } catch (error) {
+          if (error.name !== "TimeoutError") throw error;
+        }
+        const outcome = {
+          status: result?.status(),
+          commitMs,
+          terminalMs,
+          observedMs: Math.round(performance.now() - from),
+          url: new URL(page.url()).pathname,
+          visibleText: await page.locator("body").innerText(),
+          errors,
+          documents,
+        };
+        saveEvidence(`${side}-${slug}-browser.json`, JSON.stringify(outcome, null, 2) + "\n");
+        saveEvidence(`${side}-${slug}-browser.html`, await page.content());
+        results[name] = outcome;
+      } finally {
+        await page.close();
+      }
+    }
+    return results;
+  } finally {
+    await browser.close();
+  }
+}
 async function clientControls(origin, prefix) {
   return Object.fromEntries(await Promise.all(controls.map(async ([name, slug]) => {
     const result = await request(origin, `${prefix}/client-control/${slug}`);
@@ -237,23 +345,72 @@ async function clientControls(origin, prefix) {
   })));
 }
 
+function assertCrawlerControls(results, side) {
+  const markers = {
+    serverChild: { raw: true, markup: false },
+    clientChild: { raw: false, markup: false },
+    sibling: { raw: true, markup: false },
+  };
+  for (const [name, row] of Object.entries(results)) {
+    const [, nextStatus, nextLocation] = navigation[name];
+    assert.deepEqual(row, {
+      status: side === "next" ? nextStatus : 200,
+      location: side === "next" ? nextLocation : undefined,
+      refresh: undefined, noindex: side === "next" && nextStatus === 404, bodyText: "", markers,
+    }, `${side} crawler ${name}`);
+  }
+}
+
+function assertBrowserControls(results, prefix, side) {
+  for (const [name, row] of Object.entries(results)) {
+    const redirect = name === "redirect" || name === "permanentRedirect";
+    assert.equal(row.documents[0]?.status, side === "start" ? 200 : navigation[name][1], `${side} ${name} initial HTTP status`);
+    if (side === "start" && redirect) {
+      assert.equal(row.url, `${prefix}/client-control/${name.toLowerCase()}`);
+      assert.equal(row.terminalMs, null);
+      assert.match(row.visibleText, /Something went wrong/);
+    } else {
+      assert.notEqual(row.terminalMs, null, `${side} ${name} did not reach its terminal UI`);
+      assert.equal(row.visibleText, redirect ? "fixture redirect destination" : "fixture not found");
+      if (redirect) assert.equal(row.url, "/en/server");
+    }
+    for (const marker of Object.values(guardMarkers)) assert.ok(!row.visibleText.includes(marker), marker);
+  }
+}
+
 try {
   write("package.json", JSON.stringify({
     name: "stand-in-runtime-fixture", type: "module", private: true,
     scripts: { build: "next build", start: "next start" },
-    dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7", "web-vitals": "5.2.0" },
+    dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7", "web-vitals": "5.2.0", ...(browserAudit ? { playwright: "1.65.1" } : {}) },
     devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" },
   }));
   write("app/layout.tsx", `export default function Layout({children}) { return <html><body>{children}</body></html>; }`);
   write("app/page.tsx", `export default function Page() { return <p>ready</p>; }`);
   run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+  if (browserAudit) {
+    process.env.PLAYWRIGHT_BROWSERS_PATH ??= join(dir, "browsers");
+    run(dir, process.execPath, ["node_modules/playwright/cli.js", "install", "chromium", "--only-shell"]);
+  }
   writeForbidden(false);
   assertNextDiagnostics();
   const missing = `export default function Missing() { return <p>fixture not found</p>; }`;
   write("app/not-found.tsx", missing);
-  for (const [name, slug] of controls) write(`app/client-control/${slug}/page.tsx`, controlBody(name, "next/navigation", true));
+  write("app/en/server/page.tsx", `export default function Page() { return <p>fixture redirect destination</p>; }`);
+  for (const [name, slug] of controls) writeClientControl((path, body) => write(`app/${path}`, body), name, slug, "next/navigation");
   run(dir, process.execPath, ["node_modules/next/dist/bin/next", "build", "--webpack"]);
-  const nextClient = await withBuiltServer(dir, { framework: "next" }, origin => clientControls(origin, ""));
+  const nextClient = await withBuiltServer(dir, { framework: "next" }, async origin => {
+    const result = await clientControls(origin, "");
+    const crawler = crawlerControls(origin, "", "next");
+    console.log("Next crawler", JSON.stringify(crawler));
+    assertCrawlerControls(crawler, "next");
+    if (browserAudit) {
+      const browser = await browserControls(origin, "", "next");
+      console.log("Next browser", JSON.stringify(browser));
+      assertBrowserControls(browser, "", "next");
+    }
+    return result;
+  });
   for (const file of ["app", ".next", "tsconfig.json", "next-env.d.ts"]) rmSync(join(dir, file), { recursive: true, force: true });
   writeApp("layout.tsx", `export default function Layout({children}) { return <html><body>{children}</body></html>; }`);
   writeApp("page.tsx", `export default function Page() { return <p>ready</p>; }`);
@@ -272,8 +429,8 @@ try {
       return Response.json({ revalidated: cache.wasRevalidated() });
     }`);
   for (const [name, slug] of controls) {
-    writeApp(`${slug}/page.tsx`, controlBody(name, "../../src/start/next/navigation", false));
-    writeApp(`client-control/${slug}/page.tsx`, controlBody(name, "../../../src/start/next/navigation", true));
+    writeApp(`${slug}/page.tsx`, controlBody(name, "../../src/start/next/navigation"));
+    writeClientControl(writeApp, name, slug, "../../../src/start/next/navigation");
   }
   writeForbidden(true);
   migrateFixture(dir);
@@ -337,21 +494,25 @@ try {
       assert.equal(cache.status, 200);
       assert.deepEqual(JSON.parse(cache.body), { revalidated: true });
     });
-    return await clientControls(origin, locale);
+    const result = await clientControls(origin, locale);
+    const crawler = crawlerControls(origin, locale, "start");
+    console.log("Start crawler", JSON.stringify(crawler));
+    assertCrawlerControls(crawler, "start");
+    if (browserAudit) {
+      const browser = await browserControls(origin, locale, "start");
+      console.log("Start browser", JSON.stringify(browser));
+      assertBrowserControls(browser, locale, "start");
+    }
+    return result;
   });
   assert.deepEqual(failures.map(error => ({ case: error.message, error: error.cause?.message })), []);
   console.log(`RSC import audit: ${importPaths.length} templates, ${importPaths.flatMap(runtimeExports).length} exports; ${nodeOnlyPaths.length} Node tooling modules, ${nodeOnlyPaths.flatMap(runtimeExports).length} exports under native react-server`);
-  const clientControlsMatch = isDeepStrictEqual(startClient, nextClient);
-  if (!clientControlsMatch) {
-    assert.deepEqual(startClient, Object.fromEntries(controls.map(([name]) => [
-      name, { status: 200, location: undefined, notFoundBody: false },
-    ])));
-  }
-  await test("Client Component SSR terminal navigation matches Next", {
-    todo: clientControlsMatch ? false : "Start commits a 200 shell when a Client Component throws a terminal during SSR",
-  }, () => {
-    assert.deepEqual(startClient, nextClient);
-  });
+  assert.deepEqual(nextClient, Object.fromEntries(Object.entries(navigation).map(([name, [, status, location]]) => [
+    name, { status, location, notFoundBody: false },
+  ])));
+  assert.deepEqual(startClient, Object.fromEntries(controls.map(([name]) => [
+    name, { status: 200, location: undefined, notFoundBody: false },
+  ])));
   renameSync(parked, negative);
   const build = spawnSync(process.execPath, ["node_modules/vite/bin/vite.js", "build"], { cwd: dir, encoding: "utf8" });
   assert.ifError(build.error);
@@ -361,21 +522,16 @@ try {
     for (const hook of forbidden) assert.match(output, new RegExp(`${hook}[^\\n]*(?:client|server)|(?:client|server)[^\\n]*${hook}\\b`, "i"));
     console.log("Start rejected the RSC navigation hooks before boot");
   } else {
-    const observedHooks = {};
-    await withBuiltServer(dir, { framework: "start", ready: locale }, async origin => {
+    let serverLog = "";
+    await withBuiltServer(dir, { framework: "start", ready: locale, onServerLog: line => { serverLog += line; } }, async origin => {
       for (const hook of clientOnlyCalls) {
         const result = await request(origin, `${locale}/forbidden/${hook.toLowerCase()}`);
-        observedHooks[hook] = result.status;
+        assert.equal(result.status, 500, hook);
+        assert.doesNotMatch(result.body, /<p>unexpected hook continuation<\/p>/, hook);
       }
     });
-    // Pin the observed failure modes. A new outcome must be reviewed; it isn't
-    // automatically a pass just because these cases currently have a TODO.
-    assert.deepEqual(observedHooks, Object.fromEntries(clientOnlyCalls.map(hook => [hook, hook === "useServerInsertedHTML" ? 200 : 500])));
-    await test("Start rejects client hooks at build/import time with a named diagnostic, like Next", {
-      todo: "Start has no equivalent of Next's RSC import validator yet",
-    }, () => {
-      assert.deepEqual(observedHooks, {}, "These forbidden calls passed build; values are their request-time HTTP statuses");
-    });
+    for (const hook of clientOnlyCalls) assert.match(serverLog, new RegExp(`\\b${hook} needs a Client Component\\.`), hook);
+    console.log(`Start named all ${clientOnlyCalls.length} invalid RSC hook calls before executing React hooks`);
   }
 } finally {
   rmSync(dir, { recursive: true, force: true });
