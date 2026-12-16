@@ -3,7 +3,7 @@ import * as appRouter from "./app-router.ts";
 import * as config from "./config.ts";
 import { leftInImage, nextImage } from "./docker.ts";
 import * as edits from "./edits.ts";
-import { NEXT_SERVER_EXTERNALS } from "./externals.ts";
+import { NEXT_SERVER_EXTERNALS, NEXT_SERVER_FILE_ASSETS } from "./externals.ts";
 import { pagesApiRoutes } from "./pages-api.ts";
 import { nextEntryPointRules } from "./entries.ts";
 import * as project from "./project.ts";
@@ -91,6 +91,7 @@ export function next(options: project.NextOptions = {}) {
     pagesApiRoutes,
     /** The packages Next.js keeps out of the server bundle by default. */
     serverExternalPackages: (): string[] => [...NEXT_SERVER_EXTERNALS],
+    serverFileAssetPackages: (): string[] => [...NEXT_SERVER_FILE_ASSETS],
     /** The npm packages that are Next.js itself or only work inside its build. */
     ownPackages: (): string[] => ["next", "eslint-config-next", "@next/eslint-plugin-next", "@lingui/swc-plugin", "@lingui/loader"],
     /** What a Dockerfile does with one Next.js app: its standalone recipes, as `@codemod-models/docker-1` server recipes. */

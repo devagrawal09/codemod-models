@@ -442,7 +442,13 @@ test("Vite and Nitro both keep packages that need their on-disk resource files",
   const vite = out["vite.config.ts"]!;
   assert.match(vite, /nextServerExternals = .*"jsdom"/);
   assert.match(vite, /external: \[\.\.\.nextServerExternals, \.\.\.\(\(appConfig\.serverExternalPackages/);
-  assert.match(vite, /workerPackageTraces = serverResolve\.external\.filter\(\(p\) => p === "jsdom"\)/);
+  const traceList = /const serverFileAssets = new Set\((\[[^\n]+\])\);/.exec(vite)?.[1];
+  assert.ok(traceList);
+  const packages: string[] = JSON.parse(traceList);
+  for (const name of ["jsdom", "pino", "pino-pretty", "thread-stream", "playwright-core", "@sparticuz/chromium"])
+    assert.ok(packages.includes(name));
+  assert.ok(!packages.includes("worker-pkg"));
+  assert.match(vite, /workerPackageTraces = serverResolve\.external\.filter\(\(p\) => serverFileAssets\.has\(p\)\)/);
   assert.match(vite, /nitro\(\{ wasm: false, traceDeps: workerPackageTraces,/);
 });
 

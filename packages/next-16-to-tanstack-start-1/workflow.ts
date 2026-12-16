@@ -166,6 +166,7 @@ export default async function nextToTanStackStart({
       tailwind: nextjs.postcssTailwind(app),
       assetReads: nextjs.tracedAssetReads(app),
       serverExternals: nextjs.serverExternalPackages(),
+      serverFileAssetPackages: nextjs.serverFileAssetPackages(),
       packagesImportingNext: nextjs.packagesImportingNext(
         app,
         packagesWithNextPeer,
@@ -2253,6 +2254,7 @@ interface BuildFacts {
   tailwind: string | null;
   assetReads: { inlined: InlinedRead[]; flagged: Flag[] };
   serverExternals: string[];
+  serverFileAssetPackages: string[];
   packagesImportingNext: string[];
   fonts: Pick<FontScan, "calls">;
 }
@@ -2389,6 +2391,7 @@ function buildSetup(
         })),
         extraAliases: geistFonts ? [geistFontsAlias] : [],
         serverExternals: inventory.serverExternals,
+        serverFileAssetPackages: inventory.serverFileAssetPackages,
         nextPeers: inventory.packagesImportingNext,
         clientReferenceFiles: code.clientReferenceFiles,
       }),
@@ -7042,6 +7045,7 @@ interface ViteConfigInput {
   extraAliases?: { imports: string[]; lines: string[] }[];
   /** Packages the old framework kept out of the server bundle by default. */
   serverExternals: readonly string[];
+  serverFileAssetPackages: readonly string[];
   nextPeers: readonly string[];
   clientReferenceFiles: readonly string[];
 }
@@ -7139,6 +7143,7 @@ function viteConfigText({
   inlinedReads = [],
   extraAliases = [],
   serverExternals,
+  serverFileAssetPackages,
   nextPeers,
   clientReferenceFiles,
 }: ViteConfigInput): string {
@@ -7263,8 +7268,8 @@ function sourceModuleUrls(): Plugin {
 
 // Next.js keeps these packages external on the server by default (native addons, packages that read
 // their own files at runtime), plus the app's serverExternalPackages; transpilePackages are bundled.
-// @vercel/og reads its own font/wasm, and jsdom resolves a worker from its own package.
-const nextServerExternals = ${JSON.stringify([...new Set([...serverExternals, "@vercel/og", "jsdom"])]).replace(/","/g, '", "')};
+// @vercel/og replaces next/og and reads its own font/wasm.
+const nextServerExternals = ${JSON.stringify([...serverExternals, "@vercel/og"]).replace(/","/g, '", "')};
 const transpilePackages = (appConfig.transpilePackages as string[] | undefined) ?? [];
 // An external import keeps its bare name, which the server resolves from the app's directory; a package
 // only a workspace package depends on (pnpm doesn't hoist it) is bundled instead.
@@ -7278,10 +7283,11 @@ const serverResolve = {
   external: [...nextServerExternals, ...((appConfig.serverExternalPackages as string[] | undefined) ?? [])].filter((p) => !transpilePackages.includes(p) && resolvableFromApp(p)),
   noExternal: transpilePackages,
 };
-// These dependencies resolve worker files from their original install. Do not
+// These dependencies resolve workers or runtime assets from their original install. Do not
 // force Nitro to trace every Vite external: it can bundle ordinary dependencies
 // and choose their correct runtime entry points itself.
-const workerPackageTraces = serverResolve.external.filter((p) => p === "jsdom");
+const serverFileAssets = new Set(${JSON.stringify(serverFileAssetPackages)});
+const workerPackageTraces = serverResolve.external.filter((p) => serverFileAssets.has(p));
 
 // Next.js inlines NEXT_PUBLIC_ variables into browser code at build time.
 const publicEnv = Object.fromEntries(
