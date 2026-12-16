@@ -4,6 +4,7 @@ import { isNotFound, isRedirect } from "@tanstack/react-router";
 import { getRequestHeader } from "@tanstack/react-start/server";
 import { cloneElement, isValidElement, Suspense, type ReactNode } from "react";
 import { flightRedirectTarget, restoreFlightControl } from "./flight-control";
+import { checkFlightRows } from "./flight-rows";
 
 export const ROUTE_FAILURE_MESSAGE = "Something went wrong";
 
@@ -76,9 +77,11 @@ async function finishFlight<T>(rendered: T): Promise<T> {
     } else if (isValidElement(node)) {
       if (node.type === Suspense) {
         hasSuspense = true;
+        // A Suspense boundary shields its primary content, not its fallback.
+        await visit((node.props as { fallback?: unknown }).fallback);
         return;
       }
-      await visit((node.props as { children?: unknown }).children);
+      await visit(node.props);
     } else if ((node as { $$typeof?: symbol }).$$typeof === REACT_LAZY) {
       const lazy = node as { _init(payload: unknown): unknown; _payload: unknown };
       let child: unknown;
@@ -92,19 +95,16 @@ async function finishFlight<T>(rendered: T): Promise<T> {
         }
       }
       await visit(child);
+    } else if (node instanceof Map) {
+      await Promise.all([...node].map(visit));
+    } else if (node instanceof Set) {
+      await Promise.all([...node].map(visit));
+    } else if (Object.getPrototypeOf(node) === Object.prototype || Object.getPrototypeOf(node) === null) {
+      await Promise.all(Object.values(node).map(visit));
     }
   }
   await visit(flight[FLIGHT_TREE]());
-  if (!hasSuspense) {
-    const reader = flight[FLIGHT_STREAM]?.createReplayStream().getReader();
-    if (reader) {
-      try {
-        while (!(await reader.read()).done) { /* Start buffers the original Flight stream for replay. */ }
-      } finally {
-        reader.releaseLock();
-      }
-    }
-  }
+  if (!hasSuspense && flight[FLIGHT_STREAM]) await checkFlightRows(flight[FLIGHT_STREAM].createReplayStream());
   return rendered;
 }
 

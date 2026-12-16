@@ -141,6 +141,28 @@ import { Suspense } from "react";
 async function Child() { ${fail} }
 export default function Page() { return <main><Suspense><p>Unrelated</p></Suspense><Child /></main>; }`);
   cases.push("nested-child-sibling-suspense");
+  add("(matrix)/nested-child-map", "page", `${dynamic}
+async function Child() { ${fail} }
+export default function Page() { return <main>{[1, 2].map((id) => <Child key={id} />)}</main>; }`);
+  cases.push("nested-child-map");
+  add("(matrix)/nested-layout-error-child", "layout", `
+async function Child() { ${fail} }
+export default function Layout({ children }) { return <main>{children}<Child /></main>; }`);
+  add("(matrix)/nested-layout-error-child", "page", dynamic + page);
+  cases.push("nested-layout-error-child");
+  add("(matrix)/nested-child-prop", "tabs", '"use client"; export default function Tabs({ panel }) { return panel.sections[0].content; }');
+  add("(matrix)/nested-child-prop", "page", `${dynamic}
+import Tabs from "./tabs";
+async function Panel() { ${fail} }
+export default function Page() { return <Tabs panel={{ sections: [{ content: <Panel /> }] }} />; }`);
+  cases.push("nested-child-prop");
+  const provider = "(matrix)/client-suspense-provider";
+  add(provider, "provider", '"use client"; import { Suspense } from "react"; export default function Provider({ children }) { return <Suspense>{children}</Suspense>; }');
+  add(provider, "layout", 'import Provider from "./provider"; export default function Layout({ children }) { return <Provider>{children}</Provider>; }');
+  add(provider, "page", `${dynamic}
+async function Child() { ${fail} }
+export default function Page() { return <Child />; }`);
+  cases.push("client-suspense-provider");
   for (const signal of Object.keys(nestedSignals)) {
     for (const kind of ["page", "layout"]) {
       for (const boundary of ["none", "error", "loading", ...(kind === "layout" ? ["ancestor"] : [])]) {
@@ -253,6 +275,12 @@ async function checkBrowser(origin) {
     }
     await tab.goto(`${origin}/nested-page-notFound-loading`);
     await tab.getByText("fixture not found").waitFor();
+    for (const signal of ["redirect", "permanentRedirect"]) {
+      await tab.goto(`${origin}/nested-layout-${signal}-ancestor/child`);
+      await tab.waitForURL(`${origin}/destination`);
+    }
+    await tab.goto(`${origin}/nested-layout-notFound-ancestor/child`);
+    await tab.getByText("fixture not found").waitFor();
     console.log("Chromium: late Flight callback chained; positional action 39 + 3 = 42; streamed redirect and not-found rendered");
   } finally {
     await client.close();
@@ -301,7 +329,7 @@ function assertResponses(side, log) {
     } else assert.equal(new URL(redirect.headers.location, "http://fixture.invalid").pathname, "/destination");
   }
   for (const [signal, terminalStatus] of Object.entries(nestedSignals)) {
-    for (const kind of side === "next" ? ["page", "layout"] : ["page"]) {
+    for (const kind of ["page", "layout"]) {
       for (const boundary of ["none", "error", "loading", ...(kind === "layout" ? ["ancestor"] : [])]) {
         const path = `nested-${kind}-${signal}-${boundary}${boundary === "ancestor" ? "/child" : ""}`;
         const streamed = kind === "page" ? boundary === "loading" : boundary === "ancestor";
@@ -334,6 +362,8 @@ function assertResponses(side, log) {
     status(`client-ssr-${boundary}`, boundary === "loading" || side === "start" ? 200 : 500);
   }
   status("nested-child-sibling-suspense", 500);
+  for (const path of ["nested-child-map", "nested-child-prop", "nested-layout-error-child"]) status(path, 500);
+  status("client-suspense-provider", side === "next" ? 200 : 500);
   if (side === "start") {
     const digest = get("nested-child-error").body.match(/data-marker="error">([a-f0-9-]+)</)?.[1];
     assert.ok(digest, "the nested Flight error reached the route boundary with a safe digest");
@@ -380,9 +410,9 @@ try {
     assertResponses("start", await probe("start"));
   }
   if (stage === "both") {
-    const knownStatusGaps = new Set(["client-ssr-none:browser", "client-ssr-error:browser", "layout-redirect-ancestor/child:browser"]);
+    const knownStatusGaps = new Set(["client-ssr-none:browser", "client-ssr-error:browser", "layout-redirect-ancestor/child:browser", "client-suspense-provider:browser"]);
     for (const [key, { status }] of measured.next) {
-      if (!knownStatusGaps.has(key) && !key.startsWith("nested-layout-")) assert.equal(measured.start.get(key)?.status, status, key);
+      if (!knownStatusGaps.has(key)) assert.equal(measured.start.get(key)?.status, status, key);
     }
   }
   console.log("Production response assertions passed");

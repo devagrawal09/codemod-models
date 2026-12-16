@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { migrate } from "./harness.ts";
+import { checkFlightRows } from "../stand-ins/flight-rows.ts";
 
 test("loading plus an async page defers rendering and shows a recovered failure inside the shell", async () => {
   const out = await migrate({
@@ -26,10 +27,24 @@ test("layout metadata carries an explicit failure rather than dropping it, with 
   const route = out["src/routes/group/route.tsx"]!;
   assert.match(route, /readRouteMetadata\(async \(\) => await \(generateMetadata/);
   assert.match(route, /metadataFailure: metadataResult.ok === false \? metadataResult.failure : undefined/);
-  assert.match(route, /layout: await createCompositeComponent/);
+  assert.match(route, /layout: await finishBlockingFlight\(\(\) => createCompositeComponent/);
   assert.match(route, /<Outlet \/>/);
   assert.match(route, /<PageFailure digest=\{data.metadataFailure.digest\}/);
   assert.doesNotMatch(route, /import RouteError/);
+});
+
+test("a Flight drain checks encoded errors across chunks but not error-like text inside a length row", async () => {
+  const encode = new TextEncoder();
+  const text = '中文\n1:E{"digest":"not a real error"}\n';
+  const prefix = `0:{"title":"$1"}\n1:T${encode.encode(text).length.toString(16)},${text}`;
+  const split = (contents: string) => new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const byte of encode.encode(contents)) controller.enqueue(Uint8Array.of(byte));
+      controller.close();
+    },
+  });
+  await checkFlightRows(split(prefix));
+  await assert.rejects(checkFlightRows(split(`${prefix}2:E{"digest":"real;重定向"}\n`)), { digest: "real;重定向" });
 });
 
 test("error-only pages use the blocking loader, not an HTTP-200 recovery result", async () => {
