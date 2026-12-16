@@ -3183,9 +3183,12 @@ function nextProps(
   const wants = (name: string) => wanted === null || wanted.includes(name);
   const fields: string[] = [];
   let usesSearch = false;
-  if (wants("params") && (route.params.length || wanted !== null)) {
+  // A layout may destructure only `children` and still declare the required Next.js
+  // params prop on its type. Next supplies params whether or not the layout reads it.
+  if ((route.kind === "layout" && facts.component.takesProps) ||
+      (wants("params") && (route.params.length || wanted !== null))) {
     fields.push(
-      `params: ${use.syncable()}(${paramsExpression(route.params, "data.params")}) as Props["params"]`,
+      `params: ${use.syncable()}(${paramsExpression(route.params, "data.params")}) as unknown as Props["params"]`,
     );
   }
   if (wants("searchParams") && route.kind === "page") {
@@ -3330,15 +3333,33 @@ ${router().fileRouteStatement(route.id, [...options, { name: "component", value:
 }
 
 function emitClientLayout(route: PlannedRoute, ctx: EmitContext): string {
+  const facts = ctx.facts(route.source);
   const imports = new Imports();
   imports.add(ROUTER_PACKAGE, "createFileRoute", "Outlet");
-  imports.addDefault("Layout", relativeImport(route.routeFile, route.source));
+  const source = relativeImport(route.routeFile, route.source);
+  imports.addDefault("Layout", source);
   const options = boundaries(route, imports, ctx);
-  const component =
-    "() => (\n    <Layout>\n      <Outlet />\n    </Layout>\n  )";
-  return `${imports.text()}
+  let body = "";
+  let component = "Layout";
+  if (facts.component.takesProps) {
+    component = "RouteComponent";
+    imports.add("react", "useMemo");
+    const slotFields = ctx.slots(route.source).map((slot) => `${JSON.stringify(slot)}: null`);
+    const props = nextProps(facts, route, importing(imports, ctx, route), slotFields);
+    body = `
+${propsAlias(source, props.text)}
+function RouteComponent() {
+  const params = Route.useParams() as Record<string, string>;
+  const props = useMemo(() => {
+    ${/\bdata\b/.test(props.text) ? "const data = { params };\n    " : ""}return ${props.text};
+  }, [params]);
+  return <Layout {...props}><Outlet /></Layout>;
+}
+`;
+  }
+  return `${imports.text(body)}
 
-${router().fileRouteStatement(route.id, [...options, { name: "component", value: component }])}`;
+${router().fileRouteStatement(route.id, [...options, { name: "component", value: component }])}${body}`;
 }
 
 function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
@@ -3353,10 +3374,7 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     "createCompositeComponent",
   );
   imports.addDefault("Layout", source);
-  const slots = (facts.component.props ?? []).filter((p) =>
-    ctx.slots(route.source).includes(p),
-  );
-  const slotFields = slots.map((s) => `${s}: null`);
+  const slotFields = ctx.slots(route.source).map((slot) => `${JSON.stringify(slot)}: null`);
   const guardProps = nextProps(facts, route, importing(imports, ctx, route), [
     "children: null",
     ...slotFields,

@@ -151,6 +151,28 @@ test("props for a page whose props type the workflow can't read are cast to that
   assert.match(out["src/routes/$slug/index.tsx"]!, /Page\(\(\{ params: [^\n]*searchParams: [^\n]* as Props\)\)/);
 });
 
+test("layouts receive params even when they destructure only children from a named props type", async () => {
+  const layout = `import type { ReactNode } from "react";
+interface LayoutProps { children: ReactNode; params: Promise<{ lang: string }> }
+export default function Layout({ children }: LayoutProps) { return <main>{children}</main>; }
+`;
+  const out = await migrate({
+    "app/[lang]/server/layout.tsx": layout,
+    "app/[lang]/server/page.tsx": `export default function Page() { return <h1>Server</h1>; }\n`,
+    "app/[lang]/client/layout.tsx": `"use client";\n${layout}`,
+    "app/[lang]/client/page.tsx": `export default function Page() { return <h1>Client</h1>; }\n`,
+  });
+  assert.match(out["src/routes/$lang/server/route.tsx"]!, /Layout\(\{ params: syncable\(\{ lang: data\.params\.lang \}\).*children: props\.children/);
+  assert.match(out["src/routes/$lang/client/route.tsx"]!, /params: syncable\(\{ lang: data\.params\.lang \}\)/);
+});
+
+test("a page's narrow params annotation does not constrain the actual params passed by the router", async () => {
+  const out = await migrate({
+    "app/[lang]/error/page.tsx": `export default async function ErrorPage({ params }: { params: Promise<{ error: string }> }) { return <p>{(await params).error}</p>; }\n`,
+  });
+  assert.match(out["src/routes/$lang/error/index.tsx"]!, /params: syncable\([^\n]+ as unknown as Props\["params"\]/);
+});
+
 test("tsconfig's node10 module resolution becomes bundler, which reads Start's package exports", async () => {
   const out = await migrate({ "tsconfig.json": `{ "compilerOptions": { "module": "esnext", "moduleResolution": "node" } }\n` });
   assert.equal(JSON.parse(out["tsconfig.json"]!).compilerOptions.moduleResolution, "bundler");
