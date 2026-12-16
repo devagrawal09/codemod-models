@@ -58,9 +58,24 @@ By default the run installs dependencies before it reads the app, and finalizes 
 
 **Lifecycle scripts** (`--param lifecycleScripts=true` runs them): every install the run makes skips `preinstall`, `install`, `postinstall` and `prepare` (`--ignore-scripts`; Yarn 2+ `--mode=skip-build`), since they can write files or reach a database before the migration is written. The output's `lifecycleScriptsSkipped` lists the ones the root's and the app's package.json define, with their commands, so you can run them yourself. Some apps need them for a clean typecheck afterwards: a `postinstall` of `prisma generate` writes the Prisma client the app imports.
 
-**The migration marker:** the write step also writes `src/start/migration.json` in the app: the files the migration wrote and whether it was finalized. A second run reads it: when the migration is finalized it says there is nothing to do; when it isn't (an install, the format step or a check failed), the second run only finalizes (refreshes the lockfile, formats the files the marker lists, checks a frozen install, checks the config, and marks it finalized). A TanStack Start app without the marker isn't taken for a migrated one.
+**The migration marker:** the write step also writes `src/start/migration.json` in the app; commit it with the migration. It records the app (its directory from the target root the run was given), whether finalizing finished, the files the migration `changed` (or deleted) and the ones it `created`, and a fingerprint (not the text) of each package manager config file from before the run's first install. The format step formats it with the rest, and finalizing flips only its `"finalized"` value.
 
-**When finalizing fails** the run says what is written already (and where it's listed), where it stopped, how to finish (fix it, then run again; add `--param acceptConfigChanges=true` when the config change it reports is wanted) and how to undo (`git checkout -- . && git clean -fd` in the clean checkout the run started from). A formatter that stopped partway leaves its edits; running again formats again.
+A second run reads it. Finalized: it says there is nothing to do (and names any other Next.js app, with the `--param app=` that moves it). Not finalized (an install, the format step or a check failed): it only finalizes, after checking, before it installs or formats anything, that
+
+- the marker is this workflow's, of this version, and valid JSON, and records the app at the directory this run finds it in (a run with `-t` at the app's directory, when the migration ran at the workspace root, is refused, with the `-t` and `--param app` to use);
+- every file it lists is inside the app or a root file the migration edits (package.json, pnpm-workspace.yaml, turbo.json, Dockerfiles), and every file it created is still there;
+- only one migration is pending, or `--param app` names one;
+- the preflight passes as on a first run (the package manager's version, the workspace root);
+- the package manager's config matches the fingerprint taken before the first install, unless `--param acceptConfigChanges=true`: a config change the first run stopped on stays a stop until it's accepted or reverted.
+
+A marker that is missing (with the stand-ins still there), corrupt, of another version or otherwise wrong stops the run with how to repair it. A TanStack Start app without the marker or the stand-ins isn't taken for a migrated one.
+
+**When finalizing fails** the run says what is written already (and where it's listed), where it stopped, and:
+
+- **To finish:** fix it, then run again on the tree with `--allow-dirty` (the tree now holds the migration's changes, and the CLI refuses a dirty tree without it), or `codemod workflow resume --id <run id>`, which the CLI prints. Add `--param acceptConfigChanges=true` when the config change it reports is wanted.
+- **To undo only the migration:** `git checkout --` the files it changed and the lockfile, and delete the files it created; the message names them (the first few, and the marker has the full lists), and nothing else in the tree is touched.
+
+A formatter that stopped partway leaves its edits; running again formats again.
 
 **Install first** (`--param install=false` skips it): the repo's package manager (from `dependencies().packageManager`: the `packageManager` field, the lockfile, pnpm-workspace.yaml) installs what the lockfile already says (`pnpm install --frozen-lockfile`, `npm ci`, `yarn install --immutable` or `--frozen-lockfile`, `bun install --frozen-lockfile`), run with `shell()` at the target's root, before the app is read, and the package manager's config is checked as after the other installs. Without a lockfile nothing is installed first. What tests load is found by following imports from every test file, and an import of a package that isn't installed makes that unknown (see [Native navigation](#native-navigation)).
 
