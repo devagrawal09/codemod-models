@@ -244,12 +244,18 @@ test("next/dynamic in a Server Component renders the loaded component on the ser
   );
 });
 
-test("unauthenticated server function calls on a built app: forged page context, crafted params and client-set headers get no protected content and run no action a page doesn't include", options, async () => {
+test("unauthenticated server function calls on a built app: forged page context, crafted params and client-set headers get no protected content and run no action a page doesn't include", options, async (t) => {
   // Reviews of 8a820159, 7b942ddb and 7eb37d70. What Next.js 16.2 answers for the same requests (measured
   // on the same fixture, _battle/logs/hint-table-after.md) is the bar: an action runs from a page that
   // includes it and passes proxy.ts (so /public's shared action runs for anyone, on Next.js too), nothing
   // else does; a layout guard doesn't hide its page's own data (Next.js returns /guarded's page payload
   // too), so that one marker is the only one allowed.
+  // Which rows guard what (each fails on the code before it): the forged page-context rows on actions,
+  // 7eb37d70 (an action ran for any page); /public/new and the new action, ba5f2e0a (the map was frozen at
+  // migration); the overlapping /docs routes, 1ff28636 (the stand-in ranked routes itself); the comment in
+  // shared-button's import, 1ff28636 (names read by regex); the annotated action and the /vault layout,
+  // this commit (an action the map missed ran everywhere; a layout's data came for a URL no page has). The
+  // crafted-params and off-site-hint rows on page loaders already held on 7eb37d70.
   const { addAfterMigration, writeHintFixture } = await import("./tools/hint-fixture.mjs");
   const { createRequire } = await import("node:module");
   const { readdirSync } = await import("node:fs");
@@ -320,6 +326,34 @@ test("unauthenticated server function calls on a built app: forged page context,
       assert.deepEqual((await call("app/more-actions.ts#moreAction$fn", { hint: "/public", data: [] })).ran, ["more"]);
       for (const hint of ["/admin", "/self", undefined])
         assert.deepEqual((await call("app/more-actions.ts#moreAction$fn", { hint, data: [] })).ran, [], `new action, hint ${hint}`);
+      // A Server Component's <form action> (/admin) and a root layout provider's action (every page): the
+      // browser sends them through the Flight dispatch, which carries the page too (the battle harness
+      // checks that with a browser); here, what an unauthenticated client gets from them.
+      for (const hint of [undefined, "/admin", "/public", "/self"])
+        assert.deepEqual((await call("app/admin-actions.ts#adminFormAction$fn", { hint, data: [] })).ran, [], `admin form action, hint ${hint}`);
+      assert.deepEqual((await call("app/root-actions.ts#rootAction$fn", { hint: "/public", data: [] })).ran, ["root"], "the root layout's action from a public page, as on Next.js");
+      for (const hint of [undefined, "/admin", "//evil.example/public"])
+        assert.deepEqual((await call("app/root-actions.ts#rootAction$fn", { hint, data: [] })).ran, [], `root action, hint ${hint}`);
+      // An action whose export has a type annotation (written after the migration, used only on /admin).
+      for (const hint of [undefined, "/admin", "/public", "/self"])
+        assert.deepEqual((await call("app/typed-actions.ts#typedAction$fn", { hint, data: [] })).ran, [], `typed action, hint ${hint}`);
+      // A layout whose data is protected only through its pages: proxy.ts covers /vault/..., and no /vault page exists.
+      // Next.js answers /vault with the root not-found; Start answers 404 but renders it inside the /vault
+      // layout, whose content comes along. Route emission (not these checks): expected to fail until fixed.
+      await t.test("a layout's URL with no page there doesn't render the layout", { todo: "route emission: the 404 renders inside the layout" }, async () => {
+        const direct = await request(origin, "/vault");
+        assert.equal(direct.status, 404);
+        assert.doesNotMatch(direct.body, /SECRET-VAULT/);
+      });
+      const vault = [...ids.keys()].filter((key) => key.startsWith("src/routes/vault/route."));
+      assert.ok(vault.length, "the /vault layout has a server function");
+      for (const fn of vault)
+        for (const hint of [undefined, "/vault", "/public", "/vault/inside", "/vault/nothing"]) {
+          const r = await call(fn, { hint, data: { params: {} } });
+          assert.deepEqual(r.markers, [], `${fn} hint ${hint}: ${r.body.slice(0, 200)}`);
+        }
+      // An action id the server doesn't have: 404, as Next.js answers.
+      assert.equal((await fetch(`${origin}/_serverFn/${"0".repeat(64)}`, { method: "POST", headers: { "x-tsr-serverFn": "true", "content-type": "application/json" }, body: "{}" })).status, 404);
       // A cross-origin form post (what another site's <form> can send: no custom header) runs no action.
       // Next.js refuses an action POST whose Origin isn't the host's.
       for (const body of [new URLSearchParams({ from: "evil" }), (() => { const form = new FormData(); form.set("from", "evil"); return form; })()]) {

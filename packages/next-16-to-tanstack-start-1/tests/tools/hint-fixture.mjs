@@ -24,7 +24,8 @@ export const HINT_FIXTURE = {
 
 export function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname + request.nextUrl.search;
-  if (request.nextUrl.pathname.startsWith("/admin") && !request.cookies.get("session")) {
+  const guarded = request.nextUrl.pathname.startsWith("/admin") || request.nextUrl.pathname.startsWith("/vault/");
+  if (guarded && !request.cookies.get("session")) {
     const login = new URL("/login", request.url);
     login.searchParams.set("redirect", path);
     return NextResponse.redirect(login);
@@ -36,12 +37,40 @@ export function proxy(request: NextRequest) {
 
 export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"] };
 `,
-  "app/layout.tsx": `export default function RootLayout({ children }: { children: React.ReactNode }) {
+  "app/layout.tsx": `import { ActionProvider } from "./provider";
+import { rootAction } from "./root-actions";
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body><ActionProvider action={rootAction}>{children}</ActionProvider></body>
     </html>
   );
+}
+`,
+  "app/root-actions.ts": `"use server";
+import { effect } from "./effects";
+export async function rootAction() {
+  effect("root");
+  return "ROOT-OK";
+}
+`,
+  "app/provider.tsx": `"use client";
+import { createContext, useContext } from "react";
+const ActionContext = createContext<(() => Promise<string>) | null>(null);
+export function ActionProvider({ action, children }: { action: () => Promise<string>; children: React.ReactNode }) {
+  return <ActionContext.Provider value={action}>{children}</ActionContext.Provider>;
+}
+export function useRootAction() {
+  return useContext(ActionContext);
+}
+`,
+  "app/provider-button.tsx": `"use client";
+import { useState } from "react";
+import { useRootAction } from "./provider";
+export function ProviderButton() {
+  const action = useRootAction();
+  const [out, setOut] = useState("");
+  return <><button id="provider" onClick={() => action?.().then(setOut)}>provider</button><output id="provider-out">{out}</output></>;
 }
 `,
   "app/page.tsx": `import Link from "next/link";
@@ -69,7 +98,7 @@ export async function sharedAction(from: string) {
 `,
   "app/shared-button.tsx": `"use client";
 import { useState } from "react";
-import { sharedAction } from "./shared-actions";
+import { /* the shared action */ sharedAction } from "./shared-actions";
 export function SharedButton({ from }: { from: string }) {
   const [out, setOut] = useState("");
   return <><button id="shared" onClick={() => sharedAction(from).then(setOut)}>shared</button><output id="shared-out">{out}</output></>;
@@ -83,6 +112,7 @@ export function InlineButton({ action }: { action: () => Promise<string> }) {
 }
 `,
   "app/public/page.tsx": `import Link from "next/link";
+import { ProviderButton } from "../provider-button";
 import { SharedButton } from "../shared-button";
 export default function Public() {
   return (
@@ -90,12 +120,20 @@ export default function Public() {
       <h1 id="public">Public</h1>
       <Link id="to-admin" href="/admin">admin</Link> <Link id="to-guarded" href="/guarded">guarded</Link> <Link id="to-self" href="/self">self</Link>
       <SharedButton from="public" />
+      <ProviderButton />
     </main>
   );
 }
 `,
   // (i) protected by proxy.ts's path rule only.
-  "app/admin/page.tsx": `import { effect } from "../effects";
+  "app/admin-actions.ts": `"use server";
+import { effect } from "./effects";
+export async function adminFormAction() {
+  effect("admin form");
+}
+`,
+  "app/admin/page.tsx": `import { adminFormAction } from "../admin-actions";
+import { effect } from "../effects";
 import { InlineButton } from "../inline-button";
 import { SharedButton } from "../shared-button";
 export default function Admin() {
@@ -104,7 +142,7 @@ export default function Admin() {
     effect("inline admin");
     return "INLINE-SECRET-ADMIN";
   }
-  return <main><p id="secret">SECRET-ADMIN</p><SharedButton from="admin" /><InlineButton action={adminInline} /></main>;
+  return <main><p id="secret">SECRET-ADMIN</p><SharedButton from="admin" /><InlineButton action={adminInline} /><form action={adminFormAction}><button id="form-action" type="submit">form</button></form></main>;
 }
 `,
   // (ii) protected by its layout's guard, which sends the user back to the page they asked for.
@@ -117,6 +155,15 @@ export default async function GuardedLayout({ children }: { children: React.Reac
 `,
   "app/guarded/page.tsx": `export default function Guarded() {
   return <p id="secret">SECRET-LAYOUT</p>;
+}
+`,
+  // A layout whose data is protected only through its pages: proxy.ts covers /vault/... and there is no /vault page.
+  "app/vault/layout.tsx": `export default function VaultLayout({ children }: { children: React.ReactNode }) {
+  return <section><p id="vault">SECRET-VAULT-LAYOUT</p>{children}</section>;
+}
+`,
+  "app/vault/inside/page.tsx": `export default function Inside() {
+  return <p id="secret">SECRET-VAULT-PAGE</p>;
 }
 `,
   // (iii) protected by a guard in the page itself, with an inline action.
@@ -194,6 +241,29 @@ export function MoreButton() {
   return <><button id="more" onClick={() => moreAction().then(setOut)}>more</button><output id="more-out">{out}</output></>;
 }
 `);
+  write("app/typed-actions.ts", `import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
+import { runAction, serverAction } from "../src/start/actions";
+import { effect } from "./effects";
+
+const typedAction$action = createServerOnlyFn(async function typedAction() {
+  effect("typed");
+  return "TYPED-SECRET";
+});
+const typedAction$fn = createServerFn({ method: "POST" })
+  .validator((data: unknown[]) => data)
+  .handler(({ data }) => runAction(() => typedAction$action(...(data as []))));
+export const typedAction: () => Promise<string> = serverAction<typeof typedAction$action>(typedAction$fn, 0, typedAction$action);
+`);
+  write("app/typed-button.tsx", `"use client";
+import { typedAction } from "./typed-actions";
+export function TypedButton() {
+  return <button id="typed" onClick={() => typedAction()}>typed</button>;
+}
+`);
+  const admin = join(dir, "app/admin/page.tsx");
+  writeFileSync(admin, readFileSync(admin, "utf8")
+    .replace('import { effect } from "../effects";', 'import { effect } from "../effects";\nimport { TypedButton } from "../typed-button";')
+    .replace("<SharedButton from=\"admin\" />", "<SharedButton from=\"admin\" /><TypedButton />"));
   const page = join(dir, "app/public/page.tsx");
   writeFileSync(page, readFileSync(page, "utf8")
     .replace('import { SharedButton } from "../shared-button";', 'import { SharedButton } from "../shared-button";\nimport { MoreButton } from "../more-button";')

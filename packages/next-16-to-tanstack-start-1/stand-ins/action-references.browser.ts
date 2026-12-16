@@ -3,6 +3,8 @@ import { createClientRpc } from "@tanstack/react-start/client-rpc";
 import { setServerCallback } from "@vitejs/plugin-rsc/browser";
 import { readActionReferenceId } from "./action-reference-id";
 import { serverAction, type ActionResult } from "./actions";
+import { pageLocation } from "./next-page-request";
+import { PAGE_LOCATION_HEADER } from "./next/page-headers";
 
 export function registerActionReference<T>(action: T, _id: string | undefined, _arity: number): T {
   return action;
@@ -23,7 +25,10 @@ const dispatch: Callback = async (reference, args) => {
     // transport, visibility checks, request context and server middleware.
     const rpc = createClientRpc(target.id);
     const execute = serverAction<(...args: unknown[]) => Promise<unknown>>(async ({ data }) => {
-      const response = await rpc({ method: "POST", data }) as { result: ActionResult } | { error: unknown };
+      // This call skips Start's function middleware: send the page the router is on, as it would
+      // (src/start/next-page-request.ts), or the server can't tell which page includes the action.
+      const page = pageLocation();
+      const response = await rpc({ method: "POST", data, ...(page ? { headers: { [PAGE_LOCATION_HEADER]: page } } : {}) }) as { result: ActionResult } | { error: unknown };
       if ("error" in response) {
         const error = response.error;
         if (error && typeof error === "object" && "isSerializedRedirect" in error && error.isSerializedRedirect)

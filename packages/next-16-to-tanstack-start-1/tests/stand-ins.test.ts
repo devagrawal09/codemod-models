@@ -539,18 +539,21 @@ test("server function calls: the checks run for a URL the app's router says the 
   install({
     routes: files,
     actions: {
-      "app/shared-actions.ts#sharedAction": ["src/routes/_protected/admin/users/index.tsx", "src/routes/public/index.tsx"],
-      "app/shared-actions.ts#adminOnly": ["src/routes/_protected/admin/users/index.tsx"],
-      "app/layout-actions.ts#save": ["src/routes/_protected/route.tsx"],
-      "app/orphan.ts#unused": [],
+      "app/shared-actions.ts#sharedAction$fn": ["src/routes/_protected/admin/users/index.tsx", "src/routes/public/index.tsx"],
+      "app/shared-actions.ts#adminOnly$fn": ["src/routes/_protected/admin/users/index.tsx"],
+      "app/layout-actions.ts#save$fn": ["src/routes/_protected/route.tsx"],
+      "app/orphan.ts#unused$fn": [],
     },
   });
+  // serverAction() marks these at runtime (src/start/actions.ts): that, not a name, makes a function an action.
+  const marked = ((globalThis as { __nextToStartActionIds?: Set<string> }).__nextToStartActionIds ??= new Set<string>());
+  for (const id of ["shared", "adminOnly", "save", "unused", "added"]) marked.add(`id-${id}`);
   const rpc = "http://app.test/_serverFn/abc?payload=1";
   const pipeline = (config: object, withProxy = true) =>
     runNextPipeline(new Request(rpc), { config: { redirects: async () => [{ source: "/old", destination: "/new", permanent: false }], ...config }, ...(withProxy ? { proxy: proxy as never } : {}) }, () => new Response("fn"));
   await pipeline({});
-  const check = (hint: string | null, filename: string, params: Record<string, string> = {}, more: { name?: string; method?: string; headers?: Record<string, string> } = {}) =>
-    pageChecks(new Request(rpc, { method: more.method ?? "GET", headers: { ...(hint === null ? {} : { [PAGE_LOCATION_HEADER]: hint }), cookie: "session=s", ...more.headers } }), { filename, name: more.name, params, router });
+  const check = (hint: string | null, filename: string, params: Record<string, string> = {}, more: { name?: string; id?: string; method?: string; headers?: Record<string, string> } = {}) =>
+    pageChecks(new Request(rpc, { method: more.method ?? "GET", headers: { ...(hint === null ? {} : { [PAGE_LOCATION_HEADER]: hint }), cookie: "session=s", ...more.headers } }), { id: more.id, filename, name: more.name, params, router });
   const pathname = async (...args: Parameters<typeof check>) => (await check(...args)).headers.get("x-pathname");
 
   // The protected layout's guard, on a client navigation to /settings?tab=general: the router says that
@@ -594,22 +597,23 @@ test("server function calls: the checks run for a URL the app's router says the 
   // Actions: only for a page whose routes include that action, with that page's rules and the call's method.
   const post = { method: "POST" };
   seen.length = 0;
-  assert.equal(await pathname("/public?x=1", "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn" }), "/public?x=1");
+  assert.equal(await pathname("/public?x=1", "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn", id: "id-shared" }), "/public?x=1");
   assert.equal(seen.at(-1)?.method, "POST");
-  assert.equal((await check("/admin/users", "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn" })).redirect, "307 /login?redirect=%2Fadmin%2Fusers");
+  assert.equal((await check("/admin/users", "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn", id: "id-shared" })).redirect, "307 /login?redirect=%2Fadmin%2Fusers");
   for (const hint of [null, "/self", "/", "//evil.example/public", "/public/extra"])
-    await assert.rejects(check(hint, "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn" }), /Server action not found/, String(hint));
-  await assert.rejects(check("/public", "app/shared-actions.ts", {}, { ...post, name: "adminOnly$fn" }), /Server action not found/);
-  assert.equal(await pathname("/settings", "app/layout-actions.ts", {}, { ...post, name: "save$fn" }), "/settings");
-  await assert.rejects(check("/public", "app/layout-actions.ts", {}, { ...post, name: "save$fn" }), /Server action not found/);
-  await assert.rejects(check("/public", "app/orphan.ts", {}, { ...post, name: "unused$fn" }), /Server action not found/);
+    await assert.rejects(check(hint, "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn", id: "id-shared" }), /Server action not found/, String(hint));
+  await assert.rejects(check("/public", "app/shared-actions.ts", {}, { ...post, name: "adminOnly$fn", id: "id-adminOnly" }), /Server action not found/);
+  assert.equal(await pathname("/settings", "app/layout-actions.ts", {}, { ...post, name: "save$fn", id: "id-save" }), "/settings");
+  await assert.rejects(check("/public", "app/layout-actions.ts", {}, { ...post, name: "save$fn", id: "id-save" }), /Server action not found/);
+  await assert.rejects(check("/public", "app/orphan.ts", {}, { ...post, name: "unused$fn", id: "id-unused" }), /Server action not found/);
   // An action the map doesn't know, and any action when there is no map: never runs.
-  await assert.rejects(check("/public", "app/new.ts", {}, { ...post, name: "added$fn" }), /Server action not found/);
+  await assert.rejects(check("/public", "app/new.ts", {}, { ...post, name: "added$fn", id: "id-added" }), /Server action not found/);
   install(undefined);
-  await assert.rejects(check("/public", "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn" }), /Server action not found/);
+  await assert.rejects(check("/public", "app/shared-actions.ts", {}, { ...post, name: "sharedAction$fn", id: "id-shared" }), /Server action not found/);
   install({ routes: files, actions: {} });
-  // An ordinary server function (not an action) runs proxy.ts for its own URL.
+  // An ordinary server function (not marked, whatever its name) runs proxy.ts for its own URL.
   assert.equal(await pathname("/public", "app/other.ts", {}, { name: "loadThing" }), "/_serverFn/abc?payload=1");
+  assert.equal(await pathname("/public", "app/other.ts", {}, { name: "looksLike$fn", id: "id-ordinary" }), "/_serverFn/abc?payload=1");
 
   // headers() and proxy.ts never get the location or a client's x-middleware-* and x-pathname.
   seen.length = 0;
@@ -633,6 +637,9 @@ test("server function calls: the checks run for a URL the app's router says the 
     return new Response("page");
   });
   assert.deepEqual([seen[0]?.subrequest, pageHeaders!.get("x-middleware-subrequest"), pageHeaders!.get("x-pathname")], [null, null, "/public"]);
+  // A function id the server doesn't have answers 404, as Next.js answers an unknown action.
+  const unknown = await runNextPipeline(new Request(rpc, { method: "POST" }), { config: {} }, () => new Response(JSON.stringify({ message: "Server function info not found for abc" }), { status: 500 }));
+  assert.equal(unknown.status, 404);
   install(undefined);
 });
 
@@ -649,7 +656,9 @@ test("the build's map of which pages include each server action reads parsed imp
   const action = (name: string) => `export const ${name} = serverAction<typeof ${name}$action>(${name}$fn, 1, ${name}$action);\n`;
   const route = (id: string, page: string) => `import { createFileRoute } from "@tanstack/react-router";\nimport Page from "${page}";\nexport const Route = createFileRoute("${id}")({ component: Page });\n`;
   const sources: Record<string, string> = {
-    "app/app/actions.ts": action("shared") + action("adminOnly") + action("first") + action("second") + action("third") + action("fourth") + action("fifth") + action("sixth"),
+    "app/app/actions.ts": action("shared") + action("adminOnly") + action("first") + action("second") + action("third") + action("fourth") + action("fifth") + action("sixth") +
+      // An export with a type annotation: still an action (review of 1d288917: a regex missed it, and it ran everywhere).
+      "export const typed: (from: string) => Promise<string> = serverAction(typed$fn, 1, typed$action);\n",
     "app/app/layout-actions.ts": action("save"),
     "app/app/lazy-actions.ts": action("later"),
     "app/app/orphan.ts": action("unused"),
@@ -666,6 +675,7 @@ test("the build's map of which pages include each server action reads parsed imp
   third as renamed,
   type Thing,
   fourth,
+  typed,
 } from "./actions";
 import Default, { /* between */ fifth } from "./with-default";
 export function Forms() { return null; }
@@ -720,26 +730,28 @@ export function Forms() { return null; }
     return { pages: JSON.parse(text.match(/const PAGES: ServerFunctionPages \| null = (\{[\s\S]*\});/)![1]!), warnings };
   };
   const { pages, warnings } = await built(sources);
+  // Keyed by the server function each serverAction() wraps, as Start's serverFnMeta names it.
   assert.deepEqual(pages.actions, {
-    "../ui/src/actions.ts#fromPackage": ["src/routes/pkg/index.tsx"],
-    "app/actions.ts#adminOnly": ["src/routes/admin/index.tsx"],
-    "app/actions.ts#fifth": ["src/routes/forms/index.tsx"],
-    "app/actions.ts#first": ["src/routes/forms/index.tsx"],
-    "app/actions.ts#fourth": ["src/routes/forms/index.tsx"],
-    "app/actions.ts#second": ["src/routes/forms/index.tsx"],
-    "app/actions.ts#shared": ["src/routes/public/index.tsx"],
-    "app/actions.ts#sixth": [],
-    "app/actions.ts#third": ["src/routes/forms/index.tsx"],
-    "app/admin/page.tsx#hoisted": ["src/routes/admin/index.tsx"],
-    "app/layout-actions.ts#save": ["src/routes/admin/route.tsx"],
-    "app/lazy-actions.ts#later": ["src/routes/lazy/index.tsx"],
-    "app/orphan.ts#unused": [],
+    "../ui/src/actions.ts#fromPackage$fn": ["src/routes/pkg/index.tsx"],
+    "app/actions.ts#adminOnly$fn": ["src/routes/admin/index.tsx"],
+    "app/actions.ts#fifth$fn": ["src/routes/forms/index.tsx"],
+    "app/actions.ts#first$fn": ["src/routes/forms/index.tsx"],
+    "app/actions.ts#fourth$fn": ["src/routes/forms/index.tsx"],
+    "app/actions.ts#second$fn": ["src/routes/forms/index.tsx"],
+    "app/actions.ts#shared$fn": ["src/routes/public/index.tsx"],
+    "app/actions.ts#sixth$fn": [],
+    "app/actions.ts#third$fn": ["src/routes/forms/index.tsx"],
+    "app/actions.ts#typed$fn": ["src/routes/forms/index.tsx"],
+    "app/admin/page.tsx#hoisted$fn": ["src/routes/admin/index.tsx"],
+    "app/layout-actions.ts#save$fn": ["src/routes/admin/route.tsx"],
+    "app/lazy-actions.ts#later$fn": ["src/routes/lazy/index.tsx"],
+    "app/orphan.ts#unused$fn": [],
   });
   assert.deepEqual(pages.routes, {
     "src/routes/__root.tsx": "__root__", "src/routes/admin/index.tsx": "/admin/", "src/routes/admin/route.tsx": "/admin",
     "src/routes/forms/index.tsx": "/forms/", "src/routes/lazy/index.tsx": "/lazy/", "src/routes/pkg/index.tsx": "/pkg/", "src/routes/public/index.tsx": "/public/",
   });
-  assert.match(warnings.join("\n"), /server action app\/orphan\.ts#unused isn't part of any page/);
+  assert.match(warnings.join("\n"), /server action app\/orphan\.ts#unused\$fn isn't part of any page/);
   // An import that names something the action module doesn't export: the build stops instead of leaving
   // a page without its actions.
   await assert.rejects(built({ ...sources, "app/app/forms.tsx": `import { sevnth } from "./actions";\nexport function Forms() { return null; }\n` }), /forms\.tsx imports sevnth from app\/actions\.ts, which doesn't export it/);
@@ -757,11 +769,11 @@ export function Forms() { return null; }
     await new Promise((done) => setTimeout(done, 80));
     return JSON.parse(readFileSync(join(app, "node_modules/.next-to-start/server-function-pages.json"), "utf8")).actions;
   };
-  assert.deepEqual((await devMap())["app/actions.ts#adminOnly"], ["src/routes/admin/index.tsx"]);
+  assert.deepEqual((await devMap())["app/actions.ts#adminOnly$fn"], ["src/routes/admin/index.tsx"]);
   await devTransform.call(context("client"), `export default function Admin() { return null; }\n`, join(root, "app/app/admin/page.tsx"));
-  assert.deepEqual((await devMap())["app/actions.ts#adminOnly"], [], "the import is gone, so is the page");
+  assert.deepEqual((await devMap())["app/actions.ts#adminOnly$fn"], [], "the import is gone, so is the page");
   watcher.emit("unlink", join(root, "app/app/lazy/page.tsx"));
-  assert.deepEqual((await devMap())["app/lazy-actions.ts#later"], []);
+  assert.deepEqual((await devMap())["app/lazy-actions.ts#later$fn"], []);
 
   // In vite dev, Start's import protection throws when another plugin's transform resolves through it:
   // the graph skips that import, and the module still transforms.

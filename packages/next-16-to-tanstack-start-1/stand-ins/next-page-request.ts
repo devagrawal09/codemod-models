@@ -50,8 +50,8 @@ const nextPageRequest = createMiddleware({ type: "function" })
     // A call made on the server while it renders a document: the pipeline already ran for that URL.
     if (!request || !new URL(request.url).pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/")) return next();
     const { pageChecks, withPageHeaders } = await import("./next/request");
-    const { serverFnMeta, data } = call as { serverFnMeta?: { filename?: string; name?: string }; data?: { params?: unknown } };
-    const checks = await pageChecks(request, { filename: serverFnMeta?.filename, name: serverFnMeta?.name, params: data?.params, router: await appRouter() });
+    const { serverFnMeta, data } = call as { serverFnMeta?: { id?: string; filename?: string; name?: string }; data?: { params?: unknown } };
+    const checks = await pageChecks(request, { id: serverFnMeta?.id, filename: serverFnMeta?.filename, name: serverFnMeta?.name, params: data?.params, router: await appRouter() });
     for (const [key, value] of checks.responseHeaders) {
       if (key === "set-cookie") appendResponseHeader(key, value);
       else setResponseHeader(key, value);

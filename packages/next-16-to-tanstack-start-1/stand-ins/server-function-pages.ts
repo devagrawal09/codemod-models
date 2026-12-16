@@ -17,7 +17,10 @@ import type { Plugin } from "vite";
 export interface ServerFunctionPages {
   /** Each route file (relative to the app, `src/routes/...`) and the route id its createFileRoute() names. */
   routes: Record<string, string>;
-  /** `<file>#<export>` of each server action (the file as Start's serverFnMeta names it) -> the route files that reach it. */
+  /**
+   * `<file>#<server function>` of each server action (as Start's serverFnMeta names them: the
+   * createServerFn that serverAction() wraps) -> the route files that reach it.
+   */
   actions: Record<string, string[]>;
 }
 
@@ -26,9 +29,9 @@ interface ModuleFacts {
   imports: { target: string; names: Names }[];
   /** `export { a as b } from`: b -> a; `export * from`: "*"; `export * as ns from`: ns -> "*". */
   reexports: { target: string; names: Map<string, string> | "*" }[];
-  /** Exported actions, by export name. */
-  actions: string[];
-  /** Actions the module keeps to itself (an inline action hoisted to module level): part of every page that reaches it. */
+  /** Exported actions: [export name, the server function serverAction() wraps]. */
+  actions: [string, string][];
+  /** Actions the module keeps to itself (an inline action hoisted to module level), by server function: part of every page that reaches it. */
   localActions: string[];
   /** The route id a route file's createFileRoute() names. */
   routeId: string | null;
@@ -43,13 +46,16 @@ interface Node {
 }
 
 const RUNTIME = "server-function-pages-runtime";
+const langOf = (file: string) => (/\.[cm]?tsx$/.test(file) ? "tsx" : /\.[cm]?ts$/.test(file) ? "ts" : /\.jsx$/.test(file) ? "jsx" : "js");
 const nameOf = (node: unknown): string | null => {
   const n = node as Node | null;
   return !n ? null : n.type === "Identifier" ? (n.name as string) : n.type === "Literal" ? String(n.value) : null;
 };
-const isServerAction = (init: unknown) => {
+/** The server function a `serverAction(fn, ...)` call wraps (its first argument), or null for anything else. */
+const serverActionOf = (init: unknown, fallback: string): string | null => {
   const call = init as Node | null;
-  return call?.type === "CallExpression" && nameOf(call.callee) === "serverAction";
+  if (call?.type !== "CallExpression" || nameOf(call.callee) !== "serverAction") return null;
+  return nameOf((call.arguments as Node[])?.[0]) ?? fallback;
 };
 
 /** Every node of the tree, depth first. */
@@ -68,7 +74,7 @@ function* walk(node: unknown): Generator<Node> {
 export function moduleFacts(program: Node): {
   imports: { specifier: string; names: Names }[];
   reexports: { specifier: string; names: Map<string, string> | "*" }[];
-  actions: string[];
+  actions: [string, string][];
   localActions: string[];
   routeId: string | null;
   exports: string[] | null;
@@ -77,8 +83,8 @@ export function moduleFacts(program: Node): {
   let exportsAll = false;
   const imports: { specifier: string; names: Names }[] = [];
   const reexports: { specifier: string; names: Map<string, string> | "*" }[] = [];
-  const actions: string[] = [];
-  const localActions: string[] = [];
+  const actions: [string, string][] = [];
+  const localActions: [string, string][] = [];
   let routeId: string | null = null;
   for (const statement of (program.body as Node[]) ?? []) {
     const source = (statement.source as Node | undefined)?.value;
@@ -120,7 +126,8 @@ export function moduleFacts(program: Node): {
           for (const declarator of declaration.declarations as Node[]) {
             const name = nameOf(declarator.id);
             if (name) exportNames.push(name);
-            if (name && isServerAction(declarator.init)) actions.push(name);
+            const fn = name && serverActionOf(declarator.init, name);
+            if (name && fn) actions.push([name, fn]);
           }
         else if (declaration) {
           const name = nameOf(declaration.id);
@@ -131,21 +138,21 @@ export function moduleFacts(program: Node): {
           const local = nameOf(specifier.local);
           const exported = nameOf(specifier.exported) ?? local;
           if (exported) exportNames.push(exported);
-          const at = local ? localActions.indexOf(local) : -1;
+          const at = localActions.findIndex(([name]) => name === local);
           if (at >= 0 && exported) {
-            localActions.splice(at, 1);
-            actions.push(exported);
+            const [[, fn]] = localActions.splice(at, 1) as [[string, string]];
+            actions.push([exported, fn]);
           }
         }
       }
     } else if (statement.type === "ExportDefaultDeclaration") {
       exportNames.push("default");
     } else if (statement.type === "VariableDeclaration") {
-      for (const declarator of statement.declarations as Node[])
-        if (isServerAction(declarator.init)) {
-          const name = nameOf(declarator.id);
-          if (name) localActions.push(name);
-        }
+      for (const declarator of statement.declarations as Node[]) {
+        const name = nameOf(declarator.id);
+        const fn = name && serverActionOf(declarator.init, name);
+        if (name && fn) localActions.push([name, fn]);
+      }
     }
   }
   for (const node of walk(program)) {
@@ -159,7 +166,7 @@ export function moduleFacts(program: Node): {
       else if (callee === "createRootRoute" || callee === "createRootRouteWithContext") routeId = "__root__";
     }
   }
-  return { imports, reexports, actions, localActions, routeId, exports: exportsAll ? null : exportNames };
+  return { imports, reexports, actions, localActions: localActions.map(([, fn]) => fn), routeId, exports: exportsAll ? null : exportNames };
 }
 
 export function serverFunctionPages(options: { routesDir?: string; log?: (line: string) => void } = {}): Plugin {
@@ -185,7 +192,7 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
     return {
       imports: all.flatMap((f) => f.imports),
       reexports: all.flatMap((f) => f.reexports),
-      actions: [...new Set(all.flatMap((f) => f.actions))],
+      actions: [...new Map(all.flatMap((f) => f.actions).map((pair) => [pair.join("#"), pair])).values()],
       localActions: [...new Set(all.flatMap((f) => f.localActions))],
       routeId: all.find((f) => f.routeId)?.routeId ?? null,
       exports: all.some((f) => f.exports === null) ? null : [...new Set(all.flatMap((f) => f.exports ?? []))],
@@ -200,7 +207,7 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
     }));
     const actions: Record<string, Set<string>> = {};
     const unreadable: string[] = [];
-    for (const [id, f] of facts) for (const name of [...f.actions, ...f.localActions]) actions[`${relative(id)}#${name}`] ??= new Set();
+    for (const [id, f] of facts) for (const fn of [...f.actions.map(([, fn]) => fn), ...f.localActions]) actions[`${relative(id)}#${fn}`] ??= new Set();
     // An import from a module with actions must name what it exports: otherwise its names were misread,
     // and the pages it serves would lose their actions.
     for (const [id, f] of facts)
@@ -222,9 +229,9 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
         wanted.set(id, asked);
         const f = facts.get(id);
         if (!f) continue;
-        for (const action of f.actions)
-          if (asked === "*" || asked.has(action)) (actions[`${relative(id)}#${action}`] ??= new Set()).add(relative(route));
-        for (const action of f.localActions) (actions[`${relative(id)}#${action}`] ??= new Set()).add(relative(route));
+        for (const [name, fn] of f.actions)
+          if (asked === "*" || asked.has(name)) (actions[`${relative(id)}#${fn}`] ??= new Set()).add(relative(route));
+        for (const fn of f.localActions) (actions[`${relative(id)}#${fn}`] ??= new Set()).add(relative(route));
         // The module's own imports run whatever it is asked for; its re-exports pass on only the names asked.
         if (first) for (const { target, names: imported } of f.imports) queue.push([target, imported]);
         for (const { target, names: reexported } of f.reexports) {
@@ -281,8 +288,8 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
     },
     buildStart() {
       // The server build must import every action module (see src/server.ts below) before the client
-      // build has seen the Client Components that import new ones: find them in the app's own files. This
-      // only decides what src/server.ts imports; which pages include an action comes from the parsed graph.
+      // build has seen the Client Components that import new ones: find them in the app's own files, parsed.
+      // This only decides what src/server.ts imports; which pages include an action comes from the graph.
       if (serving || scanned) return;
       scanned = true;
       const visit = (dir: string) => {
@@ -290,7 +297,16 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
           if (entry.name.startsWith(".") || ["node_modules", "dist", "build", "out"].includes(entry.name)) continue;
           const path = nodePath.join(dir, entry.name);
           if (entry.isDirectory()) visit(path);
-          else if (/\.[cm]?[jt]sx?$/.test(entry.name) && /=\s*serverAction\s*[<(]/.test(readFileSync(path, "utf8"))) actionFiles.add(path);
+          else if (/\.[cm]?[jt]sx?$/.test(entry.name)) {
+            const text = readFileSync(path, "utf8");
+            if (!text.includes("serverAction")) continue;
+            try {
+              const read = moduleFacts(this.parse(text, { lang: langOf(path) } as never) as unknown as Node);
+              if (read.actions.length || read.localActions.length) actionFiles.add(path);
+            } catch {
+              // Not parseable here: its own transform reports it if a page needs it.
+            }
+          }
         }
       };
       visit(root);
@@ -308,10 +324,9 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
           if (missing.length) return `${code}\n${missing.map((path) => `import ${JSON.stringify(path)};`).join("\n")}\n`;
           return null;
         }
-        const lang = /\.[cm]?tsx$/.test(file) ? "tsx" : /\.[cm]?ts$/.test(file) ? "ts" : /\.jsx$/.test(file) ? "jsx" : "js";
         let program: Node;
         try {
-          program = this.parse(code, { lang } as never) as unknown as Node;
+          program = this.parse(code, { lang: langOf(file) } as never) as unknown as Node;
         } catch (error) {
           // Failing safe: a module whose imports can't be read would leave actions out of their pages.
           const message = `[next-to-start] can't read the imports of ${relative(file)} for which pages include each server action: ${error instanceof Error ? error.message : String(error)}`;

@@ -1691,6 +1691,8 @@ ${router().fileRouteStatement(route.id, [
     note: `Next.js had no page here, only ${route.source.split("/").pop()}, so the URL was a 404.`,
   },
   { name: "beforeLoad", value: "() => {\n    throw notFound();\n  }" },
+  { note: "Not a page: the server's checks (src/start/next/request.ts) don't take this URL as one." },
+  { name: "staticData", value: "{ nextToStartNoPage: true }" },
 ])}`;
 }
 
