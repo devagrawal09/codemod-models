@@ -33,7 +33,7 @@ node .output/server/index.mjs  # http://localhost:3000
 npx vite dev                   # or the dev server
 ```
 
-On codemod-app (82 routes, a pnpm monorepo) on a Linux VM: the codemod takes about 20 seconds at the monorepo root, `pnpm install` 6 seconds warm, `tsc` 20 seconds, `vite build` about 2 minutes, and the server boots in about 3 seconds.
+On codemod-app (82 routes, a pnpm monorepo with two Next.js apps, so pass `--param app=apps/nextjs` or the unattended run takes the first, sorted) on an Apple silicon Mac with CLI 2.2.1, December 16: the codemod takes about 5 minutes at the monorepo root (3¼ of them rewriting links and navigation, 40 seconds in its three installs), `tsc` under 10 seconds (TypeScript 7), `vite build` about 50 seconds, and the server boots in about a second.
 
 ### Before and after the migration
 
