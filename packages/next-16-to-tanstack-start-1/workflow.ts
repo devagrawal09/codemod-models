@@ -3006,13 +3006,15 @@ function applyManifestPlan(
     json.scripts ??= {};
     json.scripts[name] = command;
   }
+  // The file's own style: its indentation (spaces or tabs), line endings and final newline.
   const indent = /\n([ \t]+)"/.exec(text)?.[1] ?? "  ";
-  const root = parse({ text, path: manifest }).root();
-  commitChanges([
-    root.replace(
-      `${JSON.stringify(json, null, indent)}${text.endsWith("\n") ? "\n" : ""}`,
-    ),
-  ]);
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const next = `${JSON.stringify(json, null, indent).replace(/\n/g, eol)}${/\r?\n$/.test(text) ? eol : ""}`;
+  // The whole file, final newline included (the JSON root may stop before it).
+  const edit = parse({ text, path: manifest }).root().replace(next);
+  edit.startPos = 0;
+  edit.endPos = utf8Length(text);
+  commitChanges([edit]);
   return [...edited, manifest];
 }
 
