@@ -3655,11 +3655,14 @@ function buildSetup(
         aliases,
         packageAliases,
         tsconfigPaths,
+        // The public-file guard first: Nitro runs plugins in order and, once one is async, runs the rest
+        // after the server has taken its fetch handler, so a guard installed later would never see a
+        // request (static-proxy.ts refuses to start then).
         nitroPlugins: [
+          ...(proxyFile ? [`${STAND_INS_DIR}/static-proxy-entry.ts`] : []),
           `${STAND_INS_DIR}/runtime-env.ts`,
           `${STAND_INS_DIR}/exit-on-signal.ts`,
           `${STAND_INS_DIR}/server-function-pages-runtime.ts`,
-          ...(proxyFile ? [`${STAND_INS_DIR}/static-proxy-entry.ts`] : []),
           ...(instrumentation ? [instrumentation] : []),
         ],
         inlinedReads: assets.inlined.map((asset) => ({

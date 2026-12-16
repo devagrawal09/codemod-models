@@ -89,38 +89,114 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
       : [resolve(dir, ".output/server/index.mjs")];
   const server = spawn(process.execPath, entry, {
     cwd,
-    stdio: ["ignore", exactNextNetwork ? "pipe" : process.stderr, onServerLog ? "pipe" : process.stderr],
+    stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", PORT: String(port), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1" },
   });
   const exited = once(server, "exit");
-  let nextLog = "";
-  server.stdout?.setEncoding("utf8").on("data", (text) => {
+  // Everything the server prints, to tell that it (not another process on a reused port) is listening.
+  let serverLog = "";
+  server.stdout.setEncoding("utf8").on("data", (text) => {
     process.stderr.write(text);
-    nextLog += text;
+    serverLog += text;
   });
-  server.stderr?.setEncoding("utf8").on("data", (text) => {
+  server.stderr.setEncoding("utf8").on("data", (text) => {
     process.stderr.write(text);
-    onServerLog(text);
+    serverLog += text;
+    onServerLog?.(text);
   });
+  const alive = () => server.exitCode === null && server.signalCode === null;
   try {
     for (let tries = 0;; tries++) {
       try {
-        if (exactNextNetwork && !nextLog.split(/\r?\n/).some(line => line.trim().match(/^-\s+Network:\s+(\S+)$/)?.[1] === origin))
+        if (exactNextNetwork && !serverLog.split(/\r?\n/).some(line => line.trim().match(/^-\s+Network:\s+(\S+)$/)?.[1] === origin))
           throw new Error(`Next did not announce the exact loopback Network address ${origin}`);
+        // Ready only once this process has announced this origin: a port freed for it can be taken by
+        // another process first (a busy machine reuses ports fast), and then an answer on the port is
+        // that process's, while this one failed to listen.
+        if (!serverLog.includes(origin)) throw new Error(`${framework} (pid ${server.pid}) hasn't announced ${origin}`);
+        if (!alive()) throw new Error(`${framework} (pid ${server.pid}) exited`);
         await (await fetch(`${origin}${ready}`, { signal: AbortSignal.timeout(framework === "dev" ? 15000 : 1000) })).text();
         break;
       } catch (e) {
-        if (tries === 60 || server.exitCode !== null || server.signalCode !== null) throw e;
+        if (tries === 60 || !alive()) throw e;
         await delay(150);
       }
     }
-    return await check(origin);
+    console.error(`[built-fixture] ${framework} pid ${server.pid} serving ${origin}`);
+    const result = await check(origin, { pid: server.pid });
+    // Every answer the check saw came from this process only if it's still the one listening.
+    if (!alive()) throw new Error(`${framework} (pid ${server.pid}) exited during the check: answers on ${origin} may have come from another process`);
+    return result;
   } finally {
     if (server.pid && server.exitCode === null && server.signalCode === null) server.kill("SIGTERM");
     // Close only the process this harness started, even if graceful shutdown stalls.
     const stop = setTimeout(() => server.pid && server.kill("SIGKILL"), 7000);
     try { await exited; } finally { clearTimeout(stop); }
   }
+}
+
+/**
+ * Boot the built server at `dir` `boots` times and ask for `paths` from before its port opens until 500ms
+ * after it announces itself, on one keep-alive agent per boot (a few sockets each, so a shared machine's
+ * ports aren't used up). Returns the counts and any answer whose body `leak` matches.
+ */
+export async function bootRace(dir, { boots, paths, leak, cwd = dir }) {
+  const { Agent, request: send } = await import("node:http");
+  const totals = { boots: 0, answered: 0, early: 0, leaks: [] };
+  for (let boot = 0; boot < boots; boot++) {
+    const socket = createServer();
+    socket.listen(0, "127.0.0.1");
+    await once(socket, "listening");
+    const { port } = socket.address();
+    await new Promise((done) => socket.close(done));
+    let log = "";
+    let announced = 0;
+    const server = spawn(process.execPath, [resolve(dir, ".output/server/index.mjs")], {
+      cwd, stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1" },
+    });
+    const exited = once(server, "exit");
+    const seen = (text) => {
+      log += text;
+      if (!announced && log.includes(`http://127.0.0.1:${port}`)) announced = Date.now();
+    };
+    server.stdout.setEncoding("utf8").on("data", seen);
+    server.stderr.setEncoding("utf8").on("data", seen);
+    const agent = new Agent({ keepAlive: true, maxSockets: 2 });
+    const ask = (path) => new Promise((done) => {
+      const req = send({ host: "127.0.0.1", port, path, agent }, (res) => {
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => { body += chunk; });
+        res.on("end", () => done({ status: res.statusCode, body }));
+        res.on("error", () => done(null));
+      });
+      req.setTimeout(5000, () => req.destroy());
+      req.on("error", () => done(null));
+      req.end();
+    });
+    const start = Date.now();
+    try {
+      while (!(announced && Date.now() - announced > 500) && Date.now() - start < 20000 && server.exitCode === null) {
+        for (const path of paths) {
+          const answer = await ask(path);
+          if (!answer) continue;
+          totals.answered++;
+          if (!announced) totals.early++;
+          if (leak.test(answer.body)) totals.leaks.push({ boot, pid: server.pid, path, status: answer.status, announced: Boolean(announced) });
+        }
+        await delay(10);
+      }
+      assert.ok(announced, `boot ${boot} (pid ${server.pid}) never announced ${port}: ${log.slice(-400)}`);
+    } finally {
+      agent.destroy();
+      if (server.exitCode === null) server.kill("SIGTERM");
+      const stop = setTimeout(() => server.kill("SIGKILL"), 7000);
+      try { await exited; } finally { clearTimeout(stop); }
+    }
+    totals.boots++;
+  }
+  return totals;
 }
 
 /** Fetch without following redirects; preserve observable chunks and their order. */

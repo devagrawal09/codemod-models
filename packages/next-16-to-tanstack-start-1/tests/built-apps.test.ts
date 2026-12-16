@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 // @ts-expect-error: a plain .mjs module without types
-import { buildMigrated, migrateFixture, rawRequest, request, run, setRuntimeFiles, withBuiltServer } from "./tools/built-fixture.mjs";
+import { bootRace, buildMigrated, migrateFixture, rawRequest, request, run, setRuntimeFiles, withBuiltServer } from "./tools/built-fixture.mjs";
 
 type Response = { status: number; headers: Record<string, string>; body: string };
 const skip = process.env.NEXT_TO_START_HTTP ? false : "builds real servers: set NEXT_TO_START_HTTP=1";
@@ -190,6 +190,17 @@ export function proxy(req: NextRequest) {
       checkDisk();
       run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
       await withBuiltServer(dir, { framework: "start", ready }, (origin: string) => check(origin, "start"));
+      // Finding B of the seam review (a covered file once answered 200 under load): the public-file guard
+      // is the first Nitro plugin, so it is installed before the server takes its fetch handler, and a
+      // server never answers a covered file while it starts. Bounded here; _battle/scratch/boot-race.mjs is
+      // the long run.
+      const entry = readFileSync(join(dir, ".output/server/index.mjs"), "utf8");
+      const pluginList = entry.match(/var plugins = \[([^\]]*)\]/)?.[1] ?? "";
+      assert.match(pluginList.trim().split(/,\s*\n/)[0] ?? "", /static_proxy/, `the public-file guard is the first Nitro plugin: ${pluginList}`);
+      const coveredPaths = ["/admin", "/admin/index.html", "/admin/report.txt", "/vault/x.txt", "/gate/secret.txt", "/%67ate/secret.txt"].map(path => mount + path);
+      const race = await bootRace(dir, { boots: 10, paths: coveredPaths, leak: /fixture data:(admin|vault|gate)/ });
+      assert.deepEqual([race.boots, race.leaks], [10, []], JSON.stringify(race.leaks));
+      assert.ok(race.answered > 0);
       let previewLog = "";
       await assert.rejects(withBuiltServer(dir, { framework: "preview", ready, onServerLog: (chunk: string) => { previewLog += chunk; } }, () => {}));
       assert.match(previewLog, /vite preview is disabled for apps with a Next proxy\. Run npm start/);

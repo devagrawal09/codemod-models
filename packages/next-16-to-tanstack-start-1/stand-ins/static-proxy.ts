@@ -54,6 +54,12 @@ export default (
     typeof RequestPipeline, "bindPublicAssets" | "continuePublicRequest" | "proxyCoversPath" | "runNextPipeline"
   >,
 ) => definePlugin((nitro) => {
+  // The server takes nitro.fetch once the plugins that run synchronously are done. If an earlier plugin
+  // was async (Nitro then sets nitro.ready and runs this one later), the override below would never be
+  // called and covered files would be served without proxy.ts: don't start. The migration lists this
+  // plugin first, so it always runs synchronously, before the server starts listening.
+  if ((nitro as { ready?: unknown }).ready !== undefined)
+    throw new Error("[next-to-start] src/start/static-proxy-entry.ts ran after an async Nitro plugin, so its public-file guard can't take effect; list it first in nitro({ plugins })");
   const base = policy.config.basePath ?? "";
   const exact = new Set<string>();
   const guarded = new Set<string>();
