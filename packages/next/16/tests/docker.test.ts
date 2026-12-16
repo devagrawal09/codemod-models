@@ -61,3 +61,22 @@ CMD node server.js
 `), ".")!.servers[0]!;
   assert.deepEqual(recipe.extras.map(i => i.text), ["run mkdir -p .next/cache"]);
 });
+
+// codemod-app's Dockerfile made the cache directory and chowned it in one RUN; it stayed and was flagged.
+test("the image cache directory made and chowned in one RUN is a standalone extra; one that does more is not", () => {
+  const recipe = nextImage("Dockerfile", d.read(`FROM node:22
+WORKDIR /app
+COPY --from=build /repo/apps/web/.next/standalone ./
+RUN mkdir -p apps/web/.next/cache && chown -R nextjs:nodejs apps/web/.next/cache
+RUN mkdir apps/web/.next && \\
+    chown nextjs:nodejs apps/web/.next
+RUN mkdir -p apps/web/.next/cache && chown nextjs apps/web/.next/cache && rm -rf /tmp/x
+RUN mkdir -p apps/other/.next/cache
+CMD node apps/web/server.js
+`), "apps/web")!.servers[0]!;
+  // The reader joins continuation lines.
+  assert.deepEqual(recipe.extras.map(i => i.text.replace(/\s+/g, " ")), [
+    "RUN mkdir -p apps/web/.next/cache && chown -R nextjs:nodejs apps/web/.next/cache",
+    "RUN mkdir apps/web/.next && chown nextjs:nodejs apps/web/.next",
+  ]);
+});
