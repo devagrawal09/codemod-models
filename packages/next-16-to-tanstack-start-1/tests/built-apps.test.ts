@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 // @ts-expect-error: a plain .mjs module without types
-import { buildMigrated, request, run, withBuiltServer } from "./tools/built-fixture.mjs";
+import { buildMigrated, migrateFixture, request, run, withBuiltServer } from "./tools/built-fixture.mjs";
 
 type Response = { status: number; headers: Record<string, string>; body: string };
 const skip = process.env.NEXT_TO_START_HTTP ? false : "builds real servers: set NEXT_TO_START_HTTP=1";
@@ -35,6 +35,57 @@ const manifest = (name: string) =>
   JSON.stringify({ name, private: true, type: "module", scripts: { build: "next build", start: "next start" }, dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" }, devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" } });
 const documentLayout = `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n`;
 const text = (name: string, body = name) => `export default function ${name}() {\n  return <p>${body}</p>;\n}\n`;
+
+test("dev SSR keeps extensionless ESM in Vite and loads circular CommonJS on Node", options, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "next-to-start-dev-deps-"));
+  const write = (path: string, contents: string) => {
+    const target = join(dir, path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, contents);
+  };
+  try {
+    const names = ["fixture-dual-tree", "fixture-node-collector"];
+    write("deps/tree/package.json", JSON.stringify({
+      name: names[0], version: "1.0.0", main: "lib/cjs/index.js",
+      exports: { import: "./lib/esm/index.js", require: "./lib/cjs/index.js" },
+    }));
+    write("deps/tree/lib/esm/index.js", 'export { tree } from "./types/core";');
+    write("deps/tree/lib/esm/types/core.js", 'export const tree = "Vite ESM tree";');
+    write("deps/tree/lib/cjs/index.js", 'exports.tree = "CJS tree (wrong import)";');
+    write("deps/collector/package.json", JSON.stringify({
+      name: names[1], version: "1.0.0", main: "build/src/index.js", module: "build/esm/index.js",
+      exports: {
+        ".": { module: "./build/esm/index.js", default: "./build/src/index.js" },
+        "./node-http": { module: "./build/esm/index.js", default: "./build/src/index.js" },
+      },
+    }));
+    write("deps/collector/build/src/index.js", 'exports.make = () => "Node CommonJS collector"; exports.observed = require("./cycle.js").observed;');
+    write("deps/collector/build/src/cycle.js", 'const read = () => require("./index.js").make(); exports.observed = read();');
+    write("deps/collector/build/esm/index.js", 'export const observed = "ESM collector (wrong import)";');
+    // Pack them so npm installs ordinary packages, not workspace symlinks.
+    run(dir, "npm", ["pack", "./deps/tree", "./deps/collector"]);
+    const pkg = JSON.parse(manifest("dev-deps"));
+    for (const name of names) pkg.dependencies[name] = `file:./${name}-1.0.0.tgz`;
+    write("package.json", JSON.stringify(pkg));
+    write("app/layout.tsx", documentLayout);
+    write("app/page.tsx", text("Ready"));
+    write("app/studio/page.tsx", `import Studio from "./studio"; export default function Page() { return <Studio />; }`);
+    write("app/studio/studio.tsx", `"use client";
+import { tree } from "fixture-dual-tree";
+import { observed } from "fixture-node-collector/node-http";
+export default function Studio() { return <><h1>{tree}</h1><p>{observed}</p></>; }`);
+    run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+    migrateFixture(dir);
+    await withBuiltServer(dir, { framework: "dev" }, async (origin: string) => {
+      const result: Response = await request(origin, "/studio");
+      assert.equal(result.status, 200);
+      assert.match(result.body, /<h1>Vite ESM tree<\/h1>/, "the dual package's ESM was rendered on the server");
+      assert.match(result.body, /<p>Node CommonJS collector<\/p>/, "the CJS require cycle was resolved on the server");
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 // Many shapes in one app (src/app, groups, catch-alls, route handlers, pages API, proxy, metadata routes, redirects
 // and headers in next.config), each answered as next start answers it.

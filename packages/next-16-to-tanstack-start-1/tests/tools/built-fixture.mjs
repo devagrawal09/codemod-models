@@ -22,16 +22,20 @@ export function buildNext(dir) {
   run(dir, process.execPath, ["node_modules/next/dist/bin/next", "build", "--webpack"]);
 }
 
-export function buildMigrated(dir) {
+export function migrateFixture(dir) {
   run(dir, resolve(cli), [
     "workflow", "run", "-w", workflow, "-t", dir,
     "--param", "install=false",
     "--allow-dirty", "--no-interactive", "--disable-analytics",
   ]);
+}
+
+export function buildMigrated(dir) {
+  migrateFixture(dir);
   run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
 }
 
-/** Build once, then run every probe against the same production server. */
+/** Run every probe against the same production server, or opt into Vite dev. */
 export async function withBuiltServer(dir, { framework, ready = "/", onServerLog }, check) {
   const socket = createServer();
   socket.listen(0, "127.0.0.1");
@@ -41,7 +45,9 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
   const origin = `http://127.0.0.1:${port}`;
   const entry = framework === "next"
     ? ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)]
-    : [".output/server/index.mjs"];
+    : framework === "dev"
+      ? ["node_modules/vite/bin/vite.js", "dev", "--host", "127.0.0.1", "--strictPort", "--port", String(port)]
+      : [".output/server/index.mjs"];
   const server = spawn(process.execPath, entry, {
     cwd: dir,
     stdio: ["ignore", process.stderr, onServerLog ? "pipe" : process.stderr],
@@ -55,7 +61,7 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
   try {
     for (let tries = 0;; tries++) {
       try {
-        await (await fetch(`${origin}${ready}`, { signal: AbortSignal.timeout(1000) })).text();
+        await (await fetch(`${origin}${ready}`, { signal: AbortSignal.timeout(framework === "dev" ? 15000 : 1000) })).text();
         break;
       } catch (e) {
         if (tries === 60 || server.exitCode !== null || server.signalCode !== null) throw e;

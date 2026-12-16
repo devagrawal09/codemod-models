@@ -377,18 +377,21 @@ test("basePath slash helper matches the built fixture and handles long dot and s
 test("vite dev loads on Node only the CommonJS packages that leave React, Next.js and Vite's conditions alone", async () => {
   const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
+  const { dirname, join } = await import("node:path");
   const { commonJsOnlyPackages, devServer } = await import("../stand-ins/dev-server.ts");
   const app = mkdtempSync(join(tmpdir(), "dev-server-"));
   const pkg = (dir: string, json: object, files: Record<string, string> = { "index.js": "module.exports = {};" }) => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "package.json"), JSON.stringify(json));
-    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      writeFileSync(join(dir, name), text);
+    }
   };
   const dep = (name: string, json: object = {}, files?: Record<string, string>) => pkg(join(app, "node_modules", name), { name, ...json }, files);
   pkg(app, {
     dependencies: Object.fromEntries(
-      ["cjs", "cjs-import-condition", "cjs-node-exports", "esm-subpath", "esm", "module-field", "react-peer", "on-react-peer", "react-dev", "react-server-export", "server-only", "outer-marked"].map((name) => [name, "1"]),
+      ["cjs", "cjs-import-condition", "cjs-node-exports", "esm-subpath", "typeless-dual", "require-only", "esm", "module-field", "react-peer", "on-react-peer", "react-dev", "react-server-export", "server-only", "outer-marked"].map((name) => [name, "1"]),
     ),
   });
   dep("cjs", { dependencies: { "cjs-dep": "1" } });
@@ -397,7 +400,13 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
   dep("cjs-import-condition", { exports: { ".": { import: "./index.js", require: "./index.js" } } });
   dep("cjs-node-exports", { main: "index.js", module: "esm.js", exports: {
     ".": { module: "./esm.js", default: "./index.js" }, "./http": { module: "./http.mjs", default: "./http.cjs" },
-  } });
+  } }, { "index.js": "module.exports = {};", "http.cjs": "module.exports = {};" });
+  dep("typeless-dual", { main: "index.js", exports: { import: "./lib/esm/index.js", require: "./index.js" } }, {
+    "index.js": "module.exports = {};",
+    "lib/esm/index.js": 'export { value } from "./types/core";',
+    "lib/esm/types/core.js": 'export const value = "ESM";',
+  });
+  dep("require-only", { exports: { require: "./index.js" } });
   dep("esm-subpath", { exports: { ".": "./index.js", "./http": { import: "./http.mjs", require: "./http.cjs" } } });
   dep("esm", { type: "module" });
   dep("module-field", { main: "index.js", module: "esm.js" });
