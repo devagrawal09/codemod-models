@@ -75,6 +75,7 @@ test("finalize refreshes the lockfile, formats what the migration wrote, then ch
   assert.deepEqual(finalizeSteps(r), FINALIZE);
   assert.deepEqual((r.output as Record<string, unknown>).finalize, {
     lockfile: given["Install dependencies to refresh the lockfile"],
+    sortedImports: null,
     formatted: given["Format the files the migration wrote"],
     frozenInstall: given["Check the refreshed lockfile passes a frozen install"],
   });

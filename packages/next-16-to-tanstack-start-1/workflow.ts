@@ -48,7 +48,8 @@ import {
   type RouteOption,
 } from "@codemod-models/tanstack-router-1";
 import { STAND_IN_FILES } from "./stand-ins.generated.ts";
-import { jestSetup, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM } from "./jest-setup.ts";
+import { jestSetup, JEST_CONFIG_TYPES, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM } from "./jest-setup.ts";
+import { SORT_WRITTEN_IMPORTS } from "./sort-imports.ts";
 
 type Params = {
   /** The app's directory. Default: the target's only app router app; with several, the run asks. */
@@ -336,6 +337,7 @@ export default async function nextToTanStackStart({
         app,
         inventory.packagesImportingNext,
         unusedStandIns,
+        inventory.config,
       );
     },
   );
@@ -510,6 +512,16 @@ async function finalizeMigration(
     await step(at, () =>
       checkConfig(migration.config, "the install", params.acceptConfigChanges === true),
     );
+    at = "Check for the repository's ESLint import sorter";
+    const sorterDir = await step(at, () => [appDir, "."].find((dir) => {
+      const manifest = JSON.parse(readIfThere(`${dir === "." ? "" : `${dir}/`}package.json`) ?? "{}");
+      const has = (name: string) => Boolean(manifest.devDependencies?.[name] ?? manifest.dependencies?.[name]);
+      return has("eslint") && has("eslint-plugin-simple-import-sort");
+    }) ?? null);
+    const imports = written.filter((path) => /\.[cm]?[jt]sx?$/.test(path));
+    const sortedImports = sorterDir && imports.length
+      ? await step("Apply only the existing import-sort rule to files the migration wrote", shell`node -e ${SORT_WRITTEN_IMPORTS} -- ${sorterDir} ${imports}`)
+      : null;
     at = "Find the formatter the repository sets up at its root";
     const formatter = await step(at, () => rootFormatter());
     const toFormat = formatter.bin
@@ -547,7 +559,7 @@ async function finalizeMigration(
       commitChanges([parse({ text, path }).root().replace(flipped)]);
       return { marker: path };
     });
-    return { lockfile, formatted, frozenInstall };
+    return { lockfile, sortedImports, formatted, frozenInstall };
   } catch (error) {
     const why = String((error as Error)?.message ?? error).replace(
       /^(?:\w*Error: )*step '.*?' failed: /,
@@ -1255,6 +1267,8 @@ interface PlannedRoute {
   pending: string | null;
   error: string | null;
   notFound: string | null;
+  /** A segment boundary exists, including a layout's own outlet boundary. */
+  recoverMetadata?: boolean;
   params: ParamSource[];
   /** The root route when Next.js's root layout (`source`) sits under a segment and stays a layout route of its own. */
   nestedRoot?: boolean;
@@ -1432,6 +1446,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
           source: file.file,
           pending: null,
           error: file.kind === "layout" ? null : null,
+          recoverMetadata: file.kind === "layout" && Boolean(nearest(file, "error") || nearest(file, "loading")),
           notFound: file.kind === "layout" ? decorate(dir, "not-found") : null,
           params,
         });
@@ -1996,11 +2011,12 @@ function fileRoutes(
       ...plan.routes.flatMap((route) => {
         if (route.kind !== "page" && route.kind !== "layout") return [];
         const module = facts(route.source);
-        if (module.client || !(module.metadata === "function" || module.guards ||
-            (mayBeAsync(module) && (route.pending || route.error)))) return [];
+        if (module.client || !(route.pending || route.error)) return [];
+        const dynamicHead = module.metadata === "function" || module.viewport === "function";
+        if (!module.guards && !dynamicHead && !(!route.pending && mayBeAsync(module))) return [];
         return [{
           file: route.source,
-          why: "Start awaits this route's server work before sending HTML; a rejection or redirect may send an HTTP 500 or 3xx where Next.js had already streamed a 200 shell. Check failed loads and move non-blocking data behind a streamed Suspense boundary if you need that behavior.",
+          why: "This route has a segment boundary, but Start can still await guarded work, dynamic head, or work without a loading component before sending HTML. A recovered failure can keep HTTP 200 without flushing as early as Next.js; a redirect can still send 3xx. Check timing and move non-blocking data behind Suspense if needed.",
         }];
       }),
       ...plan.skipped.filter((s) => s.why.endsWith("write this route by hand")),
@@ -2644,8 +2660,8 @@ function appCode(
   const routerDiagnosticFiles = new Set(options.routerDiagnosticFiles ?? []);
   let instrumentation: string | undefined;
   const actionModules: string[] = [];
-  // Next doesn't assign semantics to *.client.* filenames. Only actual
-  // directives mark RSC client references, even through transitive imports.
+  // Next doesn't assign semantics to *.client.* filenames. Exempt every owned
+  // match from Start's filename rule, including indirectly imported modules.
   const clientReferenceFiles = inventory.sources.filter((path) => /\.client\.[^/]+$/.test(path))
     .map((path) => fromApp(app, path)).sort();
   const changes: CommitChange[] = [];
@@ -3093,6 +3109,7 @@ function typeAndTestSetup(
   app: NextApp,
   packagesImportingNext: readonly string[],
   unusedStandIns: readonly string[] = [],
+  nextConfig?: FromStep<NextConfigObject> | null,
 ): Written & { flagged: Flag[]; jest: boolean } {
   const at = (path: string) => inApp(app, path);
   const aliases = standInAliases(unusedStandIns);
@@ -3115,6 +3132,10 @@ function typeAndTestSetup(
       ),
     );
     written.push(tsconfig);
+  } else if (files.exists(at("jsconfig.json"))) {
+    const config = parseJsonc(files.read(at("jsconfig.json")));
+    inheritedPaths = !!config.extends;
+    tsOptions = config.compilerOptions ?? {};
   }
   const vitestConfig = [
     "vitest.config.ts",
@@ -3153,11 +3174,21 @@ function typeAndTestSetup(
       const source = sources.length === 1 ? sources[0] : undefined;
       const clause = source?.parent()?.children().find((child) => child.kind() === "import_clause");
       const binding = clause?.children().filter((child) => child.isNamed());
-      const name = binding?.length === 1 && binding[0]?.kind() === "identifier" ? binding[0].text() : "";
+      const required = source?.parent()?.parent();
+      const variable = required?.field("function")?.text() === "require" ? required.parent() : null;
+      const commonJs = variable?.kind() === "variable_declarator" && variable.field("name")?.kind() === "identifier";
+      const name = binding?.length === 1 && binding[0]?.kind() === "identifier"
+        ? binding[0].text() : commonJs ? variable.field("name")?.text() ?? "" : "";
       const calls = name ? root.findAll({ rule: { kind: "call_expression" } })
         .filter((call) => call.field("function")?.text() === name) : [];
+      const defaultExport = root.children().find((node) => node.kind() === "export_statement" && /^export\s+default\b/.test(node.text()));
+      const cjsExports = root.children().filter((node) => node.kind() === "expression_statement")
+        .flatMap((node) => node.children().filter((child) => child.kind() === "assignment_expression" && child.field("left")?.text() === "module.exports"));
+      const exported = defaultExport?.field("value") ?? defaultExport?.field("declaration") ??
+        (cjsExports.length === 1 ? cjsExports[0]?.field("right") : null);
       const paths = Object.entries(tsOptions.paths ?? {}) as [string, string[]][];
       const support = `${STAND_INS_DIR}/jest`;
+      const options = nextJestOptions(nextConfig);
       const generated = {
         "config.cjs": jestSetup({
           ...Object.fromEntries(paths.map(([key, values]) => [key, Array.isArray(values)
@@ -3165,28 +3196,50 @@ function typeAndTestSetup(
               `${tsOptions.baseUrl ?? "."}/${value.replace(/^\.\//, "")}`)
             : []])),
           ...aliases,
+        }, {
+          baseUrl: typeof tsOptions.baseUrl === "string" ? tsOptions.baseUrl : undefined,
+          transpilePackages: options.transpilePackages,
+          experimentalDecorators: tsOptions.experimentalDecorators === true,
+          emitDecoratorMetadata: tsOptions.emitDecoratorMetadata === true,
+          jsxImportSource: typeof tsOptions.jsxImportSource === "string" ? tsOptions.jsxImportSource : undefined,
         }),
-        "config.d.cts": `import type { Config } from "jest";\nexport = startJest;\ndeclare function startJest(options: { dir: string }): (config?: Config | (() => Config | Promise<Config>)) => () => Promise<Config>;\ndeclare namespace startJest { function withStartDeps(patterns: string[]): string[]; }\n`,
+        "config.d.cts": JEST_CONFIG_TYPES,
         "resolver.cjs": JEST_RESOLVER,
         "web-platform.cjs": JEST_WEB_PLATFORM,
         "node-web-platform.cjs": JEST_NODE_WEB_PLATFORM,
         "style.cjs": `module.exports = {};\n`,
         "asset.cjs": `module.exports = { src: "/img.jpg", height: 24, width: 24, blurDataURL: "data:image/png;base64,imagedata" };\n`,
       };
-      if (source && calls.length === 1 &&
+      if (source && exported && calls.length === 1 &&
           /^\(\s*\{\s*(?:(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)\s*)*dir\s*:\s*["']\.\/?["']\s*,?\s*\}\s*\)$/.test(calls[0]!.field("arguments")?.text() ?? "") &&
           !inheritedPaths &&
-          (tsOptions.baseUrl === undefined || /^(?:\.\/)?[\w./-]+$/.test(tsOptions.baseUrl) && !tsOptions.baseUrl.includes("..")) &&
+          (tsOptions.baseUrl === undefined || typeof tsOptions.baseUrl === "string" && /^(?:\.\/)?[\w./-]+$/.test(tsOptions.baseUrl) && !tsOptions.baseUrl.includes("..")) &&
           paths.every(([key, values]) => (key.match(/\*/g)?.length ?? 0) < 2 &&
             Array.isArray(values) && values.every((value) => typeof value === "string" && !value.startsWith("/") && !value.includes(".."))) &&
           !Object.keys(generated).some((file) => files.exists(at(`${support}/${file}`)))) {
         changes.push(replace(source, JSON.stringify(`./${support}/config.cjs`)));
-        for (const assignment of root.findAll({ rule: { kind: "assignment_expression" } })) {
-          const left = assignment.field("left");
-          const right = assignment.field("right");
-          if (left?.kind() === "member_expression" && left.field("property")?.text() === "transformIgnorePatterns" &&
-              right?.kind() === "array")
-            changes.push(replace(right, `${name}.withStartDeps(${right.text()})`));
+        const declared = defaultExport?.field("declaration")?.field("name")?.text();
+        if (declared && defaultExport) {
+          changes.push(replace(defaultExport, `${exported.text()}\nexport default ${name}.finalize(${declared});`));
+        } else {
+          changes.push(replace(exported, `${name}.finalize(${exported.text()})`));
+        }
+        flagged.push(...options.flagged);
+        const projectEntries = root.findAll({ rule: { any: [
+          { kind: "pair" }, { kind: "assignment_expression" }, { kind: "shorthand_property_identifier" },
+        ] } });
+        for (const project of projectEntries) {
+          const left = project.field("left");
+          const key = project.kind() === "shorthand_property_identifier" ? project.text()
+            : (project.field("key") ?? left?.field("property") ?? left?.field("index"))?.text().replace(/^["']|["']$/g, "");
+          if (key !== "projects") continue;
+          const value = project.field("value") ?? project.field("right");
+          if (value?.kind() === "array" && value.children().every((item) => !item.isNamed() || item.kind() === "object" || item.kind() === "comment")) continue;
+          flagged.push({
+            file: jestConfig,
+            line: project.range().start.line + 1,
+            why: "external Jest project configs are not changed by the Start finalizer; apply the generated Jest wrapper and its Start dependency transforms to each external project",
+          });
         }
         written.push(jestConfig);
         for (const [file, content] of Object.entries(generated)) {
@@ -3201,6 +3254,41 @@ function typeAndTestSetup(
     }
   }
   return { changes, written, flagged, jest };
+}
+
+function nextJestOptions(config?: FromStep<NextConfigObject> | null): { transpilePackages: string[]; flagged: Flag[] } {
+  const transpilePackages: string[] = [];
+  const flagged: Flag[] = [];
+  if (!config) return { transpilePackages, flagged };
+  const warn = (name: string, line?: number) => flagged.push({
+    file: config.file, line,
+    why: `Next's Jest transformer used ${name}; the generated SWC transform does not reproduce those custom options. Port the options to the Jest transformer or add the appropriate test aliases/mocks.`,
+  });
+  if (config.kind !== "object") {
+    warn("options from this unreadable config");
+    return { transpilePackages, flagged };
+  }
+  const root = parse({ path: config.file, text: files.read(config.file) }).root();
+  const object = root.findAll({ rule: { kind: "object" } })
+    .find((node) => node.range().start.index === config.start && node.range().end.index === config.end);
+  const properties = (node: SgNode | null | undefined) => node?.children().filter((child) => child.kind() === "pair") ?? [];
+  const keyOf = (pair: SgNode) => pair.field("key")?.text().replace(/^["']|["']$/g, "");
+  const warnPair = (pair: SgNode) => warn(keyOf(pair) ?? "an unknown option", pair.range().start.line + 1);
+  for (const pair of properties(object)) {
+    const key = keyOf(pair);
+    const value = pair.field("value");
+    if (key === "transpilePackages") {
+      const items = value?.children().filter((item) => item.isNamed() && item.kind() !== "comment") ?? [];
+      if (value?.kind() === "array" && items.every((item) => item.kind() === "string"))
+        transpilePackages.push(...items.map((item) => item.text().slice(1, -1)));
+      else warnPair(pair);
+    }
+    if (key === "compiler" || key === "modularizeImports" || key === "swcPlugins") warnPair(pair);
+    if (key === "experimental")
+      for (const option of properties(value))
+        if (keyOf(option) === "swcPlugins") warnPair(option);
+  }
+  return { transpilePackages, flagged };
 }
 
 function isAppJestConfig(path: string): boolean {
@@ -3618,7 +3706,7 @@ function mayBeAsync(facts: RouteModuleFacts): boolean {
  */
 function propsAlias(source: string, code: string): string {
   return /\bProps\b/.test(code)
-    ? `\ntype Props = (Parameters<typeof import(${JSON.stringify(source)})["default"]> extends [infer P, ...unknown[]] ? P : {}) & Record<string, unknown>;\n`
+    ? `\ntype Props = (Parameters<typeof import(${JSON.stringify(source)})["default"]> extends [infer P, ...unknown[]] ? P : unknown) & Record<string, unknown>;\n`
     : "";
 }
 
@@ -3674,6 +3762,7 @@ function headOptions(
   sourceImport: string,
   ctx: EmitContext,
   routeFile: string,
+  recover = false,
 ): { returned: string[]; option: RouteOption | null } {
   let metadata = "undefined";
   let viewport = "undefined";
@@ -3683,6 +3772,10 @@ function headOptions(
   } else if (facts.metadata === "function") {
     imports.add(sourceImport, "generateMetadata");
     metadata = `await (generateMetadata as (...args: unknown[]) => ReturnType<typeof generateMetadata>)(${propsText}, undefined)`;
+    if (recover) {
+      imports.add(ctx.support(routeFile, "route-work"), "recoverMetadata");
+      metadata = `await recoverMetadata(async () => ${metadata})`;
+    }
   }
   if (facts.viewport === "value") {
     imports.add(sourceImport, "viewport");
@@ -3723,6 +3816,9 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
     : facts.component.takesProps
       ? `<Page {...${props.text}} />`
       : "<Page />";
+  const errorBoundary = Boolean(route.error && !ctx.facts(route.error).component.async);
+  const pending = Boolean(route.pending && !ctx.facts(route.pending).component.async);
+  const recover = errorBoundary || pending;
   const head = headOptions(
     facts,
     props.text,
@@ -3730,13 +3826,35 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
     source,
     ctx,
     route.routeFile,
+    recover,
   );
   const options = boundaries(route, imports, ctx);
   const searchDeps = props.usesSearch || facts.metadata === "function";
-  const handlerBody = `
+  const work = `
     const page = ${called ? "await " : ""}${call};
     return { page: await renderServerComponent(page ?? null)${head.returned.map((r) => `, ${r}`).join("")} };
   `;
+  const deferred = pending && !facts.guards && !facts.component.returnsNothing && !head.option;
+  if (recover) imports.add(ctx.support(route.routeFile, "route-work"), "recoverRouteWork", "ROUTE_FAILURE_MESSAGE");
+  if (recover && errorBoundary) imports.add(ROUTER_PACKAGE, "useRouter");
+  if (deferred) {
+    imports.add(ROUTER_PACKAGE, "Await");
+    imports.add("react", "Suspense");
+  }
+  const handlerBody = recover ? `return recoverRouteWork(async () => {${work}});` : work;
+  const load = `loadPage({ data: { params: params as Record<string, string>, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`;
+  const renderResult = recover
+    ? `
+function RenderPageResult({ result }: { result: Awaited<ReturnType<typeof loadPage>> }) {
+  return result.ok ? result.value.page : <PageFailure />;
+}
+function PageFailure() {
+${errorBoundary ? `  const router = useRouter();
+  const retry = () => { void router.invalidate(); };
+  return <RouteError {...{ error: new Error(ROUTE_FAILURE_MESSAGE), reset: retry, retry, unstable_retry: retry }} />;` : `  return <p role="alert">{ROUTE_FAILURE_MESSAGE}</p>;`}
+}
+`
+    : "";
   const body = `
 ${propsAlias(source, handlerBody)}
 const loadPage = ${serverFn({ method: "GET", validator: "(data: { params: Record<string, string>; search: Record<string, unknown> }) => data", handler: `async (${handlerArgs(handlerBody)}) => {${handlerBody}}` })};
@@ -3747,15 +3865,17 @@ ${router().fileRouteStatement(route.id, [
     : []),
   {
     name: "loader",
-    value: `({ params${searchDeps ? ", deps" : ""} }) => loadPage({ data: { params: params as Record<string, string>, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`,
+    value: `({ params${searchDeps ? ", deps" : ""} }) => ${deferred ? `({ result: ${load} })` : load}`,
   },
-  ...(head.option ? [head.option] : []),
+  ...(head.option ? [recover ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
   ...options,
   { name: "component", value: "RouteComponent" },
 ])}
 function RouteComponent() {
-  return Route.useLoaderData().page;
-}
+  ${deferred ? `return <Suspense fallback={<Pending />}><Await promise={Route.useLoaderData().result}>{(result) => <RenderPageResult result={result} />}</Await></Suspense>;`
+    : recover ? `return <RenderPageResult result={Route.useLoaderData()} />;`
+    : `return Route.useLoaderData().page;`}
+}${renderResult}
 `;
   return imports.text(body) + body;
 }
@@ -3773,7 +3893,7 @@ function emitClientPage(route: PlannedRoute, ctx: EmitContext): string {
     const props = nextProps(facts, route, importing(imports, ctx, route));
     component = "RouteComponent";
     body = `
-type Props = (Parameters<typeof Page> extends [infer P, ...unknown[]] ? P : {}) & Record<string, unknown>;
+type Props = (Parameters<typeof Page> extends [infer P, ...unknown[]] ? P : unknown) & Record<string, unknown>;
 
 function RouteComponent() {
   const params = Route.useParams() as Record<string, string>;
@@ -3850,6 +3970,7 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     source,
     ctx,
     route.routeFile,
+    route.recoverMetadata,
   );
   const options = boundaries(route, imports, ctx);
   const input = "(data: { params: Record<string, string> }) => data";
@@ -7916,7 +8037,7 @@ function viteConfigText({
     ...extraAliases.flatMap((a) => a.imports),
     'import appConfig from "./app.config";',
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
-    'import { devServer } from "./src/start/dev-server";',
+    'import { actionReferenceEnvironments, devServer } from "./src/start/dev-server";',
   ];
   const plugins = [
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
@@ -7927,6 +8048,7 @@ function viteConfigText({
     "clientStylesheetNames()",
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
     ...startVite.plugins,
+    'actionReferenceEnvironments(fileURLToPath(new URL("./src/start/action-references.ts", import.meta.url)))',
     `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)} })`,
     ...(facts.workflow ? ["...workflowOnce()"] : []),
     `nitro({ wasm: false, traceDeps: workerPackageTraces, features: { fastResponse: false }${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,

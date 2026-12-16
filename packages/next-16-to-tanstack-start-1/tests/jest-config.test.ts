@@ -23,7 +23,8 @@ export default async () => {
   const out = await migrate(files);
   const config = out["jest.config.ts"]!;
   assert.match(config, /from "\.\/src\/start\/jest\/config\.cjs"/);
-  assert.ok(config.includes('nextJest.withStartDeps(["node_modules/(?!some-esm/)"])'));
+  assert.match(config, /export default nextJest\.finalize\(async \(\) =>/);
+  assert.match(config, /project\.transformIgnorePatterns = \["node_modules\/\(\?!some-esm\/\)"\]/);
   assert.match(config, /projects: \[\{ \.\.\.project, displayName: "America" \}, \{ \.\.\.project, displayName: "Pacific" \}\]/);
   const helper = out["src/start/jest/config.cjs"]!;
   assert.match(helper, /@next\/env/);
@@ -36,12 +37,42 @@ export default async () => {
   assert.equal((await outputOf(files)).flagged.some((f) => f.file === "jest.config.ts"), false);
 });
 
+test("finalizes spread and CommonJS exports and flags external projects", async () => {
+  const files = {
+    "jest.config.cjs": `const factory = require("next/jest");
+const project = factory({ dir: "." })({});
+module.exports = async () => ({ ...(await project()), transformIgnorePatterns: ["vendor/"], projects: ["./other"] });`,
+    "jsconfig.json": JSON.stringify({ compilerOptions: { baseUrl: "src", paths: { "@/*": ["./*"] },
+      experimentalDecorators: true, emitDecoratorMetadata: true, jsxImportSource: "react" } }),
+    "next.config.mjs": `export default {
+  transpilePackages: ["lodash-es"],
+  compiler: { emotion: true },
+  modularizeImports: { pkg: { transform: "pkg/{{member}}" } },
+  experimental: { swcPlugins: [ ["swc-plugin-foo", {}] ] },
+};`,
+  };
+  const out = await migrate(files);
+  assert.match(out["jest.config.cjs"]!, /require\("\.\/src\/start\/jest\/config\.cjs"\)/);
+  assert.match(out["jest.config.cjs"]!, /module\.exports = factory\.finalize\(async \(\) => \(\{ \.\.\.\(await project\(\)\), transformIgnorePatterns:/);
+  const setup = out["src/start/jest/config.cjs"]!;
+  assert.ok(setup.includes('"^@/(.*)$": "<rootDir>/src/$1"'));
+  assert.ok(setup.includes('const baseUrl = "src"'));
+  assert.match(setup, /lodash/);
+  assert.match(setup, /"legacyDecorator":true,"decoratorMetadata":true/);
+  assert.match(setup, /"importSource":"react"/);
+  const { flagged } = await outputOf(files);
+  assert.ok(flagged.some((entry) => /external Jest project configs/.test(entry.why)));
+  for (const option of ["compiler", "modularizeImports", "swcPlugins"]) {
+    assert.ok(flagged.some((entry) => entry.why.includes(`Jest transformer used ${option}`)));
+  }
+});
+
 test("Jest gets missing Web Platform APIs without replacing its environment's existing globals", async () => {
   const out = await migrate({
     "jest.config.ts": `import nextJest from "next/jest"; export default nextJest({ dir: "." })({});`,
   });
   const require = createRequire(import.meta.url);
-  const module = { exports: {} };
+  const module = { exports: {}, require };
   runInNewContext(out["src/start/jest/node-web-platform.cjs"]!, {
     require,
     globalThis,
@@ -50,10 +81,10 @@ test("Jest gets missing Web Platform APIs without replacing its environment's ex
   const provided = class TestHeaders {};
   const sandbox = { Headers: provided };
   runInNewContext(out["src/start/jest/web-platform.cjs"]!, {
-    require: (name: string) => {
+    module: { require: (name: string) => {
       assert.equal(name, "node:module");
       return { createRequire: () => () => module.exports };
-    },
+    } },
     __filename: "/fixtures/start/jest/web-platform.cjs",
     globalThis: sandbox,
   });
