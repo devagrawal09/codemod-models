@@ -314,6 +314,14 @@ test("unauthenticated server function calls on a built app: forged page context,
       assert.deepEqual((await call("app/more-actions.ts#moreAction$fn", { hint: "/public", data: [] })).ran, ["more"]);
       for (const hint of ["/admin", "/self", undefined])
         assert.deepEqual((await call("app/more-actions.ts#moreAction$fn", { hint, data: [] })).ran, [], `new action, hint ${hint}`);
+      // A cross-origin form post (what another site's <form> can send: no custom header) runs no action.
+      // Next.js refuses an action POST whose Origin isn't the host's.
+      for (const body of [new URLSearchParams({ from: "evil" }), (() => { const form = new FormData(); form.set("from", "evil"); return form; })()]) {
+        const before = effects().length;
+        const response = await fetch(`${origin}/_serverFn/${ids.get(shared)}`, { method: "POST", redirect: "manual", headers: { origin: "https://evil.example" }, body });
+        await response.text();
+        assert.deepEqual(effects().slice(before), [], `cross-origin ${body instanceof FormData ? "multipart" : "urlencoded"} form post`);
+      }
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });

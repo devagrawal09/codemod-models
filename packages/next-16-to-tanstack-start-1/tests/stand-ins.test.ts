@@ -609,7 +609,7 @@ test("the build's map of which pages include each server action follows names th
     "app/app/takes-action.tsx": `"use client";\nexport function TakesAction({ action }: { action: () => void }) { return null; }\n`,
     // Pages and the routes that render them.
     "app/app/public/page.tsx": `import { Button } from "../button";\nimport type { Thing } from "../orphan";\nexport default function Public() { return null; }\n`,
-    "app/app/admin/page.tsx": `import { adminOnly } from "../actions";\nimport { TakesAction } from "../takes-action";\nexport default function Admin() { return <TakesAction action={adminOnly} />; }\n`,
+    "app/app/admin/page.tsx": `import { adminOnly } from "../actions";\nimport { TakesAction } from "../takes-action";\nconst hoisted = serverAction<typeof hoisted$action>(hoisted$fn, 0, hoisted$action);\nexport default function Admin() { return <TakesAction action={adminOnly} />; }\n`,
     "app/app/admin/layout.tsx": `import { save } from "../barrel";\nexport default function Layout() { return null; }\n`,
     "app/app/lazy/page.tsx": `export default async function Lazy() { const { later } = await import("../lazy-actions"); return null; }\n`,
     "app/app/pkg/page.tsx": `import { fromPackage } from "@acme/ui/actions";\nexport default function Pkg() { return null; }\n`,
@@ -644,6 +644,7 @@ test("the build's map of which pages include each server action follows names th
   assert.deepEqual(pages.actions, {
     "app/actions.ts#shared": ["src/routes/public/index.tsx"],
     "app/actions.ts#adminOnly": ["src/routes/admin/index.tsx"],
+    "app/admin/page.tsx#hoisted": ["src/routes/admin/index.tsx"],
     "app/layout-actions.ts#save": ["src/routes/admin/route.tsx"],
     "app/lazy-actions.ts#later": ["src/routes/lazy/index.tsx"],
     "../ui/src/actions.ts#fromPackage": ["src/routes/pkg/index.tsx"],

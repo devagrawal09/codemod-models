@@ -25,6 +25,7 @@ interface ModuleFacts {
   imports: { target: string; names: Names }[];
   reexports: { target: string; names: Map<string, string> | "*" }[];
   actions: string[];
+  localActions: string[];
 }
 
 const RUNTIME = "server-function-pages-runtime";
@@ -33,6 +34,13 @@ const RUNTIME = "server-function-pages-runtime";
 const STATEMENT =
   /(?:^|[;\n}])\s*(import|export)\s+(type\s+)?((?:[^;=(){}"'`]|\{[^}]*\})*?)\s*from\s*["']([^"']+)["']|(?:^|[;\n}])\s*import\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g;
 const ACTION_EXPORT = /export\s+const\s+([A-Za-z_$][\w$]*)\s*=\s*serverAction\s*[<(]/g;
+// An action a module keeps to itself (an inline action hoisted to module level): part of every page that
+// reaches the module.
+const ACTION_LOCAL = /(?:^|[;\n])\s*const\s+([A-Za-z_$][\w$]*)\s*=\s*serverAction\s*[<(]/g;
+const actionsIn = (code: string) => ({
+  actions: [...code.matchAll(ACTION_EXPORT)].flatMap((m) => (m[1] ? [m[1]] : [])),
+  localActions: [...code.matchAll(ACTION_LOCAL)].flatMap((m) => (m[1] ? [m[1]] : [])),
+});
 
 function namesOf(clause: string): { names: Names; renames: Map<string, string> | "*" } {
   const body = clause.match(/\{([\s\S]*)\}/)?.[1];
@@ -67,7 +75,7 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
 
   const pages = (): ServerFunctionPages => {
     const actions: Record<string, Set<string>> = {};
-    for (const [id, facts] of modules) for (const name of facts.actions) actions[`${relative(id)}#${name}`] ??= new Set();
+    for (const [id, facts] of modules) for (const name of [...facts.actions, ...facts.localActions]) actions[`${relative(id)}#${name}`] ??= new Set();
     const routes = [...modules.keys()].filter(isRoute);
     for (const route of routes) {
       const wanted = new Map<string, Names>();
@@ -83,6 +91,7 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
         if (!facts) continue;
         for (const action of facts.actions)
           if (merged === "*" || merged.has(action)) (actions[`${relative(id)}#${action}`] ??= new Set()).add(relative(route));
+        for (const action of facts.localActions) (actions[`${relative(id)}#${action}`] ??= new Set()).add(relative(route));
         // The module's own imports run whatever it is asked for; its re-exports pass on only the names asked.
         if (first) for (const { target, names: imported } of facts.imports) queue.push([target, imported]);
         for (const { target, names: reexported } of facts.reexports) {
@@ -134,8 +143,8 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
           else if (/\.[cm]?[jt]sx?$/.test(entry.name) && !modules.has(path)) {
             const text = readFileSync(path, "utf8");
             if (!text.includes("serverAction")) continue;
-            const actions = [...text.matchAll(ACTION_EXPORT)].flatMap((m) => (m[1] ? [m[1]] : []));
-            if (actions.length) modules.set(path, { imports: [], reexports: [], actions });
+            const found = actionsIn(text);
+            if (found.actions.length || found.localActions.length) modules.set(path, { imports: [], reexports: [], ...found });
           }
         }
       };
@@ -146,7 +155,7 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
       async handler(code, id) {
         const file = id.split("?")[0] ?? id;
         if (file.includes("/node_modules/") || file.startsWith("\0") || !/\.[cm]?[jt]sx?$/.test(file)) return null;
-        const facts: ModuleFacts = { imports: [], reexports: [], actions: [...code.matchAll(ACTION_EXPORT)].flatMap((m) => (m[1] ? [m[1]] : [])) };
+        const facts: ModuleFacts = { imports: [], reexports: [], ...actionsIn(code) };
         for (const match of code.matchAll(STATEMENT)) {
           const [, keyword, typeOnly, clause, from, bare, dynamic] = match;
           if (typeOnly) continue;
@@ -165,7 +174,7 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
         // imports the action modules the migration found; this adds the ones written since (seen by the
         // earlier scan builds, through the Client Components that import them).
         if (!serving && file === nodePath.join(root, "src", "server.ts")) {
-          const missing = [...modules].filter(([id, f]) => f.actions.length && id !== file && !code.includes(relative(id).replace(/\.[cm]?[jt]sx?$/, "")));
+          const missing = [...modules].filter(([id, f]) => (f.actions.length || f.localActions.length) && id !== file && !code.includes(relative(id).replace(/\.[cm]?[jt]sx?$/, "")));
           if (missing.length) return `${code}\n${missing.map(([id]) => `import ${JSON.stringify(id)};`).join("\n")}\n`;
         }
         const known = modules.get(file);
@@ -174,6 +183,7 @@ export function serverFunctionPages(options: { routesDir?: string; log?: (line: 
           known.imports.push(...facts.imports);
           known.reexports.push(...facts.reexports);
           known.actions = [...new Set([...known.actions, ...facts.actions])];
+          known.localActions = [...new Set([...known.localActions, ...facts.localActions])];
         } else modules.set(file, facts);
         if (serving) writeDev();
         return null;
