@@ -3078,6 +3078,15 @@ function appCode(
       standInsKept.add(source);
     }
     const client = directiveOf(root)?.value === "use client";
+    // next/dynamic with ssr: false in a Server Component: Next.js fails the build; the stand-in renders it
+    // on the server there, so it is flagged.
+    if (!client && root.text().includes("next/dynamic"))
+      for (const call of dynamicWithoutSsr(root))
+        flagged.push({
+          file: path,
+          line: call.range().start.line + 1,
+          why: "next/dynamic with ssr: false in a Server Component: Next.js refuses it at build time; Start renders the component on the server here. Move the dynamic() call into a Client Component (\"use client\") to keep it browser-only",
+        });
     if (root.text().includes("use server"))
       for (const action of next().findServerActions(root))
         if (action.declared === "inline")
@@ -3330,6 +3339,21 @@ function sharedActionFlags(proxyText: string | null, pages: Record<string, strin
       file,
       why: `server actions here are part of ${paths.length} pages (${paths.join(", ")}); proxy.ts's path rules apply to them per page, as in Next.js, so they run for whichever of those pages passes: check the session inside the action, as Next.js's docs advise`,
     }));
+}
+
+/** The next/dynamic calls in this module that pass `ssr: false` in their options object. */
+function dynamicWithoutSsr(root: SgNode): SgNode[] {
+  const local = root.findAll({ rule: { kind: "import_statement" } })
+    .filter((statement) => /^["']next\/dynamic(?:\.js)?["']$/.test(statement.field("source")?.text() ?? ""))
+    .map((statement) => statement.children().find((c) => c.kind() === "import_clause")?.children().find((c) => c.kind() === "identifier")?.text())
+    .find(Boolean);
+  if (!local) return [];
+  return root.findAll({ rule: { kind: "call_expression" } }).filter((call) => {
+    if (call.field("function")?.text() !== local) return false;
+    const options = call.field("arguments")?.children().filter((c) => c.isNamed())[1];
+    return options?.kind() === "object" && options.children().some((pair) =>
+      pair.kind() === "pair" && pair.field("key")?.text().replace(/["']/g, "") === "ssr" && pair.field("value")?.text() === "false");
+  });
 }
 
 function buildSetup(

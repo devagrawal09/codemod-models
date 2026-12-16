@@ -197,6 +197,16 @@ test("the build derives which pages include each server action (vite.config's pl
   assert.deepEqual(flagged.filter((f) => /part of 2 pages/.test(f.why)).map((f) => f.file), ["app/actions.ts"]);
 });
 
+test("next/dynamic with ssr: false in a Server Component is flagged; in a Client Component it isn't", async () => {
+  // Review of 209f4440: Next.js refuses it at build time; the stand-in renders it on the server there.
+  const { flagged } = await outputOf({
+    "app/page.tsx": `import load from "next/dynamic";\nconst Chart = load(() => import("./chart"), { ssr: false });\nexport default function Page() {\n  return <Chart />;\n}\n`,
+    "app/chart.tsx": `"use client";\nexport default function Chart() {\n  return <canvas />;\n}\n`,
+    "app/client.tsx": `"use client";\nimport dynamic from "next/dynamic";\nexport const Map = dynamic(() => import("./chart"), { ssr: false });\n`,
+  });
+  assert.deepEqual(flagged.filter((f) => /ssr: false/.test(f.why)).map((f) => [f.file, f.line]), [["app/page.tsx", 2]]);
+});
+
 test("next/form imports go to the stand-in", async () => {
   const out = await migrate({
     "app/search.tsx": `import Form from "next/form";\nexport const Search = () => <Form action="/search"><input name="q" /></Form>;\n`,
