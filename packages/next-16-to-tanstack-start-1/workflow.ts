@@ -3306,7 +3306,9 @@ function nextProps(
   fields.push(...extra);
   const text = `{ ${fields.join(", ")} }`;
   return {
-    text: wanted === null && fields.length ? `(${text} as Props)` : text,
+    text: route.kind === "layout" && facts.component.takesProps
+      ? `${text} as Props`
+      : wanted === null && fields.length ? `(${text} as Props)` : text,
     usesSearch,
   };
 }
@@ -3499,7 +3501,7 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
   const input = "(data: { params: Record<string, string> }) => data";
   const guardBody = facts.guards
     ? `
-    await ${importing(imports, ctx, route).settle()}(Layout(${guardProps.text}));
+    await ${importing(imports, ctx, route).settle()}(Layout(${facts.component.takesProps ? guardProps.text : ""}));
     return null;
   `
     : "";
@@ -3511,7 +3513,7 @@ const guardLayout = ${serverFn({ method: "GET", validator: input, handler: `asyn
 `
     : "";
   const loadBody = `({
-    layout: await createCompositeComponent((props: { children?: ReactNode }) => Layout(${renderProps.text})),${head.returned.map((r) => `\n    ${r},`).join("")}
+    layout: await createCompositeComponent(${facts.component.takesProps ? "(props: { children?: ReactNode })" : "()"} => Layout(${facts.component.takesProps ? renderProps.text : ""})),${head.returned.map((r) => `\n    ${r},`).join("")}
   })`;
   const body = `
 ${propsAlias(source, guard + loadBody)}${guard}
@@ -3548,8 +3550,7 @@ function RouteComponent() {
   );
 }
 `;
-  return `import type { ReactNode } from "react";
-${imports.text(body)}${body}`;
+  return `${facts.component.takesProps ? 'import type { ReactNode } from "react";\n' : ""}${imports.text(body)}${body}`;
 }
 
 function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
@@ -3570,7 +3571,9 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
         ? ""
         : arity === 1 || (arity === null && !usesParams)
           ? "toNextRequest(request)"
-          : `toNextRequest(request), { params: ${importing(imports, ctx, route).syncable()}(${paramsExpression(route.params, "params")}) }`;
+          // The app may narrow incoming URL strings to a union. Next still passed the
+          // raw values; assert the context type without filtering or fabricating params.
+          : `toNextRequest(request), { params: ${importing(imports, ctx, route).syncable()}(${paramsExpression(route.params, "params")}) }${arity === null ? "" : ` as unknown as Parameters<typeof ${method}>[1]`}`;
     const needsParams = args.includes("params");
     const callee =
       arity === null

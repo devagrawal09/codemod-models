@@ -252,6 +252,15 @@ export default function Layout({ children }: LayoutProps) { return <main>{childr
   assert.match(out["src/routes/$lang/client/route.tsx"]!, /params: syncable\(\{ lang: data\.params\.lang \}\)/);
 });
 
+test("a layout that types only children and a handler that narrows params still receive raw route props", async () => {
+  const out = await migrate({
+    "app/[lang]/layout.tsx": `import type { ReactNode } from "react";\nexport default function Layout({ children }: { children: ReactNode }) { return <main>{children}</main>; }\n`,
+    "app/[lang]/file/[format]/route.ts": `export function GET(_request: Request, { params }: { params: Promise<{ format: "png" | "jpg" }> }) { return new Response(String(params)); }\n`,
+  });
+  assert.match(out["src/routes/$lang/route.tsx"]!, /Layout\(\{ params: syncable[^;\n]+children: props\.children \} as Props\)/);
+  assert.match(out["src/routes/$lang/file/$format/route.ts"]!, /params: syncable[^;\n]+as unknown as Parameters<typeof GET>\[1\]/);
+});
+
 test("a page's narrow params annotation does not constrain the actual params passed by the router", async () => {
   const out = await migrate({
     "app/[lang]/error/page.tsx": `export default async function ErrorPage({ params }: { params: Promise<{ error: string }> }) { return <p>{(await params).error}</p>; }\n`,
