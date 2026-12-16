@@ -1024,6 +1024,8 @@ interface PlannedRoute {
   pending: string | null;
   error: string | null;
   notFound: string | null;
+  /** A segment boundary exists, including a layout's own outlet boundary. */
+  recoverMetadata?: boolean;
   params: ParamSource[];
   /** The root route when Next.js's root layout (`source`) sits under a segment and stays a layout route of its own. */
   nestedRoot?: boolean;
@@ -1194,6 +1196,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
           source: file.file,
           pending: null,
           error: file.kind === "layout" ? null : null,
+          recoverMetadata: file.kind === "layout" && Boolean(nearest(file, "error") || nearest(file, "loading")),
           notFound: file.kind === "layout" ? decorate(dir, "not-found") : null,
           params,
         });
@@ -3360,6 +3363,7 @@ function headOptions(
   sourceImport: string,
   ctx: EmitContext,
   routeFile: string,
+  recover = false,
 ): { returned: string[]; option: RouteOption | null } {
   let metadata = "undefined";
   let viewport = "undefined";
@@ -3369,6 +3373,10 @@ function headOptions(
   } else if (facts.metadata === "function") {
     imports.add(sourceImport, "generateMetadata");
     metadata = `await (generateMetadata as (...args: unknown[]) => ReturnType<typeof generateMetadata>)(${propsText}, undefined)`;
+    if (recover) {
+      imports.add(ctx.support(routeFile, "route-work"), "recoverMetadata");
+      metadata = `await recoverMetadata(async () => ${metadata})`;
+    }
   }
   if (facts.viewport === "value") {
     imports.add(sourceImport, "viewport");
@@ -3409,6 +3417,9 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
     : facts.component.takesProps
       ? `<Page {...${props.text}} />`
       : "<Page />";
+  const errorBoundary = Boolean(route.error && !ctx.facts(route.error).component.async);
+  const pending = Boolean(route.pending && !ctx.facts(route.pending).component.async);
+  const recover = errorBoundary || pending;
   const head = headOptions(
     facts,
     props.text,
@@ -3416,13 +3427,35 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
     source,
     ctx,
     route.routeFile,
+    recover,
   );
   const options = boundaries(route, imports, ctx);
   const searchDeps = props.usesSearch || facts.metadata === "function";
-  const handlerBody = `
+  const work = `
     const page = ${called ? "await " : ""}${call};
     return { page: await renderServerComponent(page ?? null)${head.returned.map((r) => `, ${r}`).join("")} };
   `;
+  const deferred = pending && !facts.guards && !facts.component.returnsNothing && !head.option;
+  if (recover) imports.add(ctx.support(route.routeFile, "route-work"), "recoverRouteWork", "ROUTE_FAILURE_MESSAGE");
+  if (recover && errorBoundary) imports.add(ROUTER_PACKAGE, "useRouter");
+  if (deferred) {
+    imports.add(ROUTER_PACKAGE, "Await");
+    imports.add("react", "Suspense");
+  }
+  const handlerBody = recover ? `return recoverRouteWork(async () => {${work}});` : work;
+  const load = `loadPage({ data: { params: params as Record<string, string>, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`;
+  const renderResult = recover
+    ? `
+function RenderPageResult({ result }: { result: Awaited<ReturnType<typeof loadPage>> }) {
+  return result.ok ? result.value.page : <PageFailure />;
+}
+function PageFailure() {
+${errorBoundary ? `  const router = useRouter();
+  const retry = () => { void router.invalidate(); };
+  return <RouteError {...{ error: new Error(ROUTE_FAILURE_MESSAGE), reset: retry, retry, unstable_retry: retry }} />;` : `  return <p role="alert">{ROUTE_FAILURE_MESSAGE}</p>;`}
+}
+`
+    : "";
   const body = `
 ${propsAlias(source, handlerBody)}
 const loadPage = ${serverFn({ method: "GET", validator: "(data: { params: Record<string, string>; search: Record<string, unknown> }) => data", handler: `async (${handlerArgs(handlerBody)}) => {${handlerBody}}` })};
@@ -3433,15 +3466,17 @@ ${router().fileRouteStatement(route.id, [
     : []),
   {
     name: "loader",
-    value: `({ params${searchDeps ? ", deps" : ""} }) => loadPage({ data: { params: params as Record<string, string>, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`,
+    value: `({ params${searchDeps ? ", deps" : ""} }) => ${deferred ? `({ result: ${load} })` : load}`,
   },
-  ...(head.option ? [head.option] : []),
+  ...(head.option ? [recover ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
   ...options,
   { name: "component", value: "RouteComponent" },
 ])}
 function RouteComponent() {
-  return Route.useLoaderData().page;
-}
+  ${deferred ? `return <Suspense fallback={<Pending />}><Await promise={Route.useLoaderData().result}>{(result) => <RenderPageResult result={result} />}</Await></Suspense>;`
+    : recover ? `return <RenderPageResult result={Route.useLoaderData()} />;`
+    : `return Route.useLoaderData().page;`}
+}${renderResult}
 `;
   return imports.text(body) + body;
 }
@@ -3521,6 +3556,7 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     source,
     ctx,
     route.routeFile,
+    route.recoverMetadata,
   );
   const options = boundaries(route, imports, ctx);
   const input = "(data: { params: Record<string, string> }) => data";
