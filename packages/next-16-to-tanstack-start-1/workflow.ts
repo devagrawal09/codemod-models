@@ -2274,7 +2274,10 @@ function fileRoutes(
         }];
       }),
       ...plan.skipped.filter((s) => s.why.endsWith("write this route by hand")),
-      ...routeModuleFlags(inventory.routeModules as Record<string, RouteModuleFacts>),
+      // A page.mdx that vite.config's @mdx-js/rollup compiles (next.config's @next/mdx, converted) is
+      // known: it renders as under Next.js.
+      ...routeModuleFlags(inventory.routeModules as Record<string, RouteModuleFacts>)
+        .filter((flag) => !(flag.why.startsWith("route uses an extension whose compiler output is unknown") && mdxCompiles(app, flag.file))),
     ],
     rootLayout,
     documentLayout,
@@ -8097,6 +8100,8 @@ interface MdxFacts {
   imports: string[];
   /** next.config's `extension` (a regex), which becomes `include`; null for @next/mdx's default, `.mdx`. */
   extension: string | null;
+  /** next.config's own declarations the options or extension use (and what those use), in source order. */
+  prelude?: string[];
   /** Why the options weren't converted. */
   why?: string;
   /** `mdx-components.tsx` (Next.js's providerImportSource), relative to vite.config, when the app has one. */
@@ -8135,9 +8140,13 @@ function readMdx(root: SgNode): MdxFacts | null {
   const pairsOf = (object: SgNode) => object.children().filter((c) => c.isNamed());
   const keyOf = (pair: SgNode) => pair.field("key")?.text().replace(/^["']|["']$/g, "") ?? "";
   let optionsNode: SgNode | null = null;
+  let extensionNode: SgNode | null = null;
   for (const member of args[0] ? pairsOf(args[0]) : []) {
     if (member.kind() !== "pair") return unread("createMDX()'s object has a spread or a method", member);
-    if (keyOf(member) === "extension") facts.extension = member.field("value")!.text();
+    if (keyOf(member) === "extension") {
+      extensionNode = member.field("value");
+      facts.extension = extensionNode?.text() ?? null;
+    }
     else if (keyOf(member) === "options") optionsNode = member.field("value");
   }
   const generated = new Map<string, string>();
@@ -8176,18 +8185,102 @@ function readMdx(root: SgNode): MdxFacts | null {
     }
   }
   const options = `{ ${converted.join(", ")} }`;
+  // The names the options and extension use. next.config's own top-level declarations come along (with
+  // the ones they use), and imports from next.config come with them.
+  const declared = configDeclarations(root);
+  const carried = new Set<SgNode>();
+  const queue = [optionsNode, extensionNode].flatMap((node) => (node ? referencedNames(node) : []));
+  while (queue.length) {
+    const name = queue.shift()!;
+    const statement = declared.get(name);
+    if (!statement || carried.has(statement)) continue;
+    if (statement.range().start.index <= call.range().start.index && statement.range().end.index >= call.range().end.index)
+      return unread(`the options use ${name}, which is createMDX()'s own result`, statement);
+    if (/\b(require|__dirname|__filename|module\.exports|exports)\b/.test(statement.text()))
+      return unread(`the options use ${name}, whose declaration uses CommonJS (require, __dirname), which vite.config.ts can't run`, statement);
+    if (statement.kind() === "export_statement" && /^export\s+default\b/.test(statement.text()))
+      return unread(`the options use ${name}, next.config's default export`, statement);
+    carried.add(statement);
+    queue.push(...referencedNames(statement));
+  }
+  const prelude = [...carried]
+    .sort((a, b) => a.range().start.index - b.range().start.index)
+    .map((statement) => statement.text().replace(/^export\s+/, ""));
   facts.options = options;
+  facts.prelude = prelude;
   facts.imports = [
     ...[...generated].map(([pkg, name]) => `import ${name} from ${JSON.stringify(pkg)};`),
-    ...importsUsedBy(root, options).filter((s) => !/@next\/mdx/.test(s)),
+    ...importsUsedBy(root, [options, facts.extension ?? "", ...prelude].join("\n")).filter((s) => !/@next\/mdx/.test(s)),
   ];
   return facts;
+}
+
+/**
+ * Whether vite.config.ts compiles `file` with @mdx-js/rollup: next.config's @next/mdx options converted,
+ * and its `extension` (default `.mdx`) matches. An `extension` that isn't a regex literal is the value
+ * next.config gave @next/mdx, carried as it is, so it matches what Next.js compiled.
+ */
+function mdxCompiles(app: NextApp, file: string): boolean {
+  if (!app.configFile || !/\.mdx?$/.test(file)) return false;
+  let text: string;
+  try {
+    text = files.read(app.configFile);
+  } catch {
+    return false;
+  }
+  const mdx = readMdx(parse({ text, path: app.configFile }).root());
+  if (!mdx?.options) return false;
+  if (!mdx.extension) return file.endsWith(".mdx");
+  const literal = mdx.extension.match(/^\/(.+)\/([a-z]*)$/s);
+  if (!literal) return true;
+  try {
+    return new RegExp(literal[1]!, literal[2]).test(file);
+  } catch {
+    return false;
+  }
+}
+
+/** The names a node reads: identifiers and shorthand properties (not property names or keys). */
+function referencedNames(node: SgNode): string[] {
+  return node.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] } }).map((n) => n.text());
+}
+
+/** next.config's top-level `const`/`let`/`var`, function and class declarations, by the names they bind. */
+function configDeclarations(root: SgNode): Map<string, SgNode> {
+  const out = new Map<string, SgNode>();
+  for (const statement of root.children()) {
+    const declaration = statement.kind() === "export_statement" ? statement.field("declaration") : statement;
+    if (!declaration) continue;
+    const kind = String(declaration.kind());
+    if (kind === "lexical_declaration" || kind === "variable_declaration") {
+      for (const declarator of declaration.children().filter((c) => c.kind() === "variable_declarator")) {
+        const name = declarator.field("name");
+        if (!name) continue;
+        const bound = name.kind() === "identifier" ? [name] : name.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier_pattern" }] } });
+        for (const id of bound) out.set(id.text(), statement);
+      }
+    } else if (/^(function_declaration|generator_function_declaration|class_declaration)$/.test(kind)) {
+      const name = declaration.field("name")?.text();
+      if (name) out.set(name, statement);
+    }
+  }
+  return out;
 }
 
 /** vite.config's @mdx-js/rollup plugin for next.config's @next/mdx, or a commented stub saying why not. */
 function mdxPlugin(mdx: FromStep<MdxFacts>): string {
   const provider = mdx.provider ? `, providerImportSource: fileURLToPath(new URL(${JSON.stringify(`./${mdx.provider}`)}, import.meta.url))` : "";
   const include = `include: ${mdx.extension ?? "/\\.mdx$/"}`;
+  if (mdx.options && mdx.prelude?.length)
+    return `// next.config's @next/mdx: .mdx modules compile with the same options (and the declarations they use, from
+    // next.config); mdx-components is the provider, as in Next.js.
+    {
+      enforce: "pre",
+      ...mdx((() => {
+        ${mdx.prelude.join("\n").replace(/\n/g, "\n        ")}
+        return { ...${mdx.options}, ${include}${provider} };
+      })()),
+    }`;
   if (mdx.options)
     return `// next.config's @next/mdx: .mdx modules compile with the same options; mdx-components is the provider, as in Next.js.
     { enforce: "pre", ...mdx({ ...${mdx.options}, ${include}${provider} }) }`;

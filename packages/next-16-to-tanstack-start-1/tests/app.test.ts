@@ -719,6 +719,61 @@ export default { reactStrictMode: true };
   assert.doesNotMatch(out["app.config.ts"]!, /unusedEnv|unusedMeta/);
 });
 
+test("@next/mdx options that use next.config's own bindings carry them into vite.config, and a page.mdx it compiles isn't flagged", async () => {
+  // Review of 0432bbf1: a local plugin function, a local options object and an imported extension came
+  // out as undefined names in vite.config.ts, unflagged; the routed page.mdx got the unknown-compiler flag.
+  const ts = (await import("typescript")).default;
+  const unknownNames = (text: string) => {
+    const file = "vite.config.ts";
+    const host = ts.createCompilerHost({ noEmit: true, allowJs: true });
+    const getSourceFile = host.getSourceFile;
+    host.getSourceFile = (name, language) => (name === file ? ts.createSourceFile(file, text, language) : getSourceFile.call(host, name, language));
+    const program = ts.createProgram([file], { noEmit: true, types: [], noLib: false }, host);
+    return program.getSemanticDiagnostics(program.getSourceFile(file)).filter((d) => d.code === 2304 || d.code === 2552)
+      .map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n"));
+  };
+  const files = {
+    "next.config.mjs": `import createMDX from "@next/mdx";
+import { mdxExtension } from "./mdx-extension.mjs";
+import remarkGfm from "remark-gfm";
+
+function remarkLocal() { return (tree) => tree; }
+const theme = "github-dark";
+const prettyOptions = { theme, keepBackground: false };
+const withMDX = createMDX({
+  extension: mdxExtension,
+  options: {
+    remarkPlugins: [remarkGfm, remarkLocal],
+    rehypePlugins: [["rehype-pretty-code", prettyOptions]],
+  },
+});
+export default withMDX({ pageExtensions: ["ts", "tsx", "mdx"] });
+`,
+    "mdx-extension.mjs": `export const mdxExtension = /\\.mdx?$/;\n`,
+    "app/docs/page.mdx": `# Docs\n\nHello.\n`,
+  };
+  const out = await migrate(files);
+  const vite = out["vite.config.ts"]!;
+  assert.deepEqual(unknownNames(vite), []);
+  assert.match(vite, /import \{ mdxExtension \} from "\.\/mdx-extension\.mjs";/);
+  assert.match(vite, /function remarkLocal\(\)[\s\S]*const theme = "github-dark";[\s\S]*const prettyOptions = \{ theme, keepBackground: false \};[\s\S]*include: mdxExtension/);
+  const { flagged } = await outputOf(files);
+  assert.deepEqual(flagged.filter((f) => f.file === "app/docs/page.mdx" || /@next\/mdx/.test(f.why)), []);
+
+  // A binding vite.config.ts can't run (CommonJS) isn't carried: flagged, with the commented stub.
+  const cjs = {
+    "next.config.mjs": `import createMDX from "@next/mdx";
+const remarkLocal = require("./remark-local.cjs");
+const withMDX = createMDX({ options: { remarkPlugins: [remarkLocal] } });
+export default withMDX({});
+`,
+  };
+  const refused = await migrate(cjs);
+  assert.deepEqual(unknownNames(refused["vite.config.ts"]!), []);
+  assert.match(refused["vite.config.ts"]!, /\/\/ next\.config's @next\/mdx options weren't converted \(the options use remarkLocal, whose declaration uses CommonJS/);
+  assert.ok((await outputOf(cjs)).flagged.some((f) => /@next\/mdx's options aren't converted/.test(f.why)));
+});
+
 test("@next/mdx becomes @mdx-js/rollup in vite.config with the same plugins, its imports and mdx-components as provider", async () => {
   // apps/website's next.config: plugin names as strings, a [name, options] tuple whose options use an import.
   const out = await migrate({
