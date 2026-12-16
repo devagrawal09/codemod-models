@@ -484,13 +484,16 @@ test("a src/ server route can keep a transitive import of a shared module named 
   assert.match(out["vite.config.ts"]!, /importProtection:.*src\/lib\/fmt/);
 });
 
-test("an error boundary that takes retry can rerun the route's loaders", async () => {
+test("an error boundary gets both versions of retry without requiring destructured props", async () => {
   const out = await migrate({
     "app/error.tsx": `"use client";
-export default function Error({ retry }: { retry: () => void }) { return <button onClick={retry}>Retry</button>; }`,
+export default function Error(props: { retry: () => void; unstable_retry: () => void }) {
+  return <><button onClick={props.retry}>Retry</button><button onClick={props.unstable_retry}>Legacy retry</button></>;
+}`,
   });
   assert.match(out["src/routes/index.tsx"]!, /const router = useRouter\(\)/);
-  assert.match(out["src/routes/index.tsx"]!, /retry: \(\) => \{ void router\.invalidate\(\)\.finally\(reset\); \}/);
+  assert.match(out["src/routes/index.tsx"]!, /const retry = \(\) => \{ void router\.invalidate\(\)\.finally\(reset\); \}/);
+  assert.match(out["src/routes/index.tsx"]!, /reset, retry, unstable_retry: retry/);
 });
 
 test("instrumentation marked use server initializes as a plugin, not an action", async () => {

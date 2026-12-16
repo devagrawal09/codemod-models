@@ -2911,15 +2911,12 @@ function boundaries(
       return;
     }
     imports.addDefault(name, relativeImport(route.routeFile, file));
-    const retry = option === "errorComponent" && ctx.facts(file).component.props?.includes("retry");
-    if (retry) imports.add(ROUTER_PACKAGE, "useRouter");
+    if (option === "errorComponent") imports.add(ROUTER_PACKAGE, "useRouter");
     options.push({
       name: option,
       value:
-        retry
-          ? `function RetryableRouteError({ error, reset }) { const router = useRouter(); return <${name} {...{ error: error as Error & { digest?: string }, reset, retry: () => { void router.invalidate().finally(reset); } }} />; }`
-          : option === "errorComponent"
-          ? `({ error, reset }) => <${name} {...{ error: error as Error & { digest?: string }, reset }} />`
+        option === "errorComponent"
+          ? `function RetryableRouteError({ error, reset }) { const router = useRouter(); const retry = () => { void router.invalidate().finally(reset); }; return <${name} {...{ error: error as Error & { digest?: string }, reset, retry, unstable_retry: retry }} />; }`
           : name,
     });
   };
