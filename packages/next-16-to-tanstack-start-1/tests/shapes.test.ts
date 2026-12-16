@@ -31,3 +31,23 @@ test("a segment's loading, error and not-found apply to the pages below it, as i
   // The root's not-found is the root route's, not each page's.
   assert.doesNotMatch(about, /notFoundComponent/);
 });
+
+test("a next.config that exports a function of the phase is called with it, its requires as imports", async () => {
+  const out = await migrate({
+    "next.config.js": `const { PHASE_DEVELOPMENT_SERVER } = require("next/constants");\nconst path = require("node:path");\nmodule.exports = (phase, { defaultConfig }) => {\n  return {\n    reactStrictMode: phase === PHASE_DEVELOPMENT_SERVER,\n    env: { ROOT: path.resolve(".") },\n    async rewrites() {\n      return [{ source: "/a", destination: "/b" }];\n    },\n  };\n};\n`,
+  });
+  const config = out["app.config.ts"]!;
+  assert.match(config, /^import \{ PHASE_DEVELOPMENT_SERVER \} from "\.\/src\/start\/next\/constants";\nimport path from "node:path";\n/);
+  assert.match(config, /\nconst nextConfigFunction = \(phase, \{ defaultConfig \}\) => \{\n/);
+  assert.match(config, /\nexport default await nextConfigFunction\(process\.env\.NODE_ENV === "production" \? "phase-production-server" : "phase-development-server", \{ defaultConfig: \{\} \}\);\n$/);
+  assert.doesNotMatch(config, /require\(/);
+  assert.ok(out["src/start/next/constants.ts"]);
+});
+
+test("an ES next.config's next/constants import goes to the stand-in, not away", async () => {
+  const out = await migrate({
+    "next.config.mjs": `import { PHASE_PRODUCTION_BUILD } from "next/constants";\nexport default function config(phase) {\n  return { env: { BUILDING: String(phase === PHASE_PRODUCTION_BUILD) } };\n}\n`,
+  });
+  assert.match(out["app.config.ts"]!, /^import \{ PHASE_PRODUCTION_BUILD \} from "\.\/src\/start\/next\/constants";/);
+  assert.match(out["app.config.ts"]!, /const nextConfigFunction = function config\(phase\) \{/);
+});

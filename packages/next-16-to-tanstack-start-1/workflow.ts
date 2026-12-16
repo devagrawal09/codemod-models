@@ -3582,6 +3582,7 @@ const MODULE_MAP: Record<string, { support: string } | { module: string }> = {
   "next/font/google": { support: "next/font-google" },
   "next/form": { support: "next/form" },
   "next/cache": { support: "next/cache" },
+  "next/constants": { support: "next/constants" },
   "geist/font/mono": { support: "geist/font" },
   "geist/font/sans": { support: "geist/font" },
   "next/og": { module: "@vercel/og" },
@@ -6055,6 +6056,7 @@ function migrateNextConfig(
 ): MigratedConfig {
   const text = root.text();
   const edits: TextEdit[] = [];
+  const constantsImport = supportImport.replace(/\/request$/, "/constants");
   const facts: ConfigFacts = {
     lingui: false,
     reactCompiler: false,
@@ -6160,6 +6162,7 @@ function migrateNextConfig(
     }
     return node;
   };
+  let exportsFunction = false;
   for (const child of root.children()) {
     let exported: SgNode | null = null;
     if (
@@ -6184,6 +6187,12 @@ function migrateNextConfig(
       });
     }
     const value = unwrap(exported);
+    if (
+      value &&
+      CONFIG_FUNCTION_KINDS.includes(String(value.kind())) &&
+      !keptPlugins.length
+    )
+      exportsFunction = true;
     if (value && exported && value.text() !== exported.text()) {
       const at = range(value);
       let inner = value.text();
@@ -6246,6 +6255,13 @@ function migrateNextConfig(
         ...range(statement),
         text: `import type { NextConfig } from ${JSON.stringify(supportImport)};`,
       });
+    if (source === "next/constants") {
+      edits.push({
+        ...range(statement.field("source")!),
+        text: JSON.stringify(constantsImport),
+      });
+      continue;
+    }
     if (KEPT_PLUGINS.has(source ?? "")) continue;
     if (
       source?.startsWith("next/") ||
@@ -6255,9 +6271,19 @@ function migrateNextConfig(
     }
   }
 
+  edits.push(...requiresAsImports(root, constantsImport, wrappers));
+
   let appConfig = applyText(text, edits);
   const buildImports = importsUsedBy(root, buildStatements.join("\n"));
   appConfig = dropUnused(appConfig);
+  if (exportsFunction) {
+    // Next.js calls a config function with the phase it runs in; app.config.ts is the config itself.
+    appConfig = appConfig.replace(
+      /^export default /m,
+      "const nextConfigFunction = ",
+    );
+    appConfig += `\n// next.config exported a function of the phase, as Next.js calls it: the built server's phase, else the dev server's.\nexport default await nextConfigFunction(process.env.NODE_ENV === "production" ? "phase-production-server" : "phase-development-server", { defaultConfig: {} });\n`;
+  }
   const plugins = [
     ...appConfig.matchAll(
       /^import\s+(?!type\b)[^;]*?from\s*["']([^"'./][^"']*)["']/gm,
@@ -6271,6 +6297,85 @@ function migrateNextConfig(
     buildImports,
     facts,
   };
+}
+
+const CONFIG_FUNCTION_KINDS = [
+  "arrow_function",
+  "function_expression",
+  "function_declaration",
+];
+
+/**
+ * A CommonJS next.config's top-level `const x = require("m")` and `const { a, b: c } = require("m")`
+ * as imports, since app.config.ts is an ES module: next/constants goes to its stand-in, other
+ * next/* modules and the wrappers' packages go (as their imports do). Other shapes stay.
+ */
+function requiresAsImports(
+  root: SgNode,
+  constantsImport: string,
+  wrappers: readonly string[],
+): TextEdit[] {
+  const edits: TextEdit[] = [];
+  for (const child of root.children()) {
+    if (
+      child.kind() !== "lexical_declaration" &&
+      child.kind() !== "variable_declaration"
+    )
+      continue;
+    const declarators = child
+      .children()
+      .filter((c) => c.kind() === "variable_declarator");
+    if (declarators.length !== 1) continue;
+    const name = declarators[0]!.field("name");
+    const value = declarators[0]!.field("value");
+    if (
+      !name ||
+      value?.kind() !== "call_expression" ||
+      value.field("function")?.text() !== "require"
+    )
+      continue;
+    const arg = value
+      .field("arguments")
+      ?.children()
+      .find((c) => c.isNamed());
+    if (arg?.kind() !== "string") continue;
+    const source = arg.text().slice(1, -1);
+    if (
+      source !== "next/constants" &&
+      (source === "next" ||
+        source.startsWith("next/") ||
+        wrappers.includes(name.text()))
+    ) {
+      edits.push({ ...range(child), text: "" });
+      continue;
+    }
+    let clause: string | null = null;
+    if (name.kind() === "identifier") clause = name.text();
+    else if (name.kind() === "object_pattern") {
+      const parts = name.children().filter((c) => c.isNamed());
+      const names = parts.map((part) => {
+        if (part.kind() === "shorthand_property_identifier_pattern")
+          return part.text();
+        if (part.kind() === "pair_pattern") {
+          const key = part.field("key");
+          const local = part.field("value");
+          return key?.kind() === "property_identifier" &&
+            local?.kind() === "identifier"
+            ? `${key.text()} as ${local.text()}`
+            : null;
+        }
+        return null;
+      });
+      if (names.every(Boolean)) clause = `{ ${names.join(", ")} }`;
+    }
+    if (!clause) continue;
+    const from = source === "next/constants" ? constantsImport : source;
+    edits.push({
+      ...range(child),
+      text: `import ${clause} from ${JSON.stringify(from)};`,
+    });
+  }
+  return edits;
 }
 
 /** The value of the top-level `const name = value`, or null. */
