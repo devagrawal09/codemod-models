@@ -79,6 +79,12 @@ const serverActionOf = (init: unknown, fallback: string): string | null => {
   return nameOf((call.arguments as Node[])?.[0]) ?? fallback;
 };
 
+/** A declaration TypeScript erases (an interface, a type alias, a namespace of types, anything `declare`d); an enum is a value. */
+const typeOnly = (declaration: unknown): boolean => {
+  const d = declaration as Node | null;
+  return Boolean(d && ((d.type.startsWith("TS") && d.type !== "TSEnumDeclaration") || d.declare === true));
+};
+
 /** Every node of the tree, depth first. */
 function* walk(node: unknown): Generator<Node> {
   if (!node || typeof node !== "object") return;
@@ -142,17 +148,36 @@ export function moduleFacts(program: Node): {
       }
       imports.push({ specifier: source, names: all ? "*" : names });
     } else if (statement.type === "ExportAllDeclaration" && typeof source === "string") {
-      if (statement.exportKind === "type") continue;
+      // `export type * from`: names that can be imported, without an edge; which ones isn't read, so the list is open.
+      if (statement.exportKind === "type") {
+        exportsAll = true;
+        continue;
+      }
       const as = nameOf(statement.exported);
       reexports.push({ specifier: source, names: as ? new Map([[as, "*"]]) : "*" });
       if (as) exportNames.push(as);
       else exportsAll = true;
     } else if (statement.type === "ExportNamedDeclaration") {
-      if (statement.exportKind === "type") continue;
+      // Types (`export type`, `export interface`, `declare`, `export type {...} from`): names a module may import,
+      // with or without `type` (TypeScript erases the import either way), never actions, and no edge to follow.
+      if (statement.exportKind === "type" || typeOnly(statement.declaration)) {
+        const declaration = statement.declaration as Node | null;
+        const declared = declaration?.type === "VariableDeclaration" ? (declaration.declarations as Node[]).map((d) => nameOf(d.id)) : [nameOf(declaration?.id)];
+        for (const name of declared) if (name) exportNames.push(name);
+        for (const specifier of (statement.specifiers as Node[]) ?? []) {
+          const exported = nameOf(specifier.exported) ?? nameOf(specifier.local);
+          if (exported) exportNames.push(exported);
+        }
+        continue;
+      }
       if (typeof source === "string") {
         const names = new Map<string, string>();
         for (const specifier of (statement.specifiers as Node[]) ?? []) {
-          if (specifier.exportKind === "type") continue;
+          if (specifier.exportKind === "type") {
+            const exported = nameOf(specifier.exported) ?? nameOf(specifier.local);
+            if (exported) exportNames.push(exported);
+            continue;
+          }
           const local = nameOf(specifier.local);
           const exported = nameOf(specifier.exported) ?? local;
           if (local && exported) names.set(exported, local);
@@ -176,10 +201,10 @@ export function moduleFacts(program: Node): {
           if (name) exportNames.push(name);
         }
         for (const specifier of (statement.specifiers as Node[]) ?? []) {
-          if (specifier.exportKind === "type") continue;
           const local = nameOf(specifier.local);
           const exported = nameOf(specifier.exported) ?? local;
           if (exported) exportNames.push(exported);
+          if (specifier.exportKind === "type") continue;
           if (local && exported) exportedAs.push([local, exported]);
         }
       }
@@ -273,13 +298,14 @@ export function serverFunctionPages(
   };
 
   /** The map, what can't be read into it (a build error), and actions it can't attribute (a warning). */
-  const compute = (): { pages: ServerFunctionPages; unreadable: string[]; unplaced: string[] } => {
+  const compute = (): { pages: ServerFunctionPages; unreadable: string[]; unplaced: string[]; unknownImports: string[] } => {
     const facts = new Map([...modules.keys()].flatMap((id) => {
       const f = merged(id);
       return f ? [[id, f] as const] : [];
     }));
     const actions: Record<string, Set<string>> = {};
     const unreadable: string[] = [];
+    const unknownImports: string[] = [];
     for (const [id, f] of facts) for (const fn of [...f.actions.map(([, fn]) => fn), ...f.localActions]) actions[`${relative(id)}#${fn}`] ??= new Set();
     // An import from a module with actions must name what it exports: otherwise its names were misread,
     // and the pages it serves would lose their actions.
@@ -287,7 +313,9 @@ export function serverFunctionPages(
       for (const { target, names } of f.imports) {
         const into = facts.get(target);
         if (!into?.actions.length || names === "*" || into.exports === null) continue;
-        for (const name of names) if (!into.exports.includes(name)) unreadable.push(`${relative(id)} imports ${name} from ${relative(target)}, which doesn't export it`);
+        // Not exported in any form (as a value or a type): the program is tsc's to judge, so this is a warning;
+        // the worst a misread does here is leave an action off a page, where it's refused.
+        for (const name of names) if (!into.exports.includes(name)) unknownImports.push(`${relative(id)} imports ${name} from ${relative(target)}, which doesn't export it`);
       }
     // Route files: those under the routes directory, and any module that declares a file route (a routes
     // directory set elsewhere, in tsr.config.json or the Start plugin's options), so the server knows its
@@ -341,6 +369,7 @@ export function serverFunctionPages(
       },
       unreadable,
       unplaced,
+      unknownImports: [...new Set(unknownImports)],
     };
   };
 
@@ -498,11 +527,13 @@ export function serverFunctionPages(
         // The Nitro build runs after the client, SSR and RSC builds: the graph is whole by then.
         const file = id.split("?")[0] ?? id;
         if (serving || this.environment?.name !== "nitro" || !file.endsWith(`${RUNTIME}.ts`)) return null;
-        const { pages, unreadable, unplaced } = compute();
+        const { pages, unreadable, unplaced, unknownImports } = compute();
+        for (const line of unknownImports)
+          log(`[next-to-start] ${line} as a value or a type: if it does, the build misread it and the server actions it leads to may be refused on that page; if it doesn't, tsc reports it`);
         for (const line of unplaced)
           log(`[next-to-start] a server action in ${line} isn't a module-level \`const x = serverAction(...)\` (it is wrapped, assigned later or made in a loop): the build can't tell which pages include it, so calls to it answer "Server action not found"; declare it as one`);
         if (unreadable.length)
-          this.error(`[next-to-start] which pages include each server action can't be worked out:\n${unreadable.map((line) => `  ${line}`).join("\n")}`);
+          this.error(`[next-to-start] which pages include each server action can't be worked out:\n${[...new Set(unreadable)].map((line) => `  ${line}`).join("\n")}`);
         for (const [key, routeFiles] of Object.entries(pages.actions))
           if (!routeFiles.length) log(`[next-to-start] server action ${key} isn't part of any page's modules: calls to it will fail as "Server action not found"; import it from the page or a layout that uses it`);
         // The placeholder as the app's formatter left it (the codemod formats stand-ins with the app's own

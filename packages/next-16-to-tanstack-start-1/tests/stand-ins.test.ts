@@ -719,6 +719,20 @@ test("the build's map of which pages include each server action reads parsed imp
       // An export with a type annotation: still an action (review of 1d288917: a regex missed it, and it ran everywhere).
       "export const typed: (from: string) => Promise<string> = serverAction(typed$fn, 1, typed$action);\n",
     "app/app/layout-actions.ts": action("save"),
+    // spliit's shape: a "use server" module that also exports types, imported elsewhere without `type`
+    // (TypeScript erases those imports): a type alias, an interface, a declare, `export { type X }`, a type
+    // re-export; plus an enum and a const, which are values, not actions.
+    "app/app/flags.ts": action("getFlags") +
+      "export type Flags = Awaited<ReturnType<typeof getFlags>>;\nexport interface FlagShape { on: boolean }\nexport declare const ambient: string;\n" +
+      "type Local = { a: 1 };\nexport { type Local };\nexport type { Receipt } from \"./receipt-types\";\n" +
+      "export enum Mode { A, B }\nexport const LIMIT = 3;\n",
+    "app/app/receipt-types.ts": "export type Receipt = { total: number };\n",
+    "app/app/flags-barrel.ts": "export { Flags, Receipt } from \"./flags\";\n",
+    // A Server Component page, a Client Component and another action module import them without `type`.
+    "app/app/flags/page.tsx": "import { getFlags, Flags, FlagShape, ambient, Local, Receipt, Mode, LIMIT } from \"../flags\";\nimport { FlagsForm } from \"../flags-form\";\nexport default function Page() { return [getFlags, FlagsForm, Mode, LIMIT] as unknown as Flags & FlagShape & Local & Receipt & typeof ambient; }\n",
+    "app/app/flags-form.tsx": "\"use client\";\nimport { Flags, Receipt } from \"./flags-barrel\";\nimport { Flags as F2 } from \"./flags\";\nexport function FlagsForm(props: { flags: Flags; f2: F2; receipt: Receipt }) { return props; }\n",
+    "app/app/more-flags.ts": action("useFlags") + "import { Flags } from \"./flags\";\nexport type More = Flags;\n",
+    "app/src/routes/flags/index.tsx": route("/flags/", "../../../app/flags/page"),
     "app/app/lazy-actions.ts": action("later"),
     "app/app/orphan.ts": action("unused"),
     "ui/src/actions.ts": action("fromPackage"),
@@ -820,6 +834,8 @@ export function Forms() { return null; }
     "app/actions.ts#sixth$fn": [],
     "app/actions.ts#third$fn": ["src/routes/forms/index.tsx"],
     "app/actions.ts#typed$fn": ["src/routes/forms/index.tsx"],
+    "app/flags.ts#getFlags$fn": ["src/routes/flags/index.tsx"],
+    "app/more-flags.ts#useFlags$fn": [],
     "app/facade-actions.ts#alpha$fn": ["app-routes/elsewhere/index.tsx", "src/routes/facade/index.tsx"],
     "app/facade-actions.ts#beta$fn": [],
     "app/facade-actions.ts#gamma$fn": ["app-routes/elsewhere/index.tsx", "src/routes/facade/index.tsx"],
@@ -834,6 +850,7 @@ export function Forms() { return null; }
     "src/routes/aliased/index.tsx": "/aliased/", "src/routes/spaced/index.tsx": "/spaced/", "src/routes/helped/index.tsx": "/helped/",
     "src/routes/facade/index.tsx": "/facade/",
     "app-routes/elsewhere/index.tsx": "/elsewhere/",
+    "src/routes/flags/index.tsx": "/flags/",
   });
   assert.match(warnings.join("\n"), /server action app\/orphan\.ts#unused\$fn isn't part of any page/);
   assert.deepEqual(pages.helpers, { "src/routes/-unused/helper.ts": [], "src/routes/helped/-data.ts": ["src/routes/helped/index.tsx"] });
@@ -924,7 +941,13 @@ export function Forms() { return null; }
   rmSync(join(app, "tsr.config.json"));
   // An import that names something the action module doesn't export: the build stops instead of leaving
   // a page without its actions.
-  await assert.rejects(built({ ...sources, "app/app/forms.tsx": `import { sevnth } from "./actions";\nexport function Forms() { return null; }\n` }), /forms\.tsx imports sevnth from app\/actions\.ts, which doesn't export it/);
+  // A name an action module exports in no form (not as a value, not as a type): a warning, once per import
+  // (tsc judges the program; a misread here can only leave an action off a page, where it's refused).
+  const misspelled = await built({ ...sources, "app/app/forms.tsx": `import { sevnth } from "./actions";\nexport function Forms() { return null; }\n` });
+  assert.equal(misspelled.warnings.filter((w) => /forms\.tsx imports sevnth from app\/actions\.ts, which doesn't export it/.test(w)).length, 1);
+  const missing = await built({ ...sources, "app/app/flags-form.tsx": `"use client";\nimport { Flagz } from "./flags";\nexport function FlagsForm() { return Flagz; }\n` });
+  assert.equal(missing.warnings.filter((w) => w.includes("imports Flagz from app/flags.ts")).length, 1);
+  assert.ok(!missing.warnings.some((w) => /imports (Flags|FlagShape|ambient|Local|Receipt) /.test(w)), "types are never reported");
   // A route file whose id can't be read (a createFileRoute that isn't TanStack's) stops the build too.
   await assert.rejects(built({ ...sources, "app/src/routes/odd/index.tsx": `import { createFileRoute } from "./my-routes";\nexport const Route = createFileRoute("/odd/")({});\n` }), /src\/routes\/odd\/index\.tsx: its route id .* can't be read/);
   // Actions the graph can't attribute (wrapped, assigned later, made in a loop) are named at build time.
