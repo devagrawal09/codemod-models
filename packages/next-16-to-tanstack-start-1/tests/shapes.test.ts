@@ -41,7 +41,7 @@ test("a layout's URL no page serves is a 404, as in Next.js, through an index ro
   });
   assert.equal(
     out["src/routes/$team/_dashboard/index.tsx"],
-    `import { createFileRoute, notFound } from "@tanstack/react-router";\n\nexport const Route = createFileRoute("/$team/_dashboard/")({\n  // Next.js had no page here, only layout.tsx, so the URL was a 404.\n  beforeLoad: () => {\n    throw notFound();\n  },\n});\n`,
+    `import { createFileRoute, notFound } from "@tanstack/react-router";\n\nexport const Route = createFileRoute("/$team/_dashboard/")({\n  // Next.js had no page here, only layout.tsx, so the URL was a 404.\n  beforeLoad: () => {\n    throw notFound();\n  },\n  // Not a page: the server's checks (src/start/next/request.ts) don't take this URL as one.\n  staticData: { nextToStartNoPage: true },\n});\n`,
   );
   // A layout whose URL has a page gets no such route.
   assert.equal(out["src/routes/admin/index.tsx"]?.includes("throw notFound()"), false);

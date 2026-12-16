@@ -320,6 +320,13 @@ test(".output copied away from the app's node_modules serves the packages server
       write(`app/${kind}/page.tsx`, `import gate from "fixture-gate";\nexport const dynamic = "force-dynamic";\nexport default function Page() {\n  return <p id="out">{gate.${kind}()}</p>;\n}\n`);
     run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
     buildMigrated(dir);
+    // Footprint: the packages server code require()s, and what they depend on, are shipped whole: nothing
+    // else of the app's node_modules, and the bundled fixture-gate not at all.
+    const { readdirSync, statSync } = await import("node:fs");
+    const shipped = join(dir, ".output/server/node_modules");
+    assert.deepEqual(readdirSync(shipped).filter((name) => name.startsWith("fixture-")).sort(), ["fixture-cjs", "fixture-cjs-dep", "fixture-dual", "fixture-esm", "fixture-native"]);
+    const size = (path: string): number => (statSync(path).isDirectory() ? readdirSync(path).reduce((sum, name) => sum + size(join(path, name)), 0) : statSync(path).size);
+    assert.ok(["fixture-cjs", "fixture-cjs-dep", "fixture-dual", "fixture-esm", "fixture-native"].reduce((sum, name) => sum + size(join(shipped, name)), 0) < 16_384, "each is the package's own few files");
     // Only .output, as a Docker image gets it: no node_modules here or in any folder above.
     run(dir, "cp", ["-R", ".output", away]);
     await withBuiltServer(away, { framework: "start" }, async (origin: string) => {
@@ -358,6 +365,184 @@ test("next/dynamic in a Server Component renders the loaded component on the ser
         assert.match(page.body, /<p>Client widget<\/p>/);
       }),
   );
+});
+
+test("unauthenticated server function calls on a built app: forged page context, crafted params and client-set headers get no protected content and run no action a page doesn't include", options, async (t) => {
+  // Reviews of 8a820159, 7b942ddb and 7eb37d70. What Next.js 16.2 answers for the same requests (measured
+  // on the same fixture, _battle/logs/hint-table-after.md) is the bar: an action runs from a page that
+  // includes it and passes proxy.ts (so /public's shared action runs for anyone, on Next.js too), nothing
+  // else does; a layout guard doesn't hide its page's own data (Next.js returns /guarded's page payload
+  // too), so that one marker is the only one allowed.
+  // Which rows guard what (each fails on the code before it): the forged page-context rows on actions,
+  // 7eb37d70 (an action ran for any page); /public/new and the new action, ba5f2e0a (the map was frozen at
+  // migration); the overlapping /docs routes, 1ff28636 (the stand-in ranked routes itself); the comment in
+  // shared-button's import, 1ff28636 (names read by regex); the annotated action and the /vault layout,
+  // this commit (an action the map missed ran everywhere; a layout's data came for a URL no page has). The
+  // crafted-params and off-site-hint rows on page loaders already held on 7eb37d70.
+  const { addAfterMigration, writeHintFixture } = await import("./tools/hint-fixture.mjs");
+  const { createRequire } = await import("node:module");
+  const { readdirSync } = await import("node:fs");
+  const dir = mkdtempSync(join(tmpdir(), "next-to-start-hints-"));
+  try {
+    writeHintFixture(dir);
+    run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+    migrateFixture(dir);
+    addAfterMigration(dir);
+    run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
+    // Each server function's id, by its file and name, as the build compiled them.
+    const ids = new Map<string, string>();
+    const walk = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(folder, e.name)) : e.name.endsWith(".mjs") ? [join(folder, e.name)] : []));
+    for (const file of walk(join(dir, ".output/server")))
+      for (const m of readFileSync(file, "utf8").matchAll(/createServerRpc\(\{\s*id:\s*"([0-9a-f]+)",\s*name:\s*"([^"]+)",\s*filename:\s*"([^"]+)"/g)) ids.set(`${m[3]}#${m[2]}`, m[1]!);
+    const { toJSONAsync } = createRequire(join(dir, "package.json"))("seroval") as { toJSONAsync: (value: unknown) => Promise<unknown> };
+    const effects = () => (existsSync(join(dir, "effects.log")) ? readFileSync(join(dir, "effects.log"), "utf8").split("\n").filter(Boolean) : []);
+    const caller = (origin: string, known: Map<string, string>) => async (fn: string, { hint, data, headers = {} }: { hint?: string; data: unknown; headers?: Record<string, string> }) => {
+        const id = known.get(fn);
+        assert.ok(id, `no server function ${fn}: ${[...known.keys()].join(", ")}`);
+        const payload = JSON.stringify(await toJSONAsync({ data }));
+        const post = fn.includes("$fn");
+        const url = `${origin}/_serverFn/${id}${post ? "" : `?${new URLSearchParams({ payload })}`}`;
+        const before = effects().length;
+        const response = await fetch(url, {
+          method: post ? "POST" : "GET",
+          redirect: "manual",
+          headers: { "x-tsr-serverFn": "true", accept: "application/x-ndjson, application/json", ...(post ? { "content-type": "application/json" } : {}), ...(hint === undefined ? {} : { "x-next-to-start-page": hint }), ...headers },
+          body: post ? payload : undefined,
+        });
+        const body = await response.text();
+        return { body, markers: [...new Set(body.match(/[A-Z]+-SECRET(-[A-Z]+)?|SECRET-[A-Z]+/g) ?? [])], ran: effects().slice(before) };
+      };
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      const call = caller(origin, ids);
+      const forgedHints = [undefined, "/admin", "/public", "/self", "/public/new", "//evil.example/admin", "/%2F%2Fevil.example", "/\\evil.example"];
+      const forgedHeaders = { "x-pathname": "/public", "x-middleware-subrequest": "proxy:proxy:proxy:proxy:proxy" };
+      // Data functions: no protected content, whatever the page context or headers say.
+      for (const fn of ["src/routes/admin/index.tsx#loadPage", "src/routes/self/index.tsx#loadPage", "src/routes/guarded/route.tsx#guardLayout", "src/routes/guarded/route.tsx#loadLayout"])
+        for (const hint of forgedHints)
+          for (const headers of [{}, forgedHeaders]) {
+            const r = await call(fn, { hint, data: { params: {} }, headers });
+            assert.deepEqual(r.markers, [], `${fn} hint ${hint} ${JSON.stringify(headers)}: ${r.body.slice(0, 200)}`);
+          }
+      const guardedPage = await call("src/routes/guarded/index.tsx#loadPage", { hint: "/public", data: { params: {} } });
+      assert.deepEqual(guardedPage.markers.filter((m) => m !== "SECRET-LAYOUT"), [], "as on Next.js, only the layout-guarded page's own payload");
+      // Overlapping routes, decided by the app's router: /docs/intro is the [slug] page's, so the checks run
+      // for it there, and the catch-all called for it is refused; the catch-all's own URLs still work.
+      const slugPage = [...ids.keys()].find((key) => /^src\/routes\/docs\/\$slug[^#]*#loadPage$/.test(key))!;
+      assert.match((await call(slugPage, { hint: "/docs/intro", data: { params: { slug: "intro" } } })).body, /Doc intro x-pathname=\/docs\/intro/);
+      assert.doesNotMatch((await call("src/routes/docs/$.tsx#loadPage", { hint: "/docs/intro", data: { params: { _splat: "intro" } } })).body, /Docs catch-all/);
+      assert.match((await call("src/routes/docs/$.tsx#loadPage", { hint: "/docs/a/b", data: { params: { _splat: "a/b" } } })).body, /Docs catch-all a\/b x-pathname=\/docs\/a\/b/);
+      // Crafted catch-all params that would leave the route are refused; the route itself still answers.
+      assert.match((await call("src/routes/docs/$.tsx#loadPage", { data: { params: { _splat: "a/b" } } })).body, /Docs/);
+      for (const _splat of ["../admin", "x/../../admin", "..", "%2E%2E/admin"]) {
+        const r = await call("src/routes/docs/$.tsx#loadPage", { hint: "/admin", data: { params: { _splat } } });
+        assert.doesNotMatch(r.body, /SECRET/, _splat);
+      }
+      // Actions: they run only for a page that includes them and passes proxy.ts.
+      const shared = "app/shared-actions.ts#sharedAction$fn";
+      for (const hint of [undefined, "/admin", "/self", "/", "/public/extra", "//evil.example/public", "/%2F%2Fevil.example"])
+        for (const headers of [{}, forgedHeaders]) {
+          const r = await call(shared, { hint, data: ["x"], headers });
+          assert.deepEqual([r.markers, r.ran], [[], []], `shared action, hint ${hint} ${JSON.stringify(headers)}: ${r.body.slice(0, 200)}`);
+        }
+      assert.deepEqual((await call(shared, { hint: "/public", data: ["public"] })).ran, ["shared public"], "from the public page, as on Next.js");
+      // Added after the migration, without running it again: a page using the shared action, and a new action on /public.
+      assert.deepEqual((await call(shared, { hint: "/public/new", data: ["new"] })).ran, ["shared new"]);
+      assert.deepEqual((await call("app/more-actions.ts#moreAction$fn", { hint: "/public", data: [] })).ran, ["more"]);
+      for (const hint of ["/admin", "/self", undefined])
+        assert.deepEqual((await call("app/more-actions.ts#moreAction$fn", { hint, data: [] })).ran, [], `new action, hint ${hint}`);
+      // A Server Component's <form action> (/admin) and a root layout provider's action (every page): the
+      // browser sends them through the Flight dispatch, which carries the page too (the battle harness
+      // checks that with a browser); here, what an unauthenticated client gets from them.
+      for (const hint of [undefined, "/admin", "/public", "/self"])
+        assert.deepEqual((await call("app/admin-actions.ts#adminFormAction$fn", { hint, data: [] })).ran, [], `admin form action, hint ${hint}`);
+      assert.deepEqual((await call("app/root-actions.ts#rootAction$fn", { hint: "/public", data: [] })).ran, ["root"], "the root layout's action from a public page, as on Next.js");
+      for (const hint of [undefined, "/admin", "//evil.example/public"])
+        assert.deepEqual((await call("app/root-actions.ts#rootAction$fn", { hint, data: [] })).ran, [], `root action, hint ${hint}`);
+      // An action whose export has a type annotation (written after the migration, used only on /admin).
+      for (const hint of [undefined, "/admin", "/public", "/self"])
+        assert.deepEqual((await call("app/typed-actions.ts#typedAction$fn", { hint, data: [] })).ran, [], `typed action, hint ${hint}`);
+      // A layout whose data is protected only through its pages: proxy.ts covers /vault/..., and no /vault page exists.
+      // Next.js answers /vault with the root not-found; Start answers 404 but renders it inside the /vault
+      // layout, whose content comes along. Route emission (not these checks): expected to fail until fixed.
+      await t.test("a layout's URL with no page there doesn't render the layout", { todo: "route emission: the 404 renders inside the layout" }, async () => {
+        const direct = await request(origin, "/vault");
+        assert.equal(direct.status, 404);
+        assert.doesNotMatch(direct.body, /SECRET-VAULT/);
+      });
+      const vault = [...ids.keys()].filter((key) => key.startsWith("src/routes/vault/route."));
+      assert.ok(vault.length, "the /vault layout has a server function");
+      for (const fn of vault)
+        for (const hint of [undefined, "/vault", "/public", "/vault/inside", "/vault/nothing"]) {
+          const r = await call(fn, { hint, data: { params: {} } });
+          assert.deepEqual(r.markers, [], `${fn} hint ${hint}: ${r.body.slice(0, 200)}`);
+        }
+      // An action id the server doesn't have: 404, as Next.js answers.
+      assert.equal((await fetch(`${origin}/_serverFn/${"0".repeat(64)}`, { method: "POST", headers: { "x-tsr-serverFn": "true", "content-type": "application/json" }, body: "{}" })).status, 404);
+      // A cross-origin form post (what another site's <form> can send: no custom header) runs no action.
+      // Next.js refuses an action POST whose Origin isn't the host's.
+      for (const body of [new URLSearchParams({ from: "evil" }), (() => { const form = new FormData(); form.set("from", "evil"); return form; })()]) {
+        const before = effects().length;
+        const response = await fetch(`${origin}/_serverFn/${ids.get(shared)}`, { method: "POST", redirect: "manual", headers: { origin: "https://evil.example" }, body });
+        await response.text();
+        assert.deepEqual(effects().slice(before), [], `cross-origin ${body instanceof FormData ? "multipart" : "urlencoded"} form post`);
+      }
+      // The rules run for the URL the router builds for its match, never the hint as spelled (review of
+      // c26e12d8: a router matching /ADMIN would have unlocked /admin's data and actions).
+      for (const hint of ["/ADMIN", "/%61dmin", "/admin/", "/./admin", "/Admin?x=1"]) {
+        assert.deepEqual((await call("src/routes/admin/index.tsx#loadPage", { hint, data: { params: {} } })).markers, [], `admin data, hint ${hint}`);
+        assert.deepEqual((await call(shared, { hint, data: ["x"] })).ran, [], `shared action, hint ${hint}`);
+      }
+      // A route file written after the migration with createFileRoute under another name (review of
+      // c26e12d8: the map missed its route id and its data function ran as an ordinary one).
+      for (const hint of [undefined, "/admin/extra", "/public", "/ADMIN/extra"])
+        assert.deepEqual((await call("src/routes/admin/extra/index.tsx#loadExtra", { hint, data: { params: {} } })).markers, [], `aliased route, hint ${hint}`);
+      // A document request with a client's x-middleware-subrequest and x-pathname: proxy.ts still runs.
+      const forgedPage = await request(origin, "/admin", { headers: forgedHeaders });
+      assert.equal(forgedPage.status, 307);
+      assert.doesNotMatch(forgedPage.body, /SECRET/);
+      // Signed in, the Server Component form action reads its field: FormData arrives as a plain object
+      // today (the owner's form bug), so this fails until that fix merges.
+      await t.test("a signed-in form action gets its FormData", { todo: "owner: FormData reaches actions as a plain object" }, async () => {
+        const signedIn = await call("app/admin-actions.ts#adminFormAction$fn", { hint: "/admin", data: [{ note: "hi" }], headers: { cookie: "session=ok" } });
+        assert.deepEqual(signedIn.ran, ["admin form hi"]);
+      });
+    });
+    // The same build without its map (the Nitro plugin that hands it over removed): route functions and
+    // actions are refused, not run as ordinary server functions.
+    const entry = join(dir, ".output/server/index.mjs");
+    const handOver = "if (PAGES) globalThis.__nextToStartServerFunctionPages = PAGES;";
+    assert.ok(readFileSync(entry, "utf8").includes(handOver), "the map's hand-over is in the server");
+    writeFileSync(entry, readFileSync(entry, "utf8").replace(handOver, ""));
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      const call = caller(origin, ids);
+      for (const hint of [undefined, "/admin", "/public"])
+        assert.deepEqual((await call("src/routes/admin/index.tsx#loadPage", { hint, data: { params: {} } })).markers, [], `no map: admin data, hint ${hint}`);
+      assert.deepEqual((await call("src/routes/admin/extra/index.tsx#loadExtra", { hint: "/admin/extra", data: { params: {} } })).markers, []);
+      assert.deepEqual((await call("app/shared-actions.ts#sharedAction$fn", { hint: "/public", data: ["x"] })).ran, [], "no map: no action runs");
+    });
+    // vite dev with its map deleted, then corrupt: the same.
+    await withBuiltServer(dir, { framework: "dev", ready: "/public" }, async (origin: string) => {
+      const devIds = new Map<string, string>();
+      for (const [file, names] of [["src/routes/admin/index.tsx", ["loadPage"]], ["src/routes/admin/extra/index.tsx", ["loadExtra"]]] as const) {
+        const client = await (await fetch(`${origin}/${file}`)).text();
+        const found = [...client.matchAll(/createClientRpc\(\s*"([^"]+)"/g)].map((m) => m[1]!);
+        names.forEach((name, i) => found[i] && devIds.set(`${file}#${name}`, found[i]!));
+      }
+      assert.equal(devIds.size, 2, "the dev client modules name both server functions");
+      const call = caller(origin, devIds);
+      const map = join(dir, "node_modules/.next-to-start/server-function-pages.json");
+      for (const fn of devIds.keys()) await call(fn, { hint: "/admin", data: { params: {} } });
+      for (const damage of ["deleted", "corrupt", "empty"]) {
+        if (damage === "deleted") rmSync(map, { force: true });
+        else writeFileSync(map, damage === "corrupt" ? "{" : "{}");
+        for (const fn of devIds.keys())
+          for (const hint of [undefined, "/admin", "/public"])
+            assert.deepEqual((await call(fn, { hint, data: { params: {} } })).markers, [], `dev, map ${damage}: ${fn} hint ${hint}`);
+      }
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /** The combined app's URLs, answered as next start answers them. */

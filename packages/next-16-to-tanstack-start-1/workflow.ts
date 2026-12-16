@@ -1700,6 +1700,8 @@ ${router().fileRouteStatement(route.id, [
     note: `Next.js had no page here, only ${route.source.split("/").pop()}, so the URL was a 404.`,
   },
   { name: "beforeLoad", value: "() => {\n    throw notFound();\n  }" },
+  { note: "Not a page: the server's checks (src/start/next/request.ts) don't take this URL as one." },
+  { name: "staticData", value: "{ nextToStartNoPage: true }" },
 ])}`;
 }
 
@@ -3076,6 +3078,15 @@ function appCode(
       standInsKept.add(source);
     }
     const client = directiveOf(root)?.value === "use client";
+    // next/dynamic with ssr: false in a Server Component: Next.js fails the build; the stand-in renders it
+    // on the server there, so it is flagged.
+    if (!client && root.text().includes("next/dynamic"))
+      for (const call of dynamicWithoutSsr(root))
+        flagged.push({
+          file: path,
+          line: call.range().start.line + 1,
+          why: "next/dynamic with ssr: false in a Server Component: Next.js refuses it at build time; Start renders the component on the server here. Move the dynamic() call into a Client Component (\"use client\") to keep it browser-only",
+        });
     if (root.text().includes("use server"))
       for (const action of next().findServerActions(root))
         if (action.declared === "inline")
@@ -3218,6 +3229,133 @@ function standInAliases(
  * next.config as app.config.ts (what still runs per request) and vite.config.ts (the build), with
  * Start's server and router entries. `code` is what `appCode` returned.
  */
+interface RouteFileFacts {
+  kind: string;
+  file: string;
+  path: string;
+  routesDir: string;
+  router?: string;
+}
+
+const IMPORT_SPECIFIERS =
+  /(?:import|export)\s[^'"`;]*?from\s*["']([^"']+)["']|import\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)|require\(\s*["']([^"']+)["']\s*\)/g;
+
+/** `a/b/../c` -> `a/c`, with `/` separators. */
+function normalizePath(path: string): string {
+  const out: string[] = [];
+  for (const part of path.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") out.pop();
+    else out.push(part);
+  }
+  return out.join("/");
+}
+
+/**
+ * The Next.js pages whose module graph includes each server action module (app-relative paths), read from
+ * the app's own files: a page with its layouts, templates and boundaries, through every relative or
+ * tsconfig `paths` import, Client Components included. Only for the flag below; the build derives the map
+ * the server checks (src/start/server-function-pages.ts) from Vite's module graph.
+ */
+function serverFunctionPages(
+  app: NextApp,
+  sources: readonly string[],
+  routeFiles: readonly RouteFileFacts[],
+  actionModules: readonly string[],
+  tsconfigPaths: Record<string, string[]>,
+): Record<string, string[]> {
+  if (!actionModules.length) return {};
+  const known = new Set(sources);
+  const appDir = app.dir === "." ? "" : app.dir;
+  const resolveFile = (base: string): string | null => {
+    const stem = base.replace(/\.(m|c)?js$/, "");
+    for (const candidate of [base, stem].flatMap((b) => ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", "/index.ts", "/index.tsx", "/index.js", "/index.jsx"].map((ext) => b + ext)))
+      if (known.has(candidate)) return candidate;
+    return null;
+  };
+  const resolveSpecifier = (from: string, specifier: string): string | null => {
+    if (specifier.startsWith(".")) return resolveFile(normalizePath(`${from.split("/").slice(0, -1).join("/")}/${specifier}`));
+    for (const [pattern, targets] of Object.entries(tsconfigPaths)) {
+      const star = pattern.endsWith("*");
+      const prefix = star ? pattern.slice(0, -1) : pattern;
+      if (star ? !specifier.startsWith(prefix) : specifier !== pattern) continue;
+      for (const target of targets) {
+        const found = resolveFile(normalizePath(`${appDir}/${star ? target.replace("*", specifier.slice(prefix.length)) : target}`));
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  const edges = new Map<string, string[]>();
+  const importsOf = (file: string): string[] => {
+    let out = edges.get(file);
+    if (out) return out;
+    out = [];
+    let text = "";
+    try {
+      text = files.read(file);
+    } catch {
+      text = "";
+    }
+    for (const match of text.matchAll(IMPORT_SPECIFIERS)) {
+      const specifier = match[1] ?? match[2] ?? match[3] ?? match[4];
+      const found = specifier ? resolveSpecifier(file, specifier) : null;
+      if (found) out.push(found);
+    }
+    edges.set(file, out);
+    return out;
+  };
+  const actions = new Map(actionModules.map((module) => [inApp(app, module), module]));
+  const dirOf = (file: string) => file.split("/").slice(0, -1).join("/");
+  const boundaries = routeFiles.filter((r) => r.router !== "pages" && ["layout", "template", "loading", "error", "not-found", "global-error", "forbidden", "unauthorized"].includes(r.kind));
+  const out: Record<string, Set<string>> = {};
+  for (const page of routeFiles.filter((r) => r.router !== "pages" && r.kind === "page")) {
+    const dir = dirOf(page.file);
+    const roots = [page.file, ...boundaries.filter((b) => b.routesDir === page.routesDir && (dir === dirOf(b.file) || dir.startsWith(`${dirOf(b.file)}/`))).map((b) => b.file)];
+    const seen = new Set<string>();
+    const queue = [...roots];
+    while (queue.length) {
+      const file = queue.pop()!;
+      if (seen.has(file)) continue;
+      seen.add(file);
+      const action = actions.get(file);
+      if (action) (out[action] ??= new Set()).add(page.path);
+      queue.push(...importsOf(file));
+    }
+  }
+  return Object.fromEntries(Object.entries(out).map(([module, pages]) => [module, [...pages].sort()]));
+}
+
+/**
+ * Action modules several pages include, when proxy.ts answers by path (a redirect, a 401/403, a rewrite
+ * on a pathname or matcher): those rules protect an action only as much as the least protected page
+ * that includes it, as in Next.js.
+ */
+function sharedActionFlags(proxyText: string | null, pages: Record<string, string[]>): Flag[] {
+  if (!proxyText || !/pathname|matcher/.test(proxyText) || !/redirect\(|rewrite\(|status:\s*40[13]/.test(proxyText)) return [];
+  return Object.entries(pages)
+    .filter(([, paths]) => paths.length > 1)
+    .map(([file, paths]) => ({
+      file,
+      why: `server actions here are part of ${paths.length} pages (${paths.join(", ")}); proxy.ts's path rules apply to them per page, as in Next.js, so they run for whichever of those pages passes: check the session inside the action, as Next.js's docs advise`,
+    }));
+}
+
+/** The next/dynamic calls in this module that pass `ssr: false` in their options object. */
+function dynamicWithoutSsr(root: SgNode): SgNode[] {
+  const local = root.findAll({ rule: { kind: "import_statement" } })
+    .filter((statement) => /^["']next\/dynamic(?:\.js)?["']$/.test(statement.field("source")?.text() ?? ""))
+    .map((statement) => statement.children().find((c) => c.kind() === "import_clause")?.children().find((c) => c.kind() === "identifier")?.text())
+    .find(Boolean);
+  if (!local) return [];
+  return root.findAll({ rule: { kind: "call_expression" } }).filter((call) => {
+    if (call.field("function")?.text() !== local) return false;
+    const options = call.field("arguments")?.children().filter((c) => c.isNamed())[1];
+    return options?.kind() === "object" && options.children().some((pair) =>
+      pair.kind() === "pair" && pair.field("key")?.text().replace(/["']/g, "") === "ssr" && pair.field("value")?.text() === "false");
+  });
+}
+
 function buildSetup(
   app: NextApp,
   code: AppCode,
@@ -3319,6 +3457,8 @@ function buildSetup(
   const tsconfigPaths: Record<string, string[]> =
     parseJsonc(files.exists(tsconfig) ? files.read(tsconfig) : "{}")
       .compilerOptions?.paths ?? {};
+  const routeInventory = inventory as unknown as { sources?: readonly string[]; routeFiles?: readonly RouteFileFacts[] };
+  const actionPages = serverFunctionPages(app, routeInventory.sources ?? [], routeInventory.routeFiles ?? [], code.actionModules, tsconfigPaths);
   const assets = inventory.assetReads;
   facts.runtimeFiles = Boolean(assets.runtimeAssets.length || facts.runtimeFiles);
   const fromConfig = (path: string) => relativePath(viteConfig, path);
@@ -3343,6 +3483,7 @@ function buildSetup(
         nitroPlugins: [
           `${STAND_INS_DIR}/runtime-env.ts`,
           `${STAND_INS_DIR}/exit-on-signal.ts`,
+          `${STAND_INS_DIR}/server-function-pages-runtime.ts`,
           ...(instrumentation ? [instrumentation] : []),
         ],
         inlinedReads: assets.inlined.map((asset) => ({
@@ -3397,6 +3538,7 @@ function buildSetup(
     unknown: facts.unknown,
     inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`),
     flagged: [
+      ...sharedActionFlags(inventory.proxyFile ? files.read(at(inventory.proxyFile)) : null, actionPages),
       ...assets.flagged,
       ...assets.runtimeFlags,
       ...(config && facts.staticExportLine !== undefined
@@ -8145,7 +8287,21 @@ function mdxPluginName(pkg: string): string {
 function readMdx(root: SgNode): MdxFacts | null {
   const statement = root.findAll({ rule: { kind: "import_statement" } }).find((s) => s.field("source")?.text().slice(1, -1) === "@next/mdx");
   const local = statement?.children().find((c) => c.kind() === "import_clause")?.children().find((c) => c.kind() === "identifier")?.text();
-  if (!statement || !local) return null;
+  if (!statement || !local) {
+    // A CommonJS next.config requires it: not read (its options run in next.config's own scope), but flagged.
+    const required = root.findAll({ rule: { pattern: 'require("@next/mdx")' } })[0] ?? root.findAll({ rule: { pattern: "require('@next/mdx')" } })[0];
+    if (!required) return null;
+    let declarator: SgNode | null = required;
+    while (declarator && declarator.kind() !== "variable_declarator") declarator = declarator.parent();
+    return {
+      wrapper: declarator?.field("name")?.text() ?? null,
+      line: required.range().start.line + 1,
+      options: null,
+      imports: [],
+      extension: null,
+      why: "next.config requires @next/mdx (CommonJS); only `import createMDX from \"@next/mdx\"` with options vite.config.ts can evaluate is converted",
+    };
+  }
   const call = root.findAll({ rule: { kind: "call_expression" } }).find((c) => c.field("function")?.text() === local);
   if (!call) return null;
   const declarator = call.parent()?.kind() === "variable_declarator" ? call.parent() : null;
@@ -8210,22 +8366,50 @@ function readMdx(root: SgNode): MdxFacts | null {
   // The names the options and extension use. next.config's own top-level declarations come along (with
   // the ones they use), and imports from next.config come with them.
   const declared = configDeclarations(root);
-  const carried = new Set<SgNode>();
-  const queue = [optionsNode, extensionNode].flatMap((node) => (node ? referencedNames(node) : []));
+  const imported = new Set(
+    root.findAll({ rule: { kind: "import_statement" } }).flatMap((statement) =>
+      (statement.children().find((c) => c.kind() === "import_clause")?.findAll({ rule: { kind: "identifier" } }) ?? []).map((id) => id.text()),
+    ),
+  );
+  // Statements by their offset: ast-grep hands out a new node object on each access.
+  const at = (node: SgNode) => node.range().start.index;
+  const callStatement = root.children().find((statement) => statement.range().start.index <= call.range().start.index && statement.range().end.index >= call.range().end.index);
+  const callAt = callStatement ? at(callStatement) : -1;
+  const carried = new Map<number, SgNode>();
+  const used = new Set<string>();
+  const queue = [optionsNode, extensionNode].flatMap((node) => (node ? freeNames(node) : []));
   while (queue.length) {
     const name = queue.shift()!;
+    if (used.has(name)) continue;
+    used.add(name);
     const statement = declared.get(name);
-    if (!statement || carried.has(statement)) continue;
-    if (statement.range().start.index <= call.range().start.index && statement.range().end.index >= call.range().end.index)
-      return unread(`the options use ${name}, which is createMDX()'s own result`, statement);
+    if (!statement) {
+      if (imported.has(name) || CONFIG_GLOBALS.has(name)) continue;
+      return unread(`the options use ${name}, which isn't an import or a top-level declaration of next.config (a parameter of its function, say), so vite.config.ts can't evaluate it the same way`, optionsNode ?? call);
+    }
+    if (at(statement) === callAt)
+      return unread(`the options use ${name}, which is declared with createMDX()'s own call`, statement);
     if (/\b(require|__dirname|__filename|module\.exports|exports)\b/.test(statement.text()))
       return unread(`the options use ${name}, whose declaration uses CommonJS (require, __dirname), which vite.config.ts can't run`, statement);
     if (statement.kind() === "export_statement" && /^export\s+default\b/.test(statement.text()))
       return unread(`the options use ${name}, next.config's default export`, statement);
-    carried.add(statement);
-    queue.push(...referencedNames(statement));
+    if (!carried.has(at(statement))) {
+      carried.set(at(statement), statement);
+      queue.push(...freeNames(statement));
+    }
   }
-  const prelude = [...carried]
+  // Their value must be what createMDX() saw: no other statement of next.config may touch them.
+  for (const name of used) {
+    if (!declared.has(name) && !imported.has(name)) continue;
+    for (const statement of root.children()) {
+      if (at(statement) === callAt || carried.has(at(statement)) || statement.kind() === "import_statement") continue;
+      if (referencedNames(statement).includes(name))
+        return unread(`the options use ${name}, which another statement of next.config also uses (it could change it before createMDX() runs)`, statement);
+    }
+  }
+  if ([optionsNode, extensionNode, ...carried.values()].some((node) => node && /\bprocess\.env\b/.test(node.text())))
+    return unread("the options read process.env, which vite.config.ts evaluates at another point than next.config", optionsNode ?? call);
+  const prelude = [...carried.values()]
     .sort((a, b) => a.range().start.index - b.range().start.index)
     .map((statement) => statement.text().replace(/^export\s+/, ""));
   facts.options = options;
@@ -8239,8 +8423,7 @@ function readMdx(root: SgNode): MdxFacts | null {
 
 /**
  * Whether vite.config.ts compiles `file` with @mdx-js/rollup: next.config's @next/mdx options converted,
- * and its `extension` (default `.mdx`) matches. An `extension` that isn't a regex literal is the value
- * next.config gave @next/mdx, carried as it is, so it matches what Next.js compiled.
+ * and its `extension` (default `.mdx`) is a regex literal that matches.
  */
 function mdxCompiles(app: NextApp, file: string): boolean {
   if (!app.configFile || !/\.mdx?$/.test(file)) return false;
@@ -8254,12 +8437,42 @@ function mdxCompiles(app: NextApp, file: string): boolean {
   if (!mdx?.options) return false;
   if (!mdx.extension) return file.endsWith(".mdx");
   const literal = mdx.extension.match(/^\/(.+)\/([a-z]*)$/s);
-  if (!literal) return true;
+  // Not a regex literal: which files it matches isn't known here, so the route keeps its flag.
+  if (!literal) return false;
   try {
     return new RegExp(literal[1]!, literal[2]).test(file);
   } catch {
     return false;
   }
+}
+
+/** Globals next.config's MDX options may read: vite.config.ts has the same ones. */
+const CONFIG_GLOBALS = new Set([
+  "undefined", "NaN", "Infinity", "globalThis", "Object", "Array", "String", "Number", "Boolean", "Symbol", "BigInt", "Math", "JSON",
+  "Date", "RegExp", "Error", "TypeError", "Map", "Set", "WeakMap", "WeakSet", "Promise", "URL", "URLSearchParams", "console",
+  "structuredClone", "encodeURIComponent", "decodeURIComponent", "encodeURI", "decodeURI", "parseInt", "parseFloat", "isNaN", "isFinite", "process",
+]);
+
+/** The names `node` reads that it doesn't declare itself (its functions' parameters and locals). */
+function freeNames(node: SgNode): string[] {
+  const local = new Set<string>();
+  for (const binding of node.findAll({
+    rule: {
+      any: [
+        { kind: "identifier", inside: { kind: "formal_parameters", stopBy: "end" } },
+        { kind: "identifier", inside: { kind: "variable_declarator", field: "name", stopBy: "end" } },
+        { kind: "identifier", inside: { kind: "arrow_function", field: "parameter" } },
+        { kind: "identifier", inside: { kind: "catch_clause", field: "parameter", stopBy: "end" } },
+        { kind: "shorthand_property_identifier_pattern" },
+      ],
+    },
+  }))
+    local.add(binding.text());
+  for (const fn of node.findAll({ rule: { any: [{ kind: "function_declaration" }, { kind: "function_expression" }, { kind: "class_declaration" }] } })) {
+    const name = fn.field("name")?.text();
+    if (name && fn !== node) local.add(name);
+  }
+  return referencedNames(node).filter((name) => !local.has(name));
 }
 
 /** The names a node reads: identifiers and shorthand properties (not property names or keys). */
@@ -9013,6 +9226,7 @@ function viteConfigText({
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
     'import { actionReferenceEnvironments, devServer, flightControlDigests } from "./src/start/dev-server";',
     'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
+    'import { serverFunctionPages } from "./src/start/server-function-pages";',
   ];
   const plugins = [
     ...(facts.runtimeFiles ? ["runtimeFileReads()"] : []),
@@ -9024,6 +9238,9 @@ function viteConfigText({
     "sourceModuleUrls()",
     "clientStylesheetNames()",
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
+    // Which pages include each server action, read from every module Vite transforms (enforce: "pre",
+    // ahead of Start's compiler and the RSC plugin, so it reads the source's own imports).
+    "serverFunctionPages()",
     ...startVite.plugins,
     'actionReferenceEnvironments(fileURLToPath(new URL("./src/start/action-references.ts", import.meta.url)))',
     'flightControlDigests(fileURLToPath(new URL("./src/start/flight-control.ts", import.meta.url)))',
