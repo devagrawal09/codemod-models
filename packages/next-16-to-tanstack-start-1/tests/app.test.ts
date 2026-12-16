@@ -45,6 +45,24 @@ test("server.ts runs proxy.ts's named proxy export", async () => {
   assert.match(out["src/server.ts"]!, /import \* as proxyModule from "\.\.\/proxy";/);
 });
 
+test("an intercept inside a parallel slot is flagged separately and a link still targets the real page", async () => {
+  const intercepted = "app/feed/@modal/(..)photo/[id]/page.tsx";
+  const app = {
+    "app/feed/page.tsx": `import Link from "next/link";\nexport default function Feed() { return <Link href="/photo/42">Open photo</Link>; }\n`,
+    "app/feed/@modal/default.tsx": "export default function Default() { return null; }\n",
+    [intercepted]: "export default function PhotoModal() { return <p>Modal</p>; }\n",
+    "app/photo/[id]/page.tsx": "export default function Photo() { return <p>Photo</p>; }\n",
+  };
+  const result = await outputOf(app);
+  assert.ok(result.flagged.some(({ why }) => why.includes("parallel route slot @modal")));
+  assert.ok(result.flagged.some(({ file, why }) =>
+    file === intercepted && why.includes("intercepting route") && why.includes("/photo/[id]")));
+  const out = await migrate(app);
+  assert.ok(out["src/routes/photo/$id/index.tsx"]?.includes("app/photo/[id]/page"));
+  assert.match(out["app/feed/page.tsx"]!, /to="\/photo\/\$id" params=\{\{ id: "42" \}\}/);
+  assert.ok(!Object.keys(out).some(file => file.startsWith("src/routes/") && file.includes("@modal")));
+});
+
 test("a package that isn't an ES module gets vite.config.mts, which Vite loads as ESM", async () => {
   const out = await migrate({ "package.json": manifest({ type: undefined }) });
   assert.ok(out["vite.config.mts"]);
@@ -66,11 +84,57 @@ test("next/form imports go to the stand-in", async () => {
   assert.match(out["app/search.tsx"]!, /^import Form from "\.\.\/src\/start\/next\/form";/);
 });
 
+test("only recognized metadata types from next/types use the metadata stand-in", async () => {
+  const app = {
+    "app/sitemap.ts": `import { MetadataRoute as Routes } from "next/types";\nexport default function sitemap(): Routes.Sitemap { return []; }\n`,
+    "app/other.ts": `import type { Route } from "next/types";\nexport type Path = Route;\n`,
+  };
+  const out = await migrate(app);
+  assert.match(out["app/sitemap.ts"]!, /^import type \{ MetadataRoute as Routes \} from "\.\.\/src\/start\/metadata";/);
+  const flagged = (await outputOf(app)).flagged.filter(flag => flag.why.startsWith("next/types"));
+  assert.deepEqual(flagged.map(flag => flag.file), ["app/other.ts"]);
+});
+
+test("Next-specific CSS scoping and static image object types are flagged, not silently rewritten", async () => {
+  const page = `import type { StaticImageData } from "next/image";
+export type Image = StaticImageData;
+export default function Page() { return <style jsx>{\`p { color: red; }\`}</style>; }
+`;
+  const output = await outputOf({ "app/page.tsx": page });
+  assert.ok(output.flagged.some(flag => flag.file === "app/page.tsx" && flag.line === 1 && flag.why.includes("StaticImageData")));
+  assert.ok(output.flagged.some(flag => flag.file === "app/page.tsx" && flag.line === 3 && flag.why.includes("styled-jsx")));
+});
+
+test("CJS environment markers resolve through Start's import-only package exports", async () => {
+  const out = await migrate({
+    "lib/server.cjs": `require("server-only");\nmodule.exports = { server: true };\n`,
+  });
+  const config = out["vite.config.ts"]!;
+  assert.match(config, /specifier === "client-only" && this\.environment\.name === "ssr"/);
+  assert.match(config, /const marker = specifier === "server-only" \|\| specifier === "client-only"/);
+  assert.match(config, /kind: marker && options\.kind === "require-call" \? "import-statement" : options\.kind/);
+});
+
 test("a .js module's next/* imports are rewritten too", async () => {
   const out = await migrate({
     "lib/nav.js": `import Link from "next/link";\nexport { Link };\n`,
   });
   assert.equal(out["lib/nav.js"], `import Link from "../src/start/next/link";\nexport { Link };\n`);
+});
+
+test("Next's JSX in .mjs keeps navigation stand-ins without aborting semantic analysis", async () => {
+  const app = {
+    "app/about/page.tsx": `import Link from "next/link";\nexport default function About() { return <Link href="/">Home</Link>; }\n`,
+    "lib/jsx.mjs": `import Link from "next/link";\nexport const Jsx = () => <Link href="/about">About</Link>;\n`,
+  };
+  const out = await migrate(app);
+  assert.match(out["app/about/page.tsx"]!, /from "\.\.\/\.\.\/src\/start\/next\/link"/);
+  assert.match(out["lib/jsx.mjs"]!, /from "\.\.\/src\/start\/next\/link"/);
+  assert.ok(out["src/start/next/link.tsx"]);
+  assert.match(out["vite.config.ts"]!, /jsxInJs\(\)/);
+  const result = await outputOf(app);
+  assert.ok(result.flagged.some(flag => flag.file === "lib/jsx.mjs" && flag.why.includes("navigation stand-ins")));
+  assert.match(result.summary, /Native navigation analysis skipped \(lib\/jsx\.mjs:2\)/);
 });
 
 test("a tsconfig.json with block comments and comments after values keeps its options", async () => {
@@ -114,6 +178,38 @@ test("a root layout under [locale] stays a layout route, and the root renders th
 test("vite.config loads the .env files before next.config's imports run", async () => {
   const out = await migrate({ "next.config.ts": `import "./env";\nexport default {};\n`, "env.ts": "export {};\n" });
   assert.match(out["vite.config.ts"]!, /^\/\/ Written by[^\n]*\n\/\/[^\n]*\nimport "\.\/src\/start\/load-env";\n/);
+});
+
+test("known options in a local config spread are kept while an imported spread is flagged", async () => {
+  const app = {
+    "next.config.mjs": `import platform from "./platform.mjs";
+const site = { basePath: "/docs", async redirects() { return []; } };
+export default { ...site, ...platform, basePath: "/latest" };
+`,
+    "platform.mjs": `export default { trailingSlash: true };\n`,
+  };
+  const out = await migrate(app);
+  assert.match(out["app.config.ts"]!, /basePath: "\/latest"/);
+  assert.match(out["app.config.ts"]!, /async redirects\(\)/);
+  assert.doesNotMatch(out["app.config.ts"]!, /\.\.\.platform/);
+  const result = await outputOf(app);
+  assert.ok(result.flagged.some(flag => flag.file === "next.config.mjs" && flag.why.includes("...platform")));
+  assert.ok(!result.flagged.some(flag => flag.why.includes("...site")));
+});
+
+test("literal and conditional static exports are reported as a server deployment change", async () => {
+  for (const value of [`"export"`, `process.env.STATIC ? "export" : undefined`, "process.env.BUILD_OUTPUT"]) {
+    const output = await outputOf({
+      "next.config.mjs": `const base = {\n  output: ${value},\n};\nexport default { ...base };\n`,
+      "app/[slug]/page.tsx": `export function generateStaticParams() { return [{ slug: "docs" }]; }\nexport default function Page() { return <p>Docs</p>; }\n`,
+    });
+    assert.ok(output.flagged.some(flag => flag.file === "next.config.mjs" && flag.line === 2 &&
+      /output.*export.*Nitro server.*prerender/i.test(flag.why)));
+    assert.ok(output.flagged.some(flag => flag.file === "app/[slug]/page.tsx" &&
+      /generateStaticParams.*prerender/i.test(flag.why)));
+  }
+  const standalone = await outputOf({ "next.config.mjs": `export default { output: process.env.SELF_HOSTED ? 'standalone' : undefined };` });
+  assert.ok(!standalone.flagged.some(flag => /static export/.test(flag.why)));
 });
 
 test("a name a dependency doesn't export is shimmed in vite dev's dependency optimizer as in the build", async () => {
@@ -184,6 +280,37 @@ test("the root provides the default viewport when no viewport is exported", asyn
   assert.match(out["src/start/metadata.ts"]!, /DEFAULT_VIEWPORT = \{ name: "viewport", content: "width=device-width, initial-scale=1" \}/);
 });
 
+test("layouts receive params even when they destructure only children from a named props type", async () => {
+  const layout = `import type { ReactNode } from "react";
+interface LayoutProps { children: ReactNode; params: Promise<{ lang: string }> }
+export default function Layout({ children }: LayoutProps) { return <main>{children}</main>; }
+`;
+  const out = await migrate({
+    "app/[lang]/server/layout.tsx": layout,
+    "app/[lang]/server/page.tsx": `export default function Page() { return <h1>Server</h1>; }\n`,
+    "app/[lang]/client/layout.tsx": `"use client";\n${layout}`,
+    "app/[lang]/client/page.tsx": `export default function Page() { return <h1>Client</h1>; }\n`,
+  });
+  assert.match(out["src/routes/$lang/server/route.tsx"]!, /Layout\(\{ params: syncable\(\{ lang: data\.params\.lang \}\).*children: props\.children/);
+  assert.match(out["src/routes/$lang/client/route.tsx"]!, /params: syncable\(\{ lang: data\.params\.lang \}\)/);
+});
+
+test("a layout that types only children and a handler that narrows params still receive raw route props", async () => {
+  const out = await migrate({
+    "app/[lang]/layout.tsx": `import type { ReactNode } from "react";\nexport default function Layout({ children }: { children: ReactNode }) { return <main>{children}</main>; }\n`,
+    "app/[lang]/file/[format]/route.ts": `export function GET(_request: Request, { params }: { params: Promise<{ format: "png" | "jpg" }> }) { return new Response(String(params)); }\n`,
+  });
+  assert.match(out["src/routes/$lang/route.tsx"]!, /Layout\(\{ params: syncable[^;\n]+children: props\.children \} as Props\)/);
+  assert.match(out["src/routes/$lang/file/$format/route.ts"]!, /params: syncable[^;\n]+as unknown as Parameters<typeof GET>\[1\]/);
+});
+
+test("a page's narrow params annotation does not constrain the actual params passed by the router", async () => {
+  const out = await migrate({
+    "app/[lang]/error/page.tsx": `export default async function ErrorPage({ params }: { params: Promise<{ error: string }> }) { return <p>{(await params).error}</p>; }\n`,
+  });
+  assert.match(out["src/routes/$lang/error/index.tsx"]!, /params: syncable\([^\n]+ as unknown as Props\["params"\]/);
+});
+
 test("tsconfig's node10 module resolution becomes bundler, which reads Start's package exports", async () => {
   const out = await migrate({ "tsconfig.json": `{ "compilerOptions": { "module": "esnext", "moduleResolution": "node" } }\n` });
   assert.equal(JSON.parse(out["tsconfig.json"]!).compilerOptions.moduleResolution, "bundler");
@@ -194,6 +321,23 @@ test("an error page that takes only reset still gets the error, without a type e
   const route = out["src/routes/index.tsx"]!;
   assert.match(route, /errorComponent: function RetryableRouteError\(\{ error, reset \}\)/);
   assert.match(route, /<RouteError \{\.\.\.\{ error: error as Error & \{ digest\?: string \}, reset, retry, unstable_retry: retry \}\} \/>/);
+});
+
+test("a boundary with an async JSX descendant uses Start's default boundary and reports why", async () => {
+  const app = {
+    "app/not-found.tsx": `import { Outer } from "../components/outer";\nexport default function Missing() { return <Outer />; }\n`,
+    "app/news/not-found.tsx": `export { default } from "../not-found";\n`,
+    "app/news/page.tsx": `export default function News() { return <h1>News</h1>; }\n`,
+    "components/outer.tsx": `import { Inner as Child } from "./inner";\nexport function Outer() { return <Child />; }\n`,
+    "components/inner.tsx": `export async function Inner() { return <h1>Missing</h1>; }\n`,
+  };
+  const out = await migrate(app);
+  assert.doesNotMatch(out["src/routes/__root.tsx"]!, /import NotFound|notFoundComponent/);
+  assert.doesNotMatch(out["src/routes/news/index.tsx"]!, /import NotFound|notFoundComponent/);
+  const result = await outputOf(app);
+  for (const file of ["app/not-found.tsx", "app/news/not-found.tsx"]) {
+    assert.ok(result.flagged.some(flag => flag.file === file && /renders async component Inner/.test(flag.why)));
+  }
 });
 
 test("tsconfig's ES5 target becomes ES2017, which the support modules' syntax needs", async () => {

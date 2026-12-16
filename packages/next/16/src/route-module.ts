@@ -1,4 +1,5 @@
 import type { SgNode } from "codemod/ast-grep";
+import { callGraph } from "codemod/semantic";
 import { findExports, hasDirective, isFunction, localDeclaration, stringValue, type ModuleExport } from "./syntax.ts";
 import { literalValue, type SegmentConfigKey } from "./read.ts";
 
@@ -14,6 +15,8 @@ export interface RouteModule {
     takesProps: boolean;
     reexportFrom: string | null;
     async: boolean;
+    /** First async component a boundary renders through JSX, not including its own default export. */
+    asyncJsxDescendant?: string;
     returnsNothing: boolean;
   };
   metadata: "none" | "value" | "function";
@@ -79,7 +82,7 @@ function returnsNothing(fn: SgNode): boolean {
 }
 
 /** Resolve local exports and relative barrels without executing app code. */
-export function readRouteModule(root: SgNode, file: string, resolve: Resolve): RouteModule {
+export function readRouteModule(root: SgNode, file: string, resolve: Resolve, boundary = false): RouteModule {
   const unknownExports: RouteModule["unknownExports"] = [];
   const flag = (source: Source, node: SgNode, why: string) => {
     const line = node.range().start.line + 1;
@@ -153,6 +156,28 @@ export function readRouteModule(root: SgNode, file: string, resolve: Resolve): R
   if (component && !fn && !component.via) {
     flag(component, component.declaration, "default export is not a statically visible function");
   }
+  let asyncJsxDescendant: string | undefined;
+  if (boundary && fn && !/^async\b/.test(fn.text())) {
+    try {
+      const { callees } = callGraph("tsx");
+      const seen = new Set<string>();
+      const pending = [fn];
+      for (const node of pending) {
+        const key = `${node.getRoot().filename()}:${node.range().start.index}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (/^async\b/.test(node.text())) {
+          asyncJsxDescendant = node.field("name")?.text() ?? "without a declared name";
+          break;
+        }
+        for (const edge of callees.get(node) ?? []) {
+          if (edge.via === "jsx") pending.push(edge.node);
+        }
+      }
+    } catch {
+      flag({ root, file }, fn, "could not analyze this boundary's JSX component graph");
+    }
+  }
   return {
     file,
     client: hasDirective(root, "use client") || Boolean(component && hasDirective(component.root, "use client")),
@@ -162,6 +187,7 @@ export function readRouteModule(root: SgNode, file: string, resolve: Resolve): R
       ...(fn ? propsOf(fn) : { props: null, takesProps: Boolean(component) }),
       reexportFrom: component?.via ?? null,
       async: Boolean(fn && /^async\b/.test(fn.text())),
+      ...(asyncJsxDescendant ? { asyncJsxDescendant } : {}),
       returnsNothing: Boolean(fn && returnsNothing(fn)),
     },
     metadata,

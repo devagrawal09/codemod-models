@@ -30,6 +30,49 @@ test("Next peers run through Vite in Nitro's dev worker without changing build r
   assert.deepEqual(config("nitro"), { resolve: { noExternal: ["a-next-peer"] } });
 });
 
+test("a built server without NODE_ENV loads production dotenv files before app imports", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const cwd = mkdtempSync(join(tmpdir(), "start-runtime-env-"));
+  try {
+    writeFileSync(join(cwd, ".env.production"), "DOTENV_RUNTIME_TEST=production-file\n");
+    writeFileSync(join(cwd, ".env.development"), "DOTENV_RUNTIME_TEST=development-file\n");
+    writeFileSync(join(cwd, ".env.test"), "DOTENV_RUNTIME_TEST=test-file\n");
+    writeFileSync(join(cwd, ".env.local"), "DOTENV_RUNTIME_LOCAL=local\n");
+    const env = { ...process.env };
+    delete env.NODE_ENV;
+    delete env.DOTENV_RUNTIME_TEST;
+    delete env.DOTENV_RUNTIME_LOCAL;
+    const module = new URL("../stand-ins/runtime-env.ts", import.meta.url);
+    const run = (env: NodeJS.ProcessEnv) => execFileSync(process.execPath, [
+      "--input-type=module", "--eval",
+      `await import(${JSON.stringify(module.href)}); console.log(process.env.NODE_ENV, process.env.DOTENV_RUNTIME_TEST, process.env.DOTENV_RUNTIME_LOCAL ?? "none");`,
+    ], { cwd, env, encoding: "utf8" }).trim();
+    assert.equal(run(env), "production production-file local");
+    assert.equal(run({ ...env, NODE_ENV: "development" }), "development development-file local");
+    assert.equal(run({ ...env, NODE_ENV: "test" }), "test test-file none");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+// PeaNUT generates its Auth.js secret only `if (process.env.NEXT_RUNTIME === "nodejs")`; on the built
+// server that read undefined, so every auth call failed with MissingSecret.
+test("the server-start plugin makes NEXT_RUNTIME nodejs, as Next.js's server code sees it, before app modules load", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const plugin = new URL("../stand-ins/runtime-env.ts", import.meta.url).href;
+  // What an app module loaded after the plugin reads, in a fresh process (no .env files in the cwd).
+  const read = (env: Record<string, string>) =>
+    execFileSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(plugin)}); console.log(process.env.NEXT_RUNTIME === "nodejs" ? "nodejs" : String(process.env.NEXT_RUNTIME))`], {
+      env: { PATH: process.env.PATH ?? "", ...env },
+      cwd: new URL("../stand-ins/", import.meta.url),
+    }).toString().trim();
+  assert.equal(read({}), "nodejs");
+  assert.equal(read({ NEXT_RUNTIME: "edge" }), "edge", "a value set outside is kept");
+});
+
 test("an icons list in metadata becomes link tags with their own rel", () => {
   const { links } = metadataToHead({ icons: [{ rel: "apple-touch-icon", url: "/apple.png" }, { rel: "icon", type: "image/png", sizes: "32x32", url: "/32.png" }] });
   assert.deepEqual(links, [
@@ -156,6 +199,39 @@ test("headers() and cookies() can be read without await, as libraries written fo
   assert.equal(headers.get("x-id"), "1");
   assert.equal(new Request("https://example.com", { headers }).headers.get("x-id"), "1");
   assert.equal((await headers).get("x-id"), "1");
+});
+
+test("next/headers cookies().set accepts both a cookie object and positional arguments", async () => {
+  const server = `data:text/javascript,${encodeURIComponent(`
+    export const calls = [];
+    export const setCookie = (...args) => calls.push(args);
+    export const getCookies = () => ({});
+    export const getRequestHeaders = () => ({});
+    export const deleteCookie = () => {};
+  `)}`;
+  const guard = "data:text/javascript,export const createServerOnlyFn = fn => fn;";
+  const hook = registerHooks({
+    resolve(specifier, context, next) {
+      if (context.parentURL?.endsWith("/stand-ins/next/headers.ts")) {
+        if (specifier === "@tanstack/react-start/server") return { url: server, shortCircuit: true };
+        if (specifier === "@tanstack/react-start") return { url: guard, shortCircuit: true };
+      }
+      return next(specifier, context);
+    },
+  });
+  try {
+    const { cookies } = await import("../stand-ins/next/headers.ts");
+    const { calls } = await import(server);
+    const store = await cookies();
+    store.set({ name: "choice", value: "yes", path: "/", httpOnly: true });
+    store.set("another", "no", { maxAge: 10 });
+    assert.deepEqual(calls, [
+      ["choice", "yes", { path: "/", httpOnly: true }],
+      ["another", "no", { maxAge: 10 }],
+    ]);
+  } finally {
+    hook.deregister();
+  }
 });
 
 test("a folder's opengraph-image wins over the image its metadata names", () => {
