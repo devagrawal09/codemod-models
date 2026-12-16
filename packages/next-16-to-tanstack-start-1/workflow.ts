@@ -1411,22 +1411,19 @@ function writtenDirs(app: Pick<NextApp, "dir">): string[] {
 
 const METADATA_BODIES = {
   robots: {
-    file: "robots[.]txt.ts",
     body: (value: string) => `robotsToText(${value})`,
   },
   sitemap: {
-    file: "sitemap[.]xml.ts",
     body: (value: string) => `sitemapToXml(${value})`,
   },
   manifest: {
-    file: "manifest[.]webmanifest.ts",
     body: (value: string) => `JSON.stringify(${value})`,
   },
 } as const;
 
 /**
- * robots.ts, sitemap.ts and manifest.ts as server routes that serialize what their default export
- * returns. One that makes a sitemap per id, or whose URL another route already serves, is skipped.
+ * robots, sitemap and manifest modules and assets as server routes. One that makes a sitemap
+ * per id, or whose URL another route already serves, is skipped.
  */
 function metadataRouteFiles(
   metadataFiles: readonly MetadataFile[],
@@ -1460,24 +1457,31 @@ function metadataRouteFiles(
     }
     const routeFile = inApp(
       app,
-      `${ROUTES_DIR}/${METADATA_BODIES[route.name].file}`,
+      `${ROUTES_DIR}/${route.path.slice(1).replaceAll(".", "[.]")}.ts`,
     );
     const awaited = route.async;
     const serialize =
-      route.name === "manifest"
+      route.static || route.name === "manifest"
         ? []
         : [
             `import { ${route.name === "robots" ? "robotsToText" : "sitemapToXml"} } from ${JSON.stringify(relativeImport(routeFile, inApp(app, `${STAND_INS_DIR}/metadata.ts`)))};`,
           ];
+    const sourceImport = route.static
+      ? `import body from ${JSON.stringify(`${relativePath(routeFile, source)}?raw`)};`
+      : `import ${route.name} from ${JSON.stringify(relativeImport(routeFile, source))};`;
+    const body = route.static ? "body" : METADATA_BODIES[route.name].body(`${awaited ? "await " : ""}${route.name}()`);
+    const cache = route.static
+      ? ', "Cache-Control": process.env.NODE_ENV === "production" ? "public, max-age=0, must-revalidate" : "no-cache, no-store"'
+      : "";
     written.push(routeFile);
     changes.push(
       createFile(
         routeFile,
         `// Next.js served ${source.slice(app.appDir.length + 1)} as ${route.path}. Written by the Next.js to TanStack Start codemod.
 import { createFileRoute } from "${ROUTER_PACKAGE}";
-import ${route.name} from ${JSON.stringify(relativeImport(routeFile, source))};
+${sourceImport}
 ${serialize.join("\n")}${serialize.length ? "\n" : ""}
-${router().fileRouteStatement(route.path, [{ name: "server", value: start().serverHandlersOption([["GET", `${awaited ? "async " : ""}() => new Response(${METADATA_BODIES[route.name].body(`${awaited ? "await " : ""}${route.name}()`)}, { headers: { "Content-Type": ${JSON.stringify(route.contentType)} } })`]]) }])}`,
+${router().fileRouteStatement(route.path, [{ name: "server", value: start().serverHandlersOption([["GET", `${awaited ? "async " : ""}() => new Response(${body}, { headers: { "Content-Type": ${JSON.stringify(route.contentType)}${cache} } })`]]) }])}`,
       ),
     );
   }

@@ -182,6 +182,24 @@ test("a root layout whose <html> held only <body> keeps one fragment, not a frag
   assert.equal(out["app/layout.tsx"], `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <>{children}</>\n  );\n}\n`);
 });
 
+test("static metadata files under app are served at their original URL and MIME type", async () => {
+  const out = await migrate({
+    "app/robots.txt": "User-agent: *\nDisallow: /private/\n",
+    "app/sitemap.xml": "<urlset />\n",
+    "app/manifest.json": '{"name":"Site"}\n',
+  });
+  for (const [name, extension, type] of [
+    ["robots", "txt", "text/plain"],
+    ["sitemap", "xml", "application/xml"],
+    ["manifest", "json", "application/manifest+json"],
+  ]) {
+    const route = out[`src/routes/${name}[.]${extension}.ts`]!;
+    assert.ok(route.includes(`from "../../app/${name}.${extension}?raw"`));
+    assert.ok(route.includes(`createFileRoute("/${name}.${extension}")`));
+    assert.ok(route.includes(`new Response(body, { headers: { "Content-Type": "${type}"`));
+  }
+});
+
 test("a next.config only running it would give is flagged and kept, not guessed", async () => {
   const config = `export default (phase) => {\n  if (phase === "phase-development-server") return { basePath: "/dev" };\n  return { basePath: "" };\n};\n`;
   const out = await migrate({ "next.config.mjs": config });

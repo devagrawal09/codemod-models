@@ -173,6 +173,8 @@ export interface MetadataFile {
   file: string;
   path: string;
   contentType: string;
+  /** A text asset rather than a module that returns a metadata value. */
+  static?: true;
   /** `generateSitemaps`: one sitemap per id. */
   perId: boolean;
   /** Whether the default export may return a promise. */
@@ -187,15 +189,24 @@ const METADATA_FILES = [
 
 export function metadataFiles(app: AppRouterApp): MetadataFile[] {
   const { pageExtensions } = appOf(app.manifest, { checkVersion: false });
-  return METADATA_FILES.flatMap((route) => {
+  return METADATA_FILES.flatMap((route): MetadataFile[] => {
+    const staticPaths = route.name === "manifest" ? [route.path, "/manifest.json"] : [route.path];
+    const assets: MetadataFile[] = staticPaths.flatMap(path => {
+      const file = `${app.appDir}${path}`;
+      return files.exists(file)
+        ? [{ ...route, path, file, static: true, async: false, perId: false }]
+        : [];
+    });
+    if (assets.some(asset => asset.path === route.path)) return assets;
     const file = pageExtensions
       .filter(ext => /\b[jt]sx?$/.test(ext))
       .map((ext) => `${app.appDir}/${route.name}.${ext}`).find((f) => files.exists(f));
-    if (!file) return [];
+    if (!file) return assets;
     const root = parse({ path: file, text: files.read(file) }).root();
     const exports = findExports(root);
     const def = exports.find(entry => entry.name === "default");
     return [
+      ...assets,
       {
         ...route,
         file,
