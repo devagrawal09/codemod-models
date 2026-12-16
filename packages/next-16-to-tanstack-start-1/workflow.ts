@@ -8246,7 +8246,21 @@ function mdxPluginName(pkg: string): string {
 function readMdx(root: SgNode): MdxFacts | null {
   const statement = root.findAll({ rule: { kind: "import_statement" } }).find((s) => s.field("source")?.text().slice(1, -1) === "@next/mdx");
   const local = statement?.children().find((c) => c.kind() === "import_clause")?.children().find((c) => c.kind() === "identifier")?.text();
-  if (!statement || !local) return null;
+  if (!statement || !local) {
+    // A CommonJS next.config requires it: not read (its options run in next.config's own scope), but flagged.
+    const required = root.findAll({ rule: { pattern: 'require("@next/mdx")' } })[0] ?? root.findAll({ rule: { pattern: "require('@next/mdx')" } })[0];
+    if (!required) return null;
+    let declarator: SgNode | null = required;
+    while (declarator && declarator.kind() !== "variable_declarator") declarator = declarator.parent();
+    return {
+      wrapper: declarator?.field("name")?.text() ?? null,
+      line: required.range().start.line + 1,
+      options: null,
+      imports: [],
+      extension: null,
+      why: "next.config requires @next/mdx (CommonJS); only `import createMDX from \"@next/mdx\"` with options vite.config.ts can evaluate is converted",
+    };
+  }
   const call = root.findAll({ rule: { kind: "call_expression" } }).find((c) => c.field("function")?.text() === local);
   if (!call) return null;
   const declarator = call.parent()?.kind() === "variable_declarator" ? call.parent() : null;
@@ -8311,22 +8325,50 @@ function readMdx(root: SgNode): MdxFacts | null {
   // The names the options and extension use. next.config's own top-level declarations come along (with
   // the ones they use), and imports from next.config come with them.
   const declared = configDeclarations(root);
-  const carried = new Set<SgNode>();
-  const queue = [optionsNode, extensionNode].flatMap((node) => (node ? referencedNames(node) : []));
+  const imported = new Set(
+    root.findAll({ rule: { kind: "import_statement" } }).flatMap((statement) =>
+      (statement.children().find((c) => c.kind() === "import_clause")?.findAll({ rule: { kind: "identifier" } }) ?? []).map((id) => id.text()),
+    ),
+  );
+  // Statements by their offset: ast-grep hands out a new node object on each access.
+  const at = (node: SgNode) => node.range().start.index;
+  const callStatement = root.children().find((statement) => statement.range().start.index <= call.range().start.index && statement.range().end.index >= call.range().end.index);
+  const callAt = callStatement ? at(callStatement) : -1;
+  const carried = new Map<number, SgNode>();
+  const used = new Set<string>();
+  const queue = [optionsNode, extensionNode].flatMap((node) => (node ? freeNames(node) : []));
   while (queue.length) {
     const name = queue.shift()!;
+    if (used.has(name)) continue;
+    used.add(name);
     const statement = declared.get(name);
-    if (!statement || carried.has(statement)) continue;
-    if (statement.range().start.index <= call.range().start.index && statement.range().end.index >= call.range().end.index)
-      return unread(`the options use ${name}, which is createMDX()'s own result`, statement);
+    if (!statement) {
+      if (imported.has(name) || CONFIG_GLOBALS.has(name)) continue;
+      return unread(`the options use ${name}, which isn't an import or a top-level declaration of next.config (a parameter of its function, say), so vite.config.ts can't evaluate it the same way`, optionsNode ?? call);
+    }
+    if (at(statement) === callAt)
+      return unread(`the options use ${name}, which is declared with createMDX()'s own call`, statement);
     if (/\b(require|__dirname|__filename|module\.exports|exports)\b/.test(statement.text()))
       return unread(`the options use ${name}, whose declaration uses CommonJS (require, __dirname), which vite.config.ts can't run`, statement);
     if (statement.kind() === "export_statement" && /^export\s+default\b/.test(statement.text()))
       return unread(`the options use ${name}, next.config's default export`, statement);
-    carried.add(statement);
-    queue.push(...referencedNames(statement));
+    if (!carried.has(at(statement))) {
+      carried.set(at(statement), statement);
+      queue.push(...freeNames(statement));
+    }
   }
-  const prelude = [...carried]
+  // Their value must be what createMDX() saw: no other statement of next.config may touch them.
+  for (const name of used) {
+    if (!declared.has(name) && !imported.has(name)) continue;
+    for (const statement of root.children()) {
+      if (at(statement) === callAt || carried.has(at(statement)) || statement.kind() === "import_statement") continue;
+      if (referencedNames(statement).includes(name))
+        return unread(`the options use ${name}, which another statement of next.config also uses (it could change it before createMDX() runs)`, statement);
+    }
+  }
+  if ([optionsNode, extensionNode, ...carried.values()].some((node) => node && /\bprocess\.env\b/.test(node.text())))
+    return unread("the options read process.env, which vite.config.ts evaluates at another point than next.config", optionsNode ?? call);
+  const prelude = [...carried.values()]
     .sort((a, b) => a.range().start.index - b.range().start.index)
     .map((statement) => statement.text().replace(/^export\s+/, ""));
   facts.options = options;
@@ -8340,8 +8382,7 @@ function readMdx(root: SgNode): MdxFacts | null {
 
 /**
  * Whether vite.config.ts compiles `file` with @mdx-js/rollup: next.config's @next/mdx options converted,
- * and its `extension` (default `.mdx`) matches. An `extension` that isn't a regex literal is the value
- * next.config gave @next/mdx, carried as it is, so it matches what Next.js compiled.
+ * and its `extension` (default `.mdx`) is a regex literal that matches.
  */
 function mdxCompiles(app: NextApp, file: string): boolean {
   if (!app.configFile || !/\.mdx?$/.test(file)) return false;
@@ -8355,12 +8396,42 @@ function mdxCompiles(app: NextApp, file: string): boolean {
   if (!mdx?.options) return false;
   if (!mdx.extension) return file.endsWith(".mdx");
   const literal = mdx.extension.match(/^\/(.+)\/([a-z]*)$/s);
-  if (!literal) return true;
+  // Not a regex literal: which files it matches isn't known here, so the route keeps its flag.
+  if (!literal) return false;
   try {
     return new RegExp(literal[1]!, literal[2]).test(file);
   } catch {
     return false;
   }
+}
+
+/** Globals next.config's MDX options may read: vite.config.ts has the same ones. */
+const CONFIG_GLOBALS = new Set([
+  "undefined", "NaN", "Infinity", "globalThis", "Object", "Array", "String", "Number", "Boolean", "Symbol", "BigInt", "Math", "JSON",
+  "Date", "RegExp", "Error", "TypeError", "Map", "Set", "WeakMap", "WeakSet", "Promise", "URL", "URLSearchParams", "console",
+  "structuredClone", "encodeURIComponent", "decodeURIComponent", "encodeURI", "decodeURI", "parseInt", "parseFloat", "isNaN", "isFinite", "process",
+]);
+
+/** The names `node` reads that it doesn't declare itself (its functions' parameters and locals). */
+function freeNames(node: SgNode): string[] {
+  const local = new Set<string>();
+  for (const binding of node.findAll({
+    rule: {
+      any: [
+        { kind: "identifier", inside: { kind: "formal_parameters", stopBy: "end" } },
+        { kind: "identifier", inside: { kind: "variable_declarator", field: "name", stopBy: "end" } },
+        { kind: "identifier", inside: { kind: "arrow_function", field: "parameter" } },
+        { kind: "identifier", inside: { kind: "catch_clause", field: "parameter", stopBy: "end" } },
+        { kind: "shorthand_property_identifier_pattern" },
+      ],
+    },
+  }))
+    local.add(binding.text());
+  for (const fn of node.findAll({ rule: { any: [{ kind: "function_declaration" }, { kind: "function_expression" }, { kind: "class_declaration" }] } })) {
+    const name = fn.field("name")?.text();
+    if (name && fn !== node) local.add(name);
+  }
+  return referencedNames(node).filter((name) => !local.has(name));
 }
 
 /** The names a node reads: identifiers and shorthand properties (not property names or keys). */

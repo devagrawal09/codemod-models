@@ -781,20 +781,64 @@ export default withMDX({ pageExtensions: ["ts", "tsx", "mdx"] });
   assert.match(vite, /import \{ mdxExtension \} from "\.\/mdx-extension\.mjs";/);
   assert.match(vite, /function remarkLocal\(\)[\s\S]*const theme = "github-dark";[\s\S]*const prettyOptions = \{ theme, keepBackground: false \};[\s\S]*include: mdxExtension/);
   const { flagged } = await outputOf(files);
-  assert.deepEqual(flagged.filter((f) => f.file === "app/docs/page.mdx" || /@next\/mdx/.test(f.why)), []);
+  assert.deepEqual(flagged.filter((f) => /@next\/mdx/.test(f.why)), []);
+  // An extension that isn't a regex literal: which files it matches isn't known here, so page.mdx keeps its flag.
+  assert.ok(flagged.some((f) => f.file === "app/docs/page.mdx" && /compiler output is unknown/.test(f.why)));
+  // A literal extension that matches it: the plugin compiles page.mdx, so it isn't flagged.
+  const literal = { ...files, "next.config.mjs": files["next.config.mjs"].replace(/import \{ mdxExtension \} from "\.\/mdx-extension\.mjs";\n/, "").replace("extension: mdxExtension", "extension: /\\.mdx?$/") };
+  assert.deepEqual((await outputOf(literal)).flagged.filter((f) => f.file === "app/docs/page.mdx"), []);
 
-  // A binding vite.config.ts can't run (CommonJS) isn't carried: flagged, with the commented stub.
-  const cjs = {
+  // What vite.config.ts can't evaluate as next.config did isn't carried: flagged, with the commented stub,
+  // and no undefined name. Review of 5d1430f9: a bare `phase`, and a declaration changed before createMDX().
+  const refusedFor = async (config: Record<string, string>, why: RegExp) => {
+    const out = await migrate(config);
+    assert.deepEqual(unknownNames(out["vite.config.ts"]!), [], String(why));
+    assert.match(out["vite.config.ts"]!, /\/\/ next\.config's @next\/mdx options weren't converted/, String(why));
+    const flag = (await outputOf(config)).flagged.find((f) => /@next\/mdx's options aren't converted/.test(f.why));
+    assert.match(flag?.why ?? "", why);
+  };
+  await refusedFor({
+    "next.config.mjs": `import createMDX from "@next/mdx";
+export default (phase) => {
+  const withMDX = createMDX({ options: { remarkPlugins: [], rehypePlugins: [["rehype-pretty-code", { keepBackground: phase === "phase-development-server" }]] } });
+  return withMDX({});
+};
+`,
+  }, /the options use phase, which isn't an import or a top-level declaration/);
+  await refusedFor({
+    "next.config.mjs": `import createMDX from "@next/mdx";
+const prettyOptions = { theme: "github-dark" };
+prettyOptions.theme = "github-light";
+const withMDX = createMDX({ options: { rehypePlugins: [["rehype-pretty-code", prettyOptions]] } });
+export default withMDX({});
+`,
+  }, /the options use prettyOptions, which another statement of next\.config also uses/);
+  await refusedFor({
+    "next.config.mjs": `import createMDX from "@next/mdx";
+const withMDX = createMDX({ options: { rehypePlugins: [["rehype-pretty-code", { theme: process.env.CODE_THEME }]] } });
+export default withMDX({});
+`,
+  }, /process\.env/);
+  await refusedFor({
     "next.config.mjs": `import createMDX from "@next/mdx";
 const remarkLocal = require("./remark-local.cjs");
 const withMDX = createMDX({ options: { remarkPlugins: [remarkLocal] } });
 export default withMDX({});
 `,
+  }, /the options use remarkLocal, whose declaration uses CommonJS/);
+  // A CommonJS next.config: @next/mdx is required, not imported. Nothing is converted, and it is flagged.
+  const commonJs = {
+    "next.config.js": `const withMDX = require("@next/mdx")({ options: { remarkPlugins: [require("remark-gfm")] } });
+module.exports = withMDX({ pageExtensions: ["ts", "tsx", "mdx"] });
+`,
   };
-  const refused = await migrate(cjs);
-  assert.deepEqual(unknownNames(refused["vite.config.ts"]!), []);
-  assert.match(refused["vite.config.ts"]!, /\/\/ next\.config's @next\/mdx options weren't converted \(the options use remarkLocal, whose declaration uses CommonJS/);
-  assert.ok((await outputOf(cjs)).flagged.some((f) => /@next\/mdx's options aren't converted/.test(f.why)));
+  const commonJsOut = await migrate(commonJs);
+  for (const file of Object.keys(commonJsOut).filter((f) => /^vite\.config\.m?ts$/.test(f))) {
+    assert.deepEqual(unknownNames(commonJsOut[file]!), [], file);
+    assert.doesNotMatch(commonJsOut[file]!, /^(?!\s*\/\/).*\.\.\.mdx\(/m, file);
+    assert.match(commonJsOut[file]!, /\/\/ next\.config's @next\/mdx options weren't converted \(next\.config requires @next\/mdx/, file);
+  }
+  assert.ok((await outputOf(commonJs)).flagged.some((f) => /withMDX|@next\/mdx/.test(f.why)), "flagged");
 });
 
 test("@next/mdx becomes @mdx-js/rollup in vite.config with the same plugins, its imports and mdx-components as provider", async () => {
