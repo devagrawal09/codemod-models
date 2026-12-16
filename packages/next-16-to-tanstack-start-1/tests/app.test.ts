@@ -149,6 +149,19 @@ export default function Page() { return <style jsx>{\`p { color: red; }\`}</styl
   assert.ok(output.flagged.some(flag => flag.file === "app/page.tsx" && flag.line === 3 && flag.why.includes("styled-jsx")));
 });
 
+test("static image property reads are flagged on the imported binding without a type import", async () => {
+  const result = await outputOf({
+    "app/logo.png": "fixture",
+    "app/logo.tsx": `import logo from "./logo.png";
+export const actual = [logo.src, logo.width, logo.height, logo["blurDataURL"]];
+export const unrelated = (logo: { src: string }) => logo.src;
+export default function Logo() { return <img src={logo.src} />; }`,
+  });
+  const reads = result.flagged.filter(flag => flag.file === "app/logo.tsx" && /static image.*URL/i.test(flag.why));
+  assert.equal(reads.length, 5);
+  assert.deepEqual(reads.map(flag => flag.line).sort(), [2, 2, 2, 2, 4]);
+});
+
 test("CJS environment markers resolve through Start's import-only package exports", async () => {
   const out = await migrate({
     "lib/server.cjs": `require("server-only");\nmodule.exports = { server: true };\n`,

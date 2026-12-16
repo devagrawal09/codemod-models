@@ -2729,6 +2729,37 @@ function navigationJsxFallback(candidates: readonly Flag[]): Flag[] {
   return [];
 }
 
+/** Next's default image import is an object; Vite's is a URL string. */
+function staticImagePropertyFlags(literal: SgNode, file: string, semanticUnavailable: boolean): Flag[] {
+  if (!/\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp)["']$/i.test(literal.text())) return [];
+  const statement = literal.parent();
+  if (statement?.kind() !== "import_statement" || /^import\s+type\b/.test(statement.text())) return [];
+  const clause = statement.children().find(child => child.kind() === "import_clause");
+  const binding = clause?.children().find(child => child.kind() === "identifier") ??
+    clause?.findAll({ rule: { kind: "import_specifier" } }).flatMap(specifier =>
+      specifier.field("name")?.text() === "default" ? [specifier.field("alias")] : [],
+    )[0];
+  if (!binding) return [];
+  const properties = new Set(["src", "width", "height", "blurDataURL"]);
+  // An older CLI with the JSX-in-JS parser failure can't prove the binding.
+  // Report possible reads in that case rather than silently hiding the gap.
+  const uses = semanticUnavailable
+    ? statement.getRoot().root().findAll({ rule: { kind: "identifier" } }).filter(node => node.text() === binding.text())
+    : usesOf(binding);
+  return uses.flatMap(use => {
+    const access = use.parent();
+    if (access?.field("object")?.id() !== use.id()) return [];
+    const key = access.field("property")?.text() ??
+      access.field("index")?.text().match(/^["'](\w+)["']$/)?.[1];
+    if (!key || !properties.has(key)) return [];
+    return [{
+      file,
+      line: access.range().start.line + 1,
+      why: `${semanticUnavailable ? "possible " : ""}static image property read (${binding.text()}.${key}): Vite imports a URL string, not Next.js's image object. Use the URL directly or provide the image metadata explicitly`,
+    }];
+  });
+}
+
 /**
  * The app's own modules, rewritten: next/* imports point at the stand-ins, a `"use server"`
  * module's exports become server functions that keep their call signature, React's `cache`
@@ -2804,6 +2835,7 @@ function appCode(
     }
     for (const literal of specifierStrings(root)) {
       const specifier = literal.text().slice(1, -1);
+      flagged.push(...staticImagePropertyFlags(literal, path, jsxFallback.length > 0));
       const unqualified = specifier.replace(/\.js$/, "");
       if (!navigationFacts && [LINK_MODULE, NAVIGATION_MODULE].includes(unqualified))
         standInsKept.add(unqualified);
