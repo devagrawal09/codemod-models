@@ -133,6 +133,20 @@ test("props for a page whose props type the workflow can't read are cast to that
   assert.match(out["src/routes/$slug/index.tsx"]!, /Page\(\(\{ params: [^\n]*searchParams: [^\n]* as Props\)\)/);
 });
 
+test("a narrow Promise searchParams annotation keeps the raw query and avoids TS2352", async () => {
+  const out = await migrate({
+    "app/search/page.tsx": `type Props = { searchParams: Promise<{ q: string }> };
+export default async function Page({ searchParams }: Props) {
+  return <h1>{(await searchParams).q}</h1>;
+}`,
+  });
+  const route = out["src/routes/search/index.tsx"]!;
+  // Next never validated q against the annotation; keep the same runtime object,
+  // with an explicit type boundary from Start's Record<string, unknown>.
+  assert.match(route, /searchParams: syncable\(data\.search\) as unknown as Props\["searchParams"\]/);
+  assert.match(route, /loaderDeps: \(\{ search \}\) => \(\{ search \}\)/);
+});
+
 test("tsconfig's node10 module resolution becomes bundler, which reads Start's package exports", async () => {
   const out = await migrate({ "tsconfig.json": `{ "compilerOptions": { "module": "esnext", "moduleResolution": "node" } }\n` });
   assert.equal(JSON.parse(out["tsconfig.json"]!).compilerOptions.moduleResolution, "bundler");
