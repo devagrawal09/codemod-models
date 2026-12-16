@@ -23,6 +23,7 @@ export function loadFailure(id: string, importer: string): string | null {
 
 export function unloadableRequireExternals(): Plugin {
   const failures = new Map<string, string | null>();
+  const warned = new Set<string>();
   return {
     name: "next-to-start:unloadable-require-externals",
     apply: "build",
@@ -35,8 +36,15 @@ export function unloadableRequireExternals(): Plugin {
         const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
         if (!resolved || !(resolved.external || resolved.id.startsWith(NITRO_FACADE))) return null;
         const key = `${importer}\0${id}`;
-        if (!failures.has(key)) failures.set(key, loadFailure(id, importer));
+        const first = !failures.has(key);
+        if (first) failures.set(key, loadFailure(id, importer));
         const why = failures.get(key);
+        // Decided on this machine and baked into the build: say so, since a caller that catches the
+        // error (as ssh2 does) would otherwise run without the package silently.
+        if (why && first && !warned.has(id)) {
+          warned.add(id);
+          this.warn(`${id} (required by ${importer}) failed to load on this machine (${why}); this build's server throws when it's required. If it should load, install or build it here and build again.`);
+        }
         return why ? `${PREFIX}${JSON.stringify({ id, why })}` : null;
       },
     },

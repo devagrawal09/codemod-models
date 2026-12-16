@@ -420,10 +420,15 @@ test("an external a package requires that can't load here stays a lazy require t
   const plugin = unloadableRequireExternals();
   const handler = (plugin.resolveId as { handler: Function }).handler;
   // Nitro answers a required external with its facade, which imports it at the top of the chunk.
-  const context = { resolve: async (id: string) => ({ id: `\0nitro-require-external:${id}`, external: false }) };
+  const warnings: string[] = [];
+  const context = { resolve: async (id: string) => ({ id: `\0nitro-require-external:${id}`, external: false }), warn: (message: string) => warnings.push(message) };
   const resolve = (id: string, kind = "require-call") => handler.call(context, id, importer, { kind });
   const broken = await resolve("cpu-features");
   assert.match(String(broken), /^\0next-to-start:unloadable-external:/);
+  // The build says what it baked in, once per package, since ssh2's try/catch would hide it.
+  await resolve("cpu-features");
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0]!, /^cpu-features \(required by .*ssh2.*\) failed to load on this machine .*this build's server throws when it's required/);
   assert.equal(await resolve("loads"), null);
   assert.equal(await resolve("cpu-features", "import-statement"), null);
   // The module the facade loads throws only when required: ssh2's try/catch sees it.
