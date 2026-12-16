@@ -342,7 +342,6 @@ export default async function nextToTanStackStart({
       ...code.flagged,
       ...inventory.fonts.flagged,
       ...tests.flagged,
-      ...code.flagged,
       ...manifests.flagged,
       ...unknownTestLoads(testLoads, code.navigation),
       ...setup.flagged,
@@ -1857,7 +1856,6 @@ function standInModules(
 /** What `appCode` found in the modules it rewrote, relative to the app. */
 interface AppCode {
   readonly instrumentation: string | null;
-  readonly flagged: readonly Flag[];
   /** Modules whose server actions became server functions. */
   readonly actionModules: readonly string[];
   /** Next client references or actual server imports whose names Start treats as client-only. */
@@ -1866,7 +1864,7 @@ interface AppCode {
   readonly navigation: NavigationReport;
   /** Of next/link and next/navigation, the ones some module of the app still imports. */
   readonly standInsKept: readonly string[];
-  /** Inline server actions (a function with its own "use server"), which stay for Start's RSC to run. */
+  /** Imports and server-action shapes the migration could not fully convert. */
   readonly flagged: readonly Flag[];
 }
 
@@ -2010,7 +2008,6 @@ function appCode(
   return {
     changes,
     written,
-    flagged,
     instrumentation: instrumentation ?? null,
     actionModules,
     clientReferenceFiles: [...clientReferenceFiles].sort(),
