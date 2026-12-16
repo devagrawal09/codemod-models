@@ -2694,21 +2694,36 @@ function manifestPlan(
     dependencies: declared("prod"),
     devDependencies: declared("dev"),
   };
+  const resolved = Object.fromEntries(
+    manifest
+      .declarations()
+      .filter((d) => d.protocol === "catalog" && d.resolved)
+      .map((d) => [d.name, d.resolved!]),
+  );
   const workspace = workspaceVersions(app);
   const eslint = lintUsers(app);
+  const overridden: [string, string][] = [];
   const after = startDependencies(
     before,
     setup.facts as ConfigFacts,
     replaced.filter((name) => !eslint.has(name)),
     workspace.versions,
+    resolved,
+    overridden,
   );
   const plan: ManifestPlan = {
     remove: [],
     add: [],
     raise: workspace.raise,
     scripts: [],
-    flagged: [...eslint].filter(([name]) => name in before.dependencies || name in before.devDependencies)
-      .map(([name, file]) => ({ file, why: `kept ${name} because the ESLint config still uses it; review the Next-specific rules` })),
+    flagged: [
+      ...[...eslint].filter(([name]) => name in before.dependencies || name in before.devDependencies)
+        .map(([name, file]) => ({ file, why: `kept ${name} because the ESLint config still uses it; review the Next-specific rules` })),
+      ...overridden.map(([name, entry]) => ({
+        file: app.manifest,
+        why: `${name}: its catalog entry is ${entry}, older than TanStack Start needs, so this package now declares ${after.dependencies[name] ?? after.devDependencies[name]} itself; raise the catalog entry instead if the whole workspace should move`,
+      })),
+    ],
   };
   for (const [section, kind] of [
     ["dependencies", "prod"],
@@ -2723,8 +2738,10 @@ function manifestPlan(
     JSON.parse(files.read(manifest.manifest)).scripts ?? {};
   for (const [name, command] of Object.entries(scripts)) {
     if (typeof command !== "string") continue;
-    const migrated = startScript(command);
+    const { command: migrated, problems } = migrateScript(command);
     if (migrated !== command) plan.scripts.push({ name, command: migrated });
+    for (const problem of problems)
+      plan.flagged.push({ file: app.manifest, why: `script ${name}: ${problem}` });
     if (/\.next\/(?:standalone|static)\b|\bnext-ws\s+patch\b/.test(migrated))
       plan.flagged.push({
         file: app.manifest,
@@ -7504,11 +7521,58 @@ declare module "${ROUTER_PACKAGE}" {
 `;
 
 const NEXT_SCRIPTS: [RegExp, string][] = [
-  [/\bnext dev\b(\s+--turbo(pack)?)?/, "vite dev"],
-  [/\bnext build\b(\s+--turbo(pack)?)?/, "vite build"],
-  [/\bnext start\b/, "node .output/server/index.mjs"],
   [/\bnode\s+(?:\.\/)?\.next\/standalone\/server\.js\b/, "node .output/server/index.mjs"],
 ];
+
+/** `next dev|build|start` and the options after it, up to the end of that command. */
+const NEXT_COMMAND =
+  /(?:\b(?:npx|bunx)\s+(?:-y\s+)?|\bpnpm\s+(?:exec\s+)?|\byarn\s+)?\bnext\s+(dev|build|start)\b((?:\s+[^\s;&|]+)*)/g;
+
+/** The bundler switches Vite replaces, and Next's lint switch, which Vite has no counterpart for. */
+const DROPPED_OPTIONS = new Set(["--turbo", "--turbopack", "--webpack", "--no-lint"]);
+
+/**
+ * One `next dev|build|start` command as Vite's or Nitro's: the bundler switches go, a dev port or
+ * host becomes Vite's, a start port or host becomes the server's PORT or HOST. Options it can't
+ * carry over are named in `left`.
+ */
+function migrateNextCommand(
+  command: "dev" | "build" | "start",
+  options: string,
+): { text: string; left: string[] } {
+  const tokens = options.trim().split(/\s+/).filter(Boolean);
+  const kept: string[] = [];
+  const env: string[] = [];
+  const left: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const [flag, inline] = tokens[i]!.split("=", 2) as [string, string | undefined];
+    const value = () => inline ?? tokens[++i];
+    if (DROPPED_OPTIONS.has(flag)) continue;
+    if ((flag === "-p" || flag === "--port") && command !== "build") {
+      const port = value();
+      if (command === "dev") kept.push(`--port ${port}`);
+      else env.push(`PORT=${port}`);
+      continue;
+    }
+    if ((flag === "-H" || flag === "--hostname") && command !== "build") {
+      const host = value();
+      if (command === "dev") kept.push(`--host ${host}`);
+      else env.push(`HOST=${host}`);
+      continue;
+    }
+    left.push(tokens[i]!);
+  }
+  const base =
+    command === "start" ? "node .output/server/index.mjs" : `vite ${command}`;
+  return {
+    text: [...env, base, ...kept].join(" "),
+    left,
+  };
+}
+
+/** A script that still runs the Next.js CLI after the migration (next info, next lint, npx next ...). */
+const RUNS_NEXT_CLI =
+  /(?:^|[\s;&|(])(?:(?:npx|bunx)\s+(?:-y\s+)?|pnpm\s+(?:exec\s+|dlx\s+)?|yarn\s+(?:dlx\s+)?)?next(?:\s|$)/;
 
 /**
  * The lowest version of a package the app already lists that Start's packages work with: plugin-react 6.0
@@ -7544,18 +7608,30 @@ function majorOf(range: string): number {
     : NaN;
 }
 
-/** A package.json script with the Next.js CLI's commands as Vite's, and the route tree generated before `tsc` reads it. */
-function startScript(script: string): string {
+/**
+ * A package.json script with the Next.js CLI's commands as Vite's and Nitro's, the route tree
+ * generated before `tsc` reads it, and what it couldn't carry over: options of next dev/build/start
+ * it doesn't know, and any other Next.js CLI command left (next info, next lint, ...).
+ */
+function migrateScript(script: string): { command: string; problems: string[] } {
+  const problems: string[] = [];
   // Next's typegen is commonly chained with tsc. Generate the Start route tree
   // in its place rather than retaining the removed CLI or generating twice.
   if (/^next\s+typegen(?:\s*&&|\s*$)/.test(script))
-    return script.replace(/^next\s+typegen\b/, "tsr generate");
-  let next = script;
+    return { command: script.replace(/^next\s+typegen\b/, "tsr generate"), problems };
+  let next = script.replace(NEXT_COMMAND, (_all, command: "dev" | "build" | "start", options: string) => {
+    const migrated = migrateNextCommand(command, options);
+    if (migrated.left.length)
+      problems.push(`next ${command} ${migrated.left.join(" ")}: no Vite or Nitro counterpart, so ${migrated.left.length === 1 ? "it was" : "they were"} dropped`);
+    return migrated.text;
+  });
   for (const [pattern, replacement] of NEXT_SCRIPTS)
     next = next.replace(pattern, replacement);
   if (/^tsc\b/.test(next) || / tsc\b/.test(next))
     next = `tsr generate && ${next}`;
-  return next;
+  if (RUNS_NEXT_CLI.test(next))
+    problems.push("it still runs the Next.js CLI, which the migration removes; replace or delete that command");
+  return { command: next, problems };
 }
 
 /** The app's runtime and dev dependencies, by name, as `codemod/deps` declares them. */
@@ -7573,6 +7649,10 @@ function startDependencies(
   facts: ConfigFacts,
   remove: string[],
   workspace: Record<string, string> = {},
+  /** What the app's own catalog refs resolve to ("catalog:" gives its entry), by name. */
+  resolved: Record<string, string> = {},
+  /** Catalog refs of the app's that were too old and got an explicit range instead: name, entry. */
+  overridden: [string, string][] = [],
 ): ManifestSections {
   const out: ManifestSections = {
     dependencies: { ...json.dependencies },
@@ -7591,11 +7671,16 @@ function startDependencies(
         section === "dependencies" ? "devDependencies" : "dependencies";
       const existing: string | undefined =
         out[section][name] ?? out[other]?.[name] ?? workspace[name];
+      // A catalog ref of the app's own is checked by what its catalog entry says ("catalog:" has no major).
+      const own = existing !== undefined && existing !== workspace[name];
+      const effective =
+        own && /^catalog:/.test(existing) ? resolved[name] : existing;
       const floor = FLOORS[name];
       if (
         existing &&
-        !(majorOf(existing) < majorOf(version)) &&
-        !(floor && olderThan(existing, floor))
+        effective &&
+        !(majorOf(effective) < majorOf(version)) &&
+        !(floor && olderThan(effective, floor))
       ) {
         if (!out[section][name]) {
           out[section][name] = existing;
@@ -7603,9 +7688,11 @@ function startDependencies(
         }
         continue;
       }
+      if (own && existing !== effective)
+        overridden.push([name, effective ?? "an unreadable entry"]);
       delete out[other]?.[name];
       out[section][name] =
-        existing && floor && majorOf(existing) === majorOf(version)
+        effective && floor && majorOf(effective) === majorOf(version)
           ? floor
           : version;
     }
