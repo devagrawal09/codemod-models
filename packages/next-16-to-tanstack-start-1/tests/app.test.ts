@@ -455,6 +455,14 @@ test("app.config without a plugin doesn't import turbopack-env", async () => {
   assert.doesNotMatch(out["app.config.ts"]!, /turbopack-env/);
 });
 
+test("Next's basePath mounts Start routes and Vite assets at the same prefix", async () => {
+  const out = await migrate({
+    "next.config.mjs": `export default { basePath: process.env.DOCS_BASE || "/docs" };`,
+  });
+  assert.match(out["app.config.ts"]!, /basePath: process\.env\.DOCS_BASE \|\| "\/docs"/);
+  assert.match(out["vite.config.ts"]!, /base: \(appConfig as \{ basePath\?: string \}\)\.basePath \|\| "\/"/);
+});
+
 test("next.config text after a non-ASCII character is edited in place", async () => {
   const out = await migrate({ "next.config.ts": `// routes — redirects\nconst config = { reactStrictMode: true, poweredByHeader: false };\nexport default config;\n` });
   assert.match(out["app.config.ts"]!, /^const config = \{\n {2}reactStrictMode: true,\n\};\nexport default config;$/m);

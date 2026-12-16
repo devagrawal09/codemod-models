@@ -7947,6 +7947,8 @@ const publicEnv = Object.fromEntries(
 const serverBuild = { rolldownOptions: { output: { entryFileNames: "[name].js", chunkFileNames: "assets/[name]-[hash].js" } } };
 
 export default defineConfig({
+  // Start derives its router and server function base paths from Vite's base.
+  base: (appConfig as { basePath?: string }).basePath || "/",
   server: { port: 3000, allowedHosts: (appConfig.allowedDevOrigins as string[] | undefined) ?? [] },
   resolve: {
     tsconfigPaths: true,
