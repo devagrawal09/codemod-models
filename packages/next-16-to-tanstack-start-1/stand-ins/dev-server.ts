@@ -5,8 +5,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as nodePath from "node:path";
-import { compileFunction } from "node:vm";
-import type { Plugin } from "vite";
+import { parseSync, type Plugin } from "vite";
 
 export interface DevServerOptions {
   /** The app's directory: its package.json starts the dependency walk. */
@@ -256,18 +255,23 @@ export function commonJsOnlyPackages(appDir: string, replacedModules: readonly s
       for (let up = nodePath.dirname(file); up === dir || up.startsWith(dir + nodePath.sep); up = nodePath.dirname(up)) {
         const json = nodePath.join(up, "package.json");
         if (!existsSync(json)) continue;
-        if ((JSON.parse(readFileSync(json, "utf8")) as PackageJson).type === "module") return false;
+        const { type } = JSON.parse(readFileSync(json, "utf8")) as PackageJson;
+        if (type === "module") return false;
+        if (type === "commonjs") return true;
         break;
       }
       // Some dual packages ship actual ESM as untyped .js in the `import`
       // branch. A CommonJS `main` or `require` branch says nothing about that
-      // entry. Ask V8 to parse it as a CommonJS body, without executing it.
+      // entry. Use Vite's parser on a CommonJS wrapper, not V8 compilation:
+      // the wrapper also catches lexical redeclarations of Node's CJS bindings.
       const cached = syntax.get(file);
       if (cached !== undefined) return cached;
       try {
-        compileFunction(readFileSync(file, "utf8").replace(/^#![^\n]*/, ""), ["exports", "require", "module", "__filename", "__dirname"]);
-        syntax.set(file, true);
-        return true;
+        const source = readFileSync(file, "utf8").replace(/^\uFEFF?#![^\n]*/, "");
+        const wrapped = `(function(exports, require, module, __filename, __dirname) {\n${source}\n})`;
+        const commonJs = parseSync(file, wrapped, { sourceType: "commonjs", showSemanticErrors: true }).errors.length === 0;
+        syntax.set(file, commonJs);
+        return commonJs;
       } catch {
         syntax.set(file, false);
       }
