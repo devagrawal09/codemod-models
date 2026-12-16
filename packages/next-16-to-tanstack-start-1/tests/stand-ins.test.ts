@@ -15,7 +15,7 @@ registerHooks({
   },
 });
 
-const { metadataToHead } = await import("../stand-ins/metadata.ts");
+const { metadataToHead, routeHead } = await import("../stand-ins/metadata.ts");
 const { NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
 const { runNextPipeline } = await import("../stand-ins/next/request.ts");
 const { clientStylesheetNames } = await import("../stand-ins/client-stylesheets.ts");
@@ -211,4 +211,20 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
   pkg(join(app, "node_modules", "esm", "node_modules", "cjs-dep"), { name: "cjs-dep", type: "module" });
   writeFileSync(join(app, "node_modules", "esm", "package.json"), JSON.stringify({ name: "esm", type: "module", dependencies: { "cjs-dep": "1" } }));
   assert.deepEqual(commonJsOnlyPackages(app, ["server-only"]).sort(), ["cjs", "cjs-import-condition"]);
+});
+
+test("a layout's title template applies to the titles below it, as in Next.js, and not to its own default or an absolute title", () => {
+  const root = metadataToHead({ title: { default: "Site", template: "%s | Site" } });
+  const matches = (...heads: unknown[]) => heads.map((head, i) => ({ id: String(i), loaderData: { head } }));
+  const titleOf = (head: { meta: Record<string, string>[] }) => head.meta.find((tag) => "title" in tag)?.title;
+  assert.equal(titleOf(routeHead(root, { matches: matches(root), match: { id: "0" } })), "Site");
+  const about = metadataToHead({ title: "About" });
+  assert.equal(titleOf(routeHead(about, { matches: matches(root, about), match: { id: "1" } })), "About | Site");
+  const absolute = metadataToHead({ title: { absolute: "Home page" } });
+  assert.equal(titleOf(routeHead(absolute, { matches: matches(root, absolute), match: { id: "1" } })), "Home page");
+  // The nearest template wins.
+  const blog = metadataToHead({ title: { default: "Blog", template: "%s - Blog" } });
+  const post = metadataToHead({ title: "Hello" });
+  assert.equal(titleOf(routeHead(blog, { matches: matches(root, blog, post), match: { id: "1" } })), "Blog | Site");
+  assert.equal(titleOf(routeHead(post, { matches: matches(root, blog, post), match: { id: "2" } })), "Hello - Blog");
 });

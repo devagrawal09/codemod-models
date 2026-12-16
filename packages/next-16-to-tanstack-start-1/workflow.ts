@@ -2571,14 +2571,15 @@ function headOptions(
   }
   if (metadata === "undefined" && viewport === "undefined" && !ctx.fileImages)
     return { returned: [], option: null };
-  imports.add(ctx.support(routeFile, "metadata"), "metadataToHead");
+  imports.add(ctx.support(routeFile, "metadata"), "metadataToHead", "routeHead");
   return {
     returned: [
       `head: metadataToHead(${metadata}, ${viewport}${ctx.fileImages ? `, ${ctx.fileImages}` : ""})`,
     ],
+    // routeHead applies the nearest layout's title template, as Next.js does.
     option: {
       name: "head",
-      value: "({ loaderData }) => loaderData?.head ?? {}",
+      value: "(ctx) => routeHead(ctx.loaderData?.head, ctx)",
     },
   };
 }
