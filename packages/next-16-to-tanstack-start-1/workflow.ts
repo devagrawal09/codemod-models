@@ -152,7 +152,7 @@ export default async function nextToTanStackStart({
       instrumentationFile: nextjs.instrumentationFile(app),
       ...readNextConfig(app),
       esModules: nextjs.usesEsModules(app),
-      proxyFile: nextjs.proxyFile(app),
+      ...readProxyFile(app),
       tailwind: nextjs.postcssTailwind(app),
       assetReads: nextjs.tracedAssetReads(app),
       serverExternals: nextjs.serverExternalPackages(),
@@ -339,6 +339,7 @@ export default async function nextToTanStackStart({
     flagged: [
       ...routes.flagged,
       ...code.flagged,
+      ...(inventory.proxyFlag ? [inventory.proxyFlag] : []),
       ...inventory.fonts.flagged,
       ...tests.flagged,
       ...unknownTestLoads(testLoads, code.navigation),
@@ -604,6 +605,30 @@ function movedApps(): string[] {
 function alreadyMigratedMessage(dirs: readonly string[]): string {
   const list = dirs.map((dir) => (dir === "." ? "the target" : dir)).join(", ");
   return `Nothing to do: ${list} ${dirs.length === 1 ? "looks" : "look"} already moved to TanStack Start (package.json declares ${START_MODULES.start} and not next, and ${ROUTES_DIR}/${ROOT_ROUTE_FILE} is there), and no Next.js 16 app router app is left to move. To migrate again, restore the Next.js app first (git checkout or git stash the migration's changes) and rerun; to move another app, pass --param app=<dir>.`;
+}
+
+/**
+ * The request boundary (proxy.ts, else middleware.ts), or why there isn't one to move: with both,
+ * Next.js refuses to build, and which one was meant is the author's call, so neither runs and the
+ * run says so.
+ */
+function readProxyFile(app: NextApp): {
+  proxyFile: string | null;
+  proxyFlag: Flag | null;
+} {
+  try {
+    return { proxyFile: next().proxyFile(app), proxyFlag: null };
+  } catch (error) {
+    const why = String((error as Error)?.message ?? error);
+    if (!/both proxy\.ts and middleware\.ts/.test(why)) throw error;
+    return {
+      proxyFile: null,
+      proxyFlag: {
+        file: inApp(app, "middleware.ts"),
+        why: `${why.replace(/^[^:]*: /, "")}: neither runs in front of Start. Keep one (Next.js 16 reads proxy.ts), delete the other, and run the migration again on the restored checkout`,
+      },
+    };
+  }
 }
 
 /**
@@ -1688,6 +1713,15 @@ function nextServerOnlyWhy(api: string): string {
 
 /** The route folder for a pages router segment, or null when TanStack Router's file routes would read it as something else. */
 function pagesApiFolder(segment: Segment): string | null {
+  // The Router model refuses names its file routes would read otherwise (`foo_`): not spellable.
+  try {
+    return pagesApiFolderOrThrow(segment);
+  } catch {
+    return null;
+  }
+}
+
+function pagesApiFolderOrThrow(segment: Segment): string | null {
   const { routeSegment } = router();
   switch (segment.kind) {
     case "dynamic":
