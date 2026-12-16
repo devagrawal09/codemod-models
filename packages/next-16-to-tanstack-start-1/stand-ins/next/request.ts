@@ -1,6 +1,8 @@
 // Next.js's request pipeline (next.config redirects, rewrites and headers, then proxy.ts) in front of
 // TanStack Start's handler. Written by the Next.js to TanStack Start codemod; src/server.ts calls it.
-import { PAGE_LOCATION_HEADER, PAGE_REDIRECT_HEADER } from "./page-headers";
+import { AsyncLocalStorage } from "node:async_hooks";
+
+import { PAGE_LOCATION_HEADER } from "./page-headers";
 import { isNextResponseNext, NextFetchEvent, nextRequestHeaders, rewriteOf, toNextRequest, type NextRequest } from "./server";
 
 export interface Header {
@@ -351,61 +353,196 @@ export async function runNextPipeline(
 }
 
 
+type Pipeline = { config: NextConfig; proxy?: Proxy; matcher?: string | string[] };
+
+// Shared through globalThis: the function middleware that reads them (src/start/next-page-request.ts)
+// may run in another bundle of the server than src/server.ts.
+const shared = globalThis as typeof globalThis & {
+  __nextToStartPipeline?: Pipeline;
+  __nextToStartPageHeaders?: AsyncLocalStorage<Headers>;
+};
+const pageHeaders = (shared.__nextToStartPageHeaders ??= new AsyncLocalStorage<Headers>());
+
 /**
- * A server function call the router makes while it navigates (a route's loader or guard) is, under
- * Next.js, a request for the page itself: next.config's redirects and proxy.ts run for the page's URL,
- * and headers(), and what proxy.ts adds to them (`x-pathname`, say), describe the page. So for a call
- * that names its page, they run against a GET of that page with the call's headers: the request
- * headers the proxy passes on reach the server function, its response headers (cookies) come back with
- * the call's answer, and a redirect goes to the server function as a header, which it throws as the
- * router's redirect. A call without a page (made on the server, or by other clients) runs as it is.
+ * A server function call goes to Start as it came; what Next.js ran for the page (next.config's
+ * redirects, proxy.ts) runs in the function middleware, which knows the function's route
+ * (pageChecks). The page location the browser sends is only a hint there, never the authority.
  */
 export async function serverFunctionCall(
   request: Request,
-  { config, proxy, matcher }: { config: NextConfig; proxy?: Proxy; matcher?: string | string[] },
+  pipeline: Pipeline,
   handle: (request: Request) => Promise<Response> | Response,
 ): Promise<Response> {
+  shared.__nextToStartPipeline = pipeline;
+  return handle(request);
+}
+
+type Segment = { kind: "literal"; value: string } | { kind: "param"; name: string; optional: boolean } | { kind: "splat" };
+type RoutePattern = { segments: Segment[]; prefix: boolean };
+
+/**
+ * The URL pattern of the route a file under src/routes defines, from TanStack's file names:
+ * `route` is a layout (it covers the URLs below it), `index` the page itself, `_name` and `(group)`
+ * add nothing to the URL, `$name` is a param, `{-$name}` an optional one, `$` the rest of the path,
+ * and `[x]` escapes x. Null for a file that isn't a route.
+ */
+export function routeOfFile(filename: string | undefined): RoutePattern | null {
+  const file = filename?.replace(/\\/g, "/").match(/(?:^|\/)routes\/(.+)\.[cm]?[jt]sx?$/)?.[1];
+  if (!file) return null;
+  const parts = file.split("/").flatMap((part) => part.split(/\.(?![^[]*\])/));
+  const last = parts.pop();
+  let prefix = true;
+  if (last === "index") prefix = false;
+  else if (last !== "route" && last !== "__root" && last !== undefined) parts.push(last);
+  const segments: Segment[] = [];
+  for (const part of parts) {
+    if (part.startsWith("_") || /^\(.*\)$/.test(part)) continue;
+    if (part === "$") segments.push({ kind: "splat" });
+    else if (/^\$\w+$/.test(part)) segments.push({ kind: "param", name: part.slice(1), optional: false });
+    else if (/^\{-\$\w+\}$/.test(part)) segments.push({ kind: "param", name: part.slice(3, -1), optional: true });
+    else segments.push({ kind: "literal", value: part.replace(/\[(.)\]/g, "$1").replace(/_$/, "") });
+  }
+  return { segments, prefix };
+}
+
+/** The params `path` (decoded segments) gives the route, or null when the route doesn't serve it. */
+function matchRoute(route: RoutePattern, path: string[], i = 0, j = 0, params: Record<string, string> = {}): Record<string, string> | null {
+  const segment = route.segments[i];
+  if (!segment) return route.prefix || j === path.length ? params : null;
+  if (segment.kind === "splat") return { ...params, _splat: path.slice(j).join("/") };
+  if (segment.kind === "literal") return path[j] === segment.value ? matchRoute(route, path, i + 1, j + 1, params) : null;
+  const value = path[j];
+  const taken = value ? matchRoute(route, path, i + 1, j + 1, { ...params, [segment.name]: value }) : null;
+  return taken ?? (segment.optional ? matchRoute(route, path, i + 1, j, params) : null);
+}
+
+/** The route's URL for `params`, or null when they don't fill it. */
+function routePath(route: RoutePattern, params: Record<string, string>): string | null {
+  const out: string[] = [];
+  for (const segment of route.segments) {
+    if (segment.kind === "literal") out.push(encodeURIComponent(segment.value));
+    else if (segment.kind === "splat") {
+      const rest = params._splat ?? params["*"] ?? "";
+      if (rest) out.push(...rest.split("/").map(encodeURIComponent));
+    } else {
+      const value = params[segment.name];
+      if (value) out.push(encodeURIComponent(value));
+      else if (!segment.optional) return null;
+    }
+  }
+  return `/${out.join("/")}`;
+}
+
+/** The decoded path segments of `pathname`, or null when one hides a `/` or `\` (an encoded `//host`). */
+function pathSegments(pathname: string): string[] | null {
+  const raw = pathname.split("/").slice(1);
+  if (raw.at(-1) === "") raw.pop();
+  try {
+    const decoded = raw.map((segment) => decodeURIComponent(segment));
+    return decoded.some((segment) => /[/\\]/.test(segment)) ? null : decoded;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The browser's page location as a URL of this origin, or null: it must be a local path (not `//host`
+ * or `/\host`, no control characters), parse to this very origin without credentials, and hide no
+ * `/` or `\` in an encoded segment.
+ */
+export function localPage(hint: string | null | undefined, origin: string): URL | null {
+  if (!hint || !hint.startsWith("/") || /^\/[/\\]/.test(hint) || /[\\\u0000-\u001f\u007f]/.test(hint)) return null;
+  let url: URL;
+  try {
+    url = new URL(hint, origin);
+  } catch {
+    return null;
+  }
+  if (url.origin !== origin || url.username || url.password || !pathSegments(url.pathname)) return null;
+  url.hash = "";
+  return url;
+}
+
+function stringParams(value: unknown): Record<string, string> {
+  if (!value || typeof value !== "object") return {};
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+}
+
+export type PageChecks = {
+  /** `<status> <location>` or `reload <path>`: the page's redirect, which the router follows. */
+  redirect: string | null;
+  /** The request headers proxy.ts passed on, which headers() reports in the function. */
+  headers: Headers | null;
+  /** What proxy.ts set on its response (cookies), for the call's answer. */
+  responseHeaders: Headers;
+};
+
+/**
+ * Under Next.js a client navigation requests the page itself, so next.config's redirects and proxy.ts
+ * run for the page's URL and headers() (with what proxy.ts adds, `x-pathname` say) describes it. For a
+ * server function a route file defines (its loader or guard), this runs them for that route's URL:
+ * the server knows the route from the function, and the call's params fill it. The browser's page
+ * location is taken only when it is a URL of this origin that the same route serves with the same
+ * params (then its search string comes along, for a `?redirect=` back to it); otherwise it is ignored,
+ * so it can't pick which rules run. Any other server function runs proxy.ts for its own URL.
+ */
+export async function pageChecks(request: Request, fn: { filename?: string; params?: unknown }): Promise<PageChecks> {
+  const none: PageChecks = { redirect: null, headers: null, responseHeaders: new Headers() };
+  const pipeline = shared.__nextToStartPipeline;
+  if (!pipeline) return none;
+  const { config, proxy, matcher } = pipeline;
+  const call = new URL(request.url);
+  const route = routeOfFile(fn.filename);
+  let page = call;
+  if (route) {
+    const params = stringParams(fn.params);
+    const hinted = localPage(request.headers.get(PAGE_LOCATION_HEADER), call.origin);
+    const path = hinted && pathSegments(hinted.pathname);
+    const served = path && matchRoute(route, path);
+    if (hinted && served && Object.entries(served).every(([name, value]) => (params[name] ?? (name === "_splat" ? params["*"] : undefined)) === value)) page = hinted;
+    else {
+      const own = routePath(route, params);
+      if (own === null) throw new Error(`The call's params don't fill the URL of ${fn.filename}`);
+      page = new URL(own, call.origin);
+    }
+  }
   const headers = new Headers(request.headers);
-  // Only this pipeline says where a page redirects.
-  headers.delete(PAGE_REDIRECT_HEADER);
-  const href = headers.get(PAGE_LOCATION_HEADER);
-  const withRequestHeaders = (from: Headers) =>
-    new Request(request.url, { method: request.method, headers: from, body: request.body, signal: request.signal, duplex: "half" } as RequestInit);
-  if (!href || !href.startsWith("/") || href.startsWith("//")) return handle(withRequestHeaders(headers));
-  const page = new URL(href, request.url);
+  headers.delete(PAGE_LOCATION_HEADER);
   const pageRequest = new Request(page, { method: "GET", headers });
-  const redirectTo = (response: Response) => {
-    const answered = proxyRedirect(response, page);
-    const location = answered.headers.get("location");
-    if (!location) return null;
-    headers.set(PAGE_REDIRECT_HEADER, `${answered.status} ${location}`);
-    return handle(withRequestHeaders(headers));
-  };
-  for (const rule of (await config.redirects?.()) ?? []) {
-    const redirect = redirectOf(rule, pageRequest, page, config.basePath);
-    if (redirect) return (await redirectTo(redirect)) ?? handle(withRequestHeaders(headers));
+  if (route) {
+    for (const rule of (await config.redirects?.()) ?? []) {
+      const redirect = redirectOf(rule, pageRequest, page, config.basePath);
+      const location = redirect && proxyRedirect(redirect, page).headers.get("location");
+      if (redirect && location) return { ...none, redirect: `${redirect.status} ${location}` };
+    }
   }
   const proxyMatchers = matcherRegexes(matcher);
-  if (!proxy || (proxyMatchers && !proxyMatchers.some((r) => r.test(page.pathname)))) return handle(withRequestHeaders(headers));
+  if (!proxy || (proxyMatchers && !proxyMatchers.some((r) => r.test(page.pathname)))) return none;
   const result = await proxy(toNextRequest(pageRequest), new NextFetchEvent(pageRequest));
-  if (!result) return handle(withRequestHeaders(headers));
+  if (!result) return none;
   if (!isNextResponseNext(result)) {
-    const redirected = rewriteOf(result) ? null : await redirectTo(result);
-    if (redirected) return redirected;
+    const rewrite = rewriteOf(result);
+    const location = rewrite ? null : proxyRedirect(result, page).headers.get("location");
+    if (location) return { ...none, redirect: `${proxyRedirect(result, page).status} ${location}` };
     // A rewrite, or an answer of the proxy's own (a 403, say), is a whole page: Next.js's router loads
     // the document when a navigation gets one, and so does this, where the pipeline serves it.
-    headers.set(PAGE_REDIRECT_HEADER, `reload ${page.pathname}${page.search}${page.hash}`);
-    return handle(withRequestHeaders(headers));
+    if (route) return { ...none, redirect: `reload ${page.pathname}${page.search}` };
+    if (!rewrite) throw new Error(`proxy.ts answered ${result.status} for this server function call`);
+    return none;
   }
-  // The request headers proxy.ts passed on, over the call's own (its body's content type stays the call's).
   const passed = new Headers(headers);
   for (const [key, value] of nextRequestHeaders.get(result) ?? []) passed.set(key, value);
-  const answer = new Headers();
+  const responseHeaders = new Headers();
   for (const [key, value] of result.headers) {
-    if (key === "set-cookie") answer.append(key, value);
-    else if (!key.startsWith("x-middleware-")) answer.set(key, value);
+    if (key === "set-cookie") responseHeaders.append(key, value);
+    else if (!key.startsWith("x-middleware-")) responseHeaders.set(key, value);
   }
-  return withHeaders(await handle(withRequestHeaders(passed)), answer);
+  return { redirect: null, headers: passed, responseHeaders };
+}
+
+/** Runs `run` with `headers` as what headers() reports (src/start/next/headers.ts reads them). */
+export function withPageHeaders<T>(headers: Headers | null, run: () => T): T {
+  return headers ? pageHeaders.run(headers, run) : run();
 }
 
 declare global {

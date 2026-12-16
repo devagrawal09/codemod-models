@@ -466,18 +466,18 @@ test("no stand-in uses a non-null assertion, which apps' lint configs (no-non-nu
   assert.deepEqual(found, []);
 });
 
-test("a server function call made while the router navigates runs next.config redirects and proxy.ts for its page, as Next.js's page request did", async () => {
+test("a route's server function runs next.config redirects and proxy.ts for its own route's URL; the browser's page location is only a hint", async () => {
   // codemod-app: proxy.ts sets x-pathname from the request's URL; the protected layout redirects to
   // /login?redirect=<x-pathname>. A client navigation reached the guard through /_serverFn/..., without it.
-  const { PAGE_LOCATION_HEADER, PAGE_REDIRECT_HEADER } = await import("../stand-ins/next/page-headers.ts");
-  const seen: { url: string; pathname: string | null; redirect: string | null; cookie: string | null }[] = [];
-  const handle = (request: Request) => {
-    seen.push({ url: request.url, pathname: request.headers.get("x-pathname"), redirect: request.headers.get(PAGE_REDIRECT_HEADER), cookie: request.headers.get("cookie") });
-    return new Response("fn");
-  };
+  // Review of 8a820159: the location the browser sends must not choose the rules or what headers() reports.
+  const { PAGE_LOCATION_HEADER } = await import("../stand-ins/next/page-headers.ts");
+  const { pageChecks, withPageHeaders } = await import("../stand-ins/next/request.ts");
+  const proxied: string[] = [];
   const proxy = (request: InstanceType<typeof NextRequest>) => {
     const url = new URL(request.url);
-    if (url.pathname === "/admin") return NextResponse.redirect(new URL(`/login?redirect=${encodeURIComponent(url.pathname)}`, request.url));
+    proxied.push(url.pathname);
+    // A route policy in proxy.ts: /admin needs the admin cookie.
+    if (url.pathname.startsWith("/admin") && !request.cookies.get("role")) return NextResponse.redirect(new URL(`/login?redirect=${encodeURIComponent(url.pathname)}`, request.url));
     if (url.pathname === "/forbidden") return new Response("no", { status: 403 });
     const headers = new Headers(request.headers);
     headers.set("x-pathname", url.pathname + url.search);
@@ -486,29 +486,48 @@ test("a server function call made while the router navigates runs next.config re
     return response;
   };
   const config = { redirects: async () => [{ source: "/old", destination: "/new", permanent: false }] };
-  const call = (page: string | null, extra: Record<string, string> = {}) =>
-    runNextPipeline(
-      new Request("http://app.test/_serverFn/abc?payload=1", { headers: { ...(page ? { [PAGE_LOCATION_HEADER]: page } : {}), cookie: "session=s", ...extra } }),
-      { config, proxy: proxy as never },
-      handle,
-    );
+  // runNextPipeline hands the call to Start unchanged (and makes the pipeline known to the middleware).
+  const handed: Request[] = [];
+  const rpc = "http://app.test/_serverFn/abc?payload=1";
+  await runNextPipeline(new Request(rpc, { headers: { [PAGE_LOCATION_HEADER]: "/admin" } }), { config, proxy: proxy as never }, (request) => {
+    handed.push(request);
+    return new Response("fn");
+  });
+  assert.equal(handed[0]!.url, rpc);
+  assert.deepEqual(proxied, [], "nothing runs before Start dispatches the call");
+  const check = (hint: string | null, filename: string, params: Record<string, string> = {}) =>
+    pageChecks(new Request(rpc, { headers: { ...(hint === null ? {} : { [PAGE_LOCATION_HEADER]: hint }), cookie: "session=s" } }), { filename, params });
+  const pathname = async (...args: Parameters<typeof check>) => (await check(...args)).headers?.get("x-pathname") ?? null;
 
-  const answer = await call("/settings?tab=1");
-  assert.equal(await answer.text(), "fn");
-  assert.match(answer.headers.get("set-cookie") ?? "", /visited=1/);
-  assert.deepEqual(seen.pop(), { url: "http://app.test/_serverFn/abc?payload=1", pathname: "/settings?tab=1", redirect: null, cookie: "session=s" });
-
-  await call("/admin");
-  assert.equal(seen.pop()!.redirect, "307 /login?redirect=%2Fadmin");
-  await call("/forbidden");
-  assert.equal(seen.pop()!.redirect, "reload /forbidden");
-  await call("/old");
-  assert.equal(seen.pop()!.redirect, "307 /new");
-  // Only the pipeline says where a page redirects; a call naming no page (or another origin) runs as it is.
-  await call(null, { [PAGE_REDIRECT_HEADER]: "307 https://evil.test/" });
-  assert.deepEqual(seen.pop(), { url: "http://app.test/_serverFn/abc?payload=1", pathname: null, redirect: null, cookie: "session=s" });
-  await call("//evil.test/settings");
-  assert.equal(seen.pop()!.pathname, null);
+  // The protected layout, from a client navigation to /settings?tab=general: its ?redirect= gets the page.
+  const layout = "src/routes/_protected/route.tsx";
+  const settings = await check("/settings?tab=general", layout);
+  assert.equal(settings.headers?.get("x-pathname"), "/settings?tab=general");
+  assert.match(settings.responseHeaders.get("set-cookie") ?? "", /visited=1/);
+  assert.equal(settings.headers?.get(PAGE_LOCATION_HEADER), null);
+  // The admin page's loader: a forged location naming a page with a looser policy doesn't skip /admin's.
+  const admin = "src/routes/_protected/admin/users/index.tsx";
+  assert.equal((await check("/settings", admin)).redirect, "307 /login?redirect=%2Fadmin%2Fusers");
+  assert.equal((await check(null, admin)).redirect, "307 /login?redirect=%2Fadmin%2Fusers");
+  assert.equal((await check("/admin/users?x=1", admin)).redirect, "307 /login?redirect=%2Fadmin%2Fusers");
+  // A page of the same route with other params than the call's is not the call's page.
+  const org = "src/routes/_protected/organizations/$orgSlug/settings/index.tsx";
+  assert.equal(await pathname("/organizations/mine/settings?tab=1", org, { orgSlug: "theirs" }), "/organizations/theirs/settings");
+  assert.equal(await pathname("/organizations/theirs/settings?tab=1", org, { orgSlug: "theirs" }), "/organizations/theirs/settings?tab=1");
+  // Not a local path of this origin: ignored, so headers() reports the route's own URL.
+  const page = "src/routes/(shared)/insights/index.tsx";
+  for (const hint of ["//evil.example/insights", "/\\evil.example", "http://user:pw@app.test/insights", "https://evil.example/insights", "/%2F%2Fevil.example", "/%5Cevil.example", "/insights\t", "/%E0%A4%A"])
+    assert.equal(await pathname(hint, page), "/insights", hint);
+  assert.equal(await pathname("/insights?range=7d", page), "/insights?range=7d");
+  // next.config redirects and the proxy's own answers, for the route's URL.
+  assert.equal((await check("/old", "src/routes/old/index.tsx")).redirect, "307 /new");
+  assert.equal((await check("/anything", "src/routes/forbidden/index.tsx")).redirect, "reload /forbidden");
+  // A server function that isn't a route's (an action) runs proxy.ts for its own URL; the hint is ignored.
+  assert.equal(await pathname("/settings", "src/app/actions.ts"), "/_serverFn/abc?payload=1");
+  // headers() in the function reports what the checks passed on.
+  const store = () => (globalThis as { __nextToStartPageHeaders?: { getStore(): Headers | undefined } }).__nextToStartPageHeaders?.getStore();
+  assert.equal(withPageHeaders(settings.headers, () => store()?.get("x-pathname")), "/settings?tab=general");
+  assert.equal(withPageHeaders(null, () => store()), undefined);
 });
 
 test("a required external stays a require() that runs when the code does, and nothing runs it at build time", async () => {

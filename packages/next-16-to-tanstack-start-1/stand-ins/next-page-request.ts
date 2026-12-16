@@ -2,14 +2,15 @@
 // codemod. Under Next.js a client navigation asks the server for the page itself, so next.config's
 // redirects, proxy.ts and headers() see the page's URL, and a layout that redirects to
 // `/login?redirect=<path>` gets the path. Under Start the router calls route loaders as server functions
-// at a fixed URL. This middleware sends every server function call from the browser with the location the
-// router is going to (src/start/next/request.ts runs the redirects and proxy.ts for it; the header names are in next/page-headers.ts), and throws the
-// redirect they answered with, which the router follows.
+// at a fixed URL. On the server, this middleware runs those checks for the route the function belongs
+// to (src/start/next/request.ts, pageChecks) and throws the redirect they answer with, which the router
+// follows. The browser sends the location it is going to only as a hint, which the server takes just
+// when that route serves it with the call's params.
 import { createMiddleware, createStart } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
+import { appendResponseHeader, getRequest, setResponseHeader } from "@tanstack/react-start/server";
 import { redirect, type AnyRouter } from "@tanstack/react-router";
 
-import { PAGE_LOCATION_HEADER, PAGE_REDIRECT_HEADER } from "./next/page-headers";
+import { PAGE_LOCATION_HEADER } from "./next/page-headers";
 
 let pageRouter: AnyRouter | undefined;
 
@@ -25,7 +26,7 @@ export function pageLocation(router: AnyRouter | undefined = pageRouter): string
   return typeof href === "string" && href.startsWith("/") ? href : null;
 }
 
-/** `<status> <location>` or `reload <path>`, as the pipeline wrote it, as the router's redirect. */
+/** `<status> <location>` or `reload <path>`, as pageChecks answered, as the router's redirect. */
 export function pageRedirect(value: string | null | undefined) {
   if (!value) return null;
   const space = value.indexOf(" ");
@@ -43,10 +44,20 @@ const nextPageRequest = createMiddleware({ type: "function" })
     const href = typeof window === "undefined" ? null : pageLocation();
     return href ? next({ headers: { [PAGE_LOCATION_HEADER]: href } }) : next();
   })
-  .server(({ next }) => {
-    const thrown = pageRedirect(getRequest()?.headers.get(PAGE_REDIRECT_HEADER));
+  .server(async ({ next, ...call }) => {
+    const request = getRequest();
+    // A call made on the server while it renders a document: the pipeline already ran for that URL.
+    if (!request || !new URL(request.url).pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/")) return next();
+    const { pageChecks, withPageHeaders } = await import("./next/request");
+    const { serverFnMeta, data } = call as { serverFnMeta?: { filename?: string }; data?: { params?: unknown } };
+    const checks = await pageChecks(request, { filename: serverFnMeta?.filename, params: data?.params });
+    for (const [key, value] of checks.responseHeaders) {
+      if (key === "set-cookie") appendResponseHeader(key, value);
+      else setResponseHeader(key, value);
+    }
+    const thrown = pageRedirect(checks.redirect);
     if (thrown) throw thrown;
-    return next();
+    return withPageHeaders(checks.headers, () => next());
   });
 
 export const startInstance = createStart(() => ({ functionMiddleware: [nextPageRequest] }));
