@@ -91,6 +91,20 @@ test("a .js module's next/* imports are rewritten too", async () => {
   assert.equal(out["lib/nav.js"], `import Link from "../src/start/next/link";\nexport { Link };\n`);
 });
 
+test("Next's JSX in .mjs keeps navigation stand-ins without aborting semantic analysis", async () => {
+  const app = {
+    "app/about/page.tsx": `import Link from "next/link";\nexport default function About() { return <Link href="/">Home</Link>; }\n`,
+    "lib/jsx.mjs": `import Link from "next/link";\nexport const Jsx = () => <Link href="/about">About</Link>;\n`,
+  };
+  const out = await migrate(app);
+  assert.match(out["app/about/page.tsx"]!, /from "\.\.\/\.\.\/src\/start\/next\/link"/);
+  assert.match(out["lib/jsx.mjs"]!, /from "\.\.\/src\/start\/next\/link"/);
+  assert.ok(out["src/start/next/link.tsx"]);
+  assert.match(out["vite.config.ts"]!, /jsxInJs\(\)/);
+  const result = await outputOf(app);
+  assert.ok(result.flagged.some(flag => flag.file === "lib/jsx.mjs" && flag.why.includes("navigation stand-ins")));
+});
+
 test("a tsconfig.json with block comments and comments after values keeps its options", async () => {
   const out = await migrate({
     "tsconfig.json": `{\n  /* Paths */\n  "compilerOptions": {\n    "strict": true, // always\n    "paths": { "@/*": ["./src/*"] },\n  },\n}\n`,
