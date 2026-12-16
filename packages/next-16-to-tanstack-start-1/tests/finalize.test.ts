@@ -103,6 +103,22 @@ test("a Dockerfile with comments is replaced whole (YAML's parse of it stops bef
   assert.equal(r.changes["apps/web/Dockerfile"], "FROM node:22 AS runner\nCOPY --from=build /app/apps/web/.output ./apps/web/.output\n# Start the server (it listens on 3000)\nCMD [\"node\", \"apps/web/.output/server/index.mjs\"]\n");
 });
 
+test("a formatter whose bin is a symlink, as package managers install it, is found", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, symlinkSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "formatter-bin-"));
+  for (const [path, text] of Object.entries(monorepo({ "node_modules/oxfmt/bin/oxfmt": "#!/usr/bin/env node\n" }))) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+  mkdirSync(join(dir, "node_modules/.bin"));
+  symlinkSync("../oxfmt/bin/oxfmt", join(dir, "node_modules/.bin/oxfmt"));
+  const label = "Find the formatter the repository sets up at its root";
+  const r = await runWorkflow(WORKFLOW, { host: "quickjs", target: dir, params: { app: "apps/web", install: false }, given: given as never, until: label });
+  assert.deepEqual(r.step(label).result, { name: "oxfmt", bin: "./node_modules/.bin/oxfmt", args: [] });
+});
+
 const migrationOnly = { install: false, finalize: false };
 const runWithout = (target: FileTree, params: Record<string, unknown>, results: Record<string, unknown> = {}) =>
   runWorkflow(WORKFLOW, { host: "quickjs", target, params: { ...migrationOnly, ...params }, given: results as never });

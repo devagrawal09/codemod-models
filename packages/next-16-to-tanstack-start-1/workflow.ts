@@ -562,7 +562,16 @@ function rootFormatter(): {
     };
   const [formatter] = set;
   const bin = `node_modules/.bin/${formatter!.name}`;
-  if (!exists(bin))
+  // npm, pnpm, yarn and bun install bins as symlinks, which `files.exists` refuses to follow
+  // ("symlinks are not followed"): a link there counts as installed, and the shell runs it.
+  const installed = (() => {
+    try {
+      return files.exists(bin);
+    } catch (error) {
+      return /symlinks are not followed/.test(String(error));
+    }
+  })();
+  if (!installed)
     return {
       name: formatter!.name,
       bin: null,
