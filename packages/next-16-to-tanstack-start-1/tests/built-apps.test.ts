@@ -36,7 +36,7 @@ const manifest = (name: string) =>
 const documentLayout = `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n`;
 const text = (name: string, body = name) => `export default function ${name}() {\n  return <p>${body}</p>;\n}\n`;
 
-test("dev SSR keeps extensionless ESM in Vite and loads circular CommonJS on Node", options, async () => {
+test("dev SSR keeps extensionless ESM in Vite and loads circular CommonJS on Node; the installed Flight wire is recognized", options, async () => {
   const dir = mkdtempSync(join(tmpdir(), "next-to-start-dev-deps-"));
   const write = (path: string, contents: string) => {
     const target = join(dir, path);
@@ -82,10 +82,37 @@ export default function Studio() { return <><h1>{tree}</h1><p>{observed}</p></>;
       assert.match(result.body, /<h1>Vite ESM tree<\/h1>/, "the dual package's ESM was rendered on the server");
       assert.match(result.body, /<p>Node CommonJS collector<\/p>/, "the CJS require cycle was resolved on the server");
     });
+    checkInstalledFlight(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Use plugin-rsc's actual vendored renderer (the same entry its RSC plugin
+// imports), not a separately installed react-server-dom-webpack.
+function checkInstalledFlight(dir: string) {
+  for (const mode of ["production", "development"]) {
+    run(dir, process.execPath, ["--conditions=react-server", "--input-type=module", "-e", `
+      import assert from "node:assert/strict";
+      process.env.NODE_ENV = ${JSON.stringify(mode)};
+      const { renderToReadableStream } = await import("@vitejs/plugin-rsc/vendor/react-server-dom/server.edge");
+      const { checkFlightRows } = await import("./src/start/flight-rows.ts");
+      console.warn = () => assert.fail("the Flight scanner fell back on the installed renderer's wire format");
+      const payload = '長'.repeat(1200) + '\\n2:E{"digest":"fake"}\\n';
+      const bytes = new TextEncoder().encode(payload);
+      const model = { payload, bytes, values: [true, null, -1] };
+      const render = (value) => renderToReadableStream(value, {}, { onError: () => "nested;重定向" });
+      const healthy = render(model);
+      const [wire, scan] = healthy.tee();
+      const captured = await new Response(wire).text();
+      assert.match(captured, /[a-f0-9]+:T[a-f0-9]+,/);
+      assert.match(captured, /[a-f0-9]+:o[a-f0-9]+,/);
+      await checkFlightRows(scan);
+      const child = Promise.resolve().then(() => { throw new Error("fixture failure"); });
+      await assert.rejects(checkFlightRows(render({ ...model, child })), { digest: "nested;重定向" });
+    `]);
+  }
+}
 
 // Many shapes in one app (src/app, groups, catch-alls, route handlers, pages API, proxy, metadata routes, redirects
 // and headers in next.config), each answered as next start answers it.

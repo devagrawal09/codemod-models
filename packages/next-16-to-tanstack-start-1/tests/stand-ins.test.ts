@@ -391,10 +391,10 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
   const dep = (name: string, json: object = {}, files?: Record<string, string>) => pkg(join(app, "node_modules", name), { name, ...json }, files);
   pkg(app, {
     dependencies: Object.fromEntries(
-      ["cjs", "cjs-import-condition", "cjs-node-exports", "esm-subpath", "typeless-dual", "require-only", "esm", "module-field", "react-peer", "on-react-peer", "react-dev", "react-server-export", "server-only", "outer-marked"].map((name) => [name, "1"]),
+      ["cjs", "cjs-import-condition", "cjs-node-exports", "esm-subpath", "typeless-dual", "lexical-esm", "require-only", "esm", "module-field", "react-peer", "on-react-peer", "react-dev", "react-server-export", "server-only", "outer-marked"].map((name) => [name, "1"]),
     ),
   });
-  dep("cjs", { dependencies: { "cjs-dep": "1" } });
+  dep("cjs", { dependencies: { "cjs-dep": "1" } }, { "index.js": "#!/usr/bin/env node\nif (false) return; module.exports = {};" });
   dep("cjs-dep");
   // An "import" condition pointing at CommonJS is still CommonJS.
   dep("cjs-import-condition", { exports: { ".": { import: "./index.js", require: "./index.js" } } });
@@ -406,6 +406,7 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
     "lib/esm/index.js": 'export { value } from "./types/core";',
     "lib/esm/types/core.js": 'export const value = "ESM";',
   });
+  dep("lexical-esm", {}, { "index.js": "const { require } = { require: 1 };" });
   dep("require-only", { exports: { require: "./index.js" } });
   dep("esm-subpath", { exports: { ".": "./index.js", "./http": { import: "./http.mjs", require: "./http.cjs" } } });
   dep("esm", { type: "module" });

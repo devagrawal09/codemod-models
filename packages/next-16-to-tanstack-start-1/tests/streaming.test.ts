@@ -33,18 +33,42 @@ test("layout metadata carries an explicit failure rather than dropping it, with 
   assert.doesNotMatch(route, /import RouteError/);
 });
 
+const splitFlight = (contents: string) => new ReadableStream<Uint8Array>({
+  start(controller) {
+    for (const byte of new TextEncoder().encode(contents)) controller.enqueue(Uint8Array.of(byte));
+    controller.close();
+  },
+});
+
 test("a Flight drain checks encoded errors across chunks but not error-like text inside a length row", async () => {
-  const encode = new TextEncoder();
   const text = '中文\n1:E{"digest":"not a real error"}\n';
-  const prefix = `0:{"title":"$1"}\n1:T${encode.encode(text).length.toString(16)},${text}`;
-  const split = (contents: string) => new ReadableStream<Uint8Array>({
-    start(controller) {
-      for (const byte of encode.encode(contents)) controller.enqueue(Uint8Array.of(byte));
-      controller.close();
-    },
-  });
-  await checkFlightRows(split(prefix));
-  await assert.rejects(checkFlightRows(split(`${prefix}2:E{"digest":"real;重定向"}\n`)), { digest: "real;重定向" });
+  const prefix = `0:{"title":"$1"}\n1:T${new TextEncoder().encode(text).length.toString(16)},${text}`;
+  await checkFlightRows(splitFlight(prefix));
+  await assert.rejects(checkFlightRows(splitFlight(`${prefix}2:E{"digest":"real;重定向"}\n`)), { digest: "real;重定向" });
+});
+
+test("a Flight drain falls back on unsupported rows, warns once without payloads, and preserves stream failures", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  for (const protocol of [
+    '0:{}\n1:Q20,\n2:E{"digest":"private fixture text"}\n',
+    '0:f20,\n2:E{"digest":"private fixture text"}\n',
+    "0:Tg,",
+    "0:T,",
+    "0:Tffffff000000ffffff,",
+    "0:Tf,short",
+    "0:Eprivate fixture text\n",
+    "0:E{}\n1:E{",
+    "0",
+  ]) {
+    const stream = splitFlight(protocol);
+    await checkFlightRows(stream);
+    assert.equal(stream.locked, false);
+  }
+  assert.equal(warn.mock.callCount(), 1);
+  assert.doesNotMatch(String(warn.mock.calls[0]?.arguments[0]), /private fixture text/);
+  const error = new Error("replay read failed");
+  const stream = new ReadableStream<Uint8Array>({ start(controller) { controller.error(error); } });
+  await assert.rejects(checkFlightRows(stream), (thrown) => thrown === error);
 });
 
 test("error-only pages use the blocking loader, not an HTTP-200 recovery result", async () => {
