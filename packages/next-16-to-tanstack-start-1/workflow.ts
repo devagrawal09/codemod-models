@@ -9223,19 +9223,20 @@ function runtimeFileReads(): Plugin {
           replacement = "__nextToStartLoadPackage(" + read.argument + ", " + JSON.stringify(lookup) + ", " + Boolean(read.require) + ")";
         } else if (read.glob === "pattern") {
           // A pattern like pages/**/*.mdx must still yield names starting with pages/.
-          const cwd = "__nextToStartPatternRoot(" + JSON.stringify(read.directory) + ", " + JSON.stringify(appDir) + ")";
+          const cwd = "__nextToStartPatternRoot(" + JSON.stringify(read.directory) + ")";
           const nextOptions = !read.globHasOptions
             ? read.argument + ", { cwd: " + cwd + " }"
             : "{ ...(" + read.argument + "), cwd: " + cwd + " }";
           replacement = read.call.slice(0, offset) + nextOptions + read.call.slice(offset + read.argument.length);
         } else {
-          const source = JSON.stringify(appDir);
-          const base = read.moduleRelative ? source : "process.cwd()";
+          // Source-module URLs use the build-time source location for Next compatibility.
+          // Only those reads need that location to map the original URL into runtime-files.
+          const base = read.moduleRelative ? JSON.stringify(appDir) : "process.cwd()";
           const path = read.glob === "cwd"
             ? "__nextToStartGlobOptions(" + read.argument + ", " +
-              JSON.stringify(read.moduleRelative ? [read.directory] : [...cwdDirs]) + ", " + base + ", " + source + ")"
+              JSON.stringify(read.moduleRelative ? [read.directory] : [...cwdDirs]) + ", " + base + ")"
             : "__nextToStartContentPath(" + read.argument + ", " + JSON.stringify(read.file ?? read.directory) +
-              ", " + base + ", " + source + ")";
+              ", " + base + ")";
           replacement = read.call.slice(0, offset) + path + read.call.slice(offset + read.argument.length);
         }
         changed = true;
@@ -9271,30 +9272,26 @@ function __nextToStartRelative(path, base) {
 function __nextToStartUnder(relative, directory) {
   return relative === directory || relative.startsWith(directory + __nextToStartContentPaths.sep);
 }
-function __nextToStartUsesCheckout(base, appDir) {
-  // Only this build's original checkout is live. For a relocated artifact,
-  // incidental files in the launch directory must not override packaged data.
-  const artifactApp = __nextToStartContentPaths.resolve(__nextToStartRuntimeFile("."), "../..");
-  return artifactApp === appDir && base === appDir;
-}
-function __nextToStartSelectPath(path, relative, base, appDir) {
-  if (__nextToStartUsesCheckout(base, appDir)) return path;
+function __nextToStartSelectPath(path, relative) {
+  if (__nextToStartExists(path)) return path;
   const copied = __nextToStartRuntimeFile(relative);
   return __nextToStartExists(copied) ? copied : path;
 }
-function __nextToStartContentPath(path, directory, base, appDir) {
+function __nextToStartContentPath(path, directory, base) {
   const relative = __nextToStartRelative(path, base);
-  return __nextToStartUnder(relative, directory) ? __nextToStartSelectPath(path, relative, base, appDir) : path;
+  return __nextToStartUnder(relative, directory) ? __nextToStartSelectPath(path, relative) : path;
 }
-function __nextToStartGlobOptions(options, dirs, base, appDir) {
+function __nextToStartGlobOptions(options, dirs, base) {
   if (typeof options.cwd !== "string" && !(options.cwd instanceof URL)) return options;
   const relative = __nextToStartRelative(options.cwd, base);
   if (!dirs.some(dir => __nextToStartUnder(relative, dir))) return options;
-  return { ...options, cwd: __nextToStartSelectPath(options.cwd, relative, base, appDir) };
+  return { ...options, cwd: __nextToStartSelectPath(options.cwd, relative) };
 }
-function __nextToStartPatternRoot(directory, appDir) {
+function __nextToStartPatternRoot(directory) {
   const cwd = process.cwd();
-  if (__nextToStartUsesCheckout(cwd, appDir) || !__nextToStartExists(__nextToStartRuntimeFile(directory))) return cwd;
+  // Enumerate exactly one tree; a live directory replaces the snapshot listing.
+  if (__nextToStartExists(__nextToStartContentPaths.join(cwd, directory)) ||
+      !__nextToStartExists(__nextToStartRuntimeFile(directory))) return cwd;
   return __nextToStartRuntimeFile(".");
 }
 function __nextToStartLoadPackage(request, files, sync) {

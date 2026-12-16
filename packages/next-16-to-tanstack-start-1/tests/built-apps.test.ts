@@ -4,7 +4,7 @@
 //   NEXT_TO_START_HTTP=1 node --test tests/built-apps.test.ts
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -340,14 +340,30 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
         assert.ok(!existsSync(join(dir, "node_modules")), dir);
         if (dir === dirname(dir)) break;
       }
-      // Reject absolute paths back to the build checkout too, not just parent resolution.
+      // The runner may reuse the build stage's absolute directory but have only .output.
+      for (const entry of readdirSync(dir)) {
+        if (entry !== ".output") rmSync(join(dir, entry), { recursive: true, force: true });
+      }
+      assert.deepEqual(readdirSync(dir), [".output"]);
+      await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+        await comboProbes(origin);
+        await checkReadAfterWrite(origin);
+        mkdirSync(join(dir, "data-tree"));
+        writeFileSync(join(dir, "data-tree/one.txt"), "live contents");
+        const tree = JSON.parse((await request(origin, "/api/runtime-tree")).body);
+        assert.deepEqual(tree.entries, ["one.txt"]);
+        assert.deepEqual(tree.globbed, ["one.txt"]);
+        assert.deepEqual(tree.pattern, ["data-tree/one.txt"]);
+        assert.equal(tree.size, 13);
+      });
+      // Reject absolute paths back to the build checkout in the relocated case too.
       rmSync(dir, { recursive: true, force: true });
       for (const cwd of [site, join(isolated, "app"), unrelated]) {
         await withBuiltServer(site, { framework: "start", cwd }, async (origin: string) => {
           await comboProbes(origin);
           await checkReadAfterWrite(origin);
           writeFileSync(join(cwd, "content/examples/en.mdx"), "unpackaged conflict");
-          assert.equal((await request(origin, "/api/runtime-cwd")).body, "cwd content shipped");
+          assert.equal((await request(origin, "/api/runtime-cwd")).body, "unpackaged conflict");
           assert.equal((await request(origin, "/api/runtime-module")).body, "module content shipped");
         });
       }
