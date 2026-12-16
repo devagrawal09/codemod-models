@@ -74,6 +74,8 @@ ${workflowBody}
 }
 `,
   );
+  // Without a codemod.yaml saying engine 2.2, the CLI runs the workflow in its 2.1 compatibility mode.
+  writeFileSync(join(dir, "codemod.yaml"), `schema_version: "1.0"\nname: model-test\nversion: 0.0.0\nengine: "2.2"\nworkflow: workflow.ts\n`);
   const run = await runWorkflow(join(dir, "workflow.ts"), { host: "quickjs", target, capabilities });
   if (!run.ok) throw new Error(`workflow failed: ${run.error}`);
   return run;

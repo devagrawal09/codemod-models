@@ -30,7 +30,7 @@ async function run(fn: Step, target: FileTree, params: Record<string, JsonValue>
       workflow,
       `${PRELUDE}\nexport default async function main({ params }) {\n  return step("test", () => {\n    ${HELPERS}\n    return (${fn.toString()})(params);\n  });\n}\n`,
     );
-    writeFileSync(join(dir, "codemod.yaml"), `schema_version: "1.0"\nname: next-16-model-test\nversion: 0.0.0\nworkflow: workflow.ts\n`);
+    writeFileSync(join(dir, "codemod.yaml"), `schema_version: "1.0"\nname: next-16-model-test\nversion: 0.0.0\nengine: "2.2"\nworkflow: workflow.ts\n`);
     return await runWorkflow(workflow, { target, params, host: "quickjs" });
   } finally {
     rmSync(dir, { recursive: true, force: true });
