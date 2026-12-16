@@ -48,6 +48,7 @@ import {
   type RouteOption,
 } from "@codemod-models/tanstack-router-1";
 import { STAND_IN_FILES } from "./stand-ins.generated.ts";
+import { jestSetup, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM } from "./jest-setup.ts";
 
 type Params = {
   /** The app's directory. Default: the target's only app router app; with several, the run asks. */
@@ -215,6 +216,7 @@ export default async function nextToTanStackStart({
       ...readTailwind(app),
       assetReads: nextjs.tracedAssetReads(app),
       serverExternals: nextjs.serverExternalPackages(),
+      serverFileAssetPackages: nextjs.serverFileAssetPackages(),
       packagesImportingNext: nextjs.packagesImportingNext(
         app,
         packagesWithNextPeer,
@@ -323,7 +325,7 @@ export default async function nextToTanStackStart({
   }
 
   const typesAndTests = await step(
-    "Alias next/* to the stand-ins in tsconfig.json and the vitest config",
+    "Alias next/* in TypeScript and test configs and replace supported Next Jest wrappers",
     () => {
       return typeAndTestSetup(
         app,
@@ -338,7 +340,7 @@ export default async function nextToTanStackStart({
     () => {
       return manifestPlan(
         app,
-        { facts: { ...setup.facts, pagesApi: pagesApi.routes.length > 0 } },
+        { facts: { ...setup.facts, pagesApi: pagesApi.routes.length > 0 }, jest: typesAndTests.jest },
         inventory.ownPackages,
       );
     },
@@ -382,8 +384,12 @@ export default async function nextToTanStackStart({
     typesAndTests,
     ...dockerfiles.outputs,
   ];
+  const otherWrites = pieces.filter((piece) => piece !== code).flatMap(({ written }) => written);
 
   const editedManifests = await step("Write every planned change and update package.json's dependencies and scripts", () => {
+    const contested = code.wholeFileWrites.find((file) => otherWrites.includes(file));
+    if (contested)
+      throw new Error(`${contested}: the action/instrumentation rewrite owns the whole file, but another migration step also planned to edit it; compose the edits before writing`);
     const manifestsEdited = applyManifestPlan(app, manifests);
     const written = [
       ...pieces.flatMap((piece) => piece.written),
@@ -1824,6 +1830,16 @@ function fileRoutes(
     skipped: [...skipped, ...metadata.skipped, ...images.skipped],
     flagged: [
       ...flags,
+      ...plan.routes.flatMap((route) => {
+        if (route.kind !== "page" && route.kind !== "layout") return [];
+        const module = facts(route.source);
+        if (module.client || !(module.metadata === "function" || module.guards ||
+            (mayBeAsync(module) && (route.pending || route.error)))) return [];
+        return [{
+          file: route.source,
+          why: "Start awaits this route's server work before sending HTML; a rejection or redirect may send an HTTP 500 or 3xx where Next.js had already streamed a 200 shell. Check failed loads and move non-blocking data behind a streamed Suspense boundary if you need that behavior.",
+        }];
+      }),
       ...plan.skipped.filter((s) => s.why.endsWith("write this route by hand")),
       ...routeModuleFlags(inventory.routeModules as Record<string, RouteModuleFacts>),
     ],
@@ -2391,7 +2407,9 @@ interface AppCode {
   readonly instrumentation: string | null;
   /** Modules whose server actions became server functions. */
   readonly actionModules: readonly string[];
-  /** Next client references or actual server imports whose names Start treats as client-only. */
+  /** Repository paths exclusively owned by the action or instrumentation writer. */
+  readonly wholeFileWrites: readonly string[];
+  /** Existing app sources whose filenames Start would treat as client-only. */
   readonly clientReferenceFiles: readonly string[];
   /** Call sites of next/link and next/navigation: how many use TanStack Router's own API now. */
   readonly navigation: NavigationReport;
@@ -2469,13 +2487,13 @@ function appCode(
   const routerDiagnosticFiles = new Set(options.routerDiagnosticFiles ?? []);
   let instrumentation: string | undefined;
   const actionModules: string[] = [];
-  const clientReferenceFiles = new Set<string>();
-  const ownSources = new Set(inventory.sources);
-  const ownClientSuffix = /\.client\.[cm]?[jt]sx?$/;
-  const hasClientSuffix = inventory.sources.some((file) => ownClientSuffix.test(file));
-  const routeImports = hasClientSuffix ? symbols("tsx").imports : null;
+  // Next doesn't assign semantics to *.client.* filenames. Only actual
+  // directives mark RSC client references, even through transitive imports.
+  const clientReferenceFiles = inventory.sources.filter((path) => /\.client\.[^/]+$/.test(path))
+    .map((path) => fromApp(app, path)).sort();
   const changes: CommitChange[] = [];
   const written: string[] = [];
+  const wholeFileWrites: string[] = [];
   const flagged: Flag[] = inventory.jsWithJsx ? [inventory.jsWithJsx] : [];
   for (const path of inventory.sources) {
     if (skipped.has(path)) {
@@ -2520,7 +2538,7 @@ function appCode(
         if (after) flagged.push({
           file: path,
           line: after.range().start.line + 1,
-          why: "next/server after() work is scheduled asynchronously but is not tied to response completion or the deployment's request lifetime",
+          why: "next/server after() work is scheduled asynchronously but is not tied to response completion or the deployment's request lifetime; move work that needs that guarantee to the deployment's background-task API or a durable job",
         });
       }
       if (/^next\/navigation(?:\.js)?$/.test(specifier) && statement?.kind() === "import_statement") {
@@ -2536,6 +2554,8 @@ function appCode(
         continue;
       if (routerDiagnosticFiles.has(path) && (ROUTER_MODULE.test(specifier) || HOOKS_MODULE.test(specifier)))
         continue; // The router test's precise diagnostic already explains this import.
+      if (/^next\/jest(?:\.js)?$/.test(specifier) && isAppJestConfig(fromApp(app, path)))
+        continue; // Test setup either rewrites this wrapper or gives a specific diagnostic.
       flagged.push({
         file: path,
         line: literal.range().start.line + 1,
@@ -2554,20 +2574,6 @@ function appCode(
       standInsKept.add(source);
     }
     const client = directiveOf(root)?.value === "use client";
-    if (ownClientSuffix.test(path) && client) clientReferenceFiles.add(fromApp(app, path));
-    if (routeImports && routeModules.has(path) && !client) {
-      // Next sometimes names a shared/server component *.client.tsx without a client
-      // directive. A server route actually imported it before migration, so the filename
-      // alone should not prevent that exact import under Start.
-      const prefix = fileOf(root).slice(0, -path.length);
-      for (const { node } of routeImports.get(root) ?? []) {
-        const absolute = fileOf(node);
-        if (!absolute.startsWith(prefix)) continue;
-        const imported = absolute.slice(prefix.length);
-        if (ownSources.has(imported) && ownClientSuffix.test(imported))
-          clientReferenceFiles.add(fromApp(app, imported));
-      }
-    }
     if (root.text().includes("use server"))
       for (const action of next().findServerActions(root))
         if (action.declared === "inline")
@@ -2595,14 +2601,16 @@ function appCode(
     if (!edits.length) continue;
     changes.push(...edits);
     written.push(path);
+    if (hasServerActions || isInstrumentation) wholeFileWrites.push(path);
     if (isInstrumentation) instrumentation = fromApp(app, path);
   }
   return {
     changes,
     written,
+    wholeFileWrites,
     instrumentation: instrumentation ?? null,
     actionModules,
-    clientReferenceFiles: [...clientReferenceFiles].sort(),
+    clientReferenceFiles,
     navigation,
     standInsKept: [...standInsKept].sort(),
     flagged,
@@ -2683,6 +2691,8 @@ interface BuildFacts {
   tailwind: string | null;
   assetReads: { inlined: InlinedRead[]; flagged: Flag[] };
   serverExternals: string[];
+  serverFileAssetPackages: string[];
+  packagesImportingNext: string[];
   fonts: Pick<FontScan, "calls">;
 }
 
@@ -2816,6 +2826,8 @@ function buildSetup(
         })),
         extraAliases: geistFonts ? [geistFontsAlias] : [],
         serverExternals: inventory.serverExternals,
+        serverFileAssetPackages: inventory.serverFileAssetPackages,
+        nextPeers: inventory.packagesImportingNext,
         clientReferenceFiles: code.clientReferenceFiles,
       }),
     ),
@@ -2924,20 +2936,25 @@ function typeAndTestSetup(
   app: NextApp,
   packagesImportingNext: readonly string[],
   unusedStandIns: readonly string[] = [],
-): Written & { flagged: Flag[] } {
+): Written & { flagged: Flag[]; jest: boolean } {
   const at = (path: string) => inApp(app, path);
   const aliases = standInAliases(unusedStandIns);
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const flagged: Flag[] = [];
   const tsconfig = at("tsconfig.json");
+  let tsOptions: Record<string, any> = {};
+  let inheritedPaths = false;
   if (files.exists(tsconfig)) {
     const text = files.read(tsconfig);
     const root = parse({ text, path: tsconfig }).root();
+    const config = parseJsonc(text);
+    inheritedPaths = !!config.extends;
+    tsOptions = config.compilerOptions ?? {};
     changes.push(
       replace(
         root.children().find((c) => c.isNamed()) ?? root,
-        JSON.stringify(migrateTsconfig(parseJsonc(text), aliases), null, 2),
+        JSON.stringify(migrateTsconfig(config, aliases), null, 2),
       ),
     );
     written.push(tsconfig);
@@ -2967,7 +2984,70 @@ function typeAndTestSetup(
       written.push(vitestConfig);
     }
   }
-  return { changes, written, flagged };
+  const jestConfig = ["ts", "mts", "cts", "js", "mjs", "cjs"]
+    .map((ext) => at(`jest.config.${ext}`))
+    .find((path) => files.exists(path));
+  let jest = false;
+  if (jestConfig) {
+    const text = files.read(jestConfig);
+    if (/["']next\/jest(?:\.js)?["']/.test(text)) {
+      const root = parse({ path: jestConfig, text }).root();
+      const sources = specifierStrings(root).filter((literal) => /^["']next\/jest(?:\.js)?["']$/.test(literal.text()));
+      const source = sources.length === 1 ? sources[0] : undefined;
+      const clause = source?.parent()?.children().find((child) => child.kind() === "import_clause");
+      const binding = clause?.children().filter((child) => child.isNamed());
+      const name = binding?.length === 1 && binding[0]?.kind() === "identifier" ? binding[0].text() : "";
+      const calls = name ? root.findAll({ rule: { kind: "call_expression" } })
+        .filter((call) => call.field("function")?.text() === name) : [];
+      const paths = Object.entries(tsOptions.paths ?? {}) as [string, string[]][];
+      const support = `${STAND_INS_DIR}/jest`;
+      const generated = {
+        "config.cjs": jestSetup({
+          ...Object.fromEntries(paths.map(([key, values]) => [key, Array.isArray(values)
+            ? values.filter((value) => typeof value === "string").map((value) =>
+              `${tsOptions.baseUrl ?? "."}/${value.replace(/^\.\//, "")}`)
+            : []])),
+          ...aliases,
+        }),
+        "config.d.cts": `import type { Config } from "jest";\nexport = startJest;\ndeclare function startJest(options: { dir: string }): (config?: Config | (() => Config | Promise<Config>)) => () => Promise<Config>;\ndeclare namespace startJest { function withStartDeps(patterns: string[]): string[]; }\n`,
+        "resolver.cjs": JEST_RESOLVER,
+        "web-platform.cjs": JEST_WEB_PLATFORM,
+        "node-web-platform.cjs": JEST_NODE_WEB_PLATFORM,
+        "style.cjs": `module.exports = {};\n`,
+        "asset.cjs": `module.exports = { src: "/img.jpg", height: 24, width: 24, blurDataURL: "data:image/png;base64,imagedata" };\n`,
+      };
+      if (source && calls.length === 1 &&
+          /^\(\s*\{\s*(?:(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)\s*)*dir\s*:\s*["']\.\/?["']\s*,?\s*\}\s*\)$/.test(calls[0]!.field("arguments")?.text() ?? "") &&
+          !inheritedPaths &&
+          (tsOptions.baseUrl === undefined || /^(?:\.\/)?[\w./-]+$/.test(tsOptions.baseUrl) && !tsOptions.baseUrl.includes("..")) &&
+          paths.every(([key, values]) => (key.match(/\*/g)?.length ?? 0) < 2 &&
+            Array.isArray(values) && values.every((value) => typeof value === "string" && !value.startsWith("/") && !value.includes(".."))) &&
+          !Object.keys(generated).some((file) => files.exists(at(`${support}/${file}`)))) {
+        changes.push(replace(source, JSON.stringify(`./${support}/config.cjs`)));
+        for (const assignment of root.findAll({ rule: { kind: "assignment_expression" } })) {
+          const left = assignment.field("left");
+          const right = assignment.field("right");
+          if (left?.kind() === "member_expression" && left.field("property")?.text() === "transformIgnorePatterns" &&
+              right?.kind() === "array")
+            changes.push(replace(right, `${name}.withStartDeps(${right.text()})`));
+        }
+        written.push(jestConfig);
+        for (const [file, content] of Object.entries(generated)) {
+          const path = at(`${support}/${file}`);
+          changes.push(createFile(path, content));
+          written.push(path);
+        }
+        jest = true;
+      } else {
+        flagged.push({ file: jestConfig, why: "this app's tests use next/jest; replace that wrapper with a plain Jest config, add a TypeScript/JSX transformer, CSS/image mocks, env loading and moduleNameMapper entries for tsconfig and the generated next/* stand-ins; test Start's ESM dependencies under your Jest resolver" });
+      }
+    }
+  }
+  return { changes, written, flagged, jest };
+}
+
+function isAppJestConfig(path: string): boolean {
+  return /^jest\.config\.[cm]?[jt]s$/.test(path);
 }
 
 const SAME_MAJOR = new Set([
@@ -3072,7 +3152,9 @@ function lintUsers(app: NextApp): Map<string, string> {
     if (!text) continue;
     for (const name of names)
       if (text.includes(name)) users.set(name, config);
-    if (/["']next(?:\/[^"']*)?["']|(?:^|\s)next(?:\/[\w-]+)?\s*$/m.test(text))
+    const bareYamlExtends = /(?:^|\/)\.eslintrc(?:\.ya?ml)?$/.test(config) &&
+      /^[ \t]*(?:extends:[ \t]*|-[ \t]+)next(?:\/[\w-]+)?[ \t]*(?:#[^\n]*)?$/m.test(text);
+    if (/["']next(?:\/[^"']*)?["']/.test(text) || bareYamlExtends)
       users.set("eslint-config-next", config);
   }
   const lint = JSON.stringify(JSON.parse(files.read(app.manifest)).eslintConfig ?? null);
@@ -3084,7 +3166,7 @@ function lintUsers(app: NextApp): Map<string, string> {
 
 function manifestPlan(
   app: NextApp,
-  setup: FromStep<Pick<BuildSetup, "facts">>,
+  setup: FromStep<Pick<BuildSetup, "facts"> & { jest: boolean }>,
   replaced: readonly string[],
 ): ManifestPlan {
   const manifest = dependencies().package(app.dir)!;
@@ -3113,6 +3195,19 @@ function manifestPlan(
     resolved,
     overridden,
   );
+  if (setup.jest) {
+    const nextRange = resolved.next ?? before.dependencies.next ?? before.devDependencies.next;
+    for (const [name, version] of Object.entries({
+      // A pnpm catalog entry is keyed by package name. The new package cannot
+      // use next's catalog reference; use its resolved range or the supported major.
+      "@next/env": nextRange && /^\s*[\^~=]?\s*16\./.test(nextRange) ? nextRange : "^16.0.0",
+      "@swc/core": "^1.16.31",
+      "@swc/jest": "^0.2.39",
+      "identity-obj-proxy": "^3.0.0",
+    }))
+      if (!after.dependencies[name] && !after.devDependencies[name])
+        after.devDependencies[name] = version;
+  }
   const plan: ManifestPlan = {
     remove: [],
     add: [],
@@ -3127,6 +3222,12 @@ function manifestPlan(
       })),
     ],
   };
+  const originalReactTypes = before.devDependencies["@types/react"] ?? before.dependencies["@types/react"];
+  if (originalReactTypes && majorOf(originalReactTypes) === 18)
+    plan.flagged.push({
+      file: app.manifest,
+      why: "upgraded @types/react from 18 to 19; React 19 RefObject<T> no longer adds null to current. Update props that accept nullable refs to RefObject<T | null> and typecheck the app.",
+    });
   for (const [section, kind] of [
     ["dependencies", "prod"],
     ["devDependencies", "dev"],
@@ -3323,15 +3424,12 @@ function boundaries(
   ) => {
     if (!file) return;
     imports.addDefault(name, relativeImport(route.routeFile, file));
-    const retry = option === "errorComponent" && ctx.facts(file).component.props?.includes("retry");
-    if (retry) imports.add(ROUTER_PACKAGE, "useRouter");
+    if (option === "errorComponent") imports.add(ROUTER_PACKAGE, "useRouter");
     options.push({
       name: option,
       value:
-        retry
-          ? `function RetryableRouteError({ error, reset }) { const router = useRouter(); return <${name} {...{ error: error as Error & { digest?: string }, reset, retry: () => { void router.invalidate().finally(reset); } }} />; }`
-          : option === "errorComponent"
-          ? `({ error, reset }) => <${name} {...{ error: error as Error & { digest?: string }, reset }} />`
+        option === "errorComponent"
+          ? `function RetryableRouteError({ error, reset }) { const router = useRouter(); const retry = () => { void router.invalidate().finally(reset); }; return <${name} {...{ error: error as Error & { digest?: string }, reset, retry, unstable_retry: retry }} />; }`
           : name,
     });
   };
@@ -3934,7 +4032,7 @@ import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "${ROUT
 import { createServerFn } from "${START_MODULES.start}";
 import { CompositeComponent, createCompositeComponent } from "${START_MODULES.rsc}";
 import RootLayout${named.length ? `, { ${named.join(", ")} }` : ""} from ${JSON.stringify(layoutImport)};
-${notFound}import { metadataToHead } from ${JSON.stringify(support(route.routeFile, "metadata"))};
+${notFound}import { DEFAULT_VIEWPORT, metadataToHead } from ${JSON.stringify(support(route.routeFile, "metadata"))};
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
 ${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
 ${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
@@ -3947,7 +4045,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     const head = loaderData?.head ?? { meta: [], links: [] };
     return {
       ...head,
-      meta: [{ charSet: "utf-8" }, ...(head.meta?.some((entry) => entry.name === "viewport") ? [] : [{ name: "viewport", content: "width=device-width, initial-scale=1" }]), ...(head.meta ?? [])],
+      meta: [{ charSet: "utf-8" }, ...(head.meta?.some((entry) => entry.name === "viewport") ? [] : [DEFAULT_VIEWPORT]), ...(head.meta ?? [])],
       links: [${[...css.map((c) => `{ rel: "stylesheet", href: ${c.name} }`), ...fontLinks(fonts)].map((l) => `${l}, `).join("")}...(head.links ?? [])],
     };
   },
@@ -7510,6 +7608,8 @@ interface ViteConfigInput {
   extraAliases?: { imports: string[]; lines: string[] }[];
   /** Packages the old framework kept out of the server bundle by default. */
   serverExternals: readonly string[];
+  serverFileAssetPackages: readonly string[];
+  nextPeers: readonly string[];
   clientReferenceFiles: readonly string[];
 }
 
@@ -7606,6 +7706,8 @@ function viteConfigText({
   inlinedReads = [],
   extraAliases = [],
   serverExternals,
+  serverFileAssetPackages,
+  nextPeers,
   clientReferenceFiles,
 }: ViteConfigInput): string {
   const babelPresets = facts.reactCompiler
@@ -7617,8 +7719,8 @@ function viteConfigText({
     ? ['"@lingui/babel-plugin-lingui-macro"']
     : [];
   const usesBabel = babelPresets.length + babelPlugins.length > 0;
-  // Keep existing Next RSC references and proven server-side imports.
-  // Only exclude those exact files, not arbitrary *.client.* modules.
+  // Own files keep Next's semantics regardless of suffix; still use exact
+  // paths rather than weakening Start's defaults for files added later.
   const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles });
   const imports = [
     `import { existsSync${inlinedReads.length ? ", readFileSync" : ""} } from "node:fs";`,
@@ -7654,7 +7756,7 @@ function viteConfigText({
     "clientStylesheetNames()",
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
     ...startVite.plugins,
-    '...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules) })',
+    `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)} })`,
     ...(facts.workflow ? ["...workflowOnce()"] : []),
     `nitro({ wasm: false, traceDeps: workerPackageTraces, features: { fastResponse: false }${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",
@@ -7733,8 +7835,8 @@ function sourceModuleUrls(): Plugin {
 
 // Next.js keeps these packages external on the server by default (native addons, packages that read
 // their own files at runtime), plus the app's serverExternalPackages; transpilePackages are bundled.
-// @vercel/og reads its own font/wasm, and jsdom resolves a worker from its own package.
-const nextServerExternals = ${JSON.stringify([...new Set([...serverExternals, "@vercel/og", "jsdom"])]).replace(/","/g, '", "')};
+// @vercel/og replaces next/og and reads its own font/wasm.
+const nextServerExternals = ${JSON.stringify([...serverExternals, "@vercel/og"]).replace(/","/g, '", "')};
 const transpilePackages = (appConfig.transpilePackages as string[] | undefined) ?? [];
 // An external import keeps its bare name, which the server resolves from the app's directory; a package
 // only a workspace package depends on (pnpm doesn't hoist it) is bundled instead.
@@ -7748,10 +7850,11 @@ const serverResolve = {
   external: [...nextServerExternals, ...((appConfig.serverExternalPackages as string[] | undefined) ?? [])].filter((p) => !transpilePackages.includes(p) && resolvableFromApp(p)),
   noExternal: transpilePackages,
 };
-// These dependencies resolve worker files from their original install. Do not
+// These dependencies resolve workers or runtime assets from their original install. Do not
 // force Nitro to trace every Vite external: it can bundle ordinary dependencies
 // and choose their correct runtime entry points itself.
-const workerPackageTraces = serverResolve.external.filter((p) => p === "jsdom");
+const serverFileAssets = new Set(${JSON.stringify(serverFileAssetPackages)});
+const workerPackageTraces = serverResolve.external.filter((p) => serverFileAssets.has(p));
 
 // Next.js inlines NEXT_PUBLIC_ variables into browser code at build time.
 const publicEnv = Object.fromEntries(
@@ -7984,6 +8087,7 @@ declare module "${ROUTER_PACKAGE}" {
 `;
 
 const NEXT_SCRIPTS: [RegExp, string][] = [
+  [/\bnext\s+typegen\b/g, "tsr generate"],
   [/\bnode\s+(?:\.\/)?\.next\/standalone\/server\.js\b/, "node .output/server/index.mjs"],
 ];
 
@@ -8078,10 +8182,6 @@ function majorOf(range: string): number {
  */
 function migrateScript(script: string): { command: string; problems: string[] } {
   const problems: string[] = [];
-  // Next's typegen is commonly chained with tsc. Generate the Start route tree
-  // in its place rather than retaining the removed CLI or generating twice.
-  if (/^next\s+typegen(?:\s*&&|\s*$)/.test(script))
-    return { command: script.replace(/^next\s+typegen\b/, "tsr generate"), problems };
   let next = script.replace(NEXT_COMMAND, (_all, command: "dev" | "build" | "start", options: string) => {
     const migrated = migrateNextCommand(command, options);
     if (migrated.left.length)
@@ -8090,7 +8190,8 @@ function migrateScript(script: string): { command: string; problems: string[] } 
   });
   for (const [pattern, replacement] of NEXT_SCRIPTS)
     next = next.replace(pattern, replacement);
-  if (/^tsc\b/.test(next) || / tsc\b/.test(next))
+  const tsc = /(?:^| )tsc\b/.exec(next);
+  if (tsc && !/(?:^|&&)\s*tsr generate\s*&&/.test(next.slice(0, tsc.index + 1)))
     next = `tsr generate && ${next}`;
   if (RUNS_NEXT_CLI.test(next))
     problems.push("it still runs the Next.js CLI, which the migration removes; replace or delete that command");
