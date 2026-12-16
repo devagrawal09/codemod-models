@@ -335,7 +335,11 @@ test("a target with neither a Next.js app nor a migrated one still says what it 
 });
 
 test("an app whose src/server.ts or src/routes/ are its own stops before anything is written, naming them", async () => {
-  const r = await runWithout(monorepo({ "apps/web/src/server.ts": "export const db = 1;\n", "apps/web/src/routes/users.ts": "export const users = [];\n" }), {});
+  const r = await runWithout(monorepo({
+    ".gitignore": "apps/web/src/routes/\n",
+    "apps/web/src/server.ts": "export const db = 1;\n",
+    "apps/web/src/routes/users.ts": "export const users = [];\n",
+  }), {});
   assert.notEqual(r.status, "succeeded");
   const error = r.steps.find((s) => s.error)?.error ?? r.error ?? "";
   assert.match(error, /apps\/web\/src\/routes\/users\.ts, apps\/web\/src\/server\.ts already exist where TanStack Start keeps/);

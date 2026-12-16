@@ -250,8 +250,9 @@ export async function runNextPipeline(
     const file = /\.[\w]+$/.test(bare);
     const wellKnown = /^\/\.well-known(?:\/|$)/;
     const localPath = path.startsWith(`${config.basePath}/`) ? path.slice(config.basePath.length) : path;
+    const dottedSegment = path.slice(path.lastIndexOf("/") + 1).includes(".");
     const addSlash = config.trailingSlash && !wellKnown.test(localPath)
-      && (path === config.basePath || (!path.endsWith("/") && !/\/[^/]*\.[^/]*$/.test(path)));
+      && (path === config.basePath || (!path.endsWith("/") && !dottedSegment));
     const removeSlash = path !== "/" && path.endsWith("/")
       && (!config.trailingSlash || (file && !wellKnown.test(localPath) && !request.headers.has("x-nextjs-data")));
     if (addSlash || removeSlash) {
