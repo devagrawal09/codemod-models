@@ -7527,6 +7527,7 @@ declare module "${ROUTER_PACKAGE}" {
 `;
 
 const NEXT_SCRIPTS: [RegExp, string][] = [
+  [/\bnext typegen\b/g, "tsr generate"],
   [/\bnext dev\b(\s+--turbo(pack)?)?/, "vite dev"],
   [/\bnext build\b(\s+--turbo(pack)?)?/, "vite build"],
   [/\bnext start\b/, "node .output/server/index.mjs"],
@@ -7569,14 +7570,11 @@ function majorOf(range: string): number {
 
 /** A package.json script with the Next.js CLI's commands as Vite's, and the route tree generated before `tsc` reads it. */
 function startScript(script: string): string {
-  // Next's typegen is commonly chained with tsc. Generate the Start route tree
-  // in its place rather than retaining the removed CLI or generating twice.
-  if (/^next\s+typegen(?:\s*&&|\s*$)/.test(script))
-    return script.replace(/^next\s+typegen\b/, "tsr generate");
   let next = script;
   for (const [pattern, replacement] of NEXT_SCRIPTS)
     next = next.replace(pattern, replacement);
-  if (/^tsc\b/.test(next) || / tsc\b/.test(next))
+  const tsc = /(?:^| )tsc\b/.exec(next);
+  if (tsc && !/(?:^|&&)\s*tsr generate\s*&&/.test(next.slice(0, tsc.index + 1)))
     next = `tsr generate && ${next}`;
   return next;
 }

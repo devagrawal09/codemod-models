@@ -353,13 +353,20 @@ test("TypeScript 4 goes to TypeScript 5, which reads tsconfig's bundler module r
 test("a Next typegen script generates the Start route tree once before tsc", async () => {
   const out = await migrate({
     "package.json": manifest({
-      scripts: { "type-check": "next typegen && tsc --noEmit", typegen: "next typegen" },
+      scripts: {
+        "type-check": "next typegen && tsc --noEmit",
+        "build": "next typegen && next build",
+        "build-and-check": "next typegen && next build && tsc --noEmit",
+        typegen: "next typegen",
+      },
       devDependencies: { typescript: "^5.9.0" },
     }),
   });
   const scripts = JSON.parse(out["package.json"]!).scripts;
   assert.equal(scripts["type-check"], "tsr generate && tsc --noEmit");
   assert.equal(scripts.typegen, "tsr generate");
+  assert.equal(scripts.build, "tsr generate && vite build");
+  assert.equal(scripts["build-and-check"], "tsr generate && vite build && tsc --noEmit");
 });
 
 test("standalone start scripts follow Nitro and other Next-only packaging commands are flagged", async () => {
