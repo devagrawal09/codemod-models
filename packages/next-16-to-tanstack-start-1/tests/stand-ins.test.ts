@@ -19,6 +19,16 @@ const { metadataToHead, routeHead } = await import("../stand-ins/metadata.ts");
 const { appRouteResponse, NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
 const { runNextPipeline } = await import("../stand-ins/next/request.ts");
 const { clientStylesheetNames } = await import("../stand-ins/client-stylesheets.ts");
+const { devServer } = await import("../stand-ins/dev-server.ts");
+
+test("Next peers run through Vite in Nitro's dev worker without changing build resolution", () => {
+  const plugin = devServer({ appDir: ".", replacedModules: [], nextPeers: ["a-next-peer"] })[0]!;
+  assert.equal(plugin.apply, "serve");
+  const config = plugin.configEnvironment as (name: string) => unknown;
+  assert.equal(config("ssr"), undefined);
+  assert.equal(config("client"), undefined);
+  assert.deepEqual(config("nitro"), { resolve: { noExternal: ["a-next-peer"] } });
+});
 
 test("an icons list in metadata becomes link tags with their own rel", () => {
   const { links } = metadataToHead({ icons: [{ rel: "apple-touch-icon", url: "/apple.png" }, { rel: "icon", type: "image/png", sizes: "32x32", url: "/32.png" }] });
@@ -81,6 +91,25 @@ test("a proxy rewrite passes only its selected request headers and hides the int
     return new Response("ok");
   });
   assert.equal(response.headers.get("x-middleware-override-headers"), null);
+});
+
+test("proxy redirects use Next's status, relative same-origin Location and URL body", async () => {
+  const request = new Request("https://example.com/devices/a");
+  const run = (target: string, status: number) => runNextPipeline(request, {
+    config: {},
+    proxy: () => NextResponse.redirect(target, { status, headers: { "set-cookie": "a=b" } }),
+  }, () => assert.fail("redirects must not render the route"));
+  const response = await run("https://example.com/login?callback=/devices/a#form", 307);
+  assert.equal(response.status, 307);
+  assert.equal(response.headers.get("location"), "/login?callback=/devices/a#form");
+  assert.equal(response.headers.get("content-type"), null);
+  assert.equal(response.headers.get("set-cookie"), "a=b");
+  assert.equal(await response.text(), "/login?callback=/devices/a#form");
+  const external = await run("https://other.example/login", 308);
+  assert.equal(external.headers.get("location"), "https://other.example/login");
+  assert.equal(external.headers.get("refresh"), "0;url=https://other.example/login");
+  assert.equal(await external.text(), "https://other.example/login");
+  assert.equal((await run("https://example.com//path", 302)).headers.get("location"), "https://example.com//path");
 });
 
 test("a proxy rewrite that prefixes the whole path keeps the URL and tells the router the prefix", async () => {

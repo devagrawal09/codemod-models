@@ -48,6 +48,7 @@ import {
   type RouteOption,
 } from "@codemod-models/tanstack-router-1";
 import { STAND_IN_FILES } from "./stand-ins.generated.ts";
+import { jestSetup, JEST_RESOLVER, JEST_WEB_ENCODING } from "./jest-setup.ts";
 
 type Params = {
   /** The app's directory. Default: the target's only app router app; with several, the run asks. */
@@ -261,7 +262,7 @@ export default async function nextToTanStackStart({
   );
 
   const typesAndTests = await step(
-    "Alias next/* to the stand-ins in tsconfig.json and the vitest config",
+    "Alias next/* in TypeScript and test configs and replace supported Next Jest wrappers",
     () => {
       return typeAndTestSetup(
         app,
@@ -276,7 +277,7 @@ export default async function nextToTanStackStart({
     () => {
       return manifestPlan(
         app,
-        { facts: { ...setup.facts, pagesApi: pagesApi.routes.length > 0 } },
+        { facts: { ...setup.facts, pagesApi: pagesApi.routes.length > 0 }, jest: typesAndTests.jest },
         inventory.ownPackages,
       );
     },
@@ -1455,6 +1456,16 @@ function fileRoutes(
     skipped: [...skipped, ...metadata.skipped, ...images.skipped],
     flagged: [
       ...flags,
+      ...plan.routes.flatMap((route) => {
+        if (route.kind !== "page" && route.kind !== "layout") return [];
+        const module = facts(route.source);
+        if (module.client || !(module.metadata === "function" || module.guards ||
+            (mayBeAsync(module) && (route.pending || route.error)))) return [];
+        return [{
+          file: route.source,
+          why: "Start awaits this route's server work before sending HTML; a rejection or redirect may send an HTTP 500 or 3xx where Next.js had already streamed a 200 shell. Check failed loads and move non-blocking data behind a streamed Suspense boundary if you need that behavior.",
+        }];
+      }),
       ...plan.skipped.filter((s) => s.why.endsWith("write this route by hand")),
       ...routeModuleFlags(inventory.routeModules as Record<string, RouteModuleFacts>),
     ],
@@ -2117,6 +2128,8 @@ function appCode(
         continue;
       if (routerDiagnosticFiles.has(path) && (ROUTER_MODULE.test(specifier) || HOOKS_MODULE.test(specifier)))
         continue; // The router test's precise diagnostic already explains this import.
+      if (/^next\/jest(?:\.js)?$/.test(specifier) && isAppJestConfig(fromApp(app, path)))
+        continue; // Test setup either rewrites this wrapper or gives a specific diagnostic.
       flagged.push({
         file: path,
         line: literal.range().start.line + 1,
@@ -2255,6 +2268,7 @@ interface BuildFacts {
   tailwind: string | null;
   assetReads: { inlined: InlinedRead[]; flagged: Flag[] };
   serverExternals: string[];
+  packagesImportingNext: string[];
   fonts: Pick<FontScan, "calls">;
 }
 
@@ -2390,6 +2404,7 @@ function buildSetup(
         })),
         extraAliases: geistFonts ? [geistFontsAlias] : [],
         serverExternals: inventory.serverExternals,
+        nextPeers: inventory.packagesImportingNext,
         clientReferenceFiles: code.clientReferenceFiles,
       }),
     ),
@@ -2447,20 +2462,25 @@ function typeAndTestSetup(
   app: NextApp,
   packagesImportingNext: readonly string[],
   unusedStandIns: readonly string[] = [],
-): Written & { flagged: Flag[] } {
+): Written & { flagged: Flag[]; jest: boolean } {
   const at = (path: string) => inApp(app, path);
   const aliases = standInAliases(unusedStandIns);
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const flagged: Flag[] = [];
   const tsconfig = at("tsconfig.json");
+  let tsOptions: Record<string, any> = {};
+  let inheritedPaths = false;
   if (files.exists(tsconfig)) {
     const text = files.read(tsconfig);
     const root = parse({ text, path: tsconfig }).root();
+    const config = parseJsonc(text);
+    inheritedPaths = !!config.extends;
+    tsOptions = config.compilerOptions ?? {};
     changes.push(
       replace(
         root.children().find((c) => c.isNamed()) ?? root,
-        JSON.stringify(migrateTsconfig(parseJsonc(text), aliases), null, 2),
+        JSON.stringify(migrateTsconfig(config, aliases), null, 2),
       ),
     );
     written.push(tsconfig);
@@ -2490,7 +2510,69 @@ function typeAndTestSetup(
       written.push(vitestConfig);
     }
   }
-  return { changes, written, flagged };
+  const jestConfig = ["ts", "mts", "cts", "js", "mjs", "cjs"]
+    .map((ext) => at(`jest.config.${ext}`))
+    .find((path) => files.exists(path));
+  let jest = false;
+  if (jestConfig) {
+    const text = files.read(jestConfig);
+    if (/["']next\/jest(?:\.js)?["']/.test(text)) {
+      const root = parse({ path: jestConfig, text }).root();
+      const sources = specifierStrings(root).filter((literal) => /^["']next\/jest(?:\.js)?["']$/.test(literal.text()));
+      const source = sources.length === 1 ? sources[0] : undefined;
+      const clause = source?.parent()?.children().find((child) => child.kind() === "import_clause");
+      const binding = clause?.children().filter((child) => child.isNamed());
+      const name = binding?.length === 1 && binding[0]?.kind() === "identifier" ? binding[0].text() : "";
+      const calls = name ? root.findAll({ rule: { kind: "call_expression" } })
+        .filter((call) => call.field("function")?.text() === name) : [];
+      const paths = Object.entries(tsOptions.paths ?? {}) as [string, string[]][];
+      const support = `${STAND_INS_DIR}/jest`;
+      const generated = {
+        "config.cjs": jestSetup({
+          ...Object.fromEntries(paths.map(([key, values]) => [key, Array.isArray(values)
+            ? values.filter((value) => typeof value === "string").map((value) =>
+              `${tsOptions.baseUrl ?? "."}/${value.replace(/^\.\//, "")}`)
+            : []])),
+          ...aliases,
+        }),
+        "config.d.cts": `import type { Config } from "jest";\nexport = startJest;\ndeclare function startJest(options: { dir: string }): (config?: Config | (() => Config | Promise<Config>)) => () => Promise<Config>;\ndeclare namespace startJest { function withStartDeps(patterns: string[]): string[]; }\n`,
+        "resolver.cjs": JEST_RESOLVER,
+        "web-encoding.cjs": JEST_WEB_ENCODING,
+        "style.cjs": `module.exports = {};\n`,
+        "asset.cjs": `module.exports = { src: "/img.jpg", height: 24, width: 24, blurDataURL: "data:image/png;base64,imagedata" };\n`,
+      };
+      if (source && calls.length === 1 &&
+          /^\(\s*\{\s*(?:(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)\s*)*dir\s*:\s*["']\.\/?["']\s*,?\s*\}\s*\)$/.test(calls[0]!.field("arguments")?.text() ?? "") &&
+          !inheritedPaths &&
+          (tsOptions.baseUrl === undefined || /^(?:\.\/)?[\w./-]+$/.test(tsOptions.baseUrl) && !tsOptions.baseUrl.includes("..")) &&
+          paths.every(([key, values]) => (key.match(/\*/g)?.length ?? 0) < 2 &&
+            Array.isArray(values) && values.every((value) => typeof value === "string" && !value.startsWith("/") && !value.includes(".."))) &&
+          !Object.keys(generated).some((file) => files.exists(at(`${support}/${file}`)))) {
+        changes.push(replace(source, JSON.stringify(`./${support}/config.cjs`)));
+        for (const assignment of root.findAll({ rule: { kind: "assignment_expression" } })) {
+          const left = assignment.field("left");
+          const right = assignment.field("right");
+          if (left?.kind() === "member_expression" && left.field("property")?.text() === "transformIgnorePatterns" &&
+              right?.kind() === "array")
+            changes.push(replace(right, `${name}.withStartDeps(${right.text()})`));
+        }
+        written.push(jestConfig);
+        for (const [file, content] of Object.entries(generated)) {
+          const path = at(`${support}/${file}`);
+          changes.push(createFile(path, content));
+          written.push(path);
+        }
+        jest = true;
+      } else {
+        flagged.push({ file: jestConfig, why: "this app's tests use next/jest; replace that wrapper with a plain Jest config, add a TypeScript/JSX transformer, CSS/image mocks, env loading and moduleNameMapper entries for tsconfig and the generated next/* stand-ins; test Start's ESM dependencies under your Jest resolver" });
+      }
+    }
+  }
+  return { changes, written, flagged, jest };
+}
+
+function isAppJestConfig(path: string): boolean {
+  return /^jest\.config\.[cm]?[jt]s$/.test(path);
 }
 
 const SAME_MAJOR = new Set([
@@ -2607,7 +2689,7 @@ function lintUsers(app: NextApp): Map<string, string> {
 
 function manifestPlan(
   app: NextApp,
-  setup: FromStep<Pick<BuildSetup, "facts">>,
+  setup: FromStep<Pick<BuildSetup, "facts"> & { jest: boolean }>,
   replaced: readonly string[],
 ): ManifestPlan {
   const manifest = dependencies().package(app.dir)!;
@@ -2627,6 +2709,16 @@ function manifestPlan(
     replaced.filter((name) => !eslint.has(name)),
     workspace.versions,
   );
+  if (setup.jest) {
+    for (const [name, version] of Object.entries({
+      "@next/env": before.dependencies.next ?? before.devDependencies.next ?? "^16.0.0",
+      "@swc/core": "^1.16.31",
+      "@swc/jest": "^0.2.39",
+      "identity-obj-proxy": "^3.0.0",
+    }))
+      if (!after.dependencies[name] && !after.devDependencies[name])
+        after.devDependencies[name] = version;
+  }
   const plan: ManifestPlan = {
     remove: [],
     add: [],
@@ -2635,6 +2727,12 @@ function manifestPlan(
     flagged: [...eslint].filter(([name]) => name in before.dependencies || name in before.devDependencies)
       .map(([name, file]) => ({ file, why: `kept ${name} because the ESLint config still uses it; review the Next-specific rules` })),
   };
+  const originalReactTypes = before.devDependencies["@types/react"] ?? before.dependencies["@types/react"];
+  if (originalReactTypes && majorOf(originalReactTypes) === 18)
+    plan.flagged.push({
+      file: app.manifest,
+      why: "upgraded @types/react from 18 to 19; React 19 RefObject<T> no longer adds null to current. Update props that accept nullable refs to RefObject<T | null> and typecheck the app.",
+    });
   for (const [section, kind] of [
     ["dependencies", "prod"],
     ["devDependencies", "dev"],
@@ -6958,6 +7056,7 @@ interface ViteConfigInput {
   extraAliases?: { imports: string[]; lines: string[] }[];
   /** Packages the old framework kept out of the server bundle by default. */
   serverExternals: readonly string[];
+  nextPeers: readonly string[];
   clientReferenceFiles: readonly string[];
 }
 
@@ -7054,6 +7153,7 @@ function viteConfigText({
   inlinedReads = [],
   extraAliases = [],
   serverExternals,
+  nextPeers,
   clientReferenceFiles,
 }: ViteConfigInput): string {
   const babelPresets = facts.reactCompiler
@@ -7102,7 +7202,7 @@ function viteConfigText({
     "clientStylesheetNames()",
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
     ...startVite.plugins,
-    '...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules) })',
+    `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)} })`,
     ...(facts.workflow ? ["...workflowOnce()"] : []),
     `nitro({ wasm: false, traceDeps: workerPackageTraces, features: { fastResponse: false }${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",

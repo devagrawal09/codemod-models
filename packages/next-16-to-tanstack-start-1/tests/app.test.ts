@@ -411,10 +411,10 @@ export const { GET, submit: POST, OPTIONS: helper } = handlers;`,
 
 test("Next-specific test configuration and private application imports are flagged", async () => {
   const { flagged } = await outputOf({
-    "jest.config.ts": `import nextJest from "next/jest.js";\nexport default nextJest({ dir: "./" })({});`,
+    "jest.config.ts": `import nextJest from "next/jest.js";\nexport default nextJest({ dir: process.cwd() })({});`,
     "app/private.ts": `import { RequestCookiesAdapter } from "next/dist/server/web/spec-extension/adapters/request-cookies";\nexport const adapter = RequestCookiesAdapter;`,
   });
-  assert.ok(flagged.some((f) => f.file === "jest.config.ts" && /next\/jest\.js/.test(f.why)));
+  assert.ok(flagged.some((f) => f.file === "jest.config.ts" && /next\/jest.*plain Jest/.test(f.why)));
   assert.ok(flagged.some((f) => f.file === "app/private.ts" && /next\/dist\//.test(f.why)));
 });
 

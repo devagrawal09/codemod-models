@@ -12,10 +12,22 @@ export interface DevServerOptions {
   appDir: string;
   /** Modules vite.config replaces with another package (server-only): they have to go through Vite. */
   replacedModules: readonly string[];
+  /** Packages using Next as a peer: Nitro has to resolve their next/* imports through Vite. */
+  nextPeers?: readonly string[];
 }
 
-export function devServer({ appDir, replacedModules }: DevServerOptions): Plugin[] {
+export function devServer({ appDir, replacedModules, nextPeers = [] }: DevServerOptions): Plugin[] {
   return [
+    {
+      name: "next-to-start:dev-nitro-next-peers",
+      apply: "serve",
+      configEnvironment(name) {
+        // Nitro has its own dev worker for the request entry and runtime plugins;
+        // ssr/rsc noExternal doesn't reach imports from that worker (e.g. proxy.ts).
+        if (name === "nitro" && nextPeers.length)
+          return { resolve: { noExternal: [...nextPeers] } };
+      },
+    },
     ...commonJsOnNode(appDir, replacedModules),
     reexportPrebundledCommonJs(),
     clientReferencesFromPackageEntry(),
