@@ -74,10 +74,17 @@ export async function readRouteMetadata<T>(
  * without re-running the layout or using the failing normal outlet. */
 export function metadataOutletFallback(node: ReactNode, outlet: ReactNode): ReactNode {
   if (Array.isArray(node)) return node.map((child) => metadataOutletFallback(child, outlet));
-  if (!isValidElement<{ children?: ReactNode; fallback?: ReactNode }>(node)) return node;
-  const { children, fallback } = node.props;
-  if (node.type === Suspense && children === outlet) return fallback;
+  if (!isValidElement(node)) return node;
+  const { children, fallback } = node.props as { children?: ReactNode; fallback?: ReactNode };
+  if (node.type === Suspense && containsOutlet(children, outlet)) return fallback;
   if (children === outlet) return cloneElement(node, {}, null);
   if (children !== undefined) return cloneElement(node, {}, metadataOutletFallback(children, outlet));
   return node;
+}
+
+function containsOutlet(node: ReactNode, outlet: ReactNode): boolean {
+  if (node === outlet) return outlet !== null && outlet !== undefined;
+  if (Array.isArray(node)) return node.some((child) => containsOutlet(child, outlet));
+  return isValidElement(node) && typeof node.type === "string" &&
+    containsOutlet((node.props as { children?: ReactNode }).children, outlet);
 }

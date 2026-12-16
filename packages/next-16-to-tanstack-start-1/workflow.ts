@@ -1285,6 +1285,8 @@ interface PlannedRoute {
   notFound: string | null;
   /** A layout's own loading covers its outlet (and metadata), not its render. */
   metadataPending?: string | null;
+  /** A layout known to return a Suspense around the outlet, outside this component. */
+  outletSuspenseAncestor?: boolean;
   params: ParamSource[];
   /** The root route when Next.js's root layout (`source`) sits under a segment and stays a layout route of its own. */
   nestedRoot?: boolean;
@@ -1353,6 +1355,16 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
   const layoutDirs = new Set(
     app.filter((f) => f.kind === "layout").map((f) => dirOf(f)),
   );
+  const suspenseDirs = new Set(
+    app.filter((f) => f.kind === "layout" && f.slot === null && hasOutletSuspense(f.file)).map((f) => dirOf(f)),
+  );
+  const underOutletSuspense = (file: AppRouterFile) => {
+    const start = dirOf(file);
+    for (let dir = start; ; dir = dir.slice(0, dir.lastIndexOf("/"))) {
+      if (!(file.kind === "layout" && dir === start) && suspenseDirs.has(dir)) return true;
+      if (dir === file.routesDir || !dir.includes("/")) return false;
+    }
+  };
   const routes: PlannedRoute[] = [];
   const skipped: Plan["skipped"] = [];
   const interceptions: Flag[] = [];
@@ -1441,6 +1453,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
           pending: nearest(file, "loading"),
           error: nearest(file, "error"),
           notFound: nearest(file, "not-found"),
+          outletSuspenseAncestor: underOutletSuspense(file),
           params,
         });
       } else {
@@ -1464,6 +1477,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
           pending: file.kind === "layout" ? nearest(file, "loading", true) : null,
           error: file.kind === "layout" ? nearest(file, "error", true) : null,
           metadataPending: file.kind === "layout" ? nearest(file, "loading") : null,
+          outletSuspenseAncestor: file.kind === "layout" && underOutletSuspense(file),
           notFound: file.kind === "layout" ? decorate(dir, "not-found") : null,
           params,
         });
@@ -3831,6 +3845,11 @@ ${route.error ? `  const router = useRouter();
 `;
 }
 
+function deferredView(hasLoading: boolean, view: string): string {
+  const awaiter = `<Await promise={Route.useLoaderData().result}>{(result) => <${view} result={result} />}</Await>`;
+  return hasLoading ? `<Suspense fallback={<Pending />}>${awaiter}</Suspense>` : awaiter;
+}
+
 function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   const facts = ctx.facts(route.source);
   const imports = new Imports();
@@ -3849,6 +3868,7 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
       ? `<Page {...${props.text}} />`
       : "<Page />";
   const pending = Boolean(route.pending);
+  const streamBoundary = pending || Boolean(route.outletSuspenseAncestor);
   const head = headOptions(
     facts,
     props.text,
@@ -3856,7 +3876,7 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
     source,
     ctx,
     route.routeFile,
-    pending,
+    streamBoundary,
   );
   const options = boundaries(route, imports, ctx);
   const searchDeps = props.usesSearch || facts.metadata === "function";
@@ -3866,22 +3886,25 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
     ${head.setup}
     return { page: rendered${head.returned.map((r) => `, ${r}`).join("")} };
   `;
-  const deferred = pending && !head.option;
-  imports.add(ctx.support(route.routeFile, "route-work"), pending ? "recoverRouteWork" : "blockingRouteWork");
-  if (pending) imports.add(ctx.support(route.routeFile, "route-result"), "DeferredRouteResult");
+  const deferred = streamBoundary && !head.option;
+  const bubbleMetadata = head.metadataResult && !pending && route.outletSuspenseAncestor;
+  imports.add(ctx.support(route.routeFile, "route-work"), streamBoundary ? "recoverRouteWork" : "blockingRouteWork");
+  if (streamBoundary) imports.add(ctx.support(route.routeFile, "route-result"), "DeferredRouteResult");
+  if (bubbleMetadata) imports.add(ctx.support(route.routeFile, "route-result"), "BlockedMetadata");
   if (deferred) {
     imports.add(ROUTER_PACKAGE, "Await");
-    imports.add("react", "Suspense");
+    if (pending) imports.add("react", "Suspense");
   }
-  const handlerBody = pending
+  const handlerBody = streamBoundary
     ? `return recoverRouteWork(async () => {${work}}, ${deferred});`
     : `return blockingRouteWork(async () => {${work}});`;
   const load = `loadPage({ data: { params: params as Record<string, string>, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`;
-  const renderResult = pending || head.metadataResult
+  const renderResult = streamBoundary || head.metadataResult
     ? `${failureView(route, imports, ctx)}
 function RenderPageResult({ result }: { result: Awaited<ReturnType<typeof loadPage>> }) {
-  ${pending ? `if (result.ok === false) return <DeferredRouteResult failure={result.failure} error={(digest) => <PageFailure digest={digest} />}${route.notFound ? " missing={<NotFound />}" : ""} />;` : ""}
-  const { page${head.metadataResult ? ", metadataFailure" : ""} } = ${pending ? "result.value" : "result"};
+  ${streamBoundary ? `if (result.ok === false) return <DeferredRouteResult failure={result.failure} error={(digest) => <PageFailure digest={digest} />}${route.notFound ? " missing={<NotFound />}" : ""} />;` : ""}
+  const { page${head.metadataResult ? ", metadataFailure" : ""} } = ${streamBoundary ? "result.value" : "result"};
+  ${bubbleMetadata ? `if (metadataFailure?.blocked) return <BlockedMetadata digest={metadataFailure.digest}><PageFailure digest={metadataFailure.digest} /></BlockedMetadata>;` : ""}
   ${head.metadataResult ? `if (metadataFailure) return <>{${pending ? "metadataFailure.blocked ? <Pending /> : " : ""}page}<PageFailure digest={metadataFailure.digest} /></>;` : ""}
   return page;
 }
@@ -3899,12 +3922,12 @@ ${router().fileRouteStatement(route.id, [
     name: "loader",
     value: `({ params${searchDeps ? ", deps" : ""} }) => ${deferred ? `({ result: ${load} })` : load}`,
   },
-  ...(head.option ? [pending ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
+  ...(head.option ? [streamBoundary ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
   ...options,
   { name: "component", value: "RouteComponent" },
 ])}
 function RouteComponent() {
-  ${deferred ? `return <Suspense fallback={<Pending />}><Await promise={Route.useLoaderData().result}>{(result) => <RenderPageResult result={result} />}</Await></Suspense>;`
+  ${deferred ? `return ${deferredView(pending, "RenderPageResult")};`
     : renderResult ? `return <RenderPageResult result={Route.useLoaderData()} />;`
     : `return Route.useLoaderData().page;`}
 }${renderResult}
@@ -3977,7 +4000,9 @@ ${router().fileRouteStatement(route.id, [...options, { name: "component", value:
 /** Only count a local React Suspense that wraps the outlet, not an unrelated
  * Suspense elsewhere in the layout (for example a progress indicator). */
 function hasOutletSuspense(file: string): boolean {
+  if (!/\.[cm]?[jt]sx?$/.test(file)) return false;
   const text = files.read(file);
+  if (!text.includes("Suspense")) return false;
   const root = parse({ path: file, text }).root();
   const names = new Set<string>();
   for (const statement of root.findAll({ rule: { kind: "import_statement" } })) {
@@ -3995,15 +4020,22 @@ function hasOutletSuspense(file: string): boolean {
   );
   const fn = exported?.field("declaration");
   if (fn?.kind() !== "function_declaration") return false;
+  if (!fn.field("parameters")?.find({ rule: { kind: "shorthand_property_identifier_pattern", regex: "^children$" } })) return false;
   const body = fn.field("body");
   const returns = body?.findAll({ rule: { kind: "return_statement" } }) ?? [];
   if (returns.length !== 1 || returns[0]?.parent()?.id() !== body?.id()) return false;
   let element = returns[0]?.children().find((node) => node.isNamed());
   while (element?.kind() === "parenthesized_expression")
     element = element.children().find((node) => node.isNamed());
+  const containsOutlet = (node: SgNode): boolean => node.children().some((child) => {
+    if (child.kind() === "jsx_expression") return /^\{\s*children\s*\}$/.test(child.text());
+    return child.kind() === "jsx_element" &&
+      /^[a-z][\w:-]*$/.test(child.field("open_tag")?.field("name")?.text() ?? "") &&
+      containsOutlet(child);
+  });
   return Boolean(element?.kind() === "jsx_element" &&
     names.has(element.field("open_tag")?.field("name")?.text() ?? "") &&
-    element.children().some((child) => child.kind() === "jsx_expression" && /^\{\s*(?:\w+\.)?children\s*\}$/.test(child.text())));
+    containsOutlet(element));
 }
 
 function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
@@ -4028,6 +4060,7 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     ...slotFields,
   ]);
   const pending = Boolean(route.pending);
+  const streamBoundary = pending || Boolean(route.outletSuspenseAncestor);
   const fallback = route.metadataPending && route.metadataPending !== route.pending ? "MetadataPending" : pending ? "Pending" : null;
   const explicitOutlet = facts.metadata === "function" && hasOutletSuspense(route.source);
   const head = headOptions(
@@ -4037,18 +4070,20 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     source,
     ctx,
     route.routeFile,
-    Boolean(fallback) || explicitOutlet,
+    Boolean(fallback) || explicitOutlet || streamBoundary,
   );
   const options = boundaries(route, imports, ctx);
   if (explicitOutlet) imports.add(ctx.support(route.routeFile, "route-work"), "metadataOutletFallback");
   if (head.metadataResult && fallback === "MetadataPending" && route.metadataPending)
     imports.addDefault(fallback, relativeImport(route.routeFile, route.metadataPending));
-  const deferred = pending && !head.option && !facts.guards;
+  const deferred = streamBoundary && !head.option && !facts.guards;
+  const bubbleMetadata = head.metadataResult && !fallback && !explicitOutlet && route.outletSuspenseAncestor;
+  if (bubbleMetadata) imports.add(ctx.support(route.routeFile, "route-result"), "BlockedMetadata");
   if (deferred) {
     imports.add(ROUTER_PACKAGE, "Await");
-    imports.add("react", "Suspense");
+    if (pending) imports.add("react", "Suspense");
   }
-  if (pending) {
+  if (streamBoundary) {
     imports.add(ctx.support(route.routeFile, "route-work"), "recoverRouteWork");
     imports.add(ctx.support(route.routeFile, "route-result"), "DeferredRouteResult");
   } else if (head.metadataResult) imports.add(ctx.support(route.routeFile, "route-work"), "blockingRouteWork");
@@ -4079,7 +4114,7 @@ const guardLayout = ${serverFn({ method: "GET", validator: input, handler: `asyn
     layout: await createCompositeComponent(${renderLayout}),${head.returned.map((r) => `\n    ${r},`).join("")}
   })`;
   const work = `async () => {${head.setup} return ${value}; }`;
-  const loadBody = pending ? `recoverRouteWork(${work}, ${deferred})`
+  const loadBody = streamBoundary ? `recoverRouteWork(${work}, ${deferred})`
     : head.metadataResult ? `blockingRouteWork(${work})` : value;
   const metadataOutlet = fallback && !pending ? `<${fallback} />` : explicitOutlet && !pending ? "null" : "<Outlet />";
   const render = useOutletFallback ? `(
@@ -4090,16 +4125,17 @@ const guardLayout = ${serverFn({ method: "GET", validator: input, handler: `asyn
       {data.metadataFailure ? <PageFailure digest={data.metadataFailure.digest} /> : null}
     </>
   )` : `(
-    <CompositeComponent src={${pending || head.metadataResult ? "data.layout" : "Route.useLoaderData().layout"}}>
+    <CompositeComponent src={${streamBoundary || head.metadataResult ? "data.layout" : "Route.useLoaderData().layout"}}>
       ${head.metadataResult ? `{data.metadataFailure
         ? <>{data.metadataFailure.blocked ? ${metadataOutlet} : <Outlet />}<PageFailure digest={data.metadataFailure.digest} /></>
         : <Outlet />}` : "<Outlet />"}
     </CompositeComponent>
   )`;
-  const renderResult = pending || head.metadataResult ? `${failureView(route, imports, ctx)}
+  const renderResult = streamBoundary || head.metadataResult ? `${failureView(route, imports, ctx)}
 function RenderLayoutResult({ result }: { result: Awaited<ReturnType<typeof loadLayout>> }) {
-  ${pending ? `if (result.ok === false) return <DeferredRouteResult failure={result.failure} error={(digest) => <PageFailure digest={digest} />}${route.notFound ? " missing={<NotFound />}" : ""} />;` : ""}
-  const data = ${pending ? "result.value" : "result"};
+  ${streamBoundary ? `if (result.ok === false) return <DeferredRouteResult failure={result.failure} error={(digest) => <PageFailure digest={digest} />}${route.notFound ? " missing={<NotFound />}" : ""} />;` : ""}
+  const data = ${streamBoundary ? "result.value" : "result"};
+  ${bubbleMetadata ? `if (data.metadataFailure?.blocked) return <BlockedMetadata digest={data.metadataFailure.digest}><PageFailure digest={data.metadataFailure.digest} /></BlockedMetadata>;` : ""}
   ${head.metadataResult && pending ? `if (data.metadataFailure?.blocked) return <><Pending /><PageFailure digest={data.metadataFailure.digest} /></>;` : ""}
   return ${render};
 }
@@ -4127,12 +4163,12 @@ ${router().fileRouteStatement(route.id, [
     note: "Like a Next.js layout, it keeps its rendered tree across navigations; router.invalidate() reloads it.",
   },
   { name: "staleTime", value: "Infinity" },
-  ...(head.option ? [pending ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
+  ...(head.option ? [streamBoundary ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
   ...options,
   { name: "component", value: "RouteComponent" },
 ])}
 function RouteComponent() {
-  ${deferred ? "return <Suspense fallback={<Pending />}><Await promise={Route.useLoaderData().result}>{(result) => <RenderLayoutResult result={result} />}</Await></Suspense>;"
+  ${deferred ? `return ${deferredView(pending, "RenderLayoutResult")};`
     : renderResult ? "return <RenderLayoutResult result={Route.useLoaderData()} />;"
     : `return ${render};`}
 }${renderResult}

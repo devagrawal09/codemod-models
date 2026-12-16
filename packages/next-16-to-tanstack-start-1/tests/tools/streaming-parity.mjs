@@ -1,7 +1,7 @@
 // Real production Next and migrated Start, one build per side. The CLI can be
 // overridden to replay against the exact published binary used in the battle.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildNext, buildMigrated, request, run, withBuiltServer } from "./built-fixture.mjs";
@@ -9,7 +9,9 @@ import { buildNext, buildMigrated, request, run, withBuiltServer } from "./built
 const inputs = process.argv.slice(2).filter((arg) => arg !== "--browser");
 const useBrowser = process.argv.includes("--browser");
 const stage = inputs[0] ?? "both";
+assert.ok(["next", "start", "both"].includes(stage), "choose next, start, or both");
 const dir = inputs[1] ? resolve(inputs[1]) : mkdtempSync(resolve(".model-test-streaming-"));
+assert.ok(!existsSync(resolve(dir, "src/start/migration.json")), "use a fresh fixture directory");
 const measured = { next: new Map(), start: new Map() };
 const wait = 'await new Promise((resolve) => setTimeout(resolve, 450));';
 const fail = `${wait} throw new Error("PRIVATE_FAILURE");`;
@@ -94,6 +96,15 @@ export default function Page() { return <Suspense fallback={<p data-marker="load
 export async function generateMetadata() { ${fail} }`);
     } else add(segment, "page", dynamic + (kind === "sync" ? suspense.replace(`async function Inner() { ${fail} }`, 'function Inner() { throw new Error("PRIVATE_FAILURE"); }') : suspense));
   }
+  for (const kind of ["page", "layout-meta"]) {
+    const path = `${kind}-ancestor-suspense`;
+    const segment = `(matrix)/${path}`;
+    add(segment, "layout", `import { Suspense } from "react";
+export default function Layout({ children }) { return <Suspense fallback={<p data-marker="loading">loading</p>}><main>{children}</main></Suspense>; }`);
+    if (kind === "layout-meta") add(`${segment}/child`, "layout", `${layout}\nexport async function generateMetadata() { ${fail} }`);
+    add(`${segment}/child`, "page", dynamic + (kind === "page" ? `export default async function Page() { ${fail} }` : page));
+    cases.push(`${path}/child`);
+  }
   add("(matrix)/destination", "page", page);
   add("(matrix)/healthy-meta", "page", `${dynamic}${page}
 export async function generateMetadata() { ${wait} return { title: "fixture title" }; }`);
@@ -177,13 +188,18 @@ function assertResponses(side, log) {
   };
   const status = (path, expected, ua) => assert.equal(get(path, ua).status, expected, `${side}: ${path}:${ua ?? "browser"}`);
   for (const path of ["root-error", "page-none", "page-error", "sync-none", "sync-error", "layout-none", "layout-error", "layout-loading", "layout-both"]) status(path, 500);
-  for (const path of ["page-loading", "page-both", "sync-loading", "sync-both", "page-suspense", "sync-suspense", "layout-suspense", "layout-ancestor/child"]) status(path, 200);
+  for (const path of ["page-loading", "page-both", "sync-loading", "sync-both", "page-suspense", "sync-suspense", "layout-suspense", "layout-ancestor/child", "page-ancestor-suspense/child"]) status(path, 200);
   for (const [key, view] of measured[side]) {
     if (!key.includes("-meta-")) continue;
     const [path, ua] = key.split(":");
     const blocked = ua === "bot" && /-(?:none|error)$|^page-meta-suspense$/.test(path);
     status(path, blocked ? 500 : 200, ua);
-    if (side === "start" && !blocked) assert.match(view.body, /data-error-digest|data-marker="error"/, key);
+    if (side === "start" && !blocked) {
+      if (key === "layout-meta-ancestor-suspense/child:bot") {
+        const ids = view.body.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/g) ?? [];
+        assert.ok(ids.some((id) => log.includes(`route failure ${id} Error: PRIVATE_FAILURE`)), key);
+      } else assert.match(view.body, /data-error-digest|data-marker="error"/, key);
+    }
     if (ua === "browser") assert.ok(view.markers.includes("page"), `${side}: ${key} kept the page shell`);
     if (side === "next") assert.match(view.body, /digest/, key);
     if (ua === "bot" && !blocked) {

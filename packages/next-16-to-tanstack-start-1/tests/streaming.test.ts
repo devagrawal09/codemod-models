@@ -40,3 +40,17 @@ test("error-only pages use the blocking loader, not an HTTP-200 recovery result"
   assert.match(route, /blockingRouteWork\(async \(\) =>/);
   assert.doesNotMatch(route, /recoverRouteWork|Await promise/);
 });
+
+test("only a proven outlet Suspense can defer across a layout without loading.tsx", async () => {
+  const throwing = `export default async function Page() { throw new Error("unavailable"); }`;
+  const out = await migrate({
+    "app/covered/layout.tsx": `import { Suspense } from "react"; export default function Layout({ children }) { return <Suspense><main>{children}</main></Suspense>; }`,
+    "app/covered/child/page.tsx": throwing,
+    "app/sibling/layout.tsx": `import { Suspense } from "react"; export default function Layout({ children }) { return <main><Suspense><p>Progress</p></Suspense>{children}</main>; }`,
+    "app/sibling/child/page.tsx": throwing,
+  });
+  const covered = out["src/routes/covered/child/index.tsx"]!;
+  assert.match(covered, /return <Await promise=/);
+  assert.doesNotMatch(covered, /<Suspense fallback=/);
+  assert.match(out["src/routes/sibling/child/index.tsx"]!, /return blockingRouteWork/);
+});
