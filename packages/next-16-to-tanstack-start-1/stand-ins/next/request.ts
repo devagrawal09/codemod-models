@@ -119,6 +119,13 @@ function fill(destination: string, params: Record<string, string>): string {
   return destination.replace(/:([A-Za-z_]\w*)([*+?])?/g, (_all, name: string) => params[name] ?? "");
 }
 
+function stripTrailingSlashes(path: string): string {
+  // Walk the suffix once rather than retrying a suffix match at each interior slash.
+  let end = path.length;
+  while (path.charAt(end - 1) === "/") end--;
+  return path.slice(0, end);
+}
+
 /**
  * The response for a next.config redirect that matches, as Next.js sends it. A destination that
  * starts with "/" stays a path on the same origin (`Location: /login?next=1`), not an absolute URL
@@ -129,7 +136,7 @@ function fill(destination: string, params: Record<string, string>): string {
  * where the destination doesn't set the same key.
  */
 function redirectOf(rule: Redirect, request: Request, url: URL, basePath = ""): Response | null {
-  const base = basePath && rule.basePath !== false ? basePath.replace(/\/+$/, "") : "";
+  const base = basePath && rule.basePath !== false ? stripTrailingSlashes(basePath) : "";
   if (base && url.pathname !== base && !url.pathname.startsWith(`${base}/`)) return null;
   const params = matchRule(rule, request, url, url.pathname.slice(base.length) || "/");
   if (!params) return null;
@@ -230,6 +237,31 @@ function outsideMountResponse() {
   );
 }
 
+/** The canonical 308 location, without changing the request's raw query spelling. */
+export function basePathSlashLocation(
+  url: URL,
+  { basePath, trailingSlash, skipTrailingSlashRedirect }: Pick<NextConfig, "basePath" | "trailingSlash" | "skipTrailingSlashRedirect">,
+  isDataRequest = false,
+): string | null {
+  if (!basePath || skipTrailingSlashRedirect) return null;
+  const path = url.pathname;
+  const localPath = path.startsWith(`${basePath}/`) ? path.slice(basePath.length) : path;
+  const wellKnown = localPath === "/.well-known" || localPath.startsWith("/.well-known/");
+  const hasSlash = path.endsWith("/");
+  const dottedSegment = path.slice(path.lastIndexOf("/") + 1).includes(".");
+  let target: string;
+  if (trailingSlash && !wellKnown && (path === basePath || (!hasSlash && !dottedSegment))) {
+    target = `${path}/`;
+  } else if (hasSlash && path !== "/") {
+    const bare = stripTrailingSlashes(path);
+    if (trailingSlash && (wellKnown || isDataRequest || !/\.\w+$/.test(bare))) return null;
+    target = bare;
+  } else {
+    return null;
+  }
+  return target.replace(/^\/+/, "/") + url.search;
+}
+
 export async function runNextPipeline(
   request: Request,
   { config, proxy, matcher }: { config: NextConfig; proxy?: Proxy; matcher?: string | string[] },
@@ -244,23 +276,11 @@ export async function runNextPipeline(
     if (params) for (const { key, value } of rule.headers) responseHeaders.set(key, fill(value, params));
   }
 
-  if (config.basePath && !config.skipTrailingSlashRedirect) {
-    const path = url.pathname;
-    const bare = path.replace(/\/+$/, "");
-    const file = /\.[\w]+$/.test(bare);
-    const wellKnown = /^\/\.well-known(?:\/|$)/;
-    const localPath = path.startsWith(`${config.basePath}/`) ? path.slice(config.basePath.length) : path;
-    const dottedSegment = path.slice(path.lastIndexOf("/") + 1).includes(".");
-    const addSlash = config.trailingSlash && !wellKnown.test(localPath)
-      && (path === config.basePath || (!path.endsWith("/") && !dottedSegment));
-    const removeSlash = path !== "/" && path.endsWith("/")
-      && (!config.trailingSlash || (file && !wellKnown.test(localPath) && !request.headers.has("x-nextjs-data")));
-    if (addSlash || removeSlash) {
-      const location = `${(addSlash ? `${path}/` : bare).replace(/^\/+/, "/")}${url.search}`;
-      return withHeaders(new Response(new TextEncoder().encode(location), { status: 308, headers: {
-        location, refresh: `0;url=${location}`,
-      } }), responseHeaders);
-    }
+  const location = basePathSlashLocation(url, config, request.headers.has("x-nextjs-data"));
+  if (location !== null) {
+    return withHeaders(new Response(new TextEncoder().encode(location), { status: 308, headers: {
+      location, refresh: `0;url=${location}`,
+    } }), responseHeaders);
   }
 
   for (const rule of (await config.redirects?.()) ?? []) {
