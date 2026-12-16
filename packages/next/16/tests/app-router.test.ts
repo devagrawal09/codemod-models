@@ -298,6 +298,7 @@ test("runtime content skips gitignored files and names the selected JSON", async
     "data/private/.gitignore": "/ignored.json\n",
     "data/generated/secret.json": "{}",
     "data/private/credentials.json": "{}",
+    "data/private/settings.json": "{}",
     "data/private/ignored.json": "{}",
     "data/ignore.json": "{}",
     "data/public.json": "{}",
@@ -306,8 +307,8 @@ import { join } from "node:path";
 export default async function Page() { return readData("public"); }
 function readData(name: string) { return readFile(join(process.cwd(), "data", \`\${name}.json\`), "utf8"); }`,
   }));
-  assert.deepEqual(got.runtimeAssets[0]?.files, ["data/private/credentials.json", "data/public.json"]);
-  assert.match(got.runtimeFlags[0]?.why ?? "", /2 currently matched files.*data\/private\/credentials\.json, data\/public\.json/);
+  assert.deepEqual(got.runtimeAssets[0]?.files, ["data/private/settings.json", "data/public.json"]);
+  assert.match(got.runtimeFlags[0]?.why ?? "", /2 currently matched files.*data\/private\/settings\.json, data\/public\.json/);
 });
 
 test("runtime file diagnostics never suggest shipping the app root, hidden files or create probes", async () => {

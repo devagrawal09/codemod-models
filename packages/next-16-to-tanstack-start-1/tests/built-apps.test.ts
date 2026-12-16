@@ -3,6 +3,7 @@
 // Next.js and then TanStack Start:
 //   NEXT_TO_START_HTTP=1 node --test tests/built-apps.test.ts
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -16,8 +17,20 @@ const skip = process.env.NEXT_TO_START_HTTP ? false : "builds real servers: set 
 const options = { skip, timeout: 900_000 };
 
 /** A Next.js app from `files`, installed, migrated and built; removed after `check`. */
-async function builtApp(files: Record<string, string>, check: (dir: string) => Promise<void>, beforeBuild?: (dir: string) => void) {
+function viteBuild(dir: string) {
+  const result = spawnSync(process.execPath, ["node_modules/vite/bin/vite.js", "build"], {
+    cwd: dir, encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" },
+  });
+  const log = (result.stdout ?? "") + (result.stderr ?? "");
+  process.stderr.write(log);
+  if (result.error) throw result.error;
+  return { status: result.status, log };
+}
+
+async function builtApp(files: Record<string, string>, check: (dir: string, log: string) => Promise<void>, beforeBuild?: (dir: string) => void) {
   const dir = mkdtempSync(join(tmpdir(), "next-to-start-built-"));
+  let log = "";
   try {
     for (const [path, text] of Object.entries(files)) {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -28,9 +41,11 @@ async function builtApp(files: Record<string, string>, check: (dir: string) => P
       migrateFixture(dir);
       beforeBuild(dir);
       run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
-      run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
+      const result = viteBuild(dir);
+      assert.equal(result.status, 0, result.log);
+      log = result.log;
     } else buildMigrated(dir);
-    await check(dir);
+    await check(dir, log);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -121,6 +136,14 @@ function checkInstalledFlight(dir: string) {
 
 // Many shapes in one app (src/app, groups, catch-alls, route handlers, pages API, proxy, metadata routes, redirects
 // and headers in next.config), each answered as next start answers it.
+const credentials = [
+  ".npmrc", ".netrc", ".pypirc", ".ssh/data.txt", ".aws/data.txt", "cert.pem", "id_ed25519",
+  "tls.key", "tls.p12", "tls.pfx", ".htpasswd", ".dockercfg", ".docker/config.json",
+  "credentials-local.json", "service-account-dev.json",
+];
+const unsafeTrace = [...credentials, ".secret", ".nested/data.txt"];
+const exactTrace = ["./traced/.allowed", ...credentials.map(path => "./traced/" + path)];
+
 const COMBO: Record<string, string> = {
   "package.json": (() => {
     const pkg = JSON.parse(manifest("combo"));
@@ -131,7 +154,7 @@ const COMBO: Record<string, string> = {
   })(),
   "tsconfig.json": JSON.stringify({ compilerOptions: { target: "ES2017", lib: ["dom", "dom.iterable", "esnext"], strict: true, noEmit: true, module: "esnext", moduleResolution: "bundler", jsx: "preserve", paths: { "@/*": ["./src/*"] }, plugins: [{ name: "next" }] }, include: ["next-env.d.ts", "**/*.ts", "**/*.tsx"], exclude: ["node_modules"] }),
   "next.config.ts": `import type { NextConfig } from "next";\nconst nextConfig: NextConfig = {
-  outputFileTracingIncludes: { "/api/runtime-tree": ["./traced/**/*", "./.env.fake", "./node_modules/**"], "/unmatched": ["./unselected/**/*"] },
+  outputFileTracingIncludes: { "/api/runtime-tree": ["./traced/**/*", "./.env.fake", "./node_modules/**", "./traced/outbound.txt", "../outside.txt", "/etc/hosts", ...${JSON.stringify(exactTrace)}], "/unmatched": ["./unselected/**/*"] },
   outputFileTracingExcludes: { "/api/runtime-*": ["./traced/omit.txt"] },
   async redirects() {
     return [{ source: "/old", destination: "/about", permanent: false }];
@@ -196,6 +219,10 @@ export async function GET() {
   "data-tree/.env.fake": "must not ship",
   "data-tree/blob.js": "must not ship",
   "traced/keep.txt": "explicit trace includes override .gitignore",
+  "traced/.allowed": "an exactly named generic dotfile",
+  ...Object.fromEntries(["traced", "config"].flatMap(dir => unsafeTrace.map(path => [dir + "/" + path, "dummy fixture content"]))),
+  "data-tree/service-account-dev.json": "dummy fixture content",
+  "config/keep.txt": "explicit runtimeFiles.include",
   "traced/omit.txt": "exclude wins",
   "unselected/only.txt": "no matching route",
   ".env.fake": "blocked even by explicit include",
@@ -272,7 +299,14 @@ async function comboProbes(origin: string) {
 }
 
 test("the combined app serves fresh bounded runtime trees, module data and Twoslash from .output alone and other working directories", options, async () => {
-  await builtApp(COMBO, async (dir) => {
+  await builtApp(COMBO, async (dir, log) => {
+    for (const prefix of ["traced", "config"]) {
+      for (const path of unsafeTrace) assert.ok(log.includes(`[runtime files] refused trace match "${prefix}/${path}"`), `${prefix}/${path}`);
+      for (const path of credentials) assert.ok(log.includes(`[runtime files] refused trace include ./${prefix}/${path}`), `${prefix}/${path} exact`);
+    }
+    for (const pattern of ["../outside.txt", "/etc/hosts", "./node_modules/**", "./.env.fake"])
+      assert.ok(log.includes(`[runtime files] refused trace include ${pattern}`), pattern);
+    assert.ok(log.includes("[runtime files] refused trace include symlink ./traced/outbound.txt"));
     await withBuiltServer(dir, { framework: "start" }, comboProbes);
     // As the Dockerfile rewrite ships it: only .output, in a folder with no node_modules above it.
     const isolated = mkdtempSync(join(tmpdir(), "next-to-start-output-"));
@@ -282,10 +316,12 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
       mkdirSync(site, { recursive: true });
       cpSync(join(dir, ".output"), join(site, ".output"), { recursive: true, dereference: true });
       const assets = join(site, ".output", "runtime-files");
-      for (const path of ["content/examples/en.mdx", "data-tree/one.txt", "data-tree/two.txt", "traced/keep.txt"])
+      for (const path of ["content/examples/en.mdx", "data-tree/one.txt", "data-tree/two.txt", "traced/keep.txt", "traced/.allowed", "config/keep.txt"])
         assert.ok(existsSync(join(assets, path)), path);
       for (const path of ["content/examples/delete-me.mdx", "data-tree/remove.txt", "data-tree/ignored.txt", "data-tree/.env.fake",
-        "data-tree/blob.js", "data-tree/link.txt", "data-tree/newly-ignored.json", "traced/omit.txt", "unselected/only.txt", ".env.fake", "node_modules", "large", "oversize"])
+        "data-tree/blob.js", "data-tree/link.txt", "data-tree/newly-ignored.json", "data-tree/service-account-dev.json",
+        "traced/omit.txt", "traced/outbound.txt", "unselected/only.txt", ".env.fake", "node_modules", "large", "oversize",
+        ...["traced", "config"].flatMap(prefix => unsafeTrace.map(path => `${prefix}/${path}`))])
         assert.ok(!existsSync(join(assets, path)), path);
       for (let dir = isolated;; dir = dirname(dir)) {
         assert.ok(!existsSync(join(dir, "node_modules")), dir);
@@ -307,6 +343,10 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
     rmSync(join(dir, "data-tree/remove.txt"));
     appendFileSync(join(dir, ".gitignore"), "data-tree/newly-ignored.json\n");
     symlinkSync(join(dir, "traced/keep.txt"), join(dir, "data-tree/link.txt"));
+    symlinkSync(process.execPath, join(dir, "traced/outbound.txt"));
+    const config = join(dir, "vite.config.ts");
+    writeFileSync(config, readFileSync(config, "utf8").replace("include: [] as string[]",
+      `include: ${JSON.stringify(["config/**", ...credentials.map(path => "./config/" + path)])} as string[]`));
     for (let i = 0; i < 256; i++) writeFileSync(join(dir, `large/${i}.txt`), "extra");
     truncateSync(join(dir, "oversize/seed.txt"), 50_000_001);
   });

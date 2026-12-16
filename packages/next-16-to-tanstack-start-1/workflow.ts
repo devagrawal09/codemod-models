@@ -17,6 +17,7 @@ import {
 } from "codemod/workflow";
 import { docker } from "@codemod-models/docker-1";
 import {
+  FORBIDDEN_RUNTIME_PATH,
   next,
   type AppRouterApp as NextApp,
   type AppRouterFile,
@@ -8959,8 +8960,7 @@ const withinRuntimeRoot = (root: string, path: string) => {
   return rel !== ".." && !rel.startsWith(".." + nodePath.sep) && !nodePath.isAbsolute(rel);
 };
 const runtimeSegments = (path: string) => path.split(nodePath.sep);
-const forbiddenRuntimePath = (path: string) => runtimeSegments(path).some(part =>
-  part.toLowerCase() === ".git" || part.toLowerCase().startsWith(".env"));
+const forbiddenRuntimePath = (path: string) => ${FORBIDDEN_RUNTIME_PATH}.test(runtimeSegments(path).join("/"));
 let runtimePlan: ReturnType<typeof planRuntimeFiles> | undefined;
 function planRuntimeFiles() {
   const appDir = realpathSync(fileURLToPath(new URL(".", import.meta.url)));
@@ -9052,7 +9052,7 @@ function planRuntimeFiles() {
       const name = next.startsWith("@") ? parts[i + 2] : next;
       return Boolean(name) && !magic(next) && !magic(name!);
     };
-    if (!withinRuntimeRoot(workspace, absolute) || !withinRuntimeRoot(workspace, traceRoot) ||
+    if (nodePath.isAbsolute(pattern) || !withinRuntimeRoot(workspace, absolute) || !withinRuntimeRoot(workspace, traceRoot) ||
         !withinRuntimeRoot(traceRoot, anchor) || forbiddenRuntimePath(relative) ||
         /(?:^|\\/)\\.\\.(?:\\/|$)/.test(pattern.slice(pattern.search(/[*?\\[\\]{}()!]/) < 0 ? pattern.length : pattern.search(/[*?\\[\\]{}()!]/))) ||
         !namedModules.every(namesDependency)) {
@@ -9063,12 +9063,32 @@ function planRuntimeFiles() {
       console.warn("[runtime files] refused trace include symlink " + pattern);
       return [];
     }
-    return globSync(relative, { cwd: workspace, dot: true, followSymbolicLinks: false }).flatMap(path => {
-      if (runtimeSegments(path).filter(part => part === "node_modules").length > namedModules.length) return [];
+    // Literal paths can opt into a hidden file, but a glob cannot, even with a literal
+    // dot segment. Keep the explicitly named pnpm store directory for Next's dependency traces.
+    const hiddenGlobMatch = (path: string) => firstMagic !== -1 && runtimeSegments(path).some((part, i) =>
+      part.startsWith(".") && !(part === ".pnpm" && i < firstMagic && namedModules.includes(i - 1) && parts[i] === part));
+    const candidates = firstMagic === -1 ? (existsSync(absolute) ? [relative] : []) :
+      globSync(relative, { cwd: workspace, dot: true, followSymbolicLinks: false });
+    return candidates.flatMap(path => {
+      const refuse = (why: string) => {
+        console.warn("[runtime files] refused trace match " + JSON.stringify(path) + " (" + why + "; include " + JSON.stringify(pattern) + ")");
+        return [];
+      };
+      if (forbiddenRuntimePath(path)) return refuse("credential or protected path");
+      if (hiddenGlobMatch(path)) return refuse("hidden path requires an exact include");
+      if (runtimeSegments(path).filter(part => part === "node_modules").length > namedModules.length) return refuse("unnamed dependency");
       const from = nodePath.join(workspace, path);
+      const resolved = realpathSync(from);
+      if (!withinRuntimeRoot(traceRoot, resolved)) return refuse("symlink outside trace root");
+      const target = nodePath.relative(workspace, resolved);
+      if (forbiddenRuntimePath(target) || (from !== resolved &&
+          // Named dependency symlinks may resolve into the internal pnpm store.
+          !runtimeSegments(target).every((part, i, segments) => !part.startsWith(".") ||
+            (part === ".pnpm" && segments[i - 1] === "node_modules" && namedModules.length > 0))))
+        return refuse("protected symlink target");
       const dest = withinRuntimeRoot(appDir, from) ? nodePath.relative(appDir, from) : nodePath.join(".workspace", path);
       const item = entry(from, dest, true);
-      return item && withinRuntimeRoot(traceRoot, item.from) ? [item] : [];
+      return item ? [item] : [];
     });
   };
   const excluded = (patterns: string[], from: string) => patterns.length > 0 &&
