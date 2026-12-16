@@ -99,14 +99,18 @@ export function parseSegment(raw: string): Segment {
 /** The segments that actually match the URL, after removing groups and resolving interceptions. */
 function urlSegments(segments: readonly Segment[]): Segment[] {
   const parts: Segment[] = [];
+  let intercepted = false;
   for (const segment of segments) {
     if (segment.kind === "group" || segment.kind === "slot") continue;
-    if (segment.kind === "intercept") {
+    if (segment.kind === "intercept" && !intercepted) {
+      intercepted = true;
       const marker = segment.raw.slice(0, -segment.name.length);
       const levels = marker === "(...)" ? parts.length : marker === "(..)(..)" ? 2 : marker === "(..)" ? 1 : 0;
       if (parts.length < levels) throw new Error(`Invalid interception route: ${segment.raw} cannot go up ${levels} URL segments`);
       parts.splice(parts.length - levels, levels);
       parts.push(parseSegment(segment.name));
+    } else if (segment.kind === "intercept") {
+      parts.push({ raw: segment.raw, kind: "static", name: segment.raw });
     } else parts.push(segment);
   }
   return parts;
@@ -119,7 +123,6 @@ export function urlPath(segments: readonly Segment[]): string {
 
 function paramsOf(segments: readonly Segment[]): string[] {
   return segments
-    .map((segment) => (segment.kind === "intercept" ? parseSegment(segment.name) : segment))
     .filter((s) => s.kind === "dynamic" || s.kind === "catchAll" || s.kind === "optionalCatchAll")
     .map((s) => s.name);
 }

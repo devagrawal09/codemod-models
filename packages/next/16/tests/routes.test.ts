@@ -3,6 +3,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { app, inStep } from "./harness.ts";
 
+test("a link targets the canonical page, not a slotless interception", async () => {
+  const fixture = app({
+    "app/feed/(..)photo/[id]/page.tsx": "",
+    "app/feed/(.)missing/page.tsx": "",
+    "app/photo/[id]/page.tsx": "",
+    "app/feed/(..)photo/(.)preview/[id]/page.tsx": "",
+  });
+  assert.deepEqual(await inStep(() => {
+    const n = next();
+    const node = parseFile("app/photo/[id]/page.tsx").root();
+    const nested = n.routeOf("app/feed/(..)photo/(.)preview/[id]/page.tsx")!;
+    return [n.routeForLink(node, "/photo/1")?.file, n.routeForLink(node, "/feed/missing"), nested.path, nested.params];
+  }, fixture), ["app/photo/[id]/page.tsx", null, "/photo/(.)preview/[id]", ["id"]]);
+});
 const C = "export default function C({ children }) { return children }";
 
 test("routeOf tells a page from a layout and a route handler", async () => {

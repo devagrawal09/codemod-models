@@ -90,7 +90,7 @@ export function layoutsOf(route: Route, options: NextOptions = {}): Route[] {
 export function routeForLink(node: SgNode, href: string, options: NextOptions = {}): Route | null {
   if (!href.startsWith("/")) return null;
   const routes = findRoutes(node, { ...options, kinds: ["page", "route", "api"] });
-  return routeForHref(routes.filter((r) => r.slot === null), href);
+  return routeForHref(routes.filter((r) => r.slot === null && !r.segments.some((s) => s.kind === "intercept")), href);
 }
 
 
