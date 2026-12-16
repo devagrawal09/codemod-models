@@ -85,6 +85,16 @@ try {
   }
   assert.deepEqual(leaks, [], title);
 
+  const packedServer = readFileSync(join(dir, ".output/server/index.mjs"), "utf8");
+  for (const name of Object.keys(rows)) {
+    const binding = name === "default" ? "default" : "run";
+    // Check the action-to-page literal, not merely that the build contains an
+    // action function or calls the Nitro plugin which hands over the map.
+    assert.match(packedServer,
+      new RegExp(`["']app/actions/${name}\\.ts#${binding}\\$fn["']\\s*:\\s*\\[\\s*["']src/routes/index\\.tsx["']`),
+      `packed page map must associate ${name} with the fixture page`);
+  }
+
   run(dir, process.execPath, ["node_modules/playwright/cli.js", "install", "chromium", "--only-shell"]);
   const { chromium } = await import(pathToFileURL(join(dir, "node_modules/playwright/index.mjs")).href);
   await withBuiltServer(dir, { framework: "start" }, async origin => {
