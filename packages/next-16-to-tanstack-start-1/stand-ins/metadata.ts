@@ -196,7 +196,7 @@ export function routeHead(
   if (title === undefined) return { meta, links };
   const index = matches.findIndex((m) => m.id === match.id);
   for (let i = (index < 0 ? matches.length : index) - 1; i >= 0; i--) {
-    const template = (matches[i]!.loaderData as { head?: RouteHead } | undefined)?.head?.titleTemplate;
+    const template = (matches[i]?.loaderData as { head?: RouteHead } | undefined)?.head?.titleTemplate;
     if (template) return { meta: meta.map((tag) => ("title" in tag ? { title: template.replace("%s", title) } : tag)), links };
   }
   return { meta, links };

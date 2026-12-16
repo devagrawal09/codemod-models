@@ -109,7 +109,7 @@ export function pagesApiHandler(handler: (req: never, res: never) => unknown, ro
       await response.arrayBuffer();
       return new Response(null, { status: response.status, statusText: response.statusText, headers: response.headers });
     }
-    return response.body && nodeRes ? withAbortableBody(response, nodeRes) : response;
+    return response.body && nodeRes ? withAbortableBody(response, response.body, nodeRes) : response;
   };
 }
 
@@ -118,8 +118,8 @@ export function pagesApiHandler(handler: (req: never, res: never) => unknown, ro
  * drops a HEAD response's body) the Node response is destroyed, as a closed socket would under
  * Next.js; cancelling srvx's stream instead makes its later end() throw.
  */
-function withAbortableBody(response: Response, res: ServerResponse): Response {
-  const reader = response.body!.getReader();
+function withAbortableBody(response: Response, responseBody: ReadableStream<Uint8Array>, res: ServerResponse): Response {
+  const reader = responseBody.getReader();
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
@@ -234,8 +234,8 @@ export function paramsOf(segments: readonly RouteSegment[], pathname: string): R
     }
   };
   for (let i = 0; i < segments.length; i++) {
-    const segment = segments[i]!;
-    if (typeof segment === "string") continue;
+    const segment = segments[i];
+    if (segment === undefined || typeof segment === "string") continue;
     if (segment.kind === "dynamic") params[segment.param] = decode(parts[i] ?? "");
     else {
       const rest = parts.slice(i).map(decode);
@@ -277,7 +277,7 @@ const BYTE_UNITS: Record<string, number> = { b: 1, kb: 1 << 10, mb: 1 << 20, gb:
 export function parseBytes(limit: SizeLimit | string): number {
   if (typeof limit === "number") return limit;
   const match = /^((-|\+)?(\d+(?:\.\d+)?)) *(kb|mb|gb|tb|pb)$/i.exec(limit);
-  return match ? Math.floor(BYTE_UNITS[match[4]!.toLowerCase()]! * parseFloat(match[1]!)) : Math.floor(parseInt(limit, 10));
+  return match ? Math.floor((BYTE_UNITS[(match[4] ?? "").toLowerCase()] ?? 1) * parseFloat(match[1] ?? "")) : Math.floor(parseInt(limit, 10));
 }
 
 const TYPE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+\/[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -296,8 +296,8 @@ function contentType(header: string): { type: string; charset: string | undefine
     while ((match = PARAM.exec(header))) {
       if (match.index !== index) return plain;
       index += match[0].length;
-      const value = match[2]!;
-      parameters[match[1]!.toLowerCase()] = value.startsWith('"') ? value.slice(1, -1).replace(/\\([\x0b\x20-\xff])/g, "$1") : value;
+      const value = match[2] ?? "";
+      parameters[(match[1] ?? "").toLowerCase()] = value.startsWith('"') ? value.slice(1, -1).replace(/\\([\x0b\x20-\xff])/g, "$1") : value;
     }
     if (index !== header.length) return plain;
   }
