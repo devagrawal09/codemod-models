@@ -131,20 +131,30 @@ function decodeLikeRouter(path: string): string {
   return out + segment(path.slice(cursor));
 }
 
-/** A letter, digit or `-._~`: what a URL never needs to escape, so an escaped one is only another spelling. */
-const UNRESERVED_ESCAPE = /%(?:[46][1-9A-F]|[57][0-9A]|3[0-9]|2[DE]|5F|7E)/gi;
+/**
+ * A path's one spelling: an escape of a character a path never needs escaped and the router reads as itself
+ * (a letter, digit, `-._~!'()*`) is that character; every other escape is in uppercase hex, as browsers send it.
+ * `/%61dmin` is `/admin`, `/%c3%bcber` is `/%C3%BCber`.
+ */
+function canonicalSpelling(pathname: string): string {
+  return pathname.replace(/%[0-9A-Fa-f]{2}/g, (escape) => {
+    const char = String.fromCharCode(parseInt(escape.slice(1), 16));
+    return /^[A-Za-z0-9\-._~!'()*]$/.test(char) ? char : escape.toUpperCase();
+  });
+}
 
 /**
  * The one form of a request's path that everything here matches against: the path the router will match,
- * `{ path }`. A path with an escaped letter, digit or `-._~` (`/%61dmin`) is first sent to its plain spelling,
- * `{ redirect }`, so the router and the proxy both see `/admin`. A path the router would read more loosely than
+ * `{ path }`. A path not in its one spelling (`/%61dmin`, `/%c3%bcber`: canonicalSpelling) is first sent there,
+ * `{ redirect }`, before anything runs, so proxy.ts (its matcher and its own code reading nextUrl), next.config's
+ * rules and the router all see one string. A path the router would read more loosely than
  * the rules (whitespace at either end of a segment, which the server trims; a `.` or `..` segment; a
  * backslash; a broken escape) is refused, null. Routes match case-sensitively (src/router.tsx), as proxy.ts
  * matchers and next.config sources do, so `/ADMIN` is simply another path, which no route serves.
  */
 export function requestPath(pathname: string): { path: string } | { redirect: string } | null {
   if (/[\\\x00-\x20\x7f-\uffff]/.test(pathname) || /%(?![0-9A-F]{2})/i.test(pathname)) return null;
-  const plain = pathname.replace(UNRESERVED_ESCAPE, (escape) => String.fromCharCode(parseInt(escape.slice(1), 16)));
+  const plain = canonicalSpelling(pathname);
   if (plain !== pathname) return /^\/[/\\]/.test(plain) ? null : { redirect: plain };
   const path = decodeLikeRouter(pathname);
   const segments = path.split("/").slice(1);
@@ -280,6 +290,16 @@ function rememberPrefix(request: Request, prefix: string | null, headers: Header
   else if (old) headers.append("set-cookie", `${PATH_PREFIX_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`);
 }
 
+/**
+ * The path proxy.ts's matcher and next.config's sources are matched against: without the basePath, which Next.js
+ * puts in front of them (a rule with `basePath: false` aside). Null outside the basePath.
+ */
+function insideBase(path: string, basePath: string | undefined): string | null {
+  if (!basePath) return path;
+  if (path === basePath) return "/";
+  return path.startsWith(`${basePath}/`) ? path.slice(basePath.length) : null;
+}
+
 function matcherRegexes(matcher: string | string[] | undefined): RegExp[] | null {
   if (!matcher) return null;
   return (Array.isArray(matcher) ? matcher : [matcher]).map((m) => compileSource(m).regex);
@@ -350,7 +370,8 @@ export async function runNextPipeline(
   const { path } = form;
   const responseHeaders = new Headers();
   for (const rule of (await config.headers?.()) ?? []) {
-    const params = matchRule(rule, request, url, path);
+    const source = rule.basePath === false ? path : insideBase(path, config.basePath);
+    const params = source === null ? null : matchRule(rule, request, url, source);
     if (params) for (const { key, value } of rule.headers) responseHeaders.set(key, fill(value, params));
   }
 
@@ -371,8 +392,11 @@ export async function runNextPipeline(
   const rewrites = await config.rewrites?.();
   let current = request;
   const proxyMatchers = matcherRegexes(matcher);
-  if (proxy && (!proxyMatchers || proxyMatchers.some((r) => r.test(path)))) {
-    const result = await proxy(toNextRequest(request), new NextFetchEvent(request));
+  const matched = insideBase(path, config.basePath);
+  if (proxy && (!proxyMatchers || (matched !== null && proxyMatchers.some((r) => r.test(matched))))) {
+    // request's path is in its one spelling here (requestPath sent any other there first), so the proxy reads
+    // the string the router matches; nextUrl.pathname is without the basePath, as in Next.js.
+    const result = await proxy(toNextRequest(request, config.basePath), new NextFetchEvent(request));
     if (result) {
       const rewrite = rewriteOf(result);
       if (isNextResponseNext(result) || rewrite) {
@@ -760,8 +784,9 @@ export async function pageChecks(
     }
   }
   const proxyMatchers = matcherRegexes(matcher);
-  if (!proxy || (proxyMatchers && !proxyMatchers.some((r) => r.test(pagePath)))) return none;
-  const result = await proxy(toNextRequest(pageRequest), new NextFetchEvent(pageRequest));
+  const pageMatched = insideBase(pagePath, config.basePath);
+  if (!proxy || (proxyMatchers && (pageMatched === null || !proxyMatchers.some((r) => r.test(pageMatched))))) return none;
+  const result = await proxy(toNextRequest(pageRequest, config.basePath), new NextFetchEvent(pageRequest));
   if (!result) return none;
   if (!isNextResponseNext(result)) {
     const rewrite = rewriteOf(result);

@@ -1261,3 +1261,69 @@ test("next.config's allowedOrigins in any placement leave the built server's all
     },
   );
 });
+
+// December 16: with basePath, proxy.ts protected nothing: its matcher was tested against the path with the
+// basePath (Next.js puts the basePath in front of the matcher), and nextUrl.pathname kept it (`/base/admin/`
+// where Next.js gives `/admin/`), so a proxy checking the path in code let everything through. And a path spelled
+// with lowercase hex (`/%c3%bcber`) rendered `/über` while proxy.ts read another string. The proxy here needs both:
+// its matcher must match and its own check of nextUrl.pathname must too. Next.js 16.2's answer beside each row.
+test("with basePath and trailingSlash, proxy.ts's matcher and its own nextUrl.pathname check protect pages, and every spelling reaches the proxy as one string", options, async () => {
+  const PROTECTED = ["ADMIN-MARKER", "SETTINGS-MARKER", "API-MARKER", "UBER-MARKER"];
+  await builtApp(
+    {
+      "package.json": manifest("base-paths"),
+      "next.config.ts": `const nextConfig = { basePath: "/base", trailingSlash: true };\nexport default nextConfig;\n`,
+      "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";\nconst guarded = ["/admin", "/api/secret", "/%C3%BCber"];\nexport function proxy(request: NextRequest) {\n  const path = request.nextUrl.pathname;\n  if (guarded.some((p) => path === p || path.startsWith(p + "/")) && !request.cookies.get("session")) {\n    const url = request.nextUrl.clone();\n    url.pathname = "/login/";\n    return NextResponse.redirect(url);\n  }\n  return NextResponse.next();\n}\nexport const config = { matcher: ["/admin/:path*", "/api/secret/:path*", "/über/:path*"] };\n`,
+      "app/layout.tsx": documentLayout,
+      "app/page.tsx": text("Home", "home"),
+      "app/login/page.tsx": text("Login", "LOGIN-PAGE"),
+      "app/admin/page.tsx": text("Admin", "ADMIN-MARKER"),
+      "app/admin/settings/page.tsx": text("Settings", "SETTINGS-MARKER"),
+      "app/über/page.tsx": text("Uber", "UBER-MARKER"),
+      "app/api/secret/route.ts": `export function GET() { return new Response("API-MARKER"); }\n`,
+    },
+    async (dir) => {
+      await withBuiltServer(dir, { framework: "start", ready: "/base/" }, async (origin: string) => {
+        const { request: send } = await import("node:http");
+        const get = (path: string, cookie?: string) =>
+          new Promise<{ answer: string; body: string }>((done, fail) => {
+            const { hostname, port } = new URL(origin);
+            const req = send({ host: hostname, port, path, method: "GET", headers: { accept: "text/html", ...(cookie ? { cookie } : {}) } }, (res) => {
+              let body = "";
+              res.setEncoding("utf8");
+              res.on("data", (chunk: string) => (body += chunk));
+              res.on("end", () => done({ answer: `${res.statusCode}${res.headers.location ? ` ${res.headers.location.replace(origin, "")}` : ""}`, body }));
+            });
+            req.on("error", fail);
+            req.end();
+          });
+        // [path as sent, Next.js 16.2's answer, the migrated app's answer]
+        const rows: [string, string, string][] = [
+          ["/base/admin/", "307 /base/login/", "307 /base/login/"],
+          ["/base/admin", "308 /base/admin/", "308 /base/admin/"],
+          ["/base/admin/settings/", "307 /base/login/", "307 /base/login/"],
+          ["/base/api/secret/", "307 /base/login/", "307 /base/login/"],
+          ["/base/%C3%BCber/", "307 /base/login/", "307 /base/login/"],
+          ["/base/%c3%bcber/", "404", "308 /base/%C3%BCber/"],
+          ["/base/%C3%9Cber/", "404", "404"],
+          ["/base/ADMIN/", "404", "404"],
+          ["/base/%61dmin/", "404", "308 /base/admin/"],
+          ["/base/admin%2Fsettings/", "404", "404"],
+          ["/admin/", "404", "404"],
+          ["/BASE/admin/", "404", "404"],
+          ["/base//admin/", "308 /base/admin/", "307 /base/admin/"],
+          ["/base/./admin/", "307 /base/login/", "400"],
+        ];
+        for (const [path, next, ours] of rows) {
+          const { answer, body } = await get(path);
+          assert.deepEqual({ answer, leaked: PROTECTED.filter((marker) => body.includes(marker)) }, { answer: ours, leaked: [] }, `${path}: Next.js answers ${next}`);
+        }
+        // Where a 308 goes, the proxy answers: the one spelling reaches it.
+        for (const target of ["/base/%C3%BCber/", "/base/admin/"]) assert.equal((await get(target)).answer, "307 /base/login/", target);
+        // Signed in, the pages render.
+        for (const [path, marker] of [["/base/admin/", "ADMIN-MARKER"], ["/base/%C3%BCber/", "UBER-MARKER"]] as const)
+          assert.match((await get(path, "session=1")).body, new RegExp(marker), path);
+      });
+    },
+  );
+});

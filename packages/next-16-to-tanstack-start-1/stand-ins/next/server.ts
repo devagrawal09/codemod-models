@@ -158,31 +158,48 @@ export class ResponseCookies {
   }
 }
 
-/** Next.js's URL: a URL with clone() and the basePath, locale and buildId Next.js's routing adds (none here). */
+/**
+ * Next.js's URL: a URL with clone(), and the app's basePath as Next.js's routing gives it: `pathname` is the path
+ * without it (`/admin/` for `/base/admin/`), and setting `pathname` puts it back in front. No locale or buildId.
+ */
 export class NextURL extends URL {
-  basePath = "";
+  readonly basePath: string;
   buildId: string | undefined;
   locale = "";
   defaultLocale: string | undefined;
   domainLocale: undefined;
+  constructor(input: string | URL, base?: string | URL, options: { basePath?: string } = {}) {
+    super(input, base);
+    this.basePath = options.basePath ?? "";
+  }
+  override get pathname(): string {
+    const path = super.pathname;
+    const base = this.basePath;
+    if (!base) return path;
+    if (path === base) return "/";
+    return path.startsWith(`${base}/`) ? path.slice(base.length) : path;
+  }
+  override set pathname(value: string) {
+    super.pathname = this.basePath ? `${this.basePath}${value === "/" ? "" : value}` || "/" : value;
+  }
   clone(): NextURL {
-    return new NextURL(this.href);
+    return new NextURL(this.href, undefined, { basePath: this.basePath });
   }
 }
 
 export class NextRequest extends Request {
   readonly nextUrl: NextURL;
   readonly cookies: RequestCookies;
-  constructor(input: RequestInfo | URL, init?: RequestInit) {
+  constructor(input: RequestInfo | URL, init?: RequestInit & { nextConfig?: { basePath?: string } }) {
     super(input, init);
-    this.nextUrl = new NextURL(this.url);
+    this.nextUrl = new NextURL(this.url, undefined, { basePath: init?.nextConfig?.basePath });
     this.cookies = new RequestCookies(this.headers);
   }
 }
 
-/** The request a route handler gets, as a NextRequest. */
-export function toNextRequest(request: Request): NextRequest {
-  if (request instanceof NextRequest) return request;
+/** The request a route handler or proxy.ts gets, as a NextRequest, with the app's basePath in its nextUrl. */
+export function toNextRequest(request: Request, basePath?: string): NextRequest {
+  if (request instanceof NextRequest && (request.nextUrl.basePath || "") === (basePath ?? "")) return request;
   // The server's request may be a Request-like object rather than a native Request, so copy it by parts.
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   return new NextRequest(request.url, {
@@ -191,6 +208,7 @@ export function toNextRequest(request: Request): NextRequest {
     body: hasBody ? request.body : undefined,
     signal: request.signal,
     ...(hasBody ? { duplex: "half" } : {}),
+    nextConfig: { basePath },
   } as RequestInit);
 }
 
