@@ -36,7 +36,7 @@ export function buildMigrated(dir) {
 }
 
 /** Run every probe against the same production server, or opt into Vite dev. */
-export async function withBuiltServer(dir, { framework, ready = "/", onServerLog }, check) {
+export async function withBuiltServer(dir, { framework, ready = "/", onServerLog, cwd = dir }, check) {
   const socket = createServer();
   socket.listen(0, "127.0.0.1");
   await once(socket, "listening");
@@ -47,9 +47,9 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
     ? ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)]
     : framework === "dev"
       ? ["node_modules/vite/bin/vite.js", "dev", "--host", "127.0.0.1", "--strictPort", "--port", String(port)]
-      : [".output/server/index.mjs"];
+      : [resolve(dir, ".output/server/index.mjs")];
   const server = spawn(process.execPath, entry, {
-    cwd: dir,
+    cwd,
     stdio: ["ignore", process.stderr, onServerLog ? "pipe" : process.stderr],
     env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", PORT: String(port), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1" },
   });

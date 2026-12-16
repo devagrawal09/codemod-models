@@ -11,7 +11,7 @@ function migrateDockerfileAt(path: string, text: string, appDir: string) {
   const { read, apply } = docker();
   const image = nextImage(path, read(text), appDir);
   if (!image) return null;
-  const rewritten = apply(image.dockerfile, nitroServer(image.servers, { workdirNote: "Next.js's server ran from the app's directory; process.cwd() reads expect it." }));
+  const rewritten = apply(image.dockerfile, nitroServer(image.servers, { workdirNote: "Preserve Next.js's app working directory for application code." }));
   return { ...(rewritten.text !== text ? { text: rewritten.text } : {}), flagged: leftInImage(image, rewritten) };
 }
 
@@ -79,7 +79,7 @@ CMD ["node", "apps/web/server.js"]
     `FROM node:22-alpine AS runner
 WORKDIR /repo
 COPY --link --from=build --chown=1001:1001 --chmod=755 /repo/apps/web/.output ./apps/web/.output
-# Next.js's server ran from the app's directory; process.cwd() reads expect it.
+# Preserve Next.js's app working directory for application code.
 WORKDIR /repo/apps/web
 CMD ["node", ".output/server/index.mjs"]
 `,

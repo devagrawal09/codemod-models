@@ -3,7 +3,7 @@
 // Next.js and then TanStack Start:
 //   NEXT_TO_START_HTTP=1 node --test tests/built-apps.test.ts
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -16,7 +16,7 @@ const skip = process.env.NEXT_TO_START_HTTP ? false : "builds real servers: set 
 const options = { skip, timeout: 900_000 };
 
 /** A Next.js app from `files`, installed, migrated and built; removed after `check`. */
-async function builtApp(files: Record<string, string>, check: (dir: string) => Promise<void>) {
+async function builtApp(files: Record<string, string>, check: (dir: string) => Promise<void>, beforeBuild?: (dir: string) => void) {
   const dir = mkdtempSync(join(tmpdir(), "next-to-start-built-"));
   try {
     for (const [path, text] of Object.entries(files)) {
@@ -24,7 +24,12 @@ async function builtApp(files: Record<string, string>, check: (dir: string) => P
       writeFileSync(join(dir, path), text);
     }
     run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
-    buildMigrated(dir);
+    if (beforeBuild) {
+      migrateFixture(dir);
+      beforeBuild(dir);
+      run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+      run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
+    } else buildMigrated(dir);
     await check(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -125,7 +130,18 @@ const COMBO: Record<string, string> = {
     return JSON.stringify(pkg);
   })(),
   "tsconfig.json": JSON.stringify({ compilerOptions: { target: "ES2017", lib: ["dom", "dom.iterable", "esnext"], strict: true, noEmit: true, module: "esnext", moduleResolution: "bundler", jsx: "preserve", paths: { "@/*": ["./src/*"] }, plugins: [{ name: "next" }] }, include: ["next-env.d.ts", "**/*.ts", "**/*.tsx"], exclude: ["node_modules"] }),
-  "next.config.ts": `import type { NextConfig } from "next";\nconst nextConfig: NextConfig = {\n  async redirects() {\n    return [{ source: "/old", destination: "/about", permanent: false }];\n  },\n  async headers() {\n    return [{ source: "/api/:path*", headers: [{ key: "x-api", value: "1" }] }];\n  },\n};\nexport default nextConfig;\n`,
+  "next.config.ts": `import type { NextConfig } from "next";\nconst nextConfig: NextConfig = {
+  outputFileTracingIncludes: { "/api/runtime-tree": ["./traced/**/*", "./.env.fake", "./node_modules/**"], "/unmatched": ["./unselected/**/*"] },
+  outputFileTracingExcludes: { "/api/runtime-*": ["./traced/omit.txt"] },
+  async redirects() {
+    return [{ source: "/old", destination: "/about", permanent: false }];
+  },
+  async headers() {
+    return [{ source: "/api/:path*", headers: [{ key: "x-api", value: "1" }] }];
+  },
+};
+export default nextConfig;
+`,
   "src/app/layout.tsx": `import type { Metadata } from "next";\nexport const metadata: Metadata = { title: { default: "Combo", template: "%s | Combo" } };\n${documentLayout}`,
   "src/app/page.tsx": `import Link from "next/link";\nexport default function Home() {\n  return (\n    <main>\n      <h1>Home</h1>\n      <Link href="/about">About</Link>\n    </main>\n  );\n}\n`,
   "src/app/not-found.tsx": text("NotFound", "Root not found"),
@@ -141,7 +157,7 @@ const COMBO: Record<string, string> = {
   "src/proxy.ts": `import { NextResponse, type NextRequest } from "next/server";\nexport function proxy(request: NextRequest) {\n  const response = NextResponse.next();\n  response.headers.set("x-proxy", request.nextUrl.pathname);\n  return response;\n}\nexport const config = { matcher: ["/((?!_next/static|favicon.ico).*)"] };\n`,
   "src/app/api/ms/route.ts": `import ms from "ms";\nexport function GET() {\n  return Response.json({ ms: ms("2h") });\n}\n`,
   "src/pages/api/legacy.ts": `import type { NextApiRequest, NextApiResponse } from "next";\nexport default function handler(req: NextApiRequest, res: NextApiResponse) {\n  res.status(200).json({ method: req.method, q: req.query.q ?? null });\n}\n`,
-  "content/examples/en.mdx": "cwd content shipped",
+  "content/examples/delete-me.mdx": "must not ship",
   "src/app/api/runtime-cwd/content.ts": `import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 export function readContent(group: string, locale: string) {
@@ -153,6 +169,45 @@ export async function GET() { return new Response(await readContent("examples", 
   "src/app/api/runtime-module/data.txt": "module content shipped",
   "src/app/api/runtime-module/route.ts": `import { readFileSync } from "node:fs";
 export function GET() { return new Response(readFileSync(new URL("./data.txt", import.meta.url), "utf8")); }`,
+  "src/app/api/runtime-tree/near.txt": "module directory marker",
+  "src/app/api/runtime-tree/relative/near.txt": "relative glob marker",
+  "src/app/api/runtime-tree/helper.ts": `import { glob } from "node:fs/promises";
+export function list(cwd: string) { return Array.fromAsync(glob("*.txt", { cwd })); }`,
+  "src/app/api/runtime-tree/route.ts": `import { existsSync, readFileSync } from "node:fs";
+import { glob, readdir, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { list } from "./helper";
+const here = dirname(fileURLToPath(import.meta.url));
+export async function GET() {
+  const tree = join(process.cwd(), "data-tree");
+  const allowed = /^(one|two)\\.txt$/;
+  const entries = (await readdir(tree)).filter(f => allowed.test(f)).sort();
+  const globbed = (await list(tree)).filter(f => allowed.test(f)).sort();
+  const pattern = (await Array.fromAsync(glob("data-tree/*.txt"))).filter(f => allowed.test(f.split("/").pop()!)).sort();
+  const relative = await Array.fromAsync(glob("*.txt", { cwd: new URL("./relative/", import.meta.url) }));
+  return Response.json({ entries, globbed, pattern, relative, size: (await stat(join(tree, "one.txt"))).size,
+    exists: existsSync(tree), marker: readFileSync(join(here, "near.txt"), "utf8") });
+}`,
+  "data-tree/one.txt": "one",
+  "data-tree/remove.txt": "remove after migration",
+  "data-tree/ignored.txt": "ignore me",
+  "data-tree/newly-ignored.json": "{}",
+  "data-tree/.env.fake": "must not ship",
+  "data-tree/blob.js": "must not ship",
+  "traced/keep.txt": "explicit trace includes override .gitignore",
+  "traced/omit.txt": "exclude wins",
+  "unselected/only.txt": "no matching route",
+  ".env.fake": "blocked even by explicit include",
+  ".gitignore": "data-tree/ignored.txt\ntraced/\n",
+  "large/seed.txt": "seed",
+  "oversize/seed.txt": "seed",
+  "src/app/api/large/route.ts": `import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+export async function GET() { return Response.json(await readdir(join(process.cwd(), "large"))); }`,
+  "src/app/api/oversize/route.ts": `import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+export async function GET() { return Response.json(await readdir(join(process.cwd(), "oversize"))); }`,
   "src/app/api/runtime-package/route.ts": `import { createTwoslasher } from "twoslash";
 export function GET() {
   const result = createTwoslasher()("const answer: number = 42;\\nconsole.log(answer);", "ts");
@@ -210,25 +265,50 @@ async function comboProbes(origin: string) {
           missing.push(`${path}: ${result.status} ${result.body.slice(0, 300)}`);
       }
       assert.deepEqual(missing, [], "each runtime file must resolve");
+      assert.deepEqual(JSON.parse((await get("/api/runtime-tree")).body), {
+        entries: ["one.txt", "two.txt"], globbed: ["one.txt", "two.txt"], pattern: ["data-tree/one.txt", "data-tree/two.txt"],
+        relative: ["near.txt"], size: 3, exists: true, marker: "module directory marker",
+      });
 }
 
-test("the combined app serves cwd content, module data and Twoslash from .output alone", options, async () => {
+test("the combined app serves fresh bounded runtime trees, module data and Twoslash from .output alone and other working directories", options, async () => {
   await builtApp(COMBO, async (dir) => {
     await withBuiltServer(dir, { framework: "start" }, comboProbes);
     // As the Dockerfile rewrite ships it: only .output, in a folder with no node_modules above it.
     const isolated = mkdtempSync(join(tmpdir(), "next-to-start-output-"));
+    const unrelated = mkdtempSync(join(tmpdir(), "next-to-start-unrelated-"));
+    const site = join(isolated, "app", "apps", "web");
     try {
-      cpSync(join(dir, ".output"), join(isolated, ".output"), { recursive: true, dereference: true });
+      mkdirSync(site, { recursive: true });
+      cpSync(join(dir, ".output"), join(site, ".output"), { recursive: true, dereference: true });
+      const assets = join(site, ".output", "runtime-files");
+      for (const path of ["content/examples/en.mdx", "data-tree/one.txt", "data-tree/two.txt", "traced/keep.txt"])
+        assert.ok(existsSync(join(assets, path)), path);
+      for (const path of ["content/examples/delete-me.mdx", "data-tree/remove.txt", "data-tree/ignored.txt", "data-tree/.env.fake",
+        "data-tree/blob.js", "data-tree/link.txt", "data-tree/newly-ignored.json", "traced/omit.txt", "unselected/only.txt", ".env.fake", "node_modules", "large", "oversize"])
+        assert.ok(!existsSync(join(assets, path)), path);
       for (let dir = isolated;; dir = dirname(dir)) {
         assert.ok(!existsSync(join(dir, "node_modules")), dir);
         if (dir === dirname(dir)) break;
       }
       // Reject absolute paths back to the build checkout too, not just parent resolution.
       rmSync(dir, { recursive: true, force: true });
-      await withBuiltServer(isolated, { framework: "start" }, comboProbes);
+      await withBuiltServer(site, { framework: "start" }, comboProbes);
+      await withBuiltServer(site, { framework: "start", cwd: join(isolated, "app") }, comboProbes);
+      await withBuiltServer(site, { framework: "start", cwd: unrelated }, comboProbes);
     } finally {
       rmSync(isolated, { recursive: true, force: true });
+      rmSync(unrelated, { recursive: true, force: true });
     }
+  }, dir => {
+    writeFileSync(join(dir, "content/examples/en.mdx"), "cwd content shipped");
+    rmSync(join(dir, "content/examples/delete-me.mdx"));
+    writeFileSync(join(dir, "data-tree/two.txt"), "two");
+    rmSync(join(dir, "data-tree/remove.txt"));
+    appendFileSync(join(dir, ".gitignore"), "data-tree/newly-ignored.json\n");
+    symlinkSync(join(dir, "traced/keep.txt"), join(dir, "data-tree/link.txt"));
+    for (let i = 0; i < 256; i++) writeFileSync(join(dir, `large/${i}.txt`), "extra");
+    truncateSync(join(dir, "oversize/seed.txt"), 50_000_001);
   });
 });
 

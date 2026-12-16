@@ -125,7 +125,7 @@ test("nothing is written until one step applies the migration", async () => {
   const before = await runWorkflow(WORKFLOW, { host: "quickjs", target: monorepo(), params: { app: "apps/web", install: false }, given: given as never, until: DOCKER_STEP });
   assert.equal(before.stoppedAt, DOCKER_STEP);
   assert.deepEqual(Object.keys(before.changes), []);
-  assert.equal(r.changes["apps/web/Dockerfile"], "FROM node:22\nWORKDIR /app\nCOPY --from=build /app/apps/web/.output ./apps/web/.output\n# Next.js's server ran from the app's directory; process.cwd() reads expect it.\nWORKDIR /app/apps/web\nCMD [\"node\", \".output/server/index.mjs\"]\n");
+  assert.equal(r.changes["apps/web/Dockerfile"], "FROM node:22\nWORKDIR /app\nCOPY --from=build /app/apps/web/.output ./apps/web/.output\n# Preserve Next.js's app working directory for application code.\nWORKDIR /app/apps/web\nCMD [\"node\", \".output/server/index.mjs\"]\n");
 });
 
 test("a Dockerfile with comments is replaced whole (YAML's parse of it stops before the last newline)", async () => {
