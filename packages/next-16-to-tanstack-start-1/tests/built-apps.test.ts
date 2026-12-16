@@ -244,6 +244,82 @@ test("next/dynamic in a Server Component renders the loaded component on the ser
   );
 });
 
+test("unauthenticated server function calls on a built app: forged page context, crafted params and client-set headers get no protected content and run no action a page doesn't include", options, async () => {
+  // Reviews of 8a820159, 7b942ddb and 7eb37d70. What Next.js 16.2 answers for the same requests (measured
+  // on the same fixture, _battle/logs/hint-table-after.md) is the bar: an action runs from a page that
+  // includes it and passes proxy.ts (so /public's shared action runs for anyone, on Next.js too), nothing
+  // else does; a layout guard doesn't hide its page's own data (Next.js returns /guarded's page payload
+  // too), so that one marker is the only one allowed.
+  const { addAfterMigration, writeHintFixture } = await import("./tools/hint-fixture.mjs");
+  const { createRequire } = await import("node:module");
+  const { readdirSync } = await import("node:fs");
+  const dir = mkdtempSync(join(tmpdir(), "next-to-start-hints-"));
+  try {
+    writeHintFixture(dir);
+    run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+    migrateFixture(dir);
+    addAfterMigration(dir);
+    run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
+    // Each server function's id, by its file and name, as the build compiled them.
+    const ids = new Map<string, string>();
+    const walk = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(folder, e.name)) : e.name.endsWith(".mjs") ? [join(folder, e.name)] : []));
+    for (const file of walk(join(dir, ".output/server")))
+      for (const m of readFileSync(file, "utf8").matchAll(/createServerRpc\(\{\s*id:\s*"([0-9a-f]+)",\s*name:\s*"([^"]+)",\s*filename:\s*"([^"]+)"/g)) ids.set(`${m[3]}#${m[2]}`, m[1]!);
+    const { toJSONAsync } = createRequire(join(dir, "package.json"))("seroval") as { toJSONAsync: (value: unknown) => Promise<unknown> };
+    const effects = () => (existsSync(join(dir, "effects.log")) ? readFileSync(join(dir, "effects.log"), "utf8").split("\n").filter(Boolean) : []);
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      const call = async (fn: string, { hint, data, headers = {} }: { hint?: string; data: unknown; headers?: Record<string, string> }) => {
+        const id = ids.get(fn);
+        assert.ok(id, `no server function ${fn} in the build: ${[...ids.keys()].join(", ")}`);
+        const payload = JSON.stringify(await toJSONAsync({ data }));
+        const post = fn.includes("$fn");
+        const url = `${origin}/_serverFn/${id}${post ? "" : `?${new URLSearchParams({ payload })}`}`;
+        const before = effects().length;
+        const response = await fetch(url, {
+          method: post ? "POST" : "GET",
+          redirect: "manual",
+          headers: { "x-tsr-serverFn": "true", accept: "application/x-ndjson, application/json", ...(post ? { "content-type": "application/json" } : {}), ...(hint === undefined ? {} : { "x-next-to-start-page": hint }), ...headers },
+          body: post ? payload : undefined,
+        });
+        const body = await response.text();
+        return { body, markers: [...new Set(body.match(/[A-Z]+-SECRET(-[A-Z]+)?|SECRET-[A-Z]+/g) ?? [])], ran: effects().slice(before) };
+      };
+      const forgedHints = [undefined, "/admin", "/public", "/self", "/public/new", "//evil.example/admin", "/%2F%2Fevil.example", "/\\evil.example"];
+      const forgedHeaders = { "x-pathname": "/public", "x-middleware-subrequest": "proxy:proxy:proxy:proxy:proxy" };
+      // Data functions: no protected content, whatever the page context or headers say.
+      for (const fn of ["src/routes/admin/index.tsx#loadPage", "src/routes/self/index.tsx#loadPage", "src/routes/guarded/route.tsx#guardLayout", "src/routes/guarded/route.tsx#loadLayout"])
+        for (const hint of forgedHints)
+          for (const headers of [{}, forgedHeaders]) {
+            const r = await call(fn, { hint, data: { params: {} }, headers });
+            assert.deepEqual(r.markers, [], `${fn} hint ${hint} ${JSON.stringify(headers)}: ${r.body.slice(0, 200)}`);
+          }
+      const guardedPage = await call("src/routes/guarded/index.tsx#loadPage", { hint: "/public", data: { params: {} } });
+      assert.deepEqual(guardedPage.markers.filter((m) => m !== "SECRET-LAYOUT"), [], "as on Next.js, only the layout-guarded page's own payload");
+      // Crafted catch-all params that would leave the route are refused; the route itself still answers.
+      assert.match((await call("src/routes/docs/$.tsx#loadPage", { data: { params: { _splat: "a/b" } } })).body, /Docs/);
+      for (const _splat of ["../admin", "x/../../admin", "..", "%2E%2E/admin"]) {
+        const r = await call("src/routes/docs/$.tsx#loadPage", { hint: "/admin", data: { params: { _splat } } });
+        assert.doesNotMatch(r.body, /SECRET/, _splat);
+      }
+      // Actions: they run only for a page that includes them and passes proxy.ts.
+      const shared = "app/shared-actions.ts#sharedAction$fn";
+      for (const hint of [undefined, "/admin", "/self", "/", "/public/extra", "//evil.example/public", "/%2F%2Fevil.example"])
+        for (const headers of [{}, forgedHeaders]) {
+          const r = await call(shared, { hint, data: ["x"], headers });
+          assert.deepEqual([r.markers, r.ran], [[], []], `shared action, hint ${hint} ${JSON.stringify(headers)}: ${r.body.slice(0, 200)}`);
+        }
+      assert.deepEqual((await call(shared, { hint: "/public", data: ["public"] })).ran, ["shared public"], "from the public page, as on Next.js");
+      // Added after the migration, without running it again: a page using the shared action, and a new action on /public.
+      assert.deepEqual((await call(shared, { hint: "/public/new", data: ["new"] })).ran, ["shared new"]);
+      assert.deepEqual((await call("app/more-actions.ts#moreAction$fn", { hint: "/public", data: [] })).ran, ["more"]);
+      for (const hint of ["/admin", "/self", undefined])
+        assert.deepEqual((await call("app/more-actions.ts#moreAction$fn", { hint, data: [] })).ran, [], `new action, hint ${hint}`);
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** The combined app's URLs, answered as next start answers them. */
 async function comboProbes(origin: string) {
       const get = (path: string): Promise<Response> => request(origin, path);

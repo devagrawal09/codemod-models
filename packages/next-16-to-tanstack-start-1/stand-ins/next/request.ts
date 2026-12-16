@@ -1,6 +1,7 @@
 // Next.js's request pipeline (next.config redirects, rewrites and headers, then proxy.ts) in front of
 // TanStack Start's handler. Written by the Next.js to TanStack Start codemod; src/server.ts calls it.
 import { AsyncLocalStorage } from "node:async_hooks";
+import { readFileSync } from "node:fs";
 
 import { PAGE_LOCATION_HEADER } from "./page-headers";
 import { isNextResponseNext, NextFetchEvent, nextRequestHeaders, rewriteOf, toNextRequest, type NextRequest } from "./server";
@@ -382,7 +383,7 @@ type RoutePattern = { segments: Segment[]; prefix: boolean };
 
 /**
  * The URL pattern of the route a file under src/routes defines, from TanStack's file names:
- * `route` is a layout (it covers the URLs below it), `index` the page itself, `_name` and `(group)`
+ * `route` is a layout (it covers the URLs below it), `index` (or another leaf, `$.tsx`) a page, `_name` and `(group)`
  * add nothing to the URL, `$name` is a param, `{-$name}` an optional one, `$` the rest of the path,
  * and `[x]` escapes x. Null for a file that isn't a route.
  */
@@ -391,9 +392,10 @@ export function routeOfFile(filename: string | undefined): RoutePattern | null {
   if (!file) return null;
   const parts = file.split("/").flatMap((part) => part.split(/\.(?![^[]*\])/));
   const last = parts.pop();
-  let prefix = true;
-  if (last === "index") prefix = false;
-  else if (last !== "route" && last !== "__root" && last !== undefined) parts.push(last);
+  // `route` and `__root` are layouts (they cover the URLs below them); `index` and any other file (the
+  // codemod writes a catch-all as `$.tsx`) are pages.
+  const prefix = last === "route" || last === "__root";
+  if (!prefix && last !== "index" && last !== undefined) parts.push(last);
   const segments: Segment[] = [];
   for (const part of parts) {
     if (part.startsWith("_") || /^\(.*\)$/.test(part)) continue;
@@ -471,50 +473,92 @@ function stringParams(value: unknown): Record<string, string> {
 export type PageChecks = {
   /** `<status> <location>` or `reload <path>`: the page's redirect, which the router follows. */
   redirect: string | null;
-  /** What headers() reports in the function: the call's own headers, or what proxy.ts passed on; never the page hint. */
+  /** What headers() reports in the function: the call's headers without the ones a client mustn't set, plus what proxy.ts passed on. */
   headers: Headers;
   /** What proxy.ts set on its response (cookies), for the call's answer. */
   responseHeaders: Headers;
-  /** A redirect's location with the page the browser was going to as its return value (see pageChecks). */
+  /** A redirect's location with its return value pointed at the page the browser was going to (see withReturnPath). */
   returnTo: (location: string) => string;
 };
 
-/** Whether decoded path `segments` is a URL of the Next.js page path `page` (`/blog/[slug]`, `/docs/[...slug]`). */
-export function nextPathMatches(page: string, segments: readonly string[]): boolean {
-  const parts = page.split("/").filter(Boolean);
-  const match = (i: number, j: number): boolean => {
-    const part = parts[i];
-    if (part === undefined) return j === segments.length;
-    if (/^\[\[\.\.\.[^\]]+\]\]$/.test(part)) return true;
-    if (/^\[\.\.\.[^\]]+\]$/.test(part)) return j < segments.length;
-    if (/^\[[^\]]+\]$/.test(part)) return Boolean(segments[j]) && match(i + 1, j + 1);
-    return segments[j] === part && match(i + 1, j + 1);
-  };
-  return match(0, 0);
+/** Which pages include each server action, from the build (or the dev server): src/start/server-function-pages.ts. */
+export interface ServerFunctionPages {
+  routes: readonly string[];
+  actions: Readonly<Record<string, readonly string[]>>;
 }
 
+/** The build's map (set at startup by server-function-pages-runtime.ts), or `vite dev`'s live one, or null. */
+export function serverFunctionPages(): ServerFunctionPages | null {
+  const built = (globalThis as { __nextToStartServerFunctionPages?: ServerFunctionPages }).__nextToStartServerFunctionPages;
+  if (built) return built;
+  const file = process.env.NEXT_TO_START_SERVER_FUNCTION_PAGES;
+  if (!file) return null;
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as ServerFunctionPages;
+  } catch {
+    return { routes: [], actions: {} };
+  }
+}
+
+const dirOf = (file: string) => file.split("/").slice(0, -1).join("/");
+
 /**
- * `location` with each query value that names `own` (the URL the checks ran for) replaced by `page`, the
- * page the browser was going to: how a guard's `/login?redirect=<path>` gets the path. Only the value of a
- * query parameter of a same-origin location changes, so it can't send the redirect anywhere else.
+ * The route files that render the URL with decoded path `segments`: the page route that matches it exactly
+ * (the most specific, as the router picks it), then the layouts above it. Null when no page matches.
  */
-export function withReturnPath(location: string, own: URL, page: URL, origin: string): string {
+export function routeChain(routes: readonly string[], segments: readonly string[]): string[] | null {
+  const literals = (file: string) => routeOfFile(file)?.segments.filter((s) => s.kind === "literal").length ?? 0;
+  const page = routes
+    .filter((file) => {
+      const pattern = routeOfFile(file);
+      return pattern && !pattern.prefix && matchRoute(pattern, [...segments]);
+    })
+    .sort((a, b) => literals(b) - literals(a))[0];
+  if (!page) return null;
+  const dir = dirOf(page);
+  return [page, ...routes.filter((file) => /\/(route|__root)\.[cm]?[jt]sx?$/.test(file) && (dir === dirOf(file) || dir.startsWith(`${dirOf(file)}/`)))];
+}
+
+/** Whether every param `captured` holds is the call's (`_splat` is also `*`). */
+function sameParams(captured: Record<string, string>, params: Record<string, string>): boolean {
+  return Object.entries(captured).every(([name, value]) => (params[name] ?? (name === "_splat" ? params["*"] : undefined)) === value);
+}
+
+const withoutBase = (pathname: string, basePath: string) =>
+  !basePath ? pathname : pathname === basePath ? "/" : pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : null;
+
+/**
+ * What a guard's `/login?redirect=<path>` gets after a client navigation: the redirect goes somewhere
+ * else on this origin, and exactly one of its query values is the URL the checks ran for (`own`, the
+ * route's own URL, with or without basePath); that value becomes the page the browser was going to, in the
+ * same form. Nothing else of the location changes, so it can't send the redirect anywhere else.
+ */
+export function withReturnPath(location: string, own: URL, page: URL, origin: string, basePath = ""): string {
   let target: URL;
   try {
     target = new URL(location, origin);
   } catch {
     return location;
   }
-  if (target.origin !== origin) return location;
-  const names = new Set([own.pathname, own.pathname + own.search, own.href]);
-  let changed = false;
-  for (const [key, value] of [...target.searchParams]) {
-    if (!names.has(value)) continue;
-    target.searchParams.set(key, page.pathname + page.search);
-    changed = true;
-  }
-  if (!changed) return location;
+  if (target.origin !== origin || target.pathname === own.pathname) return location;
+  const ownBare = withoutBase(own.pathname, basePath);
+  const pageBare = withoutBase(page.pathname, basePath);
+  const forms = new Map<string, string>([[own.pathname + own.search, page.pathname + page.search]]);
+  if (ownBare !== null && pageBare !== null) forms.set(ownBare + own.search, pageBare + page.search);
+  const matches = [...target.searchParams].filter(([, value]) => forms.has(value));
+  if (matches.length !== 1) return location;
+  const [key, value] = matches[0] ?? [];
+  const replacement = value === undefined ? undefined : forms.get(value);
+  if (key === undefined || replacement === undefined) return location;
+  target.searchParams.set(key, replacement);
   return /^[a-z][a-z0-9+.-]*:/i.test(location) ? target.href : target.pathname + target.search + target.hash;
+}
+
+/** The call's headers without what a client mustn't decide: the page hint, `x-middleware-*` (as Next.js strips them) and `x-pathname`. */
+function trustedHeaders(from: Headers): Headers {
+  const headers = new Headers(from);
+  for (const key of [...headers.keys()]) if (key === PAGE_LOCATION_HEADER || key === "x-pathname" || key.startsWith("x-middleware-")) headers.delete(key);
+  return headers;
 }
 
 /**
@@ -524,45 +568,56 @@ export function withReturnPath(location: string, own: URL, page: URL, origin: st
  * (Next.js's action manifest), under that page's proxy rules.
  *
  * - A server function a route file defines (its loader or guard) gets them for its own route's URL,
- *   filled with the call's params: the server knows the route from the function. The location the
- *   browser sends never picks the rules or reaches headers(); it is only the return value: when the
- *   checks or the function redirect with a query value naming the route's URL (`/login?redirect=/`),
- *   that value becomes the page the browser was going to, if it is a local URL that route serves.
- * - A server action module (`pages` lists the Next.js pages whose module graph includes each one, from
- *   the migration) runs only for a page the browser names that includes it, with that page's redirects
- *   and proxy.ts, as when Next.js gets the action posted to that page; otherwise the call fails, as
- *   Next.js answers an action that page doesn't have.
+ *   built from the call's params, which must name a URL of that same route (or the call fails), with the
+ *   app's basePath and the call's method. The location the browser sends never picks the rules or reaches
+ *   headers(). It counts only when it is a page whose routes include this one, with the same params: then
+ *   a page's own function gets its search string, and a redirect's return value becomes that page
+ *   (withReturnPath).
+ * - A server action (the build's map, server-function-pages.ts, lists the routes whose modules include
+ *   it) runs only for a page the browser names whose routes include it, with that page's redirects and
+ *   proxy.ts and the call's method, as when Next.js gets the action posted to that page; otherwise the
+ *   call fails, as Next.js answers an action that page doesn't have.
  * - Any other server function runs proxy.ts for its own URL.
  */
-export async function pageChecks(
-  request: Request,
-  fn: { filename?: string; params?: unknown; pages?: Readonly<Record<string, readonly string[]>> },
-): Promise<PageChecks> {
-  const headers = new Headers(request.headers);
-  headers.delete(PAGE_LOCATION_HEADER);
+export async function pageChecks(request: Request, fn: { filename?: string; name?: string; params?: unknown }): Promise<PageChecks> {
+  const headers = trustedHeaders(request.headers);
   const call = new URL(request.url);
+  const pipeline = shared.__nextToStartPipeline;
+  const basePath = pipeline?.config.basePath ?? "";
+  const pages = serverFunctionPages();
   const hinted = localPage(request.headers.get(PAGE_LOCATION_HEADER), call.origin);
-  const hintedPath = hinted && pathSegments(hinted.pathname);
+  const hintedBare = hinted && withoutBase(hinted.pathname, basePath);
+  const hintedPath = hintedBare ? pathSegments(hintedBare) : null;
+  const hintedChain = hintedPath && pages ? routeChain(pages.routes, hintedPath) : null;
   const route = routeOfFile(fn.filename);
-  const includedBy = fn.filename ? fn.pages?.[fn.filename] : undefined;
+  const action = fn.filename && fn.name ? `${fn.filename}#${fn.name.replace(/\$fn$/, "")}` : null;
+  const includedBy = action ? pages?.actions[action] : undefined;
   let page = call;
   let returnTo = (location: string) => location;
   if (route) {
-    const own = routePath(route, stringParams(fn.params));
-    if (own === null) throw new Error(`The call's params don't fill the URL of ${fn.filename}`);
-    page = new URL(own, call.origin);
-    const ownPage = page;
-    if (hinted && hintedPath && matchRoute(route, hintedPath)) returnTo = (location) => withReturnPath(location, ownPage, hinted, call.origin);
+    const params = stringParams(fn.params);
+    const own = routePath(route, params);
+    // Matched again as the URL parser reads it (`..` and `.` resolved), so it names this same route.
+    const ownPath = own === null ? null : pathSegments(new URL(own, call.origin).pathname);
+    const again = ownPath && matchRoute(route, ownPath);
+    if (own === null || !again || !sameParams(again, params))
+      throw new Error(`The call's params don't name a URL of ${fn.filename}`);
+    page = new URL(basePath + (own === "/" && basePath ? "" : own), call.origin);
+    const served = hintedPath && matchRoute(route, hintedPath);
+    if (hinted && fn.filename && hintedChain?.includes(fn.filename) && served && sameParams(served, params)) {
+      if (!route.prefix) page.search = hinted.search;
+      const ownPage = new URL(page);
+      returnTo = (location) => withReturnPath(location, ownPage, hinted, call.origin, basePath);
+    }
   } else if (includedBy) {
-    if (!hinted || !hintedPath || !includedBy.some((path) => nextPathMatches(path, hintedPath)))
-      throw new Error(`Server action not found: ${fn.filename} isn't part of the page this call came from`);
+    if (!hinted || !hintedChain || !hintedChain.some((file) => includedBy.includes(file)))
+      throw new Error(`Server action not found: ${action} isn't part of the page this call came from`);
     page = hinted;
   }
   const none: PageChecks = { redirect: null, headers, responseHeaders: new Headers(), returnTo };
-  const pipeline = shared.__nextToStartPipeline;
   if (!pipeline) return none;
   const { config, proxy, matcher } = pipeline;
-  const pageRequest = new Request(page, { method: "GET", headers });
+  const pageRequest = new Request(page, { method: request.method, headers });
   if (page !== call) {
     for (const rule of (await config.redirects?.()) ?? []) {
       const redirect = redirectOf(rule, pageRequest, page, config.basePath);

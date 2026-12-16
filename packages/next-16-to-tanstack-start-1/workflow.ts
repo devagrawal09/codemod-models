@@ -3232,10 +3232,10 @@ function normalizePath(path: string): string {
 }
 
 /**
- * The Next.js pages whose module graph includes each server action module (app-relative paths, as
- * Start's serverFnMeta.filename names them): a page with its layouts, templates and boundaries, through
- * every import (relative, tsconfig `paths`), client components included, as Next.js's action manifest
- * records which pages include an action.
+ * The Next.js pages whose module graph includes each server action module (app-relative paths), read from
+ * the app's own files: a page with its layouts, templates and boundaries, through every relative or
+ * tsconfig `paths` import, Client Components included. Only for the flag below; the build derives the map
+ * the server checks (src/start/server-function-pages.ts) from Vite's module graph.
  */
 function serverFunctionPages(
   app: NextApp,
@@ -3304,15 +3304,6 @@ function serverFunctionPages(
     }
   }
   return Object.fromEntries(Object.entries(out).map(([module, pages]) => [module, [...pages].sort()]));
-}
-
-function serverFunctionPagesText(pages: Record<string, string[]>): string {
-  return `// The Next.js pages whose module graph includes each server action module, as Next.js's action manifest
-// records them: an action runs only for a page that includes it (src/start/next/request.ts, pageChecks).
-// Written by the Next.js to TanStack Start codemod from the app's imports; re-run it, or edit this, when
-// a page starts or stops importing an action.
-export const SERVER_FUNCTION_PAGES: Record<string, readonly string[]> = ${JSON.stringify(pages, null, 2)};
-`;
 }
 
 /**
@@ -3455,6 +3446,7 @@ function buildSetup(
         nitroPlugins: [
           `${STAND_INS_DIR}/runtime-env.ts`,
           `${STAND_INS_DIR}/exit-on-signal.ts`,
+          `${STAND_INS_DIR}/server-function-pages-runtime.ts`,
           ...(instrumentation ? [instrumentation] : []),
         ],
         inlinedReads: assets.inlined.map((asset) => ({
@@ -3486,14 +3478,12 @@ function buildSetup(
       basePathMiddlewareText(`../.${runtimeConfig}`),
     ),
     createFile(at(`${START_SRC}/router.tsx`), routerText),
-    createFile(at(`${STAND_INS_DIR}/server-function-pages.ts`), serverFunctionPagesText(actionPages)),
   );
   written.push(
     viteConfig,
     at(`${START_SRC}/server.ts`),
     at(`${STAND_INS_DIR}/base-path-middleware.ts`),
     at(`${START_SRC}/router.tsx`),
-    at(`${STAND_INS_DIR}/server-function-pages.ts`),
   );
   if (files.exists(at("next-env.d.ts")))
     changes.push(deleteFile(at("next-env.d.ts")));
@@ -9116,6 +9106,7 @@ function viteConfigText({
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
     'import { actionReferenceEnvironments, devServer, flightControlDigests } from "./src/start/dev-server";',
     'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
+    'import { serverFunctionPages } from "./src/start/server-function-pages";',
   ];
   const plugins = [
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
@@ -9127,6 +9118,9 @@ function viteConfigText({
     "sourceModuleUrls()",
     "clientStylesheetNames()",
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
+    // Which pages include each server action, read from every module Vite transforms (enforce: "pre",
+    // ahead of Start's compiler and the RSC plugin, so it reads the source's own imports).
+    "serverFunctionPages()",
     ...startVite.plugins,
     'actionReferenceEnvironments(fileURLToPath(new URL("./src/start/action-references.ts", import.meta.url)))',
     'flightControlDigests(fileURLToPath(new URL("./src/start/flight-control.ts", import.meta.url)))',
