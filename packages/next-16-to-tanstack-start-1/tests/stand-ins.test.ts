@@ -15,7 +15,7 @@ registerHooks({
   },
 });
 
-const { metadataToHead, routeHead } = await import("../stand-ins/metadata.ts");
+const { DEFAULT_VIEWPORT, metadataToHead, routeHead } = await import("../stand-ins/metadata.ts");
 const { appRouteResponse, NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
 const { runNextPipeline } = await import("../stand-ins/next/request.ts");
 const { clientStylesheetNames } = await import("../stand-ins/client-stylesheets.ts");
@@ -52,8 +52,20 @@ test("a route wrapper preserves a Response and throws if the handler returned no
 
 test("viewport limits produce one explicit viewport value", () => {
   assert.ok(metadataToHead(null, { width: "device-width", minimumScale: 1, userScalable: false }).meta.some(
-    (meta) => meta.name === "viewport" && meta.content === "width=device-width, minimum-scale=1, user-scalable=no",
+    (meta) => meta.name === "viewport" && meta.content === "width=device-width, initial-scale=1, minimum-scale=1, user-scalable=no",
   ));
+});
+
+test("partial viewport exports retain defaults and serialize the other Next viewport fields", () => {
+  assert.deepEqual(metadataToHead(null, { maximumScale: 1 }).meta, [
+    { name: "viewport", content: "width=device-width, initial-scale=1, maximum-scale=1" },
+  ]);
+  assert.deepEqual(metadataToHead(null, { height: "device-height", viewportFit: "cover", interactiveWidget: "resizes-content" }).meta, [
+    { name: "viewport", content: "width=device-width, height=device-height, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" },
+  ]);
+  // A child without a viewport must not replace a parent viewport. The document owns the fallback.
+  assert.deepEqual(metadataToHead(null).meta, []);
+  assert.equal(DEFAULT_VIEWPORT.content, "width=device-width, initial-scale=1");
 });
 
 test("nextUrl.clone() is a copy the proxy can change", () => {

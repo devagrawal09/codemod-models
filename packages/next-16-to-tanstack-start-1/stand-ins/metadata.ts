@@ -59,13 +59,18 @@ export interface ResolvingMetadata extends Promise<Metadata> {}
 
 export interface Viewport {
   width?: string | number;
+  height?: string | number;
   initialScale?: number;
   minimumScale?: number;
   maximumScale?: number;
   userScalable?: boolean;
+  viewportFit?: "auto" | "contain" | "cover";
+  interactiveWidget?: "resizes-visual" | "resizes-content" | "overlays-content";
   themeColor?: string | { media?: string; color: string } | { media?: string; color: string }[];
   colorScheme?: string;
 }
+
+export const DEFAULT_VIEWPORT = { name: "viewport", content: "width=device-width, initial-scale=1" };
 
 export declare namespace MetadataRoute {
   export type Robots = {
@@ -256,11 +261,14 @@ export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport |
   }
   if (viewport) {
     const dimensions = [
-      ["width", viewport.width],
-      ["initial-scale", viewport.initialScale],
+      ["width", viewport.width ?? "device-width"],
+      ["height", viewport.height],
+      ["initial-scale", viewport.initialScale ?? 1],
       ["minimum-scale", viewport.minimumScale],
       ["maximum-scale", viewport.maximumScale],
       ["user-scalable", viewport.userScalable === undefined ? undefined : viewport.userScalable ? "yes" : "no"],
+      ["viewport-fit", viewport.viewportFit],
+      ["interactive-widget", viewport.interactiveWidget],
     ].flatMap(([key, value]) => value === undefined ? [] : [`${key}=${value}`]);
     if (dimensions.length) meta.push({ name: "viewport", content: dimensions.join(", ") });
     for (const color of list(viewport.themeColor)) {
