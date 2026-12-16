@@ -1455,6 +1455,15 @@ test("the server functions' allow-list is its own module, written once and empty
   assert.ok(broken.flagged.some((f) => f.file === "next.config.ts" && /couldn't check "\.\/broken" for allowedOrigins/.test(f.why)), "a file it can't parse is named");
   const cycle = await outputOf({ "next.config.ts": `import { a } from "./a";\nexport default { reactStrictMode: a };\n`, "a.ts": `import { b } from "./b";\nexport const a = b;\n`, "b.ts": `import { a } from "./a";\nexport const b = true;\nexport const later = () => ({ serverActions: { allowedOrigins: ["i.example"] }, a });\n` });
   assert.ok(cycle.flagged.some((f) => f.file === "next.config.ts" && /this app set serverActions\.allowedOrigins/.test(f.why)), "followed through a cycle");
+  // Literal require() and import() of local files are followed too, and a missing require target is named.
+  const viaRequire = await outputOf({ "next.config.js": `const a = require("./from-require");\nmodule.exports = { reactStrictMode: a.strict };\n`, "from-require.js": `module.exports = { strict: true, serverActions: { allowedOrigins: ["r.example"] } };\n` });
+  assert.ok(viaRequire.flagged.some((f) => /this app set serverActions\.allowedOrigins/.test(f.why)), "through require()");
+  const viaImport = await outputOf({ "next.config.mjs": `const extra = (await import("./from-import.mjs")).default;\nexport default { ...extra, reactStrictMode: true };\n`, "from-import.mjs": `export default { serverActions: { allowedOrigins: ["i.example"] } };\n` });
+  assert.ok(viaImport.flagged.some((f) => /this app set serverActions\.allowedOrigins/.test(f.why)), "through import()");
+  const missingRequire = await outputOf({ "next.config.js": `const a = require("./gone");\nmodule.exports = { reactStrictMode: a.strict };\n` });
+  assert.ok(missingRequire.flagged.some((f) => /couldn't check "\.\/gone" for allowedOrigins/.test(f.why)));
+  const badJson = await outputOf({ "next.config.js": `const site = require("./site.json");\nmodule.exports = { basePath: site.base };\n`, "site.json": `{ "base": \n` });
+  assert.ok(badJson.flagged.some((f) => /couldn't check "\.\/site\.json" for allowedOrigins/.test(f.why)), "malformed JSON is named");
   // No mention, no flag.
   const { flagged: quiet } = await outputOf({ "next.config.ts": `export default { reactStrictMode: true };\n` });
   assert.ok(!quiet.some((f) => /allowedOrigins/.test(f.why)));
@@ -1496,15 +1505,42 @@ test("code after next.config's object that uses a key the migration drops keeps 
 });
 
 test("a CommonJS next.config's __dirname, __filename and require() work in the ES module app.config", async () => {
-  const out = (await migrate({ "next.config.js": `const path = require("path");\nmodule.exports = {\n  outputFileTracingRoot: path.join(__dirname, ".."),\n  basePath: require("./site.json").base,\n  env: { FILE: __filename },\n  async headers() {\n    if (process.env.EXTRA) return require("./extra.json");\n    return [];\n  },\n};\n`, "site.json": `{ "base": "" }\n`, "extra.json": `[]\n` }))["app.config.ts"]!;
-  assert.match(out, /path\.join\(import\.meta\.dirname, "\.\."\)/);
-  assert.match(out, /^import \{ createRequire \} from "node:module";\nconst require = createRequire\(import\.meta\.url\);$/m, "a real require");
-  assert.match(out, /basePath: require\("\.\/site\.json"\)\.base/, "calls left as they were");
+  const out = (await migrate({ "next.config.js": `const path = require("path");\nconst helper = require("./helper.js");\nmodule.exports = {\n  outputFileTracingRoot: path.join(__dirname, ".."),\n  basePath: require("./site.json").base,\n  env: { FILE: __filename, GREETING: helper.greet() },\n  async headers() {\n    if (process.env.EXTRA) return require("./extra.json");\n    return [];\n  },\n};\n`, "site.json": `{ "base": "" }\n`, "extra.json": `[]\n`, "helper.js": `module.exports = { greet: () => "hi" };\n` }))["app.config.ts"]!;
+  assert.match(out, /^const __nextToStartConfigDir: string = import\.meta\.env\?\.SSR \? process\.cwd\(\) : import\.meta\.dirname;$/m, "the build-time directory, or the server's working directory");
+  assert.match(out, /path\.join\(__nextToStartConfigDir, "\.\."\)/);
+  assert.match(out, /FILE: __nextToStartConfigFile/);
+  assert.match(out, /^import \{ createRequire as __nextToStartCreateRequire \} from "node:module";\nconst require = __nextToStartCreateRequire\(import\.meta\.url\);$/m, "a real require, under a name nothing collides with");
+  assert.match(out, /^const path = require\("path"\);$/m, "top-level requires stay calls");
+  assert.match(out, /^const helper = require\("\.\/helper\.js"\);$/m);
+  assert.match(out, /basePath: require\("\.\/site\.json"\)\.base/);
   assert.match(out, /if \(process\.env\.EXTRA\) return require\("\.\/extra\.json"\);/, "lazy and conditional, as before");
-  assert.doesNotMatch(out, /__dirname|__filename/);
+  assert.doesNotMatch(out.replace(/^\/\/.*$/gm, ""), /\b__dirname\b|\b__filename\b/);
+  // A config that binds require itself (its own function, its own createRequire, a parameter) gets nothing injected.
+  for (const [label, file, text] of [
+    ["function", "next.config.js", `function require(name) { return { name }; }\nmodule.exports = { env: { X: require("x").name } };\n`],
+    ["own createRequire", "next.config.mjs", `import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\nconst site = require("./site.json");\nexport default { env: { X: site.name } };\n`],
+    ["parameter", "next.config.js", `module.exports = ((require) => ({ env: { X: require("x") } }))((name) => name);\n`],
+  ] as const) {
+    const config = (await migrate({ [file]: text, "site.json": `{ "name": "own" }\n` }))["app.config.ts"]!;
+    assert.doesNotMatch(config, /__nextToStartCreateRequire/, label);
+    assert.equal(config.match(/\b(?:function|const|let|var) require\b/g)?.length ?? 0, label === "parameter" ? 0 : 1, `${label}: one require`);
+  }
   // A config that declares its own __dirname (an ES module config) keeps it, and gets no require it doesn't use.
   const own = (await migrate({ "next.config.mjs": `import path from "node:path";\nimport { fileURLToPath } from "node:url";\nconst __dirname = path.dirname(fileURLToPath(import.meta.url));\nexport default { outputFileTracingRoot: path.join(__dirname, "..") };\n` }))["app.config.ts"]!;
   assert.match(own, /const __dirname = path\.dirname/);
   assert.match(own, /path\.join\(__dirname, "\.\."\)/);
-  assert.doesNotMatch(own, /createRequire/);
+  assert.doesNotMatch(own, /createRequire|__nextToStartConfigDir/);
+  // Flags: __dirname's meaning at runtime, a require of an ES-module-only package.
+  const dirFlags = await outputOf({ "next.config.js": `const path = require("path");\nmodule.exports = { outputFileTracingRoot: path.join(__dirname, "..") };\n` });
+  assert.ok(dirFlags.flagged.some((f) => f.file === "next.config.js" && /server's working directory in the built server/.test(f.why)));
+  const esm = await outputOf({
+    "next.config.js": `const { label } = require("esm-only");\nmodule.exports = { env: { LABEL: label } };\n`,
+    "node_modules/esm-only/package.json": JSON.stringify({ name: "esm-only", type: "module", exports: { ".": { import: "./index.js" } } }),
+  });
+  assert.ok(esm.flagged.some((f) => f.file === "next.config.js" && /requires esm-only, a package with only an ES module entry.*await import\("esm-only"\)/.test(f.why)));
+  const dual = await outputOf({
+    "next.config.js": `const { label } = require("dual");\nmodule.exports = { env: { LABEL: label } };\n`,
+    "node_modules/dual/package.json": JSON.stringify({ name: "dual", type: "module", exports: { ".": { import: "./index.js", require: "./index.cjs" } } }),
+  });
+  assert.ok(!dual.flagged.some((f) => /only an ES module entry/.test(f.why)), "a package with a require condition isn't flagged");
 });

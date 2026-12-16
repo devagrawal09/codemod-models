@@ -1266,7 +1266,7 @@ test("next.config's allowedOrigins in any placement leave the built server's all
     },
     async (dir) => {
       assert.equal(readFileSync(join(dir, "src/start/allowed-origins.ts"), "utf8"), STAND_IN_FILES["allowed-origins.ts"], "the list as the migration writes it: empty");
-      assert.doesNotMatch(readFileSync(join(dir, "app.config.ts"), "utf8"), /__dirname/);
+      assert.doesNotMatch(readFileSync(join(dir, "app.config.ts"), "utf8").replace(/^\/\/.*$/gm, ""), /\b__dirname\b/);
       // outputFileTracingRoot is the directory Next.js gave it, as Vite loads app.config.
       const probe = spawnSync(process.execPath, ["--input-type=module", "-e", `const { loadConfigFromFile } = await import(${JSON.stringify(pathToFileURL(join(dir, "node_modules/vite/dist/node/index.js")).href)}); const r = await loadConfigFromFile({ command: "build", mode: "production" }, ${JSON.stringify(join(dir, "app.config.ts"))}, ${JSON.stringify(dir)}); console.log(JSON.stringify(r.config));`], { cwd: dir, encoding: "utf8" });
       const loaded = JSON.parse(probe.stdout.trim().split("\n").at(-1)!) as { outputFileTracingRoot: string; env: Record<string, string> };
@@ -1364,4 +1364,68 @@ test("with basePath and trailingSlash, proxy.ts's matcher and its own nextUrl.pa
       });
     },
   );
+});
+
+// Carried next.config shapes the reviews found: each builds and serves its home page from the checkout and from a
+// copy of .output in another directory, with the value its headers() computes, or fails the build loudly after a
+// migration flag. A config problem must show at migration or build, never as a 500 on every request.
+test("carried next.config shapes (own require, own createRequire, top-level requires, top-level await, __dirname, local require and import()) build and serve", options, async () => {
+  const headersFrom = (expr: string) => `  async headers() {\n    return [{ source: "/:path*", headers: [{ key: "x-cfg", value: String(${expr}) }] }];\n  },\n`;
+  const fixtures: [string, boolean, Record<string, string>, (dir: string, copy: string) => [string, string]][] = [
+    ["own require function", true, { "next.config.js": `function require(name) { return { name }; }\nmodule.exports = {\n${headersFrom('require("x").name')}};\n` }, () => ["x", "x"]],
+    ["own createRequire", false, { "next.config.mjs": `import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\nconst site = require("./site.json");\nexport default {\n${headersFrom("site.name")}};\n`, "site.json": `{ "name": "own" }\n` }, () => ["own", "own"]],
+    ["top-level require of a local .js and a .json", true, { "next.config.js": `const helper = require("./helper.js");\nconst site = require("./site.json");\nmodule.exports = {\n${headersFrom('helper.greet() + "/" + site.name')}};\n`, "helper.js": `module.exports = { greet: () => "hi" };\n`, "site.json": `{ "name": "json" }\n` }, () => ["hi/json", "hi/json"]],
+    ["top-level await, .mjs without type module", true, { "next.config.mjs": `const value = await Promise.resolve("awaited");\nexport default {\n${headersFrom("value")}};\n` }, () => ["awaited", "awaited"]],
+    // __dirname: the app's directory from the checkout; from a copy of .output, the server's working directory,
+    // as Next.js's standalone server uses.
+    ["__dirname at runtime", true, { "next.config.js": `const path = require("path");\nmodule.exports = {\n${headersFrom("path.basename(__dirname)")}};\n` }, (dir, copy) => [dir.split("/").pop()!, copy.split("/").pop()!]],
+    ["local require() and import()", true, { "next.config.js": `const a = require("./from-require");\nmodule.exports = async () => ({ ...(await import("./from-import.mjs")).default, reactStrictMode: a.strict,\n${headersFrom("a.label")}});\n`, "from-require.js": `module.exports = { strict: true, label: "required" };\n`, "from-import.mjs": `export default { serverActions: { allowedOrigins: ["x.example"] } };\n` }, () => ["required", "required"]],
+  ];
+  for (const [label, commonJs, files, expected] of fixtures) {
+    await builtApp(
+      {
+        "package.json": JSON.stringify({ name: "cfg", private: true, ...(commonJs ? {} : { type: "module" }), scripts: { build: "next build" }, dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" }, devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" } }),
+        "app/layout.tsx": documentLayout,
+        "app/page.tsx": text("Home", "CFG-HOME"),
+        ...files,
+      },
+      async (dir) => {
+        const copy = mkdtempSync(join(tmpdir(), "cfg-output-"));
+        try {
+          cpSync(join(dir, ".output"), join(copy, ".output"), { recursive: true });
+          const [fromCheckout, fromCopy] = expected(dir, copy);
+          for (const [where, root, value] of [["checkout", dir, fromCheckout], ["isolated .output", copy, fromCopy]] as const)
+            await withBuiltServer(root, { framework: "start" }, async (origin: string) => {
+              const home = await request(origin, "/");
+              assert.deepEqual([home.status, /CFG-HOME/.test(home.body), home.headers["x-cfg"]], [200, true, value], `${label}, ${where}`);
+            });
+        } finally {
+          rmSync(copy, { recursive: true, force: true });
+        }
+      },
+    );
+  }
+  // A require() of a package with only an ES module entry: flagged at migration, and the build fails, loudly.
+  const root = mkdtempSync(join(tmpdir(), "cfg-esm-only-"));
+  try {
+    const files: Record<string, string> = {
+      "package.json": JSON.stringify({ name: "cfg", private: true, dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7", "esm-only-fixture": "file:./esm-only-fixture" }, devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" } }),
+      "app/layout.tsx": documentLayout,
+      "app/page.tsx": text("Home", "CFG-HOME"),
+      "next.config.js": `const { label } = require("esm-only-fixture");\nmodule.exports = {\n${headersFrom("label")}};\n`,
+      "esm-only-fixture/package.json": JSON.stringify({ name: "esm-only-fixture", version: "1.0.0", type: "module", exports: { ".": { import: "./index.js" } } }),
+      "esm-only-fixture/index.js": `export const label = "esm";\n`,
+    };
+    for (const [path, body] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), body);
+    }
+    run(root, "npm", ["install", "--no-audit", "--no-fund"]);
+    migrateFixture(root);
+    const build = viteBuild(root);
+    assert.notEqual(build.status, 0, "the build fails");
+    assert.match(build.log, /esm-only-fixture/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
