@@ -3,7 +3,7 @@
 // Next.js and then TanStack Start:
 //   NEXT_TO_START_HTTP=1 node --test tests/built-apps.test.ts
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -90,7 +90,12 @@ export default function Studio() { return <><h1>{tree}</h1><p>{observed}</p></>;
 // Many shapes in one app (src/app, groups, catch-alls, route handlers, pages API, proxy, metadata routes, redirects
 // and headers in next.config), each answered as next start answers it.
 const COMBO: Record<string, string> = {
-  "package.json": manifest("combo"),
+  "package.json": (() => {
+    const pkg = JSON.parse(manifest("combo"));
+    pkg.dependencies.ms = "2.1.3";
+    pkg.devDependencies["@types/ms"] = "2.1.0";
+    return JSON.stringify(pkg);
+  })(),
   "tsconfig.json": JSON.stringify({ compilerOptions: { target: "ES2017", lib: ["dom", "dom.iterable", "esnext"], strict: true, noEmit: true, module: "esnext", moduleResolution: "bundler", jsx: "preserve", paths: { "@/*": ["./src/*"] }, plugins: [{ name: "next" }] }, include: ["next-env.d.ts", "**/*.ts", "**/*.tsx"], exclude: ["node_modules"] }),
   "next.config.ts": `import type { NextConfig } from "next";\nconst nextConfig: NextConfig = {\n  async redirects() {\n    return [{ source: "/old", destination: "/about", permanent: false }];\n  },\n  async headers() {\n    return [{ source: "/api/:path*", headers: [{ key: "x-api", value: "1" }] }];\n  },\n};\nexport default nextConfig;\n`,
   "src/app/layout.tsx": `import type { Metadata } from "next";\nexport const metadata: Metadata = { title: { default: "Combo", template: "%s | Combo" } };\n${documentLayout}`,
@@ -106,12 +111,12 @@ const COMBO: Record<string, string> = {
   "src/app/api/items/[id]/route.ts": `import { NextResponse, type NextRequest } from "next/server";\nexport const dynamic = "force-dynamic";\nexport async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {\n  return NextResponse.json({ id: (await params).id, q: request.nextUrl.searchParams.get("q") });\n}\n`,
   "src/app/robots.ts": `import type { MetadataRoute } from "next";\nexport default function robots(): MetadataRoute.Robots {\n  return { rules: { userAgent: "*", allow: "/" } };\n}\n`,
   "src/proxy.ts": `import { NextResponse, type NextRequest } from "next/server";\nexport function proxy(request: NextRequest) {\n  const response = NextResponse.next();\n  response.headers.set("x-proxy", request.nextUrl.pathname);\n  return response;\n}\nexport const config = { matcher: ["/((?!_next/static|favicon.ico).*)"] };\n`,
+  "src/app/api/ms/route.ts": `import ms from "ms";\nexport function GET() {\n  return Response.json({ ms: ms("2h") });\n}\n`,
   "src/pages/api/legacy.ts": `import type { NextApiRequest, NextApiResponse } from "next";\nexport default function handler(req: NextApiRequest, res: NextApiResponse) {\n  res.status(200).json({ method: req.method, q: req.query.q ?? null });\n}\n`,
 };
 
-test("the combined app answers each URL as next start does", options, async () => {
-  await builtApp(COMBO, (dir) =>
-    withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+/** The combined app's URLs, answered as next start answers them. */
+async function comboProbes(origin: string) {
       const get = (path: string): Promise<Response> => request(origin, path);
       const page = async (path: string, status: number, body: RegExp) => {
         const r = await get(path);
@@ -145,8 +150,25 @@ test("the combined app answers each URL as next start does", options, async () =
       const robots = await get("/robots.txt");
       assert.equal(robots.status, 200);
       assert.match(robots.body, /User-Agent: \*\nAllow: \//);
-    }),
-  );
+      // A route handler on a CommonJS package from npm: the deployed server must carry it.
+      const duration = await get("/api/ms");
+      assert.equal(duration.status, 200, duration.body.slice(0, 300));
+      assert.deepEqual(JSON.parse(duration.body), { ms: 7_200_000 });
+}
+
+test("the combined app answers each URL as next start does, in the checkout and from .output alone", options, async () => {
+  await builtApp(COMBO, async (dir) => {
+    await withBuiltServer(dir, { framework: "start" }, comboProbes);
+    // As the Dockerfile rewrite ships it: only .output, in a folder with no node_modules above it.
+    const isolated = mkdtempSync(join(tmpdir(), "next-to-start-output-"));
+    try {
+      cpSync(join(dir, ".output"), join(isolated, ".output"), { recursive: true, dereference: true });
+      assert.ok(!existsSync(join(isolated, "node_modules")));
+      await withBuiltServer(isolated, { framework: "start" }, comboProbes);
+    } finally {
+      rmSync(isolated, { recursive: true, force: true });
+    }
+  });
 });
 
 test("a next.config function of the phase gets the build phase in vite build and the production server's in the built server", options, async () => {
