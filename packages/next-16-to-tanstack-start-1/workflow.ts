@@ -424,6 +424,26 @@ export default async function nextToTanStackStart({
     return { manifestsEdited, created };
   });
 
+  // The write step raises catalog entries in pnpm-workspace.yaml (dependencies().bump()), which is
+  // also the package manager's config: the installs after it are checked against the config as the
+  // migration left it, not as it was before the run. The first install was checked before the write.
+  const configAfterWrite = await step(
+    "Record the package manager's config as the migration left it",
+    () => {
+      const config = Object.fromEntries(
+        PACKAGE_MANAGER_CONFIG.map((path) => [path, fingerprint(readIfThere(path))]),
+      );
+      const path = markerPath(app.dir);
+      const text = files.read(path);
+      const marker = JSON.parse(text);
+      marker.config = config;
+      commitChanges([
+        parse({ text, path }).root().replace(`${JSON.stringify(marker, null, 2)}\n`),
+      ]);
+      return config;
+    },
+  );
+
   const testLoadsFlag = unknownTestLoads(testLoads, code.navigation, {
     ran: params.install !== false,
     skippedScripts: installer.skippedScripts,
@@ -477,7 +497,7 @@ export default async function nextToTanStackStart({
     ...editedManifests.manifestsEdited,
   ];
   const finalize = await finalizeMigration(
-    { app: app.dir, written, created: editedManifests.created, config: installer.config },
+    { app: app.dir, written, created: editedManifests.created, config: configAfterWrite },
     params,
     installer,
   );
@@ -494,7 +514,7 @@ async function finalizeMigration(
     app: string;
     written: readonly string[];
     created: readonly string[];
-    /** The package manager's config before the first install of the run that wrote the migration. */
+    /** The package manager's config as the migration's write step left it (the first install was checked before it). */
     config: Record<string, string | null>;
   },
   params: Params,
@@ -503,11 +523,11 @@ async function finalizeMigration(
   const appDir = migration.app;
   const written = migration.written;
   const label = appDir === "." ? "the target" : appDir;
-  // Config changes are measured from before the first install of the run that wrote the migration,
+  // Config changes are measured from the config as the write step left it (its catalog raises included),
   // recorded in the marker, so a retry can't take a changed config as its starting point.
   let at = "";
   try {
-    at = "Check the package manager's config is as it was before the first install";
+    at = "Check the package manager's config is as the migration left it";
     await step(at, () =>
       checkConfig(migration.config, "an earlier install", params.acceptConfigChanges === true),
     );
