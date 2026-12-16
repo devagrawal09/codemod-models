@@ -2567,6 +2567,11 @@ function manifestPlan(
     if (typeof command !== "string") continue;
     const migrated = startScript(command);
     if (migrated !== command) plan.scripts.push({ name, command: migrated });
+    if (/\.next\/(?:standalone|static)\b|\bnext-ws\s+patch\b/.test(migrated))
+      plan.flagged.push({
+        file: app.manifest,
+        why: `script ${name} still references Next.js build output or patches Next.js; review it for the Start deployment`,
+      });
   }
   return plan;
 }
@@ -7314,6 +7319,7 @@ const NEXT_SCRIPTS: [RegExp, string][] = [
   [/\bnext dev\b(\s+--turbo(pack)?)?/, "vite dev"],
   [/\bnext build\b(\s+--turbo(pack)?)?/, "vite build"],
   [/\bnext start\b/, "node .output/server/index.mjs"],
+  [/\bnode\s+(?:\.\/)?\.next\/standalone\/server\.js\b/, "node .output/server/index.mjs"],
 ];
 
 /**

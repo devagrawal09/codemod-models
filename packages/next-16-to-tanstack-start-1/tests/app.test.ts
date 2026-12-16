@@ -362,6 +362,22 @@ test("a Next typegen script generates the Start route tree once before tsc", asy
   assert.equal(scripts.typegen, "tsr generate");
 });
 
+test("standalone start scripts follow Nitro and other Next-only packaging commands are flagged", async () => {
+  const files = {
+    "package.json": manifest({ scripts: {
+      start: "node ./.next/standalone/server.js",
+      package: "npm run build && cp -r .next/static .next/standalone/.next/",
+      patch: "next-ws patch --yes",
+    } }),
+  };
+  const out = await migrate(files);
+  const scripts = JSON.parse(out["package.json"]!).scripts;
+  assert.equal(scripts.start, "node .output/server/index.mjs");
+  const { flagged } = await outputOf(files);
+  assert.ok(flagged.some((flag) => /script package/.test(flag.why)));
+  assert.ok(flagged.some((flag) => /script patch/.test(flag.why)));
+});
+
 test("next-ws UPGRADE exports are flagged without losing ordinary HTTP handlers", async () => {
   const files = {
     "app/api/socket/route.ts": `export function GET() { return new Response("Upgrade Required", { status: 426 }); }\nexport function UPGRADE() {}`,
