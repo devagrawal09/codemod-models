@@ -18,8 +18,9 @@ export interface ImageFlag {
   why: string;
 }
 
-const NAMES_NEXT = /(^|\s|\/)\.next\b|\bnext\s+(start|build|dev)\b/;
-const NAMES_NEXT_SERVER = /(^|\s|\/)\.next\b|\bnext\s+(start|build|dev)\b|\bserver\.js\b/;
+// The CLI as a shell command (`next start`) or in exec form (`["npx", "next", "start"]`).
+const NAMES_NEXT = /(^|\s|\/)\.next\b|\bnext["']?\s*,?\s*["']?(start|build|dev)\b/;
+const NAMES_NEXT_SERVER = /(^|\s|\/)\.next\b|\bnext["']?\s*,?\s*["']?(start|build|dev)\b|\bserver\.js\b/;
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

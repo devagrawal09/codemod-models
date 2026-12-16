@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { docker } from "@codemod-models/docker-1";
 import { leftInImage, nextImage } from "@codemod-models/next-16/docker";
 import { nitroServer } from "@codemod-models/tanstack-start-1/docker";
+import { outputOf } from "./harness.ts";
 
 /** The workflow's Dockerfile step on one file: the new text when it changed, and what is left for a person. */
 function migrateDockerfileAt(path: string, text: string, appDir: string) {
@@ -103,6 +104,15 @@ test("a stage of another recipe that copies .next is flagged, not rewritten", ()
   assert.deepEqual(
     out?.flagged.map((f) => f.why),
     ["still refers to Next.js's build output or CLI (line of the rewritten file)"],
+  );
+});
+
+test("a recipe without the standalone build is flagged on each line naming .next or the CLI, exec form included", async () => {
+  const text = `FROM node:22-alpine AS builder\nWORKDIR /app\nCOPY . .\nRUN npm ci && npx next build\n\nFROM node:22-alpine\nWORKDIR /app\nCOPY --from=builder /app/.next ./.next\nCMD ["npx", "next", "start"]\n`;
+  const { flagged } = await outputOf({ Dockerfile: text });
+  assert.deepEqual(
+    flagged.filter((f) => f.file === "Dockerfile").map((f) => f.line),
+    [4, 8, 9],
   );
 });
 
