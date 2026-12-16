@@ -400,7 +400,11 @@ export default async function nextToTanStackStart({
     () => rootFormatter(),
   );
   const toFormat = formatter.bin
-    ? written.filter((path) => FORMATTED_FILE.test(path))
+    ? written.filter(
+        (path) =>
+          FORMATTED_FILE.test(path) ||
+          (path.endsWith(".css") && FORMATS_CSS.has(formatter.name!)),
+      )
     : [];
   const formatLabel = "Format the files the migration wrote";
   const formatted =
@@ -514,8 +518,10 @@ function configChanges(before: FromStep<Record<string, string | null>>): string[
     .map(([path]) => path);
 }
 
-/** The files the format step gives the formatter: code and JSON, not Dockerfiles or CSS it may not read. */
+/** The files the format step gives the formatter: code and JSON (and CSS, to the formatters in FORMATS_CSS), not Dockerfiles. */
 const FORMATTED_FILE = /\.(m|c)?[jt]sx?$|\.json$/;
+/** Formatters that format CSS out of the box, so the written CSS (fonts.css) passes their check too. Biome's CSS formatter is opt-in. */
+const FORMATS_CSS = new Set(["oxfmt", "prettier"]);
 
 /** The formatters the format step knows: what the root declares, its config files, and how to run it on files. */
 const FORMATTERS = [

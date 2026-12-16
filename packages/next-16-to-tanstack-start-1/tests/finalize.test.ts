@@ -119,6 +119,27 @@ test("a formatter whose bin is a symlink, as package managers install it, is fou
   assert.deepEqual(r.step(label).result, { name: "oxfmt", bin: "./node_modules/.bin/oxfmt", args: [] });
 });
 
+test("the CSS it writes (fonts.css) goes to a formatter that reads CSS", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, readFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "formatter-css-"));
+  const layout = `import { Inter } from "next/font/google";\nconst inter = Inter({ subsets: ["latin"] });\n${LAYOUT.replace("<body>", "<body className={inter.className}>")}`;
+  const tree = monorepo({ "apps/web/app/layout.tsx": layout, "node_modules/oxfmt/bin/oxfmt": `#!/bin/sh\necho "$@" > "${dir}/formatted.txt"\n` });
+  for (const [path, text] of Object.entries(tree)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text, { mode: 0o755 });
+  }
+  mkdirSync(join(dir, "node_modules/.bin"));
+  symlinkSync("../oxfmt/bin/oxfmt", join(dir, "node_modules/.bin/oxfmt"));
+  const { [FINALIZE[1]!]: _format, ...installs } = given;
+  const r = await runWorkflow(WORKFLOW, { host: "quickjs", target: dir, params: { app: "apps/web", install: false }, given: installs as never, until: FINALIZE[1] });
+  assert.equal(r.step(FINALIZE[1]!).status, "succeeded", r.step(FINALIZE[1]!).error ?? "");
+  const formatted = readFileSync(join(dir, "formatted.txt"), "utf8").trim().split(" ");
+  assert.ok(formatted.includes("apps/web/src/start/next/fonts.css"), formatted.join(" "));
+  assert.ok(formatted.includes("apps/web/vite.config.ts"));
+});
+
 const migrationOnly = { install: false, finalize: false };
 const runWithout = (target: FileTree, params: Record<string, unknown>, results: Record<string, unknown> = {}) =>
   runWorkflow(WORKFLOW, { host: "quickjs", target, params: { ...migrationOnly, ...params }, given: results as never });
