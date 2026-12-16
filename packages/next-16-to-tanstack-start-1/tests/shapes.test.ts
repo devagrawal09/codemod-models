@@ -88,10 +88,9 @@ test("a next.config that exports a function of the phase is called with it, its 
   const out = await migrate({
     "next.config.js": `const { PHASE_DEVELOPMENT_SERVER } = require("next/constants");\nconst path = require("node:path");\nmodule.exports = (phase, { defaultConfig }) => {\n  return {\n    reactStrictMode: phase === PHASE_DEVELOPMENT_SERVER,\n    env: { ROOT: path.resolve(".") },\n    async rewrites() {\n      return [{ source: "/a", destination: "/b" }];\n    },\n  };\n};\n`,
   });
+  // tests/generated.test.ts typechecks this file and runs it; here, that its requires became imports.
   const config = out["app.config.ts"]!;
-  assert.match(config, /^import \{ PHASE_DEVELOPMENT_SERVER \} from "\.\/src\/start\/next\/constants";\nimport path from "node:path";\n/);
-  assert.match(config, /\nconst nextConfigFunction = \(phase, \{ defaultConfig \}\) => \{\n/);
-  assert.match(config, /\nexport default await nextConfigFunction\(process\.env\.NODE_ENV === "production" \? "phase-production-server" : "phase-development-server", \{ defaultConfig: \{\} \}\);\n$/);
+  assert.match(config, /\nimport \{ PHASE_DEVELOPMENT_SERVER \} from "\.\/src\/start\/next\/constants";\nimport path from "node:path";\n/);
   assert.doesNotMatch(config, /require\(/);
   assert.ok(out["src/start/next/constants.ts"]);
 });
@@ -249,6 +248,6 @@ test("an ES next.config's next/constants import goes to the stand-in, not away",
   const out = await migrate({
     "next.config.mjs": `import { PHASE_PRODUCTION_BUILD } from "next/constants";\nexport default function config(phase) {\n  return { env: { BUILDING: String(phase === PHASE_PRODUCTION_BUILD) } };\n}\n`,
   });
-  assert.match(out["app.config.ts"]!, /^import \{ PHASE_PRODUCTION_BUILD \} from "\.\/src\/start\/next\/constants";/);
-  assert.match(out["app.config.ts"]!, /const nextConfigFunction = function config\(phase\) \{/);
+  assert.match(out["app.config.ts"]!, /\nimport \{ PHASE_PRODUCTION_BUILD \} from "\.\/src\/start\/next\/constants";/);
+  assert.match(out["app.config.ts"]!, /= function config\(phase\) \{/);
 });

@@ -6818,11 +6818,14 @@ function migrateNextConfig(
   appConfig = dropUnused(migratedRoot.commitEdits(unusedWrappers.map((statement) => remove(statement))));
   if (exportsFunction) {
     // Next.js calls a config function with the phase it runs in; app.config.ts is the config itself.
+    // Typed as Next.js calls it, so its parameters aren't implicit anys and a one-parameter
+    // function takes the two arguments.
     appConfig = appConfig.replace(
       /^export default /m,
-      "const nextConfigFunction = ",
+      "const nextConfigFunction: NextConfigFunction = ",
     );
-    appConfig += `\n// next.config exported a function of the phase, as Next.js calls it: the built server's phase, else the dev server's.\nexport default await nextConfigFunction(process.env.NODE_ENV === "production" ? "phase-production-server" : "phase-development-server", { defaultConfig: {} });\n`;
+    appConfig = `import type { NextConfig as AppConfig } from ${JSON.stringify(supportImport)};\nimport { currentPhase } from ${JSON.stringify(constantsImport)};\n${appConfig}`;
+    appConfig += `\n// next.config exported a function of the phase: Next.js calls it with PHASE_PRODUCTION_BUILD in \`next build\`,\n// PHASE_DEVELOPMENT_SERVER in \`next dev\` and PHASE_PRODUCTION_SERVER in \`next start\`; currentPhase() tells \`vite build\`,\n// \`vite dev\` and the built server apart the same way.\ntype NextConfigFunction = (phase: string, context: { defaultConfig: AppConfig }) => AppConfig | Promise<AppConfig>;\nexport default await nextConfigFunction(currentPhase(), { defaultConfig: {} });\n`;
   }
   const plugins = [
     ...appConfig.matchAll(
