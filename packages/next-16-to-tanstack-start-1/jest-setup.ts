@@ -1,7 +1,25 @@
+export interface JestSetupOptions {
+  /** Relative to the app dir passed to startJest, like compilerOptions.baseUrl. */
+  baseUrl?: string;
+  transpilePackages?: readonly string[];
+  experimentalDecorators?: boolean;
+  emitDecoratorMetadata?: boolean;
+  jsxImportSource?: string;
+}
+
+// Next 16's packages/next/src/lib/default-transpiled-packages.json.
+const NEXT_TRANSPILE_PACKAGES = ["geist"];
+// Runtime allowlist for @tanstack/react-start@1.170.0: Start/Router/Store/core
+// (@tanstack/*), Router serialization (seroval, seroval-plugins), and cookies
+// (cookie-es). Retain h3/h3-v2 and their srvx/rou3 dependencies for older Start
+// server graphs; the pinned Start plugin also uses srvx.
+const START_DEPS = "@tanstack/|(?:h3|h3-v2|srvx|rou3|seroval(?:-plugins)?|cookie-es)/";
+const CSS_MODULE = "^.+\\.module\\.(css|sass|scss)$";
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 // Emit a standalone replacement for the conventional next/jest({ dir: "./" })
-// wrapper. Keep the app's Jest options and any post-processing of the result.
-export function jestSetup(paths: Record<string, string | string[]>): string {
-  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// wrapper. The migrated export calls startJest.finalize after app post-processing.
+export function jestSetup(paths: Record<string, string | string[]>, options: JestSetupOptions = {}): string {
   const entries = Object.entries(paths).sort(([a], [b]) => {
     const prefixLength = (key: string) => key.includes("*") ? key.indexOf("*") : Infinity;
     return prefixLength(b) - prefixLength(a);
@@ -14,22 +32,41 @@ export function jestSetup(paths: Record<string, string | string[]>): string {
       : escape(key) + (key.startsWith("next/") ? "(?:\\.js)?" : "");
     return [`^${regex}$`, targets.length === 1 ? targets[0] : targets];
   });
-  return `const { loadEnvConfig } = require("@next/env");
+  const transpiled = [...new Set([...NEXT_TRANSPILE_PACKAGES, ...(options.transpilePackages ?? [])])];
+  const defaultIgnores = [
+    `/node_modules/(?!(?:\\.pnpm|${transpiled.map(escape).join("|")})/)`,
+    `/node_modules/\\.pnpm/(?!(?:${transpiled.map((name) => escape(name.replace("/", "+"))).join("|")})@)`,
+    CSS_MODULE,
+  ];
+  const swcTransform = {
+    legacyDecorator: options.experimentalDecorators ?? false,
+    decoratorMetadata: options.emitDecoratorMetadata ?? false,
+    react: { runtime: "automatic", importSource: options.jsxImportSource },
+  };
+  return `const path = require("node:path");
+const { loadEnvConfig } = require("@next/env");
 const style = require.resolve("./style.cjs");
 const asset = require.resolve("./asset.cjs");
-const startDeps = "@tanstack/|(?:h3-v2|srvx|rou3|seroval(?:-plugins)?|cookie-es)/";
+const startDeps = ${JSON.stringify(START_DEPS)};
+const defaultIgnores = ${JSON.stringify(defaultIgnores)};
+const baseUrl = ${JSON.stringify(options.baseUrl) ?? "undefined"};
 const mappings = ${JSON.stringify(Object.fromEntries(entries), null, 2)};
 const swc = (parser) => [require.resolve("@swc/jest"), {
   swcrc: false,
   configFile: false,
-  jsc: { target: "es2022", parser, transform: { react: { runtime: "automatic" } } },
+  jsc: {
+    target: "es2022",
+    parser: { ...parser, decorators: ${options.experimentalDecorators ?? false} },
+    transform: ${JSON.stringify(swcTransform)},
+  },
 }];
+const append = (defaults, custom) => [...new Set([...defaults, ...(custom ?? [])])];
 
 function startJest({ dir }) {
   return (options = {}) => async () => {
-    loadEnvConfig(require("node:path").resolve(dir));
-    const config = await (typeof options === "function" ? options() : options);
-    const ignores = config.transformIgnorePatterns ?? ["/node_modules/"];
+    const appDir = path.resolve(dir);
+    loadEnvConfig(appDir);
+    const config = await resolveConfig(options);
     const transforms = {
       "^.+\\\\.tsx$": swc({ syntax: "typescript", tsx: true }),
       "^.+\\\\.[cm]?ts$": swc({ syntax: "typescript" }),
@@ -38,20 +75,26 @@ function startJest({ dir }) {
     return {
       ...config,
       moduleNameMapper: {
-        "^.+\\\\.module\\\\.(css|sass|scss)$": require.resolve("identity-obj-proxy"),
+        ${JSON.stringify(CSS_MODULE)}: require.resolve("identity-obj-proxy"),
         "^.+\\\\.(css|sass|scss)$": style,
         "^.+\\\\.(png|jpe?g|gif|webp|avif|ico|bmp|svg)$": asset,
+        "^server-only$": style,
+        "^@tanstack/react-start/server-only$": style,
         ...config.moduleNameMapper,
         ...Object.fromEntries(Object.entries(mappings).filter(([key]) => !Object.hasOwn(config.moduleNameMapper ?? {}, key))),
       },
+      ...(baseUrl === undefined ? {} : {
+        modulePaths: append(config.modulePaths ?? [], [path.resolve(appDir, baseUrl)]),
+      }),
       transform: {
         ...config.transform,
         ...Object.fromEntries(Object.entries(transforms).filter(([key]) => !Object.hasOwn(config.transform ?? {}, key))),
       },
       resolver: config.resolver ?? require.resolve("./resolver.cjs"),
       setupFiles: [require.resolve("./web-platform.cjs"), ...(config.setupFiles ?? [])],
-      transformIgnorePatterns: startJest.withStartDeps(ignores),
-      testPathIgnorePatterns: ["<rootDir>/.next/", "<rootDir>/.output/", ...(config.testPathIgnorePatterns ?? ["/node_modules/"])],
+      transformIgnorePatterns: append(defaultIgnores, config.transformIgnorePatterns),
+      testPathIgnorePatterns: append(["/node_modules/", "/\\\\.next/", "/\\\\.output/"], config.testPathIgnorePatterns),
+      watchPathIgnorePatterns: append(["/\\\\.next/", "/\\\\.output/"], config.watchPathIgnorePatterns),
     };
   };
 }
@@ -59,11 +102,39 @@ function startJest({ dir }) {
 // Keep the app's ignore expression intact, but make it inapplicable to the
 // dependencies that Start resolves only as ESM. This works with pnpm's
 // nested node_modules as well as flat installations.
+const startDepsPrefix = \`^(?![\\\\s\\\\S]*[/]node_modules/(?:\${startDeps}))(?:[\\\\s\\\\S]*?)(?:\`;
 startJest.withStartDeps = (patterns) => patterns.map((pattern) =>
-  \`^(?!.*[/]node_modules/(?:\${startDeps}))(?:[\\\\s\\\\S]*?)(?:\${pattern})\`);
+  pattern.startsWith(startDepsPrefix) && pattern.endsWith(")") ? pattern : startDepsPrefix + pattern + ")");
+
+async function resolveConfig(config) {
+  return (await (typeof config === "function" ? config() : config)) ?? {};
+}
+
+function finalizeConfig(config) {
+  return {
+    ...config,
+    transformIgnorePatterns: startJest.withStartDeps(config.transformIgnorePatterns ?? defaultIgnores),
+    ...(Array.isArray(config.projects) && {
+      projects: config.projects.map((project) =>
+        typeof project === "string" ? project : finalizeConfig(project)),
+    }),
+  };
+}
+
+startJest.finalize = (config) => async () => finalizeConfig(await resolveConfig(config));
 module.exports = startJest;
 `;
 }
+
+export const JEST_CONFIG_TYPES = `import type { Config } from "jest";
+export = startJest;
+declare function startJest(options: { dir: string }): (config?: startJest.ConfigSource) => () => Promise<Config>;
+declare namespace startJest {
+  type ConfigSource = Config | PromiseLike<Config> | (() => Config | PromiseLike<Config>);
+  function withStartDeps(patterns: readonly string[]): string[];
+  function finalize(config: ConfigSource): () => Promise<Config>;
+}
+`;
 
 // Preserve the usual Jest conditions (including browser and require) when they
 // resolve. Some Start package subpaths only publish an import branch.
