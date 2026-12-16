@@ -997,7 +997,8 @@ test("a server action runs through runAction, so a revalidatePath() in it re-run
     "app/actions.ts": `"use server";\nimport { revalidatePath } from "next/cache";\n\nexport async function save(name: string) {\n  revalidatePath("/");\n  return name;\n}\n`,
   });
   const actions = out["app/actions.ts"]!;
-  assert.match(actions, /import \{ revalidatePath \} from "\.\.\/src\/start\/next\/cache";/);
+  assert.match(out["app/actions.next-action-implementation.server.ts"]!, /import \{ revalidatePath \} from "\.\.\/src\/start\/next\/cache";/);
+  assert.doesNotMatch(actions, /next\/cache|revalidatePath/);
   assert.match(actions, /\.handler\(\(\{ data \}\) => runAction\(\(\) => save\$action\(/);
   assert.match(out["src/router.tsx"]!, /setActionRouter\(router\);/);
 });
@@ -1010,8 +1011,8 @@ test("a dynamic Next import inside a server action is rewritten before wrapping 
 }\n`,
   });
   const actions = out["app/actions.ts"]!;
-  assert.match(actions, /await import\("\.\.\/src\/start\/next\/headers"\)/);
-  assert.match(actions, /createServerOnlyFn\(async function read/);
+  assert.match(out["app/actions.next-action-implementation.server.ts"]!, /await import\("\.\.\/src\/start\/next\/headers"\)/);
+  assert.match(actions, /createServerOnlyFn\(implementation\["read"\]\)/);
 });
 
 test("an action built by a library call is a server action that passes on every argument", async () => {
@@ -1019,8 +1020,40 @@ test("an action built by a library call is a server action that passes on every 
     "app/actions.ts": `"use server";\nimport { client } from "./client";\n\nexport const upgrade = client.action(async ({ input }) => {\n  const session = (id: string) => input + id;\n  return session("a");\n});\n`,
   });
   const actions = out["app/actions.ts"]!;
-  assert.match(actions, /export const upgrade = serverAction<typeof upgrade\$action>\(upgrade\$fn, Infinity, upgrade\$action\);/);
+  assert.match(actions, /serverAction<typeof implementation\["upgrade"\]>\(upgrade\$fn, Infinity, upgrade\$action\);/);
   assert.doesNotMatch(actions, /session\$action/);
+});
+
+test("an action facade preserves aliases, defaults and type exports and flags non-actions", async () => {
+  const source = `"use strict"; "use server";
+type Data = { ok: boolean };
+export type { Data as Result };
+export interface Input { value: number }
+const privateOption = "private";
+async function perform(input: Input) { return input; }
+export default perform;
+export { privateOption as option, perform as execute };
+export { work as forwarded } from "./other";
+export class Settings {}
+export const alsoPerform = async () => 1, version = 42;
+export * from "./other";`;
+  const files = { "app/actions.ts": source, "app/other.ts": `export async function work() {}` };
+  const out = await migrate(files);
+  const facade = out["app/actions.ts"]!;
+  assert.match(facade, /export type \{ Result, Input \} from/);
+  for (const name of ["default", "execute", "forwarded", "alsoPerform"]) {
+    assert.match(facade, new RegExp(`as ${name} \\};`), name);
+  }
+  assert.doesNotMatch(facade, /privateOption|class Settings|version|from "\.\/other"/);
+  const impl = out["app/actions.next-action-implementation.server.ts"]!;
+  assert.match(impl, /import "@tanstack\/react-start\/server-only";/);
+  assert.doesNotMatch(impl, /"use server"/);
+  assert.match(impl, /const privateOption = "private";/);
+  const { flagged } = await outputOf(files);
+  for (const name of ["option", "Settings", "version", "*"]) assert.ok(
+    flagged.some(flag => flag.file === "app/actions.ts" && flag.line && flag.why.includes(`export ${name}:`)),
+    `named diagnostic for ${name}`,
+  );
 });
 
 test("a catch-all page is the splat route itself, so a sibling group's index page still serves its path", async () => {

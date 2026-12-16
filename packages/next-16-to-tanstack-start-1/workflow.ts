@@ -3183,7 +3183,7 @@ function appCode(
             line: action.node.range().start.line + 1,
             why: `inline server action${action.name ? ` ${action.name}` : ""}: it stays a "use server" function for Start's RSC build, which renders its form; a form posted without JavaScript doesn't run it (Next.js does), so check it in a browser or move it to a "use server" module, which becomes a server function`,
           });
-    const { edits, hasServerActions, native } = moduleEdits(
+    const { edits, actionModule, implementation, flags, native } = moduleEdits(
       root,
       path,
       standInsDir,
@@ -3206,11 +3206,17 @@ function appCode(
         if (name === LINK_MODULE || name === NAVIGATION_MODULE) standInsKept.add(name);
       }
     }
-    if (hasServerActions) actionModules.push(fromApp(app, path));
+    if (flags) flagged.push(...flags);
+    if (actionModule) actionModules.push(fromApp(app, actionModule));
+    if (implementation) {
+      changes.push(createFile(implementation.path, implementation.text));
+      written.push(implementation.path);
+      wholeFileWrites.push(implementation.path);
+    }
     if (!edits.length) continue;
     changes.push(...edits);
     written.push(path);
-    if (hasServerActions || isInstrumentation) wholeFileWrites.push(path);
+    if (implementation || isInstrumentation) wholeFileWrites.push(path);
     if (isInstrumentation) instrumentation = fromApp(app, path);
   }
   return {
@@ -5741,65 +5747,40 @@ function compatibleTypeImport(literal: SgNode): { module: string; bindings: stri
   return { module: target.module, bindings: imports };
 }
 
-/**
- * A `"use server"` module's exported functions become server functions that keep their
- * positional call signature. Route modules (pages and layouts) only lose the directive.
- */
-function migrateUseServer(
-  root: SgNode,
+/** Keep the original module and its initialization intact, behind a reference-only facade. */
+function actionFacade(
   file: string,
+  implementation: string,
   supportDir: string,
-  module: {
-    directive: { node: SgNode; value: string } | null;
-    actions: readonly ServerActionExport[];
-    isRouteModule: boolean;
-  },
-): Edit[] {
-  const { directive, actions, isRouteModule } = module;
-  if (directive?.value !== "use server") return [];
-  const edits: Edit[] = [remove(directive.node)];
-  if (isRouteModule) return edits;
-  if (!actions.length) return edits;
-  const createServerFn = ensureImport(root, {
-    from: START_MODULES.start,
-    name: "createServerFn",
-  });
-  const createServerOnlyFn = ensureImport(root, {
-    from: START_MODULES.start,
-    name: "createServerOnlyFn",
-  });
-  const actionsModule = relativeImport(file, `${supportDir}/actions.ts`);
-  const serverAction = ensureImport(root, {
-    from: actionsModule,
-    name: "serverAction",
-  });
-  const runAction = ensureImport(root, {
-    from: actionsModule,
-    name: "runAction",
-  });
-  for (const edit of [
-    createServerFn.edit,
-    createServerOnlyFn.edit,
-    serverAction.edit,
-    runAction.edit,
-  ])
-    if (edit) edits.push(edit);
-  const replaced = new Set<SgNode>();
-  for (const action of actions) {
-    if (replaced.has(action.node))
-      throw new Error(
-        `${file}: export with several server actions in one declaration`,
-      );
-    replaced.add(action.node);
-    const inner = `${action.name}$action`;
-    edits.push(
-      replace(
-        action.node,
-        `const ${inner} = ${createServerOnlyFn.name}(${action.valueText});\n\nconst ${action.name}$fn = ${serverFn({ method: "POST", callee: createServerFn.name, validator: "(data: unknown[]) => data", handler: `({ data }) => ${runAction.name}(() => ${inner}(...(data as Parameters<typeof ${inner}>)))` })};\n\nexport const ${action.name} = ${serverAction.name}<typeof ${inner}>(${action.name}$fn, ${Number.isFinite(action.arity) ? action.arity : "Infinity"}, ${inner});`,
-      ),
+  actions: readonly ServerActionExport[],
+  types: readonly string[],
+): string {
+  const ts = /\.[cm]?tsx?$/.test(file);
+  const impl = JSON.stringify(relativeImport(file, implementation));
+  const lines = ["// Generated RPC references. The implementation is never loaded by the browser."];
+  if (actions.length) lines.push(
+    `import { createServerFn, createServerOnlyFn } from "${START_MODULES.start}";`,
+    `import { runAction, serverAction } from ${JSON.stringify(relativeImport(file, `${supportDir}/actions.ts`))};`,
+    `import * as implementation from ${impl};`,
+  );
+  if (ts && types.length) lines.push(`export type { ${types.join(", ")} } from ${impl};`);
+  if (!actions.length && (!ts || !types.length)) lines.push("export {};");
+  // Keep the file and named $fn bindings stable for Start action IDs. The
+  // implementation binding occurs only inside compiler-erased closures.
+  for (const [index, action] of actions.entries()) {
+    const name = /^[\w$]+$/.test(action.name) ? action.name : `$export${index}$`;
+    const member = `implementation[${/^['"]/.test(action.name) ? action.name : JSON.stringify(action.name)}]`;
+    const inner = `${name}$action`;
+    const params = `Parameters<typeof ${member}>`;
+    lines.push(
+      "",
+      `const ${inner} = createServerOnlyFn(${member});`,
+      `const ${name}$fn = ${serverFn({ method: "POST", callee: "createServerFn", validator: ts ? "(data: unknown[]) => data" : "(data) => data", handler: `({ data }) => runAction(() => ${inner}(${ts ? `...(data as ${params})` : "...data"}))` })};`,
+      `const ${name}$reference = serverAction${ts ? `<typeof ${member}>` : ""}(${name}$fn, ${action.arity}, ${inner});`,
+      `export { ${name}$reference as ${action.name} };`,
     );
   }
-  return edits;
+  return lines.join("\n") + "\n";
 }
 
 /** React.cache in server modules becomes the per-request cache, which also memoizes outside a render. */
@@ -6062,7 +6043,7 @@ function migrateWorkerUrls(root: SgNode): Edit[] {
 /** The module-level directive (`"use client"`, `"use server"`), or null. */
 function directiveOf(root: SgNode): { node: SgNode; value: string } | null {
   for (const child of root.children()) {
-    if (child.kind() === "comment") continue;
+    if (child.kind() === "comment" || child.kind() === "hash_bang_line") continue;
     if (child.kind() !== "expression_statement") return null;
     const string = child.children().find((c) => c.kind() === "string");
     if (
@@ -6070,7 +6051,8 @@ function directiveOf(root: SgNode): { node: SgNode; value: string } | null {
       child.children().filter((c) => c.kind() !== ";").length !== 1
     )
       return null;
-    return { node: child, value: string.text().slice(1, -1) };
+    const value = string.text().slice(1, -1);
+    if (value === "use server" || value === "use client") return { node: child, value };
   }
   return null;
 }
@@ -6078,8 +6060,6 @@ function directiveOf(root: SgNode): { node: SgNode; value: string } | null {
 /** One function a `"use server"` module exports. */
 interface ServerActionExport {
   name: string;
-  node: SgNode;
-  valueText: string;
   /** How many arguments it takes; Infinity when the value isn't a function this can read. */
   arity: number;
 }
@@ -6099,48 +6079,107 @@ function parameterCount(params: SgNode): number {
  * The exports of a `"use server"` module. Such a module may only export async functions, so a
  * value this can't read (`authActionClient.action(...)`) is one too.
  */
-function serverActionExports(root: SgNode): ServerActionExport[] {
+function serverActionExports(root: SgNode, file: string) {
   const actions: ServerActionExport[] = [];
+  const flags: Flag[] = [];
+  const types = new Set<string>();
+  const locals = new Map<string, SgNode>();
+  const typeOnly = new Set<string>();
+  for (const item of root.children()) {
+    const declaration = item.kind() === "export_statement" ? item.field("declaration") : item;
+    if (!declaration) continue;
+    const name = declaration.field("name")?.text();
+    if (name) {
+      if (["interface_declaration", "type_alias_declaration"].includes(declaration.kind())) typeOnly.add(name);
+      else locals.set(name, declaration);
+    }
+    for (const binding of declaration.children().filter(child => child.kind() === "variable_declarator")) {
+      const value = binding.field("value");
+      const name = binding.field("name");
+      if (name?.kind() === "identifier" && value) locals.set(name.text(), value);
+    }
+    for (const specifier of declaration.findAll({ rule: { kind: "import_specifier" } })) {
+      if (!declaration.children().some(child => child.kind() === "type") &&
+          !specifier.children().some(child => child.kind() === "type")) continue;
+      const name = (specifier.field("alias") ?? specifier.field("name"))?.text();
+      if (name) typeOnly.add(name);
+    }
+  }
+  const flag = (name: string, node: SgNode, reason: string) => flags.push({
+    file, line: node.range().start.line + 1,
+    why: `"use server" export ${name}: ${reason}; not exposed by the generated action facade`,
+  });
+  const obviousNonActions = new Set([
+    "array", "class", "class_declaration", "enum_declaration", "false", "generator_function",
+    "generator_function_declaration", "null", "number", "object", "regex", "string",
+    "template_string", "true", "undefined",
+  ]);
+  const add = (name: string, value: SgNode | null, node: SgNode) => {
+    const seen = new Set<string>();
+    while (value) {
+      if (["parenthesized_expression", "as_expression", "satisfies_expression", "non_null_expression"].includes(value.kind())) {
+        value = value.children().find(child => child.isNamed() && child.kind() !== "comment") ?? null;
+        continue;
+      }
+      if (value.kind() !== "identifier" || seen.has(value.text())) break;
+      seen.add(value.text());
+      if (typeOnly.has(value.text()) && !locals.has(value.text())) {
+        types.add(name);
+        return;
+      }
+      value = locals.get(value.text()) ?? null;
+    }
+    const kind = value?.kind() ?? "";
+    const callable = /^(arrow_function|function_expression|function_declaration|function)$/.test(kind);
+    if (obviousNonActions.has(kind) || (callable && !value!.children().some(child => child.kind() === "async"))) {
+      flag(name, node, "only async functions can be server actions");
+      return;
+    }
+    const params = callable ? value!.field("parameters") ?? value!.field("parameter") : null;
+    actions.push({ name, arity: params ? parameterCount(params) : callable ? 0 : Infinity });
+  };
   for (const statement of root
     .children()
     .filter((c) => c.kind() === "export_statement")) {
     const declaration = statement.field("declaration");
-    if (!declaration) continue;
-    if (declaration.kind() === "function_declaration") {
-      actions.push({
-        name: declaration.field("name")!.text(),
-        node: statement,
-        valueText: declaration.text(),
-        arity: parameterCount(declaration.field("parameters")!),
-      });
-    } else if (declaration.kind() === "lexical_declaration") {
+    const isDefault = statement.children().some(child => child.kind() === "default");
+    if (["interface_declaration", "type_alias_declaration"].includes(declaration?.kind() ?? "")) {
+      const name = isDefault ? "default" : declaration?.field("name")?.text();
+      if (name) types.add(name);
+      continue;
+    }
+    if (["ambient_declaration", "function_signature"].includes(declaration?.kind() ?? "")) continue;
+    if (isDefault) {
+      add("default", declaration ?? statement.field("value"), statement);
+    } else if (declaration && ["lexical_declaration", "variable_declaration"].includes(declaration.kind())) {
       for (const declarator of declaration
         .children()
         .filter((c) => c.kind() === "variable_declarator")) {
         const value = declarator.field("value");
         const name = declarator.field("name")!;
-        if (!value || name.kind() !== "identifier") continue;
-        const isFunction =
-          /^(arrow_function|function_expression|function)$/.test(
-            String(value.kind()),
-          );
-        const params = isFunction
-          ? (value.field("parameters") ?? value.field("parameter"))
-          : null;
-        actions.push({
-          name: name.text(),
-          node: statement,
-          valueText: value.text(),
-          arity: isFunction
-            ? params
-              ? parameterCount(params)
-              : 0
-            : Number.POSITIVE_INFINITY,
-        });
+        if (!value || name.kind() !== "identifier") flag(name.text(), declarator, "cannot identify an async function binding");
+        else add(name.text(), value, declarator);
       }
+    } else if (declaration) {
+      const name = declaration.field("name")?.text() ?? declaration.text();
+      if (declaration.kind() === "function_declaration") add(name, declaration, statement);
+      else flag(name, statement, "only async functions can be server actions");
+    } else if (statement.children().some(child => child.kind() === "export_clause")) {
+      for (const specifier of statement.findAll({ rule: { kind: "export_specifier" } })) {
+        const local = specifier.field("name")!;
+        const name = (specifier.field("alias") ?? local).text();
+        if (statement.children().some(child => child.kind() === "type") ||
+            specifier.children().some(child => child.kind() === "type")) types.add(name);
+        else if (statement.field("source")) add(name, null, specifier);
+        else add(name, local, specifier);
+      }
+    } else {
+      const namespace = statement.children().find(child => child.kind() === "namespace_export");
+      flag(namespace?.children().find(child => child.isNamed())?.text() ?? "*", statement,
+        "use explicit named async action exports instead of a namespace, wildcard or CommonJS export");
     }
   }
-  return actions;
+  return { actions, flags, types: [...types] };
 }
 
 /**
@@ -6158,15 +6197,20 @@ function moduleEdits(
     /** Given, next/link and next/navigation call sites go to TanStack Router's own API where proven. */
     navigation?: NavigationFacts;
   },
-): { edits: Edit[]; hasServerActions: boolean; native: NativeNavigation | null } {
+): {
+  edits: Edit[];
+  actionModule?: string;
+  implementation?: { path: string; text: string };
+  flags?: Flag[];
+  native: NativeNavigation | null;
+} {
   const directive = directiveOf(root);
   const isFrameworkModule = module.isRouteModule || module.isInstrumentation;
-  const actions =
-    directive?.value === "use server" && !isFrameworkModule ? serverActionExports(root) : [];
+  const splitActions = directive?.value === "use server" && !isFrameworkModule;
   const native = module.navigation
     ? nativeNavigation(root, file, supportDir, {
         ...module.navigation,
-        serverActions: actions.length > 0,
+        serverActions: splitActions,
       })
     : null;
   const edits = [
@@ -6175,36 +6219,46 @@ function moduleEdits(
     ...migrateReactCache(root, file, supportDir, directive?.value ?? null),
     ...migrateWorkerUrls(root),
   ];
-  if (actions.length || module.isInstrumentation) {
-    // Actions and instrumentation can replace an entire function or runtime
-    // guard. First preserve edits inside it (for example, a dynamic next/headers
-    // import), then wrap the edited body and submit one write for this file.
+  if (splitActions || module.isInstrumentation) {
+    // Preserve edits inside the original module before splitting or wrapping it.
     const original = root.getRoot().source();
     const intermediate = parse({
       text: root.commitEdits(edits),
       path: file,
       language: "tsx",
     }).root();
-    const migrated = intermediate.commitEdits([
-      ...migrateUseServer(intermediate, file, supportDir, {
-        directive: directiveOf(intermediate),
-        actions: actions.length ? serverActionExports(intermediate) : [],
-        isRouteModule: isFrameworkModule,
-      }),
-      ...(module.isInstrumentation ? migrateInstrumentation(intermediate) : []),
-    ]);
-    if (migrated === original) return { edits: [], native, hasServerActions: false };
+    const serverDirective = directiveOf(intermediate);
+    const removeDirective = serverDirective?.value === "use server" ? [remove(serverDirective.node)] : [];
+    let migrated: string;
+    let implementation: { path: string; text: string } | undefined;
+    let actionModule: string | undefined;
+    let flags: Flag[] | undefined;
+    if (splitActions) {
+      const exports = serverActionExports(root, file);
+      const path = file.replace(/(\.[cm]?[jt]sx?)$/, ".next-action-implementation.server$1");
+      if (path === file || files.exists(path)) throw new Error(`${file}: cannot write action implementation at ${path}`);
+      // Vite/Start rejects this .server module (and marker) if an import
+      // survives in the client graph. It is not a tree-shaking hint.
+      implementation = { path, text: `import "${START_MODULES.serverOnly}";\n${intermediate.commitEdits(removeDirective)}` };
+      migrated = actionFacade(file, path, supportDir, exports.actions, exports.types);
+      actionModule = exports.actions.length ? file : path;
+      flags = exports.flags;
+    } else {
+      migrated = (removeDirective.length ? `import "${START_MODULES.serverOnly}";\n` : "") +
+        intermediate.commitEdits([...removeDirective, ...migrateInstrumentation(intermediate)]);
+    }
+    if (migrated === original) return { edits: [], native };
     const edit = replace(parse({ text: original, path: file, language: "tsx" }).root(), migrated);
     edit.startPos = 0;
     edit.endPos = utf8Length(original);
-    return { edits: [edit], native, hasServerActions: actions.length > 0 };
+    return { edits: [edit], native, actionModule, implementation, flags };
   }
-  edits.push(...migrateUseServer(root, file, supportDir, { directive, actions, isRouteModule: isFrameworkModule }));
-  return {
-    edits,
-    native,
-    hasServerActions: false,
-  };
+  if (directive?.value === "use server") {
+    // A route's default export is consumed by the route loader, not exposed as
+    // an RPC. Still reject attempts to import the original route into a client.
+    edits.push(replace(directive.node, `import "${START_MODULES.serverOnly}";`));
+  }
+  return { edits, native };
 }
 
 const NAVIGATION_MODULE = "next/navigation";
