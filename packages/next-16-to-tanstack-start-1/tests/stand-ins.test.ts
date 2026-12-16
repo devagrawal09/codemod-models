@@ -367,6 +367,10 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
   assert.equal(typeof config, "function");
   assert.deepEqual((config as (name: string) => unknown)("rsc"), { resolve: { noExternal: ["inner-marked", "outer-marked"] } });
   assert.deepEqual((config as (name: string) => unknown)("nitro"), { resolve: { noExternal: ["next-peer", "inner-marked", "outer-marked"] } });
+  const logged: string[] = [];
+  const resolved = plugin?.configResolved as (config: { logger: { info(message: string): void } }) => void;
+  resolved({ logger: { info: message => logged.push(message) } });
+  assert.deepEqual(logged, ["[next-to-start] Dev packages that depend on remapped modules: inner-marked, outer-marked"]);
 });
 
 test("a layout's title template applies to the titles below it, as in Next.js, and not to its own default or an absolute title", () => {

@@ -30,6 +30,10 @@ export function devServer({ appDir, replacedModules, nextPeers = [] }: DevServer
         const noExternal = [...new Set(name === "nitro" ? [...nextPeers, ...needsVite] : needsVite)];
         if (noExternal.length) return { resolve: { noExternal } };
       },
+      configResolved(config) {
+        if (needsVite?.length)
+          config.logger.info(`[next-to-start] Dev packages that depend on remapped modules: ${needsVite.join(", ")}`);
+      },
     },
     ...commonJsOnNode(appDir, replacedModules),
     reexportPrebundledCommonJs(),
