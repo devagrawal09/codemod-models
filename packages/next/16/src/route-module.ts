@@ -23,6 +23,8 @@ export interface RouteModule {
   guards: boolean;
   /** HTTP methods a route handler exports, with how many parameters each takes (null: unknown). */
   handlers: { method: string; arity: number | null }[];
+  /** Non-HTTP handler understood by next-ws, not by Next's HTTP dispatcher. */
+  upgrade: boolean;
   /** `export default` of robots.ts / sitemap.ts style metadata routes. */
   hasDefault: boolean;
 }
@@ -47,6 +49,7 @@ export function readRouteModule(root: SgNode, file: string): RouteModule {
     viewport: "none",
     guards: false,
     handlers: [],
+    upgrade: false,
     hasDefault: false,
   };
   for (const statement of root.children()) {
@@ -69,6 +72,7 @@ export function readRouteModule(root: SgNode, file: string): RouteModule {
           facts.component = { kind: "reexport", props: null, takesProps: true, reexportFrom: unquote(source.text()), async: false, returnsNothing: false };
         }
         if (exported && METHODS.includes(exported)) facts.handlers.push({ method: exported, arity: null });
+        if (exported === "UPGRADE") facts.upgrade = true;
       }
       continue;
     }
@@ -81,6 +85,7 @@ export function readRouteModule(root: SgNode, file: string): RouteModule {
     }
     for (const [name, value, local] of declaredNames(statement)) {
       if (METHODS.includes(name)) facts.handlers.push({ method: name, arity: arityOf(root, value ?? (local ? identifierLike(root, local) : null)) });
+      if (name === "UPGRADE") facts.upgrade = true;
       if (name === "metadata") facts.metadata = "value";
       if (name === "generateMetadata") facts.metadata = "function";
       if (name === "viewport") facts.viewport = value && FUNCTION_KINDS.includes(String(value.kind())) ? "function" : "value";

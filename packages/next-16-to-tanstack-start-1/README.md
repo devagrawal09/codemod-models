@@ -97,6 +97,7 @@ Not followed yet: URLs built by a helper function (`groupHref(id)`), URLs with a
 - Files a server module reads at runtime other than the two inlined shapes (Next's `outputFileTracingIncludes`): flagged, and a deploy has to ship them.
 - `nuqs` stays on its compat adapter; typed links (`<Link to>`) aren't generated yet, so hrefs stay strings.
 - Parallel route slots (`@modal`, flagged) and intercepting routes.
+- `next-ws`'s `UPGRADE` route exports are flagged and are not wired into Start's server. Ordinary HTTP handlers in the same file are still migrated. Review any Next.js patching lifecycle scripts before installing.
 - Pages router pages (`pages/**` other than `pages/api`), `_app` and `_document` aren't migrated.
 - Pages API routes: Next.js's own error pages (a 404 for `[...slug]` without a segment, a 400 for a path it can't decode) are plain responses, and `/api/x/` isn't redirected to `/api/x` (`trailingSlash`), which the request pipeline doesn't do for any route yet. Nitro's Node server doesn't compress, where `next start` gzips.
 - Tests that mount Next.js internals other than the router contexts step 6 converts (or in a shape it flags) keep failing: render them under a TanStack `RouterProvider` instead.

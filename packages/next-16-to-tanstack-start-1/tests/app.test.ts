@@ -327,6 +327,32 @@ test("TypeScript 4 goes to TypeScript 5, which reads tsconfig's bundler module r
   assert.equal(JSON.parse(out["package.json"]!).devDependencies.typescript, "^5.9.3");
 });
 
+test("a Next typegen script generates the Start route tree once before tsc", async () => {
+  const out = await migrate({
+    "package.json": manifest({
+      scripts: { "type-check": "next typegen && tsc --noEmit", typegen: "next typegen" },
+      devDependencies: { typescript: "^5.9.0" },
+    }),
+  });
+  const scripts = JSON.parse(out["package.json"]!).scripts;
+  assert.equal(scripts["type-check"], "tsr generate && tsc --noEmit");
+  assert.equal(scripts.typegen, "tsr generate");
+});
+
+test("next-ws UPGRADE exports are flagged without losing ordinary HTTP handlers", async () => {
+  const files = {
+    "app/api/socket/route.ts": `export function GET() { return new Response("Upgrade Required", { status: 426 }); }\nexport function UPGRADE() {}`,
+    "app/api/socket-only/route.ts": `export { upgrade as UPGRADE } from "./ws";`,
+    "app/api/socket-only/ws.ts": `export function upgrade() {}`,
+  };
+  const out = await migrate(files);
+  assert.match(out["src/routes/api/socket/route.ts"]!, /\bGET\b/);
+  assert.doesNotMatch(out["src/routes/api/socket/route.ts"]!, /\bUPGRADE\b/);
+  assert.equal(out["src/routes/api/socket-only/route.ts"], undefined);
+  const { flagged } = await outputOf(files);
+  assert.equal(flagged.filter((f) => /UPGRADE/.test(f.why)).length, 2);
+});
+
 test("a next.config plugin the migration drops is reported, with what replaces it", async () => {
   const { dropped } = await outputOf({
     "next.config.mjs": `import { withContentlayer } from "next-contentlayer";\n\nconst nextConfig = { reactStrictMode: true };\n\nexport default withContentlayer(nextConfig);\n`,

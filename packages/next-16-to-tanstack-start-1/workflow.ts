@@ -931,8 +931,20 @@ function fileRoutes(
   const images = imageRouteFiles(inventory.imageFiles as ImageFile[], app, plan);
   const changes: CommitChange[] = [];
   const written: string[] = [];
+  const skipped = [...plan.skipped];
+  const flags = [...slotFlags(plan), ...pagesApiFlags(pagesApi)];
+  let appRouteFiles = 0;
   let rootLayout: string | null = null;
   for (const route of plan.routes) {
+    if (route.kind === "handler" && facts(route.source).upgrade) {
+      const why = "the next-ws UPGRADE export is not migrated; wire the WebSocket handler into the target server";
+      flags.push({ file: route.source, why });
+      if (!facts(route.source).handlers.length) {
+        skipped.push({ file: route.source, why });
+        continue;
+      }
+    }
+    appRouteFiles++;
     written.push(route.routeFile);
     if (route.kind === "root") {
       const layout = parse({
@@ -1009,12 +1021,12 @@ function fileRoutes(
     changes,
     written,
     routes:
-      plan.routes.length +
+      appRouteFiles +
       metadata.changes.length +
       images.changes.length +
       pagesApiFiles,
-    skipped: [...plan.skipped, ...metadata.skipped, ...images.skipped],
-    flagged: [...slotFlags(plan), ...pagesApiFlags(pagesApi)],
+    skipped: [...skipped, ...metadata.skipped, ...images.skipped],
+    flagged: flags,
     rootLayout,
   };
 }
@@ -6536,6 +6548,10 @@ function majorOf(range: string): number {
 
 /** A package.json script with the Next.js CLI's commands as Vite's, and the route tree generated before `tsc` reads it. */
 function startScript(script: string): string {
+  // Next's typegen is commonly chained with tsc. Generate the Start route tree
+  // in its place rather than retaining the removed CLI or generating twice.
+  if (/^next\s+typegen(?:\s*&&|\s*$)/.test(script))
+    return script.replace(/^next\s+typegen\b/, "tsr generate");
   let next = script;
   for (const [pattern, replacement] of NEXT_SCRIPTS)
     next = next.replace(pattern, replacement);
