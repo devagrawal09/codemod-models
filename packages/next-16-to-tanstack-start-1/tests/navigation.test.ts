@@ -324,9 +324,41 @@ test("a test's import that resolves nowhere leaves every call site on its stand-
     {
       file: "components/home.test.tsx",
       line: 1,
-      why: `"vitest" resolves to no file and no installed package (and 1 more imports), so what tests load is unknown: 1 next/link and next/navigation call sites keep their stand-ins in case a test reaches them. Install dependencies and run again`,
+      why: `"vitest" resolves to no file and no installed package (and 1 more imports), so what tests load is unknown: 1 next/link and next/navigation call sites keep their stand-ins in case a test reaches them. Install dependencies, then migrate again from the Next.js app (restore it first: git checkout and git clean the migration's changes); finalizing again doesn't redo this analysis`,
     },
   ]);
+});
+
+// spliit: its postinstall runs prisma generate; skipped, the generated client a test imports didn't
+// resolve and every link stayed on its stand-in, while the skipped script was listed elsewhere.
+test("when the install skipped lifecycle scripts, the unresolved-import flag names them and both ways to redo the analysis, and the headline repeats it", async () => {
+  const { runWorkflow } = await import("codemod/testing");
+  const { fileURLToPath } = await import("node:url");
+  const { manifest, LAYOUT, PAGE } = await import("./harness.ts");
+  const run = await runWorkflow(fileURLToPath(new URL("../workflow.ts", import.meta.url)), {
+    host: "quickjs",
+    params: { finalize: false },
+    target: {
+      ...ROUTES,
+      "package.json": manifest({ scripts: { postinstall: "prisma generate" } }),
+      "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: {} }),
+      "app/layout.tsx": LAYOUT,
+      "app/page.tsx": PAGE,
+      "components/other.tsx": `import Link from "next/link";\n\nexport const Other = () => <Link href="/login">Log in</Link>;\n`,
+      "components/db.test.tsx": `import { client } from "../generated/prisma";\nimport { Other } from "./other";\nclient; Other;\n`,
+    },
+    // The first install, as it ran (npm ci --ignore-scripts): its result isn't read.
+    given: { "Install dependencies from the lockfile, so the modules tests import resolve": { stdout: "", stderr: "", exitCode: 0 } } as never,
+  });
+  assert.equal(run.status, "succeeded", run.steps.find((s) => s.error)?.error ?? run.error ?? "");
+  const install = run.steps.find((s) => s.label.startsWith("Install dependencies from the lockfile"));
+  assert.ok(install, "the install step ran");
+  const out = run.output as { summary: string; flagged: { why: string }[] };
+  const flag = out.flagged.find((f) => f.why.includes("so what tests load is unknown"));
+  assert.ok(flag, JSON.stringify(out.flagged));
+  assert.match(flag.why, /"\.\.\/generated\/prisma" resolves to no file/);
+  assert.match(flag.why, /The install skipped lifecycle scripts, which may generate that module \(package\.json: postinstall \(prisma generate\)\)\. Either run them yourself and migrate again with --param install=false from the Next\.js app .*, or migrate again with --param lifecycleScripts=true from the Next\.js app .*finalizing again doesn't redo this analysis/);
+  assert.match(out.summary, /^Moved the target to TanStack Start \(\d+ routes?\): \d+ flags? to review, 1 install script not run\.\n.*\nNative navigation: .*lifecycleScripts=true/);
 });
 
 test("a link whose href is a prop goes native when every caller passes a page route, and the prop's type narrows to them", async () => {
@@ -412,8 +444,11 @@ export function Nav({ href }: { href: string }) {
 }
 `,
   })) as unknown as { navigation: unknown; summary: string };
+  // The headline first (the CLI prints only the start of the output), then the table.
+  const [headline, ...table] = out.summary.split("\n\n");
+  assert.match(headline!, /^Moved the target to TanStack Start \(\d+ routes?\): \d+ flags? to review\.\nThe whole output \(flagged, skipped, lifecycleScriptsSkipped, unknown\) is in `codemod workflow status --id <run id> --format json`/);
   assert.equal(
-    out.summary,
+    table.join("\n\n"),
     [
       "next/link, next/navigation  native  kept",
       "--------------------------  ------  ----",

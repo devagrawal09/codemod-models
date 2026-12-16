@@ -32,6 +32,8 @@ function writeCookie(nameOrCookie: string | (RequestCookie & CookieOptions), val
   }
 }
 
+// cookies() resolves to this store (syncable: also readable synchronously, as older Next.js code does);
+// set takes either Next.js signature, set(name, value, options) or set({ name, value, ...options }).
 const readCookies = () => {
   const all = (): RequestCookie[] => Object.entries(getCookies()).map(([name, value]) => ({ name, value: String(value) }));
   return {
