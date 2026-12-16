@@ -324,6 +324,7 @@ export default async function nextToTanStackStart({
       ...routes.flagged,
       ...inventory.fonts.flagged,
       ...tests.flagged,
+      ...code.flagged,
       ...unknownTestLoads(testLoads, code.navigation),
       ...setup.flagged,
       ...typesAndTests.flagged,
@@ -1752,6 +1753,7 @@ function standInModules(
 /** What `appCode` found in the modules it rewrote, relative to the app. */
 interface AppCode {
   readonly instrumentation: string | null;
+  readonly flagged: readonly Flag[];
   /** Modules whose server actions became server functions. */
   readonly actionModules: readonly string[];
   /** Call sites of next/link and next/navigation: how many use TanStack Router's own API now. */
@@ -1809,6 +1811,7 @@ function appCode(
   const actionModules: string[] = [];
   const changes: CommitChange[] = [];
   const written: string[] = [];
+  const flagged: Flag[] = [];
   for (const path of inventory.sources) {
     if (skipped.has(path)) {
       const text = files.read(path);
@@ -1822,6 +1825,16 @@ function appCode(
       path,
       language: "tsx",
     }).root();
+    for (const literal of specifierStrings(root)) {
+      const specifier = literal.text().slice(1, -1);
+      if (!specifier.startsWith("next/") || MODULE_MAP[specifier.replace(/\.js$/, "")])
+        continue;
+      flagged.push({
+        file: path,
+        line: literal.range().start.line + 1,
+        why: `${specifier} has no Start stand-in and still resolves to Next.js; replace this import before removing Next.js`,
+      });
+    }
     const isInstrumentation = path === inventory.instrumentationFile;
     const { edits, hasServerActions, native } = moduleEdits(
       root,
@@ -1847,6 +1860,7 @@ function appCode(
   return {
     changes,
     written,
+    flagged,
     instrumentation: instrumentation ?? null,
     actionModules,
     navigation,

@@ -370,6 +370,15 @@ export const { GET, submit: POST, OPTIONS: helper } = handlers;`,
   assert.doesNotMatch(route, /\bOPTIONS\b|\bhelper\b/);
 });
 
+test("Next-specific test configuration and private application imports are flagged", async () => {
+  const { flagged } = await outputOf({
+    "jest.config.ts": `import nextJest from "next/jest.js";\nexport default nextJest({ dir: "./" })({});`,
+    "app/private.ts": `import type { ReadonlyRequestCookies } from "next/dist/server/web/spec-extension/adapters/request-cookies";\nexport type Store = ReadonlyRequestCookies;`,
+  });
+  assert.ok(flagged.some((f) => f.file === "jest.config.ts" && /next\/jest\.js/.test(f.why)));
+  assert.ok(flagged.some((f) => f.file === "app/private.ts" && /next\/dist\//.test(f.why)));
+});
+
 test("a next.config plugin the migration drops is reported, with what replaces it", async () => {
   const { dropped } = await outputOf({
     "next.config.mjs": `import { withContentlayer } from "next-contentlayer";\n\nconst nextConfig = { reactStrictMode: true };\n\nexport default withContentlayer(nextConfig);\n`,
