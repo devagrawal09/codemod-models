@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { get } from "node:http";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { resolve } from "node:path";
@@ -45,8 +46,8 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
   const origin = `http://127.0.0.1:${port}`;
   const entry = framework === "next"
     ? ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)]
-    : framework === "dev"
-      ? ["node_modules/vite/bin/vite.js", "dev", "--host", "127.0.0.1", "--strictPort", "--port", String(port)]
+    : framework === "dev" || framework === "preview"
+      ? ["node_modules/vite/bin/vite.js", framework, "--host", "127.0.0.1", "--strictPort", "--port", String(port)]
       : [resolve(dir, ".output/server/index.mjs")];
   const server = spawn(process.execPath, entry, {
     cwd,
@@ -104,4 +105,19 @@ export async function request(origin, path, { headers = {}, ...options } = {}) {
     status: response.status, headers: Object.fromEntries(response.headers),
     body: chunks.map(({ text }) => text).join(""), chunks, first, end: elapsed(),
   };
+}
+
+/** Send the request target as written, without Fetch/URL path normalization. */
+export function rawRequest(origin, path) {
+  return new Promise((resolve, reject) => {
+    const req = get(origin, { path }, res => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", chunk => { body += chunk; });
+      res.on("error", reject);
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    });
+    req.setTimeout(15_000, () => req.destroy(new Error("request timed out")));
+    req.on("error", reject);
+  });
 }

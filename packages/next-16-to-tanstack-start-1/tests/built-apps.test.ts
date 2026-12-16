@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 // @ts-expect-error: a plain .mjs module without types
-import { buildMigrated, migrateFixture, request, run, withBuiltServer } from "./tools/built-fixture.mjs";
+import { buildMigrated, migrateFixture, rawRequest, request, run, withBuiltServer } from "./tools/built-fixture.mjs";
 
 type Response = { status: number; headers: Record<string, string>; body: string };
 const skip = process.env.NEXT_TO_START_HTTP ? false : "builds real servers: set NEXT_TO_START_HTTP=1";
@@ -167,8 +167,56 @@ export function proxy(req: NextRequest) {
       checkDisk();
       run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
       await withBuiltServer(dir, { framework: "start", ready }, (origin: string) => check(origin, "start"));
+      let previewLog = "";
+      await assert.rejects(withBuiltServer(dir, { framework: "preview", ready, onServerLog: (chunk: string) => { previewLog += chunk; } }, () => {}));
+      assert.match(previewLog, /vite preview is disabled for apps with a Next proxy\. Run npm start/);
+      // Exercise a public directory outside the Vite root as well as the normal
+      // layout. Change only the dev fixture; the built output is already frozen.
+      const realPublic = mount ? join(root, "public-store") : join(dir, "public");
+      if (mount) {
+        renameSync(join(dir, "public"), realPublic);
+        symlinkSync(realPublic, join(dir, "public"), "dir");
+      }
+      symlinkSync(join(realPublic, "admin/report.txt"), join(dir, "linked.txt"), "file");
+      writeFileSync(join(dir, "dev-source.ts"), 'export const devSource = "unrelated module";\n');
+      run(dir, process.execPath, ["--input-type=module", "-e", `
+        import assert from "node:assert/strict";
+        import { realpathSync } from "node:fs";
+        import { normalizePath, resolveConfig } from "vite";
+        const config = await resolveConfig({}, "serve");
+        for (const publicDir of [config.publicDir, realpathSync.native(config.publicDir)]) {
+          assert.ok(config.fsDenyGlob(normalizePath(publicDir) + "/admin/report.txt"), publicDir);
+        }
+        assert.ok(config.fsDenyGlob(config.root + "/.env"));
+        assert.ok(!config.fsDenyGlob(config.root + "/dev-source.ts"));
+      `]);
       await withBuiltServer(dir, { framework: "dev", ready }, async (origin: string) => {
         await check(origin, "dev");
+        const projectFile = "/public/admin/report.txt";
+        const fsFile = `/@fs${encodeURI(dir)}${projectFile}`;
+        const aliasRows = [
+          ...[projectFile, fsFile].flatMap(path => ["", "?raw", "?url", "?inline", "?worker", "?import"].map(query => path + query)),
+          "/Public/admin/report.txt", "/linked.txt?raw",
+          `/@fs/${encodeURI(dir)}${projectFile}`,
+          `/%40fs${encodeURI(dir)}${projectFile}`,
+          `/@fs${encodeURI(dir)}/public/admin/../admin/report.txt`,
+          `/@fs${encodeURI(dir)}/linked.txt`,
+          `/@fs${encodeURI(dir)}/public/admin/index.html`,
+          `/@fs${encodeURI(realPublic)}/admin/report.txt`,
+        ];
+        for (const prefix of new Set(["", mount])) for (const path of aliasRows) {
+          const response: Response = await rawRequest(origin, prefix + path);
+          assert.deepEqual([response.status, response.body], [404, ""], prefix + path);
+        }
+        const source: Response = await request(origin, `${mount}/dev-source.ts`);
+        assert.equal(source.status, 200);
+        assert.match(source.body, /unrelated module/);
+        // A request without editor arguments must not launch a process. The
+        // HTTP HMR client endpoint serves only the client script, not app files.
+        for (const path of ["/__open-in-editor", "/@vite/client"]) {
+          const endpoint: Response = await request(origin, `${mount}${path}`);
+          assert.doesNotMatch(endpoint.body, /fixture data:(admin\/report\.txt|admin\/index\.html)/);
+        }
         writeFileSync(join(dir, "public/with-header/added.txt"), "added while Vite was running");
         const added: Response = await request(origin, `${mount}/with-header/added.txt`);
         assert.deepEqual([added.status, added.headers["x-proxy"], added.body], [200, "continue", "added while Vite was running"]);
