@@ -17,6 +17,7 @@ import {
 } from "codemod/workflow";
 import { docker } from "@codemod-models/docker-1";
 import {
+  FORBIDDEN_RUNTIME_PATH,
   next,
   type AppRouterApp as NextApp,
   type AppRouterFile,
@@ -332,7 +333,7 @@ export default async function nextToTanStackStart({
   const setup = await step(
     "Write vite.config, app.config, server.ts and router.tsx from next.config",
     () => {
-      return buildSetup(app, code, inventory, unusedStandIns);
+      return buildSetup(app, code, inventory, unusedStandIns, inventory.routeFiles);
     },
   );
   if (setup.facts.staticExportLine !== undefined) {
@@ -1124,6 +1125,9 @@ function migrationHeadline(
   },
   testLoads: string | undefined,
 ): string {
+  const inlineActions = out.flagged.filter((flag) =>
+    String((flag as { why?: string }).why ?? "").startsWith("inline server action"),
+  ).length;
   const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   const parts = [
     `${plural(out.flagged.length, "flag")} to review`,
@@ -1142,6 +1146,11 @@ function migrationHeadline(
     ...(out.lifecycleScriptsSkipped.length
       ? [
           "Install scripts didn't run (lifecycleScriptsSkipped lists them): run their code generators, not database migrations, before you typecheck or test this app or any other package of the workspace, since generated code they import may be missing.",
+        ]
+      : []),
+    ...(inlineActions
+      ? [
+          `${plural(inlineActions, "inline server action")} (a "use server" function inside a component) won't run: move ${inlineActions === 1 ? "it" : "each"} to a "use server" module; flagged with ${inlineActions === 1 ? "its" : "each"} file and line.`,
         ]
       : []),
     ...(testLoads ? [`Native navigation: ${testLoads}.`] : []),
@@ -1315,7 +1324,7 @@ function serverFn(code: ServerFnCode): string {
 
 /** Why a rewritten Dockerfile changes directory before it starts the server. */
 const RUNS_FROM_APP_DIR =
-  "Next.js's server ran from the app's directory; process.cwd() reads expect it.";
+  "Preserve Next.js's app working directory for application code.";
 
 /** Import path from one file to another, both relative to the target, without the extension. */
 function relativeImport(fromFile: string, toFile: string): string {
@@ -3075,7 +3084,7 @@ function appCode(
           flagged.push({
             file: path,
             line: action.node.range().start.line + 1,
-            why: `inline server action${action.name ? ` ${action.name}` : ""}: it stays a "use server" function for Start's RSC build, which renders its form; a form posted without JavaScript doesn't run it (Next.js does), so check it in a browser or move it to a "use server" module, which becomes a server function`,
+            why: `inline server action${action.name ? ` ${action.name}` : ""} doesn't run on the migrated app: with JavaScript the browser throws "Unsupported Flight action reference", and a form posted without JavaScript gets the page back without running it. Move it to a "use server" module (export it there and import it here), which becomes a server function; a value it closes over becomes an argument, which a client can change, so check it (and the session) inside the function`,
           });
     const { edits, hasServerActions, native } = moduleEdits(
       root,
@@ -3328,6 +3337,7 @@ function buildSetup(
   code: AppCode,
   inventory: FromStep<BuildFacts>,
   unusedStandIns: readonly string[] = [],
+  routeFiles: readonly { kind: string; path: string }[] = [],
 ): Written & BuildSetup {
   const { instrumentation } = code;
   const at = (path: string) => inApp(app, path);
@@ -3426,6 +3436,7 @@ function buildSetup(
   const routeInventory = inventory as unknown as { sources?: readonly string[]; routeFiles?: readonly RouteFileFacts[] };
   const actionPages = serverFunctionPages(app, routeInventory.sources ?? [], routeInventory.routeFiles ?? [], code.actionModules, tsconfigPaths);
   const assets = inventory.assetReads;
+  facts.runtimeFiles = Boolean(assets.runtimeAssets.length || facts.runtimeFiles);
   const fromConfig = (path: string) => relativePath(viteConfig, path);
   const geistFonts = inventory.fonts.calls.some((call) => call.kind === "geist");
   const proxyFile = inventory.proxyFile;
@@ -3458,6 +3469,9 @@ function buildSetup(
         })),
         runtimeAssets: assets.runtimeAssets.map((asset) => ({ ...asset, module: fromConfig(asset.module) })),
         runtimePackages: assets.runtimePackages,
+        workspaceDepth: app.dir === "." ? 0 : app.dir.split("/").filter(Boolean).length,
+        traceRoutes: routeFiles.filter(route => route.kind === "page" || route.kind === "route")
+          .map(route => route.path),
         extraAliases: geistFonts ? [geistFontsAlias] : [],
         serverExternals: inventory.serverExternals,
         serverFileAssetPackages: inventory.serverFileAssetPackages,
@@ -8081,9 +8095,6 @@ const DROPPED: Record<string, string> = {
   experimental: "Next.js experiments",
   typescript: "type checking runs as its own script",
   eslint: "lint runs as its own script",
-  outputFileTracingIncludes:
-    "nitro bundles the server; files read at runtime must be server assets",
-  outputFileTracingRoot: "nitro bundles the server",
   agentRules: "Next.js dev scaffolding",
   typedRoutes:
     "TanStack Router types links and navigation from the route tree already (the links the migration made native; string hrefs on the stand-ins aren't checked)",
@@ -8120,9 +8131,13 @@ const KEPT = new Set([
   "allowedDevOrigins",
   "reactCompiler",
   "reactStrictMode",
+  "outputFileTracingIncludes",
+  "outputFileTracingExcludes",
+  "outputFileTracingRoot",
 ]);
 
 interface ConfigFacts {
+  runtimeFiles?: boolean;
   /** next.config exported a function of the phase: vite.config.ts records the phase before importing app.config.ts. */
   configFunction?: boolean;
   /** Line of an output option that requests or may request a static export. */
@@ -8514,6 +8529,7 @@ function migrateNextConfig(
   }
   const kept: string[] = [];
   for (const [key, pair] of pairs) {
+    if (key.startsWith("outputFileTracing")) facts.runtimeFiles = true;
     if (key === "output" && couldExport(pair.field("value"))) {
       facts.staticExportLine = pair.range().start.line + 1;
       facts.dropped.push({ key, why: STATIC_EXPORT_GAP });
@@ -9033,6 +9049,8 @@ interface ViteConfigInput {
   }[];
   runtimeAssets?: readonly FromStep<RuntimeAssetRead>[];
   runtimePackages?: readonly string[];
+  workspaceDepth?: number;
+  traceRoutes?: readonly string[];
   /** More resolve.alias entries (fonts.css's geist font files) and the imports they need. */
   extraAliases?: { imports: string[]; lines: string[] }[];
   /** Packages the old framework kept out of the server bundle by default. */
@@ -9135,6 +9153,8 @@ function viteConfigText({
   inlinedReads = [],
   runtimeAssets = [],
   runtimePackages = [],
+  workspaceDepth = 0,
+  traceRoutes = [],
   extraAliases = [],
   serverExternals,
   serverFileAssetPackages,
@@ -9154,7 +9174,10 @@ function viteConfigText({
   // paths rather than weakening Start's defaults for files added later.
   const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles, startEntry: "start/next-page-request" });
   const imports = [
-    `import { existsSync${inlinedReads.length ? ", readFileSync" : ""}${runtimeAssets.length ? ", copyFileSync, mkdirSync, realpathSync" : ""} } from "node:fs";`,
+    `import { existsSync${inlinedReads.length || facts.runtimeFiles ? ", readFileSync" : ""}${facts.runtimeFiles ? ", constants as fsConstants, copyFileSync, mkdirSync, realpathSync, statSync, writeFileSync" : ""} } from "node:fs";`,
+    ...(facts.runtimeFiles ? ['import { spawnSync } from "node:child_process";'] : []),
+    ...(facts.runtimeFiles ? ['import { createRequire as buildRequire } from "node:module";'] : []),
+    ...(facts.runtimeFiles ? ['import { globSync } from "tinyglobby";'] : []),
     'import * as nodePath from "node:path";',
     'import { fileURLToPath, pathToFileURL } from "node:url";',
     `import { defineConfig, ${facts.jsxInJs ? "transformWithOxc, " : ""}type Plugin, type PluginOption } from "vite";`,
@@ -9182,12 +9205,12 @@ function viteConfigText({
     'import { serverFunctionPages } from "./src/start/server-function-pages";',
   ];
   const plugins = [
+    ...(facts.runtimeFiles ? ["runtimeFileReads()"] : []),
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
     ...(facts.tailwind ? ["tailwindcss()"] : []),
     "packageAliases()",
     ...(facts.svgr ? ['svgr({ include: "**/*.svg" })'] : []),
     ...(facts.mdx ? [mdxPlugin(facts.mdx)] : []),
-    ...(runtimeAssets.length ? ["runtimeFileReads()"] : []),
     "sourceModuleUrls()",
     "clientStylesheetNames()",
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
@@ -9200,7 +9223,7 @@ function viteConfigText({
     `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)} })`,
     ...(facts.workflow ? ["...workflowOnce()"] : []),
     "lazyRequireExternals()",
-    `nitro({ wasm: false, traceDeps: workerPackageTraces, ${runtimeAssets.length ? "hooks: { compiled: (nitro) => copyRuntimeFiles(nitro.options.output.dir) }, " : ""}features: { fastResponse: false }, handlers: basePath ? [{ route: "", handler: "./${STAND_INS_DIR}/base-path-middleware.ts", middleware: true }] : []${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
+    `nitro({ wasm: false, traceDeps: workerPackageTraces, ${facts.runtimeFiles ? "hooks: { compiled: (nitro) => copyRuntimeFiles(nitro.options.output.dir) }, " : ""}features: { fastResponse: false }, handlers: basePath ? [{ route: "", handler: "./${STAND_INS_DIR}/base-path-middleware.ts", middleware: true }] : []${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",
     ...(usesBabel
       ? [
@@ -9261,7 +9284,7 @@ function packageAliases(): Plugin {
 
 const EMPTY_MODULE = "\\0next-to-start:empty";
 
-${facts.workflow ? WORKFLOW_ONCE : ""}${facts.jsxInJs ? JSX_IN_JS : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}${runtimeAssets.length ? runtimeFileReadsText(runtimeAssets) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
+${facts.workflow ? WORKFLOW_ONCE : ""}${facts.jsxInJs ? JSX_IN_JS : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}${facts.runtimeFiles ? runtimeFileReadsText(runtimeAssets, workspaceDepth, traceRoutes) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
 // their source (fonts, images, with outputFileTracingIncludes) keep working. Vite gives the chunk's URL.
 function sourceModuleUrls(): Plugin {
   return {
@@ -9377,57 +9400,495 @@ return ${config.trimEnd()};
 `;
 }
 
-function runtimeFileReadsText(reads: readonly FromStep<RuntimeAssetRead>[]): string {
-  const files = [...new Set(reads.flatMap((read) => read.files))].sort();
-  const rewrites = reads.flatMap(({ module, call, argument, file, directory }) => {
-    const offset = call.indexOf(argument, call.indexOf("(") + 1);
-    if (offset < 0) return [];
-    const path = file
-      ? `process.cwd() + ${JSON.stringify(`/.output/runtime-files/${file}`)}`
-      : `__nextToStartContentPath(${argument}, ${JSON.stringify(directory)})`;
-    return [{ module, call, replacement: call.slice(0, offset) + path + call.slice(offset + argument.length), dynamic: Boolean(directory) }];
-  });
-  return `// Keep proven source data inside the one directory the deployment copies.
-const runtimeFiles = ${JSON.stringify(files)};
-const runtimeReads = ${JSON.stringify(rewrites)};
-function copyRuntimeFiles(output: string) {
+function runtimeFileReadsText(reads: readonly FromStep<RuntimeAssetRead>[], workspaceDepth: number, traceRoutes: readonly string[]): string {
+  return `// Select server inputs at build time, not at migration time.
+// Only raise the inference limit after reviewing the directory. Use include for intentional extra data.
+const runtimeFiles = { maxFilesPerDirectory: 256, include: [] as string[], onLimit: "error" as "error" | "warn" };
+type RuntimeRead = { module: string; call: string; argument: string; file?: string; directory?: string; extension?: string;
+  glob?: "cwd" | "pattern"; listing?: string; moduleRelative?: boolean; packagePrefix?: string; packageDirectory?: string; require?: boolean };
+const runtimeReads: RuntimeRead[] = ${JSON.stringify(reads.map(({ files: _preview, ...read }) => read))};
+const traceRoutes: string[] = ${JSON.stringify([...new Set(traceRoutes)])};
+type RuntimeCopy = { from: string; to: string; bytes: number };
+const runtimeBudget = { files: 5000, bytes: 50_000_000 };
+const inferContentExtension = /\\.(?:mdx?|html|[ct]sv|txt|json|ya?ml|xml)$/i;
+const withinRuntimeRoot = (root: string, path: string) => {
+  const rel = nodePath.relative(root, path);
+  return rel !== ".." && !rel.startsWith(".." + nodePath.sep) && !nodePath.isAbsolute(rel);
+};
+const runtimeSegments = (path: string) => path.split(nodePath.sep);
+const forbiddenRuntimePath = (path: string) => ${FORBIDDEN_RUNTIME_PATH}.test(runtimeSegments(path).join("/"));
+let runtimePlan: ReturnType<typeof planRuntimeFiles> | undefined;
+function planRuntimeFiles() {
   const appDir = realpathSync(fileURLToPath(new URL(".", import.meta.url)));
-  for (const path of runtimeFiles) {
-    const from = nodePath.join(appDir, path);
-    if (realpathSync(from) !== from) throw new Error("Refusing to package a symlink as runtime content: " + path);
-    const to = nodePath.join(output, "runtime-files", path);
+  const workspace = nodePath.resolve(appDir, ${JSON.stringify("../".repeat(workspaceDepth) || ".")});
+  const req = buildRequire(import.meta.url);
+  const matchGlob = req("picomatch") as (patterns: string | string[], options: { dot: boolean; contains?: boolean }) => (path: string) => boolean;
+  const ignore = req("ignore") as () => { add(text: string): void; test(path: string): { ignored: boolean; unignored: boolean } };
+  // The application workspace can be nested inside the actual repository.
+  let ignoreRoot = workspace;
+  while (!existsSync(nodePath.join(ignoreRoot, ".git"))) {
+    const parent = nodePath.dirname(ignoreRoot);
+    if (parent === ignoreRoot) break;
+    ignoreRoot = parent;
+  }
+  let useGit = existsSync(nodePath.join(ignoreRoot, ".git"));
+  const rules = new Map<string, ReturnType<typeof ignore>>();
+  const ignoredByFiles = (from: string) => {
+    const parts = runtimeSegments(nodePath.relative(ignoreRoot, from));
+    // A negation can't unignore an entry beneath an ignored directory.
+    const inherited: { root: string; matcher: ReturnType<typeof ignore> }[] = [];
+    for (let index = 0; index < parts.length; index++) {
+      const dir = nodePath.join(ignoreRoot, ...parts.slice(0, index));
+      let matcher = rules.get(dir);
+      if (!matcher) {
+        matcher = ignore();
+        const file = nodePath.join(dir, ".gitignore");
+        if (existsSync(file) && realpathSync(file) === file && statSync(file).isFile()) matcher.add(readFileSync(file, "utf8"));
+        rules.set(dir, matcher);
+      }
+      inherited.push({ root: dir, matcher });
+      const path = nodePath.join(dir, parts[index]!);
+      let ignored = false;
+      for (const rule of inherited) {
+        const result = rule.matcher.test(nodePath.relative(rule.root, path).split(nodePath.sep).join("/") + (index < parts.length - 1 ? "/" : ""));
+        if (result.ignored || result.unignored) ignored = result.ignored;
+      }
+      if (ignored) return true;
+    }
+    return false;
+  };
+  const ignoredPaths = (paths: string[]) => {
+    if (!paths.length) return new Set<string>();
+    if (!useGit) return new Set(paths.filter(ignoredByFiles));
+    // --no-index also tests paths tracked before being ignored; this keeps the
+    // result consistent with the Docker build stage, which has no index.
+    // Prefix ./ so names starting with : are not interpreted as pathspec magic.
+    const relative = paths.map(path => "./" + nodePath.relative(ignoreRoot, path).split(nodePath.sep).join("/"));
+    const result = spawnSync("git", ["check-ignore", "--no-index", "-z", "--stdin"], {
+      cwd: ignoreRoot, encoding: "utf8", input: relative.join("\\0") + "\\0", maxBuffer: 16 * 1024 * 1024,
+    });
+    if (result.error || (result.status !== 0 && result.status !== 1)) {
+      useGit = false;
+      console.warn("[runtime files] git check-ignore failed (" + (result.error?.message ?? result.stderr.trim()) +
+        "); using .gitignore files only");
+      return new Set(paths.filter(ignoredByFiles));
+    }
+    return new Set(result.stdout.split("\\0").filter(Boolean).map(path => nodePath.join(ignoreRoot, path)));
+  };
+  const copies = new Map<string, RuntimeCopy>();
+  let total = 0;
+  const overLimit = (message: string) => {
+    const details = "[runtime files] not copied " + message +
+      '; set runtimeFiles.onLimit: "warn" in vite.config to build without this group';
+    if (runtimeFiles.onLimit !== "warn") throw new Error(details);
+    console.warn(details);
+    return false;
+  };
+  const entry = (from: string, to: string, explicit = false): RuntimeCopy | undefined => {
+    if (!withinRuntimeRoot(workspace, from) || forbiddenRuntimePath(nodePath.relative(workspace, from))) return;
+    try {
+      const resolved = realpathSync(from);
+      if (!withinRuntimeRoot(workspace, resolved) || forbiddenRuntimePath(nodePath.relative(workspace, resolved))) return;
+      if (!explicit && (from !== resolved || runtimeSegments(nodePath.relative(workspace, resolved)).some(part =>
+          part.startsWith(".") || ["node_modules", "dist", "build", "coverage"].includes(part)))) return;
+      const stat = statSync(resolved);
+      if (stat.isFile()) return { from: resolved, to, bytes: stat.size };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  };
+  const add = (label: string, entries: Iterable<RuntimeCopy>, inferred = false) => {
+    const group = new Map<string, RuntimeCopy>();
+    for (const item of entries) group.set(item.to, item);
+    const bytes = [...group.values()].reduce((sum, item) => sum + item.bytes, 0);
+    const newFiles = [...group.values()].filter(item => !copies.has(item.to));
+    const newBytes = newFiles.reduce((sum, item) => sum + item.bytes, 0);
+    const directoryLimit = Math.max(0, Math.min(runtimeFiles.maxFilesPerDirectory, runtimeBudget.files));
+    const description = label + ": " + group.size + " files, " + bytes + " bytes";
+    if (group.size > runtimeBudget.files || bytes > runtimeBudget.bytes ||
+        copies.size + newFiles.length > runtimeBudget.files || total + newBytes > runtimeBudget.bytes) {
+      return overLimit(description + "; hard total limit is " + runtimeBudget.files + " files / " + runtimeBudget.bytes +
+        " bytes (artifact would reach " + (copies.size + newFiles.length) + " files / " + (total + newBytes) + " bytes)");
+    }
+    if (inferred && newFiles.length > directoryLimit) {
+      return overLimit(description + "; runtimeFiles.maxFilesPerDirectory is " + directoryLimit +
+        " (review and raise it in vite.config or add an explicit include)");
+    }
+    if (!group.size) return false;
+    for (const item of newFiles) copies.set(item.to, item);
+    total += newBytes;
+    console.log("[runtime files] " + label + ": " + group.size + " files, " + bytes + " bytes");
+    return true;
+  };
+  const trace = appConfig as { outputFileTracingRoot?: string; outputFileTracingIncludes?: Record<string, string[]>; outputFileTracingExcludes?: Record<string, string[]> };
+  const traceRoot = trace.outputFileTracingRoot ? nodePath.resolve(appDir, trace.outputFileTracingRoot) : workspace;
+  const explicit = new Map<string, RuntimeCopy>();
+  const keys = (table: Record<string, string[]> | undefined, route: string) => Object.entries(table ?? {})
+    .flatMap(([key, patterns]) => Array.isArray(patterns) && matchGlob(key, { dot: true, contains: true })(route)
+      ? patterns.filter(pattern => typeof pattern === "string") : []);
+  const byPattern = new Map<string, RuntimeCopy[]>();
+  const traceGlob = (pattern: string) => {
+    const absolute = nodePath.resolve(appDir, pattern);
+    const relative = nodePath.relative(workspace, absolute);
+    const parts = runtimeSegments(relative);
+    const magic = (part: string) => /[*?\\[\\]{}()!]/.test(part);
+    const firstMagic = parts.findIndex(magic);
+    const anchor = nodePath.join(workspace, ...parts.slice(0, firstMagic === -1 ? parts.length : firstMagic));
+    // Allow specifically named dependencies (including pnpm store entries), never node_modules/**.
+    const namedModules = parts.flatMap((part, i) => part === "node_modules" ? [i] : []);
+    const namesDependency = (i: number) => {
+      const next = parts[i + 1] ?? "";
+      if (next === ".pnpm") return /^[\\w@+-]+.*?@/.test(parts[i + 2] ?? "") && !magic((parts[i + 2] ?? "").split("@").slice(0, -1).join("@"));
+      const name = next.startsWith("@") ? parts[i + 2] : next;
+      return Boolean(name) && !magic(next) && !magic(name!);
+    };
+    if (nodePath.isAbsolute(pattern) || !withinRuntimeRoot(workspace, absolute) || !withinRuntimeRoot(workspace, traceRoot) ||
+        !withinRuntimeRoot(traceRoot, anchor) || forbiddenRuntimePath(relative) ||
+        /(?:^|\\/)\\.\\.(?:\\/|$)/.test(pattern.slice(pattern.search(/[*?\\[\\]{}()!]/) < 0 ? pattern.length : pattern.search(/[*?\\[\\]{}()!]/))) ||
+        !namedModules.every(namesDependency)) {
+      console.warn("[runtime files] refused trace include " + pattern);
+      return [];
+    }
+    if (existsSync(anchor) && !withinRuntimeRoot(traceRoot, realpathSync(anchor))) {
+      console.warn("[runtime files] refused trace include symlink " + pattern);
+      return [];
+    }
+    // Literal paths can opt into a hidden file, but a glob cannot, even with a literal
+    // dot segment. Keep the explicitly named pnpm store directory for Next's dependency traces.
+    const hiddenGlobMatch = (path: string) => firstMagic !== -1 && runtimeSegments(path).some((part, i) =>
+      part.startsWith(".") && !(part === ".pnpm" && i < firstMagic && namedModules.includes(i - 1) && parts[i] === part));
+    const candidates = firstMagic === -1 ? (existsSync(absolute) ? [relative] : []) :
+      globSync(relative, { cwd: workspace, dot: true, followSymbolicLinks: false });
+    return candidates.flatMap(path => {
+      const refuse = (why: string) => {
+        console.warn("[runtime files] refused trace match " + JSON.stringify(path) + " (" + why + "; include " + JSON.stringify(pattern) + ")");
+        return [];
+      };
+      if (forbiddenRuntimePath(path)) return refuse("credential or protected path");
+      if (hiddenGlobMatch(path)) return refuse("hidden path requires an exact include");
+      if (runtimeSegments(path).filter(part => part === "node_modules").length > namedModules.length) return refuse("unnamed dependency");
+      const from = nodePath.join(workspace, path);
+      const resolved = realpathSync(from);
+      if (!withinRuntimeRoot(traceRoot, resolved)) return refuse("symlink outside trace root");
+      const target = nodePath.relative(workspace, resolved);
+      if (forbiddenRuntimePath(target) || (from !== resolved &&
+          // Named dependency symlinks may resolve into the internal pnpm store.
+          !runtimeSegments(target).every((part, i, segments) => !part.startsWith(".") ||
+            (part === ".pnpm" && segments[i - 1] === "node_modules" && namedModules.length > 0))))
+        return refuse("protected symlink target");
+      const dest = withinRuntimeRoot(appDir, from) ? nodePath.relative(appDir, from) : nodePath.join(".workspace", path);
+      const item = entry(from, dest, true);
+      return item ? [item] : [];
+    });
+  };
+  const excluded = (patterns: string[], from: string) => patterns.length > 0 &&
+    matchGlob(patterns.map(pattern => nodePath.resolve(appDir, pattern)), { dot: true, contains: true })(from);
+  const routeExcludes = traceRoutes.map(route => keys(trace.outputFileTracingExcludes, route));
+  for (const pattern of runtimeFiles.include) {
+    for (const item of traceGlob(pattern)) explicit.set(item.to, item);
+  }
+  for (const [i, route] of traceRoutes.entries()) {
+    for (const pattern of keys(trace.outputFileTracingIncludes, route)) {
+      if (!byPattern.has(pattern)) byPattern.set(pattern, traceGlob(pattern));
+      for (const item of byPattern.get(pattern)!) {
+        // Use the logical path here, not the real target of an explicitly allowed symlink.
+        const path = item.to.startsWith(".workspace/") ? nodePath.join(workspace, item.to.slice(11)) : nodePath.join(appDir, item.to);
+        if (!excluded(routeExcludes[i]!, path)) explicit.set(item.to, item);
+      }
+    }
+  }
+  add("Next trace includes (union across routes, after excludes)", explicit.values());
+  const groups = new Map<string, RuntimeRead[]>();
+  for (const read of runtimeReads) {
+    const key = read.packageDirectory ?? read.directory ?? read.file;
+    if (!key) continue;
+    const group = groups.get(key) ?? [];
+    group.push(read);
+    groups.set(key, group);
+  }
+  const active = new Set<RuntimeRead>();
+  const cwdDirs = new Set<string>();
+  const packageMembers = new Map<string, string[]>();
+  const listDirectory = (root: string, path: string) => {
+    const absolute = nodePath.join(root, path);
+    if (!withinRuntimeRoot(root, absolute) || !existsSync(absolute) || realpathSync(absolute) !== absolute ||
+        !statSync(absolute).isDirectory()) return [];
+    return globSync(path + "/**/*", {
+      cwd: root,
+      followSymbolicLinks: false,
+      ignore: ["**/node_modules/**", "**/.git/**", "**/.next/**", "**/.output/**", "**/dist/**", "**/build/**", "**/coverage/**"],
+    });
+  };
+  for (const [key, group] of groups) {
+    const pkg = Boolean(group[0]!.packageDirectory);
+    const root = pkg ? workspace : appDir;
+    const paths = group[0]!.file ? [key] : listDirectory(root, key);
+    const candidates = paths.flatMap(path => {
+      const from = nodePath.join(root, path);
+      const to = pkg ? nodePath.join(".packages", path) : path;
+      if (!copies.has(to) && (!inferContentExtension.test(path) || !group.some(read => !read.extension || path.endsWith("." + read.extension)))) return [];
+      const item = copies.get(to) ?? entry(from, to);
+      if (!item || (routeExcludes.length && routeExcludes.every(patterns => excluded(patterns, from)))) return [];
+      return [item];
+    });
+    const ignored = ignoredPaths(candidates.filter(item => !copies.has(item.to)).map(item => item.from));
+    const entries = candidates.filter(item => copies.has(item.to) || !ignored.has(item.from));
+    if (!add(key, entries, true)) continue;
+    if (pkg) packageMembers.set(key, entries.map(item => item.to.slice(".packages/".length)));
+    for (const read of group) {
+      active.add(read);
+      if (read.directory && !read.moduleRelative) cwdDirs.add(read.directory);
+    }
+  }
+  console.log("[runtime files] total: " + copies.size + " files, " + total + " bytes");
+  const json = [...copies.keys()].filter(path => /\\.json$/i.test(path));
+  if (json.length) console.warn("[runtime files] review JSON being shipped: " + json.join(", "));
+  return { copies, active, cwdDirs, appDir, packageMembers };
+}
+function copyRuntimeFiles(output: string) {
+  const { copies } = runtimePlan ??= planRuntimeFiles();
+  const root = nodePath.join(realpathSync(output), "runtime-files");
+  mkdirSync(root, { recursive: true });
+  if (realpathSync(root) !== root) throw new Error("Refusing a symlinked runtime-files destination");
+  writeFileSync(nodePath.join(root, ".next-to-start-runtime"), "", { flag: "wx" });
+  for (const copy of copies.values()) {
+    const to = nodePath.join(root, copy.to);
     mkdirSync(nodePath.dirname(to), { recursive: true });
-    copyFileSync(from, to);
+    if (realpathSync(nodePath.dirname(to)) !== nodePath.dirname(to) || existsSync(to))
+      throw new Error("Refusing an existing or symlinked runtime file destination: " + to);
+    if (realpathSync(copy.from) !== copy.from || statSync(copy.from).size > copy.bytes)
+      throw new Error("Runtime input changed during build; rebuild to recheck its path and size: " + copy.from);
+    copyFileSync(copy.from, to, fsConstants.COPYFILE_EXCL);
+    console.log("[runtime files] copied " + copy.to);
   }
 }
 function runtimeFileReads(): Plugin {
+  const helper = "virtual:next-to-start/runtime-files";
   return {
     name: "next-to-start:runtime-file-reads",
     apply: "build",
     enforce: "pre",
     applyToEnvironment: (environment) => environment.config.consumer === "server",
+    buildStart() { runtimePlan ??= planRuntimeFiles(); },
+    resolveId(id) { if (id === helper) return "\\0" + helper; },
+    load(id) { if (id === "\\0" + helper) return runtimeFileHelpers(); },
     transform(code, id) {
       const file = id.split("?")[0];
-      const reads = runtimeReads.filter((read) => fileURLToPath(new URL(read.module, import.meta.url)) === file);
-      let changed = false, dynamic = false;
+      const reads = runtimeReads.filter(read => fileURLToPath(new URL(read.module, import.meta.url)) === file);
+      if (!reads.length) return null;
+      const { active, cwdDirs, appDir, packageMembers } = runtimePlan ??= planRuntimeFiles();
+      let changed = false;
       for (const read of reads) {
-        if (!code.includes(read.call)) continue;
+        if (!active.has(read) && !(read.glob === "cwd" && !read.directory && cwdDirs.size)) continue;
+        if (!code.includes(read.call)) {
+          console.warn("[runtime files] planned read no longer matches " + read.module + ": " + read.call);
+          continue;
+        }
+        const offset = read.call.indexOf(read.argument, read.call.indexOf("(") + 1);
+        if (offset < 0) continue;
+        let replacement: string;
+        if (read.packagePrefix && read.packageDirectory) {
+          const lookup = Object.fromEntries((packageMembers.get(read.packageDirectory) ?? []).map(path =>
+            [read.packagePrefix + path.slice(read.packageDirectory!.length + 1), nodePath.join(".packages", path)]));
+          replacement = "__nextToStartLoadPackage(" + read.argument + ", " + JSON.stringify(lookup) + ", " + Boolean(read.require) + ")";
+        } else {
+          const base = read.moduleRelative ? JSON.stringify(appDir) : "process.cwd()";
+          const liveModule = read.moduleRelative ? JSON.stringify(file) : "null";
+          if (read.listing) {
+            const open = read.call.indexOf("(");
+            const dirs = read.glob === "cwd" && !read.moduleRelative ? [...cwdDirs] : [read.file ?? read.directory];
+            const params = [read.listing, read.glob ?? null, dirs].map(value => JSON.stringify(value)).join(", ");
+            replacement = "__nextToStartListing(" + params + ", " + base + ", " + liveModule +
+              ", " + read.call.slice(open + 1);
+          } else {
+            const path = "__nextToStartContentPath(" + read.argument + ", " + JSON.stringify(read.file ?? read.directory) +
+              ", " + base + ", " + liveModule + ")";
+            replacement = read.call.slice(0, offset) + path + read.call.slice(offset + read.argument.length);
+          }
+        }
         changed = true;
-        dynamic ||= read.dynamic;
-        code = code.replaceAll(read.call, () => read.replacement);
+        code = code.replaceAll(read.call, () => replacement);
       }
       if (!changed) return null;
-      if (!dynamic) return code;
       // Keep directives at the top. Module-scope and function-scope reads both use this resolver.
-      return code + "\\n" + \`import * as __nextToStartContentPaths from "node:path";
-function __nextToStartContentPath(path, directory) {
-  const cwd = process.cwd();
-  const relative = __nextToStartContentPaths.relative(cwd, __nextToStartContentPaths.resolve(cwd, path));
-  if (!relative.startsWith(__nextToStartContentPaths.normalize(directory) + __nextToStartContentPaths.sep)) return path;
-  return __nextToStartContentPaths.join(cwd, ".output", "runtime-files", relative);
-}\`;
+      return code + "\\nimport { __nextToStartContentPath, __nextToStartListing, __nextToStartLoadPackage } from " +
+        JSON.stringify(helper) + ";";
     },
   };
+}
+
+function runtimeFileHelpers() {
+  return \`import * as __nextToStartContentPaths from "node:path";
+import * as __nextToStartFs from "node:fs";
+import * as __nextToStartFsPromises from "node:fs/promises";
+import { createRequire as __nextToStartCreateRequire } from "node:module";
+import { fileURLToPath as __nextToStartFilePath, pathToFileURL as __nextToStartFileUrl } from "node:url";
+let __nextToStartRuntimeRoot;
+function __nextToStartRuntimeFile(path) {
+  if (!__nextToStartRuntimeRoot) {
+    // Bracket access leaves this URL alone in the source-module URL compatibility transform.
+    for (let dir = __nextToStartContentPaths.dirname(__nextToStartFilePath(import.meta["url"]));;) {
+      const root = __nextToStartContentPaths.join(dir, "runtime-files");
+      if (__nextToStartFs.existsSync(__nextToStartContentPaths.join(root, ".next-to-start-runtime"))) {
+        __nextToStartRuntimeRoot = root;
+        break;
+      }
+      const parent = __nextToStartContentPaths.dirname(dir);
+      if (parent === dir) throw new Error("Missing built runtime-files directory");
+      dir = parent;
+    }
+  }
+  return __nextToStartContentPaths.join(__nextToStartRuntimeRoot, path);
+}
+function __nextToStartRelative(path, base) {
+  if (path instanceof URL) path = __nextToStartFilePath(path);
+  return __nextToStartContentPaths.relative(base, __nextToStartContentPaths.resolve(base, path));
+}
+function __nextToStartUnder(relative, directory) {
+  return relative === directory || relative.startsWith(directory + __nextToStartContentPaths.sep);
+}
+function __nextToStartCanReadLive(module) {
+  return module === null || __nextToStartFs.existsSync(module);
+}
+function __nextToStartSelectPath(path, relative, module) {
+  if (__nextToStartCanReadLive(module) && __nextToStartFs.existsSync(path)) return path;
+  const copied = __nextToStartRuntimeFile(relative);
+  return __nextToStartFs.existsSync(copied) ? copied : path;
+}
+export function __nextToStartContentPath(path, directory, base, module) {
+  if (typeof path !== "string" && !(path instanceof URL)) return path;
+  const relative = __nextToStartRelative(path, base);
+  return __nextToStartUnder(relative, directory) ? __nextToStartSelectPath(path, relative, module) : path;
+}
+const __nextToStartSortNames = ([a], [b]) => a < b ? -1 : a > b ? 1 : 0;
+function __nextToStartMissing(error) {
+  return error?.code === "ENOENT";
+}
+function __nextToStartKey(root, entry) {
+  if (typeof entry === "string") return __nextToStartContentPaths.normalize(entry);
+  return __nextToStartContentPaths.join(
+    __nextToStartContentPaths.relative(root, entry.parentPath), entry.name.toString());
+}
+function __nextToStartMerge(live, copy, liveRoot, copyRoot) {
+  const entries = new Map();
+  const blocked = new Set();
+  for (const entry of live) {
+    const key = __nextToStartKey(liveRoot, entry);
+    entries.set(key, entry);
+    if (typeof entry !== "string" && !entry.isDirectory()) blocked.add(key);
+  }
+  for (const entry of copy) {
+    const key = __nextToStartKey(copyRoot, entry);
+    if (entries.has(key)) continue;
+    let parent = __nextToStartContentPaths.dirname(key);
+    while (parent !== "." && !blocked.has(parent)) {
+      const next = __nextToStartContentPaths.dirname(parent);
+      if (next === parent) break;
+      parent = next;
+    }
+    if (!blocked.has(parent)) entries.set(key, entry);
+  }
+  return [...entries].sort(__nextToStartSortNames);
+}
+function __nextToStartEntry([, entry]) {
+  // Older Node exposed this as path; parentPath is the native name on current Node.
+  if (typeof entry !== "string" && !("path" in entry))
+    Object.defineProperty(entry, "path", { configurable: true, get() { return this.parentPath; } });
+  return entry;
+}
+// A merged opendir has no single OS handle. Keep the Dir read/close and async iteration
+// contracts, retaining the real parentPath/path on each Dirent for direct filesystem reads.
+function __nextToStartMergedDir(path, entries) {
+  let cursor = 0, closed = false;
+  const check = () => {
+    if (closed) throw Object.assign(new Error("Directory handle was closed"), { code: "ERR_DIR_CLOSED" });
+  };
+  const readSync = () => { check(); return entries[cursor++] ?? null; };
+  const closeSync = () => { check(); closed = true; };
+  const callbackOrPromise = (action, callback) => {
+    const pending = Promise.resolve().then(action);
+    if (callback === undefined) return pending;
+    pending.then(value => callback(null, value), error => callback(error));
+  };
+  return {
+    path, readSync, closeSync,
+    read: callback => callbackOrPromise(readSync, callback),
+    close: callback => callbackOrPromise(closeSync, callback),
+    async *[Symbol.asyncIterator]() {
+      try { for (let entry; (entry = readSync()) !== null;) yield entry; }
+      finally { if (!closed) closeSync(); }
+    },
+  };
+}
+export function __nextToStartListing(operation, glob, dirs, base, module, ...args) {
+  const slash = operation.lastIndexOf("/");
+  const method = operation.slice(slash + 1);
+  const promise = operation.startsWith("fs/promises/");
+  const sync = method.endsWith("Sync");
+  const callback = !promise && !sync ? args.at(-1) : null;
+  const native = (promise ? __nextToStartFsPromises : __nextToStartFs)[method];
+  if (!promise && !sync && typeof callback !== "function") return native(...args);
+  const input = args[0];
+  const options = args[1] === callback ? undefined : args[1];
+  const root = glob === "pattern" ? base : glob ? options?.cwd : input;
+  if (typeof root !== "string" && !(root instanceof URL)) return native(...args);
+  const relative = __nextToStartRelative(root, base);
+  if (glob !== "pattern" && !dirs.some(dir => __nextToStartUnder(relative, dir))) return native(...args);
+  const copyRoot = __nextToStartRuntimeFile(relative);
+  const liveRoot = __nextToStartContentPaths.resolve(base, root instanceof URL ? __nextToStartFilePath(root) : root);
+  const useLive = __nextToStartCanReadLive(module);
+  const supplied = typeof options === "string" ? { encoding: options } : options;
+  if (glob) {
+    if (!__nextToStartFs.existsSync(glob === "pattern" ? __nextToStartRuntimeFile(dirs[0]) : copyRoot)) return native(...args);
+    const globOptions = cwd => ({ ...supplied, cwd });
+    const combine = (live, copy) => __nextToStartMerge(live, copy, liveRoot, copyRoot).map(__nextToStartEntry);
+    if (sync) return combine(useLive ? native(input, globOptions(liveRoot)) : [], native(input, globOptions(copyRoot)));
+    const list = async function* () {
+      const run = cwd => Array.fromAsync(__nextToStartFsPromises.glob(input, globOptions(cwd)));
+      const [live, copy] = await Promise.all([useLive ? run(liveRoot) : [], run(copyRoot)]);
+      yield* combine(live, copy);
+    };
+    if (promise) return list();
+    Array.fromAsync(list()).then(entries => callback(null, entries), error => callback(error));
+    return;
+  }
+  if (!__nextToStartFs.existsSync(copyRoot)) return native(...args);
+  const open = method.startsWith("opendir");
+  const dirOptions = { ...supplied, withFileTypes: true };
+  function combine(live, copy) {
+    const merged = __nextToStartMerge(live, copy, liveRoot, copyRoot);
+    if (open) return __nextToStartMergedDir(root instanceof URL ? __nextToStartFilePath(root) : root, merged.map(__nextToStartEntry));
+    if (supplied?.withFileTypes) return merged.map(__nextToStartEntry);
+    return merged.map(([key, entry]) => supplied?.encoding === "buffer"
+      ? dirOptions.recursive ? Buffer.from(key) : entry.name
+      : key);
+  }
+  const missing = error => { if (__nextToStartMissing(error)) return []; throw error; };
+  if (sync) {
+    let live = [];
+    if (useLive) {
+      try { live = __nextToStartFs.readdirSync(liveRoot, dirOptions); }
+      catch (error) { live = missing(error); }
+    }
+    return combine(live, __nextToStartFs.readdirSync(copyRoot, dirOptions));
+  }
+  const pending = Promise.all([
+    useLive ? __nextToStartFsPromises.readdir(liveRoot, dirOptions).catch(missing) : [],
+    __nextToStartFsPromises.readdir(copyRoot, dirOptions),
+  ]).then(([live, copy]) => combine(live, copy));
+  if (promise) return pending;
+  pending.then(entries => callback(null, entries), error => callback(error));
+}
+export function __nextToStartLoadPackage(request, files, sync) {
+  if (!Object.hasOwn(files, request)) {
+    if (!sync) return import(request);
+    return __nextToStartCreateRequire(import.meta["url"])(request);
+  }
+  const path = __nextToStartRuntimeFile(files[request]);
+  if (sync) return __nextToStartCreateRequire(path)(path);
+  const url = __nextToStartFileUrl(path).href;
+  return path.endsWith(".json") ? import(url, { with: { type: "json" } }) : import(url);
+}\`;
 }
 
 `;
@@ -9832,6 +10293,7 @@ function startDependencies(
   if (facts.reactCompiler) add("devDependencies", VERSIONS.reactCompiler);
   if (facts.lingui) add("devDependencies", VERSIONS.lingui);
   if (facts.svgr) add("devDependencies", VERSIONS.svgr);
+  if (facts.runtimeFiles) add("devDependencies", { ignore: "^7.0.5", picomatch: "^4.0.4", tinyglobby: "^0.2.17" });
   if (facts.mdx?.options) add("devDependencies", VERSIONS.mdx);
   if (facts.webVitals) add("dependencies", VERSIONS.webVitals);
   if (facts.pagesApi) {

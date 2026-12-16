@@ -81,7 +81,24 @@ test("an inline server action is flagged with its line; a \"use server\" module'
   });
   const actions = flagged.filter((f) => /server action/.test(f.why));
   assert.deepEqual(actions.map((f) => [f.file, f.line]), [["app/form/page.tsx", 2]]);
-  assert.match(actions[0]!.why, /^inline server action inline: /);
+  assert.match(actions[0]!.why, /^inline server action inline doesn't run on the migrated app: with JavaScript the browser throws "Unsupported Flight action reference".*Move it to a "use server" module/);
+});
+
+// A built app in Chromium (December 16): inline actions in a page form, passed as a prop, closing over a
+// value, and in a layout all failed, with and without JavaScript. Every one is flagged and counted up front.
+test("every inline server action shape is flagged, and the headline counts them", async () => {
+  const action = (name: string, body = "") => `  async function ${name}() {\n    "use server";\n    ${body}\n  }\n`;
+  const { flagged, summary } = await outputOf({
+    "app/form/page.tsx": `export default function Page() {\n${action("save")}  return <form action={save} />;\n}\n`,
+    "app/prop/page.tsx": `import { Button } from "./button";\nexport default function Page() {\n${action("ping")}  return <Button act={ping} />;\n}\n`,
+    "app/prop/button.tsx": `"use client";\nexport function Button({ act }: { act: () => Promise<void> }) { return <button onClick={() => act()}>go</button>; }\n`,
+    "app/closure/page.tsx": `export default async function Page() {\n  const owner = "x";\n${action("keep", "console.log(owner);")}  return <form action={keep} />;\n}\n`,
+    "app/area/layout.tsx": `export default function Layout({ children }: { children: React.ReactNode }) {\n${action("track")}  return <section><form action={track} />{children}</section>;\n}\n`,
+    "app/area/page.tsx": `export default function Page() { return <p>area</p>; }\n`,
+  });
+  const inline = flagged.filter((f) => f.why.startsWith("inline server action"));
+  assert.deepEqual(inline.map((f) => f.file).sort(), ["app/area/layout.tsx", "app/closure/page.tsx", "app/form/page.tsx", "app/prop/page.tsx"]);
+  assert.match(summary, /\n4 inline server actions \(a "use server" function inside a component\) won't run: move each to a "use server" module; flagged with each file and line\./);
 });
 
 test("a next.config that exports a function of the phase is called with it, its requires as imports", async () => {

@@ -1,0 +1,105 @@
+// Deliberately exhaustive: a new file or runtime export must be reviewed for its
+// environments and added to a render scenario (or marked as infrastructure).
+import ts from "typescript";
+import { STAND_IN_FILES } from "../stand-ins.generated.ts";
+
+export const serverHooks = [
+  "useRouter", "usePathname", "useSearchParams", "useParams",
+  "useSelectedLayoutSegments", "useSelectedLayoutSegment",
+] as const;
+
+// For infrastructure, "rsc" means import coverage, not an app-facing API
+// that can meaningfully be called from a page. Its behavior has separate tests.
+export const infrastructure = {
+  "action-reference-id.ts": ["rsc", "ACTION_REFERENCE_PREFIX ACTION_REFERENCE_EXPORT actionReferenceId readActionReferenceId"],
+  "action-references.browser.ts": ["browser", "registerActionReference installActionCallback"],
+  "action-references.rsc.ts": ["rsc", "registerActionReference installActionCallback"],
+  "action-references.ts": ["rsc", "registerActionReference installActionCallback"],
+  "actions.ts": ["rsc", "setActionRouter runAction serverAction"],
+  "client-stylesheets.ts": ["config", "clientStylesheetNames"],
+  "dev-server.ts": ["config", "devServer actionReferenceEnvironments flightControlDigests commonJsOnlyPackages"],
+  "exit-on-signal.ts": ["rsc", "pendingAfterWork exitOnSignal default"],
+  "flight-control.ts": ["rsc", "flightRedirectTarget flightErrorDigest restoreFlightControl"],
+  "flight-rows.ts": ["rsc", "checkFlightRows"],
+  "instrumentation-types.ts": ["rsc", ""],
+  "load-env.ts": ["config", ""],
+  "metadata-route-types.ts": ["rsc", ""],
+  "next/constants.ts": ["config", "PHASE_EXPORT PHASE_PRODUCTION_BUILD PHASE_PRODUCTION_SERVER PHASE_DEVELOPMENT_SERVER PHASE_TEST PHASE_INFO setPhase phaseOfViteCommand currentPhase"],
+  "next/page-headers.ts": ["rsc", "PAGE_LOCATION_HEADER"],
+  "next/request.ts": ["rsc", "compileSource outsideBasePath basePathSlashLocation runNextPipeline serverFunctionCall routeOfFile localPage pageChecks withPageHeaders"],
+  "next/root-params.ts": ["rsc", "withRootParams"],
+  "next/syncable.ts": ["rsc", "syncable"],
+  "next/test-router.tsx": ["test", "nextRouterTestUi"],
+  "next/turbopack-env.ts": ["rsc", ""],
+  "next-page-request.ts": ["rsc", "setPageRouter pageLocation pageRedirect startInstance"],
+  "pages-api.ts": ["rsc", "pagesApiHandler paramsOf parseBytes"],
+  "path-prefix.ts": ["rsc", "pathPrefixRewrite"],
+  "request-cache.ts": ["rsc", "cache"],
+  "route-result.tsx": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError BlockedMetadata DeferredRouteResult"],
+  "route-work.ts": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError blockingRouteWork finishBlockingFlight recoverRouteWork readRouteMetadata metadataOutletFallback"],
+  "runtime-env.ts": ["nitro", "default"],
+  "search.ts": ["rsc", "parseSearch stringifySearch"],
+  "server-externals.ts": ["config", "lazyRequireExternals shipRequiredExternals optionalRequiresInDeps"],
+  "settle.ts": ["rsc", "settle"],
+  "vite-env.d.ts": ["types", ""],
+} as const;
+
+// Each scenario points at runtime exports it actually uses. The same export
+// can appear in both contexts; coverage is a union for inventory accounting.
+export const scenarios = {
+  "shared": {
+    "geist/font.ts": "GeistSans GeistMono",
+    "next/dynamic.tsx": "default",
+    "next/error.tsx": "default",
+    "next/font.ts": "default localFamily fontParts nextFont localFont",
+    "next/form.tsx": "default",
+    "next/image-component.tsx": "default",
+    "next/image-props.ts": "getImageProps",
+    "next/image.tsx": "default getImageProps",
+    "next/link.tsx": "default formatUrl",
+    "next/script.tsx": "default",
+  },
+  "server-apis": {
+    "metadata.ts": "DEFAULT_VIEWPORT routeHead metadataToHead robotsToText sitemapToXml",
+    "next/cache.ts": "wasRevalidated revalidateTag updateTag revalidatePath refresh unstable_cache unstable_noStore noStore cacheLife unstable_cacheLife cacheTag unstable_cacheTag unstable_expirePath unstable_expireTag",
+    "next/font-google.ts": "", // The template is empty; the fixture also exercises the synthesized Inter export.
+    "next/headers.ts": "headers cookies",
+    "next/server.ts": "appRouteResponse serializeCookie RequestCookies ResponseCookies NextURL NextRequest toNextRequest NextResponse nextRequestHeaders isNextResponseNext rewriteOf after NextFetchEvent userAgent",
+  },
+  "navigation": {
+    "next/navigation.ts": `RedirectType redirect permanentRedirect notFound unstable_rethrow ReadonlyURLSearchParams useServerInsertedHTML ${serverHooks.join(" ")}`,
+    "next/web-vitals.ts": "useReportWebVitals",
+  },
+} as const;
+
+export function names(value: string): string[] {
+  return value ? value.split(" ") : [];
+}
+
+// Inspect emitted JS rather than matching 'export' in source text, so type
+// exports, export lists, aliases and default assignments are handled correctly.
+export function runtimeExports(path: string): string[] {
+  if (path.endsWith(".d.ts")) return [];
+  const source = STAND_IN_FILES[path];
+  if (source === undefined || !/\.tsx?$/.test(path)) throw new Error(`Classify new stand-in format: ${path}`);
+  const output = ts.transpileModule(source, {
+    fileName: path,
+    compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.Preserve },
+  }).outputText;
+  const ast = ts.createSourceFile(path, output, ts.ScriptTarget.ESNext, true, ts.ScriptKind.TSX);
+  const binding = (name: ts.BindingName): string[] =>
+    ts.isIdentifier(name) ? [name.text] : name.elements.flatMap(part => ts.isBindingElement(part) ? binding(part.name) : []);
+  return ast.statements.flatMap(node => {
+    if (ts.isExportAssignment(node)) return ["default"];
+    if (ts.isExportDeclaration(node)) {
+      if (!node.exportClause) throw new Error(`Inventory must resolve wildcard re-export in ${path}`);
+      return ts.isNamedExports(node.exportClause) ? node.exportClause.elements.map(element => element.name.text) : [node.exportClause.name.text];
+    }
+    const modifiers = ts.canHaveModifiers(node) ? ts.getModifiers(node) : undefined;
+    if (!modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)) return [];
+    if (modifiers.some(modifier => modifier.kind === ts.SyntaxKind.DefaultKeyword)) return ["default"];
+    if (ts.isVariableStatement(node)) return node.declarationList.declarations.flatMap(declaration => binding(declaration.name));
+    if (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) return [node.name?.text ?? "default"];
+    throw new Error(`Inventory must resolve export ${node.getText(ast)} in ${path}`);
+  }).sort();
+}
