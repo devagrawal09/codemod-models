@@ -259,7 +259,7 @@ export default async function nextToTanStackStart({
     "Rewrite links, navigation, notFound and redirect for TanStack Router where proven, repoint other next/* imports at the stand-ins, and turn server actions into server functions",
     () => {
       return appCode(app, plan, inventory, {
-        except: [routes.rootLayout, ...tests.routerTests],
+        except: [routes.rootLayout, routes.documentLayout, ...tests.routerTests],
         routerDiagnosticFiles: tests.flagged.map(({ file }) => file),
         testLoads,
       });
@@ -1014,6 +1014,12 @@ interface PlannedRoute {
   params: ParamSource[];
   /** The root route when Next.js's root layout (`source`) sits under a segment and stays a layout route of its own. */
   nestedRoot?: boolean;
+  /**
+   * On the root route, when the root layout renders no `<html>` and `<body>` and the one layout below
+   * it that does is this file (`app/(site)/layout.tsx`): the document comes from it, and it stays a
+   * layout route without them.
+   */
+  document?: string;
 }
 
 interface Plan {
@@ -1045,8 +1051,26 @@ function planFileRoutes(
       : `${options.app}/`;
   const routesDir = options.routesDir ?? `${app}${ROUTES_DIR}`;
   const plan = planRoutes(files as AppRouterFile[], routesDir);
-  if (plan.routes.some((route) => route.kind === "root")) return plan;
   const documents = options.documentLayouts ?? [];
+  const multipleRoots = (layouts: readonly string[], intro: string) =>
+    new Error(
+      `${intro} ${layouts.length} layouts render <html> and <body> (${layouts.join(", ")}): Next.js's multiple root layouts, a full page load between them. TanStack Start renders one document, from src/routes/__root.tsx, so this isn't migrated: give the app one layout that renders <html> and <body> (the root layout, or one below it), then run the migration again. Nothing was written.`,
+    );
+  const rootRoute = plan.routes.find((route) => route.kind === "root");
+  if (rootRoute) {
+    if (!options.documentLayouts || documents.includes(rootRoute.source)) return plan;
+    const below = documents.filter((file) => file !== rootRoute.source);
+    if (below.length > 1)
+      throw multipleRoots(below, `${rootRoute.source} renders no <html> and <body>, and`);
+    if (!below.length) return plan;
+    return {
+      ...plan,
+      routes: plan.routes.map((route) =>
+        route === rootRoute ? { ...route, document: below[0]! } : route,
+      ),
+    };
+  }
+  if (documents.length > 1) throw multipleRoots(documents, "There is no root layout, and");
   const nested = plan.routes
     .filter(
       (route) => route.kind === "layout" && documents.includes(route.source),
@@ -1603,6 +1627,8 @@ function fileRoutes(
   skipped: { file: string; why: string }[];
   flagged: Flag[];
   rootLayout: string | null;
+  /** The layout below the root that renders the document (`PlannedRoute.document`), rewritten here in full too. */
+  documentLayout: string | null;
 } {
   const plan = planned as Plan;
   const fonts = inventory.fonts as { calls: FontCall[] };
@@ -1626,6 +1652,7 @@ function fileRoutes(
   const flags = [...slotFlags(plan), ...pagesApiFlags(pagesApi)];
   let appRouteFiles = 0;
   let rootLayout: string | null = null;
+  let documentLayout: string | null = null;
   for (const route of plan.routes) {
     if (route.kind === "handler" && facts(route.source).upgrade) {
       const why = "the next-ws UPGRADE export is not migrated; wire the WebSocket handler into the target server";
@@ -1648,6 +1675,9 @@ function fileRoutes(
             google: googleFontsHref(fonts.calls),
           }
         : undefined;
+      const document = route.document
+        ? { layout: parse({ text: files.read(route.document), path: route.document }).root(), source: route.document }
+        : undefined;
       const root = migrateRoot(
         layout,
         route,
@@ -1655,24 +1685,28 @@ function fileRoutes(
         standIn,
         rootFonts,
         images.heads.get(route.routeFile),
+        document,
       );
-      const code = moduleEdits(
-        parse({
-          text: files.read(route.source),
-          path: route.source,
-          language: "tsx",
-        }).root(),
-        route.source,
-        inApp(app, STAND_INS_DIR),
-        { isRouteModule: true, isInstrumentation: false },
-      );
+      const codeOf = (file: string) =>
+        moduleEdits(
+          parse({ text: files.read(file), path: file, language: "tsx" }).root(),
+          file,
+          inApp(app, STAND_INS_DIR),
+          { isRouteModule: true, isInstrumentation: false },
+        ).edits;
       rootLayout = route.source;
       written.push(route.source);
       changes.push(
         ...root.edits,
-        ...outside(code.edits, root.edits),
+        ...outside(codeOf(route.source), root.edits),
         createFile(route.routeFile, root.routeText),
       );
+      if (route.document) {
+        // The document layout's own route is written below like any layout; its module is edited here.
+        documentLayout = route.document;
+        written.push(route.document);
+        changes.push(...root.documentEdits, ...outside(codeOf(route.document), root.documentEdits));
+      }
       continue;
     }
     changes.push(
@@ -1723,6 +1757,7 @@ function fileRoutes(
       ...routeModuleFlags(inventory.routeModules as Record<string, RouteModuleFacts>),
     ],
     rootLayout,
+    documentLayout,
   };
 }
 
@@ -3612,6 +3647,8 @@ ${router().fileRouteStatement(route.id, [{ name: "server", value: start().server
 interface RootParts {
   /** Edits to the root layout: <html> and <body> unwrapped, global CSS imports moved out. */
   edits: CommitChange[];
+  /** With a `document` layout: the edits to it (its <html> and <body> unwrapped, imports only they used). */
+  documentEdits: CommitChange[];
   routeText: string;
 }
 
@@ -3639,11 +3676,16 @@ function migrateRoot(
   support: (from: string, module: string) => string,
   fonts?: RootFonts,
   fileImages?: string,
+  document?: { layout: SgNode; source: string },
 ): RootParts {
   const edits: CommitChange[] = [];
+  // The file that renders <html> and <body>: the root layout, or the one layout below it that does.
+  const shellLayout = document?.layout ?? layout;
+  const shellRoute = document ? { ...route, source: document.source } : route;
+  const shellEdits: CommitChange[] = document ? [] : edits;
   const params = new Set(route.params.map((p) => p.name));
   const renderLocals = new Set(
-    layout
+    shellLayout
       .findAll({
         rule: {
           kind: "variable_declarator",
@@ -3653,11 +3695,11 @@ function migrateRoot(
       .flatMap((d) => identifiersIn(d.field("name")?.text() ?? ""))
       .filter((name) => !params.has(name)),
   );
-  const html = shellElement(layout, "html", renderLocals);
-  const body = shellElement(layout, "body", renderLocals);
+  const html = shellElement(shellLayout, "html", renderLocals);
+  const body = shellElement(shellLayout, "body", renderLocals);
   if (!html || !body)
     throw new Error(
-      `${route.source}: the root layout renders no <html> and <body>`,
+      `${shellRoute.source}: the root layout renders no <html> and <body>`,
     );
   const innerOf = (element: SgNode) =>
     element
@@ -3686,7 +3728,7 @@ function migrateRoot(
   }
   // <html> that held only <body> leaves one fragment, not one inside another (a lint error).
   const only = /^<>([\s\S]*)<\/>$/.exec(content.trim());
-  edits.push(
+  shellEdits.push(
     replace(
       html.element,
       only && !/<\/?>/.test(only[1]!) ? content.trim() : `<>${content}</>`,
@@ -3697,7 +3739,7 @@ function migrateRoot(
     ...identifiersIn(html.attributes),
     ...identifiersIn(body.attributes),
   ]);
-  const declarations = topLevelDeclarations(layout);
+  const declarations = topLevelDeclarations(shellLayout);
   const copiedDeclarations: string[] = [];
   for (let grew = true; grew; ) {
     grew = false;
@@ -3715,7 +3757,7 @@ function migrateRoot(
   const declarationOrder = declarations
     .map((d) => d.text)
     .filter((t) => copiedDeclarations.includes(t));
-  let rest = layout.text().replace(html.element.text(), content);
+  let rest = shellLayout.text().replace(html.element.text(), content);
   const movable = declarations.filter(
     (d) => copiedDeclarations.includes(d.text) && !d.exported,
   );
@@ -3727,45 +3769,49 @@ function migrateRoot(
       )
     )
       continue;
-    edits.push(remove(declaration.node));
+    shellEdits.push(remove(declaration.node));
     rest = rest.replace(declaration.text, "");
   }
-  const remaining = layout
+  const remaining = shellLayout
     .findAll({ rule: { kind: "import_statement" } })
     .reduce((text, statement) => text.replace(statement.text(), ""), rest);
   const copied: string[] = [];
   const css: { name: string; from: string }[] = [];
-  for (const statement of layout.findAll({
-    rule: { kind: "import_statement" },
-  })) {
+  const importsOf = (file: SgNode, from: PlannedRoute, fileEdits: CommitChange[]) =>
+    file.findAll({ rule: { kind: "import_statement" } }).map((statement) => ({ statement, from, fileEdits }));
+  for (const { statement, from, fileEdits } of [
+    ...(document ? importsOf(layout, route, edits) : []),
+    ...importsOf(shellLayout, shellRoute, shellEdits),
+  ]) {
     const source = statement.field("source")?.text().slice(1, -1) ?? "";
     const clause = statement
       .children()
       .find((c) => c.kind() === "import_clause");
     if (!clause && /\.(css|scss|sass|less)$/.test(source)) {
-      css.push({ name: `css${css.length}`, from: rebase(source, route) });
-      edits.push(remove(statement));
+      css.push({ name: `css${css.length}`, from: rebase(source, from) });
+      fileEdits.push(remove(statement));
       continue;
     }
+    if (from !== shellRoute) continue;
     const names = localNames(statement);
     const wanted = names.filter((n) => used.has(n));
     if (!wanted.length || statement.text().startsWith("import type")) continue;
-    copied.push(namedOrDefault(statement, wanted, rebase(source, route)));
+    copied.push(namedOrDefault(statement, wanted, rebase(source, shellRoute)));
     const kept = names.filter(
       (n) =>
         !wanted.includes(n) ||
         new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`).test(remaining),
     );
-    if (!kept.length) edits.push(remove(statement));
+    if (!kept.length) shellEdits.push(remove(statement));
     else if (kept.length < names.length)
-      edits.push(
+      shellEdits.push(
         replace(
           statement,
           namedOrDefault(
             statement,
             kept,
             mappedSpecifier(
-              route.source,
+              shellRoute.source,
               source,
               route.routeFile.replace(/\/routes\/.*$/, "/start"),
             ) ?? source,
@@ -3796,9 +3842,11 @@ function migrateRoot(
     viewport =
       "await (generateViewport as (...args: unknown[]) => ReturnType<typeof generateViewport>)({})";
   }
+  const documentEdits = document ? shellEdits : [];
   if (route.nestedRoot)
     return {
       edits,
+      documentEdits,
       routeText: nestedRootText(route, html, body, {
         css,
         fonts,
@@ -3861,7 +3909,7 @@ function RootComponent() {
   );
 }
 `;
-  return { edits, routeText };
+  return { edits, documentEdits, routeText };
 }
 
 /**

@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { fileURLToPath } from "node:url";
+import { runWorkflow } from "codemod/testing";
+
 import { manifest, migrate, outputOf } from "./harness.ts";
+
+const WORKFLOW_PATH = fileURLToPath(new URL("../workflow.ts", import.meta.url));
 
 test("a module-level value the <body> attributes read moves to the root route", async () => {
   const out = await migrate({
@@ -89,6 +94,80 @@ test("an older @vitejs/plugin-react on the same major is raised to the one Start
 test("a route param whose name isn't an identifier is quoted in the page's params", async () => {
   const out = await migrate({ "app/sign-in/[[...sign-in]]/page.tsx": `export default async function SignIn({ params }: { params: Promise<{ "sign-in"?: string[] }> }) {\n  return <p>{(await params)["sign-in"]}</p>;\n}\n` });
   assert.match(out["src/routes/sign-in/index.tsx"]!, /syncable\(\{ "sign-in": undefined \}\)/);
+});
+
+test("a root layout without <html> takes its document from the one layout below that renders it, which stays a layout route", async () => {
+  // codemod-app's apps/website: app/layout.tsx returns its children; (landing)/layout.tsx renders the document.
+  const out = await migrate({
+    "app/layout.tsx": `import "./globals.css";
+
+export const metadata = { title: "Site" };
+
+export default function RootLayout(props: { children: React.ReactNode }) {
+  return props.children;
+}
+`,
+    "app/globals.css": "body { margin: 0; }\n",
+    "app/page.tsx": null as never,
+    "app/(site)/layout.tsx": `import { cn } from "../../lib/cn";
+import { Header } from "./header";
+
+export default function SiteLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en" className={cn("dark")}>
+      <body className="min-h-screen">
+        <Header />
+        {children}
+      </body>
+    </html>
+  );
+}
+`,
+    "app/(site)/header.tsx": `export function Header() {\n  return <header>Site</header>;\n}\n`,
+    "app/(site)/page.tsx": `export default function Home() {\n  return <h1>Home</h1>;\n}\n`,
+    "lib/cn.ts": `export const cn = (...names: string[]) => names.join(" ");\n`,
+  });
+  const root = out["src/routes/__root.tsx"]!;
+  assert.match(root, /import \{ cn \} from "\.\.\/\.\.\/lib\/cn";/);
+  assert.match(root, /<html lang="en" className=\{cn\("dark"\)\}>/);
+  assert.match(root, /<body className="min-h-screen">/);
+  assert.match(root, /import RootLayout, \{ metadata \} from "\.\.\/\.\.\/app\/layout";/);
+  assert.match(root, /import css0 from "\.\.\/\.\.\/app\/globals\.css\?url";/);
+  assert.doesNotMatch(out["app/layout.tsx"]!, /globals\.css/);
+  const site = out["app/(site)/layout.tsx"]!;
+  assert.doesNotMatch(site, /<html|<body|lib\/cn/);
+  assert.match(site, /<Header \/>/);
+  assert.ok(out["src/routes/_site/route.tsx"]);
+});
+
+test("several layouts that render <html> (Next.js's multiple root layouts) stop the run before anything is written, saying why", async () => {
+  const document = (name: string) => `export default function ${name}({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body>{children}</body>
+    </html>
+  );
+}
+`;
+  for (const root of [`export default function RootLayout(props: { children: React.ReactNode }) {\n  return props.children;\n}\n`, null]) {
+    const run = await runWorkflow(WORKFLOW_PATH, {
+      host: "quickjs",
+      params: { install: false, finalize: false },
+      target: {
+        "package.json": manifest(),
+        ...(root ? { "app/layout.tsx": root } : {}),
+        "app/(marketing)/layout.tsx": document("MarketingLayout"),
+        "app/(marketing)/page.tsx": `export default function Home() {\n  return <h1>Home</h1>;\n}\n`,
+        "app/(shop)/layout.tsx": document("ShopLayout"),
+        "app/(shop)/cart/page.tsx": `export default function Cart() {\n  return <h1>Cart</h1>;\n}\n`,
+      },
+    });
+    assert.notEqual(run.status, "succeeded");
+    const error = run.steps.find((s) => s.error)?.error ?? run.error ?? "";
+    assert.match(error, /multiple root layouts/);
+    assert.match(error, /app\/\(marketing\)\/layout\.tsx, app\/\(shop\)\/layout\.tsx/);
+    assert.deepEqual(Object.keys(run.changes), []);
+  }
 });
 
 test("a root layout under [locale] stays a layout route, and the root renders the document with its lang", async () => {
