@@ -8969,13 +8969,21 @@ function planRuntimeFiles() {
   const req = buildRequire(import.meta.url);
   const matchGlob = req("picomatch") as (patterns: string | string[], options: { dot: boolean; contains?: boolean }) => (path: string) => boolean;
   const ignore = req("ignore") as () => { add(text: string): void; test(path: string): { ignored: boolean; unignored: boolean } };
+  // The application workspace can be nested inside the actual repository.
+  let ignoreRoot = workspace;
+  while (!existsSync(nodePath.join(ignoreRoot, ".git"))) {
+    const parent = nodePath.dirname(ignoreRoot);
+    if (parent === ignoreRoot) break;
+    ignoreRoot = parent;
+  }
+  let useGit = existsSync(nodePath.join(ignoreRoot, ".git"));
   const rules = new Map<string, ReturnType<typeof ignore>>();
   const ignoredByFiles = (from: string) => {
-    const parts = runtimeSegments(nodePath.relative(workspace, from));
+    const parts = runtimeSegments(nodePath.relative(ignoreRoot, from));
     // A negation can't unignore an entry beneath an ignored directory.
     const inherited: { root: string; matcher: ReturnType<typeof ignore> }[] = [];
     for (let index = 0; index < parts.length; index++) {
-      const dir = nodePath.join(workspace, ...parts.slice(0, index));
+      const dir = nodePath.join(ignoreRoot, ...parts.slice(0, index));
       let matcher = rules.get(dir);
       if (!matcher) {
         matcher = ignore();
@@ -8996,17 +9004,21 @@ function planRuntimeFiles() {
   };
   const ignoredPaths = (paths: string[]) => {
     if (!paths.length) return new Set<string>();
-    if (!existsSync(nodePath.join(workspace, ".git"))) return new Set(paths.filter(ignoredByFiles));
+    if (!useGit) return new Set(paths.filter(ignoredByFiles));
     // --no-index also tests paths tracked before being ignored; this keeps the
     // result consistent with the Docker build stage, which has no index.
     // Prefix ./ so names starting with : are not interpreted as pathspec magic.
-    const relative = paths.map(path => "./" + nodePath.relative(workspace, path).split(nodePath.sep).join("/"));
+    const relative = paths.map(path => "./" + nodePath.relative(ignoreRoot, path).split(nodePath.sep).join("/"));
     const result = spawnSync("git", ["check-ignore", "--no-index", "-z", "--stdin"], {
-      cwd: workspace, encoding: "utf8", input: relative.join("\\0") + "\\0", maxBuffer: 16 * 1024 * 1024,
+      cwd: ignoreRoot, encoding: "utf8", input: relative.join("\\0") + "\\0", maxBuffer: 16 * 1024 * 1024,
     });
-    if (result.error || (result.status !== 0 && result.status !== 1))
-      throw new Error("[runtime files] git check-ignore failed: " + (result.error?.message ?? result.stderr.trim()));
-    return new Set(result.stdout.split("\\0").filter(Boolean).map(path => nodePath.join(workspace, path)));
+    if (result.error || (result.status !== 0 && result.status !== 1)) {
+      useGit = false;
+      console.warn("[runtime files] git check-ignore failed (" + (result.error?.message ?? result.stderr.trim()) +
+        "); using .gitignore files only");
+      return new Set(paths.filter(ignoredByFiles));
+    }
+    return new Set(result.stdout.split("\\0").filter(Boolean).map(path => nodePath.join(ignoreRoot, path)));
   };
   const copies = new Map<string, RuntimeCopy>();
   let total = 0;

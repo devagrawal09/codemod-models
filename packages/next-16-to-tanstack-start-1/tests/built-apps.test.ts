@@ -17,10 +17,10 @@ const skip = process.env.NEXT_TO_START_HTTP ? false : "builds real servers: set 
 const options = { skip, timeout: 900_000 };
 
 /** A Next.js app from `files`, installed, migrated and built; removed after `check`. */
-function viteBuild(dir: string) {
+function viteBuild(dir: string, env: NodeJS.ProcessEnv = {}) {
   const result = spawnSync(process.execPath, ["node_modules/vite/bin/vite.js", "build"], {
     cwd: dir, encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
-    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" },
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", ...env },
   });
   const log = (result.stdout ?? "") + (result.stderr ?? "");
   process.stderr.write(log);
@@ -28,8 +28,9 @@ function viteBuild(dir: string) {
   return { status: result.status, log };
 }
 
-async function builtApp(files: Record<string, string>, check: (dir: string, log: string) => Promise<void>, beforeBuild?: (dir: string) => void) {
-  const dir = mkdtempSync(join(tmpdir(), "next-to-start-built-"));
+async function builtApp(files: Record<string, string>, check: (dir: string, log: string) => Promise<void>, beforeBuild?: (dir: string) => void, subdir?: string) {
+  const root = mkdtempSync(join(tmpdir(), "next-to-start-built-"));
+  const dir = subdir ? join(root, subdir) : root;
   let log = "";
   try {
     for (const [path, text] of Object.entries(files)) {
@@ -47,7 +48,7 @@ async function builtApp(files: Record<string, string>, check: (dir: string, log:
     } else buildMigrated(dir);
     await check(dir, log);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   }
 }
 
@@ -431,9 +432,9 @@ export async function GET() { return Response.json(await readdir(join(process.cw
   });
 });
 
-test("runtime file inference uses all git excludes, and falls back to .gitignore without .git", options, async () => {
+test("runtime file inference uses parent repo excludes and falls back when Git is missing or broken", options, async () => {
   const gitOnly = ["info.txt", "global.txt"];
-  const ignored = ["root.txt", "nested/hide.txt", "tracked.txt"];
+  const ignored = ["root.txt", "nested/hide.txt", "tracked.txt", "parent.txt"];
   const allowed = ["public.txt", "nested/keep.txt", "explicit.txt"];
   await builtApp({
     "package.json": manifest("runtime-git-excludes"),
@@ -442,6 +443,11 @@ test("runtime file inference uses all git excludes, and falls back to .gitignore
     "app/api/data/route.ts": `import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 export async function GET() { return Response.json(await readdir(join(process.cwd(), "data"))); }`,
+    "app/api/more/route.ts": `import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+export async function GET() { return Response.json(await readdir(join(process.cwd(), "more"))); }`,
+    "more/live.txt": "data",
+    "more/parent.txt": "ignore",
     "next.config.js": `export default { outputFileTracingIncludes: { "/api/data": ["data/explicit.txt"] } };`,
     ".gitignore": "data/root.txt\ndata/tracked.txt\ndata/explicit.txt\n",
     "data/nested/.gitignore": "*.txt\n!keep.txt\n",
@@ -451,22 +457,38 @@ export async function GET() { return Response.json(await readdir(join(process.cw
     const copied = (path: string) => existsSync(join(artifactDir, path));
     for (const path of allowed) assert.ok(copied(path), path);
     for (const path of [...ignored, ...gitOnly]) assert.ok(!copied(path), path);
-    // No Git metadata in a Docker build context. The file parser still respects
-    // nested rules, negation and the explicit include.
-    renameSync(join(dir, ".git"), join(dir, ".saved-git"));
-    rmSync(join(dir, ".output"), { recursive: true, force: true });
-    const withoutGit = viteBuild(dir);
-    assert.equal(withoutGit.status, 0, withoutGit.log);
-    for (const path of [...allowed, ...gitOnly]) assert.ok(copied(path), path);
-    for (const path of ignored) assert.ok(!copied(path), path);
+    const root = dirname(dir);
+    const warning = /\[runtime files\] git check-ignore failed/g;
+    const fallback = (reason?: RegExp, env?: NodeJS.ProcessEnv) => {
+      rmSync(join(dir, ".output"), { recursive: true, force: true });
+      const result = viteBuild(dir, env);
+      assert.equal(result.status, 0, result.log);
+      assert.equal([...result.log.matchAll(warning)].length, reason ? 1 : 0, result.log);
+      if (reason) assert.match(result.log, reason);
+      for (const path of [...allowed, ...gitOnly]) assert.ok(copied(path), path);
+      for (const path of ignored) assert.ok(!copied(path), path);
+      assert.ok(existsSync(join(artifactDir, "../more/live.txt")));
+      assert.ok(!existsSync(join(artifactDir, "../more/parent.txt")));
+    };
+    const bin = join(root, "bin-without-git");
+    mkdirSync(bin);
+    symlinkSync(process.execPath, join(bin, "node"));
+    fallback(/spawnSync git ENOENT/, { PATH: bin });
+    renameSync(join(root, ".git"), join(root, ".saved-git"));
+    writeFileSync(join(root, ".git"), "gitdir: former-build-stage/worktree\n");
+    fallback(/not a git repository/);
+    rmSync(join(root, ".git"));
+    fallback();
   }, dir => {
-    run(dir, "git", ["init", "--quiet"]);
-    run(dir, "git", ["add", "-f", "--", "data/tracked.txt"]);
-    appendFileSync(join(dir, ".git/info/exclude"), "\ndata/info.txt\n");
-    const global = join(dir, "global-excludes");
-    writeFileSync(global, "data/global.txt\n");
-    run(dir, "git", ["config", "--local", "core.excludesFile", global]);
-  });
+    const root = dirname(dir);
+    run(root, "git", ["init", "--quiet"]);
+    run(root, "git", ["add", "-f", "--", "app/data/tracked.txt"]);
+    appendFileSync(join(root, ".git/info/exclude"), "\n/app/data/info.txt\n");
+    writeFileSync(join(root, ".gitignore"), "/app/data/parent.txt\n/app/more/parent.txt\n");
+    const global = join(root, "global-excludes");
+    writeFileSync(global, "/app/data/global.txt\n");
+    run(root, "git", ["config", "--local", "core.excludesFile", global]);
+  }, "app");
 });
 
 test("a next.config function of the phase gets the build phase in vite build and the production server's in the built server", options, async () => {
