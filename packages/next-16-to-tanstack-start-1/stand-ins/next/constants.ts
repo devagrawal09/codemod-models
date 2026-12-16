@@ -1,0 +1,8 @@
+// next/constants: the phase names a next.config function is called with. Written by the Next.js to
+// TanStack Start codemod; app.config.ts calls a config function with the phase it runs in.
+export const PHASE_EXPORT = "phase-export";
+export const PHASE_PRODUCTION_BUILD = "phase-production-build";
+export const PHASE_PRODUCTION_SERVER = "phase-production-server";
+export const PHASE_DEVELOPMENT_SERVER = "phase-development-server";
+export const PHASE_TEST = "phase-test";
+export const PHASE_INFO = "phase-info";

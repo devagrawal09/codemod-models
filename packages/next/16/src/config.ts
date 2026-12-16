@@ -28,6 +28,8 @@ export interface ConfigOption {
   value: unknown;
 }
 
+const FUNCTION_KINDS = ["arrow_function", "function_expression", "function_declaration", "method_definition", "generator_function", "generator_function_declaration"];
+
 /** The value `node` stands for: looks through identifiers bound at the top level, wrappers, `as`/`satisfies`. */
 function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[]): { node: SgNode; shape: NextConfig["shape"] } | null {
   let current = node;
@@ -66,8 +68,12 @@ function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[]): {
       case "function_expression":
       case "function_declaration": {
         const body = current.field("body");
+        // The function's own last return, not one inside a method of the config it returns (`async rewrites() { return [...] }`).
+        const fn = current;
+        const own = (statement: SgNode) =>
+          statement.ancestors().find((a) => FUNCTION_KINDS.includes(String(a.kind())))?.range().start.index === fn.range().start.index;
         const returned = body?.kind() === "statement_block"
-          ? body.findAll({ rule: { kind: "return_statement" } }).at(-1)?.child(1) ?? null
+          ? body.findAll({ rule: { kind: "return_statement" } }).filter(own).at(-1)?.child(1) ?? null
           : body ?? null;
         const found = resolveConfig(returned, root, wrappers);
         return found && { node: found.node, shape: "function" };
