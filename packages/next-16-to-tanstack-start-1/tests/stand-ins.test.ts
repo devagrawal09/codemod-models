@@ -323,7 +323,7 @@ test("with basePath, a redirect matches under it and a path destination goes und
   assert.deepEqual(await redirected("/legacy", config), [307, "/elsewhere", null]);
 });
 
-test("the Start entry rejects routes outside its basePath even when dev dispatches them", async () => {
+test("the request pipeline rejects an unmounted URL before invoking the router", async () => {
   const config = { basePath: "/docs" };
   const status = (path: string, trailingSlash = false) => runNextPipeline(
     new Request(`http://app.test${path}`),
