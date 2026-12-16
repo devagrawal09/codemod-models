@@ -5040,6 +5040,7 @@ function migrateRoot(
         fonts,
         copied,
         declarationOrder,
+        navigationImport: support(route.routeFile, "client-navigation"),
       }),
     };
   const returned = [
@@ -5055,6 +5056,7 @@ import { createServerFn } from "${START_MODULES.start}";
 import { CompositeComponent, createCompositeComponent } from "${START_MODULES.rsc}";
 import RootLayout${named.length ? `, { ${named.join(", ")} }` : ""} from ${JSON.stringify(layoutImport)};
 ${notFound}import { DEFAULT_VIEWPORT, metadataToHead } from ${JSON.stringify(support(route.routeFile, "metadata"))};
+import { NavigationError } from ${JSON.stringify(support(route.routeFile, "client-navigation"))};
 import { blockingRouteWork, finishBlockingFlight } from ${JSON.stringify(support(route.routeFile, "route-work"))};
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
 ${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
@@ -5074,6 +5076,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   },
   shellComponent: RootDocument,
   component: RootComponent,
+  errorComponent: typeof document === "undefined" ? undefined : NavigationError,
 ${route.notFound ? "  notFoundComponent: NotFound,\n" : ""}});
 
 ${droppedNote(html, body)}function RootDocument({ children }: { children: ReactNode }) {
@@ -5115,11 +5118,13 @@ function nestedRootText(
     fonts,
     copied,
     declarationOrder,
+    navigationImport,
   }: {
     css: { name: string; from: string }[];
     fonts?: RootFonts;
     copied: string[];
     declarationOrder: string[];
+    navigationImport: string;
   },
 ): string {
   const readByDocument = new Set([
@@ -5136,6 +5141,7 @@ function nestedRootText(
   return `import type { ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, HeadContent, Outlet, Scripts${params.length ? ", useParams" : ""} } from "${ROUTER_PACKAGE}";
+import { NavigationError } from ${JSON.stringify(navigationImport)};
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
 ${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
 ${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
@@ -5147,6 +5153,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   }),
   shellComponent: RootDocument,
   component: () => <Outlet />,
+  errorComponent: typeof document === "undefined" ? undefined : NavigationError,
 });
 
 ${droppedNote(html, body)}function RootDocument({ children }: { children: ReactNode }) {
@@ -9802,7 +9809,6 @@ import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query
 
 import { routeTree } from "./routeTree.gen";
 import { setActionRouter } from "./start/actions";
-import { NavigationError } from "./start/client-navigation";
 import { setPageRouter } from "./start/next-page-request";
 import { pathPrefixRewrite } from "./start/path-prefix";
 import { parseSearch, stringifySearch } from "./start/search";
@@ -9821,7 +9827,6 @@ export function getRouter() {
     trailingSlash: process.env.NEXT_TO_START_HAS_BASE_PATH ? "preserve" : "never",
     scrollRestoration: true,
     defaultPreload: "intent",
-    defaultErrorComponent: typeof document === "undefined" ? undefined : NavigationError,
   });
   setupRouterSsrQueryIntegration({ router, queryClient });
   setActionRouter(router);

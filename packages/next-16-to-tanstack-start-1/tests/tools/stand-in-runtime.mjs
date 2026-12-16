@@ -9,10 +9,11 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { STAND_IN_FILES } from "../../stand-ins.generated.ts";
 import { infrastructure, runtimeExports, scenarios, serverHooks } from "../stand-in-inventory.ts";
-import { migrateFixture, request, run, withBuiltServer } from "./built-fixture.mjs";
+import { buildMigrated, migrateFixture, request, run, withBuiltServer } from "./built-fixture.mjs";
 
 const startedAt = performance.now();
 const browserAudit = process.argv.includes("--browser");
+const desktopChrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const evidence = process.env.STAND_IN_EVIDENCE;
 function saveEvidence(name, text) {
   if (!evidence) return;
@@ -248,8 +249,19 @@ function writeBrowserNavigation(writer, prefix) {
         <p>fixture launcher</p>
         ${controls.map(([name, slug]) => `<Link prefetch={false} href="${prefix}/client-control/${slug}">${name} link</Link>`).join("\n")}
         <Link prefetch={false} href="${prefix}/render-redirect">state link</Link>
+        <Link prefetch={false} href="${prefix}/loop-self">self loop</Link>
+        <Link prefetch={false} href="${prefix}/loop-a">mutual loop</Link>
       </main>;
     }`);
+  for (const [from, to] of [["self", "self"], ["a", "b"], ["b", "a"]]) {
+    writer(`loop-${from}/page.tsx`, `
+      "use client";
+      import { redirect } from "next/navigation";
+      export default function Page() {
+        if (typeof window !== "undefined") redirect("${prefix}/loop-${to}");
+        return null;
+      }`);
+  }
   writer("render-redirect/page.tsx", `
     import { Suspense } from "react";
     import RenderRedirect from "./render-redirect";
@@ -395,7 +407,7 @@ async function browserControls(origin, prefix, side) {
         const redirect = name === "redirect" || name === "permanentRedirect";
         let terminalMs = null;
         try {
-          await page.getByText(redirect ? "fixture redirect destination" : "fixture not found", { exact: true }).waitFor({ timeout: 5000 });
+          await waitForVisibleText(page, redirect ? "fixture redirect destination" : "fixture not found");
           terminalMs = Math.round(performance.now() - from);
         } catch (error) {
           if (error.name !== "TimeoutError") throw error;
@@ -421,7 +433,7 @@ async function browserControls(origin, prefix, side) {
     for (const [name, slug] of controls.filter(([name]) => navigation[name][2])) {
       for (const kind of ["hydrate", "late"]) {
         // Late redirects must still work when meta refresh is the only signal.
-        const page = await browser.newPage({ javaScriptEnabled: kind !== "late" });
+        const page = await browser.newPage({ javaScriptEnabled: kind !== "late", userAgent: desktopChrome });
         try {
           await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
           const errorFrames = await watchErrorFrames(page);
@@ -456,6 +468,66 @@ async function watchErrorFrames(page) {
     requestAnimationFrame(tick);
   });
   return () => frames;
+}
+
+// Locator retries can step from ~300 ms to ~800 ms while waiting for a
+// Suspense fallback to be replaced. Sample actual paint opportunities here.
+function waitForVisibleText(page, text) {
+  return page.waitForFunction(text => [...document.querySelectorAll("p")].some(node =>
+    node.textContent === text && node.getClientRects().length > 0), text, { timeout: 5000 });
+}
+
+async function rootNotFoundBrowser() {
+  const rootDir = mkdtempSync(join(tmpdir(), "next-to-start-root-not-found-"));
+  const writeRoot = (path, contents) => {
+    const full = join(rootDir, path);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, contents);
+  };
+  try {
+    writeRoot("package.json", JSON.stringify({
+      name: "root-not-found", private: true,
+      dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" },
+    }));
+    writeRoot("app/layout.tsx", `export default function Layout({ children }) { return <html><body>{children}</body></html>; }`);
+    writeRoot("app/not-found.tsx", `export default function Missing() { return <p>root not-found fixture</p>; }`);
+    writeRoot("app/page.tsx", `"use client"; import Link from "next/link"; export default function Page() {
+      return <Link prefetch={false} href="/missing">open root not-found</Link>; }`);
+    writeRoot("app/missing/page.tsx", `"use client"; import { notFound } from "next/navigation";
+      export default function Page() { notFound(); }`);
+    buildMigrated(rootDir);
+    const { chromium } = await import(pathToFileURL(join(dir, "node_modules/playwright/index.mjs")).href);
+    await withBuiltServer(rootDir, { framework: "start" }, async origin => {
+      const browser = await chromium.launch();
+      try {
+        for (const mode of ["direct", "link"]) {
+          const page = await browser.newPage({ userAgent: desktopChrome, serviceWorkers: "block" });
+          try {
+            await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+            const frames = await watchErrorFrames(page);
+            if (mode === "link") await page.goto(origin);
+            const launch = performance.now();
+            if (mode === "direct") {
+              assert.equal((await page.goto(`${origin}/missing`, { waitUntil: "commit" })).status(), 404);
+            } else {
+              await page.getByRole("link", { name: "open root not-found" }).click();
+            }
+            await waitForVisibleText(page, "root not-found fixture");
+            const ms = Math.round(performance.now() - launch);
+            assert.equal(frames(), 0, `${mode} flashed error UI`);
+            assert.ok(ms <= 250, `${mode} root not-found took ${ms} ms`);
+            saveEvidence(`start-root-not-found-${mode}.json`, JSON.stringify({ ms, frames: frames() }, null, 2) + "\n");
+          } finally {
+            await page.close();
+          }
+        }
+      } finally {
+        await browser.close();
+      }
+    });
+  } finally {
+    rmSync(rootDir, { recursive: true, force: true });
+  }
 }
 
 async function browserNavigations(origin, prefix, side) {
@@ -501,7 +573,7 @@ async function browserNavigations(origin, prefix, side) {
         const target = scenario.missing ? "fixture not found" : scenario.foreign ? "fixture external destination" : "fixture redirect destination";
         let terminalMs = null;
         try {
-          await page.getByText(target, { exact: true }).waitFor({ timeout: 5000 });
+          await waitForVisibleText(page, target);
           terminalMs = Math.round(performance.now() - from);
         } catch (error) {
           if (error.name !== "TimeoutError") throw error;
@@ -531,6 +603,32 @@ async function browserNavigations(origin, prefix, side) {
         else if (!scenario.missing) assert.equal(documents.length, 1, `${side} ${scenario.id} must be client navigation`);
       } finally {
         await page.close();
+      }
+    }
+    if (side === "start") {
+      for (const link of ["self loop", "mutual loop"]) {
+        const page = await browser.newPage({ userAgent: desktopChrome, serviceWorkers: "block" });
+        let requests = 0;
+        let crashed = false;
+        page.on("request", () => { requests++; });
+        page.on("crash", () => { crashed = true; });
+        try {
+          await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+          await page.goto(`${origin}${prefix}/launcher`);
+          await page.getByRole("link", { name: link, exact: true }).click();
+          await page.getByText("Something went wrong!", { exact: true }).waitFor({ timeout: 5000 });
+          await page.getByRole("button", { name: "Show Error", exact: true }).click();
+          await page.getByText("Too many redirects during render", { exact: true }).waitFor();
+          const atFallback = requests;
+          await page.waitForTimeout(150);
+          assert.equal(await page.evaluate(() => 6 * 7), 42);
+          assert.equal(crashed, false, link);
+          assert.ok(atFallback < 100, `${link} made ${atFallback} requests`);
+          assert.equal(requests, atFallback, `${link} kept issuing requests after fallback`);
+          saveEvidence(`${side}-${link.replaceAll(" ", "-")}.json`, JSON.stringify({ requests, crashed }, null, 2) + "\n");
+        } finally {
+          await page.close();
+        }
       }
     }
   } finally {
@@ -721,6 +819,7 @@ try {
     name, { status, location, notFoundBody: false },
   ])));
   assert.deepEqual(startClient, nextClient);
+  if (browserAudit) await rootNotFoundBrowser();
   renameSync(parked, negative);
   const build = spawnSync(process.execPath, ["node_modules/vite/bin/vite.js", "build"], { cwd: dir, encoding: "utf8" });
   assert.ifError(build.error);
