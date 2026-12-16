@@ -36,15 +36,57 @@ function standaloneCopy(instruction: Instruction, app: string): { copy: Copy; so
   return sourcePrefix && !sourcePrefix.endsWith("/") ? null : { copy, sourcePrefix };
 }
 
-function isStandaloneExtra(instruction: Instruction, app: string): boolean {
+/** A path with `.` and `..` resolved and no trailing slash; `@workdir` stands for an unknown base. */
+function normalize(path: string): string {
+  const parts: string[] = [];
+  for (const part of path.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") parts.pop();
+    else parts.push(part);
+  }
+  return `${path.startsWith("/") ? "/" : ""}${parts.join("/")}`;
+}
+
+/**
+ * Where `path` is in the image at `instruction`: as written when absolute, else against the stage's
+ * WORKDIR there. A stage with no WORKDIR of its own runs in its base image's, unknown here but the
+ * same for every instruction until one is set (`@workdir`). Null when a variable decides it.
+ */
+function inImage(stage: Stage, instruction: Instruction, path: string): string | null {
+  const { workdirAt, variableWorkdirAt } = docker();
+  if (path.includes("$")) return null;
+  if (path.startsWith("/")) return normalize(path);
+  if (variableWorkdirAt(stage, instruction)) return null;
+  return normalize(`${workdirAt(stage, instruction) ?? "@workdir"}/${path}`);
+}
+
+/**
+ * Whether `instruction` only serves Next.js's standalone server in the stage that copies it, so the
+ * migration drops it: the `next` symlink, the `.next/static` copy from the same build output, the
+ * image cache directory, NEXT_TELEMETRY_DISABLED. Paths are compared whole, in the image: the cache
+ * directory is `<where the standalone copy puts the app>/.next` or `.next/cache`, a relative path
+ * resolved against the WORKDIR it runs in. Anything less clear stays, and is flagged for naming .next.
+ */
+function isStandaloneExtra(stage: Stage, instruction: Instruction, app: string, found: { copy: Copy; sourcePrefix: string }): boolean {
   const t = instruction.text;
-  return (
-    /^RUN\s+ln\s+-s\s+\S*node_modules\/next\s+\S*node_modules\/next$/i.test(t) ||
-    new RegExp(`^COPY\\s+(?:--\\S+\\s+)*\\S*${escape(app)}\\.next/static/?\\s+\\S+$`, "i").test(t) ||
-    new RegExp(`^RUN\\s+mkdir\\s+(-p\\s+)?\\S*${escape(app)}\\.next(/cache)?/?$`, "i").test(t) ||
-    new RegExp(`^RUN\\s+chown\\s+(-R\\s+)?\\S+\\s+\\S*${escape(app)}\\.next/?$`, "i").test(t) ||
-    /^ENV\s+NEXT_TELEMETRY_DISABLED(=\S+|\s+\S+)$/i.test(t)
-  );
+  if (/^RUN\s+ln\s+-s\s+\S*node_modules\/next\s+\S*node_modules\/next$/i.test(t)) return true;
+  if (/^ENV\s+NEXT_TELEMETRY_DISABLED(=\S+|\s+\S+)$/i.test(t)) return true;
+  const copy = instruction.keyword === "COPY" ? docker().copyOf(instruction) : null;
+  if (copy)
+    return copy.sources.length === 1 && copy.from === found.copy.from &&
+      normalize(copy.sources[0]!) === normalize(`${found.sourcePrefix}${app}.next/static`);
+  // The image cache directory: `mkdir` and `chown` of it, alone or joined with `&&`
+  // (`RUN mkdir -p .next/cache && chown nextjs:nodejs .next/cache`). A RUN that does anything else stays.
+  const run = /^RUN\s+(.+)$/is.exec(t)?.[1];
+  const destination = inImage(stage, found.copy.instruction, found.copy.destination);
+  if (run === undefined || destination === null) return false;
+  const appRoot = normalize(`${destination}/${app}`);
+  const cacheDirs = [`${appRoot}/.next`, `${appRoot}/.next/cache`];
+  return run.split(/\s*&&\s*/).every((part) => {
+    const target = /^(?:mkdir\s+(?:-p\s+)?|chown\s+(?:-R\s+)?\S+\s+)(\S+)$/i.exec(part.replace(/\s*\\\n\s*/g, " ").trim())?.[1];
+    const path = target === undefined ? null : inImage(stage, instruction, target);
+    return path !== null && cacheDirs.includes(path);
+  });
 }
 
 function standaloneServer(dockerfile: Dockerfile, stage: Stage, found: { copy: Copy; sourcePrefix: string }, app: string): ServerRecipe {
@@ -57,7 +99,7 @@ function standaloneServer(dockerfile: Dockerfile, stage: Stage, found: { copy: C
     output: found.copy,
     sourcePrefix: found.sourcePrefix,
     workdir: workdirAt(stage, copyInstruction),
-    extras: stage.instructions.filter((i) => i !== copyInstruction && isStandaloneExtra(i, app)),
+    extras: stage.instructions.filter((i) => i !== copyInstruction && isStandaloneExtra(stage, i, app, found)),
     commands: stage.instructions.flatMap((i) => {
       const command = commandOf(i);
       return command && command.argv.length === 2 && command.argv[0] === "node" && /(?:^|\/)server\.js$/.test(command.argv[1]!) ? [command] : [];

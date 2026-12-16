@@ -5,6 +5,7 @@
 // Next.js re-renders the page after such an action.
 import { isRedirect, type AnyRouter } from "@tanstack/react-router";
 
+import { installActionCallback, registerActionReference } from "./action-references";
 import { wasRevalidated } from "./next/cache";
 
 export interface ActionResult<Value = unknown> {
@@ -16,7 +17,10 @@ let actionRouter: AnyRouter | undefined;
 
 /** The browser's router, which an action invalidates when it revalidated. */
 export function setActionRouter(router: AnyRouter): void {
-  if (typeof window !== "undefined") actionRouter = router;
+  if (typeof window !== "undefined") {
+    actionRouter = router;
+    installActionCallback();
+  }
 }
 
 /** Runs an action's body on the server and notes whether it revalidated. */
@@ -30,7 +34,7 @@ export async function runAction<Value>(body: () => Value): Promise<ActionResult<
  * directly, as a Next.js action called from server code does: the server function can't run there.
  */
 export function serverAction<Action extends (...args: never[]) => unknown>(
-  fn: (options: { data: unknown[] }) => Promise<ActionResult>,
+  fn: ((options: { data: unknown[] }) => Promise<ActionResult>) & { serverFnMeta?: { id: string } },
   arity: number,
   body?: Action,
 ): Action {
@@ -53,5 +57,5 @@ export function serverAction<Action extends (...args: never[]) => unknown>(
   };
   // Next requires action exports to be async. The transport round trip doesn't
   // change their type, including relationships between generic input and output.
-  return invoke as unknown as Action;
+  return registerActionReference(invoke, fn.serverFnMeta?.id, arity) as unknown as Action;
 }

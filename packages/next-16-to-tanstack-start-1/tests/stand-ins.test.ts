@@ -15,10 +15,63 @@ registerHooks({
   },
 });
 
-const { metadataToHead, routeHead } = await import("../stand-ins/metadata.ts");
+const { DEFAULT_VIEWPORT, metadataToHead, routeHead } = await import("../stand-ins/metadata.ts");
 const { appRouteResponse, NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
 const { runNextPipeline } = await import("../stand-ins/next/request.ts");
 const { clientStylesheetNames } = await import("../stand-ins/client-stylesheets.ts");
+const { devServer } = await import("../stand-ins/dev-server.ts");
+
+test("Next peers run through Vite in Nitro's dev worker without changing build resolution", () => {
+  const plugin = devServer({ appDir: ".", replacedModules: [], nextPeers: ["a-next-peer"] })[0]!;
+  assert.equal(plugin.apply, "serve");
+  const config = plugin.configEnvironment as (name: string) => unknown;
+  assert.equal(config("ssr"), undefined);
+  assert.equal(config("client"), undefined);
+  assert.deepEqual(config("nitro"), { resolve: { noExternal: ["a-next-peer"] } });
+});
+
+test("a built server without NODE_ENV loads production dotenv files before app imports", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const cwd = mkdtempSync(join(tmpdir(), "start-runtime-env-"));
+  try {
+    writeFileSync(join(cwd, ".env.production"), "DOTENV_RUNTIME_TEST=production-file\n");
+    writeFileSync(join(cwd, ".env.development"), "DOTENV_RUNTIME_TEST=development-file\n");
+    writeFileSync(join(cwd, ".env.test"), "DOTENV_RUNTIME_TEST=test-file\n");
+    writeFileSync(join(cwd, ".env.local"), "DOTENV_RUNTIME_LOCAL=local\n");
+    const env = { ...process.env };
+    delete env.NODE_ENV;
+    delete env.DOTENV_RUNTIME_TEST;
+    delete env.DOTENV_RUNTIME_LOCAL;
+    const module = new URL("../stand-ins/runtime-env.ts", import.meta.url);
+    const run = (env: NodeJS.ProcessEnv) => execFileSync(process.execPath, [
+      "--input-type=module", "--eval",
+      `await import(${JSON.stringify(module.href)}); console.log(process.env.NODE_ENV, process.env.DOTENV_RUNTIME_TEST, process.env.DOTENV_RUNTIME_LOCAL ?? "none");`,
+    ], { cwd, env, encoding: "utf8" }).trim();
+    assert.equal(run(env), "production production-file local");
+    assert.equal(run({ ...env, NODE_ENV: "development" }), "development development-file local");
+    assert.equal(run({ ...env, NODE_ENV: "test" }), "test test-file none");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+// PeaNUT generates its Auth.js secret only `if (process.env.NEXT_RUNTIME === "nodejs")`; on the built
+// server that read undefined, so every auth call failed with MissingSecret.
+test("the server-start plugin makes NEXT_RUNTIME nodejs, as Next.js's server code sees it, before app modules load", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const plugin = new URL("../stand-ins/runtime-env.ts", import.meta.url).href;
+  // What an app module loaded after the plugin reads, in a fresh process (no .env files in the cwd).
+  const read = (env: Record<string, string>) =>
+    execFileSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(plugin)}); console.log(process.env.NEXT_RUNTIME === "nodejs" ? "nodejs" : String(process.env.NEXT_RUNTIME))`], {
+      env: { PATH: process.env.PATH ?? "", ...env },
+      cwd: new URL("../stand-ins/", import.meta.url),
+    }).toString().trim();
+  assert.equal(read({}), "nodejs");
+  assert.equal(read({ NEXT_RUNTIME: "edge" }), "edge", "a value set outside is kept");
+});
 
 test("an icons list in metadata becomes link tags with their own rel", () => {
   const { links } = metadataToHead({ icons: [{ rel: "apple-touch-icon", url: "/apple.png" }, { rel: "icon", type: "image/png", sizes: "32x32", url: "/32.png" }] });
@@ -42,8 +95,20 @@ test("a route wrapper preserves a Response and throws if the handler returned no
 
 test("viewport limits produce one explicit viewport value", () => {
   assert.ok(metadataToHead(null, { width: "device-width", minimumScale: 1, userScalable: false }).meta.some(
-    (meta) => meta.name === "viewport" && meta.content === "width=device-width, minimum-scale=1, user-scalable=no",
+    (meta) => meta.name === "viewport" && meta.content === "width=device-width, initial-scale=1, minimum-scale=1, user-scalable=no",
   ));
+});
+
+test("partial viewport exports retain defaults and serialize the other Next viewport fields", () => {
+  assert.deepEqual(metadataToHead(null, { maximumScale: 1 }).meta, [
+    { name: "viewport", content: "width=device-width, initial-scale=1, maximum-scale=1" },
+  ]);
+  assert.deepEqual(metadataToHead(null, { height: "device-height", viewportFit: "cover", interactiveWidget: "resizes-content" }).meta, [
+    { name: "viewport", content: "width=device-width, height=device-height, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" },
+  ]);
+  // A child without a viewport must not replace a parent viewport. The document owns the fallback.
+  assert.deepEqual(metadataToHead(null).meta, []);
+  assert.equal(DEFAULT_VIEWPORT.content, "width=device-width, initial-scale=1");
 });
 
 test("nextUrl.clone() is a copy the proxy can change", () => {
@@ -83,6 +148,25 @@ test("a proxy rewrite passes only its selected request headers and hides the int
   assert.equal(response.headers.get("x-middleware-override-headers"), null);
 });
 
+test("proxy redirects use Next's status, relative same-origin Location and URL body", async () => {
+  const request = new Request("https://example.com/devices/a");
+  const run = (target: string, status: number) => runNextPipeline(request, {
+    config: {},
+    proxy: () => NextResponse.redirect(target, { status, headers: { "set-cookie": "a=b" } }),
+  }, () => assert.fail("redirects must not render the route"));
+  const response = await run("https://example.com/login?callback=/devices/a#form", 307);
+  assert.equal(response.status, 307);
+  assert.equal(response.headers.get("location"), "/login?callback=/devices/a#form");
+  assert.equal(response.headers.get("content-type"), null);
+  assert.equal(response.headers.get("set-cookie"), "a=b");
+  assert.equal(await response.text(), "/login?callback=/devices/a#form");
+  const external = await run("https://other.example/login", 308);
+  assert.equal(external.headers.get("location"), "https://other.example/login");
+  assert.equal(external.headers.get("refresh"), "0;url=https://other.example/login");
+  assert.equal(await external.text(), "https://other.example/login");
+  assert.equal((await run("https://example.com//path", 302)).headers.get("location"), "https://example.com//path");
+});
+
 test("a proxy rewrite that prefixes the whole path keeps the URL and tells the router the prefix", async () => {
   let routed: Request | undefined;
   const proxy = (request: InstanceType<typeof NextRequest>) => {
@@ -115,6 +199,39 @@ test("headers() and cookies() can be read without await, as libraries written fo
   assert.equal(headers.get("x-id"), "1");
   assert.equal(new Request("https://example.com", { headers }).headers.get("x-id"), "1");
   assert.equal((await headers).get("x-id"), "1");
+});
+
+test("next/headers cookies().set accepts both a cookie object and positional arguments", async () => {
+  const server = `data:text/javascript,${encodeURIComponent(`
+    export const calls = [];
+    export const setCookie = (...args) => calls.push(args);
+    export const getCookies = () => ({});
+    export const getRequestHeaders = () => ({});
+    export const deleteCookie = () => {};
+  `)}`;
+  const guard = "data:text/javascript,export const createServerOnlyFn = fn => fn;";
+  const hook = registerHooks({
+    resolve(specifier, context, next) {
+      if (context.parentURL?.endsWith("/stand-ins/next/headers.ts")) {
+        if (specifier === "@tanstack/react-start/server") return { url: server, shortCircuit: true };
+        if (specifier === "@tanstack/react-start") return { url: guard, shortCircuit: true };
+      }
+      return next(specifier, context);
+    },
+  });
+  try {
+    const { cookies } = await import("../stand-ins/next/headers.ts");
+    const { calls } = await import(server);
+    const store = await cookies();
+    store.set({ name: "choice", value: "yes", path: "/", httpOnly: true });
+    store.set("another", "no", { maxAge: 10 });
+    assert.deepEqual(calls, [
+      ["choice", "yes", { path: "/", httpOnly: true }],
+      ["another", "no", { maxAge: 10 }],
+    ]);
+  } finally {
+    hook.deregister();
+  }
 });
 
 test("a folder's opengraph-image wins over the image its metadata names", () => {
@@ -210,7 +327,7 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
   const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const { commonJsOnlyPackages } = await import("../stand-ins/dev-server.ts");
+  const { commonJsOnlyPackages, devServer } = await import("../stand-ins/dev-server.ts");
   const app = mkdtempSync(join(tmpdir(), "dev-server-"));
   const pkg = (dir: string, json: object, files: Record<string, string> = { "index.js": "module.exports = {};" }) => {
     mkdirSync(dir, { recursive: true });
@@ -220,13 +337,17 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
   const dep = (name: string, json: object = {}, files?: Record<string, string>) => pkg(join(app, "node_modules", name), { name, ...json }, files);
   pkg(app, {
     dependencies: Object.fromEntries(
-      ["cjs", "cjs-import-condition", "esm", "module-field", "react-peer", "on-react-peer", "react-dev", "react-server-export", "server-only"].map((name) => [name, "1"]),
+      ["cjs", "cjs-import-condition", "cjs-node-exports", "esm-subpath", "esm", "module-field", "react-peer", "on-react-peer", "react-dev", "react-server-export", "server-only", "outer-marked"].map((name) => [name, "1"]),
     ),
   });
   dep("cjs", { dependencies: { "cjs-dep": "1" } });
   dep("cjs-dep");
   // An "import" condition pointing at CommonJS is still CommonJS.
   dep("cjs-import-condition", { exports: { ".": { import: "./index.js", require: "./index.js" } } });
+  dep("cjs-node-exports", { main: "index.js", module: "esm.js", exports: {
+    ".": { module: "./esm.js", default: "./index.js" }, "./http": { module: "./http.mjs", default: "./http.cjs" },
+  } });
+  dep("esm-subpath", { exports: { ".": "./index.js", "./http": { import: "./http.mjs", require: "./http.cjs" } } });
   dep("esm", { type: "module" });
   dep("module-field", { main: "index.js", module: "esm.js" });
   dep("react-peer", { peerDependencies: { react: "*" } });
@@ -234,10 +355,18 @@ test("vite dev loads on Node only the CommonJS packages that leave React, Next.j
   dep("react-dev", { devDependencies: { "@testing-library/preact": "*" } });
   dep("react-server-export", { exports: { ".": { "react-server": "./empty.js", default: "./index.js" } } });
   dep("server-only");
+  dep("inner-marked", { dependencies: { "server-only": "1" } }, { "index.js": `require("server-only"); module.exports = {};` });
+  dep("outer-marked", { dependencies: { "inner-marked": "1" } });
   // A nested copy that is ESM keeps the name in Vite.
   pkg(join(app, "node_modules", "esm", "node_modules", "cjs-dep"), { name: "cjs-dep", type: "module" });
   writeFileSync(join(app, "node_modules", "esm", "package.json"), JSON.stringify({ name: "esm", type: "module", dependencies: { "cjs-dep": "1" } }));
-  assert.deepEqual(commonJsOnlyPackages(app, ["server-only"]).sort(), ["cjs", "cjs-import-condition"]);
+  assert.deepEqual(commonJsOnlyPackages(app, ["server-only"]).sort(), ["cjs", "cjs-import-condition", "cjs-node-exports"]);
+  const plugin = devServer({ appDir: app, replacedModules: ["server-only"], nextPeers: ["next-peer"] })
+    .find(entry => entry.name === "next-to-start:dev-nitro-next-peers");
+  const config = plugin?.configEnvironment;
+  assert.equal(typeof config, "function");
+  assert.deepEqual((config as (name: string) => unknown)("rsc"), { resolve: { noExternal: ["inner-marked", "outer-marked"] } });
+  assert.deepEqual((config as (name: string) => unknown)("nitro"), { resolve: { noExternal: ["next-peer", "inner-marked", "outer-marked"] } });
 });
 
 test("a layout's title template applies to the titles below it, as in Next.js, and not to its own default or an absolute title", () => {

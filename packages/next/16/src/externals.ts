@@ -81,3 +81,14 @@ export const NEXT_SERVER_EXTERNALS: string[] = [
   "websocket",
   "zeromq"
 ];
+
+/** Server packages that resolve worker scripts or other shipped assets on disk. */
+export const NEXT_SERVER_FILE_ASSETS: readonly string[] = [
+  "@sparticuz/chromium",
+  "@sparticuz/chromium-min",
+  "jsdom",
+  "pino",
+  "pino-pretty",
+  "playwright-core",
+  "thread-stream",
+];

@@ -33,7 +33,12 @@ const INSTALL_FIRST = "Install dependencies from the lockfile, so the modules te
 const ASK_APP = "Ask which Next.js app to move to TanStack Start";
 const FINALIZE = ["Install dependencies to refresh the lockfile", "Format the files the migration wrote", "Check the refreshed lockfile passes a frozen install"];
 
+// The version check runs `pnpm --version`; given here, so the specs don't depend on the pnpm on the
+// PATH of whoever runs them (tests/finalize-shell.test.ts runs it through the shell, on a stand-in).
+const VERSION_CHECK = "Check the package manager is the version package.json declares (pnpm@9.15.0)";
+
 const given = {
+  [VERSION_CHECK]: { stdout: "9.15.0\n", stderr: "", exitCode: 0 },
   [INSTALL_FIRST]: installed(true),
   "Install dependencies to refresh the lockfile": installed(false),
   "Format the files the migration wrote": { formatter: "oxfmt", files: ["apps/web/vite.config.ts"] },
@@ -70,6 +75,7 @@ test("finalize refreshes the lockfile, formats what the migration wrote, then ch
   assert.deepEqual(finalizeSteps(r), FINALIZE);
   assert.deepEqual((r.output as Record<string, unknown>).finalize, {
     lockfile: given["Install dependencies to refresh the lockfile"],
+    sortedImports: null,
     formatted: given["Format the files the migration wrote"],
     frozenInstall: given["Check the refreshed lockfile passes a frozen install"],
   });
@@ -80,7 +86,9 @@ test("every writer reports its files, which is what the format step is given", a
   assert.equal(r.status, "succeeded", r.error ?? "");
   const written = (label: string) => (r.step(label).result as { written: string[] }).written;
   assert.deepEqual(written("Write vite.config, app.config, server.ts and router.tsx from next.config"), ["apps/web/app.config.ts", "apps/web/vite.config.ts", "apps/web/src/server.ts", "apps/web/src/router.tsx"]);
-  assert.deepEqual(r.step("Write every planned change and update package.json's dependencies and scripts").result, ["apps/web/package.json"]);
+  const writeStep = r.step("Write every planned change and update package.json's dependencies and scripts").result as { manifestsEdited: string[]; created: string[] };
+  assert.deepEqual(writeStep.manifestsEdited, ["apps/web/package.json"]);
+  assert.ok(writeStep.created.includes("apps/web/src/routes/__root.tsx") && !writeStep.created.includes("apps/web/package.json"));
   const routeFiles = written("Rewrite each page, layout and route handler as a TanStack Router file route");
   assert.ok(routeFiles.includes("apps/web/src/routes/__root.tsx") && routeFiles.includes("apps/web/app/layout.tsx"));
   assert.ok(written("Add stand-in modules for the next/* imports the app keeps").includes("apps/web/src/start/metadata.ts"));
@@ -90,7 +98,7 @@ test("every writer reports its files, which is what the format step is given", a
 test("nothing is written until one step applies the migration", async () => {
   const r = await run(monorepo(), { install: false, finalize: false }, {});
   assert.equal(r.status, "succeeded", r.error ?? "");
-  const before = await runWorkflow(WORKFLOW, { host: "quickjs", target: monorepo(), params: { app: "apps/web", install: false }, until: DOCKER_STEP });
+  const before = await runWorkflow(WORKFLOW, { host: "quickjs", target: monorepo(), params: { app: "apps/web", install: false }, given: given as never, until: DOCKER_STEP });
   assert.equal(before.stoppedAt, DOCKER_STEP);
   assert.deepEqual(Object.keys(before.changes), []);
   assert.equal(r.changes["apps/web/Dockerfile"], "FROM node:22\nWORKDIR /app\nCOPY --from=build /app/apps/web/.output ./apps/web/.output\n# Next.js's server ran from the app's directory; process.cwd() reads expect it.\nWORKDIR /app/apps/web\nCMD [\"node\", \".output/server/index.mjs\"]\n");
@@ -275,6 +283,25 @@ test("a second run on the migrated app ends cleanly, says it looks migrated and 
     assert.match(output.summary, /restore the Next\.js app first/);
     assert.deepEqual(Object.keys(second.changes), []);
   }
+});
+
+// codemod-app: after apps/nextjs was migrated, a run without --param app moved on to apps/website.
+test("after one app is migrated, a run without --param app names the other app instead of moving on to it", async () => {
+  const twoApps = monorepo({
+    "apps/admin/package.json": manifest({ name: "admin" }),
+    "apps/admin/app/layout.tsx": LAYOUT,
+    "apps/admin/app/page.tsx": PAGE,
+  });
+  const first = await runWithout(twoApps, { app: "apps/web" });
+  assert.equal(first.status, "succeeded", first.error ?? "");
+  const migrated = applied(twoApps, first.changes);
+  const again = await runWithout(migrated, {});
+  assert.equal(again.status, "succeeded", again.steps.find((s) => s.error)?.error ?? again.error ?? "");
+  assert.match((again.output as { summary: string }).summary, /already moved apps\/web .*apps\/admin is a different Next\.js app: pass --param app=apps\/admin to migrate it\./s);
+  assert.deepEqual(Object.keys(again.changes), []);
+  const admin = await runWithout(migrated, { app: "apps/admin" });
+  assert.equal(admin.status, "succeeded", admin.error ?? "");
+  assert.ok(admin.changes["apps/admin/src/routes/__root.tsx"]);
 });
 
 test("a target with neither a Next.js app nor a migrated one still says what it looked for", async () => {

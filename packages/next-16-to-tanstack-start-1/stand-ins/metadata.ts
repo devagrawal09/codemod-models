@@ -50,41 +50,31 @@ export interface Metadata {
     creator?: string;
     [key: string]: unknown;
   } | null;
-  verification?: Record<string, string | string[]> | null;
+  verification?: Record<string, string | string[] | null | undefined> | null;
   other?: Record<string, string | number | (string | number)[]>;
   [key: string]: unknown;
 }
 
-export interface ResolvingMetadata extends Promise<Metadata> {}
+export type ResolvingMetadata = Promise<Metadata>;
 
 export interface Viewport {
   width?: string | number;
+  height?: string | number;
   initialScale?: number;
   minimumScale?: number;
   maximumScale?: number;
   userScalable?: boolean;
+  viewportFit?: "auto" | "contain" | "cover";
+  interactiveWidget?: "resizes-visual" | "resizes-content" | "overlays-content";
   themeColor?: string | { media?: string; color: string } | { media?: string; color: string }[];
   colorScheme?: string;
 }
 
-export declare namespace MetadataRoute {
-  export type Robots = {
-    rules:
-      | { userAgent?: string | string[]; allow?: string | string[]; disallow?: string | string[]; crawlDelay?: number }
-      | { userAgent: string | string[]; allow?: string | string[]; disallow?: string | string[]; crawlDelay?: number }[];
-    sitemap?: string | string[];
-    host?: string;
-  };
-  export type Sitemap = {
-    url: string;
-    lastModified?: string | Date;
-    changeFrequency?: "always" | "hourly" | "daily" | "weekly" | "monthly" | "yearly" | "never";
-    priority?: number;
-  }[];
-  export type Manifest = Record<string, unknown> & {
-    icons?: { src: string; sizes?: string; type?: string; purpose?: string }[];
-  };
-}
+export const DEFAULT_VIEWPORT = { name: "viewport", content: "width=device-width, initial-scale=1" };
+
+import type * as MetadataRoute from "./metadata-route-types";
+export type { MetadataRoute };
+export type * as Instrumentation from "./instrumentation-types";
 
 type Meta = Record<string, string>;
 type Link = Record<string, string>;
@@ -152,10 +142,11 @@ function images(prefix: "og" | "twitter", value: Images | undefined, base: URL |
 
 /** The routes the codemod wrote for a folder's opengraph-image, twitter-image, icon and apple-icon files. */
 export interface FileImages {
-  openGraph?: string;
-  twitter?: string;
-  icon?: string;
-  apple?: string;
+  openGraph?: Images;
+  twitter?: Images;
+  icon?: Icon | Icon[];
+  apple?: Icon | Icon[];
+  favicon?: string;
 }
 
 /** Like Next.js, a folder's image files win over the images its metadata names. */
@@ -205,6 +196,7 @@ export function routeHead(
 export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport | null, fileImages?: FileImages): RouteHead {
   const meta: Meta[] = [];
   const links: Link[] = [];
+  if (fileImages?.favicon) links.push({ rel: "icon", href: fileImages.favicon, type: "image/x-icon" });
   if (fileImages) metadata = withFileImages(metadata, fileImages);
   if (metadata) {
     const base = metadata.metadataBase;
@@ -256,11 +248,14 @@ export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport |
   }
   if (viewport) {
     const dimensions = [
-      ["width", viewport.width],
-      ["initial-scale", viewport.initialScale],
+      ["width", viewport.width ?? "device-width"],
+      ["height", viewport.height],
+      ["initial-scale", viewport.initialScale ?? 1],
       ["minimum-scale", viewport.minimumScale],
       ["maximum-scale", viewport.maximumScale],
       ["user-scalable", viewport.userScalable === undefined ? undefined : viewport.userScalable ? "yes" : "no"],
+      ["viewport-fit", viewport.viewportFit],
+      ["interactive-widget", viewport.interactiveWidget],
     ].flatMap(([key, value]) => value === undefined ? [] : [`${key}=${value}`]);
     if (dimensions.length) meta.push({ name: "viewport", content: dimensions.join(", ") });
     for (const color of list(viewport.themeColor)) {
@@ -303,12 +298,4 @@ export function sitemapToXml(entries: MetadataRoute.Sitemap): string {
     return `<url>\n${lines.join("\n")}\n</url>`;
   });
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`;
-}
-
-export declare namespace Instrumentation {
-  export type onRequestError = (
-    error: unknown,
-    request: { path: string; method: string; headers: Record<string, string | string[] | undefined> },
-    context: { routerKind: "App Router" | "Pages Router"; routePath: string; routeType: "render" | "route" | "action" | "middleware" },
-  ) => void | Promise<void>;
 }

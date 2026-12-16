@@ -164,6 +164,32 @@ function withHeaders(response: Response, headers: Headers): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers: merged });
 }
 
+/** Next's request router, not NextResponse.redirect itself, rewrites proxy redirects at the wire. */
+function proxyRedirect(response: Response, requestUrl: URL): Response {
+  const location = response.headers.get("location");
+  if (!location || ![301, 302, 303, 307, 308].includes(response.status)) return response;
+  let target: URL;
+  try {
+    target = new URL(location, requestUrl);
+  } catch {
+    return response;
+  }
+  // A path starting with // must not be reinterpreted by the client as a different origin.
+  const destination = target.origin === requestUrl.origin && !target.pathname.startsWith("//")
+    ? `${target.pathname}${target.search}${target.hash}`
+    : target.href;
+  const headers = new Headers(response.headers);
+  headers.set("location", destination);
+  headers.delete("content-length");
+  if (response.status === 308) headers.set("refresh", `0;url=${destination}`);
+  // Bytes don't add Fetch's implicit text/plain content type; Next writes the URL with res.end().
+  return new Response(new TextEncoder().encode(destination), {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 // support/path-prefix.ts reads these; it runs in the browser too, so it can't import this module.
 const PATH_PREFIX_HEADER = "x-next-path-prefix";
 const PATH_PREFIX_COOKIE = "__next_path_prefix";
@@ -244,7 +270,7 @@ export async function runNextPipeline(
           else if (!key.startsWith("x-middleware-")) responseHeaders.set(key, value);
         }
       } else {
-        return withHeaders(result, responseHeaders);
+        return withHeaders(proxyRedirect(result, url), responseHeaders);
       }
     }
   }

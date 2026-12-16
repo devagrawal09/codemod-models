@@ -39,14 +39,50 @@ function written(changes: Record<string, string | null>): string {
 }
 
 /** Strict tsc on one file of `dir` (and what it imports); its diagnostics, or "". */
-function typecheck(dir: string, file: string): string {
+function typecheck(dir: string, ...files: string[]): string {
   try {
-    execFileSync(process.execPath, [TSC, "--noEmit", "--strict", "--skipLibCheck", "--target", "es2022", "--module", "esnext", "--moduleResolution", "bundler", "--lib", "es2023,dom,dom.iterable", "--types", "node", "--typeRoots", NODE_TYPES, join(dir, file)], { cwd: dir, encoding: "utf8" });
+    execFileSync(process.execPath, [TSC, "--noEmit", "--strict", "--skipLibCheck", "--target", "es2022", "--module", "esnext", "--moduleResolution", "bundler", "--jsx", "preserve", "--lib", "es2023,dom,dom.iterable", "--types", "node", "--typeRoots", NODE_TYPES, ...files.map(file => join(dir, file))], { cwd: dir, encoding: "utf8" });
     return "";
   } catch (error) {
     return String((error as { stdout?: string }).stdout ?? error);
   }
 }
+
+test("static and dynamic client layouts with required children and params typecheck under strict", async () => {
+  const layout = (params: string) => `"use client";
+export default function Layout({ children }: { children: React.ReactNode; params: Promise<${params}> }) {
+  return <main>{children}</main>;
+}`;
+  const routes = [
+    "src/routes/settings/route.tsx",
+    "src/routes/$lang/settings/route.tsx",
+  ];
+  const stubs = `declare namespace JSX {
+    interface Element { readonly jsx: unique symbol }
+    interface ElementChildrenAttribute { children: {} }
+    interface IntrinsicElements { main: { children: React.ReactNode } }
+  }
+  declare namespace React { type ReactNode = JSX.Element | string | null }
+  declare module "react" { export function useMemo<T>(value: () => T, deps: readonly unknown[]): T }
+  declare module "@tanstack/react-router" {
+    export function Outlet(): JSX.Element;
+    export function createFileRoute(path: string): (options: { component: () => JSX.Element }) => { useParams: () => object };
+  }`;
+  const app = {
+    "app/settings/layout.tsx": layout("{}"),
+    "app/[lang]/settings/layout.tsx": layout("{ lang: string }"),
+  };
+  const out = await migrate(app);
+  const dir = written({ ...app, ...out, "stubs.d.ts": stubs });
+  try {
+    assert.equal(typecheck(dir, ...routes, "stubs.d.ts"), "");
+    for (const route of routes) assert.match(out[route]!, /children: <Outlet \/>/);
+    assert.doesNotMatch(out[routes[0]!]!, /Route\.useParams|\[params\]/);
+    assert.match(out[routes[1]!]!, /Route\.useParams[\s\S]*\[params\]/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const ONE_PARAMETER = `module.exports = (phase) => {\n  return {\n    reactStrictMode: phase === "phase-development-server",\n    env: { PHASE: phase },\n  };\n};\n`;
 
@@ -83,24 +119,187 @@ test("app.config.ts calls a next.config function with the phase Next.js would, a
   }
 });
 
-test("currentPhase() is the build phase in vite build, the dev server's in vite dev, the production server's when built", async () => {
-  const { currentPhase } = await import("../stand-ins/next/constants.ts");
-  const argv = process.argv;
-  const nodeEnv = process.env.NODE_ENV;
-  const phaseOf = (args: string[], env?: string) => {
-    process.argv = [argv[0]!, ...args];
-    if (env === undefined) delete process.env.NODE_ENV;
-    else process.env.NODE_ENV = env;
-    return currentPhase();
-  };
+// The Sol review: `import …; export default (phase) => …` on one line kept its export (the rewrite
+// was line-anchored), and app.config.ts had two default exports and no nextConfigFunction.
+test("a config function exported on the line of an import is the one app.config.ts calls", async () => {
+  const config = `import { PHASE_PRODUCTION_BUILD } from "next/constants"; export default (phase) => ({ env: { BUILD: String(phase === PHASE_PRODUCTION_BUILD) } });\n`;
+  const dir = written(await migrate({ "next.config.mjs": config }));
   try {
-    assert.equal(phaseOf(["/app/node_modules/vite/bin/vite.js", "build"], "production"), "phase-production-build");
-    assert.equal(phaseOf(["/app/node_modules/.bin/vite", "build"]), "phase-production-build");
-    assert.equal(phaseOf(["/app/node_modules/.bin/vite", "dev"]), "phase-development-server");
-    assert.equal(phaseOf(["/app/node_modules/.bin/vite"]), "phase-development-server");
-    assert.equal(phaseOf(["/app/.output/server/index.mjs"], "production"), "phase-production-server");
+    assert.equal(typecheck(dir, "app.config.ts"), "");
   } finally {
-    process.argv = argv;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/**
+ * Loads the migrated app's vite.config.ts as Vite does, and calls its default export with Vite's
+ * config env. Packages aren't installed here: each bare import is a stub exporting the names the
+ * importing file asks for (defineConfig returns its argument, everything else is a no-op plugin).
+ */
+async function viteConfigOf(dir: string, env: { command: "build" | "serve"; isPreview?: boolean }) {
+  return withStubs(dir, async () => {
+    const mod = await import(pathToFileURL(join(dir, "vite.config.ts")).href);
+    return typeof mod.default === "function" ? await mod.default({ mode: "production", ...env }) : mod.default;
+  });
+}
+
+/**
+ * Runs `fn` with the packages the files of `dir` import replaced by stubs: each exports the names
+ * the importing file asks for (defineConfig and definePlugin return their argument; anything else
+ * is a no-op that returns itself).
+ */
+async function withStubs<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+  const { readFileSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (/^[@a-z]/i.test(specifier) && !specifier.startsWith("node:") && context.parentURL?.startsWith("file:") && context.parentURL.includes(dir)) {
+        const parent = readFileSync(fileURLToPath(context.parentURL), "utf8");
+        const escaped = specifier.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+        const names = [...parent.matchAll(new RegExp(`import\\s+(?:([\\w$]+)\\s*,?\\s*)?(?:\\{([^}]*)\\})?\\s*from\\s*["']${escaped}["']`, "g"))]
+          .flatMap((m) => (m[2] ?? "").split(",").map((n) => n.trim()).filter((n) => n && !n.startsWith("type ")).map((n) => n.split(/\s+as\s+/)[0]!));
+        return { url: `stub:${specifier}?${[...new Set(names)].join(",")}`, shortCircuit: true };
+      }
+      return next(specifier, context);
+    },
+    load(url, context, next) {
+      if (!url.startsWith("stub:")) return next(url, context);
+      const names = url.split("?")[1]!.split(",").filter(Boolean);
+      const stub = "const stub = new Proxy(function () {}, { get: (_, key) => (key === 'then' ? undefined : stub), apply: () => stub });";
+      const exports = names.map((n) => (n === "defineConfig" || n === "definePlugin" ? `export const ${n} = (c) => c;` : `export const ${n} = stub;`));
+      return { format: "module", source: `${stub}\nexport default stub;\n${exports.join("\n")}\n`, shortCircuit: true };
+    },
+  });
+  try {
+    return await fn();
+  } finally {
+    hooks.deregister();
+  }
+}
+
+/**
+ * How Nitro 3.0.261103-rc starts plugins and holds requests on an async one, from its source
+ * (nitro/dist/_build/common.mjs's generated plugin loop and runtime/internal/async-plugins.mjs),
+ * so the generated plugin runs under the same rules: a plugin that returns a promise gates
+ * h3.config.onRequest until it settles; a rejection fails held requests, and the bare
+ * `ready.then()` leaves a promise whose rejection nobody handles.
+ */
+function startNitroPlugins(app: { h3: { config: { onRequest?: (event: unknown) => unknown } }; ready?: Promise<void>; captureError?: (e: unknown) => void }, plugins: ((app: never) => unknown)[]) {
+  for (let i = 0; i < plugins.length; i++) {
+    const result = plugins[i]!(app as never) as PromiseLike<unknown> | undefined;
+    if (typeof result?.then === "function") {
+      const h3 = app.h3;
+      const onRequest = h3.config.onRequest;
+      const gate = (event: unknown) => (app.ready ? app.ready.then(() => onRequest?.(event)) : onRequest?.(event));
+      h3.config.onRequest = gate;
+      const rest = plugins.slice(i + 1);
+      const ready = (async () => {
+        await result;
+        for (const plugin of rest) await plugin(app as never);
+      })().then(() => {
+        if (h3.config.onRequest === gate) h3.config.onRequest = onRequest;
+        app.ready = undefined;
+      }, (error) => {
+        app.captureError?.(error);
+        throw error;
+      });
+      app.ready = ready;
+      ready.then();
+      return app;
+    }
+  }
+  return app;
+}
+
+// The Sol review: when register() rejected, the built server answered 500 as next start does, but
+// Nitro also logged [unhandledRejection], which next start doesn't (it catches its prepare() rejection).
+test("a register() that rejects: held and later requests fail with the hook's error, logged once, and nothing is left unhandled", async () => {
+  const dir = written(await migrate({ "instrumentation.ts": `export async function register() {\n  await new Promise((r) => setTimeout(r, 20));\n  throw new Error("db down");\n}\n` }));
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  const logged: unknown[] = [];
+  const consoleError = console.error;
+  console.error = (...args: unknown[]) => logged.push(args[0]);
+  try {
+    const plugin = await withStubs(dir, async () => (await import(pathToFileURL(join(dir, "instrumentation.ts")).href)).default);
+    const handled: string[] = [];
+    const app = { h3: { config: { onRequest: (event: unknown) => { handled.push(String(event)); } } } };
+    startNitroPlugins(app, [plugin]);
+    // A request while register() runs is held, then fails with its error.
+    const held = Promise.resolve(app.h3.config.onRequest("held")).then(() => "answered", (error: Error) => error.message);
+    assert.equal(await held, "An error occurred while loading instrumentation hook: db down");
+    await new Promise((r) => setTimeout(r, 10));
+    // Afterwards too: every request fails; the server keeps running.
+    assert.throws(() => app.h3.config.onRequest("later"), /An error occurred while loading instrumentation hook: db down/);
+    assert.deepEqual(handled, [], "no request reached the app");
+    assert.equal(logged.length, 1, "logged once");
+    assert.deepEqual(unhandled, [], "no unhandled rejection");
+  } finally {
+    console.error = consoleError;
+    process.off("unhandledRejection", onUnhandled);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a register() that resolves leaves requests to the app", async () => {
+  const dir = written(await migrate({ "instrumentation.ts": `export async function register() {\n  globalThis.__registered = true;\n}\n` }));
+  try {
+    const plugin = await withStubs(dir, async () => (await import(pathToFileURL(join(dir, "instrumentation.ts")).href)).default);
+    const handled: string[] = [];
+    const app: { h3: { config: { onRequest: (event: unknown) => unknown } }; ready?: Promise<void> } = { h3: { config: { onRequest: (event: unknown) => { handled.push(String(event)); } } } };
+    startNitroPlugins(app, [plugin]);
+    await app.h3.config.onRequest("held");
+    await new Promise((r) => setTimeout(r, 0));
+    await app.h3.config.onRequest("later");
+    assert.deepEqual(handled, ["held", "later"]);
+    assert.equal((globalThis as { __registered?: boolean }).__registered, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const PHASE_SEEN = `module.exports = (phase) => {\n  globalThis.__phaseSeen = phase;\n  return { poweredByHeader: false };\n};\n`;
+
+test("vite.config calls a next.config function with the phase of Vite's command, not a guess from process.argv", async () => {
+  const seen = globalThis as { __phaseSeen?: string };
+  const argv = process.argv;
+  for (const [env, phase] of [
+    [{ command: "build" }, "phase-production-build"],
+    [{ command: "serve" }, "phase-development-server"],
+    [{ command: "serve", isPreview: true }, "phase-production-server"],
+  ] as const) {
+    // A fresh app per command: the config module and app.config.ts load once per process.
+    const dir = written(await migrate({ "next.config.js": PHASE_SEEN }));
+    delete seen.__phaseSeen;
+    // As in a vite.build() API call: nothing on the command line says build.
+    process.argv = [argv[0]!, join(dir, "build-script.mjs")];
+    try {
+      const config = await viteConfigOf(dir, env);
+      assert.ok(config && typeof config === "object" && "plugins" in config, "the callback returns Vite's config");
+      assert.equal(seen.__phaseSeen, phase, JSON.stringify(env));
+    } finally {
+      process.argv = argv;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const { setPhase } = await import("../stand-ins/next/constants.ts");
+  setPhase("");
+});
+
+test("currentPhase() is the phase vite.config recorded, else the production server in production", async () => {
+  const { currentPhase, setPhase, phaseOfViteCommand } = await import("../stand-ins/next/constants.ts");
+  const nodeEnv = process.env.NODE_ENV;
+  try {
+    setPhase("");
+    process.env.NODE_ENV = "production";
+    assert.equal(currentPhase(), "phase-production-server");
+    delete process.env.NODE_ENV;
+    assert.equal(currentPhase(), "phase-development-server");
+    setPhase(phaseOfViteCommand("build"));
+    assert.equal(currentPhase(), "phase-production-build");
+  } finally {
+    setPhase("");
     if (nodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = nodeEnv;
   }

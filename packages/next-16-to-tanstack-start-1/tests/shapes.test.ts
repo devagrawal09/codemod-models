@@ -56,7 +56,7 @@ test("a required catch-all page or route handler answers its bare URL with a 404
   });
   assert.match(out["src/routes/shop/$.tsx"]!, /\n  beforeLoad: \(\{ params \}\) => \{\n    if \(!params\._splat\) throw notFound\(\);\n  \},\n/);
   assert.match(out["src/routes/shop/$.tsx"]!, /import \{ createFileRoute, notFound \} from "@tanstack\/react-router";/);
-  assert.match(out["src/routes/files/$/route.ts"]!, /GET: \(\{ request, params \}\) => \(params\._splat \? appRouteResponse\(\(\) => GET\(toNextRequest\(request\), \{ params: syncable\(\{ rest: \(params\._splat \?\? ""\)\.split\("\/"\) \}\) \}\)\) : new Response\("Not Found", \{ status: 404 \}\)\),/);
+  assert.match(out["src/routes/files/$/route.ts"]!, /GET: \(\{ request, params \}\) => \(params\._splat \? appRouteResponse\(\(\) => GET\(toNextRequest\(request\), \{ params: syncable\(\{ rest: \(params\._splat \?\? ""\)\.split\("\/"\) \}\) \} as unknown as Parameters<typeof GET>\[1\]\)\) : new Response\("Not Found", \{ status: 404 \}\)\),/);
   // An optional catch-all serves its bare URL.
   assert.doesNotMatch(out["src/routes/docs/$.tsx"] ?? "", /throw notFound/);
 });
@@ -182,6 +182,78 @@ test("a root layout whose <html> held only <body> keeps one fragment, not a frag
   assert.equal(out["app/layout.tsx"], `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <>{children}</>\n  );\n}\n`);
 });
 
+test("static metadata files under app are served at their original URL and MIME type", async () => {
+  const out = await migrate({
+    "app/robots.txt": "User-agent: *\nDisallow: /private/\n",
+    "app/sitemap.xml": "<urlset />\n",
+    "app/manifest.json": '{"name":"Site"}\n',
+  });
+  for (const [name, extension, type] of [
+    ["robots", "txt", "text/plain"],
+    ["sitemap", "xml", "application/xml"],
+    ["manifest", "json", "application/manifest+json"],
+  ]) {
+    const route = out[`src/routes/${name}[.]${extension}.ts`]!;
+    assert.ok(route.includes(`from "../../app/${name}.${extension}?raw"`));
+    assert.ok(route.includes(`createFileRoute("/${name}.${extension}")`));
+    assert.ok(route.includes(`new Response(body, { headers: { "Content-Type": "${type}"`));
+  }
+});
+
+test("file-based images and a nested static sitemap keep their Next paths", async () => {
+  const out = await migrate({
+    "app/favicon.ico": "fake ico",
+    "app/icon.png": "fake png",
+    "app/blog/page.tsx": `export default function Blog() { return <h1>Blog</h1>; }`,
+    "app/blog/apple-icon.png": "fake png",
+    "app/blog/opengraph-image.png": "fake png",
+    "app/blog/opengraph-image.alt.txt": "Blog alt\n",
+    "app/(group)/about/page.tsx": `export default function About() { return <h1>About</h1>; }`,
+    "app/(group)/about/twitter-image.gif": "fake gif",
+    "app/blog/sitemap.xml": "<urlset />",
+  });
+  for (const [path, type] of [
+    ["favicon.ico", "image/x-icon"],
+    ["icon.png", "image/png"],
+    ["blog/apple-icon.png", "image/png"],
+    ["blog/opengraph-image.png", "image/png"],
+    ["about/twitter-image-12x8i5.gif", "text/plain"],
+    ["blog/sitemap.xml", "application/xml"],
+  ]) {
+    const route = out[`src/routes/${path.replaceAll(".", "[.]")}.ts`];
+    assert.ok(route, path);
+    assert.ok(route.includes(`createFileRoute("/${path}")`));
+    assert.ok(route.includes(`"Content-Type": "${type}"`));
+    assert.ok(route.includes("public, max-age=0, must-revalidate"));
+  }
+  assert.match(out["src/routes/__root.tsx"]!, /favicon\.ico/);
+  assert.match(out["src/routes/__root.tsx"]!, /\/icon\.png/);
+  assert.match(out["src/routes/blog/index.tsx"]!, /\/blog\/apple-icon\.png/);
+  assert.match(out["src/routes/blog/index.tsx"]!, /alt: "Blog alt"/);
+});
+
+test("conflicting robots file and module are flagged instead of silently choosing the file", async () => {
+  const app = {
+    "app/robots.txt": "User-agent: *\n",
+    "app/robots.ts": `export default function robots() { return { rules: { userAgent: "*" } }; }`,
+  };
+  const result = await outputOf(app);
+  assert.ok(result.flagged.some(flag => flag.file === "app/robots.txt" && /app\/robots\.ts.*both serve.*\/robots\.txt/.test(flag.why)));
+  assert.equal((await migrate(app))["src/routes/robots[.]txt.ts"], undefined);
+});
+
+test("file-based metadata images reach the head of a client page or layout", async () => {
+  const out = await migrate({
+    "app/contact/page.tsx": `"use client"; export default function Contact() { return <p>Contact</p>; }`,
+    "app/contact/opengraph-image.png": "fixture",
+    "app/portal/layout.tsx": `"use client"; export default function Layout({ children }) { return <main>{children}</main>; }`,
+    "app/portal/page.tsx": `export default function Portal() { return <p>Portal</p>; }`,
+    "app/portal/icon.png": "fixture",
+  });
+  assert.match(out["src/routes/contact/index.tsx"]!, /head: \(\) => metadataToHead[\s\S]*\/contact\/opengraph-image\.png/);
+  assert.match(out["src/routes/portal/route.tsx"]!, /head: \(\) => metadataToHead[\s\S]*\/portal\/icon\.png/);
+});
+
 test("a next.config only running it would give is flagged and kept, not guessed", async () => {
   const config = `export default (phase) => {\n  if (phase === "phase-development-server") return { basePath: "/dev" };\n  return { basePath: "" };\n};\n`;
   const out = await migrate({ "next.config.mjs": config });
@@ -195,13 +267,23 @@ test("a next.config only running it would give is flagged and kept, not guessed"
 });
 
 test("spread and computed next.config options are flagged with their line", async () => {
-  const { flagged } = await outputOf({ "next.config.ts": `const base = { reactStrictMode: true };\nexport default { ...base, [process.env.KEY ?? "x"]: true };\n` });
+  const { flagged } = await outputOf({ "next.config.ts": `import base from "./shared";\nexport default { ...base, [process.env.KEY ?? "x"]: true };\n` });
   assert.deepEqual(
     flagged
       .filter((f) => f.file === "next.config.ts" && /evaluated/.test(f.why))
       .map((f) => [f.line, f.why.split(":")[0]]),
-    [[2, "spread options are not evaluated"], [2, "computed option keys are not evaluated"]],
+    [[2, "spread options are not evaluated (...base)"], [2, "computed option keys are not evaluated"]],
   );
+});
+
+test("a single middleware under unknown pageExtensions does not get a delete-the-other warning", async () => {
+  const { flagged } = await outputOf({
+    "next.config.mjs": `import extensions from "./options.mjs";\nexport default { ...extensions };\n`,
+    "middleware.ts": `export default function middleware() { return new Response(null); }\n`,
+  });
+  const flag = flagged.find(flag => flag.why.includes("(middleware.ts): no request boundary"));
+  assert.match(flag?.why ?? "", /Make pageExtensions statically readable/);
+  assert.doesNotMatch(flag?.why ?? "", /delete the other/);
 });
 
 test("next/link and next/navigation re-exported through a barrel point at the stand-ins and are counted as kept", async () => {

@@ -74,7 +74,8 @@ export function vitePlugins(options: { rsc?: boolean; serverFileExclusions?: rea
     const matchers = options.serverFileExclusions.map((file) =>
       `new RegExp(${JSON.stringify(`^${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)})`,
     );
-    pairs.push(`importProtection: { server: { excludeFiles: [${matchers.join(", ")}] } }`);
+    // Supplying excludeFiles replaces Start's default list; retain its vendor exclusion.
+    pairs.push(`importProtection: { server: { excludeFiles: ["**/node_modules/**", ${matchers.join(", ")}] } }`);
   }
   const start = coreVitePlugins(PACKAGE, pairs.length ? `{ ${pairs.join(", ")} }` : undefined);
   if (!options.rsc) return start;

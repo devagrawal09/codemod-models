@@ -47,6 +47,8 @@ import {
   type RouteOption,
 } from "@codemod-models/tanstack-router-1";
 import { STAND_IN_FILES } from "./stand-ins.generated.ts";
+import { jestSetup, JEST_CONFIG_TYPES, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM } from "./jest-setup.ts";
+import { SORT_WRITTEN_IMPORTS } from "./sort-imports.ts";
 
 type Params = {
   /** The app's directory. Default: the target's only app router app; with several, the run asks. */
@@ -84,25 +86,56 @@ export default async function nextToTanStackStart({
   );
   // A second run, or a run on an app this workflow already moved: say so and stop, writing nothing.
   const wantedDir = params.app?.replace(/^\.\/|\/$/g, "") || null;
-  if (!apps.length || (wantedDir !== null && !apps.includes(wantedDir))) {
+  // Without --param app, a migrated app is checked for too: the next run must not quietly move on
+  // to another Next.js app of the repository.
+  if (wantedDir === null || !apps.includes(wantedDir)) {
     const moved = await step(
       "Look for apps this workflow already moved to TanStack Start",
       () => {
-        const found = migrationMarkers().filter(
-          (marker) => wantedDir === null || marker.app === wantedDir,
+        const all = migrationMarkers();
+        const found = all.filter(
+          (marker) => wantedDir === null || marker.dir === wantedDir,
         );
+        // A marker that can't be trusted stops the run here, before any install, with how to repair it.
+        const bad = found.find((marker) => marker.problem);
+        if (bad) throw new Error(bad.problem!);
+        const unfinished = found.filter((marker) => !marker.finalized);
+        if (unfinished.length > 1 && params.finalize !== false)
+          throw new Error(
+            `${unfinished.length} migrations are written but not finalized: ${unfinished.map((m) => m.app).join(", ")}. Finish one at a time: run again with --param app=${unfinished[0]!.app} (and --allow-dirty, since the tree holds the migrations' changes).`,
+          );
+        // No marker, but the stand-ins this workflow writes: a marker deleted or lost.
+        const orphans = !found.length && !apps.length ? orphanedMigrations() : [];
+        if (orphans.length)
+          throw new Error(
+            `${orphans.join(", ")} has the stand-ins this workflow writes (${STAND_INS_DIR}/runtime-env.ts) but no readable ${STAND_INS_DIR}/migration.json, so it can't tell what the migration wrote or whether it was finalized. Restore the marker from git (git checkout -- <app>/${STAND_INS_DIR}/migration.json) or from the run's output, then run again; or finish by hand: install to refresh the lockfile, format the changed files, and check a frozen install.`,
+          );
         return {
           found,
-          summary: found.length ? alreadyMigratedMessage(found) : null,
+          summary: found.length ? alreadyMigratedMessage(found, apps) : null,
         };
       },
     );
-    // Written but not finalized (an install, the format step or a check failed): finish only that.
+    // Written but not finalized (an install, the format step or a check failed): finish only that,
+    // after checking the files it lists and the same preflight a first run makes.
     const unfinished = moved.found.filter((marker) => !marker.finalized);
     if (unfinished.length === 1 && params.finalize !== false) {
       const marker = unfinished[0]!;
-      const finalize = await finalizeMigration(marker.app, marker.written, params);
-      return { app: marker.app, finalizedOnly: true, summary: `Finished finalizing ${marker.app === "." ? "the target" : marker.app}: the lockfile is refreshed, the written files are formatted and a frozen install passes.`, finalize };
+      const files = await step(
+        `Check the files the migration marker of ${marker.app} lists`,
+        () => {
+          const why = markerFilesWhy(marker);
+          if (why) throw new Error(why);
+          return { written: marker.written.length };
+        },
+      );
+      const installer = await preflight({ dir: marker.app }, params);
+      const finalize = await finalizeMigration(
+        { app: marker.app, written: marker.written, created: marker.created, config: marker.config },
+        params,
+        installer,
+      );
+      return { app: marker.app, finalizedOnly: true, checked: files, summary: `Finished finalizing ${marker.app === "." ? "the target" : marker.app}: the lockfile is refreshed, the written files are formatted and a frozen install passes.`, finalize };
     }
     if (moved.summary)
       return {
@@ -137,25 +170,7 @@ export default async function nextToTanStackStart({
   );
 
   // Where the dependencies install and with what, checked before anything is installed or written.
-  const installer = await step(
-    "Check where the dependencies install, and with which package manager",
-    () => {
-      const why = workspaceChildWhy(app);
-      if (why) throw new Error(why);
-      return installCommands(params.lifecycleScripts === true, app);
-    },
-  );
-  if (installer.declaredVersion && (params.install !== false || params.finalize !== false)) {
-    const running = await step(
-      `Check the package manager is the version package.json declares (${installer.manager}@${installer.declaredVersion})`,
-      shell(`${installer.manager} --version`),
-    );
-    await step("Compare the package manager's version", () => {
-      const why = managerVersionWhy(installer, running);
-      if (why) throw new Error(why);
-      return { version: installer.declaredVersion };
-    });
-  }
+  const installer = await preflight(app, params);
 
   // What tests load is found by following imports; one that resolves to no installed package
   // makes it unknown, and every call site a test might reach keeps its stand-in.
@@ -197,6 +212,7 @@ export default async function nextToTanStackStart({
     const sources = nextjs.sourceFiles(app, { outside: writtenDirs(app) });
     return {
       sources,
+      jsWithJsx: jsFilesWithJsx(sources),
       routeFiles: nextjs.appRouterFiles(app),
       documentLayouts: nextjs.documentLayouts(app),
       routeModules: nextjs.routeModules(app),
@@ -211,6 +227,7 @@ export default async function nextToTanStackStart({
       ...readTailwind(app),
       assetReads: nextjs.tracedAssetReads(app),
       serverExternals: nextjs.serverExternalPackages(),
+      serverFileAssetPackages: nextjs.serverFileAssetPackages(),
       packagesImportingNext: nextjs.packagesImportingNext(
         app,
         packagesWithNextPeer,
@@ -227,6 +244,10 @@ export default async function nextToTanStackStart({
     });
   });
 
+  const rootParams = await step("Check next/root-params imports and the root layout before writing", () =>
+    planRootParams(inventory.sources, plan),
+  );
+
   const pagesApi = await step(
     "Map each pages API route to a TanStack Start server route at the same URL",
     () => {
@@ -239,7 +260,7 @@ export default async function nextToTanStackStart({
   const routes = await step(
     "Rewrite each page, layout and route handler as a TanStack Router file route",
     () => {
-      return fileRoutes(app, plan, inventory, pagesApi);
+      return fileRoutes(app, plan, inventory, pagesApi, rootParams);
     },
   );
 
@@ -288,6 +309,7 @@ export default async function nextToTanStackStart({
       !importedOutsideApp.outputs.flat().includes(specifier) &&
       !tests.routerTests.length,
   );
+  if (!rootParams) unusedStandIns.push(ROOT_PARAMS_MODULE);
 
   const standIns = await step(
     "Add stand-in modules for the next/* imports the app keeps",
@@ -295,6 +317,7 @@ export default async function nextToTanStackStart({
       return standInModules(app, inventory.fonts, {
         without: unusedStandIns,
         pagesApi: pagesApi.routes.length > 0,
+        rootParams,
       });
     },
   );
@@ -305,14 +328,21 @@ export default async function nextToTanStackStart({
       return buildSetup(app, code, inventory, unusedStandIns);
     },
   );
+  if (setup.facts.staticExportLine !== undefined) {
+    await step("Static export is not migrated: this run writes a Nitro server; configure Start prerendering before deploying", () => ({
+      file: app.configFile,
+      line: setup.facts.staticExportLine,
+    }));
+  }
 
   const typesAndTests = await step(
-    "Alias next/* to the stand-ins in tsconfig.json and the vitest config",
+    "Alias next/* in TypeScript and test configs and replace supported Next Jest wrappers",
     () => {
       return typeAndTestSetup(
         app,
         inventory.packagesImportingNext,
         unusedStandIns,
+        inventory.config,
       );
     },
   );
@@ -322,7 +352,7 @@ export default async function nextToTanStackStart({
     () => {
       return manifestPlan(
         app,
-        { facts: { ...setup.facts, pagesApi: pagesApi.routes.length > 0 } },
+        { facts: { ...setup.facts, pagesApi: pagesApi.routes.length > 0 }, jest: typesAndTests.jest },
         inventory.ownPackages,
       );
     },
@@ -366,13 +396,19 @@ export default async function nextToTanStackStart({
     typesAndTests,
     ...dockerfiles.outputs,
   ];
+  const otherWrites = pieces.filter((piece) => piece !== code).flatMap(({ written }) => written);
 
   const editedManifests = await step("Write every planned change and update package.json's dependencies and scripts", () => {
+    const contested = code.wholeFileWrites.find((file) => otherWrites.includes(file));
+    if (contested)
+      throw new Error(`${contested}: the action/instrumentation rewrite owns the whole file, but another migration step also planned to edit it; compose the edits before writing`);
     const manifestsEdited = applyManifestPlan(app, manifests);
     const written = [
       ...pieces.flatMap((piece) => piece.written),
       ...manifestsEdited,
     ];
+    // What isn't there yet is created by this commit; the rest is changed (or deleted) in place.
+    const created = written.filter((path) => !pathExists(path));
     commitChanges([
       ...pieces.flatMap((piece) => piece.changes),
       ...dockerfiles.outputs.flatMap((dockerfile) =>
@@ -382,14 +418,20 @@ export default async function nextToTanStackStart({
       ),
       createFile(
         markerPath(app.dir),
-        markerText({ app: app.dir, finalized: false, written }),
+        markerText({ app: app.dir, finalized: false, written, created, config: installer.config }),
       ),
     ]);
-    return manifestsEdited;
+    return { manifestsEdited, created };
   });
 
+  const testLoadsFlag = unknownTestLoads(testLoads, code.navigation, {
+    ran: params.install !== false,
+    skippedScripts: installer.skippedScripts,
+  });
   const migrated = {
-    summary: navigationSummary(code.navigation),
+    summary: code.navigationJsxFallback.length
+      ? `Native navigation analysis skipped (${code.navigationJsxFallback.map(({ file, line }) => `${file}:${line}`).join(", ")}); imports use the navigation stand-ins instead.`
+      : navigationSummary(code.navigation),
     app: app.dir,
     routes: routes.routes,
     skipped: routes.skipped,
@@ -420,19 +462,25 @@ export default async function nextToTanStackStart({
       ...inventory.fonts.flagged,
       ...tests.flagged,
       ...manifests.flagged,
-      ...unknownTestLoads(testLoads, code.navigation),
+      ...testLoadsFlag,
       ...setup.flagged,
       ...typesAndTests.flagged,
       ...dockerfiles.outputs.flatMap((dockerfile) => dockerfile.flagged),
     ],
   };
+  // The CLI prints the output's first hundred characters or so: the headline goes first.
+  migrated.summary = `${migrationHeadline(migrated, testLoadsFlag[0]?.why)}\n\n${migrated.summary}`;
   if (params.finalize === false) return migrated;
 
   const written = [
     ...pieces.flatMap((piece) => piece.written),
-    ...editedManifests,
+    ...editedManifests.manifestsEdited,
   ];
-  const finalize = await finalizeMigration(app.dir, written, params);
+  const finalize = await finalizeMigration(
+    { app: app.dir, written, created: editedManifests.created, config: installer.config },
+    params,
+    installer,
+  );
   return { ...migrated, finalize };
 }
 
@@ -442,32 +490,47 @@ export default async function nextToTanStackStart({
  * to finish (run the migration again: it only finalizes) or undo it.
  */
 async function finalizeMigration(
-  appDir: string,
-  written: readonly string[],
+  migration: {
+    app: string;
+    written: readonly string[];
+    created: readonly string[];
+    /** The package manager's config before the first install of the run that wrote the migration. */
+    config: Record<string, string | null>;
+  },
   params: Params,
+  installer: FromStep<ReturnType<typeof installCommands>>,
 ) {
+  const appDir = migration.app;
+  const written = migration.written;
   const label = appDir === "." ? "the target" : appDir;
+  // Config changes are measured from before the first install of the run that wrote the migration,
+  // recorded in the marker, so a retry can't take a changed config as its starting point.
   let at = "";
   try {
-    at = "Read the package manager and its config before refreshing the lockfile";
-    const installer = await step(at, () =>
-      installCommands(params.lifecycleScripts === true, { dir: appDir }),
+    at = "Check the package manager's config is as it was before the first install";
+    await step(at, () =>
+      checkConfig(migration.config, "an earlier install", params.acceptConfigChanges === true),
     );
     at = "Install dependencies to refresh the lockfile";
     const lockfile = await step(at, shell(installer.refresh));
     at = "Check the install left the package manager's config as it was";
-    await step(at, () => {
-      const changed = configChanges(installer.config);
-      if (changed.length && !params.acceptConfigChanges)
-        throw new Error(
-          `the install changed the package manager's config: ${changed.join(", ")}. Review the change (git diff ${changed.join(" ")}); keep it with --param acceptConfigChanges=true or revert it`,
-        );
-      return { changed };
-    });
+    await step(at, () =>
+      checkConfig(migration.config, "the install", params.acceptConfigChanges === true),
+    );
+    at = "Check for the repository's ESLint import sorter";
+    const sorterDir = await step(at, () => [appDir, "."].find((dir) => {
+      const manifest = JSON.parse(readIfThere(`${dir === "." ? "" : `${dir}/`}package.json`) ?? "{}");
+      const has = (name: string) => Boolean(manifest.devDependencies?.[name] ?? manifest.dependencies?.[name]);
+      return has("eslint") && has("eslint-plugin-simple-import-sort");
+    }) ?? null);
+    const imports = written.filter((path) => /\.[cm]?[jt]sx?$/.test(path));
+    const sortedImports = sorterDir && imports.length
+      ? await step("Apply only the existing import-sort rule to files the migration wrote", shell`node -e ${SORT_WRITTEN_IMPORTS} -- ${sorterDir} ${imports}`)
+      : null;
     at = "Find the formatter the repository sets up at its root";
     const formatter = await step(at, () => rootFormatter());
     const toFormat = formatter.bin
-      ? written.filter(
+      ? [...written, markerPath(appDir)].filter(
           (path) =>
             FORMATTED_FILE.test(path) ||
             (path.endsWith(".css") && FORMATS_CSS.has(formatter.name!)),
@@ -488,36 +551,75 @@ async function finalizeMigration(
     at = "Check the refreshed lockfile passes a frozen install";
     const frozenInstall = await step(at, shell(installer.frozen));
     at = "Check the frozen install left the package manager's config as it was";
-    await step(at, () => {
-      const changed = configChanges(installer.config);
-      if (changed.length && !params.acceptConfigChanges)
-        throw new Error(
-          `the frozen install changed the package manager's config: ${changed.join(", ")}`,
-        );
-      return { changed };
-    });
+    await step(at, () =>
+      checkConfig(migration.config, "the frozen install", params.acceptConfigChanges === true),
+    );
     at = "Record in the migration marker that the migration is finalized";
     await step(at, () => {
+      // Only the value changes, so the marker keeps the formatter's layout.
       const path = markerPath(appDir);
-      commitChanges([
-        parse({ text: files.read(path), path }).root().replace(
-          markerText({ app: appDir, finalized: true, written }),
-        ),
-      ]);
+      const text = files.read(path);
+      const flipped = text.replace(/("finalized"\s*:\s*)false/, "$1true");
+      if (flipped === text) throw new Error(`${path} has no "finalized": false to mark`);
+      commitChanges([parse({ text, path }).root().replace(flipped)]);
       return { marker: path };
     });
-    return { lockfile, formatted, frozenInstall };
+    return { lockfile, sortedImports, formatted, frozenInstall };
   } catch (error) {
     const why = String((error as Error)?.message ?? error).replace(
       /^(?:\w*Error: )*step '.*?' failed: /,
       "",
     );
+    const changed = written.filter((path) => !migration.created.includes(path));
+    const list = (paths: readonly string[]) =>
+      paths.length <= 6 ? paths.join(" ") : `${paths.slice(0, 6).join(" ")} ... (${paths.length}, all in the marker)`;
     throw new Error(
       `The migration of ${label} is written (${written.length} files, listed in ${markerPath(appDir)}), but finalizing it stopped at "${at}": ${why}\n` +
-        `To finish: fix that, then run the migration again on this tree; it sees the marker and only refreshes the lockfile, formats and checks (add --param acceptConfigChanges=true if the change above is wanted). ` +
-        `To undo: git checkout -- . && git clean -fd in the checkout (the run started from a clean one).`,
+        `To finish: fix that, then run the migration again on this tree with --allow-dirty (the tree now holds the migration's changes, and the CLI won't run on a dirty tree without it), or resume this run with the command the CLI prints below. It reads the marker and only finalizes: refreshes the lockfile, formats, checks a frozen install${params.acceptConfigChanges ? "" : " (add --param acceptConfigChanges=true to keep a config change it reports)"}.\n` +
+        `To undo only the migration: git checkout -- ${list(changed)}${installer.lockfile ? ` ${installer.lockfile}` : ""}, and delete the files it created: ${list(migration.created)}. The marker lists both ("changed" and "created"); other changes in the tree are left alone.`,
     );
   }
+}
+
+/** Fails when the package manager's config differs from `before`, unless the change is accepted. */
+function checkConfig(
+  before: FromStep<Record<string, string | null>>,
+  what: string,
+  accept: boolean,
+): { changed: string[] } {
+  const changed = configChanges(before);
+  if (changed.length && !accept)
+    throw new Error(
+      `${what} changed the package manager's config: ${changed.join(", ")}. Review the change (git diff ${changed.join(" ")}); keep it with --param acceptConfigChanges=true, or revert it (git checkout -- ${changed.join(" ")})`,
+    );
+  return { changed };
+}
+
+/**
+ * The checks a run makes before it installs anything: the target isn't a package of a workspace
+ * rooted outside it, and the package manager on the PATH is the version package.json pins.
+ */
+async function preflight(app: Pick<NextApp, "dir">, params: Params) {
+  const installer = await step(
+    "Check where the dependencies install, and with which package manager",
+    () => {
+      const why = workspaceChildWhy(app);
+      if (why) throw new Error(why);
+      return installCommands(params.lifecycleScripts === true, app);
+    },
+  );
+  if (installer.declaredVersion && (params.install !== false || params.finalize !== false)) {
+    const running = await step(
+      `Check the package manager is the version package.json declares (${installer.manager}@${installer.declaredVersion})`,
+      shell(`${installer.manager} --version`),
+    );
+    await step("Compare the package manager's version", () => {
+      const why = managerVersionWhy(installer, running);
+      if (why) throw new Error(why);
+      return { version: installer.declaredVersion };
+    });
+  }
+  return installer;
 }
 
 /**
@@ -550,6 +652,7 @@ function utf8Length(text: string): number {
 const PACKAGE_MANAGER_CONFIG = [
   "pnpm-workspace.yaml",
   ".npmrc",
+  ".yarnrc",
   ".yarnrc.yml",
   "bunfig.toml",
 ];
@@ -592,8 +695,13 @@ function installCommands(
     ? field.slice(manager.length + 1).split("+")[0]!
     : null;
   const major = Number((declared ?? pm?.version ?? "").split(".")[0]);
+  // Yarn 2+ (Berry): pinned so, configured with .yarnrc.yml, or its lockfile (YAML with __metadata;
+  // Yarn 1's has none). An unpinned Berry repo took Yarn 1's flags, and Yarn 4 rejects --ignore-scripts.
   const berry =
-    manager === "yarn" && (major >= 2 || readIfThere(".yarnrc.yml") !== null);
+    manager === "yarn" &&
+    (major >= 2 ||
+      readIfThere(".yarnrc.yml") !== null ||
+      /^__metadata:/m.test(readIfThere("yarn.lock") ?? ""));
   const [frozen, refresh] = {
     npm: ["npm ci", "npm install"],
     pnpm: [
@@ -607,9 +715,17 @@ function installCommands(
   }[manager]!;
   // Lifecycle scripts can write files or need a database: off unless asked for.
   const ignore = lifecycleScripts ? "" : berry ? " --mode=skip-build" : " --ignore-scripts";
+  // An install runs these for the root and for every package of the workspace.
+  const manifests = [
+    "package.json",
+    inApp(app, "package.json"),
+    ...dependencies()
+      .packages({ all: true })
+      .map((pkg) => (pkg.dir === "." ? "package.json" : `${pkg.dir}/package.json`)),
+  ];
   const skippedScripts = lifecycleScripts
     ? []
-    : [...new Set(["package.json", inApp(app, "package.json")])].flatMap((path) => {
+    : [...new Set(manifests)].flatMap((path) => {
         const text = readIfThere(path);
         const scripts = text ? (JSON.parse(text).scripts ?? {}) : {};
         return LIFECYCLE_SCRIPTS.filter((name) => typeof scripts[name] === "string").map(
@@ -623,14 +739,22 @@ function installCommands(
     frozen: `${frozen!}${ignore}`,
     refresh: `${refresh!}${ignore}`,
     config: Object.fromEntries(
-      PACKAGE_MANAGER_CONFIG.map((path) => [path, readIfThere(path)]),
+      PACKAGE_MANAGER_CONFIG.map((path) => [path, fingerprint(readIfThere(path))]),
     ),
     skippedScripts,
   };
 }
 
-/** The scripts an install runs on its own. */
-const LIFECYCLE_SCRIPTS = ["preinstall", "install", "postinstall", "prepare"];
+/** The scripts an install runs on its own (npm also runs prepublish, and prepare's pre and post). */
+const LIFECYCLE_SCRIPTS = [
+  "preinstall",
+  "install",
+  "postinstall",
+  "prepublish",
+  "preprepare",
+  "prepare",
+  "postprepare",
+];
 
 /**
  * Why the package manager that would run isn't the one package.json pins (`packageManager:
@@ -678,28 +802,158 @@ function markerPath(appDir: string): string {
   return appDir === "." || appDir === "" ? `${STAND_INS_DIR}/migration.json` : `${appDir}/${STAND_INS_DIR}/migration.json`;
 }
 
+const MIGRATED_BY = "@codemod-models/next-16-to-tanstack-start-1";
+/** Bumped when the marker's shape changes; a retry refuses a marker of another version. */
+const MARKER_VERSION = 2;
+
+/**
+ * The migration marker, committed with the migration: which app (its directory from the target
+ * root the run was given), whether finalizing finished, the files it changed or deleted and the
+ * ones it created, and fingerprints of the package manager's config before the run's first
+ * install. A retry checks all of it before it installs or formats anything.
+ */
 function markerText(marker: {
   app: string;
   finalized: boolean;
   written: readonly string[];
+  created: readonly string[];
+  config: Record<string, string | null>;
 }): string {
+  const created = new Set(marker.created);
   return `${JSON.stringify(
     {
-      migratedBy: "@codemod-models/next-16-to-tanstack-start-1",
+      migratedBy: MIGRATED_BY,
+      markerVersion: MARKER_VERSION,
       app: marker.app,
       finalized: marker.finalized,
-      written: [...marker.written].sort(),
+      changed: [...marker.written].filter((path) => !created.has(path)).sort(),
+      created: [...created].sort(),
+      config: marker.config,
     },
     null,
     2,
   )}\n`;
 }
 
-/** The package manager's config files whose text differs from `before`. */
+interface Marker {
+  /** The directory the marker was found in. */
+  dir: string;
+  /** The app it records (its directory from the target root the migration ran at). */
+  app: string;
+  finalized: boolean;
+  written: string[];
+  created: string[];
+  config: Record<string, string | null>;
+  /** Why it can't be used, and how to repair it; null when it can. */
+  problem: string | null;
+}
+
+/** Reads the marker at `dir`, checking its shape and that it belongs to this target root. */
+function readMarker(dir: string, text: string): Marker | null {
+  const path = markerPath(dir);
+  const base: Marker = { dir, app: dir, finalized: false, written: [], created: [], config: {}, problem: null };
+  const broken = (why: string): Marker => ({
+    ...base,
+    problem: `${path}: ${why}. The run stopped before installing or formatting anything. Restore it from git (git checkout -- ${path}) and run again; or, if the migration's files are as it left them, finish by hand: install to refresh the lockfile, format the changed files, and check a frozen install.`,
+  });
+  let json: Record<string, unknown>;
+  try {
+    json = JSON.parse(text);
+  } catch (error) {
+    return broken(`isn't valid JSON (${(error as Error).message})`);
+  }
+  if (!json || typeof json !== "object" || json.migratedBy !== MIGRATED_BY) return null;
+  if (json.markerVersion !== MARKER_VERSION)
+    return json.finalized === true
+      ? { ...base, finalized: true }
+      : broken(`written by ${json.markerVersion === undefined ? "an older" : `another (${String(json.markerVersion)})`} version of this workflow, which recorded less than this one checks`);
+  const strings = (value: unknown) => Array.isArray(value) && value.every((v) => typeof v === "string");
+  if (!strings(json.changed) || !strings(json.created))
+    return broken(`"changed" and "created" must be lists of paths`);
+  const written = [...(json.changed as string[]), ...(json.created as string[])];
+  if (!written.length) return broken("it lists no files");
+  const config = json.config;
+  if (!config || typeof config !== "object" || Object.values(config).some((v) => v !== null && typeof v !== "string"))
+    return broken(`"config" must map each config file to its fingerprint or null`);
+  if (typeof json.finalized !== "boolean") return broken(`"finalized" must be true or false`);
+  if (json.app !== dir)
+    return {
+      ...base,
+      app: String(json.app),
+      problem: `${path} records a migration run with the target at a different root (app ${JSON.stringify(json.app)}, where this run finds it at ${JSON.stringify(dir)}). Run again with -t at that root${typeof json.app === "string" && json.app !== "." ? ` and --param app=${json.app}` : ""}, so the installs and the lockfile are the ones the migration used.`,
+    };
+  return {
+    ...base,
+    finalized: json.finalized as boolean,
+    written,
+    created: json.created as string[],
+    config: config as Record<string, string | null>,
+  };
+}
+
+/**
+ * Why a marker's file list can't be finalized, or null: every path is relative, inside the app or
+ * one of the root files the migration edits, and (unless the migration deleted it) still there.
+ */
+function markerFilesWhy(marker: FromStep<Marker>): string | null {
+  const inside = (path: string) =>
+    !path.startsWith("/") &&
+    !path.split("/").includes("..") &&
+    (marker.app === "." || path.startsWith(`${marker.app}/`) || ROOT_FILES_THE_MIGRATION_EDITS.test(path));
+  const outside = marker.written.filter((path) => !inside(path));
+  if (outside.length)
+    return `${markerPath(marker.app)} lists files outside ${marker.app === "." ? "the target" : marker.app} that the migration doesn't write (${outside.slice(0, 3).join(", ")}). Nothing was installed or formatted. Restore the marker from git (git checkout -- ${markerPath(marker.app)}) and run again.`;
+  const gone = marker.created.filter((path) => !pathExists(path));
+  if (gone.length)
+    return `files the migration created are gone (${gone.slice(0, 3).join(", ")}${gone.length > 3 ? `, and ${gone.length - 3} more` : ""}), so the tree isn't the migration's any more. Nothing was installed or formatted. Restore them (git stash pop, or undo the revert), or start again from the Next.js app.`;
+  return null;
+}
+
+/** The files outside the app the migration may write: the root's manifests, Turborepo's config, Dockerfiles. */
+const ROOT_FILES_THE_MIGRATION_EDITS =
+  /^(?:package\.json|pnpm-workspace\.yaml|turbo\.jsonc?|(?:[^/]+\.)?Dockerfile(?:\.[^/]+)?|[^/]+\.Dockerfile)$/;
+
+/** Packages that hold the stand-ins this workflow writes but no marker: a marker deleted or lost. */
+function orphanedMigrations(): string[] {
+  return dependencies()
+    .packages({ all: true })
+    .map((pkg) => pkg.dir)
+    .filter(
+      (dir) =>
+        readIfThere(markerPath(dir)) === null &&
+        readIfThere(dir === "." ? `${STAND_INS_DIR}/runtime-env.ts` : `${dir}/${STAND_INS_DIR}/runtime-env.ts`) !== null,
+    )
+    .sort();
+}
+
+/** The package manager's config files whose text differs from `before` (fingerprints). */
 function configChanges(before: FromStep<Record<string, string | null>>): string[] {
   return Object.entries(before)
-    .filter(([path, text]) => readIfThere(path) !== text)
+    .filter(([path, print]) => fingerprint(readIfThere(path)) !== print)
     .map(([path]) => path);
+}
+
+/**
+ * A short fingerprint of a file's text (FNV-1a, with its length), or null for no file: enough to
+ * tell a change, and safe to keep in the marker where the text (an .npmrc's token) wouldn't be.
+ */
+function fingerprint(text: string | null): string | null {
+  if (text === null) return null;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `${text.length}:${hash.toString(16)}`;
+}
+
+/** Whether a path is there; a symlink counts (files.exists refuses to follow one, and throws). */
+function pathExists(path: string): boolean {
+  try {
+    return files.exists(path);
+  } catch {
+    return true;
+  }
 }
 
 /** The files the format step gives the formatter: code and JSON (and CSS, to the formatters in FORMATS_CSS), not Dockerfiles. */
@@ -800,37 +1054,62 @@ function rootFormatter(): {
  * The packages this workflow already moved: package.json declares TanStack Start and not `next`,
  * and the root route it writes is there. Sorted by directory.
  */
-function migrationMarkers(): {
-  app: string;
-  finalized: boolean;
-  written: string[];
-}[] {
-  const found: { app: string; finalized: boolean; written: string[] }[] = [];
+function migrationMarkers(): Marker[] {
+  const found: Marker[] = [];
   for (const pkg of dependencies().packages({ all: true })) {
     const text = readIfThere(markerPath(pkg.dir));
-    if (!text) continue;
-    try {
-      const marker = JSON.parse(text);
-      if (marker.migratedBy !== "@codemod-models/next-16-to-tanstack-start-1") continue;
-      found.push({
-        app: pkg.dir,
-        finalized: marker.finalized === true,
-        written: Array.isArray(marker.written) ? marker.written : [],
-      });
-    } catch {
-      continue;
-    }
+    if (text === null) continue;
+    const marker = readMarker(pkg.dir, text);
+    if (marker) found.push(marker);
   }
-  return found.sort((a, b) => a.app.localeCompare(b.app));
+  return found.sort((a, b) => a.dir.localeCompare(b.dir));
+}
+
+/**
+ * The summary's first paragraph: what moved and what needs a look, counted, and where the details
+ * are. The CLI prints only the start of the output, so the counts come first.
+ */
+function migrationHeadline(
+  out: {
+    app: string;
+    routes: number;
+    skipped: readonly unknown[];
+    flagged: readonly unknown[];
+    lifecycleScriptsSkipped: readonly string[];
+    unknown: readonly string[];
+  },
+  testLoads: string | undefined,
+): string {
+  const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const parts = [
+    `${plural(out.flagged.length, "flag")} to review`,
+    out.skipped.length ? `${plural(out.skipped.length, "route")} skipped` : "",
+    out.lifecycleScriptsSkipped.length
+      ? `${plural(out.lifecycleScriptsSkipped.length, "install script")} not run`
+      : "",
+    out.unknown.length
+      ? `${plural(out.unknown.length, "next.config option")} not understood (${out.unknown.join(", ")})`
+      : "",
+  ].filter(Boolean);
+  const where = `${out.app === "." ? "the target" : out.app}`;
+  return [
+    `Moved ${where} to TanStack Start (${plural(out.routes, "route")}): ${parts.join(", ")}.`,
+    `The whole output (flagged, skipped, lifecycleScriptsSkipped, unknown) is in \`codemod workflow status --id <run id> --format json\` (the id is printed below).`,
+    ...(testLoads ? [`Native navigation: ${testLoads}.`] : []),
+  ].join("\n");
 }
 
 function alreadyMigratedMessage(
   markers: readonly { app: string; finalized: boolean }[],
+  otherApps: readonly string[] = [],
 ): string {
   const list = markers
     .map((m) => `${m.app === "." ? "the target" : m.app}${m.finalized ? "" : " (written, not finalized)"}`)
     .join(", ");
-  return `Nothing to do: this workflow already moved ${list} to TanStack Start (${markerPath(".")} in the app records it), and no Next.js 16 app router app is left to move. To migrate again, restore the Next.js app first (git checkout or git stash the migration's changes) and rerun; to move another app, pass --param app=<dir>.`;
+  const others = otherApps.length
+    ? `${otherApps.join(", ")} ${otherApps.length === 1 ? "is a different Next.js app" : "are different Next.js apps"}: pass --param app=${otherApps[0]} to migrate ${otherApps.length === 1 ? "it" : "one"}.`
+    : "No Next.js 16 app router app is left to move.";
+  return `Nothing to do: this workflow already moved ${list} to TanStack Start (${markerPath(".")} in the app records it). ${others} To migrate ${markers.length === 1 ? "it" : "them"} again, restore the Next.js app first (git checkout or git stash the migration's changes) and rerun.`;
 }
 
 /** What the migration writes under the app's src/: Start's entries, the route tree, the routes, the stand-ins. */
@@ -886,7 +1165,11 @@ function readProxyFile(app: NextApp): {
     proxyFlag: {
       file: found.file,
       line: found.line,
-      why: `${found.why} (${found.candidates.join(", ") || "no candidate"}): no request boundary runs in front of Start. Keep one (Next.js 16 reads proxy.ts), delete the other, and run the migration again on the restored checkout`,
+      why: `${found.why} (${found.candidates.join(", ")}): no request boundary runs in front of Start. ${
+        app.pageExtensionsUnknown
+          ? "Make pageExtensions statically readable or wire this boundary into src/server.ts by hand"
+          : "Keep one (Next.js 16 reads proxy.ts), delete the other, and run the migration again on the restored checkout"
+      }`,
     },
   };
 }
@@ -1011,6 +1294,8 @@ interface PlannedRoute {
   pending: string | null;
   error: string | null;
   notFound: string | null;
+  /** A segment boundary exists, including a layout's own outlet boundary. */
+  recoverMetadata?: boolean;
   params: ParamSource[];
   /** The root route when Next.js's root layout (`source`) sits under a segment and stays a layout route of its own. */
   nestedRoot?: boolean;
@@ -1026,6 +1311,53 @@ interface Plan {
   routes: PlannedRoute[];
   /** Files the plan does not place, with why (parallel slots, templates...). */
   skipped: { file: string; why: string }[];
+  interceptions: Flag[];
+}
+
+interface RootParamsPlan {
+  dir: string;
+  names: string[];
+}
+
+const ROOT_PARAMS_MODULE = "next/root-params";
+
+/** A root-param getter belongs to the first Next layout, not to all params in a page. */
+function planRootParams(sources: readonly string[], plan: FromStep<Plan>): RootParamsPlan | null {
+  const imports = sources.flatMap(file => {
+    const text = files.read(file);
+    if (!text.includes(ROOT_PARAMS_MODULE)) return [];
+    const root = parse({ text, path: file, language: "tsx" }).root();
+    return specifierStrings(root)
+      .filter(node => /^["']next\/root-params(?:\.js)?["']$/.test(node.text()))
+      .map(node => ({
+        where: `${file}:${node.range().start.line + 1}`,
+        names: node.parent()?.findAll({ rule: { kind: "import_specifier" } })
+          .map(binding => binding.field("name")?.text()) ?? [],
+      }));
+  });
+  if (!imports.length) return null;
+  const fail = (why: string): never => {
+    throw new Error(`Cannot migrate next/root-params: ${why}. Imports: ${imports.map(({ where }) => where).join(", ")}`);
+  };
+  const root = plan.routes.find(route => route.kind === "root" && route.nestedRoot);
+  if (!root) return fail("expected a nested root layout with dynamic segments");
+  const dir = root.source.slice(0, root.source.lastIndexOf("/"));
+  if (!root.params.length) return fail("the root layout has no dynamic segments");
+  if (root.params.some(param => param.from !== "param"))
+    return fail("root catch-all params are not converted; Start splats do not preserve Next's segment boundaries");
+  const names = root.params.map(param => param.name);
+  if (new Set(names).size !== names.length || names.some(name =>
+    !/^[A-Za-z_$][\w$]*$/.test(name) || ["withRootParams", "readRootParam", "renderParams"].includes(name) ||
+    /^(?:await|yield|let|static|implements|interface|package|private|protected|public|enum|arguments|eval|break|case|catch|class|const|continue|debugger|default|delete|do|else|export|extends|false|finally|for|function|if|import|in|instanceof|new|null|return|super|switch|this|throw|true|try|typeof|var|void|while|with)$/.test(name)
+  )) return fail("the root params must have distinct supported JavaScript identifiers");
+  if (plan.routes.some(route =>
+    (route.kind === "page" || route.kind === "layout") &&
+    (!route.source.startsWith(`${dir}/`) ||
+      names.some(name => route.params.filter(param => param.name === name).length > 1))
+  )) return fail("multiple root layouts or shadowed root params need manual conversion");
+  const unknown = imports.flatMap(entry => entry.names).filter(name => !name || !names.includes(name));
+  if (unknown.length) return fail(`no root layout param named ${[...new Set(unknown)].join(", ")}`);
+  return { dir, names };
 }
 
 interface PlanOptions {
@@ -1104,6 +1436,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
   );
   const routes: PlannedRoute[] = [];
   const skipped: Plan["skipped"] = [];
+  const interceptions: Flag[] = [];
   const { routeFilePath, routeIdOfFolders } = router();
 
   const decorate = (dir: string, kind: string) =>
@@ -1124,15 +1457,20 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
   };
 
   for (const file of app) {
+    if (file.segments.some((s) => s.kind === "intercept")) {
+      const flag = {
+        file: file.file,
+        why: `intercepting route for ${file.path} isn't migrated; keep or add a normal route at that URL and implement modal navigation in a page or layout`,
+      };
+      skipped.push(flag);
+      interceptions.push(flag);
+      continue;
+    }
     if (file.slot !== null) {
       skipped.push({
         file: file.file,
         why: `parallel route slot @${file.slot}`,
       });
-      continue;
-    }
-    if (file.segments.some((s) => s.kind === "intercept")) {
-      skipped.push({ file: file.file, why: "intercepting route" });
       continue;
     }
     const dir = dirOf(file);
@@ -1205,6 +1543,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
           source: file.file,
           pending: null,
           error: file.kind === "layout" ? null : null,
+          recoverMetadata: file.kind === "layout" && Boolean(nearest(file, "error") || nearest(file, "loading")),
           notFound: file.kind === "layout" ? decorate(dir, "not-found") : null,
           params,
         });
@@ -1241,6 +1580,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
   return {
     routes: routes.sort((a, b) => a.routeFile.localeCompare(b.routeFile)),
     skipped,
+    interceptions,
   };
 }
 
@@ -1407,22 +1747,20 @@ function writtenDirs(app: Pick<NextApp, "dir">): string[] {
 
 const METADATA_BODIES = {
   robots: {
-    file: "robots[.]txt.ts",
     body: (value: string) => `robotsToText(${value})`,
   },
   sitemap: {
-    file: "sitemap[.]xml.ts",
     body: (value: string) => `sitemapToXml(${value})`,
   },
   manifest: {
-    file: "manifest[.]webmanifest.ts",
     body: (value: string) => `JSON.stringify(${value})`,
   },
 } as const;
+const STATIC_METADATA_CACHE = ', "Cache-Control": process.env.NODE_ENV === "production" ? "public, max-age=0, must-revalidate" : "no-cache, no-store"';
 
 /**
- * robots.ts, sitemap.ts and manifest.ts as server routes that serialize what their default export
- * returns. One that makes a sitemap per id, or whose URL another route already serves, is skipped.
+ * robots, sitemap and manifest modules and assets as server routes. One that makes a sitemap
+ * per id, or whose URL another route already serves, is skipped.
  */
 function metadataRouteFiles(
   metadataFiles: readonly MetadataFile[],
@@ -1443,6 +1781,10 @@ function metadataRouteFiles(
   const skipped: { file: string; why: string }[] = [];
   for (const route of metadataFiles) {
     const source = route.file;
+    if (route.unsupported) {
+      skipped.push({ file: source, why: route.unsupported });
+      continue;
+    }
     if (taken.has(route.path)) {
       skipped.push({ file: source, why: `${route.path} is already a route` });
       continue;
@@ -1456,24 +1798,30 @@ function metadataRouteFiles(
     }
     const routeFile = inApp(
       app,
-      `${ROUTES_DIR}/${METADATA_BODIES[route.name].file}`,
+      `${ROUTES_DIR}/${route.path.slice(1).replaceAll(".", "[.]")}.ts`,
     );
     const awaited = route.async;
     const serialize =
-      route.name === "manifest"
+      route.static || route.name === "manifest"
         ? []
         : [
             `import { ${route.name === "robots" ? "robotsToText" : "sitemapToXml"} } from ${JSON.stringify(relativeImport(routeFile, inApp(app, `${STAND_INS_DIR}/metadata.ts`)))};`,
           ];
+    const sourceImport = route.static
+      ? `import body from ${JSON.stringify(`${relativePath(routeFile, source)}?raw`)};`
+      : `import ${route.name} from ${JSON.stringify(relativeImport(routeFile, source))};`;
+    const body = route.static ? "body" : METADATA_BODIES[route.name].body(`${awaited ? "await " : ""}${route.name}()`);
+    const cache = route.static ? STATIC_METADATA_CACHE : "";
+    taken.add(route.path);
     written.push(routeFile);
     changes.push(
       createFile(
         routeFile,
         `// Next.js served ${source.slice(app.appDir.length + 1)} as ${route.path}. Written by the Next.js to TanStack Start codemod.
 import { createFileRoute } from "${ROUTER_PACKAGE}";
-import ${route.name} from ${JSON.stringify(relativeImport(routeFile, source))};
+${sourceImport}
 ${serialize.join("\n")}${serialize.length ? "\n" : ""}
-${router().fileRouteStatement(route.path, [{ name: "server", value: start().serverHandlersOption([["GET", `${awaited ? "async " : ""}() => new Response(${METADATA_BODIES[route.name].body(`${awaited ? "await " : ""}${route.name}()`)}, { headers: { "Content-Type": ${JSON.stringify(route.contentType)} } })`]]) }])}`,
+${router().fileRouteStatement(route.path, [{ name: "server", value: start().serverHandlersOption([["GET", `${awaited ? "async " : ""}() => new Response(${body}, { headers: { "Content-Type": ${JSON.stringify(route.contentType)}${cache} } })`]]) }])}`,
       ),
     );
   }
@@ -1498,29 +1846,45 @@ function imageRouteFiles(
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const skipped: { file: string; why: string }[] = [];
-  const byDir = new Map<string, Record<string, string>>();
-  for (const { file: source, dirs, name, key, perId } of imageFiles) {
+  const byDir = new Map<string, Record<string, string[]>>();
+  const taken = new Set(plan.routes.map(route => route.id.replace(/\/\([^/]*\)/g, "").replace(/\/$/, "")));
+  for (const { file: source, dirs, name, key, perId, asset } of imageFiles) {
     if (perId) {
       skipped.push({
         file: source,
-        why: `${name}: Next.js served one image per id or path; write its route by hand`,
+        why: asset
+          ? `${name}: static metadata under dynamic routing, a slot or an intercept needs a manual route and head tag`
+          : `${name}: Next.js served one image per id or path; write its route by hand`,
       });
       continue;
     }
     const segments = dirs
       .filter((d) => !/^\(.*\)$/.test(d))
       .map((d) => d.replace(/^\[(.+)\]$/, "$$$1"));
-    const id = `/${[...segments, name].join("/")}`;
+    const leaf = asset?.leaf ?? name;
+    const id = `/${[...segments, leaf].join("/")}`;
+    if (taken.has(id)) {
+      skipped.push({ file: source, why: `${id}: the image URL is already a route; add its metadata tag by hand` });
+      continue;
+    }
+    taken.add(id);
     const routeFile = inApp(
       app,
-      `${ROUTES_DIR}/${[...segments, `${name}.ts`].join("/")}`,
+      `${ROUTES_DIR}/${[...segments, `${leaf.replaceAll(".", "[.]")}.ts`].join("/")}`,
     );
     const params = segments.filter((s) => s.startsWith("$"));
+    const svg = asset?.contentType === "image/svg+xml";
     written.push(routeFile);
     changes.push(
       createFile(
         routeFile,
-        `// Next.js served ${source.slice(app.appDir.length + 1)} as ${id}. Written by the Next.js to TanStack Start codemod.
+        asset
+          ? `// Next.js served ${source.slice(app.appDir.length + 1)} as ${id}.
+import { createFileRoute } from "${ROUTER_PACKAGE}";
+import asset from ${JSON.stringify(`${relativePath(routeFile, source)}?${svg ? "raw" : "inline"}`)};
+
+${router().fileRouteStatement(id, [{ name: "server", value: start().serverHandlersOption([["GET", `${svg ? "() => new Response(asset," : "async () => new Response(await (await fetch(asset)).arrayBuffer(),"} { headers: { "Content-Type": ${JSON.stringify(asset.contentType)}${STATIC_METADATA_CACHE} } })`]]) }])}`
+          : `// Next.js served ${source.slice(app.appDir.length + 1)} as ${id}. Written by the Next.js to TanStack Start codemod.
 import { createFileRoute } from "${ROUTER_PACKAGE}";
 import Image from ${JSON.stringify(relativeImport(routeFile, source))};
 import { syncable } from ${JSON.stringify(relativeImport(routeFile, inApp(app, `${STAND_INS_DIR}/next/syncable.ts`)))};
@@ -1531,11 +1895,15 @@ const render = Image as unknown as (props: { params: unknown }) => Response | Pr
 ${router().fileRouteStatement(id, [{ name: "server", value: start().serverHandlersOption([["GET", `async (${params.length ? "{ params }" : ""}) => render({ params: syncable(${params.length ? "params" : "{}"}) })`]]) }])}`,
       ),
     );
-    const url = `/${[...segments.map((s) => (s.startsWith("$") ? `\${data.params.${s.slice(1)}}` : s)), name].join("/")}`;
-    byDir.set(dirs.join("/"), {
-      ...byDir.get(dirs.join("/")),
-      [key]: params.length ? `\`${url}\`` : JSON.stringify(url),
-    });
+    const url = `/${[...segments.map((s) => (s.startsWith("$") ? `\${data.params.${s.slice(1)}}` : s)), leaf].join("/")}`;
+    const href = asset
+      ? `import.meta.env.BASE_URL.replace(/\\/$/, "") + ${JSON.stringify(url)}`
+      : params.length ? `\`${url}\`` : JSON.stringify(url);
+    const tag = asset?.alt ? `{ url: ${href}, alt: ${JSON.stringify(asset.alt)} }` : href;
+    const dir = dirs.join("/");
+    const entries = byDir.get(dir) ?? {};
+    entries[key] = [...(entries[key] ?? []), tag];
+    byDir.set(dir, entries);
   }
   const heads = new Map<string, string>();
   for (const [dir, images] of byDir) {
@@ -1557,7 +1925,7 @@ ${router().fileRouteStatement(id, [{ name: "server", value: start().serverHandle
       heads.set(
         route.routeFile,
         `{ ${Object.entries(images)
-          .map(([k, v]) => `${k}: ${v}`)
+          .map(([k, values]) => `${k}: ${values.length === 1 ? values[0] : `[${values.join(", ")}]`}`)
           .join(", ")} }`,
       );
   }
@@ -1622,6 +1990,7 @@ function fileRoutes(
   planned: FromStep<Plan>,
   inventory: FromStep<RouteFacts>,
   pagesApi: FromStep<PagesApiClassification> = { routes: [], diagnostics: [] },
+  rootParams: FromStep<RootParamsPlan> | null = null,
 ): Written & {
   routes: number;
   skipped: { file: string; why: string }[];
@@ -1649,11 +2018,44 @@ function fileRoutes(
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const skipped = [...plan.skipped];
-  const flags = [...slotFlags(plan), ...pagesApiFlags(pagesApi)];
+  const flags = [...slotFlags(plan), ...plan.interceptions, ...pagesApiFlags(pagesApi)];
   let appRouteFiles = 0;
   let rootLayout: string | null = null;
   let documentLayout: string | null = null;
-  for (const route of plan.routes) {
+  const unsupportedBoundaries = new Map<string, { why: string; routes: Set<string> }>();
+  const serverRenderedNotFound = new Map<string, string[]>();
+  const boundaryReason = (file: string) => {
+    const { async, asyncJsxDescendant, serverOnlyImport } = facts(file).component;
+    return serverOnlyImport
+      ? `reaches ${serverOnlyImport.file}, which imports ${serverOnlyImport.specifier} (server-only)`
+      : async ? "is an async component" : asyncJsxDescendant ? `renders async component ${asyncJsxDescendant}` : null;
+  };
+  const browserBoundary = (file: string | null, kind: string, routeId: string) => {
+    if (!file) return null;
+    const reason = boundaryReason(file);
+    if (!reason) return file;
+    const gap = unsupportedBoundaries.get(file) ?? { why: `${kind} ${reason}`, routes: new Set<string>() };
+    gap.routes.add(routeId);
+    unsupportedBoundaries.set(file, gap);
+    return null;
+  };
+  for (const plannedRoute of plan.routes) {
+    const boundary = plannedRoute.notFound;
+    const page = plannedRoute.kind === "page" ? facts(plannedRoute.source) : null;
+    // Only this path has a loader that can prepare Flight data before the
+    // router handles a 404. Do not make existing loading boundaries blocking.
+    const serverNotFound = boundary && page && !page.client && !plannedRoute.pending &&
+      (page.guards || mayBeAsync(page) || page.component.returnsNothing) &&
+      boundaryReason(boundary) && !facts(boundary).client && !facts(boundary).component.takesProps
+      ? boundary : null;
+    if (serverNotFound)
+      serverRenderedNotFound.set(serverNotFound, [...(serverRenderedNotFound.get(serverNotFound) ?? []), plannedRoute.id]);
+    const route = {
+      ...plannedRoute,
+      pending: browserBoundary(plannedRoute.pending, "loading boundary", plannedRoute.id),
+      error: browserBoundary(plannedRoute.error, "error boundary", plannedRoute.id),
+      notFound: serverNotFound ? null : browserBoundary(plannedRoute.notFound, "not-found boundary", plannedRoute.id),
+    };
     if (route.kind === "handler" && facts(route.source).upgrade) {
       const why = "the next-ws UPGRADE export is not migrated; wire the WebSocket handler into the target server";
       flags.push({ file: route.source, why });
@@ -1717,6 +2119,9 @@ function fileRoutes(
           support: standIn,
           slots,
           fileImages: images.heads.get(route.routeFile),
+          serverNotFound,
+          rootParamNames: rootParams && route.source.startsWith(`${rootParams.dir}/`)
+            ? rootParams.names : undefined,
         }),
       ),
     );
@@ -1753,6 +2158,27 @@ function fileRoutes(
     skipped: [...skipped, ...metadata.skipped, ...images.skipped],
     flagged: [
       ...flags,
+      ...[...unsupportedBoundaries].map(([file, gap]) => ({
+        file,
+        why: `${gap.why}; Start uses its default boundary instead. Use a synchronous client-safe component to keep this UI (affected routes: ${[...gap.routes].sort().join(", ")})`,
+      })),
+      ...[...serverRenderedNotFound].map(([file, routes]) => ({
+        file,
+        why: `custom server not-found is rendered only for notFound() thrown during the page loader (${routes.sort().join(", ")}); unmatched URLs and render-time failures outside that loader use Start's boundary`,
+      })),
+      ...images.skipped,
+      ...metadata.skipped,
+      ...plan.routes.flatMap((route) => {
+        if (route.kind !== "page" && route.kind !== "layout") return [];
+        const module = facts(route.source);
+        if (module.client || !(route.pending || route.error)) return [];
+        const dynamicHead = module.metadata === "function" || module.viewport === "function";
+        if (!module.guards && !dynamicHead && !(!route.pending && mayBeAsync(module))) return [];
+        return [{
+          file: route.source,
+          why: "This route has a segment boundary, but Start can still await guarded work, dynamic head, or work without a loading component before sending HTML. A recovered failure can keep HTTP 200 without flushing as early as Next.js; a redirect can still send 3xx. Check timing and move non-blocking data behind Suspense if needed.",
+        }];
+      }),
       ...plan.skipped.filter((s) => s.why.endsWith("write this route by hand")),
       ...routeModuleFlags(inventory.routeModules as Record<string, RouteModuleFacts>),
     ],
@@ -1770,6 +2196,10 @@ function fileRoutes(
 function routeModuleFlags(modules: Record<string, RouteModuleFacts>): Flag[] {
   const flags: Flag[] = [];
   for (const [file, facts] of Object.entries(modules)) {
+    if (facts.generateStaticParams) flags.push({
+      file,
+      why: "generateStaticParams is not used by Start; list those paths in the Start prerender configuration if they must be generated at build time",
+    });
     for (const unknown of facts.unknownExports ?? [])
       flags.push({
         file: unknown.file,
@@ -2243,6 +2673,7 @@ interface StandInOptions {
    * neither is, since the adapter imports srvx and Node's types.
    */
   pagesApi?: boolean;
+  rootParams?: FromStep<RootParamsPlan> | null;
 }
 
 /**
@@ -2260,6 +2691,11 @@ function standInModules(
     standInTemplates().map((path) => [path, standInText(path)]),
   );
   all["next/font-google.ts"] = googleFontsModule(fonts.googleExports);
+  if (options.rootParams) {
+    all[`${ROOT_PARAMS_MODULE}.ts`] += options.rootParams.names.map(name =>
+      `\nexport function ${name}(): Promise<string> { return readRootParam(${JSON.stringify(name)}); }\n`,
+    ).join("");
+  } else delete all[`${ROOT_PARAMS_MODULE}.ts`];
   if (options.pagesApi) all["metadata.ts"] += PAGES_API_TYPES;
   else delete all[`${PAGES_API_STAND_IN}.ts`];
   const paths = Object.keys(all);
@@ -2311,10 +2747,13 @@ interface AppCode {
   readonly instrumentation: string | null;
   /** Modules whose server actions became server functions. */
   readonly actionModules: readonly string[];
-  /** Next client references or actual server imports whose names Start treats as client-only. */
+  /** Repository paths exclusively owned by the action or instrumentation writer. */
+  readonly wholeFileWrites: readonly string[];
+  /** Existing app sources whose filenames Start would treat as client-only. */
   readonly clientReferenceFiles: readonly string[];
   /** Call sites of next/link and next/navigation: how many use TanStack Router's own API now. */
   readonly navigation: NavigationReport;
+  readonly navigationJsxFallback: readonly Flag[];
   /** Of next/link and next/navigation, the ones some module of the app still imports. */
   readonly standInsKept: readonly string[];
   /** Imports and server-action shapes the migration could not fully convert. */
@@ -2324,8 +2763,76 @@ interface AppCode {
 interface AppCodeFacts {
   /** The app's own modules: the Next.js model's `sourceFiles()`. */
   sources: readonly string[];
+  jsWithJsx: readonly Flag[];
   /** The Next.js model's `instrumentationFile()`. */
   instrumentationFile: string | null;
+}
+
+/** Next parses JSX in .js/.mjs/.cjs; Vite needs a transform for those sources. */
+function jsFilesWithJsx(sources: readonly string[]): Flag[] {
+  return sources.flatMap(file => {
+    if (!/\.[cm]?js$/.test(file)) return [];
+    const text = files.read(file);
+    if (!/<[A-Za-z>]/.test(text)) return [];
+    const jsx = parse({ text, path: file, language: "tsx" }).root().find({
+      rule: { any: [{ kind: "jsx_element" }, { kind: "jsx_self_closing_element" }] },
+    });
+    return jsx ? [{
+      file,
+      line: jsx.range().start.line + 1,
+      why: "Vite's dependency scan can reject JSX in JavaScript's non-JSX extensions; rename JSX modules to .jsx and update their imports if dev prebundling fails",
+    }] : [];
+  });
+}
+
+/** CLI 2.2.1's references parser rejects JSX in .mjs; probe it rather than
+ * disabling navigation on future engines that parse exactly the same source. */
+function navigationJsxFallback(candidates: readonly Flag[]): Flag[] {
+  try {
+    for (const { file } of candidates) {
+      const root = parse({ text: files.read(file), path: file, language: "tsx" }).root();
+      const name = root.find({ rule: { kind: "identifier" } });
+      if (name) usesOf(name);
+    }
+  } catch (error) {
+    if (!String(error).includes("Unexpected JSX expression")) throw error;
+    return candidates.map(flag => ({
+      ...flag,
+      why: `this CLI's semantic parser rejected JSX in a JavaScript extension; navigation stand-ins are kept. ${flag.why}`,
+    }));
+  }
+  return [];
+}
+
+/** Next's default image import is an object; Vite's is a URL string. */
+function staticImagePropertyFlags(literal: SgNode, file: string, semanticUnavailable: boolean): Flag[] {
+  if (!/\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp)["']$/i.test(literal.text())) return [];
+  const statement = literal.parent();
+  if (statement?.kind() !== "import_statement" || /^import\s+type\b/.test(statement.text())) return [];
+  const clause = statement.children().find(child => child.kind() === "import_clause");
+  const binding = clause?.children().find(child => child.kind() === "identifier") ??
+    clause?.findAll({ rule: { kind: "import_specifier" } }).flatMap(specifier =>
+      specifier.field("name")?.text() === "default" ? [specifier.field("alias")] : [],
+    )[0];
+  if (!binding) return [];
+  const properties = new Set(["src", "width", "height", "blurDataURL"]);
+  // An older CLI with the JSX-in-JS parser failure can't prove the binding.
+  // Report possible reads in that case rather than silently hiding the gap.
+  const uses = semanticUnavailable
+    ? statement.getRoot().root().findAll({ rule: { kind: "identifier" } }).filter(node => node.text() === binding.text())
+    : usesOf(binding);
+  return uses.flatMap(use => {
+    const access = use.parent();
+    if (access?.field("object")?.id() !== use.id()) return [];
+    const key = access.field("property")?.text() ??
+      access.field("index")?.text().match(/^["'](\w+)["']$/)?.[1];
+    if (!key || !properties.has(key)) return [];
+    return [{
+      file,
+      line: access.range().start.line + 1,
+      why: `${semanticUnavailable ? "possible " : ""}static image property read (${binding.text()}.${key}): Vite imports a URL string, not Next.js's image object. Use the URL directly or provide the image metadata explicitly`,
+    }];
+  });
 }
 
 /**
@@ -2350,12 +2857,13 @@ function appCode(
     testLoads?: FromStep<TestLoads>;
   } = {},
 ): Written & AppCode {
-  const navigationFacts: NavigationFacts | undefined = options.testLoads && {
+  const jsxFallback = options.testLoads ? navigationJsxFallback(inventory.jsWithJsx) : [];
+  const navigationFacts: NavigationFacts | undefined = !jsxFallback.length && options.testLoads ? {
     pages: pagePaths(plan),
     mockedNavigation: new Set(options.testLoads.mockedNavigation),
     mockedLink: new Set(options.testLoads.mockedLink),
     loadedByTests: new Set(options.testLoads.loadedByTests),
-  };
+  } : undefined;
   const navigation = emptyNavigationReport();
   const standInsKept = new Set<string>();
   const routeModules = new Set(
@@ -2370,14 +2878,14 @@ function appCode(
   const routerDiagnosticFiles = new Set(options.routerDiagnosticFiles ?? []);
   let instrumentation: string | undefined;
   const actionModules: string[] = [];
-  const clientReferenceFiles = new Set<string>();
-  const ownSources = new Set(inventory.sources);
-  const ownClientSuffix = /\.client\.[cm]?[jt]sx?$/;
-  const hasClientSuffix = inventory.sources.some((file) => ownClientSuffix.test(file));
-  const routeImports = hasClientSuffix ? symbols("tsx").imports : null;
+  // Next doesn't assign semantics to *.client.* filenames. Exempt every owned
+  // match from Start's filename rule, including indirectly imported modules.
+  const clientReferenceFiles = inventory.sources.filter((path) => /\.client\.[^/]+$/.test(path))
+    .map((path) => fromApp(app, path)).sort();
   const changes: CommitChange[] = [];
   const written: string[] = [];
-  const flagged: Flag[] = [];
+  const wholeFileWrites: string[] = [];
+  const flagged: Flag[] = [...(jsxFallback.length ? jsxFallback : inventory.jsWithJsx)];
   for (const path of inventory.sources) {
     if (skipped.has(path)) {
       const text = files.read(path);
@@ -2391,16 +2899,38 @@ function appCode(
       path,
       language: "tsx",
     }).root();
+    for (const tag of root.findAll({ rule: { kind: "jsx_opening_element" } })) {
+      if (tag.field("name")?.text() === "style" && tag.children().some(attribute =>
+        attribute.kind() === "jsx_attribute" && attribute.child(0)?.text() === "jsx"
+      )) flagged.push({
+        file: path,
+        line: tag.range().start.line + 1,
+        why: "styled-jsx style scoping is not converted; move these styles to a CSS Module or a stylesheet before removing the jsx attribute",
+      });
+    }
     for (const literal of specifierStrings(root)) {
       const specifier = literal.text().slice(1, -1);
+      flagged.push(...staticImagePropertyFlags(literal, path, jsxFallback.length > 0));
+      const unqualified = specifier.replace(/\.js$/, "");
+      if (!navigationFacts && [LINK_MODULE, NAVIGATION_MODULE].includes(unqualified))
+        standInsKept.add(unqualified);
       const statement = literal.parent();
+      if (unqualified === "next/image" && statement?.kind() === "import_statement" &&
+          statement.findAll({ rule: { kind: "import_specifier" } })
+            .some(binding => binding.field("name")?.text() === "StaticImageData")) {
+        flagged.push({
+          file: path,
+          line: literal.range().start.line + 1,
+          why: "Vite static image imports are URLs, not StaticImageData objects; update app types or provide image dimensions explicitly",
+        });
+      }
       if (/^next\/server(?:\.js)?$/.test(specifier) && statement?.kind() === "import_statement") {
         const after = statement.findAll({ rule: { kind: "import_specifier" } })
           .find((binding) => binding.field("name")?.text() === "after");
         if (after) flagged.push({
           file: path,
           line: after.range().start.line + 1,
-          why: "next/server after() work is scheduled asynchronously but is not tied to response completion or the deployment's request lifetime",
+          why: "next/server after() work is scheduled asynchronously but is not tied to response completion or the deployment's request lifetime; move work that needs that guarantee to the deployment's background-task API or a durable job",
         });
       }
       if (/^next\/navigation(?:\.js)?$/.test(specifier) && statement?.kind() === "import_statement") {
@@ -2412,10 +2942,12 @@ function appCode(
           why: "useServerInsertedHTML is inert in Start; move important scripts or styles to the root document",
         });
       }
-      if (!specifier.startsWith("next/") || MODULE_MAP[specifier.replace(/\.js$/, "")] || cookieStoreTypeImport(literal))
+      if (!specifier.startsWith("next/") || MODULE_MAP[specifier.replace(/\.js$/, "")] || compatibleTypeImport(literal))
         continue;
       if (routerDiagnosticFiles.has(path) && (ROUTER_MODULE.test(specifier) || HOOKS_MODULE.test(specifier)))
         continue; // The router test's precise diagnostic already explains this import.
+      if (/^next\/jest(?:\.js)?$/.test(specifier) && isAppJestConfig(fromApp(app, path)))
+        continue; // Test setup either rewrites this wrapper or gives a specific diagnostic.
       flagged.push({
         file: path,
         line: literal.range().start.line + 1,
@@ -2434,20 +2966,6 @@ function appCode(
       standInsKept.add(source);
     }
     const client = directiveOf(root)?.value === "use client";
-    if (ownClientSuffix.test(path) && client) clientReferenceFiles.add(fromApp(app, path));
-    if (routeImports && routeModules.has(path) && !client) {
-      // Next sometimes names a shared/server component *.client.tsx without a client
-      // directive. A server route actually imported it before migration, so the filename
-      // alone should not prevent that exact import under Start.
-      const prefix = fileOf(root).slice(0, -path.length);
-      for (const { node } of routeImports.get(root) ?? []) {
-        const absolute = fileOf(node);
-        if (!absolute.startsWith(prefix)) continue;
-        const imported = absolute.slice(prefix.length);
-        if (ownSources.has(imported) && ownClientSuffix.test(imported))
-          clientReferenceFiles.add(fromApp(app, imported));
-      }
-    }
     if (root.text().includes("use server"))
       for (const action of next().findServerActions(root))
         if (action.declared === "inline")
@@ -2475,15 +2993,18 @@ function appCode(
     if (!edits.length) continue;
     changes.push(...edits);
     written.push(path);
+    if (hasServerActions || isInstrumentation) wholeFileWrites.push(path);
     if (isInstrumentation) instrumentation = fromApp(app, path);
   }
   return {
     changes,
     written,
+    wholeFileWrites,
     instrumentation: instrumentation ?? null,
     actionModules,
-    clientReferenceFiles: [...clientReferenceFiles].sort(),
+    clientReferenceFiles,
     navigation,
+    navigationJsxFallback: jsxFallback,
     standInsKept: [...standInsKept].sort(),
     flagged,
   };
@@ -2553,17 +3074,18 @@ interface BuildSetup {
 
 /** What the Next.js model read for the build: `nextConfig()`, `proxyFile()`, `postcssTailwind()`, `tracedAssetReads()`, `serverExternalPackages()` and `fonts()`. */
 interface BuildFacts {
-  config: NextConfigObject | null;
+  config: ReadConfig | null;
   /** next.config the Next.js model can't read without running it: it stays, flagged. */
   configUnreadable?: { file: string; why: string } | null;
-  /** The app's own modules (`sourceFiles()`). */
-  sources?: string[];
+  jsWithJsx: readonly Flag[];
   /** Whether the app's package.json says `"type": "module"`. */
   esModules: boolean;
   proxyFile: string | null;
   tailwind: string | null;
   assetReads: { inlined: InlinedRead[]; flagged: Flag[] };
   serverExternals: string[];
+  serverFileAssetPackages: string[];
+  packagesImportingNext: string[];
   fonts: Pick<FontScan, "calls">;
 }
 
@@ -2609,6 +3131,7 @@ function buildSetup(
   };
   let buildStatements: string[] = [];
   let buildImports: string[] = [];
+  let runtimeConfig = "./app.config";
   const config = inventory.config;
   if (config) {
     const configRoot = parse({
@@ -2629,6 +3152,7 @@ function buildSetup(
     const migrated = migrateNextConfig(
       configRoot,
       object,
+      config.members,
       [...config.wrappers],
       `./${STAND_INS_DIR}/next/request`,
     );
@@ -2639,6 +3163,16 @@ function buildSetup(
       deleteFile(config.file),
       createFile(at("app.config.ts"), migrated.appConfig),
     );
+    if (migrated.hasBuildWrapper) {
+      const path = at("app.runtime.config.ts");
+      if (files.exists(path))
+        throw new Error(`${path} already exists; move it before migrating the app`);
+      runtimeConfig = "./app.runtime.config";
+      changes.push(createFile(path, migrateNextConfig(
+        configRoot, object, config.members, [...config.wrappers], `./${STAND_INS_DIR}/next/request`, false,
+      ).appConfig));
+      written.push(path);
+    }
   } else {
     changes.push(
       createFile(
@@ -2659,10 +3193,7 @@ function buildSetup(
     lingui:
       (usesLingui && files.exists(at("lingui.config.js"))) || facts.lingui,
     tailwind: inventory.tailwind,
-    jsxInJs: (inventory.sources ?? []).some(
-      (path) =>
-        /\.[cm]?js$/.test(path) && /<\/?[A-Za-z>]/.test(files.read(path)),
-    ),
+    jsxInJs: inventory.jsWithJsx.length > 0,
   };
   const tsconfig = at("tsconfig.json");
   const tsconfigPaths: Record<string, string[]> =
@@ -2700,6 +3231,8 @@ function buildSetup(
         })),
         extraAliases: geistFonts ? [geistFontsAlias] : [],
         serverExternals: inventory.serverExternals,
+        serverFileAssetPackages: inventory.serverFileAssetPackages,
+        nextPeers: inventory.packagesImportingNext,
         clientReferenceFiles: code.clientReferenceFiles,
       }),
     ),
@@ -2710,6 +3243,7 @@ function buildSetup(
         code.actionModules.map((m) =>
           relativePath(`${START_SRC}/server.ts`, m).replace(/\.[jt]sx?$/, ""),
         ),
+        `.${runtimeConfig}`,
       ).replace('"./proxy"', JSON.stringify(proxyImport)),
     ),
     createFile(at(`${START_SRC}/router.tsx`), routerText),
@@ -2733,6 +3267,9 @@ function buildSetup(
     inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`),
     flagged: [
       ...assets.flagged,
+      ...(config && facts.staticExportLine !== undefined
+        ? [{ file: config.file, line: facts.staticExportLine, why: STATIC_EXPORT_GAP }]
+        : []),
       ...turbo.flagged,
       // pageExtensions has a flag of its own (the run's inventory depends on it).
       ...(config?.unknownOptions ?? [])
@@ -2867,23 +3404,33 @@ function typeAndTestSetup(
   app: NextApp,
   packagesImportingNext: readonly string[],
   unusedStandIns: readonly string[] = [],
-): Written & { flagged: Flag[] } {
+  nextConfig?: FromStep<NextConfigObject> | null,
+): Written & { flagged: Flag[]; jest: boolean } {
   const at = (path: string) => inApp(app, path);
   const aliases = standInAliases(unusedStandIns);
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const flagged: Flag[] = [];
   const tsconfig = at("tsconfig.json");
+  let tsOptions: Record<string, any> = {};
+  let inheritedPaths = false;
   if (files.exists(tsconfig)) {
     const text = files.read(tsconfig);
     const root = parse({ text, path: tsconfig }).root();
+    const config = parseJsonc(text);
+    inheritedPaths = !!config.extends;
+    tsOptions = config.compilerOptions ?? {};
     changes.push(
       replace(
         root.children().find((c) => c.isNamed()) ?? root,
-        JSON.stringify(migrateTsconfig(parseJsonc(text), aliases), null, 2),
+        JSON.stringify(migrateTsconfig(config, aliases), null, 2),
       ),
     );
     written.push(tsconfig);
+  } else if (files.exists(at("jsconfig.json"))) {
+    const config = parseJsonc(files.read(at("jsconfig.json")));
+    inheritedPaths = !!config.extends;
+    tsOptions = config.compilerOptions ?? {};
   }
   const vitestConfig = [
     "vitest.config.ts",
@@ -2910,7 +3457,137 @@ function typeAndTestSetup(
       written.push(vitestConfig);
     }
   }
-  return { changes, written, flagged };
+  const jestConfig = ["ts", "mts", "cts", "js", "mjs", "cjs"]
+    .map((ext) => at(`jest.config.${ext}`))
+    .find((path) => files.exists(path));
+  let jest = false;
+  if (jestConfig) {
+    const text = files.read(jestConfig);
+    if (/["']next\/jest(?:\.js)?["']/.test(text)) {
+      const root = parse({ path: jestConfig, text }).root();
+      const sources = specifierStrings(root).filter((literal) => /^["']next\/jest(?:\.js)?["']$/.test(literal.text()));
+      const source = sources.length === 1 ? sources[0] : undefined;
+      const clause = source?.parent()?.children().find((child) => child.kind() === "import_clause");
+      const binding = clause?.children().filter((child) => child.isNamed());
+      const required = source?.parent()?.parent();
+      const variable = required?.field("function")?.text() === "require" ? required.parent() : null;
+      const commonJs = variable?.kind() === "variable_declarator" && variable.field("name")?.kind() === "identifier";
+      const name = binding?.length === 1 && binding[0]?.kind() === "identifier"
+        ? binding[0].text() : commonJs ? variable.field("name")?.text() ?? "" : "";
+      const calls = name ? root.findAll({ rule: { kind: "call_expression" } })
+        .filter((call) => call.field("function")?.text() === name) : [];
+      const defaultExport = root.children().find((node) => node.kind() === "export_statement" && /^export\s+default\b/.test(node.text()));
+      const cjsExports = root.children().filter((node) => node.kind() === "expression_statement")
+        .flatMap((node) => node.children().filter((child) => child.kind() === "assignment_expression" && child.field("left")?.text() === "module.exports"));
+      const exported = defaultExport?.field("value") ?? defaultExport?.field("declaration") ??
+        (cjsExports.length === 1 ? cjsExports[0]?.field("right") : null);
+      const paths = Object.entries(tsOptions.paths ?? {}) as [string, string[]][];
+      const support = `${STAND_INS_DIR}/jest`;
+      const options = nextJestOptions(nextConfig);
+      const generated = {
+        "config.cjs": jestSetup({
+          ...Object.fromEntries(paths.map(([key, values]) => [key, Array.isArray(values)
+            ? values.filter((value) => typeof value === "string").map((value) =>
+              `${tsOptions.baseUrl ?? "."}/${value.replace(/^\.\//, "")}`)
+            : []])),
+          ...aliases,
+        }, {
+          baseUrl: typeof tsOptions.baseUrl === "string" ? tsOptions.baseUrl : undefined,
+          transpilePackages: options.transpilePackages,
+          experimentalDecorators: tsOptions.experimentalDecorators === true,
+          emitDecoratorMetadata: tsOptions.emitDecoratorMetadata === true,
+          jsxImportSource: typeof tsOptions.jsxImportSource === "string" ? tsOptions.jsxImportSource : undefined,
+        }),
+        "config.d.cts": JEST_CONFIG_TYPES,
+        "resolver.cjs": JEST_RESOLVER,
+        "web-platform.cjs": JEST_WEB_PLATFORM,
+        "node-web-platform.cjs": JEST_NODE_WEB_PLATFORM,
+        "style.cjs": `module.exports = {};\n`,
+        "asset.cjs": `module.exports = { src: "/img.jpg", height: 24, width: 24, blurDataURL: "data:image/png;base64,imagedata" };\n`,
+      };
+      if (source && exported && calls.length === 1 &&
+          /^\(\s*\{\s*(?:(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)\s*)*dir\s*:\s*["']\.\/?["']\s*,?\s*\}\s*\)$/.test(calls[0]!.field("arguments")?.text() ?? "") &&
+          !inheritedPaths &&
+          (tsOptions.baseUrl === undefined || typeof tsOptions.baseUrl === "string" && /^(?:\.\/)?[\w./-]+$/.test(tsOptions.baseUrl) && !tsOptions.baseUrl.includes("..")) &&
+          paths.every(([key, values]) => (key.match(/\*/g)?.length ?? 0) < 2 &&
+            Array.isArray(values) && values.every((value) => typeof value === "string" && !value.startsWith("/") && !value.includes(".."))) &&
+          !Object.keys(generated).some((file) => files.exists(at(`${support}/${file}`)))) {
+        changes.push(replace(source, JSON.stringify(`./${support}/config.cjs`)));
+        const declared = defaultExport?.field("declaration")?.field("name")?.text();
+        if (declared && defaultExport) {
+          changes.push(replace(defaultExport, `${exported.text()}\nexport default ${name}.finalize(${declared});`));
+        } else {
+          changes.push(replace(exported, `${name}.finalize(${exported.text()})`));
+        }
+        flagged.push(...options.flagged);
+        const projectEntries = root.findAll({ rule: { any: [
+          { kind: "pair" }, { kind: "assignment_expression" }, { kind: "shorthand_property_identifier" },
+        ] } });
+        for (const project of projectEntries) {
+          const left = project.field("left");
+          const key = project.kind() === "shorthand_property_identifier" ? project.text()
+            : (project.field("key") ?? left?.field("property") ?? left?.field("index"))?.text().replace(/^["']|["']$/g, "");
+          if (key !== "projects") continue;
+          const value = project.field("value") ?? project.field("right");
+          if (value?.kind() === "array" && value.children().every((item) => !item.isNamed() || item.kind() === "object" || item.kind() === "comment")) continue;
+          flagged.push({
+            file: jestConfig,
+            line: project.range().start.line + 1,
+            why: "external Jest project configs are not changed by the Start finalizer; apply the generated Jest wrapper and its Start dependency transforms to each external project",
+          });
+        }
+        written.push(jestConfig);
+        for (const [file, content] of Object.entries(generated)) {
+          const path = at(`${support}/${file}`);
+          changes.push(createFile(path, content));
+          written.push(path);
+        }
+        jest = true;
+      } else {
+        flagged.push({ file: jestConfig, why: "this app's tests use next/jest; replace that wrapper with a plain Jest config, add a TypeScript/JSX transformer, CSS/image mocks, env loading and moduleNameMapper entries for tsconfig and the generated next/* stand-ins; test Start's ESM dependencies under your Jest resolver" });
+      }
+    }
+  }
+  return { changes, written, flagged, jest };
+}
+
+function nextJestOptions(config?: FromStep<NextConfigObject> | null): { transpilePackages: string[]; flagged: Flag[] } {
+  const transpilePackages: string[] = [];
+  const flagged: Flag[] = [];
+  if (!config) return { transpilePackages, flagged };
+  const warn = (name: string, line?: number) => flagged.push({
+    file: config.file, line,
+    why: `Next's Jest transformer used ${name}; the generated SWC transform does not reproduce those custom options. Port the options to the Jest transformer or add the appropriate test aliases/mocks.`,
+  });
+  if (config.kind !== "object") {
+    warn("options from this unreadable config");
+    return { transpilePackages, flagged };
+  }
+  const root = parse({ path: config.file, text: files.read(config.file) }).root();
+  const object = root.findAll({ rule: { kind: "object" } })
+    .find((node) => node.range().start.index === config.start && node.range().end.index === config.end);
+  const properties = (node: SgNode | null | undefined) => node?.children().filter((child) => child.kind() === "pair") ?? [];
+  const keyOf = (pair: SgNode) => pair.field("key")?.text().replace(/^["']|["']$/g, "");
+  const warnPair = (pair: SgNode) => warn(keyOf(pair) ?? "an unknown option", pair.range().start.line + 1);
+  for (const pair of properties(object)) {
+    const key = keyOf(pair);
+    const value = pair.field("value");
+    if (key === "transpilePackages") {
+      const items = value?.children().filter((item) => item.isNamed() && item.kind() !== "comment") ?? [];
+      if (value?.kind() === "array" && items.every((item) => item.kind() === "string"))
+        transpilePackages.push(...items.map((item) => item.text().slice(1, -1)));
+      else warnPair(pair);
+    }
+    if (key === "compiler" || key === "modularizeImports" || key === "swcPlugins") warnPair(pair);
+    if (key === "experimental")
+      for (const option of properties(value))
+        if (keyOf(option) === "swcPlugins") warnPair(option);
+  }
+  return { transpilePackages, flagged };
+}
+
+function isAppJestConfig(path: string): boolean {
+  return /^jest\.config\.[cm]?[jt]s$/.test(path);
 }
 
 const SAME_MAJOR = new Set([
@@ -3015,7 +3692,9 @@ function lintUsers(app: NextApp): Map<string, string> {
     if (!text) continue;
     for (const name of names)
       if (text.includes(name)) users.set(name, config);
-    if (/["']next(?:\/[^"']*)?["']|(?:^|\s)next(?:\/[\w-]+)?\s*$/m.test(text))
+    const bareYamlExtends = /(?:^|\/)\.eslintrc(?:\.ya?ml)?$/.test(config) &&
+      /^[ \t]*(?:extends:[ \t]*|-[ \t]+)next(?:\/[\w-]+)?[ \t]*(?:#[^\n]*)?$/m.test(text);
+    if (/["']next(?:\/[^"']*)?["']/.test(text) || bareYamlExtends)
       users.set("eslint-config-next", config);
   }
   const lint = JSON.stringify(JSON.parse(files.read(app.manifest)).eslintConfig ?? null);
@@ -3027,7 +3706,7 @@ function lintUsers(app: NextApp): Map<string, string> {
 
 function manifestPlan(
   app: NextApp,
-  setup: FromStep<Pick<BuildSetup, "facts">>,
+  setup: FromStep<Pick<BuildSetup, "facts"> & { jest: boolean }>,
   replaced: readonly string[],
 ): ManifestPlan {
   const manifest = dependencies().package(app.dir)!;
@@ -3056,6 +3735,19 @@ function manifestPlan(
     resolved,
     overridden,
   );
+  if (setup.jest) {
+    const nextRange = resolved.next ?? before.dependencies.next ?? before.devDependencies.next;
+    for (const [name, version] of Object.entries({
+      // A pnpm catalog entry is keyed by package name. The new package cannot
+      // use next's catalog reference; use its resolved range or the supported major.
+      "@next/env": nextRange && /^\s*[\^~=]?\s*16\./.test(nextRange) ? nextRange : "^16.0.0",
+      "@swc/core": "^1.16.31",
+      "@swc/jest": "^0.2.39",
+      "identity-obj-proxy": "^3.0.0",
+    }))
+      if (!after.dependencies[name] && !after.devDependencies[name])
+        after.devDependencies[name] = version;
+  }
   const plan: ManifestPlan = {
     remove: [],
     add: [],
@@ -3070,6 +3762,12 @@ function manifestPlan(
       })),
     ],
   };
+  const originalReactTypes = before.devDependencies["@types/react"] ?? before.dependencies["@types/react"];
+  if (originalReactTypes && majorOf(originalReactTypes) === 18)
+    plan.flagged.push({
+      file: app.manifest,
+      why: "upgraded @types/react from 18 to 19; React 19 RefObject<T> no longer adds null to current. Update props that accept nullable refs to RefObject<T | null> and typecheck the app.",
+    });
   for (const [section, kind] of [
     ["dependencies", "prod"],
     ["devDependencies", "dev"],
@@ -3091,6 +3789,16 @@ function manifestPlan(
       plan.flagged.push({
         file: app.manifest,
         why: `script ${name} still references Next.js build output or patches Next.js; review it for the Start deployment`,
+      });
+    // `node server.js` with no server.js in the app is the server Next.js's standalone build writes
+    // (PeaNUT's start script, run inside its Docker image).
+    else if (
+      /(?:^|[\s;&|(])node\s+(?:\.\/)?server\.js\b/.test(migrated) &&
+      !files.exists(app.dir === "." ? "server.js" : `${app.dir}/server.js`)
+    )
+      plan.flagged.push({
+        file: app.manifest,
+        why: `script ${name} runs server.js, which the app doesn't have: it's the server Next.js's standalone build writes. The build now writes Nitro's server; run it with node .output/server/index.mjs from the app's directory`,
       });
   }
   return plan;
@@ -3167,6 +3875,16 @@ interface EmitContext {
   slots: (layoutFile: string) => string[];
   /** The route's image metadata files (opengraph-image.tsx), as metadataToHead()'s third argument. */
   fileImages?: string;
+  rootParamNames?: readonly string[];
+  serverNotFound?: string | null;
+}
+
+/** Keep the scope open across direct calls, metadata and the RSC renderer's async work. */
+function renderHandler(body: string, imports: Imports, route: PlannedRoute, ctx: EmitContext): string {
+  if (!ctx.rootParamNames?.length) return `async (${handlerArgs(body)}) => ${body}`;
+  imports.add(ctx.support(route.routeFile, ROOT_PARAMS_MODULE), "withRootParams");
+  const params = paramsExpression(route.params.filter(param => ctx.rootParamNames?.includes(param.name)), "data.params");
+  return `async ({ data }) => withRootParams(${params}, async () => ${body})`;
 }
 
 /** The text of one planned route file that renders or calls the Next.js module it was planned for. The root route is `migrateRoot`'s. */
@@ -3256,22 +3974,13 @@ function boundaries(
     option: "pendingComponent" | "errorComponent" | "notFoundComponent",
   ) => {
     if (!file) return;
-    if (ctx.facts(file).component.async) {
-      options.push({
-        note: `${option}: ${relativeImport(route.routeFile, file)} is an async server component, which TanStack can't render as a boundary.`,
-      });
-      return;
-    }
     imports.addDefault(name, relativeImport(route.routeFile, file));
-    const retry = option === "errorComponent" && ctx.facts(file).component.props?.includes("retry");
-    if (retry) imports.add(ROUTER_PACKAGE, "useRouter");
+    if (option === "errorComponent") imports.add(ROUTER_PACKAGE, "useRouter");
     options.push({
       name: option,
       value:
-        retry
-          ? `function RetryableRouteError({ error, reset }) { const router = useRouter(); return <${name} {...{ error: error as Error & { digest?: string }, reset, retry: () => { void router.invalidate().finally(reset); } }} />; }`
-          : option === "errorComponent"
-          ? `({ error, reset }) => <${name} {...{ error: error as Error & { digest?: string }, reset }} />`
+        option === "errorComponent"
+          ? `function RetryableRouteError({ error, reset }) { const router = useRouter(); const retry = () => { void router.invalidate().finally(reset); }; return <${name} {...{ error: error as Error & { digest?: string }, reset, retry, unstable_retry: retry }} />; }`
           : name,
     });
   };
@@ -3302,7 +4011,7 @@ function mayBeAsync(facts: RouteModuleFacts): boolean {
  */
 function propsAlias(source: string, code: string): string {
   return /\bProps\b/.test(code)
-    ? `\ntype Props = (Parameters<typeof import(${JSON.stringify(source)})["default"]> extends [infer P, ...unknown[]] ? P : {}) & Record<string, unknown>;\n`
+    ? `\ntype Props = (Parameters<typeof import(${JSON.stringify(source)})["default"]> extends [infer P, ...unknown[]] ? P : unknown) & Record<string, unknown>;\n`
     : "";
 }
 
@@ -3325,9 +4034,12 @@ function nextProps(
   const wants = (name: string) => wanted === null || wanted.includes(name);
   const fields: string[] = [];
   let usesSearch = false;
-  if (wants("params") && (route.params.length || wanted !== null)) {
+  // A layout may destructure only `children` and still declare the required Next.js
+  // params prop on its type. Next supplies params whether or not the layout reads it.
+  if ((route.kind === "layout" && facts.component.takesProps) ||
+      (wants("params") && (route.params.length || wanted !== null))) {
     fields.push(
-      `params: ${use.syncable()}(${paramsExpression(route.params, "data.params")}) as Props["params"]`,
+      `params: ${use.syncable()}(${paramsExpression(route.params, "data.params")}) as unknown as Props["params"]`,
     );
   }
   if (wants("searchParams") && route.kind === "page") {
@@ -3341,7 +4053,9 @@ function nextProps(
   fields.push(...extra);
   const text = `{ ${fields.join(", ")} }`;
   return {
-    text: wanted === null && fields.length ? `(${text} as Props)` : text,
+    text: route.kind === "layout" && facts.component.takesProps
+      ? `${text} as Props`
+      : wanted === null && fields.length ? `(${text} as Props)` : text,
     usesSearch,
   };
 }
@@ -3353,6 +4067,7 @@ function headOptions(
   sourceImport: string,
   ctx: EmitContext,
   routeFile: string,
+  recover = false,
 ): { returned: string[]; option: RouteOption | null } {
   let metadata = "undefined";
   let viewport = "undefined";
@@ -3362,6 +4077,10 @@ function headOptions(
   } else if (facts.metadata === "function") {
     imports.add(sourceImport, "generateMetadata");
     metadata = `await (generateMetadata as (...args: unknown[]) => ReturnType<typeof generateMetadata>)(${propsText}, undefined)`;
+    if (recover) {
+      imports.add(ctx.support(routeFile, "route-work"), "recoverMetadata");
+      metadata = `await recoverMetadata(async () => ${metadata})`;
+    }
   }
   if (facts.viewport === "value") {
     imports.add(sourceImport, "viewport");
@@ -3402,6 +4121,9 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
     : facts.component.takesProps
       ? `<Page {...${props.text}} />`
       : "<Page />";
+  const errorBoundary = Boolean(route.error && !ctx.facts(route.error).component.async);
+  const pending = Boolean(route.pending && !ctx.facts(route.pending).component.async);
+  const recover = errorBoundary || pending;
   const head = headOptions(
     facts,
     props.text,
@@ -3409,16 +4131,64 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
     source,
     ctx,
     route.routeFile,
+    recover,
   );
   const options = boundaries(route, imports, ctx);
   const searchDeps = props.usesSearch || facts.metadata === "function";
-  const handlerBody = `
+  let work = `
     const page = ${called ? "await " : ""}${call};
     return { page: await renderServerComponent(page ?? null)${head.returned.map((r) => `, ${r}`).join("")} };
   `;
+  if (ctx.serverNotFound) {
+    imports.add(ROUTER_PACKAGE, "isNotFound", "notFound", "DefaultGlobalNotFound");
+    imports.add("react", "type ReactNode");
+    imports.addDefault("Missing", relativeImport(route.routeFile, ctx.serverNotFound));
+    work = `
+    try {${work}} catch (error) {
+      if (!isNotFound(error)) throw error;
+      // Start's server-function notFound errors use plain JSON, not the Flight
+      // transport. Return the view as a normal result and throw in the loader.
+      return { missing: true as const, page: await renderServerComponent(<Missing />), head: undefined };
+    }
+  `;
+    options.push({
+      name: "notFoundComponent",
+      value: "({ data }) => (data as { missingView?: ReactNode } | undefined)?.missingView ?? <DefaultGlobalNotFound />",
+    });
+  }
+  const deferred = pending && !facts.guards && !facts.component.returnsNothing && !head.option;
+  if (recover) imports.add(ctx.support(route.routeFile, "route-work"), "recoverRouteWork", "ROUTE_FAILURE_MESSAGE");
+  if (recover && errorBoundary) imports.add(ROUTER_PACKAGE, "useRouter");
+  if (deferred) {
+    imports.add(ROUTER_PACKAGE, "Await");
+    imports.add("react", "Suspense");
+  }
+  const handlerBody = recover ? `return recoverRouteWork(async () => {${work}});` : work;
+  const load = `loadPage({ data: { params: params as Record<string, string>, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`;
+  const loaderArgs = `({ params${searchDeps ? ", deps" : ""} })`;
+  const loader = ctx.serverNotFound
+    ? `async ${loaderArgs} => {
+    const result = await ${load};
+    const value = ${recover ? "result.ok ? result.value : null" : "result"};
+    if (value && "missing" in value && value.missing) throw notFound({ data: { missingView: value.page }, routeId: ${JSON.stringify(route.id)} });
+    return result;
+  }`
+    : `${loaderArgs} => ${deferred ? `({ result: ${load} })` : load}`;
+  const renderResult = recover
+    ? `
+function RenderPageResult({ result }: { result: Awaited<ReturnType<typeof loadPage>> }) {
+  return result.ok ? result.value.page : <PageFailure />;
+}
+function PageFailure() {
+${errorBoundary ? `  const router = useRouter();
+  const retry = () => { void router.invalidate(); };
+  return <RouteError {...{ error: new Error(ROUTE_FAILURE_MESSAGE), reset: retry, retry, unstable_retry: retry }} />;` : `  return <p role="alert">{ROUTE_FAILURE_MESSAGE}</p>;`}
+}
+`
+    : "";
   const body = `
 ${propsAlias(source, handlerBody)}
-const loadPage = ${serverFn({ method: "GET", validator: "(data: { params: Record<string, string>; search: Record<string, unknown> }) => data", handler: `async (${handlerArgs(handlerBody)}) => {${handlerBody}}` })};
+const loadPage = ${serverFn({ method: "GET", validator: "(data: { params: Record<string, string>; search: Record<string, unknown> }) => data", handler: renderHandler(`{${handlerBody}}`, imports, route, ctx) })};
 
 ${router().fileRouteStatement(route.id, [
   ...(searchDeps
@@ -3426,15 +4196,17 @@ ${router().fileRouteStatement(route.id, [
     : []),
   {
     name: "loader",
-    value: `({ params${searchDeps ? ", deps" : ""} }) => loadPage({ data: { params: params as Record<string, string>, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`,
+    value: loader,
   },
-  ...(head.option ? [head.option] : []),
+  ...(head.option ? [recover ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
   ...options,
   { name: "component", value: "RouteComponent" },
 ])}
 function RouteComponent() {
-  return Route.useLoaderData().page;
-}
+  ${deferred ? `return <Suspense fallback={<Pending />}><Await promise={Route.useLoaderData().result}>{(result) => <RenderPageResult result={result} />}</Await></Suspense>;`
+    : recover ? `return <RenderPageResult result={Route.useLoaderData()} />;`
+    : `return Route.useLoaderData().page;`}
+}${renderResult}
 `;
   return imports.text(body) + body;
 }
@@ -3444,7 +4216,7 @@ function emitClientPage(route: PlannedRoute, ctx: EmitContext): string {
   const imports = new Imports();
   imports.add(ROUTER_PACKAGE, "createFileRoute");
   imports.addDefault("Page", relativeImport(route.routeFile, route.source));
-  const options = boundaries(route, imports, ctx);
+  const options = [...boundaries(route, imports, ctx), ...clientImageHead(route, imports, ctx)];
   let component = "Page";
   let body = "";
   if (facts.component.takesProps) {
@@ -3452,7 +4224,7 @@ function emitClientPage(route: PlannedRoute, ctx: EmitContext): string {
     const props = nextProps(facts, route, importing(imports, ctx, route));
     component = "RouteComponent";
     body = `
-type Props = (Parameters<typeof Page> extends [infer P, ...unknown[]] ? P : {}) & Record<string, unknown>;
+type Props = (Parameters<typeof Page> extends [infer P, ...unknown[]] ? P : unknown) & Record<string, unknown>;
 
 function RouteComponent() {
   const params = Route.useParams() as Record<string, string>;
@@ -3471,16 +4243,47 @@ ${router().fileRouteStatement(route.id, [...options, { name: "component", value:
   return imports.text(text) + text;
 }
 
+/** A client route has no server loader, but file-based head tags need only URLs. */
+function clientImageHead(route: PlannedRoute, imports: Imports, ctx: EmitContext): RouteOption[] {
+  if (!ctx.fileImages) return [];
+  imports.add(ctx.support(route.routeFile, "metadata"), "metadataToHead");
+  const head = `metadataToHead(undefined, undefined, ${ctx.fileImages})`;
+  return [{
+    name: "head",
+    value: ctx.fileImages.includes("data.params")
+      ? `({ params }) => { const data = { params: params as Record<string, string> }; return ${head}; }`
+      : `() => ${head}`,
+  }];
+}
+
 function emitClientLayout(route: PlannedRoute, ctx: EmitContext): string {
+  const facts = ctx.facts(route.source);
   const imports = new Imports();
   imports.add(ROUTER_PACKAGE, "createFileRoute", "Outlet");
-  imports.addDefault("Layout", relativeImport(route.routeFile, route.source));
-  const options = boundaries(route, imports, ctx);
-  const component =
-    "() => (\n    <Layout>\n      <Outlet />\n    </Layout>\n  )";
-  return `${imports.text()}
+  const source = relativeImport(route.routeFile, route.source);
+  imports.addDefault("Layout", source);
+  const options = [...boundaries(route, imports, ctx), ...clientImageHead(route, imports, ctx)];
+  let body = "";
+  let component = "Layout";
+  if (facts.component.takesProps) {
+    component = "RouteComponent";
+    imports.add("react", "useMemo");
+    const slotFields = ctx.slots(route.source).map((slot) => `${JSON.stringify(slot)}: null`);
+    const props = nextProps(facts, route, importing(imports, ctx, route), ["children: <Outlet />", ...slotFields]);
+    const readsParams = props.text.includes("data.params");
+    body = `
+${propsAlias(source, props.text)}
+function RouteComponent() {
+${readsParams ? "  const params = Route.useParams() as Record<string, string>;\n" : ""}  const props = useMemo(() => {
+    ${readsParams ? "const data = { params };\n    " : ""}return ${props.text};
+  }, [${readsParams ? "params" : ""}]);
+  return <Layout {...props} />;
+}
+`;
+  }
+  return `${imports.text(body)}
 
-${router().fileRouteStatement(route.id, [...options, { name: "component", value: component }])}`;
+${router().fileRouteStatement(route.id, [...options, { name: "component", value: component }])}${body}`;
 }
 
 function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
@@ -3495,10 +4298,7 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     "createCompositeComponent",
   );
   imports.addDefault("Layout", source);
-  const slots = (facts.component.props ?? []).filter((p) =>
-    ctx.slots(route.source).includes(p),
-  );
-  const slotFields = slots.map((s) => `${s}: null`);
+  const slotFields = ctx.slots(route.source).map((slot) => `${JSON.stringify(slot)}: null`);
   const guardProps = nextProps(facts, route, importing(imports, ctx, route), [
     "children: null",
     ...slotFields,
@@ -3514,12 +4314,13 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     source,
     ctx,
     route.routeFile,
+    route.recoverMetadata,
   );
   const options = boundaries(route, imports, ctx);
   const input = "(data: { params: Record<string, string> }) => data";
   const guardBody = facts.guards
     ? `
-    await ${importing(imports, ctx, route).settle()}(Layout(${guardProps.text}));
+    await ${importing(imports, ctx, route).settle()}(Layout(${facts.component.takesProps ? guardProps.text : ""}));
     return null;
   `
     : "";
@@ -3527,15 +4328,15 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     ? `
 // Redirects and notFound() thrown while a server component renders are lost, so the layout runs
 // once before its children load, where they become real redirects.
-const guardLayout = ${serverFn({ method: "GET", validator: input, handler: `async (${handlerArgs(guardBody)}) => {${guardBody}}` })};
+const guardLayout = ${serverFn({ method: "GET", validator: input, handler: renderHandler(`{${guardBody}}`, imports, route, ctx) })};
 `
     : "";
   const loadBody = `({
-    layout: await createCompositeComponent((props: { children?: ReactNode }) => Layout(${renderProps.text})),${head.returned.map((r) => `\n    ${r},`).join("")}
+    layout: await createCompositeComponent(${facts.component.takesProps ? "(props: { children?: ReactNode })" : "()"} => Layout(${facts.component.takesProps ? renderProps.text : ""})),${head.returned.map((r) => `\n    ${r},`).join("")}
   })`;
   const body = `
 ${propsAlias(source, guard + loadBody)}${guard}
-const loadLayout = ${serverFn({ method: "GET", validator: input, handler: `async (${handlerArgs(loadBody)}) => ${loadBody}` })};
+const loadLayout = ${serverFn({ method: "GET", validator: input, handler: renderHandler(loadBody, imports, route, ctx) })};
 
 ${router().fileRouteStatement(route.id, [
   ...(facts.guards
@@ -3568,8 +4369,7 @@ function RouteComponent() {
   );
 }
 `;
-  return `import type { ReactNode } from "react";
-${imports.text(body)}${body}`;
+  return `${facts.component.takesProps ? 'import type { ReactNode } from "react";\n' : ""}${imports.text(body)}${body}`;
 }
 
 function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
@@ -3590,7 +4390,9 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
         ? ""
         : arity === 1 || (arity === null && !usesParams)
           ? "toNextRequest(request)"
-          : `toNextRequest(request), { params: ${importing(imports, ctx, route).syncable()}(${paramsExpression(route.params, "params")}) }`;
+          // The app may narrow incoming URL strings to a union. Next still passed the
+          // raw values; assert the context type without filtering or fabricating params.
+          : `toNextRequest(request), { params: ${importing(imports, ctx, route).syncable()}(${paramsExpression(route.params, "params")}) }${arity === null ? "" : ` as unknown as Parameters<typeof ${method}>[1]`}`;
     const needsParams = args.includes("params");
     const callee =
       arity === null
@@ -3684,6 +4486,13 @@ function migrateRoot(
   const shellRoute = document ? { ...route, source: document.source } : route;
   const shellEdits: CommitChange[] = document ? [] : edits;
   const params = new Set(route.params.map((p) => p.name));
+  const rootGetters = new Map(
+    (route.nestedRoot ? [ROOT_PARAMS_MODULE, `${ROOT_PARAMS_MODULE}.js`] : [])
+      .flatMap(specifier => importedFrom(layout, specifier))
+      .flatMap(({ names }) => [...names])
+      .filter(([name]) => params.has(name))
+      .map(([name, binding]) => [binding.text(), name]),
+  );
   const renderLocals = new Set(
     shellLayout
       .findAll({
@@ -3695,8 +4504,8 @@ function migrateRoot(
       .flatMap((d) => identifiersIn(d.field("name")?.text() ?? ""))
       .filter((name) => !params.has(name)),
   );
-  const html = shellElement(shellLayout, "html", renderLocals);
-  const body = shellElement(shellLayout, "body", renderLocals);
+  const html = shellElement(shellLayout, "html", renderLocals, rootGetters);
+  const body = shellElement(shellLayout, "body", renderLocals, rootGetters);
   if (!html || !body)
     throw new Error(
       `${shellRoute.source}: the root layout renders no <html> and <body>`,
@@ -3788,6 +4597,9 @@ function migrateRoot(
     ...importsOf(shellLayout, shellRoute, shellEdits),
   ]) {
     const source = statement.field("source")?.text().slice(1, -1) ?? "";
+    // The shell uses Router's params, not the server-only getters used by
+    // the layout body. Don't copy a same-named getter into the shell.
+    if (rootGetters.size && source.replace(/\.js$/, "") === ROOT_PARAMS_MODULE) continue;
     const clause = statement
       .children()
       .find((c) => c.kind() === "import_clause");
@@ -3870,7 +4682,7 @@ import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "${ROUT
 import { createServerFn } from "${START_MODULES.start}";
 import { CompositeComponent, createCompositeComponent } from "${START_MODULES.rsc}";
 import RootLayout${named.length ? `, { ${named.join(", ")} }` : ""} from ${JSON.stringify(layoutImport)};
-${notFound}import { metadataToHead } from ${JSON.stringify(support(route.routeFile, "metadata"))};
+${notFound}import { DEFAULT_VIEWPORT, metadataToHead } from ${JSON.stringify(support(route.routeFile, "metadata"))};
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
 ${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
 ${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
@@ -3883,7 +4695,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     const head = loaderData?.head ?? { meta: [], links: [] };
     return {
       ...head,
-      meta: [{ charSet: "utf-8" }, ...(head.meta?.some((entry) => entry.name === "viewport") ? [] : [{ name: "viewport", content: "width=device-width, initial-scale=1" }]), ...(head.meta ?? [])],
+      meta: [{ charSet: "utf-8" }, ...(head.meta?.some((entry) => entry.name === "viewport") ? [] : [DEFAULT_VIEWPORT]), ...(head.meta ?? [])],
       links: [${[...css.map((c) => `{ rel: "stylesheet", href: ${c.name} }`), ...fontLinks(fonts)].map((l) => `${l}, `).join("")}...(head.links ?? [])],
     };
   },
@@ -4053,6 +4865,7 @@ function shellElement(
   root: SgNode,
   tag: string,
   renderLocals: Set<string>,
+  rootGetters: ReadonlyMap<string, string>,
 ): Shell | null {
   const element = root.find({
     rule: {
@@ -4081,6 +4894,16 @@ function shellElement(
             .find((c) => c.kind() === "jsx_expression")
             ?.text() ?? "")
         : attribute.text();
+    const getter = /^\{\s*await\s+([A-Za-z_$][\w$]*)\s*\(\s*\)\s*\}$/.exec(value)?.[1];
+    const param = getter && !renderLocals.has(getter) ? rootGetters.get(getter) : undefined;
+    if (param) {
+      kept.push(attribute.text().replace(value, `{${param}}`));
+      continue;
+    }
+    if (/\bawait\b/.test(value) && identifiersIn(value).some(name => rootGetters.has(name))) {
+      dropped.push(attribute.text());
+      continue;
+    }
     (identifiersIn(value).some((name) => renderLocals.has(name))
       ? dropped
       : kept
@@ -4443,6 +5266,7 @@ const MODULE_MAP: Record<string, { support: string } | { module: string }> = {
   "next/form": { support: "next/form" },
   "next/cache": { support: "next/cache" },
   "next/constants": { support: "next/constants" },
+  "next/root-params": { support: "next/root-params" },
   "geist/font/mono": { support: "geist/font" },
   "geist/font/sans": { support: "geist/font" },
   "next/og": { module: "@vercel/og" },
@@ -4501,10 +5325,10 @@ function rewriteModules(
     if (rewritten.some((statement) => within(string, statement))) continue;
     const text = string.text();
     const specifier = text.slice(1, -1);
-    const cookieType = cookieStoreTypeImport(string);
-    if (cookieType) {
-      const target = mappedSpecifier(file, "next/headers", supportDir)!;
-      edits.push(replace(string.parent()!, `import type { ${cookieType} } from ${JSON.stringify(target)};`));
+    const typeImport = compatibleTypeImport(string);
+    if (typeImport) {
+      const target = mappedSpecifier(file, typeImport.module, supportDir)!;
+      edits.push(replace(string.parent()!, `import type { ${typeImport.bindings.join(", ")} } from ${JSON.stringify(target)};`));
       continue;
     }
     const mapped = mappedSpecifier(file, specifier, supportDir);
@@ -4513,19 +5337,27 @@ function rewriteModules(
   return edits;
 }
 
-/** Only recognize the type; other exports of this private adapter stay unsupported. */
-function cookieStoreTypeImport(literal: SgNode): string | null {
-  if (!/^["']next\/dist\/server\/web\/spec-extension\/adapters\/request-cookies(?:\.js)?["']$/.test(literal.text()))
-    return null;
+/** Only recognize stand-in types; other exports of these entry points stay unsupported. */
+function compatibleTypeImport(literal: SgNode): { module: string; bindings: string[] } | null {
+  const specifier = literal.text().slice(1, -1).replace(/\.js$/, "");
+  const target = specifier === "next/types"
+    ? { module: "next", names: ["MetadataRoute", "Metadata", "ResolvingMetadata", "Viewport"] }
+    : specifier === "next/dist/server/web/spec-extension/adapters/request-cookies"
+      ? { module: "next/headers", names: ["ReadonlyRequestCookies"] }
+      : null;
+  if (!target || literal.parent()?.kind() !== "import_statement") return null;
   const clause = literal.parent()?.children().find((node) => node.kind() === "import_clause");
   const named = clause?.children().find((node) => node.kind() === "named_imports");
   const bindings = named?.children().filter((node) => node.kind() === "import_specifier");
-  if (clause?.children().filter((node) => node.isNamed()).length !== 1 || bindings?.length !== 1)
-    return null;
-  const binding = bindings[0]!;
-  const alias = binding.field("alias")?.text();
-  return binding.field("name")?.text() === "ReadonlyRequestCookies"
-    ? `ReadonlyRequestCookies${alias ? ` as ${alias}` : ""}` : null;
+  if (clause?.children().filter((node) => node.isNamed()).length !== 1 || !bindings?.length) return null;
+  const imports: string[] = [];
+  for (const binding of bindings) {
+    const name = binding.field("name")?.text() ?? "";
+    if (!target.names.includes(name)) return null;
+    const alias = binding.field("alias")?.text();
+    imports.push(alias ? `${name} as ${alias}` : name);
+  }
+  return { module: target.module, bindings: imports };
 }
 
 /**
@@ -4740,15 +5572,29 @@ function migrateInstrumentation(root: SgNode): Edit[] {
   const lines = [
     "",
     "// Written by the Next.js to TanStack Start codemod: Nitro runs this plugin when the server starts.",
-    `export default ${plugin.name}(async (${onRequestError ? "nitroApp" : ""}) => {`,
+    `export default ${plugin.name}(async (${onRequestError || register ? "nitroApp" : ""}) => {`,
     ...(register
       ? [
+          "  // As next start does when register() fails: the error, naming the hook, is logged once, and every",
+          "  // request answers with it as a 500 while the server keeps running. The plugin doesn't reject:",
+          "  // Nitro's async-plugin gate leaves a rejected plugin's promise unhandled ([unhandledRejection]).",
+          "  // Wrapped before the first await, so requests Nitro holds until register() settles get it too.",
+          "  let failed: unknown;",
+          "  const h3 = nitroApp.h3;",
+          "  if (h3) {",
+          "    const onRequest = h3.config.onRequest;",
+          "    h3.config.onRequest = (event) => {",
+          "      if (failed !== undefined) throw failed;",
+          "      return onRequest?.(event);",
+          "    };",
+          "  }",
           "  try {",
           "    await register();",
           "  } catch (error) {",
-          "    // As next start does: the error names the hook, and the server answers every request with a 500.",
           "    if (error instanceof Error) error.message = `An error occurred while loading instrumentation hook: ${error.message}`;",
-          "    throw error;",
+          "    if (!h3) throw error;",
+          "    failed = error;",
+          "    console.error(error);",
           "  }",
         ]
       : []),
@@ -5153,6 +5999,10 @@ function modulesTestsLoad(
 function unknownTestLoads(
   loads: FromStep<TestLoads>,
   navigation: FromStep<NavigationReport>,
+  install: { ran: boolean; skippedScripts: readonly string[] } = {
+    ran: false,
+    skippedScripts: [],
+  },
 ): Flag[] {
   const kept = Object.entries(navigation.kept)
     .filter(([why]) => why.includes("a test "))
@@ -5160,10 +6010,18 @@ function unknownTestLoads(
   if (!loads.unresolved || !kept) return [];
   const { first, count } = loads.unresolved;
   const more = count > 1 ? ` (and ${count - 1} more imports)` : "";
+  // The analysis runs once, before the write: finalizing again doesn't redo it.
+  const again =
+    "migrate again from the Next.js app (restore it first: git checkout and git clean the migration's changes); finalizing again doesn't redo this analysis";
+  const way = !install.ran
+    ? `Install dependencies, then ${again}`
+    : install.skippedScripts.length
+      ? `The install skipped lifecycle scripts, which may generate that module (${install.skippedScripts.join("; ")}). Either run the code generators among them yourself (not a database migration that shares the script, such as prisma migrate deploy) and ${again.replace("migrate again", "migrate again with --param install=false")}, or ${again.replace("migrate again", "migrate again with --param lifecycleScripts=true")}`
+      : `Make it resolve (install the package or generate the file), then ${again}`;
   return [
     {
       ...first,
-      why: `${first.why}${more}, so what tests load is unknown: ${kept} next/link and next/navigation call sites keep their stand-ins in case a test reaches them. Install dependencies and run again`,
+      why: `${first.why}${more}, so what tests load is unknown: ${kept} next/link and next/navigation call sites keep their stand-ins in case a test reaches them. ${way}`,
     },
   ];
 }
@@ -6852,6 +7710,8 @@ const DROPPED: Record<string, string> = {
     "nitro bundles the server; files read at runtime must be server assets",
   outputFileTracingRoot: "nitro bundles the server",
   agentRules: "Next.js dev scaffolding",
+  typedRoutes:
+    "TanStack Router types links and navigation from the route tree already (the links the migration made native; string hrefs on the stand-ins aren't checked)",
   poweredByHeader: "TanStack Start sends no x-powered-by header",
   productionBrowserSourceMaps: "Vite's build.sourcemap defaults to off",
   compress: "the host compresses responses",
@@ -6862,6 +7722,8 @@ const DROPPED: Record<string, string> = {
   cacheLife: "Next.js caching",
   staticPageGenerationTimeout: "Next.js only",
 };
+
+const STATIC_EXPORT_GAP = 'static export (output: "export") is not converted; the migration writes a Nitro server instead. Configure Start prerendering and verify its output before deploying to a static host';
 
 /** Options src/server.ts and vite.config.ts read from app.config at runtime and build time. */
 /**
@@ -6885,6 +7747,10 @@ const KEPT = new Set([
 ]);
 
 interface ConfigFacts {
+  /** next.config exported a function of the phase: vite.config.ts records the phase before importing app.config.ts. */
+  configFunction?: boolean;
+  /** Line of an output option that requests or may request a static export. */
+  staticExportLine?: number;
   lingui: boolean;
   /**
    * The @tailwindcss/postcss range the app's PostCSS config runs, or null. Its Vite plugin compiles the
@@ -6945,8 +7811,19 @@ function keyOf(pair: SgNode): string {
   return key?.text().replace(/^["']|["']$/g, "") ?? "";
 }
 
+/** Unknown, including an env/identifier value, could request export. */
+function couldExport(value: SgNode | null): boolean {
+  if (value?.kind() === "string") return value.text().slice(1, -1) === "export";
+  if (value?.text() === "undefined") return false;
+  if (value?.kind() === "ternary_expression") return couldExport(value.field("consequence")) || couldExport(value.field("alternative"));
+  if (value && ["as_expression", "satisfies_expression", "parenthesized_expression"].includes(String(value.kind())))
+    return couldExport(value.children().find(node => node.isNamed() && node.kind() !== "comment") ?? null);
+  return true;
+}
+
 interface MigratedConfig {
   appConfig: string;
+  hasBuildWrapper: boolean;
   /** Top-level statements that only make sense at build time (they read import.meta.url), with the imports they use. */
   buildStatements: string[];
   buildImports: string[];
@@ -6960,8 +7837,10 @@ interface MigratedConfig {
 function migrateNextConfig(
   root: SgNode,
   configObject: SgNode,
+  members: readonly { start: number; end: number }[],
   wrappers: string[],
   supportImport: string,
+  keepBuildWrappers = true,
 ): MigratedConfig {
   const text = root.text();
   const edits: TextEdit[] = [];
@@ -6974,16 +7853,21 @@ function migrateNextConfig(
     unknown: [],
   };
 
-  const pairs = configObject
-    .children()
-    .filter((c) =>
-      ["pair", "method_definition", "shorthand_property_identifier"].includes(
-        String(c.kind()),
-      ),
-    );
+  const membersByOffset = new Map(root.findAll({
+    rule: { any: ["pair", "method_definition", "shorthand_property_identifier"].map(kind => ({ kind })) },
+  }).map(node => [node.range().start.index, node]));
+  const pairs = new Map<string, SgNode>();
+  for (const { start, end } of members) {
+    const node = membersByOffset.get(start);
+    if (node?.range().end.index === end) pairs.set(keyOf(node), node);
+  }
   const kept: string[] = [];
-  for (const pair of pairs) {
-    const key = keyOf(pair);
+  for (const [key, pair] of pairs) {
+    if (key === "output" && couldExport(pair.field("value"))) {
+      facts.staticExportLine = pair.range().start.line + 1;
+      facts.dropped.push({ key, why: STATIC_EXPORT_GAP });
+      continue;
+    }
     if (key === "reactCompiler") facts.reactCompiler = true;
     if (key === "experimental" && /@lingui\/swc-plugin/.test(pair.text()))
       facts.lingui = true;
@@ -7043,7 +7927,7 @@ function migrateNextConfig(
       ) {
         const callee = node.field("function")!.text();
         if (
-          keptNames.has(/^[\w$]+/.exec(callee)?.[0] ?? "") &&
+          keepBuildWrappers && keptNames.has(/^[\w$]+/.exec(callee)?.[0] ?? "") &&
           !keptPlugins.includes(callee)
         )
           keptPlugins.push(callee);
@@ -7074,11 +7958,15 @@ function migrateNextConfig(
   let exportsFunction = false;
   for (const child of root.children()) {
     let exported: SgNode | null = null;
+    // The edit that writes the export in front of the value: `export default ` as it is, or for
+    // module.exports, in its place. A config function becomes a const app.config.ts calls instead.
+    let exportEdit: { start: number; end: number; text: string } | null = null;
     if (
       child.kind() === "export_statement" &&
       child.children().some((c) => c.kind() === "default")
     ) {
       exported = child.field("value") ?? child.field("declaration");
+      if (exported) exportEdit = { start: range(child).start, end: range(exported).start, text: "" };
     } else {
       const assignment =
         child.kind() === "expression_statement" ? child.child(0) : null;
@@ -7089,19 +7977,27 @@ function migrateNextConfig(
         continue;
       exported = assignment.field("right");
       const left = range(assignment.field("left")!);
-      edits.push({
+      exportEdit = {
         start: left.start,
         end: range(exported!).start,
         text: "export default ",
-      });
+      };
+      edits.push(exportEdit);
     }
     const value = unwrap(exported);
     if (
       value &&
       CONFIG_FUNCTION_KINDS.includes(String(value.kind())) &&
-      !keptPlugins.length
-    )
+      !keptPlugins.length &&
+      exportEdit
+    ) {
       exportsFunction = true;
+      exportEdit.text = "const nextConfigFunction: NextConfigFunction = ";
+      if (!edits.includes(exportEdit)) edits.push(exportEdit);
+      // As an expression it needs its statement ended (a function declaration had none).
+      if (!child.text().trimEnd().endsWith(";"))
+        edits.push({ start: range(child).end, end: range(child).end, text: ";" });
+    }
     if (value && exported && value.text() !== exported.text()) {
       const at = range(value);
       let inner = value.text();
@@ -7200,16 +8096,26 @@ function migrateNextConfig(
       migratedRoot.findAll({ rule: { kind: "identifier", regex: `^${name.replace(/\$/g, "\\$")}$` } }).length === 1;
   });
   appConfig = dropUnused(migratedRoot.commitEdits(unusedWrappers.map((statement) => remove(statement))));
+  if (!keepBuildWrappers) {
+    // Count identifiers, not occurrences in strings: e.g. `intl` also appears
+    // in the import source "next-intl/plugin".
+    const runtime = parse({ text: appConfig, path: "app.runtime.config.ts" }).root();
+    const identifiers = runtime.findAll({ rule: { kind: "identifier" } }).map(node => node.text());
+    const unusedPlugins = runtime.findAll({ rule: { kind: "import_statement" } }).filter(statement => {
+      const source = statement.field("source")?.text().slice(1, -1);
+      const names = localNames(statement);
+      return KEPT_PLUGINS.has(source ?? "") && names.length > 0 &&
+        names.every(name => identifiers.filter(identifier => identifier === name).length <= 1);
+    });
+    appConfig = runtime.commitEdits(unusedPlugins.map(statement => remove(statement)));
+  }
   if (exportsFunction) {
     // Next.js calls a config function with the phase it runs in; app.config.ts is the config itself.
     // Typed as Next.js calls it, so its parameters aren't implicit anys and a one-parameter
     // function takes the two arguments.
-    appConfig = appConfig.replace(
-      /^export default /m,
-      "const nextConfigFunction: NextConfigFunction = ",
-    );
+    facts.configFunction = true;
     appConfig = `import type { NextConfig as AppConfig } from ${JSON.stringify(supportImport)};\nimport { currentPhase } from ${JSON.stringify(constantsImport)};\n${appConfig}`;
-    appConfig += `\n// next.config exported a function of the phase: Next.js calls it with PHASE_PRODUCTION_BUILD in \`next build\`,\n// PHASE_DEVELOPMENT_SERVER in \`next dev\` and PHASE_PRODUCTION_SERVER in \`next start\`; currentPhase() tells \`vite build\`,\n// \`vite dev\` and the built server apart the same way.\ntype NextConfigFunction = (phase: string, context: { defaultConfig: AppConfig }) => AppConfig | Promise<AppConfig>;\nexport default await nextConfigFunction(currentPhase(), { defaultConfig: {} });\n`;
+    appConfig += `\n// next.config exported a function of the phase: Next.js calls it with PHASE_PRODUCTION_BUILD in \`next build\`,\n// PHASE_DEVELOPMENT_SERVER in \`next dev\` and PHASE_PRODUCTION_SERVER in \`next start\`. vite.config.ts records the phase\n// from Vite's command before it imports this module; the built server is the production server.\ntype NextConfigFunction = (phase: string, context: { defaultConfig: AppConfig }) => AppConfig | Promise<AppConfig>;\nexport default await nextConfigFunction(currentPhase(), { defaultConfig: {} });\n`;
   }
   const plugins = [
     ...appConfig.matchAll(
@@ -7220,6 +8126,7 @@ function migrateNextConfig(
     appConfig = `import ${JSON.stringify(supportImport.replace(/\/request$/, "/turbopack-env"))};\n${appConfig}`;
   return {
     appConfig: appConfig.replace(/\n{3,}/g, "\n\n"),
+    hasBuildWrapper: keptPlugins.length > 0,
     buildStatements,
     buildImports,
     facts,
@@ -7392,7 +8299,8 @@ function dropUnused(text: string): string {
       if (statement.kind() !== "lexical_declaration" || !statement.text().startsWith("const")) return false;
       const declarators = statement.children().filter((c) => c.kind() === "variable_declarator");
       const name = declarators.length === 1 ? declarators[0]!.field("name") : null;
-      return name?.kind() === "identifier" && name.text() !== "config" && uses(name.text()) <= 1;
+      // `nextConfigFunction` (a config function) is called below the text this sees, once it's done.
+      return name?.kind() === "identifier" && name.text() !== "config" && name.text() !== "nextConfigFunction" && uses(name.text()) <= 1;
     });
     if (unused.length) {
       text = root.commitEdits(unused.map((statement) => remove(statement)));
@@ -7469,6 +8377,8 @@ interface ViteConfigInput {
   extraAliases?: { imports: string[]; lines: string[] }[];
   /** Packages the old framework kept out of the server bundle by default. */
   serverExternals: readonly string[];
+  serverFileAssetPackages: readonly string[];
+  nextPeers: readonly string[];
   clientReferenceFiles: readonly string[];
 }
 
@@ -7565,6 +8475,8 @@ function viteConfigText({
   inlinedReads = [],
   extraAliases = [],
   serverExternals,
+  serverFileAssetPackages,
+  nextPeers,
   clientReferenceFiles,
 }: ViteConfigInput): string {
   const babelPresets = facts.reactCompiler
@@ -7576,8 +8488,8 @@ function viteConfigText({
     ? ['"@lingui/babel-plugin-lingui-macro"']
     : [];
   const usesBabel = babelPresets.length + babelPlugins.length > 0;
-  // Keep existing Next RSC references and proven server-side imports.
-  // Only exclude those exact files, not arbitrary *.client.* modules.
+  // Own files keep Next's semantics regardless of suffix; still use exact
+  // paths rather than weakening Start's defaults for files added later.
   const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles });
   const imports = [
     `import { existsSync${inlinedReads.length ? ", readFileSync" : ""} } from "node:fs";`,
@@ -7602,7 +8514,7 @@ function viteConfigText({
     ...extraAliases.flatMap((a) => a.imports),
     'import appConfig from "./app.config";',
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
-    'import { devServer } from "./src/start/dev-server";',
+    'import { actionReferenceEnvironments, devServer } from "./src/start/dev-server";',
     'import { unloadableRequireExternals, unresolvedRequiresInDeps } from "./src/start/server-externals";',
   ];
   const plugins = [
@@ -7614,7 +8526,8 @@ function viteConfigText({
     "clientStylesheetNames()",
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
     ...startVite.plugins,
-    '...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules) })',
+    'actionReferenceEnvironments(fileURLToPath(new URL("./src/start/action-references.ts", import.meta.url)))',
+    `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)} })`,
     ...(facts.workflow ? ["...workflowOnce()"] : []),
     "unloadableRequireExternals()",
     `nitro({ wasm: false, traceDeps: workerPackageTraces, features: { fastResponse: false }${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
@@ -7632,7 +8545,7 @@ function viteConfigText({
       extraAliases.flatMap((a) => a.lines),
     )
     .join("\n");
-  return `// Written by the Next.js to TanStack Start codemod from next.config.
+  const text = `// Written by the Next.js to TanStack Start codemod from next.config.
 // First: next.config's own imports (now app.config.ts's) read the .env files' values, as they did under Next.js.
 import "./src/start/load-env";
 ${imports.join("\n")}
@@ -7662,10 +8575,14 @@ function packageAliases(): Plugin {
     resolveId: {
       order: "pre",
       handler(source, importer, options) {
+        const specifier = source.replace(/\\.js$/, "");
         // Next.js renders client components on the server too, so "client-only" only rejects server components.
-        if (source === "client-only" && this.environment.name === "ssr") return EMPTY_MODULE;
-        const target = replacedModules[source] ?? replacedModules[source.replace(/\.js$/, "")];
-        return target ? this.resolve(target, importer, { ...options, skipSelf: true }) : null;
+        if (specifier === "client-only" && this.environment.name === "ssr") return EMPTY_MODULE;
+        const target = replacedModules[source] ?? replacedModules[specifier];
+        // Start's marker exports are import-only; CommonJS packages may require Next's markers.
+        // Keep Start's environment protection but resolve the replacement under import conditions.
+        const marker = specifier === "server-only" || specifier === "client-only";
+        return target ? this.resolve(target, importer, { ...options, kind: marker && options.kind === "require-call" ? "import-statement" : options.kind, skipSelf: true }) : null;
       },
     },
     load: (id) => (id === EMPTY_MODULE ? "export {};" : null),
@@ -7690,8 +8607,8 @@ function sourceModuleUrls(): Plugin {
 
 // Next.js keeps these packages external on the server by default (native addons, packages that read
 // their own files at runtime), plus the app's serverExternalPackages; transpilePackages are bundled.
-// @vercel/og reads its own font/wasm, and jsdom resolves a worker from its own package.
-const nextServerExternals = ${JSON.stringify([...new Set([...serverExternals, "@vercel/og", "jsdom"])]).replace(/","/g, '", "')};
+// @vercel/og replaces next/og and reads its own font/wasm.
+const nextServerExternals = ${JSON.stringify([...serverExternals, "@vercel/og"]).replace(/","/g, '", "')};
 const transpilePackages = (appConfig.transpilePackages as string[] | undefined) ?? [];
 // An external import keeps its bare name, which the server resolves from the app's directory; a package
 // only a workspace package depends on (pnpm doesn't hoist it) is bundled instead.
@@ -7705,10 +8622,11 @@ const serverResolve = {
   external: [...nextServerExternals, ...((appConfig.serverExternalPackages as string[] | undefined) ?? [])].filter((p) => !transpilePackages.includes(p) && resolvableFromApp(p)),
   noExternal: transpilePackages,
 };
-// These dependencies resolve worker files from their original install. Do not
+// These dependencies resolve workers or runtime assets from their original install. Do not
 // force Nitro to trace every Vite external: it can bundle ordinary dependencies
 // and choose their correct runtime entry points itself.
-const workerPackageTraces = serverResolve.external.filter((p) => p === "jsdom");
+const serverFileAssets = new Set(${JSON.stringify(serverFileAssetPackages)});
+const workerPackageTraces = serverResolve.external.filter((p) => serverFileAssets.has(p));
 
 // Next.js inlines NEXT_PUBLIC_ variables into browser code at build time.
 const publicEnv = Object.fromEntries(
@@ -7721,6 +8639,8 @@ const publicEnv = Object.fromEntries(
 const serverBuild = { rolldownOptions: { output: { entryFileNames: "[name].js", chunkFileNames: "assets/[name]-[hash].js" } } };
 
 export default defineConfig({
+  // Start derives its router and server function base paths from Vite's base.
+  base: (appConfig as { basePath?: string }).basePath || "/",
   server: { port: 3000, allowedHosts: (appConfig.allowedDevOrigins as string[] | undefined) ?? [] },
   resolve: {
     tsconfigPaths: true,
@@ -7745,6 +8665,40 @@ ${alias}
   plugins: [
     ${plugins.join(",\n    ")},
   ] as unknown as PluginOption[],
+});
+`;
+  return facts.configFunction ? phaseFromViteCommand(text) : text;
+}
+
+/**
+ * vite.config.ts for a next.config function of the phase: Next.js calls it with the phase of the
+ * command it runs, and only Vite's config callback knows that command. The config becomes that
+ * callback; it records the phase, then imports app.config.ts (which calls the function with it),
+ * then does what the module did. Works on the text viteConfigText writes: its imports end at the
+ * first blank line, its one export is the last statement.
+ */
+function phaseFromViteCommand(text: string): string {
+  const appConfigImport = 'import appConfig from "./app.config";\n';
+  const importsEnd = text.indexOf("\n\n", text.indexOf('import "./src/start/load-env";'));
+  const exportAt = text.lastIndexOf("export default defineConfig({");
+  if (!text.includes(appConfigImport) || importsEnd < 0 || exportAt < importsEnd)
+    throw new Error("vite.config.ts: no app.config import or default export to wrap in Vite's config callback");
+  const imports = text.slice(0, importsEnd).replace(appConfigImport, "");
+  const body = text.slice(importsEnd + 2, exportAt).trimEnd();
+  const config = text.slice(exportAt + "export default defineConfig(".length).replace(/\);\n?$/, "");
+  return `${imports}
+import { phaseOfViteCommand, setPhase } from "./${STAND_INS_DIR}/next/constants";
+
+// next.config exported a function of the phase. Next.js calls it with PHASE_PRODUCTION_BUILD in \`next build\` and
+// PHASE_DEVELOPMENT_SERVER in \`next dev\`; Vite's command says which this is, so the phase is recorded before
+// app.config.ts, which calls the function, is imported.
+export default defineConfig(async ({ command, isPreview }) => {
+setPhase(phaseOfViteCommand(command, isPreview));
+const { default: appConfig } = await import("./app.config");
+
+${body}
+
+return ${config.trimEnd()};
 });
 `;
 }
@@ -7867,11 +8821,12 @@ function pathAliases(paths: Record<string, string[]>): string[] {
 const serverEntryText = (
   hasProxy: boolean,
   actionModules: readonly string[] = [],
+  configImport = "../app.config",
 ) => `// Written by the Next.js to TanStack Start codemod: next.config's redirects, rewrites and headers,
 // then proxy.ts, run in front of TanStack Start, as they did in front of Next.js.
 import handler, { createServerEntry } from "${START_MODULES.serverEntry}";
 
-import appConfig from "../app.config";
+import appConfig from ${JSON.stringify(configImport)};
 ${
   actionModules.length
     ? `// Start's RSC build lists the server functions it may run before it builds client components, from the
@@ -7941,6 +8896,7 @@ declare module "${ROUTER_PACKAGE}" {
 `;
 
 const NEXT_SCRIPTS: [RegExp, string][] = [
+  [/\bnext\s+typegen\b/g, "tsr generate"],
   [/\bnode\s+(?:\.\/)?\.next\/standalone\/server\.js\b/, "node .output/server/index.mjs"],
 ];
 
@@ -8035,10 +8991,6 @@ function majorOf(range: string): number {
  */
 function migrateScript(script: string): { command: string; problems: string[] } {
   const problems: string[] = [];
-  // Next's typegen is commonly chained with tsc. Generate the Start route tree
-  // in its place rather than retaining the removed CLI or generating twice.
-  if (/^next\s+typegen(?:\s*&&|\s*$)/.test(script))
-    return { command: script.replace(/^next\s+typegen\b/, "tsr generate"), problems };
   let next = script.replace(NEXT_COMMAND, (_all, command: "dev" | "build" | "start", options: string) => {
     const migrated = migrateNextCommand(command, options);
     if (migrated.left.length)
@@ -8047,7 +8999,8 @@ function migrateScript(script: string): { command: string; problems: string[] } 
   });
   for (const [pattern, replacement] of NEXT_SCRIPTS)
     next = next.replace(pattern, replacement);
-  if (/^tsc\b/.test(next) || / tsc\b/.test(next))
+  const tsc = /(?:^| )tsc\b/.exec(next);
+  if (tsc && !/(?:^|&&)\s*tsr generate\s*&&/.test(next.slice(0, tsc.index + 1)))
     next = `tsr generate && ${next}`;
   if (RUNS_NEXT_CLI.test(next))
     problems.push("it still runs the Next.js CLI, which the migration removes; replace or delete that command");

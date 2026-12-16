@@ -8,24 +8,44 @@ import { syncable } from "./syncable";
 
 export type ReadonlyHeaders = Headers;
 
-export const headers = createServerOnlyFn(() => syncable<ReadonlyHeaders>(new Headers(getRequestHeaders() as HeadersInit)));
+// Match Next 16's public async return type. At runtime the resolved Headers
+// methods remain accessible synchronously for dependencies compiled for older Next.
+export const headers = createServerOnlyFn((): Promise<ReadonlyHeaders> =>
+  syncable<ReadonlyHeaders>(new Headers(getRequestHeaders() as HeadersInit)));
 
 export interface RequestCookie {
   name: string;
   value: string;
 }
 
-export const cookies = createServerOnlyFn(() => {
+type CookieOptions = NonNullable<Parameters<typeof setCookie>[2]>;
+
+function writeCookie(cookie: RequestCookie & CookieOptions): void;
+function writeCookie(name: string, value: string, options?: CookieOptions): void;
+function writeCookie(nameOrCookie: string | (RequestCookie & CookieOptions), value?: string, options?: CookieOptions): void {
+  if (typeof nameOrCookie === "string") {
+    if (value === undefined) throw new TypeError("cookies().set(name, value) needs a value");
+    setCookie(nameOrCookie, value, options);
+  } else {
+    const { name, value, ...options } = nameOrCookie;
+    setCookie(name, value, options);
+  }
+}
+
+// cookies() resolves to this store (syncable: also readable synchronously, as older Next.js code does);
+// set takes either Next.js signature, set(name, value, options) or set({ name, value, ...options }).
+const readCookies = () => {
   const all = (): RequestCookie[] => Object.entries(getCookies()).map(([name, value]) => ({ name, value: String(value) }));
-  return syncable({
+  return {
     get: (name: string): RequestCookie | undefined => all().find((c) => c.name === name),
     getAll: (name?: string): RequestCookie[] => all().filter((c) => name === undefined || c.name === name),
     has: (name: string): boolean => all().some((c) => c.name === name),
-    set: (name: string, value: string, options?: Parameters<typeof setCookie>[2]) => setCookie(name, value, options),
+    set: writeCookie,
     delete: (name: string) => deleteCookie(name),
     toString: () => all().map((c) => `${c.name}=${encodeURIComponent(c.value)}`).join("; "),
-  });
-});
+  };
+};
 
 /** The store returned by the migrated cookies() API. */
-export type ReadonlyRequestCookies = Awaited<ReturnType<typeof cookies>>;
+export type ReadonlyRequestCookies = ReturnType<typeof readCookies>;
+export const cookies = createServerOnlyFn((): Promise<ReadonlyRequestCookies> => syncable(readCookies()));

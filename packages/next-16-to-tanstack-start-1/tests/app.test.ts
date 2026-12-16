@@ -1,10 +1,70 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { stripTypeScriptTypes } from "node:module";
 
 import { fileURLToPath } from "node:url";
 import { runWorkflow } from "codemod/testing";
 
 import { manifest, migrate, outputOf } from "./harness.ts";
+
+test("next/root-params exposes only the root layout's params in page and layout server loads", async () => {
+  const out = await migrate({
+    "app/layout.tsx": null,
+    "app/page.tsx": null,
+    "app/[locale]/layout.tsx": `import { locale } from "next/root-params";
+export default async function Layout({ children }) {
+  return <html lang={await locale()}><body>{children}</body></html>;
+}`,
+    "app/[locale]/[slug]/page.tsx": `import { getLocale } from "./query";
+export default async function Page() { return <p>{await getLocale()}</p>; }`,
+    "app/[locale]/[slug]/query.ts": `import { locale as getLocale } from "next/root-params"; export { getLocale };`,
+    "app/[locale]/api/route.ts": `export const GET = () => new Response("ok");`,
+  });
+  assert.match(out["app/[locale]/[slug]/query.ts"]!, /from "\.\.\/\.\.\/\.\.\/src\/start\/next\/root-params"/);
+  assert.match(out["src/start/next/root-params.ts"]!, /export (?:async )?function locale\(/);
+  assert.doesNotMatch(out["src/start/next/root-params.ts"]!, /function slug\(/);
+  assert.match(out["src/routes/$locale/route.tsx"]!, /withRootParams\(\{ locale: data.params.locale \}/);
+  assert.match(out["src/routes/$locale/$slug/index.tsx"]!, /withRootParams\(\{ locale: data.params.locale \}/);
+  const handler = Object.values(out).find(text => text?.includes('createFileRoute("/$locale/api")'));
+  assert.ok(handler, "the route handler was converted too");
+  assert.doesNotMatch(handler, /withRootParams/);
+
+  const js = stripTypeScriptTypes(out["src/start/next/root-params.ts"]!
+    .replace('import "@tanstack/react-start/server-only";', ""));
+  const { withRootParams, locale } = await import(`data:text/javascript,${encodeURIComponent(js)}`);
+  const results = await Promise.all(["en", "fr"].map(lang => withRootParams({ locale: lang }, async () => {
+    await new Promise(resolve => setImmediate(resolve));
+    return locale();
+  })));
+  assert.deepEqual(results, ["en", "fr"]);
+  await assert.rejects(locale(), /not in route handlers or server actions/);
+});
+
+test("a direct awaited root-param getter in the document tag becomes a matched shell param", async () => {
+  const out = await migrate({
+    "app/layout.tsx": null,
+    "app/page.tsx": null,
+    "app/[locale]/layout.tsx": `import { locale as currentLocale } from "next/root-params";
+export default async function Layout({ children }) {
+  return <html lang={await currentLocale()}><body>{children}</body></html>;
+}`,
+    "app/[locale]/page.tsx": `export default function Page() { return <p>Hello</p>; }`,
+  });
+  const shell = out["src/routes/__root.tsx"]!;
+  assert.match(shell, /const \{ locale \} = useParams/);
+  assert.match(shell, /<html lang=\{locale\}>/);
+  assert.doesNotMatch(shell, /root-params|await currentLocale/);
+});
+
+test("unsupported root-param shapes stop before writing with the import location", async () => {
+  await assert.rejects(migrate({
+    "app/layout.tsx": null,
+    "app/page.tsx": null,
+    "app/[...parts]/layout.tsx": `export default function Layout({ children }) { return <html><body>{children}</body></html>; }`,
+    "app/[...parts]/page.tsx": `import { parts } from "next/root-params";
+export default async function Page() { return <p>{(await parts()).join("/")}</p>; }`,
+  }), /catch-all[\s\S]*app\/\[\.\.\.parts\]\/page\.tsx:1/);
+});
 
 const WORKFLOW_PATH = fileURLToPath(new URL("../workflow.ts", import.meta.url));
 
@@ -50,6 +110,24 @@ test("server.ts runs proxy.ts's named proxy export", async () => {
   assert.match(out["src/server.ts"]!, /import \* as proxyModule from "\.\.\/proxy";/);
 });
 
+test("an intercept inside a parallel slot is flagged separately and a link still targets the real page", async () => {
+  const intercepted = "app/feed/@modal/(..)photo/[id]/page.tsx";
+  const app = {
+    "app/feed/page.tsx": `import Link from "next/link";\nexport default function Feed() { return <Link href="/photo/42">Open photo</Link>; }\n`,
+    "app/feed/@modal/default.tsx": "export default function Default() { return null; }\n",
+    [intercepted]: "export default function PhotoModal() { return <p>Modal</p>; }\n",
+    "app/photo/[id]/page.tsx": "export default function Photo() { return <p>Photo</p>; }\n",
+  };
+  const result = await outputOf(app);
+  assert.ok(result.flagged.some(({ why }) => why.includes("parallel route slot @modal")));
+  assert.ok(result.flagged.some(({ file, why }) =>
+    file === intercepted && why.includes("intercepting route") && why.includes("/photo/[id]")));
+  const out = await migrate(app);
+  assert.ok(out["src/routes/photo/$id/index.tsx"]?.includes("app/photo/[id]/page"));
+  assert.match(out["app/feed/page.tsx"]!, /to="\/photo\/\$id" params=\{\{ id: "42" \}\}/);
+  assert.ok(!Object.keys(out).some(file => file.startsWith("src/routes/") && file.includes("@modal")));
+});
+
 test("a package that isn't an ES module gets vite.config.mts, which Vite loads as ESM", async () => {
   const out = await migrate({ "package.json": manifest({ type: undefined }) });
   assert.ok(out["vite.config.mts"]);
@@ -71,11 +149,72 @@ test("next/form imports go to the stand-in", async () => {
   assert.match(out["app/search.tsx"]!, /^import Form from "\.\.\/src\/start\/next\/form";/);
 });
 
+test("only recognized metadata types from next/types use the metadata stand-in", async () => {
+  const app = {
+    "app/sitemap.ts": `import { MetadataRoute as Routes } from "next/types";\nexport default function sitemap(): Routes.Sitemap { return []; }\n`,
+    "app/other.ts": `import type { Route } from "next/types";\nexport type Path = Route;\n`,
+  };
+  const out = await migrate(app);
+  assert.match(out["app/sitemap.ts"]!, /^import type \{ MetadataRoute as Routes \} from "\.\.\/src\/start\/metadata";/);
+  const flagged = (await outputOf(app)).flagged.filter(flag => flag.why.startsWith("next/types"));
+  assert.deepEqual(flagged.map(flag => flag.file), ["app/other.ts"]);
+});
+
+test("Next-specific CSS scoping and static image object types are flagged, not silently rewritten", async () => {
+  const page = `import type { StaticImageData } from "next/image";
+export type Image = StaticImageData;
+export default function Page() { return <style jsx>{\`p { color: red; }\`}</style>; }
+`;
+  const output = await outputOf({ "app/page.tsx": page });
+  assert.ok(output.flagged.some(flag => flag.file === "app/page.tsx" && flag.line === 1 && flag.why.includes("StaticImageData")));
+  assert.ok(output.flagged.some(flag => flag.file === "app/page.tsx" && flag.line === 3 && flag.why.includes("styled-jsx")));
+});
+
+test("static image property reads are flagged on the imported binding without a type import", async () => {
+  const result = await outputOf({
+    "app/logo.png": "fixture",
+    "app/logo.tsx": `import logo from "./logo.png";
+export const actual = [logo.src, logo.width, logo.height, logo["blurDataURL"]];
+export const unrelated = (logo: { src: string }) => logo.src;
+export default function Logo() { return <img src={logo.src} />; }`,
+  });
+  const reads = result.flagged.filter(flag => flag.file === "app/logo.tsx" && /static image.*URL/i.test(flag.why));
+  assert.equal(reads.length, 5);
+  assert.deepEqual(reads.map(flag => flag.line).sort(), [2, 2, 2, 2, 4]);
+});
+
+test("CJS environment markers resolve through Start's import-only package exports", async () => {
+  const out = await migrate({
+    "lib/server.cjs": `require("server-only");\nmodule.exports = { server: true };\n`,
+  });
+  const config = out["vite.config.ts"]!;
+  assert.match(config, /specifier === "client-only" && this\.environment\.name === "ssr"/);
+  assert.match(config, /const marker = specifier === "server-only" \|\| specifier === "client-only"/);
+  assert.match(config, /kind: marker && options\.kind === "require-call" \? "import-statement" : options\.kind/);
+});
+
 test("a .js module's next/* imports are rewritten too", async () => {
   const out = await migrate({
     "lib/nav.js": `import Link from "next/link";\nexport { Link };\n`,
   });
   assert.equal(out["lib/nav.js"], `import Link from "../src/start/next/link";\nexport { Link };\n`);
+});
+
+test("Next's JSX in .mjs keeps navigation stand-ins without aborting semantic analysis", async () => {
+  const app = {
+    "app/about/page.tsx": `import Link from "next/link";\nexport default function About() { return <Link href="/">Home</Link>; }\n`,
+    "lib/jsx.mjs": `import Link from "next/link";\nexport const Jsx = () => <Link href="/about">About</Link>;\n`,
+    "lib/other.mjs": `export const Other = () => <p>Other</p>;\n`,
+  };
+  const out = await migrate(app);
+  assert.match(out["app/about/page.tsx"]!, /from "\.\.\/\.\.\/src\/start\/next\/link"/);
+  assert.match(out["lib/jsx.mjs"]!, /from "\.\.\/src\/start\/next\/link"/);
+  assert.ok(out["src/start/next/link.tsx"]);
+  assert.match(out["vite.config.ts"]!, /jsxInJs\(\)/);
+  const result = await outputOf(app);
+  assert.deepEqual(result.flagged.filter(flag => flag.why.includes("navigation stand-ins"))
+    .map(({ file, line }) => [file, line]).sort(), [["lib/jsx.mjs", 2], ["lib/other.mjs", 1]]);
+  assert.match(result.summary, /Native navigation analysis skipped \(lib\/jsx\.mjs:2, lib\/other\.mjs:1\)/);
 });
 
 test("a tsconfig.json with block comments and comments after values keeps its options", async () => {
@@ -216,6 +355,51 @@ test("vite.config loads the .env files before next.config's imports run", async 
   assert.match(out["vite.config.ts"]!, /^\/\/ Written by[^\n]*\n\/\/[^\n]*\nimport "\.\/src\/start\/load-env";\n/);
 });
 
+test("known options in a local config spread are kept while an imported spread is flagged", async () => {
+  const app = {
+    "next.config.mjs": `import platform from "./platform.mjs";
+const site = { basePath: "/docs", async redirects() { return []; } };
+export default { ...site, ...platform, basePath: "/latest" };
+`,
+    "platform.mjs": `export default { trailingSlash: true };\n`,
+  };
+  const out = await migrate(app);
+  assert.match(out["app.config.ts"]!, /basePath: "\/latest"/);
+  assert.match(out["app.config.ts"]!, /async redirects\(\)/);
+  assert.doesNotMatch(out["app.config.ts"]!, /\.\.\.platform/);
+  const result = await outputOf(app);
+  assert.ok(result.flagged.some(flag => flag.file === "next.config.mjs" && flag.why.includes("...platform")));
+  assert.ok(!result.flagged.some(flag => flag.why.includes("...site")));
+});
+
+test("an opaque Next config spread warns about only the written options it could override", async () => {
+  const app = {
+    "next.config.mjs": `import platform from "./platform.mjs";
+const local = { basePath: "/a", reactStrictMode: false };
+export default { ...local, ...platform, reactStrictMode: true };`,
+    "platform.mjs": `export default { basePath: "/b", reactStrictMode: false };`,
+  };
+  const { flagged } = await outputOf(app);
+  const spread = flagged.find(flag => flag.why.includes("...platform"));
+  assert.ok(spread && /could override.*basePath/.test(spread.why));
+  assert.doesNotMatch(spread.why, /reactStrictMode/);
+});
+
+test("literal and conditional static exports are reported as a server deployment change", async () => {
+  for (const value of [`"export"`, `process.env.STATIC ? "export" : undefined`, "process.env.BUILD_OUTPUT"]) {
+    const output = await outputOf({
+      "next.config.mjs": `const base = {\n  output: ${value},\n};\nexport default { ...base };\n`,
+      "app/[slug]/page.tsx": `export function generateStaticParams() { return [{ slug: "docs" }]; }\nexport default function Page() { return <p>Docs</p>; }\n`,
+    });
+    assert.ok(output.flagged.some(flag => flag.file === "next.config.mjs" && flag.line === 2 &&
+      /output.*export.*Nitro server.*prerender/i.test(flag.why)));
+    assert.ok(output.flagged.some(flag => flag.file === "app/[slug]/page.tsx" &&
+      /generateStaticParams.*prerender/i.test(flag.why)));
+  }
+  const standalone = await outputOf({ "next.config.mjs": `export default { output: process.env.SELF_HOSTED ? 'standalone' : undefined };` });
+  assert.ok(!standalone.flagged.some(flag => /static export/.test(flag.why)));
+});
+
 test("a name a dependency doesn't export is shimmed in vite dev's dependency optimizer as in the build", async () => {
   // codemod-app: @lexical/utils 0.44 imports names lexical 0.41 (pinned by an override) lacks; the
   // build shimmed them, and vite dev's optimizer failed and stopped the server.
@@ -264,6 +448,58 @@ test("props for a page whose props type the workflow can't read are cast to that
   assert.match(out["src/routes/$slug/index.tsx"]!, /Page\(\(\{ params: [^\n]*searchParams: [^\n]* as Props\)\)/);
 });
 
+test("layouts receive params even when they destructure only children from a named props type", async () => {
+  const layout = `import type { ReactNode } from "react";
+interface LayoutProps { children: ReactNode; params: Promise<{ lang: string }> }
+export default function Layout({ children }: LayoutProps) { return <main>{children}</main>; }
+`;
+  const out = await migrate({
+    "app/[lang]/server/layout.tsx": layout,
+    "app/[lang]/server/page.tsx": `export default function Page() { return <h1>Server</h1>; }\n`,
+    "app/[lang]/client/layout.tsx": `"use client";\n${layout}`,
+    "app/[lang]/client/page.tsx": `export default function Page() { return <h1>Client</h1>; }\n`,
+  });
+  assert.match(out["src/routes/$lang/server/route.tsx"]!, /Layout\(\{ params: syncable\(\{ lang: data\.params\.lang \}\).*children: props\.children/);
+  assert.match(out["src/routes/$lang/client/route.tsx"]!, /params: syncable\(\{ lang: data\.params\.lang \}\)/);
+});
+
+test("a layout that types only children and a handler that narrows params still receive raw route props", async () => {
+  const out = await migrate({
+    "app/[lang]/layout.tsx": `import type { ReactNode } from "react";\nexport default function Layout({ children }: { children: ReactNode }) { return <main>{children}</main>; }\n`,
+    "app/[lang]/file/[format]/route.ts": `export function GET(_request: Request, { params }: { params: Promise<{ format: "png" | "jpg" }> }) { return new Response(String(params)); }\n`,
+  });
+  assert.match(out["src/routes/$lang/route.tsx"]!, /Layout\(\{ params: syncable[^;\n]+children: props\.children \} as Props\)/);
+  assert.match(out["src/routes/$lang/file/$format/route.ts"]!, /params: syncable[^;\n]+as unknown as Parameters<typeof GET>\[1\]/);
+});
+
+test("a page's narrow params annotation does not constrain the actual params passed by the router", async () => {
+  const out = await migrate({
+    "app/[lang]/error/page.tsx": `export default async function ErrorPage({ params }: { params: Promise<{ error: string }> }) { return <p>{(await params).error}</p>; }\n`,
+  });
+  assert.match(out["src/routes/$lang/error/index.tsx"]!, /params: syncable\([^\n]+ as unknown as Props\["params"\]/);
+});
+
+test("a narrow Promise searchParams annotation keeps the raw query and avoids TS2352", async () => {
+  const out = await migrate({
+    "app/search/page.tsx": `type Props = { searchParams: Promise<{ q: string }> };
+export default async function Page({ searchParams }: Props) {
+  return <h1>{(await searchParams).q}</h1>;
+}`,
+  });
+  const route = out["src/routes/search/index.tsx"]!;
+  // Next never validated q against the annotation; keep the same runtime object,
+  // with an explicit type boundary from Start's Record<string, unknown>.
+  assert.match(route, /searchParams: syncable\(data\.search\) as unknown as Props\["searchParams"\]/);
+  assert.match(route, /loaderDeps: \(\{ search \}\) => \(\{ search \}\)/);
+});
+
+test("the root provides the default viewport when no viewport is exported", async () => {
+  const out = await migrate({});
+  const root = out["src/routes/__root.tsx"]!;
+  assert.match(root, /entry\.name === "viewport"\) \? \[\] : \[DEFAULT_VIEWPORT\]/);
+  assert.match(out["src/start/metadata.ts"]!, /DEFAULT_VIEWPORT = \{ name: "viewport", content: "width=device-width, initial-scale=1" \}/);
+});
+
 test("tsconfig's node10 module resolution becomes bundler, which reads Start's package exports", async () => {
   const out = await migrate({ "tsconfig.json": `{ "compilerOptions": { "module": "esnext", "moduleResolution": "node" } }\n` });
   assert.equal(JSON.parse(out["tsconfig.json"]!).compilerOptions.moduleResolution, "bundler");
@@ -271,7 +507,57 @@ test("tsconfig's node10 module resolution becomes bundler, which reads Start's p
 
 test("an error page that takes only reset still gets the error, without a type error", async () => {
   const out = await migrate({ "app/error.tsx": `"use client";\nexport default function Error({ reset }: { reset: () => void }) {\n  return <button onClick={reset}>retry</button>;\n}\n` });
-  assert.match(out["src/routes/index.tsx"]!, /errorComponent: \(\{ error, reset \}\) => <RouteError \{\.\.\.\{ error: error as Error & \{ digest\?: string \}, reset \}\} \/>/);
+  const route = out["src/routes/index.tsx"]!;
+  assert.match(route, /errorComponent: function RetryableRouteError\(\{ error, reset \}\)/);
+  assert.match(route, /<RouteError \{\.\.\.\{ error: error as Error & \{ digest\?: string \}, reset, retry, unstable_retry: retry \}\} \/>/);
+});
+
+test("a boundary with an async JSX descendant uses Start's default boundary and reports why", async () => {
+  const app = {
+    "app/not-found.tsx": `import { Outer } from "../components/outer";\nexport default function Missing() { return <Outer />; }\n`,
+    "app/news/not-found.tsx": `export { default } from "../not-found";\n`,
+    "app/news/page.tsx": `export default function News() { return <h1>News</h1>; }\n`,
+    "components/outer.tsx": `import { Inner as Child } from "./inner";\nexport function Outer() { return <Child />; }\n`,
+    "components/inner.tsx": `export async function Inner() { return <h1>Missing</h1>; }\n`,
+  };
+  const out = await migrate(app);
+  assert.doesNotMatch(out["src/routes/__root.tsx"]!, /import NotFound|notFoundComponent/);
+  assert.doesNotMatch(out["src/routes/news/index.tsx"]!, /import NotFound|notFoundComponent/);
+  const result = await outputOf(app);
+  for (const file of ["app/not-found.tsx", "app/news/not-found.tsx"]) {
+    assert.ok(result.flagged.some(flag => flag.file === file && /renders async component Inner/.test(flag.why)));
+  }
+});
+
+test("a synchronous boundary that reaches a server-only import names the affected route and falls back", async () => {
+  const app = {
+    "app/news/not-found.tsx": `import { Message } from "../../lib/message"; export default function Missing() { return <Message />; }`,
+    "app/news/page.tsx": `export default function News() { return <h1>News</h1>; }`,
+    "app/news/archive/page.tsx": `export default function Archive() { return <h1>Archive</h1>; }`,
+    "lib/message.tsx": `export { Message } from "./read";`,
+    "lib/read.tsx": `import { readFileSync } from "node:fs"; export function Message() { return <p>{readFileSync("data.txt", "utf8")}</p>; }`,
+    "app/safe/not-found.tsx": `import type { Stats } from "node:fs"; export default function Missing() { return <p>Missing</p>; }`,
+    "app/safe/page.tsx": `export default function Safe() { return <p>Safe</p>; }`,
+  };
+  const out = await migrate(app);
+  assert.doesNotMatch(out["src/routes/news/index.tsx"]!, /notFoundComponent/);
+  assert.match(out["src/routes/safe/index.tsx"]!, /notFoundComponent/);
+  const result = await outputOf(app);
+  const flag = result.flagged.find(entry => entry.file === "app/news/not-found.tsx");
+  assert.ok(flag && /lib\/read\.tsx.*node:fs/.test(flag.why));
+  assert.match(flag.why, /affected routes: \/news\/, \/news\/archive\//);
+});
+
+test("loader notFound renders a server boundary and throws with its data on the router side of RPC", async () => {
+  const out = await migrate({
+    "app/story/not-found.tsx": `import "server-only"; export default async function Missing() { return <p>Custom missing story</p>; }`,
+    "app/story/page.tsx": `import { notFound } from "next/navigation"; export default async function Story() { notFound(); }`,
+  });
+  const route = out["src/routes/story/index.tsx"]!;
+  assert.match(route, /if \(!isNotFound\(error\)\) throw error;/);
+  assert.match(route, /missing: true as const, page: await renderServerComponent\(<Missing \/>\)/);
+  assert.match(route, /throw notFound\(\{ data: \{ missingView: .+\.page \}, routeId: "\/story\/" \}\)/);
+  assert.match(route, /notFoundComponent: \(\{ data \}\) => \(data as \{ missingView\?: ReactNode \} \| undefined\)\?\.missingView/);
 });
 
 test("tsconfig's ES5 target becomes ES2017, which the support modules' syntax needs", async () => {
@@ -373,6 +659,20 @@ test("next-intl's plugin stays around the exported config, after turbopack-env, 
   assert.match(out["app.config.ts"]!, /export default createNextIntlPlugin\("\.\/i18n\.ts"\)\(config\);/);
 });
 
+test("a next-intl wrapper configures Vite without loading build tooling at runtime", async () => {
+  const out = await migrate({
+    "next.config.mjs": `import intl from "next-intl/plugin";
+const withIntl = intl("./i18n/request.ts");
+export default withIntl({ basePath: "/docs", reactStrictMode: true });`,
+    "i18n/request.ts": `export default () => ({ locale: "en", messages: {} });`,
+  });
+  assert.match(out["app.config.ts"]!, /export default withIntl\(/);
+  assert.match(out["app.runtime.config.ts"]!, /export default \{\s*basePath: "\/docs"/);
+  assert.doesNotMatch(out["app.runtime.config.ts"]!, /next-intl\/plugin|withIntl\s*\(/);
+  assert.match(out["src/server.ts"]!, /import appConfig from "\.\.\/app.runtime.config"/);
+  assert.match(out["vite.config.ts"]!, /\.\.\.turbopackAliases\(\)/);
+});
+
 test("a plugin call wrapping an inline config object leaves a valid config", async () => {
   const out = await migrate({ "next.config.ts": `import createNextIntlPlugin from "next-intl/plugin";\nexport default createNextIntlPlugin()({ poweredByHeader: false, reactStrictMode: true });\n` });
   assert.match(out["app.config.ts"]!, /export default createNextIntlPlugin\(\)\(\{\n  reactStrictMode: true,\n\}\);/);
@@ -381,6 +681,14 @@ test("a plugin call wrapping an inline config object leaves a valid config", asy
 test("app.config without a plugin doesn't import turbopack-env", async () => {
   const out = await migrate({ "next.config.ts": `export default { reactStrictMode: true };\n` });
   assert.doesNotMatch(out["app.config.ts"]!, /turbopack-env/);
+});
+
+test("Next's basePath mounts Start routes and Vite assets at the same prefix", async () => {
+  const out = await migrate({
+    "next.config.mjs": `export default { basePath: process.env.DOCS_BASE || "/docs" };`,
+  });
+  assert.match(out["app.config.ts"]!, /basePath: process\.env\.DOCS_BASE \|\| "\/docs"/);
+  assert.match(out["vite.config.ts"]!, /base: \(appConfig as \{ basePath\?: string \}\)\.basePath \|\| "\/"/);
 });
 
 test("next.config text after a non-ASCII character is edited in place", async () => {
@@ -536,13 +844,20 @@ test("TypeScript 4 goes to TypeScript 5, which reads tsconfig's bundler module r
 test("a Next typegen script generates the Start route tree once before tsc", async () => {
   const out = await migrate({
     "package.json": manifest({
-      scripts: { "type-check": "next typegen && tsc --noEmit", typegen: "next typegen" },
+      scripts: {
+        "type-check": "next typegen && tsc --noEmit",
+        "build": "next typegen && next build",
+        "build-and-check": "next typegen && next build && tsc --noEmit",
+        typegen: "next typegen",
+      },
       devDependencies: { typescript: "^5.9.0" },
     }),
   });
   const scripts = JSON.parse(out["package.json"]!).scripts;
   assert.equal(scripts["type-check"], "tsr generate && tsc --noEmit");
   assert.equal(scripts.typegen, "tsr generate");
+  assert.equal(scripts.build, "tsr generate && vite build");
+  assert.equal(scripts["build-and-check"], "tsr generate && vite build && tsc --noEmit");
 });
 
 test("standalone start scripts follow Nitro and other Next-only packaging commands are flagged", async () => {
@@ -594,10 +909,10 @@ export const { GET, submit: POST, OPTIONS: helper } = handlers;`,
 
 test("Next-specific test configuration and private application imports are flagged", async () => {
   const { flagged } = await outputOf({
-    "jest.config.ts": `import nextJest from "next/jest.js";\nexport default nextJest({ dir: "./" })({});`,
+    "jest.config.ts": `import nextJest from "next/jest.js";\nexport default nextJest({ dir: process.cwd() })({});`,
     "app/private.ts": `import { RequestCookiesAdapter } from "next/dist/server/web/spec-extension/adapters/request-cookies";\nexport const adapter = RequestCookiesAdapter;`,
   });
-  assert.ok(flagged.some((f) => f.file === "jest.config.ts" && /next\/jest\.js/.test(f.why)));
+  assert.ok(flagged.some((f) => f.file === "jest.config.ts" && /next\/jest.*plain Jest/.test(f.why)));
   assert.ok(flagged.some((f) => f.file === "app/private.ts" && /next\/dist\//.test(f.why)));
 });
 
@@ -606,6 +921,9 @@ test("a private Next cookie store type is migrated without pulling in its runtim
     "app/reader.ts": `import { ReadonlyRequestCookies as Store } from "next/dist/server/web/spec-extension/adapters/request-cookies";\nexport type Reader = (store: Store) => string;`,
   });
   assert.match(out["app/reader.ts"]!, /import type \{ ReadonlyRequestCookies as Store \} from "\.\.\/src\/start\/next\/headers"/);
+  const headers = out["src/start/next/headers.ts"]!;
+  assert.match(headers, /headers = createServerOnlyFn\(\(\): Promise<ReadonlyHeaders>/);
+  assert.match(headers, /cookies = createServerOnlyFn\(\(\): Promise<ReadonlyRequestCookies> => syncable/);
 });
 
 test("Vite and Nitro both keep packages that need their on-disk resource files", async () => {
@@ -615,7 +933,13 @@ test("Vite and Nitro both keep packages that need their on-disk resource files",
   const vite = out["vite.config.ts"]!;
   assert.match(vite, /nextServerExternals = .*"jsdom"/);
   assert.match(vite, /external: \[\.\.\.nextServerExternals, \.\.\.\(\(appConfig\.serverExternalPackages/);
-  assert.match(vite, /workerPackageTraces = serverResolve\.external\.filter\(\(p\) => p === "jsdom"\)/);
+  const traceList = /const serverFileAssets = new Set\((\[[^\n]+\])\);/.exec(vite)?.[1];
+  assert.ok(traceList);
+  const packages: string[] = JSON.parse(traceList);
+  for (const name of ["jsdom", "pino", "pino-pretty", "thread-stream", "playwright-core", "@sparticuz/chromium"])
+    assert.ok(packages.includes(name));
+  assert.ok(!packages.includes("worker-pkg"));
+  assert.match(vite, /workerPackageTraces = serverResolve\.external\.filter\(\(p\) => serverFileAssets\.has\(p\)\)/);
   assert.match(vite, /nitro\(\{ wasm: false, traceDeps: workerPackageTraces,/);
 });
 
@@ -627,40 +951,42 @@ export function GET() {
   return new Response("ok");
 }`,
   });
-  assert.ok(flagged.some((f) => f.file === "app/api/report/route.ts" && /after\(\).*request lifetime/.test(f.why)));
+  assert.ok(flagged.some((f) => f.file === "app/api/report/route.ts" && /after\(\).*request lifetime.*durable job/.test(f.why)));
 });
 
-test("only explicit Next client references get exact server import-protection exemptions", async () => {
+test("app-owned .client filenames get exact server import-protection exemptions", async () => {
   const out = await migrate({
     "app/groups/[id]/panel.client.tsx": `"use client";\nexport default function Panel() { return <button />; }`,
     "app/groups/[id]/browser-only.client.ts": `export const browser = window;`,
+    "app/groups/[id]/shared.client.generated.ts": `export const value = 1;`,
   });
   const vite = out["vite.config.ts"]!;
-  const [literal] = /new RegExp\(("(?:\\.|[^"\\])*")\)\] \} \}/.exec(vite)?.slice(1) ?? [];
-  assert.ok(literal);
-  const path = new RegExp(JSON.parse(literal));
-  assert.ok(path.test("app/groups/[id]/panel.client.tsx"));
-  assert.ok(!path.test("app/groups/x/panel.client.tsx"));
-  assert.doesNotMatch(vite, /browser-only/);
+  const exclusions = [...vite.matchAll(/new RegExp\(("(?:\\.|[^"\\])*")\)/g)].map((match) => new RegExp(JSON.parse(match[1]!)));
+  assert.ok(exclusions.some((path) => path.test("app/groups/[id]/panel.client.tsx")));
+  assert.ok(exclusions.some((path) => path.test("app/groups/[id]/browser-only.client.ts")));
+  assert.ok(exclusions.some((path) => path.test("app/groups/[id]/shared.client.generated.ts")));
+  assert.ok(!exclusions.some((path) => path.test("app/groups/x/panel.client.tsx")));
 });
 
-test("a server route can keep an actual import of a shared component named .client", async () => {
+test("a src/ server route can keep a transitive import of a shared module named .client", async () => {
   const out = await migrate({
-    "app/page.tsx": `import Shared from "./shared.client";\nexport default function Page() { return <Shared />; }`,
-    "app/shared.client.tsx": "export default function Shared() { return <p>shared</p>; }",
-    "app/browser-only.client.ts": "export const browser = window;",
-  });
-  assert.match(out["vite.config.ts"]!, /importProtection:.*shared/);
-  assert.doesNotMatch(out["vite.config.ts"]!, /browser-only/);
+    "src/app/page.tsx": `import { format } from "../lib/format";\nexport default function Page() { return <p>{format(2)}</p>; }`,
+    "src/lib/format.ts": `export { format } from "./fmt.client";`,
+    "src/lib/fmt.client.ts": `export const format = (value: number) => value.toFixed(2);`,
+  }, "src/app");
+  assert.match(out["vite.config.ts"]!, /importProtection:.*src\/lib\/fmt/);
 });
 
-test("an error boundary that takes retry can rerun the route's loaders", async () => {
+test("an error boundary gets both versions of retry without requiring destructured props", async () => {
   const out = await migrate({
     "app/error.tsx": `"use client";
-export default function Error({ retry }: { retry: () => void }) { return <button onClick={retry}>Retry</button>; }`,
+export default function Error(props: { retry: () => void; unstable_retry: () => void }) {
+  return <><button onClick={props.retry}>Retry</button><button onClick={props.unstable_retry}>Legacy retry</button></>;
+}`,
   });
   assert.match(out["src/routes/index.tsx"]!, /const router = useRouter\(\)/);
-  assert.match(out["src/routes/index.tsx"]!, /retry: \(\) => \{ void router\.invalidate\(\)\.finally\(reset\); \}/);
+  assert.match(out["src/routes/index.tsx"]!, /const retry = \(\) => \{ void router\.invalidate\(\)\.finally\(reset\); \}/);
+  assert.match(out["src/routes/index.tsx"]!, /reset, retry, unstable_retry: retry/);
 });
 
 test("instrumentation marked use server initializes as a plugin, not an action", async () => {
@@ -706,6 +1032,14 @@ test("app route handlers return 405 for unsupported verbs and supply implicit HE
   assert.match(out["src/routes/api/hello/route.ts"]!, /Allow: "GET, HEAD, OPTIONS"/);
 });
 
+test("unquoted Next lint extends are retained, but a comment ending in next is not a dependency", async () => {
+  const files = { "package.json": manifest({ devDependencies: { "eslint-config-next": "^16" } }) };
+  const comment = await migrate({ ...files, "eslint.config.mjs": `// run the formatter next\nexport default [];\n` });
+  assert.equal(JSON.parse(comment["package.json"]!).devDependencies["eslint-config-next"], undefined);
+  const yaml = await migrate({ ...files, ".eslintrc.yml": "extends:\n  - next/core-web-vitals # framework rules\n" });
+  assert.equal(JSON.parse(yaml["package.json"]!).devDependencies["eslint-config-next"], "^16");
+});
+
 test("a synchronous server page's guard runs before serializing its render tree", async () => {
   const out = await migrate({
     "app/login/page.tsx": `import { redirect } from "next/navigation";
@@ -723,6 +1057,13 @@ test("a next.config plugin the migration drops is reported, with what replaces i
     "next.config.mjs": `import { withContentlayer } from "next-contentlayer";\n\nconst nextConfig = { reactStrictMode: true };\n\nexport default withContentlayer(nextConfig);\n`,
   });
   assert.match(dropped.find((d) => d.key === "withContentlayer")!.why, /contentlayer build/);
+});
+
+// PeaNUT: typedRoutes came back under `unknown`, with nothing saying what to do about it.
+test("typedRoutes is dropped with what types links now, not reported as unknown", async () => {
+  const out = (await outputOf({ "next.config.ts": `const nextConfig = { typedRoutes: true };\nexport default nextConfig;\n` })) as unknown as { dropped: { key: string; why: string }[]; unknown: string[] };
+  assert.match(out.dropped.find((d) => d.key === "typedRoutes")?.why ?? "", /TanStack Router types links/);
+  assert.ok(!out.unknown.includes("typedRoutes"), out.unknown.join(", "));
 });
 
 test("a page written for Next.js 14 gets params it can read without await", async () => {
@@ -751,13 +1092,11 @@ test("server.ts imports the modules whose server actions became server functions
 // next start (16.2.0) calls register() once; when it rejects, the server keeps running and answers every
 // request with a 500, logging "An error occurred while loading instrumentation hook: <message>"
 // (next/dist/server/lib/router-utils/instrumentation-globals.external.js, registerInstrumentation).
-// A Nitro plugin that rejects does the same; the plugin names the hook in the error as Next.js does.
-test("instrumentation.ts's register() runs in a Nitro plugin that fails as next start does", async () => {
+// The Nitro plugin's behavior, run, is in tests/generated.test.ts.
+test("instrumentation.ts's register() runs in a Nitro plugin", async () => {
   const out = await migrate({ "instrumentation.ts": `export async function register() {\n  await connect();\n}\n` });
-  const text = out["instrumentation.ts"]!;
-  assert.match(text, /^import \{ definePlugin \} from "nitro";/);
-  assert.match(text, /export default definePlugin\(async \(\) => \{\n  try \{\n    await register\(\);\n  \} catch \(error\) \{/);
-  assert.ok(text.includes("error.message = `An error occurred while loading instrumentation hook: ${error.message}`;\n    throw error;"));
+  assert.match(out["instrumentation.ts"]!, /^import \{ definePlugin \} from "nitro";/);
+  assert.match(out["instrumentation.ts"]!, /export default definePlugin\(async \(nitroApp\) => \{/);
 });
 
 test("an onRequestError hook keeps the plugin's nitroApp, which it hooks into", async () => {

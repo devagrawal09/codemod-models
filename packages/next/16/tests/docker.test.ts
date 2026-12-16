@@ -61,3 +61,42 @@ CMD node server.js
 `), ".")!.servers[0]!;
   assert.deepEqual(recipe.extras.map(i => i.text), ["run mkdir -p .next/cache"]);
 });
+
+// The Sol review: migrating apps/web deleted a cache-only RUN for /app/otherapps/web/.next/cache (a
+// suffix match), and kept `mkdir -p .next/cache` under WORKDIR /app/apps/web (no WORKDIR resolution).
+test("the cache directory is matched as a whole path in the image, relative paths against their WORKDIR", () => {
+  const recipe = (body: string) => nextImage("Dockerfile", d.read(`FROM node:22
+WORKDIR /app
+COPY --from=build /repo/apps/web/.next/standalone ./
+${body}
+CMD node apps/web/server.js
+`), "apps/web")!.servers[0]?.extras.map((i) => i.text.replace(/\s+/g, " ")) ?? "stage left as it is";
+  assert.deepEqual(recipe("RUN mkdir -p /app/otherapps/web/.next/cache"), [], "another app's path that ends the same way");
+  assert.deepEqual(recipe("RUN mkdir -p /app/apps/web/.next/cache"), ["RUN mkdir -p /app/apps/web/.next/cache"]);
+  assert.deepEqual(recipe("WORKDIR /app/apps/web\nRUN mkdir -p .next/cache && chown nextjs .next/cache"), ["RUN mkdir -p .next/cache && chown nextjs .next/cache"]);
+  assert.deepEqual(recipe("WORKDIR /srv\nRUN mkdir -p .next/cache"), [], "a WORKDIR where the app isn't");
+  // A WORKDIR a variable decides: the whole stage is left as it is, and flagged.
+  assert.equal(recipe("ARG DIR\nWORKDIR $DIR\nRUN mkdir -p .next/cache"), "stage left as it is");
+  assert.deepEqual(recipe("RUN mkdir -p $APP/.next/cache"), [], "a path a variable decides");
+  assert.deepEqual(recipe("COPY --from=build /repo/apps/web/.next/static ./apps/web/.next/static"), ["COPY --from=build /repo/apps/web/.next/static ./apps/web/.next/static"]);
+  assert.deepEqual(recipe("COPY --from=build /repo/otherapps/web/.next/static ./x"), [], "another app's static files");
+});
+
+// codemod-app's Dockerfile made the cache directory and chowned it in one RUN; it stayed and was flagged.
+test("the image cache directory made and chowned in one RUN is a standalone extra; one that does more is not", () => {
+  const recipe = nextImage("Dockerfile", d.read(`FROM node:22
+WORKDIR /app
+COPY --from=build /repo/apps/web/.next/standalone ./
+RUN mkdir -p apps/web/.next/cache && chown -R nextjs:nodejs apps/web/.next/cache
+RUN mkdir apps/web/.next && \\
+    chown nextjs:nodejs apps/web/.next
+RUN mkdir -p apps/web/.next/cache && chown nextjs apps/web/.next/cache && rm -rf /tmp/x
+RUN mkdir -p apps/other/.next/cache
+CMD node apps/web/server.js
+`), "apps/web")!.servers[0]!;
+  // The reader joins continuation lines.
+  assert.deepEqual(recipe.extras.map(i => i.text.replace(/\s+/g, " ")), [
+    "RUN mkdir -p apps/web/.next/cache && chown -R nextjs:nodejs apps/web/.next/cache",
+    "RUN mkdir apps/web/.next && chown nextjs:nodejs apps/web/.next",
+  ]);
+});

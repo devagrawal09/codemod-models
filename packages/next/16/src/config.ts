@@ -115,6 +115,36 @@ function pairs(object: SgNode): SgNode[] {
   return object.children().filter((c) => c.kind() === "pair" || c.kind() === "method_definition" || c.kind() === "shorthand_property_identifier");
 }
 
+/** Flatten statically visible object spreads in evaluation order. Imported or mutable values stay opaque. */
+export function configMembers(object: SgNode): SgNode[] {
+  const root = object.getRoot().root();
+  const flatten = (object: SgNode, seen: ReadonlySet<number>): SgNode[] =>
+    object.children().flatMap(member => {
+      if (member.kind() !== "spread_element") {
+        return ["pair", "method_definition", "shorthand_property_identifier"].includes(String(member.kind())) ? [member] : [];
+      }
+      let value = member.children().find(child => child.isNamed() && child.kind() !== "comment");
+      if (value?.kind() === "identifier") {
+        const decl = localDeclaration(root, value.text());
+        const statement = decl?.nameNode.parent()?.parent();
+        const name = value.text();
+        const onlySpread = root.findAll({ rule: { kind: "identifier" } })
+          .filter(id => id.text() === name).every(id =>
+            id.id() === decl?.nameNode.id() || id.parent()?.kind() === "spread_element");
+        value = onlySpread && statement?.kind() === "lexical_declaration" && statement.child(0)?.kind() === "const"
+          ? decl?.valueNode : undefined;
+      }
+      while (value && ["parenthesized_expression", "as_expression", "satisfies_expression"].includes(String(value.kind()))) {
+        value = value.children().find(child => child.isNamed() && child.kind() !== "comment");
+      }
+      const id = value?.range().start.index;
+      return id !== undefined && !seen.has(id) && value?.kind() === "object"
+        ? flatten(value, new Set(seen).add(id))
+        : [member];
+    });
+  return flatten(object, new Set([object.range().start.index]));
+}
+
 function keyOf(pair: SgNode): string {
   const key = pair.kind() === "shorthand_property_identifier" ? pair : pair.field("key") ?? pair.field("name");
   return key ? stringValue(key) ?? key.text() : "";
@@ -124,7 +154,9 @@ function keyOf(pair: SgNode): string {
 export function findConfigOptions(config: NextConfig): ConfigOption[] {
   const out: ConfigOption[] = [];
   const walk = (object: SgNode, prefix: string) => {
-    const effective = new Map(pairs(object).map(pair => [keyOf(pair), pair]));
+    const effective = new Map(configMembers(object)
+      .filter(member => member.kind() !== "spread_element")
+      .map(pair => [keyOf(pair), pair]));
     for (const pair of effective.values()) {
       const key = prefix + keyOf(pair);
       const value = pair.kind() === "pair" ? pair.field("value")! : pair;
