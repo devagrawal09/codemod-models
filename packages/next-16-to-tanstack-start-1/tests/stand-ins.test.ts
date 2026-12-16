@@ -1393,6 +1393,7 @@ test("the allow-list is checked and frozen where it's defined, and the CSRF chec
   assert.match(entry, /^const listedOrigins: readonly string\[\] = Object\.freeze\(\[\.\.\.allowedOrigins\]\);$/m);
   const code = entry.split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n");
   assert.equal(code.match(/\ballowedOrigins\b/g)?.length, 2, "imported, then copied: used nowhere else");
+});
 
 test("canonicalPathOf: a public file's own path for any other spelling of it, undefined otherwise", async () => {
   const { canonicalPathOf } = await import("../stand-ins/static-proxy-path.ts");
