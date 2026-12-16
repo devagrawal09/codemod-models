@@ -37,6 +37,22 @@ export default async function Page() { return <p>{await getLocale()}</p>; }`,
   await assert.rejects(locale(), /not in route handlers or server actions/);
 });
 
+test("a direct awaited root-param getter in the document tag becomes a matched shell param", async () => {
+  const out = await migrate({
+    "app/layout.tsx": null,
+    "app/page.tsx": null,
+    "app/[locale]/layout.tsx": `import { locale as currentLocale } from "next/root-params";
+export default async function Layout({ children }) {
+  return <html lang={await currentLocale()}><body>{children}</body></html>;
+}`,
+    "app/[locale]/page.tsx": `export default function Page() { return <p>Hello</p>; }`,
+  });
+  const shell = out["src/routes/__root.tsx"]!;
+  assert.match(shell, /const \{ locale \} = useParams/);
+  assert.match(shell, /<html lang=\{locale\}>/);
+  assert.doesNotMatch(shell, /root-params|await currentLocale/);
+});
+
 test("unsupported root-param shapes stop before writing with the import location", async () => {
   await assert.rejects(migrate({
     "app/layout.tsx": null,

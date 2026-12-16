@@ -4301,6 +4301,13 @@ function migrateRoot(
 ): RootParts {
   const edits: CommitChange[] = [];
   const params = new Set(route.params.map((p) => p.name));
+  const rootGetters = new Map(
+    (route.nestedRoot ? [ROOT_PARAMS_MODULE, `${ROOT_PARAMS_MODULE}.js`] : [])
+      .flatMap(specifier => importedFrom(layout, specifier))
+      .flatMap(({ names }) => [...names])
+      .filter(([name]) => params.has(name))
+      .map(([name, binding]) => [binding.text(), name]),
+  );
   const renderLocals = new Set(
     layout
       .findAll({
@@ -4312,8 +4319,8 @@ function migrateRoot(
       .flatMap((d) => identifiersIn(d.field("name")?.text() ?? ""))
       .filter((name) => !params.has(name)),
   );
-  const html = shellElement(layout, "html", renderLocals);
-  const body = shellElement(layout, "body", renderLocals);
+  const html = shellElement(layout, "html", renderLocals, rootGetters);
+  const body = shellElement(layout, "body", renderLocals, rootGetters);
   if (!html || !body)
     throw new Error(
       `${route.source}: the root layout renders no <html> and <body>`,
@@ -4398,6 +4405,9 @@ function migrateRoot(
     rule: { kind: "import_statement" },
   })) {
     const source = statement.field("source")?.text().slice(1, -1) ?? "";
+    // The shell uses Router's params, not the server-only getters used by
+    // the layout body. Don't copy a same-named getter into the shell.
+    if (rootGetters.size && source.replace(/\.js$/, "") === ROOT_PARAMS_MODULE) continue;
     const clause = statement
       .children()
       .find((c) => c.kind() === "import_clause");
@@ -4660,6 +4670,7 @@ function shellElement(
   root: SgNode,
   tag: string,
   renderLocals: Set<string>,
+  rootGetters: ReadonlyMap<string, string>,
 ): Shell | null {
   const element = root.find({
     rule: {
@@ -4688,6 +4699,16 @@ function shellElement(
             .find((c) => c.kind() === "jsx_expression")
             ?.text() ?? "")
         : attribute.text();
+    const getter = /^\{\s*await\s+([A-Za-z_$][\w$]*)\s*\(\s*\)\s*\}$/.exec(value)?.[1];
+    const param = getter && !renderLocals.has(getter) ? rootGetters.get(getter) : undefined;
+    if (param) {
+      kept.push(attribute.text().replace(value, `{${param}}`));
+      continue;
+    }
+    if (/\bawait\b/.test(value) && identifiersIn(value).some(name => rootGetters.has(name))) {
+      dropped.push(attribute.text());
+      continue;
+    }
     (identifiersIn(value).some((name) => renderLocals.has(name))
       ? dropped
       : kept
