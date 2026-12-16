@@ -110,6 +110,15 @@ export default async function nextToTanStackStart({
     next().appRouterApp(wanted ?? undefined),
   );
 
+  await step(
+    "Check that the files TanStack Start writes are free in the app",
+    () => {
+      const { taken, why } = startFilesTaken(app);
+      if (why) throw new Error(why);
+      return { taken };
+    },
+  );
+
   // What tests load is found by following imports; one that resolves to no installed package
   // makes it unknown, and every call site a test might reach keeps its stand-in.
   if (params.install !== false) {
@@ -605,6 +614,40 @@ function movedApps(): string[] {
 function alreadyMigratedMessage(dirs: readonly string[]): string {
   const list = dirs.map((dir) => (dir === "." ? "the target" : dir)).join(", ");
   return `Nothing to do: ${list} ${dirs.length === 1 ? "looks" : "look"} already moved to TanStack Start (package.json declares ${START_MODULES.start} and not next, and ${ROUTES_DIR}/${ROOT_ROUTE_FILE} is there), and no Next.js 16 app router app is left to move. To migrate again, restore the Next.js app first (git checkout or git stash the migration's changes) and rerun; to move another app, pass --param app=<dir>.`;
+}
+
+/** What the migration writes under the app's src/: Start's entries, the route tree, the routes, the stand-ins. */
+function startOwned(): string[] {
+  return [
+    "src/server.ts",
+    "src/router.tsx",
+    "src/routeTree.gen.ts",
+    `${ROUTES_DIR}/`,
+    `${STAND_INS_DIR}/`,
+  ];
+}
+
+/**
+ * The app's files at the paths the migration writes or TanStack Router reads as routes, and what
+ * to do about them; the run stops there, before anything is written.
+ */
+function startFilesTaken(app: Pick<NextApp, "dir">): {
+  taken: string[];
+  why: string | null;
+} {
+  const taken: string[] = [];
+  for (const owned of startOwned()) {
+    const path = inApp(app, owned);
+    if (owned.endsWith("/")) taken.push(...files.list(`${path}**/*`));
+    else if (files.exists(path)) taken.push(path);
+  }
+  taken.sort();
+  return {
+    taken,
+    why: taken.length
+      ? `${taken.join(", ")} already exist where TanStack Start keeps its server entry, router, route tree and routes (${startOwned().join(", ")}), and TanStack Router would read any file under ${ROUTES_DIR} as a route. Move them (and their imports), commit, and run the migration again; nothing was written.`
+      : null,
+  };
 }
 
 /**
