@@ -7535,6 +7535,8 @@ const KEPT = new Set([
 ]);
 
 interface ConfigFacts {
+  /** next.config exported a function of the phase: vite.config.ts records the phase before importing app.config.ts. */
+  configFunction?: boolean;
   /** Line of an output option that requests or may request a static export. */
   staticExportLine?: number;
   lingui: boolean;
@@ -7744,11 +7746,15 @@ function migrateNextConfig(
   let exportsFunction = false;
   for (const child of root.children()) {
     let exported: SgNode | null = null;
+    // The edit that writes the export in front of the value: `export default ` as it is, or for
+    // module.exports, in its place. A config function becomes a const app.config.ts calls instead.
+    let exportEdit: { start: number; end: number; text: string } | null = null;
     if (
       child.kind() === "export_statement" &&
       child.children().some((c) => c.kind() === "default")
     ) {
       exported = child.field("value") ?? child.field("declaration");
+      if (exported) exportEdit = { start: range(child).start, end: range(exported).start, text: "" };
     } else {
       const assignment =
         child.kind() === "expression_statement" ? child.child(0) : null;
@@ -7759,19 +7765,27 @@ function migrateNextConfig(
         continue;
       exported = assignment.field("right");
       const left = range(assignment.field("left")!);
-      edits.push({
+      exportEdit = {
         start: left.start,
         end: range(exported!).start,
         text: "export default ",
-      });
+      };
+      edits.push(exportEdit);
     }
     const value = unwrap(exported);
     if (
       value &&
       CONFIG_FUNCTION_KINDS.includes(String(value.kind())) &&
-      !keptPlugins.length
-    )
+      !keptPlugins.length &&
+      exportEdit
+    ) {
       exportsFunction = true;
+      exportEdit.text = "const nextConfigFunction: NextConfigFunction = ";
+      if (!edits.includes(exportEdit)) edits.push(exportEdit);
+      // As an expression it needs its statement ended (a function declaration had none).
+      if (!child.text().trimEnd().endsWith(";"))
+        edits.push({ start: range(child).end, end: range(child).end, text: ";" });
+    }
     if (value && exported && value.text() !== exported.text()) {
       const at = range(value);
       let inner = value.text();
@@ -7887,12 +7901,9 @@ function migrateNextConfig(
     // Next.js calls a config function with the phase it runs in; app.config.ts is the config itself.
     // Typed as Next.js calls it, so its parameters aren't implicit anys and a one-parameter
     // function takes the two arguments.
-    appConfig = appConfig.replace(
-      /^export default /m,
-      "const nextConfigFunction: NextConfigFunction = ",
-    );
+    facts.configFunction = true;
     appConfig = `import type { NextConfig as AppConfig } from ${JSON.stringify(supportImport)};\nimport { currentPhase } from ${JSON.stringify(constantsImport)};\n${appConfig}`;
-    appConfig += `\n// next.config exported a function of the phase: Next.js calls it with PHASE_PRODUCTION_BUILD in \`next build\`,\n// PHASE_DEVELOPMENT_SERVER in \`next dev\` and PHASE_PRODUCTION_SERVER in \`next start\`; currentPhase() tells \`vite build\`,\n// \`vite dev\` and the built server apart the same way.\ntype NextConfigFunction = (phase: string, context: { defaultConfig: AppConfig }) => AppConfig | Promise<AppConfig>;\nexport default await nextConfigFunction(currentPhase(), { defaultConfig: {} });\n`;
+    appConfig += `\n// next.config exported a function of the phase: Next.js calls it with PHASE_PRODUCTION_BUILD in \`next build\`,\n// PHASE_DEVELOPMENT_SERVER in \`next dev\` and PHASE_PRODUCTION_SERVER in \`next start\`. vite.config.ts records the phase\n// from Vite's command before it imports this module; the built server is the production server.\ntype NextConfigFunction = (phase: string, context: { defaultConfig: AppConfig }) => AppConfig | Promise<AppConfig>;\nexport default await nextConfigFunction(currentPhase(), { defaultConfig: {} });\n`;
   }
   const plugins = [
     ...appConfig.matchAll(
@@ -8270,7 +8281,7 @@ function viteConfigText({
       extraAliases.flatMap((a) => a.lines),
     )
     .join("\n");
-  return `// Written by the Next.js to TanStack Start codemod from next.config.
+  const text = `// Written by the Next.js to TanStack Start codemod from next.config.
 // First: next.config's own imports (now app.config.ts's) read the .env files' values, as they did under Next.js.
 import "./src/start/load-env";
 ${imports.join("\n")}
@@ -8390,6 +8401,40 @@ ${alias}
   plugins: [
     ${plugins.join(",\n    ")},
   ] as unknown as PluginOption[],
+});
+`;
+  return facts.configFunction ? phaseFromViteCommand(text) : text;
+}
+
+/**
+ * vite.config.ts for a next.config function of the phase: Next.js calls it with the phase of the
+ * command it runs, and only Vite's config callback knows that command. The config becomes that
+ * callback; it records the phase, then imports app.config.ts (which calls the function with it),
+ * then does what the module did. Works on the text viteConfigText writes: its imports end at the
+ * first blank line, its one export is the last statement.
+ */
+function phaseFromViteCommand(text: string): string {
+  const appConfigImport = 'import appConfig from "./app.config";\n';
+  const importsEnd = text.indexOf("\n\n", text.indexOf('import "./src/start/load-env";'));
+  const exportAt = text.lastIndexOf("export default defineConfig({");
+  if (!text.includes(appConfigImport) || importsEnd < 0 || exportAt < importsEnd)
+    throw new Error("vite.config.ts: no app.config import or default export to wrap in Vite's config callback");
+  const imports = text.slice(0, importsEnd).replace(appConfigImport, "");
+  const body = text.slice(importsEnd + 2, exportAt).trimEnd();
+  const config = text.slice(exportAt + "export default defineConfig(".length).replace(/\);\n?$/, "");
+  return `${imports}
+import { phaseOfViteCommand, setPhase } from "./${STAND_INS_DIR}/next/constants";
+
+// next.config exported a function of the phase. Next.js calls it with PHASE_PRODUCTION_BUILD in \`next build\` and
+// PHASE_DEVELOPMENT_SERVER in \`next dev\`; Vite's command says which this is, so the phase is recorded before
+// app.config.ts, which calls the function, is imported.
+export default defineConfig(async ({ command, isPreview }) => {
+setPhase(phaseOfViteCommand(command, isPreview));
+const { default: appConfig } = await import("./app.config");
+
+${body}
+
+return ${config.trimEnd()};
 });
 `;
 }
