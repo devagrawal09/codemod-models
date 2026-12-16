@@ -446,6 +446,10 @@ export interface ServerFunctionPages {
   helpers?: Readonly<Record<string, readonly string[]>>;
   /** The router's ignore rules, as the build read them. */
   ignore?: { prefix: string; pattern: string | null };
+  /** Which version of the plugin wrote it (server-function-pages.ts). */
+  protocol?: string;
+  /** The build that wrote it. */
+  stamp?: string;
 }
 
 let devPages: { file: string; modified: number; pages: ServerFunctionPages | null } | null = null;
@@ -456,7 +460,8 @@ export function serverFunctionPages(): ServerFunctionPages | null {
   if (built) return built;
   const file = process.env.NEXT_TO_START_SERVER_FUNCTION_PAGES;
   if (!file) {
-    if (!missingMapLogged) {
+    // Once in development; on every call in production, where it means every server action is refused.
+    if (!missingMapLogged || (import.meta as { env?: { PROD?: boolean } }).env?.PROD === true) {
       missingMapLogged = true;
       console.error(
         "[next-to-start] this server has no map of which pages include each server action (the build hands it over through src/start/server-function-pages-runtime.ts, a Nitro plugin): every server action and route function call is refused",
@@ -640,7 +645,8 @@ export async function pageChecks(
   // Under src/routes: a route file, or (by the router's ignore rules) a helper module next to the routes.
   // Without the map neither can be told apart nor checked, and both are refused.
   const helper = isRouteFile(fn.filename) && fn.filename !== undefined && ignoredRouteFile(fn.filename, pages);
-  const routeFile = isRouteFile(fn.filename) && !helper;
+  // A route file by its directory, or because the build's map lists it (routes kept somewhere else).
+  const routeFile = (isRouteFile(fn.filename) && !helper) || Boolean(fn.filename && pages?.routes?.[fn.filename]);
   const routeId = routeFile && fn.filename ? pages?.routes?.[fn.filename] : undefined;
   const action = isAction(fn.id) ? `${fn.filename ?? ""}#${fn.name ?? ""}` : null;
   let page = call;

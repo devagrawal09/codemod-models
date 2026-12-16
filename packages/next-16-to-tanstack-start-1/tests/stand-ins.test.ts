@@ -691,6 +691,11 @@ test("server function calls: the checks run for a URL the app's router says the 
     await assert.rejects(check(hint, helperFile, {}, { name: "loadHelper" }), refused(/isn't part of the page this call came from/), String(hint));
   install({ routes: files, actions: {} });
   await assert.rejects(check("/admin/users", helperFile, {}, { name: "loadHelper" }), refused(/no route id/));
+  // A function in a route file the map lists outside src/routes is a route function, not an ordinary one.
+  install({ routes: { ...files, "app-routes/admin/users/index.tsx": "/_protected/admin/users/" }, actions: {} });
+  assert.equal((await check("/admin/users", "app-routes/admin/users/index.tsx")).redirect, "307 /login?redirect=%2Fadmin%2Fusers");
+  assert.equal((await check(null, "app-routes/admin/users/index.tsx")).redirect, "307 /login?redirect=%2Fadmin%2Fusers");
+  install({ routes: files, actions: {} });
   // A function id the server doesn't have answers 404, as Next.js answers an unknown action.
   const unknown = await runNextPipeline(new Request(rpc, { method: "POST" }), { config: {} }, () => new Response(JSON.stringify({ message: "Server function info not found for abc" }), { status: 500 }));
   assert.equal(unknown.status, 404);
@@ -748,6 +753,14 @@ export function Forms() { return null; }
     "app/src/routes/lazy/index.tsx": route("/lazy/", "../../../app/lazy/page"),
     "app/src/routes/pkg/index.tsx": route("/pkg/", "../../../app/pkg/page"),
     "app/src/routes/forms/index.tsx": route("/forms/", "../../../app/forms/page"),
+    // The action facade's shape (a "use server" module whose implementation moved to another file): local
+    // bindings exported by renaming, the export above the declarations, one action under two names, a
+    // default export; the action is the $fn it wraps, whatever the binding is called.
+    "app/app/facade-actions.ts": `export { b$reference as beta, a$reference as alpha, a$reference as alphaAgain };\nconst a$reference = serverAction(alpha$fn, 0, alpha$action);\nconst b$reference = serverAction(beta$fn, 0, beta$action);\nconst c$reference = serverAction(gamma$fn, 0, gamma$action);\nexport default c$reference;\n`,
+    "app/app/facade/page.tsx": `import gammaAction, { alphaAgain } from "../facade-actions";\nexport default function Page() { return [alphaAgain, gammaAction]; }\n`,
+    "app/src/routes/facade/index.tsx": route("/facade/", "../../../app/facade/page"),
+    // A route kept outside src/routes (a routesDirectory set in tsr.config.json or the Start plugin): still a route file.
+    "app/app-routes/elsewhere/index.tsx": route("/elsewhere/", "../../app/facade/page"),
     // createFileRoute under another name, and through a namespace import.
     "app/src/routes/aliased/index.tsx": `import { createFileRoute as defineRoute } from "@tanstack/react-router";\nexport const Route = defineRoute("/aliased/")({});\n`,
     "app/src/routes/spaced/index.tsx": `import * as Router from "@tanstack/react-router";\nexport const Route = Router.createFileRoute("/spaced/")({});\n`,
@@ -759,7 +772,7 @@ export function Forms() { return null; }
     // in the same folder still gets one.
     "app/src/start/action-references.browser.ts": `export function dispatch(rpc) { return serverAction(rpc, 0); }\n`,
     "app/src/start/user-actions.ts": `export function make(rpc) { return serverAction(rpc, 0); }\n`,
-    "app/src/start/server-function-pages-runtime.ts": `import type { ServerFunctionPages } from "./server-function-pages";\nconst PAGES: ServerFunctionPages | null = null;\nexport default function serverFunctionPagesPlugin() {}\n`,
+    "app/src/start/server-function-pages-runtime.ts": `import type { ServerFunctionPages } from "./server-function-pages";\nconst PROTOCOL = "next-to-start/server-function-pages@2";\nconst PAGES: ServerFunctionPages | null = null;\nexport default function serverFunctionPagesPlugin() {}\n`,
   };
   const write = (path: string, text: string) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -792,7 +805,7 @@ export function Forms() { return null; }
     const runtime = join(app, "src/start/server-function-pages-runtime.ts");
     assert.equal(load.call(context("ssr"), runtime), null, "only the Nitro build fills it in");
     const text = load.call(context("nitro"), runtime) as string;
-    return { pages: JSON.parse(text.match(/const PAGES: ServerFunctionPages \| null = (\{[\s\S]*\});/)![1]!), warnings };
+    return { pages: JSON.parse(text.match(/const PAGES: ServerFunctionPages \| null = (\{.*\})[ \t]*;?\r?$/m)![1]!), warnings };
   };
   const { pages, warnings } = await built(sources);
   // Keyed by the server function each serverAction() wraps, as Start's serverFnMeta names it.
@@ -807,6 +820,9 @@ export function Forms() { return null; }
     "app/actions.ts#sixth$fn": [],
     "app/actions.ts#third$fn": ["src/routes/forms/index.tsx"],
     "app/actions.ts#typed$fn": ["src/routes/forms/index.tsx"],
+    "app/facade-actions.ts#alpha$fn": ["app-routes/elsewhere/index.tsx", "src/routes/facade/index.tsx"],
+    "app/facade-actions.ts#beta$fn": [],
+    "app/facade-actions.ts#gamma$fn": ["app-routes/elsewhere/index.tsx", "src/routes/facade/index.tsx"],
     "app/admin/page.tsx#hoisted$fn": ["src/routes/admin/index.tsx"],
     "app/layout-actions.ts#save$fn": ["src/routes/admin/route.tsx"],
     "app/lazy-actions.ts#later$fn": ["src/routes/lazy/index.tsx"],
@@ -816,6 +832,8 @@ export function Forms() { return null; }
     "src/routes/__root.tsx": "__root__", "src/routes/admin/index.tsx": "/admin/", "src/routes/admin/route.tsx": "/admin",
     "src/routes/forms/index.tsx": "/forms/", "src/routes/lazy/index.tsx": "/lazy/", "src/routes/pkg/index.tsx": "/pkg/", "src/routes/public/index.tsx": "/public/",
     "src/routes/aliased/index.tsx": "/aliased/", "src/routes/spaced/index.tsx": "/spaced/", "src/routes/helped/index.tsx": "/helped/",
+    "src/routes/facade/index.tsx": "/facade/",
+    "app-routes/elsewhere/index.tsx": "/elsewhere/",
   });
   assert.match(warnings.join("\n"), /server action app\/orphan\.ts#unused\$fn isn't part of any page/);
   assert.deepEqual(pages.helpers, { "src/routes/-unused/helper.ts": [], "src/routes/helped/-data.ts": ["src/routes/helped/index.tsx"] });
@@ -840,14 +858,58 @@ export function Forms() { return null; }
       return null;
     };
     for (const text of [
-      `import type { ServerFunctionPages } from "./server-function-pages"\n\nconst PAGES: ServerFunctionPages | null = null\n\nexport default function serverFunctionPagesPlugin(): void {\n  if (PAGES) globalThis.x = PAGES\n}\n`,
-      `import type { ServerFunctionPages } from './server-function-pages';\nconst PAGES : ServerFunctionPages|null = null ;\nexport default function p() { if (PAGES) globalThis.x = PAGES }\n`,
+      `import type { ServerFunctionPages } from "./server-function-pages"\n\nconst PROTOCOL = "next-to-start/server-function-pages@2"\n\nconst PAGES: ServerFunctionPages | null = null\n\nexport default function serverFunctionPagesPlugin(): void {\n  if (PAGES) globalThis.x = PAGES\n}\n`,
+      `import type { ServerFunctionPages } from './server-function-pages';\nconst PROTOCOL = 'next-to-start/server-function-pages@2';\nconst PAGES : ServerFunctionPages|null = null ;\nexport default function p() { if (PAGES) globalThis.x = PAGES }\n`,
     ]) {
       const out = (await handOver(text)) ?? "";
-      assert.equal(JSON.parse(out.match(/const PAGES: ServerFunctionPages \| null = (\{[\s\S]*?\});\s*\n/)?.[1] ?? "null")?.actions?.["app/actions.ts#first$fn"]?.[0], "src/routes/forms/index.tsx", text);
+      assert.equal(JSON.parse(out.match(/const PAGES\s*:\s*ServerFunctionPages\s*\|\s*null\s*=\s*(\{.*\})[ \t]*;?\r?$/m)?.[1] ?? "null")?.actions?.["app/actions.ts#first$fn"]?.[0], "src/routes/forms/index.tsx", text);
     }
-    await assert.rejects(handOver(`const PAGES = null\nexport default function p() {}\n`), /no longer has its `const PAGES: ServerFunctionPages \| null = null` placeholder/);
+    const protocolLine = `const PROTOCOL = "next-to-start/server-function-pages@2";\n`;
+    for (const broken of [`const PAGE = null\n`, `let PAGES = null\n`, `const PAGES = {}\n`, `const PAGES = null\nconst PAGES = null\n`])
+      await assert.rejects(handOver(`${protocolLine}${broken}export default function p() {}\n`), /no longer has its one `const PAGES: ServerFunctionPages \| null = null` placeholder/, broken);
+    // Its text in a comment or a string above the real line: only the declaration is filled in.
+    const decoy = await handOver(`${protocolLine}// const PAGES: ServerFunctionPages | null = null;\nconst note = "const PAGES: ServerFunctionPages | null = null;";\nconst PAGES: ServerFunctionPages | null = null;\nexport default function p() {}\n`);
+    assert.match(decoy ?? "", /^\/\/ const PAGES: ServerFunctionPages \| null = null;$/m);
+    assert.match(decoy ?? "", /^const note = "const PAGES: ServerFunctionPages \| null = null;";$/m);
+    assert.match(decoy ?? "", /^const PAGES: ServerFunctionPages \| null = \{"routes"/m);
+    // A runtime file from another version of the migration (no protocol, or another one): the build stops.
+    for (const protocol of ["", `const PROTOCOL = "next-to-start/server-function-pages@1";\n`])
+      await assert.rejects(handOver(`${protocol}const PAGES: ServerFunctionPages | null = null;\nexport default function p() {}\n`), /isn't the runtime file this plugin hands its map to/);
     await assert.rejects(handOver(null), /didn't load src\/start\/server-function-pages-runtime\.ts/);
+    // src/server.ts imports the action modules the server must register: what it imports is read by parsing,
+    // so an import of app/actions-old (or a comment naming app/actions) doesn't count as app/actions.
+    {
+      const plugin = serverFunctionPages({ log: () => {} });
+      (plugin.configResolved as Function)({ root: app, command: "build" });
+      await (plugin.buildStart as Function).call(context("client"));
+      const transform = (plugin.transform as { handler: Function }).handler;
+      const serverTs = join(app, "src/server.ts");
+      const added = async (code: string) => {
+        const out = (await transform.call(context("ssr"), code, serverTs)) as string | null;
+        return out === null ? [] : [...out.slice(code.length).matchAll(/import "([^"]+)";/g)].map((m) => m[1]!.replace(app + "/", ""));
+      };
+      const all = await added("");
+      assert.ok(all.includes("app/actions.ts"), all.join(", "));
+      assert.ok((await added(`// app/actions\nimport "../app/actions-old";\n`)).includes("app/actions.ts"), "a near name or a comment isn't the import");
+      assert.ok(!(await added(`import "../app/actions";\n`)).includes("app/actions.ts"), "imported: not added again");
+    }
+    // The written bundle, read back: the chunk with the hand-over must carry this build's map (its stamp).
+    {
+      const plugin = serverFunctionPages({ log: () => {} });
+      (plugin.configResolved as Function)({ root: app, command: "build" });
+      writeFileSync(join(root, runtime), sources[runtime]!);
+      const out = (plugin.load as { handler: Function }).handler.call(context("nitro"), join(root, runtime)) as string;
+      const stamp = JSON.parse(out.match(/const PAGES: ServerFunctionPages \| null = (\{.*\})[ \t]*;?\r?$/m)![1]!).stamp as string;
+      assert.match(stamp, /^next-to-start\/server-function-pages@2#/);
+      const writeBundle = (code: string, moduleIds = [join(root, runtime)]) =>
+        (plugin.writeBundle as Function).call(context("nitro"), {}, { "index.mjs": { type: "chunk", fileName: "index.mjs", code, moduleIds } });
+      assert.throws(() => writeBundle("function serverFunctionPagesPlugin() {}"), /index\.mjs has src\/start\/server-function-pages-runtime\.ts without this build's map/);
+      assert.throws(() => writeBundle(`const PAGES = { stamp: "next-to-start/server-function-pages@2#another-build" };`), /without this build's map/);
+      writeBundle("const other = 1;", [join(root, "app/app/page.tsx")]);
+      assert.throws(() => (plugin.closeBundle as Function).call(context("nitro")), /no chunk it wrote contains it/);
+      writeBundle(`const PAGES = ${JSON.stringify({ stamp })};`);
+      (plugin.closeBundle as Function).call(context("nitro"));
+    }
     writeFileSync(join(root, runtime), sources[runtime]!);
   }
   assert.deepEqual(pages.ignore, { prefix: "-", pattern: null });
