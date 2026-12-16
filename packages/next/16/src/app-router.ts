@@ -125,18 +125,21 @@ const RENDERED_KINDS = ["page", "layout", "route", "loading", "error", "not-foun
 function boundaryPackages() {
   type Manifest = { exports?: unknown; dependencies?: object; peerDependencies?: object; optionalDependencies?: object };
   const manifests = new Map<string, Manifest | null>();
+  const readManifest = (path: string) => {
+    if (!manifests.has(path)) {
+      try {
+        manifests.set(path, files.exists(path) ? JSON.parse(files.read(path)) as Manifest : null);
+      } catch {
+        manifests.set(path, null);
+      }
+    }
+    return manifests.get(path);
+  };
   const manifestOf = (from: string, name: string) => {
     const dirs = from.split("/").slice(0, -1);
     for (;;) {
       const path = [...dirs, "node_modules", name, "package.json"].join("/");
-      if (!manifests.has(path)) {
-        try {
-          manifests.set(path, files.exists(path) ? JSON.parse(files.read(path)) as Manifest : null);
-        } catch {
-          manifests.set(path, null);
-        }
-      }
-      const manifest = manifests.get(path);
+      const manifest = readManifest(path);
       if (manifest) return { manifest, path };
       if (!dirs.length) return null;
       dirs.pop();
@@ -166,14 +169,30 @@ function boundaryPackages() {
   const hasReactServerCondition = (target: unknown): boolean =>
     Boolean(target && typeof target === "object" &&
       Object.entries(target).some(([key, value]) => key === "react-server" || hasReactServerCondition(value)));
+  const virtualStore = new Map<string, Manifest[]>();
+  const pnpmCopies = (name: string) => {
+    let copies = virtualStore.get(name);
+    if (!copies) {
+      // The CLI deliberately doesn't follow symlinks, including pnpm's
+      // workspace node_modules links. Read the physical pnpm manifests instead.
+      const folder = `${name.replace("/", "+")}@*`;
+      copies = files.list(`node_modules/.pnpm/${folder}/node_modules/${name}/package.json`)
+        .flatMap(path => readManifest(path) ?? []);
+      virtualStore.set(name, copies);
+    }
+    return copies;
+  };
   return (from: string, specifier: string): "server-only" | "unverified" | undefined => {
     const name = /^(?:@[\w.-]+\/)?[\w-][\w.-]*(?=\/|$)/.exec(specifier)?.[0];
     if (!name) return undefined;
     // React's browser entry and these Next APIs are deliberately isomorphic or
     // replaced by the migration; conditional exports alone don't imply otherwise.
-    if (/^(?:react(?:\/(?:jsx-runtime|jsx-dev-runtime))?|react-dom(?:\/client)?|next\/(?:navigation|link|image|script|dynamic|font\/(?:google|local)))(?:\.js)?$/.test(specifier)) return undefined;
-    const entry = manifestOf(from, name)?.manifest.exports;
-    if (hasReactServerCondition(entry) || reachesMarker(from, name, new Set())) return "server-only";
+    if (/^(?:react(?:\/(?:jsx-runtime|jsx-dev-runtime))?|react-dom(?:\/client)?|next-intl(?:\/navigation)?|next\/(?:navigation|link|image|script|dynamic|font\/(?:google|local)))(?:\.js)?$/.test(specifier)) return undefined;
+    const direct = manifestOf(from, name)?.manifest;
+    const candidates = direct ? [direct] : pnpmCopies(name);
+    // An ambiguous store path is only positive when all available copies agree.
+    if ((candidates.length && candidates.every(pkg => hasReactServerCondition(pkg.exports))) ||
+        reachesMarker(from, name, new Set())) return "server-only";
     return "unverified";
   };
 }

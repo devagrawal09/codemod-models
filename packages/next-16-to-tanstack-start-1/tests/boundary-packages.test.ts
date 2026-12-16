@@ -6,7 +6,7 @@ test("boundary imports check conditional exports and the server-only dependency 
   const app = {
     "app/intl/page.tsx": `export default () => <h1>Intl</h1>`,
     "app/intl/not-found.tsx": `import { getLocale } from "next-intl/server"; export default function Missing() { return <p>{getLocale.name}</p>; }`,
-    "node_modules/next-intl/package.json": JSON.stringify({
+    "node_modules/.pnpm/next-intl@4.16.3/node_modules/next-intl/package.json": JSON.stringify({
       name: "next-intl", exports: { "./server": { "react-server": "./server.js", default: "./browser.js" } },
     }),
     "app/database/page.tsx": `export default () => <h1>Database</h1>`,
