@@ -2378,7 +2378,7 @@ function appCode(
         if (after) flagged.push({
           file: path,
           line: after.range().start.line + 1,
-          why: "next/server after() work is scheduled asynchronously but is not tied to response completion or the deployment's request lifetime",
+          why: "next/server after() work is scheduled asynchronously but is not tied to response completion or the deployment's request lifetime; move work that needs that guarantee to the deployment's background-task API or a durable job",
         });
       }
       if (/^next\/navigation(?:\.js)?$/.test(specifier) && statement?.kind() === "import_statement") {

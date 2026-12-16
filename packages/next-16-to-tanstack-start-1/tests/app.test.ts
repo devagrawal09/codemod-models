@@ -483,7 +483,7 @@ export function GET() {
   return new Response("ok");
 }`,
   });
-  assert.ok(flagged.some((f) => f.file === "app/api/report/route.ts" && /after\(\).*request lifetime/.test(f.why)));
+  assert.ok(flagged.some((f) => f.file === "app/api/report/route.ts" && /after\(\).*request lifetime.*durable job/.test(f.why)));
 });
 
 test("app-owned .client filenames get exact server import-protection exemptions", async () => {
