@@ -1,6 +1,7 @@
 import { parse, type SgNode, type SgRoot } from "codemod/ast-grep";
 import { symbols } from "codemod/semantic";
 import { files } from "codemod/files";
+import { unknownFact, type UnknownFact } from "./facts.ts";
 
 export type ScriptLanguage = "tsx" | "typescript" | "javascript";
 
@@ -110,20 +111,28 @@ function importedNames(statement: SgNode, module: string): NextImport[] {
 
 /**
  * The `next` import an identifier means, through aliases and workspace
- * re-exports (`symbols(lang).definition`), or null. `ns.cookies` with
+ * re-exports (`symbols(lang).definition`), null for a known non-Next binding,
+ * or an unknown fact when symbol provenance isn't available. `ns.cookies` with
  * `import * as ns from "next/headers"` means `cookies` of `next/headers`.
  */
-export function nextImportOf(identifier: SgNode): { module: string; imported: string } | null {
+export type NextImportResolution = { module: string; imported: string; kind?: never }
+  | (UnknownFact & { module?: never; imported?: never });
+
+export function unknownBinding(node: SgNode): UnknownFact {
+  return unknownFact(fileOf(node), node.range().start.line + 1, `cannot resolve the origin of ${node.text()}`);
+}
+
+export function nextImportOf(identifier: SgNode): NextImportResolution | null {
   if (identifier.kind() === "member_expression") {
     const object = identifier.field("object");
     const property = identifier.field("property");
     if (!object || !property || object.kind() !== "identifier") return null;
     const ns = nextImportOf(object);
+    if (ns?.kind === "unknown") return ns;
     return ns && ns.imported === "*" ? { module: ns.module, imported: property.text() } : null;
   }
   if (identifier.kind() !== "identifier" && identifier.kind() !== "jsx_identifier"
     && identifier.kind() !== "type_identifier") return null;
-  const local = findNextImports(identifier).find((i) => i.local === identifier.text());
   const lang = languageOf(identifier);
   let def: SgNode | undefined;
   try {
@@ -135,12 +144,14 @@ export function nextImportOf(identifier: SgNode): { module: string; imported: st
     const statement = def.kind() === "import_statement" ? def : def.ancestors().find((a) => a.kind() === "import_statement");
     if (!statement) return null;
     const module = stringValue(statement.field("source"));
-    if (!module || !isNextModule(module)) return null;
+    // The engine may stop at the local import when it didn't cross the file
+    // boundary. A non-Next import statement is not proof about a re-export.
+    if (!module || !isNextModule(module)) return unknownBinding(identifier);
     const name = importedNames(statement, module).find((i) => i.localNode.text() === (def!.kind() === "identifier" ? def!.text() : identifier.text()))
       ?? importedNames(statement, module).find((i) => i.local === identifier.text());
-    return name ? { module, imported: name.imported } : null;
+    return name ? { module, imported: name.imported } : unknownBinding(identifier);
   }
-  return local ? { module: local.module, imported: local.imported } : null;
+  return unknownBinding(identifier);
 }
 
 /** Whether `node` (a call's callee, a JSX tag) is `imported` of `module`. */
@@ -148,7 +159,7 @@ export function isNextApi(node: SgNode | null | undefined, module: string | read
   if (!node) return false;
   const found = nextImportOf(node);
   const modules = typeof module === "string" ? [module] : module;
-  return !!found && modules.includes(found.module) && found.imported === imported;
+  return !!found && found.kind !== "unknown" && modules.includes(found.module) && found.imported === imported;
 }
 
 

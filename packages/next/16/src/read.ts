@@ -1,5 +1,6 @@
 import type { SgNode } from "codemod/ast-grep";
 import { symbols } from "codemod/semantic";
+import type { UnknownFact } from "./facts.ts";
 import { routeForHref, type RouteFile, type RouteFileKind } from "./paths.ts";
 import {
   appOf,
@@ -23,6 +24,7 @@ import {
   nextImportOf,
   parseFile,
   stringValue,
+  unknownBinding,
 } from "./syntax.ts";
 
 
@@ -357,7 +359,7 @@ export function findRequestApis(node: SgNode, options: NextOptions = {}): Reques
   for (const call of node.findAll({ rule: { kind: "call_expression" } })) {
     const callee = call.field("function");
     const found = callee && nextImportOf(callee);
-    if (!found) continue;
+    if (!found || found.kind === "unknown") continue;
     const api = found.module === "next/headers" && ["cookies", "headers", "draftMode"].includes(found.imported)
       ? found.imported
       : found.module === "next/server" && found.imported === "connection" ? "connection" : null;
@@ -420,19 +422,21 @@ export interface Navigation {
   module: string;
 }
 
-/** The `next/router` or `next/navigation` module a router variable's `useRouter()` comes from, or null. */
-function routerModule(object: SgNode): string | null {
+/** The Next module behind a router receiver, null for a non-router, or unknown. */
+export function routerModule(object: SgNode): string | UnknownFact | null {
   if (object.kind() === "call_expression") {
     const found = nextImportOf(object.field("function")!);
-    return found?.imported === "useRouter" ? found.module : null;
+    if (found?.kind === "unknown") return found;
+    return found?.imported === "useRouter" && ["next/router", "next/navigation"].includes(found.module) ? found.module : null;
   }
   if (object.kind() !== "identifier") return null;
   let declarator: SgNode | null | undefined;
   try {
     const def = symbols(languageOf(object)).definition.get(object)?.[0]?.node;
+    if (!def || def.kind() === "import_statement" || def.ancestors().some(a => a.kind() === "import_statement")) return unknownBinding(object);
     declarator = def?.kind() === "variable_declarator" ? def : def?.parent();
   } catch {
-    declarator = null;
+    return unknownBinding(object);
   }
   const value = declarator?.kind() === "variable_declarator" ? declarator.field("value") : null;
   return value?.kind() === "call_expression" ? routerModule(value) : null;
@@ -454,7 +458,7 @@ function hrefString(value: SgNode | null | undefined): SgNode | null {
 }
 
 /** Every literal path the file navigates to through Next.js's APIs, in `node`'s subtree. */
-export function findNavigations(node: SgNode): Navigation[] {
+export function findNavigations(node: SgNode, options: { flagged?: UnknownFact[] } = {}): Navigation[] {
   const out: Navigation[] = [];
   const add = (value: SgNode | null | undefined, kind: NavigationKind, module: string) => {
     const str = hrefString(value);
@@ -474,7 +478,8 @@ export function findNavigations(node: SgNode): Navigation[] {
       const method = callee.field("property")?.text();
       if (method === "push" || method === "replace" || method === "prefetch") {
         const module = routerModule(callee.field("object")!);
-        if (module) add(first, method, module);
+        if (typeof module === "string") add(first, method, module);
+        else if (module && hrefString(first)) options.flagged?.push(module);
         continue;
       }
       if ((method === "redirect" || method === "rewrite") && isNextApi(callee.field("object"), "next/server", "NextResponse")) {

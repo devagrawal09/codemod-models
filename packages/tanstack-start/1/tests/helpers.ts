@@ -53,7 +53,7 @@ export const PARSE = `const parseFile = (path) => parse({ text: files.read(path)
  * `tanstackStart` and `codemod/*` in scope, through the codemod CLI.
  * `body` returns the step's result.
  */
-export async function inStep(target: Tree, body: string, workflowBody = "", capabilities: ("child_process" | "fs" | "fetch")[] = []): Promise<WorkflowRun> {
+export async function inStep(target: Tree, body: string, workflowBody = "", capabilities: ("child_process" | "fs" | "fetch")[] = [], bare = false): Promise<WorkflowRun> {
   mkdirSync(TMP, { recursive: true });
   const dir = mkdtempSync(join(TMP, "wf-"));
   writeFileSync(
@@ -61,7 +61,8 @@ export async function inStep(target: Tree, body: string, workflowBody = "", capa
     `import { step, commitChanges } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
 import { files } from "codemod/files";
-import { tanstackStart as coreStart } from "../../src/index.ts";
+import { symbols } from "codemod/semantic";
+import { tanstackStart as coreStart } from "${bare ? "@codemod-models/tanstack-start-1" : "../../src/index.ts"}";
 import { generateRouteTrees } from "../../src/tree.ts";
 const ADAPTERS = ${JSON.stringify(ADAPTERS)};
 const tanstackStart = (options: object = {}) => coreStart({ adapters: ADAPTERS, ...options });

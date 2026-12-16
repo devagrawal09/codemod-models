@@ -37,7 +37,8 @@ export type {
   SegmentConfigKey,
   ServerAction,
 } from "./read.ts";
-export type { NextImport } from "./syntax.ts";
+export type { NextImport, NextImportResolution } from "./syntax.ts";
+export type { UnknownFact } from "./facts.ts";
 export { MAJOR } from "./project.ts";
 export { appPathForPagesFile, movedHref, parseSegment, routeForHref, routeMatches, urlPath } from "./paths.ts";
 
@@ -117,6 +118,7 @@ export function next(options: project.NextOptions = {}) {
     findSegmentConfig: read.findSegmentConfig,
     findRequestApis: (node: SgNode) => read.findRequestApis(node, o),
     findNavigations: read.findNavigations,
+    routerModule: read.routerModule,
     /** proxy.ts, else the deprecated middleware.ts. */
     middlewareOf: (node: SgNode | string) => read.middlewareOf(node, o),
     entryPointRules: () => nextEntryPointRules(o),

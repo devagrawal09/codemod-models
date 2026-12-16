@@ -109,6 +109,46 @@ test("nextImportOf follows a namespace import", async () => {
   assert.deepEqual(found, { module: "next/headers", imported: "cookies" });
 });
 
+test("unresolved Next bindings and router receivers are flagged, not known absent", async () => {
+  const target = onFile("app/page.tsx", `import { hook, router } from "opaque-package";
+hook();
+router.push("/photo");`);
+  const result = await inStep(() => {
+    const n = next();
+    const root = parseFile("app/page.tsx").root();
+    const callee = root.find("hook()")!.field("function")!;
+    const receiver = root.find("router.push($URL)")!.field("function")!.field("object")!;
+    const flagged: any[] = [];
+    return [n.nextImportOf(callee), n.routerModule(receiver), n.findNavigations(root, { flagged }), flagged];
+  }, target);
+  const router = { kind: "unknown", file: "app/page.tsx", line: 3, why: "cannot resolve the origin of router" };
+  assert.deepEqual(result, [
+    { kind: "unknown", file: "app/page.tsx", line: 2, why: "cannot resolve the origin of hook" },
+    router, [], [router],
+  ]);
+});
+
+test("[known CLI bug] bare Next model import loses a cross-file router binding", async () => {
+  const target = onFile("app/page.tsx", `import { router } from "./router";\nrouter.push("/photo");`, {
+    "app/router.tsx": `import { useRouter } from "next/navigation";\nexport const router = useRouter();`,
+  });
+  const probe = () => {
+    const root = parseFile("app/page.tsx").root();
+    const use = root.find("router.push($URL)")!.field("function")!.field("object")!;
+    return next().routerModule(use);
+  };
+  const expected = "next/navigation";
+  const result = await inStep(probe, target, {}, true);
+  assert.notDeepEqual(result, expected, "CLI bug fixed: remove the expected failure");
+  assert.deepEqual(result, { kind: "unknown", file: "app/page.tsx", line: 2, why: "cannot resolve the origin of router" });
+  assert.equal(await inStep(() => {
+    const root = parseFile("app/page.tsx").root();
+    const use = root.find("router.push($URL)")!.field("function")!.field("object")!;
+    symbols("tsx").definition.get(use);
+    return next().routerModule(use);
+  }, target, {}, true), expected);
+});
+
 test("Next.js 16 reads proxy.ts as the request boundary", async () => {
   const target = app({ "proxy.ts": `export function proxy() {}\nexport const config = { matcher: ["/admin/:path*"] };`, "app/page.tsx": "" });
   assert.deepEqual(await inStep(() => {
