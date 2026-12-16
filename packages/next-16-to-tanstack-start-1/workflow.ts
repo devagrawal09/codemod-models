@@ -900,7 +900,11 @@ function readProxyFile(app: NextApp): {
     proxyFlag: {
       file: found.file,
       line: found.line,
-      why: `${found.why} (${found.candidates.join(", ") || "no candidate"}): no request boundary runs in front of Start. Keep one (Next.js 16 reads proxy.ts), delete the other, and run the migration again on the restored checkout`,
+      why: `${found.why} (${found.candidates.join(", ")}): no request boundary runs in front of Start. ${
+        app.pageExtensionsUnknown
+          ? "Make pageExtensions statically readable or wire this boundary into src/server.ts by hand"
+          : "Keep one (Next.js 16 reads proxy.ts), delete the other, and run the migration again on the restored checkout"
+      }`,
     },
   };
 }

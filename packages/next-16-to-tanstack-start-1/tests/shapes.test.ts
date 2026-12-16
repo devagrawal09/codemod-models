@@ -204,6 +204,16 @@ test("spread and computed next.config options are flagged with their line", asyn
   );
 });
 
+test("a single middleware under unknown pageExtensions does not get a delete-the-other warning", async () => {
+  const { flagged } = await outputOf({
+    "next.config.mjs": `import extensions from "./options.mjs";\nexport default { ...extensions };\n`,
+    "middleware.ts": `export default function middleware() { return new Response(null); }\n`,
+  });
+  const flag = flagged.find(flag => flag.why.includes("(middleware.ts): no request boundary"));
+  assert.match(flag?.why ?? "", /Make pageExtensions statically readable/);
+  assert.doesNotMatch(flag?.why ?? "", /delete the other/);
+});
+
 test("next/link and next/navigation re-exported through a barrel point at the stand-ins and are counted as kept", async () => {
   const files = {
     "app/ui/next.ts": `export { default as Link } from "next/link";\nexport { useRouter, notFound } from "next/navigation";\n`,
