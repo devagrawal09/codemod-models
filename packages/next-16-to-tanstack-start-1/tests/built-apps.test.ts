@@ -320,6 +320,13 @@ test(".output copied away from the app's node_modules serves the packages server
       write(`app/${kind}/page.tsx`, `import gate from "fixture-gate";\nexport const dynamic = "force-dynamic";\nexport default function Page() {\n  return <p id="out">{gate.${kind}()}</p>;\n}\n`);
     run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
     buildMigrated(dir);
+    // Footprint: the packages server code require()s, and what they depend on, are shipped whole: nothing
+    // else of the app's node_modules, and the bundled fixture-gate not at all.
+    const { readdirSync, statSync } = await import("node:fs");
+    const shipped = join(dir, ".output/server/node_modules");
+    assert.deepEqual(readdirSync(shipped).filter((name) => name.startsWith("fixture-")).sort(), ["fixture-cjs", "fixture-cjs-dep", "fixture-dual", "fixture-esm", "fixture-native"]);
+    const size = (path: string): number => (statSync(path).isDirectory() ? readdirSync(path).reduce((sum, name) => sum + size(join(path, name)), 0) : statSync(path).size);
+    assert.ok(["fixture-cjs", "fixture-cjs-dep", "fixture-dual", "fixture-esm", "fixture-native"].reduce((sum, name) => sum + size(join(shipped, name)), 0) < 16_384, "each is the package's own few files");
     // Only .output, as a Docker image gets it: no node_modules here or in any folder above.
     run(dir, "cp", ["-R", ".output", away]);
     await withBuiltServer(away, { framework: "start" }, async (origin: string) => {
