@@ -85,7 +85,9 @@ export default async function nextToTanStackStart({
   );
   // A second run, or a run on an app this workflow already moved: say so and stop, writing nothing.
   const wantedDir = params.app?.replace(/^\.\/|\/$/g, "") || null;
-  if (!apps.length || (wantedDir !== null && !apps.includes(wantedDir))) {
+  // Without --param app, a migrated app is checked for too: the next run must not quietly move on
+  // to another Next.js app of the repository.
+  if (wantedDir === null || !apps.includes(wantedDir)) {
     const moved = await step(
       "Look for apps this workflow already moved to TanStack Start",
       () => {
@@ -94,7 +96,7 @@ export default async function nextToTanStackStart({
         );
         return {
           found,
-          summary: found.length ? alreadyMigratedMessage(found) : null,
+          summary: found.length ? alreadyMigratedMessage(found, apps) : null,
         };
       },
     );
@@ -827,11 +829,15 @@ function migrationMarkers(): {
 
 function alreadyMigratedMessage(
   markers: readonly { app: string; finalized: boolean }[],
+  otherApps: readonly string[] = [],
 ): string {
   const list = markers
     .map((m) => `${m.app === "." ? "the target" : m.app}${m.finalized ? "" : " (written, not finalized)"}`)
     .join(", ");
-  return `Nothing to do: this workflow already moved ${list} to TanStack Start (${markerPath(".")} in the app records it), and no Next.js 16 app router app is left to move. To migrate again, restore the Next.js app first (git checkout or git stash the migration's changes) and rerun; to move another app, pass --param app=<dir>.`;
+  const others = otherApps.length
+    ? `${otherApps.join(", ")} ${otherApps.length === 1 ? "is a different Next.js app" : "are different Next.js apps"}: pass --param app=${otherApps[0]} to migrate ${otherApps.length === 1 ? "it" : "one"}.`
+    : "No Next.js 16 app router app is left to move.";
+  return `Nothing to do: this workflow already moved ${list} to TanStack Start (${markerPath(".")} in the app records it). ${others} To migrate ${markers.length === 1 ? "it" : "them"} again, restore the Next.js app first (git checkout or git stash the migration's changes) and rerun.`;
 }
 
 /** What the migration writes under the app's src/: Start's entries, the route tree, the routes, the stand-ins. */

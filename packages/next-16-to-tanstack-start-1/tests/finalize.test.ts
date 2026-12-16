@@ -225,6 +225,25 @@ test("a second run on the migrated app ends cleanly, says it looks migrated and 
   }
 });
 
+// codemod-app: after apps/nextjs was migrated, a run without --param app moved on to apps/website.
+test("after one app is migrated, a run without --param app names the other app instead of moving on to it", async () => {
+  const twoApps = monorepo({
+    "apps/admin/package.json": manifest({ name: "admin" }),
+    "apps/admin/app/layout.tsx": LAYOUT,
+    "apps/admin/app/page.tsx": PAGE,
+  });
+  const first = await runWithout(twoApps, { app: "apps/web" });
+  assert.equal(first.status, "succeeded", first.error ?? "");
+  const migrated = applied(twoApps, first.changes);
+  const again = await runWithout(migrated, {});
+  assert.equal(again.status, "succeeded", again.steps.find((s) => s.error)?.error ?? again.error ?? "");
+  assert.match((again.output as { summary: string }).summary, /already moved apps\/web .*apps\/admin is a different Next\.js app: pass --param app=apps\/admin to migrate it\./s);
+  assert.deepEqual(Object.keys(again.changes), []);
+  const admin = await runWithout(migrated, { app: "apps/admin" });
+  assert.equal(admin.status, "succeeded", admin.error ?? "");
+  assert.ok(admin.changes["apps/admin/src/routes/__root.tsx"]);
+});
+
 test("a target with neither a Next.js app nor a migrated one still says what it looked for", async () => {
   const r = await runWithout({ "package.json": JSON.stringify({ name: "x", dependencies: { "@tanstack/react-start": "1.170.0" } }) }, {});
   assert.notEqual(r.status, "succeeded");
