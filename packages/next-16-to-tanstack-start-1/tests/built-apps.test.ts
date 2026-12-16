@@ -688,7 +688,7 @@ test("a register() that rejects: the server keeps running, every request is a 50
 // function. Next.js refuses an action post whose Origin isn't the app's host or in
 // experimental.serverActions.allowedOrigins. Every row runs for a server action (POST) and for an ordinary
 // server function, the page's data function (GET), and the action's rows run again through a proxy that
-// rewrites the Host, with app.config's publicOrigins set.
+// rewrites the Host, with app.config's publicOrigins set; a malformed publicOrigins entry fails the build.
 test("server functions, an action and a page's data function alike, refuse cross-site requests and accept same-origin calls, allowedOrigins hosts and publicOrigins", options, async () => {
   const PUBLIC = "https://app.example.com";
   await builtApp(
@@ -726,31 +726,52 @@ test("server functions, an action and a page's data function alike, refuse cross
         }
         assert.ok(action && loader, `found the action (${action}) and the data function (${loader}) among ${ids.length} ids`);
         const evil = "https://evil.example";
-        const scheme = origin.replace(/^http:/, "https:");
+        const allowedHost = "https://allowed.example";
+        // The decision table above the middleware in src/start/next-page-request.ts, row for row: an Origin of
+        // each kind (a listed origin both from allowedOrigins and from publicOrigins) against each Sec-Fetch-Site.
+        const origins: [string, string | undefined][] = [["own", origin], ["listed (allowedOrigins)", allowedHost], ["listed (publicOrigins)", PUBLIC], ["other", evil], ["absent", undefined]];
+        const sites = [undefined, "same-origin", "same-site", "cross-site", "none"] as const;
+        const table: Record<string, (string | null)[]> = {
+          //                          absent      same-origin same-site cross-site none
+          own: /*                  */ ["allow",   "allow",    "refuse", "refuse",  "refuse"],
+          "listed (allowedOrigins)": ["allow",   "allow",    "allow",  "allow",   "refuse"],
+          "listed (publicOrigins)": [ "allow",   "allow",    "allow",  "allow",   "refuse"],
+          other: /*                */ ["refuse",  "refuse",   "refuse", "refuse",  "refuse"],
+          absent: /*               */ [null,      "allow",    "refuse", "refuse",  "refuse"],
+        };
         for (const [fn, method] of [[action!, "POST"], [loader!, "GET"]] as const) {
+          for (const [kind, value] of origins)
+            for (const [column, site] of sites.entries()) {
+              const expected = table[kind]![column];
+              if (expected === null) continue; // the Referer rows below
+              const headers: Record<string, string> = { ...(value ? { origin: value } : {}), ...(site ? { "sec-fetch-site": site } : {}) };
+              const result = await call(origin, fn, method, headers);
+              const label = `${method}: Origin ${kind}, Sec-Fetch-Site ${site ?? "absent"}`;
+              if (expected === "allow") assert.equal(result.ran, true, label);
+              else assert.deepEqual(result, { status: 403, ran: false, what: "" }, label);
+            }
+          // Neither Origin nor Sec-Fetch-Site: only a Referer of the app's own origin passes.
+          const referers: [string, string | undefined, boolean][] = [
+            ["own", `${origin}/act`, true],
+            ["an allowedOrigins host", `${allowedHost}/x`, false],
+            ["a publicOrigins origin", `${PUBLIC}/x`, false],
+            ["other", `${evil}/x`, false],
+            ["absent (Start's default; Next.js allows)", undefined, false],
+          ];
+          for (const [label, referer, runs] of referers) {
+            const result = await call(origin, fn, method, referer ? { referer } : {});
+            if (runs) assert.equal(result.ran, true, `${method}: Referer ${label}`);
+            else assert.deepEqual(result, { status: 403, ran: false, what: "" }, `${method}: Referer ${label}`);
+          }
+          // Other encodings and near misses with a foreign Origin.
           const refused: [string, Record<string, string>, BodyInit?][] = [
-            ["cross-site, multipart", { origin: evil, "sec-fetch-site": "cross-site" }, new FormData()],
-            ["foreign Origin, url-encoded, no fetch metadata", { origin: evil, "content-type": "application/x-www-form-urlencoded" }, "x=1"],
+            ["foreign Origin, url-encoded", { origin: evil, "content-type": "application/x-www-form-urlencoded" }, "x=1"],
             ["foreign Origin, JSON with the client's header", { origin: evil, "content-type": "application/json", "x-tsr-serverfn": "true" }, "{}"],
-            // Conflicting headers: an explicit foreign Origin decides, as in Next.js, whatever fetch metadata says.
-            ["foreign Origin with Sec-Fetch-Site: same-origin", { origin: evil, "sec-fetch-site": "same-origin" }],
             ["a subdomain of an allowed host", { origin: "https://sub.allowed.example", "sec-fetch-site": "cross-site" }],
-            ["no Origin, Referer or Sec-Fetch-Site (Start's default; Next.js allows)", {}],
-            ["no Origin, a cross-origin Referer (Next.js allows)", { referer: `${evil}/x` }],
-            ["no Origin, Sec-Fetch-Site: cross-site (Next.js allows)", { "sec-fetch-site": "cross-site" }],
-            ["the same host on another scheme (Next.js allows)", { origin: scheme, "sec-fetch-site": "same-site" }],
+            ["the same host on another scheme (Next.js allows)", { origin: origin.replace(/^http:/, "https:"), "sec-fetch-site": "same-site" }],
           ];
           for (const [label, headers, body] of refused)
             assert.deepEqual(await call(origin, fn, method, headers, body), { status: 403, ran: false, what: "" }, `${method}: ${label}`);
-          const allowed: [string, Record<string, string>][] = [
-            ["same origin", { origin, "sec-fetch-site": "same-origin" }],
-            ["a same-origin Referer alone", { referer: `${origin}/act` }],
-            ["a host in allowedOrigins", { origin: "https://allowed.example", "sec-fetch-site": "cross-site" }],
-            // Conflicting the other way: the request's own Origin with cross-site metadata runs, as on Next.js.
-            ["own Origin with Sec-Fetch-Site: cross-site", { origin, "sec-fetch-site": "cross-site" }],
-          ];
-          for (const [label, headers] of allowed)
-            assert.equal((await call(origin, fn, method, headers)).ran, true, `${method}: ${label}`);
         }
         // Behind a proxy that rewrites the Host, the server sees its own URL, not the one the browser used: the
         // browser's Origin is the public one, which app.config's publicOrigins names.
@@ -773,6 +794,14 @@ test("server functions, an action and a page's data function alike, refuse cross
         }
         assert.equal((await request(origin, "/act")).status, 200, "pages are not checked");
       });
+      const config = join(dir, "app.config.ts");
+      const good = readFileSync(config, "utf8");
+      for (const bad of [`${PUBLIC}/app`, "https://*.example.com", "https://user:pw@app.example.com", "app.example.com", "ftp://app.example.com"]) {
+        writeFileSync(config, good.replace(`publicOrigins: [${JSON.stringify(PUBLIC)}]`, `publicOrigins: [${JSON.stringify(bad)}]`));
+        const result = viteBuild(dir);
+        assert.notEqual(result.status, 0, bad);
+        assert.ok(result.log.includes(`publicOrigins: ${JSON.stringify(bad)} isn't an origin`), `${bad}: ${result.log.slice(-400)}`);
+      }
     },
     // app.config's publicOrigins, as a user behind a proxy sets it after the migration.
     (dir) => {

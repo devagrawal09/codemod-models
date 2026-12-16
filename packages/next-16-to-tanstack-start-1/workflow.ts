@@ -3402,6 +3402,9 @@ function buildSetup(
       ...(config && facts.staticExportLine !== undefined
         ? [{ file: config.file, line: facts.staticExportLine, why: STATIC_EXPORT_GAP }]
         : []),
+      ...(config && facts.unreadableServerActions
+        ? [{ file: config.file, line: facts.unreadableServerActions.line, why: facts.unreadableServerActions.why }]
+        : []),
       ...turbo.flagged,
       ...(config && facts.mdx && !facts.mdx.options
         ? [{ file: config.file, line: facts.mdx.line, why: `@next/mdx's options aren't converted (${facts.mdx.why}); .mdx won't compile until vite.config.ts's commented @mdx-js/rollup stub is filled in` }]
@@ -8024,17 +8027,42 @@ const KEPT = new Set([
  */
 const PUBLIC_ORIGINS_NOTE = `// publicOrigins: ["https://app.example.com"], // the origins browsers use, if a proxy in front rewrites the Host`;
 
-/** `serverActions: { ... }` inside next.config's experimental object, as written, or null. */
-function experimentalServerActions(pair: SgNode): string | null {
-  const value = pair.field("value");
-  if (value?.kind() !== "object") return null;
-  const inner = value
-    .children()
-    .find((child) => child.kind() === "pair" && child.field("key")?.text().replace(/^["']|["']$/g, "") === "serverActions");
-  return inner ? inner.text() : null;
+/**
+ * next.config's experimental.serverActions.allowedOrigins, when it can be read without running anything: the
+ * last `allowedOrigins` of the last `serverActions` of the experimental object, a literal array of string
+ * literals, with no spread in the config object, the experimental object or serverActions that could replace it.
+ * `carry` is what app.config keeps (`serverActions: { allowedOrigins: [...] }`); `why` says what couldn't be read,
+ * and then nothing is carried, so no extra origins may call server functions.
+ */
+function experimentalServerActions(pair: SgNode, configObject: SgNode): { carry: string | null; why: string | null } {
+  const keyOf = (node: SgNode) => node.field("key")?.text().replace(/^["'`]|["'`]$/g, "") ?? "";
+  const last = (object: SgNode, key: string) =>
+    object.children().filter((child) => child.kind() === "pair" && keyOf(child) === key).at(-1) ?? null;
+  const hasSpread = (object: SgNode) => object.children().some((child) => child.kind() === "spread_element");
+  const unreadable = (what: string) => ({
+    carry: null,
+    why: `experimental.serverActions.allowedOrigins: ${what}, so it isn't carried over and no extra origins may call server functions; if the app needs them, set experimental: { serverActions: { allowedOrigins: ["host.example"] } } in app.config.ts`,
+  });
+  const experimental = pair.field("value");
+  const mentions = /serverActions/.test(pair.text());
+  if (experimental?.kind() !== "object") return mentions ? unreadable("experimental isn't an object literal") : { carry: null, why: null };
+  if (hasSpread(experimental) || hasSpread(configObject)) return mentions || hasSpread(experimental) ? unreadable("a spread in next.config could replace it") : { carry: null, why: null };
+  const serverActions = last(experimental, "serverActions");
+  if (!serverActions) return { carry: null, why: null };
+  const value = serverActions.field("value");
+  if (value?.kind() !== "object" || hasSpread(value)) return unreadable("serverActions isn't an object literal without spreads");
+  const allowed = last(value, "allowedOrigins");
+  if (!allowed) return { carry: null, why: null };
+  const list = allowed.field("value");
+  const items = list?.children().filter((child) => child.isNamed() && child.kind() !== "comment") ?? [];
+  if (list?.kind() !== "array" || items.some((item) => item.kind() !== "string"))
+    return unreadable("it isn't a literal list of strings");
+  return { carry: `serverActions: { allowedOrigins: [${items.map((item) => item.text()).join(", ")}] }`, why: null };
 }
 
 interface ConfigFacts {
+  /** next.config's experimental.serverActions.allowedOrigins couldn't be read statically: nothing was carried. */
+  unreadableServerActions?: { line: number; why: string };
   runtimeFiles?: boolean;
   /** next.config exported a function of the phase: vite.config.ts records the phase before importing app.config.ts. */
   configFunction?: boolean;
@@ -8378,9 +8406,11 @@ function migrateNextConfig(
         key,
         why: "Next.js ignores a top-level serverActions (it reads experimental.serverActions), so it isn't carried over; move allowedOrigins under experimental.serverActions if the app needs it",
       });
-    else if (key === "experimental" && experimentalServerActions(pair)) {
-      kept.push(`experimental: { ${experimentalServerActions(pair)} }`);
-      facts.dropped.push({ key, why: `${DROPPED[key]}; only its serverActions option is kept` });
+    else if (key === "experimental") {
+      const { carry, why } = experimentalServerActions(pair, configObject);
+      if (carry) kept.push(`experimental: { ${carry} }`);
+      if (why) facts.unreadableServerActions = { line: pair.range().start.line + 1, why };
+      facts.dropped.push({ key, why: carry ? `${DROPPED[key]}; only serverActions.allowedOrigins is kept` : DROPPED[key]! });
     } else if (DROPPED[key]) facts.dropped.push({ key, why: DROPPED[key] });
     else facts.unknown.push(key);
   }
@@ -9167,12 +9197,24 @@ const publicEnv = Object.fromEntries(
 // Only experimental.serverActions, which is what Next.js 16 passes to its action handler.
 const serverActionsConfig = appConfig as { experimental?: { serverActions?: { allowedOrigins?: unknown } } };
 const allowedOrigins = serverActionsConfig.experimental?.serverActions?.allowedOrigins;
-// app.config's publicOrigins: the origins browsers use when a proxy in front rewrites the Host.
-const publicOrigins = (appConfig as { publicOrigins?: unknown }).publicOrigins;
-const stringsOf = (value: unknown) => (Array.isArray(value) ? value : typeof value === "string" ? [value] : []).filter((item) => typeof item === "string");
+// app.config's publicOrigins: the origins browsers use when a proxy in front rewrites the Host. Each must be
+// exactly an http(s) origin (no path, no wildcard, no credentials); anything else fails the build.
+const publicOriginsSetting = (appConfig as { publicOrigins?: unknown }).publicOrigins;
+const publicOrigins = (Array.isArray(publicOriginsSetting) ? publicOriginsSetting : publicOriginsSetting === undefined ? [] : [publicOriginsSetting]).map((entry) => {
+  let url: URL | undefined;
+  try {
+    url = typeof entry === "string" && !entry.includes("*") ? new URL(entry) : undefined;
+  } catch {
+    url = undefined;
+  }
+  if (!url || (url.protocol !== "http:" && url.protocol !== "https:") || url.origin !== entry)
+    throw new Error(\`app.config.ts publicOrigins: \${JSON.stringify(entry)} isn't an origin; write each as scheme://host[:port], http or https, with nothing after it\`);
+  return entry as string;
+});
 const serverDefine = {
-  "process.env.NEXT_TO_START_ALLOWED_ORIGINS": JSON.stringify(JSON.stringify(stringsOf(allowedOrigins))),
-  "process.env.NEXT_TO_START_PUBLIC_ORIGINS": JSON.stringify(JSON.stringify(stringsOf(publicOrigins))),
+  // As Next.js reads it: an array of strings, or nothing.
+  "process.env.NEXT_TO_START_ALLOWED_ORIGINS": JSON.stringify(JSON.stringify(Array.isArray(allowedOrigins) ? allowedOrigins.filter((origin) => typeof origin === "string") : [])),
+  "process.env.NEXT_TO_START_PUBLIC_ORIGINS": JSON.stringify(JSON.stringify(publicOrigins)),
 };
 
 // The SSR build imports the RSC build as index.js; in a package that isn't "type": "module", Vite would name it index.mjs.

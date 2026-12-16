@@ -1342,27 +1342,44 @@ test("an onRequestError hook keeps the plugin's nitroApp, which it hooks into", 
 
 // The server functions' CSRF check reads allowedOrigins from app.config when the app builds (tests/built-apps.test.ts
 // runs it); next.config's serverActions (top-level, or under experimental) has to survive into app.config.
-test("next.config's experimental.serverActions is kept in app.config, a top-level serverActions isn't, and only the server build gets it", async () => {
+test("experimental.serverActions.allowedOrigins is carried only when it can be read as a literal list; otherwise nothing is, and it's flagged", async () => {
   // Next.js 16 reads only experimental.serverActions (its app-page template passes nextConfig.experimental.serverActions).
-  const nested = await migrate({ "next.config.ts": `const nextConfig = { experimental: { serverActions: { allowedOrigins: ["my-proxy.com"] }, ppr: true } };\nexport default nextConfig;\n` });
-  assert.match(nested["app.config.ts"]!, /experimental: \{ serverActions: \{ allowedOrigins: \["my-proxy\.com"\] \} \}/);
-  assert.doesNotMatch(nested["app.config.ts"]!, /ppr/, "the rest of experimental is still dropped");
-  const vite = nested["vite.config.ts"]!;
+  const config = (body: string) => `const shared = { experimental: { serverActions: { allowedOrigins: [] } } };\nconst nextConfig = ${body};\nexport default nextConfig;\n`;
+  const carried = await migrate({ "next.config.ts": config(`{ experimental: { serverActions: { allowedOrigins: ["my-proxy.com", "*.example.com"], bodySizeLimit: "2mb" }, ppr: true } }`) });
+  assert.match(carried["app.config.ts"]!, /experimental: \{ serverActions: \{ allowedOrigins: \["my-proxy\.com", "\*\.example\.com"\] \} \}/);
+  assert.doesNotMatch(carried["app.config.ts"]!, /ppr|bodySizeLimit/, "nothing else of experimental");
+  const vite = carried["vite.config.ts"]!;
   assert.match(vite, /const allowedOrigins = serverActionsConfig\.experimental\?\.serverActions\?\.allowedOrigins;/);
+  assert.match(vite, /Array\.isArray\(allowedOrigins\) \? allowedOrigins\.filter/, "a non-array isn't promoted to a list");
   assert.match(vite, /ssr: \{ resolve: serverResolve, build: serverBuild, define: serverDefine \}/);
   assert.match(vite, /rsc: \{ resolve: serverResolve, build: serverBuild, define: serverDefine \}/);
   assert.match(vite, /client: \{ define: \{ \.\.\.publicEnv, "process\.env": "\{\}" \} \}/, "the browser build doesn't get it");
+  assert.match(vite, /publicOrigins: \$\{JSON\.stringify\(entry\)\} isn't an origin/, "publicOrigins is checked when the app builds");
+  // Ambiguous: a later spread (here one whose effective list is empty), a spread inside, a scalar, a computed value.
+  for (const [label, body] of [
+    ["a later spread", `{ experimental: { serverActions: { allowedOrigins: ["early.example"] } }, ...shared }`],
+    ["a spread inside experimental", `{ experimental: { serverActions: { allowedOrigins: ["early.example"] }, ...shared.experimental } }`],
+    ["a scalar", `{ experimental: { serverActions: { allowedOrigins: "early.example" } } }`],
+    ["a computed value", `{ experimental: { serverActions: { allowedOrigins: ["early.example"].concat([]) } } }`],
+    ["a non-literal entry", `{ experimental: { serverActions: { allowedOrigins: ["early.example", process.env.HOST] } } }`],
+  ] as const) {
+    const out = await migrate({ "next.config.ts": config(body) });
+    assert.doesNotMatch(out["app.config.ts"]!, /early\.example|allowedOrigins/, label);
+    const { flagged } = await outputOf({ "next.config.ts": config(body) });
+    assert.ok(flagged.some((f) => f.file === "next.config.ts" && /experimental\.serverActions\.allowedOrigins: .*no extra origins may call server functions/.test(f.why)), label);
+  }
   // A top-level serverActions is ignored by Next.js: not carried over, and said so; with both, the nested one counts.
-  for (const config of [
-    `const nextConfig = { serverActions: { allowedOrigins: ["top.example"] } };\nexport default nextConfig;\n`,
-    `const nextConfig = { serverActions: { allowedOrigins: ["top.example"] }, experimental: { serverActions: { allowedOrigins: ["nested.example"] } } };\nexport default nextConfig;\n`,
+  for (const body of [
+    `{ serverActions: { allowedOrigins: ["top.example"] } }`,
+    `{ serverActions: { allowedOrigins: ["top.example"] }, experimental: { serverActions: { allowedOrigins: ["nested.example"] } } }`,
   ]) {
-    const out = await migrate({ "next.config.ts": config });
+    const out = await migrate({ "next.config.ts": config(body) });
     assert.doesNotMatch(out["app.config.ts"]!, /top\.example/);
-    const { dropped } = await outputOf({ "next.config.ts": config });
+    const { dropped } = await outputOf({ "next.config.ts": config(body) });
     assert.match(dropped.find((d) => d.key === "serverActions")?.why ?? "", /Next\.js ignores a top-level serverActions/);
   }
+  assert.match((await migrate({ "next.config.ts": config(`{ serverActions: { allowedOrigins: ["top.example"] }, experimental: { serverActions: { allowedOrigins: ["nested.example"] } } }`) }))["app.config.ts"]!, /nested\.example/);
   const entry = (await migrate({}))["src/start/next-page-request.ts"]!;
   assert.match(entry, /requestMiddleware: \[serverFunctionCsrf\]/);
-  assert.match(entry, /Removing it opens every server function to\s*(?:\/\/\s*)?cross-site form posts/);
+  assert.match(entry, /Removing it opens\s*(?:\/\/\s*)?every server function to cross-site form posts/);
 });
