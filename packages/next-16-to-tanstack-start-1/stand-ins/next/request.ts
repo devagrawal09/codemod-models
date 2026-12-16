@@ -35,6 +35,7 @@ export type Rewrites = Rewrite[] | { beforeFiles?: Rewrite[]; afterFiles?: Rewri
 export interface NextConfig {
   basePath?: string;
   trailingSlash?: boolean;
+  skipTrailingSlashRedirect?: boolean;
   headers?: () => Promise<HeaderRule[]> | HeaderRule[];
   redirects?: () => Promise<Redirect[]> | Redirect[];
   rewrites?: () => Promise<Rewrites> | Rewrites;
@@ -232,6 +233,24 @@ export async function runNextPipeline(
     if (params) for (const { key, value } of rule.headers) responseHeaders.set(key, fill(value, params));
   }
 
+  if (config.basePath && !config.skipTrailingSlashRedirect) {
+    const path = url.pathname;
+    const bare = path.replace(/\/+$/, "");
+    const file = /\.[\w]+$/.test(bare);
+    const wellKnown = /^\/\.well-known(?:\/|$)/;
+    const localPath = path.startsWith(`${config.basePath}/`) ? path.slice(config.basePath.length) : path;
+    const addSlash = config.trailingSlash && !wellKnown.test(localPath)
+      && (path === config.basePath || (!path.endsWith("/") && !/\/[^/]*\.[^/]*$/.test(path)));
+    const removeSlash = path !== "/" && path.endsWith("/")
+      && (!config.trailingSlash || (file && !wellKnown.test(localPath) && !request.headers.has("x-nextjs-data")));
+    if (addSlash || removeSlash) {
+      const location = `${(addSlash ? `${path}/` : bare).replace(/^\/+/, "/")}${url.search}`;
+      return withHeaders(new Response(new TextEncoder().encode(location), { status: 308, headers: {
+        location, refresh: `0;url=${location}`,
+      } }), responseHeaders);
+    }
+  }
+
   for (const rule of (await config.redirects?.()) ?? []) {
     const redirect = redirectOf(rule, request, url, config.basePath);
     if (redirect) return withHeaders(redirect, responseHeaders);
@@ -284,6 +303,13 @@ export async function runNextPipeline(
       current = new Request(target, current);
       break;
     }
+  }
+  // The Router represents its internal "/" as "<base>/". Adapt only the
+  // request handed to Start, after Next-style headers, redirects and proxy.
+  const startUrl = new URL(current.url);
+  if (config.basePath && startUrl.pathname === config.basePath) {
+    startUrl.pathname += "/";
+    current = new Request(startUrl, current);
   }
   return withHeaders(await handle(current), responseHeaders);
 }

@@ -551,7 +551,7 @@ test("Next's basePath mounts Start routes and Vite assets at the same prefix", a
     "next.config.mjs": `export default { basePath: process.env.DOCS_BASE || "/docs" };`,
   });
   assert.match(out["app.config.ts"]!, /basePath: process\.env\.DOCS_BASE \|\| "\/docs"/);
-  assert.match(out["vite.config.ts"]!, /base: \(appConfig as \{ basePath\?: string \}\)\.basePath \|\| "\/"/);
+  assert.match(out["vite.config.ts"]!, /base: basePath \|\| "\/"/);
 });
 
 test("next.config text after a non-ASCII character is edited in place", async () => {
