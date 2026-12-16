@@ -193,6 +193,15 @@ test("a target with neither a Next.js app nor a migrated one still says what it 
   assert.match(r.steps.find((s) => s.error)?.error ?? r.error ?? "", /No Next\.js 16 app router app in the target/);
 });
 
+test("an app whose src/server.ts or src/routes/ are its own stops before anything is written, naming them", async () => {
+  const r = await runWithout(monorepo({ "apps/web/src/server.ts": "export const db = 1;\n", "apps/web/src/routes/users.ts": "export const users = [];\n" }), {});
+  assert.notEqual(r.status, "succeeded");
+  const error = r.steps.find((s) => s.error)?.error ?? r.error ?? "";
+  assert.match(error, /apps\/web\/src\/routes\/users\.ts, apps\/web\/src\/server\.ts already exist where TanStack Start keeps/);
+  assert.match(error, /nothing was written/);
+  assert.deepEqual(Object.keys(r.changes), []);
+});
+
 test("a run that fails before the write step leaves every file as it was", async () => {
   // A route handler that exports no HTTP method fails the route step, after the plan and before anything is written.
   const r = await runWithout(monorepo({ "apps/web/app/api/empty/route.ts": "export const dynamic = \"force-dynamic\";\n" }), {});

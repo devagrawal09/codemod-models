@@ -110,6 +110,15 @@ export default async function nextToTanStackStart({
     next().appRouterApp(wanted ?? undefined),
   );
 
+  await step(
+    "Check that the files TanStack Start writes are free in the app",
+    () => {
+      const { taken, why } = startFilesTaken(app);
+      if (why) throw new Error(why);
+      return { taken };
+    },
+  );
+
   // What tests load is found by following imports; one that resolves to no installed package
   // makes it unknown, and every call site a test might reach keeps its stand-in.
   if (params.install !== false) {
@@ -609,6 +618,40 @@ function movedApps(): string[] {
 function alreadyMigratedMessage(dirs: readonly string[]): string {
   const list = dirs.map((dir) => (dir === "." ? "the target" : dir)).join(", ");
   return `Nothing to do: ${list} ${dirs.length === 1 ? "looks" : "look"} already moved to TanStack Start (package.json declares ${START_MODULES.start} and not next, and ${ROUTES_DIR}/${ROOT_ROUTE_FILE} is there), and no Next.js 16 app router app is left to move. To migrate again, restore the Next.js app first (git checkout or git stash the migration's changes) and rerun; to move another app, pass --param app=<dir>.`;
+}
+
+/** What the migration writes under the app's src/: Start's entries, the route tree, the routes, the stand-ins. */
+function startOwned(): string[] {
+  return [
+    "src/server.ts",
+    "src/router.tsx",
+    "src/routeTree.gen.ts",
+    `${ROUTES_DIR}/`,
+    `${STAND_INS_DIR}/`,
+  ];
+}
+
+/**
+ * The app's files at the paths the migration writes or TanStack Router reads as routes, and what
+ * to do about them; the run stops there, before anything is written.
+ */
+function startFilesTaken(app: Pick<NextApp, "dir">): {
+  taken: string[];
+  why: string | null;
+} {
+  const taken: string[] = [];
+  for (const owned of startOwned()) {
+    const path = inApp(app, owned);
+    if (owned.endsWith("/")) taken.push(...files.list(`${path}**/*`));
+    else if (files.exists(path)) taken.push(path);
+  }
+  taken.sort();
+  return {
+    taken,
+    why: taken.length
+      ? `${taken.join(", ")} already exist where TanStack Start keeps its server entry, router, route tree and routes (${startOwned().join(", ")}), and TanStack Router would read any file under ${ROUTES_DIR} as a route. Move them (and their imports), commit, and run the migration again; nothing was written.`
+      : null,
+  };
 }
 
 /**
@@ -2204,6 +2247,8 @@ interface BuildFacts {
   config: NextConfigObject | null;
   /** next.config the Next.js model can't read without running it: it stays, flagged. */
   configUnreadable?: { file: string; why: string } | null;
+  /** The app's own modules (`sourceFiles()`). */
+  sources?: string[];
   /** Whether the app's package.json says `"type": "module"`. */
   esModules: boolean;
   proxyFile: string | null;
@@ -2305,6 +2350,10 @@ function buildSetup(
     lingui:
       (usesLingui && files.exists(at("lingui.config.js"))) || facts.lingui,
     tailwind: inventory.tailwind,
+    jsxInJs: (inventory.sources ?? []).some(
+      (path) =>
+        /\.[cm]?js$/.test(path) && /<\/?[A-Za-z>]/.test(files.read(path)),
+    ),
   };
   const tsconfig = at("tsconfig.json");
   const tsconfigPaths: Record<string, string[]> =
@@ -3231,7 +3280,14 @@ function migrateRoot(
   })) {
     content = content.replace(head.text(), "");
   }
-  edits.push(replace(html.element, `<>${content}</>`));
+  // <html> that held only <body> leaves one fragment, not one inside another (a lint error).
+  const only = /^<>([\s\S]*)<\/>$/.exec(content.trim());
+  edits.push(
+    replace(
+      html.element,
+      only && !/<\/?>/.test(only[1]!) ? content.trim() : `<>${content}</>`,
+    ),
+  );
 
   const used = new Set([
     ...identifiersIn(html.attributes),
@@ -6381,6 +6437,8 @@ interface ConfigFacts {
   svgr?: boolean;
   /** Pages API routes became server routes: src/start/pages-api.ts imports srvx and Node's types. */
   pagesApi?: boolean;
+  /** The app writes JSX in .js files, which Next.js compiles and Vite doesn't. */
+  jsxInJs?: boolean;
   workflow: boolean;
   dropped: { key: string; why: string }[];
   unknown: string[];
@@ -7014,7 +7072,7 @@ function viteConfigText({
     `import { existsSync${inlinedReads.length ? ", readFileSync" : ""} } from "node:fs";`,
     'import * as nodePath from "node:path";',
     'import { fileURLToPath, pathToFileURL } from "node:url";',
-    'import { defineConfig, type Plugin, type PluginOption } from "vite";',
+    `import { defineConfig, ${facts.jsxInJs ? "transformWithOxc, " : ""}type Plugin, type PluginOption } from "vite";`,
     startVite.imports[0]!,
     `import viteReact${facts.reactCompiler ? ", { reactCompilerPreset }" : ""} from "@vitejs/plugin-react";`,
     startVite.imports[1]!,
@@ -7036,6 +7094,7 @@ function viteConfigText({
     'import { devServer } from "./src/start/dev-server";',
   ];
   const plugins = [
+    ...(facts.jsxInJs ? ["jsxInJs()"] : []),
     ...(facts.tailwind ? ["tailwindcss()"] : []),
     "packageAliases()",
     ...(facts.svgr ? ['svgr({ include: "**/*.svg" })'] : []),
@@ -7102,7 +7161,7 @@ function packageAliases(): Plugin {
 
 const EMPTY_MODULE = "\\0next-to-start:empty";
 
-${facts.workflow ? WORKFLOW_ONCE : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
+${facts.workflow ? WORKFLOW_ONCE : ""}${facts.jsxInJs ? JSX_IN_JS : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
 // their source (fonts, images, with outputFileTracingIncludes) keep working. Vite gives the chunk's URL.
 function sourceModuleUrls(): Plugin {
   return {
@@ -7211,6 +7270,23 @@ function inlineAssetReads(): Plugin {
         out = out.replaceAll(read.text, read.sync ? bytes : \`Promise.resolve(\${read.response ? \`new Response(\${bytes})\` : bytes})\`);
       }
       return out;
+    },
+  };
+}
+
+`;
+
+const JSX_IN_JS = `// Next.js compiles JSX in .js files; Vite only in .jsx and .tsx. The app's own .js modules that hold
+// JSX are compiled before the other plugins see them.
+function jsxInJs(): Plugin {
+  return {
+    name: "next-to-start:jsx-in-js",
+    enforce: "pre",
+    async transform(code, id) {
+      const path = id.split("?")[0]!;
+      if (!/\\.[cm]?js$/.test(path) || path.includes("/node_modules/") || !/<\\/?[A-Za-z>]/.test(code)) return;
+      const result = await transformWithOxc(code, path, { lang: "jsx", jsx: { runtime: "automatic" } });
+      return { code: result.code, map: result.map };
     },
   };
 }

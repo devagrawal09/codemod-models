@@ -136,6 +136,52 @@ test("a pages API route TanStack can't spell is left out and flagged; the others
   assert.match(flagged.find((f) => f.file === "pages/api/foo_.ts")?.why ?? "", /"foo_" means something else to TanStack Router's file routes/);
 });
 
+// Built with Vite 8: "Unexpected JSX expression" in app/about/page.js until vite.config compiled it.
+test("an app with JSX in .js files gets a Vite plugin that compiles it, as Next.js did; a TypeScript app doesn't", async () => {
+  const out = await migrate({
+    "app/layout.tsx": null as never,
+    "app/page.tsx": null as never,
+    "app/layout.jsx": `export default function RootLayout({ children }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n`,
+    "app/page.jsx": page("Home"),
+    "app/about/page.js": page("About"),
+  });
+  const config = out["vite.config.ts"]!;
+  assert.match(config, /import \{ defineConfig, transformWithOxc, type Plugin, type PluginOption \} from "vite";/);
+  assert.match(config, /\n  plugins: \[\n    jsxInJs\(\),\n/);
+  assert.match(config, /if \(!\/\\\.\[cm\]\?js\$\/\.test\(path\)/);
+  assert.doesNotMatch((await migrate({}))["vite.config.ts"]!, /jsxInJs/);
+});
+
+// F9 (December 2, codemod-app): /robots.txt was a 404. This shape (a monorepo, src/app, robots.ts reading
+// env through the ~ alias beside route handler folders) builds and serves /robots.txt with a 200 now.
+test("robots.ts in a monorepo app's src/app becomes the /robots.txt server route beside the route handler folders", async () => {
+  const handler = `export function GET() {\n  return new Response("x");\n}\n`;
+  const out = await migrate({
+    "package.json": JSON.stringify({ name: "root", private: true, workspaces: ["apps/*"] }),
+    "app/layout.tsx": null as never,
+    "app/page.tsx": null as never,
+    "apps/nextjs/package.json": JSON.stringify({ name: "nextjs", type: "module", dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" } }),
+    "apps/nextjs/tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "~/*": ["./src/*"] } } }),
+    "apps/nextjs/src/env.ts": `export const env = { NEXT_PUBLIC_BASE_URL: "https://example.com" };\n`,
+    "apps/nextjs/src/app/layout.tsx": `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n`,
+    "apps/nextjs/src/app/page.tsx": page("Home"),
+    "apps/nextjs/src/app/robots.ts": `import type { MetadataRoute } from "next";\nimport { env } from "~/env";\n\nexport default function robots(): MetadataRoute.Robots {\n  return { rules: { userAgent: "*", allow: "/" }, sitemap: \`\${env.NEXT_PUBLIC_BASE_URL}/sitemap.xml\` };\n}\n`,
+    "apps/nextjs/src/app/sitemap.xml/route.ts": handler,
+    "apps/nextjs/src/app/llms.txt/route.ts": handler,
+  });
+  const robots = out["apps/nextjs/src/routes/robots[.]txt.ts"]!;
+  assert.match(robots, /import robots from "\.\.\/app\/robots";/);
+  assert.match(robots, /createFileRoute\("\/robots\.txt"\)/);
+  assert.match(robots, /GET: \(\) => new Response\(robotsToText\(robots\(\)\), \{ headers: \{ "Content-Type": "text\/plain" \} \}\)/);
+  assert.ok(out["apps/nextjs/src/routes/sitemap[.]xml/route.ts"]);
+  assert.ok(out["apps/nextjs/src/routes/llms[.]txt/route.ts"]);
+});
+
+test("a root layout whose <html> held only <body> keeps one fragment, not a fragment in a fragment", async () => {
+  const out = await migrate({});
+  assert.equal(out["app/layout.tsx"], `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <>{children}</>\n  );\n}\n`);
+});
+
 test("a next.config only running it would give is flagged and kept, not guessed", async () => {
   const config = `export default (phase) => {\n  if (phase === "phase-development-server") return { basePath: "/dev" };\n  return { basePath: "" };\n};\n`;
   const out = await migrate({ "next.config.mjs": config });
