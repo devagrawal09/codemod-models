@@ -93,6 +93,7 @@ try {
       storageState: authenticated ? signedInState : undefined });
     const blocked = new Set();
     const network = [];
+    const networkFailures = [];
     const errors = [];
     // Install the guard on the context before even opening a page. Match only
     // the assigned port, including redirects; do not allow arbitrary localhost.
@@ -112,6 +113,12 @@ try {
         network.push({ method: request.method(), path: url.pathname, status: response.status(),
           action: request.headers()['next-action'] != null ? 'next' : undefined, type: request.headers()['content-type'] });
       }
+    });
+    page.on('requestfailed', request => {
+      const url = new URL(request.url());
+      if (url.origin === origin) networkFailures.push({
+        method: request.method(), path: url.pathname, error: request.failure()?.errorText,
+      });
     });
     page.on('console', message => {
       if (message.type() === 'error' && !message.text().includes('ERR_BLOCKED_BY_CLIENT')) errors.push(redact(message.text().slice(0, 350)));
@@ -134,7 +141,7 @@ try {
         landed: url.origin === origin ? url.pathname : null,
         // Report the presence of auth fields in a GET URL, never their values.
         credentialQueryKeys: ['email', 'password', 'verifyPassword'].filter(key => url.searchParams.has(key)),
-        forms, network, console: [...new Set(errors)].slice(0, 15), blocked: [...blocked].sort() });
+        forms, network, networkFailures, console: [...new Set(errors)].slice(0, 15), blocked: [...blocked].sort() });
       await context.close();
     }
   };
@@ -219,14 +226,20 @@ try {
     await flow('enroll and start a program session', true, async page => {
       const user = await account(nextEmail);
       const { program, sessionId } = await addProgram();
-      await page.goto(`/en/programs/${program}/session/session-one`);
-      await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
-      await page.getByRole('button', { name: /^start session$/i }).click();
-      const persisted = !!await waitFor(async () => (await query(
-        `SELECT p.id FROM user_session_progress p JOIN user_program_enrollments e ON e.id=p."enrollmentId"
-         WHERE e."userId"=$1 AND p."sessionId"=$2`, [user.id, sessionId],
-      )).length);
-      return { result: persisted ? 'works' : 'fails', persisted, symptom: persisted ? undefined : 'No program enrollment/session progress row' };
+      try {
+        await page.goto(`/en/programs/${program}/session/session-one`);
+        await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
+        await page.getByRole('button', { name: /^start session$/i }).click();
+        const persisted = !!await waitFor(async () => (await query(
+          `SELECT p.id FROM user_session_progress p JOIN user_program_enrollments e ON e.id=p."enrollmentId"
+           WHERE e."userId"=$1 AND p."sessionId"=$2`, [user.id, sessionId],
+        )).length);
+        return { result: persisted ? 'works' : 'fails', persisted, symptom: persisted ? undefined : 'No program enrollment/session progress row' };
+      } finally {
+        // Do not change the next layout's anonymous /programs GET fingerprint.
+        await query('DELETE FROM user_program_enrollments WHERE "programId"=$1', [program]);
+        await query('DELETE FROM programs WHERE id=$1', [program]);
+      }
     }, true);
     await flow('change profile language', true, async page => {
       const locale = (await account(nextEmail)).locale === 'es' ? 'pt' : 'es';
