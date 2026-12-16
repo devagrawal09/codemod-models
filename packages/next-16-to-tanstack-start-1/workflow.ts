@@ -7500,6 +7500,7 @@ function viteConfigText({
     'import appConfig from "./app.config";',
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
     'import { devServer } from "./src/start/dev-server";',
+    'import { unloadableRequireExternals } from "./src/start/server-externals";',
   ];
   const plugins = [
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
@@ -7512,6 +7513,7 @@ function viteConfigText({
     ...startVite.plugins,
     '...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules) })',
     ...(facts.workflow ? ["...workflowOnce()"] : []),
+    "unloadableRequireExternals()",
     `nitro({ wasm: false, traceDeps: workerPackageTraces, features: { fastResponse: false }${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",
     ...(usesBabel

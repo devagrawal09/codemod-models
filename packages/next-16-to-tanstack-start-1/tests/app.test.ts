@@ -203,6 +203,12 @@ test("the built server exits on SIGTERM and SIGINT as next start does (a Nitro p
   assert.match(out["src/start/exit-on-signal.ts"]!, /export default function exitOnSignalPlugin/);
 });
 
+test("vite.config keeps a required external that can't load lazy, ahead of Nitro's require-to-import facade", async () => {
+  const config = (await migrate({}))["vite.config.ts"]!;
+  assert.match(config, /import \{ unloadableRequireExternals \} from "\.\/src\/start\/server-externals";/);
+  assert.ok(config.indexOf("unloadableRequireExternals(),") > 0 && config.indexOf("unloadableRequireExternals(),") < config.indexOf("nitro({"));
+});
+
 test("next.config's turbopack.resolveAlias entries are Vite aliases", async () => {
   const out = await migrate({});
   assert.match(out["vite.config.ts"]!, /alias: \[\n\s*\.\.\.turbopackAliases\(\),/);

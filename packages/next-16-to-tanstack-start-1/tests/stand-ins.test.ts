@@ -273,6 +273,44 @@ test("no stand-in uses a non-null assertion, which apps' lint configs (no-non-nu
   assert.deepEqual(found, []);
 });
 
+test("an external a package requires that can't load here stays a lazy require that throws at the call, as under Next.js", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { unloadableRequireExternals, unloadableModule } = await import("../stand-ins/server-externals.ts");
+  // ssh2 and cpu-features as codemod-app installs them with install scripts skipped: the addon was never built.
+  const app = mkdtempSync(join(tmpdir(), "server-externals-"));
+  const dep = (name: string, main: string) => {
+    mkdirSync(join(app, "node_modules", name), { recursive: true });
+    writeFileSync(join(app, "node_modules", name, "package.json"), JSON.stringify({ name, main: "index.js" }));
+    writeFileSync(join(app, "node_modules", name, "index.js"), main);
+  };
+  dep("cpu-features", `module.exports = require("./build/Release/cpufeatures.node");`);
+  dep("loads", `module.exports = 1;`);
+  const importer = join(app, "node_modules", "ssh2", "constants.js");
+  const plugin = unloadableRequireExternals();
+  const handler = (plugin.resolveId as { handler: Function }).handler;
+  // Nitro answers a required external with its facade, which imports it at the top of the chunk.
+  const context = { resolve: async (id: string) => ({ id: `\0nitro-require-external:${id}`, external: false }) };
+  const resolve = (id: string, kind = "require-call") => handler.call(context, id, importer, { kind });
+  const broken = await resolve("cpu-features");
+  assert.match(String(broken), /^\0next-to-start:unloadable-external:/);
+  assert.equal(await resolve("loads"), null);
+  assert.equal(await resolve("cpu-features", "import-statement"), null);
+  // The module the facade loads throws only when required: ssh2's try/catch sees it.
+  const code = (plugin.load as (id: string) => string)(String(broken));
+  assert.equal(code, unloadableModule({ id: "cpu-features", why: JSON.parse(String(broken).slice("\0next-to-start:unloadable-external:".length)).why }));
+  const required = () => new Function("module", code)({ exports: {} });
+  let cpuInfo: unknown = "unset";
+  try {
+    cpuInfo = required();
+  } catch (error) {
+    assert.equal((error as { code?: string }).code, "MODULE_NOT_FOUND");
+    cpuInfo = undefined;
+  }
+  assert.equal(cpuInfo, undefined);
+});
+
 /** Runs `code` as an ES module in a child Node, waits for it to print, sends SIGTERM; its exit code and how long it took. */
 async function sigterm(code: string): Promise<{ code: number | null; ms: number }> {
   const { spawn } = await import("node:child_process");
