@@ -56,7 +56,7 @@ test("a required catch-all page or route handler answers its bare URL with a 404
   });
   assert.match(out["src/routes/shop/$.tsx"]!, /\n  beforeLoad: \(\{ params \}\) => \{\n    if \(!params\._splat\) throw notFound\(\);\n  \},\n/);
   assert.match(out["src/routes/shop/$.tsx"]!, /import \{ createFileRoute, notFound \} from "@tanstack\/react-router";/);
-  assert.match(out["src/routes/files/$/route.ts"]!, /GET: \(\{ request, params \}\) => \(params\._splat \? appRouteResponse\(\(\) => GET\(toNextRequest\(request\), \{ params: syncable\(\{ rest: \(params\._splat \?\? ""\)\.split\("\/"\) \}\) \}\)\) : new Response\("Not Found", \{ status: 404 \}\)\),/);
+  assert.match(out["src/routes/files/$/route.ts"]!, /GET: \(\{ request, params \}\) => \(params\._splat \? appRouteResponse\(\(\) => GET\(toNextRequest\(request\), \{ params: syncable\(\{ rest: \(params\._splat \?\? ""\)\.split\("\/"\) \}\) \} as unknown as Parameters<typeof GET>\[1\]\)\) : new Response\("Not Found", \{ status: 404 \}\)\),/);
   // An optional catch-all serves its bare URL.
   assert.doesNotMatch(out["src/routes/docs/$.tsx"] ?? "", /throw notFound/);
 });
@@ -182,6 +182,24 @@ test("a root layout whose <html> held only <body> keeps one fragment, not a frag
   assert.equal(out["app/layout.tsx"], `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <>{children}</>\n  );\n}\n`);
 });
 
+test("static metadata files under app are served at their original URL and MIME type", async () => {
+  const out = await migrate({
+    "app/robots.txt": "User-agent: *\nDisallow: /private/\n",
+    "app/sitemap.xml": "<urlset />\n",
+    "app/manifest.json": '{"name":"Site"}\n',
+  });
+  for (const [name, extension, type] of [
+    ["robots", "txt", "text/plain"],
+    ["sitemap", "xml", "application/xml"],
+    ["manifest", "json", "application/manifest+json"],
+  ]) {
+    const route = out[`src/routes/${name}[.]${extension}.ts`]!;
+    assert.ok(route.includes(`from "../../app/${name}.${extension}?raw"`));
+    assert.ok(route.includes(`createFileRoute("/${name}.${extension}")`));
+    assert.ok(route.includes(`new Response(body, { headers: { "Content-Type": "${type}"`));
+  }
+});
+
 test("a next.config only running it would give is flagged and kept, not guessed", async () => {
   const config = `export default (phase) => {\n  if (phase === "phase-development-server") return { basePath: "/dev" };\n  return { basePath: "" };\n};\n`;
   const out = await migrate({ "next.config.mjs": config });
@@ -195,13 +213,23 @@ test("a next.config only running it would give is flagged and kept, not guessed"
 });
 
 test("spread and computed next.config options are flagged with their line", async () => {
-  const { flagged } = await outputOf({ "next.config.ts": `const base = { reactStrictMode: true };\nexport default { ...base, [process.env.KEY ?? "x"]: true };\n` });
+  const { flagged } = await outputOf({ "next.config.ts": `import base from "./shared";\nexport default { ...base, [process.env.KEY ?? "x"]: true };\n` });
   assert.deepEqual(
     flagged
       .filter((f) => f.file === "next.config.ts" && /evaluated/.test(f.why))
       .map((f) => [f.line, f.why.split(":")[0]]),
-    [[2, "spread options are not evaluated"], [2, "computed option keys are not evaluated"]],
+    [[2, "spread options are not evaluated (...base)"], [2, "computed option keys are not evaluated"]],
   );
+});
+
+test("a single middleware under unknown pageExtensions does not get a delete-the-other warning", async () => {
+  const { flagged } = await outputOf({
+    "next.config.mjs": `import extensions from "./options.mjs";\nexport default { ...extensions };\n`,
+    "middleware.ts": `export default function middleware() { return new Response(null); }\n`,
+  });
+  const flag = flagged.find(flag => flag.why.includes("(middleware.ts): no request boundary"));
+  assert.match(flag?.why ?? "", /Make pageExtensions statically readable/);
+  assert.doesNotMatch(flag?.why ?? "", /delete the other/);
 });
 
 test("next/link and next/navigation re-exported through a barrel point at the stand-ins and are counted as kept", async () => {

@@ -201,6 +201,7 @@ export default async function nextToTanStackStart({
     const sources = nextjs.sourceFiles(app, { outside: writtenDirs(app) });
     return {
       sources,
+      jsWithJsx: firstJsWithJsx(sources),
       routeFiles: nextjs.appRouterFiles(app),
       documentLayouts: nextjs.documentLayouts(app),
       routeModules: nextjs.routeModules(app),
@@ -310,6 +311,12 @@ export default async function nextToTanStackStart({
       return buildSetup(app, code, inventory, unusedStandIns);
     },
   );
+  if (setup.facts.staticExportLine !== undefined) {
+    await step("Static export is not migrated: this run writes a Nitro server; configure Start prerendering before deploying", () => ({
+      file: app.configFile,
+      line: setup.facts.staticExportLine,
+    }));
+  }
 
   const typesAndTests = await step(
     "Alias next/* in TypeScript and test configs and replace supported Next Jest wrappers",
@@ -398,7 +405,9 @@ export default async function nextToTanStackStart({
   });
 
   const migrated = {
-    summary: navigationSummary(code.navigation),
+    summary: inventory.jsWithJsx
+      ? `Native navigation analysis skipped (${inventory.jsWithJsx.file}:${inventory.jsWithJsx.line}); imports use the navigation stand-ins instead.`
+      : navigationSummary(code.navigation),
     app: app.dir,
     routes: routes.routes,
     skipped: routes.skipped,
@@ -899,7 +908,11 @@ function readProxyFile(app: NextApp): {
     proxyFlag: {
       file: found.file,
       line: found.line,
-      why: `${found.why} (${found.candidates.join(", ") || "no candidate"}): no request boundary runs in front of Start. Keep one (Next.js 16 reads proxy.ts), delete the other, and run the migration again on the restored checkout`,
+      why: `${found.why} (${found.candidates.join(", ")}): no request boundary runs in front of Start. ${
+        app.pageExtensionsUnknown
+          ? "Make pageExtensions statically readable or wire this boundary into src/server.ts by hand"
+          : "Keep one (Next.js 16 reads proxy.ts), delete the other, and run the migration again on the restored checkout"
+      }`,
     },
   };
 }
@@ -1033,6 +1046,7 @@ interface Plan {
   routes: PlannedRoute[];
   /** Files the plan does not place, with why (parallel slots, templates...). */
   skipped: { file: string; why: string }[];
+  interceptions: Flag[];
 }
 
 interface PlanOptions {
@@ -1093,6 +1107,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
   );
   const routes: PlannedRoute[] = [];
   const skipped: Plan["skipped"] = [];
+  const interceptions: Flag[] = [];
   const { routeFilePath, routeIdOfFolders } = router();
 
   const decorate = (dir: string, kind: string) =>
@@ -1113,15 +1128,20 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
   };
 
   for (const file of app) {
+    if (file.segments.some((s) => s.kind === "intercept")) {
+      const flag = {
+        file: file.file,
+        why: `intercepting route for ${file.path} isn't migrated; keep or add a normal route at that URL and implement modal navigation in a page or layout`,
+      };
+      skipped.push(flag);
+      interceptions.push(flag);
+      continue;
+    }
     if (file.slot !== null) {
       skipped.push({
         file: file.file,
         why: `parallel route slot @${file.slot}`,
       });
-      continue;
-    }
-    if (file.segments.some((s) => s.kind === "intercept")) {
-      skipped.push({ file: file.file, why: "intercepting route" });
       continue;
     }
     const dir = dirOf(file);
@@ -1230,6 +1250,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
   return {
     routes: routes.sort((a, b) => a.routeFile.localeCompare(b.routeFile)),
     skipped,
+    interceptions,
   };
 }
 
@@ -1396,22 +1417,19 @@ function writtenDirs(app: Pick<NextApp, "dir">): string[] {
 
 const METADATA_BODIES = {
   robots: {
-    file: "robots[.]txt.ts",
     body: (value: string) => `robotsToText(${value})`,
   },
   sitemap: {
-    file: "sitemap[.]xml.ts",
     body: (value: string) => `sitemapToXml(${value})`,
   },
   manifest: {
-    file: "manifest[.]webmanifest.ts",
     body: (value: string) => `JSON.stringify(${value})`,
   },
 } as const;
 
 /**
- * robots.ts, sitemap.ts and manifest.ts as server routes that serialize what their default export
- * returns. One that makes a sitemap per id, or whose URL another route already serves, is skipped.
+ * robots, sitemap and manifest modules and assets as server routes. One that makes a sitemap
+ * per id, or whose URL another route already serves, is skipped.
  */
 function metadataRouteFiles(
   metadataFiles: readonly MetadataFile[],
@@ -1445,24 +1463,31 @@ function metadataRouteFiles(
     }
     const routeFile = inApp(
       app,
-      `${ROUTES_DIR}/${METADATA_BODIES[route.name].file}`,
+      `${ROUTES_DIR}/${route.path.slice(1).replaceAll(".", "[.]")}.ts`,
     );
     const awaited = route.async;
     const serialize =
-      route.name === "manifest"
+      route.static || route.name === "manifest"
         ? []
         : [
             `import { ${route.name === "robots" ? "robotsToText" : "sitemapToXml"} } from ${JSON.stringify(relativeImport(routeFile, inApp(app, `${STAND_INS_DIR}/metadata.ts`)))};`,
           ];
+    const sourceImport = route.static
+      ? `import body from ${JSON.stringify(`${relativePath(routeFile, source)}?raw`)};`
+      : `import ${route.name} from ${JSON.stringify(relativeImport(routeFile, source))};`;
+    const body = route.static ? "body" : METADATA_BODIES[route.name].body(`${awaited ? "await " : ""}${route.name}()`);
+    const cache = route.static
+      ? ', "Cache-Control": process.env.NODE_ENV === "production" ? "public, max-age=0, must-revalidate" : "no-cache, no-store"'
+      : "";
     written.push(routeFile);
     changes.push(
       createFile(
         routeFile,
         `// Next.js served ${source.slice(app.appDir.length + 1)} as ${route.path}. Written by the Next.js to TanStack Start codemod.
 import { createFileRoute } from "${ROUTER_PACKAGE}";
-import ${route.name} from ${JSON.stringify(relativeImport(routeFile, source))};
+${sourceImport}
 ${serialize.join("\n")}${serialize.length ? "\n" : ""}
-${router().fileRouteStatement(route.path, [{ name: "server", value: start().serverHandlersOption([["GET", `${awaited ? "async " : ""}() => new Response(${METADATA_BODIES[route.name].body(`${awaited ? "await " : ""}${route.name}()`)}, { headers: { "Content-Type": ${JSON.stringify(route.contentType)} } })`]]) }])}`,
+${router().fileRouteStatement(route.path, [{ name: "server", value: start().serverHandlersOption([["GET", `${awaited ? "async " : ""}() => new Response(${body}, { headers: { "Content-Type": ${JSON.stringify(route.contentType)}${cache} } })`]]) }])}`,
       ),
     );
   }
@@ -1636,10 +1661,28 @@ function fileRoutes(
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const skipped = [...plan.skipped];
-  const flags = [...slotFlags(plan), ...pagesApiFlags(pagesApi)];
+  const flags = [...slotFlags(plan), ...plan.interceptions, ...pagesApiFlags(pagesApi)];
   let appRouteFiles = 0;
   let rootLayout: string | null = null;
-  for (const route of plan.routes) {
+  const unsupportedBoundaries = new Set<string>();
+  const browserBoundary = (file: string | null, kind: string) => {
+    if (!file) return null;
+    const { async, asyncJsxDescendant } = facts(file).component;
+    if (!async && !asyncJsxDescendant) return file;
+    if (!unsupportedBoundaries.has(file)) {
+      unsupportedBoundaries.add(file);
+      const reason = async ? "is an async component" : `renders async component ${asyncJsxDescendant}`;
+      flags.push({ file, why: `${kind} ${reason}; Start uses its default boundary instead. Use a synchronous client-safe component to keep this UI` });
+    }
+    return null;
+  };
+  for (const plannedRoute of plan.routes) {
+    const route = {
+      ...plannedRoute,
+      pending: browserBoundary(plannedRoute.pending, "loading boundary"),
+      error: browserBoundary(plannedRoute.error, "error boundary"),
+      notFound: browserBoundary(plannedRoute.notFound, "not-found boundary"),
+    };
     if (route.kind === "handler" && facts(route.source).upgrade) {
       const why = "the next-ws UPGRADE export is not migrated; wire the WebSocket handler into the target server";
       flags.push({ file: route.source, why });
@@ -1758,6 +1801,10 @@ function fileRoutes(
 function routeModuleFlags(modules: Record<string, RouteModuleFacts>): Flag[] {
   const flags: Flag[] = [];
   for (const [file, facts] of Object.entries(modules)) {
+    if (facts.generateStaticParams) flags.push({
+      file,
+      why: "generateStaticParams is not used by Start; list those paths in the Start prerender configuration if they must be generated at build time",
+    });
     for (const unknown of facts.unknownExports ?? [])
       flags.push({
         file: unknown.file,
@@ -2314,8 +2361,27 @@ interface AppCode {
 interface AppCodeFacts {
   /** The app's own modules: the Next.js model's `sourceFiles()`. */
   sources: readonly string[];
+  jsWithJsx: Flag | null;
   /** The Next.js model's `instrumentationFile()`. */
   instrumentationFile: string | null;
+}
+
+/** Next parses JSX in .js/.mjs/.cjs; the CLI's workspace-wide symbols lookup does not. */
+function firstJsWithJsx(sources: readonly string[]): Flag | null {
+  for (const file of sources) {
+    if (!/\.[cm]?js$/.test(file)) continue;
+    const text = files.read(file);
+    if (!/<[A-Za-z>]/.test(text)) continue;
+    const jsx = parse({ text, path: file, language: "tsx" }).root().find({
+      rule: { any: [{ kind: "jsx_element" }, { kind: "jsx_self_closing_element" }] },
+    });
+    if (jsx) return {
+      file,
+      line: jsx.range().start.line + 1,
+      why: "the CLI's semantic analysis cannot read JSX in JavaScript's non-JSX extensions; navigation stand-ins are kept. Rename JSX modules to .jsx and update their imports for native navigation",
+    };
+  }
+  return null;
 }
 
 /**
@@ -2340,12 +2406,12 @@ function appCode(
     testLoads?: FromStep<TestLoads>;
   } = {},
 ): Written & AppCode {
-  const navigationFacts: NavigationFacts | undefined = options.testLoads && {
+  const navigationFacts: NavigationFacts | undefined = !inventory.jsWithJsx && options.testLoads ? {
     pages: pagePaths(plan),
     mockedNavigation: new Set(options.testLoads.mockedNavigation),
     mockedLink: new Set(options.testLoads.mockedLink),
     loadedByTests: new Set(options.testLoads.loadedByTests),
-  };
+  } : undefined;
   const navigation = emptyNavigationReport();
   const standInsKept = new Set<string>();
   const routeModules = new Set(
@@ -2367,7 +2433,7 @@ function appCode(
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const wholeFileWrites: string[] = [];
-  const flagged: Flag[] = [];
+  const flagged: Flag[] = inventory.jsWithJsx ? [inventory.jsWithJsx] : [];
   for (const path of inventory.sources) {
     if (skipped.has(path)) {
       const text = files.read(path);
@@ -2381,9 +2447,30 @@ function appCode(
       path,
       language: "tsx",
     }).root();
+    for (const tag of root.findAll({ rule: { kind: "jsx_opening_element" } })) {
+      if (tag.field("name")?.text() === "style" && tag.children().some(attribute =>
+        attribute.kind() === "jsx_attribute" && attribute.child(0)?.text() === "jsx"
+      )) flagged.push({
+        file: path,
+        line: tag.range().start.line + 1,
+        why: "styled-jsx style scoping is not converted; move these styles to a CSS Module or a stylesheet before removing the jsx attribute",
+      });
+    }
     for (const literal of specifierStrings(root)) {
       const specifier = literal.text().slice(1, -1);
+      const unqualified = specifier.replace(/\.js$/, "");
+      if (!navigationFacts && [LINK_MODULE, NAVIGATION_MODULE].includes(unqualified))
+        standInsKept.add(unqualified);
       const statement = literal.parent();
+      if (unqualified === "next/image" && statement?.kind() === "import_statement" &&
+          statement.findAll({ rule: { kind: "import_specifier" } })
+            .some(binding => binding.field("name")?.text() === "StaticImageData")) {
+        flagged.push({
+          file: path,
+          line: literal.range().start.line + 1,
+          why: "Vite static image imports are URLs, not StaticImageData objects; update app types or provide image dimensions explicitly",
+        });
+      }
       if (/^next\/server(?:\.js)?$/.test(specifier) && statement?.kind() === "import_statement") {
         const after = statement.findAll({ rule: { kind: "import_specifier" } })
           .find((binding) => binding.field("name")?.text() === "after");
@@ -2402,7 +2489,7 @@ function appCode(
           why: "useServerInsertedHTML is inert in Start; move important scripts or styles to the root document",
         });
       }
-      if (!specifier.startsWith("next/") || MODULE_MAP[specifier.replace(/\.js$/, "")] || cookieStoreTypeImport(literal))
+      if (!specifier.startsWith("next/") || MODULE_MAP[specifier.replace(/\.js$/, "")] || compatibleTypeImport(literal))
         continue;
       if (routerDiagnosticFiles.has(path) && (ROUTER_MODULE.test(specifier) || HOOKS_MODULE.test(specifier)))
         continue; // The router test's precise diagnostic already explains this import.
@@ -2533,11 +2620,10 @@ interface BuildSetup {
 
 /** What the Next.js model read for the build: `nextConfig()`, `proxyFile()`, `postcssTailwind()`, `tracedAssetReads()`, `serverExternalPackages()` and `fonts()`. */
 interface BuildFacts {
-  config: NextConfigObject | null;
+  config: ReadConfig | null;
   /** next.config the Next.js model can't read without running it: it stays, flagged. */
   configUnreadable?: { file: string; why: string } | null;
-  /** The app's own modules (`sourceFiles()`). */
-  sources?: string[];
+  jsWithJsx: Flag | null;
   /** Whether the app's package.json says `"type": "module"`. */
   esModules: boolean;
   proxyFile: string | null;
@@ -2611,6 +2697,7 @@ function buildSetup(
     const migrated = migrateNextConfig(
       configRoot,
       object,
+      config.members,
       [...config.wrappers],
       `./${STAND_INS_DIR}/next/request`,
     );
@@ -2641,10 +2728,7 @@ function buildSetup(
     lingui:
       (usesLingui && files.exists(at("lingui.config.js"))) || facts.lingui,
     tailwind: inventory.tailwind,
-    jsxInJs: (inventory.sources ?? []).some(
-      (path) =>
-        /\.[cm]?js$/.test(path) && /<\/?[A-Za-z>]/.test(files.read(path)),
-    ),
+    jsxInJs: Boolean(inventory.jsWithJsx),
   };
   const tsconfig = at("tsconfig.json");
   const tsconfigPaths: Record<string, string[]> =
@@ -2716,6 +2800,9 @@ function buildSetup(
     inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`),
     flagged: [
       ...assets.flagged,
+      ...(config && facts.staticExportLine !== undefined
+        ? [{ file: config.file, line: facts.staticExportLine, why: STATIC_EXPORT_GAP }]
+        : []),
       // pageExtensions has a flag of its own (the run's inventory depends on it).
       ...(config?.unknownOptions ?? [])
         .filter(({ why }) => why !== app.pageExtensionsUnknown?.why)
@@ -3266,12 +3353,6 @@ function boundaries(
     option: "pendingComponent" | "errorComponent" | "notFoundComponent",
   ) => {
     if (!file) return;
-    if (ctx.facts(file).component.async) {
-      options.push({
-        note: `${option}: ${relativeImport(route.routeFile, file)} is an async server component, which TanStack can't render as a boundary.`,
-      });
-      return;
-    }
     imports.addDefault(name, relativeImport(route.routeFile, file));
     if (option === "errorComponent") imports.add(ROUTER_PACKAGE, "useRouter");
     options.push({
@@ -3332,9 +3413,12 @@ function nextProps(
   const wants = (name: string) => wanted === null || wanted.includes(name);
   const fields: string[] = [];
   let usesSearch = false;
-  if (wants("params") && (route.params.length || wanted !== null)) {
+  // A layout may destructure only `children` and still declare the required Next.js
+  // params prop on its type. Next supplies params whether or not the layout reads it.
+  if ((route.kind === "layout" && facts.component.takesProps) ||
+      (wants("params") && (route.params.length || wanted !== null))) {
     fields.push(
-      `params: ${use.syncable()}(${paramsExpression(route.params, "data.params")}) as Props["params"]`,
+      `params: ${use.syncable()}(${paramsExpression(route.params, "data.params")}) as unknown as Props["params"]`,
     );
   }
   if (wants("searchParams") && route.kind === "page") {
@@ -3348,7 +3432,9 @@ function nextProps(
   fields.push(...extra);
   const text = `{ ${fields.join(", ")} }`;
   return {
-    text: wanted === null && fields.length ? `(${text} as Props)` : text,
+    text: route.kind === "layout" && facts.component.takesProps
+      ? `${text} as Props`
+      : wanted === null && fields.length ? `(${text} as Props)` : text,
     usesSearch,
   };
 }
@@ -3479,15 +3565,33 @@ ${router().fileRouteStatement(route.id, [...options, { name: "component", value:
 }
 
 function emitClientLayout(route: PlannedRoute, ctx: EmitContext): string {
+  const facts = ctx.facts(route.source);
   const imports = new Imports();
   imports.add(ROUTER_PACKAGE, "createFileRoute", "Outlet");
-  imports.addDefault("Layout", relativeImport(route.routeFile, route.source));
+  const source = relativeImport(route.routeFile, route.source);
+  imports.addDefault("Layout", source);
   const options = boundaries(route, imports, ctx);
-  const component =
-    "() => (\n    <Layout>\n      <Outlet />\n    </Layout>\n  )";
-  return `${imports.text()}
+  let body = "";
+  let component = "Layout";
+  if (facts.component.takesProps) {
+    component = "RouteComponent";
+    imports.add("react", "useMemo");
+    const slotFields = ctx.slots(route.source).map((slot) => `${JSON.stringify(slot)}: null`);
+    const props = nextProps(facts, route, importing(imports, ctx, route), slotFields);
+    body = `
+${propsAlias(source, props.text)}
+function RouteComponent() {
+  const params = Route.useParams() as Record<string, string>;
+  const props = useMemo(() => {
+    ${/\bdata\b/.test(props.text) ? "const data = { params };\n    " : ""}return ${props.text};
+  }, [params]);
+  return <Layout {...props}><Outlet /></Layout>;
+}
+`;
+  }
+  return `${imports.text(body)}
 
-${router().fileRouteStatement(route.id, [...options, { name: "component", value: component }])}`;
+${router().fileRouteStatement(route.id, [...options, { name: "component", value: component }])}${body}`;
 }
 
 function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
@@ -3502,10 +3606,7 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     "createCompositeComponent",
   );
   imports.addDefault("Layout", source);
-  const slots = (facts.component.props ?? []).filter((p) =>
-    ctx.slots(route.source).includes(p),
-  );
-  const slotFields = slots.map((s) => `${s}: null`);
+  const slotFields = ctx.slots(route.source).map((slot) => `${JSON.stringify(slot)}: null`);
   const guardProps = nextProps(facts, route, importing(imports, ctx, route), [
     "children: null",
     ...slotFields,
@@ -3526,7 +3627,7 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
   const input = "(data: { params: Record<string, string> }) => data";
   const guardBody = facts.guards
     ? `
-    await ${importing(imports, ctx, route).settle()}(Layout(${guardProps.text}));
+    await ${importing(imports, ctx, route).settle()}(Layout(${facts.component.takesProps ? guardProps.text : ""}));
     return null;
   `
     : "";
@@ -3538,7 +3639,7 @@ const guardLayout = ${serverFn({ method: "GET", validator: input, handler: `asyn
 `
     : "";
   const loadBody = `({
-    layout: await createCompositeComponent((props: { children?: ReactNode }) => Layout(${renderProps.text})),${head.returned.map((r) => `\n    ${r},`).join("")}
+    layout: await createCompositeComponent(${facts.component.takesProps ? "(props: { children?: ReactNode })" : "()"} => Layout(${facts.component.takesProps ? renderProps.text : ""})),${head.returned.map((r) => `\n    ${r},`).join("")}
   })`;
   const body = `
 ${propsAlias(source, guard + loadBody)}${guard}
@@ -3575,8 +3676,7 @@ function RouteComponent() {
   );
 }
 `;
-  return `import type { ReactNode } from "react";
-${imports.text(body)}${body}`;
+  return `${facts.component.takesProps ? 'import type { ReactNode } from "react";\n' : ""}${imports.text(body)}${body}`;
 }
 
 function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
@@ -3597,7 +3697,9 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
         ? ""
         : arity === 1 || (arity === null && !usesParams)
           ? "toNextRequest(request)"
-          : `toNextRequest(request), { params: ${importing(imports, ctx, route).syncable()}(${paramsExpression(route.params, "params")}) }`;
+          // The app may narrow incoming URL strings to a union. Next still passed the
+          // raw values; assert the context type without filtering or fabricating params.
+          : `toNextRequest(request), { params: ${importing(imports, ctx, route).syncable()}(${paramsExpression(route.params, "params")}) }${arity === null ? "" : ` as unknown as Parameters<typeof ${method}>[1]`}`;
     const needsParams = args.includes("params");
     const callee =
       arity === null
@@ -4491,10 +4593,10 @@ function rewriteModules(
     if (rewritten.some((statement) => within(string, statement))) continue;
     const text = string.text();
     const specifier = text.slice(1, -1);
-    const cookieType = cookieStoreTypeImport(string);
-    if (cookieType) {
-      const target = mappedSpecifier(file, "next/headers", supportDir)!;
-      edits.push(replace(string.parent()!, `import type { ${cookieType} } from ${JSON.stringify(target)};`));
+    const typeImport = compatibleTypeImport(string);
+    if (typeImport) {
+      const target = mappedSpecifier(file, typeImport.module, supportDir)!;
+      edits.push(replace(string.parent()!, `import type { ${typeImport.bindings.join(", ")} } from ${JSON.stringify(target)};`));
       continue;
     }
     const mapped = mappedSpecifier(file, specifier, supportDir);
@@ -4503,19 +4605,27 @@ function rewriteModules(
   return edits;
 }
 
-/** Only recognize the type; other exports of this private adapter stay unsupported. */
-function cookieStoreTypeImport(literal: SgNode): string | null {
-  if (!/^["']next\/dist\/server\/web\/spec-extension\/adapters\/request-cookies(?:\.js)?["']$/.test(literal.text()))
-    return null;
+/** Only recognize stand-in types; other exports of these entry points stay unsupported. */
+function compatibleTypeImport(literal: SgNode): { module: string; bindings: string[] } | null {
+  const specifier = literal.text().slice(1, -1).replace(/\.js$/, "");
+  const target = specifier === "next/types"
+    ? { module: "next", names: ["MetadataRoute", "Metadata", "ResolvingMetadata", "Viewport"] }
+    : specifier === "next/dist/server/web/spec-extension/adapters/request-cookies"
+      ? { module: "next/headers", names: ["ReadonlyRequestCookies"] }
+      : null;
+  if (!target || literal.parent()?.kind() !== "import_statement") return null;
   const clause = literal.parent()?.children().find((node) => node.kind() === "import_clause");
   const named = clause?.children().find((node) => node.kind() === "named_imports");
   const bindings = named?.children().filter((node) => node.kind() === "import_specifier");
-  if (clause?.children().filter((node) => node.isNamed()).length !== 1 || bindings?.length !== 1)
-    return null;
-  const binding = bindings[0]!;
-  const alias = binding.field("alias")?.text();
-  return binding.field("name")?.text() === "ReadonlyRequestCookies"
-    ? `ReadonlyRequestCookies${alias ? ` as ${alias}` : ""}` : null;
+  if (clause?.children().filter((node) => node.isNamed()).length !== 1 || !bindings?.length) return null;
+  const imports: string[] = [];
+  for (const binding of bindings) {
+    const name = binding.field("name")?.text() ?? "";
+    if (!target.names.includes(name)) return null;
+    const alias = binding.field("alias")?.text();
+    imports.push(alias ? `${name} as ${alias}` : name);
+  }
+  return { module: target.module, bindings: imports };
 }
 
 /**
@@ -6850,6 +6960,8 @@ const DROPPED: Record<string, string> = {
   staticPageGenerationTimeout: "Next.js only",
 };
 
+const STATIC_EXPORT_GAP = 'static export (output: "export") is not converted; the migration writes a Nitro server instead. Configure Start prerendering and verify its output before deploying to a static host';
+
 /** Options src/server.ts and vite.config.ts read from app.config at runtime and build time. */
 /**
  * next.config plugins kept around the exported config, by the package they come from: what they add
@@ -6872,6 +6984,8 @@ const KEPT = new Set([
 ]);
 
 interface ConfigFacts {
+  /** Line of an output option that requests or may request a static export. */
+  staticExportLine?: number;
   lingui: boolean;
   /**
    * The @tailwindcss/postcss range the app's PostCSS config runs, or null. Its Vite plugin compiles the
@@ -6932,6 +7046,16 @@ function keyOf(pair: SgNode): string {
   return key?.text().replace(/^["']|["']$/g, "") ?? "";
 }
 
+/** Unknown, including an env/identifier value, could request export. */
+function couldExport(value: SgNode | null): boolean {
+  if (value?.kind() === "string") return value.text().slice(1, -1) === "export";
+  if (value?.text() === "undefined") return false;
+  if (value?.kind() === "ternary_expression") return couldExport(value.field("consequence")) || couldExport(value.field("alternative"));
+  if (value && ["as_expression", "satisfies_expression", "parenthesized_expression"].includes(String(value.kind())))
+    return couldExport(value.children().find(node => node.isNamed() && node.kind() !== "comment") ?? null);
+  return true;
+}
+
 interface MigratedConfig {
   appConfig: string;
   /** Top-level statements that only make sense at build time (they read import.meta.url), with the imports they use. */
@@ -6947,6 +7071,7 @@ interface MigratedConfig {
 function migrateNextConfig(
   root: SgNode,
   configObject: SgNode,
+  members: readonly { start: number; end: number }[],
   wrappers: string[],
   supportImport: string,
 ): MigratedConfig {
@@ -6961,16 +7086,21 @@ function migrateNextConfig(
     unknown: [],
   };
 
-  const pairs = configObject
-    .children()
-    .filter((c) =>
-      ["pair", "method_definition", "shorthand_property_identifier"].includes(
-        String(c.kind()),
-      ),
-    );
+  const membersByOffset = new Map(root.findAll({
+    rule: { any: ["pair", "method_definition", "shorthand_property_identifier"].map(kind => ({ kind })) },
+  }).map(node => [node.range().start.index, node]));
+  const pairs = new Map<string, SgNode>();
+  for (const { start, end } of members) {
+    const node = membersByOffset.get(start);
+    if (node?.range().end.index === end) pairs.set(keyOf(node), node);
+  }
   const kept: string[] = [];
-  for (const pair of pairs) {
-    const key = keyOf(pair);
+  for (const [key, pair] of pairs) {
+    if (key === "output" && couldExport(pair.field("value"))) {
+      facts.staticExportLine = pair.range().start.line + 1;
+      facts.dropped.push({ key, why: STATIC_EXPORT_GAP });
+      continue;
+    }
     if (key === "reactCompiler") facts.reactCompiler = true;
     if (key === "experimental" && /@lingui\/swc-plugin/.test(pair.text()))
       facts.lingui = true;
@@ -7602,10 +7732,14 @@ function packageAliases(): Plugin {
     resolveId: {
       order: "pre",
       handler(source, importer, options) {
+        const specifier = source.replace(/\\.js$/, "");
         // Next.js renders client components on the server too, so "client-only" only rejects server components.
-        if (source === "client-only" && this.environment.name === "ssr") return EMPTY_MODULE;
-        const target = replacedModules[source] ?? replacedModules[source.replace(/\.js$/, "")];
-        return target ? this.resolve(target, importer, { ...options, skipSelf: true }) : null;
+        if (specifier === "client-only" && this.environment.name === "ssr") return EMPTY_MODULE;
+        const target = replacedModules[source] ?? replacedModules[specifier];
+        // Start's marker exports are import-only; CommonJS packages may require Next's markers.
+        // Keep Start's environment protection but resolve the replacement under import conditions.
+        const marker = specifier === "server-only" || specifier === "client-only";
+        return target ? this.resolve(target, importer, { ...options, kind: marker && options.kind === "require-call" ? "import-statement" : options.kind, skipSelf: true }) : null;
       },
     },
     load: (id) => (id === EMPTY_MODULE ? "export {};" : null),
