@@ -158,6 +158,22 @@ test("React 18 and its types go to React 19", async () => {
   assert.deepEqual([pkg.dependencies.react, pkg.dependencies["react-dom"], pkg.devDependencies["@types/react"], pkg.devDependencies["@types/react-dom"]], ["19.2.7", "19.2.7", "^19.2.0", "^19.2.0"]);
 });
 
+test("next/web-vitals goes to a stand-in on the web-vitals package, which the app then depends on; an app without it gets neither", async () => {
+  // apps/website: Next's compiled web-vitals sets e.ab = __dirname, which throws in a Vite client and stopped hydration.
+  const files = {
+    "app/web-vitals.tsx": `"use client";\nimport { useReportWebVitals } from "next/web-vitals";\n\nexport function WebVitals() {\n  useReportWebVitals((metric) => console.log(metric.name));\n  return null;\n}\n`,
+  };
+  const out = await migrate(files);
+  assert.match(out["app/web-vitals.tsx"]!, /from "\.\.\/src\/start\/next\/web-vitals";/);
+  assert.match(out["src/start/next/web-vitals.ts"]!, /export function useReportWebVitals/);
+  assert.match(JSON.parse(out["package.json"]!).dependencies["web-vitals"], /^\^6/);
+  const { flagged } = await outputOf(files);
+  assert.equal(flagged.filter((f) => /web-vitals/.test(f.why)).length, 0);
+  const plain = await migrate({});
+  assert.equal(plain["src/start/next/web-vitals.ts"], undefined);
+  assert.equal(JSON.parse(plain["package.json"]!).dependencies["web-vitals"], undefined);
+});
+
 test("next/form imports go to the stand-in", async () => {
   const out = await migrate({
     "app/search.tsx": `import Form from "next/form";\nexport const Search = () => <Form action="/search"><input name="q" /></Form>;\n`,
@@ -316,6 +332,31 @@ test("what a layout renders in its <head> stays in the layout when the document 
   assert.doesNotMatch(layout, /<head>|<html|<body/);
 });
 
+test("a document layout that doesn't cover every page stops the run up front, naming the pages outside it", async () => {
+  // Reviewer's fixture for d68566f3: (fr) writes <html lang="fr">; (ja) renders it through an imported
+  // component, which the inventory doesn't see. Next.js renders each route in its own language.
+  for (const root of [`export default function RootLayout(props: { children: React.ReactNode }) {\n  return props.children;\n}\n`, null]) {
+    const run = await runWorkflow(WORKFLOW_PATH, {
+      host: "quickjs",
+      params: { install: false, finalize: false },
+      target: {
+        "package.json": manifest(),
+        ...(root ? { "app/layout.tsx": root } : {}),
+        "app/(fr)/layout.tsx": `export default function FrLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="fr">\n      <body>{children}</body>\n    </html>\n  );\n}\n`,
+        "app/(fr)/page.tsx": `export default function Accueil() {\n  return <h1>Bonjour</h1>;\n}\n`,
+        "app/(ja)/doc.tsx": `export function Doc({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="ja">\n      <body>{children}</body>\n    </html>\n  );\n}\n`,
+        "app/(ja)/layout.tsx": `import { Doc } from "./doc";\n\nexport default function JaLayout({ children }: { children: React.ReactNode }) {\n  return <Doc>{children}</Doc>;\n}\n`,
+        "app/(ja)/ja/page.tsx": `export default function Hajime() {\n  return <h1>Konnichiwa</h1>;\n}\n`,
+      },
+    });
+    assert.notEqual(run.status, "succeeded");
+    const error = run.steps.find((s) => s.error)?.error ?? run.error ?? "";
+    assert.match(error, /app\/\(fr\)\/layout\.tsx/);
+    assert.match(error, /app\/\(ja\)\/ja\/page\.tsx/);
+    assert.deepEqual(Object.keys(run.changes), []);
+  }
+});
+
 test("several layouts that render <html> (Next.js's multiple root layouts) stop the run before anything is written, saying why", async () => {
   const document = (name: string) => `export default function ${name}({ children }: { children: React.ReactNode }) {
   return (
@@ -422,8 +463,8 @@ test("a name a dependency doesn't export is shimmed in vite dev's dependency opt
   const out = await migrate({});
   const config = out["vite.config.ts"]!;
   assert.match(config, /\n {2}build: \{ rolldownOptions: \{ shimMissingExports: true \} \},/);
-  assert.match(config, /\n {2}optimizeDeps: \{ rolldownOptions: \{ shimMissingExports: true, plugins: \[unresolvedRequiresInDeps\(\)\] \} \},/);
-  assert.match(config, /import \{ unloadableRequireExternals, unresolvedRequiresInDeps \} from "\.\/src\/start\/server-externals";/);
+  assert.match(config, /\n {2}optimizeDeps: \{ rolldownOptions: \{ shimMissingExports: true, plugins: \[optionalRequiresInDeps\(\)\] \} \},/);
+  assert.match(config, /import \{ lazyRequireExternals, optionalRequiresInDeps \} from "\.\/src\/start\/server-externals";/);
 });
 
 test("the code it writes has no non-null assertions, which apps' lint configs (no-non-null-assertion) reject", async () => {
@@ -621,6 +662,176 @@ export default config;
   assert.match(app, /source: "\/docs\/:path\*"/);
 });
 
+test("app.config pruning reads the syntax tree: a regex with /* in it isn't a comment, and an initializer that may have side effects stays", async () => {
+  // Reviewer's fixture for 86f67d44: the text scanner took /* in the regex for a block comment, dropped
+  // both consts, and left redirects() reading rule.
+  const out = await migrate({
+    "next.config.ts": `const marker = "/kept";
+const rule = /[/*]/.test("x") ? "/unused" : marker;
+const registered = registerSomething();
+const unusedPure = { a: [1, "two"], b: \`t\${marker}\` };
+function registerSomething() { return 1; }
+const config = {
+  redirects: async () => [{ source: rule, destination: "/", permanent: false }],
+};
+export default config;
+`,
+  });
+  const app = out["app.config.ts"]!;
+  assert.match(app, /const marker = "\/kept";/);
+  assert.match(app, /const rule = \/\[\/\*\]\/\.test\("x"\) \? "\/unused" : marker;/);
+  assert.match(app, /const registered = registerSomething\(\);/);
+  assert.doesNotMatch(app, /unusedPure/);
+});
+
+test("app.config pruning keeps an unused read that may run a getter, so loading the config runs what next.config ran", async () => {
+  // Review of aa8978e9: a property read counted as pure, so a getter Next.js ran when it loaded the
+  // config didn't run after migration.
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { pathToFileURL } = await import("node:url");
+  const files = {
+    "next.config.mjs": `import { settings } from "./settings.mjs";
+const counter = { get hit() { globalThis.__getterRuns = (globalThis.__getterRuns ?? 0) + 1; return 1; } };
+const unusedRead = counter.hit;
+const unusedImported = settings.load;
+const unusedSpread = { ...counter };
+const unusedEnv = process.env.UNUSED_FLAG ?? "x";
+const unusedMeta = import.meta.url;
+export default { reactStrictMode: true };
+`,
+    "settings.mjs": `export const settings = { get load() { globalThis.__getterRuns = (globalThis.__getterRuns ?? 0) + 1; return 1; } };\n`,
+  };
+  const out = await migrate(files);
+  const runs = async (name: string, text: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "config-getters-"));
+    writeFileSync(join(dir, "settings.mjs"), files["settings.mjs"]);
+    writeFileSync(join(dir, name), text);
+    const state = globalThis as { __getterRuns?: number };
+    state.__getterRuns = 0;
+    await import(pathToFileURL(join(dir, name)).href);
+    return state.__getterRuns;
+  };
+  assert.equal(await runs("app.config.ts", out["app.config.ts"]!), await runs("next.config.mjs", files["next.config.mjs"]));
+  assert.equal(await runs("next.config.mjs", files["next.config.mjs"]), 3);
+  // Reads of process.env and import.meta run nothing: those consts still go.
+  assert.doesNotMatch(out["app.config.ts"]!, /unusedEnv|unusedMeta/);
+});
+
+test("@next/mdx options that use next.config's own bindings carry them into vite.config, and a page.mdx it compiles isn't flagged", async () => {
+  // Review of 0432bbf1: a local plugin function, a local options object and an imported extension came
+  // out as undefined names in vite.config.ts, unflagged; the routed page.mdx got the unknown-compiler flag.
+  const ts = (await import("typescript")).default;
+  const unknownNames = (text: string) => {
+    const file = "vite.config.ts";
+    const host = ts.createCompilerHost({ noEmit: true, allowJs: true });
+    const getSourceFile = host.getSourceFile;
+    host.getSourceFile = (name, language) => (name === file ? ts.createSourceFile(file, text, language) : getSourceFile.call(host, name, language));
+    const program = ts.createProgram([file], { noEmit: true, types: [], noLib: false }, host);
+    return program.getSemanticDiagnostics(program.getSourceFile(file)).filter((d) => d.code === 2304 || d.code === 2552)
+      .map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n"));
+  };
+  const files = {
+    "next.config.mjs": `import createMDX from "@next/mdx";
+import { mdxExtension } from "./mdx-extension.mjs";
+import remarkGfm from "remark-gfm";
+
+function remarkLocal() { return (tree) => tree; }
+const theme = "github-dark";
+const prettyOptions = { theme, keepBackground: false };
+const withMDX = createMDX({
+  extension: mdxExtension,
+  options: {
+    remarkPlugins: [remarkGfm, remarkLocal],
+    rehypePlugins: [["rehype-pretty-code", prettyOptions]],
+  },
+});
+export default withMDX({ pageExtensions: ["ts", "tsx", "mdx"] });
+`,
+    "mdx-extension.mjs": `export const mdxExtension = /\\.mdx?$/;\n`,
+    "app/docs/page.mdx": `# Docs\n\nHello.\n`,
+  };
+  const out = await migrate(files);
+  const vite = out["vite.config.ts"]!;
+  assert.deepEqual(unknownNames(vite), []);
+  assert.match(vite, /import \{ mdxExtension \} from "\.\/mdx-extension\.mjs";/);
+  assert.match(vite, /function remarkLocal\(\)[\s\S]*const theme = "github-dark";[\s\S]*const prettyOptions = \{ theme, keepBackground: false \};[\s\S]*include: mdxExtension/);
+  const { flagged } = await outputOf(files);
+  assert.deepEqual(flagged.filter((f) => f.file === "app/docs/page.mdx" || /@next\/mdx/.test(f.why)), []);
+
+  // A binding vite.config.ts can't run (CommonJS) isn't carried: flagged, with the commented stub.
+  const cjs = {
+    "next.config.mjs": `import createMDX from "@next/mdx";
+const remarkLocal = require("./remark-local.cjs");
+const withMDX = createMDX({ options: { remarkPlugins: [remarkLocal] } });
+export default withMDX({});
+`,
+  };
+  const refused = await migrate(cjs);
+  assert.deepEqual(unknownNames(refused["vite.config.ts"]!), []);
+  assert.match(refused["vite.config.ts"]!, /\/\/ next\.config's @next\/mdx options weren't converted \(the options use remarkLocal, whose declaration uses CommonJS/);
+  assert.ok((await outputOf(cjs)).flagged.some((f) => /@next\/mdx's options aren't converted/.test(f.why)));
+});
+
+test("@next/mdx becomes @mdx-js/rollup in vite.config with the same plugins, its imports and mdx-components as provider", async () => {
+  // apps/website's next.config: plugin names as strings, a [name, options] tuple whose options use an import.
+  const out = await migrate({
+    "next.config.ts": `import createMDX from "@next/mdx";
+import { darkTheme } from "./theme";
+
+const withMDX = createMDX({
+  extension: /\\.mdx?$/,
+  options: {
+    remarkPlugins: ["remark-gfm", ["remark-mdx-frontmatter", { name: "frontmatter" }]],
+    rehypePlugins: ["rehype-slug", ["rehype-pretty-code", { theme: darkTheme, keepBackground: false }]],
+  },
+});
+
+export default withMDX({ reactStrictMode: true });
+`,
+    "theme.ts": `export const darkTheme = { name: "dark" };\n`,
+    "mdx-components.tsx": `export function useMDXComponents(components: Record<string, unknown>) {\n  return components;\n}\n`,
+  });
+  const config = out["vite.config.ts"]!;
+  assert.match(config, /import mdx from "@mdx-js\/rollup";/);
+  assert.match(config, /import mdxRemarkGfm from "remark-gfm";/);
+  assert.match(config, /import mdxRemarkMdxFrontmatter from "remark-mdx-frontmatter";/);
+  assert.match(config, /import mdxRehypePrettyCode from "rehype-pretty-code";/);
+  assert.match(config, /import \{ darkTheme \} from "\.\/theme";/);
+  assert.match(config, /\{ enforce: "pre", \.\.\.mdx\(\{ \.\.\.\{ remarkPlugins: \[mdxRemarkGfm, \[mdxRemarkMdxFrontmatter, \{ name: "frontmatter" \}\]\], rehypePlugins: \[mdxRehypeSlug, \[mdxRehypePrettyCode, \{ theme: darkTheme, keepBackground: false \}\]\] \}, include: \/\\\.mdx\?\$\/, providerImportSource: fileURLToPath\(new URL\("\.\/mdx-components\.tsx", import\.meta\.url\)\) \}\) \}/);
+  assert.match(JSON.parse(out["package.json"]!).devDependencies["@mdx-js/rollup"], /^\^3/);
+  const { dropped, flagged } = await outputOf({ "next.config.ts": `import createMDX from "@next/mdx";\nconst withMDX = createMDX({});\nexport default withMDX({});\n` });
+  assert.match(dropped.find((d) => d.key === "withMDX")!.why, /converted/);
+  assert.equal(flagged.filter((f) => /mdx/i.test(f.why)).length, 0);
+});
+
+test("@next/mdx options built at runtime are flagged, with a commented @mdx-js/rollup stub in vite.config", async () => {
+  const next = `import createMDX from "@next/mdx";
+import { plugins } from "./mdx-plugins";
+
+const withMDX = createMDX({ options: { remarkPlugins: plugins() } });
+export default withMDX({});
+`;
+  const files = { "next.config.ts": next, "mdx-plugins.ts": "export const plugins = () => [];\n" };
+  const out = await migrate(files);
+  assert.match(out["vite.config.ts"]!, /\/\/ next\.config's @next\/mdx options weren't converted \(remarkPlugins isn't an array literal\)/);
+  assert.doesNotMatch(out["vite.config.ts"]!, /import mdx from/);
+  const { flagged } = await outputOf(files);
+  assert.ok(flagged.some((f) => f.file === "next.config.ts" && f.line === 4 && /@next\/mdx's options aren't converted/.test(f.why)), JSON.stringify(flagged));
+});
+
+test("an import app.config uses only as a type stays", async () => {
+  // apps/website: `import { NextConfig } from "next"` read only in `const config: NextConfig`.
+  const out = await migrate({
+    "next.config.ts": `import { NextConfig } from "next";\nimport type { Redirect } from "./types";\n\nconst extra: Redirect[] = [];\nconst config: NextConfig = { redirects: async () => extra };\nexport default config;\n`,
+    "types.ts": `export type Redirect = { source: string; destination: string; permanent: boolean };\n`,
+  });
+  const app = out["app.config.ts"]!;
+  assert.match(app, /import \{ NextConfig \} from "\.\/src\/start\/next\/request";|import type \{ NextConfig \} from "\.\/src\/start\/next\/request";/);
+  assert.match(app, /import type \{ Redirect \} from "\.\/types";/);
+});
+
 test("a CommonJS next.config becomes an app.config module with a default export", async () => {
   const out = await migrate({ "next.config.ts": null as never, "next.config.js": `const nextConfig = { reactStrictMode: true, swcMinify: true };\nmodule.exports = nextConfig;\n` });
   assert.match(out["app.config.ts"]!, /\nexport default nextConfig;\n$/);
@@ -648,8 +859,16 @@ test("the built server exits on SIGTERM and SIGINT as next start does (a Nitro p
 
 test("vite.config keeps a required external that can't load lazy, ahead of Nitro's require-to-import facade", async () => {
   const config = (await migrate({}))["vite.config.ts"]!;
-  assert.match(config, /import \{ unloadableRequireExternals(, unresolvedRequiresInDeps)? \} from "\.\/src\/start\/server-externals";/);
-  assert.ok(config.indexOf("unloadableRequireExternals(),") > 0 && config.indexOf("unloadableRequireExternals(),") < config.indexOf("nitro({"));
+  assert.match(config, /import \{ lazyRequireExternals(, optionalRequiresInDeps)? \} from "\.\/src\/start\/server-externals";/);
+  assert.ok(config.indexOf("lazyRequireExternals(),") > 0 && config.indexOf("lazyRequireExternals(),") < config.indexOf("nitro({"));
+});
+
+test("server function calls from the browser name the page the router is loading: Start's entry is the page-request middleware", async () => {
+  const out = await migrate({});
+  assert.match(out["vite.config.ts"]!, /tanstackStart\(\{[^)]*start: \{ entry: "start\/next-page-request" \}/);
+  assert.match(out["src/router.tsx"]!, /import \{ setPageRouter \} from "\.\/start\/next-page-request";[\s\S]*setPageRouter\(router\);/);
+  assert.match(out["src/start/next-page-request.ts"]!, /export const startInstance = createStart/);
+  assert.ok(out["src/start/next/page-headers.ts"]);
 });
 
 test("next.config's turbopack.resolveAlias entries are Vite aliases", async () => {

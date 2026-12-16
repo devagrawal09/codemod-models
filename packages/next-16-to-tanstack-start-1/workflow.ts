@@ -217,6 +217,8 @@ export default async function nextToTanStackStart({
     return {
       sources,
       jsWithJsx: jsFilesWithJsx(sources),
+      // next/web-vitals gets a stand-in on the web-vitals package, which the app then depends on.
+      webVitals: sources.some((file) => /["']next\/web-vitals(?:\.js)?["']/.test(files.read(file))),
       routeFiles: nextjs.appRouterFiles(app),
       documentLayouts: nextjs.documentLayouts(app),
       routeModules: nextjs.routeModules(app),
@@ -314,6 +316,7 @@ export default async function nextToTanStackStart({
       !tests.routerTests.length,
   );
   if (!rootParams) unusedStandIns.push(ROOT_PARAMS_MODULE);
+  if (!inventory.webVitals) unusedStandIns.push("next/web-vitals");
 
   const standIns = await step(
     "Add stand-in modules for the next/* imports the app keeps",
@@ -1455,6 +1458,17 @@ function planFileRoutes(
     new Error(
       `${intro} ${layouts.length} layouts render <html> and <body> (${layouts.join(", ")}): Next.js's multiple root layouts, a full page load between them. TanStack Start renders one document, from src/routes/__root.tsx, so this isn't migrated: give the app one layout that renders <html> and <body> (the root layout, or one below it), then run the migration again. Nothing was written.`,
     );
+  // The one document TanStack Start renders has to be the one every page had: the layout that gives it
+  // has to sit above every page. A page outside it got its document from elsewhere (a layout of its own,
+  // maybe through an imported component the inventory can't see), so it isn't guessed.
+  const uncovered = (document: string) => {
+    const dir = document.slice(0, document.lastIndexOf("/") + 1);
+    return plan.routes.filter((route) => route.kind === "page" && !route.source.startsWith(dir)).map((route) => route.source);
+  };
+  const notEveryPage = (document: string, pages: readonly string[], intro: string) =>
+    new Error(
+      `${intro} ${document} renders <html> and <body>, but ${pages.length} page${pages.length === 1 ? "" : "s"} render outside it (${pages.join(", ")}): Next.js gives those the document of their own layouts (perhaps an imported component's <html>, which this can't see), and TanStack Start renders one document, from src/routes/__root.tsx, for every page. So this isn't migrated: give the app one layout that renders <html> and <body> above every page (the root layout, or one below it), then run the migration again. Nothing was written.`,
+    );
   const rootRoute = plan.routes.find((route) => route.kind === "root");
   if (rootRoute) {
     if (!options.documentLayouts || documents.includes(rootRoute.source)) return plan;
@@ -1462,6 +1476,8 @@ function planFileRoutes(
     if (below.length > 1)
       throw multipleRoots(below, `${rootRoute.source} renders no <html> and <body>, and`);
     if (!below.length) return plan;
+    const outside = uncovered(below[0]!);
+    if (outside.length) throw notEveryPage(below[0]!, outside, `${rootRoute.source} renders no <html> and <body>;`);
     return {
       ...plan,
       routes: plan.routes.map((route) =>
@@ -1476,6 +1492,8 @@ function planFileRoutes(
     )
     .sort((a, b) => a.source.split("/").length - b.source.split("/").length)[0];
   if (!nested) return plan;
+  const outsideNested = uncovered(nested.source);
+  if (outsideNested.length) throw notEveryPage(nested.source, outsideNested, "There is no root layout;");
   const root = {
     ...nested,
     kind: "root" as const,
@@ -2260,7 +2278,10 @@ function fileRoutes(
         }];
       }),
       ...plan.skipped.filter((s) => s.why.endsWith("write this route by hand")),
-      ...routeModuleFlags(inventory.routeModules as Record<string, RouteModuleFacts>),
+      // A page.mdx that vite.config's @mdx-js/rollup compiles (next.config's @next/mdx, converted) is
+      // known: it renders as under Next.js.
+      ...routeModuleFlags(inventory.routeModules as Record<string, RouteModuleFacts>)
+        .filter((flag) => !(flag.why.startsWith("route uses an extension whose compiler output is unknown") && mdxCompiles(app, flag.file))),
     ],
     rootLayout,
     documentLayout,
@@ -3158,6 +3179,8 @@ interface BuildFacts {
   /** next.config the Next.js model can't read without running it: it stays, flagged. */
   configUnreadable?: { file: string; why: string } | null;
   jsWithJsx: readonly Flag[];
+  /** Whether the app imports next/web-vitals. */
+  webVitals?: boolean;
   /** Whether the app's package.json says `"type": "module"`. */
   esModules: boolean;
   proxyFile: string | null;
@@ -3275,6 +3298,13 @@ function buildSetup(
       (usesLingui && files.exists(at("lingui.config.js"))) || facts.lingui,
     tailwind: inventory.tailwind,
     jsxInJs: inventory.jsWithJsx.length > 0,
+    webVitals: inventory.webVitals ?? false,
+    // Next.js's MDX provider is mdx-components at the app's root or in src/.
+    mdx: facts.mdx ? {
+      ...facts.mdx,
+      provider:
+        ["", "src/"].flatMap((dir) => ["tsx", "ts", "jsx", "js"].map((ext) => `${dir}mdx-components.${ext}`)).find((file) => files.exists(at(file))) ?? null,
+    } : null,
   };
   const tsconfig = at("tsconfig.json");
   const tsconfigPaths: Record<string, string[]> =
@@ -3364,6 +3394,9 @@ function buildSetup(
         ? [{ file: config.file, line: facts.staticExportLine, why: STATIC_EXPORT_GAP }]
         : []),
       ...turbo.flagged,
+      ...(config && facts.mdx && !facts.mdx.options
+        ? [{ file: config.file, line: facts.mdx.line, why: `@next/mdx's options aren't converted (${facts.mdx.why}); .mdx won't compile until vite.config.ts's commented @mdx-js/rollup stub is filled in` }]
+        : []),
       // pageExtensions has a flag of its own (the run's inventory depends on it).
       ...(config?.unknownOptions ?? [])
         .filter(({ why }) => why !== app.pageExtensionsUnknown?.why)
@@ -5488,6 +5521,7 @@ const MODULE_MAP: Record<string, { support: string } | { module: string }> = {
   "next/cache": { support: "next/cache" },
   "next/constants": { support: "next/constants" },
   "next/root-params": { support: "next/root-params" },
+  "next/web-vitals": { support: "next/web-vitals" },
   "geist/font/mono": { support: "geist/font" },
   "geist/font/sans": { support: "geist/font" },
   "next/og": { module: "@vercel/og" },
@@ -6632,7 +6666,12 @@ function propRoutes(
     (use) =>
       !passedAlong.test(String(use.node.kind())) &&
       !passedAlong.test(String(use.node.parent()?.kind())) &&
-      use.node.range().start.index !== name.range().start.index,
+      // The declaration itself, told apart by file and span (another file's use can start at the same offset).
+      !(
+        fileOf(use.node) === fileOf(name) &&
+        use.node.range().start.index === name.range().start.index &&
+        use.node.range().end.index === name.range().end.index
+      ),
   );
   const renders = rendered.every((use) =>
     /^jsx_(opening|self_closing)_element$/.test(String(use.node.parent()?.kind())),
@@ -7891,6 +7930,8 @@ const VERSIONS = {
     "@babel/core": "7.29.16",
   },
   svgr: { "vite-plugin-svgr": "5.2.0" },
+  mdx: { "@mdx-js/rollup": "^3.1.1" },
+  webVitals: { "web-vitals": "^6.2.3" },
   /** The pages API adapter's Node request and response: the srvx Nitro 3.0.261103-rc runs on. */
   pagesApi: { srvx: "1.0.8" },
   /** Only when the app has TypeScript but not Node's types, which the pages API adapter needs. */
@@ -7983,6 +8024,10 @@ interface ConfigFacts {
   reactCompiler: boolean;
   /** next.config runs @svgr/webpack: an `.svg` import is a React component. */
   svgr?: boolean;
+  /** The app imports next/web-vitals: its stand-in needs the web-vitals package. */
+  webVitals?: boolean;
+  /** next.config wraps itself with @next/mdx: .mdx modules compile with @mdx-js/rollup. */
+  mdx?: MdxFacts | null;
   /** Pages API routes became server routes: src/start/pages-api.ts imports srvx and Node's types. */
   pagesApi?: boolean;
   /** The app writes JSX in .js files, which Next.js compiles and Vite doesn't. */
@@ -8057,6 +8102,205 @@ interface MigratedConfig {
  * next.config's text, given the config object (from the Next.js model's configOf), as app.config.ts:
  * Next-only options dropped, wrappers unwrapped, build-time statements moved out.
  */
+/** next.config's @next/mdx, as @mdx-js/rollup takes it (vite.config.ts), or why it couldn't be read. */
+interface MdxFacts {
+  /** The name next.config bound createMDX()'s result to (`withMDX`), which the migration unwraps. */
+  wrapper: string | null;
+  line: number;
+  /** `@mdx-js/rollup`'s options as code, with plugin names imported; null when they couldn't be read. */
+  options: string | null;
+  /** Import statements the options need: the plugins named by string, and next.config's own imports they use. */
+  imports: string[];
+  /** next.config's `extension` (a regex), which becomes `include`; null for @next/mdx's default, `.mdx`. */
+  extension: string | null;
+  /** next.config's own declarations the options or extension use (and what those use), in source order. */
+  prelude?: string[];
+  /** Why the options weren't converted. */
+  why?: string;
+  /** `mdx-components.tsx` (Next.js's providerImportSource), relative to vite.config, when the app has one. */
+  provider?: string | null;
+}
+
+/** An identifier for the default import of a plugin package: "remark-gfm" -> mdxRemarkGfm. */
+function mdxPluginName(pkg: string): string {
+  const words = pkg.replace(/^@/, "").split(/[^A-Za-z0-9]+/).filter(Boolean);
+  return `mdx${words.map((w) => w[0]!.toUpperCase() + w.slice(1)).join("")}`;
+}
+
+/**
+ * Reads `createMDX({ extension, options: { remarkPlugins, rehypePlugins, ... } })` from `@next/mdx`. Plugins
+ * written as package names (strings, as Turbopack needs) become default imports; plugins and option values
+ * that are expressions are kept as written, with the imports from next.config they use. Anything that isn't
+ * an object or array literal there (a variable, a spread, a call that builds the plugin list) isn't read.
+ */
+function readMdx(root: SgNode): MdxFacts | null {
+  const statement = root.findAll({ rule: { kind: "import_statement" } }).find((s) => s.field("source")?.text().slice(1, -1) === "@next/mdx");
+  const local = statement?.children().find((c) => c.kind() === "import_clause")?.children().find((c) => c.kind() === "identifier")?.text();
+  if (!statement || !local) return null;
+  const call = root.findAll({ rule: { kind: "call_expression" } }).find((c) => c.field("function")?.text() === local);
+  if (!call) return null;
+  const declarator = call.parent()?.kind() === "variable_declarator" ? call.parent() : null;
+  const facts: MdxFacts = {
+    wrapper: declarator?.field("name")?.text() ?? null,
+    line: call.range().start.line + 1,
+    options: null,
+    imports: [],
+    extension: null,
+  };
+  const unread = (why: string, node: SgNode = call) => ({ ...facts, line: node.range().start.line + 1, why });
+  const args = call.field("arguments")?.children().filter((c) => c.isNamed()) ?? [];
+  if (args.length > 1 || (args[0] && args[0].kind() !== "object")) return unread("createMDX() isn't called with an object literal");
+  const pairsOf = (object: SgNode) => object.children().filter((c) => c.isNamed());
+  const keyOf = (pair: SgNode) => pair.field("key")?.text().replace(/^["']|["']$/g, "") ?? "";
+  let optionsNode: SgNode | null = null;
+  let extensionNode: SgNode | null = null;
+  for (const member of args[0] ? pairsOf(args[0]) : []) {
+    if (member.kind() !== "pair") return unread("createMDX()'s object has a spread or a method", member);
+    if (keyOf(member) === "extension") {
+      extensionNode = member.field("value");
+      facts.extension = extensionNode?.text() ?? null;
+    }
+    else if (keyOf(member) === "options") optionsNode = member.field("value");
+  }
+  const generated = new Map<string, string>();
+  const converted: string[] = [];
+  if (optionsNode) {
+    if (optionsNode.kind() !== "object") return unread("@next/mdx's options aren't an object literal", optionsNode);
+    for (const member of pairsOf(optionsNode)) {
+      if (member.kind() !== "pair") return unread("@next/mdx's options have a spread or a shorthand", member);
+      const key = keyOf(member);
+      const value = member.field("value")!;
+      if (key !== "remarkPlugins" && key !== "rehypePlugins") {
+        converted.push(member.text());
+        continue;
+      }
+      if (value.kind() !== "array") return unread(`${key} isn't an array literal`, value);
+      const plugins: string[] = [];
+      for (const entry of value.children().filter((c) => c.isNamed())) {
+        const pluginOf = (node: SgNode) => {
+          if (node.kind() !== "string") return node.kind() === "identifier" || node.kind() === "member_expression" ? node.text() : null;
+          const pkg = node.text().slice(1, -1);
+          if (!generated.has(pkg)) generated.set(pkg, mdxPluginName(pkg));
+          return generated.get(pkg)!;
+        };
+        if (entry.kind() === "array") {
+          const [plugin, ...options] = entry.children().filter((c) => c.isNamed());
+          const name = plugin ? pluginOf(plugin) : null;
+          if (!name) return unread(`a ${key} entry isn't a plugin name, a plugin or [plugin, options]`, entry);
+          plugins.push(`[${[name, ...options.map((o) => o.text())].join(", ")}]`);
+        } else {
+          const name = pluginOf(entry);
+          if (!name) return unread(`a ${key} entry isn't a plugin name, a plugin or [plugin, options]`, entry);
+          plugins.push(name);
+        }
+      }
+      converted.push(`${key}: [${plugins.join(", ")}]`);
+    }
+  }
+  const options = `{ ${converted.join(", ")} }`;
+  // The names the options and extension use. next.config's own top-level declarations come along (with
+  // the ones they use), and imports from next.config come with them.
+  const declared = configDeclarations(root);
+  const carried = new Set<SgNode>();
+  const queue = [optionsNode, extensionNode].flatMap((node) => (node ? referencedNames(node) : []));
+  while (queue.length) {
+    const name = queue.shift()!;
+    const statement = declared.get(name);
+    if (!statement || carried.has(statement)) continue;
+    if (statement.range().start.index <= call.range().start.index && statement.range().end.index >= call.range().end.index)
+      return unread(`the options use ${name}, which is createMDX()'s own result`, statement);
+    if (/\b(require|__dirname|__filename|module\.exports|exports)\b/.test(statement.text()))
+      return unread(`the options use ${name}, whose declaration uses CommonJS (require, __dirname), which vite.config.ts can't run`, statement);
+    if (statement.kind() === "export_statement" && /^export\s+default\b/.test(statement.text()))
+      return unread(`the options use ${name}, next.config's default export`, statement);
+    carried.add(statement);
+    queue.push(...referencedNames(statement));
+  }
+  const prelude = [...carried]
+    .sort((a, b) => a.range().start.index - b.range().start.index)
+    .map((statement) => statement.text().replace(/^export\s+/, ""));
+  facts.options = options;
+  facts.prelude = prelude;
+  facts.imports = [
+    ...[...generated].map(([pkg, name]) => `import ${name} from ${JSON.stringify(pkg)};`),
+    ...importsUsedBy(root, [options, facts.extension ?? "", ...prelude].join("\n")).filter((s) => !/@next\/mdx/.test(s)),
+  ];
+  return facts;
+}
+
+/**
+ * Whether vite.config.ts compiles `file` with @mdx-js/rollup: next.config's @next/mdx options converted,
+ * and its `extension` (default `.mdx`) matches. An `extension` that isn't a regex literal is the value
+ * next.config gave @next/mdx, carried as it is, so it matches what Next.js compiled.
+ */
+function mdxCompiles(app: NextApp, file: string): boolean {
+  if (!app.configFile || !/\.mdx?$/.test(file)) return false;
+  let text: string;
+  try {
+    text = files.read(app.configFile);
+  } catch {
+    return false;
+  }
+  const mdx = readMdx(parse({ text, path: app.configFile }).root());
+  if (!mdx?.options) return false;
+  if (!mdx.extension) return file.endsWith(".mdx");
+  const literal = mdx.extension.match(/^\/(.+)\/([a-z]*)$/s);
+  if (!literal) return true;
+  try {
+    return new RegExp(literal[1]!, literal[2]).test(file);
+  } catch {
+    return false;
+  }
+}
+
+/** The names a node reads: identifiers and shorthand properties (not property names or keys). */
+function referencedNames(node: SgNode): string[] {
+  return node.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] } }).map((n) => n.text());
+}
+
+/** next.config's top-level `const`/`let`/`var`, function and class declarations, by the names they bind. */
+function configDeclarations(root: SgNode): Map<string, SgNode> {
+  const out = new Map<string, SgNode>();
+  for (const statement of root.children()) {
+    const declaration = statement.kind() === "export_statement" ? statement.field("declaration") : statement;
+    if (!declaration) continue;
+    const kind = String(declaration.kind());
+    if (kind === "lexical_declaration" || kind === "variable_declaration") {
+      for (const declarator of declaration.children().filter((c) => c.kind() === "variable_declarator")) {
+        const name = declarator.field("name");
+        if (!name) continue;
+        const bound = name.kind() === "identifier" ? [name] : name.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier_pattern" }] } });
+        for (const id of bound) out.set(id.text(), statement);
+      }
+    } else if (/^(function_declaration|generator_function_declaration|class_declaration)$/.test(kind)) {
+      const name = declaration.field("name")?.text();
+      if (name) out.set(name, statement);
+    }
+  }
+  return out;
+}
+
+/** vite.config's @mdx-js/rollup plugin for next.config's @next/mdx, or a commented stub saying why not. */
+function mdxPlugin(mdx: FromStep<MdxFacts>): string {
+  const provider = mdx.provider ? `, providerImportSource: fileURLToPath(new URL(${JSON.stringify(`./${mdx.provider}`)}, import.meta.url))` : "";
+  const include = `include: ${mdx.extension ?? "/\\.mdx$/"}`;
+  if (mdx.options && mdx.prelude?.length)
+    return `// next.config's @next/mdx: .mdx modules compile with the same options (and the declarations they use, from
+    // next.config); mdx-components is the provider, as in Next.js.
+    {
+      enforce: "pre",
+      ...mdx((() => {
+        ${mdx.prelude.join("\n").replace(/\n/g, "\n        ")}
+        return { ...${mdx.options}, ${include}${provider} };
+      })()),
+    }`;
+  if (mdx.options)
+    return `// next.config's @next/mdx: .mdx modules compile with the same options; mdx-components is the provider, as in Next.js.
+    { enforce: "pre", ...mdx({ ...${mdx.options}, ${include}${provider} }) }`;
+  return `// next.config's @next/mdx options weren't converted (${mdx.why}). Add @mdx-js/rollup with them:
+    // { enforce: "pre", ...mdx({ remarkPlugins: [/* ... */], rehypePlugins: [/* ... */], ${include}${provider ? `, providerImportSource: "./${mdx.provider}"` : ""} }) },`;
+}
+
 function migrateNextConfig(
   root: SgNode,
   configObject: SgNode,
@@ -8074,6 +8318,7 @@ function migrateNextConfig(
     workflow: wrappers.includes("withWorkflow"),
     dropped: [],
     unknown: [],
+    mdx: readMdx(root),
   };
 
   const membersByOffset = new Map(root.findAll({
@@ -8244,11 +8489,15 @@ function migrateNextConfig(
 
   for (const wrapper of wrappers) {
     if (wrapper === "withWorkflow" || keptPlugins.includes(wrapper)) continue;
+    const mdx = facts.mdx?.wrapper === wrapper ? facts.mdx : null;
     facts.dropped.push({
       key: wrapper,
-      why:
-        PLUGIN_NOTES[wrapper] ??
-        "a Next.js config plugin; whatever it added to the build (a build step, generated files, aliases) needs a Vite plugin or script",
+      why: mdx?.options
+        ? "@next/mdx: converted, @mdx-js/rollup compiles .mdx in vite.config.ts with the same options"
+        : mdx
+          ? `${PLUGIN_NOTES[wrapper] ?? "@next/mdx compiled .mdx"}; its options weren't converted (${mdx.why}): vite.config.ts has a commented stub`
+          : PLUGIN_NOTES[wrapper] ??
+            "a Next.js config plugin; whatever it added to the build (a build step, generated files, aliases) needs a Vite plugin or script",
     });
   }
 
@@ -8304,13 +8553,13 @@ function migrateNextConfig(
 
   let appConfig = applyText(text, edits);
   const buildImports = importsUsedBy(root, buildStatements.join("\n"));
-  appConfig = dropUnused(appConfig);
-  // Semicolon-free CommonJS config can leave a removed plugin's declaration
-  // behind, still evaluating its require() in Vite's ESM config loader.
-  const migratedRoot = parse({ text: appConfig, path: "app.config.ts" }).root();
   const droppedWrappers = wrappers.filter((name) =>
     /^[\w$]+$/.test(name) && !keptPlugins.includes(name),
   );
+  appConfig = dropUnused(appConfig, droppedWrappers);
+  // Semicolon-free CommonJS config can leave a removed plugin's declaration
+  // behind, still evaluating its require() in Vite's ESM config loader.
+  const migratedRoot = parse({ text: appConfig, path: "app.config.ts" }).root();
   const unusedWrappers = migratedRoot.children().filter((statement) => {
     if (!["lexical_declaration", "variable_declaration"].includes(String(statement.kind())))
       return false;
@@ -8319,7 +8568,7 @@ function migrateNextConfig(
     return !!name && droppedWrappers.includes(name) &&
       migratedRoot.findAll({ rule: { kind: "identifier", regex: `^${name.replace(/\$/g, "\\$")}$` } }).length === 1;
   });
-  appConfig = dropUnused(migratedRoot.commitEdits(unusedWrappers.map((statement) => remove(statement))));
+  appConfig = dropUnused(migratedRoot.commitEdits(unusedWrappers.map((statement) => remove(statement))), droppedWrappers);
   if (!keepBuildWrappers) {
     // Count identifiers, not occurrences in strings: e.g. `intl` also appears
     // in the import source "next-intl/plugin".
@@ -8469,112 +8718,115 @@ function importsUsedBy(root: SgNode, code: string): string[] {
   return out;
 }
 
-/** Removes imports and top-level `const`s that nothing references any more, until none is left. */
-function dropUnused(text: string): string {
-  for (let pass = 0; pass < 10; pass++) {
-    // A name after one `.` is a property (`obj.name`), after `...` a spread of the binding; one in a
-    // string or a comment (`"/:path*"`) isn't a use.
-    const code = codeOnly(text);
-    const uses = (name: string) =>
-      (
-        code.match(
-          new RegExp(
-            `(?<![\\w$])(?<![^.]\\.)${name.replace(/\$/g, "\\$")}(?![\\w$])`,
-            "g",
-          ),
-        ) ?? []
-      ).length;
-    let changed = false;
-    const lines = text.split("\n");
-    text = text.replace(
-      /^import\s+(type\s+)?\{([^}]*)\}\s+from\s+(["'][^"']+["']);?\n/gm,
-      (all, type: string | undefined, names: string, from: string) => {
-        const keep = names
-          .split(",")
-          .map((n) => n.trim())
-          .filter(Boolean)
-          .filter((n) => uses(n.split(/\s+as\s+/).pop()!) > 1);
-        if (
-          keep.length ===
-          names
-            .split(",")
-            .map((n) => n.trim())
-            .filter(Boolean).length
-        )
-          return all;
-        changed = true;
-        return keep.length
-          ? `import ${type ?? ""}{ ${keep.join(", ")} } from ${from};\n`
-          : "";
-      },
-    );
-    text = text.replace(
-      /^import\s+([A-Za-z_$][\w$]*)\s+from\s+(["'][^"']+["']);?\n/gm,
-      (all, name: string) => {
-        if (uses(name) > 1) return all;
-        changed = true;
-        return "";
-      },
-    );
-    // Top-level consts, found in the syntax tree: a type annotation (`const x: Array<{ a: string; }> = ...`)
-    // can hold `;`, so a pattern can't tell where one ends.
-    const root = parse({ text, path: "app.config.ts", language: "typescript" }).root();
-    const unused = root.children().filter((statement) => {
-      if (statement.kind() !== "lexical_declaration" || !statement.text().startsWith("const")) return false;
-      const declarators = statement.children().filter((c) => c.kind() === "variable_declarator");
-      const name = declarators.length === 1 ? declarators[0]!.field("name") : null;
-      // `nextConfigFunction` (a config function) is called below the text this sees, once it's done.
-      return name?.kind() === "identifier" && name.text() !== "config" && name.text() !== "nextConfigFunction" && uses(name.text()) <= 1;
-    });
-    if (unused.length) {
-      text = root.commitEdits(unused.map((statement) => remove(statement)));
-      changed = true;
+/** Names app.config.ts's appended export calls: never pruned. */
+const KEPT_CONFIG_NAMES = new Set(["config", "nextConfigFunction"]);
+
+/** Node's path functions and url's fileURLToPath compute a value and do nothing else. */
+const PURE_PATH_FUNCTIONS = /^(dirname|resolve|join|basename|extname|relative|normalize)$/;
+
+/**
+ * The callees that are pure in this module: `<x>.dirname(...)` and friends where `x` is imported from
+ * "path" or "node:path" (default or namespace), and `fileURLToPath` imported from "url" or "node:url".
+ */
+function pureCallees(root: SgNode): (callee: string) => boolean {
+  const pathNames = new Set<string>();
+  const urlNames = new Set<string>();
+  for (const statement of root.findAll({ rule: { kind: "import_statement" } })) {
+    const source = statement.field("source")?.text().slice(1, -1);
+    const clause = statement.children().find((c) => c.kind() === "import_clause");
+    if (!clause) continue;
+    if (source === "path" || source === "node:path") {
+      const local = clause.children().find((c) => c.kind() === "identifier")?.text() ?? clause.find({ rule: { kind: "namespace_import" } })?.find({ rule: { kind: "identifier" } })?.text();
+      if (local) pathNames.add(local);
     }
-    void lines;
-    if (!changed) break;
+    if (source === "url" || source === "node:url")
+      for (const specifier of clause.findAll({ rule: { kind: "import_specifier" } }))
+        if (specifier.field("name")?.text() === "fileURLToPath") urlNames.add((specifier.field("alias") ?? specifier.field("name"))!.text());
   }
-  return text;
+  return (callee) => {
+    const [object, method, ...rest] = callee.split(".");
+    if (method === undefined) return urlNames.has(callee);
+    return !rest.length && pathNames.has(object ?? "") && PURE_PATH_FUNCTIONS.test(method);
+  };
 }
 
-/** `text` with the insides of strings and comments blanked, so a name in them isn't a use; `${...}` in templates stays. */
-function codeOnly(text: string): string {
-  let out = "";
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i]!;
-    if (char === "/" && text[i + 1] === "/") {
-      const end = text.indexOf("\n", i);
-      const stop = end === -1 ? text.length : end;
-      out += " ".repeat(stop - i);
-      i = stop - 1;
-    } else if (char === "/" && text[i + 1] === "*") {
-      const end = text.indexOf("*/", i + 2);
-      const stop = end === -1 ? text.length : end + 2;
-      out += text.slice(i, stop).replace(/[^\n]/g, " ");
-      i = stop - 1;
-    } else if (char === '"' || char === "'") {
-      out += char;
-      for (i++; i < text.length && text[i] !== char && text[i] !== "\n"; i++) {
-        if (text[i] === "\\") (out += " "), i++;
-        out += " ";
-      }
-      if (i < text.length) out += text[i];
-    } else if (char === "`") {
-      out += char;
-      for (i++; i < text.length && text[i] !== "`"; i++) {
-        if (text[i] === "\\") (out += " "), i++;
-        else if (text[i] === "$" && text[i + 1] === "{") {
-          const close = matchingBrace(text, i + 1);
-          const stop = close === -1 ? text.length - 1 : close;
-          out += codeOnly(text.slice(i, stop + 1));
-          i = stop;
+/** Expressions that can't run code when evaluated: literals, names, member reads, functions, operators, pure calls. */
+function sideEffectFree(node: SgNode | null | undefined, pure: (callee: string) => boolean): boolean {
+  if (!node) return true;
+  const kind = String(node.kind());
+  if (kind === "call_expression") {
+    const callee = node.field("function")?.text() ?? "";
+    return pure(callee) && sideEffectFree(node.field("arguments"), pure);
+  }
+  if (/^(new_expression|await_expression|assignment_expression|augmented_assignment_expression|update_expression|yield_expression|tagged_template|import)$/.test(kind)) return false;
+  if (kind === "unary_expression" && node.text().startsWith("delete")) return false;
+  if (/^(arrow_function|function_expression|function|class)$/.test(kind)) return true;
+  // A property read can run a getter, and a spread runs getters and iterators; reads of import.meta
+  // and process.env don't.
+  if (kind === "member_expression") return /^(import\.meta|process\.env)(\??\.\w+)*$/.test(node.text());
+  if (kind === "subscript_expression")
+    return /^process\.env$/.test(node.field("object")?.text() ?? "") && sideEffectFree(node.field("index"), pure);
+  if (kind === "spread_element") return false;
+  return node.children().every((child) => sideEffectFree(child, pure));
+}
+
+/**
+ * Removes imports and top-level `const`s that nothing references any more, until none is left. Read from
+ * the syntax tree: a reference is an identifier, a type name or a shorthand property, so names in strings, regexes,
+ * comments, property names and object keys don't count. A `const` whose initializer may have side effects
+ * stays, used or not, unless it is (or calls) a Next.js config plugin the migration drops (`droppedWrappers`).
+ */
+function dropUnused(text: string, droppedWrappers: readonly string[] = []): string {
+  // The Next.js config plugins the migration drops: building or calling one is gone with it by design.
+  const dropped = new Set(droppedWrappers);
+  for (let pass = 0; pass < 10; pass++) {
+    const root = parse({ text, path: "app.config.ts", language: "typescript" }).root();
+    const references = new Map<string, number>();
+    for (const node of root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }, { kind: "type_identifier" }] } }))
+      references.set(node.text(), (references.get(node.text()) ?? 0) + 1);
+    // Each binding's own declaration is one of its identifiers.
+    const used = (name: string) => (references.get(name) ?? 0) > 1;
+    const pureCallee = pureCallees(root);
+    const pure = (callee: string) => dropped.has(callee) || pureCallee(callee);
+    const edits: Edit[] = [];
+    for (const statement of root.children()) {
+      if (statement.kind() === "import_statement") {
+        const clause = statement.children().find((c) => c.kind() === "import_clause");
+        if (!clause) continue; // a side-effect import
+        const typeOnly = /^import\s+type\b/.test(statement.text());
+        const defaultName = clause.children().find((c) => c.kind() === "identifier")?.text();
+        const namespace = clause.find({ rule: { kind: "namespace_import" } });
+        const namespaceName = namespace?.find({ rule: { kind: "identifier" } })?.text();
+        const named = clause.findAll({ rule: { kind: "import_specifier" } }).map((specifier) => ({
+          text: specifier.text(),
+          local: (specifier.field("alias") ?? specifier.field("name"))?.text() ?? "",
+        }));
+        const keepDefault = defaultName && used(defaultName) ? defaultName : null;
+        const keepNamespace = namespaceName && used(namespaceName) ? namespace!.text() : null;
+        const keepNamed = named.filter((n) => used(n.local));
+        const total = (defaultName ? 1 : 0) + (namespaceName ? 1 : 0) + named.length;
+        const kept = (keepDefault ? 1 : 0) + (keepNamespace ? 1 : 0) + keepNamed.length;
+        if (kept === total) continue;
+        if (!kept) {
+          edits.push(remove(statement));
           continue;
         }
-        out += text[i] === "\n" ? "\n" : " ";
+        const source = statement.field("source")?.text() ?? "";
+        const parts = [keepDefault, keepNamespace, keepNamed.length ? `{ ${keepNamed.map((n) => n.text).join(", ")} }` : null].filter(Boolean);
+        edits.push(replace(statement, `import ${typeOnly ? "type " : ""}${parts.join(", ")} from ${source};`));
+        continue;
       }
-      if (i < text.length) out += "`";
-    } else out += char;
+      if (statement.kind() !== "lexical_declaration" || !statement.text().startsWith("const")) continue;
+      const declarators = statement.children().filter((c) => c.kind() === "variable_declarator");
+      const name = declarators.length === 1 ? declarators[0]!.field("name") : null;
+      if (name?.kind() !== "identifier" || KEPT_CONFIG_NAMES.has(name.text()) || used(name.text())) continue;
+      if (!dropped.has(name.text()) && !sideEffectFree(declarators[0]!.field("value"), pure)) continue;
+      edits.push(remove(statement));
+    }
+    if (!edits.length) break;
+    text = root.commitEdits(edits);
   }
-  return out;
+  return text;
 }
 
 interface ViteConfigInput {
@@ -8722,7 +8974,7 @@ function viteConfigText({
   const usesBabel = babelPresets.length + babelPlugins.length > 0;
   // Own files keep Next's semantics regardless of suffix; still use exact
   // paths rather than weakening Start's defaults for files added later.
-  const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles });
+  const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles, startEntry: "start/next-page-request" });
   const imports = [
     `import { existsSync${inlinedReads.length || facts.runtimeFiles ? ", readFileSync" : ""}${facts.runtimeFiles ? ", constants as fsConstants, copyFileSync, mkdirSync, realpathSync, statSync, writeFileSync" : ""} } from "node:fs";`,
     ...(facts.runtimeFiles ? ['import { createRequire as buildRequire } from "node:module";'] : []),
@@ -8738,6 +8990,7 @@ function viteConfigText({
     ...(facts.lingui ? ['import { lingui } from "@lingui/vite-plugin";'] : []),
     ...(facts.tailwind ? ['import tailwindcss from "@tailwindcss/vite";'] : []),
     ...(facts.svgr ? ['import svgr from "vite-plugin-svgr";'] : []),
+    ...(facts.mdx?.options ? ['import mdx from "@mdx-js/rollup";', ...facts.mdx.imports] : []),
     ...(facts.workflow ? ['import { workflow } from "workflow/vite";'] : []),
     ...buildImports.filter(
       (i) =>
@@ -8749,7 +9002,7 @@ function viteConfigText({
     'import appConfig from "./app.config";',
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
     'import { actionReferenceEnvironments, devServer, flightControlDigests } from "./src/start/dev-server";',
-    'import { unloadableRequireExternals, unresolvedRequiresInDeps } from "./src/start/server-externals";',
+    'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
   ];
   const plugins = [
     ...(facts.runtimeFiles ? ["runtimeFileReads()"] : []),
@@ -8757,6 +9010,7 @@ function viteConfigText({
     ...(facts.tailwind ? ["tailwindcss()"] : []),
     "packageAliases()",
     ...(facts.svgr ? ['svgr({ include: "**/*.svg" })'] : []),
+    ...(facts.mdx ? [mdxPlugin(facts.mdx)] : []),
     "sourceModuleUrls()",
     "clientStylesheetNames()",
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
@@ -8765,7 +9019,7 @@ function viteConfigText({
     'flightControlDigests(fileURLToPath(new URL("./src/start/flight-control.ts", import.meta.url)))',
     `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)} })`,
     ...(facts.workflow ? ["...workflowOnce()"] : []),
-    "unloadableRequireExternals()",
+    "lazyRequireExternals()",
     `nitro({ wasm: false, traceDeps: workerPackageTraces, ${facts.runtimeFiles ? "hooks: { compiled: (nitro) => copyRuntimeFiles(nitro.options.output.dir) }, " : ""}features: { fastResponse: false }, handlers: basePath ? [{ route: "", handler: "./${STAND_INS_DIR}/base-path-middleware.ts", middleware: true }] : []${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",
     ...(usesBabel
@@ -8899,7 +9153,7 @@ ${alias}
   // mismatches); Rolldown fails the build. Shimmed names are undefined, as they were under Next.js.
   // vite dev's dependency optimizer bundles with Rolldown too, and its failure stops the dev server.
   build: { rolldownOptions: { shimMissingExports: true } },
-  optimizeDeps: { rolldownOptions: { shimMissingExports: true, plugins: [unresolvedRequiresInDeps()] } },
+  optimizeDeps: { rolldownOptions: { shimMissingExports: true, plugins: [optionalRequiresInDeps()] } },
   // A plugin package may resolve another installed copy of Vite (a monorepo's lockfile can keep one per
   // minor), and its types then don't match this one's.
   plugins: [
@@ -9425,6 +9679,7 @@ import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query
 
 import { routeTree } from "./routeTree.gen";
 import { setActionRouter } from "./start/actions";
+import { setPageRouter } from "./start/next-page-request";
 import { pathPrefixRewrite } from "./start/path-prefix";
 import { parseSearch, stringifySearch } from "./start/search";
 
@@ -9445,6 +9700,8 @@ export function getRouter() {
   });
   setupRouterSsrQueryIntegration({ router, queryClient });
   setActionRouter(router);
+  // Server function calls from the browser carry the page the router is loading (src/start/next-page-request.ts).
+  setPageRouter(router);
   return router;
 }
 
@@ -9647,6 +9904,8 @@ function startDependencies(
   if (facts.lingui) add("devDependencies", VERSIONS.lingui);
   if (facts.svgr) add("devDependencies", VERSIONS.svgr);
   if (facts.runtimeFiles) add("devDependencies", { ignore: "^7.0.5", picomatch: "^4.0.4", tinyglobby: "^0.2.17" });
+  if (facts.mdx?.options) add("devDependencies", VERSIONS.mdx);
+  if (facts.webVitals) add("dependencies", VERSIONS.webVitals);
   if (facts.pagesApi) {
     add("dependencies", VERSIONS.pagesApi);
     const has = (name: string) =>

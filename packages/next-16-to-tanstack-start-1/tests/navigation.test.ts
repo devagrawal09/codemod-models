@@ -445,6 +445,24 @@ export const Menu = () => <Item href="/login" />;
   assert.equal(out["components/item.tsx"], item.replace("next/link", "../src/start/next/link"));
 });
 
+test("a caller in another file at the same byte offset as the component's declaration still counts", async () => {
+  // Reviewer's fixture for 2c05ef6b: the declaration was told apart from its uses by offset alone.
+  const menu = `import { Item } from "./item";\nexport const Menu = ({ docs }: { docs: string }) => <Item href={docs} />;\n`;
+  const useAt = menu.indexOf("<Item") + 1;
+  const tail = `import Link from "next/link";\n\nexport function Item({ href }: { href: string }) {\n  return <Link href={href}>Go</Link>;\n}\n`;
+  const pad = useAt - tail.indexOf("function Item") - "function ".length - "//\n".length;
+  assert.ok(pad >= 0);
+  const item = `//${"x".repeat(pad)}\n${tail}`;
+  assert.equal(item.indexOf("function Item") + "function ".length, useAt);
+  const out = await migrate({
+    ...ROUTES,
+    "components/item.tsx": item,
+    "components/menu.tsx": menu,
+    "components/nav.tsx": `import { Item } from "./item";\nexport const Nav = () => <Item href="/login" />;\n`,
+  });
+  assert.equal(out["components/item.tsx"], item.replace("next/link", "../src/start/next/link"));
+});
+
 test("the prop's callers come from symbols' references, not a call graph of the whole repository", async () => {
   // On codemod-app the first callGraph() query built a graph of every package in the monorepo: ~180 s
   // and 11.5 GB of the run's 306 s and peak memory, for one prop. References give the same call sites.

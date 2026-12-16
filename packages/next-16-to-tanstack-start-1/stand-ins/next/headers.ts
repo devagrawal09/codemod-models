@@ -10,8 +10,13 @@ export type ReadonlyHeaders = Headers;
 
 // Match Next 16's public async return type. At runtime the resolved Headers
 // methods remain accessible synchronously for dependencies compiled for older Next.
+// In a route's server function called by the browser, the headers are the page's, as proxy.ts passed
+// them on (src/start/next/request.ts sets them for the call).
+const pageHeaders = () =>
+  (globalThis as { __nextToStartPageHeaders?: { getStore(): Headers | undefined } }).__nextToStartPageHeaders?.getStore();
+
 export const headers = createServerOnlyFn((): Promise<ReadonlyHeaders> =>
-  syncable<ReadonlyHeaders>(new Headers(getRequestHeaders() as HeadersInit)));
+  syncable<ReadonlyHeaders>(new Headers(pageHeaders() ?? (getRequestHeaders() as HeadersInit))));
 
 export interface RequestCookie {
   name: string;

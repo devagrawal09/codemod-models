@@ -66,10 +66,12 @@ export function apisFor(version: string): StartApis {
 /**
  * The imports and plugin calls vite.config needs for Start on React, in the order the plugins
  * run. `rsc` turns React Server Components on: Start's own option, and `@vitejs/plugin-rsc`
- * after it.
+ * after it. `startEntry` names Start's entry module (`createStart`), relative to the source directory.
  */
-export function vitePlugins(options: { rsc?: boolean; serverFileExclusions?: readonly string[] } = {}): VitePlugins {
+export function vitePlugins(options: { rsc?: boolean; serverFileExclusions?: readonly string[]; startEntry?: string } = {}): VitePlugins {
   const pairs = options.rsc ? ["rsc: { enabled: true }"] : [];
+  // Start's entry module (global request and function middleware), relative to the source directory.
+  if (options.startEntry) pairs.push(`start: { entry: ${JSON.stringify(options.startEntry)} }`);
   if (options.serverFileExclusions?.length) {
     const matchers = options.serverFileExclusions.map((file) =>
       `new RegExp(${JSON.stringify(`^${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)})`,

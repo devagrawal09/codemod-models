@@ -58,3 +58,8 @@ test("explicit server file exclusions retain Start's default node_modules exclus
   const run = await inStep(app({}), `return vitePlugins({ rsc: true, serverFileExclusions: ["src/util.client.ts"] }).plugins;`);
   assert.match((run.output as string[])[0]!, /excludeFiles: \["\*\*\/node_modules\/\*\*", new RegExp/);
 });
+
+test("a start entry is passed to tanstackStart as start.entry, relative to the source directory", async () => {
+  const run = await inStep(app({}), `return vitePlugins({ rsc: true, startEntry: "start/next-page-request" }).plugins;`);
+  assert.match((run.output as string[])[0]!, /start: \{ entry: "start\/next-page-request" \}/);
+});

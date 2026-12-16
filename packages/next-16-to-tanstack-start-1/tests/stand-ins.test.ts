@@ -467,60 +467,122 @@ test("no stand-in uses a non-null assertion, which apps' lint configs (no-non-nu
   assert.deepEqual(found, []);
 });
 
-test("an external a package requires that can't load here stays a lazy require that throws at the call, as under Next.js", async () => {
+test("a route's server function runs next.config redirects and proxy.ts for its own route's URL; the browser's page location is only a hint", async () => {
+  // codemod-app: proxy.ts sets x-pathname from the request's URL; the protected layout redirects to
+  // /login?redirect=<x-pathname>. A client navigation reached the guard through /_serverFn/..., without it.
+  // Review of 8a820159: the location the browser sends must not choose the rules or what headers() reports.
+  const { PAGE_LOCATION_HEADER } = await import("../stand-ins/next/page-headers.ts");
+  const { pageChecks, withPageHeaders } = await import("../stand-ins/next/request.ts");
+  const proxied: string[] = [];
+  const proxy = (request: InstanceType<typeof NextRequest>) => {
+    const url = new URL(request.url);
+    proxied.push(url.pathname);
+    // A route policy in proxy.ts: /admin needs the admin cookie.
+    if (url.pathname.startsWith("/admin") && !request.cookies.get("role")) return NextResponse.redirect(new URL(`/login?redirect=${encodeURIComponent(url.pathname)}`, request.url));
+    if (url.pathname === "/forbidden") return new Response("no", { status: 403 });
+    const headers = new Headers(request.headers);
+    headers.set("x-pathname", url.pathname + url.search);
+    const response = NextResponse.next({ request: { headers } });
+    response.cookies.set("visited", "1");
+    return response;
+  };
+  const config = { redirects: async () => [{ source: "/old", destination: "/new", permanent: false }] };
+  // runNextPipeline hands the call to Start unchanged (and makes the pipeline known to the middleware).
+  const handed: Request[] = [];
+  const rpc = "http://app.test/_serverFn/abc?payload=1";
+  await runNextPipeline(new Request(rpc, { headers: { [PAGE_LOCATION_HEADER]: "/admin" } }), { config, proxy: proxy as never }, (request) => {
+    handed.push(request);
+    return new Response("fn");
+  });
+  assert.equal(handed[0]!.url, rpc);
+  assert.deepEqual(proxied, [], "nothing runs before Start dispatches the call");
+  const check = (hint: string | null, filename: string, params: Record<string, string> = {}) =>
+    pageChecks(new Request(rpc, { headers: { ...(hint === null ? {} : { [PAGE_LOCATION_HEADER]: hint }), cookie: "session=s" } }), { filename, params });
+  const pathname = async (...args: Parameters<typeof check>) => (await check(...args)).headers?.get("x-pathname") ?? null;
+
+  // The protected layout, from a client navigation to /settings?tab=general: its ?redirect= gets the page.
+  const layout = "src/routes/_protected/route.tsx";
+  const settings = await check("/settings?tab=general", layout);
+  assert.equal(settings.headers?.get("x-pathname"), "/settings?tab=general");
+  assert.match(settings.responseHeaders.get("set-cookie") ?? "", /visited=1/);
+  assert.equal(settings.headers?.get(PAGE_LOCATION_HEADER), null);
+  // The admin page's loader: a forged location naming a page with a looser policy doesn't skip /admin's.
+  const admin = "src/routes/_protected/admin/users/index.tsx";
+  assert.equal((await check("/settings", admin)).redirect, "307 /login?redirect=%2Fadmin%2Fusers");
+  assert.equal((await check(null, admin)).redirect, "307 /login?redirect=%2Fadmin%2Fusers");
+  assert.equal((await check("/admin/users?x=1", admin)).redirect, "307 /login?redirect=%2Fadmin%2Fusers");
+  // A page of the same route with other params than the call's is not the call's page.
+  const org = "src/routes/_protected/organizations/$orgSlug/settings/index.tsx";
+  assert.equal(await pathname("/organizations/mine/settings?tab=1", org, { orgSlug: "theirs" }), "/organizations/theirs/settings");
+  assert.equal(await pathname("/organizations/theirs/settings?tab=1", org, { orgSlug: "theirs" }), "/organizations/theirs/settings?tab=1");
+  // Not a local path of this origin: ignored, so headers() reports the route's own URL.
+  const page = "src/routes/(shared)/insights/index.tsx";
+  for (const hint of ["//evil.example/insights", "/\\evil.example", "http://user:pw@app.test/insights", "https://evil.example/insights", "/%2F%2Fevil.example", "/%5Cevil.example", "/insights\t", "/%E0%A4%A"])
+    assert.equal(await pathname(hint, page), "/insights", hint);
+  assert.equal(await pathname("/insights?range=7d", page), "/insights?range=7d");
+  // next.config redirects and the proxy's own answers, for the route's URL.
+  assert.equal((await check("/old", "src/routes/old/index.tsx")).redirect, "307 /new");
+  assert.equal((await check("/anything", "src/routes/forbidden/index.tsx")).redirect, "reload /forbidden");
+  // A server function that isn't a route's (an action) runs proxy.ts for its own URL; the hint is ignored.
+  assert.equal(await pathname("/settings", "src/app/actions.ts"), "/_serverFn/abc?payload=1");
+  // headers() in the function reports what the checks passed on.
+  const store = () => (globalThis as { __nextToStartPageHeaders?: { getStore(): Headers | undefined } }).__nextToStartPageHeaders?.getStore();
+  assert.equal(withPageHeaders(settings.headers, () => store()?.get("x-pathname")), "/settings?tab=general");
+  assert.equal(withPageHeaders(null, () => store()), undefined);
+});
+
+test("a required external stays a require() that runs when the code does, and nothing runs it at build time", async () => {
   const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const { unloadableRequireExternals, unloadableModule } = await import("../stand-ins/server-externals.ts");
-  // ssh2 and cpu-features as codemod-app installs them with install scripts skipped: the addon was never built.
+  const { lazyRequireExternals } = await import("../stand-ins/server-externals.ts");
+  // codemod-app: ssh2 requires cpu-features inside try/catch; Nitro hoists that require to a static import,
+  // so an unbuilt addon failed every page. The reviewer's second case: a package that needs an env var at load.
   const app = mkdtempSync(join(tmpdir(), "server-externals-"));
   const dep = (name: string, main: string) => {
     mkdirSync(join(app, "node_modules", name), { recursive: true });
     writeFileSync(join(app, "node_modules", name, "package.json"), JSON.stringify({ name, main: "index.js" }));
     writeFileSync(join(app, "node_modules", name, "index.js"), main);
   };
-  dep("cpu-features", `module.exports = require("./build/Release/cpufeatures.node");`);
-  dep("loads", `module.exports = 1;`);
+  dep("cpu-features", `globalThis.__ranCpuFeatures = true; module.exports = require("./build/Release/cpufeatures.node");`);
+  dep("needs-env", `globalThis.__ranNeedsEnv = true; if (!process.env.NEEDS_ENV) throw new Error("NEEDS_ENV is not set");`);
   const importer = join(app, "node_modules", "ssh2", "constants.js");
-  const plugin = unloadableRequireExternals();
-  const handler = (plugin.resolveId as { handler: Function }).handler;
+  const [plugin] = lazyRequireExternals(() => {});
+  const handler = (plugin!.resolveId as { handler: Function }).handler;
   // Nitro answers a required external with its facade, which imports it at the top of the chunk.
-  const warnings: string[] = [];
-  const context = { resolve: async (id: string) => ({ id: `\0nitro-require-external:${id}`, external: false }), warn: (message: string) => warnings.push(message) };
-  const resolve = (id: string, kind = "require-call") => handler.call(context, id, importer, { kind });
-  const broken = await resolve("cpu-features");
-  assert.match(String(broken), /^\0next-to-start:unloadable-external:/);
-  // The build says what it baked in, once per package, since ssh2's try/catch would hide it.
-  await resolve("cpu-features");
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0]!, /^cpu-features \(required by .*ssh2.*\) failed to load on this machine .*this build's server throws when it's required/);
-  assert.equal(await resolve("loads"), null);
+  const nitro = { resolve: async (id: string) => ({ id: `\0nitro-require-external:${id}`, external: false }) };
+  const resolve = (id: string, kind = "require-call", context: object = nitro) => handler.call(context, id, importer, { kind });
+  assert.deepEqual(await resolve("cpu-features"), { id: "cpu-features", external: true });
+  assert.deepEqual(await resolve("needs-env"), { id: "needs-env", external: true });
+  // An external Vite resolves itself is kept a require() the same way; imports and bundled modules are left alone.
+  assert.deepEqual(await resolve("pg", "require-call", { resolve: async () => ({ id: "pg", external: true }) }), { id: "pg", external: true });
   assert.equal(await resolve("cpu-features", "import-statement"), null);
-  // The module the facade loads throws only when required: ssh2's try/catch sees it.
-  const code = (plugin.load as (id: string) => string)(String(broken));
-  assert.equal(code, unloadableModule({ id: "cpu-features", why: JSON.parse(String(broken).slice("\0next-to-start:unloadable-external:".length)).why }));
-  const required = () => new Function("module", code)({ exports: {} });
-  let cpuInfo: unknown = "unset";
-  try {
-    cpuInfo = required();
-  } catch (error) {
-    assert.equal((error as { code?: string }).code, "MODULE_NOT_FOUND");
-    cpuInfo = undefined;
-  }
-  assert.equal(cpuInfo, undefined);
+  assert.equal(await resolve("bundled", "require-call", { resolve: async () => ({ id: join(app, "node_modules", "bundled", "index.js"), external: false }) }), null);
+  assert.equal(await resolve("node:fs"), null);
+  const ran = globalThis as { __ranCpuFeatures?: boolean; __ranNeedsEnv?: boolean };
+  assert.equal(ran.__ranCpuFeatures, undefined);
+  assert.equal(ran.__ranNeedsEnv, undefined);
 });
 
-test("in vite dev's dependency optimizer, a require() of a file that isn't there throws when it runs instead of failing the optimizer", async () => {
-  const { unresolvedRequiresInDeps } = await import("../stand-ins/server-externals.ts");
-  const plugin = unresolvedRequiresInDeps();
-  const importer = "/app/node_modules/cpu-features/lib/index.js";
-  const context = { resolve: async (id: string) => (id === "./present" ? { id: "/app/node_modules/x/present.js" } : null) };
-  const missing = await plugin.resolveId.call(context, "../build/Release/cpufeatures.node", importer, { kind: "require-call" });
-  assert.match(String(missing), /^\0next-to-start:unresolved-require:/);
-  assert.equal(await plugin.resolveId.call(context, "./present", importer, { kind: "require-call" }), null);
-  assert.equal(await plugin.resolveId.call(context, "./absent", importer, { kind: "import-statement" }), null);
-  const code = plugin.load(String(missing))!;
-  assert.throws(() => new Function("module", code)({ exports: {} }), (error: { code?: string }) => error.code === "MODULE_NOT_FOUND");
+test("in vite dev's dependency optimizer, only a package's optionalDependencies are left unbundled, and it says so", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { optionalRequiresInDeps } = await import("../stand-ins/server-externals.ts");
+  const app = mkdtempSync(join(tmpdir(), "optional-deps-"));
+  mkdirSync(join(app, "node_modules", "ssh2", "lib"), { recursive: true });
+  writeFileSync(join(app, "node_modules", "ssh2", "package.json"), JSON.stringify({ name: "ssh2", optionalDependencies: { "cpu-features": "~0.0.10" } }));
+  const importer = join(app, "node_modules", "ssh2", "lib", "constants.js");
+  const logged: string[] = [];
+  const plugin = optionalRequiresInDeps((line) => logged.push(line));
+  assert.deepEqual(await plugin.resolveId("cpu-features", importer, { kind: "require-call" }), { id: "cpu-features", external: true });
+  assert.match(logged.join("\n"), /cpu-features.*optional dependency of ssh2/);
+  // Anything else is the optimizer's: an unguarded missing require still fails it, as Next.js dev reports it.
+  assert.equal(await plugin.resolveId("./fixture-absolutely-missing.cjs", importer, { kind: "require-call" }), null);
+  assert.equal(await plugin.resolveId("ssh2-streams", importer, { kind: "require-call" }), null);
+  assert.equal(await plugin.resolveId("cpu-features", importer, { kind: "import-statement" }), null);
+  assert.equal(await plugin.resolveId("cpu-features", join(app, "src", "app.ts"), { kind: "require-call" }), null);
+  assert.equal(logged.length, 1);
 });
 
 test("next/image's getImageProps gives the <img> attributes <Image> renders, with no srcSet since there's no optimizer", async () => {
@@ -540,41 +602,94 @@ test("next/image's getImageProps gives the <img> attributes <Image> renders, wit
   assert.deepEqual(getImageProps({ src: { src: "/a.png", width: 10, height: 20 }, alt: "", priority: true }).props, { decoding: "async", fetchPriority: "high", alt: "", src: "/a.png", width: 10, height: 20, loading: "eager", style: {} });
 });
 
-/** Runs `code` as an ES module in a child Node, waits for it to print, sends SIGTERM; its exit code and how long it took. */
-async function sigterm(code: string): Promise<{ code: number | null; ms: number }> {
-  const { spawn } = await import("node:child_process");
-  const child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "inherit"] });
-  await new Promise<void>((resolve) => child.stdout!.once("data", () => resolve()));
-  const started = Date.now();
-  child.kill("SIGTERM");
-  const exit = await new Promise<number | null>((resolve) => child.once("exit", (c) => resolve(c)));
-  return { code: exit, ms: Date.now() - started };
-}
-
 const exitPlugin = new URL("../stand-ins/exit-on-signal.ts", import.meta.url).pathname;
 
-test("the server exits on SIGTERM once its HTTP server has closed, as next start does, though a reconnect loop keeps running", async () => {
-  // Nitro's Node server as srvx runs it: an HTTP server that closes on SIGTERM and doesn't exit;
-  // plus what kept codemod-app's server alive, a client retrying a connection on a timer.
-  const result = await sigterm(`
-    import { createServer } from "node:http";
-    import { exitOnSignal } from ${JSON.stringify(exitPlugin)};
-    exitOnSignal({ gracefulSeconds: 30 });
-    const server = createServer((_, res) => res.end("ok")).listen(0, "127.0.0.1", () => console.log("listening"));
-    process.on("SIGTERM", () => server.close());
-    setInterval(() => {}, 200);
-  `);
-  assert.equal(result.code, 143);
-  assert.ok(result.ms < 3000, `exited after ${result.ms}ms`);
+/**
+ * Nitro's Node server as it runs in .output: srvx closes the HTTP server on the signal (in-flight
+ * requests finish first), then Nitro calls the `close` hooks; plus what kept codemod-app's server alive,
+ * a client retrying a connection on a timer. `/slow` answers after 850 ms and leaves 400 ms of after() work.
+ */
+const NITRO_LIKE_SERVER = (timeoutSeconds: number, closeHooks = true) => `
+  import { createServer } from "node:http";
+  import { exitOnSignal, pendingAfterWork } from ${JSON.stringify(exitPlugin)};
+  const fns = [];
+  exitOnSignal({ hooks: { hook: (name, fn) => fns.push(fn) } }, { timeoutSeconds: ${timeoutSeconds} });
+  const server = createServer((req, res) => {
+    if (req.url !== "/slow") return res.end("ok");
+    setTimeout(() => {
+      res.end("slow ok");
+      const work = new Promise((resolve) => setTimeout(() => { console.log("after done"); resolve(); }, 400));
+      pendingAfterWork().add(work);
+      work.finally(() => pendingAfterWork().delete(work));
+    }, 850);
+  }).listen(0, "127.0.0.1", () => console.log("port " + server.address().port));
+  ${closeHooks ? `for (const s of ["SIGTERM", "SIGINT"]) process.on(s, () => server.close(async () => { for (const fn of fns) await fn(); }));` : ""}
+  setInterval(() => {}, 200);
+`;
+
+async function startServer(code: string) {
+  const { spawn } = await import("node:child_process");
+  const child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "inherit"] });
+  let out = "";
+  child.stdout!.on("data", (chunk) => (out += chunk));
+  const exited = new Promise<number | null>((resolve) => child.once("exit", (c) => resolve(c)));
+  let gone = false;
+  void exited.then(() => (gone = true));
+  const port = await new Promise<number>((resolve, reject) => {
+    const check = () => {
+      const m = /port (\d+)/.exec(out);
+      if (m) resolve(Number(m[1]));
+      else if (gone) reject(new Error(`the server exited before listening: ${out}`));
+      else setTimeout(check, 20);
+    };
+    check();
+  });
+  return { child, port, exited, output: () => out };
+}
+
+test("on SIGTERM the server finishes the request in flight and its after() work, then exits 143, though a reconnect loop keeps running", async () => {
+  const server = await startServer(NITRO_LIKE_SERVER(5));
+  // A request that doesn't keep its connection open after the answer, as srvx's force-close would end it anyway.
+  const { request } = await import("node:http");
+  const response = new Promise<[number, string]>((resolve, reject) => {
+    request({ host: "127.0.0.1", port: server.port, path: "/slow", agent: false }, (res) => {
+      let body = "";
+      res.on("data", (chunk) => (body += chunk));
+      res.on("end", () => resolve([res.statusCode ?? 0, body]));
+    }).on("error", reject).end();
+  });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const started = Date.now();
+  server.child.kill("SIGTERM");
+  assert.deepEqual(await response, [200, "slow ok"]);
+  assert.equal(await server.exited, 143);
+  assert.match(server.output(), /after done/);
+  const ms = Date.now() - started;
+  assert.ok(ms >= 1100 && ms < 3000, `exited after ${ms}ms`);
 });
 
-test("a server that never closes still exits after the graceful timeout", async () => {
-  const result = await sigterm(`
-    import { createServer } from "node:http";
-    import { exitOnSignal } from ${JSON.stringify(exitPlugin)};
-    exitOnSignal({ gracefulSeconds: 0 });
-    createServer((_, res) => res.end("ok")).listen(0, "127.0.0.1", () => console.log("listening"));
-  `);
-  assert.equal(result.code, 143);
-  assert.ok(result.ms < 3000, `exited after ${result.ms}ms`);
+test("on SIGINT it exits 130 once the server has closed", async () => {
+  const server = await startServer(NITRO_LIKE_SERVER(5));
+  server.child.kill("SIGINT");
+  assert.equal(await server.exited, 130);
+});
+
+test("when nothing closes the server (srvx's handler is off under CI), it exits SERVER_SHUTDOWN_TIMEOUT + 2 s after the signal", async () => {
+  const server = await startServer(NITRO_LIKE_SERVER(0, false));
+  const started = Date.now();
+  server.child.kill("SIGTERM");
+  assert.equal(await server.exited, 143);
+  const ms = Date.now() - started;
+  assert.ok(ms >= 1800 && ms < 4000, `exited after ${ms}ms`);
+});
+
+test("next/server's after() work is in the set the shutdown waits on until it finishes", async () => {
+  const { after } = await import("../stand-ins/next/server.ts");
+  const { pendingAfterWork } = await import("../stand-ins/exit-on-signal.ts");
+  let finish!: () => void;
+  after(new Promise<void>((resolve) => (finish = resolve)));
+  assert.equal(pendingAfterWork().size, 1);
+  finish();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(pendingAfterWork().size, 0);
 });
