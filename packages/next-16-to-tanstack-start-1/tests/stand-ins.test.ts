@@ -587,15 +587,7 @@ test("in vite dev's dependency optimizer, only a package's optionalDependencies 
 
 test("next/image's getImageProps gives the <img> attributes <Image> renders, with no srcSet since there's no optimizer", async () => {
   // codemod-app's apps/website builds <picture> sources from getImageProps().props.
-  const ts = (await import("typescript")).default;
-  const { mkdtempSync, writeFileSync, readFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-  const source = readFileSync(new URL("../stand-ins/next/image.tsx", import.meta.url), "utf8");
-  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, jsxFactory: "__h" } }).outputText;
-  const file = join(mkdtempSync(join(tmpdir(), "image-")), "image.mjs");
-  writeFileSync(file, `const __h = () => null;\n${js}`);
-  const { getImageProps } = await import(file);
+  const { getImageProps } = await import("../stand-ins/next/image-props.ts");
   const { props } = getImageProps({ src: "/light.png", alt: "Feature", width: 900, height: 780, sizes: "50vw", quality: 80, loading: "lazy", className: "rounded", decoding: "async" });
   assert.deepEqual(props, { decoding: "async", fetchPriority: undefined, alt: "Feature", sizes: "50vw", className: "rounded", src: "/light.png", width: 900, height: 780, loading: "lazy", style: {} });
   assert.equal(props.srcSet, undefined);

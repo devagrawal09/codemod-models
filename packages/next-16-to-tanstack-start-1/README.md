@@ -131,6 +131,8 @@ Not followed yet: URLs built by a helper function (`groupHref(id)`), URLs with a
 
 `standInModules(app, fonts, { only: ["next/link", "metadata"] })` in `workflow.ts` copies only the stand-ins named, with the ones they import: a workflow that rewrites every use of an API natively (say `next/link` to Router's `<Link>`) leaves that stand-in out.
 
+The fast suite checks every embedded file and runtime export against `tests/stand-in-inventory.ts`; a new export needs a render case or an explicit non-page environment. `npm run test:stand-ins` (also part of `test:built`) boots a real migrated app, imports the RSC-eligible modules with React's server build, and checks Server Component and Client Component SSR markup independently. Config and bootstrap helpers are checked in native Node under `react-server`, not bundled into the RSC app graph. The browser-only Flight adapter, router test helper and declaration file are not RSC modules. Two known gaps are explicit TODOs, not successful parity assertions: client hooks rejected at build time by Next can reach render in Start, and terminal navigation thrown during Client Component SSR can leave a 200 shell rather than a 307/308/404.
+
 ## What it leaves
 
 Grouped by what you do about it. Most of these are also in the run's output, under `flagged` (each with its file and line), `skipped`, `unknown` or `dropped`; see [Reading the result](#run-it-on-a-mac).
@@ -202,8 +204,9 @@ Grouped by what you do about it. Most of these are also in the run's output, und
 | command | what it runs | when |
 |---|---|---|
 | `npm test` | the workflow through the CLI on in-memory fixtures, the stand-ins under Node, the generated files under `tsc` and Node (about 70 s, offline) | every change |
-| `npm run test:built` | real Next 16 and the migrated Start app, built once each from one fixture and booted on loopback; HTTP status, headers, body and streamed chunk order for each boundary layout (about 80 s warm; needs the npm registry) | **any change to route emission (`emitServerPage`, `boundaries`, `headOptions`, the loaders) or to the stand-ins under `stand-ins/`** |
-| `npm run test:built:browser` | the same, plus hydrated checks in a local Chromium (Flight actions, late navigation, streamed redirects and not-found) | changes to server actions, navigation or streaming |
+| `npm run test:built` | real Next 16 and migrated Start on loopback; HTTP status, headers, body and chunk order for each boundary layout, then the stand-in suite (needs the npm registry) | **any change to route emission (`emitServerPage`, `boundaries`, `headOptions`, the loaders) or to the stand-ins under `stand-ins/`** |
+| `npm run test:stand-ins` | only the stand-in inventory, production RSC imports and server/SSR render probes | stand-in changes and focused debugging |
+| `npm run test:built:browser` | the production boundary fixture plus hydrated checks in a local Chromium (Flight actions, late navigation, streamed redirects and not-found) | changes to server actions, navigation or streaming |
 | `NEXT_TO_START_HTTP=1 node --test tests/runtime-parity.test.ts tests/built-apps.test.ts` | built servers of fixed apps: pages API, basePath, metadata routes and not-found (runtime-parity); a combined app's URL list, a next.config function's phases, a failing `register()` (built-apps); about 80 s | changes to the request pipeline, next.config, metadata routes or instrumentation |
 | `NEXT_TO_START_REAL=1 node --test tests/real-npm.test.ts` | the published CLI with real npm on a Git checkout: lockfile refresh, frozen install, the dirty-tree retry (about 30 s) | changes to the installs, the marker or finalizing |
 
