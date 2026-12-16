@@ -396,10 +396,17 @@ export const { GET, submit: POST, OPTIONS: helper } = handlers;`,
 test("Next-specific test configuration and private application imports are flagged", async () => {
   const { flagged } = await outputOf({
     "jest.config.ts": `import nextJest from "next/jest.js";\nexport default nextJest({ dir: "./" })({});`,
-    "app/private.ts": `import type { ReadonlyRequestCookies } from "next/dist/server/web/spec-extension/adapters/request-cookies";\nexport type Store = ReadonlyRequestCookies;`,
+    "app/private.ts": `import { RequestCookiesAdapter } from "next/dist/server/web/spec-extension/adapters/request-cookies";\nexport const adapter = RequestCookiesAdapter;`,
   });
   assert.ok(flagged.some((f) => f.file === "jest.config.ts" && /next\/jest\.js/.test(f.why)));
   assert.ok(flagged.some((f) => f.file === "app/private.ts" && /next\/dist\//.test(f.why)));
+});
+
+test("a private Next cookie store type is migrated without pulling in its runtime adapter", async () => {
+  const out = await migrate({
+    "app/reader.ts": `import { ReadonlyRequestCookies as Store } from "next/dist/server/web/spec-extension/adapters/request-cookies";\nexport type Reader = (store: Store) => string;`,
+  });
+  assert.match(out["app/reader.ts"]!, /import type \{ ReadonlyRequestCookies as Store \} from "\.\.\/src\/start\/next\/headers"/);
 });
 
 test("after() imports report that the stand-in cannot promise response lifetime", async () => {
@@ -503,7 +510,7 @@ test("app route handlers return 405 for unsupported verbs and supply implicit HE
   assert.match(post, /ANY: \(\) => new Response\(null, \{ status: 405 \}\)/);
   assert.match(post, /Allow: "OPTIONS, POST"/);
   assert.doesNotMatch(post, /\bHEAD:/);
-  assert.match(out["src/routes/api/hello/route.ts"]!, /HEAD: \(\) => GET\(\)/);
+  assert.match(out["src/routes/api/hello/route.ts"]!, /HEAD: \(\) => appRouteResponse\(\(\) => GET\(\)\)/);
 });
 
 test("a synchronous server page's guard runs before serializing its render tree", async () => {

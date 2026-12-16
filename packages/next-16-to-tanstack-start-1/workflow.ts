@@ -1950,7 +1950,16 @@ function appCode(
           why: "next/server after() work is scheduled asynchronously but is not tied to response completion or the deployment's request lifetime",
         });
       }
-      if (!specifier.startsWith("next/") || MODULE_MAP[specifier.replace(/\.js$/, "")])
+      if (/^next\/navigation(?:\.js)?$/.test(specifier) && statement?.kind() === "import_statement") {
+        const insertion = statement.findAll({ rule: { kind: "import_specifier" } })
+          .find((binding) => binding.field("name")?.text() === "useServerInsertedHTML");
+        if (insertion) flagged.push({
+          file: path,
+          line: insertion.range().start.line + 1,
+          why: "useServerInsertedHTML is inert in Start; move important scripts or styles to the root document",
+        });
+      }
+      if (!specifier.startsWith("next/") || MODULE_MAP[specifier.replace(/\.js$/, "")] || cookieStoreTypeImport(literal))
         continue;
       if (routerDiagnosticFiles.has(path) && (ROUTER_MODULE.test(specifier) || HOOKS_MODULE.test(specifier)))
         continue; // The router test's precise diagnostic already explains this import.
@@ -2940,10 +2949,11 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
     );
   const imports = new Imports();
   imports.add(ROUTER_PACKAGE, "createFileRoute");
+  imports.add(ctx.support(route.routeFile, "next/server"), "appRouteResponse");
   const source = relativeImport(route.routeFile, route.source);
   imports.add(source, ...facts.handlers.map((h) => h.method));
   const usesParams = route.params.length > 0;
-  const handlers = facts.handlers.map(({ method, arity }) => {
+  const handlers: (readonly [string, string])[] = facts.handlers.map(({ method, arity }) => {
     const args =
       arity === 0
         ? ""
@@ -2961,7 +2971,7 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
     ].filter(Boolean);
     return [
       method,
-      `(${fields.length ? `{ ${fields.join(", ")} }` : ""}) => ${callee}(${args})`,
+      `(${fields.length ? `{ ${fields.join(", ")} }` : ""}) => appRouteResponse(() => ${callee}(${args}))`,
     ] as const;
   });
   if (handlers.some(([, handler]) => handler.includes("toNextRequest(")))
@@ -3195,7 +3205,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     const head = loaderData?.head ?? { meta: [], links: [] };
     return {
       ...head,
-      meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }, ...(head.meta ?? [])],
+      meta: [{ charSet: "utf-8" }, ...(head.meta?.some((entry) => entry.name === "viewport") ? [] : [{ name: "viewport", content: "width=device-width, initial-scale=1" }]), ...(head.meta ?? [])],
       links: [${[...css.map((c) => `{ rel: "stylesheet", href: ${c.name} }`), ...fontLinks(fonts)].map((l) => `${l}, `).join("")}...(head.links ?? [])],
     };
   },
@@ -3812,10 +3822,32 @@ function rewriteModules(
   for (const string of specifierStrings(root)) {
     if (rewritten.some((statement) => within(string, statement))) continue;
     const text = string.text();
-    const mapped = mappedSpecifier(file, text.slice(1, -1), supportDir);
+    const specifier = text.slice(1, -1);
+    const cookieType = cookieStoreTypeImport(string);
+    if (cookieType) {
+      const target = mappedSpecifier(file, "next/headers", supportDir)!;
+      edits.push(replace(string.parent()!, `import type { ${cookieType} } from ${JSON.stringify(target)};`));
+      continue;
+    }
+    const mapped = mappedSpecifier(file, specifier, supportDir);
     if (mapped) edits.push(replace(string, `${text[0]}${mapped}${text[0]}`));
   }
   return edits;
+}
+
+/** Only recognize the type; other exports of this private adapter stay unsupported. */
+function cookieStoreTypeImport(literal: SgNode): string | null {
+  if (!/^["']next\/dist\/server\/web\/spec-extension\/adapters\/request-cookies(?:\.js)?["']$/.test(literal.text()))
+    return null;
+  const clause = literal.parent()?.children().find((node) => node.kind() === "import_clause");
+  const named = clause?.children().find((node) => node.kind() === "named_imports");
+  const bindings = named?.children().filter((node) => node.kind() === "import_specifier");
+  if (clause?.children().filter((node) => node.isNamed()).length !== 1 || bindings?.length !== 1)
+    return null;
+  const binding = bindings[0]!;
+  const alias = binding.field("alias")?.text();
+  return binding.field("name")?.text() === "ReadonlyRequestCookies"
+    ? `ReadonlyRequestCookies${alias ? ` as ${alias}` : ""}` : null;
 }
 
 /**
@@ -6915,8 +6947,8 @@ function sourceModuleUrls(): Plugin {
 
 // Next.js keeps these packages external on the server by default (native addons, packages that read
 // their own files at runtime), plus the app's serverExternalPackages; transpilePackages are bundled.
-// @vercel/og (next/og's replacement) reads its font and wasm from next to its own files.
-const nextServerExternals = ${JSON.stringify([...serverExternals, "@vercel/og"]).replace(/","/g, '", "')};
+// @vercel/og reads its own font/wasm, and jsdom resolves a worker from its own package.
+const nextServerExternals = ${JSON.stringify([...new Set([...serverExternals, "@vercel/og", "jsdom"])]).replace(/","/g, '", "')};
 const transpilePackages = (appConfig.transpilePackages as string[] | undefined) ?? [];
 // An external import keeps its bare name, which the server resolves from the app's directory; a package
 // only a workspace package depends on (pnpm doesn't hoist it) is bundled instead.

@@ -26,3 +26,6 @@ export const cookies = createServerOnlyFn(() => {
     toString: () => all().map((c) => `${c.name}=${encodeURIComponent(c.value)}`).join("; "),
   });
 });
+
+/** The store returned by the migrated cookies() API. */
+export type ReadonlyRequestCookies = Awaited<ReturnType<typeof cookies>>;

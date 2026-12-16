@@ -16,7 +16,7 @@ registerHooks({
 });
 
 const { metadataToHead, routeHead } = await import("../stand-ins/metadata.ts");
-const { NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
+const { appRouteResponse, NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
 const { runNextPipeline } = await import("../stand-ins/next/request.ts");
 const { clientStylesheetNames } = await import("../stand-ins/client-stylesheets.ts");
 
@@ -32,6 +32,18 @@ test("a cookie set on a NextResponse is a Set-Cookie header", () => {
   const response = NextResponse.next();
   response.cookies.set("NEXT_LOCALE", "fr", { sameSite: "lax", maxAge: 60 });
   assert.deepEqual(response.headers.getSetCookie(), ["NEXT_LOCALE=fr; Path=/; Max-Age=60; SameSite=Lax"]);
+});
+
+test("a route wrapper preserves a Response and throws if the handler returned nothing", async () => {
+  const response = new Response("ok");
+  assert.equal(await appRouteResponse(() => response), response);
+  await assert.rejects(appRouteResponse(() => undefined), /must return a Response/);
+});
+
+test("viewport limits produce one explicit viewport value", () => {
+  assert.ok(metadataToHead(null, { width: "device-width", minimumScale: 1, userScalable: false }).meta.some(
+    (meta) => meta.name === "viewport" && meta.content === "width=device-width, minimum-scale=1, user-scalable=no",
+  ));
 });
 
 test("nextUrl.clone() is a copy the proxy can change", () => {
@@ -54,6 +66,21 @@ test("a cookie the proxy sets reaches the route's request and the response", asy
   });
   assert.equal(seen, "a=1; NEXT_LOCALE=fr");
   assert.deepEqual(response.headers.getSetCookie().sort(), ["NEXT_LOCALE=fr; Path=/", "b=2"]);
+});
+
+test("a proxy rewrite passes only its selected request headers and hides the internal metadata", async () => {
+  const original = new Request("https://example.com/start", {
+    headers: { "x-original": "old", "x-unselected": "leave out" },
+  });
+  const forwarded = new Headers({ "x-selected": "kept" });
+  const rewritten = NextResponse.rewrite("https://example.com/target", { request: { headers: forwarded } });
+  assert.equal(rewritten.headers.get("x-middleware-override-headers"), "x-selected");
+  const response = await runNextPipeline(original, { config: {}, proxy: () => rewritten }, (request) => {
+    assert.equal(new URL(request.url).pathname, "/target");
+    assert.deepEqual([...request.headers], [["x-selected", "kept"]]);
+    return new Response("ok");
+  });
+  assert.equal(response.headers.get("x-middleware-override-headers"), null);
 });
 
 test("a proxy rewrite that prefixes the whole path keeps the URL and tells the router the prefix", async () => {
