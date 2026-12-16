@@ -168,7 +168,38 @@ function withFileImages(metadata: Metadata | null | undefined, images: FileImage
   return out;
 }
 
-export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport | null, fileImages?: FileImages): { meta: Meta[]; links: Link[] } {
+/**
+ * A route's head as its loader computes it: the tags, and what the title template needs. `title` is
+ * the route's own title when a parent's template applies to it (a string or `default`, not
+ * `absolute`); `titleTemplate` is the template this route gives the routes below it.
+ */
+export interface RouteHead {
+  meta: Meta[];
+  links: Link[];
+  title?: string;
+  titleTemplate?: string;
+}
+
+/**
+ * A route's `head` option: its head with the nearest parent's title template applied, as Next.js
+ * does (`title: { template: "%s | Site" }` in a layout, `title: "About"` in a page below it).
+ */
+export function routeHead(
+  head: RouteHead | undefined,
+  { matches, match }: { matches: readonly { id: string; loaderData?: unknown }[]; match: { id: string } },
+): { meta: Meta[]; links: Link[] } {
+  if (!head) return { meta: [], links: [] };
+  const { meta, links, title } = head;
+  if (title === undefined) return { meta, links };
+  const index = matches.findIndex((m) => m.id === match.id);
+  for (let i = (index < 0 ? matches.length : index) - 1; i >= 0; i--) {
+    const template = (matches[i]!.loaderData as { head?: RouteHead } | undefined)?.head?.titleTemplate;
+    if (template) return { meta: meta.map((tag) => ("title" in tag ? { title: template.replace("%s", title) } : tag)), links };
+  }
+  return { meta, links };
+}
+
+export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport | null, fileImages?: FileImages): RouteHead {
   const meta: Meta[] = [];
   const links: Link[] = [];
   if (fileImages) metadata = withFileImages(metadata, fileImages);
@@ -227,7 +258,12 @@ export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport |
     }
     if (viewport.colorScheme) meta.push({ name: "color-scheme", content: viewport.colorScheme });
   }
-  return { meta, links };
+  const head: RouteHead = { meta, links };
+  const own = metadata?.title;
+  if (typeof own === "string") head.title = own;
+  else if (own && own.absolute === undefined && own.default !== undefined) head.title = own.default;
+  if (own && typeof own === "object" && own.template) head.titleTemplate = own.template;
+  return head;
 }
 
 export function robotsToText(robots: MetadataRoute.Robots): string {

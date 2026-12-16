@@ -339,6 +339,7 @@ export default async function nextToTanStackStart({
     ),
     flagged: [
       ...routes.flagged,
+      ...code.flagged,
       ...inventory.fonts.flagged,
       ...tests.flagged,
       ...code.flagged,
@@ -566,7 +567,16 @@ function rootFormatter(): {
     };
   const [formatter] = set;
   const bin = `node_modules/.bin/${formatter!.name}`;
-  if (!exists(bin))
+  // npm, pnpm, yarn and bun install bins as symlinks, which `files.exists` refuses to follow
+  // ("symlinks are not followed"): a link there counts as installed, and the shell runs it.
+  const installed = (() => {
+    try {
+      return files.exists(bin);
+    } catch (error) {
+      return /symlinks are not followed/.test(String(error));
+    }
+  })();
+  if (!installed)
     return {
       name: formatter!.name,
       bin: null,
@@ -648,8 +658,8 @@ interface ParamSource {
 
 /** One file route to write, and the Next.js files it renders or calls. */
 interface PlannedRoute {
-  /** `page` (has a component), `layout` (wraps children), `handler` (server route only). */
-  kind: "root" | "page" | "layout" | "handler";
+  /** `page` (has a component), `layout` (wraps children), `handler` (server route only), `missing` (a layout's URL no page serves: a 404). */
+  kind: "root" | "page" | "layout" | "handler" | "missing";
   /** Route file, relative to the app: `src/routes/_auth/login/index.tsx`. */
   routeFile: string;
   /** The id `createFileRoute` takes: `/_auth/login/`. */
@@ -824,10 +834,49 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
       }
     }
   }
+  // A layout's own URL is a 404 in Next.js when no page serves it; TanStack Router renders the
+  // layout with nothing in its outlet. An index route under the layout answers notFound().
+  const urlOf = (id: string) =>
+    `/${id
+      .split("/")
+      .filter((s) => s && !s.startsWith("_") && !/^\(.*\)$/.test(s))
+      .join("/")}`;
+  const served = new Set(
+    routes
+      .filter((r) => r.kind === "page" || r.kind === "handler")
+      .map((r) => urlOf(r.id)),
+  );
+  for (const layout of routes.filter((r) => r.kind === "layout")) {
+    const url = urlOf(layout.id);
+    if (served.has(url)) continue;
+    served.add(url);
+    routes.push({
+      kind: "missing",
+      routeFile: layout.routeFile.replace(/route\.tsx$/, "index.tsx"),
+      id: `${layout.id}/`,
+      source: layout.source,
+      pending: null,
+      error: null,
+      notFound: null,
+      params: [],
+    });
+  }
   return {
     routes: routes.sort((a, b) => a.routeFile.localeCompare(b.routeFile)),
     skipped,
   };
+}
+
+/** The index route under a layout no page serves the URL of: Next.js answered it with a 404. */
+function emitMissingPage(route: PlannedRoute): string {
+  return `import { createFileRoute, notFound } from "${ROUTER_PACKAGE}";
+
+${router().fileRouteStatement(route.id, [
+  {
+    note: `Next.js had no page here, only ${route.source.split("/").pop()}, so the URL was a 404.`,
+  },
+  { name: "beforeLoad", value: "() => {\n    throw notFound();\n  }" },
+])}`;
 }
 
 /** Route id segments: `[.]` escapes become dots. A `(group)` folder stays in the id, as TanStack Router's generator writes it, though not in the URL. */
@@ -1108,6 +1157,7 @@ ${router().fileRouteStatement(id, [{ name: "server", value: start().serverHandle
     const at = plan.routes.filter(
       (r) =>
         r.kind !== "handler" &&
+        r.kind !== "missing" &&
         r.source
           .slice(app.appDir.length + 1)
           .split("/")
@@ -1816,6 +1866,8 @@ interface AppCode {
   readonly navigation: NavigationReport;
   /** Of next/link and next/navigation, the ones some module of the app still imports. */
   readonly standInsKept: readonly string[];
+  /** Inline server actions (a function with its own "use server"), which stay for Start's RSC to run. */
+  readonly flagged: readonly Flag[];
 }
 
 interface AppCodeFacts {
@@ -1926,6 +1978,14 @@ function appCode(
           clientReferenceFiles.add(fromApp(app, imported));
       }
     }
+    if (root.text().includes("use server"))
+      for (const action of next().findServerActions(root))
+        if (action.declared === "inline")
+          flagged.push({
+            file: path,
+            line: action.node.range().start.line + 1,
+            why: `inline server action${action.name ? ` ${action.name}` : ""}: it stays a "use server" function for Start's RSC build, which renders its form; a form posted without JavaScript doesn't run it (Next.js does), so check it in a browser or move it to a "use server" module, which becomes a server function`,
+          });
     const { edits, hasServerActions, native } = moduleEdits(
       root,
       path,
@@ -1956,6 +2016,7 @@ function appCode(
     clientReferenceFiles: [...clientReferenceFiles].sort(),
     navigation,
     standInsKept: [...standInsKept].sort(),
+    flagged,
   };
 }
 
@@ -2494,6 +2555,8 @@ function emitRoute(route: PlannedRoute, ctx: EmitContext): string {
         : emitServerLayout(route, ctx);
     case "handler":
       return emitHandler(route, ctx);
+    case "missing":
+      return emitMissingPage(route);
     case "root":
       throw new Error("the root route is emitted by emitRoot");
   }
@@ -2672,14 +2735,15 @@ function headOptions(
   }
   if (metadata === "undefined" && viewport === "undefined" && !ctx.fileImages)
     return { returned: [], option: null };
-  imports.add(ctx.support(routeFile, "metadata"), "metadataToHead");
+  imports.add(ctx.support(routeFile, "metadata"), "metadataToHead", "routeHead");
   return {
     returned: [
       `head: metadataToHead(${metadata}, ${viewport}${ctx.fileImages ? `, ${ctx.fileImages}` : ""})`,
     ],
+    // routeHead applies the nearest layout's title template, as Next.js does.
     option: {
       name: "head",
-      value: "({ loaderData }) => loaderData?.head ?? {}",
+      value: "(ctx) => routeHead(ctx.loaderData?.head, ctx)",
     },
   };
 }
