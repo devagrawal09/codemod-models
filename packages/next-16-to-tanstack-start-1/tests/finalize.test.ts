@@ -138,3 +138,12 @@ test("a target with no Next.js app router app says what it looked for", async ()
   const error = r.steps.find((s) => s.error)?.error ?? r.error ?? "";
   assert.match(error, /No Next\.js 16 app router app in the target/);
 });
+
+// The README runs the package's folder (`codemod workflow run -w <package>`), which reads codemod.yaml:
+// its engine line and its workflow. The other specs run workflow.ts directly.
+test("the package's folder runs as the README runs it, through codemod.yaml", async () => {
+  const r = await runWorkflow(fileURLToPath(new URL("..", import.meta.url)), { host: "quickjs", target: monorepo(), params: migrationOnly });
+  assert.equal(r.status, "succeeded", r.steps.find((s) => s.error)?.error ?? r.error ?? "");
+  assert.ok(r.changes["apps/web/src/routes/__root.tsx"]);
+  assert.match(r.changes["apps/web/package.json"]!, /"@tanstack\/react-start"/);
+});
