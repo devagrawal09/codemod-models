@@ -11,8 +11,16 @@
 // the map to the server through server-function-pages-runtime.ts; `vite dev` keeps it in a file the server
 // reads, rewritten as modules change. An action no page includes is a build warning.
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import * as nodePath from "node:path";
 import type { Plugin } from "vite";
+
+/**
+ * The hand-over this plugin fills in: server-function-pages-runtime.ts names it, and the map carries it, so a
+ * plugin and a runtime file from different versions of the migration stop the build (or, the other way
+ * round, the server's start) instead of serving with no map.
+ */
+export const SERVER_FUNCTION_PAGES_PROTOCOL = "next-to-start/server-function-pages@2";
 
 export interface ServerFunctionPages {
   /** Each route file (relative to the app, `src/routes/...`) and the route id its createFileRoute() names. */
@@ -26,6 +34,10 @@ export interface ServerFunctionPages {
   helpers: Record<string, string[]>;
   /** The router's ignore rules, as the build read them (its config, else TanStack's defaults). */
   ignore: { prefix: string; pattern: string | null };
+  /** SERVER_FUNCTION_PAGES_PROTOCOL: the runtime file takes only a map that carries its own. */
+  protocol: string;
+  /** This build's: the written server bundle must contain it (the map was filled in, and kept). */
+  stamp: string;
 }
 
 /** The migration's own stand-ins that call serverAction() inside a function, as they must: never warned about. */
@@ -102,6 +114,9 @@ export function moduleFacts(program: Node): {
   const reexports: { specifier: string; names: Map<string, string> | "*" }[] = [];
   const actions: [string, string][] = [];
   const localActions: [string, string][] = [];
+  // `export { local as name }` and `export default local`, wherever they stand: an action's exported names
+  // are whatever the module exports its binding as (the action itself is the $fn it wraps).
+  const exportedAs: [string, string][] = [];
   let routeId: string | null = null;
   for (const statement of (program.body as Node[]) ?? []) {
     const source = (statement.source as Node | undefined)?.value;
@@ -160,20 +175,18 @@ export function moduleFacts(program: Node): {
           const name = nameOf(declaration.id);
           if (name) exportNames.push(name);
         }
-        // `export { x as y }` of a module-level action.
         for (const specifier of (statement.specifiers as Node[]) ?? []) {
+          if (specifier.exportKind === "type") continue;
           const local = nameOf(specifier.local);
           const exported = nameOf(specifier.exported) ?? local;
           if (exported) exportNames.push(exported);
-          const at = localActions.findIndex(([name]) => name === local);
-          if (at >= 0 && exported) {
-            const [[, fn]] = localActions.splice(at, 1) as [[string, string]];
-            actions.push([exported, fn]);
-          }
+          if (local && exported) exportedAs.push([local, exported]);
         }
       }
     } else if (statement.type === "ExportDefaultDeclaration") {
       exportNames.push("default");
+      const local = nameOf(statement.declaration);
+      if (local && (statement.declaration as Node).type === "Identifier") exportedAs.push([local, "default"]);
     } else if (statement.type === "VariableDeclaration") {
       for (const declarator of statement.declarations as Node[]) {
         const name = nameOf(declarator.id);
@@ -184,6 +197,14 @@ export function moduleFacts(program: Node): {
         }
       }
     }
+  }
+  // A module-level action exported by name (under one name or several) is that export; one not exported is
+  // the module's own (an inline action), part of every page that reaches the module.
+  const ownActions: [string, string][] = [];
+  for (const [local, fn] of localActions) {
+    const names = exportedAs.filter(([name]) => name === local).map(([, exported]) => exported);
+    if (names.length) for (const name of names) actions.push([name, fn]);
+    else ownActions.push([local, fn]);
   }
   const unplaced: string[] = [];
   for (const node of walk(program)) {
@@ -203,7 +224,7 @@ export function moduleFacts(program: Node): {
       if (nameOf(callee) === "serverAction" && !placed.has(node)) unplaced.push(nameOf(first) ?? "an action");
     }
   }
-  return { imports, reexports, actions, localActions: localActions.map(([, fn]) => fn), routeId, exports: exportsAll ? null : exportNames, unplaced };
+  return { imports, reexports, actions, localActions: ownActions.map(([, fn]) => fn), routeId, exports: exportsAll ? null : exportNames, unplaced };
 }
 
 export function serverFunctionPages(
@@ -223,6 +244,8 @@ export function serverFunctionPages(
   let devFile: string | null = null;
   let devWrite: ReturnType<typeof setTimeout> | null = null;
   let handedOver = false;
+  let bundled = false;
+  const stamp = `${SERVER_FUNCTION_PAGES_PROTOCOL}#${randomUUID()}`;
   const relative = (id: string) => nodePath.relative(root, id).split(nodePath.sep).join("/");
   const underRoutes = (id: string) => {
     const file = relative(id);
@@ -266,9 +289,12 @@ export function serverFunctionPages(
         if (!into?.actions.length || names === "*" || into.exports === null) continue;
         for (const name of names) if (!into.exports.includes(name)) unreadable.push(`${relative(id)} imports ${name} from ${relative(target)}, which doesn't export it`);
       }
-    const routes = [...facts.keys()].filter(isRoute);
+    // Route files: those under the routes directory, and any module that declares a file route (a routes
+    // directory set elsewhere, in tsr.config.json or the Start plugin's options), so the server knows its
+    // functions are a page's wherever the files live.
+    const routes = [...facts.keys()].filter((id) => isRoute(id) || (Boolean(facts.get(id)?.routeId) && !id.includes("/node_modules/")));
     // A route file whose id can't be read would leave its functions without a route: the server refuses them.
-    for (const route of routes) if (!facts.get(route)?.routeId) unreadable.push(`${relative(route)}: its route id (createFileRoute("..."), through its import) can't be read`);
+    for (const route of routes.filter(isRoute)) if (!facts.get(route)?.routeId) unreadable.push(`${relative(route)}: its route id (createFileRoute("..."), through its import) can't be read`);
     const unplaced = [...facts].filter(([id]) => !STAND_IN_ACTION_CALLERS.has(relative(id))).flatMap(([id, f]) => f.unplaced.map((fn) => `${relative(id)}: ${fn}`));
     const helpers: Record<string, Set<string>> = {};
     for (const id of facts.keys()) if (underRoutes(id) && ignored(id)) helpers[relative(id)] = new Set();
@@ -310,6 +336,8 @@ export function serverFunctionPages(
         actions: Object.fromEntries(Object.entries(actions).sort(([a], [b]) => a.localeCompare(b)).map(([key, files]) => [key, [...files].sort()])),
         helpers: Object.fromEntries(Object.entries(helpers).sort(([a], [b]) => a.localeCompare(b)).map(([key, files]) => [key, [...files].sort()])),
         ignore,
+        protocol: SERVER_FUNCTION_PAGES_PROTOCOL,
+        stamp,
       },
       unreadable,
       unplaced,
@@ -387,7 +415,22 @@ export function serverFunctionPages(
         // Start registers a server function only where the server build imports its module: src/server.ts
         // imports the action modules the migration found; this adds the ones written since.
         if (!serving && file === nodePath.join(root, "src", "server.ts")) {
-          const missing = [...actionFiles].filter((path) => path !== file && !code.includes(relative(path).replace(/\.[cm]?[jt]sx?$/, "")));
+          // What it imports, parsed (not a substring of its text: lib/actions/auth is in lib/actions/auth-extra
+          // and in a comment), resolved from src/ and compared without extensions.
+          const withoutExtension = (path: string) => path.replace(/\.[cm]?[jt]sx?$/, "");
+          let imported = new Set<string>();
+          try {
+            const program = this.parse(code, { lang: "ts" } as never) as unknown as Node;
+            imported = new Set(((program.body as Node[]) ?? []).flatMap((statement) => {
+              const specifier = (statement.source as Node | undefined)?.value;
+              return statement.type === "ImportDeclaration" && typeof specifier === "string" && specifier.startsWith(".")
+                ? [withoutExtension(nodePath.resolve(nodePath.dirname(file), specifier))]
+                : [];
+            }));
+          } catch {
+            // Unparseable: import every action module again; a module imported twice registers once.
+          }
+          const missing = [...actionFiles].filter((path) => path !== file && !imported.has(withoutExtension(path)));
           if (missing.length) return `${code}\n${missing.map((path) => `import ${JSON.stringify(path)};`).join("\n")}\n`;
           return null;
         }
@@ -426,6 +469,24 @@ export function serverFunctionPages(
         return null;
       },
     },
+    // The written server bundle, read back: wherever the hand-over landed, this build's map must be in the
+    // same chunk. A map that wasn't filled in (or was, and then dropped) stops the build here.
+    writeBundle(_options, bundle) {
+      if (serving) return;
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== "chunk") continue;
+        const ids = (chunk as { moduleIds?: readonly string[] }).moduleIds ?? Object.keys((chunk as { modules?: Record<string, unknown> }).modules ?? {});
+        if (!ids.some((id) => (id.split("?")[0] ?? id).endsWith(`${RUNTIME}.ts`))) continue;
+        if (!chunk.code.includes(stamp))
+          this.error(`[next-to-start] the server bundle ${chunk.fileName} has src/start/${RUNTIME}.ts without this build's map of which pages include each server action: the server would refuse every server action and route function`);
+        bundled = true;
+      }
+    },
+    closeBundle() {
+      // Filled in, but in no chunk this build wrote: the server would start without it.
+      if (!serving && handedOver && !bundled && this.environment?.name === "nitro")
+        this.error(`[next-to-start] the server build filled in src/start/${RUNTIME}.ts's map, but no chunk it wrote contains it: the server would refuse every server action and route function`);
+    },
     buildEnd(error) {
       // The server build that never loaded the hand-over (it isn't among Nitro's plugins) would run without the map.
       if (!error && !serving && this.environment?.name === "nitro" && !handedOver)
@@ -448,11 +509,27 @@ export function serverFunctionPages(
         // config: no semicolons, other spacing). Not found, the server would run without the map and refuse
         // every action: the build stops instead.
         const source = readFileSync(file, "utf8");
-        const placeholder = /\bconst\s+PAGES\s*:\s*ServerFunctionPages\s*\|\s*null\s*=\s*null\b[ \t]*;?/;
-        if (!placeholder.test(source))
-          this.error(`[next-to-start] ${relative(file)} no longer has its \`const PAGES: ServerFunctionPages | null = null\` placeholder, so the server can't be given the map of which pages include each server action`);
+        // The runtime file this plugin was written with: a string literal, so the formatter's quotes don't matter.
+        if (!new RegExp(`["'\`]${SERVER_FUNCTION_PAGES_PROTOCOL.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}["'\`]`).test(source))
+          this.error(`[next-to-start] ${relative(file)} isn't the runtime file this plugin hands its map to (it doesn't name ${SERVER_FUNCTION_PAGES_PROTOCOL}): take src/start/server-function-pages.ts and ${relative(file)} from the same version of the migration`);
+        // The placeholder found by parsing: one module-level `const PAGES = null`, whatever the formatter did
+        // to its layout, and never a copy of its text in a comment or a string.
+        let program: Node;
+        try {
+          program = this.parse(source, { lang: "ts" } as never) as unknown as Node;
+        } catch (error) {
+          return this.error(`[next-to-start] ${relative(file)} can't be read: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        const placeholders = ((program.body as Node[]) ?? []).flatMap((statement) =>
+          statement.type === "VariableDeclaration" && statement.kind === "const"
+            ? (statement.declarations as Node[]).filter((declarator) => nameOf(declarator.id) === "PAGES")
+            : [],
+        );
+        const init = placeholders[0]?.init as Node | null | undefined;
+        if (placeholders.length !== 1 || init?.type !== "Literal" || init.value !== null)
+          return this.error(`[next-to-start] ${relative(file)} no longer has its one \`const PAGES: ServerFunctionPages | null = null\` placeholder (${placeholders.length} found), so the server can't be given the map of which pages include each server action`);
         handedOver = true;
-        return source.replace(placeholder, () => `const PAGES: ServerFunctionPages | null = ${JSON.stringify(pages)};`);
+        return source.slice(0, init.start as number) + JSON.stringify(pages) + source.slice(init.end as number);
       },
     },
   };

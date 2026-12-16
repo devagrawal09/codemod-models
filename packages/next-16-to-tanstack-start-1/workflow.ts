@@ -9308,7 +9308,7 @@ function packageAliases(): Plugin {
 
 const EMPTY_MODULE = "\\0next-to-start:empty";
 
-${facts.workflow ? WORKFLOW_ONCE : ""}${facts.jsxInJs ? JSX_IN_JS : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}${facts.runtimeFiles ? runtimeFileReadsText(runtimeAssets, workspaceDepth, traceRoutes) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
+${facts.workflow ? WORKFLOW_ONCE : ""}${facts.jsxInJs ? JSX_IN_JS : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}${inlinedReads.length || facts.runtimeFiles ? SYNTAX_MATCHES : ""}${facts.runtimeFiles ? runtimeFileReadsText(runtimeAssets, workspaceDepth, traceRoutes) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
 // their source (fonts, images, with outputFileTracingIncludes) keep working. Vite gives the chunk's URL.
 function sourceModuleUrls(): Plugin {
   return {
@@ -9701,41 +9701,50 @@ function runtimeFileReads(): Plugin {
       const reads = runtimeReads.filter(read => fileURLToPath(new URL(read.module, import.meta.url)) === file);
       if (!reads.length) return null;
       const { active, cwdDirs, appDir, packageMembers } = runtimePlan ??= planRuntimeFiles();
-      let changed = false;
-      for (const read of reads) {
-        if (!active.has(read) && !(read.glob === "cwd" && !read.directory && cwdDirs.size)) continue;
-        if (!code.includes(read.call)) {
-          console.warn("[runtime files] planned read no longer matches " + read.module + ": " + read.call);
-          continue;
-        }
-        const offset = read.call.indexOf(read.argument, read.call.indexOf("(") + 1);
-        if (offset < 0) continue;
-        let replacement: string;
-        if (read.packagePrefix && read.packageDirectory) {
-          const lookup = Object.fromEntries((packageMembers.get(read.packageDirectory) ?? []).map(path =>
-            [read.packagePrefix + path.slice(read.packageDirectory!.length + 1), nodePath.join(".packages", path)]));
-          replacement = "__nextToStartLoadPackage(" + read.argument + ", " + JSON.stringify(lookup) + ", " + Boolean(read.require) + ")";
-        } else {
-          const base = read.moduleRelative ? JSON.stringify(appDir) : "process.cwd()";
-          const liveModule = read.moduleRelative ? JSON.stringify(file) : "null";
-          if (read.listing) {
-            const open = read.call.indexOf("(");
-            const dirs = read.glob === "cwd" && !read.moduleRelative ? [...cwdDirs] : [read.file ?? read.directory];
-            const params = [read.listing, read.glob ?? null, dirs].map(value => JSON.stringify(value)).join(", ");
-            replacement = "__nextToStartListing(" + params + ", " + base + ", " + liveModule +
-              ", " + read.call.slice(open + 1);
+      const planned = reads.filter(read => active.has(read) || (read.glob === "cwd" && !read.directory && cwdDirs.size));
+      if (!planned.length) return null;
+      // Each read is found by its syntax: the module may have been reformatted since the migration read it.
+      const parse = this.parse.bind(this) as SyntaxParse;
+      const found = syntaxMatches(parse, code, file, planned.map(read => read.call));
+      const edits: SyntaxEdit[] = [];
+      planned.forEach((read, i) => {
+        const matches = found[i] ?? [];
+        if (!matches.length)
+          this.error("[runtime files] " + read.module + " no longer has the read " + read.call + " (compared by syntax, not layout): update or remove it in runtimeReads in vite.config.ts");
+        const argument = read.listing ? -1 : syntaxArgumentIndex(parse, read.call, read.argument, file);
+        if (!read.listing && argument < 0)
+          this.error("[runtime files] " + read.argument + " isn't an argument of " + read.call + " in runtimeReads in vite.config.ts");
+        for (const node of matches) {
+          const text = code.slice(node.start, node.end);
+          const arg = argument >= 0 ? (node.arguments as SyntaxNode[] | undefined)?.[argument] : undefined;
+          const argText = arg ? code.slice(arg.start, arg.end) : "";
+          let replacement: string;
+          if (read.packagePrefix && read.packageDirectory) {
+            const lookup = Object.fromEntries((packageMembers.get(read.packageDirectory) ?? []).map(path =>
+              [read.packagePrefix + path.slice(read.packageDirectory!.length + 1), nodePath.join(".packages", path)]));
+            replacement = "__nextToStartLoadPackage(" + argText + ", " + JSON.stringify(lookup) + ", " + Boolean(read.require) + ")";
           } else {
-            const path = "__nextToStartContentPath(" + read.argument + ", " + JSON.stringify(read.file ?? read.directory) +
-              ", " + base + ", " + liveModule + ")";
-            replacement = read.call.slice(0, offset) + path + read.call.slice(offset + read.argument.length);
+            const base = read.moduleRelative ? JSON.stringify(appDir) : "process.cwd()";
+            const liveModule = read.moduleRelative ? JSON.stringify(file) : "null";
+            if (read.listing) {
+              const callee = node.callee as SyntaxNode;
+              const open = code.indexOf("(", callee.end);
+              const dirs = read.glob === "cwd" && !read.moduleRelative ? [...cwdDirs] : [read.file ?? read.directory];
+              const params = [read.listing, read.glob ?? null, dirs].map(value => JSON.stringify(value)).join(", ");
+              replacement = "__nextToStartListing(" + params + ", " + base + ", " + liveModule +
+                ", " + code.slice(open + 1, node.end);
+            } else {
+              const path = "__nextToStartContentPath(" + argText + ", " + JSON.stringify(read.file ?? read.directory) +
+                ", " + base + ", " + liveModule + ")";
+              replacement = text.slice(0, arg!.start - node.start) + path + text.slice(arg!.end - node.start);
+            }
           }
+          edits.push({ start: node.start, end: node.end, text: replacement });
         }
-        changed = true;
-        code = code.replaceAll(read.call, () => replacement);
-      }
-      if (!changed) return null;
+      });
+      if (!edits.length) return null;
       // Keep directives at the top. Module-scope and function-scope reads both use this resolver.
-      return code + "\\nimport { __nextToStartContentPath, __nextToStartListing, __nextToStartLoadPackage } from " +
+      return applySyntaxEdits(code, edits) + "\\nimport { __nextToStartContentPath, __nextToStartListing, __nextToStartLoadPackage } from " +
         JSON.stringify(helper) + ";";
     },
   };
@@ -9918,6 +9927,74 @@ export function __nextToStartLoadPackage(request, files, sync) {
 `;
 }
 
+/**
+ * Emitted with the plugins that rewrite reads the migration planned (inlined assets, runtime files): they
+ * find each read by its syntax, so the app's formatter (quotes, spacing, line breaks, trailing commas,
+ * redundant parentheses) can't hide it.
+ */
+const SYNTAX_MATCHES = String.raw`
+// Reads the migration planned, found by their syntax rather than their text: the app's formatter may have
+// changed a module's quotes, spacing, line breaks or parentheses since the migration read it.
+type SyntaxNode = { type: string; start: number; end: number; [key: string]: unknown };
+type SyntaxParse = (code: string, options: { lang: "js" | "jsx" | "ts" | "tsx" }) => unknown;
+type SyntaxEdit = { start: number; end: number; text: string };
+const syntaxLang = (file: string) => (/\.tsx$/.test(file) ? "tsx" : /\.[cm]?ts$/.test(file) ? "ts" : /\.jsx$/.test(file) ? "jsx" : "js");
+const unparenthesized = (node: SyntaxNode): SyntaxNode =>
+  node.type === "ParenthesizedExpression" ? unparenthesized(node.expression as SyntaxNode) : node;
+function syntaxKey(node: SyntaxNode): string {
+  return JSON.stringify(unparenthesized(node), (key, value) => {
+    if (key === "start" || key === "end" || key === "range" || key === "loc" || key === "raw" || key === "extra") return undefined;
+    if (typeof value === "bigint") return String(value) + "n";
+    return value && typeof value === "object" && (value as SyntaxNode).type === "ParenthesizedExpression" ? unparenthesized(value as SyntaxNode) : value;
+  });
+}
+function syntaxExpression(parse: SyntaxParse, snippet: string, file: string): SyntaxNode | null {
+  try {
+    const body = (parse(snippet, { lang: syntaxLang(file) }) as { body?: SyntaxNode[] }).body ?? [];
+    return body.length === 1 && body[0]!.type === "ExpressionStatement" ? unparenthesized(body[0]!.expression as SyntaxNode) : null;
+  } catch {
+    return null;
+  }
+}
+/** For each snippet, the nodes of the module that are the same expression. */
+function syntaxMatches(parse: SyntaxParse, code: string, file: string, snippets: readonly string[]): SyntaxNode[][] {
+  const wanted = snippets.map((snippet) => {
+    const node = syntaxExpression(parse, snippet, file);
+    return node ? { type: node.type, key: syntaxKey(node) } : null;
+  });
+  const found = snippets.map((): SyntaxNode[] => []);
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!node || typeof node !== "object") return;
+    const n = node as SyntaxNode;
+    if (typeof n.type === "string")
+      wanted.forEach((want, i) => {
+        if (want && n.type === want.type && syntaxKey(n) === want.key) found[i]!.push(n);
+      });
+    for (const key of Object.keys(n)) if (key !== "parent") visit(n[key]);
+  };
+  visit(parse(code, { lang: syntaxLang(file) }));
+  return found;
+}
+/** Which argument of the call (snippet) is the expression (argument), or -1. */
+function syntaxArgumentIndex(parse: SyntaxParse, snippet: string, argument: string, file: string): number {
+  const call = syntaxExpression(parse, snippet, file);
+  const target = syntaxExpression(parse, argument, file);
+  if (!call || !target) return -1;
+  return ((call.arguments as SyntaxNode[] | undefined) ?? []).findIndex((arg) => syntaxKey(arg) === syntaxKey(target));
+}
+function applySyntaxEdits(code: string, edits: SyntaxEdit[]): string {
+  let out = code;
+  let last = Infinity;
+  for (const edit of [...edits].sort((a, b) => b.start - a.start)) {
+    if (edit.end > last) continue; // Inside a read already rewritten.
+    out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+    last = edit.start;
+  }
+  return out;
+}
+`;
+
 const inlineAssetReadsText = (
   reads: NonNullable<ViteConfigInput["inlinedReads"]>,
 ) => `// Next.js traced the fonts and images these modules read and shipped them with the server; Vite bundles the
@@ -9944,16 +10021,21 @@ function inlineAssetReads(): Plugin {
     enforce: "pre",
     applyToEnvironment: (environment) => environment.config.consumer === "server",
     transform(code, id) {
-      const reads = inlinedReads.filter((read) => read.module === id.split("?")[0]);
+      const file = id.split("?")[0] ?? id;
+      const reads = inlinedReads.filter((read) => read.module === file);
       if (!reads.length) return null;
-      let out = code;
-      for (const read of reads) {
-        if (!out.includes(read.text)) this.error(\`\${read.module} no longer has \${read.text}; update inlinedReads in vite.config.ts\`);
+      // Each read is found by its syntax: the module may have been reformatted since the migration read it.
+      const found = syntaxMatches(this.parse.bind(this) as SyntaxParse, code, file, reads.map((read) => read.text));
+      const edits: SyntaxEdit[] = [];
+      reads.forEach((read, i) => {
+        const matches = found[i] ?? [];
+        if (!matches.length) this.error(\`\${read.module} no longer has \${read.text} (compared by syntax, not layout); update inlinedReads in vite.config.ts\`);
         this.addWatchFile(read.file);
         const bytes = \`Buffer.from(\${JSON.stringify(readFileSync(read.file).toString("base64"))}, "base64")\`;
-        out = out.replaceAll(read.text, read.sync ? bytes : \`Promise.resolve(\${read.response ? \`new Response(\${bytes})\` : bytes})\`);
-      }
-      return out;
+        for (const node of matches)
+          edits.push({ start: node.start, end: node.end, text: read.sync ? bytes : \`Promise.resolve(\${read.response ? \`new Response(\${bytes})\` : bytes})\` });
+      });
+      return applySyntaxEdits(code, edits);
     },
   };
 }

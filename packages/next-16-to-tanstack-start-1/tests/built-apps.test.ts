@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 // @ts-expect-error: a plain .mjs module without types
-import { buildMigrated, migrateFixture, request, run, withBuiltServer } from "./tools/built-fixture.mjs";
+import { buildMigrated, migrateFixture, request, run, setRuntimeFiles, withBuiltServer } from "./tools/built-fixture.mjs";
 
 type Response = { status: number; headers: Record<string, string>; body: string };
 const skip = process.env.NEXT_TO_START_HTTP ? false : "builds real servers: set NEXT_TO_START_HTTP=1";
@@ -28,7 +28,7 @@ function viteBuild(dir: string, env: NodeJS.ProcessEnv = {}) {
   return { status: result.status, log };
 }
 
-async function builtApp(files: Record<string, string>, check: (dir: string, log: string) => Promise<void>, beforeBuild?: (dir: string) => void, subdir?: string) {
+async function builtApp(files: Record<string, string>, check: (dir: string, log: string) => Promise<void>, beforeBuild?: (dir: string) => void | Promise<void>, subdir?: string) {
   const root = mkdtempSync(join(tmpdir(), "next-to-start-built-"));
   const dir = subdir ? join(root, subdir) : root;
   let log = "";
@@ -40,7 +40,7 @@ async function builtApp(files: Record<string, string>, check: (dir: string, log:
     run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
     if (beforeBuild) {
       migrateFixture(dir);
-      beforeBuild(dir);
+      await beforeBuild(dir);
       run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
       const result = viteBuild(dir);
       assert.equal(result.status, 0, result.log);
@@ -199,8 +199,11 @@ export async function POST() {
   return new Response(await readContent("examples", "fresh"));
 }`,
   "src/app/api/runtime-module/data.txt": "module content shipped",
+  // Imports next/server, so the migration rewrites it and the app's formatter then reformats it (quotes,
+  // wrapping): the read the migration planned must still be found (by syntax, not text).
   "src/app/api/runtime-module/route.ts": `import { readFileSync } from "node:fs";
-export function GET() { return new Response(readFileSync(new URL("./data.txt", import.meta.url), "utf8")); }`,
+import { NextResponse } from "next/server";
+export function GET() { return new NextResponse(readFileSync(new URL("./data.txt", import.meta.url), "utf8")); }`,
   "content/examples/fr.mdx": "packaged French",
   "content/examples/nested/extra.mdx": "packaged nested",
   "src/app/api/runtime-listing/route.ts": `import { existsSync, glob as globCallback, globSync, opendirSync, readdir as readdirCallback, readFileSync } from "node:fs";
@@ -450,6 +453,13 @@ test("unauthenticated server function calls on a built app: forged page context,
       assert.deepEqual((await call("app/more-actions.ts#moreAction$fn", { hint: "/public", data: [] })).ran, ["more"]);
       for (const hint of ["/admin", "/self", undefined])
         assert.deepEqual((await call("app/more-actions.ts#moreAction$fn", { hint, data: [] })).ran, [], `new action, hint ${hint}`);
+      // The action facade's shape: the action is its $fn, exported by renaming (and as default); /public's
+      // button imports the default, so facadeAction runs there and nowhere else; facadeOther, imported by
+      // no page, nowhere.
+      assert.deepEqual((await call("app/facade-actions.ts#facadeAction$fn", { hint: "/public", data: ["public"] })).ran, ["facade public"], "facade action from /public");
+      for (const hint of ["/admin", "/self", "/signup", undefined])
+        assert.deepEqual((await call("app/facade-actions.ts#facadeAction$fn", { hint, data: ["x"] })).ran, [], `facade action, hint ${hint}`);
+      assert.deepEqual((await call("app/facade-actions.ts#facadeOther$fn", { hint: "/public", data: [] })).ran, [], "facade action no page imports");
       // A Server Component's <form action> (/admin) and a root layout provider's action (every page): the
       // browser sends them through the Flight dispatch, which carries the page too (the battle harness
       // checks that with a browser); here, what an unauthenticated client gets from them.
@@ -534,12 +544,24 @@ test("unauthenticated server function calls on a built app: forged page context,
         assert.deepEqual(signedIn.ran, ["admin form hi"]);
       });
     });
-    // The same build without its map (the Nitro plugin that hands it over removed): route functions and
-    // actions are refused, not run as ordinary server functions.
     const entry = join(dir, ".output/server/index.mjs");
-    const handOver = "if (PAGES) globalThis.__nextToStartServerFunctionPages = PAGES;";
-    assert.ok(readFileSync(entry, "utf8").includes(handOver), "the map's hand-over is in the server");
-    writeFileSync(entry, readFileSync(entry, "utf8").replace(handOver, ""));
+    const builtServer = readFileSync(entry, "utf8");
+    // The build's map is in the server, stamped by this build (the build checks that itself, reading the
+    // bundle back), and the hand-over sets it.
+    const protocolInMap = /(["']?protocol["']?\s*:\s*["'])next-to-start\/server-function-pages@2(["'])/;
+    assert.match(builtServer, protocolInMap, "the map, with its protocol, is in the server");
+    assert.match(builtServer, /["']?stamp["']?\s*:\s*["']next-to-start\/server-function-pages@2#[0-9a-f-]{36}["']/, "and this build's stamp");
+    const handOver = "globalThis.__nextToStartServerFunctionPages = PAGES;";
+    assert.ok(builtServer.includes(handOver), "the map's hand-over is in the server");
+    // A map from another version of the plugin (a stand-in taken piecemeal from another migration): the
+    // server doesn't start, and says why.
+    writeFileSync(entry, builtServer.replace(protocolInMap, "$1next-to-start/server-function-pages@1$2"));
+    const skewLog: string[] = [];
+    await assert.rejects(withBuiltServer(dir, { framework: "start", onServerLog: (text: string) => skewLog.push(text) }, async () => "started"));
+    assert.match(skewLog.join(""), /its map comes from another version of src\/start\/server-function-pages\.ts .*the server doesn't start/);
+    // The same build with the hand-over not setting the map (as with a runtime file without that guard):
+    // route functions and actions are refused, not run as ordinary server functions.
+    writeFileSync(entry, builtServer.replace(handOver, "void 0;"));
     await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
       const call = caller(origin, ids);
       for (const hint of [undefined, "/admin", "/public"])
@@ -735,7 +757,7 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
       rmSync(isolated, { recursive: true, force: true });
       rmSync(unrelated, { recursive: true, force: true });
     }
-  }, dir => {
+  }, async dir => {
     writeFileSync(join(dir, "content/examples/en.mdx"), "cwd content shipped");
     rmSync(join(dir, "content/examples/delete-me.mdx"));
     writeFileSync(join(dir, "data-tree/two.txt"), "two");
@@ -744,8 +766,7 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
     symlinkSync(join(dir, "traced/keep.txt"), join(dir, "data-tree/link.txt"));
     symlinkSync(process.execPath, join(dir, "traced/outbound.txt"));
     const config = join(dir, "vite.config.ts");
-    writeFileSync(config, readFileSync(config, "utf8").replace("include: [] as string[]",
-      `include: ${JSON.stringify(["config/**", ...credentials.map(path => "./config/" + path)])} as string[]`));
+    await setRuntimeFiles(config, { include: ["config/**", ...credentials.map(path => "./config/" + path)] });
   });
 });
 
@@ -762,32 +783,29 @@ export async function GET() { return Response.json(await readdir(join(process.cw
     "many/seed.txt": "seed",
   }, async dir => {
     const config = join(dir, "vite.config.ts");
-    const original = readFileSync(config, "utf8");
     const artifact = join(dir, ".output", "runtime-files");
-    const update = (settings: { limit?: number; warn?: boolean; include?: string[] }) => {
+    const update = async (settings: { limit?: number; warn?: boolean; include?: string[] }) => {
       rmSync(join(dir, ".output"), { recursive: true, force: true });
-      writeFileSync(config, original.replace("maxFilesPerDirectory: 256", `maxFilesPerDirectory: ${settings.limit ?? 256}`)
-        .replace('onLimit: "error"', `onLimit: ${JSON.stringify(settings.warn ? "warn" : "error")}`)
-        .replace("include: [] as string[]", `include: ${JSON.stringify(settings.include ?? [])} as string[]`));
+      await setRuntimeFiles(config, settings);
       return viteBuild(dir);
     };
     for (let i = 0; i < 256; i++) writeFileSync(join(dir, `big/${i}.txt`), "extra");
     const overDirectory = "[runtime files] not copied big: 257 files, 1284 bytes; runtimeFiles.maxFilesPerDirectory is 256 (review and raise it in vite.config or add an explicit include); set runtimeFiles.onLimit: \"warn\" in vite.config to build without this group";
-    const failed = update({});
+    const failed = await update({});
     assert.equal(failed.status, 1);
     assert.ok(failed.log.includes(overDirectory));
-    const raised = update({ limit: 257 });
+    const raised = await update({ limit: 257 });
     assert.equal(raised.status, 0, raised.log);
     assert.ok(existsSync(join(artifact, "big/255.txt")));
     truncateSync(join(dir, "huge/seed.txt"), 50_000_001);
-    const byteLimit = update({ include: ["huge/**"] });
+    const byteLimit = await update({ include: ["huge/**"] });
     assert.equal(byteLimit.status, 1);
     assert.match(byteLimit.log, /1 files, 50000001 bytes; hard total limit is 5000 files \/ 50000000 bytes/);
     for (let i = 0; i < 5000; i++) writeFileSync(join(dir, `many/${i}.txt`), "");
-    const fileLimit = update({ include: ["many/**"] });
+    const fileLimit = await update({ include: ["many/**"] });
     assert.equal(fileLimit.status, 1);
     assert.match(fileLimit.log, /5001 files, 4 bytes; hard total limit is 5000 files \/ 50000000 bytes/);
-    const warn = update({ warn: true, include: ["huge/**", "many/**"] });
+    const warn = await update({ warn: true, include: ["huge/**", "many/**"] });
     assert.equal(warn.status, 0, warn.log);
     assert.ok(warn.log.includes(overDirectory));
     assert.match(warn.log, /5002 files, 50000005 bytes; hard total limit is 5000 files \/ 50000000 bytes/);

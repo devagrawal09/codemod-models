@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import { once } from "node:events";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -22,7 +23,44 @@ export function buildNext(dir) {
   run(dir, process.execPath, ["node_modules/next/dist/bin/next", "build", "--webpack"]);
 }
 
+/**
+ * The formatter config a fixture gets when it sets none up: deliberately unlike how the migration writes
+ * (no semicolons, single quotes, tabs, print width 60, CRLF, trailing commas, no bracket spacing), so a
+ * built test fails wherever the migration, a stand-in or a generated plugin finds code by its layout.
+ * NEXT_TO_START_FORMAT=none migrates the fixtures unformatted instead (the fast suite's case).
+ */
+export const ALTERNATE_PRETTIER = {
+  semi: false, singleQuote: true, jsxSingleQuote: true, useTabs: true, printWidth: 60, endOfLine: "crlf",
+  trailingComma: "all", arrowParens: "avoid", bracketSpacing: false, quoteProps: "consistent",
+};
+const FORMATTERS = ["prettier", "@biomejs/biome", "oxfmt"];
+
+/** Give the fixture at `dir` prettier with ALTERNATE_PRETTIER, unless it sets up a formatter itself. */
+export function withAlternateFormatter(dir) {
+  if (process.env.NEXT_TO_START_FORMAT === "none") return;
+  const manifest = JSON.parse(readFileSync(resolve(dir, "package.json"), "utf8"));
+  if (FORMATTERS.some((name) => manifest.devDependencies?.[name] ?? manifest.dependencies?.[name])) return;
+  run(dir, "npm", ["install", "--no-audit", "--no-fund", "--save-dev", "prettier@3.6.2"]);
+  if (!existsSync(resolve(dir, ".prettierrc"))) writeFileSync(resolve(dir, ".prettierrc"), JSON.stringify(ALTERNATE_PRETTIER, null, 2));
+}
+
+/**
+ * Set the generated vite.config's runtimeFiles settings, found by parsing (the config is formatted as the
+ * app formats): throws if there is no `const runtimeFiles = {...}`.
+ */
+export async function setRuntimeFiles(config, { limit = 256, warn = false, include = [] } = {}) {
+  const { parseAst } = await import("rolldown/parseAst");
+  const text = readFileSync(config, "utf8");
+  const declarator = parseAst(text, { lang: "ts" }).body
+    .flatMap((statement) => (statement.type === "VariableDeclaration" ? statement.declarations : []))
+    .find((d) => d.id?.type === "Identifier" && d.id.name === "runtimeFiles");
+  if (!declarator?.init) throw new Error(`${config} has no const runtimeFiles = {...}`);
+  const settings = `{ maxFilesPerDirectory: ${limit}, include: ${JSON.stringify(include)} as string[], onLimit: ${JSON.stringify(warn ? "warn" : "error")} as "error" | "warn" }`;
+  writeFileSync(config, text.slice(0, declarator.init.start) + settings + text.slice(declarator.init.end));
+}
+
 export function migrateFixture(dir) {
+  withAlternateFormatter(dir);
   run(dir, resolve(cli), [
     "workflow", "run", "-w", workflow, "-t", dir,
     "--param", "install=false",

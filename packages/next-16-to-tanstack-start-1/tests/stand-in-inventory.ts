@@ -40,7 +40,7 @@ export const infrastructure = {
   "runtime-env.ts": ["nitro", "default"],
   "search.ts": ["rsc", "parseSearch stringifySearch"],
   "server-externals.ts": ["config", "lazyRequireExternals shipRequiredExternals optionalRequiresInDeps"],
-  "server-function-pages.ts": ["config", "moduleFacts serverFunctionPages"],
+  "server-function-pages.ts": ["config", "SERVER_FUNCTION_PAGES_PROTOCOL moduleFacts serverFunctionPages"],
   "server-function-pages-runtime.ts": ["nitro", "default"],
   "settle.ts": ["rsc", "settle"],
   "vite-env.d.ts": ["types", ""],

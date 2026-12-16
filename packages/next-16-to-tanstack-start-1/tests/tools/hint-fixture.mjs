@@ -295,6 +295,48 @@ export function MoreButton() {
   return <><button id="more" onClick={() => moreAction().then(setOut)}>more</button><output id="more-out">{out}</output></>;
 }
 `);
+  // The action facade's shape (dev/next-start-battle-oss): the "use server" code in an implementation file,
+  // the module pages import exporting each action by renaming a local binding (here above its declaration),
+  // one of them also as the default export.
+  write("app/facade-actions.next-action-implementation.server.ts", `import { effect } from "./effects";
+export async function facadeAction(from: string) {
+  effect("facade " + from);
+  return "FACADE-OK";
+}
+export async function facadeOther() {
+  effect("facade other");
+  return "FACADE-OTHER";
+}
+`);
+  write("app/facade-actions.ts", `// Generated RPC references. The implementation is never loaded by the browser.
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
+import { runAction, serverAction } from "../src/start/actions";
+import * as implementation from "./facade-actions.next-action-implementation.server";
+
+export { facadeAction$reference as facadeAction };
+
+const facadeAction$action = createServerOnlyFn(implementation["facadeAction"]);
+const facadeAction$fn = createServerFn({ method: "POST" })
+  .validator((data: unknown[]) => data)
+  .handler(({ data }) => runAction(() => facadeAction$action(...(data as Parameters<(typeof implementation)["facadeAction"]>))));
+const facadeAction$reference = serverAction<(typeof implementation)["facadeAction"]>(facadeAction$fn, 1, facadeAction$action);
+
+const facadeOther$action = createServerOnlyFn(implementation["facadeOther"]);
+const facadeOther$fn = createServerFn({ method: "POST" })
+  .validator((data: unknown[]) => data)
+  .handler(({ data }) => runAction(() => facadeOther$action(...(data as []))));
+const facadeOther$reference = serverAction<(typeof implementation)["facadeOther"]>(facadeOther$fn, 0, facadeOther$action);
+export { facadeOther$reference as facadeOther };
+export default facadeAction$reference;
+`);
+  write("app/facade-button.tsx", `"use client";
+import { useState } from "react";
+import send from "./facade-actions";
+export function FacadeButton() {
+  const [out, setOut] = useState("");
+  return <><button id="facade" onClick={() => send("button").then(setOut)}>facade</button><output id="facade-out">{out}</output></>;
+}
+`);
   write("app/typed-actions.ts", `import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { runAction, serverAction } from "../src/start/actions";
 import { effect } from "./effects";
@@ -343,5 +385,5 @@ export const Route = defineRoute("/admin/extra/")({
     writeFileSync(path, after);
   };
   edit("app/admin/page.tsx", 'import { TypedButton } from "../typed-button";', /<SharedButton from=["']admin["'] \/>/, "<TypedButton />");
-  edit("app/public/page.tsx", 'import { MoreButton } from "../more-button";', /<SharedButton from=["']public["'] \/>/, "<MoreButton />");
+  edit("app/public/page.tsx", 'import { MoreButton } from "../more-button";\nimport { FacadeButton } from "../facade-button";', /<SharedButton from=["']public["'] \/>/, "<MoreButton /><FacadeButton />");
 }
