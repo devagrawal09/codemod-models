@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 // @ts-expect-error: a plain .mjs module without types
-import { buildMigrated, migrateFixture, request, run, withBuiltServer } from "./tools/built-fixture.mjs";
+import { bootRace, buildMigrated, migrateFixture, rawRequest, request, run, setRuntimeFiles, withBuiltServer } from "./tools/built-fixture.mjs";
 
 type Response = { status: number; headers: Record<string, string>; body: string };
 const skip = process.env.NEXT_TO_START_HTTP ? false : "builds real servers: set NEXT_TO_START_HTTP=1";
@@ -28,7 +28,7 @@ function viteBuild(dir: string, env: NodeJS.ProcessEnv = {}) {
   return { status: result.status, log };
 }
 
-async function builtApp(files: Record<string, string>, check: (dir: string, log: string) => Promise<void>, beforeBuild?: (dir: string) => void, subdir?: string) {
+async function builtApp(files: Record<string, string>, check: (dir: string, log: string) => Promise<void>, beforeBuild?: (dir: string) => void | Promise<void>, subdir?: string) {
   const root = mkdtempSync(join(tmpdir(), "next-to-start-built-"));
   const dir = subdir ? join(root, subdir) : root;
   let log = "";
@@ -40,7 +40,7 @@ async function builtApp(files: Record<string, string>, check: (dir: string, log:
     run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
     if (beforeBuild) {
       migrateFixture(dir);
-      beforeBuild(dir);
+      await beforeBuild(dir);
       run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
       const result = viteBuild(dir);
       assert.equal(result.status, 0, result.log);
@@ -56,6 +56,243 @@ const manifest = (name: string) =>
   JSON.stringify({ name, private: true, type: "module", scripts: { build: "next build", start: "next start" }, dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" }, devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" } });
 const documentLayout = `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n`;
 const text = (name: string, body = name) => `export default function ${name}() {\n  return <p>${body}</p>;\n}\n`;
+
+test("public assets use the Next proxy before static serving, including standalone output", options, async () => {
+  const root = mkdtempSync(join(tmpdir(), "next-to-start-static-proxy-"));
+  const checkDisk = () => {
+    if (process.platform !== "darwin") return;
+    const disk = spawnSync("df", ["-g", root], { encoding: "utf8" });
+    assert.equal(disk.status, 0, disk.stderr);
+    assert.ok(Number(disk.stdout.trim().split("\n").at(-1)!.trim().split(/\s+/)[3]) >= 22, "need 22 GiB free before install/build");
+  };
+  const conditional = (etag: string) => ({ headers: { "if-none-match": etag, "cache-control": "max-age=0" } });
+  const range = { headers: { range: "bytes=0-2" } };
+  try {
+    for (const mount of ["", "/mount"]) {
+      const dir = join(root, mount ? "mounted" : "root");
+      const login = `${mount}/login`;
+      const matcher = [
+        "/admin/:path*", "/vault/:path*", "/with-header/:path*", "/alias.txt",
+        "/robots.txt", "/favicon.ico", "/sitemap.xml", "/collision",
+        // A proxy that decides in its own code, from nextUrl.pathname: any first segment matches.
+        "/:first/secret.txt",
+        ...(mount ? ["/_next/static/:path*"] : []),
+      ];
+      const files = {
+        ".gitignore": "!/package.json\n!/package-lock.json\n/.next/\n/node_modules/\n",
+        "package.json": manifest("static-proxy"),
+        "next.config.mjs": `export default { basePath: ${JSON.stringify(mount)} };`,
+        "app/layout.tsx": documentLayout,
+        "app/page.tsx": text("Ready"),
+        "app/login/page.tsx": text("Login"),
+        ...(mount ? { "app/collision/page.tsx": text("CollisionPage") } : {}),
+        "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";
+export const config = { matcher: ${JSON.stringify(matcher)} };
+export function proxy(req: NextRequest) {
+  const pathname = req.nextUrl.pathname;
+  if (pathname === "/alias.txt") {
+    const result = NextResponse.rewrite(new URL(${JSON.stringify(`${mount}/${mount ? "with-header/file.txt" : "plain.txt"}`)}, req.url));
+    result.headers.set("x-proxy", "rewrite");
+    result.headers.set("x-proxy-source", "alias");
+    return result;
+  }
+  // Only the one spelling it knows is protected; any other .../secret.txt passes.
+  if (pathname === "/gate/secret.txt") return NextResponse.redirect(new URL(${JSON.stringify(login)}, req.url));
+  if (pathname.endsWith("/secret.txt")) return NextResponse.next();
+  if (pathname === "/with-header" || pathname.startsWith("/with-header/") || pathname === "/collision") {
+    const result = NextResponse.next();
+    result.headers.set("x-proxy", "continue");
+    return result;
+  }
+  return NextResponse.redirect(new URL(${JSON.stringify(login)}, req.url));
+}
+`,
+        ...Object.fromEntries(["admin/index.html", "admin/report.txt", "vault/x.txt", "plain.txt", "with-header/file.txt", "gate/secret.txt", "open/secret.txt",
+          "robots.txt", "favicon.ico", "sitemap.xml", ...(mount ? ["collision"] : [])]
+          .map(name => [`public/${name}`, `fixture data:${name}\n`])),
+      };
+      for (const [path, content] of Object.entries(files)) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), content);
+      }
+      run(dir, "git", ["init", "-q", "--template="]);
+      checkDisk();
+      run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+      checkDisk();
+      run(dir, process.execPath, ["node_modules/next/dist/bin/next", "build", "--webpack"]);
+
+      // Next 16.2.0's status, body and policy headers, checked against the actual
+      // Next build before migrating the same fixture.
+      async function check(origin: string, framework: string) {
+        const get = (path: string, init?: unknown): Promise<Response> => request(origin, `${mount}${path}`, init);
+        const asRedirect = (r: Response, head = false) =>
+          assert.deepEqual([r.status, r.headers.location, r.body], [307, login, head ? "" : login]);
+        for (const path of ["/admin", "/admin/index.html", "/admin/report.txt", "/vault/x.txt", "/robots.txt", "/favicon.ico", "/sitemap.xml"])
+          asRedirect(await get(path));
+        const adminSlash = await get("/admin/");
+        if (framework === "next" || mount) assert.deepEqual([adminSlash.status, adminSlash.headers.location], [308, `${mount}/admin`]);
+        else asRedirect(adminSlash);
+        // Finding A of the seam review: a covered file asked for by another spelling than its own. proxy.ts
+        // runs on that spelling and its own check (pathname === "/gate/secret.txt") lets it through; Next.js
+        // then serves the file. The migrated app never serves a covered file by another spelling.
+        asRedirect(await get("/gate/secret.txt"));
+        // [spelling, Next.js 16.2's answer (measured on the Next build above), the migrated app's in every
+        // mode, and the answer at the canonical path it redirects to]. A non-canonical spelling of a covered
+        // file is sent (308) to its own spelling, where proxy.ts runs on the path its code expects: the
+        // protected one goes on to login, the one proxy.ts allows is served; no spelling returns the bytes.
+        const answerOf = (r: Response) => /fixture data:\w+\/secret\.txt|fixture data:admin\/report\.txt/.test(r.body) ? `${r.status} file`
+          : `${r.status}${r.headers.location ? ` ${r.headers.location}` : ""}`;
+        const spellings: [string, string, string, string | null][] = [
+          ["/%67ate/secret.txt", "200 file", `308 ${mount}/gate/secret.txt`, `307 ${login}`],
+          ["/g%61te/secret.txt", "200 file", `308 ${mount}/gate/secret.txt`, `307 ${login}`],
+          ["//gate/secret.txt", `308 ${mount}/gate/secret.txt`, `308 ${mount}/gate/secret.txt`, `307 ${login}`],
+          ["/gate//secret.txt", `308 ${mount}/gate/secret.txt`, `308 ${mount}/gate/secret.txt`, `307 ${login}`],
+          ["/GATE/secret.txt", "404", "404", null],
+          ["/%6Fpen/secret.txt", "200 file", `308 ${mount}/open/secret.txt`, "200 file"],
+          ["/open//secret.txt", `308 ${mount}/open/secret.txt`, `308 ${mount}/open/secret.txt`, "200 file"],
+          ["//admin/report.txt", `308 ${mount}/admin/report.txt`, `308 ${mount}/admin/report.txt`, `307 ${login}`],
+          ["/admin//report.txt", `308 ${mount}/admin/report.txt`, `308 ${mount}/admin/report.txt`, `307 ${login}`],
+        ];
+        for (const [path, next, ours, then] of spellings) {
+          const spelled: Response = await rawRequest(origin, `${mount}${path}`);
+          assert.equal(answerOf(spelled), framework === "next" ? next : ours, `${framework} ${mount}${path}`);
+          if (framework !== "next" && then) {
+            const followed: Response = await rawRequest(origin, spelled.headers.location!);
+            assert.equal(answerOf(followed), then, `${framework} ${mount}${path} -> ${spelled.headers.location}`);
+          }
+        }
+        asRedirect(await get("/admin/report.txt", { method: "HEAD" }), true);
+        asRedirect(await get("/admin/report.txt", range));
+        asRedirect(await get("/admin/report.txt", conditional("*")));
+        const plain = await get("/plain.txt");
+        assert.deepEqual([plain.status, plain.headers["x-proxy"], plain.body], [200, undefined, "fixture data:plain.txt\n"]);
+        const rewritten = await get("/alias.txt");
+        const pass = await get("/with-header/file.txt");
+        assert.deepEqual([pass.status, pass.headers["x-proxy"], pass.body], [200, "continue", "fixture data:with-header/file.txt\n"]);
+        assert.deepEqual([rewritten.status, rewritten.headers["x-proxy-source"], rewritten.headers["x-proxy"], rewritten.body],
+          [200, "alias", mount ? "continue" : "rewrite", mount ? pass.body : plain.body]);
+        const passHead = await get("/with-header/file.txt", { method: "HEAD" });
+        assert.deepEqual([passHead.status, passHead.headers["x-proxy"], passHead.body], [200, "continue", ""]);
+        const passRange = await get("/with-header/file.txt", range);
+        assert.deepEqual([passRange.status, passRange.headers["x-proxy"], passRange.headers["content-range"], passRange.body],
+          [206, "continue", "bytes 0-2/34", "fix"]);
+        assert.ok(pass.headers.etag);
+        const passConditional = await get("/with-header/file.txt", conditional(pass.headers.etag));
+        assert.deepEqual([passConditional.status, passConditional.headers["x-proxy"], passConditional.body], [304, "continue", ""]);
+        if (mount) {
+          const samePath = await get("/collision");
+          assert.deepEqual([samePath.status, samePath.headers["x-proxy"], samePath.body], [200, "continue", "fixture data:collision\n"]);
+          if (framework !== "dev") assert.equal((await request(origin, "/plain.txt")).status, 404);
+        }
+        if (framework !== "dev") {
+          const page: Response = await request(origin, mount || "/");
+          const asset = page.body.match(/["']([^"']*\/_next\/static\/[^"']+\.js)["']/)?.[1];
+          assert.ok(asset?.startsWith(`${mount}/_next/static/`), `${framework} did not emit a build asset in the matcher namespace`);
+          const result: Response = await request(origin, asset);
+          if (mount) asRedirect(result);
+          else assert.equal(result.status, 200);
+        }
+      }
+
+      const ready = mount || "/";
+      await withBuiltServer(dir, { framework: "next", ready, exactNextNetwork: true }, (origin: string) => check(origin, "next"));
+      checkDisk();
+      migrateFixture(dir);
+      checkDisk();
+      run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
+      await withBuiltServer(dir, { framework: "start", ready }, (origin: string) => check(origin, "start"));
+      // Finding B of the seam review (a covered file once answered 200 under load): the public-file guard
+      // is the first Nitro plugin, so it is installed before the server takes its fetch handler, and a
+      // server never answers a covered file while it starts. Bounded here; _battle/scratch/boot-race.mjs is
+      // the long run.
+      const entry = readFileSync(join(dir, ".output/server/index.mjs"), "utf8");
+      const pluginList = entry.match(/var plugins = \[([^\]]*)\]/)?.[1] ?? "";
+      assert.match(pluginList.trim().split(/,\s*\n/)[0] ?? "", /static_proxy/, `the public-file guard is the first Nitro plugin: ${pluginList}`);
+      const coveredPaths = ["/admin", "/admin/index.html", "/admin/report.txt", "/vault/x.txt", "/gate/secret.txt", "/%67ate/secret.txt"].map(path => mount + path);
+      const race = await bootRace(dir, { boots: 10, paths: coveredPaths, leak: /fixture data:(admin|vault|gate)/ });
+      assert.deepEqual([race.boots, race.leaks], [10, []], JSON.stringify(race.leaks));
+      assert.ok(race.answered > 0);
+      // If the guard ever ran after an async Nitro plugin, its override couldn't take effect: the server
+      // exits non-zero (it used to stay up answering 500 to everything, passing a port-only health check).
+      if (!mount) {
+        const late = join(root, "late-guard");
+        cpSync(join(dir, ".output"), join(late, ".output"), { recursive: true });
+        const lateEntry = join(late, ".output/server/index.mjs");
+        writeFileSync(lateEntry, readFileSync(lateEntry, "utf8").replace("var plugins = [", "var plugins = [\n\tasync () => { await new Promise((done) => setTimeout(done, 50)); },"));
+        const lateRun = spawnSync(process.execPath, [lateEntry], { cwd: late, encoding: "utf8", timeout: 30_000, env: { ...process.env, PORT: "0", HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1" } });
+        assert.equal(lateRun.status, 1, `${lateRun.status} ${lateRun.signal} ${lateRun.stderr.slice(-400)}`);
+        assert.match(lateRun.stderr, /ran after an async Nitro plugin/);
+        rmSync(late, { recursive: true, force: true });
+      }
+      let previewLog = "";
+      await assert.rejects(withBuiltServer(dir, { framework: "preview", ready, onServerLog: (chunk: string) => { previewLog += chunk; } }, () => {}));
+      assert.match(previewLog, /vite preview is disabled for apps with a Next proxy\. Run npm start/);
+      // Exercise a public directory outside the Vite root as well as the normal
+      // layout. Change only the dev fixture; the built output is already frozen.
+      const realPublic = mount ? join(root, "public-store") : join(dir, "public");
+      if (mount) {
+        renameSync(join(dir, "public"), realPublic);
+        symlinkSync(realPublic, join(dir, "public"), "dir");
+      }
+      symlinkSync(join(realPublic, "admin/report.txt"), join(dir, "linked.txt"), "file");
+      writeFileSync(join(dir, "dev-source.ts"), 'export const devSource = "unrelated module";\n');
+      run(dir, process.execPath, ["--input-type=module", "-e", `
+        import assert from "node:assert/strict";
+        import { realpathSync } from "node:fs";
+        import { normalizePath, resolveConfig } from "vite";
+        const config = await resolveConfig({}, "serve");
+        for (const publicDir of [config.publicDir, realpathSync.native(config.publicDir)]) {
+          assert.ok(config.fsDenyGlob(normalizePath(publicDir) + "/admin/report.txt"), publicDir);
+        }
+        assert.ok(config.fsDenyGlob(config.root + "/.env"));
+        assert.ok(!config.fsDenyGlob(config.root + "/dev-source.ts"));
+      `]);
+      await withBuiltServer(dir, { framework: "dev", ready }, async (origin: string) => {
+        await check(origin, "dev");
+        const projectFile = "/public/admin/report.txt";
+        const fsFile = `/@fs${encodeURI(dir)}${projectFile}`;
+        const aliasRows = [
+          ...[projectFile, fsFile].flatMap(path => ["", "?raw", "?url", "?inline", "?worker", "?import"].map(query => path + query)),
+          "/Public/admin/report.txt", "/linked.txt?raw",
+          `/@fs/${encodeURI(dir)}${projectFile}`,
+          `/%40fs${encodeURI(dir)}${projectFile}`,
+          `/@fs${encodeURI(dir)}/public/admin/../admin/report.txt`,
+          `/@fs${encodeURI(dir)}/linked.txt`,
+          `/@fs${encodeURI(dir)}/public/admin/index.html`,
+          `/@fs${encodeURI(realPublic)}/admin/report.txt`,
+        ];
+        for (const prefix of new Set(["", mount])) for (const path of aliasRows) {
+          const response: Response = await rawRequest(origin, prefix + path);
+          assert.deepEqual([response.status, response.body], [404, ""], prefix + path);
+        }
+        const source: Response = await request(origin, `${mount}/dev-source.ts`);
+        assert.equal(source.status, 200);
+        assert.match(source.body, /unrelated module/);
+        // A request without editor arguments must not launch a process. The
+        // HTTP HMR client endpoint serves only the client script, not app files.
+        for (const path of ["/__open-in-editor", "/@vite/client"]) {
+          const endpoint: Response = await request(origin, `${mount}${path}`);
+          assert.doesNotMatch(endpoint.body, /fixture data:(admin\/report\.txt|admin\/index\.html)/);
+        }
+        writeFileSync(join(dir, "public/with-header/added.txt"), "added while Vite was running");
+        const added: Response = await request(origin, `${mount}/with-header/added.txt`);
+        assert.deepEqual([added.status, added.headers["x-proxy"], added.body], [200, "continue", "added while Vite was running"]);
+        writeFileSync(join(dir, "public/with-header/index.html"), "dev directory index");
+        const index: Response = await request(origin, `${mount}/with-header`);
+        assert.deepEqual([index.status, index.headers["x-proxy"], index.body], [200, "continue", "dev directory index"]);
+      });
+      for (const name of readdirSync(dir)) if (name !== ".output") rmSync(join(dir, name), { recursive: true, force: true });
+      await withBuiltServer(dir, { framework: "start", ready }, (origin: string) => check(origin, "standalone"));
+      const relocated = join(dir, "relocated");
+      mkdirSync(relocated);
+      renameSync(join(dir, ".output"), join(relocated, ".output"));
+      await withBuiltServer(relocated, { framework: "start", ready, cwd: root }, (origin: string) => check(origin, "relocated"));
+      rmSync(dir, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("dev SSR keeps extensionless ESM in Vite and loads circular CommonJS on Node; the installed Flight wire is recognized", options, async () => {
   const dir = mkdtempSync(join(tmpdir(), "next-to-start-dev-deps-"));
@@ -199,8 +436,11 @@ export async function POST() {
   return new Response(await readContent("examples", "fresh"));
 }`,
   "src/app/api/runtime-module/data.txt": "module content shipped",
+  // Imports next/server, so the migration rewrites it and the app's formatter then reformats it (quotes,
+  // wrapping): the read the migration planned must still be found (by syntax, not text).
   "src/app/api/runtime-module/route.ts": `import { readFileSync } from "node:fs";
-export function GET() { return new Response(readFileSync(new URL("./data.txt", import.meta.url), "utf8")); }`,
+import { NextResponse } from "next/server";
+export function GET() { return new NextResponse(readFileSync(new URL("./data.txt", import.meta.url), "utf8")); }`,
   "content/examples/fr.mdx": "packaged French",
   "content/examples/nested/extra.mdx": "packaged nested",
   "src/app/api/runtime-listing/route.ts": `import { existsSync, glob as globCallback, globSync, opendirSync, readdir as readdirCallback, readFileSync } from "node:fs";
@@ -450,6 +690,23 @@ test("unauthenticated server function calls on a built app: forged page context,
       assert.deepEqual((await call("app/more-actions.ts#moreAction$fn", { hint: "/public", data: [] })).ran, ["more"]);
       for (const hint of ["/admin", "/self", undefined])
         assert.deepEqual((await call("app/more-actions.ts#moreAction$fn", { hint, data: [] })).ran, [], `new action, hint ${hint}`);
+      // The action facade's shape: the action is its $fn, exported by renaming (and as default); /public's
+      // button imports the default, so facadeAction runs there and nowhere else; facadeOther, imported by
+      // no page, nowhere.
+      assert.deepEqual((await call("app/facade-actions.ts#facadeAction$fn", { hint: "/public", data: ["public"] })).ran, ["facade public"], "facade action from /public");
+      for (const hint of ["/admin", "/self", "/signup", undefined])
+        assert.deepEqual((await call("app/facade-actions.ts#facadeAction$fn", { hint, data: ["x"] })).ran, [], `facade action, hint ${hint}`);
+      assert.deepEqual((await call("app/facade-actions.ts#facadeOther$fn", { hint: "/public", data: [] })).ran, [], "facade action no page imports");
+      // An action that calls another server-side (chainOther's implementation calls chainFeat): the nested
+      // call is the app's own server code, not page-checked again, as under Next.js. /public imports only
+      // chainOther; chainFeat is part of /public through chainOther's implementation, so the browser may
+      // call it from there, and from no page that doesn't reach it.
+      assert.deepEqual((await call("app/chain-other.ts#chainOther$fn", { hint: "/public", data: [] })).ran, ["chain other", "chain feat"], "chained, production");
+      assert.deepEqual((await call("app/chain-feat.ts#chainFeat$fn", { hint: "/public", data: [] })).ran, ["chain feat"], "the nested action directly, from the page that reaches it");
+      for (const hint of ["/self", "/signup"]) {
+        assert.deepEqual((await call("app/chain-other.ts#chainOther$fn", { hint, data: [] })).ran, [], `chained, from ${hint}`);
+        assert.deepEqual((await call("app/chain-feat.ts#chainFeat$fn", { hint, data: [] })).ran, [], `nested action directly, from ${hint}`);
+      }
       // A Server Component's <form action> (/admin) and a root layout provider's action (every page): the
       // browser sends them through the Flight dispatch, which carries the page too (the battle harness
       // checks that with a browser); here, what an unauthenticated client gets from them.
@@ -462,13 +719,11 @@ test("unauthenticated server function calls on a built app: forged page context,
       for (const hint of [undefined, "/admin", "/public", "/self"])
         assert.deepEqual((await call("app/typed-actions.ts#typedAction$fn", { hint, data: [] })).ran, [], `typed action, hint ${hint}`);
       // A layout whose data is protected only through its pages: proxy.ts covers /vault/..., and no /vault page exists.
-      // Next.js answers /vault with the root not-found; Start answers 404 but renders it inside the /vault
-      // layout, whose content comes along. Route emission (not these checks): expected to fail until fixed.
-      await t.test("a layout's URL with no page there doesn't render the layout", { todo: "route emission: the 404 renders inside the layout" }, async () => {
-        const direct = await request(origin, "/vault");
-        assert.equal(direct.status, 404);
-        assert.doesNotMatch(direct.body, /SECRET-VAULT/);
-      });
+      // Next.js answers /vault with its root not-found and never runs the layout; so does the migrated app (the
+      // no-page index throws the root's notFound, b9886d52).
+      const direct = await request(origin, "/vault");
+      assert.equal(direct.status, 404);
+      assert.doesNotMatch(direct.body, /SECRET-VAULT/);
       const vault = [...ids.keys()].filter((key) => key.startsWith("src/routes/vault/route."));
       assert.ok(vault.length, "the /vault layout has a server function");
       for (const fn of vault)
@@ -534,18 +789,47 @@ test("unauthenticated server function calls on a built app: forged page context,
         assert.deepEqual(signedIn.ran, ["admin form hi"]);
       });
     });
-    // The same build without its map (the Nitro plugin that hands it over removed): route functions and
-    // actions are refused, not run as ordinary server functions.
     const entry = join(dir, ".output/server/index.mjs");
-    const handOver = "if (PAGES) globalThis.__nextToStartServerFunctionPages = PAGES;";
-    assert.ok(readFileSync(entry, "utf8").includes(handOver), "the map's hand-over is in the server");
-    writeFileSync(entry, readFileSync(entry, "utf8").replace(handOver, ""));
+    const builtServer = readFileSync(entry, "utf8");
+    // The build's map is in the server, stamped by this build (the build checks that itself, reading the
+    // bundle back), and the hand-over sets it.
+    const protocolInMap = /(["']?protocol["']?\s*:\s*["'])next-to-start\/server-function-pages@2(["'])/;
+    assert.match(builtServer, protocolInMap, "the map, with its protocol, is in the server");
+    assert.match(builtServer, /["']?stamp["']?\s*:\s*["']next-to-start\/server-function-pages@2#[0-9a-f-]{36}["']/, "and this build's stamp");
+    const handOver = "globalThis.__nextToStartServerFunctionPages = PAGES;";
+    assert.ok(builtServer.includes(handOver), "the map's hand-over is in the server");
+    // A map from another version of the plugin (a stand-in taken piecemeal from another migration): the
+    // server doesn't start, and says why.
+    writeFileSync(entry, builtServer.replace(protocolInMap, "$1next-to-start/server-function-pages@1$2"));
+    const skewLog: string[] = [];
+    await assert.rejects(withBuiltServer(dir, { framework: "start", onServerLog: (text: string) => skewLog.push(text) }, async () => "started"));
+    assert.match(skewLog.join(""), /its map comes from another version of src\/start\/server-function-pages\.ts .*the server doesn't start/);
+    // The same build with the hand-over not setting the map (as with a runtime file without that guard):
+    // route functions and actions are refused, not run as ordinary server functions.
+    writeFileSync(entry, builtServer.replace(handOver, "void 0;"));
     await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
       const call = caller(origin, ids);
       for (const hint of [undefined, "/admin", "/public"])
         assert.deepEqual((await call("src/routes/admin/index.tsx#loadPage", { hint, data: { params: {} } })).markers, [], `no map: admin data, hint ${hint}`);
       assert.deepEqual((await call("src/routes/admin/extra/index.tsx#loadExtra", { hint: "/admin/extra", data: { params: {} } })).markers, []);
       assert.deepEqual((await call("app/shared-actions.ts#sharedAction$fn", { hint: "/public", data: ["x"] })).ran, [], "no map: no action runs");
+    });
+    // A fresh vite dev session, after one visit to /public and before any action has run (so nothing has
+    // loaded chainOther's implementation yet): the first call of chainOther runs, chainFeat with it, and
+    // chainFeat called directly from /public runs on its first call too. (Before, the dev map learned
+    // chainOther's implementation only once a call had loaded it, so the nested call was refused.)
+    await withBuiltServer(dir, { framework: "dev", ready: "/public" }, async (origin: string) => {
+      const devIds = new Map<string, string>();
+      for (const [file, names] of [["app/chain-other.ts", ["chainOther$fn"]], ["app/chain-feat.ts", ["chainFeat$fn"]]] as const) {
+        const client = await (await fetch(`${origin}/${file}`)).text();
+        const found = [...client.matchAll(/createClientRpc\(\s*"([^"]+)"/g)].map((m) => m[1]!);
+        names.forEach((name, i) => found[i] && devIds.set(`${file}#${name}`, found[i]!));
+      }
+      assert.equal(devIds.size, 2, "the dev client modules name both actions");
+      const call = caller(origin, devIds);
+      assert.deepEqual((await call("app/chain-feat.ts#chainFeat$fn", { hint: "/public", data: [] })).ran, ["chain feat"], "dev, cold: the nested action directly, first call");
+      assert.deepEqual((await call("app/chain-other.ts#chainOther$fn", { hint: "/public", data: [] })).ran, ["chain other", "chain feat"], "dev, cold: chained, first call");
+      assert.deepEqual((await call("app/chain-feat.ts#chainFeat$fn", { hint: "/self", data: [] })).ran, [], "dev: not from a page that doesn't reach it");
     });
     // vite dev with its map deleted, then corrupt: the same.
     await withBuiltServer(dir, { framework: "dev", ready: "/public" }, async (origin: string) => {
@@ -735,7 +1019,7 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
       rmSync(isolated, { recursive: true, force: true });
       rmSync(unrelated, { recursive: true, force: true });
     }
-  }, dir => {
+  }, async dir => {
     writeFileSync(join(dir, "content/examples/en.mdx"), "cwd content shipped");
     rmSync(join(dir, "content/examples/delete-me.mdx"));
     writeFileSync(join(dir, "data-tree/two.txt"), "two");
@@ -744,8 +1028,7 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
     symlinkSync(join(dir, "traced/keep.txt"), join(dir, "data-tree/link.txt"));
     symlinkSync(process.execPath, join(dir, "traced/outbound.txt"));
     const config = join(dir, "vite.config.ts");
-    writeFileSync(config, readFileSync(config, "utf8").replace("include: [] as string[]",
-      `include: ${JSON.stringify(["config/**", ...credentials.map(path => "./config/" + path)])} as string[]`));
+    await setRuntimeFiles(config, { include: ["config/**", ...credentials.map(path => "./config/" + path)] });
   });
 });
 
@@ -762,32 +1045,29 @@ export async function GET() { return Response.json(await readdir(join(process.cw
     "many/seed.txt": "seed",
   }, async dir => {
     const config = join(dir, "vite.config.ts");
-    const original = readFileSync(config, "utf8");
     const artifact = join(dir, ".output", "runtime-files");
-    const update = (settings: { limit?: number; warn?: boolean; include?: string[] }) => {
+    const update = async (settings: { limit?: number; warn?: boolean; include?: string[] }) => {
       rmSync(join(dir, ".output"), { recursive: true, force: true });
-      writeFileSync(config, original.replace("maxFilesPerDirectory: 256", `maxFilesPerDirectory: ${settings.limit ?? 256}`)
-        .replace('onLimit: "error"', `onLimit: ${JSON.stringify(settings.warn ? "warn" : "error")}`)
-        .replace("include: [] as string[]", `include: ${JSON.stringify(settings.include ?? [])} as string[]`));
+      await setRuntimeFiles(config, settings);
       return viteBuild(dir);
     };
     for (let i = 0; i < 256; i++) writeFileSync(join(dir, `big/${i}.txt`), "extra");
     const overDirectory = "[runtime files] not copied big: 257 files, 1284 bytes; runtimeFiles.maxFilesPerDirectory is 256 (review and raise it in vite.config or add an explicit include); set runtimeFiles.onLimit: \"warn\" in vite.config to build without this group";
-    const failed = update({});
+    const failed = await update({});
     assert.equal(failed.status, 1);
     assert.ok(failed.log.includes(overDirectory));
-    const raised = update({ limit: 257 });
+    const raised = await update({ limit: 257 });
     assert.equal(raised.status, 0, raised.log);
     assert.ok(existsSync(join(artifact, "big/255.txt")));
     truncateSync(join(dir, "huge/seed.txt"), 50_000_001);
-    const byteLimit = update({ include: ["huge/**"] });
+    const byteLimit = await update({ include: ["huge/**"] });
     assert.equal(byteLimit.status, 1);
     assert.match(byteLimit.log, /1 files, 50000001 bytes; hard total limit is 5000 files \/ 50000000 bytes/);
     for (let i = 0; i < 5000; i++) writeFileSync(join(dir, `many/${i}.txt`), "");
-    const fileLimit = update({ include: ["many/**"] });
+    const fileLimit = await update({ include: ["many/**"] });
     assert.equal(fileLimit.status, 1);
     assert.match(fileLimit.log, /5001 files, 4 bytes; hard total limit is 5000 files \/ 50000000 bytes/);
-    const warn = update({ warn: true, include: ["huge/**", "many/**"] });
+    const warn = await update({ warn: true, include: ["huge/**", "many/**"] });
     assert.equal(warn.status, 0, warn.log);
     assert.ok(warn.log.includes(overDirectory));
     assert.match(warn.log, /5002 files, 50000005 bytes; hard total limit is 5000 files \/ 50000000 bytes/);
@@ -891,6 +1171,70 @@ test("a register() that rejects: the server keeps running, every request is a 50
       });
       assert.match(log, /An error occurred while loading instrumentation hook: db down/);
       assert.doesNotMatch(log, /unhandledRejection/);
+    },
+  );
+});
+
+// December 16: a URL that matched only a layout (app/vault/layout.tsx, no page) answered 404 with the layout's
+// content in the HTML and in the page's data: the not-found rendered inside the layout, whose loader had run.
+// Next.js renders its root not-found and never runs the layout. Next.js 16.2's answer is beside each row.
+test("a URL that matches only a layout gets the root 404, and the layout never runs", options, async () => {
+  const layout = (name: string, marker: string) =>
+    `export default async function ${name}({ children }: { children: React.ReactNode }) {\n  const { appendFileSync } = await import("node:fs");\n  appendFileSync("layouts.log", "${marker}\\n");\n  return <section><p>${marker}</p>{children}</section>;\n}\n`;
+  await builtApp(
+    {
+      "package.json": manifest("layout-only"),
+      "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";\nexport function proxy(request: NextRequest) {\n  if (!request.cookies.get("session")) return NextResponse.redirect(new URL("/login", request.url));\n  return NextResponse.next();\n}\nexport const config = { matcher: ["/members/:path*"] };\n`,
+      "app/layout.tsx": documentLayout,
+      "app/page.tsx": text("Home", "home"),
+      // No app/not-found.tsx: then TanStack's not-found would land in the deepest layout.
+      "app/login/page.tsx": text("Login", "LOGIN-PAGE"),
+      // A layout with no page, one with only loading.tsx, an optional catch-all (its URL is a page), a route
+      // group, and a page under a proxy-guarded layout that calls notFound().
+      "app/vault/layout.tsx": layout("VaultLayout", "VAULT-LAYOUT-MARKER"),
+      "app/vault/a/page.tsx": text("VaultA", "VAULT-A-MARKER"),
+      "app/only/layout.tsx": layout("OnlyLayout", "ONLY-LAYOUT-MARKER"),
+      "app/only/loading.tsx": text("Loading", "loading"),
+      "app/only/x/page.tsx": text("OnlyX", "ONLY-X-MARKER"),
+      "app/docs/layout.tsx": layout("DocsLayout", "DOCS-LAYOUT-MARKER"),
+      "app/docs/[[...slug]]/page.tsx": text("Docs", "DOCS-PAGE-MARKER"),
+      "app/(shop)/layout.tsx": layout("ShopLayout", "SHOP-LAYOUT-MARKER"),
+      "app/(shop)/cart/page.tsx": text("Cart", "CART-MARKER"),
+      "app/members/layout.tsx": layout("MembersLayout", "MEMBERS-LAYOUT-MARKER"),
+      "app/members/gone/page.tsx": `import { notFound } from "next/navigation";\nexport default function Gone() {\n  notFound();\n}\n`,
+    },
+    async (dir) => {
+      const logFile = join(dir, "layouts.log");
+      const ran = () => (existsSync(logFile) ? readFileSync(logFile, "utf8").split("\n").filter(Boolean) : []);
+      await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+        const markers = ["VAULT-LAYOUT-MARKER", "VAULT-A-MARKER", "ONLY-LAYOUT-MARKER", "ONLY-X-MARKER", "DOCS-LAYOUT-MARKER", "DOCS-PAGE-MARKER", "SHOP-LAYOUT-MARKER", "CART-MARKER", "MEMBERS-LAYOUT-MARKER", "ROOT-NOT-FOUND", "LOGIN-PAGE"];
+        // [path, Next.js 16.2's answer, ours: status, the markers the body shows, the layouts that ran]
+        const rows: [string, string, number, string[], string[]][] = [
+          ["/vault", "404, root not-found", 404, [], []],
+          ["/vault/", "308 /vault", 307, [], []],
+          ["/VAULT", "404, root not-found", 404, [], []],
+          ["/vault/a", "200", 200, ["VAULT-LAYOUT-MARKER", "VAULT-A-MARKER"], ["VAULT-LAYOUT-MARKER"]],
+          ["/only", "404, root not-found", 404, [], []],
+          ["/only/x", "200", 200, ["ONLY-LAYOUT-MARKER", "ONLY-X-MARKER"], ["ONLY-LAYOUT-MARKER"]],
+          ["/docs", "200, the optional catch-all", 200, ["DOCS-LAYOUT-MARKER", "DOCS-PAGE-MARKER"], ["DOCS-LAYOUT-MARKER"]],
+          ["/docs/a/b", "200", 200, ["DOCS-LAYOUT-MARKER", "DOCS-PAGE-MARKER"], ["DOCS-LAYOUT-MARKER"]],
+          ["/cart", "200, through the group's layout", 200, ["SHOP-LAYOUT-MARKER", "CART-MARKER"], ["SHOP-LAYOUT-MARKER"]],
+          ["/members", "307 /login (the proxy)", 307, [], []],
+          ["/members/gone", "307 /login (the proxy)", 307, [], []],
+        ];
+        for (const [path, next, status, shown, layoutsRan] of rows) {
+          const before = ran().length;
+          const response = await request(origin, path, { headers: { accept: "text/html" } });
+          assert.deepEqual(
+            { status: response.status, shown: markers.filter((marker) => response.body.includes(marker)), ran: ran().slice(before) },
+            { status, shown, ran: layoutsRan },
+            `${path}: Next.js answers ${next}`,
+          );
+        }
+        // With a session the proxy lets /members/gone through, and its notFound() answers 404.
+        const gone = await request(origin, "/members/gone", { headers: { accept: "text/html", cookie: "session=1" } });
+        assert.equal(gone.status, 404);
+      });
     },
   );
 });

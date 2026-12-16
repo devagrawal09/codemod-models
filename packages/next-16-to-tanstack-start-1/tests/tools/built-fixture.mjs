@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { get } from "node:http";
 import { createServer } from "node:net";
 import { once } from "node:events";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -22,7 +24,44 @@ export function buildNext(dir) {
   run(dir, process.execPath, ["node_modules/next/dist/bin/next", "build", "--webpack"]);
 }
 
+/**
+ * The formatter config a fixture gets when it sets none up: deliberately unlike how the migration writes
+ * (no semicolons, single quotes, tabs, print width 60, CRLF, trailing commas, no bracket spacing), so a
+ * built test fails wherever the migration, a stand-in or a generated plugin finds code by its layout.
+ * NEXT_TO_START_FORMAT=none migrates the fixtures unformatted instead (the fast suite's case).
+ */
+export const ALTERNATE_PRETTIER = {
+  semi: false, singleQuote: true, jsxSingleQuote: true, useTabs: true, printWidth: 60, endOfLine: "crlf",
+  trailingComma: "all", arrowParens: "avoid", bracketSpacing: false, quoteProps: "consistent",
+};
+const FORMATTERS = ["prettier", "@biomejs/biome", "oxfmt"];
+
+/** Give the fixture at `dir` prettier with ALTERNATE_PRETTIER, unless it sets up a formatter itself. */
+export function withAlternateFormatter(dir) {
+  if (process.env.NEXT_TO_START_FORMAT === "none") return;
+  const manifest = JSON.parse(readFileSync(resolve(dir, "package.json"), "utf8"));
+  if (FORMATTERS.some((name) => manifest.devDependencies?.[name] ?? manifest.dependencies?.[name])) return;
+  run(dir, "npm", ["install", "--no-audit", "--no-fund", "--save-dev", "prettier@3.6.2"]);
+  if (!existsSync(resolve(dir, ".prettierrc"))) writeFileSync(resolve(dir, ".prettierrc"), JSON.stringify(ALTERNATE_PRETTIER, null, 2));
+}
+
+/**
+ * Set the generated vite.config's runtimeFiles settings, found by parsing (the config is formatted as the
+ * app formats): throws if there is no `const runtimeFiles = {...}`.
+ */
+export async function setRuntimeFiles(config, { limit = 256, warn = false, include = [] } = {}) {
+  const { parseAst } = await import("rolldown/parseAst");
+  const text = readFileSync(config, "utf8");
+  const declarator = parseAst(text, { lang: "ts" }).body
+    .flatMap((statement) => (statement.type === "VariableDeclaration" ? statement.declarations : []))
+    .find((d) => d.id?.type === "Identifier" && d.id.name === "runtimeFiles");
+  if (!declarator?.init) throw new Error(`${config} has no const runtimeFiles = {...}`);
+  const settings = `{ maxFilesPerDirectory: ${limit}, include: ${JSON.stringify(include)} as string[], onLimit: ${JSON.stringify(warn ? "warn" : "error")} as "error" | "warn" }`;
+  writeFileSync(config, text.slice(0, declarator.init.start) + settings + text.slice(declarator.init.end));
+}
+
 export function migrateFixture(dir) {
+  withAlternateFormatter(dir);
   run(dir, resolve(cli), [
     "workflow", "run", "-w", workflow, "-t", dir,
     "--param", "install=false",
@@ -36,7 +75,7 @@ export function buildMigrated(dir) {
 }
 
 /** Run every probe against the same production server, or opt into Vite dev. */
-export async function withBuiltServer(dir, { framework, ready = "/", onServerLog, cwd = dir }, check) {
+export async function withBuiltServer(dir, { framework, ready = "/", onServerLog, cwd = dir, exactNextNetwork = false }, check) {
   const socket = createServer();
   socket.listen(0, "127.0.0.1");
   await once(socket, "listening");
@@ -45,36 +84,119 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
   const origin = `http://127.0.0.1:${port}`;
   const entry = framework === "next"
     ? ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)]
-    : framework === "dev"
-      ? ["node_modules/vite/bin/vite.js", "dev", "--host", "127.0.0.1", "--strictPort", "--port", String(port)]
+    : framework === "dev" || framework === "preview"
+      ? ["node_modules/vite/bin/vite.js", framework, "--host", "127.0.0.1", "--strictPort", "--port", String(port)]
       : [resolve(dir, ".output/server/index.mjs")];
   const server = spawn(process.execPath, entry, {
     cwd,
-    stdio: ["ignore", process.stderr, onServerLog ? "pipe" : process.stderr],
+    stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", PORT: String(port), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1" },
   });
   const exited = once(server, "exit");
-  server.stderr?.setEncoding("utf8").on("data", (text) => {
+  // Everything the server prints, to tell that it (not another process on a reused port) is listening.
+  let serverLog = "";
+  server.stdout.setEncoding("utf8").on("data", (text) => {
     process.stderr.write(text);
-    onServerLog(text);
+    serverLog += text;
   });
+  server.stderr.setEncoding("utf8").on("data", (text) => {
+    process.stderr.write(text);
+    serverLog += text;
+    onServerLog?.(text);
+  });
+  const alive = () => server.exitCode === null && server.signalCode === null;
   try {
     for (let tries = 0;; tries++) {
       try {
+        if (exactNextNetwork && !serverLog.split(/\r?\n/).some(line => line.trim().match(/^-\s+Network:\s+(\S+)$/)?.[1] === origin))
+          throw new Error(`Next did not announce the exact loopback Network address ${origin}`);
+        // Ready only once this process has announced this origin: a port freed for it can be taken by
+        // another process first (a busy machine reuses ports fast), and then an answer on the port is
+        // that process's, while this one failed to listen.
+        if (!serverLog.includes(origin)) throw new Error(`${framework} (pid ${server.pid}) hasn't announced ${origin}`);
+        if (!alive()) throw new Error(`${framework} (pid ${server.pid}) exited`);
         await (await fetch(`${origin}${ready}`, { signal: AbortSignal.timeout(framework === "dev" ? 15000 : 1000) })).text();
         break;
       } catch (e) {
-        if (tries === 60 || server.exitCode !== null || server.signalCode !== null) throw e;
+        if (tries === 60 || !alive()) throw e;
         await delay(150);
       }
     }
-    return await check(origin);
+    console.error(`[built-fixture] ${framework} pid ${server.pid} serving ${origin}`);
+    const result = await check(origin, { pid: server.pid });
+    // Every answer the check saw came from this process only if it's still the one listening.
+    if (!alive()) throw new Error(`${framework} (pid ${server.pid}) exited during the check: answers on ${origin} may have come from another process`);
+    return result;
   } finally {
     if (server.pid && server.exitCode === null && server.signalCode === null) server.kill("SIGTERM");
     // Close only the process this harness started, even if graceful shutdown stalls.
     const stop = setTimeout(() => server.pid && server.kill("SIGKILL"), 7000);
     try { await exited; } finally { clearTimeout(stop); }
   }
+}
+
+/**
+ * Boot the built server at `dir` `boots` times and ask for `paths` from before its port opens until 500ms
+ * after it announces itself, on one keep-alive agent per boot (a few sockets each, so a shared machine's
+ * ports aren't used up). Returns the counts and any answer whose body `leak` matches.
+ */
+export async function bootRace(dir, { boots, paths, leak, cwd = dir }) {
+  const { Agent, request: send } = await import("node:http");
+  const totals = { boots: 0, answered: 0, early: 0, leaks: [] };
+  for (let boot = 0; boot < boots; boot++) {
+    const socket = createServer();
+    socket.listen(0, "127.0.0.1");
+    await once(socket, "listening");
+    const { port } = socket.address();
+    await new Promise((done) => socket.close(done));
+    let log = "";
+    let announced = 0;
+    const server = spawn(process.execPath, [resolve(dir, ".output/server/index.mjs")], {
+      cwd, stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1" },
+    });
+    const exited = once(server, "exit");
+    const seen = (text) => {
+      log += text;
+      if (!announced && log.includes(`http://127.0.0.1:${port}`)) announced = Date.now();
+    };
+    server.stdout.setEncoding("utf8").on("data", seen);
+    server.stderr.setEncoding("utf8").on("data", seen);
+    const agent = new Agent({ keepAlive: true, maxSockets: 2 });
+    const ask = (path) => new Promise((done) => {
+      const req = send({ host: "127.0.0.1", port, path, agent }, (res) => {
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => { body += chunk; });
+        res.on("end", () => done({ status: res.statusCode, body }));
+        res.on("error", () => done(null));
+      });
+      req.setTimeout(5000, () => req.destroy());
+      req.on("error", () => done(null));
+      req.end();
+    });
+    const start = Date.now();
+    try {
+      while (!(announced && Date.now() - announced > 500) && Date.now() - start < 20000 && server.exitCode === null) {
+        for (const path of paths) {
+          const answer = await ask(path);
+          if (!answer) continue;
+          totals.answered++;
+          if (!announced) totals.early++;
+          if (leak.test(answer.body)) totals.leaks.push({ boot, pid: server.pid, path, status: answer.status, announced: Boolean(announced) });
+        }
+        await delay(10);
+      }
+      assert.ok(announced, `boot ${boot} (pid ${server.pid}) never announced ${port}: ${log.slice(-400)}`);
+    } finally {
+      agent.destroy();
+      if (server.exitCode === null) server.kill("SIGTERM");
+      const stop = setTimeout(() => server.kill("SIGKILL"), 7000);
+      try { await exited; } finally { clearTimeout(stop); }
+    }
+    totals.boots++;
+  }
+  return totals;
 }
 
 /** Fetch without following redirects; preserve observable chunks and their order. */
@@ -97,4 +219,19 @@ export async function request(origin, path, { headers = {}, ...options } = {}) {
     status: response.status, headers: Object.fromEntries(response.headers),
     body: chunks.map(({ text }) => text).join(""), chunks, first, end: elapsed(),
   };
+}
+
+/** Send the request target as written, without Fetch/URL path normalization. */
+export function rawRequest(origin, path) {
+  return new Promise((resolve, reject) => {
+    const req = get(origin, { path }, res => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", chunk => { body += chunk; });
+      res.on("error", reject);
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    });
+    req.setTimeout(15_000, () => req.destroy(new Error("request timed out")));
+    req.on("error", reject);
+  });
 }

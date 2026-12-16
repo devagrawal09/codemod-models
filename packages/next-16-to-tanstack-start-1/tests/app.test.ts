@@ -1,11 +1,54 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stripTypeScriptTypes } from "node:module";
+import { createRequire, stripTypeScriptTypes } from "node:module";
+import { execFileSync } from "node:child_process";
 
 import { fileURLToPath } from "node:url";
 import { runWorkflow } from "codemod/testing";
 
 import { manifest, migrate, outputOf } from "./harness.ts";
+
+test("client hooks are flagged only from the server side of the app's client boundaries", async () => {
+  const files = {
+    "tsconfig.json": JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@/*": ["src/*"] } } }),
+    "app/bad/page.tsx": `import { useRouter } from "next/navigation";
+      export default function Page() { const router = useRouter(); return <button onClick={() => router.push("/")}>Home</button>; }`,
+    "app/layout.tsx": `import { useServerInsertedHTML } from "next/navigation";
+      export default function Layout({children}) { useServerInsertedHTML(() => null); return <html><body>{children}</body></html>; }`,
+    "app/page.tsx": `import Client from "./client"; import { web, router, path, params } from "@/barrel";
+      import type { Type } from "@/only-type";
+      import { type Only } from "@/mixed-type";
+      export default function Page() { return <><Client />{web()}{router()}{path()}{params()}</>; }`,
+    "app/client.tsx": `"use client"; import { useClientSearch } from "@/client-only-hooks";
+      import { router } from "@/barrel";
+      export default function Client() { useClientSearch(); router(); return null; }`,
+    "src/barrel/index.ts": `export { useReportWebVitals as web } from "next/web-vitals";
+      export { router, path, params } from "../shared";`,
+    "src/shared.ts": `import { useRouter as useNextRouter } from "next/navigation.js";
+      import * as nav from "next/navigation";
+      export const router = () => useNextRouter();
+      export const path = () => nav.usePathname();
+      export const params = () => nav["useParams"]();`,
+    "src/client-only-hooks.ts": `import { useSearchParams } from "next/navigation"; export const useClientSearch = useSearchParams;`,
+    "src/only-type.ts": `import { usePathname } from "next/navigation"; export type Type = ReturnType<typeof usePathname>;`,
+    "src/mixed-type.ts": `import { useSearchParams } from "next/navigation"; export type Only = typeof useSearchParams;`,
+    "src/orphan.test.ts": `import { useRouter } from "next/navigation"; useRouter();`,
+  };
+  const { flagged } = await outputOf(files);
+  const hooks = flagged.filter(flag => flag.why.includes("Next rejects this at build time"));
+  assert.deepEqual(hooks.map(({ file, line, why }) => [file, line, why.match(/'s (\w+)/)?.[1]]), [
+    ["app/bad/page.tsx", 1, "useRouter"],
+    ["app/layout.tsx", 1, "useServerInsertedHTML"],
+    ["src/barrel/index.ts", 1, "useReportWebVitals"],
+    ["src/shared.ts", 1, "useRouter"],
+    ["src/shared.ts", 4, "usePathname"],
+    ["src/shared.ts", 5, "useParams"],
+  ]);
+  const migrated = await migrate(files);
+  assert.match(migrated["app/bad/page.tsx"] ?? "", /import \{ useRouter \} from "\.\.\/\.\.\/src\/start\/next\/navigation"/);
+  assert.match(migrated["src/shared.ts"] ?? "", /import \{ useRouter as useNextRouter \} from "next\/navigation\.js"/);
+  assert.match(migrated["vite.config.ts"] ?? "", /start\/next\/navigation\.ts/);
+});
 
 test("next/root-params exposes only the root layout's params in page and layout server loads", async () => {
   const out = await migrate({
@@ -118,12 +161,16 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   assert.match(out["app/layout.tsx"]!, /^const theme = "dark";/);
 });
 
-test("server.ts runs proxy.ts's named proxy export", async () => {
+test("the server entry and public asset handler share proxy.ts's named export", async () => {
   const out = await migrate({
     "proxy.ts": `import { NextResponse } from "next/server";\nexport function proxy() {\n  return NextResponse.next();\n}\n`,
   });
-  assert.match(out["src/server.ts"]!, /const proxy = defaultProxy \?\? namedProxy \?\? middleware;/);
-  assert.match(out["src/server.ts"]!, /import \* as proxyModule from "\.\.\/proxy";/);
+  assert.match(out["src/start/proxy-pipeline.ts"]!, /const proxy = defaultProxy \?\? namedProxy \?\? middleware;/);
+  assert.match(out["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/proxy";/);
+  assert.match(out["src/server.ts"]!, /import \{ pipeline \} from "\.\/start\/proxy-pipeline";/);
+  assert.match(out["vite.config.ts"]!, /src\/start\/static-proxy-entry\.ts/);
+  assert.match(out["src/start/static-proxy-entry.ts"]!, /import \{ pipeline \} from "\.\/proxy-pipeline";/);
+  assert.match(out["src/start/static-proxy-entry.ts"]!, /export default staticProxy\(inventory, pipeline, request\);/);
 });
 
 test("an intercept inside a parallel slot is flagged separately and a link still targets the real page", async () => {
@@ -265,21 +312,37 @@ test("a .js module's next/* imports are rewritten too", async () => {
   assert.equal(out["lib/nav.js"], `import Link from "../src/start/next/link";\nexport { Link };\n`);
 });
 
-test("Next's JSX in .mjs keeps navigation stand-ins without aborting semantic analysis", async () => {
+test("Next's JSX in .mjs migrates links or keeps stand-ins when the CLI cannot analyze it", async () => {
   const app = {
     "app/about/page.tsx": `import Link from "next/link";\nexport default function About() { return <Link href="/">Home</Link>; }\n`,
     "lib/jsx.mjs": `import Link from "next/link";\nexport const Jsx = () => <Link href="/about">About</Link>;\n`,
     "lib/other.mjs": `export const Other = () => <p>Other</p>;\n`,
   };
   const out = await migrate(app);
-  assert.match(out["app/about/page.tsx"]!, /from "\.\.\/\.\.\/src\/start\/next\/link"/);
-  assert.match(out["lib/jsx.mjs"]!, /from "\.\.\/src\/start\/next\/link"/);
-  assert.ok(out["src/start/next/link.tsx"]);
   assert.match(out["vite.config.ts"]!, /jsxInJs\(\)/);
   const result = await outputOf(app);
-  assert.deepEqual(result.flagged.filter(flag => flag.why.includes("navigation stand-ins"))
+  assert.deepEqual(result.flagged.filter(flag => flag.why.includes("Vite's dependency scan"))
     .map(({ file, line }) => [file, line]).sort(), [["lib/jsx.mjs", 2], ["lib/other.mjs", 1]]);
-  assert.match(result.summary, /Native navigation analysis skipped \(lib\/jsx\.mjs:2, lib\/other\.mjs:1\)/);
+  const fallback = result.flagged.filter(flag => flag.why.includes("navigation stand-ins"));
+  // 2.2.1 rejects .mjs JSX in semantic analysis; 2.3.0 parses it and rewrites both links.
+  const version = process.env.CODEMOD_BINARY
+    ? /\d+\.\d+\.\d+/.exec(execFileSync(process.env.CODEMOD_BINARY, ["--version"], { encoding: "utf8" }))?.[0]
+    : createRequire(import.meta.url)("codemod/package.json").version as string;
+  assert.match(version ?? "", /^\d+\.\d+\.\d+$/);
+  const [major, minor] = version!.split(".").map(Number);
+  if (major === 2 && minor! < 3) {
+    assert.deepEqual(fallback.map(({ file, line }) => [file, line]).sort(), [["lib/jsx.mjs", 2], ["lib/other.mjs", 1]]);
+    assert.match(result.summary, /Native navigation analysis skipped \(lib\/jsx\.mjs:2, lib\/other\.mjs:1\)/);
+    assert.match(out["app/about/page.tsx"]!, /from "\.\.\/\.\.\/src\/start\/next\/link"[\s\S]*<Link href="\/">/);
+    assert.match(out["lib/jsx.mjs"]!, /from "\.\.\/src\/start\/next\/link"[\s\S]*<Link href="\/about">/);
+    assert.ok(out["src/start/next/link.tsx"]);
+  } else {
+    assert.deepEqual(fallback, []);
+    assert.doesNotMatch(result.summary, /Native navigation analysis skipped/);
+    assert.match(out["app/about/page.tsx"]!, /import \{ Link \} from "@tanstack\/react-router"[\s\S]*<Link to="\/">/);
+    assert.match(out["lib/jsx.mjs"]!, /import \{ Link \} from "@tanstack\/react-router"[\s\S]*<Link to="\/about">/);
+    assert.ok(!out["src/start/next/link.tsx"]);
+  }
 });
 
 test("a tsconfig.json with block comments and comments after values keeps its options", async () => {
@@ -1032,7 +1095,8 @@ test("a server action runs through runAction, so a revalidatePath() in it re-run
     "app/actions.ts": `"use server";\nimport { revalidatePath } from "next/cache";\n\nexport async function save(name: string) {\n  revalidatePath("/");\n  return name;\n}\n`,
   });
   const actions = out["app/actions.ts"]!;
-  assert.match(actions, /import \{ revalidatePath \} from "\.\.\/src\/start\/next\/cache";/);
+  assert.match(out["app/actions.next-action-implementation.server.ts"]!, /import \{ revalidatePath \} from "\.\.\/src\/start\/next\/cache";/);
+  assert.doesNotMatch(actions, /next\/cache|revalidatePath/);
   assert.match(actions, /\.handler\(\(\{ data \}\) => runAction\(\(\) => save\$action\(/);
   assert.match(out["src/router.tsx"]!, /setActionRouter\(router\);/);
 });
@@ -1045,8 +1109,10 @@ test("a dynamic Next import inside a server action is rewritten before wrapping 
 }\n`,
   });
   const actions = out["app/actions.ts"]!;
-  assert.match(actions, /await import\("\.\.\/src\/start\/next\/headers"\)/);
-  assert.match(actions, /createServerOnlyFn\(async function read/);
+  assert.match(out["app/actions.next-action-implementation.server.ts"]!, /await import\("\.\.\/src\/start\/next\/headers"\)/);
+  assert.match(actions, /import type \* as implementation from "\.\/actions\.next-action-implementation\.server";/);
+  assert.match(actions, /createServerOnlyFn\(\(async \(\.\.\.args: Parameters<typeof implementation\["read"\]>\) => \(await import\("\.\/actions\.next-action-implementation\.server"\)\)\["read"\]\(\.\.\.args\)\) as typeof implementation\["read"\]\)/);
+  assert.doesNotMatch(actions, /^import (?!type\b).*\.next-action-implementation\.server"/m);
 });
 
 test("an action built by a library call is a server action that passes on every argument", async () => {
@@ -1054,8 +1120,44 @@ test("an action built by a library call is a server action that passes on every 
     "app/actions.ts": `"use server";\nimport { client } from "./client";\n\nexport const upgrade = client.action(async ({ input }) => {\n  const session = (id: string) => input + id;\n  return session("a");\n});\n`,
   });
   const actions = out["app/actions.ts"]!;
-  assert.match(actions, /export const upgrade = serverAction<typeof upgrade\$action>\(upgrade\$fn, Infinity, upgrade\$action\);/);
+  assert.match(actions, /serverAction<typeof implementation\["upgrade"\]>\(upgrade\$fn, Infinity, upgrade\$action\);/);
   assert.doesNotMatch(actions, /session\$action/);
+});
+
+test("an action facade preserves aliases, defaults and type exports and flags non-actions", async () => {
+  const source = `"use strict"; "use server";
+type Data = { ok: boolean };
+export type { Data as Result };
+export interface Input { value: number }
+const privateOption = "private";
+async function perform(input: Input) { return input; }
+export default perform;
+export { privateOption as option, perform as execute };
+export { perform as serverAction, perform as class, perform as execute$fn };
+export { work as forwarded } from "./other";
+export class Settings {}
+export const alsoPerform = async () => 1, version = 42;
+export * from "./other";`;
+  const files = { "app/actions.ts": source, "app/other.ts": `export async function work() {}` };
+  const out = await migrate(files);
+  const facade = out["app/actions.ts"]!;
+  assert.match(facade, /export type \{ Result, Input \} from/);
+  for (const name of ["execute", "forwarded", "alsoPerform"]) {
+    assert.match(facade, new RegExp(`export const ${name} = serverAction`), name);
+  }
+  for (const name of ["default", "serverAction", "class", "execute\\$fn"]) {
+    assert.match(facade, new RegExp(`as ${name} \\};`), name);
+  }
+  assert.doesNotMatch(facade, /privateOption|class Settings|version|from "\.\/other"/);
+  const impl = out["app/actions.next-action-implementation.server.ts"]!;
+  assert.match(impl, /import "@tanstack\/react-start\/server-only";/);
+  assert.doesNotMatch(impl, /"use server"/);
+  assert.match(impl, /const privateOption = "private";/);
+  const { flagged } = await outputOf(files);
+  for (const name of ["option", "Settings", "version", "*"]) assert.ok(
+    flagged.some(flag => flag.file === "app/actions.ts" && flag.line && flag.why.includes(`export ${name}:`)),
+    `named diagnostic for ${name}`,
+  );
 });
 
 test("a catch-all page is the splat route itself, so a sibling group's index page still serves its path", async () => {

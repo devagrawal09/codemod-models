@@ -11,8 +11,16 @@
 // the map to the server through server-function-pages-runtime.ts; `vite dev` keeps it in a file the server
 // reads, rewritten as modules change. An action no page includes is a build warning.
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import * as nodePath from "node:path";
 import type { Plugin } from "vite";
+
+/**
+ * The hand-over this plugin fills in: server-function-pages-runtime.ts names it, and the map carries it, so a
+ * plugin and a runtime file from different versions of the migration stop the build (or, the other way
+ * round, the server's start) instead of serving with no map.
+ */
+export const SERVER_FUNCTION_PAGES_PROTOCOL = "next-to-start/server-function-pages@2";
 
 export interface ServerFunctionPages {
   /** Each route file (relative to the app, `src/routes/...`) and the route id its createFileRoute() names. */
@@ -26,6 +34,10 @@ export interface ServerFunctionPages {
   helpers: Record<string, string[]>;
   /** The router's ignore rules, as the build read them (its config, else TanStack's defaults). */
   ignore: { prefix: string; pattern: string | null };
+  /** SERVER_FUNCTION_PAGES_PROTOCOL: the runtime file takes only a map that carries its own. */
+  protocol: string;
+  /** This build's: the written server bundle must contain it (the map was filled in, and kept). */
+  stamp: string;
 }
 
 /** The migration's own stand-ins that call serverAction() inside a function, as they must: never warned about. */
@@ -67,6 +79,12 @@ const serverActionOf = (init: unknown, fallback: string): string | null => {
   return nameOf((call.arguments as Node[])?.[0]) ?? fallback;
 };
 
+/** A declaration TypeScript erases (an interface, a type alias, a namespace of types, anything `declare`d); an enum is a value. */
+const typeOnly = (declaration: unknown): boolean => {
+  const d = declaration as Node | null;
+  return Boolean(d && ((d.type.startsWith("TS") && d.type !== "TSEnumDeclaration") || d.declare === true));
+};
+
 /** Every node of the tree, depth first. */
 function* walk(node: unknown): Generator<Node> {
   if (!node || typeof node !== "object") return;
@@ -81,7 +99,8 @@ function* walk(node: unknown): Generator<Node> {
 
 /** The imports, re-exports, actions and route id of a parsed module; specifiers still unresolved. */
 export function moduleFacts(program: Node): {
-  imports: { specifier: string; names: Names }[];
+  /** `lazy`: an `import()` of a literal specifier, which a module loads only when that code runs. */
+  imports: { specifier: string; names: Names; lazy?: boolean }[];
   reexports: { specifier: string; names: Map<string, string> | "*" }[];
   actions: [string, string][];
   localActions: string[];
@@ -98,10 +117,13 @@ export function moduleFacts(program: Node): {
   const ROUTE_FNS: Record<string, "file" | "root"> = { createFileRoute: "file", createLazyFileRoute: "file", createRootRoute: "root", createRootRouteWithContext: "root" };
   const placed = new Set<unknown>();
   let exportsAll = false;
-  const imports: { specifier: string; names: Names }[] = [];
+  const imports: { specifier: string; names: Names; lazy?: boolean }[] = [];
   const reexports: { specifier: string; names: Map<string, string> | "*" }[] = [];
   const actions: [string, string][] = [];
   const localActions: [string, string][] = [];
+  // `export { local as name }` and `export default local`, wherever they stand: an action's exported names
+  // are whatever the module exports its binding as (the action itself is the $fn it wraps).
+  const exportedAs: [string, string][] = [];
   let routeId: string | null = null;
   for (const statement of (program.body as Node[]) ?? []) {
     const source = (statement.source as Node | undefined)?.value;
@@ -127,17 +149,36 @@ export function moduleFacts(program: Node): {
       }
       imports.push({ specifier: source, names: all ? "*" : names });
     } else if (statement.type === "ExportAllDeclaration" && typeof source === "string") {
-      if (statement.exportKind === "type") continue;
+      // `export type * from`: names that can be imported, without an edge; which ones isn't read, so the list is open.
+      if (statement.exportKind === "type") {
+        exportsAll = true;
+        continue;
+      }
       const as = nameOf(statement.exported);
       reexports.push({ specifier: source, names: as ? new Map([[as, "*"]]) : "*" });
       if (as) exportNames.push(as);
       else exportsAll = true;
     } else if (statement.type === "ExportNamedDeclaration") {
-      if (statement.exportKind === "type") continue;
+      // Types (`export type`, `export interface`, `declare`, `export type {...} from`): names a module may import,
+      // with or without `type` (TypeScript erases the import either way), never actions, and no edge to follow.
+      if (statement.exportKind === "type" || typeOnly(statement.declaration)) {
+        const declaration = statement.declaration as Node | null;
+        const declared = declaration?.type === "VariableDeclaration" ? (declaration.declarations as Node[]).map((d) => nameOf(d.id)) : [nameOf(declaration?.id)];
+        for (const name of declared) if (name) exportNames.push(name);
+        for (const specifier of (statement.specifiers as Node[]) ?? []) {
+          const exported = nameOf(specifier.exported) ?? nameOf(specifier.local);
+          if (exported) exportNames.push(exported);
+        }
+        continue;
+      }
       if (typeof source === "string") {
         const names = new Map<string, string>();
         for (const specifier of (statement.specifiers as Node[]) ?? []) {
-          if (specifier.exportKind === "type") continue;
+          if (specifier.exportKind === "type") {
+            const exported = nameOf(specifier.exported) ?? nameOf(specifier.local);
+            if (exported) exportNames.push(exported);
+            continue;
+          }
           const local = nameOf(specifier.local);
           const exported = nameOf(specifier.exported) ?? local;
           if (local && exported) names.set(exported, local);
@@ -160,20 +201,18 @@ export function moduleFacts(program: Node): {
           const name = nameOf(declaration.id);
           if (name) exportNames.push(name);
         }
-        // `export { x as y }` of a module-level action.
         for (const specifier of (statement.specifiers as Node[]) ?? []) {
           const local = nameOf(specifier.local);
           const exported = nameOf(specifier.exported) ?? local;
           if (exported) exportNames.push(exported);
-          const at = localActions.findIndex(([name]) => name === local);
-          if (at >= 0 && exported) {
-            const [[, fn]] = localActions.splice(at, 1) as [[string, string]];
-            actions.push([exported, fn]);
-          }
+          if (specifier.exportKind === "type") continue;
+          if (local && exported) exportedAs.push([local, exported]);
         }
       }
     } else if (statement.type === "ExportDefaultDeclaration") {
       exportNames.push("default");
+      const local = nameOf(statement.declaration);
+      if (local && (statement.declaration as Node).type === "Identifier") exportedAs.push([local, "default"]);
     } else if (statement.type === "VariableDeclaration") {
       for (const declarator of statement.declarations as Node[]) {
         const name = nameOf(declarator.id);
@@ -185,11 +224,19 @@ export function moduleFacts(program: Node): {
       }
     }
   }
+  // A module-level action exported by name (under one name or several) is that export; one not exported is
+  // the module's own (an inline action), part of every page that reaches the module.
+  const ownActions: [string, string][] = [];
+  for (const [local, fn] of localActions) {
+    const names = exportedAs.filter(([name]) => name === local).map(([, exported]) => exported);
+    if (names.length) for (const name of names) actions.push([name, fn]);
+    else ownActions.push([local, fn]);
+  }
   const unplaced: string[] = [];
   for (const node of walk(program)) {
     if (node.type === "ImportExpression") {
       const source = node.source as Node;
-      if (source?.type === "Literal" && typeof source.value === "string") imports.push({ specifier: source.value, names: "*" });
+      if (source?.type === "Literal" && typeof source.value === "string") imports.push({ specifier: source.value, names: "*", lazy: true });
     } else if (node.type === "CallExpression") {
       const callee = node.callee as Node;
       const first = (node.arguments as Node[])?.[0];
@@ -203,7 +250,7 @@ export function moduleFacts(program: Node): {
       if (nameOf(callee) === "serverAction" && !placed.has(node)) unplaced.push(nameOf(first) ?? "an action");
     }
   }
-  return { imports, reexports, actions, localActions: localActions.map(([, fn]) => fn), routeId, exports: exportsAll ? null : exportNames, unplaced };
+  return { imports, reexports, actions, localActions: ownActions.map(([, fn]) => fn), routeId, exports: exportsAll ? null : exportNames, unplaced };
 }
 
 export function serverFunctionPages(
@@ -223,6 +270,8 @@ export function serverFunctionPages(
   let devFile: string | null = null;
   let devWrite: ReturnType<typeof setTimeout> | null = null;
   let handedOver = false;
+  let bundled = false;
+  const stamp = `${SERVER_FUNCTION_PAGES_PROTOCOL}#${randomUUID()}`;
   const relative = (id: string) => nodePath.relative(root, id).split(nodePath.sep).join("/");
   const underRoutes = (id: string) => {
     const file = relative(id);
@@ -250,13 +299,14 @@ export function serverFunctionPages(
   };
 
   /** The map, what can't be read into it (a build error), and actions it can't attribute (a warning). */
-  const compute = (): { pages: ServerFunctionPages; unreadable: string[]; unplaced: string[] } => {
+  const compute = (): { pages: ServerFunctionPages; unreadable: string[]; unplaced: string[]; unknownImports: string[] } => {
     const facts = new Map([...modules.keys()].flatMap((id) => {
       const f = merged(id);
       return f ? [[id, f] as const] : [];
     }));
     const actions: Record<string, Set<string>> = {};
     const unreadable: string[] = [];
+    const unknownImports: string[] = [];
     for (const [id, f] of facts) for (const fn of [...f.actions.map(([, fn]) => fn), ...f.localActions]) actions[`${relative(id)}#${fn}`] ??= new Set();
     // An import from a module with actions must name what it exports: otherwise its names were misread,
     // and the pages it serves would lose their actions.
@@ -264,11 +314,16 @@ export function serverFunctionPages(
       for (const { target, names } of f.imports) {
         const into = facts.get(target);
         if (!into?.actions.length || names === "*" || into.exports === null) continue;
-        for (const name of names) if (!into.exports.includes(name)) unreadable.push(`${relative(id)} imports ${name} from ${relative(target)}, which doesn't export it`);
+        // Not exported in any form (as a value or a type): the program is tsc's to judge, so this is a warning;
+        // the worst a misread does here is leave an action off a page, where it's refused.
+        for (const name of names) if (!into.exports.includes(name)) unknownImports.push(`${relative(id)} imports ${name} from ${relative(target)}, which doesn't export it`);
       }
-    const routes = [...facts.keys()].filter(isRoute);
+    // Route files: those under the routes directory, and any module that declares a file route (a routes
+    // directory set elsewhere, in tsr.config.json or the Start plugin's options), so the server knows its
+    // functions are a page's wherever the files live.
+    const routes = [...facts.keys()].filter((id) => isRoute(id) || (Boolean(facts.get(id)?.routeId) && !id.includes("/node_modules/")));
     // A route file whose id can't be read would leave its functions without a route: the server refuses them.
-    for (const route of routes) if (!facts.get(route)?.routeId) unreadable.push(`${relative(route)}: its route id (createFileRoute("..."), through its import) can't be read`);
+    for (const route of routes.filter(isRoute)) if (!facts.get(route)?.routeId) unreadable.push(`${relative(route)}: its route id (createFileRoute("..."), through its import) can't be read`);
     const unplaced = [...facts].filter(([id]) => !STAND_IN_ACTION_CALLERS.has(relative(id))).flatMap(([id, f]) => f.unplaced.map((fn) => `${relative(id)}: ${fn}`));
     const helpers: Record<string, Set<string>> = {};
     for (const id of facts.keys()) if (underRoutes(id) && ignored(id)) helpers[relative(id)] = new Set();
@@ -310,9 +365,12 @@ export function serverFunctionPages(
         actions: Object.fromEntries(Object.entries(actions).sort(([a], [b]) => a.localeCompare(b)).map(([key, files]) => [key, [...files].sort()])),
         helpers: Object.fromEntries(Object.entries(helpers).sort(([a], [b]) => a.localeCompare(b)).map(([key, files]) => [key, [...files].sort()])),
         ignore,
+        protocol: SERVER_FUNCTION_PAGES_PROTOCOL,
+        stamp,
       },
       unreadable,
       unplaced,
+      unknownImports: [...new Set(unknownImports)],
     };
   };
 
@@ -387,44 +445,100 @@ export function serverFunctionPages(
         // Start registers a server function only where the server build imports its module: src/server.ts
         // imports the action modules the migration found; this adds the ones written since.
         if (!serving && file === nodePath.join(root, "src", "server.ts")) {
-          const missing = [...actionFiles].filter((path) => path !== file && !code.includes(relative(path).replace(/\.[cm]?[jt]sx?$/, "")));
+          // What it imports, parsed (not a substring of its text: lib/actions/auth is in lib/actions/auth-extra
+          // and in a comment), resolved from src/ and compared without extensions.
+          const withoutExtension = (path: string) => path.replace(/\.[cm]?[jt]sx?$/, "");
+          let imported = new Set<string>();
+          try {
+            const program = this.parse(code, { lang: "ts" } as never) as unknown as Node;
+            imported = new Set(((program.body as Node[]) ?? []).flatMap((statement) => {
+              const specifier = (statement.source as Node | undefined)?.value;
+              return statement.type === "ImportDeclaration" && typeof specifier === "string" && specifier.startsWith(".")
+                ? [withoutExtension(nodePath.resolve(nodePath.dirname(file), specifier))]
+                : [];
+            }));
+          } catch {
+            // Unparseable: import every action module again; a module imported twice registers once.
+          }
+          const missing = [...actionFiles].filter((path) => path !== file && !imported.has(withoutExtension(path)));
           if (missing.length) return `${code}\n${missing.map((path) => `import ${JSON.stringify(path)};`).join("\n")}\n`;
           return null;
         }
-        let program: Node;
-        try {
-          program = this.parse(code, { lang: langOf(file) } as never) as unknown as Node;
-        } catch (error) {
-          // Failing safe: a module whose imports can't be read would leave actions out of their pages.
-          const message = `[next-to-start] can't read the imports of ${relative(file)} for which pages include each server action: ${error instanceof Error ? error.message : String(error)}`;
-          if (serving) log(message);
-          else this.error(message);
-          return null;
-        }
-        const read = moduleFacts(program);
-        const resolve = async (specifier: string) => {
-          // Reading the graph must never break a transform: a specifier that doesn't resolve here (some
-          // resolvers refuse to run from another plugin's transform in vite dev) is left out.
-          const resolved = await this.resolve(specifier, file, { skipSelf: true }).catch(() => null);
-          const target = resolved?.id.split("?")[0];
-          return !target || resolved?.external || target.includes("/node_modules/") ? null : target;
+        // `walked`: read from disk because nothing has loaded it yet; then everything it imports is followed too.
+        const record = async (source: string, module: string, followed: Set<string>, walked = false): Promise<void> => {
+          let program: Node;
+          try {
+            program = this.parse(source, { lang: langOf(module) } as never) as unknown as Node;
+          } catch (error) {
+            // Failing safe: a module whose imports can't be read would leave actions out of their pages.
+            const message = `[next-to-start] can't read the imports of ${relative(module)} for which pages include each server action: ${error instanceof Error ? error.message : String(error)}`;
+            if (serving) log(message);
+            else this.error(message);
+            return;
+          }
+          const read = moduleFacts(program);
+          const resolve = async (specifier: string) => {
+            // Reading the graph must never break a transform: a specifier that doesn't resolve here (some
+            // resolvers refuse to run from another plugin's transform in vite dev) is left out.
+            const resolved = await this.resolve(specifier, module, { skipSelf: true }).catch(() => null);
+            const target = resolved?.id.split("?")[0];
+            return !target || resolved?.external || target.includes("/node_modules/") ? null : target;
+          };
+          const facts: ModuleFacts = { imports: [], reexports: [], actions: read.actions, localActions: read.localActions, routeId: read.routeId, exports: read.exports, unplaced: read.unplaced };
+          if (serving && !STAND_IN_ACTION_CALLERS.has(relative(module))) for (const fn of read.unplaced) log(`[next-to-start] a server action in ${relative(module)}: ${fn} can't be attributed to a page (wrapped, assigned later or made in a loop); calls to it answer "Server action not found"`);
+          const lazy: string[] = [];
+          for (const { specifier, names, lazy: isLazy } of read.imports) {
+            const target = await resolve(specifier);
+            if (!target) continue;
+            facts.imports.push({ target, names });
+            if (isLazy) lazy.push(target);
+          }
+          for (const { specifier, names } of read.reexports) {
+            const target = await resolve(specifier);
+            if (target) facts.reexports.push({ target, names });
+          }
+          const toFollow = walked ? [...facts.imports, ...facts.reexports].map(({ target }) => target) : lazy;
+          const views = modules.get(module) ?? new Map<string, ModuleFacts>();
+          views.set(environment, facts);
+          modules.set(module, views);
+          // vite dev transforms a module only when it's first loaded, and an import() runs only when its
+          // code does: the action facade loads its implementation that way. Read such a module from disk
+          // now, so what it imports is in the map before any call, as it is in a build.
+          if (serving)
+            for (const target of toFollow) {
+              if (followed.has(target) || modules.get(target)?.has(environment) || !/\.[cm]?[jt]sx?$/.test(target)) continue;
+              followed.add(target);
+              let text: string;
+              try {
+                text = readFileSync(target, "utf8");
+              } catch {
+                continue;
+              }
+              await record(text, target, followed, true);
+            }
         };
-        const facts: ModuleFacts = { imports: [], reexports: [], actions: read.actions, localActions: read.localActions, routeId: read.routeId, exports: read.exports, unplaced: read.unplaced };
-        if (serving && !STAND_IN_ACTION_CALLERS.has(relative(file))) for (const fn of read.unplaced) log(`[next-to-start] a server action in ${relative(file)}: ${fn} can't be attributed to a page (wrapped, assigned later or made in a loop); calls to it answer "Server action not found"`);
-        for (const { specifier, names } of read.imports) {
-          const target = await resolve(specifier);
-          if (target) facts.imports.push({ target, names });
-        }
-        for (const { specifier, names } of read.reexports) {
-          const target = await resolve(specifier);
-          if (target) facts.reexports.push({ target, names });
-        }
-        const views = modules.get(file) ?? new Map<string, ModuleFacts>();
-        views.set(environment, facts);
-        modules.set(file, views);
+        await record(code, file, new Set([file]));
         if (serving) writeDev();
         return null;
       },
+    },
+    // The written server bundle, read back: wherever the hand-over landed, this build's map must be in the
+    // same chunk. A map that wasn't filled in (or was, and then dropped) stops the build here.
+    writeBundle(_options, bundle) {
+      if (serving) return;
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== "chunk") continue;
+        const ids = (chunk as { moduleIds?: readonly string[] }).moduleIds ?? Object.keys((chunk as { modules?: Record<string, unknown> }).modules ?? {});
+        if (!ids.some((id) => (id.split("?")[0] ?? id).endsWith(`${RUNTIME}.ts`))) continue;
+        if (!chunk.code.includes(stamp))
+          this.error(`[next-to-start] the server bundle ${chunk.fileName} has src/start/${RUNTIME}.ts without this build's map of which pages include each server action: the server would refuse every server action and route function`);
+        bundled = true;
+      }
+    },
+    closeBundle() {
+      // Filled in, but in no chunk this build wrote: the server would start without it.
+      if (!serving && handedOver && !bundled && this.environment?.name === "nitro")
+        this.error(`[next-to-start] the server build filled in src/start/${RUNTIME}.ts's map, but no chunk it wrote contains it: the server would refuse every server action and route function`);
     },
     buildEnd(error) {
       // The server build that never loaded the hand-over (it isn't among Nitro's plugins) would run without the map.
@@ -437,22 +551,40 @@ export function serverFunctionPages(
         // The Nitro build runs after the client, SSR and RSC builds: the graph is whole by then.
         const file = id.split("?")[0] ?? id;
         if (serving || this.environment?.name !== "nitro" || !file.endsWith(`${RUNTIME}.ts`)) return null;
-        const { pages, unreadable, unplaced } = compute();
+        const { pages, unreadable, unplaced, unknownImports } = compute();
+        for (const line of unknownImports)
+          log(`[next-to-start] ${line} as a value or a type: if it does, the build misread it and the server actions it leads to may be refused on that page; if it doesn't, tsc reports it`);
         for (const line of unplaced)
           log(`[next-to-start] a server action in ${line} isn't a module-level \`const x = serverAction(...)\` (it is wrapped, assigned later or made in a loop): the build can't tell which pages include it, so calls to it answer "Server action not found"; declare it as one`);
         if (unreadable.length)
-          this.error(`[next-to-start] which pages include each server action can't be worked out:\n${unreadable.map((line) => `  ${line}`).join("\n")}`);
+          this.error(`[next-to-start] which pages include each server action can't be worked out:\n${[...new Set(unreadable)].map((line) => `  ${line}`).join("\n")}`);
         for (const [key, routeFiles] of Object.entries(pages.actions))
           if (!routeFiles.length) log(`[next-to-start] server action ${key} isn't part of any page's modules: calls to it will fail as "Server action not found"; import it from the page or a layout that uses it`);
         // The placeholder as the app's formatter left it (the codemod formats stand-ins with the app's own
         // config: no semicolons, other spacing). Not found, the server would run without the map and refuse
         // every action: the build stops instead.
         const source = readFileSync(file, "utf8");
-        const placeholder = /\bconst\s+PAGES\s*:\s*ServerFunctionPages\s*\|\s*null\s*=\s*null\b[ \t]*;?/;
-        if (!placeholder.test(source))
-          this.error(`[next-to-start] ${relative(file)} no longer has its \`const PAGES: ServerFunctionPages | null = null\` placeholder, so the server can't be given the map of which pages include each server action`);
+        // The runtime file this plugin was written with: a string literal, so the formatter's quotes don't matter.
+        if (!new RegExp(`["'\`]${SERVER_FUNCTION_PAGES_PROTOCOL.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}["'\`]`).test(source))
+          this.error(`[next-to-start] ${relative(file)} isn't the runtime file this plugin hands its map to (it doesn't name ${SERVER_FUNCTION_PAGES_PROTOCOL}): take src/start/server-function-pages.ts and ${relative(file)} from the same version of the migration`);
+        // The placeholder found by parsing: one module-level `const PAGES = null`, whatever the formatter did
+        // to its layout, and never a copy of its text in a comment or a string.
+        let program: Node;
+        try {
+          program = this.parse(source, { lang: "ts" } as never) as unknown as Node;
+        } catch (error) {
+          return this.error(`[next-to-start] ${relative(file)} can't be read: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        const placeholders = ((program.body as Node[]) ?? []).flatMap((statement) =>
+          statement.type === "VariableDeclaration" && statement.kind === "const"
+            ? (statement.declarations as Node[]).filter((declarator) => nameOf(declarator.id) === "PAGES")
+            : [],
+        );
+        const init = placeholders[0]?.init as Node | null | undefined;
+        if (placeholders.length !== 1 || init?.type !== "Literal" || init.value !== null)
+          return this.error(`[next-to-start] ${relative(file)} no longer has its one \`const PAGES: ServerFunctionPages | null = null\` placeholder (${placeholders.length} found), so the server can't be given the map of which pages include each server action`);
         handedOver = true;
-        return source.replace(placeholder, () => `const PAGES: ServerFunctionPages | null = ${JSON.stringify(pages)};`);
+        return source.slice(0, init.start as number) + JSON.stringify(pages) + source.slice(init.end as number);
       },
     },
   };

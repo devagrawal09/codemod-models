@@ -2,3 +2,6 @@ node_modules
 package-lock.json
 .callbacks
 .model-test-*/
+
+# Local battle-test scratch (app clones, logs, scripts): never shipped.
+/_battle/

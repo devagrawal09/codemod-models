@@ -166,12 +166,12 @@ function rewriteList(rewrites: Rewrites | undefined, phase: "beforeFiles" | "aft
   return rewrites[phase] ?? [];
 }
 
-function withHeaders(response: Response, headers: Headers): Response {
+function withHeaders(response: Response, headers: Headers, preferResponse = false): Response {
   if (![...headers.keys()].length) return response;
   const merged = new Headers(response.headers);
   for (const [key, value] of headers) {
     if (key === "set-cookie") merged.append(key, value);
-    else merged.set(key, value);
+    else if (!preferResponse || !merged.has(key)) merged.set(key, value);
   }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers: merged });
 }
@@ -225,9 +225,36 @@ function rememberPrefix(request: Request, prefix: string | null, headers: Header
   else if (old) headers.append("set-cookie", `${PATH_PREFIX_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`);
 }
 
-function matcherRegexes(matcher: string | string[] | undefined): RegExp[] | null {
-  if (!matcher) return null;
-  return (Array.isArray(matcher) ? matcher : [matcher]).map((m) => compileSource(m).regex);
+export type ProxyMatcher = string | Matchable;
+const proxyMatchersByConfig = new WeakMap<Pipeline, { regex: RegExp; rule: Matchable }[] | null>();
+
+/** The same path predicate for the request pipeline and the static asset inventory. */
+export function proxyCoversPath(pipeline: Pipeline, pathname: string, request?: Request): boolean {
+  if (!pipeline.proxy) return false;
+  const local = withoutBase(pathname, pipeline.config.basePath ?? "");
+  if (local === null) return false;
+  let matchers = proxyMatchersByConfig.get(pipeline);
+  if (matchers === undefined) {
+    const matcher = pipeline.matcher;
+    matchers = matcher ? (Array.isArray(matcher) ? matcher : [matcher]).map(value => {
+      const rule = typeof value === "string" ? { source: value } : value;
+      return { rule, regex: compileSource(rule.source).regex };
+    }) : null;
+    proxyMatchersByConfig.set(pipeline, matchers);
+  }
+  const url = request && new URL(request.url);
+  return matchers === null || matchers.some(({ rule, regex }) => regex.test(local) && (!request || !url ||
+    ((!rule.has || rule.has.every(has => hasMatches(request, url, has))) &&
+     (!rule.missing || !rule.missing.some(missing => hasMatches(request, url, missing))))));
+}
+
+function requestForProxy(request: Request, basePath?: string): NextRequest {
+  const next = toNextRequest(request);
+  if (basePath) {
+    next.nextUrl.basePath = basePath;
+    next.nextUrl.pathname = withoutBase(next.nextUrl.pathname, basePath) ?? next.nextUrl.pathname;
+  }
+  return next;
 }
 
 export function outsideBasePath(pathname: string, basePath?: string): boolean {
@@ -268,9 +295,11 @@ export function basePathSlashLocation(
 
 export async function runNextPipeline(
   request: Request,
-  { config, proxy, matcher }: { config: NextConfig; proxy?: Proxy; matcher?: string | string[] },
+  pipeline: Pipeline,
   handle: (request: Request) => Promise<Response> | Response,
+  staticRewrites: readonly string[] = [],
 ): Promise<Response> {
+  const { config, proxy } = pipeline;
   const url = new URL(request.url);
   // Next.js strips its internal headers (x-middleware-*) from every incoming request: a client can't set
   // what proxy.ts or the pipeline would. What the app's own proxy.ts sets later still reaches the page.
@@ -284,7 +313,7 @@ export async function runNextPipeline(
     } as RequestInit);
   // Start's server function calls go to a fixed path; the page they load for is in a header.
   if (url.pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/"))
-    return serverFunctionCall(request, { config, proxy, matcher }, handle);
+    return serverFunctionCall(request, pipeline, handle);
   const responseHeaders = new Headers();
   for (const rule of (await config.headers?.()) ?? []) {
     const params = matchRule(rule, request, url);
@@ -307,9 +336,32 @@ export async function runNextPipeline(
 
   const rewrites = await config.rewrites?.();
   let current = request;
-  const proxyMatchers = matcherRegexes(matcher);
-  if (proxy && (!proxyMatchers || proxyMatchers.some((r) => r.test(url.pathname)))) {
-    const result = await proxy(toNextRequest(request), new NextFetchEvent(request));
+  const serveAsset = async (candidate: Request) => {
+    const assets = shared.__nextToStartPublicAssets;
+    if (!assets || (candidate.method !== "GET" && candidate.method !== "HEAD")) return;
+    const target = new URL(candidate.url);
+    if (target.origin !== url.origin || !assets.has(target.pathname)) return;
+    if (assets.needsProxy(target.pathname) && !proxyCoversPath(pipeline, target.pathname))
+      return withHeaders(new Response(null, { status: 404 }), responseHeaders);
+    // A covered file asked for by another spelling than its own (`/%61dmin/report.txt`): proxy.ts ran on
+    // that spelling, and its own code may not have recognized it. Never served.
+    if (assets.needsProxy(target.pathname) && assets.canonical && !assets.canonical(target.pathname)) {
+      const location = assets.canonicalLocation?.(target.pathname + target.search);
+      return withHeaders(new Response(null, location ? { status: 308, headers: { location } } : { status: 404 }), responseHeaders);
+    }
+    if (target.href !== url.href && proxyCoversPath(pipeline, target.pathname, candidate)) {
+      if (staticRewrites.length >= 5 || staticRewrites.includes(target.href))
+        return withHeaders(new Response(null, { status: 508 }), responseHeaders);
+      // Next resolves a matched public rewrite destination under its own policy.
+      // Preserve the source's headers, but let the destination's headers win.
+      const resolved = await runNextPipeline(candidate, pipeline, handle, [...staticRewrites, url.href]);
+      return withHeaders(resolved, responseHeaders, true);
+    }
+    const response = await assets.serve(candidate);
+    return response ? withHeaders(response, responseHeaders) : undefined;
+  };
+  if (proxy && proxyCoversPath(pipeline, url.pathname, request)) {
+    const result = await proxy(requestForProxy(request, config.basePath), new NextFetchEvent(request));
     if (result) {
       const rewrite = rewriteOf(result);
       if (isNextResponseNext(result) || rewrite) {
@@ -337,6 +389,10 @@ export async function runNextPipeline(
           if (key === "set-cookie") responseHeaders.append(key, value);
           else if (!key.startsWith("x-middleware-")) responseHeaders.set(key, value);
         }
+        if (prefix && rewrite && shared.__nextToStartPublicAssets) {
+          const asset = await serveAsset(new Request(new URL(rewrite, url), current));
+          if (asset) return asset;
+        }
       } else {
         return withHeaders(proxyRedirect(result, url), responseHeaders);
       }
@@ -344,6 +400,10 @@ export async function runNextPipeline(
   }
 
   for (const phase of ["beforeFiles", "afterFiles"] as const) {
+    if (phase === "afterFiles" && shared.__nextToStartPublicAssets) {
+      const asset = await serveAsset(current);
+      if (asset) return asset;
+    }
     for (const rule of rewriteList(rewrites, phase)) {
       const params = matchRule(rule, current, new URL(current.url));
       if (!params) continue;
@@ -364,15 +424,47 @@ export async function runNextPipeline(
 }
 
 
-type Pipeline = { config: NextConfig; proxy?: Proxy; matcher?: string | string[] };
+export type Pipeline = { config: NextConfig; proxy?: Proxy; matcher?: ProxyMatcher | ProxyMatcher[] };
 
 // Shared through globalThis: the function middleware that reads them (src/start/next-page-request.ts)
 // may run in another bundle of the server than src/server.ts.
 const shared = globalThis as typeof globalThis & {
   __nextToStartPipeline?: Pipeline;
   __nextToStartPageHeaders?: AsyncLocalStorage<Headers>;
+  __nextToStartPublicAssets?: {
+    has(pathname: string): boolean;
+    needsProxy(pathname: string): boolean;
+    /** Whether the pathname spells its file canonically; a covered file by any other spelling is a 404. */
+    canonical?(pathname: string): boolean;
+    /** The canonical path (and query) a non-canonical spelling of a covered file is redirected to, or null. */
+    canonicalLocation?(pathAndQuery: string): string | null;
+    /**
+     * The public file's own path (base included, uppercase-hex escapes) when `pathname` names a public file
+     * by any other spelling; undefined when it already is that spelling or names no public file. For the
+     * request pipeline's canonical step (one 308 for any wrong spelling of a path).
+     */
+    canonicalPathOf?(pathname: string): string | undefined;
+    serve(request: Request): Promise<Response | undefined>;
+  };
+  __nextToStartPublicContinuations?: WeakSet<Request>;
 };
 const pageHeaders = (shared.__nextToStartPageHeaders ??= new AsyncLocalStorage<Headers>());
+
+export function bindPublicAssets(assets: NonNullable<typeof shared.__nextToStartPublicAssets>): void {
+  shared.__nextToStartPublicAssets = assets;
+}
+
+export function continuePublicRequest(request: Request, handle: (request: Request) => Promise<Response> | Response) {
+  const requests = (shared.__nextToStartPublicContinuations ??= new WeakSet<Request>());
+  requests.add(request);
+  return handle(request);
+}
+
+export function isPublicContinuation(request: Request): boolean {
+  // Mark the actual Request only. Neither client headers nor a new Request for
+  // the same URL can convince the server entry that it has already run policy.
+  return shared.__nextToStartPublicContinuations?.delete(request) ?? false;
+}
 
 /**
  * A server function call goes to Start as it came; what Next.js ran for the page (next.config's
@@ -446,6 +538,10 @@ export interface ServerFunctionPages {
   helpers?: Readonly<Record<string, readonly string[]>>;
   /** The router's ignore rules, as the build read them. */
   ignore?: { prefix: string; pattern: string | null };
+  /** Which version of the plugin wrote it (server-function-pages.ts). */
+  protocol?: string;
+  /** The build that wrote it. */
+  stamp?: string;
 }
 
 let devPages: { file: string; modified: number; pages: ServerFunctionPages | null } | null = null;
@@ -456,7 +552,8 @@ export function serverFunctionPages(): ServerFunctionPages | null {
   if (built) return built;
   const file = process.env.NEXT_TO_START_SERVER_FUNCTION_PAGES;
   if (!file) {
-    if (!missingMapLogged) {
+    // Once in development; on every call in production, where it means every server action is refused.
+    if (!missingMapLogged || (import.meta as { env?: { PROD?: boolean } }).env?.PROD === true) {
       missingMapLogged = true;
       console.error(
         "[next-to-start] this server has no map of which pages include each server action (the build hands it over through src/start/server-function-pages-runtime.ts, a Nitro plugin): every server action and route function call is refused",
@@ -640,7 +737,8 @@ export async function pageChecks(
   // Under src/routes: a route file, or (by the router's ignore rules) a helper module next to the routes.
   // Without the map neither can be told apart nor checked, and both are refused.
   const helper = isRouteFile(fn.filename) && fn.filename !== undefined && ignoredRouteFile(fn.filename, pages);
-  const routeFile = isRouteFile(fn.filename) && !helper;
+  // A route file by its directory, or because the build's map lists it (routes kept somewhere else).
+  const routeFile = (isRouteFile(fn.filename) && !helper) || Boolean(fn.filename && pages?.routes?.[fn.filename]);
   const routeId = routeFile && fn.filename ? pages?.routes?.[fn.filename] : undefined;
   const action = isAction(fn.id) ? `${fn.filename ?? ""}#${fn.name ?? ""}` : null;
   let page = call;
@@ -678,7 +776,7 @@ export async function pageChecks(
   }
   const none: PageChecks = { redirect: null, headers, responseHeaders: new Headers() };
   if (!pipeline) return none;
-  const { config, proxy, matcher } = pipeline;
+  const { config, proxy } = pipeline;
   const pageRequest = new Request(page, { method: request.method, headers });
   if (page !== call) {
     for (const rule of (await config.redirects?.()) ?? []) {
@@ -687,9 +785,8 @@ export async function pageChecks(
       if (redirect && location) return { ...none, redirect: `${redirect.status} ${location}` };
     }
   }
-  const proxyMatchers = matcherRegexes(matcher);
-  if (!proxy || (proxyMatchers && !proxyMatchers.some((r) => r.test(page.pathname)))) return none;
-  const result = await proxy(toNextRequest(pageRequest), new NextFetchEvent(pageRequest));
+  if (!proxy || !pipeline || !proxyCoversPath(pipeline, page.pathname, pageRequest)) return none;
+  const result = await proxy(requestForProxy(pageRequest, basePath), new NextFetchEvent(pageRequest));
   if (!result) return none;
   if (!isNextResponseNext(result)) {
     const rewrite = rewriteOf(result);
@@ -716,6 +813,15 @@ export async function pageChecks(
 /** Runs `run` with `headers` as what headers() reports (src/start/next/headers.ts reads them). */
 export function withPageHeaders<T>(headers: Headers, run: () => T): T {
   return pageHeaders.run(headers, run);
+}
+
+/**
+ * Whether this runs inside a server function whose call was already checked (withPageHeaders): a server
+ * function it calls is the app's own server code calling its own function, as under Next.js, not a
+ * request from a browser.
+ */
+export function withinCheckedCall(): boolean {
+  return pageHeaders.getStore() !== undefined;
 }
 
 declare global {

@@ -19,6 +19,7 @@ import { docker } from "@codemod-models/docker-1";
 import {
   FORBIDDEN_RUNTIME_PATH,
   next,
+  rootLockfiles,
   type AppRouterApp as NextApp,
   type AppRouterFile,
   type Flag,
@@ -85,11 +86,11 @@ export default async function nextToTanStackStart({
 }: {
   params: Params;
 }) {
-  const apps = await step("List the Next.js 16 app router apps in the target", () =>
-    next().appRouterApps(),
-  );
   // A second run, or a run on an app this workflow already moved: say so and stop, writing nothing.
   const wantedDir = params.app?.replace(/^\.\/|\/$/g, "") || null;
+  const { apps, manifestFlags } = await step("List the Next.js 16 app router apps in the target", () =>
+    inventoryAppManifests(wantedDir),
+  );
   // Without --param app, a migrated app is checked for too: the next run must not quietly move on
   // to another Next.js app of the repository.
   if (wantedDir === null || !apps.includes(wantedDir)) {
@@ -140,12 +141,13 @@ export default async function nextToTanStackStart({
         installer,
       );
       const sorting = sortReport(finalize.sortedImports, marker.app);
-      return { app: marker.app, finalizedOnly: true, checked: files, summary: `Finished finalizing ${marker.app === "." ? "the target" : marker.app}: the lockfile is refreshed, the written files are formatted and a frozen install passes.${sorting.summary}`, flagged: sorting.flagged, finalize };
+      return { app: marker.app, finalizedOnly: true, checked: files, summary: `Finished finalizing ${marker.app === "." ? "the target" : marker.app}: the lockfile is refreshed, the written files are formatted and a frozen install passes.${sorting.summary}`, flagged: [...manifestFlags, ...sorting.flagged], finalize };
     }
     if (moved.summary)
       return {
         alreadyMigrated: moved.found.map((marker) => marker.app),
         summary: moved.summary,
+        ...(manifestFlags.length ? { flagged: manifestFlags } : {}),
       };
   }
 
@@ -161,9 +163,13 @@ export default async function nextToTanStackStart({
           ),
         )
       : null);
-  const app = await step("Find the app that uses Next.js's app router", () =>
-    next().appRouterApp(wanted ?? undefined),
-  );
+  const app = await step("Find the app that uses Next.js's app router", () => {
+    try { return next().appRouterApp(wanted ?? undefined); }
+    catch (error) {
+      if (!manifestFlags.length) throw error;
+      throw new Error(`${error instanceof Error ? error.message : String(error)}. The engine omitted ${manifestFlags.map(flag => flag.file).join(", ")} from its package inventory. Make these manifests visible (check Git ignore rules and JSON syntax) and rerun.`);
+    }
+  });
 
   await step(
     "Check that the files TanStack Start writes are free in the app",
@@ -201,20 +207,28 @@ export default async function nextToTanStackStart({
       }));
   }
 
-  const packagesWithNextPeer = await step(
+  const nextPeers = await step(
     "List packages that declare next as a peer dependency",
     dependencyGraph((graph) => {
       const peers = graph.dependents("next", {
         includeThirdParty: true,
         kinds: "peer",
       });
-      return [...new Set(peers.map((edge) => edge.from.name))];
+      return { names: [...new Set(peers.map((edge) => edge.from.name))], lockfiles: [...graph.lockfiles] };
     }),
   );
 
   const inventory = await step("Inventory the Next.js app: routes, config, fonts, assets", () => {
     const nextjs = next();
     const sources = nextjs.sourceFiles(app, { outside: writtenDirs(app) });
+    const { modules, boundaryFlags } = nextjs.routeModuleInventory(app);
+    const lockfileFlags = new Map(boundaryFlags.map(flag => [flag.file, flag]));
+    for (const file of rootLockfiles()) {
+      if (nextPeers.lockfiles.includes(file)) continue;
+      const peerGap = "dependency graph did not read this lockfile: the installed Next.js version and packages declaring Next.js as a peer could not be fully checked";
+      const why = lockfileFlags.get(file)?.why;
+      lockfileFlags.set(file, { file, why: why ? `${why}; ${peerGap}` : peerGap });
+    }
     return {
       sources,
       jsWithJsx: jsFilesWithJsx(sources),
@@ -222,7 +236,9 @@ export default async function nextToTanStackStart({
       webVitals: sources.some((file) => /["']next\/web-vitals(?:\.js)?["']/.test(files.read(file))),
       routeFiles: nextjs.appRouterFiles(app),
       documentLayouts: nextjs.documentLayouts(app),
-      routeModules: nextjs.routeModules(app),
+      routeModules: modules,
+      lockfileFlags: [...lockfileFlags.values()],
+      incompleteSafetyChecks: boundaryFlags.length,
       parallelSlots: nextjs.parallelSlots(app),
       metadataFiles: nextjs.metadataFiles(app),
       imageFiles: nextjs.imageFiles(app),
@@ -237,7 +253,7 @@ export default async function nextToTanStackStart({
       serverFileAssetPackages: nextjs.serverFileAssetPackages(),
       packagesImportingNext: nextjs.packagesImportingNext(
         app,
-        packagesWithNextPeer,
+        nextPeers.names,
       ),
       ownPackages: nextjs.ownPackages(),
       pagesApiRoutes: nextjs.pagesApiRoutes(app),
@@ -323,7 +339,7 @@ export default async function nextToTanStackStart({
     "Add stand-in modules for the next/* imports the app keeps",
     () => {
       return standInModules(app, inventory.fonts, {
-        without: unusedStandIns,
+        without: inventory.proxyFile ? unusedStandIns : [...unusedStandIns, "static-proxy", "static-proxy-dev", "static-proxy-path"],
         pagesApi: pagesApi.routes.length > 0,
         rootParams,
       });
@@ -478,6 +494,8 @@ export default async function nextToTanStackStart({
     flagged: [
       ...(rootParams?.flagged ?? []),
       ...routes.flagged,
+      ...manifestFlags,
+      ...inventory.lockfileFlags,
       ...code.flagged,
       ...(app.pageExtensionsUnknown
         ? [
@@ -512,7 +530,7 @@ export default async function nextToTanStackStart({
   const sorting = sortReport(finalize?.sortedImports, app.dir);
   migrated.flagged.push(...sorting.flagged);
   // The CLI prints the output's first hundred characters or so: the headline goes first.
-  migrated.summary = `${migrationHeadline(migrated, testLoadsFlag[0]?.why)}\n\n${migrated.summary}${sorting.summary}`;
+  migrated.summary = `${migrationHeadline(migrated, testLoadsFlag[0]?.why, inventory.incompleteSafetyChecks)}\n\n${migrated.summary}${sorting.summary}`;
   return finalize ? { ...migrated, finalize } : migrated;
 }
 
@@ -1095,6 +1113,26 @@ function rootFormatter(): {
   return { name: formatter!.name, bin: `./${bin}`, args: formatter!.args };
 }
 
+/** Check the dependency inventory against physical manifests, without widening source scans. */
+function inventoryAppManifests(wanted: string | null): { apps: string[]; manifestFlags: Flag[] } {
+  const visible = new Set(dependencies().packages({ all: true }).map(pkg => pkg.manifest));
+  // The 2.2.1 engine already includes ignored files in files.list; 2.3.0 needs the option.
+  const physical = (files.list as (glob: string, options: { includeIgnored: true }) => string[])(
+    "**/package.json", { includeIgnored: true },
+  );
+  const manifestFlags = physical
+    .filter(file => !visible.has(file) && !/(?:^|\/)(?:node_modules|\.git|\.next|\.output)\//.test(file))
+    .map(file => ({
+      file,
+      why: "dependency inventory omitted this package.json (check Git ignore rules and JSON syntax); app discovery, workspace packages, versions and install-script checks may be incomplete",
+    }));
+  const wantedFile = wanted ? inApp({ dir: wanted }, "package.json") : null;
+  const required = manifestFlags.find(flag => flag.file === "package.json" || flag.file === wantedFile);
+  if (required)
+    throw new Error(`${required.file}: ${required.why}. Make the manifest visible and rerun; nothing was installed or written.`);
+  return { apps: next().appRouterApps(), manifestFlags };
+}
+
 /**
  * The packages this workflow already moved: package.json declares TanStack Start and not `next`,
  * and the root route it writes is there. Sorted by directory.
@@ -1124,12 +1162,14 @@ function migrationHeadline(
     unknown: readonly string[];
   },
   testLoads: string | undefined,
+  incompleteSafetyChecks: number,
 ): string {
   const inlineActions = out.flagged.filter((flag) =>
     String((flag as { why?: string }).why ?? "").startsWith("inline server action"),
   ).length;
   const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   const parts = [
+    incompleteSafetyChecks ? `${plural(incompleteSafetyChecks, "safety check")} couldn't complete` : "",
     `${plural(out.flagged.length, "flag")} to review`,
     out.skipped.length ? `${plural(out.skipped.length, "route")} skipped` : "",
     out.lifecycleScriptsSkipped.length
@@ -1691,15 +1731,20 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
   };
 }
 
-/** The index route under a layout no page serves the URL of: Next.js answered it with a 404. */
+/**
+ * The index route under a layout no page serves the URL of: Next.js answered it with its root not-found and never
+ * ran the layout. The not-found is the root route's, so only the root's loader runs (TanStack runs loaders up to
+ * the not-found's boundary) and nothing of the layouts in between is rendered or sent, on a document request and
+ * a client navigation alike.
+ */
 function emitMissingPage(route: PlannedRoute): string {
-  return `import { createFileRoute, notFound } from "${ROUTER_PACKAGE}";
+  return `import { createFileRoute, notFound, rootRouteId } from "${ROUTER_PACKAGE}";
 
 ${router().fileRouteStatement(route.id, [
   {
-    note: `Next.js had no page here, only ${route.source.split("/").pop()}, so the URL was a 404.`,
+    note: `Next.js had no page here, only ${route.source.split("/").pop()}, so the URL was its root 404, without the layouts.`,
   },
-  { name: "beforeLoad", value: "() => {\n    throw notFound();\n  }" },
+  { name: "beforeLoad", value: "() => {\n    throw notFound({ routeId: rootRouteId });\n  }" },
   { note: "Not a page: the server's checks (src/start/next/request.ts) don't take this URL as one." },
   { name: "staticData", value: "{ nextToStartNoPage: true }" },
 ])}`;
@@ -2143,7 +2188,13 @@ function fileRoutes(
     if (!file) return null;
     const reason = boundaryReason(file);
     if (!reason) return file;
-    const gap = unsupportedBoundaries.get(file) ?? { why: `${kind} ${reason}`, routes: new Set<string>() };
+    const incomplete = facts(file).component.serverOnlyImport?.incomplete;
+    const gap = unsupportedBoundaries.get(file) ?? {
+      why: incomplete
+        ? `kept Start's default ${kind} because ${incomplete}; make the lockfile readable and visible to the migration (or install dependencies), then rerun to keep ${file}`
+        : `${kind} ${reason}; Start uses its default boundary instead. Use a synchronous client-safe component to keep this UI`,
+      routes: new Set<string>(),
+    };
     gap.routes.add(routeId);
     unsupportedBoundaries.set(file, gap);
     return null;
@@ -2156,7 +2207,8 @@ function fileRoutes(
     // A route under a loading boundary or a proven <Suspense> streams; its notFound() is the stream's.
     const serverNotFound = boundary && page && !page.client && !plannedRoute.pending && !plannedRoute.outletSuspenseAncestor &&
       (page.guards || mayBeAsync(page) || page.component.returnsNothing) &&
-      boundaryReason(boundary) && !facts(boundary).client && !facts(boundary).component.takesProps
+      boundaryReason(boundary) && !facts(boundary).component.serverOnlyImport?.incomplete &&
+      !facts(boundary).client && !facts(boundary).component.takesProps
       ? boundary : null;
     if (serverNotFound)
       serverRenderedNotFound.set(serverNotFound, [...(serverRenderedNotFound.get(serverNotFound) ?? []), plannedRoute.id]);
@@ -2271,7 +2323,7 @@ function fileRoutes(
       ...flags,
       ...[...unsupportedBoundaries].map(([file, gap]) => ({
         file,
-        why: `${gap.why}; Start uses its default boundary instead. Use a synchronous client-safe component to keep this UI (affected routes: ${[...gap.routes].sort().join(", ")})`,
+        why: `${gap.why} (affected routes: ${[...gap.routes].sort().join(", ")})`,
       })),
       ...[...serverRenderedNotFound].map(([file, routes]) => ({
         file,
@@ -2947,6 +2999,111 @@ function staticImagePropertyFlags(literal: SgNode, file: string, semanticUnavail
   });
 }
 
+const CLIENT_HOOKS: Readonly<Record<string, readonly string[]>> = {
+  "next/navigation": [
+    "useRouter", "usePathname", "useSearchParams", "useParams",
+    "useSelectedLayoutSegment", "useSelectedLayoutSegments", "useServerInsertedHTML",
+  ],
+  "next/web-vitals": ["useReportWebVitals"],
+};
+
+function typeOnlySpecifier(node: SgNode): boolean {
+  return /^(?:(?:import|export)\s+)?type\s+(?!as\b)/.test(node.text());
+}
+
+/** Find hooks on the App Router's server side of the client boundary. Lack of a
+ * directive alone doesn't make a helper a Server Component: an unmarked helper
+ * reached only from client entries belongs to the client graph. */
+function serverClientHookFlags(
+  source: ReadonlyMap<string, string>,
+  routes: readonly Pick<PlannedRoute, "kind" | "source" | "pending" | "error" | "notFound">[],
+  semanticUnavailable: boolean,
+): Flag[] {
+  const flagged = new Map<string, Flag[]>();
+  const ast = (path: string) => {
+    const text = source.get(path);
+    return text === undefined ? undefined : parse({ text, path, language: "tsx" }).root();
+  };
+  for (const [file, text] of source) {
+    if (!/\bnext\/(?:navigation|web-vitals)\b/.test(text)) continue;
+    const root = ast(file);
+    if (!root || directiveOf(root)?.value === "use client") continue;
+    for (const literal of specifierStrings(root)) {
+      const specifier = literal.text().slice(1, -1).replace(/\.js$/, "");
+      const hooks = CLIENT_HOOKS[specifier];
+      const statement = literal.parent();
+      if (!hooks || !statement || !["import_statement", "export_statement"].includes(statement.kind()) ||
+          typeOnlySpecifier(statement)) continue;
+      const report = (name: string, at: SgNode) => {
+        if (!hooks.includes(name)) return;
+        const line = at.range().start.line + 1;
+        const entries = flagged.get(file) ?? [];
+        const why = `${specifier}'s ${name} needs a Client Component; Next rejects this at build time`;
+        if (!entries.some(entry => entry.line === line && entry.why === why)) entries.push({ file, line, why });
+        flagged.set(file, entries);
+      };
+      for (const binding of statement.findAll({ rule: { any: [{ kind: "import_specifier" }, { kind: "export_specifier" }] } })) {
+        if (!typeOnlySpecifier(binding)) report(binding.field("name")?.text() ?? "", binding);
+      }
+      const namespace = statement.find({ rule: { kind: "namespace_import" } })
+        ?.find({ rule: { kind: "identifier" } });
+      if (namespace && !semanticUnavailable) {
+        for (const use of usesOf(namespace)) {
+          const access = use.parent();
+          if (access?.field("object")?.id() !== use.id()) continue;
+          report(access.field("property")?.text() ?? access.field("index")?.text().match(/^["'](\w+)["']$/)?.[1] ?? "", use);
+        }
+      }
+    }
+  }
+  if (flagged.size === 0) return [];
+  const pending = routes.filter(route => route.kind !== "handler")
+    .flatMap(route => [route.source, route.pending, route.error, route.notFound].filter((path): path is string => !!path));
+  const reached = new Set<string>();
+  const result: Flag[] = [];
+  while (pending.length && flagged.size) {
+    const path = pending.pop();
+    if (!path || reached.has(path)) continue;
+    reached.add(path);
+    const root = ast(path);
+    if (!root || directiveOf(root)?.value === "use client") continue;
+    result.push(...(flagged.get(path) ?? []));
+    flagged.delete(path);
+    if (flagged.size === 0) break;
+    let resolved: Map<string, string> | undefined;
+    for (const literal of specifierStrings(root)) {
+      const parent = literal.parent();
+      const statement = parent?.kind() === "arguments" ? parent.parent() : parent;
+      if (!statement || typeOnlySpecifier(statement) ||
+          !/^(?:import_statement|export_statement|call_expression)$/.test(statement.kind())) continue;
+      if (statement.kind() === "call_expression" && !/^(import|require)$/.test(statement.field("function")?.text() ?? "")) continue;
+      const bindings = statement.findAll({ rule: { any: [{ kind: "import_specifier" }, { kind: "export_specifier" }] } });
+      if (bindings.length && bindings.every(typeOnlySpecifier) &&
+          !statement.find({ rule: { kind: "import_clause" } })?.children().some(n => n.kind() === "identifier")) continue;
+      const specifier = literal.text().slice(1, -1);
+      if (NOT_A_MODULE.test(specifier) || /^(next|react|react-dom)(\/|$)/.test(specifier)) continue;
+      const relative = specifier.startsWith(".") ? resolveFrom(path, specifier) : undefined;
+      const local = relative && MODULE_ENDINGS.map(ending => relative + ending).find(candidate => source.has(candidate));
+      if (local) {
+        pending.push(local);
+      } else if (!semanticUnavailable) {
+        // Resolve aliases and extension substitutions with the same semantic
+        // imports used by test-load analysis. Only walk files owned by this app.
+        if (!resolved) {
+          const target = fileOf(root).slice(0, -path.length);
+          resolved = new Map((symbols("tsx").imports.get(root) ?? []).flatMap(({ specifier, node }) => {
+            const filename = fileOf(node);
+            return filename.startsWith(target) ? [[specifier, filename.slice(target.length)] as const] : [];
+          }));
+        }
+        const nextFile = resolved.get(specifier);
+        if (nextFile && source.has(nextFile)) pending.push(nextFile);
+      }
+    }
+  }
+  return result.sort((a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0) || a.why.localeCompare(b.why));
+}
+
 /**
  * The app's own modules, rewritten: next/* imports point at the stand-ins, a `"use server"`
  * module's exports become server functions that keep their call signature, React's `cache`
@@ -2997,17 +3154,20 @@ function appCode(
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const wholeFileWrites: string[] = [];
-  const flagged: Flag[] = [...(jsxFallback.length ? jsxFallback : inventory.jsWithJsx)];
+  const source = new Map(inventory.sources.map(path => [path, files.read(path)]));
+  const clientHookFlags = serverClientHookFlags(source, plan.routes, jsxFallback.length > 0);
+  const badHookFiles = new Set(clientHookFlags.map(({ file }) => file));
+  const flagged: Flag[] = [...(jsxFallback.length ? jsxFallback : inventory.jsWithJsx), ...clientHookFlags];
   for (const path of inventory.sources) {
     if (skipped.has(path)) {
-      const text = files.read(path);
+      const text = source.get(path) ?? "";
       for (const specifier of [LINK_MODULE, NAVIGATION_MODULE])
         if (new RegExp(`["']${specifier}["']`).test(text))
           standInsKept.add(specifier);
       continue;
     }
     const root = parse({
-      text: files.read(path),
+      text: source.get(path) ?? "",
       path,
       language: "tsx",
     }).root();
@@ -3048,7 +3208,7 @@ function appCode(
       if (/^next\/navigation(?:\.js)?$/.test(specifier) && statement?.kind() === "import_statement") {
         const insertion = statement.findAll({ rule: { kind: "import_specifier" } })
           .find((binding) => binding.field("name")?.text() === "useServerInsertedHTML");
-        if (insertion) flagged.push({
+        if (insertion && !clientHookFlags.some(flag => flag.file === path && flag.line === insertion.range().start.line + 1 && flag.why.includes("useServerInsertedHTML"))) flagged.push({
           file: path,
           line: insertion.range().start.line + 1,
           why: "useServerInsertedHTML is inert in Start; move important scripts or styles to the root document",
@@ -3095,14 +3255,14 @@ function appCode(
             line: action.node.range().start.line + 1,
             why: `inline server action${action.name ? ` ${action.name}` : ""} doesn't run on the migrated app: with JavaScript the browser throws "Unsupported Flight action reference", and a form posted without JavaScript gets the page back without running it. Move it to a "use server" module (export it there and import it here), which becomes a server function; a value it closes over becomes an argument, which a client can change, so check it (and the session) inside the function`,
           });
-    const { edits, hasServerActions, native } = moduleEdits(
+    const { edits, actionModule, implementation, flags, native } = moduleEdits(
       root,
       path,
       standInsDir,
       {
         isRouteModule: routeModules.has(path),
         isInstrumentation,
-        navigation: navigationFacts,
+        navigation: badHookFiles.has(path) ? undefined : navigationFacts,
       },
     );
     if (native) {
@@ -3110,11 +3270,25 @@ function appCode(
       if (native.keeps.link) standInsKept.add(LINK_MODULE);
       if (native.keeps.navigation) standInsKept.add(NAVIGATION_MODULE);
     }
-    if (hasServerActions) actionModules.push(fromApp(app, path));
+    if (badHookFiles.has(path)) {
+      // Don't convert an invalid hook into a different hook that loses the
+      // original stand-in's named RSC diagnostic.
+      for (const pathImport of specifierStrings(root)) {
+        const name = pathImport.text().slice(1, -1).replace(/\.js$/, "");
+        if (name === LINK_MODULE || name === NAVIGATION_MODULE) standInsKept.add(name);
+      }
+    }
+    if (flags) flagged.push(...flags);
+    if (actionModule) actionModules.push(fromApp(app, actionModule));
+    if (implementation) {
+      changes.push(createFile(implementation.path, implementation.text));
+      written.push(implementation.path);
+      wholeFileWrites.push(implementation.path);
+    }
     if (!edits.length) continue;
     changes.push(...edits);
     written.push(path);
-    if (hasServerActions || isInstrumentation) wholeFileWrites.push(path);
+    if (implementation || isInstrumentation) wholeFileWrites.push(path);
     if (isInstrumentation) instrumentation = fromApp(app, path);
   }
   return {
@@ -3446,6 +3620,7 @@ function buildSetup(
     tailwind: inventory.tailwind,
     jsxInJs: inventory.jsWithJsx.length > 0,
     webVitals: inventory.webVitals ?? false,
+    proxyAssets: Boolean(inventory.proxyFile),
     // Next.js's MDX provider is mdx-components at the app's root or in src/.
     mdx: facts.mdx ? {
       ...facts.mdx,
@@ -3480,7 +3655,11 @@ function buildSetup(
         aliases,
         packageAliases,
         tsconfigPaths,
+        // The public-file guard first: Nitro runs plugins in order and, once one is async, runs the rest
+        // after the server has taken its fetch handler, so a guard installed later would never see a
+        // request (static-proxy.ts refuses to start then).
         nitroPlugins: [
+          ...(proxyFile ? [`${STAND_INS_DIR}/static-proxy-entry.ts`] : []),
           `${STAND_INS_DIR}/runtime-env.ts`,
           `${STAND_INS_DIR}/exit-on-signal.ts`,
           `${STAND_INS_DIR}/server-function-pages-runtime.ts`,
@@ -3511,8 +3690,15 @@ function buildSetup(
           relativePath(`${START_SRC}/server.ts`, m).replace(/\.[jt]sx?$/, ""),
         ),
         `.${runtimeConfig}`,
-      ).replace('"./proxy"', JSON.stringify(proxyImport)),
+      ),
     ),
+    ...(proxyFile ? [
+      createFile(
+        at(`${STAND_INS_DIR}/proxy-pipeline.ts`),
+        proxyPipelineText(proxyImport.startsWith("./") ? `.${proxyImport}` : `../${proxyImport}`, `../.${runtimeConfig}`),
+      ),
+      createFile(at(`${STAND_INS_DIR}/static-proxy-entry.ts`), staticProxyEntryText),
+    ] : []),
     createFile(
       at(`${STAND_INS_DIR}/base-path-middleware.ts`),
       basePathMiddlewareText(`../.${runtimeConfig}`),
@@ -3520,6 +3706,7 @@ function buildSetup(
     createFile(at(`${START_SRC}/router.tsx`), routerText),
   );
   written.push(
+    ...(proxyFile ? [at(`${STAND_INS_DIR}/proxy-pipeline.ts`), at(`${STAND_INS_DIR}/static-proxy-entry.ts`)] : []),
     viteConfig,
     at(`${START_SRC}/server.ts`),
     at(`${STAND_INS_DIR}/base-path-middleware.ts`),
@@ -4254,12 +4441,15 @@ function boundaries(
   ) => {
     if (!file) return;
     imports.addDefault(name, relativeImport(route.routeFile, file));
-    if (option === "errorComponent") imports.add(ROUTER_PACKAGE, "useRouter");
+    if (option === "errorComponent") {
+      imports.add(ROUTER_PACKAGE, "useRouter");
+      imports.add(ctx.support(route.routeFile, "client-navigation"), "NavigationError");
+    }
     options.push({
       name: option,
       value:
         option === "errorComponent"
-          ? `function RetryableRouteError({ error, reset }) { const router = useRouter(); const retry = () => { void router.invalidate().finally(reset); }; return <${name} {...{ error: error as Error & { digest?: string }, reset, retry, unstable_retry: retry }} />; }`
+          ? `function RetryableRouteError({ error, reset }) { const router = useRouter(); const retry = () => { void router.invalidate().finally(reset); }; return <NavigationError error={error} fallback={<${name} {...{ error: error as Error & { digest?: string }, reset, retry, unstable_retry: retry }} />} />; }`
           : name,
     });
   };
@@ -5072,6 +5262,7 @@ function migrateRoot(
         fonts,
         copied,
         declarationOrder,
+        navigationImport: support(route.routeFile, "client-navigation"),
       }),
     };
   const returned = [
@@ -5087,6 +5278,7 @@ import { createServerFn } from "${START_MODULES.start}";
 import { CompositeComponent, createCompositeComponent } from "${START_MODULES.rsc}";
 import RootLayout${named.length ? `, { ${named.join(", ")} }` : ""} from ${JSON.stringify(layoutImport)};
 ${notFound}import { DEFAULT_VIEWPORT, metadataToHead } from ${JSON.stringify(support(route.routeFile, "metadata"))};
+import { NavigationError } from ${JSON.stringify(support(route.routeFile, "client-navigation"))};
 import { blockingRouteWork, finishBlockingFlight } from ${JSON.stringify(support(route.routeFile, "route-work"))};
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
 ${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
@@ -5106,6 +5298,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   },
   shellComponent: RootDocument,
   component: RootComponent,
+  errorComponent: typeof document === "undefined" ? undefined : NavigationError,
 ${route.notFound ? "  notFoundComponent: NotFound,\n" : ""}});
 
 ${droppedNote(html, body)}function RootDocument({ children }: { children: ReactNode }) {
@@ -5147,11 +5340,13 @@ function nestedRootText(
     fonts,
     copied,
     declarationOrder,
+    navigationImport,
   }: {
     css: { name: string; from: string }[];
     fonts?: RootFonts;
     copied: string[];
     declarationOrder: string[];
+    navigationImport: string;
   },
 ): string {
   const readByDocument = new Set([
@@ -5168,6 +5363,7 @@ function nestedRootText(
   return `import type { ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, HeadContent, Outlet, Scripts${params.length ? ", useParams" : ""} } from "${ROUTER_PACKAGE}";
+import { NavigationError } from ${JSON.stringify(navigationImport)};
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
 ${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
 ${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
@@ -5179,6 +5375,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   }),
   shellComponent: RootDocument,
   component: () => <Outlet />,
+  errorComponent: typeof document === "undefined" ? undefined : NavigationError,
 });
 
 ${droppedNote(html, body)}function RootDocument({ children }: { children: ReactNode }) {
@@ -5766,65 +5963,61 @@ function compatibleTypeImport(literal: SgNode): { module: string; bindings: stri
   return { module: target.module, bindings: imports };
 }
 
-/**
- * A `"use server"` module's exported functions become server functions that keep their
- * positional call signature. Route modules (pages and layouts) only lose the directive.
- */
-function migrateUseServer(
-  root: SgNode,
+/** Keep the original module and its initialization intact, behind a reference-only facade. */
+function actionFacade(
   file: string,
+  implementation: string,
   supportDir: string,
-  module: {
-    directive: { node: SgNode; value: string } | null;
-    actions: readonly ServerActionExport[];
-    isRouteModule: boolean;
-  },
-): Edit[] {
-  const { directive, actions, isRouteModule } = module;
-  if (directive?.value !== "use server") return [];
-  const edits: Edit[] = [remove(directive.node)];
-  if (isRouteModule) return edits;
-  if (!actions.length) return edits;
-  const createServerFn = ensureImport(root, {
-    from: START_MODULES.start,
-    name: "createServerFn",
+  actions: readonly ServerActionExport[],
+  types: readonly string[],
+): string {
+  const ts = /\.[cm]?tsx?$/.test(file);
+  const impl = JSON.stringify(relativeImport(file, implementation));
+  const lines = ["// Generated RPC references. The implementation is never loaded by the browser."];
+  if (actions.length) lines.push(
+    `import { createServerFn, createServerOnlyFn } from "${START_MODULES.start}";`,
+    `import { runAction, serverAction } from ${JSON.stringify(relativeImport(file, `${supportDir}/actions.ts`))};`,
+  );
+  if (ts && actions.length) lines.push(`import type * as implementation from ${impl};`);
+  if (ts && types.length) lines.push(`export type { ${types.join(", ")} } from ${impl};`);
+  if (!actions.length && (!ts || !types.length)) lines.push("export {};");
+  const identifier = /^[$A-Z_a-z][$\w]*$/;
+  const publicNames = new Set(actions.map(action => action.name));
+  const bases = new Set([...publicNames].filter(name => identifier.test(name)));
+  const names = actions.map(({ name }, index) => {
+    if (identifier.test(name)) return name;
+    let base = `$export${index}$`;
+    while (bases.has(base)) base += "$";
+    bases.add(base);
+    return base;
   });
-  const createServerOnlyFn = ensureImport(root, {
-    from: START_MODULES.start,
-    name: "createServerOnlyFn",
-  });
-  const actionsModule = relativeImport(file, `${supportDir}/actions.ts`);
-  const serverAction = ensureImport(root, {
-    from: actionsModule,
-    name: "serverAction",
-  });
-  const runAction = ensureImport(root, {
-    from: actionsModule,
-    name: "runAction",
-  });
-  for (const edit of [
-    createServerFn.edit,
-    createServerOnlyFn.edit,
-    serverAction.edit,
-    runAction.edit,
-  ])
-    if (edit) edits.push(edit);
-  const replaced = new Set<SgNode>();
-  for (const action of actions) {
-    if (replaced.has(action.node))
-      throw new Error(
-        `${file}: export with several server actions in one declaration`,
-      );
-    replaced.add(action.node);
-    const inner = `${action.name}$action`;
-    edits.push(
-      replace(
-        action.node,
-        `const ${inner} = ${createServerOnlyFn.name}(${action.valueText});\n\nconst ${action.name}$fn = ${serverFn({ method: "POST", callee: createServerFn.name, validator: "(data: unknown[]) => data", handler: `({ data }) => ${runAction.name}(() => ${inner}(...(data as Parameters<typeof ${inner}>)))` })};\n\nexport const ${action.name} = ${serverAction.name}<typeof ${inner}>(${action.name}$fn, ${Number.isFinite(action.arity) ? action.arity : "Infinity"}, ${inner});`,
-      ),
+  const bindings = new Set(["createServerFn", "createServerOnlyFn", "runAction", "serverAction", "implementation", ...names.flatMap(name => [`${name}$fn`, `${name}$action`])]);
+  const reserved = new Set("arguments await break case catch class const continue debugger default delete do else enum eval export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield".split(" "));
+  // Keep the file and named $fn bindings stable for Start action IDs. The
+  // Start erases the whole server-only closure in the browser. In particular,
+  // there is no top-level value import for verbatimModuleSyntax to preserve.
+  for (const [index, action] of actions.entries()) {
+    const name = names[index]!;
+    const key = /^['"]/.test(action.name) ? action.name : JSON.stringify(action.name);
+    const member = `implementation[${key}]`;
+    const inner = `${name}$action`;
+    const params = `Parameters<typeof ${member}>`;
+    const reference = `serverAction${ts ? `<typeof ${member}>` : ""}(${name}$fn, ${action.arity}, ${inner});`;
+    let declaration = `export const ${name} = ${reference}`;
+    if (name !== action.name || reserved.has(name) || bindings.has(name)) {
+      let local = `${name}$reference`;
+      while (publicNames.has(local) || bindings.has(local)) local += "$";
+      bindings.add(local);
+      declaration = `const ${local} = ${reference}\nexport { ${local} as ${action.name} };`;
+    }
+    lines.push(
+      "",
+      `const ${inner} = createServerOnlyFn(${ts ? "(" : ""}async (...args${ts ? `: ${params}` : ""}) => (await import(${impl}))[${key}](...args)${ts ? `) as typeof ${member}` : ""});`,
+      `const ${name}$fn = ${serverFn({ method: "POST", callee: "createServerFn", validator: ts ? "(data: unknown[]) => data" : "(data) => data", handler: `({ data }) => runAction(() => ${inner}(${ts ? `...(data as ${params})` : "...data"}))` })};`,
+      declaration,
     );
   }
-  return edits;
+  return lines.join("\n") + "\n";
 }
 
 /** React.cache in server modules becomes the per-request cache, which also memoizes outside a render. */
@@ -6087,7 +6280,7 @@ function migrateWorkerUrls(root: SgNode): Edit[] {
 /** The module-level directive (`"use client"`, `"use server"`), or null. */
 function directiveOf(root: SgNode): { node: SgNode; value: string } | null {
   for (const child of root.children()) {
-    if (child.kind() === "comment") continue;
+    if (child.kind() === "comment" || child.kind() === "hash_bang_line") continue;
     if (child.kind() !== "expression_statement") return null;
     const string = child.children().find((c) => c.kind() === "string");
     if (
@@ -6095,7 +6288,8 @@ function directiveOf(root: SgNode): { node: SgNode; value: string } | null {
       child.children().filter((c) => c.kind() !== ";").length !== 1
     )
       return null;
-    return { node: child, value: string.text().slice(1, -1) };
+    const value = string.text().slice(1, -1);
+    if (value === "use server" || value === "use client") return { node: child, value };
   }
   return null;
 }
@@ -6103,8 +6297,6 @@ function directiveOf(root: SgNode): { node: SgNode; value: string } | null {
 /** One function a `"use server"` module exports. */
 interface ServerActionExport {
   name: string;
-  node: SgNode;
-  valueText: string;
   /** How many arguments it takes; Infinity when the value isn't a function this can read. */
   arity: number;
 }
@@ -6124,48 +6316,107 @@ function parameterCount(params: SgNode): number {
  * The exports of a `"use server"` module. Such a module may only export async functions, so a
  * value this can't read (`authActionClient.action(...)`) is one too.
  */
-function serverActionExports(root: SgNode): ServerActionExport[] {
+function serverActionExports(root: SgNode, file: string) {
   const actions: ServerActionExport[] = [];
+  const flags: Flag[] = [];
+  const types = new Set<string>();
+  const locals = new Map<string, SgNode>();
+  const typeOnly = new Set<string>();
+  for (const item of root.children()) {
+    const declaration = item.kind() === "export_statement" ? item.field("declaration") : item;
+    if (!declaration) continue;
+    const name = declaration.field("name")?.text();
+    if (name) {
+      if (["interface_declaration", "type_alias_declaration"].includes(declaration.kind())) typeOnly.add(name);
+      else locals.set(name, declaration);
+    }
+    for (const binding of declaration.children().filter(child => child.kind() === "variable_declarator")) {
+      const value = binding.field("value");
+      const name = binding.field("name");
+      if (name?.kind() === "identifier" && value) locals.set(name.text(), value);
+    }
+    for (const specifier of declaration.findAll({ rule: { kind: "import_specifier" } })) {
+      if (!declaration.children().some(child => child.kind() === "type") &&
+          !specifier.children().some(child => child.kind() === "type")) continue;
+      const name = (specifier.field("alias") ?? specifier.field("name"))?.text();
+      if (name) typeOnly.add(name);
+    }
+  }
+  const flag = (name: string, node: SgNode, reason: string) => flags.push({
+    file, line: node.range().start.line + 1,
+    why: `"use server" export ${name}: ${reason}; not exposed by the generated action facade`,
+  });
+  const obviousNonActions = new Set([
+    "array", "class", "class_declaration", "enum_declaration", "false", "generator_function",
+    "generator_function_declaration", "null", "number", "object", "regex", "string",
+    "template_string", "true", "undefined",
+  ]);
+  const add = (name: string, value: SgNode | null, node: SgNode) => {
+    const seen = new Set<string>();
+    while (value) {
+      if (["parenthesized_expression", "as_expression", "satisfies_expression", "non_null_expression"].includes(value.kind())) {
+        value = value.children().find(child => child.isNamed() && child.kind() !== "comment") ?? null;
+        continue;
+      }
+      if (value.kind() !== "identifier" || seen.has(value.text())) break;
+      seen.add(value.text());
+      if (typeOnly.has(value.text()) && !locals.has(value.text())) {
+        types.add(name);
+        return;
+      }
+      value = locals.get(value.text()) ?? null;
+    }
+    const kind = value?.kind() ?? "";
+    const callable = /^(arrow_function|function_expression|function_declaration|function)$/.test(kind);
+    if (obviousNonActions.has(kind) || (callable && !value!.children().some(child => child.kind() === "async"))) {
+      flag(name, node, "only async functions can be server actions");
+      return;
+    }
+    const params = callable ? value!.field("parameters") ?? value!.field("parameter") : null;
+    actions.push({ name, arity: params ? parameterCount(params) : callable ? 0 : Infinity });
+  };
   for (const statement of root
     .children()
     .filter((c) => c.kind() === "export_statement")) {
     const declaration = statement.field("declaration");
-    if (!declaration) continue;
-    if (declaration.kind() === "function_declaration") {
-      actions.push({
-        name: declaration.field("name")!.text(),
-        node: statement,
-        valueText: declaration.text(),
-        arity: parameterCount(declaration.field("parameters")!),
-      });
-    } else if (declaration.kind() === "lexical_declaration") {
+    const isDefault = statement.children().some(child => child.kind() === "default");
+    if (["interface_declaration", "type_alias_declaration"].includes(declaration?.kind() ?? "")) {
+      const name = isDefault ? "default" : declaration?.field("name")?.text();
+      if (name) types.add(name);
+      continue;
+    }
+    if (["ambient_declaration", "function_signature"].includes(declaration?.kind() ?? "")) continue;
+    if (isDefault) {
+      add("default", declaration ?? statement.field("value"), statement);
+    } else if (declaration && ["lexical_declaration", "variable_declaration"].includes(declaration.kind())) {
       for (const declarator of declaration
         .children()
         .filter((c) => c.kind() === "variable_declarator")) {
         const value = declarator.field("value");
         const name = declarator.field("name")!;
-        if (!value || name.kind() !== "identifier") continue;
-        const isFunction =
-          /^(arrow_function|function_expression|function)$/.test(
-            String(value.kind()),
-          );
-        const params = isFunction
-          ? (value.field("parameters") ?? value.field("parameter"))
-          : null;
-        actions.push({
-          name: name.text(),
-          node: statement,
-          valueText: value.text(),
-          arity: isFunction
-            ? params
-              ? parameterCount(params)
-              : 0
-            : Number.POSITIVE_INFINITY,
-        });
+        if (!value || name.kind() !== "identifier") flag(name.text(), declarator, "cannot identify an async function binding");
+        else add(name.text(), value, declarator);
       }
+    } else if (declaration) {
+      const name = declaration.field("name")?.text() ?? declaration.text();
+      if (declaration.kind() === "function_declaration") add(name, declaration, statement);
+      else flag(name, statement, "only async functions can be server actions");
+    } else if (statement.children().some(child => child.kind() === "export_clause")) {
+      for (const specifier of statement.findAll({ rule: { kind: "export_specifier" } })) {
+        const local = specifier.field("name")!;
+        const name = (specifier.field("alias") ?? local).text();
+        if (statement.children().some(child => child.kind() === "type") ||
+            specifier.children().some(child => child.kind() === "type")) types.add(name);
+        else if (statement.field("source")) add(name, null, specifier);
+        else add(name, local, specifier);
+      }
+    } else {
+      const namespace = statement.children().find(child => child.kind() === "namespace_export");
+      flag(namespace?.children().find(child => child.isNamed())?.text() ?? "*", statement,
+        "use explicit named async action exports instead of a namespace, wildcard or CommonJS export");
     }
   }
-  return actions;
+  return { actions, flags, types: [...types] };
 }
 
 /**
@@ -6183,15 +6434,20 @@ function moduleEdits(
     /** Given, next/link and next/navigation call sites go to TanStack Router's own API where proven. */
     navigation?: NavigationFacts;
   },
-): { edits: Edit[]; hasServerActions: boolean; native: NativeNavigation | null } {
+): {
+  edits: Edit[];
+  actionModule?: string;
+  implementation?: { path: string; text: string };
+  flags?: Flag[];
+  native: NativeNavigation | null;
+} {
   const directive = directiveOf(root);
   const isFrameworkModule = module.isRouteModule || module.isInstrumentation;
-  const actions =
-    directive?.value === "use server" && !isFrameworkModule ? serverActionExports(root) : [];
+  const splitActions = directive?.value === "use server" && !isFrameworkModule;
   const native = module.navigation
     ? nativeNavigation(root, file, supportDir, {
         ...module.navigation,
-        serverActions: actions.length > 0,
+        serverActions: splitActions,
       })
     : null;
   const edits = [
@@ -6200,36 +6456,46 @@ function moduleEdits(
     ...migrateReactCache(root, file, supportDir, directive?.value ?? null),
     ...migrateWorkerUrls(root),
   ];
-  if (actions.length || module.isInstrumentation) {
-    // Actions and instrumentation can replace an entire function or runtime
-    // guard. First preserve edits inside it (for example, a dynamic next/headers
-    // import), then wrap the edited body and submit one write for this file.
+  if (splitActions || module.isInstrumentation) {
+    // Preserve edits inside the original module before splitting or wrapping it.
     const original = root.getRoot().source();
     const intermediate = parse({
       text: root.commitEdits(edits),
       path: file,
       language: "tsx",
     }).root();
-    const migrated = intermediate.commitEdits([
-      ...migrateUseServer(intermediate, file, supportDir, {
-        directive: directiveOf(intermediate),
-        actions: actions.length ? serverActionExports(intermediate) : [],
-        isRouteModule: isFrameworkModule,
-      }),
-      ...(module.isInstrumentation ? migrateInstrumentation(intermediate) : []),
-    ]);
-    if (migrated === original) return { edits: [], native, hasServerActions: false };
+    const serverDirective = directiveOf(intermediate);
+    const removeDirective = serverDirective?.value === "use server" ? [remove(serverDirective.node)] : [];
+    let migrated: string;
+    let implementation: { path: string; text: string } | undefined;
+    let actionModule: string | undefined;
+    let flags: Flag[] | undefined;
+    if (splitActions) {
+      const exports = serverActionExports(root, file);
+      const path = file.replace(/(\.[cm]?[jt]sx?)$/, ".next-action-implementation.server$1");
+      if (path === file || files.exists(path)) throw new Error(`${file}: cannot write action implementation at ${path}`);
+      // Vite/Start rejects this .server module (and marker) if an import
+      // survives in the client graph. It is not a tree-shaking hint.
+      implementation = { path, text: `import "${START_MODULES.serverOnly}";\n${intermediate.commitEdits(removeDirective)}` };
+      migrated = actionFacade(file, path, supportDir, exports.actions, exports.types);
+      actionModule = exports.actions.length ? file : path;
+      flags = exports.flags;
+    } else {
+      migrated = (removeDirective.length ? `import "${START_MODULES.serverOnly}";\n` : "") +
+        intermediate.commitEdits([...removeDirective, ...migrateInstrumentation(intermediate)]);
+    }
+    if (migrated === original) return { edits: [], native };
     const edit = replace(parse({ text: original, path: file, language: "tsx" }).root(), migrated);
     edit.startPos = 0;
     edit.endPos = utf8Length(original);
-    return { edits: [edit], native, hasServerActions: actions.length > 0 };
+    return { edits: [edit], native, actionModule, implementation, flags };
   }
-  edits.push(...migrateUseServer(root, file, supportDir, { directive, actions, isRouteModule: isFrameworkModule }));
-  return {
-    edits,
-    native,
-    hasServerActions: false,
-  };
+  if (directive?.value === "use server") {
+    // A route's default export is consumed by the route loader, not exposed as
+    // an RPC. Still reject attempts to import the original route into a client.
+    edits.push(replace(directive.node, `import "${START_MODULES.serverOnly}";`));
+  }
+  return { edits, native };
 }
 
 const NAVIGATION_MODULE = "next/navigation";
@@ -8060,6 +8326,7 @@ const VERSIONS = {
     [ROUTER_PACKAGE]: "1.170.46",
     "@tanstack/react-router-ssr-query": "1.167.3",
     "@tanstack/react-query": "5.108.4",
+    isbot: "5.2.6",
     react: "19.2.7",
     "react-dom": "19.2.7",
     "@vercel/og": "1.0.1",
@@ -8181,6 +8448,8 @@ interface ConfigFacts {
   mdx?: MdxFacts | null;
   /** Pages API routes became server routes: src/start/pages-api.ts imports srvx and Node's types. */
   pagesApi?: boolean;
+  /** Keep the app's request proxy in front of public and generated assets. */
+  proxyAssets?: boolean;
   /** The app writes JSX in .js files, which Next.js compiles and Vite doesn't. */
   jsxInJs?: boolean;
   workflow: boolean;
@@ -9227,8 +9496,10 @@ function viteConfigText({
     'import { actionReferenceEnvironments, devServer, flightControlDigests } from "./src/start/dev-server";',
     'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
     'import { serverFunctionPages } from "./src/start/server-function-pages";',
+    ...(facts.proxyAssets ? ['import { staticProxyDev } from "./src/start/static-proxy-dev";'] : []),
   ];
   const plugins = [
+    ...(facts.proxyAssets ? ["staticProxyDev(basePath)"] : []),
     ...(facts.runtimeFiles ? ["runtimeFileReads()"] : []),
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
     ...(facts.tailwind ? ["tailwindcss()"] : []),
@@ -9247,7 +9518,7 @@ function viteConfigText({
     `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)} })`,
     ...(facts.workflow ? ["...workflowOnce()"] : []),
     "lazyRequireExternals()",
-    `nitro({ wasm: false, traceDeps: workerPackageTraces, ${facts.runtimeFiles ? "hooks: { compiled: (nitro) => copyRuntimeFiles(nitro.options.output.dir) }, " : ""}features: { fastResponse: false }, handlers: basePath ? [{ route: "", handler: "./${STAND_INS_DIR}/base-path-middleware.ts", middleware: true }] : []${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
+    `nitro({ wasm: false, ${facts.proxyAssets ? 'buildAssetsDir: "_next/static", ' : ""}traceDeps: workerPackageTraces, ${facts.runtimeFiles ? "hooks: { compiled: (nitro) => copyRuntimeFiles(nitro.options.output.dir) }, " : ""}features: { fastResponse: false }, handlers: basePath ? [{ route: "", handler: "./${STAND_INS_DIR}/base-path-middleware.ts", middleware: true }] : []${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",
     ...(usesBabel
       ? [
@@ -9308,7 +9579,7 @@ function packageAliases(): Plugin {
 
 const EMPTY_MODULE = "\\0next-to-start:empty";
 
-${facts.workflow ? WORKFLOW_ONCE : ""}${facts.jsxInJs ? JSX_IN_JS : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}${facts.runtimeFiles ? runtimeFileReadsText(runtimeAssets, workspaceDepth, traceRoutes) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
+${facts.workflow ? WORKFLOW_ONCE : ""}${facts.jsxInJs ? JSX_IN_JS : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}${inlinedReads.length || facts.runtimeFiles ? SYNTAX_MATCHES : ""}${facts.runtimeFiles ? runtimeFileReadsText(runtimeAssets, workspaceDepth, traceRoutes) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
 // their source (fonts, images, with outputFileTracingIncludes) keep working. Vite gives the chunk's URL.
 function sourceModuleUrls(): Plugin {
   return {
@@ -9701,41 +9972,50 @@ function runtimeFileReads(): Plugin {
       const reads = runtimeReads.filter(read => fileURLToPath(new URL(read.module, import.meta.url)) === file);
       if (!reads.length) return null;
       const { active, cwdDirs, appDir, packageMembers } = runtimePlan ??= planRuntimeFiles();
-      let changed = false;
-      for (const read of reads) {
-        if (!active.has(read) && !(read.glob === "cwd" && !read.directory && cwdDirs.size)) continue;
-        if (!code.includes(read.call)) {
-          console.warn("[runtime files] planned read no longer matches " + read.module + ": " + read.call);
-          continue;
-        }
-        const offset = read.call.indexOf(read.argument, read.call.indexOf("(") + 1);
-        if (offset < 0) continue;
-        let replacement: string;
-        if (read.packagePrefix && read.packageDirectory) {
-          const lookup = Object.fromEntries((packageMembers.get(read.packageDirectory) ?? []).map(path =>
-            [read.packagePrefix + path.slice(read.packageDirectory!.length + 1), nodePath.join(".packages", path)]));
-          replacement = "__nextToStartLoadPackage(" + read.argument + ", " + JSON.stringify(lookup) + ", " + Boolean(read.require) + ")";
-        } else {
-          const base = read.moduleRelative ? JSON.stringify(appDir) : "process.cwd()";
-          const liveModule = read.moduleRelative ? JSON.stringify(file) : "null";
-          if (read.listing) {
-            const open = read.call.indexOf("(");
-            const dirs = read.glob === "cwd" && !read.moduleRelative ? [...cwdDirs] : [read.file ?? read.directory];
-            const params = [read.listing, read.glob ?? null, dirs].map(value => JSON.stringify(value)).join(", ");
-            replacement = "__nextToStartListing(" + params + ", " + base + ", " + liveModule +
-              ", " + read.call.slice(open + 1);
+      const planned = reads.filter(read => active.has(read) || (read.glob === "cwd" && !read.directory && cwdDirs.size));
+      if (!planned.length) return null;
+      // Each read is found by its syntax: the module may have been reformatted since the migration read it.
+      const parse = this.parse.bind(this) as SyntaxParse;
+      const found = syntaxMatches(parse, code, file, planned.map(read => read.call));
+      const edits: SyntaxEdit[] = [];
+      planned.forEach((read, i) => {
+        const matches = found[i] ?? [];
+        if (!matches.length)
+          this.error("[runtime files] " + read.module + " no longer has the read " + read.call + " (compared by syntax, not layout): update or remove it in runtimeReads in vite.config.ts");
+        const argument = read.listing ? -1 : syntaxArgumentIndex(parse, read.call, read.argument, file);
+        if (!read.listing && argument < 0)
+          this.error("[runtime files] " + read.argument + " isn't an argument of " + read.call + " in runtimeReads in vite.config.ts");
+        for (const node of matches) {
+          const text = code.slice(node.start, node.end);
+          const arg = argument >= 0 ? (node.arguments as SyntaxNode[] | undefined)?.[argument] : undefined;
+          const argText = arg ? code.slice(arg.start, arg.end) : "";
+          let replacement: string;
+          if (read.packagePrefix && read.packageDirectory) {
+            const lookup = Object.fromEntries((packageMembers.get(read.packageDirectory) ?? []).map(path =>
+              [read.packagePrefix + path.slice(read.packageDirectory!.length + 1), nodePath.join(".packages", path)]));
+            replacement = "__nextToStartLoadPackage(" + argText + ", " + JSON.stringify(lookup) + ", " + Boolean(read.require) + ")";
           } else {
-            const path = "__nextToStartContentPath(" + read.argument + ", " + JSON.stringify(read.file ?? read.directory) +
-              ", " + base + ", " + liveModule + ")";
-            replacement = read.call.slice(0, offset) + path + read.call.slice(offset + read.argument.length);
+            const base = read.moduleRelative ? JSON.stringify(appDir) : "process.cwd()";
+            const liveModule = read.moduleRelative ? JSON.stringify(file) : "null";
+            if (read.listing) {
+              const callee = node.callee as SyntaxNode;
+              const open = code.indexOf("(", callee.end);
+              const dirs = read.glob === "cwd" && !read.moduleRelative ? [...cwdDirs] : [read.file ?? read.directory];
+              const params = [read.listing, read.glob ?? null, dirs].map(value => JSON.stringify(value)).join(", ");
+              replacement = "__nextToStartListing(" + params + ", " + base + ", " + liveModule +
+                ", " + code.slice(open + 1, node.end);
+            } else {
+              const path = "__nextToStartContentPath(" + argText + ", " + JSON.stringify(read.file ?? read.directory) +
+                ", " + base + ", " + liveModule + ")";
+              replacement = text.slice(0, arg!.start - node.start) + path + text.slice(arg!.end - node.start);
+            }
           }
+          edits.push({ start: node.start, end: node.end, text: replacement });
         }
-        changed = true;
-        code = code.replaceAll(read.call, () => replacement);
-      }
-      if (!changed) return null;
+      });
+      if (!edits.length) return null;
       // Keep directives at the top. Module-scope and function-scope reads both use this resolver.
-      return code + "\\nimport { __nextToStartContentPath, __nextToStartListing, __nextToStartLoadPackage } from " +
+      return applySyntaxEdits(code, edits) + "\\nimport { __nextToStartContentPath, __nextToStartListing, __nextToStartLoadPackage } from " +
         JSON.stringify(helper) + ";";
     },
   };
@@ -9918,6 +10198,74 @@ export function __nextToStartLoadPackage(request, files, sync) {
 `;
 }
 
+/**
+ * Emitted with the plugins that rewrite reads the migration planned (inlined assets, runtime files): they
+ * find each read by its syntax, so the app's formatter (quotes, spacing, line breaks, trailing commas,
+ * redundant parentheses) can't hide it.
+ */
+const SYNTAX_MATCHES = String.raw`
+// Reads the migration planned, found by their syntax rather than their text: the app's formatter may have
+// changed a module's quotes, spacing, line breaks or parentheses since the migration read it.
+type SyntaxNode = { type: string; start: number; end: number; [key: string]: unknown };
+type SyntaxParse = (code: string, options: { lang: "js" | "jsx" | "ts" | "tsx" }) => unknown;
+type SyntaxEdit = { start: number; end: number; text: string };
+const syntaxLang = (file: string) => (/\.tsx$/.test(file) ? "tsx" : /\.[cm]?ts$/.test(file) ? "ts" : /\.jsx$/.test(file) ? "jsx" : "js");
+const unparenthesized = (node: SyntaxNode): SyntaxNode =>
+  node.type === "ParenthesizedExpression" ? unparenthesized(node.expression as SyntaxNode) : node;
+function syntaxKey(node: SyntaxNode): string {
+  return JSON.stringify(unparenthesized(node), (key, value) => {
+    if (key === "start" || key === "end" || key === "range" || key === "loc" || key === "raw" || key === "extra") return undefined;
+    if (typeof value === "bigint") return String(value) + "n";
+    return value && typeof value === "object" && (value as SyntaxNode).type === "ParenthesizedExpression" ? unparenthesized(value as SyntaxNode) : value;
+  });
+}
+function syntaxExpression(parse: SyntaxParse, snippet: string, file: string): SyntaxNode | null {
+  try {
+    const body = (parse(snippet, { lang: syntaxLang(file) }) as { body?: SyntaxNode[] }).body ?? [];
+    return body.length === 1 && body[0]!.type === "ExpressionStatement" ? unparenthesized(body[0]!.expression as SyntaxNode) : null;
+  } catch {
+    return null;
+  }
+}
+/** For each snippet, the nodes of the module that are the same expression. */
+function syntaxMatches(parse: SyntaxParse, code: string, file: string, snippets: readonly string[]): SyntaxNode[][] {
+  const wanted = snippets.map((snippet) => {
+    const node = syntaxExpression(parse, snippet, file);
+    return node ? { type: node.type, key: syntaxKey(node) } : null;
+  });
+  const found = snippets.map((): SyntaxNode[] => []);
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!node || typeof node !== "object") return;
+    const n = node as SyntaxNode;
+    if (typeof n.type === "string")
+      wanted.forEach((want, i) => {
+        if (want && n.type === want.type && syntaxKey(n) === want.key) found[i]!.push(n);
+      });
+    for (const key of Object.keys(n)) if (key !== "parent") visit(n[key]);
+  };
+  visit(parse(code, { lang: syntaxLang(file) }));
+  return found;
+}
+/** Which argument of the call (snippet) is the expression (argument), or -1. */
+function syntaxArgumentIndex(parse: SyntaxParse, snippet: string, argument: string, file: string): number {
+  const call = syntaxExpression(parse, snippet, file);
+  const target = syntaxExpression(parse, argument, file);
+  if (!call || !target) return -1;
+  return ((call.arguments as SyntaxNode[] | undefined) ?? []).findIndex((arg) => syntaxKey(arg) === syntaxKey(target));
+}
+function applySyntaxEdits(code: string, edits: SyntaxEdit[]): string {
+  let out = code;
+  let last = Infinity;
+  for (const edit of [...edits].sort((a, b) => b.start - a.start)) {
+    if (edit.end > last) continue; // Inside a read already rewritten.
+    out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+    last = edit.start;
+  }
+  return out;
+}
+`;
+
 const inlineAssetReadsText = (
   reads: NonNullable<ViteConfigInput["inlinedReads"]>,
 ) => `// Next.js traced the fonts and images these modules read and shipped them with the server; Vite bundles the
@@ -9944,16 +10292,21 @@ function inlineAssetReads(): Plugin {
     enforce: "pre",
     applyToEnvironment: (environment) => environment.config.consumer === "server",
     transform(code, id) {
-      const reads = inlinedReads.filter((read) => read.module === id.split("?")[0]);
+      const file = id.split("?")[0] ?? id;
+      const reads = inlinedReads.filter((read) => read.module === file);
       if (!reads.length) return null;
-      let out = code;
-      for (const read of reads) {
-        if (!out.includes(read.text)) this.error(\`\${read.module} no longer has \${read.text}; update inlinedReads in vite.config.ts\`);
+      // Each read is found by its syntax: the module may have been reformatted since the migration read it.
+      const found = syntaxMatches(this.parse.bind(this) as SyntaxParse, code, file, reads.map((read) => read.text));
+      const edits: SyntaxEdit[] = [];
+      reads.forEach((read, i) => {
+        const matches = found[i] ?? [];
+        if (!matches.length) this.error(\`\${read.module} no longer has \${read.text} (compared by syntax, not layout); update inlinedReads in vite.config.ts\`);
         this.addWatchFile(read.file);
         const bytes = \`Buffer.from(\${JSON.stringify(readFileSync(read.file).toString("base64"))}, "base64")\`;
-        out = out.replaceAll(read.text, read.sync ? bytes : \`Promise.resolve(\${read.response ? \`new Response(\${bytes})\` : bytes})\`);
-      }
-      return out;
+        for (const node of matches)
+          edits.push({ start: node.start, end: node.end, text: read.sync ? bytes : \`Promise.resolve(\${read.response ? \`new Response(\${bytes})\` : bytes})\` });
+      });
+      return applySyntaxEdits(code, edits);
     },
   };
 }
@@ -10033,15 +10386,42 @@ function pathAliases(paths: Record<string, string[]>): string[] {
   return out;
 }
 
+const staticProxyEntryText = `// @ts-ignore Nitro's virtual public asset inventory is generated by the build.
+import inventory from "#nitro/virtual/public-assets-data";
+import { pipeline } from "./proxy-pipeline";
+import * as request from "./next/request";
+import staticProxy from "./static-proxy";
+
+export default staticProxy(inventory, pipeline, request);
+`;
+
+const proxyPipelineText = (proxyImport: string, configImport: string) => `import appConfig from ${JSON.stringify(configImport)};
+import * as proxyModule from ${JSON.stringify(proxyImport)};
+import { type Pipeline, type Proxy, type ProxyMatcher } from "./next/request";
+
+// proxy.ts exports its function as \`proxy\` or as the default; middleware.ts as \`middleware\`.
+const { default: defaultProxy, proxy: namedProxy, middleware, config: proxyConfig } = proxyModule as unknown as {
+  default?: Proxy;
+  proxy?: Proxy;
+  middleware?: Proxy;
+  config?: { matcher?: ProxyMatcher | ProxyMatcher[] };
+};
+const proxy = defaultProxy ?? namedProxy ?? middleware;
+if (proxy !== undefined && typeof proxy !== "function") throw new TypeError("The migrated proxy must export a request handler");
+export const pipeline: Pipeline = { config: appConfig, proxy, matcher: proxyConfig?.matcher };
+`;
+
 const serverEntryText = (
   hasProxy: boolean,
   actionModules: readonly string[] = [],
   configImport = "../app.config",
 ) => `// Written by the Next.js to TanStack Start codemod: next.config's redirects, rewrites and headers,
 // then proxy.ts, run in front of TanStack Start, as they did in front of Next.js.
-import handler, { createServerEntry } from "${START_MODULES.serverEntry}";
+import { createServerEntry } from "${START_MODULES.serverEntry}";
+import { createStartHandler } from "${START_MODULES.server}";
 
-import appConfig from ${JSON.stringify(configImport)};
+${hasProxy ? 'import { pipeline } from "./start/proxy-pipeline";' : `import appConfig from ${JSON.stringify(configImport)};`}
+import { streamWithNavigation } from "./start/html-navigation";
 ${
   actionModules.length
     ? `// Start's RSC build lists the server functions it may run before it builds client components, from the
@@ -10050,27 +10430,11 @@ ${
 ${actionModules.map((m) => `import ${JSON.stringify(m)};`).join("\n")}
 `
     : ""
-}${hasProxy ? 'import * as proxyModule from "./proxy";\n' : ""}import { runNextPipeline${hasProxy ? ", type Proxy" : ""} } from "./start/next/request";
-${
-  hasProxy
-    ? `
-// proxy.ts exports its function as \`proxy\` or as the default; middleware.ts as \`middleware\`.
-const { default: defaultProxy, proxy: namedProxy, middleware, config: proxyConfig } = proxyModule as unknown as {
-  default?: Proxy;
-  proxy?: Proxy;
-  middleware?: Proxy;
-  config?: { matcher?: string | string[] };
-};
-const proxy = defaultProxy ?? namedProxy ?? middleware;
-if (proxy !== undefined && typeof proxy !== "function") {
-  throw new TypeError("The migrated proxy must export a request handler");
-}
-`
-    : ""
-}
+}import { runNextPipeline${hasProxy ? ", isPublicContinuation" : ""} } from "./start/next/request";
+const fetch = createStartHandler(streamWithNavigation);
 export default createServerEntry({
   fetch(request, opts) {
-    return runNextPipeline(request, { config: appConfig${hasProxy ? ", proxy, matcher: proxyConfig?.matcher" : ""} }, (next) => handler.fetch(next, opts));
+    ${hasProxy ? "if (isPublicContinuation(request)) return fetch(request, opts);\n    " : ""}return runNextPipeline(request, ${hasProxy ? "pipeline" : "{ config: appConfig }"}, (next) => fetch(next, opts));
   },
 });
 `;
@@ -10320,7 +10684,7 @@ function startDependencies(
   if (facts.runtimeFiles) add("devDependencies", { ignore: "^7.0.5", picomatch: "^4.0.4", tinyglobby: "^0.2.17" });
   if (facts.mdx?.options) add("devDependencies", VERSIONS.mdx);
   if (facts.webVitals) add("dependencies", VERSIONS.webVitals);
-  if (facts.pagesApi) {
+  if (facts.proxyAssets || facts.pagesApi) {
     add("dependencies", VERSIONS.pagesApi);
     const has = (name: string) =>
       Boolean(out.dependencies?.[name] ?? out.devDependencies?.[name]);
