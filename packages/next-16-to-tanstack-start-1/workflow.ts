@@ -2699,6 +2699,7 @@ function buildSetup(
     inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`),
     flagged: [
       ...assets.flagged,
+      ...turbo.flagged,
       // pageExtensions has a flag of its own (the run's inventory depends on it).
       ...(config?.unknownOptions ?? [])
         .filter(({ why }) => why !== app.pageExtensionsUnknown?.why)
@@ -2721,44 +2722,105 @@ function buildSetup(
 
 /**
  * Turborepo restores a task's `outputs` on a cache hit, so Next.js's `.next/**` there would bring
- * back no server. The app's turbo.json, and the root's `<app>#task` entries, take `.output/**` in
- * place of their `.next` globs; the root's shared tasks, which other Next.js apps may still use,
- * take it beside them.
+ * back no server. Only outputs that resolve to the migrated app change, and only those entries, in
+ * place: comments and formatting stay byte for byte. In the app's own `turbo.json`/`turbo.jsonc` and
+ * the root's `<app>#task` entries a positive `.next` glob becomes `.output/**`; in the root's shared
+ * tasks, which other Next.js apps may still use, `.output/**` goes beside the last one. A
+ * `$TURBO_ROOT$/<app>/.next/...` glob is the app's wherever it is written. Tasks scoped to another
+ * package, and tasks with only `!.next/...` globs, are left alone; an app config that `extends`
+ * something other than the root is flagged, since what it inherits isn't checked.
  */
-function turboOutputs(app: NextApp): Written {
+function turboOutputs(app: NextApp): Written & { flagged: Flag[] } {
   const changes: CommitChange[] = [];
   const written: string[] = [];
+  const flagged: Flag[] = [];
   const name = (parseJsonc(files.read(app.manifest)) as { name?: string }).name;
-  const isNext = (glob: string) => /^!?\.next\//.test(glob);
-  const replaced = (outputs: string[]) => [
-    ...new Set(outputs.flatMap((o) => (isNext(o) ? (o.startsWith("!") ? [] : [".output/**"]) : [o]))),
-  ];
-  const beside = (outputs: string[]) => {
-    if (outputs.includes(".output/**")) return outputs;
-    const last = outputs.reduce((at, o, i) => (isNext(o) ? i : at), -1);
-    return [...outputs.slice(0, last + 1), ".output/**", ...outputs.slice(last + 1)];
+  const appDir = app.dir === "." || app.dir === "" ? "" : app.dir.replace(/\/$/, "");
+  const anchoredPrefix = `$TURBO_ROOT$/${appDir ? `${appDir}/` : ""}`;
+  const isNextGlob = (glob: string) => /^(\.\/)?\.next(\/|$)/.test(glob);
+  const configsIn = (dir: string) =>
+    ["turbo.json", "turbo.jsonc"]
+      .map((file) => (dir ? `${dir}/${file}` : file))
+      .filter((file) => files.exists(file));
+  const appConfigs = configsIn(appDir);
+  const rootConfigs = appDir ? configsIn("") : [];
+  const pairsOf = (object: SgNode) => object.children().filter((c) => c.kind() === "pair");
+  const keyOf = (pair: SgNode): string | null => {
+    try {
+      return JSON.parse(pair.field("key")?.text() ?? "") as string;
+    } catch {
+      return null;
+    }
   };
-  const appTurbo = inApp(app, "turbo.json");
-  for (const path of new Set([appTurbo, "turbo.json"])) {
-    if (!files.exists(path)) continue;
+  for (const path of [...appConfigs, ...rootConfigs]) {
+    const isAppConfig = appConfigs.includes(path);
     const text = files.read(path);
-    const config = parseJsonc(text) as { tasks?: Record<string, { outputs?: unknown }>; pipeline?: Record<string, { outputs?: unknown }> };
-    let changed = false;
-    for (const tasks of [config.tasks, config.pipeline]) {
-      for (const [task, options] of Object.entries(tasks ?? {})) {
-        const outputs = options?.outputs;
-        if (!Array.isArray(outputs) || !outputs.some((o) => typeof o === "string" && isNext(o))) continue;
-        const own = path === appTurbo || (name !== undefined && task.startsWith(`${name}#`));
-        options.outputs = own ? replaced(outputs) : beside(outputs);
-        changed = true;
+    const top = parse({ text, path }, { language: "json" })
+      .root()
+      .children()
+      .find((c) => c.kind() === "object");
+    if (!top) continue;
+    if (isAppConfig && appDir) {
+      const extendsPair = pairsOf(top).find((p) => keyOf(p) === "extends");
+      const extended: unknown = extendsPair ? parseJsonc(extendsPair.field("value")?.text() ?? "[]") : [];
+      if (Array.isArray(extended) && extended.some((e) => e !== "//"))
+        flagged.push({
+          file: path,
+          line: extendsPair!.range().start.line + 1,
+          why: `extends ${JSON.stringify(extended)}: outputs inherited from there aren't checked; make sure the build caches .output/** instead of .next`,
+        });
+    }
+    const lines = text.split("\n");
+    const edits: CommitChange[] = [];
+    for (const section of pairsOf(top)) {
+      if (!/^(tasks|pipeline)$/.test(keyOf(section) ?? "")) continue;
+      const tasks = section.field("value");
+      if (tasks?.kind() !== "object") continue;
+      for (const task of pairsOf(tasks)) {
+        const taskName = keyOf(task) ?? "";
+        const scope = taskName.includes("#") ? taskName.slice(0, taskName.lastIndexOf("#")) : null;
+        // Which package a relative glob resolves to: the config's own in a package config, every
+        // package for a shared root task, the named one for `pkg#task` (the root for `//#task`).
+        const own = isAppConfig ? scope === null : scope !== null && scope === name;
+        const shared = !isAppConfig && scope === null;
+        const options = task.field("value");
+        const outputs =
+          options?.kind() === "object"
+            ? pairsOf(options).find((p) => keyOf(p) === "outputs")?.field("value")
+            : undefined;
+        if (outputs?.kind() !== "array") continue;
+        const entries = outputs.children().filter((c) => c.kind() === "string");
+        const values = entries.map((entry) => {
+          try {
+            return JSON.parse(entry.text()) as string;
+          } catch {
+            return "";
+          }
+        });
+        let lastShared: SgNode | null = null;
+        for (const [i, entry] of entries.entries()) {
+          const value = values[i]!;
+          if (value.startsWith("!")) continue;
+          if (value.startsWith(anchoredPrefix) && isNextGlob(value.slice(anchoredPrefix.length)))
+            edits.push(replace(entry, JSON.stringify(`${anchoredPrefix}.output/**`)));
+          else if (own && isNextGlob(value)) edits.push(replace(entry, JSON.stringify(".output/**")));
+          else if (shared && isNextGlob(value)) lastShared = entry;
+        }
+        if (lastShared && !values.includes(".output/**")) {
+          // The engine indents an edit's later lines as the node's first line.
+          const lineText = lines[lastShared.range().start.line] ?? "";
+          const ownLine = lineText.trimStart().startsWith(lastShared.text());
+          edits.push(
+            replace(lastShared, `${lastShared.text()}${ownLine ? ",\n" : ", "}".output/**"`),
+          );
+        }
       }
     }
-    if (!changed) continue;
-    const root = parse({ text, path }).root();
-    changes.push(replace(root.children().find((c) => c.isNamed()) ?? root, JSON.stringify(config, null, 2)));
+    if (!edits.length) continue;
+    changes.push(...edits);
     written.push(path);
   }
-  return { changes, written };
+  return { changes, written, flagged };
 }
 
 /**
