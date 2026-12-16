@@ -246,7 +246,7 @@ export default async function nextToTanStackStart({
   });
 
   const rootParams = await step("Check next/root-params imports and the root layout before writing", () =>
-    planRootParams(inventory.sources, plan),
+    planRootParams(inventory.sources, plan, inventory.routeFiles),
   );
 
   const pagesApi = await step(
@@ -446,6 +446,7 @@ export default async function nextToTanStackStart({
     ),
     lifecycleScriptsSkipped: installer.skippedScripts,
     flagged: [
+      ...(rootParams?.flagged ?? []),
       ...routes.flagged,
       ...code.flagged,
       ...(app.pageExtensionsUnknown
@@ -1312,27 +1313,37 @@ interface Plan {
 interface RootParamsPlan {
   dir: string;
   names: string[];
+  flagged: Flag[];
 }
 
 const ROOT_PARAMS_MODULE = "next/root-params";
 
 /** A root-param getter belongs to the first Next layout, not to all params in a page. */
-function planRootParams(sources: readonly string[], plan: FromStep<Plan>): RootParamsPlan | null {
+function planRootParams(
+  sources: readonly string[],
+  plan: FromStep<Plan>,
+  routeFiles: readonly { file: string; kind: string }[],
+): RootParamsPlan | null {
+  const handlers = new Set(routeFiles.filter(route => route.kind === "route").map(route => route.file));
   const imports = sources.flatMap(file => {
     const text = files.read(file);
     if (!text.includes(ROOT_PARAMS_MODULE)) return [];
     const root = parse({ text, path: file, language: "tsx" }).root();
+    const client = directiveOf(root)?.value === "use client";
+    const invalidIn = client ? "Client Components" : handlers.has(file) ? "Route Handlers" : null;
     return specifierStrings(root)
       .filter(node => /^["']next\/root-params(?:\.js)?["']$/.test(node.text()))
       .map(node => ({
-        where: `${file}:${node.range().start.line + 1}`,
+        file,
+        line: node.range().start.line + 1,
+        invalidIn,
         names: node.parent()?.findAll({ rule: { kind: "import_specifier" } })
           .map(binding => binding.field("name")?.text()) ?? [],
       }));
   });
   if (!imports.length) return null;
   const fail = (why: string): never => {
-    throw new Error(`Cannot migrate next/root-params: ${why}. Imports: ${imports.map(({ where }) => where).join(", ")}`);
+    throw new Error(`Cannot migrate next/root-params: ${why}. Imports: ${imports.map(({ file, line }) => `${file}:${line}`).join(", ")}`);
   };
   const root = plan.routes.find(route => route.kind === "root" && route.nestedRoot);
   if (!root) return fail("expected a nested root layout with dynamic segments");
@@ -1352,7 +1363,11 @@ function planRootParams(sources: readonly string[], plan: FromStep<Plan>): RootP
   )) return fail("multiple root layouts or shadowed root params need manual conversion");
   const unknown = imports.flatMap(entry => entry.names).filter(name => !name || !names.includes(name));
   if (unknown.length) return fail(`no root layout param named ${[...new Set(unknown)].join(", ")}`);
-  return { dir, names };
+  const flagged = imports.flatMap(({ file, line, invalidIn }) => invalidIn ? [{
+    file, line,
+    why: `next/root-params is only available in Server Components and cannot be used in ${invalidIn}; pass the params as props or read the Route Handler's params instead`,
+  }] : []);
+  return { dir, names, flagged };
 }
 
 interface PlanOptions {
@@ -3786,6 +3801,8 @@ interface EmitContext {
 function renderHandler(body: string, imports: Imports, route: PlannedRoute, ctx: EmitContext): string {
   if (!ctx.rootParamNames?.length) return `async (${handlerArgs(body)}) => ${body}`;
   imports.add(ctx.support(route.routeFile, ROOT_PARAMS_MODULE), "withRootParams");
+  // Like the page's params, these come from the loader's RPC data, not a server route match.
+  // They are render inputs, not trusted request data for authorization.
   const params = paramsExpression(route.params.filter(param => ctx.rootParamNames?.includes(param.name)), "data.params");
   return `async ({ data }) => withRootParams(${params}, async () => ${body})`;
 }

@@ -63,6 +63,22 @@ export default async function Page() { return <p>{(await parts()).join("/")}</p>
   }), /catch-all[\s\S]*app\/\[\.\.\.parts\]\/page\.tsx:1/);
 });
 
+test("root-param imports in Client Components and Route Handlers are flagged at the import line", async () => {
+  const report = await outputOf({
+    "app/layout.tsx": null,
+    "app/page.tsx": null,
+    "app/[locale]/layout.tsx": `export default function Layout({ children }) { return <html><body>{children}</body></html>; }`,
+    "app/[locale]/page.tsx": `import { locale } from "next/root-params"; export default async function Page() { return <p>{await locale()}</p>; }`,
+    "app/[locale]/client.tsx": `"use client";\nimport { locale } from "next/root-params"; export default function Client() { return <p>{locale.name}</p>; }`,
+    "app/[locale]/api/route.ts": `import { locale } from "next/root-params"; export const GET = async () => new Response(await locale());`,
+  });
+  assert.deepEqual(report.flagged.filter(flag => /next\/root-params is only available/.test(flag.why))
+    .map(flag => [flag.file, flag.line, flag.why.match(/cannot be used in ([^;]+)/)?.[1]]).sort(), [
+    ["app/[locale]/api/route.ts", 1, "Route Handlers"],
+    ["app/[locale]/client.tsx", 2, "Client Components"],
+  ]);
+});
+
 test("a module-level value the <body> attributes read moves to the root route", async () => {
   const out = await migrate({
     "app/layout.tsx": `const theme = "dark";
