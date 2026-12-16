@@ -406,6 +406,10 @@ export default async function nextToTanStackStart({
     return manifestsEdited;
   });
 
+  const testLoadsFlag = unknownTestLoads(testLoads, code.navigation, {
+    ran: params.install !== false,
+    skippedScripts: installer.skippedScripts,
+  });
   const migrated = {
     summary: inventory.jsWithJsx
       ? `Native navigation analysis skipped (${inventory.jsWithJsx.file}:${inventory.jsWithJsx.line}); imports use the navigation stand-ins instead.`
@@ -440,12 +444,14 @@ export default async function nextToTanStackStart({
       ...inventory.fonts.flagged,
       ...tests.flagged,
       ...manifests.flagged,
-      ...unknownTestLoads(testLoads, code.navigation),
+      ...testLoadsFlag,
       ...setup.flagged,
       ...typesAndTests.flagged,
       ...dockerfiles.outputs.flatMap((dockerfile) => dockerfile.flagged),
     ],
   };
+  // The CLI prints the output's first hundred characters or so: the headline goes first.
+  migrated.summary = `${migrationHeadline(migrated, testLoadsFlag[0]?.why)}\n\n${migrated.summary}`;
   if (params.finalize === false) return migrated;
 
   const written = [
@@ -852,6 +858,40 @@ function migrationMarkers(): {
     }
   }
   return found.sort((a, b) => a.app.localeCompare(b.app));
+}
+
+/**
+ * The summary's first paragraph: what moved and what needs a look, counted, and where the details
+ * are. The CLI prints only the start of the output, so the counts come first.
+ */
+function migrationHeadline(
+  out: {
+    app: string;
+    routes: number;
+    skipped: readonly unknown[];
+    flagged: readonly unknown[];
+    lifecycleScriptsSkipped: readonly string[];
+    unknown: readonly string[];
+  },
+  testLoads: string | undefined,
+): string {
+  const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const parts = [
+    `${plural(out.flagged.length, "flag")} to review`,
+    out.skipped.length ? `${plural(out.skipped.length, "route")} skipped` : "",
+    out.lifecycleScriptsSkipped.length
+      ? `${plural(out.lifecycleScriptsSkipped.length, "install script")} not run`
+      : "",
+    out.unknown.length
+      ? `${plural(out.unknown.length, "next.config option")} not understood (${out.unknown.join(", ")})`
+      : "",
+  ].filter(Boolean);
+  const where = `${out.app === "." ? "the target" : out.app}`;
+  return [
+    `Moved ${where} to TanStack Start (${plural(out.routes, "route")}): ${parts.join(", ")}.`,
+    `The whole output (flagged, skipped, lifecycleScriptsSkipped, unknown) is in \`codemod workflow status --id <run id> --format json\` (the id is printed below).`,
+    ...(testLoads ? [`Native navigation: ${testLoads}.`] : []),
+  ].join("\n");
 }
 
 function alreadyMigratedMessage(
@@ -3277,6 +3317,16 @@ function manifestPlan(
         file: app.manifest,
         why: `script ${name} still references Next.js build output or patches Next.js; review it for the Start deployment`,
       });
+    // `node server.js` with no server.js in the app is the server Next.js's standalone build writes
+    // (PeaNUT's start script, run inside its Docker image).
+    else if (
+      /(?:^|[\s;&|(])node\s+(?:\.\/)?server\.js\b/.test(migrated) &&
+      !files.exists(app.dir === "." ? "server.js" : `${app.dir}/server.js`)
+    )
+      plan.flagged.push({
+        file: app.manifest,
+        why: `script ${name} runs server.js, which the app doesn't have: it's the server Next.js's standalone build writes. The build now writes Nitro's server; run it with node .output/server/index.mjs from the app's directory`,
+      });
   }
   return plan;
 }
@@ -5374,6 +5424,10 @@ function modulesTestsLoad(
 function unknownTestLoads(
   loads: FromStep<TestLoads>,
   navigation: FromStep<NavigationReport>,
+  install: { ran: boolean; skippedScripts: readonly string[] } = {
+    ran: false,
+    skippedScripts: [],
+  },
 ): Flag[] {
   const kept = Object.entries(navigation.kept)
     .filter(([why]) => why.includes("a test "))
@@ -5381,10 +5435,18 @@ function unknownTestLoads(
   if (!loads.unresolved || !kept) return [];
   const { first, count } = loads.unresolved;
   const more = count > 1 ? ` (and ${count - 1} more imports)` : "";
+  // The analysis runs once, before the write: finalizing again doesn't redo it.
+  const again =
+    "migrate again from the Next.js app (restore it first: git checkout and git clean the migration's changes); finalizing again doesn't redo this analysis";
+  const way = !install.ran
+    ? `Install dependencies, then ${again}`
+    : install.skippedScripts.length
+      ? `The install skipped lifecycle scripts, which may generate that module (${install.skippedScripts.join("; ")}). Either run them yourself and ${again.replace("migrate again", "migrate again with --param install=false")}, or ${again.replace("migrate again", "migrate again with --param lifecycleScripts=true")}`
+      : `Make it resolve (install the package or generate the file), then ${again}`;
   return [
     {
       ...first,
-      why: `${first.why}${more}, so what tests load is unknown: ${kept} next/link and next/navigation call sites keep their stand-ins in case a test reaches them. Install dependencies and run again`,
+      why: `${first.why}${more}, so what tests load is unknown: ${kept} next/link and next/navigation call sites keep their stand-ins in case a test reaches them. ${way}`,
     },
   ];
 }
@@ -7070,6 +7132,8 @@ const DROPPED: Record<string, string> = {
     "nitro bundles the server; files read at runtime must be server assets",
   outputFileTracingRoot: "nitro bundles the server",
   agentRules: "Next.js dev scaffolding",
+  typedRoutes:
+    "TanStack Router types links and navigation from the route tree already (the links the migration made native; string hrefs on the stand-ins aren't checked)",
   poweredByHeader: "TanStack Start sends no x-powered-by header",
   productionBrowserSourceMaps: "Vite's build.sourcemap defaults to off",
   compress: "the host compresses responses",

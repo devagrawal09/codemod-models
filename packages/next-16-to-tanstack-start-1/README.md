@@ -27,11 +27,23 @@ time codemod workflow run -w ~/src/codemod-models/packages/next-16-to-tanstack-s
 time codemod workflow run -w ~/src/codemod-models/packages/next-16-to-tanstack-start-1 -t .
 
 cd path/to/app
-time pnpm typecheck             # or: npx tsr generate && npx tsc --noEmit (tsr writes src/routeTree.gen.ts)
+# The app's typecheck script (whatever it's called) now runs `tsr generate` first, which writes
+# src/routeTree.gen.ts; without one: npx tsr generate && npx tsc --noEmit
+time pnpm run type-check
+time pnpm test                 # the app's own tests
 time npx vite build
-node .output/server/index.mjs  # http://localhost:3000
+node .output/server/index.mjs  # http://localhost:3000 (PORT=… to change it)
 npx vite dev                   # or the dev server
 ```
+
+**Reading the result.** The run prints its steps, then one shortened line of its output: the summary's headline, such as `Moved the target to TanStack Start (30 routes): 11 flags to review, 1 install script not run.` The rest is in the whole output, which the line below it gives the command for (`codemod workflow status --id <run id> --format json`):
+
+- `flagged`: each file (and line) that needs a look, and why. These are the to-do list: a Dockerfile it couldn't rewrite, a script that still runs the Next.js CLI, an import it couldn't replace.
+- `lifecycleScriptsSkipped`: the install scripts it didn't run (see below); run the ones you need.
+- `skipped`: routes it left out, with the reason. `unknown`: next.config options it doesn't know, left out. `dropped`: options that have no Vite equivalent, with what replaces them.
+- `summary`: the headline, then how many links and navigation calls became TanStack Router's own and why the others kept the `next/*` stand-ins.
+
+**If a run stops partway** (Ctrl-C, a failed install): before anything is written, nothing has changed; run it again. After the write, `codemod workflow resume --id <run id>` (the CLI prints it) finishes the same run. A new `codemod workflow run` on that tree needs `--allow-dirty`, since the tree now holds the migration's changes; it sees the marker and only finalizes (see [The migration marker](#before-and-after-the-migration)).
 
 On codemod-app (82 routes, a pnpm monorepo with two Next.js apps, so pass `--param app=apps/nextjs` or the unattended run takes the first, sorted) on an Apple silicon Mac with CLI 2.2.1, December 16: the codemod takes about 5 minutes at the monorepo root (3¼ of them rewriting links and navigation, 40 seconds in its three installs), `tsc` under 10 seconds (TypeScript 7), `vite build` about 50 seconds, and the server boots in about a second.
 
