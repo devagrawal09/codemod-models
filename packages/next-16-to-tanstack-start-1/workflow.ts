@@ -339,7 +339,7 @@ export default async function nextToTanStackStart({
     "Add stand-in modules for the next/* imports the app keeps",
     () => {
       return standInModules(app, inventory.fonts, {
-        without: inventory.proxyFile ? unusedStandIns : [...unusedStandIns, "static-proxy", "static-proxy-dev"],
+        without: inventory.proxyFile ? unusedStandIns : [...unusedStandIns, "static-proxy", "static-proxy-dev", "static-proxy-path"],
         pagesApi: pagesApi.routes.length > 0,
         rootParams,
       });

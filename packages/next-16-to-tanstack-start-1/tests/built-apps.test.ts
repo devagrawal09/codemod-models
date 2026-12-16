@@ -94,7 +94,7 @@ export function proxy(req: NextRequest) {
     result.headers.set("x-proxy-source", "alias");
     return result;
   }
-  if (pathname.startsWith("/with-header/") || pathname === "/collision") {
+  if (pathname === "/with-header" || pathname.startsWith("/with-header/") || pathname === "/collision") {
     const result = NextResponse.next();
     result.headers.set("x-proxy", "continue");
     return result;
@@ -102,7 +102,7 @@ export function proxy(req: NextRequest) {
   return NextResponse.redirect(new URL(${JSON.stringify(login)}, req.url));
 }
 `,
-        ...Object.fromEntries(["admin/report.txt", "vault/x.txt", "plain.txt", "with-header/file.txt",
+        ...Object.fromEntries(["admin/index.html", "admin/report.txt", "vault/x.txt", "plain.txt", "with-header/file.txt",
           "robots.txt", "favicon.ico", "sitemap.xml", ...(mount ? ["collision"] : [])]
           .map(name => [`public/${name}`, `fixture data:${name}\n`])),
       };
@@ -122,8 +122,11 @@ export function proxy(req: NextRequest) {
         const get = (path: string, init?: unknown): Promise<Response> => request(origin, `${mount}${path}`, init);
         const asRedirect = (r: Response, head = false) =>
           assert.deepEqual([r.status, r.headers.location, r.body], [307, login, head ? "" : login]);
-        for (const path of ["/admin/report.txt", "/vault/x.txt", "/robots.txt", "/favicon.ico", "/sitemap.xml"])
+        for (const path of ["/admin", "/admin/index.html", "/admin/report.txt", "/vault/x.txt", "/robots.txt", "/favicon.ico", "/sitemap.xml"])
           asRedirect(await get(path));
+        const adminSlash = await get("/admin/");
+        if (framework === "next" || mount) assert.deepEqual([adminSlash.status, adminSlash.headers.location], [308, `${mount}/admin`]);
+        else asRedirect(adminSlash);
         asRedirect(await get("/admin/report.txt", { method: "HEAD" }), true);
         asRedirect(await get("/admin/report.txt", range));
         asRedirect(await get("/admin/report.txt", conditional("*")));
@@ -169,6 +172,9 @@ export function proxy(req: NextRequest) {
         writeFileSync(join(dir, "public/with-header/added.txt"), "added while Vite was running");
         const added: Response = await request(origin, `${mount}/with-header/added.txt`);
         assert.deepEqual([added.status, added.headers["x-proxy"], added.body], [200, "continue", "added while Vite was running"]);
+        writeFileSync(join(dir, "public/with-header/index.html"), "dev directory index");
+        const index: Response = await request(origin, `${mount}/with-header`);
+        assert.deepEqual([index.status, index.headers["x-proxy"], index.body], [200, "continue", "dev directory index"]);
       });
       for (const name of readdirSync(dir)) if (name !== ".output") rmSync(join(dir, name), { recursive: true, force: true });
       await withBuiltServer(dir, { framework: "start", ready }, (origin: string) => check(origin, "standalone"));
