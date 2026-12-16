@@ -3,7 +3,8 @@
 // Next.js and then TanStack Start:
 //   NEXT_TO_START_HTTP=1 node --test tests/built-apps.test.ts
 import assert from "node:assert/strict";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -16,8 +17,21 @@ const skip = process.env.NEXT_TO_START_HTTP ? false : "builds real servers: set 
 const options = { skip, timeout: 900_000 };
 
 /** A Next.js app from `files`, installed, migrated and built; removed after `check`. */
-async function builtApp(files: Record<string, string>, check: (dir: string) => Promise<void>, beforeBuild?: (dir: string) => void) {
-  const dir = mkdtempSync(join(tmpdir(), "next-to-start-built-"));
+function viteBuild(dir: string, env: NodeJS.ProcessEnv = {}) {
+  const result = spawnSync(process.execPath, ["node_modules/vite/bin/vite.js", "build"], {
+    cwd: dir, encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", ...env },
+  });
+  const log = (result.stdout ?? "") + (result.stderr ?? "");
+  process.stderr.write(log);
+  if (result.error) throw result.error;
+  return { status: result.status, log };
+}
+
+async function builtApp(files: Record<string, string>, check: (dir: string, log: string) => Promise<void>, beforeBuild?: (dir: string) => void, subdir?: string) {
+  const root = mkdtempSync(join(tmpdir(), "next-to-start-built-"));
+  const dir = subdir ? join(root, subdir) : root;
+  let log = "";
   try {
     for (const [path, text] of Object.entries(files)) {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -28,11 +42,13 @@ async function builtApp(files: Record<string, string>, check: (dir: string) => P
       migrateFixture(dir);
       beforeBuild(dir);
       run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
-      run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
+      const result = viteBuild(dir);
+      assert.equal(result.status, 0, result.log);
+      log = result.log;
     } else buildMigrated(dir);
-    await check(dir);
+    await check(dir, log);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   }
 }
 
@@ -121,6 +137,14 @@ function checkInstalledFlight(dir: string) {
 
 // Many shapes in one app (src/app, groups, catch-alls, route handlers, pages API, proxy, metadata routes, redirects
 // and headers in next.config), each answered as next start answers it.
+const credentials = [
+  ".npmrc", ".netrc", ".pypirc", ".ssh/data.txt", ".aws/data.txt", "cert.pem", "id_ed25519",
+  "tls.key", "tls.p12", "tls.pfx", ".htpasswd", ".dockercfg", ".docker/config.json",
+  "credentials-local.json", "service-account-dev.json",
+];
+const unsafeTrace = [...credentials, ".secret", ".nested/data.txt"];
+const exactTrace = ["./traced/.allowed", ...credentials.map(path => "./traced/" + path)];
+
 const COMBO: Record<string, string> = {
   "package.json": (() => {
     const pkg = JSON.parse(manifest("combo"));
@@ -131,7 +155,7 @@ const COMBO: Record<string, string> = {
   })(),
   "tsconfig.json": JSON.stringify({ compilerOptions: { target: "ES2017", lib: ["dom", "dom.iterable", "esnext"], strict: true, noEmit: true, module: "esnext", moduleResolution: "bundler", jsx: "preserve", paths: { "@/*": ["./src/*"] }, plugins: [{ name: "next" }] }, include: ["next-env.d.ts", "**/*.ts", "**/*.tsx"], exclude: ["node_modules"] }),
   "next.config.ts": `import type { NextConfig } from "next";\nconst nextConfig: NextConfig = {
-  outputFileTracingIncludes: { "/api/runtime-tree": ["./traced/**/*", "./.env.fake", "./node_modules/**"], "/unmatched": ["./unselected/**/*"] },
+  outputFileTracingIncludes: { "/api/runtime-tree": ["./traced/**/*", "./.env.fake", "./node_modules/**", "./traced/outbound.txt", "../outside.txt", "/etc/hosts", ...${JSON.stringify(exactTrace)}], "/unmatched": ["./unselected/**/*"] },
   outputFileTracingExcludes: { "/api/runtime-*": ["./traced/omit.txt"] },
   async redirects() {
     return [{ source: "/old", destination: "/about", permanent: false }];
@@ -164,11 +188,52 @@ export function readContent(group: string, locale: string) {
   const file = join(process.cwd(), "content", group, \`\${locale}.mdx\`);
   return readFile(file, "utf8");
 }`,
-  "src/app/api/runtime-cwd/route.ts": `import { readContent } from "./content";
-export async function GET() { return new Response(await readContent("examples", "en")); }`,
+  "src/app/api/runtime-cwd/route.ts": `import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { readContent } from "./content";
+export async function GET() { return new Response(await readContent("examples", "en")); }
+export async function POST() {
+  const tree = join(process.cwd(), "content", "examples");
+  await mkdir(tree, { recursive: true });
+  await writeFile(join(tree, "fresh.mdx"), "just written");
+  return new Response(await readContent("examples", "fresh"));
+}`,
   "src/app/api/runtime-module/data.txt": "module content shipped",
   "src/app/api/runtime-module/route.ts": `import { readFileSync } from "node:fs";
 export function GET() { return new Response(readFileSync(new URL("./data.txt", import.meta.url), "utf8")); }`,
+  "content/examples/fr.mdx": "packaged French",
+  "content/examples/nested/extra.mdx": "packaged nested",
+  "src/app/api/runtime-listing/route.ts": `import { existsSync, glob as globCallback, globSync, opendirSync, readdir as readdirCallback, readFileSync } from "node:fs";
+import { access, glob, opendir, readdir, stat } from "node:fs/promises";
+import { join } from "node:path";
+export async function GET() {
+  const root = join(process.cwd(), "content/examples");
+  const fr = join(root, "fr.mdx");
+  const relativeName = entry => entry.isFile() ? entry.name : entry.name + "/";
+  const dir = await opendir(root, { recursive: true });
+  const streamed = [];
+  for await (const entry of dir) streamed.push(relativeName(entry));
+  const sync = opendirSync(root);
+  const first = sync.readSync()?.name;
+  sync.closeSync();
+  const viaCallback = await new Promise((resolve, reject) =>
+    readdirCallback(root, (error, entries) => error ? reject(error) : resolve(entries)));
+  const viaGlobCallback = await new Promise((resolve, reject) =>
+    globCallback("content/**/*.mdx", (error, entries) => error ? reject(error) : resolve(entries)));
+  const dirents = await readdir(root, { withFileTypes: true, recursive: true });
+  const contents = Object.fromEntries(dirents.filter(entry => entry.isFile()).map(entry => [
+    entry.name, [readFileSync(join(entry.parentPath, entry.name), "utf8"), entry.path === entry.parentPath],
+  ]));
+  await access(root);
+  await access(fr);
+  return Response.json({
+    viaCallback, viaGlobCallback, streamed, first, contents, exists: [existsSync(root), existsSync(fr)],
+    stats: [(await stat(root)).isDirectory(), (await stat(fr)).size],
+    names: await readdir(root, { recursive: true }), matches: globSync("content/**/*.mdx"),
+    cwdMatches: await Array.fromAsync(glob("**/*.mdx", { cwd: root, withFileTypes: true })).then(
+      entries => entries.map(entry => readFileSync(join(entry.parentPath, entry.name), "utf8"))),
+  });
+}`,
   "src/app/api/runtime-tree/near.txt": "module directory marker",
   "src/app/api/runtime-tree/relative/near.txt": "relative glob marker",
   "src/app/api/runtime-tree/helper.ts": `import { glob } from "node:fs/promises";
@@ -196,18 +261,14 @@ export async function GET() {
   "data-tree/.env.fake": "must not ship",
   "data-tree/blob.js": "must not ship",
   "traced/keep.txt": "explicit trace includes override .gitignore",
+  "traced/.allowed": "an exactly named generic dotfile",
+  ...Object.fromEntries(["traced", "config"].flatMap(dir => unsafeTrace.map(path => [dir + "/" + path, "dummy fixture content"]))),
+  "data-tree/service-account-dev.json": "dummy fixture content",
+  "config/keep.txt": "explicit runtimeFiles.include",
   "traced/omit.txt": "exclude wins",
   "unselected/only.txt": "no matching route",
   ".env.fake": "blocked even by explicit include",
   ".gitignore": "data-tree/ignored.txt\ntraced/\n",
-  "large/seed.txt": "seed",
-  "oversize/seed.txt": "seed",
-  "src/app/api/large/route.ts": `import { readdir } from "node:fs/promises";
-import { join } from "node:path";
-export async function GET() { return Response.json(await readdir(join(process.cwd(), "large"))); }`,
-  "src/app/api/oversize/route.ts": `import { readdir } from "node:fs/promises";
-import { join } from "node:path";
-export async function GET() { return Response.json(await readdir(join(process.cwd(), "oversize"))); }`,
   "src/app/api/runtime-package/route.ts": `import { createTwoslasher } from "twoslash";
 export function GET() {
   const result = createTwoslasher()("const answer: number = 42;\\nconsole.log(answer);", "ts");
@@ -259,6 +320,13 @@ test(".output copied away from the app's node_modules serves the packages server
       write(`app/${kind}/page.tsx`, `import gate from "fixture-gate";\nexport const dynamic = "force-dynamic";\nexport default function Page() {\n  return <p id="out">{gate.${kind}()}</p>;\n}\n`);
     run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
     buildMigrated(dir);
+    // Footprint: the packages server code require()s, and what they depend on, are shipped whole: nothing
+    // else of the app's node_modules, and the bundled fixture-gate not at all.
+    const { readdirSync, statSync } = await import("node:fs");
+    const shipped = join(dir, ".output/server/node_modules");
+    assert.deepEqual(readdirSync(shipped).filter((name) => name.startsWith("fixture-")).sort(), ["fixture-cjs", "fixture-cjs-dep", "fixture-dual", "fixture-esm", "fixture-native"]);
+    const size = (path: string): number => (statSync(path).isDirectory() ? readdirSync(path).reduce((sum, name) => sum + size(join(path, name)), 0) : statSync(path).size);
+    assert.ok(["fixture-cjs", "fixture-cjs-dep", "fixture-dual", "fixture-esm", "fixture-native"].reduce((sum, name) => sum + size(join(shipped, name)), 0) < 16_384, "each is the package's own few files");
     // Only .output, as a Docker image gets it: no node_modules here or in any folder above.
     run(dir, "cp", ["-R", ".output", away]);
     await withBuiltServer(away, { framework: "start" }, async (origin: string) => {
@@ -297,6 +365,184 @@ test("next/dynamic in a Server Component renders the loaded component on the ser
         assert.match(page.body, /<p>Client widget<\/p>/);
       }),
   );
+});
+
+test("unauthenticated server function calls on a built app: forged page context, crafted params and client-set headers get no protected content and run no action a page doesn't include", options, async (t) => {
+  // Reviews of 8a820159, 7b942ddb and 7eb37d70. What Next.js 16.2 answers for the same requests (measured
+  // on the same fixture, _battle/logs/hint-table-after.md) is the bar: an action runs from a page that
+  // includes it and passes proxy.ts (so /public's shared action runs for anyone, on Next.js too), nothing
+  // else does; a layout guard doesn't hide its page's own data (Next.js returns /guarded's page payload
+  // too), so that one marker is the only one allowed.
+  // Which rows guard what (each fails on the code before it): the forged page-context rows on actions,
+  // 7eb37d70 (an action ran for any page); /public/new and the new action, ba5f2e0a (the map was frozen at
+  // migration); the overlapping /docs routes, 1ff28636 (the stand-in ranked routes itself); the comment in
+  // shared-button's import, 1ff28636 (names read by regex); the annotated action and the /vault layout,
+  // this commit (an action the map missed ran everywhere; a layout's data came for a URL no page has). The
+  // crafted-params and off-site-hint rows on page loaders already held on 7eb37d70.
+  const { addAfterMigration, writeHintFixture } = await import("./tools/hint-fixture.mjs");
+  const { createRequire } = await import("node:module");
+  const { readdirSync } = await import("node:fs");
+  const dir = mkdtempSync(join(tmpdir(), "next-to-start-hints-"));
+  try {
+    writeHintFixture(dir);
+    run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+    migrateFixture(dir);
+    addAfterMigration(dir);
+    run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
+    // Each server function's id, by its file and name, as the build compiled them.
+    const ids = new Map<string, string>();
+    const walk = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(folder, e.name)) : e.name.endsWith(".mjs") ? [join(folder, e.name)] : []));
+    for (const file of walk(join(dir, ".output/server")))
+      for (const m of readFileSync(file, "utf8").matchAll(/createServerRpc\(\{\s*id:\s*"([0-9a-f]+)",\s*name:\s*"([^"]+)",\s*filename:\s*"([^"]+)"/g)) ids.set(`${m[3]}#${m[2]}`, m[1]!);
+    const { toJSONAsync } = createRequire(join(dir, "package.json"))("seroval") as { toJSONAsync: (value: unknown) => Promise<unknown> };
+    const effects = () => (existsSync(join(dir, "effects.log")) ? readFileSync(join(dir, "effects.log"), "utf8").split("\n").filter(Boolean) : []);
+    const caller = (origin: string, known: Map<string, string>) => async (fn: string, { hint, data, headers = {} }: { hint?: string; data: unknown; headers?: Record<string, string> }) => {
+        const id = known.get(fn);
+        assert.ok(id, `no server function ${fn}: ${[...known.keys()].join(", ")}`);
+        const payload = JSON.stringify(await toJSONAsync({ data }));
+        const post = fn.includes("$fn");
+        const url = `${origin}/_serverFn/${id}${post ? "" : `?${new URLSearchParams({ payload })}`}`;
+        const before = effects().length;
+        const response = await fetch(url, {
+          method: post ? "POST" : "GET",
+          redirect: "manual",
+          headers: { "x-tsr-serverFn": "true", accept: "application/x-ndjson, application/json", ...(post ? { "content-type": "application/json" } : {}), ...(hint === undefined ? {} : { "x-next-to-start-page": hint }), ...headers },
+          body: post ? payload : undefined,
+        });
+        const body = await response.text();
+        return { body, markers: [...new Set(body.match(/[A-Z]+-SECRET(-[A-Z]+)?|SECRET-[A-Z]+/g) ?? [])], ran: effects().slice(before) };
+      };
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      const call = caller(origin, ids);
+      const forgedHints = [undefined, "/admin", "/public", "/self", "/public/new", "//evil.example/admin", "/%2F%2Fevil.example", "/\\evil.example"];
+      const forgedHeaders = { "x-pathname": "/public", "x-middleware-subrequest": "proxy:proxy:proxy:proxy:proxy" };
+      // Data functions: no protected content, whatever the page context or headers say.
+      for (const fn of ["src/routes/admin/index.tsx#loadPage", "src/routes/self/index.tsx#loadPage", "src/routes/guarded/route.tsx#guardLayout", "src/routes/guarded/route.tsx#loadLayout"])
+        for (const hint of forgedHints)
+          for (const headers of [{}, forgedHeaders]) {
+            const r = await call(fn, { hint, data: { params: {} }, headers });
+            assert.deepEqual(r.markers, [], `${fn} hint ${hint} ${JSON.stringify(headers)}: ${r.body.slice(0, 200)}`);
+          }
+      const guardedPage = await call("src/routes/guarded/index.tsx#loadPage", { hint: "/public", data: { params: {} } });
+      assert.deepEqual(guardedPage.markers.filter((m) => m !== "SECRET-LAYOUT"), [], "as on Next.js, only the layout-guarded page's own payload");
+      // Overlapping routes, decided by the app's router: /docs/intro is the [slug] page's, so the checks run
+      // for it there, and the catch-all called for it is refused; the catch-all's own URLs still work.
+      const slugPage = [...ids.keys()].find((key) => /^src\/routes\/docs\/\$slug[^#]*#loadPage$/.test(key))!;
+      assert.match((await call(slugPage, { hint: "/docs/intro", data: { params: { slug: "intro" } } })).body, /Doc intro x-pathname=\/docs\/intro/);
+      assert.doesNotMatch((await call("src/routes/docs/$.tsx#loadPage", { hint: "/docs/intro", data: { params: { _splat: "intro" } } })).body, /Docs catch-all/);
+      assert.match((await call("src/routes/docs/$.tsx#loadPage", { hint: "/docs/a/b", data: { params: { _splat: "a/b" } } })).body, /Docs catch-all a\/b x-pathname=\/docs\/a\/b/);
+      // Crafted catch-all params that would leave the route are refused; the route itself still answers.
+      assert.match((await call("src/routes/docs/$.tsx#loadPage", { data: { params: { _splat: "a/b" } } })).body, /Docs/);
+      for (const _splat of ["../admin", "x/../../admin", "..", "%2E%2E/admin"]) {
+        const r = await call("src/routes/docs/$.tsx#loadPage", { hint: "/admin", data: { params: { _splat } } });
+        assert.doesNotMatch(r.body, /SECRET/, _splat);
+      }
+      // Actions: they run only for a page that includes them and passes proxy.ts.
+      const shared = "app/shared-actions.ts#sharedAction$fn";
+      for (const hint of [undefined, "/admin", "/self", "/", "/public/extra", "//evil.example/public", "/%2F%2Fevil.example"])
+        for (const headers of [{}, forgedHeaders]) {
+          const r = await call(shared, { hint, data: ["x"], headers });
+          assert.deepEqual([r.markers, r.ran], [[], []], `shared action, hint ${hint} ${JSON.stringify(headers)}: ${r.body.slice(0, 200)}`);
+        }
+      assert.deepEqual((await call(shared, { hint: "/public", data: ["public"] })).ran, ["shared public"], "from the public page, as on Next.js");
+      // Added after the migration, without running it again: a page using the shared action, and a new action on /public.
+      assert.deepEqual((await call(shared, { hint: "/public/new", data: ["new"] })).ran, ["shared new"]);
+      assert.deepEqual((await call("app/more-actions.ts#moreAction$fn", { hint: "/public", data: [] })).ran, ["more"]);
+      for (const hint of ["/admin", "/self", undefined])
+        assert.deepEqual((await call("app/more-actions.ts#moreAction$fn", { hint, data: [] })).ran, [], `new action, hint ${hint}`);
+      // A Server Component's <form action> (/admin) and a root layout provider's action (every page): the
+      // browser sends them through the Flight dispatch, which carries the page too (the battle harness
+      // checks that with a browser); here, what an unauthenticated client gets from them.
+      for (const hint of [undefined, "/admin", "/public", "/self"])
+        assert.deepEqual((await call("app/admin-actions.ts#adminFormAction$fn", { hint, data: [] })).ran, [], `admin form action, hint ${hint}`);
+      assert.deepEqual((await call("app/root-actions.ts#rootAction$fn", { hint: "/public", data: [] })).ran, ["root"], "the root layout's action from a public page, as on Next.js");
+      for (const hint of [undefined, "/admin", "//evil.example/public"])
+        assert.deepEqual((await call("app/root-actions.ts#rootAction$fn", { hint, data: [] })).ran, [], `root action, hint ${hint}`);
+      // An action whose export has a type annotation (written after the migration, used only on /admin).
+      for (const hint of [undefined, "/admin", "/public", "/self"])
+        assert.deepEqual((await call("app/typed-actions.ts#typedAction$fn", { hint, data: [] })).ran, [], `typed action, hint ${hint}`);
+      // A layout whose data is protected only through its pages: proxy.ts covers /vault/..., and no /vault page exists.
+      // Next.js answers /vault with the root not-found; Start answers 404 but renders it inside the /vault
+      // layout, whose content comes along. Route emission (not these checks): expected to fail until fixed.
+      await t.test("a layout's URL with no page there doesn't render the layout", { todo: "route emission: the 404 renders inside the layout" }, async () => {
+        const direct = await request(origin, "/vault");
+        assert.equal(direct.status, 404);
+        assert.doesNotMatch(direct.body, /SECRET-VAULT/);
+      });
+      const vault = [...ids.keys()].filter((key) => key.startsWith("src/routes/vault/route."));
+      assert.ok(vault.length, "the /vault layout has a server function");
+      for (const fn of vault)
+        for (const hint of [undefined, "/vault", "/public", "/vault/inside", "/vault/nothing"]) {
+          const r = await call(fn, { hint, data: { params: {} } });
+          assert.deepEqual(r.markers, [], `${fn} hint ${hint}: ${r.body.slice(0, 200)}`);
+        }
+      // An action id the server doesn't have: 404, as Next.js answers.
+      assert.equal((await fetch(`${origin}/_serverFn/${"0".repeat(64)}`, { method: "POST", headers: { "x-tsr-serverFn": "true", "content-type": "application/json" }, body: "{}" })).status, 404);
+      // A cross-origin form post (what another site's <form> can send: no custom header) runs no action.
+      // Next.js refuses an action POST whose Origin isn't the host's.
+      for (const body of [new URLSearchParams({ from: "evil" }), (() => { const form = new FormData(); form.set("from", "evil"); return form; })()]) {
+        const before = effects().length;
+        const response = await fetch(`${origin}/_serverFn/${ids.get(shared)}`, { method: "POST", redirect: "manual", headers: { origin: "https://evil.example" }, body });
+        await response.text();
+        assert.deepEqual(effects().slice(before), [], `cross-origin ${body instanceof FormData ? "multipart" : "urlencoded"} form post`);
+      }
+      // The rules run for the URL the router builds for its match, never the hint as spelled (review of
+      // c26e12d8: a router matching /ADMIN would have unlocked /admin's data and actions).
+      for (const hint of ["/ADMIN", "/%61dmin", "/admin/", "/./admin", "/Admin?x=1"]) {
+        assert.deepEqual((await call("src/routes/admin/index.tsx#loadPage", { hint, data: { params: {} } })).markers, [], `admin data, hint ${hint}`);
+        assert.deepEqual((await call(shared, { hint, data: ["x"] })).ran, [], `shared action, hint ${hint}`);
+      }
+      // A route file written after the migration with createFileRoute under another name (review of
+      // c26e12d8: the map missed its route id and its data function ran as an ordinary one).
+      for (const hint of [undefined, "/admin/extra", "/public", "/ADMIN/extra"])
+        assert.deepEqual((await call("src/routes/admin/extra/index.tsx#loadExtra", { hint, data: { params: {} } })).markers, [], `aliased route, hint ${hint}`);
+      // A document request with a client's x-middleware-subrequest and x-pathname: proxy.ts still runs.
+      const forgedPage = await request(origin, "/admin", { headers: forgedHeaders });
+      assert.equal(forgedPage.status, 307);
+      assert.doesNotMatch(forgedPage.body, /SECRET/);
+      // Signed in, the Server Component form action reads its field: FormData arrives as a plain object
+      // today (the owner's form bug), so this fails until that fix merges.
+      await t.test("a signed-in form action gets its FormData", { todo: "owner: FormData reaches actions as a plain object" }, async () => {
+        const signedIn = await call("app/admin-actions.ts#adminFormAction$fn", { hint: "/admin", data: [{ note: "hi" }], headers: { cookie: "session=ok" } });
+        assert.deepEqual(signedIn.ran, ["admin form hi"]);
+      });
+    });
+    // The same build without its map (the Nitro plugin that hands it over removed): route functions and
+    // actions are refused, not run as ordinary server functions.
+    const entry = join(dir, ".output/server/index.mjs");
+    const handOver = "if (PAGES) globalThis.__nextToStartServerFunctionPages = PAGES;";
+    assert.ok(readFileSync(entry, "utf8").includes(handOver), "the map's hand-over is in the server");
+    writeFileSync(entry, readFileSync(entry, "utf8").replace(handOver, ""));
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      const call = caller(origin, ids);
+      for (const hint of [undefined, "/admin", "/public"])
+        assert.deepEqual((await call("src/routes/admin/index.tsx#loadPage", { hint, data: { params: {} } })).markers, [], `no map: admin data, hint ${hint}`);
+      assert.deepEqual((await call("src/routes/admin/extra/index.tsx#loadExtra", { hint: "/admin/extra", data: { params: {} } })).markers, []);
+      assert.deepEqual((await call("app/shared-actions.ts#sharedAction$fn", { hint: "/public", data: ["x"] })).ran, [], "no map: no action runs");
+    });
+    // vite dev with its map deleted, then corrupt: the same.
+    await withBuiltServer(dir, { framework: "dev", ready: "/public" }, async (origin: string) => {
+      const devIds = new Map<string, string>();
+      for (const [file, names] of [["src/routes/admin/index.tsx", ["loadPage"]], ["src/routes/admin/extra/index.tsx", ["loadExtra"]]] as const) {
+        const client = await (await fetch(`${origin}/${file}`)).text();
+        const found = [...client.matchAll(/createClientRpc\(\s*"([^"]+)"/g)].map((m) => m[1]!);
+        names.forEach((name, i) => found[i] && devIds.set(`${file}#${name}`, found[i]!));
+      }
+      assert.equal(devIds.size, 2, "the dev client modules name both server functions");
+      const call = caller(origin, devIds);
+      const map = join(dir, "node_modules/.next-to-start/server-function-pages.json");
+      for (const fn of devIds.keys()) await call(fn, { hint: "/admin", data: { params: {} } });
+      for (const damage of ["deleted", "corrupt", "empty"]) {
+        if (damage === "deleted") rmSync(map, { force: true });
+        else writeFileSync(map, damage === "corrupt" ? "{" : "{}");
+        for (const fn of devIds.keys())
+          for (const hint of [undefined, "/admin", "/public"])
+            assert.deepEqual((await call(fn, { hint, data: { params: {} } })).markers, [], `dev, map ${damage}: ${fn} hint ${hint}`);
+      }
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /** The combined app's URLs, answered as next start answers them. */
@@ -355,9 +601,53 @@ async function comboProbes(origin: string) {
       });
 }
 
+async function checkReadAfterWrite(origin: string) {
+  const fresh: Response = await request(origin, "/api/runtime-cwd", { method: "POST" });
+  assert.equal(fresh.status, 200, fresh.body);
+  assert.equal(fresh.body, "just written");
+}
+
+async function checkRuntimeListing(origin: string, en: string, uploaded = false) {
+  const result: Response = await request(origin, "/api/runtime-listing");
+  assert.equal(result.status, 200, result.body);
+  const listing = JSON.parse(result.body);
+  const files = ["en.mdx", "fr.mdx", ...(uploaded ? ["fresh.mdx"] : []), "nested/extra.mdx"];
+  const matches = files.map(file => "content/examples/" + file);
+  assert.deepEqual(listing.viaCallback, ["en.mdx", "fr.mdx", ...(uploaded ? ["fresh.mdx"] : []), "nested"]);
+  assert.deepEqual(listing.streamed, ["en.mdx", "fr.mdx", ...(uploaded ? ["fresh.mdx"] : []), "nested/", "extra.mdx"]);
+  assert.deepEqual(listing.names, ["en.mdx", "fr.mdx", ...(uploaded ? ["fresh.mdx"] : []), "nested", "nested/extra.mdx"]);
+  assert.deepEqual(listing.matches, matches);
+  assert.deepEqual(listing.viaGlobCallback, matches);
+  assert.deepEqual(listing.cwdMatches, [en, "packaged French", ...(uploaded ? ["just written"] : []), "packaged nested"]);
+  assert.deepEqual(listing.contents, {
+    "en.mdx": [en, true], "fr.mdx": ["packaged French", true],
+    "extra.mdx": ["packaged nested", true], ...(uploaded ? { "fresh.mdx": ["just written", true] } : {}),
+  });
+  assert.deepEqual(listing.exists, [true, true]);
+  assert.deepEqual(listing.stats, [true, "packaged French".length]);
+  assert.equal(listing.first, "en.mdx");
+}
+
 test("the combined app serves fresh bounded runtime trees, module data and Twoslash from .output alone and other working directories", options, async () => {
-  await builtApp(COMBO, async (dir) => {
-    await withBuiltServer(dir, { framework: "start" }, comboProbes);
+  await builtApp(COMBO, async (dir, log) => {
+    for (const prefix of ["traced", "config"]) {
+      for (const path of unsafeTrace) assert.ok(log.includes(`[runtime files] refused trace match "${prefix}/${path}"`), `${prefix}/${path}`);
+      for (const path of credentials) assert.ok(log.includes(`[runtime files] refused trace include ./${prefix}/${path}`), `${prefix}/${path} exact`);
+    }
+    for (const pattern of ["../outside.txt", "/etc/hosts", "./node_modules/**", "./.env.fake"])
+      assert.ok(log.includes(`[runtime files] refused trace include ${pattern}`), pattern);
+    assert.ok(log.includes("[runtime files] refused trace include symlink ./traced/outbound.txt"));
+    writeFileSync(join(dir, "content/examples/en.mdx"), "cwd content shipped, then edited live");
+    writeFileSync(join(dir, "src/app/api/runtime-module/data.txt"), "module content shipped, then edited live");
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      await comboProbes(origin);
+      assert.equal((await request(origin, "/api/runtime-cwd")).body, "cwd content shipped, then edited live");
+      assert.equal((await request(origin, "/api/runtime-module")).body, "module content shipped, then edited live");
+      // Nothing marks a checkout deletion versus a partial volume mount; it reveals the snapshot.
+      rmSync(join(dir, "content/examples/fr.mdx"));
+      await checkReadAfterWrite(origin);
+      await checkRuntimeListing(origin, "cwd content shipped, then edited live", true);
+    });
     // As the Dockerfile rewrite ships it: only .output, in a folder with no node_modules above it.
     const isolated = mkdtempSync(join(tmpdir(), "next-to-start-output-"));
     const unrelated = mkdtempSync(join(tmpdir(), "next-to-start-unrelated-"));
@@ -366,20 +656,54 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
       mkdirSync(site, { recursive: true });
       cpSync(join(dir, ".output"), join(site, ".output"), { recursive: true, dereference: true });
       const assets = join(site, ".output", "runtime-files");
-      for (const path of ["content/examples/en.mdx", "data-tree/one.txt", "data-tree/two.txt", "traced/keep.txt"])
+      for (const path of ["content/examples/en.mdx", "data-tree/one.txt", "data-tree/two.txt", "traced/keep.txt", "traced/.allowed", "config/keep.txt"])
         assert.ok(existsSync(join(assets, path)), path);
-      for (const path of ["content/examples/delete-me.mdx", "data-tree/remove.txt", "data-tree/ignored.txt", "data-tree/.env.fake",
-        "data-tree/blob.js", "data-tree/link.txt", "data-tree/newly-ignored.json", "traced/omit.txt", "unselected/only.txt", ".env.fake", "node_modules", "large", "oversize"])
+      for (const path of ["content/examples/delete-me.mdx", "content/examples/fresh.mdx", "data-tree/remove.txt", "data-tree/ignored.txt", "data-tree/.env.fake",
+        "data-tree/blob.js", "data-tree/link.txt", "data-tree/newly-ignored.json", "data-tree/service-account-dev.json",
+        "traced/omit.txt", "traced/outbound.txt", "unselected/only.txt", ".env.fake", "node_modules",
+        ...["traced", "config"].flatMap(prefix => unsafeTrace.map(path => `${prefix}/${path}`))])
         assert.ok(!existsSync(join(assets, path)), path);
       for (let dir = isolated;; dir = dirname(dir)) {
         assert.ok(!existsSync(join(dir, "node_modules")), dir);
         if (dir === dirname(dir)) break;
       }
-      // Reject absolute paths back to the build checkout too, not just parent resolution.
+      // The runner may reuse the build stage's absolute directory but have only .output.
+      for (const entry of readdirSync(dir)) {
+        if (entry !== ".output") rmSync(join(dir, entry), { recursive: true, force: true });
+      }
+      assert.deepEqual(readdirSync(dir), [".output"]);
+      await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+        await comboProbes(origin);
+        await checkRuntimeListing(origin, "cwd content shipped");
+        mkdirSync(join(dir, "content/examples"), { recursive: true });
+        await checkRuntimeListing(origin, "cwd content shipped");
+        await checkReadAfterWrite(origin);
+        await checkRuntimeListing(origin, "cwd content shipped", true);
+        mkdirSync(join(dir, "data-tree"));
+        writeFileSync(join(dir, "data-tree/one.txt"), "live contents");
+        const tree = JSON.parse((await request(origin, "/api/runtime-tree")).body);
+        assert.deepEqual(tree.entries, ["one.txt", "two.txt"]);
+        assert.deepEqual(tree.globbed, ["one.txt", "two.txt"]);
+        assert.deepEqual(tree.pattern, ["data-tree/one.txt", "data-tree/two.txt"]);
+        assert.equal(tree.size, 13);
+        mkdirSync(join(dir, "src/app/api/runtime-module"), { recursive: true });
+        writeFileSync(join(dir, "src/app/api/runtime-module/data.txt"), "incidental baked-path contents");
+        assert.equal((await request(origin, "/api/runtime-module")).body, "module content shipped");
+      });
+      // Reject absolute paths back to the build checkout in the relocated case too.
       rmSync(dir, { recursive: true, force: true });
-      await withBuiltServer(site, { framework: "start" }, comboProbes);
-      await withBuiltServer(site, { framework: "start", cwd: join(isolated, "app") }, comboProbes);
-      await withBuiltServer(site, { framework: "start", cwd: unrelated }, comboProbes);
+      for (const cwd of [site, join(isolated, "app"), unrelated]) {
+        await withBuiltServer(site, { framework: "start", cwd }, async (origin: string) => {
+          await comboProbes(origin);
+          mkdirSync(join(cwd, "content/examples"), { recursive: true });
+          await checkRuntimeListing(origin, "cwd content shipped");
+          await checkReadAfterWrite(origin);
+          writeFileSync(join(cwd, "content/examples/en.mdx"), "unpackaged conflict");
+          await checkRuntimeListing(origin, "unpackaged conflict", true);
+          assert.equal((await request(origin, "/api/runtime-cwd")).body, "unpackaged conflict");
+          assert.equal((await request(origin, "/api/runtime-module")).body, "module content shipped");
+        });
+      }
     } finally {
       rmSync(isolated, { recursive: true, force: true });
       rmSync(unrelated, { recursive: true, force: true });
@@ -391,9 +715,116 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
     rmSync(join(dir, "data-tree/remove.txt"));
     appendFileSync(join(dir, ".gitignore"), "data-tree/newly-ignored.json\n");
     symlinkSync(join(dir, "traced/keep.txt"), join(dir, "data-tree/link.txt"));
-    for (let i = 0; i < 256; i++) writeFileSync(join(dir, `large/${i}.txt`), "extra");
-    truncateSync(join(dir, "oversize/seed.txt"), 50_000_001);
+    symlinkSync(process.execPath, join(dir, "traced/outbound.txt"));
+    const config = join(dir, "vite.config.ts");
+    writeFileSync(config, readFileSync(config, "utf8").replace("include: [] as string[]",
+      `include: ${JSON.stringify(["config/**", ...credentials.map(path => "./config/" + path)])} as string[]`));
   });
+});
+
+test("runtime file limits fail a real build unless explicitly raised or switched to warn", options, async () => {
+  await builtApp({
+    "package.json": manifest("runtime-limits"),
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": text("Home"),
+    "app/api/big/route.ts": `import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+export async function GET() { return Response.json(await readdir(join(process.cwd(), "big"))); }`,
+    "big/seed.txt": "seed",
+    "huge/seed.txt": "seed",
+    "many/seed.txt": "seed",
+  }, async dir => {
+    const config = join(dir, "vite.config.ts");
+    const original = readFileSync(config, "utf8");
+    const artifact = join(dir, ".output", "runtime-files");
+    const update = (settings: { limit?: number; warn?: boolean; include?: string[] }) => {
+      rmSync(join(dir, ".output"), { recursive: true, force: true });
+      writeFileSync(config, original.replace("maxFilesPerDirectory: 256", `maxFilesPerDirectory: ${settings.limit ?? 256}`)
+        .replace('onLimit: "error"', `onLimit: ${JSON.stringify(settings.warn ? "warn" : "error")}`)
+        .replace("include: [] as string[]", `include: ${JSON.stringify(settings.include ?? [])} as string[]`));
+      return viteBuild(dir);
+    };
+    for (let i = 0; i < 256; i++) writeFileSync(join(dir, `big/${i}.txt`), "extra");
+    const overDirectory = "[runtime files] not copied big: 257 files, 1284 bytes; runtimeFiles.maxFilesPerDirectory is 256 (review and raise it in vite.config or add an explicit include); set runtimeFiles.onLimit: \"warn\" in vite.config to build without this group";
+    const failed = update({});
+    assert.equal(failed.status, 1);
+    assert.ok(failed.log.includes(overDirectory));
+    const raised = update({ limit: 257 });
+    assert.equal(raised.status, 0, raised.log);
+    assert.ok(existsSync(join(artifact, "big/255.txt")));
+    truncateSync(join(dir, "huge/seed.txt"), 50_000_001);
+    const byteLimit = update({ include: ["huge/**"] });
+    assert.equal(byteLimit.status, 1);
+    assert.match(byteLimit.log, /1 files, 50000001 bytes; hard total limit is 5000 files \/ 50000000 bytes/);
+    for (let i = 0; i < 5000; i++) writeFileSync(join(dir, `many/${i}.txt`), "");
+    const fileLimit = update({ include: ["many/**"] });
+    assert.equal(fileLimit.status, 1);
+    assert.match(fileLimit.log, /5001 files, 4 bytes; hard total limit is 5000 files \/ 50000000 bytes/);
+    const warn = update({ warn: true, include: ["huge/**", "many/**"] });
+    assert.equal(warn.status, 0, warn.log);
+    assert.ok(warn.log.includes(overDirectory));
+    assert.match(warn.log, /5002 files, 50000005 bytes; hard total limit is 5000 files \/ 50000000 bytes/);
+    for (const path of ["huge", "many", "big"]) assert.ok(!existsSync(join(artifact, path)), path);
+  });
+});
+
+test("runtime file inference uses parent repo excludes and falls back when Git is missing or broken", options, async () => {
+  const gitOnly = ["info.txt", "global.txt"];
+  const ignored = ["root.txt", "nested/hide.txt", "tracked.txt", "parent.txt"];
+  const allowed = ["public.txt", "nested/keep.txt", "explicit.txt"];
+  await builtApp({
+    "package.json": manifest("runtime-git-excludes"),
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": text("Home"),
+    "app/api/data/route.ts": `import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+export async function GET() { return Response.json(await readdir(join(process.cwd(), "data"))); }`,
+    "app/api/more/route.ts": `import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+export async function GET() { return Response.json(await readdir(join(process.cwd(), "more"))); }`,
+    "more/live.txt": "data",
+    "more/parent.txt": "ignore",
+    "next.config.js": `export default { outputFileTracingIncludes: { "/api/data": ["data/explicit.txt"] } };`,
+    ".gitignore": "data/root.txt\ndata/tracked.txt\ndata/explicit.txt\n",
+    "data/nested/.gitignore": "*.txt\n!keep.txt\n",
+    ...Object.fromEntries([...gitOnly, ...ignored, ...allowed].map(path => [`data/${path}`, "data"])),
+  }, async dir => {
+    const artifactDir = join(dir, ".output", "runtime-files", "data");
+    const copied = (path: string) => existsSync(join(artifactDir, path));
+    for (const path of allowed) assert.ok(copied(path), path);
+    for (const path of [...ignored, ...gitOnly]) assert.ok(!copied(path), path);
+    const root = dirname(dir);
+    const warning = /\[runtime files\] git check-ignore failed/g;
+    const fallback = (reason?: RegExp, env?: NodeJS.ProcessEnv) => {
+      rmSync(join(dir, ".output"), { recursive: true, force: true });
+      const result = viteBuild(dir, env);
+      assert.equal(result.status, 0, result.log);
+      assert.equal([...result.log.matchAll(warning)].length, reason ? 1 : 0, result.log);
+      if (reason) assert.match(result.log, reason);
+      for (const path of [...allowed, ...gitOnly]) assert.ok(copied(path), path);
+      for (const path of ignored) assert.ok(!copied(path), path);
+      assert.ok(existsSync(join(artifactDir, "../more/live.txt")));
+      assert.ok(!existsSync(join(artifactDir, "../more/parent.txt")));
+    };
+    const bin = join(root, "bin-without-git");
+    mkdirSync(bin);
+    symlinkSync(process.execPath, join(bin, "node"));
+    fallback(/spawnSync git ENOENT/, { PATH: bin });
+    renameSync(join(root, ".git"), join(root, ".saved-git"));
+    writeFileSync(join(root, ".git"), "gitdir: former-build-stage/worktree\n");
+    fallback(/not a git repository/);
+    rmSync(join(root, ".git"));
+    fallback();
+  }, dir => {
+    const root = dirname(dir);
+    run(root, "git", ["init", "--quiet"]);
+    run(root, "git", ["add", "-f", "--", "app/data/tracked.txt"]);
+    appendFileSync(join(root, ".git/info/exclude"), "\n/app/data/info.txt\n");
+    writeFileSync(join(root, ".gitignore"), "/app/data/parent.txt\n/app/more/parent.txt\n");
+    const global = join(root, "global-excludes");
+    writeFileSync(global, "/app/data/global.txt\n");
+    run(root, "git", ["config", "--local", "core.excludesFile", global]);
+  }, "app");
 });
 
 test("a next.config function of the phase gets the build phase in vite build and the production server's in the built server", options, async () => {

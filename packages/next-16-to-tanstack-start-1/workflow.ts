@@ -17,6 +17,7 @@ import {
 } from "codemod/workflow";
 import { docker } from "@codemod-models/docker-1";
 import {
+  FORBIDDEN_RUNTIME_PATH,
   next,
   type AppRouterApp as NextApp,
   type AppRouterFile,
@@ -1124,6 +1125,9 @@ function migrationHeadline(
   },
   testLoads: string | undefined,
 ): string {
+  const inlineActions = out.flagged.filter((flag) =>
+    String((flag as { why?: string }).why ?? "").startsWith("inline server action"),
+  ).length;
   const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   const parts = [
     `${plural(out.flagged.length, "flag")} to review`,
@@ -1142,6 +1146,11 @@ function migrationHeadline(
     ...(out.lifecycleScriptsSkipped.length
       ? [
           "Install scripts didn't run (lifecycleScriptsSkipped lists them): run their code generators, not database migrations, before you typecheck or test this app or any other package of the workspace, since generated code they import may be missing.",
+        ]
+      : []),
+    ...(inlineActions
+      ? [
+          `${plural(inlineActions, "inline server action")} (a "use server" function inside a component) won't run: move ${inlineActions === 1 ? "it" : "each"} to a "use server" module; flagged with ${inlineActions === 1 ? "its" : "each"} file and line.`,
         ]
       : []),
     ...(testLoads ? [`Native navigation: ${testLoads}.`] : []),
@@ -1691,6 +1700,8 @@ ${router().fileRouteStatement(route.id, [
     note: `Next.js had no page here, only ${route.source.split("/").pop()}, so the URL was a 404.`,
   },
   { name: "beforeLoad", value: "() => {\n    throw notFound();\n  }" },
+  { note: "Not a page: the server's checks (src/start/next/request.ts) don't take this URL as one." },
+  { name: "staticData", value: "{ nextToStartNoPage: true }" },
 ])}`;
 }
 
@@ -3175,13 +3186,22 @@ function appCode(
       standInsKept.add(source);
     }
     const client = directiveOf(root)?.value === "use client";
+    // next/dynamic with ssr: false in a Server Component: Next.js fails the build; the stand-in renders it
+    // on the server there, so it is flagged.
+    if (!client && root.text().includes("next/dynamic"))
+      for (const call of dynamicWithoutSsr(root))
+        flagged.push({
+          file: path,
+          line: call.range().start.line + 1,
+          why: "next/dynamic with ssr: false in a Server Component: Next.js refuses it at build time; Start renders the component on the server here. Move the dynamic() call into a Client Component (\"use client\") to keep it browser-only",
+        });
     if (root.text().includes("use server"))
       for (const action of next().findServerActions(root))
         if (action.declared === "inline")
           flagged.push({
             file: path,
             line: action.node.range().start.line + 1,
-            why: `inline server action${action.name ? ` ${action.name}` : ""}: it stays a "use server" function for Start's RSC build, which renders its form; a form posted without JavaScript doesn't run it (Next.js does), so check it in a browser or move it to a "use server" module, which becomes a server function`,
+            why: `inline server action${action.name ? ` ${action.name}` : ""} doesn't run on the migrated app: with JavaScript the browser throws "Unsupported Flight action reference", and a form posted without JavaScript gets the page back without running it. Move it to a "use server" module (export it there and import it here), which becomes a server function; a value it closes over becomes an argument, which a client can change, so check it (and the session) inside the function`,
           });
     const { edits, actionModule, implementation, flags, native } = moduleEdits(
       root,
@@ -3331,6 +3351,133 @@ function standInAliases(
  * next.config as app.config.ts (what still runs per request) and vite.config.ts (the build), with
  * Start's server and router entries. `code` is what `appCode` returned.
  */
+interface RouteFileFacts {
+  kind: string;
+  file: string;
+  path: string;
+  routesDir: string;
+  router?: string;
+}
+
+const IMPORT_SPECIFIERS =
+  /(?:import|export)\s[^'"`;]*?from\s*["']([^"']+)["']|import\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)|require\(\s*["']([^"']+)["']\s*\)/g;
+
+/** `a/b/../c` -> `a/c`, with `/` separators. */
+function normalizePath(path: string): string {
+  const out: string[] = [];
+  for (const part of path.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") out.pop();
+    else out.push(part);
+  }
+  return out.join("/");
+}
+
+/**
+ * The Next.js pages whose module graph includes each server action module (app-relative paths), read from
+ * the app's own files: a page with its layouts, templates and boundaries, through every relative or
+ * tsconfig `paths` import, Client Components included. Only for the flag below; the build derives the map
+ * the server checks (src/start/server-function-pages.ts) from Vite's module graph.
+ */
+function serverFunctionPages(
+  app: NextApp,
+  sources: readonly string[],
+  routeFiles: readonly RouteFileFacts[],
+  actionModules: readonly string[],
+  tsconfigPaths: Record<string, string[]>,
+): Record<string, string[]> {
+  if (!actionModules.length) return {};
+  const known = new Set(sources);
+  const appDir = app.dir === "." ? "" : app.dir;
+  const resolveFile = (base: string): string | null => {
+    const stem = base.replace(/\.(m|c)?js$/, "");
+    for (const candidate of [base, stem].flatMap((b) => ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", "/index.ts", "/index.tsx", "/index.js", "/index.jsx"].map((ext) => b + ext)))
+      if (known.has(candidate)) return candidate;
+    return null;
+  };
+  const resolveSpecifier = (from: string, specifier: string): string | null => {
+    if (specifier.startsWith(".")) return resolveFile(normalizePath(`${from.split("/").slice(0, -1).join("/")}/${specifier}`));
+    for (const [pattern, targets] of Object.entries(tsconfigPaths)) {
+      const star = pattern.endsWith("*");
+      const prefix = star ? pattern.slice(0, -1) : pattern;
+      if (star ? !specifier.startsWith(prefix) : specifier !== pattern) continue;
+      for (const target of targets) {
+        const found = resolveFile(normalizePath(`${appDir}/${star ? target.replace("*", specifier.slice(prefix.length)) : target}`));
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  const edges = new Map<string, string[]>();
+  const importsOf = (file: string): string[] => {
+    let out = edges.get(file);
+    if (out) return out;
+    out = [];
+    let text = "";
+    try {
+      text = files.read(file);
+    } catch {
+      text = "";
+    }
+    for (const match of text.matchAll(IMPORT_SPECIFIERS)) {
+      const specifier = match[1] ?? match[2] ?? match[3] ?? match[4];
+      const found = specifier ? resolveSpecifier(file, specifier) : null;
+      if (found) out.push(found);
+    }
+    edges.set(file, out);
+    return out;
+  };
+  const actions = new Map(actionModules.map((module) => [inApp(app, module), module]));
+  const dirOf = (file: string) => file.split("/").slice(0, -1).join("/");
+  const boundaries = routeFiles.filter((r) => r.router !== "pages" && ["layout", "template", "loading", "error", "not-found", "global-error", "forbidden", "unauthorized"].includes(r.kind));
+  const out: Record<string, Set<string>> = {};
+  for (const page of routeFiles.filter((r) => r.router !== "pages" && r.kind === "page")) {
+    const dir = dirOf(page.file);
+    const roots = [page.file, ...boundaries.filter((b) => b.routesDir === page.routesDir && (dir === dirOf(b.file) || dir.startsWith(`${dirOf(b.file)}/`))).map((b) => b.file)];
+    const seen = new Set<string>();
+    const queue = [...roots];
+    while (queue.length) {
+      const file = queue.pop()!;
+      if (seen.has(file)) continue;
+      seen.add(file);
+      const action = actions.get(file);
+      if (action) (out[action] ??= new Set()).add(page.path);
+      queue.push(...importsOf(file));
+    }
+  }
+  return Object.fromEntries(Object.entries(out).map(([module, pages]) => [module, [...pages].sort()]));
+}
+
+/**
+ * Action modules several pages include, when proxy.ts answers by path (a redirect, a 401/403, a rewrite
+ * on a pathname or matcher): those rules protect an action only as much as the least protected page
+ * that includes it, as in Next.js.
+ */
+function sharedActionFlags(proxyText: string | null, pages: Record<string, string[]>): Flag[] {
+  if (!proxyText || !/pathname|matcher/.test(proxyText) || !/redirect\(|rewrite\(|status:\s*40[13]/.test(proxyText)) return [];
+  return Object.entries(pages)
+    .filter(([, paths]) => paths.length > 1)
+    .map(([file, paths]) => ({
+      file,
+      why: `server actions here are part of ${paths.length} pages (${paths.join(", ")}); proxy.ts's path rules apply to them per page, as in Next.js, so they run for whichever of those pages passes: check the session inside the action, as Next.js's docs advise`,
+    }));
+}
+
+/** The next/dynamic calls in this module that pass `ssr: false` in their options object. */
+function dynamicWithoutSsr(root: SgNode): SgNode[] {
+  const local = root.findAll({ rule: { kind: "import_statement" } })
+    .filter((statement) => /^["']next\/dynamic(?:\.js)?["']$/.test(statement.field("source")?.text() ?? ""))
+    .map((statement) => statement.children().find((c) => c.kind() === "import_clause")?.children().find((c) => c.kind() === "identifier")?.text())
+    .find(Boolean);
+  if (!local) return [];
+  return root.findAll({ rule: { kind: "call_expression" } }).filter((call) => {
+    if (call.field("function")?.text() !== local) return false;
+    const options = call.field("arguments")?.children().filter((c) => c.isNamed())[1];
+    return options?.kind() === "object" && options.children().some((pair) =>
+      pair.kind() === "pair" && pair.field("key")?.text().replace(/["']/g, "") === "ssr" && pair.field("value")?.text() === "false");
+  });
+}
+
 function buildSetup(
   app: NextApp,
   code: AppCode,
@@ -3432,6 +3579,8 @@ function buildSetup(
   const tsconfigPaths: Record<string, string[]> =
     parseJsonc(files.exists(tsconfig) ? files.read(tsconfig) : "{}")
       .compilerOptions?.paths ?? {};
+  const routeInventory = inventory as unknown as { sources?: readonly string[]; routeFiles?: readonly RouteFileFacts[] };
+  const actionPages = serverFunctionPages(app, routeInventory.sources ?? [], routeInventory.routeFiles ?? [], code.actionModules, tsconfigPaths);
   const assets = inventory.assetReads;
   facts.runtimeFiles = Boolean(assets.runtimeAssets.length || facts.runtimeFiles);
   const fromConfig = (path: string) => relativePath(viteConfig, path);
@@ -3456,6 +3605,7 @@ function buildSetup(
         nitroPlugins: [
           `${STAND_INS_DIR}/runtime-env.ts`,
           `${STAND_INS_DIR}/exit-on-signal.ts`,
+          `${STAND_INS_DIR}/server-function-pages-runtime.ts`,
           ...(instrumentation ? [instrumentation] : []),
         ],
         inlinedReads: assets.inlined.map((asset) => ({
@@ -3510,6 +3660,7 @@ function buildSetup(
     unknown: facts.unknown,
     inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`),
     flagged: [
+      ...sharedActionFlags(inventory.proxyFile ? files.read(at(inventory.proxyFile)) : null, actionPages),
       ...assets.flagged,
       ...assets.runtimeFlags,
       ...(config && facts.staticExportLine !== undefined
@@ -8317,7 +8468,21 @@ function mdxPluginName(pkg: string): string {
 function readMdx(root: SgNode): MdxFacts | null {
   const statement = root.findAll({ rule: { kind: "import_statement" } }).find((s) => s.field("source")?.text().slice(1, -1) === "@next/mdx");
   const local = statement?.children().find((c) => c.kind() === "import_clause")?.children().find((c) => c.kind() === "identifier")?.text();
-  if (!statement || !local) return null;
+  if (!statement || !local) {
+    // A CommonJS next.config requires it: not read (its options run in next.config's own scope), but flagged.
+    const required = root.findAll({ rule: { pattern: 'require("@next/mdx")' } })[0] ?? root.findAll({ rule: { pattern: "require('@next/mdx')" } })[0];
+    if (!required) return null;
+    let declarator: SgNode | null = required;
+    while (declarator && declarator.kind() !== "variable_declarator") declarator = declarator.parent();
+    return {
+      wrapper: declarator?.field("name")?.text() ?? null,
+      line: required.range().start.line + 1,
+      options: null,
+      imports: [],
+      extension: null,
+      why: "next.config requires @next/mdx (CommonJS); only `import createMDX from \"@next/mdx\"` with options vite.config.ts can evaluate is converted",
+    };
+  }
   const call = root.findAll({ rule: { kind: "call_expression" } }).find((c) => c.field("function")?.text() === local);
   if (!call) return null;
   const declarator = call.parent()?.kind() === "variable_declarator" ? call.parent() : null;
@@ -8382,22 +8547,50 @@ function readMdx(root: SgNode): MdxFacts | null {
   // The names the options and extension use. next.config's own top-level declarations come along (with
   // the ones they use), and imports from next.config come with them.
   const declared = configDeclarations(root);
-  const carried = new Set<SgNode>();
-  const queue = [optionsNode, extensionNode].flatMap((node) => (node ? referencedNames(node) : []));
+  const imported = new Set(
+    root.findAll({ rule: { kind: "import_statement" } }).flatMap((statement) =>
+      (statement.children().find((c) => c.kind() === "import_clause")?.findAll({ rule: { kind: "identifier" } }) ?? []).map((id) => id.text()),
+    ),
+  );
+  // Statements by their offset: ast-grep hands out a new node object on each access.
+  const at = (node: SgNode) => node.range().start.index;
+  const callStatement = root.children().find((statement) => statement.range().start.index <= call.range().start.index && statement.range().end.index >= call.range().end.index);
+  const callAt = callStatement ? at(callStatement) : -1;
+  const carried = new Map<number, SgNode>();
+  const used = new Set<string>();
+  const queue = [optionsNode, extensionNode].flatMap((node) => (node ? freeNames(node) : []));
   while (queue.length) {
     const name = queue.shift()!;
+    if (used.has(name)) continue;
+    used.add(name);
     const statement = declared.get(name);
-    if (!statement || carried.has(statement)) continue;
-    if (statement.range().start.index <= call.range().start.index && statement.range().end.index >= call.range().end.index)
-      return unread(`the options use ${name}, which is createMDX()'s own result`, statement);
+    if (!statement) {
+      if (imported.has(name) || CONFIG_GLOBALS.has(name)) continue;
+      return unread(`the options use ${name}, which isn't an import or a top-level declaration of next.config (a parameter of its function, say), so vite.config.ts can't evaluate it the same way`, optionsNode ?? call);
+    }
+    if (at(statement) === callAt)
+      return unread(`the options use ${name}, which is declared with createMDX()'s own call`, statement);
     if (/\b(require|__dirname|__filename|module\.exports|exports)\b/.test(statement.text()))
       return unread(`the options use ${name}, whose declaration uses CommonJS (require, __dirname), which vite.config.ts can't run`, statement);
     if (statement.kind() === "export_statement" && /^export\s+default\b/.test(statement.text()))
       return unread(`the options use ${name}, next.config's default export`, statement);
-    carried.add(statement);
-    queue.push(...referencedNames(statement));
+    if (!carried.has(at(statement))) {
+      carried.set(at(statement), statement);
+      queue.push(...freeNames(statement));
+    }
   }
-  const prelude = [...carried]
+  // Their value must be what createMDX() saw: no other statement of next.config may touch them.
+  for (const name of used) {
+    if (!declared.has(name) && !imported.has(name)) continue;
+    for (const statement of root.children()) {
+      if (at(statement) === callAt || carried.has(at(statement)) || statement.kind() === "import_statement") continue;
+      if (referencedNames(statement).includes(name))
+        return unread(`the options use ${name}, which another statement of next.config also uses (it could change it before createMDX() runs)`, statement);
+    }
+  }
+  if ([optionsNode, extensionNode, ...carried.values()].some((node) => node && /\bprocess\.env\b/.test(node.text())))
+    return unread("the options read process.env, which vite.config.ts evaluates at another point than next.config", optionsNode ?? call);
+  const prelude = [...carried.values()]
     .sort((a, b) => a.range().start.index - b.range().start.index)
     .map((statement) => statement.text().replace(/^export\s+/, ""));
   facts.options = options;
@@ -8411,8 +8604,7 @@ function readMdx(root: SgNode): MdxFacts | null {
 
 /**
  * Whether vite.config.ts compiles `file` with @mdx-js/rollup: next.config's @next/mdx options converted,
- * and its `extension` (default `.mdx`) matches. An `extension` that isn't a regex literal is the value
- * next.config gave @next/mdx, carried as it is, so it matches what Next.js compiled.
+ * and its `extension` (default `.mdx`) is a regex literal that matches.
  */
 function mdxCompiles(app: NextApp, file: string): boolean {
   if (!app.configFile || !/\.mdx?$/.test(file)) return false;
@@ -8426,12 +8618,42 @@ function mdxCompiles(app: NextApp, file: string): boolean {
   if (!mdx?.options) return false;
   if (!mdx.extension) return file.endsWith(".mdx");
   const literal = mdx.extension.match(/^\/(.+)\/([a-z]*)$/s);
-  if (!literal) return true;
+  // Not a regex literal: which files it matches isn't known here, so the route keeps its flag.
+  if (!literal) return false;
   try {
     return new RegExp(literal[1]!, literal[2]).test(file);
   } catch {
     return false;
   }
+}
+
+/** Globals next.config's MDX options may read: vite.config.ts has the same ones. */
+const CONFIG_GLOBALS = new Set([
+  "undefined", "NaN", "Infinity", "globalThis", "Object", "Array", "String", "Number", "Boolean", "Symbol", "BigInt", "Math", "JSON",
+  "Date", "RegExp", "Error", "TypeError", "Map", "Set", "WeakMap", "WeakSet", "Promise", "URL", "URLSearchParams", "console",
+  "structuredClone", "encodeURIComponent", "decodeURIComponent", "encodeURI", "decodeURI", "parseInt", "parseFloat", "isNaN", "isFinite", "process",
+]);
+
+/** The names `node` reads that it doesn't declare itself (its functions' parameters and locals). */
+function freeNames(node: SgNode): string[] {
+  const local = new Set<string>();
+  for (const binding of node.findAll({
+    rule: {
+      any: [
+        { kind: "identifier", inside: { kind: "formal_parameters", stopBy: "end" } },
+        { kind: "identifier", inside: { kind: "variable_declarator", field: "name", stopBy: "end" } },
+        { kind: "identifier", inside: { kind: "arrow_function", field: "parameter" } },
+        { kind: "identifier", inside: { kind: "catch_clause", field: "parameter", stopBy: "end" } },
+        { kind: "shorthand_property_identifier_pattern" },
+      ],
+    },
+  }))
+    local.add(binding.text());
+  for (const fn of node.findAll({ rule: { any: [{ kind: "function_declaration" }, { kind: "function_expression" }, { kind: "class_declaration" }] } })) {
+    const name = fn.field("name")?.text();
+    if (name && fn !== node) local.add(name);
+  }
+  return referencedNames(node).filter((name) => !local.has(name));
 }
 
 /** The names a node reads: identifiers and shorthand properties (not property names or keys). */
@@ -9158,6 +9380,7 @@ function viteConfigText({
   const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles, startEntry: "start/next-page-request" });
   const imports = [
     `import { existsSync${inlinedReads.length || facts.runtimeFiles ? ", readFileSync" : ""}${facts.runtimeFiles ? ", constants as fsConstants, copyFileSync, mkdirSync, realpathSync, statSync, writeFileSync" : ""} } from "node:fs";`,
+    ...(facts.runtimeFiles ? ['import { spawnSync } from "node:child_process";'] : []),
     ...(facts.runtimeFiles ? ['import { createRequire as buildRequire } from "node:module";'] : []),
     ...(facts.runtimeFiles ? ['import { globSync } from "tinyglobby";'] : []),
     'import * as nodePath from "node:path";',
@@ -9184,6 +9407,7 @@ function viteConfigText({
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
     'import { actionReferenceEnvironments, devServer, flightControlDigests } from "./src/start/dev-server";',
     'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
+    'import { serverFunctionPages } from "./src/start/server-function-pages";',
   ];
   const plugins = [
     ...(facts.runtimeFiles ? ["runtimeFileReads()"] : []),
@@ -9195,6 +9419,9 @@ function viteConfigText({
     "sourceModuleUrls()",
     "clientStylesheetNames()",
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
+    // Which pages include each server action, read from every module Vite transforms (enforce: "pre",
+    // ahead of Start's compiler and the RSC plugin, so it reads the source's own imports).
+    "serverFunctionPages()",
     ...startVite.plugins,
     'actionReferenceEnvironments(fileURLToPath(new URL("./src/start/action-references.ts", import.meta.url)))',
     'flightControlDigests(fileURLToPath(new URL("./src/start/flight-control.ts", import.meta.url)))',
@@ -9381,9 +9608,9 @@ return ${config.trimEnd()};
 function runtimeFileReadsText(reads: readonly FromStep<RuntimeAssetRead>[], workspaceDepth: number, traceRoutes: readonly string[]): string {
   return `// Select server inputs at build time, not at migration time.
 // Only raise the inference limit after reviewing the directory. Use include for intentional extra data.
-const runtimeFiles = { maxFilesPerDirectory: 256, include: [] as string[] };
+const runtimeFiles = { maxFilesPerDirectory: 256, include: [] as string[], onLimit: "error" as "error" | "warn" };
 type RuntimeRead = { module: string; call: string; argument: string; file?: string; directory?: string; extension?: string;
-  glob?: "cwd" | "pattern"; globHasOptions?: boolean; moduleRelative?: boolean; packagePrefix?: string; packageDirectory?: string; require?: boolean };
+  glob?: "cwd" | "pattern"; listing?: string; moduleRelative?: boolean; packagePrefix?: string; packageDirectory?: string; require?: boolean };
 const runtimeReads: RuntimeRead[] = ${JSON.stringify(reads.map(({ files: _preview, ...read }) => read))};
 const traceRoutes: string[] = ${JSON.stringify([...new Set(traceRoutes)])};
 type RuntimeCopy = { from: string; to: string; bytes: number };
@@ -9394,8 +9621,7 @@ const withinRuntimeRoot = (root: string, path: string) => {
   return rel !== ".." && !rel.startsWith(".." + nodePath.sep) && !nodePath.isAbsolute(rel);
 };
 const runtimeSegments = (path: string) => path.split(nodePath.sep);
-const forbiddenRuntimePath = (path: string) => runtimeSegments(path).some(part =>
-  part.toLowerCase() === ".git" || part.toLowerCase().startsWith(".env"));
+const forbiddenRuntimePath = (path: string) => ${FORBIDDEN_RUNTIME_PATH}.test(runtimeSegments(path).join("/"));
 let runtimePlan: ReturnType<typeof planRuntimeFiles> | undefined;
 function planRuntimeFiles() {
   const appDir = realpathSync(fileURLToPath(new URL(".", import.meta.url)));
@@ -9403,13 +9629,21 @@ function planRuntimeFiles() {
   const req = buildRequire(import.meta.url);
   const matchGlob = req("picomatch") as (patterns: string | string[], options: { dot: boolean; contains?: boolean }) => (path: string) => boolean;
   const ignore = req("ignore") as () => { add(text: string): void; test(path: string): { ignored: boolean; unignored: boolean } };
+  // The application workspace can be nested inside the actual repository.
+  let ignoreRoot = workspace;
+  while (!existsSync(nodePath.join(ignoreRoot, ".git"))) {
+    const parent = nodePath.dirname(ignoreRoot);
+    if (parent === ignoreRoot) break;
+    ignoreRoot = parent;
+  }
+  let useGit = existsSync(nodePath.join(ignoreRoot, ".git"));
   const rules = new Map<string, ReturnType<typeof ignore>>();
-  const gitignored = (from: string) => {
-    const parts = runtimeSegments(nodePath.relative(workspace, from));
+  const ignoredByFiles = (from: string) => {
+    const parts = runtimeSegments(nodePath.relative(ignoreRoot, from));
     // A negation can't unignore an entry beneath an ignored directory.
     const inherited: { root: string; matcher: ReturnType<typeof ignore> }[] = [];
     for (let index = 0; index < parts.length; index++) {
-      const dir = nodePath.join(workspace, ...parts.slice(0, index));
+      const dir = nodePath.join(ignoreRoot, ...parts.slice(0, index));
       let matcher = rules.get(dir);
       if (!matcher) {
         matcher = ignore();
@@ -9428,15 +9662,40 @@ function planRuntimeFiles() {
     }
     return false;
   };
+  const ignoredPaths = (paths: string[]) => {
+    if (!paths.length) return new Set<string>();
+    if (!useGit) return new Set(paths.filter(ignoredByFiles));
+    // --no-index also tests paths tracked before being ignored; this keeps the
+    // result consistent with the Docker build stage, which has no index.
+    // Prefix ./ so names starting with : are not interpreted as pathspec magic.
+    const relative = paths.map(path => "./" + nodePath.relative(ignoreRoot, path).split(nodePath.sep).join("/"));
+    const result = spawnSync("git", ["check-ignore", "--no-index", "-z", "--stdin"], {
+      cwd: ignoreRoot, encoding: "utf8", input: relative.join("\\0") + "\\0", maxBuffer: 16 * 1024 * 1024,
+    });
+    if (result.error || (result.status !== 0 && result.status !== 1)) {
+      useGit = false;
+      console.warn("[runtime files] git check-ignore failed (" + (result.error?.message ?? result.stderr.trim()) +
+        "); using .gitignore files only");
+      return new Set(paths.filter(ignoredByFiles));
+    }
+    return new Set(result.stdout.split("\\0").filter(Boolean).map(path => nodePath.join(ignoreRoot, path)));
+  };
   const copies = new Map<string, RuntimeCopy>();
   let total = 0;
+  const overLimit = (message: string) => {
+    const details = "[runtime files] not copied " + message +
+      '; set runtimeFiles.onLimit: "warn" in vite.config to build without this group';
+    if (runtimeFiles.onLimit !== "warn") throw new Error(details);
+    console.warn(details);
+    return false;
+  };
   const entry = (from: string, to: string, explicit = false): RuntimeCopy | undefined => {
     if (!withinRuntimeRoot(workspace, from) || forbiddenRuntimePath(nodePath.relative(workspace, from))) return;
     try {
       const resolved = realpathSync(from);
       if (!withinRuntimeRoot(workspace, resolved) || forbiddenRuntimePath(nodePath.relative(workspace, resolved))) return;
       if (!explicit && (from !== resolved || runtimeSegments(nodePath.relative(workspace, resolved)).some(part =>
-          part.startsWith(".") || ["node_modules", "dist", "build", "coverage"].includes(part)) || gitignored(from))) return;
+          part.startsWith(".") || ["node_modules", "dist", "build", "coverage"].includes(part)))) return;
       const stat = statSync(resolved);
       if (stat.isFile()) return { from: resolved, to, bytes: stat.size };
     } catch (error) {
@@ -9450,14 +9709,15 @@ function planRuntimeFiles() {
     const newFiles = [...group.values()].filter(item => !copies.has(item.to));
     const newBytes = newFiles.reduce((sum, item) => sum + item.bytes, 0);
     const directoryLimit = Math.max(0, Math.min(runtimeFiles.maxFilesPerDirectory, runtimeBudget.files));
-    if (inferred && newFiles.length > directoryLimit) {
-      console.warn("[runtime files] not copied " + label + ": " + group.size + " files, " + bytes + " bytes; runtimeFiles.maxFilesPerDirectory is " + directoryLimit + " (review and raise it in vite.config or add an explicit include)");
-      return false;
-    }
+    const description = label + ": " + group.size + " files, " + bytes + " bytes";
     if (group.size > runtimeBudget.files || bytes > runtimeBudget.bytes ||
         copies.size + newFiles.length > runtimeBudget.files || total + newBytes > runtimeBudget.bytes) {
-      console.warn("[runtime files] not copied " + label + ": " + group.size + " files, " + bytes + " bytes (file/byte budget exceeded)");
-      return false;
+      return overLimit(description + "; hard total limit is " + runtimeBudget.files + " files / " + runtimeBudget.bytes +
+        " bytes (artifact would reach " + (copies.size + newFiles.length) + " files / " + (total + newBytes) + " bytes)");
+    }
+    if (inferred && newFiles.length > directoryLimit) {
+      return overLimit(description + "; runtimeFiles.maxFilesPerDirectory is " + directoryLimit +
+        " (review and raise it in vite.config or add an explicit include)");
     }
     if (!group.size) return false;
     for (const item of newFiles) copies.set(item.to, item);
@@ -9487,7 +9747,7 @@ function planRuntimeFiles() {
       const name = next.startsWith("@") ? parts[i + 2] : next;
       return Boolean(name) && !magic(next) && !magic(name!);
     };
-    if (!withinRuntimeRoot(workspace, absolute) || !withinRuntimeRoot(workspace, traceRoot) ||
+    if (nodePath.isAbsolute(pattern) || !withinRuntimeRoot(workspace, absolute) || !withinRuntimeRoot(workspace, traceRoot) ||
         !withinRuntimeRoot(traceRoot, anchor) || forbiddenRuntimePath(relative) ||
         /(?:^|\\/)\\.\\.(?:\\/|$)/.test(pattern.slice(pattern.search(/[*?\\[\\]{}()!]/) < 0 ? pattern.length : pattern.search(/[*?\\[\\]{}()!]/))) ||
         !namedModules.every(namesDependency)) {
@@ -9498,12 +9758,32 @@ function planRuntimeFiles() {
       console.warn("[runtime files] refused trace include symlink " + pattern);
       return [];
     }
-    return globSync(relative, { cwd: workspace, dot: true, followSymbolicLinks: false }).flatMap(path => {
-      if (runtimeSegments(path).filter(part => part === "node_modules").length > namedModules.length) return [];
+    // Literal paths can opt into a hidden file, but a glob cannot, even with a literal
+    // dot segment. Keep the explicitly named pnpm store directory for Next's dependency traces.
+    const hiddenGlobMatch = (path: string) => firstMagic !== -1 && runtimeSegments(path).some((part, i) =>
+      part.startsWith(".") && !(part === ".pnpm" && i < firstMagic && namedModules.includes(i - 1) && parts[i] === part));
+    const candidates = firstMagic === -1 ? (existsSync(absolute) ? [relative] : []) :
+      globSync(relative, { cwd: workspace, dot: true, followSymbolicLinks: false });
+    return candidates.flatMap(path => {
+      const refuse = (why: string) => {
+        console.warn("[runtime files] refused trace match " + JSON.stringify(path) + " (" + why + "; include " + JSON.stringify(pattern) + ")");
+        return [];
+      };
+      if (forbiddenRuntimePath(path)) return refuse("credential or protected path");
+      if (hiddenGlobMatch(path)) return refuse("hidden path requires an exact include");
+      if (runtimeSegments(path).filter(part => part === "node_modules").length > namedModules.length) return refuse("unnamed dependency");
       const from = nodePath.join(workspace, path);
+      const resolved = realpathSync(from);
+      if (!withinRuntimeRoot(traceRoot, resolved)) return refuse("symlink outside trace root");
+      const target = nodePath.relative(workspace, resolved);
+      if (forbiddenRuntimePath(target) || (from !== resolved &&
+          // Named dependency symlinks may resolve into the internal pnpm store.
+          !runtimeSegments(target).every((part, i, segments) => !part.startsWith(".") ||
+            (part === ".pnpm" && segments[i - 1] === "node_modules" && namedModules.length > 0))))
+        return refuse("protected symlink target");
       const dest = withinRuntimeRoot(appDir, from) ? nodePath.relative(appDir, from) : nodePath.join(".workspace", path);
       const item = entry(from, dest, true);
-      return item && withinRuntimeRoot(traceRoot, item.from) ? [item] : [];
+      return item ? [item] : [];
     });
   };
   const excluded = (patterns: string[], from: string) => patterns.length > 0 &&
@@ -9548,7 +9828,7 @@ function planRuntimeFiles() {
     const pkg = Boolean(group[0]!.packageDirectory);
     const root = pkg ? workspace : appDir;
     const paths = group[0]!.file ? [key] : listDirectory(root, key);
-    const entries = paths.flatMap(path => {
+    const candidates = paths.flatMap(path => {
       const from = nodePath.join(root, path);
       const to = pkg ? nodePath.join(".packages", path) : path;
       if (!copies.has(to) && (!inferContentExtension.test(path) || !group.some(read => !read.extension || path.endsWith("." + read.extension)))) return [];
@@ -9556,6 +9836,8 @@ function planRuntimeFiles() {
       if (!item || (routeExcludes.length && routeExcludes.every(patterns => excluded(patterns, from)))) return [];
       return [item];
     });
+    const ignored = ignoredPaths(candidates.filter(item => !copies.has(item.to)).map(item => item.from));
+    const entries = candidates.filter(item => copies.has(item.to) || !ignored.has(item.from));
     if (!add(key, entries, true)) continue;
     if (pkg) packageMembers.set(key, entries.map(item => item.to.slice(".packages/".length)));
     for (const read of group) {
@@ -9586,11 +9868,15 @@ function copyRuntimeFiles(output: string) {
   }
 }
 function runtimeFileReads(): Plugin {
+  const helper = "virtual:next-to-start/runtime-files";
   return {
     name: "next-to-start:runtime-file-reads",
     apply: "build",
     enforce: "pre",
     applyToEnvironment: (environment) => environment.config.consumer === "server",
+    buildStart() { runtimePlan ??= planRuntimeFiles(); },
+    resolveId(id) { if (id === helper) return "\\0" + helper; },
+    load(id) { if (id === "\\0" + helper) return runtimeFileHelpers(); },
     transform(code, id) {
       const file = id.split("?")[0];
       const reads = runtimeReads.filter(read => fileURLToPath(new URL(read.module, import.meta.url)) === file);
@@ -9610,28 +9896,36 @@ function runtimeFileReads(): Plugin {
           const lookup = Object.fromEntries((packageMembers.get(read.packageDirectory) ?? []).map(path =>
             [read.packagePrefix + path.slice(read.packageDirectory!.length + 1), nodePath.join(".packages", path)]));
           replacement = "__nextToStartLoadPackage(" + read.argument + ", " + JSON.stringify(lookup) + ", " + Boolean(read.require) + ")";
-        } else if (read.glob === "pattern") {
-          // A pattern like pages/**/*.mdx must still yield names starting with pages/.
-          const nextOptions = !read.globHasOptions
-            ? read.argument + ', { cwd: __nextToStartRuntimeFile(".") }'
-            : "{ ...(" + read.argument + '), cwd: __nextToStartRuntimeFile(".") }';
-          replacement = read.call.slice(0, offset) + nextOptions + read.call.slice(offset + read.argument.length);
         } else {
-          const path = read.glob === "cwd" ? "__nextToStartGlobOptions(" + read.argument + ", " +
-              (read.moduleRelative ? JSON.stringify([read.directory]) + ", " + JSON.stringify(appDir)
-                : JSON.stringify([...cwdDirs]) + ", process.cwd()") + ")"
-            : read.file ? "__nextToStartRuntimeFile(" + JSON.stringify(read.file) + ")"
-            : "__nextToStartContentPath(" + read.argument + ", " + JSON.stringify(read.directory) + ", " +
-              (read.moduleRelative ? JSON.stringify(appDir) : "process.cwd()") + ")";
-          replacement = read.call.slice(0, offset) + path + read.call.slice(offset + read.argument.length);
+          const base = read.moduleRelative ? JSON.stringify(appDir) : "process.cwd()";
+          const liveModule = read.moduleRelative ? JSON.stringify(file) : "null";
+          if (read.listing) {
+            const open = read.call.indexOf("(");
+            const dirs = read.glob === "cwd" && !read.moduleRelative ? [...cwdDirs] : [read.file ?? read.directory];
+            const params = [read.listing, read.glob ?? null, dirs].map(value => JSON.stringify(value)).join(", ");
+            replacement = "__nextToStartListing(" + params + ", " + base + ", " + liveModule +
+              ", " + read.call.slice(open + 1);
+          } else {
+            const path = "__nextToStartContentPath(" + read.argument + ", " + JSON.stringify(read.file ?? read.directory) +
+              ", " + base + ", " + liveModule + ")";
+            replacement = read.call.slice(0, offset) + path + read.call.slice(offset + read.argument.length);
+          }
         }
         changed = true;
         code = code.replaceAll(read.call, () => replacement);
       }
       if (!changed) return null;
       // Keep directives at the top. Module-scope and function-scope reads both use this resolver.
-      return code + "\\n" + \`import * as __nextToStartContentPaths from "node:path";
-import { existsSync as __nextToStartExists } from "node:fs";
+      return code + "\\nimport { __nextToStartContentPath, __nextToStartListing, __nextToStartLoadPackage } from " +
+        JSON.stringify(helper) + ";";
+    },
+  };
+}
+
+function runtimeFileHelpers() {
+  return \`import * as __nextToStartContentPaths from "node:path";
+import * as __nextToStartFs from "node:fs";
+import * as __nextToStartFsPromises from "node:fs/promises";
 import { createRequire as __nextToStartCreateRequire } from "node:module";
 import { fileURLToPath as __nextToStartFilePath, pathToFileURL as __nextToStartFileUrl } from "node:url";
 let __nextToStartRuntimeRoot;
@@ -9640,7 +9934,7 @@ function __nextToStartRuntimeFile(path) {
     // Bracket access leaves this URL alone in the source-module URL compatibility transform.
     for (let dir = __nextToStartContentPaths.dirname(__nextToStartFilePath(import.meta["url"]));;) {
       const root = __nextToStartContentPaths.join(dir, "runtime-files");
-      if (__nextToStartExists(__nextToStartContentPaths.join(root, ".next-to-start-runtime"))) {
+      if (__nextToStartFs.existsSync(__nextToStartContentPaths.join(root, ".next-to-start-runtime"))) {
         __nextToStartRuntimeRoot = root;
         break;
       }
@@ -9658,17 +9952,139 @@ function __nextToStartRelative(path, base) {
 function __nextToStartUnder(relative, directory) {
   return relative === directory || relative.startsWith(directory + __nextToStartContentPaths.sep);
 }
-function __nextToStartContentPath(path, directory, base) {
+function __nextToStartCanReadLive(module) {
+  return module === null || __nextToStartFs.existsSync(module);
+}
+function __nextToStartSelectPath(path, relative, module) {
+  if (__nextToStartCanReadLive(module) && __nextToStartFs.existsSync(path)) return path;
+  const copied = __nextToStartRuntimeFile(relative);
+  return __nextToStartFs.existsSync(copied) ? copied : path;
+}
+export function __nextToStartContentPath(path, directory, base, module) {
+  if (typeof path !== "string" && !(path instanceof URL)) return path;
   const relative = __nextToStartRelative(path, base);
-  return __nextToStartUnder(relative, directory) ? __nextToStartRuntimeFile(relative) : path;
+  return __nextToStartUnder(relative, directory) ? __nextToStartSelectPath(path, relative, module) : path;
 }
-function __nextToStartGlobOptions(options, dirs, base) {
-  if (typeof options.cwd !== "string" && !(options.cwd instanceof URL)) return options;
-  const relative = __nextToStartRelative(options.cwd, base);
-  if (!dirs.some(dir => __nextToStartUnder(relative, dir))) return options;
-  return { ...options, cwd: __nextToStartRuntimeFile(relative) };
+const __nextToStartSortNames = ([a], [b]) => a < b ? -1 : a > b ? 1 : 0;
+function __nextToStartMissing(error) {
+  return error?.code === "ENOENT";
 }
-function __nextToStartLoadPackage(request, files, sync) {
+function __nextToStartKey(root, entry) {
+  if (typeof entry === "string") return __nextToStartContentPaths.normalize(entry);
+  return __nextToStartContentPaths.join(
+    __nextToStartContentPaths.relative(root, entry.parentPath), entry.name.toString());
+}
+function __nextToStartMerge(live, copy, liveRoot, copyRoot) {
+  const entries = new Map();
+  const blocked = new Set();
+  for (const entry of live) {
+    const key = __nextToStartKey(liveRoot, entry);
+    entries.set(key, entry);
+    if (typeof entry !== "string" && !entry.isDirectory()) blocked.add(key);
+  }
+  for (const entry of copy) {
+    const key = __nextToStartKey(copyRoot, entry);
+    if (entries.has(key)) continue;
+    let parent = __nextToStartContentPaths.dirname(key);
+    while (parent !== "." && !blocked.has(parent)) {
+      const next = __nextToStartContentPaths.dirname(parent);
+      if (next === parent) break;
+      parent = next;
+    }
+    if (!blocked.has(parent)) entries.set(key, entry);
+  }
+  return [...entries].sort(__nextToStartSortNames);
+}
+function __nextToStartEntry([, entry]) {
+  // Older Node exposed this as path; parentPath is the native name on current Node.
+  if (typeof entry !== "string" && !("path" in entry))
+    Object.defineProperty(entry, "path", { configurable: true, get() { return this.parentPath; } });
+  return entry;
+}
+// A merged opendir has no single OS handle. Keep the Dir read/close and async iteration
+// contracts, retaining the real parentPath/path on each Dirent for direct filesystem reads.
+function __nextToStartMergedDir(path, entries) {
+  let cursor = 0, closed = false;
+  const check = () => {
+    if (closed) throw Object.assign(new Error("Directory handle was closed"), { code: "ERR_DIR_CLOSED" });
+  };
+  const readSync = () => { check(); return entries[cursor++] ?? null; };
+  const closeSync = () => { check(); closed = true; };
+  const callbackOrPromise = (action, callback) => {
+    const pending = Promise.resolve().then(action);
+    if (callback === undefined) return pending;
+    pending.then(value => callback(null, value), error => callback(error));
+  };
+  return {
+    path, readSync, closeSync,
+    read: callback => callbackOrPromise(readSync, callback),
+    close: callback => callbackOrPromise(closeSync, callback),
+    async *[Symbol.asyncIterator]() {
+      try { for (let entry; (entry = readSync()) !== null;) yield entry; }
+      finally { if (!closed) closeSync(); }
+    },
+  };
+}
+export function __nextToStartListing(operation, glob, dirs, base, module, ...args) {
+  const slash = operation.lastIndexOf("/");
+  const method = operation.slice(slash + 1);
+  const promise = operation.startsWith("fs/promises/");
+  const sync = method.endsWith("Sync");
+  const callback = !promise && !sync ? args.at(-1) : null;
+  const native = (promise ? __nextToStartFsPromises : __nextToStartFs)[method];
+  if (!promise && !sync && typeof callback !== "function") return native(...args);
+  const input = args[0];
+  const options = args[1] === callback ? undefined : args[1];
+  const root = glob === "pattern" ? base : glob ? options?.cwd : input;
+  if (typeof root !== "string" && !(root instanceof URL)) return native(...args);
+  const relative = __nextToStartRelative(root, base);
+  if (glob !== "pattern" && !dirs.some(dir => __nextToStartUnder(relative, dir))) return native(...args);
+  const copyRoot = __nextToStartRuntimeFile(relative);
+  const liveRoot = __nextToStartContentPaths.resolve(base, root instanceof URL ? __nextToStartFilePath(root) : root);
+  const useLive = __nextToStartCanReadLive(module);
+  const supplied = typeof options === "string" ? { encoding: options } : options;
+  if (glob) {
+    if (!__nextToStartFs.existsSync(glob === "pattern" ? __nextToStartRuntimeFile(dirs[0]) : copyRoot)) return native(...args);
+    const globOptions = cwd => ({ ...supplied, cwd });
+    const combine = (live, copy) => __nextToStartMerge(live, copy, liveRoot, copyRoot).map(__nextToStartEntry);
+    if (sync) return combine(useLive ? native(input, globOptions(liveRoot)) : [], native(input, globOptions(copyRoot)));
+    const list = async function* () {
+      const run = cwd => Array.fromAsync(__nextToStartFsPromises.glob(input, globOptions(cwd)));
+      const [live, copy] = await Promise.all([useLive ? run(liveRoot) : [], run(copyRoot)]);
+      yield* combine(live, copy);
+    };
+    if (promise) return list();
+    Array.fromAsync(list()).then(entries => callback(null, entries), error => callback(error));
+    return;
+  }
+  if (!__nextToStartFs.existsSync(copyRoot)) return native(...args);
+  const open = method.startsWith("opendir");
+  const dirOptions = { ...supplied, withFileTypes: true };
+  function combine(live, copy) {
+    const merged = __nextToStartMerge(live, copy, liveRoot, copyRoot);
+    if (open) return __nextToStartMergedDir(root instanceof URL ? __nextToStartFilePath(root) : root, merged.map(__nextToStartEntry));
+    if (supplied?.withFileTypes) return merged.map(__nextToStartEntry);
+    return merged.map(([key, entry]) => supplied?.encoding === "buffer"
+      ? dirOptions.recursive ? Buffer.from(key) : entry.name
+      : key);
+  }
+  const missing = error => { if (__nextToStartMissing(error)) return []; throw error; };
+  if (sync) {
+    let live = [];
+    if (useLive) {
+      try { live = __nextToStartFs.readdirSync(liveRoot, dirOptions); }
+      catch (error) { live = missing(error); }
+    }
+    return combine(live, __nextToStartFs.readdirSync(copyRoot, dirOptions));
+  }
+  const pending = Promise.all([
+    useLive ? __nextToStartFsPromises.readdir(liveRoot, dirOptions).catch(missing) : [],
+    __nextToStartFsPromises.readdir(copyRoot, dirOptions),
+  ]).then(([live, copy]) => combine(live, copy));
+  if (promise) return pending;
+  pending.then(entries => callback(null, entries), error => callback(error));
+}
+export function __nextToStartLoadPackage(request, files, sync) {
   if (!Object.hasOwn(files, request)) {
     if (!sync) return import(request);
     return __nextToStartCreateRequire(import.meta["url"])(request);
@@ -9678,8 +10094,6 @@ function __nextToStartLoadPackage(request, files, sync) {
   const url = __nextToStartFileUrl(path).href;
   return path.endsWith(".json") ? import(url, { with: { type: "json" } }) : import(url);
 }\`;
-    },
-  };
 }
 
 `;

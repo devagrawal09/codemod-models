@@ -84,20 +84,25 @@ function installedFrom(from: string, name: string): string | null {
 export function shipRequiredExternals(required: readonly { id: string; importer: string }[], serverDir: string, log: (line: string) => void): void {
   const top = nodePath.join(serverDir, "node_modules");
   const placed = new Map<string, string>();
-  const copy = (source: string, parentTarget: string | null, quiet: boolean): string | null => {
+  /**
+   * Copies the package at `source` to `node_modules/<name>`: `name` is the name its dependent requires it
+   * by (an npm alias, `"my-alias": "npm:real-pkg@1"`, keeps its alias).
+   */
+  const copy = (source: string, name: string, parentTarget: string | null, quiet: boolean, requiredBy: string): string | null => {
     const manifest = readManifest(source);
     if (!manifest?.name) return null;
-    const key = `${source}\0${parentTarget ?? ""}`;
+    const key = `${source}\0${name}\0${parentTarget ?? ""}`;
     const done = placed.get(key);
     if (done) return done;
-    let target = nodePath.join(top, manifest.name);
+    let target = nodePath.join(top, name);
     const there = readManifest(target);
-    if (there && there.version !== manifest.version) {
-      if (!parentTarget) {
-        log(`[next-to-start] ${manifest.name}@${manifest.version} is required at runtime, but .output already ships ${manifest.name}@${there.version}; left as is`);
-        return null;
-      }
-      target = nodePath.join(parentTarget, "node_modules", manifest.name);
+    if (there && (there.name !== manifest.name || there.version !== manifest.version)) {
+      // The code that require()s it resolves the top-level copy: it would load the wrong package.
+      if (!parentTarget)
+        throw new Error(
+          `[next-to-start] ${requiredBy} requires ${name} (${manifest.name}@${manifest.version} here), but .output/server/node_modules/${name} is already ${there.name}@${there.version} for other server code, and one node_modules can't hold both at that name. Make both resolve to one version (a pnpm override, or the same range in both dependents), or bundle it (remove it from serverExternalPackages), then build again.`,
+        );
+      target = nodePath.join(parentTarget, "node_modules", name);
     }
     placed.set(key, target);
     cpSync(source, target, {
@@ -107,10 +112,10 @@ export function shipRequiredExternals(required: readonly { id: string; importer:
       dereference: true,
       filter: (path) => !nodePath.relative(source, path).split(nodePath.sep).includes("node_modules"),
     });
-    if (!quiet) log(`[next-to-start] shipped ${manifest.name}@${manifest.version} into .output for a runtime require()`);
-    for (const name of Object.keys({ ...manifest.dependencies, ...manifest.optionalDependencies, ...manifest.peerDependencies })) {
-      const dependency = installedFrom(source, name);
-      if (dependency) copy(dependency, target, true);
+    if (!quiet) log(`[next-to-start] shipped ${name}${name === manifest.name ? "" : ` (${manifest.name})`}@${manifest.version} into .output for a runtime require()`);
+    for (const dependency of Object.keys({ ...manifest.dependencies, ...manifest.optionalDependencies, ...manifest.peerDependencies })) {
+      const installed = installedFrom(source, dependency);
+      if (installed) copy(installed, dependency, target, true, `${manifest.name}@${manifest.version}`);
     }
     return target;
   };
@@ -122,7 +127,8 @@ export function shipRequiredExternals(required: readonly { id: string; importer:
       continue; // not installed: the require() throws at the call, as it would have in Next.js
     }
     const dir = packageDir(entry);
-    if (dir) copy(dir, null, false);
+    const name = id.startsWith("@") ? id.split("/").slice(0, 2).join("/") : (id.split("/")[0] ?? id);
+    if (dir) copy(dir, name, null, false, nodePath.relative(process.cwd(), importer));
   }
 }
 

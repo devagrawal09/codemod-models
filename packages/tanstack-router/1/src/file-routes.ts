@@ -88,6 +88,7 @@ export type RouteOptionName =
   | "errorComponent"
   | "notFoundComponent"
   | "component"
+  | "staticData"
   | "server";
 
 /** One route option as code, or a note: a comment line among the options. */
