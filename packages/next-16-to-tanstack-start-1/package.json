@@ -34,7 +34,8 @@
   "scripts": {
     "embed": "node tests/tools/embed-stand-ins.mjs",
     "test": "node tests/tools/embed-stand-ins.mjs --check && node --test tests/*.test.ts && node -e \"console.log('npm test builds no app: after changing route emission or stand-ins/, run npm run test:built (README, Developing)')\"",
-    "test:built": "node tests/tools/streaming-parity.mjs && npm run test:stand-ins",
+    "test:built": "node tests/tools/streaming-parity.mjs && npm run test:stand-ins && npm run test:action-isolation",
+    "test:action-isolation": "node tests/tools/action-isolation.mjs",
     "test:built:browser": "node tests/tools/streaming-parity.mjs --browser",
     "test:stand-ins": "node --test tests/stand-in-inventory.test.ts && node tests/tools/stand-in-runtime.mjs",
     "typecheck": "tsc -p tsconfig.json",
