@@ -241,6 +241,19 @@ export default { ...site, ...platform, basePath: "/latest" };
   assert.ok(!result.flagged.some(flag => flag.why.includes("...site")));
 });
 
+test("an opaque Next config spread warns about only the written options it could override", async () => {
+  const app = {
+    "next.config.mjs": `import platform from "./platform.mjs";
+const local = { basePath: "/a", reactStrictMode: false };
+export default { ...local, ...platform, reactStrictMode: true };`,
+    "platform.mjs": `export default { basePath: "/b", reactStrictMode: false };`,
+  };
+  const { flagged } = await outputOf(app);
+  const spread = flagged.find(flag => flag.why.includes("...platform"));
+  assert.ok(spread && /could override.*basePath/.test(spread.why));
+  assert.doesNotMatch(spread.why, /reactStrictMode/);
+});
+
 test("literal and conditional static exports are reported as a server deployment change", async () => {
   for (const value of [`"export"`, `process.env.STATIC ? "export" : undefined`, "process.env.BUILD_OUTPUT"]) {
     const output = await outputOf({

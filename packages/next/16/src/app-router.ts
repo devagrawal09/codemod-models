@@ -10,7 +10,7 @@ import type { Segment } from "./paths.ts";
 import { MAJOR, appOf, findApps, supportedNextConfig } from "./project.ts";
 import { findRoutes } from "./read.ts";
 import { readRouteModule, type RouteModule } from "./route-module.ts";
-import { findExports, languageOfPath, parseFile } from "./syntax.ts";
+import { findExports, languageOfPath, parseFile, stringValue } from "./syntax.ts";
 
 /** One Next.js app router app, as the readers below take it. Paths are relative to the target. */
 export interface AppRouterApp {
@@ -381,12 +381,27 @@ export function nextConfig(app: AppRouterApp): NextConfigObject | null {
   };
   const { start, end } = config.node.range();
   const members = configMembers(config.node);
-  const unknownOptions = members.flatMap(member =>
+  // Keep evaluation order even for members flattened out of an earlier local
+  // spread. Only the last visible definition of each key can reach the output.
+  const lastKnown = new Map<string, number>();
+  for (const [index, member] of members.entries()) {
+    const key = member.kind() === "shorthand_property_identifier"
+      ? member : member.field("key") ?? member.field("name");
+    if (key && key.kind() !== "computed_property_name")
+      lastKnown.set(stringValue(key) ?? key.text(), index);
+  }
+  const unknownOptions = members.flatMap((member, index) =>
     (["spread_element", "computed_property_name"] as const).flatMap(kind =>
-      (member.kind() === kind ? [member] : member.findAll({ rule: { kind } })).map(node => ({
-        line: node.range().start.line + 1,
-        why: kind === "spread_element" ? `spread options are not evaluated (${node.text()})` : "computed option keys are not evaluated",
-      })),
+      (member.kind() === kind ? [member] : member.findAll({ rule: { kind } })).map(node => {
+        const earlier = member.kind() === "spread_element"
+          ? [...lastKnown].filter(([, at]) => at < index).map(([key]) => key).sort()
+          : [];
+        const warning = earlier.length ? `; this spread could override earlier options: ${earlier.join(", ")}` : "";
+        return {
+          line: node.range().start.line + 1,
+          why: kind === "spread_element" ? `spread options are not evaluated (${node.text()})${warning}` : "computed option keys are not evaluated",
+        };
+      }),
     ));
   const extensions = app.pageExtensionsUnknown;
   if (extensions && !extensions.why.startsWith("spread or computed")) {
