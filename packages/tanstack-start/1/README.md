@@ -79,9 +79,9 @@ For a codemod that writes Start code where no Start app is declared yet (a migra
 
 | Piece | Gives |
 | --- | --- |
-| `apisFor(version, packageName)` | the API names a version of a Start package takes (`validator`, `serverRoutes`, `middlewareDefault`), by the same rule `projects[].apis` follows |
+| `apisFor(version, packageName)` | the API names for an exact Start 1.x version (`validator`, `serverRoutes`, `middlewareDefault`); rejects ranges or unknown versions |
 | `serverFnExpression({ method, validator?, handler, callee? }, apis)` | `createServerFn({ method }).validator(...).handler(...)`, with the validator method `apis` names |
-| `serverHandlersOption([[method, handler], ...])` | the value of a file route's `server` option: `{ handlers: { GET: ..., POST: ... } }` |
+| `serverHandlersOption([[method, handler], ...])` | the value of a file route's `server` option: `{ handlers: { GET: ..., POST: ... } }`; accepts Start's method keys, including `ANY`, with no duplicate keys |
 | `vitePlugins(packageName, options?)` | the import and plugin call vite.config needs for a Start package; the adapter models add their library's plugins |
 | `nitroServer(recipes, { workdirNote?, outputNote? })` | Docker edits (`@codemod-models/docker-1`) that make server recipes copy and start Nitro's `.output`, for `docker().rewrite()` |
 
