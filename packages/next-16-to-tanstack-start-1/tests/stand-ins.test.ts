@@ -337,6 +337,16 @@ test("the request pipeline rejects an unmounted URL before invoking the router",
   assert.equal((await status("/x", true)).headers.get("location"), "/x/");
 });
 
+test("basePath trailing slash handling looks for a dot only in the last segment", async () => {
+  const config = { basePath: "/docs", trailingSlash: true };
+  assert.deepEqual(await redirected("/docs/v1.2/guide?x=1", config), [
+    308, "/docs/v1.2/guide/?x=1", "0;url=/docs/v1.2/guide/?x=1",
+  ]);
+  assert.deepEqual(await redirected("/docs/v1.2", config), [200, null, null]);
+  assert.deepEqual(await redirected("/docs/.env", config), [200, null, null]);
+  assert.deepEqual(await redirected("/docs/file.", config), [200, null, null]);
+});
+
 test("vite dev loads on Node only the CommonJS packages that leave React, Next.js and Vite's conditions alone", async () => {
   const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");

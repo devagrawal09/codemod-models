@@ -1176,8 +1176,13 @@ function startFilesTaken(app: Pick<NextApp, "dir">): {
   const taken: string[] = [];
   for (const owned of startOwned()) {
     const path = inApp(app, owned);
-    if (owned.endsWith("/")) taken.push(...files.list(`${path}**/*`));
-    else if (files.exists(path)) taken.push(path);
+    if (owned.endsWith("/")) {
+      // Ignored generated files can still collide. The 2.2 types don't declare this
+      // option, but that engine already includes ignored files.
+      taken.push(...(files.list as (glob: string, options: { includeIgnored: true }) => string[])(
+        `${path}**/*`, { includeIgnored: true },
+      ));
+    } else if (files.exists(path)) taken.push(path);
   }
   taken.sort();
   return {

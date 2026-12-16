@@ -174,9 +174,12 @@ function boundaryPackages() {
     let copies = virtualStore.get(name);
     if (!copies) {
       // The CLI deliberately doesn't follow symlinks, including pnpm's
-      // workspace node_modules links. Read the physical pnpm manifests instead.
+      // workspace node_modules links. Read the physical, gitignored pnpm manifests instead.
+      // The 2.2 types don't declare the option; that engine already includes ignored files.
       const folder = `${name.replace("/", "+")}@*`;
-      copies = files.list(`node_modules/.pnpm/${folder}/node_modules/${name}/package.json`)
+      copies = (files.list as (glob: string, options: { includeIgnored: true }) => string[])(
+        `node_modules/.pnpm/${folder}/node_modules/${name}/package.json`, { includeIgnored: true },
+      )
         .flatMap(path => readManifest(path) ?? []);
       virtualStore.set(name, copies);
     }
