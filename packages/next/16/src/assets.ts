@@ -38,7 +38,8 @@ export interface RuntimeAssetRead {
   packageDirectory?: string;
   require?: boolean;
   glob?: "cwd" | "pattern";
-  globHasOptions?: boolean;
+  /** Native operation, including whether the call returns a promise, takes a callback, or is sync. */
+  listing?: string;
   moduleRelative?: boolean;
   extension?: string;
 }
@@ -485,7 +486,7 @@ export function findAssetReads(appDir: string): {
       } else if (ASSET_IN_TEXT.test(call.text()) || callUsesFontName(call, root)) {
         flagged.push({ file: module, line, why: "reads a font or image in a way the migration doesn't follow; ship the file with the server or inline it" });
       } else if (review && (fsRead || globRead)) {
-        const options = args[1];
+        const options = native === "fs/glob" && args.length === 2 ? undefined : args[1];
         const cwdProperty = globRead && options?.kind() === "object" ? options.children().find(prop =>
           prop.kind() === "shorthand_property_identifier" && prop.text() === "cwd" ||
           prop.kind() === "pair" && ["cwd", "'cwd'", '"cwd"'].includes(prop.field("key")?.text() ?? "")) : undefined;
@@ -495,7 +496,7 @@ export function findAssetReads(appDir: string): {
         const patternDir = !cwdProperty && pattern ? /^(?:\.\/)?((?:[\w-][\w.-]*\/)+)/.exec(pattern)?.[1] : undefined;
         const path = patternDir ? { origin: "cwd" as const, prefix: patternDir, dynamic: true }
           : readPath(globRead ? cwd ?? undefined : args[0], constants, moduleDirs, bindings);
-        const safeGlob = globRead && native !== "fs/glob" && (!options || options.kind() === "object");
+        const safeGlob = globRead && (!options || options.kind() === "object");
         const directoryRead = globRead || /\/(?:readdir|opendir|stat|lstat|access)(?:Sync)?$|\/existsSync$/.test(native ?? "");
         const globArg = options ?? args[0];
         const portable = path && (safeGlob && globArg
@@ -514,10 +515,11 @@ export function findAssetReads(appDir: string): {
           const glob = patternDir ? "pattern" : "cwd";
           if (portable) {
             portable.glob = glob;
-            portable.globHasOptions = Boolean(options);
+            portable.listing = native!;
           }
-          else if (!path && cwdProperty) deferredGlobs.push({ module, call: call.text(), argument: globArg.text(), files: [], glob });
+          else if (!path && cwdProperty) deferredGlobs.push({ module, call: call.text(), argument: globArg.text(), files: [], glob, listing: native! });
         }
+        if (portable && /\/(?:readdir|opendir)(?:Sync)?$/.test(native ?? "")) portable.listing = native!;
         if (portable) runtimeAssets.push(portable);
         if (!path) {
           const key = `unknown:${module}:${line}`;

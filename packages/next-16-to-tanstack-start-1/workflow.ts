@@ -8950,7 +8950,7 @@ function runtimeFileReadsText(reads: readonly FromStep<RuntimeAssetRead>[], work
 // Only raise the inference limit after reviewing the directory. Use include for intentional extra data.
 const runtimeFiles = { maxFilesPerDirectory: 256, include: [] as string[], onLimit: "error" as "error" | "warn" };
 type RuntimeRead = { module: string; call: string; argument: string; file?: string; directory?: string; extension?: string;
-  glob?: "cwd" | "pattern"; globHasOptions?: boolean; moduleRelative?: boolean; packagePrefix?: string; packageDirectory?: string; require?: boolean };
+  glob?: "cwd" | "pattern"; listing?: string; moduleRelative?: boolean; packagePrefix?: string; packageDirectory?: string; require?: boolean };
 const runtimeReads: RuntimeRead[] = ${JSON.stringify(reads.map(({ files: _preview, ...read }) => read))};
 const traceRoutes: string[] = ${JSON.stringify([...new Set(traceRoutes)])};
 type RuntimeCopy = { from: string; to: string; bytes: number };
@@ -9208,12 +9208,15 @@ function copyRuntimeFiles(output: string) {
   }
 }
 function runtimeFileReads(): Plugin {
+  const helper = "virtual:next-to-start/runtime-files";
   return {
     name: "next-to-start:runtime-file-reads",
     apply: "build",
     enforce: "pre",
     applyToEnvironment: (environment) => environment.config.consumer === "server",
     buildStart() { runtimePlan ??= planRuntimeFiles(); },
+    resolveId(id) { if (id === helper) return "\\0" + helper; },
+    load(id) { if (id === "\\0" + helper) return runtimeFileHelpers(); },
     transform(code, id) {
       const file = id.split("?")[0];
       const reads = runtimeReads.filter(read => fileURLToPath(new URL(read.module, import.meta.url)) === file);
@@ -9233,31 +9236,36 @@ function runtimeFileReads(): Plugin {
           const lookup = Object.fromEntries((packageMembers.get(read.packageDirectory) ?? []).map(path =>
             [read.packagePrefix + path.slice(read.packageDirectory!.length + 1), nodePath.join(".packages", path)]));
           replacement = "__nextToStartLoadPackage(" + read.argument + ", " + JSON.stringify(lookup) + ", " + Boolean(read.require) + ")";
-        } else if (read.glob === "pattern") {
-          // A pattern like pages/**/*.mdx must still yield names starting with pages/.
-          const cwd = "__nextToStartPatternRoot(" + JSON.stringify(read.directory) + ")";
-          const nextOptions = !read.globHasOptions
-            ? read.argument + ", { cwd: " + cwd + " }"
-            : "{ ...(" + read.argument + "), cwd: " + cwd + " }";
-          replacement = read.call.slice(0, offset) + nextOptions + read.call.slice(offset + read.argument.length);
         } else {
-          // Source-module URLs use the build-time source location for Next compatibility.
-          // Only those reads need that location to map the original URL into runtime-files.
           const base = read.moduleRelative ? JSON.stringify(appDir) : "process.cwd()";
-          const path = read.glob === "cwd"
-            ? "__nextToStartGlobOptions(" + read.argument + ", " +
-              JSON.stringify(read.moduleRelative ? [read.directory] : [...cwdDirs]) + ", " + base + ")"
-            : "__nextToStartContentPath(" + read.argument + ", " + JSON.stringify(read.file ?? read.directory) +
-              ", " + base + ")";
-          replacement = read.call.slice(0, offset) + path + read.call.slice(offset + read.argument.length);
+          const liveModule = read.moduleRelative ? JSON.stringify(file) : "null";
+          if (read.listing) {
+            const open = read.call.indexOf("(");
+            const dirs = read.glob === "cwd" && !read.moduleRelative ? [...cwdDirs] : [read.file ?? read.directory];
+            const params = [read.listing, read.glob ?? null, dirs].map(value => JSON.stringify(value)).join(", ");
+            replacement = "__nextToStartListing(" + params + ", " + base + ", " + liveModule +
+              ", " + read.call.slice(open + 1);
+          } else {
+            const path = "__nextToStartContentPath(" + read.argument + ", " + JSON.stringify(read.file ?? read.directory) +
+              ", " + base + ", " + liveModule + ")";
+            replacement = read.call.slice(0, offset) + path + read.call.slice(offset + read.argument.length);
+          }
         }
         changed = true;
         code = code.replaceAll(read.call, () => replacement);
       }
       if (!changed) return null;
       // Keep directives at the top. Module-scope and function-scope reads both use this resolver.
-      return code + "\\n" + \`import * as __nextToStartContentPaths from "node:path";
-import { existsSync as __nextToStartExists } from "node:fs";
+      return code + "\\nimport { __nextToStartContentPath, __nextToStartListing, __nextToStartLoadPackage } from " +
+        JSON.stringify(helper) + ";";
+    },
+  };
+}
+
+function runtimeFileHelpers() {
+  return \`import * as __nextToStartContentPaths from "node:path";
+import * as __nextToStartFs from "node:fs";
+import * as __nextToStartFsPromises from "node:fs/promises";
 import { createRequire as __nextToStartCreateRequire } from "node:module";
 import { fileURLToPath as __nextToStartFilePath, pathToFileURL as __nextToStartFileUrl } from "node:url";
 let __nextToStartRuntimeRoot;
@@ -9266,7 +9274,7 @@ function __nextToStartRuntimeFile(path) {
     // Bracket access leaves this URL alone in the source-module URL compatibility transform.
     for (let dir = __nextToStartContentPaths.dirname(__nextToStartFilePath(import.meta["url"]));;) {
       const root = __nextToStartContentPaths.join(dir, "runtime-files");
-      if (__nextToStartExists(__nextToStartContentPaths.join(root, ".next-to-start-runtime"))) {
+      if (__nextToStartFs.existsSync(__nextToStartContentPaths.join(root, ".next-to-start-runtime"))) {
         __nextToStartRuntimeRoot = root;
         break;
       }
@@ -9284,29 +9292,139 @@ function __nextToStartRelative(path, base) {
 function __nextToStartUnder(relative, directory) {
   return relative === directory || relative.startsWith(directory + __nextToStartContentPaths.sep);
 }
-function __nextToStartSelectPath(path, relative) {
-  if (__nextToStartExists(path)) return path;
+function __nextToStartCanReadLive(module) {
+  return module === null || __nextToStartFs.existsSync(module);
+}
+function __nextToStartSelectPath(path, relative, module) {
+  if (__nextToStartCanReadLive(module) && __nextToStartFs.existsSync(path)) return path;
   const copied = __nextToStartRuntimeFile(relative);
-  return __nextToStartExists(copied) ? copied : path;
+  return __nextToStartFs.existsSync(copied) ? copied : path;
 }
-function __nextToStartContentPath(path, directory, base) {
+export function __nextToStartContentPath(path, directory, base, module) {
+  if (typeof path !== "string" && !(path instanceof URL)) return path;
   const relative = __nextToStartRelative(path, base);
-  return __nextToStartUnder(relative, directory) ? __nextToStartSelectPath(path, relative) : path;
+  return __nextToStartUnder(relative, directory) ? __nextToStartSelectPath(path, relative, module) : path;
 }
-function __nextToStartGlobOptions(options, dirs, base) {
-  if (typeof options.cwd !== "string" && !(options.cwd instanceof URL)) return options;
-  const relative = __nextToStartRelative(options.cwd, base);
-  if (!dirs.some(dir => __nextToStartUnder(relative, dir))) return options;
-  return { ...options, cwd: __nextToStartSelectPath(options.cwd, relative) };
+const __nextToStartSortNames = ([a], [b]) => a < b ? -1 : a > b ? 1 : 0;
+function __nextToStartMissing(error) {
+  return error?.code === "ENOENT";
 }
-function __nextToStartPatternRoot(directory) {
-  const cwd = process.cwd();
-  // Enumerate exactly one tree; a live directory replaces the snapshot listing.
-  if (__nextToStartExists(__nextToStartContentPaths.join(cwd, directory)) ||
-      !__nextToStartExists(__nextToStartRuntimeFile(directory))) return cwd;
-  return __nextToStartRuntimeFile(".");
+function __nextToStartKey(root, entry) {
+  if (typeof entry === "string") return __nextToStartContentPaths.normalize(entry);
+  return __nextToStartContentPaths.join(
+    __nextToStartContentPaths.relative(root, entry.parentPath), entry.name.toString());
 }
-function __nextToStartLoadPackage(request, files, sync) {
+function __nextToStartMerge(live, copy, liveRoot, copyRoot) {
+  const entries = new Map();
+  const blocked = new Set();
+  for (const entry of live) {
+    const key = __nextToStartKey(liveRoot, entry);
+    entries.set(key, entry);
+    if (typeof entry !== "string" && !entry.isDirectory()) blocked.add(key);
+  }
+  for (const entry of copy) {
+    const key = __nextToStartKey(copyRoot, entry);
+    if (entries.has(key)) continue;
+    let parent = __nextToStartContentPaths.dirname(key);
+    while (parent !== "." && !blocked.has(parent)) {
+      const next = __nextToStartContentPaths.dirname(parent);
+      if (next === parent) break;
+      parent = next;
+    }
+    if (!blocked.has(parent)) entries.set(key, entry);
+  }
+  return [...entries].sort(__nextToStartSortNames);
+}
+function __nextToStartEntry([, entry]) {
+  // Older Node exposed this as path; parentPath is the native name on current Node.
+  if (typeof entry !== "string" && !("path" in entry))
+    Object.defineProperty(entry, "path", { configurable: true, get() { return this.parentPath; } });
+  return entry;
+}
+// A merged opendir has no single OS handle. Keep the Dir read/close and async iteration
+// contracts, retaining the real parentPath/path on each Dirent for direct filesystem reads.
+function __nextToStartMergedDir(path, entries) {
+  let cursor = 0, closed = false;
+  const check = () => {
+    if (closed) throw Object.assign(new Error("Directory handle was closed"), { code: "ERR_DIR_CLOSED" });
+  };
+  const readSync = () => { check(); return entries[cursor++] ?? null; };
+  const closeSync = () => { check(); closed = true; };
+  const callbackOrPromise = (action, callback) => {
+    const pending = Promise.resolve().then(action);
+    if (callback === undefined) return pending;
+    pending.then(value => callback(null, value), error => callback(error));
+  };
+  return {
+    path, readSync, closeSync,
+    read: callback => callbackOrPromise(readSync, callback),
+    close: callback => callbackOrPromise(closeSync, callback),
+    async *[Symbol.asyncIterator]() {
+      try { for (let entry; (entry = readSync()) !== null;) yield entry; }
+      finally { if (!closed) closeSync(); }
+    },
+  };
+}
+export function __nextToStartListing(operation, glob, dirs, base, module, ...args) {
+  const slash = operation.lastIndexOf("/");
+  const method = operation.slice(slash + 1);
+  const promise = operation.startsWith("fs/promises/");
+  const sync = method.endsWith("Sync");
+  const callback = !promise && !sync ? args.at(-1) : null;
+  const native = (promise ? __nextToStartFsPromises : __nextToStartFs)[method];
+  if (!promise && !sync && typeof callback !== "function") return native(...args);
+  const input = args[0];
+  const options = args[1] === callback ? undefined : args[1];
+  const root = glob === "pattern" ? base : glob ? options?.cwd : input;
+  if (typeof root !== "string" && !(root instanceof URL)) return native(...args);
+  const relative = __nextToStartRelative(root, base);
+  if (glob !== "pattern" && !dirs.some(dir => __nextToStartUnder(relative, dir))) return native(...args);
+  const copyRoot = __nextToStartRuntimeFile(relative);
+  const liveRoot = __nextToStartContentPaths.resolve(base, root instanceof URL ? __nextToStartFilePath(root) : root);
+  const useLive = __nextToStartCanReadLive(module);
+  const supplied = typeof options === "string" ? { encoding: options } : options;
+  if (glob) {
+    if (!__nextToStartFs.existsSync(glob === "pattern" ? __nextToStartRuntimeFile(dirs[0]) : copyRoot)) return native(...args);
+    const globOptions = cwd => ({ ...supplied, cwd });
+    const combine = (live, copy) => __nextToStartMerge(live, copy, liveRoot, copyRoot).map(__nextToStartEntry);
+    if (sync) return combine(useLive ? native(input, globOptions(liveRoot)) : [], native(input, globOptions(copyRoot)));
+    const list = async function* () {
+      const run = cwd => Array.fromAsync(__nextToStartFsPromises.glob(input, globOptions(cwd)));
+      const [live, copy] = await Promise.all([useLive ? run(liveRoot) : [], run(copyRoot)]);
+      yield* combine(live, copy);
+    };
+    if (promise) return list();
+    Array.fromAsync(list()).then(entries => callback(null, entries), error => callback(error));
+    return;
+  }
+  if (!__nextToStartFs.existsSync(copyRoot)) return native(...args);
+  const open = method.startsWith("opendir");
+  const dirOptions = { ...supplied, withFileTypes: true };
+  function combine(live, copy) {
+    const merged = __nextToStartMerge(live, copy, liveRoot, copyRoot);
+    if (open) return __nextToStartMergedDir(root instanceof URL ? __nextToStartFilePath(root) : root, merged.map(__nextToStartEntry));
+    if (supplied?.withFileTypes) return merged.map(__nextToStartEntry);
+    return merged.map(([key, entry]) => supplied?.encoding === "buffer"
+      ? dirOptions.recursive ? Buffer.from(key) : entry.name
+      : key);
+  }
+  const missing = error => { if (__nextToStartMissing(error)) return []; throw error; };
+  if (sync) {
+    let live = [];
+    if (useLive) {
+      try { live = __nextToStartFs.readdirSync(liveRoot, dirOptions); }
+      catch (error) { live = missing(error); }
+    }
+    return combine(live, __nextToStartFs.readdirSync(copyRoot, dirOptions));
+  }
+  const pending = Promise.all([
+    useLive ? __nextToStartFsPromises.readdir(liveRoot, dirOptions).catch(missing) : [],
+    __nextToStartFsPromises.readdir(copyRoot, dirOptions),
+  ]).then(([live, copy]) => combine(live, copy));
+  if (promise) return pending;
+  pending.then(entries => callback(null, entries), error => callback(error));
+}
+export function __nextToStartLoadPackage(request, files, sync) {
   if (!Object.hasOwn(files, request)) {
     if (!sync) return import(request);
     return __nextToStartCreateRequire(import.meta["url"])(request);
@@ -9316,8 +9434,6 @@ function __nextToStartLoadPackage(request, files, sync) {
   const url = __nextToStartFileUrl(path).href;
   return path.endsWith(".json") ? import(url, { with: { type: "json" } }) : import(url);
 }\`;
-    },
-  };
 }
 
 `;

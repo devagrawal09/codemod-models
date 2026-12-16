@@ -201,6 +201,39 @@ export async function POST() {
   "src/app/api/runtime-module/data.txt": "module content shipped",
   "src/app/api/runtime-module/route.ts": `import { readFileSync } from "node:fs";
 export function GET() { return new Response(readFileSync(new URL("./data.txt", import.meta.url), "utf8")); }`,
+  "content/examples/fr.mdx": "packaged French",
+  "content/examples/nested/extra.mdx": "packaged nested",
+  "src/app/api/runtime-listing/route.ts": `import { existsSync, glob as globCallback, globSync, opendirSync, readdir as readdirCallback, readFileSync } from "node:fs";
+import { access, glob, opendir, readdir, stat } from "node:fs/promises";
+import { join } from "node:path";
+export async function GET() {
+  const root = join(process.cwd(), "content/examples");
+  const fr = join(root, "fr.mdx");
+  const relativeName = entry => entry.isFile() ? entry.name : entry.name + "/";
+  const dir = await opendir(root, { recursive: true });
+  const streamed = [];
+  for await (const entry of dir) streamed.push(relativeName(entry));
+  const sync = opendirSync(root);
+  const first = sync.readSync()?.name;
+  sync.closeSync();
+  const viaCallback = await new Promise((resolve, reject) =>
+    readdirCallback(root, (error, entries) => error ? reject(error) : resolve(entries)));
+  const viaGlobCallback = await new Promise((resolve, reject) =>
+    globCallback("content/**/*.mdx", (error, entries) => error ? reject(error) : resolve(entries)));
+  const dirents = await readdir(root, { withFileTypes: true, recursive: true });
+  const contents = Object.fromEntries(dirents.filter(entry => entry.isFile()).map(entry => [
+    entry.name, [readFileSync(join(entry.parentPath, entry.name), "utf8"), entry.path === entry.parentPath],
+  ]));
+  await access(root);
+  await access(fr);
+  return Response.json({
+    viaCallback, viaGlobCallback, streamed, first, contents, exists: [existsSync(root), existsSync(fr)],
+    stats: [(await stat(root)).isDirectory(), (await stat(fr)).size],
+    names: await readdir(root, { recursive: true }), matches: globSync("content/**/*.mdx"),
+    cwdMatches: await Array.fromAsync(glob("**/*.mdx", { cwd: root, withFileTypes: true })).then(
+      entries => entries.map(entry => readFileSync(join(entry.parentPath, entry.name), "utf8"))),
+  });
+}`,
   "src/app/api/runtime-tree/near.txt": "module directory marker",
   "src/app/api/runtime-tree/relative/near.txt": "relative glob marker",
   "src/app/api/runtime-tree/helper.ts": `import { glob } from "node:fs/promises";
@@ -305,6 +338,27 @@ async function checkReadAfterWrite(origin: string) {
   assert.equal(fresh.body, "just written");
 }
 
+async function checkRuntimeListing(origin: string, en: string, uploaded = false) {
+  const result: Response = await request(origin, "/api/runtime-listing");
+  assert.equal(result.status, 200, result.body);
+  const listing = JSON.parse(result.body);
+  const files = ["en.mdx", "fr.mdx", ...(uploaded ? ["fresh.mdx"] : []), "nested/extra.mdx"];
+  const matches = files.map(file => "content/examples/" + file);
+  assert.deepEqual(listing.viaCallback, ["en.mdx", "fr.mdx", ...(uploaded ? ["fresh.mdx"] : []), "nested"]);
+  assert.deepEqual(listing.streamed, ["en.mdx", "fr.mdx", ...(uploaded ? ["fresh.mdx"] : []), "nested/", "extra.mdx"]);
+  assert.deepEqual(listing.names, ["en.mdx", "fr.mdx", ...(uploaded ? ["fresh.mdx"] : []), "nested", "nested/extra.mdx"]);
+  assert.deepEqual(listing.matches, matches);
+  assert.deepEqual(listing.viaGlobCallback, matches);
+  assert.deepEqual(listing.cwdMatches, [en, "packaged French", ...(uploaded ? ["just written"] : []), "packaged nested"]);
+  assert.deepEqual(listing.contents, {
+    "en.mdx": [en, true], "fr.mdx": ["packaged French", true],
+    "extra.mdx": ["packaged nested", true], ...(uploaded ? { "fresh.mdx": ["just written", true] } : {}),
+  });
+  assert.deepEqual(listing.exists, [true, true]);
+  assert.deepEqual(listing.stats, [true, "packaged French".length]);
+  assert.equal(listing.first, "en.mdx");
+}
+
 test("the combined app serves fresh bounded runtime trees, module data and Twoslash from .output alone and other working directories", options, async () => {
   await builtApp(COMBO, async (dir, log) => {
     for (const prefix of ["traced", "config"]) {
@@ -320,7 +374,10 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
       await comboProbes(origin);
       assert.equal((await request(origin, "/api/runtime-cwd")).body, "cwd content shipped, then edited live");
       assert.equal((await request(origin, "/api/runtime-module")).body, "module content shipped, then edited live");
+      // Nothing marks a checkout deletion versus a partial volume mount; it reveals the snapshot.
+      rmSync(join(dir, "content/examples/fr.mdx"));
       await checkReadAfterWrite(origin);
+      await checkRuntimeListing(origin, "cwd content shipped, then edited live", true);
     });
     // As the Dockerfile rewrite ships it: only .output, in a folder with no node_modules above it.
     const isolated = mkdtempSync(join(tmpdir(), "next-to-start-output-"));
@@ -348,22 +405,32 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
       assert.deepEqual(readdirSync(dir), [".output"]);
       await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
         await comboProbes(origin);
+        await checkRuntimeListing(origin, "cwd content shipped");
+        mkdirSync(join(dir, "content/examples"), { recursive: true });
+        await checkRuntimeListing(origin, "cwd content shipped");
         await checkReadAfterWrite(origin);
+        await checkRuntimeListing(origin, "cwd content shipped", true);
         mkdirSync(join(dir, "data-tree"));
         writeFileSync(join(dir, "data-tree/one.txt"), "live contents");
         const tree = JSON.parse((await request(origin, "/api/runtime-tree")).body);
-        assert.deepEqual(tree.entries, ["one.txt"]);
-        assert.deepEqual(tree.globbed, ["one.txt"]);
-        assert.deepEqual(tree.pattern, ["data-tree/one.txt"]);
+        assert.deepEqual(tree.entries, ["one.txt", "two.txt"]);
+        assert.deepEqual(tree.globbed, ["one.txt", "two.txt"]);
+        assert.deepEqual(tree.pattern, ["data-tree/one.txt", "data-tree/two.txt"]);
         assert.equal(tree.size, 13);
+        mkdirSync(join(dir, "src/app/api/runtime-module"), { recursive: true });
+        writeFileSync(join(dir, "src/app/api/runtime-module/data.txt"), "incidental baked-path contents");
+        assert.equal((await request(origin, "/api/runtime-module")).body, "module content shipped");
       });
       // Reject absolute paths back to the build checkout in the relocated case too.
       rmSync(dir, { recursive: true, force: true });
       for (const cwd of [site, join(isolated, "app"), unrelated]) {
         await withBuiltServer(site, { framework: "start", cwd }, async (origin: string) => {
           await comboProbes(origin);
+          mkdirSync(join(cwd, "content/examples"), { recursive: true });
+          await checkRuntimeListing(origin, "cwd content shipped");
           await checkReadAfterWrite(origin);
           writeFileSync(join(cwd, "content/examples/en.mdx"), "unpackaged conflict");
+          await checkRuntimeListing(origin, "unpackaged conflict", true);
           assert.equal((await request(origin, "/api/runtime-cwd")).body, "unpackaged conflict");
           assert.equal((await request(origin, "/api/runtime-module")).body, "module content shipped");
         });
