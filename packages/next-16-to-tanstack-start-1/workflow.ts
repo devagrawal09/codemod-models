@@ -3807,8 +3807,18 @@ function migrateInstrumentation(root: SgNode): Edit[] {
   const lines = [
     "",
     "// Written by the Next.js to TanStack Start codemod: Nitro runs this plugin when the server starts.",
-    `export default ${plugin.name}(async (nitroApp) => {`,
-    ...(register ? ["  await register();"] : []),
+    `export default ${plugin.name}(async (${onRequestError ? "nitroApp" : ""}) => {`,
+    ...(register
+      ? [
+          "  try {",
+          "    await register();",
+          "  } catch (error) {",
+          "    // As next start does: the error names the hook, and the server answers every request with a 500.",
+          "    if (error instanceof Error) error.message = `An error occurred while loading instrumentation hook: ${error.message}`;",
+          "    throw error;",
+          "  }",
+        ]
+      : []),
     ...(onRequestError
       ? [
           '  nitroApp.hooks.hook("error", (error, { event }) => {',

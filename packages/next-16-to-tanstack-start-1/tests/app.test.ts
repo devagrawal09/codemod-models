@@ -356,3 +356,21 @@ test("server.ts imports the modules whose server actions became server functions
   assert.match(out["src/server.ts"]!, /\nimport "\.\.\/app\/actions";\n/);
   assert.doesNotMatch(out["src/server.ts"]!, /settings/);
 });
+
+// next start (16.2.0) calls register() once; when it rejects, the server keeps running and answers every
+// request with a 500, logging "An error occurred while loading instrumentation hook: <message>"
+// (next/dist/server/lib/router-utils/instrumentation-globals.external.js, registerInstrumentation).
+// A Nitro plugin that rejects does the same; the plugin names the hook in the error as Next.js does.
+test("instrumentation.ts's register() runs in a Nitro plugin that fails as next start does", async () => {
+  const out = await migrate({ "instrumentation.ts": `export async function register() {\n  await connect();\n}\n` });
+  const text = out["instrumentation.ts"]!;
+  assert.match(text, /^import \{ definePlugin \} from "nitro";/);
+  assert.match(text, /export default definePlugin\(async \(\) => \{\n  try \{\n    await register\(\);\n  \} catch \(error\) \{/);
+  assert.ok(text.includes("error.message = `An error occurred while loading instrumentation hook: ${error.message}`;\n    throw error;"));
+});
+
+test("an onRequestError hook keeps the plugin's nitroApp, which it hooks into", async () => {
+  const out = await migrate({ "instrumentation.ts": `export async function register() {}\nexport async function onRequestError(error: unknown) {\n  console.error(error);\n}\n` });
+  assert.match(out["instrumentation.ts"]!, /definePlugin\(async \(nitroApp\) => \{/);
+  assert.match(out["instrumentation.ts"]!, /nitroApp\.hooks\.hook\("error"/);
+});
