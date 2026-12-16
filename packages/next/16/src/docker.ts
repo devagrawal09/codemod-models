@@ -18,8 +18,8 @@ export interface ImageFlag {
   why: string;
 }
 
-const NAMES_NEXT = /(^|\s|\/)\.next\b|\bnext\s+(start|build|dev)\b/;
-const NAMES_NEXT_SERVER = /(^|\s|\/)\.next\b|\bnext\s+(start|build|dev)\b|\bserver\.js\b/;
+const NAMES_NEXT = /(^|[\s/"'])\.next(?=\/|[\s"']|$)|\bnext\s+(start|build|dev)\b/;
+const NAMES_NEXT_SERVER = /(^|[\s/"'])\.next(?=\/|[\s"']|$)|\bnext\s+(start|build|dev)\b|\bserver\.js\b/;
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -30,17 +30,19 @@ function standaloneCopy(instruction: Instruction, app: string): { copy: Copy; so
   if (!copy || copy.sources.length !== 1) return null;
   const source = copy.sources[0]!.replace(/\/$/, "");
   const output = `${app}.next/standalone`;
-  return source.endsWith(output) ? { copy, sourcePrefix: source.slice(0, -output.length) } : null;
+  if (!source.endsWith(output)) return null;
+  const sourcePrefix = source.slice(0, -output.length);
+  return sourcePrefix && !sourcePrefix.endsWith("/") ? null : { copy, sourcePrefix };
 }
 
 function isStandaloneExtra(instruction: Instruction, app: string): boolean {
   const t = instruction.text;
   return (
-    /^RUN\s+ln\s+-s\s+\S*node_modules\/next\s+\S*node_modules\/next\b/.test(t) ||
+    /^RUN\s+ln\s+-s\s+\S*node_modules\/next\s+\S*node_modules\/next$/i.test(t) ||
     new RegExp(`^COPY\\s+(?:--\\S+\\s+)*\\S*${escape(app)}\\.next/static/?\\s+\\S+$`, "i").test(t) ||
-    new RegExp(`^RUN\\s+mkdir\\s+(-p\\s+)?\\S*${escape(app)}\\.next(/cache)?\\b`).test(t) ||
-    new RegExp(`^RUN\\s+chown\\s+(-R\\s+)?\\S+\\s+\\S*${escape(app)}\\.next/?$`).test(t) ||
-    /^ENV\s+NEXT_TELEMETRY_DISABLED(=\S+|\s+\S+)$/.test(t)
+    new RegExp(`^RUN\\s+mkdir\\s+(-p\\s+)?\\S*${escape(app)}\\.next(/cache)?/?$`, "i").test(t) ||
+    new RegExp(`^RUN\\s+chown\\s+(-R\\s+)?\\S+\\s+\\S*${escape(app)}\\.next/?$`, "i").test(t) ||
+    /^ENV\s+NEXT_TELEMETRY_DISABLED(=\S+|\s+\S+)$/i.test(t)
   );
 }
 
@@ -57,7 +59,7 @@ function standaloneServer(dockerfile: Dockerfile, stage: Stage, found: { copy: C
     extras: stage.instructions.filter((i) => i !== copyInstruction && isStandaloneExtra(i, app)),
     commands: stage.instructions.flatMap((i) => {
       const command = commandOf(i);
-      return command && command.argv.length === 2 && command.argv[0] === "node" && /server\.js$/.test(command.argv[1]!) ? [command] : [];
+      return command && command.argv.length === 2 && command.argv[0] === "node" && /(?:^|\/)server\.js$/.test(command.argv[1]!) ? [command] : [];
     }),
     note: note && /^\s*#.*standalone/i.test(note.text) ? note : null,
   };
@@ -71,24 +73,30 @@ function standaloneServer(dockerfile: Dockerfile, stage: Stage, found: { copy: C
  */
 export function nextImage(file: string, dockerfile: Dockerfile, appDir: string): NextImage | null {
   const app = appPrefix(appDir);
-  const text = dockerfile.lines.join("\n");
-  if (/(^|\/)node_modules\//.test(file) || (!file.startsWith(app) && !text.includes(`${app}.next`))) return null;
+  const instructions = dockerfile.instructions.filter(i => i.keyword !== "#");
+  if (/(^|\/)node_modules\//.test(file) || (!file.startsWith(app) && !instructions.some(i => i.text.includes(`${app}.next`)))) return null;
   const servers: ServerRecipe[] = [];
   const suspects: NextImage["suspects"] = [];
   const ambiguous = new Set<Instruction>();
+  const noCommand = new Set<Instruction>();
   let standalone = false;
   for (const stage of dockerfile.stages) {
     const copies = stage.instructions.flatMap((i) => standaloneCopy(i, app) ?? []);
     if (copies.length) standalone = true;
     if (copies.length > 1) for (const { copy } of copies) ambiguous.add(copy.instruction);
-    if (copies.length === 1) servers.push(standaloneServer(dockerfile, stage, copies[0]!, app));
+    if (copies.length === 1) {
+      const recipe = standaloneServer(dockerfile, stage, copies[0]!, app);
+      if (recipe.commands.length) servers.push(recipe);
+      else noCommand.add(recipe.output.instruction);
+    }
   }
   if (!standalone) {
-    const named = dockerfile.lines.some((line) => !/^\s*#/.test(line) && NAMES_NEXT.test(line));
+    const named = instructions.some(i => NAMES_NEXT.test(i.text));
     return named ? { file, dockerfile, standalone, servers, suspects } : null;
   }
   for (const instruction of dockerfile.instructions) {
     if (ambiguous.has(instruction)) suspects.push({ instruction, why: "copies Next.js's standalone build more than once in one stage, so the migration left the stage as it is" });
+    else if (noCommand.has(instruction)) suspects.push({ instruction, why: "copies Next.js's standalone build but does not start it with a recognized command in the same stage" });
     else if (NAMES_NEXT_SERVER.test(instruction.text) && instruction.keyword !== "#") suspects.push({ instruction, why: "still refers to Next.js's build output or CLI" });
   }
   return { file, dockerfile, standalone, servers, suspects };
@@ -100,9 +108,11 @@ export function nextImage(file: string, dockerfile: Dockerfile, appDir: string):
  */
 export function leftInImage(image: NextImage, rewritten: Rewritten): ImageFlag[] {
   if (!image.standalone) {
-    return image.dockerfile.lines.flatMap((line, i) =>
-      !/^\s*#/.test(line) && NAMES_NEXT.test(line) ? [{ file: image.file, line: i + 1, why: "uses Next.js's build output or CLI, and isn't the standalone recipe the migration rewrites" }] : [],
-    );
+    return image.dockerfile.instructions.flatMap(instruction => {
+      const line = rewritten.lineOf(instruction);
+      return instruction.keyword !== "#" && NAMES_NEXT.test(instruction.text) && line !== null
+        ? [{ file: image.file, line, why: "uses Next.js's build output or CLI, and isn't the standalone recipe the migration rewrites" }] : [];
+    });
   }
   return image.suspects.flatMap(({ instruction, why }) => {
     const line = rewritten.lineOf(instruction);
