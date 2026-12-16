@@ -48,6 +48,21 @@ test("a built server without NODE_ENV loads production dotenv files before app i
   }
 });
 
+// PeaNUT generates its Auth.js secret only `if (process.env.NEXT_RUNTIME === "nodejs")`; on the built
+// server that read undefined, so every auth call failed with MissingSecret.
+test("the server-start plugin makes NEXT_RUNTIME nodejs, as Next.js's server code sees it, before app modules load", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const plugin = new URL("../stand-ins/runtime-env.ts", import.meta.url).href;
+  // What an app module loaded after the plugin reads, in a fresh process (no .env files in the cwd).
+  const read = (env: Record<string, string>) =>
+    execFileSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(plugin)}); console.log(process.env.NEXT_RUNTIME === "nodejs" ? "nodejs" : String(process.env.NEXT_RUNTIME))`], {
+      env: { PATH: process.env.PATH ?? "", ...env },
+      cwd: new URL("../stand-ins/", import.meta.url),
+    }).toString().trim();
+  assert.equal(read({}), "nodejs");
+  assert.equal(read({ NEXT_RUNTIME: "edge" }), "edge", "a value set outside is kept");
+});
+
 test("an icons list in metadata becomes link tags with their own rel", () => {
   const { links } = metadataToHead({ icons: [{ rel: "apple-touch-icon", url: "/apple.png" }, { rel: "icon", type: "image/png", sizes: "32x32", url: "/32.png" }] });
   assert.deepEqual(links, [

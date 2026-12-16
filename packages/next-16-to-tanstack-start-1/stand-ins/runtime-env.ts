@@ -14,4 +14,9 @@ for (const file of [`.env.${mode}.local`, ...(mode === "test" ? [] : [".env.loca
   if (existsSync(file)) node.loadEnvFile(file);
 }
 
+// Next.js's server code reads process.env.NEXT_RUNTIME as "nodejs" (Next inlines it into every server
+// module); apps branch on it, such as an auth secret generated only `if (process.env.NEXT_RUNTIME ===
+// "nodejs")`. Nitro's server is Node.js too.
+process.env.NEXT_RUNTIME ??= "nodejs";
+
 export default function runtimeEnv() {}
