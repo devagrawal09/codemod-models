@@ -319,8 +319,22 @@ test("with basePath, a redirect matches under it and a path destination goes und
   const config = { basePath: "/docs", redirects };
   assert.deepEqual(await redirected("/docs/old?x=1", config), [307, "/docs/new?x=1", null]);
   assert.deepEqual(await redirected("/docs/home", config), [307, "/docs", null]);
-  assert.deepEqual(await redirected("/old", config), [200, null, null]);
+  assert.deepEqual(await redirected("/old", config), [404, null, null]);
   assert.deepEqual(await redirected("/legacy", config), [307, "/elsewhere", null]);
+});
+
+test("the Start entry rejects routes outside its basePath even when dev dispatches them", async () => {
+  const config = { basePath: "/docs" };
+  const status = (path: string, trailingSlash = false) => runNextPipeline(
+    new Request(`http://app.test${path}`),
+    { config: { ...config, trailingSlash } },
+    () => new Response("matched by Start"),
+  );
+  assert.equal((await status("/docs/x")).status, 200);
+  assert.equal((await status("/docset/x")).status, 404);
+  assert.equal((await status("/x/")).status, 308);
+  assert.equal((await status("/x/", true)).status, 404);
+  assert.equal((await status("/x", true)).headers.get("location"), "/x/");
 });
 
 test("vite dev loads on Node only the CommonJS packages that leave React, Next.js and Vite's conditions alone", async () => {

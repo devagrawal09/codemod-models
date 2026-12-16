@@ -219,6 +219,17 @@ function matcherRegexes(matcher: string | string[] | undefined): RegExp[] | null
   return (Array.isArray(matcher) ? matcher : [matcher]).map((m) => compileSource(m).regex);
 }
 
+export function outsideBasePath(pathname: string, basePath?: string): boolean {
+  return Boolean(basePath && pathname !== basePath && !pathname.startsWith(`${basePath}/`));
+}
+
+function outsideMountResponse() {
+  return new Response(
+    '<!doctype html><html><head><meta name="robots" content="noindex"><title>404: This page could not be found.</title></head><body><h1>404</h1><h2>This page could not be found.</h2></body></html>',
+    { status: 404, headers: { "content-type": "text/html; charset=utf-8" } },
+  );
+}
+
 export async function runNextPipeline(
   request: Request,
   { config, proxy, matcher }: { config: NextConfig; proxy?: Proxy; matcher?: string | string[] },
@@ -255,6 +266,8 @@ export async function runNextPipeline(
     const redirect = redirectOf(rule, request, url, config.basePath);
     if (redirect) return withHeaders(redirect, responseHeaders);
   }
+
+  if (outsideBasePath(url.pathname, config.basePath)) return withHeaders(outsideMountResponse(), responseHeaders);
 
   const rewrites = await config.rewrites?.();
   let current = request;

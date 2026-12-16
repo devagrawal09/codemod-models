@@ -8718,15 +8718,12 @@ export default createServerEntry({
 
 const basePathMiddlewareText = (configImport: string) => `// Nitro normally redirects an unmounted URL into its baseURL before Start can see it.
 import appConfig from ${JSON.stringify(configImport)};
-import { runNextPipeline } from "./next/request";
+import { outsideBasePath, runNextPipeline } from "./next/request";
 
-export default function outsideBasePath({ req, url }: { req: Request; url: URL }) {
+export default function mountGuard({ req, url }: { req: Request; url: URL }) {
   const basePath = (appConfig as { basePath?: string }).basePath;
-  if (!basePath || url.pathname === basePath || url.pathname.startsWith(basePath + "/")) return;
-  return runNextPipeline(req, { config: appConfig }, () => new Response(
-    '<!doctype html><html><head><meta name="robots" content="noindex"><title>404: This page could not be found.</title></head><body><h1>404</h1><h2>This page could not be found.</h2></body></html>',
-    { status: 404, headers: { "content-type": "text/html; charset=utf-8" } },
-  ));
+  if (!outsideBasePath(url.pathname, basePath)) return;
+  return runNextPipeline(req, { config: appConfig }, () => new Response(null, { status: 404 }));
 }
 `;
 
