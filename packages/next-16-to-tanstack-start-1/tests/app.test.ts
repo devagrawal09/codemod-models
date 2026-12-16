@@ -1068,6 +1068,7 @@ const privateOption = "private";
 async function perform(input: Input) { return input; }
 export default perform;
 export { privateOption as option, perform as execute };
+export { perform as serverAction, perform as class, perform as execute$fn };
 export { work as forwarded } from "./other";
 export class Settings {}
 export const alsoPerform = async () => 1, version = 42;
@@ -1076,7 +1077,10 @@ export * from "./other";`;
   const out = await migrate(files);
   const facade = out["app/actions.ts"]!;
   assert.match(facade, /export type \{ Result, Input \} from/);
-  for (const name of ["default", "execute", "forwarded", "alsoPerform"]) {
+  for (const name of ["execute", "forwarded", "alsoPerform"]) {
+    assert.match(facade, new RegExp(`export const ${name} = serverAction`), name);
+  }
+  for (const name of ["default", "serverAction", "class", "execute\\$fn"]) {
     assert.match(facade, new RegExp(`as ${name} \\};`), name);
   }
   assert.doesNotMatch(facade, /privateOption|class Settings|version|from "\.\/other"/);
