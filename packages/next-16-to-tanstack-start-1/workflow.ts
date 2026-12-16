@@ -2489,6 +2489,9 @@ function buildSetup(
   );
   if (files.exists(at("next-env.d.ts")))
     changes.push(deleteFile(at("next-env.d.ts")));
+  const turbo = turboOutputs(app);
+  changes.push(...turbo.changes);
+  written.push(...turbo.written);
   return {
     changes,
     written,
@@ -2516,6 +2519,48 @@ function buildSetup(
         : []),
     ],
   };
+}
+
+/**
+ * Turborepo restores a task's `outputs` on a cache hit, so Next.js's `.next/**` there would bring
+ * back no server. The app's turbo.json, and the root's `<app>#task` entries, take `.output/**` in
+ * place of their `.next` globs; the root's shared tasks, which other Next.js apps may still use,
+ * take it beside them.
+ */
+function turboOutputs(app: NextApp): Written {
+  const changes: CommitChange[] = [];
+  const written: string[] = [];
+  const name = (parseJsonc(files.read(app.manifest)) as { name?: string }).name;
+  const isNext = (glob: string) => /^!?\.next\//.test(glob);
+  const replaced = (outputs: string[]) => [
+    ...new Set(outputs.flatMap((o) => (isNext(o) ? (o.startsWith("!") ? [] : [".output/**"]) : [o]))),
+  ];
+  const beside = (outputs: string[]) => {
+    if (outputs.includes(".output/**")) return outputs;
+    const last = outputs.reduce((at, o, i) => (isNext(o) ? i : at), -1);
+    return [...outputs.slice(0, last + 1), ".output/**", ...outputs.slice(last + 1)];
+  };
+  const appTurbo = inApp(app, "turbo.json");
+  for (const path of new Set([appTurbo, "turbo.json"])) {
+    if (!files.exists(path)) continue;
+    const text = files.read(path);
+    const config = parseJsonc(text) as { tasks?: Record<string, { outputs?: unknown }>; pipeline?: Record<string, { outputs?: unknown }> };
+    let changed = false;
+    for (const tasks of [config.tasks, config.pipeline]) {
+      for (const [task, options] of Object.entries(tasks ?? {})) {
+        const outputs = options?.outputs;
+        if (!Array.isArray(outputs) || !outputs.some((o) => typeof o === "string" && isNext(o))) continue;
+        const own = path === appTurbo || (name !== undefined && task.startsWith(`${name}#`));
+        options.outputs = own ? replaced(outputs) : beside(outputs);
+        changed = true;
+      }
+    }
+    if (!changed) continue;
+    const root = parse({ text, path }).root();
+    changes.push(replace(root.children().find((c) => c.isNamed()) ?? root, JSON.stringify(config, null, 2)));
+    written.push(path);
+  }
+  return { changes, written };
 }
 
 /**
