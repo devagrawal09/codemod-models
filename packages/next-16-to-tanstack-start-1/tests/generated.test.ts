@@ -101,6 +101,18 @@ test("a config function exported on the line of an import is the one app.config.
  * importing file asks for (defineConfig returns its argument, everything else is a no-op plugin).
  */
 async function viteConfigOf(dir: string, env: { command: "build" | "serve"; isPreview?: boolean }) {
+  return withStubs(dir, async () => {
+    const mod = await import(pathToFileURL(join(dir, "vite.config.ts")).href);
+    return typeof mod.default === "function" ? await mod.default({ mode: "production", ...env }) : mod.default;
+  });
+}
+
+/**
+ * Runs `fn` with the packages the files of `dir` import replaced by stubs: each exports the names
+ * the importing file asks for (defineConfig and definePlugin return their argument; anything else
+ * is a no-op that returns itself).
+ */
+async function withStubs<T>(dir: string, fn: () => Promise<T>): Promise<T> {
   const { readFileSync } = await import("node:fs");
   const { fileURLToPath } = await import("node:url");
   const hooks = registerHooks({
@@ -118,17 +130,98 @@ async function viteConfigOf(dir: string, env: { command: "build" | "serve"; isPr
       if (!url.startsWith("stub:")) return next(url, context);
       const names = url.split("?")[1]!.split(",").filter(Boolean);
       const stub = "const stub = new Proxy(function () {}, { get: (_, key) => (key === 'then' ? undefined : stub), apply: () => stub });";
-      const exports = names.map((n) => (n === "defineConfig" ? `export const defineConfig = (c) => c;` : `export const ${n} = stub;`));
+      const exports = names.map((n) => (n === "defineConfig" || n === "definePlugin" ? `export const ${n} = (c) => c;` : `export const ${n} = stub;`));
       return { format: "module", source: `${stub}\nexport default stub;\n${exports.join("\n")}\n`, shortCircuit: true };
     },
   });
   try {
-    const mod = await import(pathToFileURL(join(dir, "vite.config.ts")).href);
-    return typeof mod.default === "function" ? await mod.default({ mode: "production", ...env }) : mod.default;
+    return await fn();
   } finally {
     hooks.deregister();
   }
 }
+
+/**
+ * How Nitro 3.0.261103-rc starts plugins and holds requests on an async one, from its source
+ * (nitro/dist/_build/common.mjs's generated plugin loop and runtime/internal/async-plugins.mjs),
+ * so the generated plugin runs under the same rules: a plugin that returns a promise gates
+ * h3.config.onRequest until it settles; a rejection fails held requests, and the bare
+ * `ready.then()` leaves a promise whose rejection nobody handles.
+ */
+function startNitroPlugins(app: { h3: { config: { onRequest?: (event: unknown) => unknown } }; ready?: Promise<void>; captureError?: (e: unknown) => void }, plugins: ((app: never) => unknown)[]) {
+  for (let i = 0; i < plugins.length; i++) {
+    const result = plugins[i]!(app as never) as PromiseLike<unknown> | undefined;
+    if (typeof result?.then === "function") {
+      const h3 = app.h3;
+      const onRequest = h3.config.onRequest;
+      const gate = (event: unknown) => (app.ready ? app.ready.then(() => onRequest?.(event)) : onRequest?.(event));
+      h3.config.onRequest = gate;
+      const rest = plugins.slice(i + 1);
+      const ready = (async () => {
+        await result;
+        for (const plugin of rest) await plugin(app as never);
+      })().then(() => {
+        if (h3.config.onRequest === gate) h3.config.onRequest = onRequest;
+        app.ready = undefined;
+      }, (error) => {
+        app.captureError?.(error);
+        throw error;
+      });
+      app.ready = ready;
+      ready.then();
+      return app;
+    }
+  }
+  return app;
+}
+
+// The Sol review: when register() rejected, the built server answered 500 as next start does, but
+// Nitro also logged [unhandledRejection], which next start doesn't (it catches its prepare() rejection).
+test("a register() that rejects: held and later requests fail with the hook's error, logged once, and nothing is left unhandled", async () => {
+  const dir = written(await migrate({ "instrumentation.ts": `export async function register() {\n  await new Promise((r) => setTimeout(r, 20));\n  throw new Error("db down");\n}\n` }));
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  const logged: unknown[] = [];
+  const consoleError = console.error;
+  console.error = (...args: unknown[]) => logged.push(args[0]);
+  try {
+    const plugin = await withStubs(dir, async () => (await import(pathToFileURL(join(dir, "instrumentation.ts")).href)).default);
+    const handled: string[] = [];
+    const app = { h3: { config: { onRequest: (event: unknown) => { handled.push(String(event)); } } } };
+    startNitroPlugins(app, [plugin]);
+    // A request while register() runs is held, then fails with its error.
+    const held = Promise.resolve(app.h3.config.onRequest("held")).then(() => "answered", (error: Error) => error.message);
+    assert.equal(await held, "An error occurred while loading instrumentation hook: db down");
+    await new Promise((r) => setTimeout(r, 10));
+    // Afterwards too: every request fails; the server keeps running.
+    assert.throws(() => app.h3.config.onRequest("later"), /An error occurred while loading instrumentation hook: db down/);
+    assert.deepEqual(handled, [], "no request reached the app");
+    assert.equal(logged.length, 1, "logged once");
+    assert.deepEqual(unhandled, [], "no unhandled rejection");
+  } finally {
+    console.error = consoleError;
+    process.off("unhandledRejection", onUnhandled);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a register() that resolves leaves requests to the app", async () => {
+  const dir = written(await migrate({ "instrumentation.ts": `export async function register() {\n  globalThis.__registered = true;\n}\n` }));
+  try {
+    const plugin = await withStubs(dir, async () => (await import(pathToFileURL(join(dir, "instrumentation.ts")).href)).default);
+    const handled: string[] = [];
+    const app: { h3: { config: { onRequest: (event: unknown) => unknown } }; ready?: Promise<void> } = { h3: { config: { onRequest: (event: unknown) => { handled.push(String(event)); } } } };
+    startNitroPlugins(app, [plugin]);
+    await app.h3.config.onRequest("held");
+    await new Promise((r) => setTimeout(r, 0));
+    await app.h3.config.onRequest("later");
+    assert.deepEqual(handled, ["held", "later"]);
+    assert.equal((globalThis as { __registered?: boolean }).__registered, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const PHASE_SEEN = `module.exports = (phase) => {\n  globalThis.__phaseSeen = phase;\n  return { poweredByHeader: false };\n};\n`;
 
