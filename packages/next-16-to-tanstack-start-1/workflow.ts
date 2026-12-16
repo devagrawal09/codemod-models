@@ -4014,12 +4014,13 @@ function moduleEdits(
   },
 ): { edits: Edit[]; hasServerActions: boolean; native: NativeNavigation | null } {
   const directive = directiveOf(root);
+  const isFrameworkModule = module.isRouteModule || module.isInstrumentation;
   const actions =
-    directive?.value === "use server" ? serverActionExports(root) : [];
+    directive?.value === "use server" && !isFrameworkModule ? serverActionExports(root) : [];
   const native = module.navigation
     ? nativeNavigation(root, file, supportDir, {
         ...module.navigation,
-        serverActions: actions.length > 0 && !module.isRouteModule,
+        serverActions: actions.length > 0,
       })
     : null;
   const edits = [
@@ -4028,7 +4029,7 @@ function moduleEdits(
     ...migrateUseServer(root, file, supportDir, {
       directive,
       actions,
-      isRouteModule: module.isRouteModule,
+      isRouteModule: isFrameworkModule,
     }),
     ...migrateReactCache(root, file, supportDir, directive?.value ?? null),
     ...migrateWorkerUrls(root),
@@ -4037,10 +4038,7 @@ function moduleEdits(
   return {
     edits,
     native,
-    hasServerActions:
-      directive?.value === "use server" &&
-      !module.isRouteModule &&
-      actions.length > 0,
+    hasServerActions: actions.length > 0,
   };
 }
 

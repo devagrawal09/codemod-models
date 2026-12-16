@@ -396,6 +396,23 @@ ENV PNPM_HOME="/pnpm"
 `);
 });
 
+test("instrumentation marked use server initializes as a plugin, not an action", async () => {
+  const out = await migrate({
+    "instrumentation.ts": `"use server";
+export async function register() {
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    await import("./setup");
+  }
+}`,
+    "setup.ts": "export {}",
+  });
+  const plugin = out["instrumentation.ts"]!;
+  assert.match(plugin, /definePlugin/);
+  assert.match(plugin, /await register\(\)/);
+  assert.match(plugin, /await import\("\.\/setup"\)/);
+  assert.doesNotMatch(plugin, /use server|createServerFn|NEXT_RUNTIME/);
+});
+
 test("a next.config plugin the migration drops is reported, with what replaces it", async () => {
   const { dropped } = await outputOf({
     "next.config.mjs": `import { withContentlayer } from "next-contentlayer";\n\nconst nextConfig = { reactStrictMode: true };\n\nexport default withContentlayer(nextConfig);\n`,
