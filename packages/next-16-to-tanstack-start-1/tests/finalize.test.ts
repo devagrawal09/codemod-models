@@ -181,7 +181,8 @@ test("a second run on the migrated app ends cleanly, says it looks migrated and 
     assert.equal(second.status, "succeeded", second.steps.find((s) => s.error)?.error ?? second.error ?? "");
     const output = second.output as { alreadyMigrated: string[]; summary: string };
     assert.deepEqual(output.alreadyMigrated, ["apps/web"]);
-    assert.match(output.summary, /^Nothing to do: apps\/web looks already moved to TanStack Start/);
+    // finalize=false both times: written, not finalized, and this run doesn't finalize either.
+    assert.match(output.summary, /^Nothing to do: this workflow already moved apps\/web \(written, not finalized\) to TanStack Start \(src\/start\/migration\.json in the app records it\)/);
     assert.match(output.summary, /restore the Next\.js app first/);
     assert.deepEqual(Object.keys(second.changes), []);
   }

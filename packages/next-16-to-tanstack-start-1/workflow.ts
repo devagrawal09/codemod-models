@@ -58,6 +58,11 @@ type Params = {
   /** Default true: refresh the lockfile, format what was written and check a frozen install. */
   finalize?: boolean;
   acceptConfigChanges?: boolean;
+  /**
+   * Default false: installs skip lifecycle scripts (preinstall, install, postinstall, prepare), which
+   * can write files or reach databases; the run lists the ones it skipped. true runs them.
+   */
+  lifecycleScripts?: boolean;
 };
 
 /**
@@ -85,14 +90,27 @@ export default async function nextToTanStackStart({
     const moved = await step(
       "Look for apps this workflow already moved to TanStack Start",
       () => {
-        const dirs = movedApps().filter(
-          (dir) => wantedDir === null || dir === wantedDir,
+        const found = migrationMarkers().filter(
+          (marker) => wantedDir === null || marker.app === wantedDir,
         );
-        return { dirs, summary: dirs.length ? alreadyMigratedMessage(dirs) : null };
+        return {
+          found,
+          summary: found.length ? alreadyMigratedMessage(found) : null,
+        };
       },
     );
+    // Written but not finalized (an install, the format step or a check failed): finish only that.
+    const unfinished = moved.found.filter((marker) => !marker.finalized);
+    if (unfinished.length === 1 && params.finalize !== false) {
+      const marker = unfinished[0]!;
+      const finalize = await finalizeMigration(marker.app, marker.written, params);
+      return { app: marker.app, finalizedOnly: true, summary: `Finished finalizing ${marker.app === "." ? "the target" : marker.app}: the lockfile is refreshed, the written files are formatted and a frozen install passes.`, finalize };
+    }
     if (moved.summary)
-      return { alreadyMigrated: moved.dirs, summary: moved.summary };
+      return {
+        alreadyMigrated: moved.found.map((marker) => marker.app),
+        summary: moved.summary,
+      };
   }
 
   // A step callback gets the values it captures as JSON, so "none" is null.
@@ -120,17 +138,46 @@ export default async function nextToTanStackStart({
     },
   );
 
+  // Where the dependencies install and with what, checked before anything is installed or written.
+  const installer = await step(
+    "Check where the dependencies install, and with which package manager",
+    () => {
+      const why = workspaceChildWhy(app);
+      if (why) throw new Error(why);
+      return installCommands(params.lifecycleScripts === true, app);
+    },
+  );
+  if (installer.declaredVersion && (params.install !== false || params.finalize !== false)) {
+    const running = await step(
+      `Check the package manager is the version package.json declares (${installer.manager}@${installer.declaredVersion})`,
+      shell(`${installer.manager} --version`),
+    );
+    await step("Compare the package manager's version", () => {
+      const why = managerVersionWhy(installer, running);
+      if (why) throw new Error(why);
+      return { version: installer.declaredVersion };
+    });
+  }
+
   // What tests load is found by following imports; one that resolves to no installed package
   // makes it unknown, and every call site a test might reach keeps its stand-in.
   if (params.install !== false) {
-    const installer = await step(
-      "Find the repository's package manager and how it installs",
-      () => installCommands(),
-    );
     const label =
       "Install dependencies from the lockfile, so the modules tests import resolve";
-    if (installer.lockfile) await step(label, shell(installer.frozen));
-    else
+    if (installer.lockfile) {
+      await step(label, shell(installer.frozen));
+      await step(
+        "Check the first install left the package manager's config as it was",
+        () => {
+          const changed = configChanges(installer.config);
+          if (changed.length && !params.acceptConfigChanges)
+            throw new Error(
+              `the install from the lockfile changed the package manager's config: ${changed.join(", ")}. Nothing of the migration was written. Review the change (git diff ${changed.join(" ")}), then revert it or run again with --param acceptConfigChanges=true`,
+            );
+          return { changed };
+        },
+      );
+    } else
       await step(label, () => ({
         skipped: `no ${installer.manager} lockfile at the root, so nothing is installed first; what tests load may read as unknown`,
       }));
@@ -328,6 +375,11 @@ export default async function nextToTanStackStart({
     const contested = code.wholeFileWrites.find((file) => otherWrites.includes(file));
     if (contested)
       throw new Error(`${contested}: the action/instrumentation rewrite owns the whole file, but another migration step also planned to edit it; compose the edits before writing`);
+    const manifestsEdited = applyManifestPlan(app, manifests);
+    const written = [
+      ...pieces.flatMap((piece) => piece.written),
+      ...manifestsEdited,
+    ];
     commitChanges([
       ...pieces.flatMap((piece) => piece.changes),
       ...dockerfiles.outputs.flatMap((dockerfile) =>
@@ -335,8 +387,12 @@ export default async function nextToTanStackStart({
           replaceWholeFile(path, text),
         ),
       ),
+      createFile(
+        markerPath(app.dir),
+        markerText({ app: app.dir, finalized: false, written }),
+      ),
     ]);
-    return applyManifestPlan(app, manifests);
+    return manifestsEdited;
   });
 
   const migrated = {
@@ -352,6 +408,7 @@ export default async function nextToTanStackStart({
     dockerfiles: dockerfiles.outputs.flatMap(
       (dockerfile) => dockerfile.written,
     ),
+    lifecycleScriptsSkipped: installer.skippedScripts,
     flagged: [
       ...routes.flagged,
       ...code.flagged,
@@ -382,49 +439,88 @@ export default async function nextToTanStackStart({
     ...pieces.flatMap((piece) => piece.written),
     ...editedManifests,
   ];
-  const installer = await step(
-    "Read the package manager and its config before refreshing the lockfile",
-    () => installCommands(),
-  );
-  const lockfile = await step(
-    "Install dependencies to refresh the lockfile",
-    shell(installer.refresh),
-  );
-  await step(
-    "Check the install left the package manager's config as it was",
-    () => {
+  const finalize = await finalizeMigration(app.dir, written, params);
+  return { ...migrated, finalize };
+}
+
+/**
+ * After the write: refresh the lockfile, format what was written, check a frozen install, and
+ * record in the migration marker that it's done. A failure says what is written already and how
+ * to finish (run the migration again: it only finalizes) or undo it.
+ */
+async function finalizeMigration(
+  appDir: string,
+  written: readonly string[],
+  params: Params,
+) {
+  const label = appDir === "." ? "the target" : appDir;
+  let at = "";
+  try {
+    at = "Read the package manager and its config before refreshing the lockfile";
+    const installer = await step(at, () =>
+      installCommands(params.lifecycleScripts === true, { dir: appDir }),
+    );
+    at = "Install dependencies to refresh the lockfile";
+    const lockfile = await step(at, shell(installer.refresh));
+    at = "Check the install left the package manager's config as it was";
+    await step(at, () => {
       const changed = configChanges(installer.config);
       if (changed.length && !params.acceptConfigChanges)
         throw new Error(
-          `the install changed the package manager's config: ${changed.join(", ")}. Review the change (git diff ${changed.join(" ")}), then keep it with --param acceptConfigChanges=true or revert it`,
+          `the install changed the package manager's config: ${changed.join(", ")}. Review the change (git diff ${changed.join(" ")}); keep it with --param acceptConfigChanges=true or revert it`,
         );
       return { changed };
-    },
-  );
-  const formatter = await step(
-    "Find the formatter the repository sets up at its root",
-    () => rootFormatter(),
-  );
-  const toFormat = formatter.bin
-    ? written.filter((path) => FORMATTED_FILE.test(path))
-    : [];
-  const formatLabel = "Format the files the migration wrote";
-  const formatted =
-    formatter.bin && toFormat.length
-      ? await step(
-          formatLabel,
-          shell`${formatter.bin} ${[...formatter.args]} ${toFormat}`,
-        )
-      : await step(formatLabel, () => ({
-          formatter: formatter.name,
-          formatted: false,
-          why: formatter.why ?? "the migration wrote no file the formatter reads",
-        }));
-  const frozenInstall = await step(
-    "Check the refreshed lockfile passes a frozen install",
-    shell(installer.frozen),
-  );
-  return { ...migrated, finalize: { lockfile, formatted, frozenInstall } };
+    });
+    at = "Find the formatter the repository sets up at its root";
+    const formatter = await step(at, () => rootFormatter());
+    const toFormat = formatter.bin
+      ? written.filter((path) => FORMATTED_FILE.test(path))
+      : [];
+    at = "Format the files the migration wrote";
+    const formatted =
+      formatter.bin && toFormat.length
+        ? await step(
+            at,
+            shell`${formatter.bin} ${[...formatter.args]} ${toFormat}`,
+          )
+        : await step(at, () => ({
+            formatter: formatter.name,
+            formatted: false,
+            why: formatter.why ?? "the migration wrote no file the formatter reads",
+          }));
+    at = "Check the refreshed lockfile passes a frozen install";
+    const frozenInstall = await step(at, shell(installer.frozen));
+    at = "Check the frozen install left the package manager's config as it was";
+    await step(at, () => {
+      const changed = configChanges(installer.config);
+      if (changed.length && !params.acceptConfigChanges)
+        throw new Error(
+          `the frozen install changed the package manager's config: ${changed.join(", ")}`,
+        );
+      return { changed };
+    });
+    at = "Record in the migration marker that the migration is finalized";
+    await step(at, () => {
+      const path = markerPath(appDir);
+      commitChanges([
+        parse({ text: files.read(path), path }).root().replace(
+          markerText({ app: appDir, finalized: true, written }),
+        ),
+      ]);
+      return { marker: path };
+    });
+    return { lockfile, formatted, frozenInstall };
+  } catch (error) {
+    const why = String((error as Error)?.message ?? error).replace(
+      /^(?:\w*Error: )*step '.*?' failed: /,
+      "",
+    );
+    throw new Error(
+      `The migration of ${label} is written (${written.length} files, listed in ${markerPath(appDir)}), but finalizing it stopped at "${at}": ${why}\n` +
+        `To finish: fix that, then run the migration again on this tree; it sees the marker and only refreshes the lockfile, formats and checks (add --param acceptConfigChanges=true if the change above is wanted). ` +
+        `To undo: git checkout -- . && git clean -fd in the checkout (the run started from a clean one).`,
+    );
+  }
 }
 
 /**
@@ -477,17 +573,28 @@ const readIfThere = (path: string): string | null => {
  * (The engine branch the workflow was first written on had `dependencies().install()`; the
  * published CLI 2.2 doesn't, so the steps run these through `shell`.)
  */
-function installCommands(): {
+function installCommands(
+  lifecycleScripts: boolean,
+  app: Pick<NextApp, "dir">,
+): {
   manager: string;
-  version: string | null;
+  /** The version the `packageManager` field pins, or null. */
+  declaredVersion: string | null;
   lockfile: string | null;
   frozen: string;
   refresh: string;
   config: Record<string, string | null>;
+  /** Lifecycle scripts of the root's and the app's package.json the installs don't run, as `<package.json>: <name>`. */
+  skippedScripts: string[];
 } {
   const pm = dependencies().packageManager;
   const manager = pm?.name ?? "npm";
-  const major = Number((pm?.version ?? "").split(".")[0]);
+  const root = readIfThere("package.json");
+  const field = root ? (JSON.parse(root).packageManager as string | undefined) : undefined;
+  const declared = field?.startsWith(`${manager}@`)
+    ? field.slice(manager.length + 1).split("+")[0]!
+    : null;
+  const major = Number((declared ?? pm?.version ?? "").split(".")[0]);
   const berry =
     manager === "yarn" && (major >= 2 || readIfThere(".yarnrc.yml") !== null);
   const [frozen, refresh] = {
@@ -501,16 +608,94 @@ function installCommands(): {
       : ["yarn install --frozen-lockfile", "yarn install"],
     bun: ["bun install --frozen-lockfile", "bun install"],
   }[manager]!;
+  // Lifecycle scripts can write files or need a database: off unless asked for.
+  const ignore = lifecycleScripts ? "" : berry ? " --mode=skip-build" : " --ignore-scripts";
+  const skippedScripts = lifecycleScripts
+    ? []
+    : [...new Set(["package.json", inApp(app, "package.json")])].flatMap((path) => {
+        const text = readIfThere(path);
+        const scripts = text ? (JSON.parse(text).scripts ?? {}) : {};
+        return LIFECYCLE_SCRIPTS.filter((name) => typeof scripts[name] === "string").map(
+          (name) => `${path}: ${name} (${scripts[name]})`,
+        );
+      });
   return {
     manager,
-    version: pm?.version ?? null,
+    declaredVersion: declared,
     lockfile: pm?.lockfile ?? null,
-    frozen: frozen!,
-    refresh: refresh!,
+    frozen: `${frozen!}${ignore}`,
+    refresh: `${refresh!}${ignore}`,
     config: Object.fromEntries(
       PACKAGE_MANAGER_CONFIG.map((path) => [path, readIfThere(path)]),
     ),
+    skippedScripts,
   };
+}
+
+/** The scripts an install runs on its own. */
+const LIFECYCLE_SCRIPTS = ["preinstall", "install", "postinstall", "prepare"];
+
+/**
+ * Why the package manager that would run isn't the one package.json pins (`packageManager:
+ * "npm@10.0.0"` while npm 11 is on the PATH), or null when it is or can't be told (a dry run).
+ */
+function managerVersionWhy(
+  installer: FromStep<{ manager: string; declaredVersion: string | null }>,
+  running: unknown,
+): string | null {
+  const stdout = (running as { stdout?: string } | null)?.stdout;
+  if (!installer.declaredVersion || typeof stdout !== "string") return null;
+  const version = stdout.trim().split(/\s+/).at(-1)!.replace(/^v/, "");
+  if (version === installer.declaredVersion) return null;
+  return `package.json declares ${installer.manager}@${installer.declaredVersion}, but ${installer.manager} ${version} is the one on the PATH. Nothing was installed or written. Enable Corepack (corepack enable) or install ${installer.manager}@${installer.declaredVersion}, then run again; or run with --param install=false --param finalize=false and install yourself`;
+}
+
+/**
+ * Why the target is a package inside a workspace whose root is outside it (its package.json uses
+ * catalog: or workspace: ranges, and no workspace is declared at the target's root), or null.
+ * The workflow sees only its target: installing there would pick the wrong package manager and
+ * fail on those ranges, after writing the migration.
+ */
+function workspaceChildWhy(app: Pick<NextApp, "dir">): string | null {
+  const root = readIfThere("package.json");
+  if (!root) return null;
+  const json = JSON.parse(root);
+  if (json.workspaces || readIfThere("pnpm-workspace.yaml") !== null) return null;
+  const refs = [inApp(app, "package.json"), "package.json"].flatMap((path) => {
+    const text = readIfThere(path);
+    if (!text) return [];
+    const pkg = JSON.parse(text);
+    return ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"].flatMap(
+      (section) =>
+        Object.entries((pkg[section] ?? {}) as Record<string, string>)
+          .filter(([, range]) => /^(catalog|workspace):/.test(String(range)))
+          .map(([name, range]) => `${name}@${range}`),
+    );
+  });
+  if (!refs.length) return null;
+  return `this target is a package of a workspace whose root is outside it (${[...new Set(refs)].slice(0, 3).join(", ")}${refs.length > 3 ? ", ..." : ""} need the workspace's catalog and packages), so the dependencies can't be resolved or installed from here. Nothing was installed or written. Run at the workspace root with --param app=<this package's directory>`;
+}
+
+/** The file the migration writes beside the stand-ins: what it wrote, and whether it was finalized. */
+function markerPath(appDir: string): string {
+  return appDir === "." || appDir === "" ? `${STAND_INS_DIR}/migration.json` : `${appDir}/${STAND_INS_DIR}/migration.json`;
+}
+
+function markerText(marker: {
+  app: string;
+  finalized: boolean;
+  written: readonly string[];
+}): string {
+  return `${JSON.stringify(
+    {
+      migratedBy: "@codemod-models/next-16-to-tanstack-start-1",
+      app: marker.app,
+      finalized: marker.finalized,
+      written: [...marker.written].sort(),
+    },
+    null,
+    2,
+  )}\n`;
 }
 
 /** The package manager's config files whose text differs from `before`. */
@@ -616,25 +801,37 @@ function rootFormatter(): {
  * The packages this workflow already moved: package.json declares TanStack Start and not `next`,
  * and the root route it writes is there. Sorted by directory.
  */
-function movedApps(): string[] {
-  const moved: string[] = [];
+function migrationMarkers(): {
+  app: string;
+  finalized: boolean;
+  written: string[];
+}[] {
+  const found: { app: string; finalized: boolean; written: string[] }[] = [];
   for (const pkg of dependencies().packages({ all: true })) {
-    if (!pkg.declaration(START_MODULES.start) || pkg.declaration("next")) continue;
-    const rootRoute = inApp(pkg, `${ROUTES_DIR}/${ROOT_ROUTE_FILE}`);
-    let written = false;
+    const text = readIfThere(markerPath(pkg.dir));
+    if (!text) continue;
     try {
-      written = files.exists(rootRoute) && /Next\.js to TanStack Start codemod|createRootRouteWithContext/.test(files.read(rootRoute));
+      const marker = JSON.parse(text);
+      if (marker.migratedBy !== "@codemod-models/next-16-to-tanstack-start-1") continue;
+      found.push({
+        app: pkg.dir,
+        finalized: marker.finalized === true,
+        written: Array.isArray(marker.written) ? marker.written : [],
+      });
     } catch {
-      written = false;
+      continue;
     }
-    if (written) moved.push(pkg.dir);
   }
-  return moved.sort();
+  return found.sort((a, b) => a.app.localeCompare(b.app));
 }
 
-function alreadyMigratedMessage(dirs: readonly string[]): string {
-  const list = dirs.map((dir) => (dir === "." ? "the target" : dir)).join(", ");
-  return `Nothing to do: ${list} ${dirs.length === 1 ? "looks" : "look"} already moved to TanStack Start (package.json declares ${START_MODULES.start} and not next, and ${ROUTES_DIR}/${ROOT_ROUTE_FILE} is there), and no Next.js 16 app router app is left to move. To migrate again, restore the Next.js app first (git checkout or git stash the migration's changes) and rerun; to move another app, pass --param app=<dir>.`;
+function alreadyMigratedMessage(
+  markers: readonly { app: string; finalized: boolean }[],
+): string {
+  const list = markers
+    .map((m) => `${m.app === "." ? "the target" : m.app}${m.finalized ? "" : " (written, not finalized)"}`)
+    .join(", ");
+  return `Nothing to do: this workflow already moved ${list} to TanStack Start (${markerPath(".")} in the app records it), and no Next.js 16 app router app is left to move. To migrate again, restore the Next.js app first (git checkout or git stash the migration's changes) and rerun; to move another app, pass --param app=<dir>.`;
 }
 
 /** What the migration writes under the app's src/: Start's entries, the route tree, the routes, the stand-ins. */
