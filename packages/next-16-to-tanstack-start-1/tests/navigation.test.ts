@@ -394,6 +394,33 @@ export const Menu = ({ docs }: { docs: string }) => (
   assert.equal(out["components/item.tsx"], item.replace("next/link", "../src/start/next/link"));
 });
 
+test("a link whose href is a prop keeps the stand-in when the component is also used as a value, not only rendered", async () => {
+  const item = `import Link from "next/link";
+
+export function Item({ href }: { href: string }) {
+  return <Link href={href}>Go</Link>;
+}
+`;
+  const out = await migrate({
+    ...ROUTES,
+    "components/item.tsx": item,
+    "components/menu.tsx": `import { Item } from "./item";
+
+export const items = [Item];
+export const Menu = () => <Item href="/login" />;
+`,
+  });
+  assert.equal(out["components/item.tsx"], item.replace("next/link", "../src/start/next/link"));
+});
+
+test("the prop's callers come from symbols' references, not a call graph of the whole repository", async () => {
+  // On codemod-app the first callGraph() query built a graph of every package in the monorepo: ~180 s
+  // and 11.5 GB of the run's 306 s and peak memory, for one prop. References give the same call sites.
+  const { readFileSync } = await import("node:fs");
+  const workflow = readFileSync(new URL("../workflow.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(workflow, /\bcallGraph\(/);
+});
+
 test("the run reports how many call sites went native and why the others stayed", async () => {
   const out = (await outputOf({
     ...ROUTES,

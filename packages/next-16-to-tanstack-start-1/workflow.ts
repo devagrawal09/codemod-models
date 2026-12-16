@@ -3,7 +3,6 @@ import { ensureImport, insertAfter, remove, replace } from "codemod/ast-edit";
 import { dependencies, dependencyGraph } from "codemod/deps";
 import { createFile, deleteFile, files } from "codemod/files";
 import {
-  callGraph,
   dataflow,
   symbols,
   types,
@@ -5493,19 +5492,22 @@ function propRoutes(
   const type = propStringType(parameter, binding.text());
   if (!component || !name || !type) return null;
 
-  const { callers } = callGraph("tsx");
-  const calls = callers.get(component) ?? callers.get(name) ?? [];
-  if (!calls.length || calls.some((call) => call.via !== "jsx")) return null;
+  // The component's callers are its references (through imports, aliases and re-exports): each has
+  // to render it (`<Component ...>`), so every place it is used is one of these call sites. A call
+  // graph would give the same sites, but building it for the whole repository took codemod-app's
+  // run ~180 s for this one question.
   const passedAlong = /^(jsx_closing_element|import_specifier|export_specifier)$/;
   const rendered = (symbols("tsx").references.get(name) ?? []).filter(
     (use) =>
       !passedAlong.test(String(use.node.kind())) &&
-      !passedAlong.test(String(use.node.parent()?.kind())),
+      !passedAlong.test(String(use.node.parent()?.kind())) &&
+      use.node.range().start.index !== name.range().start.index,
   );
   const renders = rendered.every((use) =>
     /^jsx_(opening|self_closing)_element$/.test(String(use.node.parent()?.kind())),
   );
-  if (!renders || rendered.length !== calls.length) return null;
+  if (!rendered.length || !renders) return null;
+  const calls = rendered.map((use) => ({ site: use.node.parent()! }));
 
   const paths = new Set<string>();
   for (const { site } of calls) {
