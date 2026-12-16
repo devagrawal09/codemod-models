@@ -34,6 +34,8 @@
   "scripts": {
     "embed": "node tests/tools/embed-stand-ins.mjs",
     "test": "node tests/tools/embed-stand-ins.mjs --check && node --test tests/*.test.ts",
+    "test:built": "node tests/tools/streaming-parity.mjs",
+    "test:built:browser": "node tests/tools/streaming-parity.mjs --browser",
     "typecheck": "tsc -p tsconfig.json",
     "check-pages": "node --experimental-vm-modules tests/tools/check-pages.mjs",
     "parity:pages-api": "node tests/tools/pages-api-parity.mjs"
