@@ -227,14 +227,6 @@ export async function GET() {
   "unselected/only.txt": "no matching route",
   ".env.fake": "blocked even by explicit include",
   ".gitignore": "data-tree/ignored.txt\ntraced/\n",
-  "large/seed.txt": "seed",
-  "oversize/seed.txt": "seed",
-  "src/app/api/large/route.ts": `import { readdir } from "node:fs/promises";
-import { join } from "node:path";
-export async function GET() { return Response.json(await readdir(join(process.cwd(), "large"))); }`,
-  "src/app/api/oversize/route.ts": `import { readdir } from "node:fs/promises";
-import { join } from "node:path";
-export async function GET() { return Response.json(await readdir(join(process.cwd(), "oversize"))); }`,
   "src/app/api/runtime-package/route.ts": `import { createTwoslasher } from "twoslash";
 export function GET() {
   const result = createTwoslasher()("const answer: number = 42;\\nconsole.log(answer);", "ts");
@@ -320,7 +312,7 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
         assert.ok(existsSync(join(assets, path)), path);
       for (const path of ["content/examples/delete-me.mdx", "data-tree/remove.txt", "data-tree/ignored.txt", "data-tree/.env.fake",
         "data-tree/blob.js", "data-tree/link.txt", "data-tree/newly-ignored.json", "data-tree/service-account-dev.json",
-        "traced/omit.txt", "traced/outbound.txt", "unselected/only.txt", ".env.fake", "node_modules", "large", "oversize",
+        "traced/omit.txt", "traced/outbound.txt", "unselected/only.txt", ".env.fake", "node_modules",
         ...["traced", "config"].flatMap(prefix => unsafeTrace.map(path => `${prefix}/${path}`))])
         assert.ok(!existsSync(join(assets, path)), path);
       for (let dir = isolated;; dir = dirname(dir)) {
@@ -347,8 +339,52 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
     const config = join(dir, "vite.config.ts");
     writeFileSync(config, readFileSync(config, "utf8").replace("include: [] as string[]",
       `include: ${JSON.stringify(["config/**", ...credentials.map(path => "./config/" + path)])} as string[]`));
-    for (let i = 0; i < 256; i++) writeFileSync(join(dir, `large/${i}.txt`), "extra");
-    truncateSync(join(dir, "oversize/seed.txt"), 50_000_001);
+  });
+});
+
+test("runtime file limits fail a real build unless explicitly raised or switched to warn", options, async () => {
+  await builtApp({
+    "package.json": manifest("runtime-limits"),
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": text("Home"),
+    "app/api/big/route.ts": `import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+export async function GET() { return Response.json(await readdir(join(process.cwd(), "big"))); }`,
+    "big/seed.txt": "seed",
+    "huge/seed.txt": "seed",
+    "many/seed.txt": "seed",
+  }, async dir => {
+    const config = join(dir, "vite.config.ts");
+    const original = readFileSync(config, "utf8");
+    const artifact = join(dir, ".output", "runtime-files");
+    const update = (settings: { limit?: number; warn?: boolean; include?: string[] }) => {
+      rmSync(join(dir, ".output"), { recursive: true, force: true });
+      writeFileSync(config, original.replace("maxFilesPerDirectory: 256", `maxFilesPerDirectory: ${settings.limit ?? 256}`)
+        .replace('onLimit: "error"', `onLimit: ${JSON.stringify(settings.warn ? "warn" : "error")}`)
+        .replace("include: [] as string[]", `include: ${JSON.stringify(settings.include ?? [])} as string[]`));
+      return viteBuild(dir);
+    };
+    for (let i = 0; i < 256; i++) writeFileSync(join(dir, `big/${i}.txt`), "extra");
+    const overDirectory = "[runtime files] not copied big: 257 files, 1284 bytes; runtimeFiles.maxFilesPerDirectory is 256 (review and raise it in vite.config or add an explicit include); set runtimeFiles.onLimit: \"warn\" in vite.config to build without this group";
+    const failed = update({});
+    assert.equal(failed.status, 1);
+    assert.ok(failed.log.includes(overDirectory));
+    const raised = update({ limit: 257 });
+    assert.equal(raised.status, 0, raised.log);
+    assert.ok(existsSync(join(artifact, "big/255.txt")));
+    truncateSync(join(dir, "huge/seed.txt"), 50_000_001);
+    const byteLimit = update({ include: ["huge/**"] });
+    assert.equal(byteLimit.status, 1);
+    assert.match(byteLimit.log, /1 files, 50000001 bytes; hard total limit is 5000 files \/ 50000000 bytes/);
+    for (let i = 0; i < 5000; i++) writeFileSync(join(dir, `many/${i}.txt`), "");
+    const fileLimit = update({ include: ["many/**"] });
+    assert.equal(fileLimit.status, 1);
+    assert.match(fileLimit.log, /5001 files, 4 bytes; hard total limit is 5000 files \/ 50000000 bytes/);
+    const warn = update({ warn: true, include: ["huge/**", "many/**"] });
+    assert.equal(warn.status, 0, warn.log);
+    assert.ok(warn.log.includes(overDirectory));
+    assert.match(warn.log, /5002 files, 50000005 bytes; hard total limit is 5000 files \/ 50000000 bytes/);
+    for (const path of ["huge", "many", "big"]) assert.ok(!existsSync(join(artifact, path)), path);
   });
 });
 

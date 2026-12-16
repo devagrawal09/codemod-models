@@ -8947,7 +8947,7 @@ return ${config.trimEnd()};
 function runtimeFileReadsText(reads: readonly FromStep<RuntimeAssetRead>[], workspaceDepth: number, traceRoutes: readonly string[]): string {
   return `// Select server inputs at build time, not at migration time.
 // Only raise the inference limit after reviewing the directory. Use include for intentional extra data.
-const runtimeFiles = { maxFilesPerDirectory: 256, include: [] as string[] };
+const runtimeFiles = { maxFilesPerDirectory: 256, include: [] as string[], onLimit: "error" as "error" | "warn" };
 type RuntimeRead = { module: string; call: string; argument: string; file?: string; directory?: string; extension?: string;
   glob?: "cwd" | "pattern"; globHasOptions?: boolean; moduleRelative?: boolean; packagePrefix?: string; packageDirectory?: string; require?: boolean };
 const runtimeReads: RuntimeRead[] = ${JSON.stringify(reads.map(({ files: _preview, ...read }) => read))};
@@ -8995,6 +8995,13 @@ function planRuntimeFiles() {
   };
   const copies = new Map<string, RuntimeCopy>();
   let total = 0;
+  const overLimit = (message: string) => {
+    const details = "[runtime files] not copied " + message +
+      '; set runtimeFiles.onLimit: "warn" in vite.config to build without this group';
+    if (runtimeFiles.onLimit !== "warn") throw new Error(details);
+    console.warn(details);
+    return false;
+  };
   const entry = (from: string, to: string, explicit = false): RuntimeCopy | undefined => {
     if (!withinRuntimeRoot(workspace, from) || forbiddenRuntimePath(nodePath.relative(workspace, from))) return;
     try {
@@ -9015,14 +9022,15 @@ function planRuntimeFiles() {
     const newFiles = [...group.values()].filter(item => !copies.has(item.to));
     const newBytes = newFiles.reduce((sum, item) => sum + item.bytes, 0);
     const directoryLimit = Math.max(0, Math.min(runtimeFiles.maxFilesPerDirectory, runtimeBudget.files));
-    if (inferred && newFiles.length > directoryLimit) {
-      console.warn("[runtime files] not copied " + label + ": " + group.size + " files, " + bytes + " bytes; runtimeFiles.maxFilesPerDirectory is " + directoryLimit + " (review and raise it in vite.config or add an explicit include)");
-      return false;
-    }
+    const description = label + ": " + group.size + " files, " + bytes + " bytes";
     if (group.size > runtimeBudget.files || bytes > runtimeBudget.bytes ||
         copies.size + newFiles.length > runtimeBudget.files || total + newBytes > runtimeBudget.bytes) {
-      console.warn("[runtime files] not copied " + label + ": " + group.size + " files, " + bytes + " bytes (file/byte budget exceeded)");
-      return false;
+      return overLimit(description + "; hard total limit is " + runtimeBudget.files + " files / " + runtimeBudget.bytes +
+        " bytes (artifact would reach " + (copies.size + newFiles.length) + " files / " + (total + newBytes) + " bytes)");
+    }
+    if (inferred && newFiles.length > directoryLimit) {
+      return overLimit(description + "; runtimeFiles.maxFilesPerDirectory is " + directoryLimit +
+        " (review and raise it in vite.config or add an explicit include)");
     }
     if (!group.size) return false;
     for (const item of newFiles) copies.set(item.to, item);
@@ -9176,6 +9184,7 @@ function runtimeFileReads(): Plugin {
     apply: "build",
     enforce: "pre",
     applyToEnvironment: (environment) => environment.config.consumer === "server",
+    buildStart() { runtimePlan ??= planRuntimeFiles(); },
     transform(code, id) {
       const file = id.split("?")[0];
       const reads = runtimeReads.filter(read => fileURLToPath(new URL(read.module, import.meta.url)) === file);
