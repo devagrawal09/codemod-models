@@ -6,7 +6,7 @@ import { findAssetReads, workspacePackageSources, type Flag, type InlinedRead } 
 import { configOf } from "./config.ts";
 import { geistPackaged, scanFonts, type FontScan } from "./fonts.ts";
 import type { Segment } from "./paths.ts";
-import { MAJOR, findApps } from "./project.ts";
+import { MAJOR, appOf, findApps } from "./project.ts";
 import { findRoutes } from "./read.ts";
 import { readRouteModule, type RouteModule } from "./route-module.ts";
 
@@ -219,14 +219,25 @@ export function usesEsModules(app: AppRouterApp): boolean {
   return JSON.parse(files.read(app.manifest)).type === "module";
 }
 
-/** The request boundary file, relative to the app: proxy.ts, else the deprecated middleware.ts. */
+/** The request boundary file, relative to the app, at the same level as its app directory. */
 export function proxyFile(app: AppRouterApp): string | null {
-  return ["src/proxy.ts", "proxy.ts", "src/middleware.ts", "middleware.ts"].find((f) => files.exists(inApp(app, f))) ?? null;
+  const proxy = conventionFile(app, "proxy");
+  const middleware = conventionFile(app, "middleware");
+  if (proxy && middleware) throw new Error(`${app.dir}: both ${proxy} and ${middleware} exist; Next.js only allows one request boundary`);
+  return proxy ?? middleware;
 }
 
-/** instrumentation.ts, relative to the target; null without one. */
+/** The instrumentation file, relative to the target; null without one. */
 export function instrumentationFile(app: AppRouterApp): string | null {
-  return ["src/instrumentation.ts", "src/instrumentation.js", "instrumentation.ts", "instrumentation.js"].map((f) => inApp(app, f)).find((f) => files.exists(f)) ?? null;
+  const file = conventionFile(app, "instrumentation");
+  return file === null ? null : inApp(app, file);
+}
+
+function conventionFile(app: AppRouterApp, name: string): string | null {
+  const { pageExtensions } = appOf(inApp(app, "package.json"), { checkVersion: false });
+  const found = pageExtensions.map((ext) => `${app.hasSrc ? "src/" : ""}${name}.${ext}`).filter((f) => files.exists(inApp(app, f)));
+  if (found.length > 1) throw new Error(`${app.dir}: multiple ${name} files (${found.join(", ")}); can't select one`);
+  return found[0] ?? null;
 }
 
 /** Where next.config keeps its config object, and the plugins wrapped around it. */
