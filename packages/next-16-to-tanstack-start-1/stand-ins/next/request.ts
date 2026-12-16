@@ -442,6 +442,10 @@ export interface ServerFunctionPages {
   routes: Readonly<Record<string, string>>;
   /** `<file>#<export>` of each server action -> the route files whose modules include it. */
   actions: Readonly<Record<string, readonly string[]>>;
+  /** Files under the routes directory the router ignores -> the route files that import them. */
+  helpers?: Readonly<Record<string, readonly string[]>>;
+  /** The router's ignore rules, as the build read them. */
+  ignore?: { prefix: string; pattern: string | null };
 }
 
 let devPages: { file: string; modified: number; pages: ServerFunctionPages | null } | null = null;
@@ -517,6 +521,13 @@ function canonicalPath(router: RouteMatcher, match: { found: string; params: Rec
 /** Whether `file` (relative to the app, as serverFnMeta names it) is a route file: its functions are route functions, map or not. */
 const isRouteFile = (file: string | undefined) => Boolean(file && /^src\/routes\/.+\.[cm]?[jt]sx?$/.test(file) && !/routeTree\.gen\./.test(file));
 
+/** Whether the router ignores this file under src/routes (a colocated `-data.ts`), by the rules in the build's map. */
+function ignoredRouteFile(file: string, pages: ServerFunctionPages | null): boolean {
+  const ignore = pages?.ignore;
+  if (!ignore) return false;
+  return file.slice("src/routes/".length).split("/").some((part) => (ignore.prefix !== "" && part.startsWith(ignore.prefix)) || (ignore.pattern !== null && new RegExp(ignore.pattern).test(part)));
+}
+
 /** Whether the params a match found are the call's (`*` is the router's alias of `_splat`). */
 function agrees(found: Record<string, string>, params: Record<string, string>): boolean {
   return Object.entries(found).every(([name, value]) => name === "*" || params[name] === value);
@@ -580,7 +591,10 @@ export async function pageChecks(
   // The page the browser names, as the router rebuilds its match (with the client's search string).
   const hintedPath = hinted && hintedMatch && router ? canonicalPath(router, hintedMatch, call.origin) : null;
   const hintedPage = hinted && hintedPath !== null ? new URL(basePath + (hintedPath === "/" && basePath ? "" : hintedPath) + hinted.search, call.origin) : null;
-  const routeFile = isRouteFile(fn.filename);
+  // Under src/routes: a route file, or (by the router's ignore rules) a helper module next to the routes.
+  // Without the map neither can be told apart nor checked, and both are refused.
+  const helper = isRouteFile(fn.filename) && fn.filename !== undefined && ignoredRouteFile(fn.filename, pages);
+  const routeFile = isRouteFile(fn.filename) && !helper;
   const routeId = routeFile && fn.filename ? pages?.routes?.[fn.filename] : undefined;
   const action = isAction(fn.id) ? `${fn.filename ?? ""}#${fn.name ?? ""}` : null;
   let page = call;
@@ -589,6 +603,13 @@ export async function pageChecks(
     const files = new Set(Object.entries(pages?.routes ?? {}).filter(([, id]) => hintedMatch?.ids.includes(id)).map(([file]) => file));
     if (!hintedPage || !includedBy?.some((file) => files.has(file)))
       throw new Error(`Server action not found: ${action} isn't part of the page this call came from`);
+    page = hintedPage;
+  } else if (helper) {
+    // A server function in a module the router ignores runs only for a page whose routes import it, as an action does.
+    const importedBy = pages?.helpers?.[fn.filename ?? ""];
+    const files = new Set(Object.entries(pages?.routes ?? {}).filter(([, id]) => hintedMatch?.ids.includes(id)).map(([file]) => file));
+    if (!hintedPage || !importedBy?.some((file) => files.has(file)))
+      throw new Error(`${fn.filename} isn't imported by the page this call came from`);
     page = hintedPage;
   } else if (routeFile) {
     // A route file's function: refused, not let through as an ordinary one, when its route can't be known.

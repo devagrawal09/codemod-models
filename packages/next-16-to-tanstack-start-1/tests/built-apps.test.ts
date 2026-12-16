@@ -496,6 +496,13 @@ test("unauthenticated server function calls on a built app: forged page context,
       // c26e12d8: the map missed its route id and its data function ran as an ordinary one).
       for (const hint of [undefined, "/admin/extra", "/public", "/ADMIN/extra"])
         assert.deepEqual((await call("src/routes/admin/extra/index.tsx#loadExtra", { hint, data: { params: {} } })).markers, [], `aliased route, hint ${hint}`);
+      // A server function in a file the router ignores (src/routes/admin/extra/-data.ts): the build doesn't
+      // stop on it, and it runs only for a page whose routes import it, under that page's rules.
+      const helper = "src/routes/admin/extra/-data.ts#loadHelper";
+      for (const hint of [undefined, "/admin/extra", "/public", "/ADMIN/extra"])
+        assert.deepEqual((await call(helper, { hint, data: undefined })).markers, [], `helper, hint ${hint}`);
+      assert.deepEqual((await call(helper, { hint: "/admin/extra", data: undefined, headers: { cookie: "session=ok" } })).markers, ["SECRET-HELPER"], "signed in, from the page that imports it");
+      assert.deepEqual((await call(helper, { hint: "/public", data: undefined, headers: { cookie: "session=ok" } })).markers, [], "signed in, from a page that doesn't");
       // A document request with a client's x-middleware-subrequest and x-pathname: proxy.ts still runs.
       const forgedPage = await request(origin, "/admin", { headers: forgedHeaders });
       assert.equal(forgedPage.status, 307);

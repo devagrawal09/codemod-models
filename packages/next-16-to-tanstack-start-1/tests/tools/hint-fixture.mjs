@@ -261,15 +261,21 @@ export function TypedButton() {
 }
 `);
   // A route file written by hand, with createFileRoute under another name, under proxy.ts's /admin rule.
+  // A helper next to it that the router ignores (its "-" prefix), with a server function of its own.
+  write("src/routes/admin/extra/-data.ts", `import { createServerFn } from "@tanstack/react-start";
+
+export const loadHelper = createServerFn({ method: "GET" }).handler(async () => "SECRET-HELPER");
+`);
   write("src/routes/admin/extra/index.tsx", `import { createFileRoute as defineRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
+import { loadHelper } from "./-data";
 
 const loadExtra = createServerFn({ method: "GET" })
   .validator((data: { params: Record<string, string> }) => data)
   .handler(async () => "SECRET-EXTRA");
 
 export const Route = defineRoute("/admin/extra/")({
-  loader: ({ params }) => loadExtra({ data: { params } }),
+  loader: async ({ params }) => [await loadExtra({ data: { params } }), await loadHelper()],
   component: () => null,
 });
 `);
