@@ -145,6 +145,39 @@ test("headers() and cookies() can be read without await, as libraries written fo
   assert.equal((await headers).get("x-id"), "1");
 });
 
+test("next/headers cookies().set accepts both a cookie object and positional arguments", async () => {
+  const server = `data:text/javascript,${encodeURIComponent(`
+    export const calls = [];
+    export const setCookie = (...args) => calls.push(args);
+    export const getCookies = () => ({});
+    export const getRequestHeaders = () => ({});
+    export const deleteCookie = () => {};
+  `)}`;
+  const guard = "data:text/javascript,export const createServerOnlyFn = fn => fn;";
+  const hook = registerHooks({
+    resolve(specifier, context, next) {
+      if (context.parentURL?.endsWith("/stand-ins/next/headers.ts")) {
+        if (specifier === "@tanstack/react-start/server") return { url: server, shortCircuit: true };
+        if (specifier === "@tanstack/react-start") return { url: guard, shortCircuit: true };
+      }
+      return next(specifier, context);
+    },
+  });
+  try {
+    const { cookies } = await import("../stand-ins/next/headers.ts");
+    const { calls } = await import(server);
+    const store = await cookies();
+    store.set({ name: "choice", value: "yes", path: "/", httpOnly: true });
+    store.set("another", "no", { maxAge: 10 });
+    assert.deepEqual(calls, [
+      ["choice", "yes", { path: "/", httpOnly: true }],
+      ["another", "no", { maxAge: 10 }],
+    ]);
+  } finally {
+    hook.deregister();
+  }
+});
+
 test("a folder's opengraph-image wins over the image its metadata names", () => {
   const { meta } = metadataToHead({ openGraph: { images: "/old.png" } }, undefined, { openGraph: "/opengraph-image" });
   assert.deepEqual(meta.filter((m) => m.property === "og:image"), [{ property: "og:image", content: "/opengraph-image" }]);
