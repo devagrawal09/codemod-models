@@ -269,7 +269,7 @@ const IMAGE_FILES = [
 
 const IMAGE_ROUTE_TYPES: Record<string, string> = {
   ico: "image/x-icon", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", svg: "image/svg+xml",
-  gif: "text/plain", // Next 16's metadata route loader serves the bytes with its default MIME type.
+  gif: "image/gif",
 };
 
 /** Next suffixes grouped metadata (but not sitemaps) with a hash of the original directory. */

@@ -217,7 +217,7 @@ test("file-based images and a nested static sitemap keep their Next paths", asyn
     ["icon.png", "image/png"],
     ["blog/apple-icon.png", "image/png"],
     ["blog/opengraph-image.png", "image/png"],
-    ["about/twitter-image-12x8i5.gif", "text/plain"],
+    ["about/twitter-image-12x8i5.gif", "image/gif"],
     ["blog/sitemap.xml", "application/xml"],
   ]) {
     const route = out[`src/routes/${path.replaceAll(".", "[.]")}.ts`];
