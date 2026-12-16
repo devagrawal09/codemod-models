@@ -214,6 +214,7 @@ export default async function nextToTanStackStart({
     () => {
       return appCode(app, plan, inventory, {
         except: [routes.rootLayout, ...tests.routerTests],
+        routerDiagnosticFiles: tests.flagged.map(({ file }) => file),
         testLoads,
       });
     },
@@ -351,6 +352,7 @@ export default async function nextToTanStackStart({
       ...(inventory.proxyFlag ? [inventory.proxyFlag] : []),
       ...inventory.fonts.flagged,
       ...tests.flagged,
+      ...manifests.flagged,
       ...unknownTestLoads(testLoads, code.navigation),
       ...setup.flagged,
       ...typesAndTests.flagged,
@@ -412,14 +414,16 @@ export default async function nextToTanStackStart({
  * One edit that replaces a whole file without a grammar of its own (a Dockerfile). The docker
  * model's `rewrite()` gives `deleteFile` + `createFile` of the path, which `createFile`'s docs
  * allow in one commit but CLI 2.2.1 refuses ("is created and also created, moved or deleted in
- * the same commit"), so the text is parsed with a lenient grammar and the root is replaced. The
- * root doesn't always span every byte (YAML's stops before the last newline of a Dockerfile with
- * a comment line), so the edit is widened to the whole file.
+ * the same commit"). Obtain an edit with the original file's provenance, then extend it to
+ * the full byte range; a fallback grammar need not cover every line or the final newline.
  */
 function replaceWholeFile(path: string, next: string): Edit {
   const text = files.read(path);
-  const edit = parse({ text, path, language: "yaml" }).root().replace(next);
-  return Object.assign(edit, { startPos: 0, endPos: utf8Length(text) });
+  const root = parse({ text, path, language: "yaml" }).root();
+  const edit = root.replace(next);
+  edit.startPos = 0;
+  edit.endPos = utf8Length(text);
+  return edit;
 }
 
 /** The length of `text` in UTF-8 bytes, which edit positions count. */
@@ -1354,8 +1358,20 @@ function fileRoutes(
   const images = imageRouteFiles(inventory.imageFiles as ImageFile[], app, plan);
   const changes: CommitChange[] = [];
   const written: string[] = [];
+  const skipped = [...plan.skipped];
+  const flags = [...slotFlags(plan), ...pagesApiFlags(pagesApi)];
+  let appRouteFiles = 0;
   let rootLayout: string | null = null;
   for (const route of plan.routes) {
+    if (route.kind === "handler" && facts(route.source).upgrade) {
+      const why = "the next-ws UPGRADE export is not migrated; wire the WebSocket handler into the target server";
+      flags.push({ file: route.source, why });
+      if (!facts(route.source).handlers.length) {
+        skipped.push({ file: route.source, why });
+        continue;
+      }
+    }
+    appRouteFiles++;
     written.push(route.routeFile);
     if (route.kind === "root") {
       const layout = parse({
@@ -1432,16 +1448,15 @@ function fileRoutes(
     changes,
     written,
     routes:
-      plan.routes.length +
+      appRouteFiles +
       metadata.changes.length +
       images.changes.length +
       pagesApiFiles,
-    skipped: [...plan.skipped, ...metadata.skipped, ...images.skipped],
+    skipped: [...skipped, ...metadata.skipped, ...images.skipped],
     flagged: [
-      ...slotFlags(plan),
+      ...flags,
       ...plan.skipped.filter((s) => s.why.endsWith("write this route by hand")),
       ...routeModuleFlags(inventory.routeModules as Record<string, RouteModuleFacts>),
-      ...pagesApiFlags(pagesApi),
     ],
     rootLayout,
   };
@@ -1997,11 +2012,13 @@ interface AppCode {
   readonly instrumentation: string | null;
   /** Modules whose server actions became server functions. */
   readonly actionModules: readonly string[];
+  /** Next client references or actual server imports whose names Start treats as client-only. */
+  readonly clientReferenceFiles: readonly string[];
   /** Call sites of next/link and next/navigation: how many use TanStack Router's own API now. */
   readonly navigation: NavigationReport;
   /** Of next/link and next/navigation, the ones some module of the app still imports. */
   readonly standInsKept: readonly string[];
-  /** Inline server actions (a function with its own "use server"), which stay for Start's RSC to run. */
+  /** Imports and server-action shapes the migration could not fully convert. */
   readonly flagged: readonly Flag[];
 }
 
@@ -2030,6 +2047,7 @@ function appCode(
   inventory: FromStep<AppCodeFacts>,
   options: {
     except?: readonly (string | null)[];
+    routerDiagnosticFiles?: readonly string[];
     testLoads?: FromStep<TestLoads>;
   } = {},
 ): Written & AppCode {
@@ -2050,8 +2068,14 @@ function appCode(
   );
   const standInsDir = inApp(app, STAND_INS_DIR);
   const skipped = new Set(options.except ?? []);
+  const routerDiagnosticFiles = new Set(options.routerDiagnosticFiles ?? []);
   let instrumentation: string | undefined;
   const actionModules: string[] = [];
+  const clientReferenceFiles = new Set<string>();
+  const ownSources = new Set(inventory.sources);
+  const ownClientSuffix = /\.client\.[cm]?[jt]sx?$/;
+  const hasClientSuffix = inventory.sources.some((file) => ownClientSuffix.test(file));
+  const routeImports = hasClientSuffix ? symbols("tsx").imports : null;
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const flagged: Flag[] = [];
@@ -2068,7 +2092,53 @@ function appCode(
       path,
       language: "tsx",
     }).root();
+    for (const literal of specifierStrings(root)) {
+      const specifier = literal.text().slice(1, -1);
+      const statement = literal.parent();
+      if (/^next\/server(?:\.js)?$/.test(specifier) && statement?.kind() === "import_statement") {
+        const after = statement.findAll({ rule: { kind: "import_specifier" } })
+          .find((binding) => binding.field("name")?.text() === "after");
+        if (after) flagged.push({
+          file: path,
+          line: after.range().start.line + 1,
+          why: "next/server after() work is scheduled asynchronously but is not tied to response completion or the deployment's request lifetime",
+        });
+      }
+      if (/^next\/navigation(?:\.js)?$/.test(specifier) && statement?.kind() === "import_statement") {
+        const insertion = statement.findAll({ rule: { kind: "import_specifier" } })
+          .find((binding) => binding.field("name")?.text() === "useServerInsertedHTML");
+        if (insertion) flagged.push({
+          file: path,
+          line: insertion.range().start.line + 1,
+          why: "useServerInsertedHTML is inert in Start; move important scripts or styles to the root document",
+        });
+      }
+      if (!specifier.startsWith("next/") || MODULE_MAP[specifier.replace(/\.js$/, "")] || cookieStoreTypeImport(literal))
+        continue;
+      if (routerDiagnosticFiles.has(path) && (ROUTER_MODULE.test(specifier) || HOOKS_MODULE.test(specifier)))
+        continue; // The router test's precise diagnostic already explains this import.
+      flagged.push({
+        file: path,
+        line: literal.range().start.line + 1,
+        why: `${specifier} has no Start stand-in and still resolves to Next.js; replace this import before removing Next.js`,
+      });
+    }
     const isInstrumentation = path === inventory.instrumentationFile;
+    const client = directiveOf(root)?.value === "use client";
+    if (ownClientSuffix.test(path) && client) clientReferenceFiles.add(fromApp(app, path));
+    if (routeImports && routeModules.has(path) && !client) {
+      // Next sometimes names a shared/server component *.client.tsx without a client
+      // directive. A server route actually imported it before migration, so the filename
+      // alone should not prevent that exact import under Start.
+      const prefix = fileOf(root).slice(0, -path.length);
+      for (const { node } of routeImports.get(root) ?? []) {
+        const absolute = fileOf(node);
+        if (!absolute.startsWith(prefix)) continue;
+        const imported = absolute.slice(prefix.length);
+        if (ownSources.has(imported) && ownClientSuffix.test(imported))
+          clientReferenceFiles.add(fromApp(app, imported));
+      }
+    }
     if (root.text().includes("use server"))
       for (const action of next().findServerActions(root))
         if (action.declared === "inline")
@@ -2103,6 +2173,7 @@ function appCode(
     written,
     instrumentation: instrumentation ?? null,
     actionModules,
+    clientReferenceFiles: [...clientReferenceFiles].sort(),
     navigation,
     standInsKept: [...standInsKept].sort(),
     flagged,
@@ -2319,6 +2390,7 @@ function buildSetup(
         })),
         extraAliases: geistFonts ? [geistFontsAlias] : [],
         serverExternals: inventory.serverExternals,
+        clientReferenceFiles: code.clientReferenceFiles,
       }),
     ),
     createFile(
@@ -2505,6 +2577,32 @@ interface ManifestPlan {
   add: { name: string; range: string; kind: DependencySection }[];
   raise: CatalogRaise[];
   scripts: { name: string; command: string }[];
+  flagged: Flag[];
+}
+
+/** Lint configs may compose Next rules with unrelated project/security rules. Keep their
+ * tooling dependencies until someone can remove the Next-specific entries separately. */
+function lintUsers(app: NextApp): Map<string, string> {
+  const names = ["eslint-config-next", "@next/eslint-plugin-next"];
+  const configs = [
+    "eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts",
+    "eslint.config.mts", "eslint.config.cts", ".eslintrc", ".eslintrc.js",
+    ".eslintrc.cjs", ".eslintrc.yml", ".eslintrc.yaml", ".eslintrc.json",
+  ];
+  const users = new Map<string, string>();
+  for (const config of new Set(configs.flatMap((file) => [inApp(app, file), file]))) {
+    const text = readIfThere(config);
+    if (!text) continue;
+    for (const name of names)
+      if (text.includes(name)) users.set(name, config);
+    if (/["']next(?:\/[^"']*)?["']|(?:^|\s)next(?:\/[\w-]+)?\s*$/m.test(text))
+      users.set("eslint-config-next", config);
+  }
+  const lint = JSON.stringify(JSON.parse(files.read(app.manifest)).eslintConfig ?? null);
+  for (const name of names)
+    if (lint.includes(name)) users.set(name, app.manifest);
+  if (/"next(?:\/[^"]*)?"/.test(lint)) users.set("eslint-config-next", app.manifest);
+  return users;
 }
 
 function manifestPlan(
@@ -2522,10 +2620,11 @@ function manifestPlan(
     devDependencies: declared("dev"),
   };
   const workspace = workspaceVersions(app);
+  const eslint = lintUsers(app);
   const after = startDependencies(
     before,
     setup.facts as ConfigFacts,
-    [...replaced],
+    replaced.filter((name) => !eslint.has(name)),
     workspace.versions,
   );
   const plan: ManifestPlan = {
@@ -2533,6 +2632,8 @@ function manifestPlan(
     add: [],
     raise: workspace.raise,
     scripts: [],
+    flagged: [...eslint].filter(([name]) => name in before.dependencies || name in before.devDependencies)
+      .map(([name, file]) => ({ file, why: `kept ${name} because the ESLint config still uses it; review the Next-specific rules` })),
   };
   for (const [section, kind] of [
     ["dependencies", "prod"],
@@ -2549,6 +2650,11 @@ function manifestPlan(
     if (typeof command !== "string") continue;
     const migrated = startScript(command);
     if (migrated !== command) plan.scripts.push({ name, command: migrated });
+    if (/\.next\/(?:standalone|static)\b|\bnext-ws\s+patch\b/.test(migrated))
+      plan.flagged.push({
+        file: app.manifest,
+        why: `script ${name} still references Next.js build output or patches Next.js; review it for the Start deployment`,
+      });
   }
   return plan;
 }
@@ -2718,10 +2824,14 @@ function boundaries(
       return;
     }
     imports.addDefault(name, relativeImport(route.routeFile, file));
+    const retry = option === "errorComponent" && ctx.facts(file).component.props?.includes("retry");
+    if (retry) imports.add(ROUTER_PACKAGE, "useRouter");
     options.push({
       name: option,
       value:
-        option === "errorComponent"
+        retry
+          ? `function RetryableRouteError({ error, reset }) { const router = useRouter(); return <${name} {...{ error: error as Error & { digest?: string }, reset, retry: () => { void router.invalidate().finally(reset); } }} />; }`
+          : option === "errorComponent"
           ? `({ error, reset }) => <${name} {...{ error: error as Error & { digest?: string }, reset }} />`
           : name,
     });
@@ -2782,8 +2892,10 @@ function nextProps(
     );
   }
   if (wants("searchParams") && route.kind === "page") {
+    // Next passed the raw search object even when the app annotated assumed
+    // keys narrowly; the generated loader keeps that contract without validating it.
     fields.push(
-      `searchParams: ${use.syncable()}(data.search) as Props["searchParams"]`,
+      `searchParams: ${use.syncable()}(data.search) as unknown as Props["searchParams"]`,
     );
     usesSearch = true;
   }
@@ -2843,7 +2955,9 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   imports.add(START_MODULES.rsc, "renderServerComponent");
   imports.addDefault("Page", source);
   const props = nextProps(facts, route, importing(imports, ctx, route));
-  const called = mayBeAsync(facts) || facts.component.returnsNothing;
+  // A synchronous guard can throw a redirect before returning its render tree.
+  // Run it in the loader so the router sees the redirect rather than an RSC error.
+  const called = mayBeAsync(facts) || facts.component.returnsNothing || facts.guards;
   const call = called
     ? `${importing(imports, ctx, route).settle()}(${facts.component.takesProps ? `Page(${props.text})` : "Page()"})`
     : facts.component.takesProps
@@ -3027,10 +3141,11 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
     );
   const imports = new Imports();
   imports.add(ROUTER_PACKAGE, "createFileRoute");
+  imports.add(ctx.support(route.routeFile, "next/server"), "appRouteResponse");
   const source = relativeImport(route.routeFile, route.source);
   imports.add(source, ...facts.handlers.map((h) => h.method));
   const usesParams = route.params.length > 0;
-  const handlers = facts.handlers.map(({ method, arity }) => {
+  const handlers: (readonly [string, string])[] = facts.handlers.map(({ method, arity }) => {
     const args =
       arity === 0
         ? ""
@@ -3048,7 +3163,7 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
     ].filter(Boolean);
     return [
       method,
-      `(${fields.length ? `{ ${fields.join(", ")} }` : ""}) => ${callee}(${args})`,
+      `(${fields.length ? `{ ${fields.join(", ")} }` : ""}) => appRouteResponse(() => ${callee}(${args}))`,
     ] as const;
   });
   if (handlers.some(([, handler]) => handler.includes("toNextRequest(")))
@@ -3312,7 +3427,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     const head = loaderData?.head ?? { meta: [], links: [] };
     return {
       ...head,
-      meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }, ...(head.meta ?? [])],
+      meta: [{ charSet: "utf-8" }, ...(head.meta?.some((entry) => entry.name === "viewport") ? [] : [{ name: "viewport", content: "width=device-width, initial-scale=1" }]), ...(head.meta ?? [])],
       links: [${[...css.map((c) => `{ rel: "stylesheet", href: ${c.name} }`), ...fontLinks(fonts)].map((l) => `${l}, `).join("")}...(head.links ?? [])],
     };
   },
@@ -3929,10 +4044,32 @@ function rewriteModules(
   for (const string of specifierStrings(root)) {
     if (rewritten.some((statement) => within(string, statement))) continue;
     const text = string.text();
-    const mapped = mappedSpecifier(file, text.slice(1, -1), supportDir);
+    const specifier = text.slice(1, -1);
+    const cookieType = cookieStoreTypeImport(string);
+    if (cookieType) {
+      const target = mappedSpecifier(file, "next/headers", supportDir)!;
+      edits.push(replace(string.parent()!, `import type { ${cookieType} } from ${JSON.stringify(target)};`));
+      continue;
+    }
+    const mapped = mappedSpecifier(file, specifier, supportDir);
     if (mapped) edits.push(replace(string, `${text[0]}${mapped}${text[0]}`));
   }
   return edits;
+}
+
+/** Only recognize the type; other exports of this private adapter stay unsupported. */
+function cookieStoreTypeImport(literal: SgNode): string | null {
+  if (!/^["']next\/dist\/server\/web\/spec-extension\/adapters\/request-cookies(?:\.js)?["']$/.test(literal.text()))
+    return null;
+  const clause = literal.parent()?.children().find((node) => node.kind() === "import_clause");
+  const named = clause?.children().find((node) => node.kind() === "named_imports");
+  const bindings = named?.children().filter((node) => node.kind() === "import_specifier");
+  if (clause?.children().filter((node) => node.isNamed()).length !== 1 || bindings?.length !== 1)
+    return null;
+  const binding = bindings[0]!;
+  const alias = binding.field("alias")?.text();
+  return binding.field("name")?.text() === "ReadonlyRequestCookies"
+    ? `ReadonlyRequestCookies${alias ? ` as ${alias}` : ""}` : null;
 }
 
 /**
@@ -4340,33 +4477,50 @@ function moduleEdits(
   },
 ): { edits: Edit[]; hasServerActions: boolean; native: NativeNavigation | null } {
   const directive = directiveOf(root);
+  const isFrameworkModule = module.isRouteModule || module.isInstrumentation;
   const actions =
-    directive?.value === "use server" ? serverActionExports(root) : [];
+    directive?.value === "use server" && !isFrameworkModule ? serverActionExports(root) : [];
   const native = module.navigation
     ? nativeNavigation(root, file, supportDir, {
         ...module.navigation,
-        serverActions: actions.length > 0 && !module.isRouteModule,
+        serverActions: actions.length > 0,
       })
     : null;
   const edits = [
     ...(native?.edits ?? []),
     ...rewriteModules(root, file, supportDir, native?.rewrittenImports),
-    ...migrateUseServer(root, file, supportDir, {
-      directive,
-      actions,
-      isRouteModule: module.isRouteModule,
-    }),
     ...migrateReactCache(root, file, supportDir, directive?.value ?? null),
     ...migrateWorkerUrls(root),
-    ...(module.isInstrumentation ? migrateInstrumentation(root) : []),
   ];
+  if (actions.length || module.isInstrumentation) {
+    // Actions and instrumentation can replace an entire function or runtime
+    // guard. First preserve edits inside it (for example, a dynamic next/headers
+    // import), then wrap the edited body and submit one write for this file.
+    const original = root.getRoot().source();
+    const intermediate = parse({
+      text: root.commitEdits(edits),
+      path: file,
+      language: "tsx",
+    }).root();
+    const migrated = intermediate.commitEdits([
+      ...migrateUseServer(intermediate, file, supportDir, {
+        directive: directiveOf(intermediate),
+        actions: actions.length ? serverActionExports(intermediate) : [],
+        isRouteModule: isFrameworkModule,
+      }),
+      ...(module.isInstrumentation ? migrateInstrumentation(intermediate) : []),
+    ]);
+    if (migrated === original) return { edits: [], native, hasServerActions: false };
+    const edit = replace(parse({ text: original, path: file, language: "tsx" }).root(), migrated);
+    edit.startPos = 0;
+    edit.endPos = utf8Length(original);
+    return { edits: [edit], native, hasServerActions: actions.length > 0 };
+  }
+  edits.push(...migrateUseServer(root, file, supportDir, { directive, actions, isRouteModule: isFrameworkModule }));
   return {
     edits,
     native,
-    hasServerActions:
-      directive?.value === "use server" &&
-      !module.isRouteModule &&
-      actions.length > 0,
+    hasServerActions: false,
   };
 }
 
@@ -6572,6 +6726,21 @@ function migrateNextConfig(
   let appConfig = applyText(text, edits);
   const buildImports = importsUsedBy(root, buildStatements.join("\n"));
   appConfig = dropUnused(appConfig);
+  // Semicolon-free CommonJS config can leave a removed plugin's declaration
+  // behind, still evaluating its require() in Vite's ESM config loader.
+  const migratedRoot = parse({ text: appConfig, path: "app.config.ts" }).root();
+  const droppedWrappers = wrappers.filter((name) =>
+    /^[\w$]+$/.test(name) && !keptPlugins.includes(name),
+  );
+  const unusedWrappers = migratedRoot.children().filter((statement) => {
+    if (!["lexical_declaration", "variable_declaration"].includes(String(statement.kind())))
+      return false;
+    const bindings = statement.children().filter((c) => c.kind() === "variable_declarator");
+    const name = bindings.length === 1 ? bindings[0]!.field("name")?.text() : undefined;
+    return !!name && droppedWrappers.includes(name) &&
+      migratedRoot.findAll({ rule: { kind: "identifier", regex: `^${name.replace(/\$/g, "\\$")}$` } }).length === 1;
+  });
+  appConfig = dropUnused(migratedRoot.commitEdits(unusedWrappers.map((statement) => remove(statement))));
   if (exportsFunction) {
     // Next.js calls a config function with the phase it runs in; app.config.ts is the config itself.
     appConfig = appConfig.replace(
@@ -6789,6 +6958,7 @@ interface ViteConfigInput {
   extraAliases?: { imports: string[]; lines: string[] }[];
   /** Packages the old framework kept out of the server bundle by default. */
   serverExternals: readonly string[];
+  clientReferenceFiles: readonly string[];
 }
 
 /** resolve.alias entries that point next/* (and next/*.js, which packages built as Node ESM import) at the support modules. */
@@ -6884,6 +7054,7 @@ function viteConfigText({
   inlinedReads = [],
   extraAliases = [],
   serverExternals,
+  clientReferenceFiles,
 }: ViteConfigInput): string {
   const babelPresets = facts.reactCompiler
     ? [
@@ -6894,7 +7065,9 @@ function viteConfigText({
     ? ['"@lingui/babel-plugin-lingui-macro"']
     : [];
   const usesBabel = babelPresets.length + babelPlugins.length > 0;
-  const startVite = start().vitePlugins({ rsc: true });
+  // Keep existing Next RSC references and proven server-side imports.
+  // Only exclude those exact files, not arbitrary *.client.* modules.
+  const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles });
   const imports = [
     `import { existsSync${inlinedReads.length ? ", readFileSync" : ""} } from "node:fs";`,
     'import * as nodePath from "node:path";',
@@ -6931,7 +7104,7 @@ function viteConfigText({
     ...startVite.plugins,
     '...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules) })',
     ...(facts.workflow ? ["...workflowOnce()"] : []),
-    `nitro({ wasm: false, features: { fastResponse: false }${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
+    `nitro({ wasm: false, traceDeps: workerPackageTraces, features: { fastResponse: false }${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",
     ...(usesBabel
       ? [
@@ -7004,8 +7177,8 @@ function sourceModuleUrls(): Plugin {
 
 // Next.js keeps these packages external on the server by default (native addons, packages that read
 // their own files at runtime), plus the app's serverExternalPackages; transpilePackages are bundled.
-// @vercel/og (next/og's replacement) reads its font and wasm from next to its own files.
-const nextServerExternals = ${JSON.stringify([...serverExternals, "@vercel/og"]).replace(/","/g, '", "')};
+// @vercel/og reads its own font/wasm, and jsdom resolves a worker from its own package.
+const nextServerExternals = ${JSON.stringify([...new Set([...serverExternals, "@vercel/og", "jsdom"])]).replace(/","/g, '", "')};
 const transpilePackages = (appConfig.transpilePackages as string[] | undefined) ?? [];
 // An external import keeps its bare name, which the server resolves from the app's directory; a package
 // only a workspace package depends on (pnpm doesn't hoist it) is bundled instead.
@@ -7019,6 +7192,10 @@ const serverResolve = {
   external: [...nextServerExternals, ...((appConfig.serverExternalPackages as string[] | undefined) ?? [])].filter((p) => !transpilePackages.includes(p) && resolvableFromApp(p)),
   noExternal: transpilePackages,
 };
+// These dependencies resolve worker files from their original install. Do not
+// force Nitro to trace every Vite external: it can bundle ordinary dependencies
+// and choose their correct runtime entry points itself.
+const workerPackageTraces = serverResolve.external.filter((p) => p === "jsdom");
 
 // Next.js inlines NEXT_PUBLIC_ variables into browser code at build time.
 const publicEnv = Object.fromEntries(
@@ -7193,13 +7370,16 @@ ${
   hasProxy
     ? `
 // proxy.ts exports its function as \`proxy\` or as the default; middleware.ts as \`middleware\`.
-const { default: defaultProxy, proxy: namedProxy, middleware, config: proxyConfig } = proxyModule as {
+const { default: defaultProxy, proxy: namedProxy, middleware, config: proxyConfig } = proxyModule as unknown as {
   default?: Proxy;
   proxy?: Proxy;
   middleware?: Proxy;
   config?: { matcher?: string | string[] };
 };
 const proxy = defaultProxy ?? namedProxy ?? middleware;
+if (proxy !== undefined && typeof proxy !== "function") {
+  throw new TypeError("The migrated proxy must export a request handler");
+}
 `
     : ""
 }
@@ -7249,6 +7429,7 @@ const NEXT_SCRIPTS: [RegExp, string][] = [
   [/\bnext dev\b(\s+--turbo(pack)?)?/, "vite dev"],
   [/\bnext build\b(\s+--turbo(pack)?)?/, "vite build"],
   [/\bnext start\b/, "node .output/server/index.mjs"],
+  [/\bnode\s+(?:\.\/)?\.next\/standalone\/server\.js\b/, "node .output/server/index.mjs"],
 ];
 
 /**
@@ -7287,6 +7468,10 @@ function majorOf(range: string): number {
 
 /** A package.json script with the Next.js CLI's commands as Vite's, and the route tree generated before `tsc` reads it. */
 function startScript(script: string): string {
+  // Next's typegen is commonly chained with tsc. Generate the Start route tree
+  // in its place rather than retaining the removed CLI or generating twice.
+  if (/^next\s+typegen(?:\s*&&|\s*$)/.test(script))
+    return script.replace(/^next\s+typegen\b/, "tsr generate");
   let next = script;
   for (const [pattern, replacement] of NEXT_SCRIPTS)
     next = next.replace(pattern, replacement);

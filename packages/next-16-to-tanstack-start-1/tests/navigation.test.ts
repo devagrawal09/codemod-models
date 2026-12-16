@@ -291,6 +291,25 @@ test("a link in a module a test loads keeps the stand-in, which renders without 
   assert.equal(out["components/home.tsx"], component.replace("next/link", "../src/start/next/link"));
 });
 
+test("a Jest test outside src keeps its navigation mock and the import it mocks", async () => {
+  const component = `"use client";
+import { useRouter } from "next/navigation";
+export function Open() {
+  const router = useRouter();
+  return <button onClick={() => router.push("/")}>Open</button>;
+}
+`;
+  const out = await migrate({
+    "src/client/open.tsx": component,
+    "__tests__/unit/open.test.tsx": `import { Open } from "../../src/client/open";
+jest.mock("next/navigation", () => ({ useRouter: jest.fn() }));
+test("opens", () => expect(Open).toBeDefined());
+`,
+  }, "src/app");
+  assert.equal(out["src/client/open.tsx"], component.replace("next/navigation", "../start/next/navigation"));
+  assert.match(out["__tests__/unit/open.test.tsx"]!, /jest\.mock\("\.\.\/\.\.\/src\/start\/next\/navigation"/);
+});
+
 test("a test's import that resolves nowhere leaves every call site on its stand-in, and is flagged", async () => {
   const component = `import Link from "next/link";\n\nexport const Other = () => <Link href="/login">Log in</Link>;\n`;
   const files = {

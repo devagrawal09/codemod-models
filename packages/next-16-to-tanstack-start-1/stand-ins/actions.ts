@@ -33,8 +33,8 @@ export function serverAction<Action extends (...args: never[]) => unknown>(
   fn: (options: { data: unknown[] }) => Promise<ActionResult>,
   arity: number,
   body?: Action,
-): (...args: Parameters<Action>) => Promise<Awaited<ReturnType<Action>>> {
-  return async (...args: Parameters<Action>): Promise<Awaited<ReturnType<Action>>> => {
+): Action {
+  const invoke = async (...args: Parameters<Action>): Promise<Awaited<ReturnType<Action>>> => {
     try {
       const { value, revalidated } = await fn({ data: (args as unknown[]).slice(0, arity) });
       if (revalidated) await actionRouter?.invalidate();
@@ -51,4 +51,7 @@ export function serverAction<Action extends (...args: never[]) => unknown>(
       throw error;
     }
   };
+  // Next requires action exports to be async. The transport round trip doesn't
+  // change their type, including relationships between generic input and output.
+  return invoke as unknown as Action;
 }

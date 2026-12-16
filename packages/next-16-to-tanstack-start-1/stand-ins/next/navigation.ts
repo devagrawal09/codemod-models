@@ -1,6 +1,6 @@
 // Next.js's next/navigation API on TanStack Router. Written by the Next.js to TanStack Start
 // codemod: same names and behavior, so call sites keep working unchanged.
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import {
   isRedirect,
   notFound as routerNotFound,
@@ -15,6 +15,10 @@ export enum RedirectType {
   push = "push",
   replace = "replace",
 }
+
+/** Next's incremental HTML insertion has no equivalent in Start's SSR response.
+ * This compatibility hook is intentionally inert; move essential markup into the document. */
+export function useServerInsertedHTML(_callback: () => ReactNode): void {}
 
 /** Throws a redirect, like Next.js (`never` returns). */
 export function redirect(url: string, _type?: RedirectType): never {

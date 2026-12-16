@@ -233,9 +233,16 @@ export function findExports(node: SgNode): ModuleExport[] {
     }
     if (decl) {
       if (decl.kind() === "lexical_declaration" || decl.kind() === "variable_declaration") {
-        for (const declarator of decl.findAll({ rule: { kind: "variable_declarator" } })) {
+        for (const declarator of decl.children().filter(node => node.kind() === "variable_declarator")) {
           const name = declarator.field("name");
-          if (!name || name.kind() !== "identifier") continue;
+          if (!name) continue;
+          if (name.kind() !== "identifier") {
+            // The initializer is the entire object/array, not an individual binding.
+            for (const bound of bindingNodes(name)) {
+              out.push({ name: bound.text(), node: statement, valueNode: null, functionNode: null, nameNode: bound, from });
+            }
+            continue;
+          }
           const valueNode = declarator.field("value");
           out.push({ name: name.text(), node: statement, valueNode, functionNode: functionIn(valueNode), nameNode: name, from });
         }
@@ -262,6 +269,28 @@ export function findExports(node: SgNode): ModuleExport[] {
   return out;
 }
 
+function bindingNodes(pattern: SgNode): SgNode[] {
+  switch (pattern.kind()) {
+    case "identifier":
+    case "shorthand_property_identifier_pattern":
+      return [pattern];
+    case "object_pattern":
+    case "array_pattern":
+    case "rest_pattern":
+      return pattern.children().flatMap(bindingNodes);
+    case "pair_pattern": {
+      const value = pattern.field("value");
+      return value ? bindingNodes(value) : [];
+    }
+    case "assignment_pattern":
+    case "object_assignment_pattern": {
+      const left = pattern.field("left");
+      return left ? bindingNodes(left) : [];
+    }
+    default:
+      return [];
+  }
+}
 
 /** The directive strings at the top of a file or function body (`"use client"`, `"use server"`, `"use cache"`). */
 export function directivesOf(node: SgNode): { node: SgNode; value: string }[] {

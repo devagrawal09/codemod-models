@@ -99,9 +99,15 @@ Not followed yet: URLs built by a helper function (`groupHref(id)`), URLs with a
 - Files a server module reads at runtime other than the two inlined shapes (Next's `outputFileTracingIncludes`): flagged, and a deploy has to ship them.
 - `nuqs` stays on its compat adapter; typed links (`<Link to>`) aren't generated yet, so hrefs stay strings.
 - Parallel route slots (`@modal`, flagged) and intercepting routes.
+- `next-ws`'s `UPGRADE` route exports are flagged and are not wired into Start's server. Ordinary HTTP handlers in the same file are still migrated. Review any Next.js patching lifecycle scripts before installing.
 - Pages router pages (`pages/**` other than `pages/api`), `_app` and `_document` aren't migrated.
 - Pages API routes: Next.js's own error pages (a 404 for `[...slug]` without a segment, a 400 for a path it can't decode) are plain responses, and `/api/x/` isn't redirected to `/api/x` (`trailingSlash`), which the request pipeline doesn't do for any route yet. Nitro's Node server doesn't compress, where `next start` gzips.
 - Tests that mount Next.js internals other than the router contexts step 6 converts (or in a shape it flags) keep failing: render them under a TanStack `RouterProvider` instead.
+- `next/jest` configurations and unsupported imports from `next/dist/*` are reported, not rewritten. Jest configs need a transformer and any module mapping that Next.js previously supplied.
+- `after()` from `next/server` is flagged: the stand-in schedules work asynchronously but does not guarantee it happens after response completion or survives the request on a serverless deployment.
+- `useServerInsertedHTML` is flagged and its compatibility hook does not insert HTML. Move critical styles and theme bootstrap scripts into the root document.
+- Install lifecycle scripts still run. If an npm app's `postinstall` connects to a database, use `npm_config_ignore_scripts=true` for an offline migration, then run its required offline generation steps separately (for example `npx prisma generate`).
+- Next-specific ESLint dependencies still referenced by an ESLint config are kept and flagged. Review those rules without discarding the rest of the lint config.
 - pnpm still installs `next` as an auto-installed peer of packages that declare it (nuqs, workflow); nothing imports it.
 - With `--param finalize=false` its output isn't run through your formatter: run it (`oxfmt`, `prettier --write`, `biome format`) before committing. On codemod-app that reformatted 255 of the 302 files.
 

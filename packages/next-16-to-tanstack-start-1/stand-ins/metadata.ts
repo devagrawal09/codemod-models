@@ -60,6 +60,7 @@ export interface ResolvingMetadata extends Promise<Metadata> {}
 export interface Viewport {
   width?: string | number;
   initialScale?: number;
+  minimumScale?: number;
   maximumScale?: number;
   userScalable?: boolean;
   themeColor?: string | { media?: string; color: string } | { media?: string; color: string }[];
@@ -80,7 +81,9 @@ export declare namespace MetadataRoute {
     changeFrequency?: "always" | "hourly" | "daily" | "weekly" | "monthly" | "yearly" | "never";
     priority?: number;
   }[];
-  export type Manifest = Record<string, unknown>;
+  export type Manifest = Record<string, unknown> & {
+    icons?: { src: string; sizes?: string; type?: string; purpose?: string }[];
+  };
 }
 
 type Meta = Record<string, string>;
@@ -252,6 +255,14 @@ export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport |
     }
   }
   if (viewport) {
+    const dimensions = [
+      ["width", viewport.width],
+      ["initial-scale", viewport.initialScale],
+      ["minimum-scale", viewport.minimumScale],
+      ["maximum-scale", viewport.maximumScale],
+      ["user-scalable", viewport.userScalable === undefined ? undefined : viewport.userScalable ? "yes" : "no"],
+    ].flatMap(([key, value]) => value === undefined ? [] : [`${key}=${value}`]);
+    if (dimensions.length) meta.push({ name: "viewport", content: dimensions.join(", ") });
     for (const color of list(viewport.themeColor)) {
       if (typeof color === "string") meta.push({ name: "theme-color", content: color });
       else meta.push({ name: "theme-color", content: color.color, ...(color.media ? { media: color.media } : {}) });

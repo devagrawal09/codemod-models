@@ -20,6 +20,18 @@ export interface ResponseCookie extends RequestCookie {
 
 type CookieInput = [name: string, value: string, options?: Partial<ResponseCookie>] | [cookie: ResponseCookie];
 
+interface MiddlewareResponseInit extends ResponseInit {
+  request?: { headers?: Headers };
+}
+
+/** A Next route handler must return a Response unless it throws a control-flow signal. */
+export async function appRouteResponse(run: () => unknown): Promise<Response> {
+  const value = await run();
+  if (!(value instanceof Response))
+    throw new TypeError("A route handler must return a Response");
+  return value;
+}
+
 const capitalized = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 const cookieOf = (args: CookieInput): ResponseCookie => (typeof args[0] === "string" ? { ...args[2], name: args[0], value: args[1] ?? "" } : args[0]);
@@ -208,23 +220,33 @@ export class NextResponse<Body = unknown> extends Response {
   }
 
   /** Continue to the route, with these request headers (`request.headers`) passed on. */
-  static next(init?: { request?: { headers?: Headers }; headers?: HeadersInit; status?: number }): NextResponse {
+  static next(init?: MiddlewareResponseInit): NextResponse {
     const headers = new Headers(init?.headers);
     headers.set(NEXT, "1");
     const response = new NextResponse(null, { headers, status: init?.status ?? 200 });
-    if (init?.request?.headers) nextRequestHeaders.set(response, init.request.headers);
+    if (init?.request?.headers) setRequestOverrides(response, init.request.headers);
     return response;
   }
 
-  static rewrite(url: string | URL, init?: ResponseInit): NextResponse {
+  static rewrite(url: string | URL, init?: MiddlewareResponseInit): NextResponse {
     const headers = new Headers(init?.headers);
     headers.set(REWRITE, String(url));
-    return new NextResponse(null, { ...init, headers });
+    const response = new NextResponse(null, { ...init, headers });
+    if (init?.request?.headers) setRequestOverrides(response, init.request.headers);
+    return response;
   }
 }
 
 /** Request headers a `NextResponse.next({ request: { headers } })` asked to pass on. */
 export const nextRequestHeaders = new WeakMap<Response, Headers>();
+
+function setRequestOverrides(response: Response, input: Headers): void {
+  const headers = new Headers(input);
+  nextRequestHeaders.set(response, headers);
+  // Exposed to Next-style middleware tests; runNextPipeline removes internal
+  // middleware headers before returning the browser response.
+  response.headers.set("x-middleware-override-headers", [...headers.keys()].join(","));
+}
 
 export function isNextResponseNext(response: Response): boolean {
   return response.headers.get(NEXT) === "1";

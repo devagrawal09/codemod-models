@@ -22,6 +22,8 @@ export interface RouteModule {
   guards: boolean;
   /** HTTP methods the module exports, with their declared parameter count (null if unknown). */
   handlers: { method: string; arity: number | null }[];
+  /** Non-HTTP handler understood by next-ws, not by Next's HTTP dispatcher. */
+  upgrade: boolean;
   hasDefault: boolean;
   generateStaticParams: boolean;
   /** Route segment config exports. Values Next cannot analyze in the route itself have kind "unknown". */
@@ -165,6 +167,7 @@ export function readRouteModule(root: SgNode, file: string, resolve: Resolve): R
     metadata,
     viewport,
     handlers,
+    upgrade: exports.has("UPGRADE"),
     hasDefault: exports.has("default"),
     generateStaticParams: exports.has("generateStaticParams"),
     segmentConfig,
