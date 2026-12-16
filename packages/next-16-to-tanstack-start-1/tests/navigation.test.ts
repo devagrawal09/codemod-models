@@ -357,7 +357,7 @@ test("when the install skipped lifecycle scripts, the unresolved-import flag nam
   const flag = out.flagged.find((f) => f.why.includes("so what tests load is unknown"));
   assert.ok(flag, JSON.stringify(out.flagged));
   assert.match(flag.why, /"\.\.\/generated\/prisma" resolves to no file/);
-  assert.match(flag.why, /The install skipped lifecycle scripts, which may generate that module \(package\.json: postinstall \(prisma generate\)\)\. Either run them yourself and migrate again with --param install=false from the Next\.js app .*, or migrate again with --param lifecycleScripts=true from the Next\.js app .*finalizing again doesn't redo this analysis/);
+  assert.match(flag.why, /The install skipped lifecycle scripts, which may generate that module \(package\.json: postinstall \(prisma generate\)\)\. Either run the code generators among them yourself \(not a database migration that shares the script, such as prisma migrate deploy\) and migrate again with --param install=false from the Next\.js app .*, or migrate again with --param lifecycleScripts=true from the Next\.js app .*finalizing again doesn't redo this analysis/);
   assert.match(out.summary, /^Moved the target to TanStack Start \(\d+ routes?\): \d+ flags? to review, 1 install script not run\.\n.*\nNative navigation: .*lifecycleScripts=true/);
 });
 

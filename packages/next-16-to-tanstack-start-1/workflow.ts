@@ -647,6 +647,7 @@ function utf8Length(text: string): number {
 const PACKAGE_MANAGER_CONFIG = [
   "pnpm-workspace.yaml",
   ".npmrc",
+  ".yarnrc",
   ".yarnrc.yml",
   "bunfig.toml",
 ];
@@ -689,8 +690,13 @@ function installCommands(
     ? field.slice(manager.length + 1).split("+")[0]!
     : null;
   const major = Number((declared ?? pm?.version ?? "").split(".")[0]);
+  // Yarn 2+ (Berry): pinned so, configured with .yarnrc.yml, or its lockfile (YAML with __metadata;
+  // Yarn 1's has none). An unpinned Berry repo took Yarn 1's flags, and Yarn 4 rejects --ignore-scripts.
   const berry =
-    manager === "yarn" && (major >= 2 || readIfThere(".yarnrc.yml") !== null);
+    manager === "yarn" &&
+    (major >= 2 ||
+      readIfThere(".yarnrc.yml") !== null ||
+      /^__metadata:/m.test(readIfThere("yarn.lock") ?? ""));
   const [frozen, refresh] = {
     npm: ["npm ci", "npm install"],
     pnpm: [
@@ -704,9 +710,17 @@ function installCommands(
   }[manager]!;
   // Lifecycle scripts can write files or need a database: off unless asked for.
   const ignore = lifecycleScripts ? "" : berry ? " --mode=skip-build" : " --ignore-scripts";
+  // An install runs these for the root and for every package of the workspace.
+  const manifests = [
+    "package.json",
+    inApp(app, "package.json"),
+    ...dependencies()
+      .packages({ all: true })
+      .map((pkg) => (pkg.dir === "." ? "package.json" : `${pkg.dir}/package.json`)),
+  ];
   const skippedScripts = lifecycleScripts
     ? []
-    : [...new Set(["package.json", inApp(app, "package.json")])].flatMap((path) => {
+    : [...new Set(manifests)].flatMap((path) => {
         const text = readIfThere(path);
         const scripts = text ? (JSON.parse(text).scripts ?? {}) : {};
         return LIFECYCLE_SCRIPTS.filter((name) => typeof scripts[name] === "string").map(
@@ -726,8 +740,16 @@ function installCommands(
   };
 }
 
-/** The scripts an install runs on its own. */
-const LIFECYCLE_SCRIPTS = ["preinstall", "install", "postinstall", "prepare"];
+/** The scripts an install runs on its own (npm also runs prepublish, and prepare's pre and post). */
+const LIFECYCLE_SCRIPTS = [
+  "preinstall",
+  "install",
+  "postinstall",
+  "prepublish",
+  "preprepare",
+  "prepare",
+  "postprepare",
+];
 
 /**
  * Why the package manager that would run isn't the one package.json pins (`packageManager:
@@ -5619,7 +5641,7 @@ function unknownTestLoads(
   const way = !install.ran
     ? `Install dependencies, then ${again}`
     : install.skippedScripts.length
-      ? `The install skipped lifecycle scripts, which may generate that module (${install.skippedScripts.join("; ")}). Either run them yourself and ${again.replace("migrate again", "migrate again with --param install=false")}, or ${again.replace("migrate again", "migrate again with --param lifecycleScripts=true")}`
+      ? `The install skipped lifecycle scripts, which may generate that module (${install.skippedScripts.join("; ")}). Either run the code generators among them yourself (not a database migration that shares the script, such as prisma migrate deploy) and ${again.replace("migrate again", "migrate again with --param install=false")}, or ${again.replace("migrate again", "migrate again with --param lifecycleScripts=true")}`
       : `Make it resolve (install the package or generate the file), then ${again}`;
   return [
     {
