@@ -189,4 +189,3 @@ function propsOf(fn: SgNode): { props: string[] | null; takesProps: boolean } {
   }
   return { props: null, takesProps: true };
 }
-
