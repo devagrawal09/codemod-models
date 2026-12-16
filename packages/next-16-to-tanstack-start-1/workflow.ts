@@ -399,7 +399,9 @@ export default async function nextToTanStackStart({
   });
 
   const migrated = {
-    summary: navigationSummary(code.navigation),
+    summary: inventory.jsWithJsx
+      ? `Native navigation analysis skipped (${inventory.jsWithJsx.file}:${inventory.jsWithJsx.line}); imports use the navigation stand-ins instead.`
+      : navigationSummary(code.navigation),
     app: app.dir,
     routes: routes.routes,
     skipped: routes.skipped,

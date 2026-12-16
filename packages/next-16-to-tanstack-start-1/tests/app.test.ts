@@ -134,6 +134,7 @@ test("Next's JSX in .mjs keeps navigation stand-ins without aborting semantic an
   assert.match(out["vite.config.ts"]!, /jsxInJs\(\)/);
   const result = await outputOf(app);
   assert.ok(result.flagged.some(flag => flag.file === "lib/jsx.mjs" && flag.why.includes("navigation stand-ins")));
+  assert.match(result.summary, /Native navigation analysis skipped \(lib\/jsx\.mjs:2\)/);
 });
 
 test("a tsconfig.json with block comments and comments after values keeps its options", async () => {
