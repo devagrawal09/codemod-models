@@ -1,3 +1,4 @@
+/** Snapshot of Next.js 16.5.2's dist/lib/server-external-packages.jsonc. */
 export const NEXT_SERVER_EXTERNALS: string[] = [
   "@alinea/generated",
   "@appsignal/nodejs",
@@ -10,6 +11,7 @@ export const NEXT_SERVER_EXTERNALS: string[] = [
   "@libsql/client",
   "@mikro-orm/core",
   "@mikro-orm/knex",
+  "@next/safe-image-optimization",
   "@node-rs/argon2",
   "@node-rs/bcrypt",
   "@prisma/client",

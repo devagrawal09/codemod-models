@@ -53,3 +53,49 @@ test("a literal href resolves to the page that serves it", async () => {
   }, target);
   assert.equal(file, "app/blog/[slug]/page.tsx");
 });
+
+test("interceptions count URL segments, skipping groups and slots, and replace params above them", async () => {
+  const target = app({
+    "app/(shop)/[tenant]/feed/@modal/(.)photo/[id]/page.js": C,
+    "app/(shop)/[tenant]/feed/@modal/(..)video/[id]/page.jsx": C,
+    "app/(shop)/[tenant]/feed/@modal/(...)home/page.tsx": C,
+    "app/(shop)/[tenant]/feed/@modal/(..)(..)files/[...path]/page.tsx": C,
+  });
+  const routes = await inStep(() => {
+    const n = next();
+    return n.appRouterFiles(n.appRouterApp()).map((r) => [r.path, r.params, r.slot]);
+  }, target);
+  assert.deepEqual(routes, [
+    ["/[tenant]/feed/photo/[id]", ["tenant", "id"], "modal"],
+    ["/files/[...path]", ["path"], "modal"],
+    ["/[tenant]/video/[id]", ["tenant", "id"], "modal"],
+    ["/home", [], "modal"],
+  ]);
+});
+
+test("only the App Router hides groups, slots and private folders; its escaped private prefix is public", async () => {
+  const target = app({
+    "app/page.tsx": C,
+    "app/_private/page.tsx": C,
+    "app/%5Fpublic/page.tsx": C,
+    "src/app/ignored/page.tsx": C,
+    "pages/api/(literal)/@literal/_literal/index.ts": "export default function handler(req, res) {}",
+    "pages/api/files/[...path].ts": "export default function handler(req, res) {}",
+    "pages/api/items/[item].ts": "export default function handler(req, res) {}",
+    "pages/api/optional/[[...path]].ts": "export default function handler(req, res) {}",
+  });
+  const got = await inStep(() => {
+    const n = next();
+    const app = n.appRouterApp();
+    return {
+      app: n.appRouterFiles(app).map((r) => r.path).sort(),
+      pages: n.pagesApiRoutes(app).map((r) => r.path),
+      link: n.routeForLink(parseFile("app/page.tsx").root(), "/_public")?.file ?? null,
+    };
+  }, target);
+  assert.deepEqual(got, {
+    app: ["/", "/_public"],
+    pages: ["/api/(literal)/@literal/_literal", "/api/files/[...path]", "/api/items/[item]", "/api/optional/[[...path]]"],
+    link: "app/%5Fpublic/page.tsx",
+  });
+});

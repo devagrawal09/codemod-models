@@ -26,7 +26,7 @@ export async function inStep(target: Tree, body: string): Promise<WorkflowRun> {
     `import { step, commitChanges } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
 import { files } from "codemod/files";
-import { tanstackReactRouter, importStatement, ADAPTER } from ${JSON.stringify(join(PACKAGE, "src/index.ts"))};
+import { tanstackReactRouter, importStatement, ADAPTER } from "../../src/index.ts";
 export default async function main() {
   const result = await step("model", () => {
 ${body}

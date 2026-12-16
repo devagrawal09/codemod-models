@@ -150,7 +150,7 @@ export default async function nextToTanStackStart({
       imageFiles: nextjs.imageFiles(app),
       fonts: nextjs.fonts(app, sources),
       instrumentationFile: nextjs.instrumentationFile(app),
-      config: nextjs.nextConfig(app),
+      ...readNextConfig(app),
       esModules: nextjs.usesEsModules(app),
       proxyFile: nextjs.proxyFile(app),
       tailwind: nextjs.postcssTailwind(app),
@@ -610,6 +610,24 @@ function alreadyMigratedMessage(dirs: readonly string[]): string {
   return `Nothing to do: ${list} ${dirs.length === 1 ? "looks" : "look"} already moved to TanStack Start (package.json declares ${START_MODULES.start} and not next, and ${ROUTES_DIR}/${ROOT_ROUTE_FILE} is there), and no Next.js 16 app router app is left to move. To migrate again, restore the Next.js app first (git checkout or git stash the migration's changes) and rerun; to move another app, pass --param app=<dir>.`;
 }
 
+/**
+ * next.config as the Next.js model reads it, or why it can't: a config that only running it
+ * would give (several returns, an imported object) is left for a person, not guessed.
+ */
+function readNextConfig(app: NextApp): {
+  config: NextConfigObject | null;
+  configUnreadable: { file: string; why: string } | null;
+} {
+  try {
+    return { config: next().nextConfig(app), configUnreadable: null };
+  } catch (error) {
+    const why = String((error as Error)?.message ?? error);
+    if (!app.configFile || !/can't find the config object|does not support/.test(why))
+      throw error;
+    return { config: null, configUnreadable: { file: app.configFile, why } };
+  }
+}
+
 /** A value as one step hands it to the next: JSON, deeply read-only. */
 type FromStep<T> = T extends readonly (infer U)[]
   ? readonly FromStep<U>[]
@@ -787,6 +805,18 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
       continue;
 
     const variants = expandOptional(file.segments);
+    // A segment TanStack Router's file routes can't spell back to the same URL (`$price`, `trail_`):
+    // that route is skipped and flagged; the rest of the app still moves.
+    try {
+      for (const segment of file.segments)
+        dirName(segment, segmentDir(file, segment), layoutDirs);
+    } catch (error) {
+      skipped.push({
+        file: file.file,
+        why: `${String((error as Error)?.message ?? error)}; write this route by hand`,
+      });
+      continue;
+    }
     for (const segments of variants) {
       const dirs = segments.map((s) =>
         dirName(s, segmentDir(file, s), layoutDirs),
@@ -1355,9 +1385,56 @@ function fileRoutes(
       images.changes.length +
       pagesApiFiles,
     skipped: [...skipped, ...metadata.skipped, ...images.skipped],
-    flagged: flags,
+    flagged: [
+      ...flags,
+      ...plan.skipped.filter((s) => s.why.endsWith("write this route by hand")),
+      ...routeModuleFlags(inventory.routeModules as Record<string, RouteModuleFacts>),
+    ],
     rootLayout,
   };
+}
+
+/**
+ * What the route modules do that a Start route doesn't: exports the Next.js model couldn't trace
+ * (they may hide a component or a handler), and route segment config Start has no counterpart for.
+ * Start renders and runs every route per request, so `dynamic = "force-dynamic"` and
+ * `revalidate = 0` need nothing.
+ */
+function routeModuleFlags(modules: Record<string, RouteModuleFacts>): Flag[] {
+  const flags: Flag[] = [];
+  for (const [file, facts] of Object.entries(modules)) {
+    for (const unknown of facts.unknownExports ?? [])
+      flags.push({
+        file: unknown.file,
+        line: unknown.line,
+        why: `${unknown.why}; the route is written from what could be read, so check it`,
+      });
+    for (const [key, entry] of Object.entries(facts.segmentConfig ?? {})) {
+      if (!entry) continue;
+      if (entry.kind === "unknown") {
+        flags.push({
+          file,
+          why: `export const ${key} isn't a literal Next.js can read, and Start has no route segment config: it's ignored`,
+        });
+        continue;
+      }
+      const value = entry.value;
+      const why =
+        key === "revalidate" && value !== 0 && value !== undefined
+          ? `export const revalidate = ${JSON.stringify(value)}: Start renders this route on every request and caches nothing; send Cache-Control, or cache the data, if it matters`
+          : key === "dynamic" && (value === "force-static" || value === "error")
+            ? `export const dynamic = ${JSON.stringify(value)}: Start renders this route on every request`
+            : key === "dynamicParams" && value === false
+              ? "export const dynamicParams = false: Next.js answered params outside generateStaticParams with a 404; Start renders any params, so check them in the loader"
+              : key === "runtime" && value === "edge"
+                ? 'export const runtime = "edge": the route runs on Nitro\'s Node server'
+                : key === "fetchCache" || key === "preferredRegion" || key === "maxDuration"
+                  ? `export const ${key}: Start has no counterpart; it's ignored`
+                  : null;
+      if (why) flags.push({ file, why });
+    }
+  }
+  return flags;
 }
 
 /** The stand-in pages API routes call (stand-ins/pages-api.ts), by path under the stand-ins directory without extension. */
@@ -1887,7 +1964,7 @@ function appCode(
   plan: {
     readonly routes: readonly Pick<
       PlannedRoute,
-      "kind" | "id" | "source" | "pending" | "error" | "notFound"
+      "kind" | "id" | "routeFile" | "source" | "pending" | "error" | "notFound"
     >[];
   },
   inventory: FromStep<AppCodeFacts>,
@@ -2091,6 +2168,8 @@ interface BuildSetup {
 /** What the Next.js model read for the build: `nextConfig()`, `proxyFile()`, `postcssTailwind()`, `tracedAssetReads()`, `serverExternalPackages()` and `fonts()`. */
 interface BuildFacts {
   config: NextConfigObject | null;
+  /** next.config the Next.js model can't read without running it: it stays, flagged. */
+  configUnreadable?: { file: string; why: string } | null;
   /** Whether the app's package.json says `"type": "module"`. */
   esModules: boolean;
   proxyFile: string | null;
@@ -2256,7 +2335,22 @@ function buildSetup(
     dropped: facts.dropped,
     unknown: facts.unknown,
     inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`),
-    flagged: [...assets.flagged],
+    flagged: [
+      ...assets.flagged,
+      ...(config?.unknownOptions ?? []).map(({ line, why }) => ({
+        file: config!.file,
+        line,
+        why: `${why}: whatever they set isn't in app.config.ts or vite.config.ts; add it by hand`,
+      })),
+      ...(inventory.configUnreadable
+        ? [
+            {
+              file: inventory.configUnreadable.file,
+              why: `${inventory.configUnreadable.why}. It stays as it is and app.config.ts is empty: move its redirects, rewrites, headers and env to app.config.ts and vite.config.ts by hand, then delete it`,
+            },
+          ]
+        : []),
+    ],
   };
 }
 
@@ -2654,6 +2748,14 @@ function boundaries(
           : name,
     });
   };
+  // `[...slug]` needs at least one segment in Next.js; TanStack's `$` also matches none (`/shop`).
+  if (route.kind === "page" && route.params.some((p) => p.from === "splat")) {
+    imports.add(ROUTER_PACKAGE, "notFound");
+    options.push({
+      name: "beforeLoad",
+      value: "({ params }) => {\n    if (!params._splat) throw notFound();\n  }",
+    });
+  }
   add(route.pending, "Pending", "pendingComponent");
   add(route.error, "RouteError", "errorComponent");
   add(route.notFound, "NotFound", "notFoundComponent");
@@ -2978,17 +3080,40 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
   });
   if (handlers.some(([, handler]) => handler.includes("toNextRequest(")))
     imports.add(ctx.support(route.routeFile, "next/server"), "toNextRequest");
-  const get = handlers.find(([method]) => method === "GET");
-  if (get && !handlers.some(([method]) => method === "HEAD"))
-    handlers.push(["HEAD", get[1]]);
-  if (!handlers.some(([method]) => method === "OPTIONS")) {
-    const allow = [...handlers.map(([method]) => method), "OPTIONS"].sort().join(", ");
-    handlers.push(["OPTIONS", `() => new Response(null, { status: 204, headers: { Allow: ${JSON.stringify(allow)} } })`]);
+  // What Next.js answers for the methods a route.ts doesn't export (autoImplementMethods in
+  // next/dist/server/route-modules/app-route/helpers/auto-implement-methods.js): OPTIONS is a 204
+  // with Allow, HEAD runs GET (Start does that itself), and any other method is an empty 405.
+  // Without them Start falls through to the page router and renders HTML with a 200.
+  const exported = new Set(handlers.map(([method]) => method));
+  const allow = [
+    "OPTIONS",
+    ...exported,
+    ...(exported.has("GET") && !exported.has("HEAD") ? ["HEAD"] : []),
+  ];
+  for (const method of ["GET", "HEAD", "OPTIONS", "POST", "PUT", "DELETE", "PATCH"]) {
+    if (exported.has(method) || (method === "HEAD" && exported.has("GET"))) continue;
+    handlers.push([
+      method,
+      method === "OPTIONS"
+        ? `() => new Response(null, { status: 204, headers: { Allow: ${JSON.stringify([...new Set(allow)].sort().join(", "))} } })`
+        : "() => new Response(null, { status: 405 })",
+    ] as const);
   }
-  handlers.push(["ANY", "() => new Response(null, { status: 405 })"]);
+  // `[...slug]` needs at least one segment in Next.js, which answers `/files` with a 404; TanStack's `$` matches it.
+  const guarded = route.params.some((p) => p.from === "splat")
+    ? handlers.map(([method, handler]) => {
+        const [, fields = "", call = ""] =
+          /^\((?:\{ ([^}]*) \})?\) => ([\s\S]*)$/.exec(handler) ?? [];
+        const names = new Set([...fields.split(", ").filter(Boolean), "params"]);
+        return [
+          method,
+          `({ ${[...names].join(", ")} }) => (params._splat ? ${call} : new Response("Not Found", { status: 404 }))`,
+        ] as const;
+      })
+    : handlers;
   const body = `
 
-${router().fileRouteStatement(route.id, [{ name: "server", value: start().serverHandlersOption(handlers) }])}`;
+${router().fileRouteStatement(route.id, [{ name: "server", value: start().serverHandlersOption(guarded) }])}`;
   return imports.text(body) + body;
 }
 
@@ -4604,10 +4729,15 @@ interface NavigationFacts {
 
 /** The `to` paths links and navigations can name: the plan's pages, as TanStack Router spells them. */
 function pagePaths(plan: {
-  readonly routes: readonly Pick<PlannedRoute, "kind" | "id">[];
+  readonly routes: readonly Pick<PlannedRoute, "kind" | "id" | "routeFile">[];
 }): string[] {
+  // An id can't say a folder was escaped (`[_]x` reads as a pathless `_x`), so toOfId can't give
+  // such a page's path back: links to it keep the stand-in. `[.]` comes back as a dot, which is right.
   const paths = plan.routes
-    .filter((route) => route.kind === "page")
+    .filter(
+      (route) =>
+        route.kind === "page" && !/\[(?!\.\])/.test(route.routeFile),
+    )
     .map((route) => toOfId(route.id));
   return [...new Set(paths)].sort();
 }

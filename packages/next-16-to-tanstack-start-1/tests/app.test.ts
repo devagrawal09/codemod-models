@@ -518,10 +518,10 @@ test("app route handlers return 405 for unsupported verbs and supply implicit HE
     "app/api/hello/route.ts": "export function GET() { return new Response('hello'); }",
   });
   const post = out["src/routes/api/task/route.ts"]!;
-  assert.match(post, /ANY: \(\) => new Response\(null, \{ status: 405 \}\)/);
+  assert.match(post, /GET: \(\) => new Response\(null, \{ status: 405 \}\)/);
   assert.match(post, /Allow: "OPTIONS, POST"/);
-  assert.doesNotMatch(post, /\bHEAD:/);
-  assert.match(out["src/routes/api/hello/route.ts"]!, /HEAD: \(\) => appRouteResponse\(\(\) => GET\(\)\)/);
+  assert.match(post, /\bHEAD: \(\) => new Response\(null, \{ status: 405 \}\)/);
+  assert.match(out["src/routes/api/hello/route.ts"]!, /Allow: "GET, HEAD, OPTIONS"/);
 });
 
 test("a synchronous server page's guard runs before serializing its render tree", async () => {

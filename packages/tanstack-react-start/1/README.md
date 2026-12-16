@@ -76,7 +76,7 @@ move them across Start's API changes, `nitroServer`) plus:
 | `adapter`, `packageName` | `ADAPTER`, the adapter the core was given, and `@tanstack/react-start`. |
 | `modules` | Start's entries for React: `start`, `server`, `rsc`, `serverEntry`, `serverOnly`, `clientOnly`, `vitePlugin`. |
 | `router(opts?)` | The React router model with the app's router options: routes, links, route reads, route components, `addRoute`/`moveRoute`. |
-| `apisFor(version)` | The API names a version of `@tanstack/react-start` takes. |
+| `apisFor(version)` | The API names for an exact 1.x version of `@tanstack/react-start`. |
 | `vitePlugins({ rsc? })` | The imports and plugin calls vite.config needs: Start's plugin, and with `rsc` Start's `rsc: { enabled: true }` and `@vitejs/plugin-rsc` after it. |
 
 `@codemod-models/tanstack-react-start-1/adapter` exports the data alone (`PACKAGE`, `MODULES`,

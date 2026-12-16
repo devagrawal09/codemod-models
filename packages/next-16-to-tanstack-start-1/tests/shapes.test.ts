@@ -47,6 +47,31 @@ test("a layout's URL no page serves is a 404, as in Next.js, through an index ro
   assert.equal(out["src/routes/admin/index.tsx"]?.includes("throw notFound()"), false);
 });
 
+// Built and served: /shop and /files were 200 with an empty path; they are 404, as in Next.js.
+test("a required catch-all page or route handler answers its bare URL with a 404, as Next.js does", async () => {
+  const out = await migrate({
+    "app/shop/[...path]/page.tsx": `export default async function Shop({ params }: { params: Promise<{ path: string[] }> }) {\n  return <p>{(await params).path.join("/")}</p>;\n}\n`,
+    "app/files/[...rest]/route.ts": `export async function GET(_request: Request, { params }: { params: Promise<{ rest: string[] }> }) {\n  return new Response((await params).rest.join("/"));\n}\n`,
+    "app/docs/[[...slug]]/page.tsx": page("Docs"),
+  });
+  assert.match(out["src/routes/shop/$.tsx"]!, /\n  beforeLoad: \(\{ params \}\) => \{\n    if \(!params\._splat\) throw notFound\(\);\n  \},\n/);
+  assert.match(out["src/routes/shop/$.tsx"]!, /import \{ createFileRoute, notFound \} from "@tanstack\/react-router";/);
+  assert.match(out["src/routes/files/$/route.ts"]!, /GET: \(\{ request, params \}\) => \(params\._splat \? GET\(toNextRequest\(request\), \{ params: syncable\(\{ rest: \(params\._splat \?\? ""\)\.split\("\/"\) \}\) \}\) : new Response\("Not Found", \{ status: 404 \}\)\),/);
+  // An optional catch-all serves its bare URL.
+  assert.doesNotMatch(out["src/routes/docs/$.tsx"] ?? "", /throw notFound/);
+});
+
+// Built and served: POST to a GET-only route.ts rendered the page's HTML with a 200; now 405, and
+// OPTIONS is a 204 with Allow, as next start answers (autoImplementMethods).
+test("a route handler answers the methods it doesn't export as Next.js does: OPTIONS with Allow, the rest 405", async () => {
+  const out = await migrate({ "app/api/items/route.ts": `export async function GET() {\n  return Response.json([]);\n}\nexport async function POST(request: Request) {\n  return Response.json(await request.json(), { status: 201 });\n}\n` });
+  const text = out["src/routes/api/items/route.ts"]!;
+  assert.match(text, /      OPTIONS: \(\) => new Response\(null, \{ status: 204, headers: \{ Allow: "GET, HEAD, OPTIONS, POST" \} \}\),\n/);
+  for (const method of ["PUT", "DELETE", "PATCH"]) assert.match(text, new RegExp(`      ${method}: \\(\\) => new Response\\(null, \\{ status: 405 \\}\\),\\n`));
+  // HEAD runs GET, which Start does itself.
+  assert.doesNotMatch(text, /HEAD:/);
+});
+
 // Built and served with Start 1.170.0: the form renders with plugin-rsc's action field, and posting
 // it without JavaScript answers 200 without running the action, where Next.js runs it.
 test("an inline server action is flagged with its line; a \"use server\" module's are not", async () => {
@@ -69,6 +94,59 @@ test("a next.config that exports a function of the phase is called with it, its 
   assert.match(config, /\nexport default await nextConfigFunction\(process\.env\.NODE_ENV === "production" \? "phase-production-server" : "phase-development-server", \{ defaultConfig: \{\} \}\);\n$/);
   assert.doesNotMatch(config, /require\(/);
   assert.ok(out["src/start/next/constants.ts"]);
+});
+
+test("a route whose segment TanStack can't spell back is skipped and flagged, and the rest still moves", async () => {
+  const files = { "app/$price/page.tsx": page("Price"), "app/ok/page.tsx": page("Ok") };
+  const out = await migrate(files);
+  assert.ok(out["src/routes/ok/index.tsx"]);
+  assert.equal(Object.keys(out).some((f) => f.includes("price")), false);
+  const { flagged } = await outputOf(files);
+  assert.match(flagged.find((f) => f.file === "app/$price/page.tsx")?.why ?? "", /no unambiguous TanStack file-route id for "\$price"; write this route by hand/);
+});
+
+test("app/%5Fsecret (Next.js serves /_secret) is skipped and flagged, and a link to it keeps the stand-in", async () => {
+  const files = {
+    "app/page.tsx": `import Link from "next/link";\nexport default function Home() {\n  return <Link href="/_secret">secret</Link>;\n}\n`,
+    "app/%5Fsecret/page.tsx": page("Secret"),
+  };
+  const out = await migrate(files);
+  assert.match(out["app/page.tsx"]!, /^import Link from "\.\.\/src\/start\/next\/link";/);
+  const { flagged } = await outputOf(files);
+  assert.ok(flagged.some((f) => f.file === "app/%5Fsecret/page.tsx" && /"_secret"/.test(f.why)));
+});
+
+test("a next.config only running it would give is flagged and kept, not guessed", async () => {
+  const config = `export default (phase) => {\n  if (phase === "phase-development-server") return { basePath: "/dev" };\n  return { basePath: "" };\n};\n`;
+  const out = await migrate({ "next.config.mjs": config });
+  assert.equal(out["next.config.mjs"], undefined);
+  assert.match(out["app.config.ts"]!, /export default \{\} satisfies NextConfig;/);
+  const { flagged } = await outputOf({ "next.config.mjs": config });
+  const flag = flagged.find((f) => f.file === "next.config.mjs");
+  assert.match(flag?.why ?? "", /can't find the config object.*It stays as it is and app\.config\.ts is empty/s);
+});
+
+test("spread and computed next.config options are flagged with their line", async () => {
+  const { flagged } = await outputOf({ "next.config.ts": `const base = { reactStrictMode: true };\nexport default { ...base, [process.env.KEY ?? "x"]: true };\n` });
+  assert.deepEqual(
+    flagged.filter((f) => f.file === "next.config.ts").map((f) => [f.line, f.why.split(":")[0]]),
+    [[2, "spread options are not evaluated"], [2, "computed option keys are not evaluated"]],
+  );
+});
+
+test("route segment config Start has no counterpart for is flagged; force-dynamic and revalidate 0 are not", async () => {
+  const { flagged } = await outputOf({
+    "app/isr/page.tsx": `export const revalidate = 60;\nexport const dynamicParams = false;\nexport default function Isr() {\n  return <p>isr</p>;\n}\n`,
+    "app/edge/route.ts": `export const runtime = "edge";\nexport const dynamic = "force-static";\nexport function GET() {\n  return new Response("edge");\n}\n`,
+    "app/ok/page.tsx": `export const dynamic = "force-dynamic";\nexport const revalidate = 0;\nexport default function Ok() {\n  return <p>ok</p>;\n}\n`,
+  });
+  const segment = flagged.filter((f) => /^export const/.test(f.why)).map((f) => [f.file, f.why.split(":")[0]]);
+  assert.deepEqual(segment, [
+    ["app/edge/route.ts", 'export const dynamic = "force-static"'],
+    ["app/edge/route.ts", 'export const runtime = "edge"'],
+    ["app/isr/page.tsx", "export const dynamicParams = false"],
+    ["app/isr/page.tsx", "export const revalidate = 60"],
+  ]);
 });
 
 test("an ES next.config's next/constants import goes to the stand-in, not away", async () => {
