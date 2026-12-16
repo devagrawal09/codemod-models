@@ -150,7 +150,7 @@ export default async function nextToTanStackStart({
       imageFiles: nextjs.imageFiles(app),
       fonts: nextjs.fonts(app, sources),
       instrumentationFile: nextjs.instrumentationFile(app),
-      config: nextjs.nextConfig(app),
+      ...readNextConfig(app),
       esModules: nextjs.usesEsModules(app),
       proxyFile: nextjs.proxyFile(app),
       tailwind: nextjs.postcssTailwind(app),
@@ -604,6 +604,24 @@ function movedApps(): string[] {
 function alreadyMigratedMessage(dirs: readonly string[]): string {
   const list = dirs.map((dir) => (dir === "." ? "the target" : dir)).join(", ");
   return `Nothing to do: ${list} ${dirs.length === 1 ? "looks" : "look"} already moved to TanStack Start (package.json declares ${START_MODULES.start} and not next, and ${ROUTES_DIR}/${ROOT_ROUTE_FILE} is there), and no Next.js 16 app router app is left to move. To migrate again, restore the Next.js app first (git checkout or git stash the migration's changes) and rerun; to move another app, pass --param app=<dir>.`;
+}
+
+/**
+ * next.config as the Next.js model reads it, or why it can't: a config that only running it
+ * would give (several returns, an imported object) is left for a person, not guessed.
+ */
+function readNextConfig(app: NextApp): {
+  config: NextConfigObject | null;
+  configUnreadable: { file: string; why: string } | null;
+} {
+  try {
+    return { config: next().nextConfig(app), configUnreadable: null };
+  } catch (error) {
+    const why = String((error as Error)?.message ?? error);
+    if (!app.configFile || !/can't find the config object|does not support/.test(why))
+      throw error;
+    return { config: null, configUnreadable: { file: app.configFile, why } };
+  }
 }
 
 /** A value as one step hands it to the next: JSON, deeply read-only. */
@@ -1339,9 +1357,56 @@ function fileRoutes(
       images.changes.length +
       pagesApiFiles,
     skipped: [...plan.skipped, ...metadata.skipped, ...images.skipped],
-    flagged: [...slotFlags(plan), ...pagesApiFlags(pagesApi)],
+    flagged: [
+      ...slotFlags(plan),
+      ...routeModuleFlags(inventory.routeModules as Record<string, RouteModuleFacts>),
+      ...pagesApiFlags(pagesApi),
+    ],
     rootLayout,
   };
+}
+
+/**
+ * What the route modules do that a Start route doesn't: exports the Next.js model couldn't trace
+ * (they may hide a component or a handler), and route segment config Start has no counterpart for.
+ * Start renders and runs every route per request, so `dynamic = "force-dynamic"` and
+ * `revalidate = 0` need nothing.
+ */
+function routeModuleFlags(modules: Record<string, RouteModuleFacts>): Flag[] {
+  const flags: Flag[] = [];
+  for (const [file, facts] of Object.entries(modules)) {
+    for (const unknown of facts.unknownExports ?? [])
+      flags.push({
+        file: unknown.file,
+        line: unknown.line,
+        why: `${unknown.why}; the route is written from what could be read, so check it`,
+      });
+    for (const [key, entry] of Object.entries(facts.segmentConfig ?? {})) {
+      if (!entry) continue;
+      if (entry.kind === "unknown") {
+        flags.push({
+          file,
+          why: `export const ${key} isn't a literal Next.js can read, and Start has no route segment config: it's ignored`,
+        });
+        continue;
+      }
+      const value = entry.value;
+      const why =
+        key === "revalidate" && value !== 0 && value !== undefined
+          ? `export const revalidate = ${JSON.stringify(value)}: Start renders this route on every request and caches nothing; send Cache-Control, or cache the data, if it matters`
+          : key === "dynamic" && (value === "force-static" || value === "error")
+            ? `export const dynamic = ${JSON.stringify(value)}: Start renders this route on every request`
+            : key === "dynamicParams" && value === false
+              ? "export const dynamicParams = false: Next.js answered params outside generateStaticParams with a 404; Start renders any params, so check them in the loader"
+              : key === "runtime" && value === "edge"
+                ? 'export const runtime = "edge": the route runs on Nitro\'s Node server'
+                : key === "fetchCache" || key === "preferredRegion" || key === "maxDuration"
+                  ? `export const ${key}: Start has no counterpart; it's ignored`
+                  : null;
+      if (why) flags.push({ file, why });
+    }
+  }
+  return flags;
 }
 
 /** The stand-in pages API routes call (stand-ins/pages-api.ts), by path under the stand-ins directory without extension. */
@@ -2019,6 +2084,8 @@ interface BuildSetup {
 /** What the Next.js model read for the build: `nextConfig()`, `proxyFile()`, `postcssTailwind()`, `tracedAssetReads()`, `serverExternalPackages()` and `fonts()`. */
 interface BuildFacts {
   config: NextConfigObject | null;
+  /** next.config the Next.js model can't read without running it: it stays, flagged. */
+  configUnreadable?: { file: string; why: string } | null;
   /** Whether the app's package.json says `"type": "module"`. */
   esModules: boolean;
   proxyFile: string | null;
@@ -2183,7 +2250,22 @@ function buildSetup(
     dropped: facts.dropped,
     unknown: facts.unknown,
     inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`),
-    flagged: [...assets.flagged],
+    flagged: [
+      ...assets.flagged,
+      ...(config?.unknownOptions ?? []).map(({ line, why }) => ({
+        file: config!.file,
+        line,
+        why: `${why}: whatever they set isn't in app.config.ts or vite.config.ts; add it by hand`,
+      })),
+      ...(inventory.configUnreadable
+        ? [
+            {
+              file: inventory.configUnreadable.file,
+              why: `${inventory.configUnreadable.why}. It stays as it is and app.config.ts is empty: move its redirects, rewrites, headers and env to app.config.ts and vite.config.ts by hand, then delete it`,
+            },
+          ]
+        : []),
+    ],
   };
 }
 

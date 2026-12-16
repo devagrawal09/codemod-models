@@ -85,6 +85,39 @@ test("a next.config that exports a function of the phase is called with it, its 
   assert.ok(out["src/start/next/constants.ts"]);
 });
 
+test("a next.config only running it would give is flagged and kept, not guessed", async () => {
+  const config = `export default (phase) => {\n  if (phase === "phase-development-server") return { basePath: "/dev" };\n  return { basePath: "" };\n};\n`;
+  const out = await migrate({ "next.config.mjs": config });
+  assert.equal(out["next.config.mjs"], undefined);
+  assert.match(out["app.config.ts"]!, /export default \{\} satisfies NextConfig;/);
+  const { flagged } = await outputOf({ "next.config.mjs": config });
+  const flag = flagged.find((f) => f.file === "next.config.mjs");
+  assert.match(flag?.why ?? "", /can't find the config object.*It stays as it is and app\.config\.ts is empty/s);
+});
+
+test("spread and computed next.config options are flagged with their line", async () => {
+  const { flagged } = await outputOf({ "next.config.ts": `const base = { reactStrictMode: true };\nexport default { ...base, [process.env.KEY ?? "x"]: true };\n` });
+  assert.deepEqual(
+    flagged.filter((f) => f.file === "next.config.ts").map((f) => [f.line, f.why.split(":")[0]]),
+    [[2, "spread options are not evaluated"], [2, "computed option keys are not evaluated"]],
+  );
+});
+
+test("route segment config Start has no counterpart for is flagged; force-dynamic and revalidate 0 are not", async () => {
+  const { flagged } = await outputOf({
+    "app/isr/page.tsx": `export const revalidate = 60;\nexport const dynamicParams = false;\nexport default function Isr() {\n  return <p>isr</p>;\n}\n`,
+    "app/edge/route.ts": `export const runtime = "edge";\nexport const dynamic = "force-static";\nexport function GET() {\n  return new Response("edge");\n}\n`,
+    "app/ok/page.tsx": `export const dynamic = "force-dynamic";\nexport const revalidate = 0;\nexport default function Ok() {\n  return <p>ok</p>;\n}\n`,
+  });
+  const segment = flagged.filter((f) => /^export const/.test(f.why)).map((f) => [f.file, f.why.split(":")[0]]);
+  assert.deepEqual(segment, [
+    ["app/edge/route.ts", 'export const dynamic = "force-static"'],
+    ["app/edge/route.ts", 'export const runtime = "edge"'],
+    ["app/isr/page.tsx", "export const dynamicParams = false"],
+    ["app/isr/page.tsx", "export const revalidate = 60"],
+  ]);
+});
+
 test("an ES next.config's next/constants import goes to the stand-in, not away", async () => {
   const out = await migrate({
     "next.config.mjs": `import { PHASE_PRODUCTION_BUILD } from "next/constants";\nexport default function config(phase) {\n  return { env: { BUILDING: String(phase === PHASE_PRODUCTION_BUILD) } };\n}\n`,
