@@ -379,6 +379,23 @@ test("Next-specific test configuration and private application imports are flagg
   assert.ok(flagged.some((f) => f.file === "app/private.ts" && /next\/dist\//.test(f.why)));
 });
 
+test("rewrites the whole Dockerfile even when the fallback parser omits its final newline", async () => {
+  const out = await migrate({
+    Dockerfile: `FROM node:24
+WORKDIR /app
+COPY --from=builder /app/.next/standalone ./
+# Set environment variables for better performance
+ENV PNPM_HOME="/pnpm"
+`,
+  });
+  assert.equal(out.Dockerfile, `FROM node:24
+WORKDIR /app
+COPY --from=builder /app/.output ./.output
+# Set environment variables for better performance
+ENV PNPM_HOME="/pnpm"
+`);
+});
+
 test("a next.config plugin the migration drops is reported, with what replaces it", async () => {
   const { dropped } = await outputOf({
     "next.config.mjs": `import { withContentlayer } from "next-contentlayer";\n\nconst nextConfig = { reactStrictMode: true };\n\nexport default withContentlayer(nextConfig);\n`,
