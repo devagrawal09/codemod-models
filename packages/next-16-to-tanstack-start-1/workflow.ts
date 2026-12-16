@@ -2991,8 +2991,11 @@ function manifestPlan(
     overridden,
   );
   if (setup.jest) {
+    const nextRange = resolved.next ?? before.dependencies.next ?? before.devDependencies.next;
     for (const [name, version] of Object.entries({
-      "@next/env": before.dependencies.next ?? before.devDependencies.next ?? "^16.0.0",
+      // A pnpm catalog entry is keyed by package name. The new package cannot
+      // use next's catalog reference; use its resolved range or the supported major.
+      "@next/env": nextRange && /^\s*[\^~=]?\s*16\./.test(nextRange) ? nextRange : "^16.0.0",
       "@swc/core": "^1.16.31",
       "@swc/jest": "^0.2.39",
       "identity-obj-proxy": "^3.0.0",

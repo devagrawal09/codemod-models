@@ -74,6 +74,15 @@ test("reports an actionable gap instead of guessing an arbitrary next/jest root"
   assert.ok(flagged.some((f) => f.file === "example.test.ts" && /no Start stand-in/.test(f.why)));
 });
 
+test("the Jest env helper does not copy a catalog reference for a different package", async () => {
+  const out = await migrate({
+    "package.json": JSON.stringify({ name: "root", private: true, packageManager: "pnpm@10.25.0", dependencies: { next: "catalog:", react: "19.2.7", "react-dom": "19.2.7" } }),
+    "pnpm-workspace.yaml": `packages: []\ncatalog:\n  next: 16.4.6\n`,
+    "jest.config.ts": `import factory from "next/jest"; export default factory({ dir: "./" })({});`,
+  });
+  assert.match(JSON.parse(out["package.json"]!).devDependencies["@next/env"], /^\^?16\./);
+});
+
 test("whole-file action rewrites fail loudly if another writer claims the module", async () => {
   await assert.rejects(migrate({
     "jest.config.ts": `"use server";
