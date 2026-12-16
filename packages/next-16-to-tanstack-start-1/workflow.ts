@@ -1975,24 +1975,38 @@ function fileRoutes(
   let appRouteFiles = 0;
   let rootLayout: string | null = null;
   const unsupportedBoundaries = new Map<string, { why: string; routes: Set<string> }>();
+  const serverRenderedNotFound = new Map<string, string[]>();
+  const boundaryReason = (file: string) => {
+    const { async, asyncJsxDescendant, serverOnlyImport } = facts(file).component;
+    return serverOnlyImport
+      ? `reaches ${serverOnlyImport.file}, which imports ${serverOnlyImport.specifier} (server-only)`
+      : async ? "is an async component" : asyncJsxDescendant ? `renders async component ${asyncJsxDescendant}` : null;
+  };
   const browserBoundary = (file: string | null, kind: string, routeId: string) => {
     if (!file) return null;
-    const { async, asyncJsxDescendant, serverOnlyImport } = facts(file).component;
-    if (!async && !asyncJsxDescendant && !serverOnlyImport) return file;
-    const reason = serverOnlyImport
-      ? `reaches ${serverOnlyImport.file}, which imports ${serverOnlyImport.specifier} (server-only)`
-      : async ? "is an async component" : `renders async component ${asyncJsxDescendant}`;
+    const reason = boundaryReason(file);
+    if (!reason) return file;
     const gap = unsupportedBoundaries.get(file) ?? { why: `${kind} ${reason}`, routes: new Set<string>() };
     gap.routes.add(routeId);
     unsupportedBoundaries.set(file, gap);
     return null;
   };
   for (const plannedRoute of plan.routes) {
+    const boundary = plannedRoute.notFound;
+    const page = plannedRoute.kind === "page" ? facts(plannedRoute.source) : null;
+    // Only this path has a loader that can prepare Flight data before the
+    // router handles a 404. Do not make existing loading boundaries blocking.
+    const serverNotFound = boundary && page && !page.client && !plannedRoute.pending &&
+      (page.guards || mayBeAsync(page) || page.component.returnsNothing) &&
+      boundaryReason(boundary) && !facts(boundary).client && !facts(boundary).component.takesProps
+      ? boundary : null;
+    if (serverNotFound)
+      serverRenderedNotFound.set(serverNotFound, [...(serverRenderedNotFound.get(serverNotFound) ?? []), plannedRoute.id]);
     const route = {
       ...plannedRoute,
       pending: browserBoundary(plannedRoute.pending, "loading boundary", plannedRoute.id),
       error: browserBoundary(plannedRoute.error, "error boundary", plannedRoute.id),
-      notFound: browserBoundary(plannedRoute.notFound, "not-found boundary", plannedRoute.id),
+      notFound: serverNotFound ? null : browserBoundary(plannedRoute.notFound, "not-found boundary", plannedRoute.id),
     };
     if (route.kind === "handler" && facts(route.source).upgrade) {
       const why = "the next-ws UPGRADE export is not migrated; wire the WebSocket handler into the target server";
@@ -2050,6 +2064,7 @@ function fileRoutes(
           support: standIn,
           slots,
           fileImages: images.heads.get(route.routeFile),
+          serverNotFound,
           rootParamNames: rootParams && route.source.startsWith(`${rootParams.dir}/`)
             ? rootParams.names : undefined,
         }),
@@ -2091,6 +2106,10 @@ function fileRoutes(
       ...[...unsupportedBoundaries].map(([file, gap]) => ({
         file,
         why: `${gap.why}; Start uses its default boundary instead. Use a synchronous client-safe component to keep this UI (affected routes: ${[...gap.routes].sort().join(", ")})`,
+      })),
+      ...[...serverRenderedNotFound].map(([file, routes]) => ({
+        file,
+        why: `custom server not-found is rendered only for notFound() thrown during the page loader (${routes.sort().join(", ")}); unmatched URLs and render-time failures outside that loader use Start's boundary`,
       })),
       ...images.skipped,
       ...metadata.skipped,
@@ -3738,6 +3757,7 @@ interface EmitContext {
   /** The route's image metadata files (opengraph-image.tsx), as metadataToHead()'s third argument. */
   fileImages?: string;
   rootParamNames?: readonly string[];
+  serverNotFound?: string | null;
 }
 
 /** Keep the scope open across direct calls, metadata and the RSC renderer's async work. */
@@ -3996,10 +4016,26 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   );
   const options = boundaries(route, imports, ctx);
   const searchDeps = props.usesSearch || facts.metadata === "function";
-  const work = `
+  let work = `
     const page = ${called ? "await " : ""}${call};
     return { page: await renderServerComponent(page ?? null)${head.returned.map((r) => `, ${r}`).join("")} };
   `;
+  if (ctx.serverNotFound) {
+    imports.add(ROUTER_PACKAGE, "isNotFound", "notFound", "DefaultGlobalNotFound");
+    imports.addDefault("Missing", relativeImport(route.routeFile, ctx.serverNotFound));
+    work = `
+    try {${work}} catch (error) {
+      if (!isNotFound(error)) throw error;
+      // Start's server-function notFound errors use plain JSON, not the Flight
+      // transport. Return the view as a normal result and throw in the loader.
+      return { missing: true as const, page: await renderServerComponent(<Missing />), head: undefined };
+    }
+  `;
+    options.push({
+      name: "notFoundComponent",
+      value: "({ data }) => data?.missingView ?? <DefaultGlobalNotFound />",
+    });
+  }
   const deferred = pending && !facts.guards && !facts.component.returnsNothing && !head.option;
   if (recover) imports.add(ctx.support(route.routeFile, "route-work"), "recoverRouteWork", "ROUTE_FAILURE_MESSAGE");
   if (recover && errorBoundary) imports.add(ROUTER_PACKAGE, "useRouter");
@@ -4009,6 +4045,15 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   }
   const handlerBody = recover ? `return recoverRouteWork(async () => {${work}});` : work;
   const load = `loadPage({ data: { params: params as Record<string, string>, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`;
+  const loaderArgs = `({ params${searchDeps ? ", deps" : ""} })`;
+  const loader = ctx.serverNotFound
+    ? `async ${loaderArgs} => {
+    const result = await ${load};
+    const value = ${recover ? "result.ok ? result.value : null" : "result"};
+    if (value && "missing" in value && value.missing) throw notFound({ data: { missingView: value.page }, routeId: ${JSON.stringify(route.id)} });
+    return result;
+  }`
+    : `${loaderArgs} => ${deferred ? `({ result: ${load} })` : load}`;
   const renderResult = recover
     ? `
 function RenderPageResult({ result }: { result: Awaited<ReturnType<typeof loadPage>> }) {
@@ -4031,7 +4076,7 @@ ${router().fileRouteStatement(route.id, [
     : []),
   {
     name: "loader",
-    value: `({ params${searchDeps ? ", deps" : ""} }) => ${deferred ? `({ result: ${load} })` : load}`,
+    value: loader,
   },
   ...(head.option ? [recover ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
   ...options,

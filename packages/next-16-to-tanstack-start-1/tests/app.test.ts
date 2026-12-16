@@ -447,6 +447,18 @@ test("a synchronous boundary that reaches a server-only import names the affecte
   assert.match(flag.why, /affected routes: \/news\/, \/news\/archive\//);
 });
 
+test("loader notFound renders a server boundary and throws with its data on the router side of RPC", async () => {
+  const out = await migrate({
+    "app/story/not-found.tsx": `import "server-only"; export default async function Missing() { return <p>Custom missing story</p>; }`,
+    "app/story/page.tsx": `import { notFound } from "next/navigation"; export default async function Story() { notFound(); }`,
+  });
+  const route = out["src/routes/story/index.tsx"]!;
+  assert.match(route, /if \(!isNotFound\(error\)\) throw error;/);
+  assert.match(route, /missing: true as const, page: await renderServerComponent\(<Missing \/>\)/);
+  assert.match(route, /throw notFound\(\{ data: \{ missingView: .+\.page \}, routeId: "\/story\/" \}\)/);
+  assert.match(route, /notFoundComponent: \(\{ data \}\) => data\?\.missingView/);
+});
+
 test("tsconfig's ES5 target becomes ES2017, which the support modules' syntax needs", async () => {
   const out = await migrate({ "tsconfig.json": `{ "compilerOptions": { "target": "es5" } }\n` });
   assert.equal(JSON.parse(out["tsconfig.json"]!).compilerOptions.target, "ES2017");
