@@ -2,7 +2,7 @@ import { parse, type SgNode } from "codemod/ast-grep";
 import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 
-import { findAssetReads, unresolvedAssetWorkspaces, workspacePackageSources, type Flag, type InlinedRead } from "./assets.ts";
+import { findAssetReads, unresolvedAssetWorkspaces, workspacePackageSources, type Flag } from "./assets.ts";
 import { configMembers, configOptionOf, readConfig } from "./config.ts";
 import { unknownFact, type UnknownFact } from "./facts.ts";
 import { geistPackaged, scanFonts, type FontScan } from "./fonts.ts";
@@ -587,7 +587,7 @@ export function fonts(app: AppRouterApp, sources: readonly string[]): FontScan {
   return scan;
 }
 
-/** Reads of fonts and images that Next.js's build traces and ships with the server, in the app and the workspace packages it uses. */
-export function tracedAssetReads(app: AppRouterApp): { inlined: InlinedRead[]; flagged: Flag[] } {
+/** Runtime files Next.js can trace, in the app and the workspace packages it uses. */
+export function tracedAssetReads(app: AppRouterApp): ReturnType<typeof findAssetReads> {
   return findAssetReads(app.dir);
 }
