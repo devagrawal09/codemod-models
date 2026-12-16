@@ -3,7 +3,7 @@ import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 
 import { findAssetReads, unresolvedAssetWorkspaces, workspacePackageSources, type Flag, type InlinedRead } from "./assets.ts";
-import { configOptionOf, readConfig } from "./config.ts";
+import { configMembers, configOptionOf, readConfig } from "./config.ts";
 import { unknownFact, type UnknownFact } from "./facts.ts";
 import { geistPackaged, scanFonts, type FontScan } from "./fonts.ts";
 import type { Segment } from "./paths.ts";
@@ -309,7 +309,7 @@ export type NextConfigObject = {
   wrappers: string[];
   /** Unreadable config, dynamic pageExtensions, or spreads/computed keys. */
   unknownOptions: { line: number; why: string }[];
-} & ({ kind: "object"; start: number; end: number } | { kind: "unknown"; start: null; end: null });
+} & ({ kind: "object"; start: number; end: number; members: { start: number; end: number }[] } | { kind: "unknown"; start: null; end: null });
 
 /** next.config's exported object; null without a config file. */
 export function nextConfig(app: AppRouterApp): NextConfigObject | null {
@@ -323,15 +323,25 @@ export function nextConfig(app: AppRouterApp): NextConfigObject | null {
       : "Next.js does not support this next.config extension" }],
   };
   const { start, end } = config.node.range();
-  const unknownOptions = ["spread_element", "computed_property_name"].flatMap(kind =>
-    config.node.findAll({ rule: { kind } }).map(node => ({ line: node.range().start.line + 1, why: kind === "spread_element" ? "spread options are not evaluated" : "computed option keys are not evaluated" })),
-  );
+  const members = configMembers(config.node);
+  const unknownOptions = members.flatMap(member =>
+    (["spread_element", "computed_property_name"] as const).flatMap(kind =>
+      (member.kind() === kind ? [member] : member.findAll({ rule: { kind } })).map(node => ({
+        line: node.range().start.line + 1,
+        why: kind === "spread_element" ? `spread options are not evaluated (${node.text()})` : "computed option keys are not evaluated",
+      })),
+    ));
   const extensions = app.pageExtensionsUnknown;
   if (extensions && !extensions.why.startsWith("spread or computed")) {
     unknownOptions.push({ line: extensions.line, why: extensions.why });
   }
   unknownOptions.sort((a, b) => a.line - b.line);
-  return { kind: "object", file: config.file, start: start.index, end: end.index, wrappers: config.wrappers, unknownOptions };
+  return {
+    kind: "object", file: config.file, start: start.index, end: end.index,
+    wrappers: config.wrappers, unknownOptions,
+    members: members.filter(member => member.kind() !== "spread_element")
+      .map(member => ({ start: member.range().start.index, end: member.range().end.index })),
+  };
 }
 
 /**

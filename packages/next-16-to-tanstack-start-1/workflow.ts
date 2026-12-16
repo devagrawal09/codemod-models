@@ -2574,7 +2574,7 @@ interface BuildSetup {
 
 /** What the Next.js model read for the build: `nextConfig()`, `proxyFile()`, `postcssTailwind()`, `tracedAssetReads()`, `serverExternalPackages()` and `fonts()`. */
 interface BuildFacts {
-  config: NextConfigObject | null;
+  config: ReadConfig | null;
   /** next.config the Next.js model can't read without running it: it stays, flagged. */
   configUnreadable?: { file: string; why: string } | null;
   jsWithJsx: Flag | null;
@@ -2649,6 +2649,7 @@ function buildSetup(
     const migrated = migrateNextConfig(
       configRoot,
       object,
+      config.members,
       [...config.wrappers],
       `./${STAND_INS_DIR}/next/request`,
     );
@@ -6906,6 +6907,7 @@ interface MigratedConfig {
 function migrateNextConfig(
   root: SgNode,
   configObject: SgNode,
+  members: readonly { start: number; end: number }[],
   wrappers: string[],
   supportImport: string,
 ): MigratedConfig {
@@ -6920,16 +6922,16 @@ function migrateNextConfig(
     unknown: [],
   };
 
-  const pairs = configObject
-    .children()
-    .filter((c) =>
-      ["pair", "method_definition", "shorthand_property_identifier"].includes(
-        String(c.kind()),
-      ),
-    );
+  const membersByOffset = new Map(root.findAll({
+    rule: { any: ["pair", "method_definition", "shorthand_property_identifier"].map(kind => ({ kind })) },
+  }).map(node => [node.range().start.index, node]));
+  const pairs = new Map<string, SgNode>();
+  for (const { start, end } of members) {
+    const node = membersByOffset.get(start);
+    if (node?.range().end.index === end) pairs.set(keyOf(node), node);
+  }
   const kept: string[] = [];
-  for (const pair of pairs) {
-    const key = keyOf(pair);
+  for (const [key, pair] of pairs) {
     if (key === "reactCompiler") facts.reactCompiler = true;
     if (key === "experimental" && /@lingui\/swc-plugin/.test(pair.text()))
       facts.lingui = true;

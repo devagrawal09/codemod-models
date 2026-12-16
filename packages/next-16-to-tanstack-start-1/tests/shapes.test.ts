@@ -195,12 +195,12 @@ test("a next.config only running it would give is flagged and kept, not guessed"
 });
 
 test("spread and computed next.config options are flagged with their line", async () => {
-  const { flagged } = await outputOf({ "next.config.ts": `const base = { reactStrictMode: true };\nexport default { ...base, [process.env.KEY ?? "x"]: true };\n` });
+  const { flagged } = await outputOf({ "next.config.ts": `import base from "./shared";\nexport default { ...base, [process.env.KEY ?? "x"]: true };\n` });
   assert.deepEqual(
     flagged
       .filter((f) => f.file === "next.config.ts" && /evaluated/.test(f.why))
       .map((f) => [f.line, f.why.split(":")[0]]),
-    [[2, "spread options are not evaluated"], [2, "computed option keys are not evaluated"]],
+    [[2, "spread options are not evaluated (...base)"], [2, "computed option keys are not evaluated"]],
   );
 });
 

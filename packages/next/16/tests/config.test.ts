@@ -72,7 +72,7 @@ export default { ...base, [process.env.KEY!]: true, poweredByHeader: Boolean(pro
     return [n.appRouterFiles(a).map(r => r.file), n.nextConfig(a)?.unknownOptions];
   }, target);
   assert.deepEqual(found, [["app/page.jsx"], [
-    { line: 3, why: "spread options are not evaluated" },
+    { line: 3, why: "spread options are not evaluated (...base)" },
     { line: 3, why: "computed option keys are not evaluated" },
   ]]);
 });
