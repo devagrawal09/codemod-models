@@ -472,13 +472,11 @@ test("unauthenticated server function calls on a built app: forged page context,
       for (const hint of [undefined, "/admin", "/public", "/self"])
         assert.deepEqual((await call("app/typed-actions.ts#typedAction$fn", { hint, data: [] })).ran, [], `typed action, hint ${hint}`);
       // A layout whose data is protected only through its pages: proxy.ts covers /vault/..., and no /vault page exists.
-      // Next.js answers /vault with the root not-found; Start answers 404 but renders it inside the /vault
-      // layout, whose content comes along. Route emission (not these checks): expected to fail until fixed.
-      await t.test("a layout's URL with no page there doesn't render the layout", { todo: "route emission: the 404 renders inside the layout" }, async () => {
-        const direct = await request(origin, "/vault");
-        assert.equal(direct.status, 404);
-        assert.doesNotMatch(direct.body, /SECRET-VAULT/);
-      });
+      // Next.js answers /vault with its root not-found and never runs the layout; so does the migrated app (the
+      // no-page index throws the root's notFound, b9886d52).
+      const direct = await request(origin, "/vault");
+      assert.equal(direct.status, 404);
+      assert.doesNotMatch(direct.body, /SECRET-VAULT/);
       const vault = [...ids.keys()].filter((key) => key.startsWith("src/routes/vault/route."));
       assert.ok(vault.length, "the /vault layout has a server function");
       for (const fn of vault)
