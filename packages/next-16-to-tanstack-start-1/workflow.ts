@@ -7557,10 +7557,14 @@ function packageAliases(): Plugin {
     resolveId: {
       order: "pre",
       handler(source, importer, options) {
+        const specifier = source.replace(/\\.js$/, "");
         // Next.js renders client components on the server too, so "client-only" only rejects server components.
-        if (source === "client-only" && this.environment.name === "ssr") return EMPTY_MODULE;
-        const target = replacedModules[source] ?? replacedModules[source.replace(/\.js$/, "")];
-        return target ? this.resolve(target, importer, { ...options, skipSelf: true }) : null;
+        if (specifier === "client-only" && this.environment.name === "ssr") return EMPTY_MODULE;
+        const target = replacedModules[source] ?? replacedModules[specifier];
+        // Start's marker exports are import-only; CommonJS packages may require Next's markers.
+        // Keep Start's environment protection but resolve the replacement under import conditions.
+        const marker = specifier === "server-only" || specifier === "client-only";
+        return target ? this.resolve(target, importer, { ...options, kind: marker && options.kind === "require-call" ? "import-statement" : options.kind, skipSelf: true }) : null;
       },
     },
     load: (id) => (id === EMPTY_MODULE ? "export {};" : null),

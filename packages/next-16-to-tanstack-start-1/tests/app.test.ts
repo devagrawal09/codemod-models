@@ -84,6 +84,16 @@ test("next/form imports go to the stand-in", async () => {
   assert.match(out["app/search.tsx"]!, /^import Form from "\.\.\/src\/start\/next\/form";/);
 });
 
+test("CJS environment markers resolve through Start's import-only package exports", async () => {
+  const out = await migrate({
+    "lib/server.cjs": `require("server-only");\nmodule.exports = { server: true };\n`,
+  });
+  const config = out["vite.config.ts"]!;
+  assert.match(config, /specifier === "client-only" && this\.environment\.name === "ssr"/);
+  assert.match(config, /const marker = specifier === "server-only" \|\| specifier === "client-only"/);
+  assert.match(config, /kind: marker && options\.kind === "require-call" \? "import-statement" : options\.kind/);
+});
+
 test("a .js module's next/* imports are rewritten too", async () => {
   const out = await migrate({
     "lib/nav.js": `import Link from "next/link";\nexport { Link };\n`,
