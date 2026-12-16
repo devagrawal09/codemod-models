@@ -3209,6 +3209,127 @@ function standInAliases(
  * next.config as app.config.ts (what still runs per request) and vite.config.ts (the build), with
  * Start's server and router entries. `code` is what `appCode` returned.
  */
+interface RouteFileFacts {
+  kind: string;
+  file: string;
+  path: string;
+  routesDir: string;
+  router?: string;
+}
+
+const IMPORT_SPECIFIERS =
+  /(?:import|export)\s[^'"`;]*?from\s*["']([^"']+)["']|import\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)|require\(\s*["']([^"']+)["']\s*\)/g;
+
+/** `a/b/../c` -> `a/c`, with `/` separators. */
+function normalizePath(path: string): string {
+  const out: string[] = [];
+  for (const part of path.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") out.pop();
+    else out.push(part);
+  }
+  return out.join("/");
+}
+
+/**
+ * The Next.js pages whose module graph includes each server action module (app-relative paths, as
+ * Start's serverFnMeta.filename names them): a page with its layouts, templates and boundaries, through
+ * every import (relative, tsconfig `paths`), client components included, as Next.js's action manifest
+ * records which pages include an action.
+ */
+function serverFunctionPages(
+  app: NextApp,
+  sources: readonly string[],
+  routeFiles: readonly RouteFileFacts[],
+  actionModules: readonly string[],
+  tsconfigPaths: Record<string, string[]>,
+): Record<string, string[]> {
+  if (!actionModules.length) return {};
+  const known = new Set(sources);
+  const appDir = app.dir === "." ? "" : app.dir;
+  const resolveFile = (base: string): string | null => {
+    const stem = base.replace(/\.(m|c)?js$/, "");
+    for (const candidate of [base, stem].flatMap((b) => ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", "/index.ts", "/index.tsx", "/index.js", "/index.jsx"].map((ext) => b + ext)))
+      if (known.has(candidate)) return candidate;
+    return null;
+  };
+  const resolveSpecifier = (from: string, specifier: string): string | null => {
+    if (specifier.startsWith(".")) return resolveFile(normalizePath(`${from.split("/").slice(0, -1).join("/")}/${specifier}`));
+    for (const [pattern, targets] of Object.entries(tsconfigPaths)) {
+      const star = pattern.endsWith("*");
+      const prefix = star ? pattern.slice(0, -1) : pattern;
+      if (star ? !specifier.startsWith(prefix) : specifier !== pattern) continue;
+      for (const target of targets) {
+        const found = resolveFile(normalizePath(`${appDir}/${star ? target.replace("*", specifier.slice(prefix.length)) : target}`));
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  const edges = new Map<string, string[]>();
+  const importsOf = (file: string): string[] => {
+    let out = edges.get(file);
+    if (out) return out;
+    out = [];
+    let text = "";
+    try {
+      text = files.read(file);
+    } catch {
+      text = "";
+    }
+    for (const match of text.matchAll(IMPORT_SPECIFIERS)) {
+      const specifier = match[1] ?? match[2] ?? match[3] ?? match[4];
+      const found = specifier ? resolveSpecifier(file, specifier) : null;
+      if (found) out.push(found);
+    }
+    edges.set(file, out);
+    return out;
+  };
+  const actions = new Map(actionModules.map((module) => [inApp(app, module), module]));
+  const dirOf = (file: string) => file.split("/").slice(0, -1).join("/");
+  const boundaries = routeFiles.filter((r) => r.router !== "pages" && ["layout", "template", "loading", "error", "not-found", "global-error", "forbidden", "unauthorized"].includes(r.kind));
+  const out: Record<string, Set<string>> = {};
+  for (const page of routeFiles.filter((r) => r.router !== "pages" && r.kind === "page")) {
+    const dir = dirOf(page.file);
+    const roots = [page.file, ...boundaries.filter((b) => b.routesDir === page.routesDir && (dir === dirOf(b.file) || dir.startsWith(`${dirOf(b.file)}/`))).map((b) => b.file)];
+    const seen = new Set<string>();
+    const queue = [...roots];
+    while (queue.length) {
+      const file = queue.pop()!;
+      if (seen.has(file)) continue;
+      seen.add(file);
+      const action = actions.get(file);
+      if (action) (out[action] ??= new Set()).add(page.path);
+      queue.push(...importsOf(file));
+    }
+  }
+  return Object.fromEntries(Object.entries(out).map(([module, pages]) => [module, [...pages].sort()]));
+}
+
+function serverFunctionPagesText(pages: Record<string, string[]>): string {
+  return `// The Next.js pages whose module graph includes each server action module, as Next.js's action manifest
+// records them: an action runs only for a page that includes it (src/start/next/request.ts, pageChecks).
+// Written by the Next.js to TanStack Start codemod from the app's imports; re-run it, or edit this, when
+// a page starts or stops importing an action.
+export const SERVER_FUNCTION_PAGES: Record<string, readonly string[]> = ${JSON.stringify(pages, null, 2)};
+`;
+}
+
+/**
+ * Action modules several pages include, when proxy.ts answers by path (a redirect, a 401/403, a rewrite
+ * on a pathname or matcher): those rules protect an action only as much as the least protected page
+ * that includes it, as in Next.js.
+ */
+function sharedActionFlags(proxyText: string | null, pages: Record<string, string[]>): Flag[] {
+  if (!proxyText || !/pathname|matcher/.test(proxyText) || !/redirect\(|rewrite\(|status:\s*40[13]/.test(proxyText)) return [];
+  return Object.entries(pages)
+    .filter(([, paths]) => paths.length > 1)
+    .map(([file, paths]) => ({
+      file,
+      why: `server actions here are part of ${paths.length} pages (${paths.join(", ")}); proxy.ts's path rules apply to them per page, as in Next.js, so they run for whichever of those pages passes: check the session inside the action, as Next.js's docs advise`,
+    }));
+}
+
 function buildSetup(
   app: NextApp,
   code: AppCode,
@@ -3309,6 +3430,8 @@ function buildSetup(
   const tsconfigPaths: Record<string, string[]> =
     parseJsonc(files.exists(tsconfig) ? files.read(tsconfig) : "{}")
       .compilerOptions?.paths ?? {};
+  const routeInventory = inventory as unknown as { sources?: readonly string[]; routeFiles?: readonly RouteFileFacts[] };
+  const actionPages = serverFunctionPages(app, routeInventory.sources ?? [], routeInventory.routeFiles ?? [], code.actionModules, tsconfigPaths);
   const assets = inventory.assetReads;
   const fromConfig = (path: string) => relativePath(viteConfig, path);
   const geistFonts = inventory.fonts.calls.some((call) => call.kind === "geist");
@@ -3363,12 +3486,14 @@ function buildSetup(
       basePathMiddlewareText(`../.${runtimeConfig}`),
     ),
     createFile(at(`${START_SRC}/router.tsx`), routerText),
+    createFile(at(`${STAND_INS_DIR}/server-function-pages.ts`), serverFunctionPagesText(actionPages)),
   );
   written.push(
     viteConfig,
     at(`${START_SRC}/server.ts`),
     at(`${STAND_INS_DIR}/base-path-middleware.ts`),
     at(`${START_SRC}/router.tsx`),
+    at(`${STAND_INS_DIR}/server-function-pages.ts`),
   );
   if (files.exists(at("next-env.d.ts")))
     changes.push(deleteFile(at("next-env.d.ts")));
@@ -3383,6 +3508,7 @@ function buildSetup(
     unknown: facts.unknown,
     inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`),
     flagged: [
+      ...sharedActionFlags(inventory.proxyFile ? files.read(at(inventory.proxyFile)) : null, actionPages),
       ...assets.flagged,
       ...assets.runtimeFlags,
       ...(config && facts.staticExportLine !== undefined

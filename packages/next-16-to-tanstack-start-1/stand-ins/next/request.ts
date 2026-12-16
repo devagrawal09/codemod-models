@@ -471,49 +471,103 @@ function stringParams(value: unknown): Record<string, string> {
 export type PageChecks = {
   /** `<status> <location>` or `reload <path>`: the page's redirect, which the router follows. */
   redirect: string | null;
-  /** The request headers proxy.ts passed on, which headers() reports in the function. */
-  headers: Headers | null;
+  /** What headers() reports in the function: the call's own headers, or what proxy.ts passed on; never the page hint. */
+  headers: Headers;
   /** What proxy.ts set on its response (cookies), for the call's answer. */
   responseHeaders: Headers;
+  /** A redirect's location with the page the browser was going to as its return value (see pageChecks). */
+  returnTo: (location: string) => string;
 };
+
+/** Whether decoded path `segments` is a URL of the Next.js page path `page` (`/blog/[slug]`, `/docs/[...slug]`). */
+export function nextPathMatches(page: string, segments: readonly string[]): boolean {
+  const parts = page.split("/").filter(Boolean);
+  const match = (i: number, j: number): boolean => {
+    const part = parts[i];
+    if (part === undefined) return j === segments.length;
+    if (/^\[\[\.\.\.[^\]]+\]\]$/.test(part)) return true;
+    if (/^\[\.\.\.[^\]]+\]$/.test(part)) return j < segments.length;
+    if (/^\[[^\]]+\]$/.test(part)) return Boolean(segments[j]) && match(i + 1, j + 1);
+    return segments[j] === part && match(i + 1, j + 1);
+  };
+  return match(0, 0);
+}
+
+/**
+ * `location` with each query value that names `own` (the URL the checks ran for) replaced by `page`, the
+ * page the browser was going to: how a guard's `/login?redirect=<path>` gets the path. Only the value of a
+ * query parameter of a same-origin location changes, so it can't send the redirect anywhere else.
+ */
+export function withReturnPath(location: string, own: URL, page: URL, origin: string): string {
+  let target: URL;
+  try {
+    target = new URL(location, origin);
+  } catch {
+    return location;
+  }
+  if (target.origin !== origin) return location;
+  const names = new Set([own.pathname, own.pathname + own.search, own.href]);
+  let changed = false;
+  for (const [key, value] of [...target.searchParams]) {
+    if (!names.has(value)) continue;
+    target.searchParams.set(key, page.pathname + page.search);
+    changed = true;
+  }
+  if (!changed) return location;
+  return /^[a-z][a-z0-9+.-]*:/i.test(location) ? target.href : target.pathname + target.search + target.hash;
+}
 
 /**
  * Under Next.js a client navigation requests the page itself, so next.config's redirects and proxy.ts
- * run for the page's URL and headers() (with what proxy.ts adds, `x-pathname` say) describes it. For a
- * server function a route file defines (its loader or guard), this runs them for that route's URL:
- * the server knows the route from the function, and the call's params fill it. The browser's page
- * location is taken only when it is a URL of this origin that the same route serves with the same
- * params (then its search string comes along, for a `?redirect=` back to it); otherwise it is ignored,
- * so it can't pick which rules run. Any other server function runs proxy.ts for its own URL.
+ * run for the page's URL and headers() (with what proxy.ts adds, `x-pathname` say) describes it; and a
+ * server action is posted to a page URL the client chooses, but runs only if that page includes it
+ * (Next.js's action manifest), under that page's proxy rules.
+ *
+ * - A server function a route file defines (its loader or guard) gets them for its own route's URL,
+ *   filled with the call's params: the server knows the route from the function. The location the
+ *   browser sends never picks the rules or reaches headers(); it is only the return value: when the
+ *   checks or the function redirect with a query value naming the route's URL (`/login?redirect=/`),
+ *   that value becomes the page the browser was going to, if it is a local URL that route serves.
+ * - A server action module (`pages` lists the Next.js pages whose module graph includes each one, from
+ *   the migration) runs only for a page the browser names that includes it, with that page's redirects
+ *   and proxy.ts, as when Next.js gets the action posted to that page; otherwise the call fails, as
+ *   Next.js answers an action that page doesn't have.
+ * - Any other server function runs proxy.ts for its own URL.
  */
-export async function pageChecks(request: Request, fn: { filename?: string; params?: unknown }): Promise<PageChecks> {
-  const none: PageChecks = { redirect: null, headers: null, responseHeaders: new Headers() };
+export async function pageChecks(
+  request: Request,
+  fn: { filename?: string; params?: unknown; pages?: Readonly<Record<string, readonly string[]>> },
+): Promise<PageChecks> {
+  const headers = new Headers(request.headers);
+  headers.delete(PAGE_LOCATION_HEADER);
+  const call = new URL(request.url);
+  const hinted = localPage(request.headers.get(PAGE_LOCATION_HEADER), call.origin);
+  const hintedPath = hinted && pathSegments(hinted.pathname);
+  const route = routeOfFile(fn.filename);
+  const includedBy = fn.filename ? fn.pages?.[fn.filename] : undefined;
+  let page = call;
+  let returnTo = (location: string) => location;
+  if (route) {
+    const own = routePath(route, stringParams(fn.params));
+    if (own === null) throw new Error(`The call's params don't fill the URL of ${fn.filename}`);
+    page = new URL(own, call.origin);
+    const ownPage = page;
+    if (hinted && hintedPath && matchRoute(route, hintedPath)) returnTo = (location) => withReturnPath(location, ownPage, hinted, call.origin);
+  } else if (includedBy) {
+    if (!hinted || !hintedPath || !includedBy.some((path) => nextPathMatches(path, hintedPath)))
+      throw new Error(`Server action not found: ${fn.filename} isn't part of the page this call came from`);
+    page = hinted;
+  }
+  const none: PageChecks = { redirect: null, headers, responseHeaders: new Headers(), returnTo };
   const pipeline = shared.__nextToStartPipeline;
   if (!pipeline) return none;
   const { config, proxy, matcher } = pipeline;
-  const call = new URL(request.url);
-  const route = routeOfFile(fn.filename);
-  let page = call;
-  if (route) {
-    const params = stringParams(fn.params);
-    const hinted = localPage(request.headers.get(PAGE_LOCATION_HEADER), call.origin);
-    const path = hinted && pathSegments(hinted.pathname);
-    const served = path && matchRoute(route, path);
-    if (hinted && served && Object.entries(served).every(([name, value]) => (params[name] ?? (name === "_splat" ? params["*"] : undefined)) === value)) page = hinted;
-    else {
-      const own = routePath(route, params);
-      if (own === null) throw new Error(`The call's params don't fill the URL of ${fn.filename}`);
-      page = new URL(own, call.origin);
-    }
-  }
-  const headers = new Headers(request.headers);
-  headers.delete(PAGE_LOCATION_HEADER);
   const pageRequest = new Request(page, { method: "GET", headers });
-  if (route) {
+  if (page !== call) {
     for (const rule of (await config.redirects?.()) ?? []) {
       const redirect = redirectOf(rule, pageRequest, page, config.basePath);
       const location = redirect && proxyRedirect(redirect, page).headers.get("location");
-      if (redirect && location) return { ...none, redirect: `${redirect.status} ${location}` };
+      if (redirect && location) return { ...none, redirect: `${redirect.status} ${returnTo(location)}` };
     }
   }
   const proxyMatchers = matcherRegexes(matcher);
@@ -522,8 +576,9 @@ export async function pageChecks(request: Request, fn: { filename?: string; para
   if (!result) return none;
   if (!isNextResponseNext(result)) {
     const rewrite = rewriteOf(result);
-    const location = rewrite ? null : proxyRedirect(result, page).headers.get("location");
-    if (location) return { ...none, redirect: `${proxyRedirect(result, page).status} ${location}` };
+    const answered = rewrite ? null : proxyRedirect(result, page);
+    const location = answered?.headers.get("location");
+    if (answered && location) return { ...none, redirect: `${answered.status} ${returnTo(location)}` };
     // A rewrite, or an answer of the proxy's own (a 403, say), is a whole page: Next.js's router loads
     // the document when a navigation gets one, and so does this, where the pipeline serves it.
     if (route) return { ...none, redirect: `reload ${page.pathname}${page.search}` };
@@ -532,17 +587,18 @@ export async function pageChecks(request: Request, fn: { filename?: string; para
   }
   const passed = new Headers(headers);
   for (const [key, value] of nextRequestHeaders.get(result) ?? []) passed.set(key, value);
+  passed.delete(PAGE_LOCATION_HEADER);
   const responseHeaders = new Headers();
   for (const [key, value] of result.headers) {
     if (key === "set-cookie") responseHeaders.append(key, value);
     else if (!key.startsWith("x-middleware-")) responseHeaders.set(key, value);
   }
-  return { redirect: null, headers: passed, responseHeaders };
+  return { redirect: null, headers: passed, responseHeaders, returnTo };
 }
 
 /** Runs `run` with `headers` as what headers() reports (src/start/next/headers.ts reads them). */
-export function withPageHeaders<T>(headers: Headers | null, run: () => T): T {
-  return headers ? pageHeaders.run(headers, run) : run();
+export function withPageHeaders<T>(headers: Headers, run: () => T): T {
+  return pageHeaders.run(headers, run);
 }
 
 declare global {

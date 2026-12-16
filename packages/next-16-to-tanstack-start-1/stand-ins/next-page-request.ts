@@ -8,7 +8,7 @@
 // when that route serves it with the call's params.
 import { createMiddleware, createStart } from "@tanstack/react-start";
 import { appendResponseHeader, getRequest, setResponseHeader } from "@tanstack/react-start/server";
-import { redirect, type AnyRouter } from "@tanstack/react-router";
+import { isRedirect, redirect, type AnyRouter } from "@tanstack/react-router";
 
 import { PAGE_LOCATION_HEADER } from "./next/page-headers";
 
@@ -49,15 +49,38 @@ const nextPageRequest = createMiddleware({ type: "function" })
     // A call made on the server while it renders a document: the pipeline already ran for that URL.
     if (!request || !new URL(request.url).pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/")) return next();
     const { pageChecks, withPageHeaders } = await import("./next/request");
+    const { SERVER_FUNCTION_PAGES } = await import("./server-function-pages");
     const { serverFnMeta, data } = call as { serverFnMeta?: { filename?: string }; data?: { params?: unknown } };
-    const checks = await pageChecks(request, { filename: serverFnMeta?.filename, params: data?.params });
+    const checks = await pageChecks(request, { filename: serverFnMeta?.filename, params: data?.params, pages: SERVER_FUNCTION_PAGES });
     for (const [key, value] of checks.responseHeaders) {
       if (key === "set-cookie") appendResponseHeader(key, value);
       else setResponseHeader(key, value);
     }
     const thrown = pageRedirect(checks.redirect);
     if (thrown) throw thrown;
-    return withPageHeaders(checks.headers, () => next());
+    try {
+      return await withPageHeaders(checks.headers, () => next());
+    } catch (error) {
+      throw withReturnTo(error, checks.returnTo);
+    }
   });
+
+/** A redirect the function threw, with the page the browser was going to as its return value (pageChecks). */
+function withReturnTo(error: unknown, returnTo: (location: string) => string): unknown {
+  if (!isRedirect(error)) return error;
+  const options = error.options as { href?: string; to?: unknown; search?: unknown };
+  if (typeof options.href === "string") {
+    const href = returnTo(options.href);
+    return href === options.href ? error : redirect({ ...error.options, href });
+  }
+  if (typeof options.to === "string" && options.search && typeof options.search === "object") {
+    const query = new URLSearchParams(Object.entries(options.search as Record<string, unknown>).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : [])));
+    const location = returnTo(`${options.to}?${query}`);
+    if (location === `${options.to}?${query}`) return error;
+    const search = { ...(options.search as Record<string, unknown>), ...Object.fromEntries(new URL(location, "http://local").searchParams) };
+    return redirect({ ...error.options, search } as Parameters<typeof redirect>[0]);
+  }
+  return error;
+}
 
 export const startInstance = createStart(() => ({ functionMiddleware: [nextPageRequest] }));

@@ -174,6 +174,29 @@ test("next/web-vitals goes to a stand-in on the web-vitals package, which the ap
   assert.equal(JSON.parse(plain["package.json"]!).dependencies["web-vitals"], undefined);
 });
 
+test("server-function-pages lists the pages whose module graph includes each action module, and a shared one is flagged when proxy.ts answers by path", async () => {
+  // Review of 7b942ddb: an action runs only for a page that includes it, as Next.js's action manifest says.
+  const files = {
+    "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./*"] } } }),
+    "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";\nexport function proxy(request: NextRequest) {\n  if (request.nextUrl.pathname.startsWith("/admin")) return NextResponse.redirect(new URL("/login", request.url));\n  return NextResponse.next();\n}\n`,
+    "app/actions.ts": `"use server";\nexport async function save() {\n  return 1;\n}\n`,
+    "app/only.ts": `"use server";\nexport async function once() {\n  return 1;\n}\n`,
+    "app/button.tsx": `"use client";\nimport { save } from "@/app/actions";\nexport function Button() {\n  return <button onClick={() => save()}>x</button>;\n}\n`,
+    "app/public/page.tsx": `import { Button } from "../button";\nexport default function Public() {\n  return <Button />;\n}\n`,
+    "app/admin/layout.tsx": `import { save } from "../actions";\nexport default function AdminLayout({ children }: { children: React.ReactNode }) {\n  return <form action={save}>{children}</form>;\n}\n`,
+    "app/admin/page.tsx": `import { once } from "../only";\nexport default function Admin() {\n  return <form action={once} />;\n}\n`,
+    "app/blog/[slug]/page.tsx": `export default function Post() {\n  return null;\n}\n`,
+  };
+  const out = await migrate(files);
+  const text = out["src/start/server-function-pages.ts"]!;
+  assert.deepEqual(JSON.parse(text.slice(text.indexOf("= ") + 2).replace(/;\s*$/, "")), {
+    "app/actions.ts": ["/admin", "/public"],
+    "app/only.ts": ["/admin"],
+  });
+  const { flagged } = await outputOf(files);
+  assert.deepEqual(flagged.filter((f) => /part of 2 pages/.test(f.why)).map((f) => f.file), ["app/actions.ts"]);
+});
+
 test("next/form imports go to the stand-in", async () => {
   const out = await migrate({
     "app/search.tsx": `import Form from "next/form";\nexport const Search = () => <Form action="/search"><input name="q" /></Form>;\n`,
