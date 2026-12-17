@@ -143,6 +143,39 @@ test("skipTrailingSlashRedirect keeps incoming slashes even without basePath", o
   }));
 });
 
+test("live page cache control is private; route handlers and static assets keep distinct policies", options, async () => {
+  await builtApp({
+    "package.json": manifest("cache-policy"),
+    "next.config.mjs": `export default { async headers() { return [{ source: "/explicit", headers: [{ key: "Cache-Control", value: "private, max-age=13" }] }]; } };`,
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": `import { headers } from "next/headers";
+export default async function Home() { await headers(); return <p>live page</p>; }`,
+    "app/explicit/page.tsx": text("Explicit"),
+    "app/api/plain/route.ts": `export function GET() { return new Response("plain"); }`,
+    "app/api/html/route.ts": `export function GET() { return new Response("<p>handler</p>", { headers: { "Content-Type": "text/html" } }); }`,
+    "app/api/explicit/route.ts": `export function GET() { return new Response("explicit", { headers: { "Cache-Control": "private, max-age=13" } }); }`,
+    "public/test.txt": "public",
+    "proxy.ts": `import { NextResponse } from "next/server"; export function proxy() { return NextResponse.next(); }`,
+  }, dir => withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+    // Measured Next 16.4.6: dynamic page private/no-store, unannotated handler unset,
+    // explicit handler unchanged, public max-age=0, hashed public/immutable.
+    const page = await request(origin, "/");
+    assert.equal(page.status, 200);
+    assert.equal(page.headers["cache-control"], "private, no-cache, no-store, max-age=0, must-revalidate");
+    const hashed = page.body.match(/(?:src|href)="(\/_next\/static\/[^"]+\.js)"/)?.[1];
+    assert.ok(hashed);
+    for (const [path, cache] of [
+      ["/explicit", "private, max-age=13"], ["/api/plain", undefined], ["/api/html", undefined],
+      ["/api/explicit", "private, max-age=13"], ["/test.txt", "public, max-age=0"],
+      [hashed, "public, max-age=31536000, immutable"],
+    ] as const) {
+      const response = await request(origin, path);
+      assert.equal(response.status, 200, path);
+      assert.equal(response.headers["cache-control"], cache, path);
+    }
+  }));
+});
+
 test("public assets use the Next proxy before static serving, including standalone output", options, async () => {
   const root = mkdtempSync(join(tmpdir(), "next-to-start-static-proxy-"));
   const checkDisk = () => {

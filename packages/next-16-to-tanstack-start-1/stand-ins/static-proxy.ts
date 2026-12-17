@@ -112,7 +112,12 @@ export default (
     // srvx calls next() when it has no such file: a sentinel response, read back as "not a static file".
     const missing = new Response(null, { status: 404 });
     const served = await (buildAsset ? serveBuildAsset : serveFile)(request, () => missing);
-    return served === missing ? undefined : served;
+    if (served === missing) return undefined;
+    // srvx sets the right age but omits the public directive Next writes for static files.
+    const cacheControl = served.headers.get("Cache-Control");
+    if (cacheControl === "max-age=0" || cacheControl === "max-age=31536000, immutable")
+      served.headers.set("Cache-Control", `public, ${cacheControl}`);
+    return served;
   };
   bindPublicAssets({
     has: indexed,

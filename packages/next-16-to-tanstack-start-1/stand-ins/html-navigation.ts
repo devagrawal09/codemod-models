@@ -12,10 +12,14 @@ import { createElement } from "react";
 import ReactDOMServer from "react-dom/server";
 
 type Terminal = { status: 404 } | { status: 307 | 308; location: string };
+const DYNAMIC_PAGE_CACHE_CONTROL = "private, no-cache, no-store, max-age=0, must-revalidate";
 
 /** Only handle terminal navigation in the HTML renderer. This doesn't change
  * Flight recovery or ordinary React render errors. */
 export const streamWithNavigation = defineHandlerCallback(async ({ request, router, responseHeaders }) => {
+  // This callback serves live HTML, not route handlers, Flight requests or public
+  // files. An originally static Next page is also live unless the new app prerenders it.
+  if (!responseHeaders.has("Cache-Control")) responseHeaders.set("Cache-Control", DYNAMIC_PAGE_CACHE_CONTROL);
   const rendering = new AbortController();
   const signal = AbortSignal.any([request.signal, rendering.signal]);
   let terminal: Terminal | undefined;
