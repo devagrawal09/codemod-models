@@ -175,6 +175,8 @@ test("next.config rules' has and missing match as Next.js's matchHas, and give t
     { source: "/q", has: [{ type: "query" as const, key: "name" }], headers: [{ key: "x-label", value: "n=:name" }] },
     { source: "/h", has: [{ type: "header" as const, key: "x-name" }], headers: [{ key: "x-label", value: "n=:xname" }] },
     { source: "/c", has: [{ type: "cookie" as const, key: "name" }], headers: [{ key: "x-label", value: "n=:name" }] },
+    { source: "/o", has: [{ type: "query" as const, key: "name", value: "(?<prefix>a)?b" }], headers: [{ key: "x-label", value: "ok" }] },
+    { source: "/u", has: [{ type: "query" as const, key: "name", value: "(?<prefix>a)?b" }], headers: [{ key: "x-label", value: "n=:prefix" }] },
   ];
   const label = async (path: string, headers: Record<string, string> = {}) => {
     const response = await runNextPipeline(new Request(`https://example.com${path}`, { headers }), { config: { headers: headerRules } }, () => new Response("ok"));
@@ -197,8 +199,17 @@ test("next.config rules' has and missing match as Next.js's matchHas, and give t
     ["/q?name=a%0Db", {}, "n=a%0Db"],
     ["/q?name=a%0Ab", {}, "n=a%0Ab"],
     ["/c", { cookie: "name=a%0Db" }, "n=a%0Db"],
+    // An optional named group that took no part is no crash: a static header is set (Next.js: 200, ok).
+    ["/o?name=b", {}, "ok"],
+    ["/o?name=ab", {}, "ok"],
+    ["/u?name=ab", {}, "n=a"],
+    // Used while absent: empty here; Next.js 16.2 answers 500 (its compile throws on the missing param).
+    ["/u?name=b", {}, "n="],
   ] as const)
     assert.deepEqual(await label(path, headers), [200, expected], path + JSON.stringify(headers));
+  // A header key takes params, as on Next.js (x-:name on /k/abc is x-abc).
+  const keyed = await runNextPipeline(new Request("https://example.com/k/abc"), { config: { headers: async () => [{ source: "/k/:name", headers: [{ key: "x-:name", value: "keyed" }] }] } }, () => new Response("ok"));
+  assert.deepEqual([keyed.status, keyed.headers.get("x-abc")], [200, "keyed"]);
 });
 
 test("a proxy rewrite passes only its selected request headers and hides the internal metadata", async () => {

@@ -248,7 +248,8 @@ function matchRule(rule: Matchable, request: Request, url: URL, pathname = url.p
 function headerParams({ path, has }: { path: Record<string, string>; has: Record<string, string> }): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [name, value] of Object.entries(path)) out[name] = typeof value === "string" ? value.replace(/[^\x21-\x7e]+/g, (run) => encodeURIComponent(run)) : value;
-  for (const [name, value] of Object.entries(has)) out[name] = value.replace(/[\x00-\x1f\x7f]+/g, (run) => encodeURIComponent(run));
+  // An optional named group that took no part (`(?<prefix>a)?b` against "b") is undefined: kept as it is.
+  for (const [name, value] of Object.entries(has)) out[name] = typeof value === "string" ? value.replace(/[\x00-\x1f\x7f]+/g, (run) => encodeURIComponent(run)) : value;
   return out;
 }
 
@@ -440,7 +441,9 @@ export async function runNextPipeline(
   for (const rule of (await config.headers?.()) ?? []) {
     const source = rule.basePath === false ? path : insideBase(path, config.basePath);
     const parts = source === null ? null : matchRuleParts(rule, request, url, source);
-    if (parts) for (const { key, value } of rule.headers) responseHeaders.set(key, fill(value, headerParams(parts)));
+    // A header's key takes params too (`x-:name`), as on Next.js.
+    const params = parts && headerParams(parts);
+    if (params) for (const { key, value } of rule.headers) responseHeaders.set(fill(key, params), fill(value, params));
   }
 
   const location = basePathSlashLocation(url, config, request.headers.has("x-nextjs-data"));
