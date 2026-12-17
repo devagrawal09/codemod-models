@@ -322,6 +322,143 @@ export function serverFunctionPages(
     };
   };
 
+  // What a page reaches: from its route file, every module it imports runs (whatever it is asked for), and a
+  // re-export passes on only the names asked of it; an exported action is reached when its name is asked, a
+  // module's own actions when the module is. `wanted` holds what each reached module was asked; the walk
+  // stops when nothing asks for more. The result is the least fixpoint, whatever the order things arrive in:
+  // a walk can be continued when more of the graph is known, and gives what a walk from scratch would.
+  /** One reached module, asked for `asked`: its actions, and (on its first visit, `first`) its imports, queued. */
+  const expand = (id: string, asked: Names, first: boolean, queue: [string, Names][], factsOf: (id: string) => ModuleFacts | undefined, onAction: (key: string) => void) => {
+    const f = factsOf(id);
+    if (!f) return;
+    for (const [name, fn] of f.actions) if (asked === "*" || asked.has(name)) onAction(`${relative(id)}#${fn}`);
+    for (const fn of f.localActions) onAction(`${relative(id)}#${fn}`);
+    // The module's own imports run whatever it is asked for; its re-exports pass on only the names asked.
+    if (first) for (const { target, names: imported } of f.imports) queue.push([target, imported]);
+    for (const { target, names: reexported } of f.reexports) {
+      if (reexported === "*") queue.push([target, asked]);
+      else {
+        const passed = [...reexported].filter(([exported]) => asked === "*" || asked.has(exported));
+        if (passed.some(([, imported]) => imported === "*")) queue.push([target, "*"]);
+        const named = passed.map(([, imported]) => imported).filter((n) => n !== "*");
+        if (named.length) queue.push([target, new Set(named)]);
+      }
+    }
+  };
+  /** Walk the queue to its end, into `wanted`; `onReach` once per newly reached module. */
+  const drain = (queue: [string, Names][], wanted: Map<string, Names>, factsOf: (id: string) => ModuleFacts | undefined, onReach: (id: string) => void, onAction: (key: string) => void) => {
+    for (let next = queue.pop(); next; next = queue.pop()) {
+      const [id, names] = next;
+      const before = wanted.get(id);
+      if (before === "*" || (before && names !== "*" && [...names].every((n) => before.has(n)))) continue;
+      const asked: Names = names === "*" || before === undefined ? (names === "*" ? "*" : new Set(names)) : new Set([...before, ...names]);
+      wanted.set(id, asked);
+      if (before === undefined) onReach(id);
+      expand(id, asked, before === undefined, queue, factsOf, onAction);
+    }
+    return wanted;
+  };
+
+  // vite dev's map, kept as modules arrive instead of recomputed: on codemod-app a cold start transforms
+  // ~11,500 modules, and walking every page over the whole graph on each write took most of its CPU.
+  // A module seen for the first time, or one whose facts only grew (another environment's view of it, the
+  // same text again), continues the walks of the pages that reached it; one that lost an edge, an action
+  // or its route id (an edit, a deletion) makes only those pages walk again from their route file, before
+  // the next write. The map written is the one compute() gives for the same modules (tests check both).
+  const dev = {
+    facts: new Map<string, ModuleFacts>(),
+    routes: new Set<string>(),
+    walks: new Map<string, { wanted: Map<string, Names>; actions: Set<string> }>(),
+    /** Module -> the pages whose walk reached it. */
+    reachedBy: new Map<string, Set<string>>(),
+    /** Pages to walk again from their route file before the next write. */
+    stale: new Set<string>(),
+  };
+  const isPage = (id: string, f: ModuleFacts) => isRoute(id) || (Boolean(f.routeId) && !id.includes("/node_modules/"));
+  const reach = (route: string) => (id: string) => {
+    let pages = dev.reachedBy.get(id);
+    if (!pages) dev.reachedBy.set(id, (pages = new Set()));
+    pages.add(route);
+  };
+  const dropWalk = (route: string) => {
+    const walk = dev.walks.get(route);
+    if (walk) for (const id of walk.wanted.keys()) dev.reachedBy.get(id)?.delete(route);
+    dev.walks.delete(route);
+  };
+  /** Whether `next` keeps everything of `old` that a walk reads (so continuing the walks is enough). */
+  const grew = (old: ModuleFacts, next: ModuleFacts) => {
+    const names = (n: Names) => (n === "*" ? "*" : [...n].sort().join(","));
+    const contains = <T>(from: T[], to: T[], key: (item: T) => string) => {
+      const have = new Set(to.map(key));
+      return from.every((item) => have.has(key(item)));
+    };
+    return old.routeId === next.routeId &&
+      contains(old.imports, next.imports, (i) => `${i.target}\0${names(i.names)}`) &&
+      contains(old.reexports, next.reexports, (r) => `${r.target}\0${r.names === "*" ? "*" : [...r.names].map((pair) => pair.join("=")).sort().join(",")}`) &&
+      contains(old.actions, next.actions, (pair) => pair.join("#")) &&
+      contains(old.localActions, next.localActions, (fn) => fn);
+  };
+  /** A module's views changed (or it was deleted): bring the dev map's walks up to date. */
+  const devChanged = (id: string) => {
+    const old = dev.facts.get(id);
+    const next = merged(id);
+    if (next) dev.facts.set(id, next);
+    else dev.facts.delete(id);
+    const page = next !== undefined && isPage(id, next);
+    if (page && !dev.routes.has(id)) {
+      dev.routes.add(id);
+      dev.stale.add(id);
+    } else if (!page && dev.routes.has(id)) {
+      dev.routes.delete(id);
+      dev.stale.delete(id);
+      dropWalk(id);
+    }
+    const factsOf = (m: string) => dev.facts.get(m);
+    for (const route of [...(dev.reachedBy.get(id) ?? [])]) {
+      const walk = dev.walks.get(route);
+      if (!walk || dev.stale.has(route)) continue;
+      const asked = walk.wanted.get(id);
+      if (next && asked !== undefined && (!old || grew(old, next))) {
+        const queue: [string, Names][] = [];
+        const onAction = (key: string) => walk.actions.add(key);
+        expand(id, asked, true, queue, factsOf, onAction);
+        drain(queue, walk.wanted, factsOf, reach(route), onAction);
+      } else dev.stale.add(route);
+    }
+  };
+  /** The dev map: the pages walked again where they must be, then the same map compute() gives. */
+  const devPages = (): ServerFunctionPages => {
+    const factsOf = (m: string) => dev.facts.get(m);
+    for (const route of dev.stale) {
+      dropWalk(route);
+      if (!dev.routes.has(route)) continue;
+      const walk = { wanted: new Map<string, Names>(), actions: new Set<string>() };
+      dev.walks.set(route, walk);
+      reach(route)(route);
+      drain([[route, "*"]], walk.wanted, factsOf, reach(route), (key) => walk.actions.add(key));
+    }
+    dev.stale.clear();
+    const actions: Record<string, string[]> = {};
+    for (const [id, f] of dev.facts) for (const fn of [...f.actions.map(([, fn]) => fn), ...f.localActions]) actions[`${relative(id)}#${fn}`] ??= [];
+    for (const [route, walk] of dev.walks) for (const key of walk.actions) (actions[key] ??= []).push(relative(route));
+    const helpers: Record<string, string[]> = {};
+    for (const id of dev.facts.keys())
+      if (underRoutes(id) && ignored(id)) helpers[relative(id)] = [...(dev.reachedBy.get(id) ?? [])].filter((route) => dev.walks.has(route)).map(relative);
+    const sorted = (record: Record<string, string[]>) =>
+      Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)).map(([key, files]) => [key, [...new Set(files)].sort()]));
+    return {
+      routes: Object.fromEntries([...dev.routes].flatMap((id): [string, string][] => {
+        const routeId = dev.facts.get(id)?.routeId;
+        return routeId ? [[relative(id), routeId]] : [];
+      }).sort(([a], [b]) => a.localeCompare(b))),
+      actions: sorted(actions),
+      helpers: sorted(helpers),
+      ignore,
+      protocol: SERVER_FUNCTION_PAGES_PROTOCOL,
+      stamp,
+    };
+  };
+
   /** The map, what can't be read into it (a build error), and actions it can't attribute (a warning). */
   const compute = (): { pages: ServerFunctionPages; unreadable: string[]; unplaced: string[]; unknownImports: string[] } => {
     const facts = new Map([...modules.keys()].flatMap((id) => {
@@ -352,33 +489,8 @@ export function serverFunctionPages(
     const helpers: Record<string, Set<string>> = {};
     for (const id of facts.keys()) if (underRoutes(id) && ignored(id)) helpers[relative(id)] = new Set();
     for (const route of routes) {
-      const wanted = new Map<string, Names>();
-      const queue: [string, Names][] = [[route, "*"]];
-      for (let next = queue.pop(); next; next = queue.pop()) {
-        const [id, names] = next;
-        const before = wanted.get(id);
-        if (before === "*" || (before && names !== "*" && [...names].every((n) => before.has(n)))) continue;
-        const asked: Names = names === "*" || before === undefined ? (names === "*" ? "*" : new Set(names)) : new Set([...before, ...names]);
-        const first = before === undefined;
-        wanted.set(id, asked);
-        helpers[relative(id)]?.add(relative(route));
-        const f = facts.get(id);
-        if (!f) continue;
-        for (const [name, fn] of f.actions)
-          if (asked === "*" || asked.has(name)) (actions[`${relative(id)}#${fn}`] ??= new Set()).add(relative(route));
-        for (const fn of f.localActions) (actions[`${relative(id)}#${fn}`] ??= new Set()).add(relative(route));
-        // The module's own imports run whatever it is asked for; its re-exports pass on only the names asked.
-        if (first) for (const { target, names: imported } of f.imports) queue.push([target, imported]);
-        for (const { target, names: reexported } of f.reexports) {
-          if (reexported === "*") queue.push([target, asked]);
-          else {
-            const passed = [...reexported].filter(([exported]) => asked === "*" || asked.has(exported));
-            if (passed.some(([, imported]) => imported === "*")) queue.push([target, "*"]);
-            const named = passed.map(([, imported]) => imported).filter((n) => n !== "*");
-            if (named.length) queue.push([target, new Set(named)]);
-          }
-        }
-      }
+      const page = relative(route);
+      drain([[route, "*"]], new Map(), (id) => facts.get(id), (id) => helpers[relative(id)]?.add(page), (key) => (actions[key] ??= new Set()).add(page));
     }
     return {
       pages: {
@@ -398,22 +510,28 @@ export function serverFunctionPages(
     };
   };
 
+  // Coalesced: one write 30 ms after the last change (longer when a write itself takes long, so writing
+  // never takes more than a fraction of the time).
+  let lastWriteMs = 0;
   const writeDev = () => {
     const file = devFile;
     if (!file) return;
     if (devWrite) clearTimeout(devWrite);
     devWrite = setTimeout(() => {
+      const started = performance.now();
       // Written whole, then renamed over the old one: a request never reads half a file.
       mkdirSync(nodePath.dirname(file), { recursive: true });
       const temporary = `${file}.${process.pid}.tmp`;
-      writeFileSync(temporary, JSON.stringify(compute().pages));
+      writeFileSync(temporary, JSON.stringify(devPages()));
       renameSync(temporary, file);
-    }, 30);
+      lastWriteMs = performance.now() - started;
+    }, Math.min(250, Math.max(30, 3 * lastWriteMs)));
   };
 
   return {
     name: "next-to-start:server-function-pages",
     enforce: "pre",
+    api: { devPages, computedPages: () => compute().pages },
     configResolved(config) {
       root = config.root;
       if (options.routeFileIgnorePrefix === undefined && options.routeFileIgnorePattern === undefined) {
@@ -432,7 +550,11 @@ export function serverFunctionPages(
     },
     configureServer(server) {
       server.watcher.on("unlink", (path) => {
-        if (modules.delete(nodePath.resolve(path))) writeDev();
+        const id = nodePath.resolve(path);
+        if (modules.delete(id)) {
+          devChanged(id);
+          writeDev();
+        }
       });
     },
     buildStart() {
@@ -525,6 +647,7 @@ export function serverFunctionPages(
           const views = modules.get(module) ?? new Map<string, ModuleFacts>();
           views.set(environment, facts);
           modules.set(module, views);
+          if (serving) devChanged(module);
           // vite dev transforms a module only when it's first loaded, and an import() runs only when its
           // code does: the action facade loads its implementation that way. Read such a module from disk
           // now, so what it imports is in the map before any call, as it is in a build.
