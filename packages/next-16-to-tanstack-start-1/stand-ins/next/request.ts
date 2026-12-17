@@ -678,9 +678,13 @@ export async function serverFunctionCall(
   shared.__nextToStartPipeline = pipeline;
   const response = await handle(request);
   // A function id the server doesn't have: Start answers 500; Next.js answers an unknown action 404.
-  if (response.status === 500 && /Server function info not found for /.test(await response.clone().text().catch(() => "")))
-    return new Response("Server function not found", { status: 404, headers: { "content-type": "text/plain" } });
-  return response;
+  const reply = response.status === 500 && /Server function info not found for /.test(await response.clone().text().catch(() => ""))
+    ? new Response("Server function not found", { status: 404, headers: { "content-type": "text/plain" } })
+    : response;
+  // Only RPC replies, including refusals and redirects. Like live HTML, give them a private
+  // default without changing an explicit policy or touching route handlers and public assets.
+  if (reply.headers.has("Cache-Control")) return reply;
+  return withHeaders(reply, new Headers({ "Cache-Control": "private, no-store" }));
 }
 
 /** The decoded path segments of `pathname`, or null when one hides a `/` or `\` (an encoded `//host`). */

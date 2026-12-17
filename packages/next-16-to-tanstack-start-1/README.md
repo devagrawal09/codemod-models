@@ -235,7 +235,9 @@ Grouped by what you do about it. Most of these are also in the run's output, und
 - An async page that rejects before its first `await` can reach Start's recovered error without emitting the `loading.tsx` HTML. Next.js can include fallback markup even for that early rejection; this doesn't guarantee a visible intermediate paint. Recovered errors expose a digest, not the original error, and logs include that digest with the original error.
 - `generateMetadata` can recover separately for browsers; HTML-limited crawlers need loading or a proven Suspense around the outlet to get a recovered 200. Start can wait for dynamic head before sending the shell: it reports this timing gap and surfaces a correlated failure instead of silently rendering with missing metadata. Inspect this path if the app sets a custom HTML-limited bot list or wraps its outlet in an indirect Suspense component.
 - In the built server, `skipTrailingSlashRedirect` preserves the incoming slash with or without `basePath`. Apps with `basePath` also honor `trailingSlash`. Start still represents the mount's home route internally with a slash; client-generated links can reflect that. The Vite dev server can mount unprefixed URLs itself; check wrong-prefix behavior on the built server.
+- A Client Component import through a barrel that re-exports a `server-only` module can pass Start's build if the re-export is tree-shaken; Next.js rejects that import.
 - **Cache and compression.** With `Accept-Encoding: gzip`, `next start` (Next.js 16.4.6) gzipped all five route kinds below. The migrated Node server doesn't gzip them by default. Use a reverse proxy or CDN for compression if you need it, without overriding the app's cache policy.
+  Server-function replies default to `private, no-store`, like the Next RSC data response; an explicit policy still wins.
 
   | Route kind measured | Next's `Cache-Control` | Migrated server |
   | --- | --- | --- |

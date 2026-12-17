@@ -501,6 +501,30 @@ test("server function calls skip the proxy", async () => {
   assert.equal(new URL(routed!.url).pathname, "/_serverFn/abc");
 });
 
+test("only server function replies default to private, no-store, including refusals and redirects", async () => {
+  const assetCache = "public, max-age=31536000, immutable";
+  const rows = [
+    { name: "loader GET", method: "GET", path: "/_serverFn/loader", reply: new Response("loader data") },
+    { name: "action POST", method: "POST", path: "/_serverFn/action", reply: new Response("action result", { headers: { "Set-Cookie": "session=dummy" } }) },
+    { name: "refused call", method: "POST", path: "/_serverFn/refused", reply: new Response("Forbidden", { status: 403 }) },
+    { name: "redirect", method: "GET", path: "/_serverFn/redirect", reply: Response.redirect("https://example.com/login", 307) },
+    { name: "unknown call", method: "GET", path: "/_serverFn/missing", reply: new Response("Server function info not found for missing", { status: 500 }), status: 404, body: "Server function not found" },
+    { name: "explicit RPC policy", method: "GET", path: "/_serverFn/explicit", reply: new Response("explicit", { headers: { "Cache-Control": "no-store" } }), cache: "no-store" },
+    { name: "hashed build asset", method: "GET", path: "/assets/app-Df1cWq74.js", reply: new Response("asset bytes", { headers: { "Cache-Control": assetCache } }), cache: assetCache },
+    { name: "ordinary API", method: "GET", path: "/api/data", reply: new Response("api data"), cache: null },
+  ];
+  for (const { name, method, path, reply, status, body, cache } of rows) {
+    const expectedBody = body ?? (reply.body === null ? null : await reply.clone().text());
+    const response = await runNextPipeline(new Request(`https://example.com${path}`, { method }), { config: {} }, () => reply);
+    assert.equal(response.status, status ?? reply.status, name);
+    assert.equal(response.headers.get("Cache-Control"), cache === undefined ? "private, no-store" : cache, name);
+    assert.equal(response.headers.get("Location"), reply.headers.get("Location"), name);
+    assert.deepEqual(response.headers.getSetCookie(), reply.headers.getSetCookie(), name);
+    if (expectedBody === null) assert.equal(response.body, null, name);
+    else assert.equal(await response.text(), expectedBody, name);
+  }
+});
+
 test("headers() and cookies() can be read without await, as libraries written for Next.js 14 do", async () => {
   const { syncable } = await import("../stand-ins/next/syncable.ts");
   const headers = syncable(new Headers({ "x-id": "1" }));
