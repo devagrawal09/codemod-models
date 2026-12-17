@@ -44,6 +44,7 @@
     "parity:pages-api": "node tests/tools/pages-api-parity.mjs"
   },
   "devDependencies": {
+    "@total-typescript/ts-reset": "0.6.1",
     "jsdom": "^31.0.1",
     "next": "16.2.0",
     "srvx": "1.0.8",

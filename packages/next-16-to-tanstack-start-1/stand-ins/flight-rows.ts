@@ -89,10 +89,11 @@ export async function checkFlightRows(stream: ReadableStream<Uint8Array>): Promi
             try {
               errorText += decoder.decode(chunk.subarray(i, end < 0 ? undefined : end), { stream: end < 0 });
               if (end >= 0) {
-                const payload = JSON.parse(errorText);
-                if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
-                    (payload.digest !== undefined && typeof payload.digest !== "string")) throw new FlightFramingError();
-                failure ??= Object.assign(new Error("The server component stream failed"), { digest: payload.digest });
+                const payload: unknown = JSON.parse(errorText);
+                if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new FlightFramingError();
+                const digest = "digest" in payload ? payload.digest : undefined;
+                if (digest !== undefined && typeof digest !== "string") throw new FlightFramingError();
+                failure ??= Object.assign(new Error("The server component stream failed"), { digest });
                 errorText = "";
               }
             } catch {

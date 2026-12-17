@@ -37,6 +37,7 @@ const STUB_ONLY = (line: string) =>
 
 /** A migrated app that writes the plugins vite.config can carry: proxy.ts with public files, runtime reads, an action, instrumentation. */
 const FIXTURE = {
+  "reset.d.ts": `import "@total-typescript/ts-reset";\n`,
   "next.config.ts": `export default { outputFileTracingIncludes: { "/api/data": ["./content/**"] } };\n`,
   "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";\nexport const config = { matcher: ["/admin/:path*"] };\nexport function proxy(request: NextRequest) {\n  return NextResponse.redirect(new URL("/login", request.url));\n}\n`,
   "public/admin/report.txt": "report\n",
@@ -154,7 +155,7 @@ test("every stand-in and the generated vite.config.ts, app.config.ts, src/server
     ];
     const stubs = join(dir, "stubbed-modules.d.ts");
     writeFileSync(stubs, stubModules(checked, (path) => written[relative(dir, path)] ?? ""));
-    const result = strictTypecheck(dir, checked, { extra: [stubs] });
+    const result = strictTypecheck(dir, checked, { extra: [stubs, join(dir, "reset.d.ts")] });
     for (const [name, errors] of Object.entries(result)) result[name] = errors.filter((error) => !STUB_ONLY(error));
     const report = strictReport(result);
     if (process.env.STRICT_TYPECHECK_REPORT) writeFileSync(process.env.STRICT_TYPECHECK_REPORT, report);
