@@ -50,7 +50,7 @@ function publicFileAccess(root: string, dir: string, base: string, pathname: str
   return false;
 }
 
-export function staticProxyDev(base: string): Plugin {
+export function staticProxyDev(base: string, guardProxyAssets = true, redirectSlashedPublic = false): Plugin {
   let publicDir = "";
   return {
     name: "next-to-start:proxy-dev-public",
@@ -59,9 +59,10 @@ export function staticProxyDev(base: string): Plugin {
     config(config, { isPreview }) {
       // Nitro's preview loader serves .output/public ahead of its own server
       // entry, including ahead of the matcher installed in that entry.
-      if (isPreview) throw new Error("vite preview is disabled for apps with a Next proxy. Run npm start to preview the built Nitro server.");
+      if (isPreview && guardProxyAssets) throw new Error("vite preview is disabled for apps with a Next proxy. Run npm start to preview the built Nitro server.");
       if (config.publicDir === false || config.publicDir === "") return;
       publicDir = resolve(config.root ?? ".", config.publicDir ?? "public");
+      if (!guardProxyAssets) return;
       const dirs = new Set([normalizePath(publicDir), realPath(publicDir)]);
       const deny = [...dirs].flatMap(dir => dir ? [`${dir.replace(/[[\]{}()*?+!\\]/g, "\\$&")}/**`] : []);
       return { server: { fs: { deny: [...(config.server?.fs?.deny ? [] : defaultDeny), ...deny] } } };
@@ -80,7 +81,8 @@ export function staticProxyDev(base: string): Plugin {
         if (!req.url) return next();
         // Check the origin-form path before URL parsing changes its spelling.
         const pathname = req.url.split(/[?#]/, 1)[0] ?? "";
-        const blocked = publicFileAccess(server.config.root, dir, base, pathname);
+        const blocked = guardProxyAssets && publicFileAccess(server.config.root, dir, base, pathname);
+        if (!guardProxyAssets && (!redirectSlashedPublic || !pathname.endsWith("/"))) return next();
         const asset = !blocked && (req.method === "GET" || req.method === "HEAD")
           ? devPublicPath(dir, base, pathname) : undefined;
         if (blocked) {
@@ -89,6 +91,7 @@ export function staticProxyDev(base: string): Plugin {
           return;
         }
         if (!asset) return next();
+        if (!guardProxyAssets && (asset === "noncanonical" || asset.file !== asset.path)) return next();
         // A non-canonical spelling goes to Nitro's public-file guard too: it sends a covered file's other
         // spelling to its own (308) and answers 404 otherwise, never serving the file.
         void nitro.dispatchFetch(new NodeRequest({ req, res })).then(response => sendNodeResponse(res, response), next);

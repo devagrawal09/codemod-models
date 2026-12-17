@@ -22,6 +22,7 @@ export default (
   { bindPublicAssets, continuePublicRequest, proxyCoversPath, runNextPipeline }: Pick<
     typeof RequestPipeline, "bindPublicAssets" | "continuePublicRequest" | "proxyCoversPath" | "runNextPipeline"
   >,
+  guardProxyAssets = true,
 ) => definePlugin((nitro) => {
   // The server takes nitro.fetch once the plugins that run synchronously are done. If an earlier plugin
   // was async (Nitro then sets nitro.ready and runs this one later), the override below would never be
@@ -119,7 +120,7 @@ export default (
       served.headers.set("Cache-Control", `public, ${cacheControl}`);
     return served;
   };
-  bindPublicAssets({
+  if (guardProxyAssets) bindPublicAssets({
     has: indexed,
     needsProxy,
     canonical,
@@ -133,6 +134,14 @@ export default (
     if (!isAssetMethod(request.method)) return fetch(request);
     const pathname = new URL(request.url).pathname;
     const asset = isDev ? devAsset(pathname) : undefined;
+    // Nitro (and Vite's public middleware) can otherwise answer before the
+    // default trailing-slash redirect, even for files without a proxy matcher.
+    if (!policy.config.trailingSlash && !policy.config.skipTrailingSlashRedirect &&
+        pathname !== "/" && pathname.endsWith("/") && canonical(pathname) &&
+        (isDev ? typeof asset === "object" && asset.file === asset.path : indexed(pathname))) {
+      return runNextPipeline(request, policy, fetch);
+    }
+    if (!guardProxyAssets) return fetch(request);
     if (asset === "noncanonical") {
       // As below: a covered file's other spelling goes to its own (a disk-only difference such as case stays 404).
       const location = canonicalLocation(new URL(request.url));

@@ -145,6 +145,29 @@ test("skipTrailingSlashRedirect keeps incoming slashes even without basePath", o
   }));
 });
 
+test("a public file with a trailing slash redirects before static serving even without a proxy", options, async () => {
+  await builtApp({
+    "package.json": manifest("public-file-slash"),
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": text("Home"),
+    "public/logo.svg": "<svg/>",
+  }, async dir => {
+    for (const framework of ["start", "dev"]) {
+      await withBuiltServer(dir, { framework }, async (origin: string) => {
+        for (const method of ["GET", "HEAD"]) {
+          const redirect = await fetch(`${origin}/logo.svg/?size=2`, { method, redirect: "manual" });
+          assert.equal(redirect.status, 308, `${framework} ${method}`);
+          assert.equal(redirect.headers.get("location"), "/logo.svg?size=2");
+          await redirect.arrayBuffer();
+        }
+        const file = await request(origin, "/logo.svg?size=2");
+        assert.equal(file.status, 200);
+        assert.equal(file.body, "<svg/>");
+      });
+    }
+  });
+});
+
 test("live page cache control is private; route handlers and static assets keep distinct policies", options, async () => {
   await builtApp({
     "package.json": manifest("cache-policy"),
@@ -1909,11 +1932,11 @@ test("every wrong spelling of a public file or a page takes exactly one redirect
             [`${b}/%61dmin/report.txt`, "COVERED-FILE", true],
             [`${b}/admin/rep%6Frt.txt`, "COVERED-FILE", true],
             [`${b}/admin//report.txt`, "COVERED-FILE", true],
-            // Without basePath the pipeline applies no slash policy yet (a known gap): a 404, not a second hop.
-            ...(b ? [[`${b}/admin/report.txt/`, "COVERED-FILE", true] as [string, string, boolean]] : []),
+            [`${b}/admin/report.txt/`, "COVERED-FILE", true],
             [`${b}/%61dmin//report.txt?x=1`, "COVERED-FILE", true],
             // an uncovered public file, and one with a non-ASCII name
             [`${b}/open/note.txt`, "OPEN-FILE", false],
+            ...(!b ? [[`${b}/open/note.txt/?x=1`, "OPEN-FILE", true] as [string, string, boolean]] : []),
             // Uncovered files: Nitro's static fast path serves any spelling it decodes, without a redirect.
             [`${b}/%6Fpen/note.txt`, "OPEN-FILE", false],
             [`${b}/open//note.txt`, "OPEN-FILE", true],
