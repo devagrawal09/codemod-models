@@ -7,6 +7,7 @@ type IconDescriptor = { url: Url; type?: string; sizes?: string; color?: string;
 type Icon = Url | IconDescriptor;
 type Image = Url | { url: Url; width?: number | string; height?: number | string; alt?: string; type?: string };
 type Images = Image | Image[];
+type Alternate = Url | null | undefined | { url: Url; title?: string }[];
 type Robots = string | {
   index?: boolean;
   follow?: boolean;
@@ -28,7 +29,12 @@ export interface Metadata {
   creator?: string | null;
   publisher?: string | null;
   robots?: Robots | null;
-  alternates?: { canonical?: Url | null; languages?: Record<string, Url>; types?: Record<string, Url> } | null;
+  alternates?: {
+    canonical?: Url | null;
+    languages?: Record<string, Alternate>;
+    media?: Record<string, Alternate>;
+    types?: Record<string, Alternate>;
+  } | null;
   icons?: Icon | Icon[] | { icon?: Icon | Icon[]; shortcut?: Icon | Icon[]; apple?: Icon | Icon[]; other?: IconDescriptor | IconDescriptor[] } | null;
   manifest?: Url | null;
   openGraph?: {
@@ -84,6 +90,24 @@ function absolute(url: Url | undefined | null, base: URL | null | undefined): st
   if (url instanceof URL) return url.toString();
   if (!base || /^[a-z]+:/i.test(url) || url.startsWith("//")) return url;
   return new URL(url, base).toString();
+}
+
+/** alternates.languages, media and types as Next.js renders them: one <link rel="alternate"> per URL, in that order. */
+function alternateLinks(alternates: Metadata["alternates"], base: URL | null | undefined): Link[] {
+  const links: Link[] = [];
+  const groups = [["hrefLang", alternates?.languages], ["media", alternates?.media], ["type", alternates?.types]] as const;
+  for (const [attribute, group] of groups) {
+    for (const [key, value] of Object.entries(group ?? {})) {
+      const descriptors = Array.isArray(value) ? value : value === null || value === undefined ? [] : [{ url: value }];
+      for (const descriptor of descriptors) {
+        const href = absolute(descriptor.url, base);
+        if (href === undefined) continue;
+        const title: Link = "title" in descriptor && typeof descriptor.title === "string" ? { title: descriptor.title } : {};
+        links.push({ rel: "alternate", [attribute]: key, href, ...title });
+      }
+    }
+  }
+  return links;
 }
 
 function list<T>(value: T | T[] | undefined | null): T[] {
@@ -212,6 +236,7 @@ export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport |
     if (metadata.robots) meta.push({ name: "robots", content: robotsContent(metadata.robots) });
     const canonical = absolute(metadata.alternates?.canonical, base);
     if (canonical) links.push({ rel: "canonical", href: canonical });
+    links.push(...alternateLinks(metadata.alternates, base));
     links.push(...iconLinks(metadata.icons, base));
     const manifest = absolute(metadata.manifest, base);
     if (manifest) links.push({ rel: "manifest", href: manifest });

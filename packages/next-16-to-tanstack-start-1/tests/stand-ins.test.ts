@@ -134,6 +134,26 @@ test("an icons list in metadata becomes link tags with their own rel", () => {
   ]);
 });
 
+// nodejs.org lost all 16 hreflang links: alternates.languages wasn't rendered.
+test("alternates.languages, media and types become rel=alternate links after the canonical, as Next.js renders them", () => {
+  const { links } = metadataToHead({
+    metadataBase: new URL("https://example.com"),
+    alternates: {
+      canonical: "/en/a",
+      languages: { es: "/es/a", fr: "https://fr.example.com/a", de: null },
+      media: { "only screen and (max-width: 600px)": "/m/a" },
+      types: { "application/rss+xml": [{ url: "/feed.xml", title: "RSS" }] },
+    },
+  });
+  assert.deepEqual(links, [
+    { rel: "canonical", href: "https://example.com/en/a" },
+    { rel: "alternate", hrefLang: "es", href: "https://example.com/es/a" },
+    { rel: "alternate", hrefLang: "fr", href: "https://fr.example.com/a" },
+    { rel: "alternate", media: "only screen and (max-width: 600px)", href: "https://example.com/m/a" },
+    { rel: "alternate", type: "application/rss+xml", href: "https://example.com/feed.xml", title: "RSS" },
+  ]);
+});
+
 test("a cookie set on a NextResponse is a Set-Cookie header", () => {
   const response = NextResponse.next();
   response.cookies.set("NEXT_LOCALE", "fr", { sameSite: "lax", maxAge: 60 });

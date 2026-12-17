@@ -1214,7 +1214,7 @@ test("a vitest config's alias object becomes entries ahead of the next/* aliases
   assert.equal(config.match(/\balias\s*:/g)!.length, 1);
 });
 
-test("an <html> attribute that reads a value the layout computes as it renders stays out of the document", async () => {
+test("an <html> attribute that reads a value the root layout computes as it renders reaches the document through the root route's beforeLoad", async () => {
   const out = await migrate({
     "app/layout.tsx": `export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const styles = { color: "red" };
@@ -1227,8 +1227,72 @@ test("an <html> attribute that reads a value the layout computes as it renders s
 `,
   });
   const root = out["src/routes/__root.tsx"]!;
+  assert.match(out["app/layout.tsx"]!, /export async function nextToStartDocumentAttributes\(\{ children \}: \{ children: React\.ReactNode \}\) \{\n {2}const styles = \{ color: "red" \};\n {2}return \{ html: \{ "style": \(styles\) \}, body: \{  \} \};\n\}/);
+  assert.match(root, /import RootLayout, \{ nextToStartDocumentAttributes \} from "\.\.\/\.\.\/app\/layout";/);
+  assert.match(root, /beforeLoad: async \(\) => \(\{ documentAttributes: await loadDocumentAttributes\(\) \}\),/);
+  assert.match(root, /nextToStartDocumentAttributes\(\{ children: null \}\)/);
+  assert.match(root, /const documentAttributes = useMatches\(\{ select: documentAttributesOf \}\);\n {2}return \(\n {4}<html lang="en" \{\.\.\.documentAttributes\.html\}>/);
+  assert.doesNotMatch(root, /Not carried over/);
+});
+
+// nodejs.org: `const locale = await getLocale(); const { langDir, hrefLang } = …;` then `<html dir={langDir} lang={hrefLang}>`.
+test("a root layout under [locale] that computes <html lang dir> as it renders: its layout route's beforeLoad computes them for the document", async () => {
+  const files = {
+    "app/layout.tsx": null as never,
+    "app/page.tsx": null as never,
+    "locale.ts": `export async function getLocale() {\n  return "en";\n}\nexport const locales = [{ code: "en", hrefLang: "en-GB", langDir: "ltr" }];\n`,
+    "app/[locale]/layout.tsx": `import type { FC, PropsWithChildren } from "react";
+import { getLocale, locales } from "../../locale";
+
+const RootLayout: FC<PropsWithChildren> = async ({ children }) => {
+  const locale = await getLocale();
+  const { langDir, hrefLang } = locales.find(l => l.code === locale) || locales[0];
+  return (
+    <html dir={langDir} lang={hrefLang} suppressHydrationWarning>
+      <body>{children}</body>
+    </html>
+  );
+};
+
+export default RootLayout;
+`,
+    "app/[locale]/page.tsx": `export default function Home() {\n  return <h1>Home</h1>;\n}\n`,
+  };
+  const out = await migrate(files);
+  assert.match(out["app/[locale]/layout.tsx"]!, /export async function nextToStartDocumentAttributes\(\{ children \}: Parameters<typeof RootLayout>\[0\]\) \{\n {2}const locale = await getLocale\(\);\n {2}const \{ langDir, hrefLang \} = locales\.find\(l => l\.code === locale\) \|\| locales\[0\];\n {2}return \{ html: \{ "dir": \(langDir\), "lang": \(hrefLang\) \}, body: \{  \} \};\n\}/);
+  const layoutRoute = out["src/routes/$locale/route.tsx"]!;
+  assert.match(layoutRoute, /nextToStartDocumentAttributes\(/);
+  assert.match(layoutRoute, /beforeLoad: async \(\{ params \}\) => \{ return \{ documentAttributes: await loadDocumentAttributes\(\{ data: \{ params: params as Record<string, string> \} \}\) \}; \}/);
+  const root = out["src/routes/__root.tsx"]!;
+  assert.match(root, /<html suppressHydrationWarning \{\.\.\.documentAttributes\.html\}>/);
+  const { flagged } = await outputOf(files);
+  assert.ok(!flagged.some((flag) => /isn't carried to the document/.test(flag.why)));
+});
+
+test("an <html> attribute computed in nested code stays out of the document, and is flagged", async () => {
+  const files = {
+    "app/layout.tsx": `export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  let theme = "light";
+  if (Date.now() > 0) {
+    const dark = true;
+    theme = dark ? "dark" : "light";
+  }
+  return (
+    <html lang="en" className={theme}>
+      <body>{children}</body>
+    </html>
+  );
+}
+`,
+  };
+  const out = await migrate(files);
+  const root = out["src/routes/__root.tsx"]!;
   assert.match(root, /<html lang="en">/);
-  assert.match(root, /\/\/ Not carried over: <html style=\{styles\}>/);
+  assert.match(root, /\/\/ Not carried over: <html className=\{theme\}>/);
+  assert.doesNotMatch(out["app/layout.tsx"]!, /nextToStartDocumentAttributes/);
+  const { flagged } = await outputOf(files);
+  assert.match(flagged.find((flag) => flag.file === "app/layout.tsx" && /isn't carried to the document/.test(flag.why))?.why ?? "",
+    /<html className=\{theme\}> isn't carried to the document in src\/routes\/__root\.tsx: the layout computes it as it renders, and the layout runs other code \(if statement\) before it renders <html>\. Set it in RootDocument there/);
 });
 
 test("an app whose PostCSS config runs Tailwind gets Tailwind's Vite plugin at the same version", async () => {

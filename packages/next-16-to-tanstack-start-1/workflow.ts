@@ -2199,6 +2199,20 @@ function fileRoutes(
     unsupportedBoundaries.set(file, gap);
     return null;
   };
+  // The <html>/<body> attributes the document layout computes as it renders: its route's beforeLoad gives them to the document.
+  const planRoot = plan.routes.find((route) => route.kind === "root");
+  const shellSource = planRoot ? planRoot.document ?? planRoot.source : null;
+  const documentAttributes = (() => {
+    if (!planRoot || !shellSource) return undefined;
+    const parsed = (file: string) => parse({ text: files.read(file), path: file }).root();
+    const layout = parsed(planRoot.source);
+    const { html, body, renderLocals } = documentShell(layout, planRoot, shellSource === planRoot.source ? layout : parsed(shellSource));
+    if (!html || !body) return undefined;
+    const found = documentSlice(html.element.getRoot().root(), html, body, renderLocals);
+    return found.slice && facts(shellSource).client ? { slice: null, why: "it is a Client Component" } : found;
+  })();
+  // The route that renders the document layout, when that isn't the root route itself.
+  const shellLayoutSlice = planRoot && (planRoot.document || planRoot.nestedRoot) ? documentAttributes?.slice ?? undefined : undefined;
   for (const plannedRoute of plan.routes) {
     const boundary = plannedRoute.notFound;
     const page = plannedRoute.kind === "page" ? facts(plannedRoute.source) : null;
@@ -2251,7 +2265,9 @@ function fileRoutes(
         rootFonts,
         images.heads.get(route.routeFile),
         document,
+        documentAttributes,
       );
+      flags.push(...root.flagged);
       const codeOf = (file: string) =>
         moduleEdits(
           parse({ text: files.read(file), path: file, language: "tsx" }).root(),
@@ -2285,6 +2301,7 @@ function fileRoutes(
           serverNotFound,
           rootParamNames: rootParams && route.source.startsWith(`${rootParams.dir}/`)
             ? rootParams.names : undefined,
+          documentSlice: route.kind === "layout" && route.source === shellSource ? shellLayoutSlice : undefined,
         }),
       ),
     );
@@ -4364,6 +4381,8 @@ interface EmitContext {
   fileImages?: string;
   rootParamNames?: readonly string[];
   serverNotFound?: string | null;
+  /** For the layout that renders the document: the <html>/<body> attributes it computes, which its beforeLoad returns. */
+  documentSlice?: DocumentSlice;
 }
 
 /** Keep the scope open across direct calls, metadata and the RSC renderer's async work. */
@@ -4954,20 +4973,24 @@ function RenderLayoutResult({ result }: { result: Awaited<ReturnType<typeof load
 }
 ` : "";
   const load = "loadLayout({ data: { params: params as Record<string, string> } })";
+  const slice = ctx.documentSlice;
+  if (slice) imports.add(source, DOCUMENT_ATTRIBUTES);
+  const attributesCall = slice ? `${DOCUMENT_ATTRIBUTES}(${slice.takesProps ? guardProps.text : ""})` : "";
+  const documentAttributes = slice ? `
+// The <html> and <body> attributes this layout computes as it renders, for the document (src/routes/__root.tsx).
+const loadDocumentAttributes = ${serverFn({ method: "GET", validator: input, handler: renderHandler(attributesCall, imports, route, ctx) })};
+` : "";
+  const attributesLoad = "loadDocumentAttributes({ data: { params: params as Record<string, string> } })";
+  const guardCall = "guardLayout({ data: { params: params as Record<string, string> } })";
+  const beforeLoad = slice
+    ? `async ({ params }) => {${facts.guards ? ` await ${guardCall};` : ""} return { documentAttributes: await ${attributesLoad} }; }`
+    : facts.guards ? `({ params }) => ${guardCall}` : null;
   const body = `
-${propsAlias(source, guard + loadBody)}${guard}
+${propsAlias(source, guard + loadBody + attributesCall)}${guard}${documentAttributes}
 const loadLayout = ${serverFn({ method: "GET", validator: input, handler: renderHandler(loadBody, imports, route, ctx) })};
 
 ${router().fileRouteStatement(route.id, [
-  ...(facts.guards
-    ? [
-        {
-          name: "beforeLoad",
-          value:
-            "({ params }) => guardLayout({ data: { params: params as Record<string, string> } })",
-        } as const,
-      ]
-    : []),
+  ...(beforeLoad ? [{ name: "beforeLoad", value: beforeLoad } as const] : []),
   {
     name: "loader",
     value: `({ params }) => ${deferred ? `({ result: ${load} })` : load}`,
@@ -5069,6 +5092,8 @@ interface RootParts {
   /** With a `document` layout: the edits to it (its <html> and <body> unwrapped, imports only they used). */
   documentEdits: CommitChange[];
   routeText: string;
+  /** <html>/<body> attributes the document couldn't be given. */
+  flagged: Flag[];
 }
 
 interface Shell {
@@ -5096,37 +5121,28 @@ function migrateRoot(
   fonts?: RootFonts,
   fileImages?: string,
   document?: { layout: SgNode; source: string },
+  attributes?: { slice: DocumentSlice | null; why: string | null },
 ): RootParts {
   const edits: CommitChange[] = [];
   // The file that renders <html> and <body>: the root layout, or the one layout below it that does.
   const shellLayout = document?.layout ?? layout;
   const shellRoute = document ? { ...route, source: document.source } : route;
   const shellEdits: CommitChange[] = document ? [] : edits;
-  const params = new Set(route.params.map((p) => p.name));
-  const rootGetters = new Map(
-    (route.nestedRoot ? [ROOT_PARAMS_MODULE, `${ROOT_PARAMS_MODULE}.js`] : [])
-      .flatMap(specifier => importedFrom(layout, specifier))
-      .flatMap(({ names }) => [...names])
-      .filter(([name]) => params.has(name))
-      .map(([name, binding]) => [binding.text(), name]),
-  );
-  const renderLocals = new Set(
-    shellLayout
-      .findAll({
-        rule: {
-          kind: "variable_declarator",
-          inside: { kind: "statement_block", stopBy: "end" },
-        },
-      })
-      .flatMap((d) => identifiersIn(d.field("name")?.text() ?? ""))
-      .filter((name) => !params.has(name)),
-  );
-  const html = shellElement(shellLayout, "html", renderLocals, rootGetters);
-  const body = shellElement(shellLayout, "body", renderLocals, rootGetters);
+  const { rootGetters, html, body } = documentShell(layout, route, shellLayout);
   if (!html || !body)
     throw new Error(
       `${shellRoute.source}: the root layout renders no <html> and <body>`,
     );
+  const slice = attributes?.slice ?? null;
+  const flagged: Flag[] = attributes?.why ? [{
+    file: shellRoute.source,
+    line: html.element.range().start.line + 1,
+    why: `${[...html.dropped.map((a) => `<html ${a}>`), ...body.dropped.map((a) => `<body ${a}>`)].join(", ")} isn't carried to the document in src/routes/__root.tsx: the layout computes it as it renders, and ${attributes.why}. Set it in RootDocument there`,
+  }] : [];
+  if (slice) {
+    const last = shellLayout.children().filter((node) => node.isNamed()).at(-1);
+    if (last) shellEdits.push(insertAfter(last, slice.functionText));
+  }
   const innerOf = (element: SgNode) =>
     element
       .children()
@@ -5280,23 +5296,28 @@ function migrateRoot(
     return {
       edits,
       documentEdits,
+      flagged,
       routeText: nestedRootText(route, html, body, {
         css,
         fonts,
         copied,
         declarationOrder,
         navigationImport: support(route.routeFile, "client-navigation"),
+        slice,
       }),
     };
+  // The root layout renders the document itself: its route computes the attributes (a layout below it does in its own route).
+  const ownSlice = slice && !document ? slice : null;
+  if (ownSlice) named.push(DOCUMENT_ATTRIBUTES);
   const returned = [
     `head: metadataToHead(${metadata}, ${viewport}${fileImages ? `, ${fileImages}` : ""})`,
   ];
   const notFound = route.notFound
     ? `import NotFound from ${JSON.stringify(relativeImport(route.routeFile, route.notFound))};\n`
     : "";
-  const routeText = `import type { ReactNode } from "react";
+  const routeText = `import type { ${slice ? "ComponentProps, " : ""}ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";
-import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "${ROUTER_PACKAGE}";
+import { createRootRouteWithContext, HeadContent, Outlet, Scripts${slice ? ", useMatches" : ""} } from "${ROUTER_PACKAGE}";
 import { createServerFn } from "${START_MODULES.start}";
 import { CompositeComponent, createCompositeComponent } from "${START_MODULES.rsc}";
 import RootLayout${named.length ? `, { ${named.join(", ")} }` : ""} from ${JSON.stringify(layoutImport)};
@@ -5307,9 +5328,12 @@ ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).jo
 ${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
 ${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
 const loadRoot = ${serverFn({ method: "GET", handler: `async () => blockingRouteWork(async () => ({\n  layout: await finishBlockingFlight(() => createCompositeComponent((props: { children?: ReactNode }) => RootLayout({ children: props.children }))),${returned.map((r) => `\n  ${r},`).join("")}\n}))` })};
-
+${ownSlice ? `
+// The <html> and <body> attributes the root layout computes as it renders.
+const loadDocumentAttributes = ${serverFn({ method: "GET", handler: `async () => ${DOCUMENT_ATTRIBUTES}(${ownSlice.takesProps ? "{ children: null }" : ""})` })};
+` : ""}
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  loader: () => loadRoot(),
+${ownSlice ? "  beforeLoad: async () => ({ documentAttributes: await loadDocumentAttributes() }),\n" : ""}  loader: () => loadRoot(),
   staleTime: Infinity,
   head: ({ loaderData }) => {
     const head = loaderData?.head ?? { meta: [], links: [] };
@@ -5324,13 +5348,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: typeof document === "undefined" ? undefined : NavigationError,
 ${route.notFound ? "  notFoundComponent: NotFound,\n" : ""}});
 
-${droppedNote(html, body)}function RootDocument({ children }: { children: ReactNode }) {
-  return (
-    <html${html.attributes}>
+${slice ? DOCUMENT_ATTRIBUTES_READER : droppedNote(html, body)}function RootDocument({ children }: { children: ReactNode }) {
+${slice ? "  const documentAttributes = useMatches({ select: documentAttributesOf });\n" : ""}  return (
+    <html${html.attributes}${slice ? " {...documentAttributes.html}" : ""}>
       <head>
         <HeadContent />
       </head>
-      <body${body.attributes}>
+      <body${body.attributes}${slice ? " {...documentAttributes.body}" : ""}>
         {children}
         <Scripts />
       </body>
@@ -5346,7 +5370,7 @@ function RootComponent() {
   );
 }
 `;
-  return { edits, documentEdits, routeText };
+  return { edits, documentEdits, routeText, flagged };
 }
 
 /**
@@ -5364,12 +5388,15 @@ function nestedRootText(
     copied,
     declarationOrder,
     navigationImport,
+    slice,
   }: {
     css: { name: string; from: string }[];
     fonts?: RootFonts;
     copied: string[];
     declarationOrder: string[];
     navigationImport: string;
+    /** The attributes the layout computes, read from its route's beforeLoad. */
+    slice: DocumentSlice | null;
   },
 ): string {
   const readByDocument = new Set([
@@ -5383,9 +5410,9 @@ function nestedRootText(
     ...css.map((c) => `{ rel: "stylesheet", href: ${c.name} }`),
     ...fontLinks(fonts),
   ];
-  return `import type { ReactNode } from "react";
+  return `import type { ${slice ? "ComponentProps, " : ""}ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";
-import { createRootRouteWithContext, HeadContent, Outlet, Scripts${params.length ? ", useParams" : ""} } from "${ROUTER_PACKAGE}";
+import { createRootRouteWithContext, HeadContent, Outlet, Scripts${slice ? ", useMatches" : ""}${params.length ? ", useParams" : ""} } from "${ROUTER_PACKAGE}";
 import { NavigationError } from ${JSON.stringify(navigationImport)};
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
 ${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
@@ -5401,13 +5428,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: typeof document === "undefined" ? undefined : NavigationError,
 });
 
-${droppedNote(html, body)}function RootDocument({ children }: { children: ReactNode }) {
-${params.length ? `  const { ${params.join(", ")} } = useParams({ strict: false }) as Record<string, string>;\n` : ""}  return (
-    <html${html.attributes}>
+${slice ? DOCUMENT_ATTRIBUTES_READER : droppedNote(html, body)}function RootDocument({ children }: { children: ReactNode }) {
+${params.length ? `  const { ${params.join(", ")} } = useParams({ strict: false }) as Record<string, string>;\n` : ""}${slice ? "  const documentAttributes = useMatches({ select: documentAttributesOf });\n" : ""}  return (
+    <html${html.attributes}${slice ? " {...documentAttributes.html}" : ""}>
       <head>
         <HeadContent />
       </head>
-      <body${body.attributes}>
+      <body${body.attributes}${slice ? " {...documentAttributes.body}" : ""}>
         {children}
         <Scripts />
       </body>
@@ -5536,6 +5563,149 @@ function shellElement(
   }
   return { element, attributes: kept.map((a) => ` ${a}`).join(""), dropped };
 }
+
+/** The <html> and <body> of the layout that renders the document, and what they read. */
+function documentShell(layout: SgNode, route: PlannedRoute, shellLayout: SgNode) {
+  const params = new Set(route.params.map((p) => p.name));
+  const rootGetters = new Map(
+    (route.nestedRoot ? [ROOT_PARAMS_MODULE, `${ROOT_PARAMS_MODULE}.js`] : [])
+      .flatMap(specifier => importedFrom(layout, specifier))
+      .flatMap(({ names }) => [...names])
+      .filter(([name]) => params.has(name))
+      .map(([name, binding]) => [binding.text(), name]),
+  );
+  const renderLocals = new Set(
+    shellLayout
+      .findAll({
+        rule: {
+          kind: "variable_declarator",
+          inside: { kind: "statement_block", stopBy: "end" },
+        },
+      })
+      .flatMap((d) => identifiersIn(d.field("name")?.text() ?? ""))
+      .filter((name) => !params.has(name)),
+  );
+  return {
+    rootGetters,
+    renderLocals,
+    html: shellElement(shellLayout, "html", renderLocals, rootGetters),
+    body: shellElement(shellLayout, "body", renderLocals, rootGetters),
+  };
+}
+
+/** The function a document layout gets: the <html> and <body> attributes it computes as it renders. */
+const DOCUMENT_ATTRIBUTES = "nextToStartDocumentAttributes";
+
+/**
+ * The <html> and <body> attributes the layout computes as it renders (`lang={hrefLang}` after
+ * `const { hrefLang } = await getLocale()…`), sliced into an exported function of the layout module
+ * that repeats the statements computing them, so the shell route's beforeLoad can run it on the
+ * server for the document. Only top-level declarations and expression statements before the return
+ * that renders <html>, none reading children or rendering JSX; else `why` says what stops it.
+ */
+interface DocumentSlice {
+  /** The exported function, appended to the layout module. */
+  functionText: string;
+  /** Whether it takes the layout's props (so the caller passes them). */
+  takesProps: boolean;
+}
+
+function documentSlice(layout: SgNode, html: Shell, body: Shell, renderLocals: ReadonlySet<string>): { slice: DocumentSlice | null; why: string | null } {
+  const dropped = [
+    ...html.dropped.map((attribute) => ({ tag: "html" as const, attribute })),
+    ...body.dropped.map((attribute) => ({ tag: "body" as const, attribute })),
+  ];
+  if (!dropped.length) return { slice: null, why: null };
+  const fail = (why: string) => ({ slice: null, why });
+  const functionKinds = ["arrow_function", "function_declaration", "function_expression", "function"];
+  const fn = html.element.ancestors().find((node) => functionKinds.includes(String(node.kind())));
+  const block = fn?.field("body");
+  if (!fn || block?.kind() !== "statement_block") return fail("the layout's <html> isn't returned from a function body");
+  const returned = html.element.ancestors().find((node) => node.kind() === "return_statement" && node.parent()?.id() === block.id());
+  if (!returned) return fail("the layout renders <html> inside nested code");
+  if (localDeclarationNames(layout).has(DOCUMENT_ATTRIBUTES)) return fail(`the layout module already declares ${DOCUMENT_ATTRIBUTES}`);
+  const statements = block.children().filter((node) => node.isNamed() && node.kind() !== "comment");
+  const before = statements.slice(0, statements.findIndex((node) => node.id() === returned.id()));
+  const other = before.find((node) => !["lexical_declaration", "variable_declaration", "expression_statement"].includes(String(node.kind())));
+  if (other) return fail(`the layout runs other code (${other.kind().replace(/_/g, " ")}) before it renders <html>`);
+  const declared = (node: SgNode) => node.kind() === "expression_statement" ? [] :
+    node.findAll({ rule: { kind: "variable_declarator" } }).flatMap((d) => identifiersIn(d.field("name")?.text() ?? ""));
+  const entries: string[] = [];
+  const needed = new Set<string>();
+  for (const { tag, attribute } of dropped) {
+    const named = /^([\w:-]+)\s*=\s*\{([\s\S]*)\}$/.exec(attribute);
+    const spread = /^\{\s*\.\.\.([\s\S]*)\}$/.exec(attribute);
+    if (!named && !spread) return fail(`<${tag} ${attribute}> isn't an attribute with an expression`);
+    const expression = (named ? named[2] : spread?.[1]) ?? "";
+    entries.push(`${tag}:${named ? `${JSON.stringify(named[1])}: (${expression.trim()})` : `...(${expression.trim()})`}`);
+    for (const name of identifiersIn(expression)) if (renderLocals.has(name)) needed.add(name);
+  }
+  // Statements run for their effect (setRequestLocale(locale)) come along, with what they read.
+  for (const node of before) if (node.kind() === "expression_statement") for (const name of identifiersIn(node.text())) if (renderLocals.has(name)) needed.add(name);
+  const sliced = new Set<SgNode>(before.filter((node) => node.kind() === "expression_statement"));
+  // A statement's own reads follow every declaration before the return, a local named like a route param included.
+  const declaredBefore = new Set(before.flatMap(declared));
+  for (const node of sliced) for (const name of identifiersIn(node.text())) if (declaredBefore.has(name)) needed.add(name);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const node of before) {
+      if (sliced.has(node) || !declared(node).some((name) => needed.has(name))) continue;
+      sliced.add(node);
+      for (const name of identifiersIn(node.text())) if (renderLocals.has(name) || declaredBefore.has(name)) needed.add(name);
+      grew = true;
+    }
+  }
+  const declaredHere = new Set([...sliced].flatMap(declared));
+  const missing = [...needed].filter((name) => !declaredHere.has(name));
+  if (missing.length) return fail(`${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} computed in nested code`);
+  const kept = before.filter((node) => sliced.has(node));
+  if (kept.some((node) => identifiersIn(node.text()).includes("children") || node.find({ rule: { any: [{ kind: "jsx_element" }, { kind: "jsx_self_closing_element" }] } })))
+    return fail("the statements that compute them read children or render JSX");
+  const parameters = fn.field("parameters");
+  const single = fn.field("parameter");
+  const named = parameters?.children().filter((node) => node.isNamed() && node.kind() !== "comment") ?? (single ? [single] : []);
+  const first = named[0];
+  const verbatim = parameters?.text() ?? `(${single?.text() ?? ""})`;
+  // An untyped parameter takes the component's own props type (`const RootLayout: FC<…> = async ({ children }) =>`).
+  const componentName = fn.kind() === "function_declaration"
+    ? fn.field("name")?.text()
+    : fn.parent()?.kind() === "variable_declarator" ? fn.parent()?.field("name")?.text() : undefined;
+  const typescript = !/\.[cm]?jsx?$/.test(layout.getRoot().filename());
+  const parameterText = !first ? "()"
+    : !typescript || first.field("type") || !componentName || named.length > 1 ? verbatim
+    : `(${(first.field("pattern") ?? first).text()}: Parameters<typeof ${componentName}>[0])`;
+  const object = (tag: "html" | "body") => `{ ${entries.filter((entry) => entry.startsWith(`${tag}:`)).map((entry) => entry.slice(tag.length + 1)).join(", ")} }`;
+  const functionText = `
+
+// Written by the Next.js to TanStack Start codemod: the <html> and <body> attributes this layout computes
+// as it renders, for the document (src/routes/__root.tsx). It repeats the statements that compute them.
+export async function ${DOCUMENT_ATTRIBUTES}${parameterText} {
+${kept.map((node) => `  ${node.text()}`).join("\n")}
+  return { html: ${object("html")}, body: ${object("body")} };
+}
+`;
+  return { slice: { functionText, takesProps: Boolean(first) }, why: null };
+}
+
+function localDeclarationNames(root: SgNode): Set<string> {
+  return new Set([
+    ...topLevelDeclarations(root).flatMap((declaration) => declaration.names),
+    ...root.findAll({ rule: { kind: "import_statement" } }).flatMap(localNames),
+  ]);
+}
+
+/** The document's own reading of the attributes the layout's beforeLoad computed (`documentAttributes` in a match's context). */
+const DOCUMENT_ATTRIBUTES_READER = `type DocumentAttributes = { html?: ComponentProps<"html">; body?: ComponentProps<"body"> };
+const NO_DOCUMENT_ATTRIBUTES: DocumentAttributes = {};
+/** The <html> and <body> attributes the document layout computed for this request, in its route's beforeLoad. */
+function documentAttributesOf(matches: readonly { context?: unknown }[]): DocumentAttributes {
+  for (const match of matches) {
+    const context = match.context;
+    if (context && typeof context === "object" && "documentAttributes" in context) return context.documentAttributes as DocumentAttributes;
+  }
+  return NO_DOCUMENT_ATTRIBUTES;
+}
+`;
 
 /** A comment over the document naming the <html>/<body> attributes left with the layout. */
 function droppedNote(html: Shell, body: Shell): string {
