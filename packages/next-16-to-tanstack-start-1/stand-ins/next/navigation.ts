@@ -9,8 +9,10 @@ import {
   useMatch,
   useParams as useRouterParams,
   useRouter as useTanStackRouter,
+  useRouterState,
 } from "@tanstack/react-router";
 import { requireClientComponent } from "./client-hook";
+import { nextParams, type ParamSpec } from "./route-params";
 
 export enum RedirectType {
   push = "push",
@@ -69,9 +71,24 @@ export function useRouter(): AppRouterInstance {
   );
 }
 
+/**
+ * The path as the URL spells it (`/one/%C3%A9`, `/one/..%2F..`), without the basePath, as Next.js reports it. The
+ * router's own `pathname` is decoded (`/one/é`), so this reads the public href.
+ */
 export function usePathname(): string {
   requireClientComponent("usePathname");
-  return useLocation({ select: (location) => location.pathname });
+  const basepath = useTanStackRouter().basepath;
+  return useLocation({ select: (location) => publicPathname(location.publicHref, basepath) ?? location.pathname });
+}
+
+function publicPathname(href: string | undefined, basepath: string | undefined): string | null {
+  if (typeof href !== "string" || !href.startsWith("/")) return null;
+  const end = href.search(/[?#]/);
+  const path = end < 0 ? href : href.slice(0, end);
+  const base = basepath && basepath !== "/" ? basepath.replace(/\/+$/, "") : "";
+  if (!base) return path;
+  if (path === base) return "/";
+  return path.startsWith(`${base}/`) ? path.slice(base.length) : null;
 }
 
 /** URLSearchParams whose mutating methods throw, as Next.js's useSearchParams() hands back. */
@@ -96,9 +113,19 @@ export function useSearchParams(): ReadonlyURLSearchParams {
   return useMemo(() => new ReadonlyURLSearchParams(searchStr), [searchStr]);
 }
 
+/**
+ * The params of the page the URL shows, as Next.js names and spells them: each item still encoded (`..%2F..`), a
+ * catch-all as its list. The migration puts each page's params on its route (staticData.nextToStartParams).
+ */
 export function useParams<T extends Record<string, string | string[]> = Record<string, string | string[]>>(): T {
   requireClientComponent("useParams");
-  return useRouterParams({ strict: false }) as unknown as T;
+  const params = useRouterParams({ strict: false }) as Record<string, unknown>;
+  const path = useLocation({ select: (location) => location.pathname });
+  const leaf = useRouterState({ select: (state) => state.matches.at(-1)?.routeId });
+  const router = useTanStackRouter();
+  const route = leaf === undefined ? undefined : (router.routesById as Record<string, { options?: { staticData?: { nextToStartParams?: ParamSpec } } } | undefined>)[leaf];
+  const spec = route?.options?.staticData?.nextToStartParams;
+  return useMemo(() => (spec ? nextParams(params, path, spec, "page") : params), [params, path, spec]) as unknown as T;
 }
 
 /**

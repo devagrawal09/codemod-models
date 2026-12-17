@@ -32,6 +32,7 @@ export const infrastructure = {
   "next/page-headers.ts": ["rsc", "PAGE_LOCATION_HEADER"],
   "next/request.ts": ["rsc", "compileSource requestPath proxyCoversPath outsideBasePath basePathSlashLocation runNextPipeline bindPublicAssets continuePublicRequest isPublicContinuation serverFunctionCall localPage serverFunctionPages exactMatch withoutInternalHeaders pageChecks withPageHeaders refusalDetail withinCheckedCall"],
   "next/root-params.ts": ["rsc", "withRootParams"],
+  "next/route-params.ts": ["rsc", "nextParams"],
   "next/syncable.ts": ["rsc", "syncable"],
   "next/test-router.tsx": ["test", "nextRouterTestUi"],
   "next/turbopack-env.ts": ["rsc", ""],
