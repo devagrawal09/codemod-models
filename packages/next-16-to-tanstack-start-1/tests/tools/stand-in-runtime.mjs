@@ -743,7 +743,9 @@ try {
     name: "stand-in-runtime-fixture", type: "module", private: true,
     scripts: { build: "next build", start: "next start" },
     dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7", "web-vitals": "5.2.0", ...(browserAudit ? { playwright: "1.65.1" } : {}) },
-    devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" },
+    // @types/react-dom as a Next.js app has it (create-next-app adds it): the strict typecheck below reads
+    // react-dom/server's types. Without it here, a temp folder with a node_modules above it decided the result.
+    devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0", "@types/node": "^22.0.0" },
   }));
   write("app/layout.tsx", `export default function Layout({children}) { return <html><body>{children}</body></html>; }`);
   write("app/page.tsx", `export default function Page() { return <p>ready</p>; }`);
