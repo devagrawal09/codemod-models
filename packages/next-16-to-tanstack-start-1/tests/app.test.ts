@@ -229,7 +229,7 @@ test("empty or handler-less proxy files stop before the write; unparsable source
     await assert.rejects(migrate({ "proxy.ts": source }), /proxy\.ts: Next\.js requires a named proxy or default request handler export\. Nothing was written/);
   }
   const invalid = await migrate({ "proxy.ts": `export function (` });
-  assert.match(invalid["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/proxy\.ts";/);
+  assert.match(invalid["src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/\.\.\/proxy\.ts";/);
 });
 
 test("an intercept inside a parallel slot is flagged separately and a link still targets the real page", async () => {

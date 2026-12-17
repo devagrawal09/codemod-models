@@ -546,7 +546,7 @@ test("unproved pageExtensions stop with a custom proxy but wire and flag a sole 
     await assert.rejects(migrate({ ...base, "proxy.page.ts": proxy }),
       /proxy\.page\.ts: cannot determine the app's request boundary:[^]*Nothing was written/, code);
     const files = { ...base, "proxy.ts": proxy };
-    assert.match((await migrate(files))["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/proxy\.ts"/, code);
+    assert.match((await migrate(files))["src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/\.\.\/proxy\.ts"/, code);
     assert.ok((await outputOf(files)).flagged.some(flag => /proxy\.ts is moved as the request boundary anyway/.test(flag.why)), code);
   }
 });
@@ -564,8 +564,8 @@ test("hoisted CommonJS bindings stop for a non-default proxy, but wire and flag 
     };
     await assert.rejects(migrate({ ...base, "proxy.page.ts": proxy }),
       new RegExp(`proxy\\.page\\.ts, proxy\\.ts:[^]*shadows ${name}[^]*Nothing was written`), declaration);
-    assert.match((await migrate(base))["src/start/proxy-pipeline.ts"]!,
-      /import \* as proxyModule from "\.\.\/\.\.\/proxy\.ts"/, declaration);
+    assert.match((await migrate(base))["src/start/rsc-requests.ts"]!,
+      /export \* as proxyModule from "\.\.\/\.\.\/proxy\.ts"/, declaration);
     assert.ok((await outputOf(base)).flagged.some(flag =>
       flag.why.includes(`shadows ${name}`) && flag.why.includes("proxy.ts is moved as the request boundary anyway")), declaration);
   }
@@ -665,7 +665,9 @@ test("the pre-write audit rejects wrong proxy imports and missing Nitro startup 
   const first = await runWorkflow(workflow, { host: "quickjs", target, params, until: setupStep });
   const setup = first.step(setupStep).result as { changes: { path?: string; text?: string }[] };
   for (const [file, correct, wrong, error] of [
-    ["src/start/proxy-pipeline.ts", "proxy.page.ts\"", "proxy.ts\"", /proxy\.page\.ts: Next\.js runs this request boundary/],
+    ["src/start/rsc-requests.ts", "proxy.page.ts\"", "proxy.ts\"", /proxy\.page\.ts: Next\.js runs this request boundary/],
+    ["vite.config.ts", "rscProxy(),", "", /RSC proxy bridge registration/],
+    ["vite.config.ts", '"./src/start/rsc-requests.ts"', '"./not-the-rsc-entry.ts"', /RSC request entry registration/],
     ["src/server.ts", "runNextPipeline(request, pipeline,", "runNextPipeline(request, {},", /proxy\.page\.ts: Next\.js runs this request boundary/],
     ["vite.config.ts", '"./src/start/instrumentation-entry.ts"', '"./instrumentation.ts"', /instrumentation\.page\.ts: Next\.js runs this instrumentation file/],
     ["src/start/instrumentation-entry.ts", '"../../instrumentation.page.ts"', '"../../instrumentation.ts"', /instrumentation\.page\.ts: Next\.js runs this instrumentation file/],

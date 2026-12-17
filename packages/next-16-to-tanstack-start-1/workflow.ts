@@ -1539,6 +1539,8 @@ function checkConventionFilesMoved(
     const missing = [
       !importsFrom(pipeline, RSC_PROXY, "{ proxyModule }") && "RSC proxy bridge import",
       !rscEntry?.find(`export * as proxyModule from ${selected};`) && "selected module import",
+      !vite?.find("rscProxy()") && "RSC proxy bridge registration",
+      !vite?.find(`fileURLToPath(new URL(${JSON.stringify(`./${rscPath}`)}, import.meta.url))`) && "RSC request entry registration",
       !importsFrom(server, "./start/proxy-pipeline", "{ pipeline }") && "server entry import",
       !server?.find("return runNextPipeline(request, pipeline, $NEXT);") && "server entry call",
       !importsFrom(staticEntry, "./proxy-pipeline", "{ pipeline }") && "public-file guard import",
