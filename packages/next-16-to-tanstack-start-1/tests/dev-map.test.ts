@@ -12,7 +12,7 @@ import { parseAst } from "rolldown/parseAst";
 import { serverFunctionPages, type ServerFunctionPages } from "../stand-ins/server-function-pages.ts";
 import { coldDev, scalingApp } from "./tools/dev-map-scaling.mjs";
 
-type Api = { devPages: () => ServerFunctionPages; computedPages: () => ServerFunctionPages };
+type Api = { devPages: () => ServerFunctionPages; computedPages: () => ServerFunctionPages; failNextDevUpdate: () => void };
 
 function random(seed: number) {
   let s = seed >>> 0;
@@ -114,4 +114,51 @@ test("a cold dev session's map costs CPU in proportion to the app: 4× the modul
   assert.ok(ratio < 10, `plugin CPU ${Math.round(small.cpuMs)} ms -> ${Math.round(large.cpuMs)} ms (${ratio.toFixed(1)}×) for ${small.modules} -> ${large.modules} modules`);
   // And the map it ends with is the one a build would compute.
   assert.equal(Object.keys(large.map.routes).length, 160);
+});
+
+test("an update that fails part-way leaves no page with its old reach: every page is walked again", async () => {
+  // Review of df72b123: a throw after a module's facts were replaced but before its pages were marked would
+  // have kept the pages' old, wider reach. Here the page module drops its import of the action module, and
+  // that update fails at exactly that point.
+  const root = mkdtempSync(join(tmpdir(), "dev-map-fault-"));
+  const files: Record<string, string> = {
+    "src/routes/admin/index.tsx": `import { createFileRoute } from "@tanstack/react-router";\nimport Page from "../../../app/admin/page";\nexport const Route = createFileRoute("/admin/")({ component: Page });\n`,
+    "app/admin/page.tsx": `import { remove } from "../actions";\nexport default function Page() { return remove; }\n`,
+    "app/actions.ts": `export const remove = serverAction(remove$fn, 1);\n`,
+  };
+  const logs: string[] = [];
+  try {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    }
+    const plugin = serverFunctionPages({ log: (line) => logs.push(line) });
+    (plugin.configResolved as Function)({ root, command: "serve" });
+    const transform = (plugin.transform as { handler: Function }).handler;
+    const api = (plugin as unknown as { api: Api }).api;
+    const context = {
+      environment: { name: "client" },
+      parse: (code: string, options: object) => parseAst(code, options as never),
+      error: (message: string) => {
+        throw new Error(message);
+      },
+      resolve: async (specifier: string, importer: string) => {
+        if (!specifier.startsWith(".")) return { id: join(root, "node_modules", specifier, "index.js"), external: true };
+        const base = resolve(dirname(importer), specifier);
+        for (const ext of ["", ".ts", ".tsx"]) if (files[relative(root, `${base}${ext}`)] !== undefined) return { id: `${base}${ext}`, external: false };
+        return null;
+      },
+    };
+    for (const path of Object.keys(files)) await transform.call(context, files[path], join(root, path));
+    assert.deepEqual(api.devPages().actions["app/actions.ts#remove$fn"], ["src/routes/admin/index.tsx"], "reached before the edit");
+    files["app/admin/page.tsx"] = `export default function Page() { return null; }\n`;
+    api.failNextDevUpdate();
+    await transform.call(context, files["app/admin/page.tsx"], join(root, "app/admin/page.tsx"));
+    assert.match(logs.join("\n"), /the dev map's update failed \(app\/admin\/page\.tsx: injected failure\)/);
+    assert.deepEqual(api.devPages().actions["app/actions.ts#remove$fn"], [], "after the failed update, the page no longer reaches the action");
+    assert.deepEqual(api.devPages(), api.computedPages());
+    await new Promise((done) => setTimeout(done, 300));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
