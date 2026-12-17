@@ -16,6 +16,7 @@ startTransition(() => {
       <StartClient />
     </StrictMode>,
     {
+      // Typed by hydrateRoot's own option (its errorInfo isn't React's ErrorInfo under exactOptionalPropertyTypes).
       onCaughtError: (error, errorInfo) => {
         if (isRedirect(error) || isNotFound(error)) return;
         console.error(error, errorInfo.componentStack ?? "");

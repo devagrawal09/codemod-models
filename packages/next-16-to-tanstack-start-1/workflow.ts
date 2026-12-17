@@ -1892,7 +1892,7 @@ ${router().fileRouteStatement(route.id, [
   {
     note: `Next.js had no page here, only ${route.source.split("/").pop()}, so the URL was its root 404, without the layouts.`,
   },
-  { name: "beforeLoad", value: "({ matches }) => noPageNotFound(matches)" },
+  { name: "beforeLoad", value: "({ matches }) => {\n    noPageNotFound(matches);\n  }" },
   { note: "Not a page: the server's checks (src/start/next/request.ts) don't take this URL as one." },
   { name: "staticData", value: "{ nextToStartNoPage: true }" },
 ])}`;
@@ -4786,7 +4786,7 @@ function boundaries(
   // That bare URL is no page: Next.js's root 404, as noPageNotFound answers any URL no page serves.
   if (route.kind === "page" && route.params.some((p) => p.from === "splat")) {
     imports.add(ctx.support(route.routeFile, "no-page"), "noPageNotFound");
-    options.push({ name: "beforeLoad", value: "({ matches }) => noPageNotFound(matches)" });
+    options.push({ name: "beforeLoad", value: "({ matches }) => {\n    noPageNotFound(matches);\n  }" });
   }
   // nextToStartPage: a page serves this URL (with a non-empty splat for a required catch-all). A layout
   // guard runs only then (src/start/no-page.ts); any other URL is the root 404 first, as in Next.js.
@@ -5038,6 +5038,8 @@ ${propsAlias(source, handlerBody)}
 const loadPage = ${serverFn({ method: "GET", validator: `(data: { params: Record<string, string>; ${readsSegments(route) ? "path?: string; " : ""}search: Record<string, unknown> }) => data`, handler: renderHandler(`{${handlerBody}}`, imports, route, ctx) })};
 
 ${router().fileRouteStatement(route.id, [
+  // beforeLoad before loader: TanStack Router infers the loader's context from it, in property order.
+  ...options.filter(isBeforeLoad),
   ...(searchDeps
     ? [{ name: "loaderDeps", value: "({ search }) => ({ search })" } as const]
     : []),
@@ -5046,7 +5048,7 @@ ${router().fileRouteStatement(route.id, [
     value: loader,
   },
   ...(head.option ? [streamBoundary ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
-  ...options,
+  ...options.filter((option) => !isBeforeLoad(option)),
   { name: "component", value: "RouteComponent" },
 ])}
 function RouteComponent() {
@@ -5101,8 +5103,12 @@ ${router().fileRouteStatement(route.id, [...options, { name: "component", value:
  */
 const noPageBeforeLoad = [
   { note: "A URL no page serves is the root 404 before this layout loads, as in Next.js." },
-  { name: "beforeLoad", value: "({ matches }) => noPageNotFound(matches)" },
+  { name: "beforeLoad", value: "({ matches }) => {\n    noPageNotFound(matches);\n  }" },
 ] as const;
+
+function isBeforeLoad(option: RouteOption): boolean {
+  return "name" in option && option.name === "beforeLoad";
+}
 
 /** The head of a route with no metadata of its own where a layout guard's notFound() shows. */
 function guardBoundaryHead(route: PlannedRoute, imports: Imports, ctx: EmitContext): RouteOption {

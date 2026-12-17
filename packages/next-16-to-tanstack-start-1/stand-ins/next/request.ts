@@ -881,6 +881,25 @@ function agrees(found: Record<string, string>, params: Record<string, string>): 
   return Object.entries(found).every(([name, value]) => name === "*" || params[name] === value);
 }
 
+/** The params a route's own path declares, as the router names them: `$name`, `{$name}`, `{-$name}`, and `$` (`_splat`). */
+function declaredParams(fullPath: string): string[] {
+  return fullPath.split("/").flatMap((part) => {
+    if (part === "$") return ["_splat"];
+    const braced = [...part.matchAll(/\{-?\$([^}]+)\}/g)].map((m) => m[1] ?? "");
+    if (braced.length) return braced;
+    return part.startsWith("$") ? [part.slice(1)] : [];
+  });
+}
+
+/**
+ * Whether a route function's call is for this match: the params its own route declares have the match's values. A
+ * layout above the page, or the root, declares fewer than the page (none, for the root); the page's other params
+ * aren't its to disagree about, and it never reads them (its loader gets only its own: nextParams, paramsExpression).
+ */
+function ownParamsAgree(route: { fullPath: string } | undefined, found: Record<string, string>, params: Record<string, string>): boolean {
+  return route !== undefined && declaredParams(route.fullPath).every((name) => params[name] === found[name]);
+}
+
 const withoutBase = (pathname: string, basePath: string) =>
   !basePath ? pathname : pathname === basePath ? "/" : pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : null;
 
@@ -974,10 +993,9 @@ export async function pageChecks(
     if (!routeId) throw refuse("function", `${fn.filename} has no route id in the build's map of routes, so its call can't be checked`);
     if (!router) throw refuse("function", `the app's router isn't available to check a call of ${fn.filename}`);
     const params = stringParams(fn.params);
-    // Generated root loaders take no page params: the root itself has no dynamic segments.
-    const parameterlessRoot = routeId === ROOT_ROUTE_ID && fn.params === undefined &&
-      (fn.name === "loadRoot" || fn.name === "loadDocumentAttributes");
-    if (hintedPage && hintedMatch?.ids.includes(routeId) && (parameterlessRoot || agrees(hintedMatch.params, params))) page = hintedPage;
+    // The page under this route, with the params this route declares agreeing (the root and a layout declare fewer
+    // than the page: the root's loadDocumentAttributes() on a navigation to /groups/<id>, say).
+    if (hintedPage && hintedMatch?.ids.includes(routeId) && ownParamsAgree(router.routesById[routeId], hintedMatch.params, params)) page = hintedPage;
     // A URL of this app no page matches renders the root layout around the 404, as under Next.js (only the root:
     // every other layout throws the root's not-found before it loads, src/start/no-page.ts). So the root route's
     // own functions run there (its loader, and the <html> attributes its beforeLoad asks for on each navigation),

@@ -41,7 +41,7 @@ test("a layout's URL no page serves is the root 404, as in Next.js, through an i
   });
   assert.equal(
     out["src/routes/$team/_dashboard/index.tsx"],
-    `import { createFileRoute } from "@tanstack/react-router";\nimport { noPageNotFound } from "../../../start/no-page";\n\nexport const Route = createFileRoute("/$team/_dashboard/")({\n  // Next.js had no page here, only layout.tsx, so the URL was its root 404, without the layouts.\n  beforeLoad: ({ matches }) => noPageNotFound(matches),\n  // Not a page: the server's checks (src/start/next/request.ts) don't take this URL as one.\n  staticData: { nextToStartNoPage: true },\n});\n`,
+    `import { createFileRoute } from "@tanstack/react-router";\nimport { noPageNotFound } from "../../../start/no-page";\n\nexport const Route = createFileRoute("/$team/_dashboard/")({\n  // Next.js had no page here, only layout.tsx, so the URL was its root 404, without the layouts.\n  beforeLoad: ({ matches }) => {\n    noPageNotFound(matches);\n  },\n  // Not a page: the server's checks (src/start/next/request.ts) don't take this URL as one.\n  staticData: { nextToStartNoPage: true },\n});\n`,
   );
   // A layout whose URL has a page gets no such route.
   assert.equal(out["src/routes/admin/index.tsx"]?.includes("noPageNotFound"), false);
@@ -86,7 +86,7 @@ test("every layout route starts its beforeLoad with noPageNotFound", async () =>
   });
   const layouts = Object.entries(out).filter(([file, text]) => file.startsWith("src/routes/") && /from "[^"]*\/app\/[^"]*\/?layout"/.test(String(text ?? "")) && !file.endsWith("__root.tsx"));
   assert.equal(layouts.length, 4, layouts.map(([file]) => file).join(", "));
-  for (const [file, text] of layouts) assert.match(String(text), /beforeLoad: \(\{ [^}]*matches \}\) => (\{\n\s+)?noPageNotFound\(matches\)/, file);
+  for (const [file, text] of layouts) assert.match(String(text), /beforeLoad: \(\{ [^}]*matches \}\) => \{\n\s+noPageNotFound\(matches\);/, file);
 });
 
 // Built and served (built-apps.test.ts, layout not-found): Next.js answers /guarded/section with
@@ -101,7 +101,7 @@ test("a guarded layout applies the no-page rule before its guard runs, so its ow
   });
   const section = out["src/routes/guarded/mid/section/route.tsx"] ?? "";
   assert.match(section, /beforeLoad: \(\{ params, matches \}\) => \{\n\s+noPageNotFound\(matches\);\n\s+return guardLayout\(/);
-  assert.match(out["src/routes/guarded/mid/section/index.tsx"] ?? "", /beforeLoad: \(\{ matches \}\) => noPageNotFound\(matches\)/);
+  assert.match(out["src/routes/guarded/mid/section/index.tsx"] ?? "", /beforeLoad: \(\{ matches \}\) => \{\n\s+noPageNotFound\(matches\);\n\s+\},/);
   // The guard's notFound() shows at /guarded/mid, the first match below the boundary's layout: that
   // route's head carries the throwing layout's metadata, though it has none of its own.
   assert.match(section, /error\.routeId = "\/guarded\/mid"/);
@@ -137,7 +137,9 @@ test("a required catch-all page or route handler answers its bare URL with a 404
   });
   // The bare URL is no page: the root's 404, the same rule as a layout's URL with no page (src/start/no-page.ts).
   const shop = out["src/routes/shop/$.tsx"] ?? "";
-  assert.match(shop, /\n  beforeLoad: \(\{ matches \}\) => noPageNotFound\(matches\),\n/);
+  // A statement body (an expression body makes its return type circular through the route tree), before
+  // the loader (TanStack Router infers the loader's context from beforeLoad, in property order).
+  assert.match(shop, /createFileRoute\("\/shop\/\$"\)\(\{\n  beforeLoad: \(\{ matches \}\) => \{\n    noPageNotFound\(matches\);\n  \},\n  loader: /);
   assert.match(shop, /import \{ noPageNotFound \} from "\.\.\/\.\.\/start\/no-page";/);
   assert.match(shop, /staticData: \{ nextToStartPage: "splat", nextToStartParams: /);
   assert.match(out["src/routes/docs/$.tsx"] ?? "", /staticData: \{ nextToStartPage: true, /);

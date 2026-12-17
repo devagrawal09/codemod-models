@@ -1104,7 +1104,7 @@ test("server function calls: the checks run for a URL the app's router says the 
   const pipeline = (config: object, withProxy = true) =>
     runNextPipeline(new Request(rpc), { config: { redirects: async () => [{ source: "/old", destination: "/new", permanent: false }], ...config }, ...(withProxy ? { proxy: proxy as never } : {}) }, () => new Response("fn"));
   await pipeline({});
-  const check = (hint: string | null, filename: string, params?: Record<string, string>, more: { name?: string; id?: string; method?: string; headers?: Record<string, string> } = {}) =>
+  const check = (hint: string | null, filename: string, params: Record<string, string> = {}, more: { name?: string; id?: string; method?: string; headers?: Record<string, string> } = {}) =>
     pageChecks(new Request(rpc, { method: more.method ?? "GET", headers: { ...(hint === null ? {} : { [PAGE_LOCATION_HEADER]: hint }), cookie: "session=s", ...more.headers } }), { id: more.id, filename, name: more.name, params, router });
   const pathname = async (...args: Parameters<typeof check>) => (await check(...args)).headers.get("x-pathname");
 
@@ -1128,14 +1128,6 @@ test("server function calls: the checks run for a URL the app's router says the 
   const org = "src/routes/_protected/organizations/$orgSlug/settings/index.tsx";
   assert.equal(await pathname("/organizations/mine/settings?tab=1", org, { orgSlug: "theirs" }), "/organizations/theirs/settings");
   assert.equal(await pathname("/organizations/theirs/settings?tab=1", org, { orgSlug: "theirs" }), "/organizations/theirs/settings?tab=1");
-  // The generated root loaders take no child params, but still run the mounted page's policy.
-  const root = "src/routes/__root.tsx";
-  Object.assign(router.routesById.__root__!, { children: true });
-  for (const name of ["loadRoot", "loadDocumentAttributes"]) {
-    assert.equal(await pathname("/organizations/mine/settings?tab=1", root, undefined, { name }), "/organizations/mine/settings?tab=1");
-    await assert.rejects(check(null, root, undefined, { name }), refused(/isn't part of the page/));
-    await assert.rejects(check("/organizations/mine/settings", root, { orgSlug: "theirs" }, { name }), refused(/isn't part of the page/));
-  }
   // Overlapping routes: the router gives /docs/intro to $slug, so it isn't the catch-all's page, and the
   // catch-all called with params naming it is refused.
   const slug = "src/routes/docs/$slug/index.tsx";
@@ -2186,5 +2178,102 @@ test("a client navigation to a URL no page matches runs the root route's functio
   await assert.rejects(call("/docs/nope", "src/routes/docs/route.tsx"), refused);
   // No hint, or one that isn't a URL of this app: refused, root or not.
   for (const hint of [null, "//evil.example/nope", "https://evil.example/nope"]) await assert.rejects(call(hint, "src/routes/__root.tsx"), refused, String(hint));
+  (globalThis as { __nextToStartServerFunctionPages?: unknown }).__nextToStartServerFunctionPages = undefined;
+});
+
+// spliit (N1): the root route's beforeLoad calls loadDocumentAttributes() (no params) on every client navigation, and
+// a layout's function gets its own params; the hint is the page being loaded, whose match has more params. A route
+// function is the page's when the page's match includes its route and the params ITS route declares agree; the
+// page's other params aren't the function's to disagree about.
+test("a route function runs for a page under it whatever params the page adds, and only with its own params agreeing", async () => {
+  const { PAGE_LOCATION_HEADER } = await import("../stand-ins/next/page-headers.ts");
+  const { pageChecks, refusalDetail } = await import("../stand-ins/next/request.ts");
+  const page = { options: { staticData: { nextToStartPage: true } } };
+  const splat = { options: { staticData: { nextToStartPage: "splat" } } };
+  const routesById: Record<string, { fullPath: string; children?: true; options?: unknown }> = {
+    __root__: { fullPath: "/", children: true },
+    "/groups/$groupId": { fullPath: "/groups/$groupId", children: true },
+    "/groups/$groupId/": { fullPath: "/groups/$groupId/", ...page },
+    "/groups/$groupId/expenses/$expenseId/": { fullPath: "/groups/$groupId/expenses/$expenseId/", ...page },
+    "/p/$id": { fullPath: "/p/$id", children: true },
+    "/p/$id/q/$qid/": { fullPath: "/p/$id/q/$qid/", ...page },
+    "/docs": { fullPath: "/docs", children: true },
+    "/docs/$": { fullPath: "/docs/$", ...splat },
+    "/opt/": { fullPath: "/opt/", ...page },
+    "/opt/$": { fullPath: "/opt/$", ...page },
+  };
+  // Pages, deepest first: [id, its layouts, pattern].
+  const pages: [string, string[], RegExp, string[]][] = [
+    ["/groups/$groupId/expenses/$expenseId/", ["/groups/$groupId"], /^\/groups\/([^/]+)\/expenses\/([^/]+)$/, ["groupId", "expenseId"]],
+    ["/groups/$groupId/", ["/groups/$groupId"], /^\/groups\/([^/]+)$/, ["groupId"]],
+    ["/p/$id/q/$qid/", ["/p/$id"], /^\/p\/([^/]+)\/q\/([^/]+)$/, ["id", "qid"]],
+    ["/docs/$", ["/docs"], /^\/docs\/(.+)$/, ["_splat"]],
+    ["/opt/", [], /^\/opt$/, []],
+    ["/opt/$", [], /^\/opt\/(.+)$/, ["_splat"]],
+  ];
+  const router = {
+    routesById,
+    getMatchedRoutes(pathname: string) {
+      for (const [id, layouts, pattern, names] of pages) {
+        const m = pattern.exec(pathname);
+        if (!m) continue;
+        const params: Record<string, string> = Object.fromEntries(names.map((n, i) => [n, decodeURIComponent(m[i + 1] ?? "")]));
+        if ("_splat" in params) params["*"] = params["_splat"] ?? "";
+        return [[{ id: "__root__" }, ...layouts.map((l) => ({ id: l })), { id }], params, { id }] as const;
+      }
+      return [[{ id: "__root__" }], { "**": pathname.slice(1) }, { id: "__root__" }] as const;
+    },
+    buildLocation({ to, params }: { to: string; params: Record<string, string> }) {
+      const path = to.replace(/\$([A-Za-z]+)/g, (_, n: string) => encodeURIComponent(params[n] ?? "")).replace(/\/\$$/, `/${params["_splat"] ?? ""}`).replace(/\/$/, "");
+      return { pathname: path || "/" };
+    },
+  };
+  (globalThis as { __nextToStartServerFunctionPages?: unknown }).__nextToStartServerFunctionPages = {
+    routes: {
+      "src/routes/__root.tsx": "__root__",
+      "src/routes/groups/$groupId/route.tsx": "/groups/$groupId",
+      "src/routes/groups/$groupId/index.tsx": "/groups/$groupId/",
+      "src/routes/groups/$groupId/expenses/$expenseId/index.tsx": "/groups/$groupId/expenses/$expenseId/",
+      "src/routes/p/$id/route.tsx": "/p/$id",
+      "src/routes/p/$id/q/$qid/index.tsx": "/p/$id/q/$qid/",
+      "src/routes/docs/route.tsx": "/docs",
+      "src/routes/docs/$.tsx": "/docs/$",
+      "src/routes/opt/index.tsx": "/opt/",
+      "src/routes/opt/$.tsx": "/opt/$",
+    },
+    actions: {},
+  };
+  await runNextPipeline(new Request("http://app.test/_serverFn/x"), { config: {} }, () => new Response("fn"));
+  const call = (hint: string, filename: string, params?: Record<string, string>) =>
+    pageChecks(new Request("http://app.test/_serverFn/x", { headers: { [PAGE_LOCATION_HEADER]: hint } }), { filename, params, router: router as never });
+  const runs = async (hint: string, filename: string, params?: Record<string, string>) => assert.equal((await call(hint, filename, params)).redirect, null, `${filename} ${JSON.stringify(params ?? {})} for ${hint}`);
+  const refused = async (hint: string, filename: string, params?: Record<string, string>) =>
+    assert.rejects(call(hint, filename, params), (error: unknown) => (assert.ok(refusalDetail(error), String(error)), true), `${filename} ${JSON.stringify(params ?? {})} for ${hint}`);
+  const root = "src/routes/__root.tsx";
+  const groupLayout = "src/routes/groups/$groupId/route.tsx";
+  // The root's loadDocumentAttributes() (no params) for a client navigation to a page with params (N1).
+  await runs("/groups/g1", root);
+  await runs("/groups/g1/expenses/e1", root);
+  // A layout with fewer params than the page under it: its own params agree, the page's others don't matter.
+  await runs("/groups/g1/expenses/e1", groupLayout, { groupId: "g1" });
+  await runs("/groups/g1/expenses/e1", groupLayout, { groupId: "g1", expenseId: "e1" });
+  // ...but a call claiming another value of its own param is refused.
+  await refused("/groups/g1/expenses/e1", groupLayout, { groupId: "x" });
+  await refused("/groups/g1/expenses/e1", groupLayout, {});
+  // The same param name at two levels (/p/[id] around /p/[id]/q/[qid]): the layout's id must be the page's.
+  await runs("/p/1/q/2", "src/routes/p/$id/route.tsx", { id: "1" });
+  await refused("/p/1/q/2", "src/routes/p/$id/route.tsx", { id: "2" });
+  // A page's own function: every param it declares (unchanged).
+  await runs("/groups/g1/expenses/e1", "src/routes/groups/$groupId/expenses/$expenseId/index.tsx", { groupId: "g1", expenseId: "e1" });
+  // A layout around a catch-all: the splat is the page's, not the layout's.
+  await runs("/docs/a/b", "src/routes/docs/route.tsx", {});
+  await runs("/docs/a/b", "src/routes/docs/$.tsx", { _splat: "a/b" });
+  // An optional catch-all with no segments, and with some.
+  await runs("/opt", root);
+  await runs("/opt", "src/routes/opt/index.tsx", {});
+  await runs("/opt/x", "src/routes/opt/$.tsx", { _splat: "x" });
+  // A function of a route the hinted page doesn't include: refused, whatever its params.
+  await refused("/docs/a", groupLayout, { groupId: "g1" });
+  await refused("/groups/g1", "src/routes/docs/route.tsx", {});
   (globalThis as { __nextToStartServerFunctionPages?: unknown }).__nextToStartServerFunctionPages = undefined;
 });
