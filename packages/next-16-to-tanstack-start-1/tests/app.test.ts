@@ -528,6 +528,8 @@ test("a catch-all's parent URL no page serves goes to the page Next.js matches i
   assert.match(blog, /from "\.\.\/\.\.\/\.\.\/\.\.\/app\/\[locale\]\/\[\.\.\.path\]\/page"/);
   assert.match(blog, /\{ \.\.\.nextParams\(data\.params, data\.path, \[\["locale","param",0\]\], "page"\), "path": \["blog"\] \}/);
   assert.doesNotMatch(blog, /_splat/);
+  // Planned as a page through boundaries(): it carries the page mark noPageNotFound checks.
+  assert.match(blog, /nextToStartPage: true/);
   // A dynamic segment beats a catch-all: /docs/api is [slug] "api".
   assert.match(out["src/routes/docs/api/index.tsx"]!, /app\/docs\/\[slug\]\/page"[\s\S]*"slug": "api" \}/);
   // /docs/guide would render inside guide's layout, which Next.js doesn't: not given [slug]'s page.
@@ -1360,7 +1362,8 @@ export default RootLayout;
   assert.match(out["app/[locale]/layout.tsx"]!, /export async function nextToStartDocumentAttributes\(\{ children \}: Parameters<typeof RootLayout>\[0\]\) \{\n {2}const locale = await getLocale\(\);\n {2}const \{ langDir, hrefLang \} = locales\.find\(l => l\.code === locale\) \|\| locales\[0\];\n {2}return \{ html: \{ "dir": \(langDir\), "lang": \(hrefLang\) \}, body: \{  \} \};\n\}/);
   const layoutRoute = out["src/routes/$locale/route.tsx"]!;
   assert.match(layoutRoute, /nextToStartDocumentAttributes\(/);
-  assert.match(layoutRoute, /beforeLoad: async \(\{ params(?:, location)? \}\) => \{ return \{ documentAttributes: await loadDocumentAttributes\(\{ data: \{ params: params as Record<string, string>(?:, path: location\.pathname)? \} \}\) \}; \}/);
+  // A URL no page serves is the root 404 before the lifted attribute code runs.
+  assert.match(layoutRoute, /beforeLoad: async \(\{ params(?:, location)?, matches \}\) => \{\n {4}noPageNotFound\(matches\);\n {4}return \{ documentAttributes: await loadDocumentAttributes\(\{ data: \{ params: params as Record<string, string>(?:, path: location\.pathname)? \} \}\) \};\n {2}\}/);
   const root = out["src/routes/__root.tsx"]!;
   assert.match(root, /<html suppressHydrationWarning \{\.\.\.documentAttributes\.html\}>/);
   const { flagged } = await outputOf(files);
