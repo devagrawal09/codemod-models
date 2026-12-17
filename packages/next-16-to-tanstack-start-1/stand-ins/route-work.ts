@@ -1,6 +1,6 @@
 // Run npm run test:built after changing this file: source tests cannot see when
 // a production response commits status or what the two renderers stream.
-import { isNotFound, isRedirect } from "@tanstack/react-router";
+import { isNotFound, isRedirect, type NotFoundError } from "@tanstack/react-router";
 import { getRequestHeader } from "@tanstack/react-start/server";
 import { cloneElement, isValidElement, Suspense, type ReactNode } from "react";
 import { flightRedirectTarget, restoreFlightControl } from "./flight-control";
@@ -25,7 +25,7 @@ export function publicRouteError(digest: string): Error & { digest: string } {
 }
 
 /** Uncommitted work still fails the router's loader and sets the HTTP status. */
-export async function blockingRouteWork<T>(work: () => Promise<T>, notFoundTarget?: string): Promise<T> {
+export async function blockingRouteWork<T>(work: () => Promise<T>, notFoundTarget?: NotFoundError["routeId"]): Promise<T> {
   try {
     return await work();
   } catch (error) {
@@ -128,7 +128,7 @@ async function finishFlight<T>(rendered: T): Promise<T> {
 }
 
 /** After the shell, send a renderable outcome, not a rejected Await promise. */
-export async function recoverRouteWork<T>(work: () => Promise<T>, deferred: boolean, notFoundTarget?: string): Promise<Result<T>> {
+export async function recoverRouteWork<T>(work: () => Promise<T>, deferred: boolean, notFoundTarget?: NotFoundError["routeId"]): Promise<Result<T>> {
   try {
     return { ok: true, value: await work() };
   } catch (error) {
