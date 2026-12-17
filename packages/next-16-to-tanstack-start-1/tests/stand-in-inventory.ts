@@ -45,7 +45,7 @@ export const infrastructure = {
   "path-prefix.ts": ["rsc", "pathPrefixRewrite"],
   "request-cache.ts": ["rsc", "cache"],
   "route-result.tsx": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError BlockedMetadata DeferredRouteResult"],
-  "route-work.ts": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError blockingRouteWork finishBlockingFlight recoverRouteWork readRouteMetadata metadataOutletFallback"],
+  "route-work.ts": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError blockingRouteWork documentAttributesWork finishBlockingFlight recoverRouteWork readRouteMetadata metadataOutletFallback"],
   "runtime-env.ts": ["nitro", "default"],
   "search.ts": ["rsc", "parseSearch stringifySearch"],
   "server-externals.ts": ["config", "lazyRequireExternals shipRequiredExternals optionalRequiresInDeps"],

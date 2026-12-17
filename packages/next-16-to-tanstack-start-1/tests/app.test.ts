@@ -1299,7 +1299,7 @@ test("an <html> attribute that reads a value the root layout computes as it rend
   assert.match(out["app/layout.tsx"]!, /export async function nextToStartDocumentAttributes\(\{ children \}: \{ children: React\.ReactNode \}\) \{\n {2}const styles = \{ color: "red" \};\n {2}return \{ html: \{ "style": \(styles\) \}, body: \{  \} \};\n\}/);
   assert.match(root, /import RootLayout, \{ nextToStartDocumentAttributes \} from "\.\.\/\.\.\/app\/layout";/);
   assert.match(root, /beforeLoad: async \(\) => \(\{ documentAttributes: await loadDocumentAttributes\(\) \}\),/);
-  assert.match(root, /nextToStartDocumentAttributes\(\{ children: null \}\)/);
+  assert.match(root, /documentAttributesWork\(\(\) => nextToStartDocumentAttributes\(\{ children: null \}\)\)/);
   assert.match(root, /const documentAttributes = useMatches\(\{ select: documentAttributesOf \}\);\n {2}return \(\n {4}<html lang="en" \{\.\.\.documentAttributes\.html\}>/);
   assert.doesNotMatch(root, /Not carried over/);
 });
@@ -1356,6 +1356,30 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   assert.doesNotMatch(root, /\bawait getLocale\b/);
   assert.match(root, /<html \{\.\.\.documentAttributes\.html\}>/);
   assert.match(out["app/layout.tsx"]!, /export async function nextToStartDocumentAttributes\(\{ children \}: \{ children: React\.ReactNode \}\) \{\n\n? {2}return \{ html: \{ "lang": \(await getLocale\(\)\) \}, body: \{  \} \};\n\}/);
+});
+
+// Review of f7b7e070: copying every expression statement ran setRequestLocale(), await track() or console.log twice per request.
+test("the document attributes function copies only the declarations the attributes read; an effect before them makes it flagged instead", async () => {
+  const layout = (body: string) => `import { getLocale, setRequestLocale, track } from "../locale";
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+${body}
+  return (
+    <html lang={locale}>
+      <body>{children}</body>
+    </html>
+  );
+}
+`;
+  const locale = { "locale.ts": `export async function getLocale() {\n  return "fr";\n}\nexport function setRequestLocale(_: string) {}\nexport async function track() {}\n` };
+  const after = await migrate({ ...locale, "app/layout.tsx": layout(`  const locale = await getLocale();\n  const unused = 1;\n  await track();\n  console.log("render", unused);`) });
+  const lifted = /export async function nextToStartDocumentAttributes[^]*\n\}/.exec(after["app/layout.tsx"]!)?.[0] ?? "";
+  assert.match(lifted, /const locale = await getLocale\(\);/);
+  assert.doesNotMatch(lifted, /track|console|unused/);
+  const files = { ...locale, "app/layout.tsx": layout(`  setRequestLocale("fr");\n  const locale = await getLocale();`) };
+  const between = await migrate(files);
+  assert.doesNotMatch(between["app/layout.tsx"]!, /nextToStartDocumentAttributes/);
+  const { flagged } = await outputOf(files);
+  assert.match(flagged.find((f) => /isn't carried to the document/.test(f.why))?.why ?? "", /it runs setRequestLocale\("fr"\); before the statements that compute it/);
 });
 
 test("an <html> attribute computed in nested code stays out of the document, and is flagged", async () => {

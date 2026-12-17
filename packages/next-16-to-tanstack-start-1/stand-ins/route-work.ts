@@ -34,6 +34,21 @@ export async function blockingRouteWork<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * The <html>/<body> attributes a document layout computes, run in its route's beforeLoad. A redirect() there is the
+ * navigation's, as in the layout. A notFound() gives no attributes: the layout's own render throws it again in the
+ * loader, where the router answers it with the 404 (thrown from the root's beforeLoad it was a 500).
+ */
+export async function documentAttributesWork<T>(work: () => Promise<T>): Promise<T | null> {
+  try {
+    return await work();
+  } catch (error) {
+    if (isNotFound(error)) return null;
+    if (isRedirect(error)) throw error;
+    throw publicRouteError(failure(error).digest);
+  }
+}
+
 // Start 1.170.0 shares these symbols between its Flight renderer, SSR
 // decoder and serialization adapter. Reuse the original proxy and stream
 // so CSS collection, client references and hydration keep their normal path.

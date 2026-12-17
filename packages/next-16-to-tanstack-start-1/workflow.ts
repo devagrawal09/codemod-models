@@ -5162,7 +5162,8 @@ function RenderLayoutResult({ result }: { result: Awaited<ReturnType<typeof load
   const load = `loadLayout({ data: { params: params as Record<string, string>${pathField} } })`;
   const slice = ctx.documentSlice;
   if (slice) imports.add(source, DOCUMENT_ATTRIBUTES);
-  const attributesCall = slice ? `${DOCUMENT_ATTRIBUTES}(${slice.takesProps ? guardProps.text : ""})` : "";
+  if (slice) imports.add(ctx.support(route.routeFile, "route-work"), "documentAttributesWork");
+  const attributesCall = slice ? `documentAttributesWork(() => ${DOCUMENT_ATTRIBUTES}(${slice.takesProps ? guardProps.text : ""}))` : "";
   const documentAttributes = slice ? `
 // The <html> and <body> attributes this layout computes as it renders, for the document (src/routes/__root.tsx).
 const loadDocumentAttributes = ${serverFn({ method: "GET", validator: input, handler: renderHandler(attributesCall, imports, route, ctx) })};
@@ -5512,14 +5513,14 @@ import { CompositeComponent, createCompositeComponent } from "${START_MODULES.rs
 import RootLayout${named.length ? `, { ${named.join(", ")} }` : ""} from ${JSON.stringify(layoutImport)};
 ${notFound}import { DEFAULT_VIEWPORT, metadataToHead } from ${JSON.stringify(support(route.routeFile, "metadata"))};
 import { NavigationError } from ${JSON.stringify(support(route.routeFile, "client-navigation"))};
-import { blockingRouteWork, finishBlockingFlight } from ${JSON.stringify(support(route.routeFile, "route-work"))};
+import { blockingRouteWork, ${ownSlice ? "documentAttributesWork, " : ""}finishBlockingFlight } from ${JSON.stringify(support(route.routeFile, "route-work"))};
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
 ${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
 ${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
 const loadRoot = ${serverFn({ method: "GET", handler: `async () => blockingRouteWork(async () => ({\n  layout: await finishBlockingFlight(() => createCompositeComponent((props: { children?: ReactNode }) => RootLayout({ children: props.children }))),${returned.map((r) => `\n  ${r},`).join("")}\n}))` })};
 ${ownSlice ? `
 // The <html> and <body> attributes the root layout computes as it renders.
-const loadDocumentAttributes = ${serverFn({ method: "GET", handler: `async () => ${DOCUMENT_ATTRIBUTES}(${ownSlice.takesProps ? "{ children: null }" : ""})` })};
+const loadDocumentAttributes = ${serverFn({ method: "GET", handler: `async () => documentAttributesWork(() => ${DOCUMENT_ATTRIBUTES}(${ownSlice.takesProps ? "{ children: null }" : ""}))` })};
 ` : ""}
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
 ${ownSlice ? "  beforeLoad: async () => ({ documentAttributes: await loadDocumentAttributes() }),\n" : ""}  loader: () => loadRoot(),
@@ -5830,12 +5831,11 @@ function documentSlice(layout: SgNode, html: Shell, body: Shell, renderLocals: R
     entries.push(`${tag}:${named ? `${JSON.stringify(named[1])}: (${expression.trim()})` : `...(${expression.trim()})`}`);
     for (const name of identifiersIn(expression)) if (renderLocals.has(name)) needed.add(name);
   }
-  // Statements run for their effect (setRequestLocale(locale)) come along, with what they read.
-  for (const node of before) if (node.kind() === "expression_statement") for (const name of identifiersIn(node.text())) if (renderLocals.has(name)) needed.add(name);
-  const sliced = new Set<SgNode>(before.filter((node) => node.kind() === "expression_statement"));
-  // A statement's own reads follow every declaration before the return, a local named like a route param included.
+  // Only the declarations the attributes read, following their references: anything else would run twice per request
+  // (in beforeLoad, then in the layout). A statement's reads follow every declaration before the return, a local named
+  // like a route param included.
+  const sliced = new Set<SgNode>();
   const declaredBefore = new Set(before.flatMap(declared));
-  for (const node of sliced) for (const name of identifiersIn(node.text())) if (declaredBefore.has(name)) needed.add(name);
   for (let grew = true; grew; ) {
     grew = false;
     for (const node of before) {
@@ -5849,6 +5849,11 @@ function documentSlice(layout: SgNode, html: Shell, body: Shell, renderLocals: R
   const missing = [...needed].filter((name) => !declaredHere.has(name));
   if (missing.length) return fail(`${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} computed in nested code`);
   const kept = before.filter((node) => sliced.has(node));
+  // A statement left out that runs before one kept (setRequestLocale(locale) before getLocale()) may be what the kept
+  // one depends on: leaving it out could change the value, copying it would run its effect twice.
+  const lastKept = kept.length ? before.indexOf(kept[kept.length - 1] as SgNode) : -1;
+  const between = before.slice(0, lastKept).find((node) => !sliced.has(node));
+  if (between) return fail(`it runs ${between.text().split("\n")[0]?.trim().slice(0, 60)} before the statements that compute it, which can't be left out or run twice safely`);
   if (kept.some((node) => identifiersIn(node.text()).includes("children") || node.find({ rule: { any: [{ kind: "jsx_element" }, { kind: "jsx_self_closing_element" }] } })))
     return fail("the statements that compute them read children or render JSX");
   const parameters = fn.field("parameters");
@@ -5891,7 +5896,7 @@ const NO_DOCUMENT_ATTRIBUTES: DocumentAttributes = {};
 function documentAttributesOf(matches: readonly { context?: unknown }[]): DocumentAttributes {
   for (const match of matches) {
     const context = match.context;
-    if (context && typeof context === "object" && "documentAttributes" in context) return context.documentAttributes as DocumentAttributes;
+    if (context && typeof context === "object" && "documentAttributes" in context) return (context.documentAttributes as DocumentAttributes | null) ?? NO_DOCUMENT_ATTRIBUTES;
   }
   return NO_DOCUMENT_ATTRIBUTES;
 }
