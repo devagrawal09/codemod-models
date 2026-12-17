@@ -526,10 +526,10 @@ test("a catch-all's parent URL no page serves goes to the page Next.js matches i
   const blog = out["src/routes/$locale/blog/index.tsx"]!;
   assert.match(blog, /createFileRoute\("\/\$locale\/blog\/"\)/);
   assert.match(blog, /from "\.\.\/\.\.\/\.\.\/\.\.\/app\/\[locale\]\/\[\.\.\.path\]\/page"/);
-  assert.match(blog, /\{ locale: data\.params\.locale, path: \["blog"\] \}/);
+  assert.match(blog, /\{ \.\.\.nextParams\(data\.params, data\.path, \[\["locale","param",0\]\], "page"\), "path": \["blog"\] \}/);
   assert.doesNotMatch(blog, /_splat/);
   // A dynamic segment beats a catch-all: /docs/api is [slug] "api".
-  assert.match(out["src/routes/docs/api/index.tsx"]!, /app\/docs\/\[slug\]\/page"[\s\S]*\{ slug: "api" \}/);
+  assert.match(out["src/routes/docs/api/index.tsx"]!, /app\/docs\/\[slug\]\/page"[\s\S]*"slug": "api" \}/);
   // /docs/guide would render inside guide's layout, which Next.js doesn't: not given [slug]'s page.
   assert.doesNotMatch(out["src/routes/docs/guide/index.tsx"] ?? "", /\[slug\]/);
 });
@@ -1302,7 +1302,7 @@ export default RootLayout;
   assert.match(out["app/[locale]/layout.tsx"]!, /export async function nextToStartDocumentAttributes\(\{ children \}: Parameters<typeof RootLayout>\[0\]\) \{\n {2}const locale = await getLocale\(\);\n {2}const \{ langDir, hrefLang \} = locales\.find\(l => l\.code === locale\) \|\| locales\[0\];\n {2}return \{ html: \{ "dir": \(langDir\), "lang": \(hrefLang\) \}, body: \{  \} \};\n\}/);
   const layoutRoute = out["src/routes/$locale/route.tsx"]!;
   assert.match(layoutRoute, /nextToStartDocumentAttributes\(/);
-  assert.match(layoutRoute, /beforeLoad: async \(\{ params \}\) => \{ return \{ documentAttributes: await loadDocumentAttributes\(\{ data: \{ params: params as Record<string, string> \} \}\) \}; \}/);
+  assert.match(layoutRoute, /beforeLoad: async \(\{ params(?:, location)? \}\) => \{ return \{ documentAttributes: await loadDocumentAttributes\(\{ data: \{ params: params as Record<string, string>(?:, path: location\.pathname)? \} \}\) \}; \}/);
   const root = out["src/routes/__root.tsx"]!;
   assert.match(root, /<html suppressHydrationWarning \{\.\.\.documentAttributes\.html\}>/);
   const { flagged } = await outputOf(files);

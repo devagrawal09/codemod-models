@@ -1818,7 +1818,8 @@ function nextFallback(url: Segment[], pages: readonly PageMatch[]): { match: Pag
       if (segment.kind === "static") {
         if (at.kind !== "static" || at.name !== segment.name) { ok = false; break; }
       } else if (segment.kind === "dynamic") {
-        params.push({ name: segment.name, from: "fixed", parts: [part(at)] });
+        // The same param in the URL stays the route's own; a literal segment fixes it.
+        params.push(at.kind === "dynamic" && at.name === segment.name ? { name: segment.name, from: "param" } : { name: segment.name, from: "fixed", parts: [part(at)] });
       } else { ok = false; break; }
       rank.push(MATCH_RANK[segment.kind] ?? 0);
       i++;
@@ -1934,7 +1935,8 @@ function paramsExpression(params: ParamSource[], from = "params"): string {
  */
 function paramSpec(route: PlannedRoute): string {
   const url = route.id.split("/").filter((s) => s && !s.startsWith("_") && !/^\(.*\)$/.test(s));
-  return JSON.stringify(route.params.map((p) => {
+  // A fixed param isn't in the matched path: nextParamsExpression adds it.
+  return JSON.stringify(route.params.filter((p) => p.from !== "fixed").map((p) => {
     if (p.from === "none") return [p.name, p.from, -1];
     // Spelled as dirName and idSegments spell it in the id.
     const token = (p.from === "param" ? spelled(router().routeSegment.param(p.name)) : router().routeSegment.splat()).replace(/\[\.\]/g, ".");
@@ -1952,9 +1954,25 @@ const readsSegments = (route: PlannedRoute) => route.params.some((p) => p.from !
  * TanStack's params (`from`) and the encoded path the router matched (`path`): src/start/next/route-params.ts.
  */
 function nextParamsExpression(route: PlannedRoute, imports: Imports, ctx: EmitContext, from: string, path: string, form: "page" | "metadata" | "handler"): string {
-  if (!readsSegments(route)) return paramsExpression(route.params, from);
-  imports.add(ctx.support(route.routeFile, "next/route-params"), "nextParams");
-  return `nextParams(${from}, ${path}, ${paramSpec(route)}, ${JSON.stringify(form)})`;
+  // A param fixed by the route (the page Next.js serves a catch-all's parent URL with) isn't in the matched path.
+  const fixed = route.params.filter((p) => p.from === "fixed");
+  const matched = { ...route, params: route.params.filter((p) => p.from !== "fixed") };
+  let base: string;
+  if (!readsSegments(matched)) base = paramsExpression(matched.params, from);
+  else {
+    imports.add(ctx.support(route.routeFile, "next/route-params"), "nextParams");
+    base = `nextParams(${from}, ${path}, ${paramSpec(matched)}, ${JSON.stringify(form)})`;
+  }
+  if (!fixed.length) return base;
+  // As nextParams shapes an item: encoded for pages and layouts, decoded for metadata and handlers.
+  const item = (part: { text: string } | { param: string }) => "text" in part
+    ? JSON.stringify(form === "page" ? encodeURIComponent(part.text) : part.text)
+    : form === "page" ? `encodeURIComponent(String(${from}[${JSON.stringify(part.param)}] ?? ""))` : `String(${from}[${JSON.stringify(part.param)}] ?? "")`;
+  const fields = fixed.map((p) => {
+    const values = (p.parts ?? []).map(item);
+    return `${JSON.stringify(p.name)}: ${p.array ? `[${values.join(", ")}]` : values[0] ?? "undefined"}`;
+  });
+  return `{ ...${base}, ${fields.join(", ")} }`;
 }
 
 /** Start's source directory, and where the stand-ins for next/* modules go, both under the app. */
