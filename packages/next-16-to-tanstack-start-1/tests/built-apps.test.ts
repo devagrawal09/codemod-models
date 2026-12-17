@@ -15,6 +15,8 @@ import { pathToFileURL } from "node:url";
 import { bootRace, buildMigrated, migrateFixture, rawRequest, request, run, setRuntimeFiles, withBuiltServer } from "./tools/built-fixture.mjs";
 // @ts-expect-error: a plain .mjs module without types
 import { layoutNotFoundBrowser, layoutNotFoundDocuments, layoutNotFoundFixture, layoutNotFoundHttp } from "./tools/layout-not-found.mjs";
+// @ts-expect-error: a plain .mjs module without types
+import { paramDifferences, paramNavigation, paramTable, writeParamFixture } from "./tools/param-encoding.mjs";
 
 type Response = { status: number; headers: Record<string, string>; body: string };
 const skip = process.env.NEXT_TO_START_HTTP ? false : "builds real servers: set NEXT_TO_START_HTTP=1";
@@ -1915,5 +1917,46 @@ test("every wrong spelling of a public file or a page takes exactly one redirect
         });
       },
     );
+  }
+});
+
+// Next.js 16.2's answers, measured on macOS with tests/tools/param-encoding.mjs (`node tests/tools/param-encoding.mjs <dir>`):
+// for /one/[slug], /many/[...parts] and /optional/[[...parts]], a page (its layout, generateMetadata, and a client
+// component's useParams() and usePathname()), a route handler (/handler-<shape>/...), a next.config headers() rule and a
+// redirects() rule (/header/..., /redirect/...), and one client navigation by a <Link href="/one/..%2F..">.
+// Every answer the migrated app gives otherwise is listed in fixtures/param-encoding/differences.json (why: README, "Route
+// params are spelled as in Next.js 16.2"); any other difference fails the test. They're the path policy's answers (a 308
+// to the one spelling, a refused edge-whitespace segment), the refused client navigation into /one/..%2F.. (a document load
+// of it is a row of the table and matches), the optional catch-all's layout planned twice, and next.config's rule filler.
+// vite dev also answers 404 for a path with %00 (its static middleware, README): differences-vite-dev.json, over those.
+const paramFixture = (name: string): Record<string, string | null> => JSON.parse(readFileSync(new URL(`./fixtures/param-encoding/${name}`, import.meta.url), "utf8"));
+const PARAM_DIFFERENCES = paramFixture("differences.json");
+const PARAM_DIFFERENCES_DEV = Object.fromEntries(Object.entries({ ...PARAM_DIFFERENCES, ...paramFixture("differences-vite-dev.json") }).filter(([, value]) => value !== null));
+
+test("route params reach pages, layouts, generateMetadata, route handlers and useParams() as on Next.js 16.2: built, an isolated .output, vite dev, and a client navigation", options, async () => {
+  const next = JSON.parse(readFileSync(new URL("./fixtures/param-encoding/next-16.2.json", import.meta.url), "utf8"));
+  const root = mkdtempSync(join(tmpdir(), "next-to-start-params-"));
+  const isolated = mkdtempSync(join(tmpdir(), "next-to-start-params-output-"));
+  try {
+    writeParamFixture(root);
+    run(root, "npm", ["install", "--no-audit", "--no-fund"]);
+    buildMigrated(root);
+    run(root, process.execPath, ["node_modules/playwright/cli.js", "install", "chromium", "--only-shell"]);
+    // The built server alone, away from the app and its node_modules (a Docker image's copy).
+    cpSync(join(root, ".output"), join(isolated, ".output"), { recursive: true, dereference: true });
+    const modes: [string, string, string][] = [["built", root, "start"], ["isolated .output", isolated, "start"], ["vite dev", root, "dev"]];
+    for (const [mode, dir, framework] of modes) {
+      const ours = await withBuiltServer(dir, { framework, cwd: dir }, async (origin: string) => ({
+        rows: await paramTable(origin, true),
+        navigation: await paramNavigation(root, origin),
+      }));
+      assert.deepEqual(paramDifferences(next, ours), framework === "dev" ? PARAM_DIFFERENCES_DEV : PARAM_DIFFERENCES, `${mode}: the rows that differ from Next.js 16.2`);
+      // The one value this change is about, spelled out: a page's one-segment param keeps its escaped /.
+      assert.equal(ours.rows["one/..%2F.."].page.page.slug, "..%2F..", mode);
+      assert.deepEqual(ours.rows["one/..%2F.."].handler.params, { slug: "../.." }, mode);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(isolated, { recursive: true, force: true });
   }
 });

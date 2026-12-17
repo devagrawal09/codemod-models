@@ -1868,6 +1868,35 @@ function paramsExpression(params: ParamSource[], from = "params"): string {
   return `{ ${fields.join(", ")} }`;
 }
 
+/**
+ * A route's params as src/start/next/route-params.ts's ParamSpec: each Next.js param, how TanStack's params hold it,
+ * and its segment's index in the route's URL (the id without pathless layouts and groups, as `urlOf` reads it).
+ */
+function paramSpec(route: PlannedRoute): string {
+  const url = route.id.split("/").filter((s) => s && !s.startsWith("_") && !/^\(.*\)$/.test(s));
+  return JSON.stringify(route.params.map((p) => {
+    if (p.from === "none") return [p.name, p.from, -1];
+    // Spelled as dirName and idSegments spell it in the id.
+    const token = (p.from === "param" ? spelled(router().routeSegment.param(p.name)) : router().routeSegment.splat()).replace(/\[\.\]/g, ".");
+    const index = url.indexOf(token);
+    if (index < 0) throw new Error(`${route.source}: no segment ${token} in route ${route.id} for the param ${p.name}`);
+    return [p.name, p.from, index];
+  }));
+}
+
+/** Whether a route reads params from a URL segment (an optional catch-all's bare variant reads none). */
+const readsSegments = (route: PlannedRoute) => route.params.some((p) => p.from !== "none");
+
+/**
+ * Next.js's params, as pages and layouts (`page`), generateMetadata and generateViewport (`metadata`) or route handlers (`handler`) get them, from
+ * TanStack's params (`from`) and the encoded path the router matched (`path`): src/start/next/route-params.ts.
+ */
+function nextParamsExpression(route: PlannedRoute, imports: Imports, ctx: EmitContext, from: string, path: string, form: "page" | "metadata" | "handler"): string {
+  if (!readsSegments(route)) return paramsExpression(route.params, from);
+  imports.add(ctx.support(route.routeFile, "next/route-params"), "nextParams");
+  return `nextParams(${from}, ${path}, ${paramSpec(route)}, ${JSON.stringify(form)})`;
+}
+
 /** Start's source directory, and where the stand-ins for next/* modules go, both under the app. */
 const START_SRC = "src";
 const STAND_INS_DIR = `${START_SRC}/start`;
@@ -4433,6 +4462,8 @@ function emitRoute(route: PlannedRoute, ctx: EmitContext): string {
 interface Use {
   syncable(): string;
   settle(): string;
+  /** Next.js's params for this route: nextParamsExpression. */
+  params(from: string, path: string, form: "page" | "metadata" | "handler"): string;
 }
 
 const importing = (
@@ -4450,6 +4481,9 @@ const importing = (
   settle() {
     imports.addWhenUsed(ctx.support(route.routeFile, "settle"), "settle");
     return "settle";
+  },
+  params(from, path, form) {
+    return nextParamsExpression(route, imports, ctx, from, path, form);
   },
 });
 
@@ -4517,6 +4551,9 @@ function boundaries(
       value: "({ params }) => {\n    if (!params._splat) throw notFound();\n  }",
     });
   }
+  // useParams() (src/start/next/navigation.ts) reads Next.js's params of the page it is on from this.
+  if (route.kind === "page" && readsSegments(route))
+    options.push({ name: "staticData", value: `{ nextToStartParams: ${paramSpec(route)} }` });
   add(route.pending, "Pending", "pendingComponent");
   add(route.error, "RouteError", "errorComponent");
   const attached = !route.notFoundTarget || route.notFoundTarget === route.id;
@@ -4567,7 +4604,7 @@ function nextProps(
   if ((route.kind === "layout" && facts.component.takesProps) ||
       (wants("params") && (route.params.length || wanted !== null))) {
     fields.push(
-      `params: ${use.syncable()}(${paramsExpression(route.params, "data.params")}) as unknown as Props["params"]`,
+      `params: ${use.syncable()}(${use.params("data.params", "data.path", "page")}) as unknown as Props["params"]`,
     );
   }
   if (wants("searchParams") && route.kind === "page") {
@@ -4600,6 +4637,9 @@ function headOptions(
   let metadata = "undefined";
   let viewport = "undefined";
   let setup = "";
+  // generateMetadata and generateViewport get Next.js's params decoded, where the page gets them encoded
+  // (resolve-metadata.js reads the matched params as they are; app-render's getDynamicParam encodes them).
+  propsText = propsText.replace(/, "page"\)/g, ', "metadata")');
   if (facts.metadata === "value") {
     imports.add(sourceImport, "metadata");
     metadata = "metadata";
@@ -4724,8 +4764,10 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   const handlerBody = streamBoundary
     ? `return recoverRouteWork(async () => {${work}}, ${deferred}, ${JSON.stringify(route.notFoundTarget)});`
     : `return blockingRouteWork(async () => {${work}}, ${JSON.stringify(route.notFoundTarget)});`;
-  const load = `loadPage({ data: { params: params as Record<string, string>, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`;
-  const loaderArgs = `({ params${searchDeps ? ", deps" : ""} })`;
+  // The path the router matched, still encoded: Next.js's params are read from its segments (route-params.ts).
+  const pathField = readsSegments(route) ? ", path: location.pathname" : "";
+  const load = `loadPage({ data: { params: params as Record<string, string>${pathField}, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`;
+  const loaderArgs = `({ params${pathField ? ", location" : ""}${searchDeps ? ", deps" : ""} })`;
   const loader = serverNotFound
     ? `async ${loaderArgs} => {
     const result = await ${load};
@@ -4747,7 +4789,7 @@ function RenderPageResult({ result }: { result: Awaited<ReturnType<typeof loadPa
     : "";
   const body = `
 ${propsAlias(source, handlerBody)}
-const loadPage = ${serverFn({ method: "GET", validator: "(data: { params: Record<string, string>; search: Record<string, unknown> }) => data", handler: renderHandler(`{${handlerBody}}`, imports, route, ctx) })};
+const loadPage = ${serverFn({ method: "GET", validator: `(data: { params: Record<string, string>; ${readsSegments(route) ? "path?: string; " : ""}search: Record<string, unknown> }) => data`, handler: renderHandler(`{${handlerBody}}`, imports, route, ctx) })};
 
 ${router().fileRouteStatement(route.id, [
   ...(searchDeps
@@ -4781,17 +4823,19 @@ function emitClientPage(route: PlannedRoute, ctx: EmitContext): string {
   if (facts.component.takesProps) {
     imports.add("react", "useMemo");
     const props = nextProps(facts, route, importing(imports, ctx, route));
+    const readsPath = props.text.includes("data.path");
+    if (readsPath) imports.add(ROUTER_PACKAGE, "useLocation");
     component = "RouteComponent";
     body = `
 type Props = (Parameters<typeof Page> extends [infer P, ...unknown[]] ? P : unknown) & Record<string, unknown>;
 
 function RouteComponent() {
   const params = Route.useParams() as Record<string, string>;
-  const search = Route.useSearch() as Record<string, unknown>;
+${readsPath ? "  const path = useLocation({ select: (location) => location.pathname });\n" : ""}  const search = Route.useSearch() as Record<string, unknown>;
   const props = useMemo(() => {
-    const data = { params, search };
+    const data = { params, ${readsPath ? "path, " : ""}search };
     return ${props.text};
-  }, [params, search]);
+  }, [params, ${readsPath ? "path, " : ""}search]);
   return <Page {...(props as Props)} />;
 }
 `;
@@ -4837,12 +4881,14 @@ function emitClientLayout(route: PlannedRoute, ctx: EmitContext): string {
     const slotFields = ctx.slots(route.source).map((slot) => `${JSON.stringify(slot)}: null`);
     const props = nextProps(facts, route, importing(imports, ctx, route), ["children: <Outlet />", ...slotFields]);
     const readsParams = props.text.includes("data.params");
+    const readsPath = props.text.includes("data.path");
+    if (readsPath) imports.add(ROUTER_PACKAGE, "useLocation");
     body = `
 ${propsAlias(source, props.text)}
 function RouteComponent() {
-${readsParams ? "  const params = Route.useParams() as Record<string, string>;\n" : ""}  const props = useMemo(() => {
-    ${readsParams ? "const data = { params };\n    " : ""}return ${props.text};
-  }, [${readsParams ? "params" : ""}]);
+${readsParams ? "  const params = Route.useParams() as Record<string, string>;\n" : ""}${readsPath ? "  const path = useLocation({ select: (location) => location.pathname });\n" : ""}  const props = useMemo(() => {
+    ${readsParams ? `const data = { params${readsPath ? ", path" : ""} };\n    ` : ""}return ${props.text};
+  }, [${readsParams ? `params${readsPath ? ", path" : ""}` : ""}]);
   return <Layout {...props} />;
 }
 `;
@@ -4943,7 +4989,7 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     imports.add(ctx.support(route.routeFile, "route-result"), "DeferredRouteResult");
   } else imports.add(ctx.support(route.routeFile, "route-work"), "blockingRouteWork");
   imports.add(ctx.support(route.routeFile, "route-work"), "finishBlockingFlight");
-  const input = "(data: { params: Record<string, string> }) => data";
+  const input = `(data: { params: Record<string, string>${readsSegments(route) ? "; path?: string" : ""} }) => data`;
   const guardHead = head.option ? `
         // Next.js shows the throwing layout's metadata on its 404; routeHead() puts it on the
         // match that shows the not-found. Its children don't run.
@@ -4952,6 +4998,8 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
           const value = { ${head.returned.join(", ")} };
           error.data = { notFoundHead: value.head };
         } catch { /* Metadata failure does not change the original 404. */ }` : "";
+  const pathField = readsSegments(route) ? ", path: location.pathname" : "";
+  const loaderArgs = pathField ? "({ params, location })" : "({ params })";
   const guardBody = facts.guards
     ? `
     try {
@@ -5015,7 +5063,7 @@ function RenderLayoutResult({ result }: { result: Awaited<ReturnType<typeof load
   return ${render};
 }
 ` : "";
-  const load = "loadLayout({ data: { params: params as Record<string, string> } })";
+  const load = `loadLayout({ data: { params: params as Record<string, string>${pathField} } })`;
   const body = `
 ${propsAlias(source, guard + loadBody)}${guard}
 const loadLayout = ${serverFn({ method: "GET", validator: input, handler: renderHandler(loadBody, imports, route, ctx) })};
@@ -5029,13 +5077,13 @@ ${router().fileRouteStatement(route.id, [
         {
           name: "beforeLoad",
           value:
-            "({ params, matches }) => {\n    noPageNotFound(matches);\n    return guardLayout({ data: { params: params as Record<string, string> } });\n  }",
+            `({ params${pathField ? ", location" : ""}, matches }) => {\n    noPageNotFound(matches);\n    return guardLayout({ data: { params: params as Record<string, string>${pathField} } });\n  }`,
         } as const,
       ]
     : []),
   {
     name: "loader",
-    value: `({ params }) => ${deferred ? `({ result: ${load} })` : load}`,
+    value: `${loaderArgs} => ${deferred ? `({ result: ${load} })` : load}`,
   },
   {
     note: "Like a Next.js layout, it keeps its rendered tree across navigations; router.invalidate() reloads it.",
@@ -5075,7 +5123,7 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
           ? "toNextRequest(request)"
           // The app may narrow incoming URL strings to a union. Next still passed the
           // raw values; assert the context type without filtering or fabricating params.
-          : `toNextRequest(request), { params: ${importing(imports, ctx, route).syncable()}(${paramsExpression(route.params, "params")}) }${arity === null ? "" : ` as unknown as Parameters<typeof ${method}>[1]`}`;
+          : `toNextRequest(request), { params: ${importing(imports, ctx, route).syncable()}(${importing(imports, ctx, route).params("params", "pathname", "handler")}) }${arity === null ? "" : ` as unknown as Parameters<typeof ${method}>[1]`}`;
     const needsParams = args.includes("params");
     const callee =
       arity === null
@@ -5084,6 +5132,8 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
     const fields = [
       args.includes("request") ? "request" : "",
       needsParams ? "params" : "",
+      // The path the router matched, still encoded (Start's handler context): route-params.ts reads Next.js's items from it.
+      needsParams && readsSegments(route) ? "pathname" : "",
     ].filter(Boolean);
     return [
       method,
@@ -7062,6 +7112,9 @@ function routeOfUrl(url: BuiltUrl, pages: readonly string[]): RouteTarget | null
     const matches = parts.every((part, i) => {
       const segment = segments[i]!;
       if (part.startsWith("$")) {
+        // The router interpolates a param with encodeURIComponent: a written segment it would spell otherwise
+        // (`..%2F..` as `..%252F..`, `+` as `%2B`) would be another URL than the href's, so the href stays.
+        if (typeof segment === "string" && encodeURIComponent(segment) !== segment) return false;
         params.push([part.slice(1), segment]);
         return true;
       }

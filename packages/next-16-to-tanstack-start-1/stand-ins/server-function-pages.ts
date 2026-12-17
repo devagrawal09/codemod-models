@@ -10,7 +10,7 @@
 // createFileRoute() call, so the server can ask the app's router which routes a URL is. The build hands
 // the map to the server through server-function-pages-runtime.ts; `vite dev` keeps it in a file the server
 // reads, rewritten as modules change. An action no page includes is a build warning.
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import * as nodePath from "node:path";
 import type { Plugin } from "vite";
@@ -397,12 +397,42 @@ export function serverFunctionPages(
       contains(old.actions, next.actions, (pair) => pair.join("#")) &&
       contains(old.localActions, next.localActions, (fn) => fn);
   };
+  // A failure part-way through an update would leave pages with the reach they had before it (wider, if the
+  // change removed an edge): any failure instead makes every page walk again from its route file, and if even
+  // that can't be set up, the dev map is withdrawn (the runtime refuses every call without one) until a write
+  // succeeds. `failNextUpdate` is the tests' way in (api.failNextDevUpdate).
+  let failNextUpdate = false;
+  let devBroken = false;
+  const restartAllWalks = (why: string) => {
+    log(`[next-to-start] the dev map's update failed (${why}); every page is walked again before the next write`);
+    try {
+      for (const route of [...dev.walks.keys()]) dropWalk(route);
+      dev.routes.clear();
+      for (const [id, f] of dev.facts) if (isPage(id, f)) dev.routes.add(id);
+      dev.stale.clear();
+      for (const route of dev.routes) dev.stale.add(route);
+    } catch (error) {
+      devBroken = true;
+      log(`[next-to-start] the dev map can't be rebuilt (${error instanceof Error ? error.message : String(error)}); it is withdrawn, so every server function call is refused until it is`);
+    }
+  };
   /** A module's views changed (or it was deleted): bring the dev map's walks up to date. */
   const devChanged = (id: string) => {
+    try {
+      devChangedUnchecked(id);
+    } catch (error) {
+      restartAllWalks(`${relative(id)}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  const devChangedUnchecked = (id: string) => {
     const old = dev.facts.get(id);
     const next = merged(id);
     if (next) dev.facts.set(id, next);
     else dev.facts.delete(id);
+    if (failNextUpdate) {
+      failNextUpdate = false;
+      throw new Error("injected failure");
+    }
     const page = next !== undefined && isPage(id, next);
     if (page && !dev.routes.has(id)) {
       dev.routes.add(id);
@@ -427,6 +457,7 @@ export function serverFunctionPages(
   };
   /** The dev map: the pages walked again where they must be, then the same map compute() gives. */
   const devPages = (): ServerFunctionPages => {
+    if (devBroken) throw new Error("the dev map couldn't be rebuilt after a failed update");
     const factsOf = (m: string) => dev.facts.get(m);
     for (const route of dev.stale) {
       dropWalk(route);
@@ -518,10 +549,19 @@ export function serverFunctionPages(
     if (devWrite) clearTimeout(devWrite);
     devWrite = setTimeout(() => {
       const started = performance.now();
+      let pages: ServerFunctionPages;
+      try {
+        pages = devPages();
+      } catch (error) {
+        // No map rather than an outdated one: the runtime refuses every call until a write succeeds.
+        rmSync(file, { force: true });
+        restartAllWalks(error instanceof Error ? error.message : String(error));
+        return;
+      }
       // Written whole, then renamed over the old one: a request never reads half a file.
       mkdirSync(nodePath.dirname(file), { recursive: true });
       const temporary = `${file}.${process.pid}.tmp`;
-      writeFileSync(temporary, JSON.stringify(devPages()));
+      writeFileSync(temporary, JSON.stringify(pages));
       renameSync(temporary, file);
       lastWriteMs = performance.now() - started;
     }, Math.min(250, Math.max(30, 3 * lastWriteMs)));
@@ -530,7 +570,7 @@ export function serverFunctionPages(
   return {
     name: "next-to-start:server-function-pages",
     enforce: "pre",
-    api: { devPages, computedPages: () => compute().pages },
+    api: { devPages, computedPages: () => compute().pages, failNextDevUpdate: () => { failNextUpdate = true; } },
     configResolved(config) {
       root = config.root;
       if (options.routeFileIgnorePrefix === undefined && options.routeFileIgnorePattern === undefined) {
