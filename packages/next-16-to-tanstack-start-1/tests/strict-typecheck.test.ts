@@ -163,3 +163,24 @@ test("every stand-in and the generated vite.config.ts, app.config.ts, src/server
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// nodejs.org lists typescript and @types/react, not @types/react-dom: src/start/html-navigation.ts (react-dom/server)
+// and src/start/client.tsx (react-dom/client) failed its typecheck. The test above stubs React, so it can't see a
+// missing types package. Here every package without its own types that a written file imports has its @types
+// package in the migrated package.json, so the app's own typecheck finds it.
+test("an app with TypeScript and @types/react but no @types/react-dom: every untyped package the written files import has its types listed", async () => {
+  const { manifest } = await import("./harness.ts");
+  const out = await migrate({ ...FIXTURE, "package.json": manifest({ devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0" } }) });
+  const pkgJson = JSON.parse(out["package.json"] ?? "{}") as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+  const listed = (name: string) => Boolean(pkgJson.dependencies?.[name] ?? pkgJson.devDependencies?.[name]);
+  const untyped: Record<string, string> = { react: "@types/react", "react-dom": "@types/react-dom" };
+  const missing = new Set<string>();
+  for (const [file, text] of Object.entries(out)) {
+    if (!text || !/\.[cm]?tsx?$/.test(file) || file.endsWith(".d.ts")) continue;
+    for (const [, specifier = ""] of text.matchAll(/(?:from|import)\s*\(?\s*["']([^"'./][^"']*)["']/g)) {
+      const types = untyped[specifier.split("/")[0] ?? ""];
+      if (types && !listed(types)) missing.add(`${file} imports ${specifier}, but ${types} isn't listed`);
+    }
+  }
+  assert.deepEqual([...missing], []);
+});
