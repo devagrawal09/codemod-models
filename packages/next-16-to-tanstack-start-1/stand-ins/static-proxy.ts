@@ -5,7 +5,9 @@ import { definePlugin } from "nitro";
 import { staticMiddleware } from "srvx/static";
 import type * as RequestPipeline from "./next/request.ts";
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
-import { assetIdentity, canonicalPathOf, canonicalSpelling, devPublicPath } from "./static-proxy-path.ts";
+import * as publicPaths from "./static-proxy-path.ts";
+
+const { assetIdentity, canonicalPathOf, canonicalSpelling, devPublicPath } = publicPaths;
 
 const isAssetMethod = (method: string) => method === "GET" || method === "HEAD";
 
