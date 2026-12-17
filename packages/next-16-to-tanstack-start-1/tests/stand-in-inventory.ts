@@ -32,6 +32,7 @@ export const infrastructure = {
   "metadata-route-types.ts": ["rsc", ""],
   "next/client-hook.ts": ["rsc", "requireClientComponent"],
   "next/constants.ts": ["config", "PHASE_EXPORT PHASE_PRODUCTION_BUILD PHASE_PRODUCTION_SERVER PHASE_DEVELOPMENT_SERVER PHASE_TEST PHASE_INFO setPhase phaseOfViteCommand currentPhase"],
+  "next/internal-headers.ts": ["rsc", "PATH_PREFIX_HEADER ORIGINAL_COOKIE_HEADER INTERNAL_HEADER_PREFIX INTERNAL_REQUEST_HEADERS isInternalRequestHeader withoutInternalHeaders hasInternalHeader"],
   "next/page-headers.ts": ["rsc", "PAGE_LOCATION_HEADER"],
   "next/request.ts": ["rsc", "compileSource requestPath proxyCoversPath outsideBasePath basePathSlashLocation runNextPipeline bindPublicAssets continuePublicRequest isPublicContinuation serverFunctionCall localPage serverFunctionPages exactMatch withoutInternalHeaders pageChecks withPageHeaders refusalDetail withinCheckedCall"],
   "next/root-params.ts": ["rsc", "withRootParams"],

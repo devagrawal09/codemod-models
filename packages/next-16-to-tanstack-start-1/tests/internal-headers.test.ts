@@ -1,0 +1,165 @@
+// Every request header a stand-in reads is either the pipeline's own (stripped from every incoming request,
+// stand-ins/next/internal-headers.ts) or one a client may send, listed here with why that's safe to trust as
+// much as it is. A stand-in that starts reading a new header fails this until it's classified: a new internal
+// header can't be added without being stripped.
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+import ts from "typescript";
+
+const { INTERNAL_HEADER_PREFIX, INTERNAL_REQUEST_HEADERS, isInternalRequestHeader } = await import("../stand-ins/next/internal-headers.ts");
+
+/** Headers a client sends, read as the client's (or read from a response, not a request). */
+const CLIENT_OR_RESPONSE: Record<string, string> = {
+  "x-next-to-start-page": "the page hint: only on /_serverFn/ calls (dropped from every other request), and pageChecks takes it as a claim it checks against the router; trustedHeaders removes it before the function and proxy.ts see headers",
+  "x-nextjs-data": "Next.js's own client header: it picks the form of a basePath/trailing-slash redirect's Location, as Next.js does for any client that sends it",
+  cookie: "the client's cookies",
+  host: "the request's host, as Next.js reads it for has: host",
+  // Next keeps client-supplied forwarded values. The Vite and Nitro adapters fill only absent
+  // values; the generated pipeline neither routes nor authorizes using them.
+  "x-forwarded-for": "client value or socket peer default; not a trusted client identity",
+  "x-forwarded-host": "client value or host default; not the request pipeline's routing host",
+  "x-forwarded-port": "client value or socket port default",
+  "x-forwarded-proto": "client value or socket scheme default; the value is read only for the missing-port fallback",
+  accept: "content negotiation: whether a page request is a document (rememberPrefix)",
+  origin: "CSRF check of server functions against the request's origin",
+  "user-agent": "bot detection for streaming, as Next.js does",
+  "content-type": "the body's type (pages API body parser; NextResponse.json on its own headers)",
+  "if-modified-since": "pages API conditional responses",
+  "if-none-match": "pages API conditional responses",
+  "cache-control": "pages API conditional requests (no-cache), or read from a server function response",
+  location: "read from a response (a redirect), not a request",
+};
+
+/** The header names a stand-in reads: x.headers.get/has(NAME), getRequestHeader(NAME), x.headers[NAME]. */
+function readsIn(file: string, text: string): { name: string; at: string }[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const constants = new Map<string, string>();
+  const imported = new Map<string, string>();
+  const visitDecl = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && ts.isStringLiteralLike(node.initializer))
+      constants.set(node.name.text, node.initializer.text);
+    if (ts.isImportSpecifier(node)) imported.set(node.name.text, (node.propertyName ?? node.name).text);
+    ts.forEachChild(node, visitDecl);
+  };
+  visitDecl(source);
+  const internal: Record<string, string> = { PATH_PREFIX_HEADER: "x-next-path-prefix", ORIGINAL_COOKIE_HEADER: "x-next-original-cookie", PAGE_LOCATION_HEADER: "x-next-to-start-page" };
+  const nameOf = (arg: ts.Expression | undefined): string | null => {
+    if (!arg) return null;
+    if (ts.isStringLiteralLike(arg)) return arg.text.toLowerCase();
+    if (ts.isIdentifier(arg)) {
+      const local = constants.get(arg.text);
+      if (local) return local.toLowerCase();
+      const original = imported.get(arg.text) ?? arg.text;
+      if (internal[original]) return internal[original] ?? null;
+      return `<${arg.text}>`;
+    }
+    return `<${arg.getText(source)}>`;
+  };
+  const found: { name: string; at: string }[] = [];
+  const at = (node: ts.Node) => `${file}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}`;
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+      const method = node.expression.name.text;
+      const target = node.expression.expression.getText(source);
+      if ((method === "get" || method === "has") && /headers$/i.test(target)) {
+        const name = nameOf(node.arguments[0]);
+        if (name) found.push({ name, at: at(node) });
+      }
+    }
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "getRequestHeader") {
+      const name = nameOf(node.arguments[0]);
+      if (name) found.push({ name, at: at(node) });
+    }
+    if (ts.isElementAccessExpression(node) && /headers$/i.test(node.expression.getText(source)) && !ts.isNumericLiteral(node.argumentExpression)) {
+      const name = nameOf(node.argumentExpression);
+      if (name) found.push({ name, at: at(node) });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+test("every request header a stand-in reads is stripped as internal or classified as a client's", () => {
+  const dir = new URL("../stand-ins/", import.meta.url);
+  const unclassified: string[] = [];
+  const seen = new Set<string>();
+  for (const file of readdirSync(dir, { recursive: true }) as string[]) {
+    if (!/\.tsx?$/.test(file) || file.endsWith(".d.ts") || file.startsWith("next/test-router")) continue;
+    // next-config-at-build.ts evaluates next.config at build time: no request.
+    if (file === "next-config-at-build.ts") continue;
+    for (const { name, at } of readsIn(file, readFileSync(new URL(file, dir), "utf8"))) {
+      seen.add(name);
+      // A name read through a variable (next.config's has rules, proxy.ts's own) is the app's, not ours.
+      if (name.startsWith("<")) continue;
+      if (isInternalRequestHeader(name) || name in CLIENT_OR_RESPONSE) continue;
+      unclassified.push(`${at}: ${name}`);
+    }
+  }
+  assert.deepEqual(unclassified, [], "classify each: add it to stand-ins/next/internal-headers.ts (stripped) or to CLIENT_OR_RESPONSE here, with why");
+  // The internal ones the stand-ins read are on the strip list, and nothing on it is a client's.
+  for (const name of INTERNAL_REQUEST_HEADERS) assert.ok(seen.has(name), `${name} is on the strip list but no stand-in reads it`);
+  for (const name of Object.keys(CLIENT_OR_RESPONSE)) assert.ok(!isInternalRequestHeader(name), name);
+  assert.equal(INTERNAL_HEADER_PREFIX, "x-middleware-");
+});
+
+/**
+ * Cookies the stand-ins define and read, client-controlled by nature, each allowed only where it decides nothing
+ * on the server: a use anywhere else fails until it's classified.
+ */
+const COOKIE_USES: Record<string, { where: (string | RegExp)[]; why: string }> = {
+  __next_path_prefix: {
+    // The server reads it only to clear a stale one; the browser's router reads it to show URLs without the prefix.
+    where: ["next/request.ts#rememberPrefix", /^path-prefix\.ts#client$/],
+    why: "the server never routes by it (it takes the prefix from its own proxy run, PATH_PREFIX_HEADER); in the browser it only steers the client router, whose data comes through server functions pageChecks checks for the route's own URL",
+  },
+};
+
+test("every cookie a stand-in reads by name is used only where it's classified as the client's to set", () => {
+  const dir = new URL("../stand-ins/", import.meta.url);
+  const misplaced: string[] = [];
+  const defined = new Set<string>();
+  for (const file of readdirSync(dir, { recursive: true }) as string[]) {
+    if (!/\.tsx?$/.test(file) || file.endsWith(".d.ts")) continue;
+    const text = readFileSync(new URL(file, dir), "utf8");
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    // Cookie names a stand-in defines (const X_COOKIE = "name") or reads literally (cookies.get("name")).
+    const names = new Map<string, string>();
+    const collect = (node: ts.Node): void => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && /_COOKIE$/.test(node.name.text) && node.initializer && ts.isStringLiteralLike(node.initializer))
+        names.set(node.name.text, node.initializer.text);
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && /^(get|has)$/.test(node.expression.name.text) && /cookies\)?$/.test(node.expression.expression.getText(source)) && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0]))
+        misplaced.push(`${file}: cookies.${node.expression.name.text}(${JSON.stringify(node.arguments[0].text)}): classify it in COOKIE_USES`);
+      ts.forEachChild(node, collect);
+    };
+    collect(source);
+    for (const [constant, name] of names) {
+      defined.add(name);
+      const allowed = COOKIE_USES[name];
+      const where = (node: ts.Node): string => {
+        for (let n: ts.Node | undefined = node.parent; n; n = n.parent) {
+          if (ts.isFunctionDeclaration(n) && n.name) return `${file}#${n.name.text}`;
+          if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && /^(client|server)$/.test(n.expression.name.text)) return `${file}#${n.expression.name.text}`;
+        }
+        return `${file}#<module>`;
+      };
+      const visit = (node: ts.Node): void => {
+        if (ts.isIdentifier(node) && node.text === constant && !ts.isVariableDeclaration(node.parent)) {
+          const at = where(node);
+          if (!allowed || !allowed.where.some((w) => (typeof w === "string" ? w === at : w.test(at)))) misplaced.push(`${at}: ${name}`);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+    }
+  }
+  assert.deepEqual(misplaced, [], "a cookie read where it isn't classified: take the value from the pipeline instead, or classify the use with why it decides nothing on the server");
+  for (const name of Object.keys(COOKIE_USES)) assert.ok(defined.has(name), `${name} is classified but no stand-in defines it`);
+});
+
+test("internal header names match whatever case or spelling the client sends", () => {
+  for (const name of ["x-next-path-prefix", "X-Next-Path-Prefix", "X-NEXT-ORIGINAL-COOKIE", "x-middleware-rewrite", "X-Middleware-Request-X-User"])
+    assert.ok(isInternalRequestHeader(name), name);
+  for (const name of ["x-next-to-start-page", "x-nextjs-data", "cookie", "x-pathname", "x-next-path-prefix-x"]) assert.ok(!isInternalRequestHeader(name), name);
+});

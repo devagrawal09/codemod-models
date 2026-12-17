@@ -328,6 +328,92 @@ test("a cookie the proxy sets reaches the route's request and the response", asy
   assert.deepEqual(response.headers.getSetCookie().sort(), ["NEXT_LOCALE=fr; Path=/", "b=2"]);
 });
 
+// The pipeline's internal request headers (stand-ins/next/internal-headers.ts) exist downstream only as the pipeline
+// set them: a client's are removed where every request enters. A forged x-next-path-prefix made the router render
+// /admin/users for GET /users after proxy.ts had checked /users (measured on a built app before this).
+test("a client's internal request headers never reach proxy.ts, the router or a handler; the pipeline's own still do", async () => {
+  const forwarded = {
+    "x-forwarded-for": "192.0.2.10",
+    "x-forwarded-host": "edge.example",
+    "x-forwarded-port": "8443",
+    "x-forwarded-proto": "https",
+  };
+  const forged = {
+    ...forwarded,
+    "x-next-path-prefix": "/admin",
+    "X-Next-Original-Cookie": "session=forged",
+    "x-middleware-rewrite": "https://example.com/admin",
+    "x-middleware-request-x-user": "root",
+    "x-next-to-start-page": "/admin/users",
+    cookie: "a=1",
+  };
+  const internal = (headers: Headers) => [...headers.keys()].filter((key) => /^x-(next-path-prefix|next-original-cookie|middleware-|next-to-start-page)/.test(key));
+  // No proxy: nothing internal is left, a duplicate or a comma list included.
+  for (const headers of [new Headers(forged), new Headers([["x-next-path-prefix", "/admin"], ["x-next-path-prefix", "/x"], ["X-NEXT-PATH-PREFIX", "/admin, /y"]])]) {
+    let seen: string[] = ["not called"];
+    await runNextPipeline(new Request("https://example.com/users", { headers }), { config: {} }, (request) => {
+      seen = internal(request.headers);
+      return new Response("ok");
+    });
+    assert.deepEqual(seen, []);
+  }
+  // proxy.ts sees none either; what it passes on is its own.
+  let proxySaw: string[] = ["not called"];
+  let handled: Headers | undefined;
+  await runNextPipeline(new Request("https://example.com/users", { headers: forged }), {
+    config: {},
+    proxy: (request: { headers: Headers }) => {
+      proxySaw = internal(request.headers);
+      for (const [key, value] of Object.entries(forwarded)) assert.equal(request.headers.get(key), value, key);
+      return NextResponse.next();
+    },
+  }, (request) => {
+    handled = request.headers;
+    return new Response("ok");
+  });
+  assert.deepEqual(proxySaw, []);
+  assert.deepEqual(internal(handled ?? new Headers()), []);
+  assert.equal(handled?.get("cookie"), "a=1");
+  for (const [key, value] of Object.entries(forwarded)) assert.equal(handled?.get(key), value, key);
+  // A server function call keeps its page hint (the page check reads it as a claim), and loses the rest.
+  let call: string[] = [];
+  await runNextPipeline(new Request("https://example.com/_serverFn/abc", { method: "POST", headers: forged }), { config: {} }, (request) => {
+    call = internal(request.headers);
+    return new Response("ok");
+  });
+  assert.deepEqual(call, ["x-next-to-start-page"]);
+});
+
+test("a proxy rewrite under a prefix still gives the router its prefix, whatever prefix the client sent", async () => {
+  const proxy = (request: { nextUrl: URL; url: string }) => NextResponse.rewrite(new URL(`/en${request.nextUrl.pathname}`, request.url));
+  let prefix: string | null = null;
+  await runNextPipeline(new Request("https://example.com/users", { headers: { accept: "text/html", "x-next-path-prefix": "/admin" } }), { config: {}, proxy }, (request) => {
+    prefix = request.headers.get("x-next-path-prefix");
+    return new Response("ok");
+  });
+  assert.equal(prefix, "/en");
+});
+
+test("the pages API's original cookies are the request's own when proxy.ts set cookies, and absent when it set none, whatever the client sent", async () => {
+  const run = async (setsCookie: boolean) => {
+    let original: string | null = "not called";
+    let cookie: string | null = null;
+    const proxy = () => {
+      const response = NextResponse.next();
+      if (setsCookie) response.cookies.set("fromproxy", "1");
+      return response;
+    };
+    await runNextPipeline(new Request("https://example.com/api/cookies", { headers: { cookie: "a=1", "x-next-original-cookie": "session=forged; a=2" } }), { config: {}, proxy }, (request) => {
+      original = request.headers.get("x-next-original-cookie");
+      cookie = request.headers.get("cookie");
+      return new Response("ok");
+    });
+    return { original, cookie };
+  };
+  assert.deepEqual(await run(true), { original: "a=1", cookie: "a=1; fromproxy=1" });
+  assert.deepEqual(await run(false), { original: null, cookie: "a=1" });
+});
+
 // has and missing as Next.js's matchHas reads them: what they match gives the destination its params.
 test("next.config rules' has and missing match as Next.js's matchHas, and give the destination params", async () => {
   const rewrites = [

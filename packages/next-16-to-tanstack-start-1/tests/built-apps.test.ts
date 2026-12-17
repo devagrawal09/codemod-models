@@ -1695,6 +1695,32 @@ test("a path that differs from a protected route only by case or spelling never 
 // December 16: a URL that matched only a layout (app/vault/layout.tsx, no page) answered 404 with the layout's
 // content in the HTML and in the page's data: the not-found rendered inside the layout, whose loader had run.
 // Next.js renders its root not-found and never runs the layout. Next.js 16.2's answer is beside each row.
+// The pipeline's internal request headers (stand-ins/next/internal-headers.ts) can't come from a client. A forged
+// x-next-path-prefix made the server's router render /admin/users (and run its data) for GET /users after proxy.ts
+// had checked /users; a forged x-next-original-cookie replaced the cookies a pages API route read with ones
+// proxy.ts never saw. Next.js 16.2.0 ignores both: each row has its answer.
+test("forged internal request headers change nothing a request gets, as on Next.js; the proxy's own prefix rewrite still works", options, async () => {
+  const { INTERNAL_HEADERS_FIXTURE, INTERNAL_HEADER_MARKERS, INTERNAL_HEADER_ROWS } = await import("./tools/internal-headers-fixture.mjs" as string);
+  await builtApp({ "package.json": manifest("internal-headers"), ...INTERNAL_HEADERS_FIXTURE }, async (dir) => {
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      for (const [what, path, headers, status, location, markers, json] of INTERNAL_HEADER_ROWS as [string, string, Record<string, string>, number, string | null, string[], unknown][]) {
+        const response = await fetch(origin + path, { redirect: "manual", headers });
+        const body = (await response.text()).replaceAll("<!-- -->", "");
+        assert.deepEqual(
+          {
+            status: response.status,
+            location: response.headers.get("location"),
+            markers: (INTERNAL_HEADER_MARKERS as string[]).filter((marker) => body.includes(marker)),
+            json: json === null ? null : JSON.parse(body),
+          },
+          { status, location, markers, json },
+          `${what} (${path}): Next.js 16.2.0 answers ${status}${location ? ` ${location}` : ""} ${markers.join(",")}`,
+        );
+      }
+    });
+  });
+});
+
 test("a URL that matches only a layout gets the root 404, and the layout never runs", options, async () => {
   const layout = (name: string, marker: string) =>
     `export default async function ${name}({ children }: { children: React.ReactNode }) {\n  const { appendFileSync } = await import("node:fs");\n  appendFileSync("layouts.log", "${marker}\\n");\n  return <section><p>${marker}</p>{children}</section>;\n}\n`;

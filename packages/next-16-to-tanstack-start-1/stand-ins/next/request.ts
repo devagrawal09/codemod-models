@@ -3,6 +3,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync, statSync } from "node:fs";
 
+import { hasInternalHeader, ORIGINAL_COOKIE_HEADER, PATH_PREFIX_HEADER, withoutInternalHeaders } from "./internal-headers";
 import { PAGE_LOCATION_HEADER } from "./page-headers";
 import { isNextResponseNext, NextFetchEvent, nextRequestHeaders, rewriteOf, toNextRequest, type NextRequest } from "./server";
 
@@ -354,8 +355,7 @@ function proxyRedirect(response: Response, requestUrl: URL): Response {
   });
 }
 
-// support/path-prefix.ts reads these; it runs in the browser too, so it can't import this module.
-const PATH_PREFIX_HEADER = "x-next-path-prefix";
+// support/path-prefix.ts reads this; it runs in the browser too, so it can't import this module.
 const PATH_PREFIX_COOKIE = "__next_path_prefix";
 
 /** The prefix a rewrite puts in front of the whole path (`/polls` -> `/en/polls`), or null. */
@@ -463,19 +463,25 @@ export async function runNextPipeline(
 ): Promise<Response> {
   const { config, proxy } = pipeline;
   const url = new URL(request.url);
-  // Next.js strips its internal headers (x-middleware-*) from every incoming request: a client can't set
-  // what proxy.ts or the pipeline would. What the app's own proxy.ts sets later still reaches the page.
-  if ([...request.headers.keys()].some((key) => key.startsWith("x-middleware-")))
+  // Every request enters here (the server entry, the static proxy, the basePath guard; vite dev through the
+  // same server entry), and nothing before this uses the pipeline's internal headers. Next.js strips its internal headers
+  // (x-middleware-*) from every incoming request; the pipeline's own (internal-headers.ts: the prefix the router
+  // matches under, the pages API's original cookies) go the same way, so a client can't set what proxy.ts or the
+  // pipeline would. What the app's own proxy.ts sets later still reaches the page. Only where the request enters:
+  // a run for a rewrite's target (staticRewrites) carries the headers this pipeline set, which are its own.
+  const functionCall = url.pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/");
+  // The page hint (PAGE_LOCATION_HEADER) belongs to server function calls, where pageChecks reads it as a claim
+  // to check; no other request has one.
+  if (staticRewrites.length === 0 && (hasInternalHeader(request.headers) || (!functionCall && request.headers.has(PAGE_LOCATION_HEADER))))
     request = new Request(request.url, {
       method: request.method,
-      headers: withoutInternalHeaders(request.headers),
+      headers: withoutHint(withoutInternalHeaders(request.headers), !functionCall),
       body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
       signal: request.signal,
       duplex: "half",
     } as RequestInit);
   // Start's server function calls go to a fixed path; the page they load for is in a header.
-  if (url.pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/"))
-    return serverFunctionCall(request, pipeline, handle);
+  if (functionCall) return serverFunctionCall(request, pipeline, handle);
   // The path the router will match, which every rule below matches too (requestPath). A path not in its one
   // spelling gets ONE 308, here, before anything else runs: to its one spelling, to a public file's own path when
   // it names one (the asset index's canonicalPathOf), and with the basePath and trailingSlash policy applied, so a
@@ -566,7 +572,7 @@ export async function runNextPipeline(
         const set = result.headers.getSetCookie().map((line) => line.split(";")[0] ?? "").filter((pair) => pair.includes("="));
         if (set.length) {
           // Pages API routes don't see the cookies proxy.ts set, only the request's (src/start/pages-api.ts restores them).
-          passed.set("x-next-original-cookie", passed.get("cookie") ?? "");
+          passed.set(ORIGINAL_COOKIE_HEADER, passed.get("cookie") ?? "");
           const cookies = new Map((passed.get("cookie") ?? "").split(";").map((p) => p.trim()).filter(Boolean).map((p) => [p.slice(0, p.indexOf("=")), p] as const));
           for (const pair of set) cookies.set(pair.slice(0, pair.indexOf("=")), pair);
           passed.set("cookie", [...cookies.values()].join("; "));
@@ -890,10 +896,12 @@ function trustedHeaders(from: Headers): Headers {
   return headers;
 }
 
-/** `from` without Next.js's internal `x-middleware-*` headers, which Next.js strips from every incoming request. */
-export function withoutInternalHeaders(from: Headers): Headers {
-  const headers = new Headers(from);
-  for (const key of [...headers.keys()]) if (key.startsWith("x-middleware-")) headers.delete(key);
+/** `from` without the pipeline's internal headers (src/start/next/internal-headers.ts), which no client may send. */
+export { withoutInternalHeaders };
+
+/** `headers` without the page hint, when `drop`. */
+function withoutHint(headers: Headers, drop: boolean): Headers {
+  if (drop) headers.delete(PAGE_LOCATION_HEADER);
   return headers;
 }
 
