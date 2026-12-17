@@ -1005,13 +1005,14 @@ test("a tsconfig path with a longer prefix comes before a shorter one in Vite's 
 
 test("the built server loads the .env files when it starts, before the app's modules", async () => {
   const out = await migrate({});
-  assert.match(out["vite.config.ts"]!, /plugins: \["\.\/src\/start\/runtime-env\.ts"/);
-  assert.match(out["src/start/runtime-env.ts"]!, /\.loadEnvFile\(file\)/);
+  assert.match(out["vite.config.ts"]!, /runtimeEnvBuild\(\)/);
+  assert.match(out["src/start/runtime-env-build.ts"]!, /import "\.\/\$\{bootstrapFile\}";/);
+  assert.match(out["src/start/runtime-env-bootstrap.mjs"]!, /\.loadEnvFile\(file\)/);
 });
 
 test("the built server exits on SIGTERM and SIGINT as next start does (a Nitro plugin)", async () => {
   const out = await migrate({});
-  assert.match(out["vite.config.ts"]!, /plugins: \["\.\/src\/start\/runtime-env\.ts", ?"\.\/src\/start\/exit-on-signal\.ts"/);
+  assert.match(out["vite.config.ts"]!, /"\.\/src\/start\/runtime-env\.ts", ?"\.\/src\/start\/exit-on-signal\.ts"/);
   assert.match(out["src/start/exit-on-signal.ts"]!, /export default function exitOnSignalPlugin/);
 });
 

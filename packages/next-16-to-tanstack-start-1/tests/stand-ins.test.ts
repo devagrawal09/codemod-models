@@ -98,14 +98,16 @@ test("a built server without NODE_ENV loads production dotenv files before app i
     delete env.NODE_ENV;
     delete env.DOTENV_RUNTIME_TEST;
     delete env.DOTENV_RUNTIME_LOCAL;
-    const module = new URL("../stand-ins/runtime-env.ts", import.meta.url);
-    const run = (env: NodeJS.ProcessEnv) => execFileSync(process.execPath, [
+    const module = new URL("../stand-ins/runtime-env-bootstrap.mjs", import.meta.url);
+    const run = (env: NodeJS.ProcessEnv, development = false) => execFileSync(process.execPath, [
       "--input-type=module", "--eval",
-      `await import(${JSON.stringify(module.href)}); console.log(process.env.NODE_ENV, process.env.DOTENV_RUNTIME_TEST, process.env.DOTENV_RUNTIME_LOCAL ?? "none");`,
+      `(await import(${JSON.stringify(module.href)})).loadRuntimeEnv(${development}); console.log(process.env.NODE_ENV, process.env.DOTENV_RUNTIME_TEST, process.env.DOTENV_RUNTIME_LOCAL ?? "none");`,
     ], { cwd, env, encoding: "utf8" }).trim();
     assert.equal(run(env), "production production-file local");
-    assert.equal(run({ ...env, NODE_ENV: "development" }), "development development-file local");
+    assert.equal(run({ ...env, NODE_ENV: "development" }), "development production-file local");
+    assert.equal(run(env, true), "development development-file local");
     assert.equal(run({ ...env, NODE_ENV: "test" }), "test test-file none");
+    assert.equal(run({ ...env, DOTENV_RUNTIME_TEST: "explicit" }), "production explicit local");
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -113,12 +115,12 @@ test("a built server without NODE_ENV loads production dotenv files before app i
 
 // PeaNUT generates its Auth.js secret only `if (process.env.NEXT_RUNTIME === "nodejs")`; on the built
 // server that read undefined, so every auth call failed with MissingSecret.
-test("the server-start plugin makes NEXT_RUNTIME nodejs, as Next.js's server code sees it, before app modules load", async () => {
+test("the server-start loader makes NEXT_RUNTIME nodejs, as Next.js's server code sees it, before app modules load", async () => {
   const { execFileSync } = await import("node:child_process");
-  const plugin = new URL("../stand-ins/runtime-env.ts", import.meta.url).href;
-  // What an app module loaded after the plugin reads, in a fresh process (no .env files in the cwd).
+  const loader = new URL("../stand-ins/runtime-env-bootstrap.mjs", import.meta.url).href;
+  // What an app module loaded after the bootstrap reads, in a fresh process (no .env files in the cwd).
   const read = (env: Record<string, string>) =>
-    execFileSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(plugin)}); console.log(process.env.NEXT_RUNTIME === "nodejs" ? "nodejs" : String(process.env.NEXT_RUNTIME))`], {
+    execFileSync(process.execPath, ["--input-type=module", "-e", `(await import(${JSON.stringify(loader)})).loadRuntimeEnv(); console.log(process.env.NEXT_RUNTIME === "nodejs" ? "nodejs" : String(process.env.NEXT_RUNTIME))`], {
       env: { PATH: process.env.PATH ?? "", ...env },
       cwd: new URL("../stand-ins/", import.meta.url),
     }).toString().trim();
