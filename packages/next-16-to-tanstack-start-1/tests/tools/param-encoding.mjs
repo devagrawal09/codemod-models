@@ -104,7 +104,10 @@ export async function paramNavigation(dir, origin) {
     await tab.waitForFunction(() => document.documentElement.dataset.hydrated === "yes");
     await tab.evaluate(() => { window.__fixtureNav = true; });
     await tab.getByRole("link", { name: "Navigate" }).click();
-    await tab.waitForURL(origin + browserTo);
+    // The URL the link requests is a row too: a link that spells it otherwise (`..%252F..`) isn't this navigation.
+    await tab.waitForURL((url) => url.pathname !== "/", { timeout: 15000 }).catch(() => {});
+    const reached = await tab.evaluate(() => location.pathname);
+    if (reached !== browserTo) return { reached, errors };
     // A navigation that renders no page is a row of its own (what the URL and the document show), not a crash.
     const rendered = await tab.locator("#page").waitFor({ state: "attached", timeout: 15000 }).then(() => true, () => false);
     if (!rendered) return {
