@@ -107,6 +107,30 @@ test("the static candidate scan uses the page proxy's matcher without request co
     ["/reports/sample.txt", url, "/mount"]);
 });
 
+// An object matcher's has and missing read the request as Next.js's middleware matcher does (matchHas): proxy.ts
+// runs on a request they match, and not on one they don't.
+test("an object matcher { source, has, missing } runs proxy.ts on a matching request only", async () => {
+  let calls = 0;
+  const pipeline = {
+    config: {},
+    matcher: [{ source: "/admin/:path*", has: [{ type: "cookie" as const, key: "session" }], missing: [{ type: "header" as const, key: "x-skip-proxy" }] }],
+    proxy: () => {
+      calls += 1;
+      return new Response("from proxy", { status: 401 });
+    },
+  };
+  const run = async (headers: Record<string, string>, path = "/admin/settings") => {
+    const before = calls;
+    const response = await runNextPipeline(new Request(`https://example.com${path}`, { headers }), pipeline, () => new Response("page"));
+    return [response.status, calls - before];
+  };
+  assert.deepEqual(await run({ cookie: "session=1" }), [401, 1], "has matches, missing doesn't: proxy runs");
+  assert.deepEqual(await run({}), [200, 0], "no session cookie: no proxy");
+  assert.deepEqual(await run({ cookie: "session=1", "x-skip-proxy": "1" }), [200, 0], "missing present: no proxy");
+  assert.deepEqual(await run({ cookie: "session=" }), [200, 0], "an empty cookie is no cookie, as in Next.js");
+  assert.deepEqual(await run({ cookie: "session=1" }, "/public"), [200, 0], "source doesn't match: no proxy");
+});
+
 test("a public request continuation marks only the original Request object", async () => {
   const request = new Request("https://example.com/document.txt");
   await continuePublicRequest(request, current => {
@@ -339,6 +363,119 @@ test("a cookie the proxy sets reaches the route's request and the response", asy
   });
   assert.equal(seen, "a=1; NEXT_LOCALE=fr");
   assert.deepEqual(response.headers.getSetCookie().sort(), ["NEXT_LOCALE=fr; Path=/", "b=2"]);
+});
+
+// has and missing as Next.js's matchHas reads them: what they match gives the destination its params.
+test("next.config rules' has and missing match as Next.js's matchHas, and give the destination params", async () => {
+  const rewrites = [
+    { source: "/blog/:slug", destination: "/p/:slug/:lang/:tenant/:xlang", has: [{ type: "cookie" as const, key: "lang" }, { type: "host" as const, value: "(?<tenant>[a-z]+)\\.example\\.com" }, { type: "header" as const, key: "X-Lang" }] },
+    { source: "/q", destination: "/q/:v", has: [{ type: "query" as const, key: "v", value: "(?<v>.*)" }] },
+    { source: "/h", destination: "/h/:host", has: [{ type: "host" as const, value: "docs\\.example\\.com" }] },
+    { source: "/m", destination: "/m-missing", missing: [{ type: "header" as const, key: "x-skip" }] },
+    { source: "/go", destination: "/target/:v", has: [{ type: "query" as const, key: "v" }] },
+    { source: "/label/%E6%9D%B1", destination: "/east" },
+    { source: "/esc/%28x%29", destination: "/paren" },
+  ];
+  const run = async (path: string, headers: Record<string, string>, origin = "https://docs.example.com") => {
+    let seen = "";
+    await runNextPipeline(new Request(`${origin}${path}`, { headers }), { config: { rewrites: async () => ({ beforeFiles: rewrites }) } }, (request) => {
+      seen = new URL(request.url).pathname;
+      return new Response("ok");
+    });
+    return seen;
+  };
+  // A cookie's value decoded and unquoted (the first of its name), the host without its port, a header key's letters.
+  assert.equal(await run("/blog/hi", { cookie: 'other=1; lang="fr%2DCA"; lang=en', "x-lang": "de" }, "https://Acme.example.com:3000"), "/p/hi/fr-CA/acme/de");
+  // A query's last value; a host matched with no group is the host param.
+  assert.equal(await run("/q?v=a&v=b", {}), "/q/b");
+  assert.equal(await run("/h", {}), "/h/docs.example.com");
+  // An empty value is no value: a has doesn't match it, and a missing isn't refused by it.
+  assert.equal(await run("/blog/hi", { cookie: "lang=", "x-lang": "de" }, "https://acme.example.com"), "/blog/hi");
+  assert.equal(await run("/m", { "x-skip": "" }), "/m-missing");
+  assert.equal(await run("/m", { "x-skip": "1" }), "/m");
+  // A repeated query key with no value pattern: its values, as path segments.
+  assert.equal(await run("/go?v=one&v=two", {}), "/target/one/two");
+  // A source with escapes matches the path as sent, as in Next.js (rules read the router's decoded path).
+  assert.equal(await run("/label/%E6%9D%B1", {}), "/east");
+  // An escape of a character the pattern syntax reads stays as written (and doesn't become a group).
+  assert.equal(await run("/esc/x", {}), "/esc/x");
+  // A header value filled with a non-ASCII param gets it as sent, escaped, as on Next.js (Headers.set threw).
+  // Next.js 16.2, measured (macOS): a path param as the path was sent; a has param (query, header, cookie) decoded.
+  const headerRules = async () => [
+    { source: "/label/:name", headers: [{ key: "x-label", value: "n=:name" }] },
+    { source: "/q", has: [{ type: "query" as const, key: "name" }], headers: [{ key: "x-label", value: "n=:name" }] },
+    { source: "/h", has: [{ type: "header" as const, key: "x-name" }], headers: [{ key: "x-label", value: "n=:xname" }] },
+    { source: "/c", has: [{ type: "cookie" as const, key: "name" }], headers: [{ key: "x-label", value: "n=:name" }] },
+    { source: "/o", has: [{ type: "query" as const, key: "name", value: "(?<prefix>a)?b" }], headers: [{ key: "x-label", value: "ok" }] },
+    { source: "/u", has: [{ type: "query" as const, key: "name", value: "(?<prefix>a)?b" }], headers: [{ key: "x-label", value: "n=:prefix" }] },
+  ];
+  const label = async (path: string, headers: Record<string, string> = {}) => {
+    const response = await runNextPipeline(new Request(`https://example.com${path}`, { headers }), { config: { headers: headerRules } }, () => new Response("ok"));
+    return [response.status, response.headers.get("x-label")];
+  };
+  for (const [path, headers, expected] of [
+    ["/label/%E6%9D%B1", {}, "n=%E6%9D%B1"],
+    ["/label/hello%20world", {}, "n=hello%20world"],
+    ["/label/a+b", {}, "n=a+b"],
+    ["/label/100%25", {}, "n=100%25"],
+    ["/label/a%0Db", {}, "n=a%0Db"],
+    ["/q?name=hello+world", {}, "n=hello world"],
+    ["/q?name=hello%20world", {}, "n=hello world"],
+    ["/q?name=a%2Bb", {}, "n=a+b"],
+    ["/q?name=100%25", {}, "n=100%"],
+    ["/h", { "x-name": "hello world" }, "n=hello world"],
+    ["/h", { "x-name": "100%" }, "n=100%"],
+    ["/c", { cookie: "name=hello%20world" }, "n=hello world"],
+    // A control character in a has param: escaped, so it can't break the header (Next.js answers 500 here).
+    ["/q?name=a%0Db", {}, "n=a%0Db"],
+    ["/q?name=a%0Ab", {}, "n=a%0Ab"],
+    ["/c", { cookie: "name=a%0Db" }, "n=a%0Db"],
+    // An optional named group that took no part is no crash: a static header is set (Next.js: 200, ok).
+    ["/o?name=b", {}, "ok"],
+    ["/o?name=ab", {}, "ok"],
+    ["/u?name=ab", {}, "n=a"],
+    // Used while absent: empty here; Next.js 16.2 answers 500 (its compile throws on the missing param).
+    ["/u?name=b", {}, "n="],
+  ] as const)
+    assert.deepEqual(await label(path, headers), [200, expected], path + JSON.stringify(headers));
+  // A header whose name has a param in it isn't sent: Next.js 16.2 fills it from the request (measured: /k/abc with
+  // x-:name sends x-abc; :name sends set-cookie, location, CSP, x-middleware-rewrite as the request says), which
+  // lets a request choose the name. The rule's other headers are sent; a written name, reserved or not, is.
+  const nameRules = async () => [
+    { source: "/r/:name", headers: [{ key: ":name", value: "evil" }, { key: "x-written", value: "evil" }] },
+    { source: "/k/:name", headers: [{ key: "x-:name", value: "evil" }] },
+    { source: "/rq", has: [{ type: "query" as const, key: "n" }], headers: [{ key: ":n", value: "evil" }] },
+    { source: "/rh", has: [{ type: "header" as const, key: "x-n" }], headers: [{ key: ":xn", value: "evil" }] },
+    { source: "/rc", has: [{ type: "cookie" as const, key: "n" }], headers: [{ key: ":n", value: "evil" }] },
+    { source: "/s", headers: [{ key: "Content-Security-Policy", value: "evil" }, { key: "x-frame-options", value: "evil" }] },
+  ];
+  const evil = async (path: string, headers: Record<string, string> = {}) => {
+    const response = await runNextPipeline(new Request(`https://example.com${path}`, { headers }), { config: { headers: nameRules } }, () => new Response("ok"));
+    return [response.status, [...response.headers].filter(([, value]) => value === "evil").map(([name]) => name)];
+  };
+  const warn = console.warn;
+  const warnings: string[] = [];
+  console.warn = (line: string) => warnings.push(line);
+  try {
+    for (const [path, headers, set] of [
+      ["/r/set-cookie", {}, ["x-written"]], // Next.js: set-cookie, x-written
+      ["/r/Location", {}, ["x-written"]], // Next.js: location, x-written
+      ["/r/x-ok", {}, ["x-written"]], // Next.js: x-ok, x-written
+      ["/k/abc", {}, []], // Next.js: x-abc
+      ["/k/accel-redirect", {}, []], // Next.js: x-accel-redirect
+      ["/rq?n=set-cookie", {}, []], // Next.js: set-cookie
+      ["/rh", { "x-n": "Service-Worker-Allowed" }, []], // Next.js: service-worker-allowed
+      ["/rc", { cookie: "n=location" }, []], // Next.js: location
+      ["/s", {}, ["content-security-policy", "x-frame-options"]], // written by the rule's author: sent, as on Next.js
+    ] as const)
+      assert.deepEqual(await evil(path, headers), [200, set], path + JSON.stringify(headers));
+    // One warning per rule and key, naming the source and the key as written: nothing from the request.
+    assert.equal(warnings.filter((line) => line.includes('"/r/:name"')).length, 1);
+    assert.ok(warnings.some((line) => line === '[next-to-start] next.config headers() rule for "/k/:name": the header "x-:name" isn\'t sent, because its name has a param in it (a request would choose the name). Write the name out.'));
+    assert.ok(!warnings.some((line) => /set-cookie|accel|Service-Worker|location/i.test(line)), "no request text in a warning");
+  } finally {
+    console.warn = warn;
+  }
 });
 
 test("a proxy rewrite passes only its selected request headers and hides the internal metadata", async () => {
@@ -1635,4 +1772,147 @@ test("a call whose arguments include a FormData goes as that FormData, and comes
     raw.set(ACTION_ARGS_FIELD, JSON.stringify(bad));
     assert.throws(() => decodeActionArgs(raw), /Invalid server action arguments/, JSON.stringify(bad));
   }
+});
+
+// next.config's runtime options are evaluated once, as the app builds, and the server gets plain data.
+test("next.config's headers(), redirects() and rewrites() are baked as plain data, and a failing one is named", async () => {
+  const { bakeNextConfig, bakedModule } = await import("../stand-ins/next-config-at-build.ts");
+  let calls = 0;
+  const data = await bakeNextConfig({
+    basePath: "/docs",
+    trailingSlash: true,
+    async headers() {
+      calls += 1;
+      return [{ source: "/:path*", headers: [{ key: "x-calls", value: String(calls) }] }];
+    },
+    redirects: () => [{ source: "/old", destination: "/", permanent: true }],
+    rewrites: async () => ({ beforeFiles: [{ source: "/a", destination: "/b" }] }),
+    // Build-only options aren't the server's.
+    reactStrictMode: true,
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(data, {
+    basePath: "/docs",
+    trailingSlash: true,
+    headers: [{ source: "/:path*", headers: [{ key: "x-calls", value: "1" }] }],
+    redirects: [{ source: "/old", destination: "/", permanent: true }],
+    rewrites: { beforeFiles: [{ source: "/a", destination: "/b" }] },
+  });
+  // The module the server imports: the data, and the three functions returning it.
+  const source = bakedModule(data);
+  const module = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+  assert.equal(module.default.basePath, "/docs");
+  assert.deepEqual(await module.default.headers(), data["headers"]);
+  assert.deepEqual(await module.default.rewrites(), data["rewrites"]);
+  assert.doesNotMatch(source, /calls \+= 1/, "no config code");
+  // A function that throws fails the build, named, with Node's error kept as the cause.
+  const failure = new Error("require() cannot be used on an ESM graph with top-level await");
+  await assert.rejects(bakeNextConfig({ headers: () => { throw failure; } }), (error: Error) =>
+    /^next\.config's headers\(\) failed when the app builds: require\(\) cannot be used on an ESM graph/.test(error.message) && error.cause === failure);
+  // A property that isn't a function is no such function, as Next.js reads it (typeof config.x !== "function").
+  assert.deepEqual(await bakeNextConfig({ redirects: "nope" as never, headers: 0 as never, rewrites: null as never }), {});
+});
+
+// As Next.js calls them: on the config (`this`), and their rules checked before they're kept, named by function,
+// index and field. Plain data out, whatever the rule objects were.
+test("next.config's functions are called on the config, and their rules are checked as Next.js checks them", async () => {
+  const { bakeNextConfig, bakeWarnings, clientImportError, nextConfigAtBuild } = await import("../stand-ins/next-config-at-build.ts");
+  const bound = await bakeNextConfig({
+    reactStrictMode: true,
+    async headers(this: { reactStrictMode?: boolean }) {
+      return [{ source: "/", headers: [{ key: "x-strict", value: String(this.reactStrictMode) }] }];
+    },
+  } as never);
+  assert.deepEqual(bound["headers"], [{ source: "/", headers: [{ key: "x-strict", value: "true" }] }]);
+  // A class instance with the right fields is a rule (Next.js reads its fields); an undefined field is left out.
+  class Rule { source = "/a"; destination = "/b"; basePath = undefined; }
+  assert.deepEqual((await bakeNextConfig({ rewrites: () => [new Rule()] } as never))["rewrites"], [{ source: "/a", destination: "/b" }]);
+  // A statusCode wins over permanent, as in Next.js; both may be set.
+  assert.deepEqual((await bakeNextConfig({ redirects: () => [{ source: "/a", destination: "/b", statusCode: 301, permanent: true }] } as never))["redirects"], [{ source: "/a", destination: "/b", statusCode: 301, permanent: true }]);
+  const rejects = async (config: object, message: RegExp) => assert.rejects(bakeNextConfig(config as never), message, String(message));
+  await rejects({ headers: () => [{ source: "/", headers: [{ key: "x", value: 1n }] }] }, /^Error: next\.config's headers\(\) rule 0: `headers\[0\]`\.value must be a string \(got a bigint\)$/);
+  await rejects({ headers: () => [{ source: "/", headers: [{ key: "x", value: new Date(0) }] }] }, /headers\(\) rule 0: `headers\[0\]`\.value must be a string \(got a Date\)/);
+  await rejects({ headers: () => [{ source: "/", headers: [] }] }, /headers\(\) rule 0: `headers` can't be empty/);
+  await rejects({ redirects: () => [{ source: "/a", destination: "/b", permanent: true }, { source: /x/, destination: "/b", permanent: true }] }, /redirects\(\) rule 1: `source` must be a string starting with \/ \(got a RegExp\)/);
+  await rejects({ redirects: () => [{ source: "/a", destination: "/b" }] }, /redirects\(\) rule 0: `permanent` is missing/);
+  await rejects({ redirects: () => [{ source: "/a", destination: "/b", statusCode: 200 }] }, /redirects\(\) rule 0: `statusCode` must be one of 301, 302, 303, 307, 308/);
+  await rejects({ redirects: () => [{ source: "/a", destination: () => "/b", permanent: false }] }, /redirects\(\) rule 0: `destination` must be a non-empty string \(got a function\)/);
+  await rejects({ rewrites: () => [{ source: "/a", destination: "b" }] }, /rewrites\(\) rule 0: `destination` does not start with/);
+  await rejects({ rewrites: () => ({ afterFiles: [{ source: "/a", destination: "/b", regex: "x" }] }) }, /rewrites\(\) afterFiles rule 0: invalid field: `regex`/);
+  await rejects({ rewrites: () => ({ fallbacks: [] }) }, /rewrites\(\) returned an object with invalid field: `fallbacks`/);
+  await rejects({ rewrites: () => [{ source: "/a", destination: "/b", has: [{ type: "host" }] }] }, /rewrites\(\) rule 0: `has\[0\]`\.value is required for the host type/);
+  await rejects({ headers: () => undefined }, /headers\(\) must return an array \(got undefined\)/);
+  await rejects({ headers: () => [undefined] }, /headers\(\) rule 0: it's undefined, not an object/);
+  // All three start before any is awaited, as Next.js's Promise.all: functions that wait on each other build.
+  let release: (value: string) => void = () => {};
+  const shared = new Promise<string>((resolve) => (release = resolve));
+  const coordinated = await bakeNextConfig({
+    async headers() {
+      return [{ source: "/", headers: [{ key: "x-shared", value: await shared }] }];
+    },
+    async rewrites() {
+      release("from-rewrites");
+      return [];
+    },
+  } as never);
+  assert.deepEqual(coordinated["headers"], [{ source: "/", headers: [{ key: "x-shared", value: "from-rewrites" }] }]);
+  // Called in Next.js's order: headers, rewrites, redirects.
+  const order: string[] = [];
+  await bakeNextConfig({ redirects: () => (order.push("redirects"), []), rewrites: () => (order.push("rewrites"), []), headers: () => (order.push("headers"), []) } as never);
+  assert.deepEqual(order, ["headers", "rewrites", "redirects"]);
+  // The first to reject fails the build at once, named, as Promise.all does: a pending one isn't waited for.
+  const first = new Error("headers broke");
+  await assert.rejects(
+    bakeNextConfig({ headers: () => Promise.reject(first), rewrites: () => new Promise(() => {}) } as never),
+    (error: Error) => error.message === "next.config's headers() failed when the app builds: headers broke" && error.cause === first,
+  );
+  // When all return, every rule that fails is named.
+  await assert.rejects(
+    bakeNextConfig({ redirects: () => [{ source: "/a" }], headers: () => [{ source: "a", headers: [{ key: "x", value: "1" }] }] } as never),
+    (error: Error) => error.message === "next.config's headers() rule 0: `source` must be a string starting with / (got a string)\nnext.config's redirects() rule 0: `destination` is missing (a non-empty string)",
+  );
+  // Next.js's pattern checks (path-to-regexp 6.3.0, as it vendors it): a source that doesn't parse, a destination's
+  // unnamed or unknown parameter. A has's named group, or its key, is a parameter the destination may use.
+  await rejects({ headers: () => [{ source: "/:path(", headers: [{ key: "x", value: "1" }] }] }, /headers\(\) rule 0: `source` parse failed \(Unbalanced pattern at 6\)/);
+  await rejects({ headers: () => [{ source: "/a/(foo", headers: [{ key: "x", value: "1" }] }] }, /`source` parse failed/);
+  await rejects({ rewrites: () => [{ source: "/:a:b", destination: "/" }] }, /`source` parse failed \(Must have text between two parameters/);
+  await rejects({ rewrites: () => [{ source: "/(.*)", destination: "/x/:0" }] }, /rewrites\(\) rule 0: `destination` has unnamed params :0/);
+  await rejects({ redirects: () => [{ source: "/blog/:slug", destination: "/news/:id", permanent: true }] }, /redirects\(\) rule 0: `destination` has segments not in `source` or `has` \(id\)/);
+  assert.deepEqual(
+    (await bakeNextConfig({ rewrites: () => [{ source: "/blog/:slug", destination: "/p/:slug/:lang/:tenant", has: [{ type: "cookie", key: "lang" }, { type: "host", value: "(?<tenant>.*)\\.example\\.com" }] }] } as never))["rewrites"],
+    [{ source: "/blog/:slug", destination: "/p/:slug/:lang/:tenant", has: [{ type: "cookie", key: "lang" }, { type: "host", value: "(?<tenant>.*)\\.example\\.com" }] }],
+  );
+  // Patterns Next.js accepts: a repeated parameter, a custom pattern, a group, an external destination.
+  for (const rule of [{ source: "/docs/:path*", destination: "/d/:path*" }, { source: "/:lang(en|de)/x", destination: "/x?l=:lang" }, { source: "/old{/:rest}?", destination: "/" }, { source: "/ext/:p", destination: "https://example.com/:q" }])
+    await bakeNextConfig({ rewrites: () => [rule] } as never);
+  // A falsy statusCode is no statusCode, as Next.js reads it: permanent decides, and is then required.
+  assert.deepEqual((await bakeNextConfig({ redirects: () => [{ source: "/a", destination: "/b", statusCode: 0, permanent: true }, { source: "/c", destination: "/d", statusCode: null, permanent: false }] } as never))["redirects"], [{ source: "/a", destination: "/b", permanent: true }, { source: "/c", destination: "/d", permanent: false }]);
+  await rejects({ redirects: () => [{ source: "/a", destination: "/b", statusCode: 0 }] }, /redirects\(\) rule 0: `permanent` is missing/);
+  await rejects({ redirects: () => [{ source: "/a", destination: "/b", statusCode: "308" }] }, /`statusCode` must be one of/);
+  // Checked again with basePath in front, as Next.js's processRoutes does: only then over the limit.
+  // The source's regex is its length plus 12 (^, the escaped first /, the optional trailing delimiter); "/docs-base"
+  // adds 11.
+  const long = "/" + "a".repeat(4080);
+  await bakeNextConfig({ rewrites: () => [{ source: long, destination: "/" }] } as never);
+  await rejects({ basePath: "/docs-base", rewrites: () => [{ source: long, destination: "/" }] }, /rewrites\(\) rule 0: `source` exceeds max built length of 4096, with basePath "\/docs-base" in front/);
+  await bakeNextConfig({ basePath: "/docs-base", rewrites: () => [{ source: long, destination: "https://example.com/", basePath: false }] } as never);
+  // A phase that's null, undefined, false or empty is empty, and only a non-empty fallback is warned about.
+  assert.deepEqual((await bakeNextConfig({ rewrites: () => ({ beforeFiles: false, afterFiles: 0, fallback: "" }) } as never))["rewrites"], {});
+  await rejects({ rewrites: () => ({ beforeFiles: true }) }, /rewrites\(\) beforeFiles must return an array \(got a boolean\)/);
+  const phases = await bakeNextConfig({ rewrites: () => ({ beforeFiles: null, afterFiles: undefined, fallback: null }) } as never);
+  assert.deepEqual(phases["rewrites"], {});
+  assert.deepEqual(bakeWarnings(phases), []);
+  assert.deepEqual(bakeWarnings(await bakeNextConfig({ rewrites: () => ({ afterFiles: [{ source: "/a", destination: "/b" }], fallback: [] }) } as never)), []);
+  // fallback rules are kept, and the build says they aren't applied yet, rule by rule.
+  const fallback = await bakeNextConfig({ rewrites: () => ({ fallback: [{ source: "/:path*", destination: "https://old.example/:path*" }] }) } as never);
+  assert.deepEqual(bakeWarnings(fallback), ["next.config's rewrites() returned 1 fallback rule, which the migrated app doesn't apply yet (those URLs answer 404): /:path* -> https://old.example/:path*"]);
+  assert.deepEqual(bakeWarnings({ rewrites: [{ source: "/a", destination: "/b" }] }), []);
+  // The module is the server's: the browser's environment can't resolve it, and the error names the importer.
+  const plugin = nextConfigAtBuild(async () => ({ default: {} }));
+  const resolveId = plugin.resolveId as unknown as (this: unknown, id: string, importer?: string, options?: object) => unknown;
+  const context = (consumer: string, name: string) => ({ environment: { name, config: { consumer } }, error(message: string) { throw new Error(message); } });
+  assert.throws(() => resolveId.call(context("client", "client"), "virtual:next-to-start/config", "/app/src/leak.tsx", {}), (error: Error) => error.message === clientImportError("/app/src/leak.tsx", "client"));
+  assert.match(clientImportError("/app/src/leak.tsx", "client"), /server-only, but \/app\/src\/leak\.tsx imports it in the browser's bundle/);
+  assert.equal(resolveId.call(context("server", "ssr"), "virtual:next-to-start/config", "/app/src/server.ts", {}), "\0virtual:next-to-start/config");
+  assert.equal(resolveId.call(context("server", "ssr"), "other", undefined, {}), undefined);
 });
