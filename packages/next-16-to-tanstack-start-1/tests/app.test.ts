@@ -1514,10 +1514,20 @@ test("app.config's require shim is decided per reference, as JavaScript resolves
     ["an inner parameter", `const data = require("./data.json");\nfunction helper(require) { return require("nested"); }\nmodule.exports = { env: { A: String(data.a), B: String(helper(() => "b")) } };\n`],
     ["a catch clause", `let data;\ntry { data = require("./data.json"); } catch (require) { data = require; }\nmodule.exports = { env: { A: String(data.a) } };\n`],
     ["a block's const", `{\n  const require = () => ({ a: 2 });\n  require("x");\n}\nconst data = require("./data.json");\nmodule.exports = { env: { A: String(data.a) } };\n`],
+    // A default value reads the name; it doesn't bind it.
+    ["a default parameter value", `function load(name, r = require) { return r(name); }\nmodule.exports = { env: { A: String(load("./data.json").a) } };\n`],
+    ["free inside a default parameter, beside the body's var", `function load(data = require("./data.json")) { var require = null; return data; }\nmodule.exports = { env: { A: String(load().a) } };\n`],
+    ["an arrow's default parameter", `const load = (r = require) => r("./data.json");\nmodule.exports = { env: { A: String(load().a) } };\n`],
+    ["a destructuring default", `const { a = require("./data.json").a } = {};\nmodule.exports = { env: { A: String(a) } };\n`],
+    ["a destructured key named require", `const { require: r } = { require: (n) => ({ a: n }) };\nconst data = require("./data.json");\nmodule.exports = { env: { A: String(data.a + r("x").a) } };\n`],
   ] as const)
     assert.match(await config(text), SHIM, label);
+  // A parameter's default value reads __dirname: it becomes import.meta.dirname.
+  assert.match(await config(`function dir(d = __dirname) { return d; }\nmodule.exports = { env: { D: dir() } };\n`), /function dir\(d = import\.meta\.dirname\)/);
   // A require bound at module scope is the config's own: nothing is added.
   for (const [label, text] of [
+    ["a destructured own require", `const { require } = { require: (n) => ({ a: n }) };\nmodule.exports = { env: { A: String(require("x").a) } };\n`],
+    ["a parameter named require with a default, read by a later default", `function load(require = (n) => ({ a: n }), data = require("x")) { return data; }\nmodule.exports = { env: { A: String(load().a) } };\n`],
     ["a hoisted var in a block", `{\n  var require = () => ({ a: 3 });\n}\nconst data = require("./data.json");\nmodule.exports = { env: { A: String(data.a) } };\n`],
     ["a function declaration", `function require(name) { return { a: name }; }\nmodule.exports = { env: { A: String(require("x").a) } };\n`],
   ] as const) {

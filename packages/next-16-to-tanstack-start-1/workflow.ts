@@ -9147,10 +9147,19 @@ function bindingScope(id: SgNode): SgNode | null {
     for (let node = from.parent(); node; node = node.parent()) if (kinds.includes(String(node.kind())) || node.kind() === "program") return node;
     return null;
   };
-  // Climb out of destructuring patterns to the declaring construct.
+  const isNode = (node: SgNode | null | undefined, other: SgNode) =>
+    !!node && node.range().start.index === other.range().start.index && node.range().end.index === other.range().end.index && node.kind() === other.kind();
+  // Climb out of destructuring patterns to the declaring construct. A default value on the way (`{ a = require }`,
+  // `(r = require) => …`) is a reference, not a binding.
   let site: SgNode = id;
   let up: SgNode | null = parent;
-  while (up && ["object_pattern", "array_pattern", "pair_pattern", "assignment_pattern", "rest_pattern", "shorthand_property_identifier_pattern", "object_assignment_pattern"].includes(String(up.kind()))) {
+  for (;;) {
+    const upKind = String(up?.kind() ?? "");
+    if (["assignment_pattern", "object_assignment_pattern"].includes(upKind) && isNode(up!.field("right"), site)) return null;
+    if (["required_parameter", "optional_parameter"].includes(upKind) && isNode(up!.field("value"), site)) return null;
+    if (!up || !["object_pattern", "array_pattern", "pair_pattern", "assignment_pattern", "rest_pattern", "shorthand_property_identifier_pattern", "object_assignment_pattern"].includes(upKind)) break;
+    // A pair's key (`{ require: r }`) names a property, not a binding.
+    if (upKind === "pair_pattern" && isNode(up.field("key"), site)) return null;
     site = up;
     up = up.parent();
   }
@@ -9158,7 +9167,10 @@ function bindingScope(id: SgNode): SgNode | null {
   if (upKind === "variable_declarator" && (same(up?.field("name")) || site !== id)) {
     const declaration = up?.parent();
     const isVar = declaration?.kind() === "variable_declaration";
-    return isVar ? enclosing(FUNCTION_SCOPES, declaration!) : enclosing(BLOCK_SCOPES, declaration!);
+    if (!isVar) return enclosing(BLOCK_SCOPES, declaration!);
+    // A function's var lives in its body: a parameter's default value doesn't see it.
+    const scope = enclosing(FUNCTION_SCOPES, declaration!);
+    return scope?.kind() === "program" ? scope : (scope?.field("body") ?? scope);
   }
   if (["function_declaration", "generator_function_declaration", "class_declaration"].includes(kind) && same(parent.field("name"))) return enclosing([...BLOCK_SCOPES, ...FUNCTION_SCOPES], parent);
   if (["function_expression", "function", "generator_function", "class"].includes(kind) && same(parent.field("name"))) return parent;
@@ -9171,11 +9183,12 @@ function bindingScope(id: SgNode): SgNode | null {
 
 /** The references to `require` that resolve to the module's free (unbound) `require`. */
 function freeRequireReferences(root: SgNode): SgNode[] {
-  const occurrences = root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }], regex: "^require$" } });
+  const occurrences = root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }, { kind: "shorthand_property_identifier_pattern" }], regex: "^require$" } });
   const scopes: SgNode[] = [];
   const references: SgNode[] = [];
   for (const id of occurrences) {
-    const scope = id.kind() === "identifier" ? bindingScope(id) : null;
+    // `const { require } = …` binds it; `({ require })` in an expression reads it.
+    const scope = id.kind() === "shorthand_property_identifier" ? null : bindingScope(id);
     if (scope) scopes.push(scope);
     else references.push(id);
   }
@@ -9209,6 +9222,8 @@ function boundNames(root: SgNode): Set<string> {
       const node = parent.field(field);
       return !!node && node.range().start.index === id.range().start.index && node.kind() === id.kind();
     };
+    // A default value (`(dir = __dirname) => …`, `{ a = __dirname }`) reads the name.
+    if ((["assignment_pattern", "object_assignment_pattern"].includes(kind) && isField("right")) || (["required_parameter", "optional_parameter"].includes(kind) && isField("value"))) continue;
     if (
       (kind === "variable_declarator" && isField("name")) ||
       (binders.includes(kind) && isField("name")) ||
