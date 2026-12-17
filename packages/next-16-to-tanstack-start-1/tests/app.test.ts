@@ -918,6 +918,13 @@ export default { reactStrictMode: true };
   assert.doesNotMatch(out["app.config.ts"]!, /unusedEnv|unusedMeta/);
 });
 
+// @next/mdx as installed: its code (16.2.0) never mentions pageExtensions, so wrapping the config in it leaves them as
+// written; not installed, the migration would assume them and flag that.
+const installedNextMdx = {
+  "node_modules/@next/mdx/package.json": JSON.stringify({ name: "@next/mdx", version: "16.2.0", main: "index.js" }),
+  "node_modules/@next/mdx/index.js": "module.exports = (options = {}) => (nextConfig = {}) => ({ ...nextConfig, webpack(config) { return config; } });\n",
+};
+
 test("@next/mdx options that use next.config's own bindings carry them into vite.config, and a page.mdx it compiles isn't flagged", async () => {
   // Review of 0432bbf1: a local plugin function, a local options object and an imported extension came
   // out as undefined names in vite.config.ts, unflagged; the routed page.mdx got the unknown-compiler flag.
@@ -950,6 +957,7 @@ export default withMDX({ pageExtensions: ["ts", "tsx", "mdx"] });
 `,
     "mdx-extension.mjs": `export const mdxExtension = /\\.mdx?$/;\n`,
     "app/docs/page.mdx": `# Docs\n\nHello.\n`,
+    ...installedNextMdx,
   };
   const out = await migrate(files);
   const vite = out["vite.config.ts"]!;
@@ -1044,7 +1052,7 @@ export default withMDX({ reactStrictMode: true });
   assert.match(config, /import \{ darkTheme \} from "\.\/theme";/);
   assert.match(config, /\{ enforce: "pre", \.\.\.mdx\(\{ \.\.\.\{ remarkPlugins: \[mdxRemarkGfm, \[mdxRemarkMdxFrontmatter, \{ name: "frontmatter" \}\]\], rehypePlugins: \[mdxRehypeSlug, \[mdxRehypePrettyCode, \{ theme: darkTheme, keepBackground: false \}\]\] \}, include: \/\\\.mdx\?\$\/, providerImportSource: fileURLToPath\(new URL\("\.\/mdx-components\.tsx", import\.meta\.url\)\) \}\) \}/);
   assert.match(JSON.parse(out["package.json"]!).devDependencies["@mdx-js/rollup"], /^\^3/);
-  const { dropped, flagged } = await outputOf({ "next.config.ts": `import createMDX from "@next/mdx";\nconst withMDX = createMDX({});\nexport default withMDX({});\n` });
+  const { dropped, flagged } = await outputOf({ "next.config.ts": `import createMDX from "@next/mdx";\nconst withMDX = createMDX({});\nexport default withMDX({});\n`, ...installedNextMdx });
   assert.match(dropped.find((d) => d.key === "withMDX")!.why, /converted/);
   assert.equal(flagged.filter((f) => /mdx/i.test(f.why)).length, 0);
 });

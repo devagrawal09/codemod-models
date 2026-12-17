@@ -506,6 +506,15 @@ export default async function nextToTanStackStart({
             },
           ]
         : []),
+      ...(app.pageExtensionsAssumed
+        ? [
+            {
+              file: app.pageExtensionsAssumed.file,
+              line: app.pageExtensionsAssumed.line,
+              why: `${app.pageExtensionsAssumed.why}, so Next.js's default pageExtensions were assumed for routes, convention files and proxy.ts/middleware.ts (the migration reads next.config before installing). A plugin that sets pageExtensions would hide a renamed middleware or proxy file (middleware.page.ts) and change which files are routes: install dependencies and run the migration again to check, or, where the package is a symlink (pnpm, file: dependencies), check the plugin by hand`,
+            },
+          ]
+        : []),
       ...(inventory.proxyFlag ? [inventory.proxyFlag] : []),
       ...(inventory.instrumentationFlag ? [inventory.instrumentationFlag] : []),
       ...(inventory.tailwindFlag ? [inventory.tailwindFlag] : []),

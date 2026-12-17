@@ -249,6 +249,100 @@ function importedObjectKeys(root: SgNode, file: string, name: string): Set<strin
   return keys;
 }
 
+/** files.exists, false where the files API refuses the path (a symlinked package, as pnpm and npm's file: links install). */
+function readable(path: string): boolean {
+  try {
+    return files.exists(path);
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a module, or a module it imports relatively (within `within`), mentions `word`; at most `limit` files. */
+function mentionsInModules(entries: string[], word: RegExp, within: string, limit = 400): boolean {
+  const seen = new Set<string>();
+  const queue = [...entries];
+  while (queue.length && seen.size < limit) {
+    const file = queue.shift()!;
+    if (seen.has(file) || !readable(file)) continue;
+    seen.add(file);
+    const text = files.read(file);
+    if (word.test(text)) return true;
+    for (const [, spec] of text.matchAll(/(?:from\s*|import\s*\(\s*|require\s*\(\s*)["'](\.{1,2}\/[^"']+)["']/g)) {
+      const base = normalizePath(`${file.split("/").slice(0, -1).join("/")}/${spec}`);
+      if (!base || (within !== "." && !base.startsWith(`${within}/`))) continue;
+      for (const candidate of [base, `${base}.js`, `${base}.mjs`, `${base}.cjs`, `${base}.ts`, `${base}/index.js`]) {
+        if (readable(candidate)) { queue.push(candidate); break; }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * An installed package's directory, looked up from `fromDir` toward the target root as Node.js does; null if absent or
+ * not readable here (a symlink, which the files API doesn't follow).
+ */
+function installedPackageDir(fromDir: string, name: string): string | null {
+  for (let dir = fromDir; ; dir = dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : ".") {
+    const candidate = dir === "." || dir === "" ? `node_modules/${name}` : `${dir}/node_modules/${name}`;
+    if (readable(`${candidate}/package.json`)) return candidate;
+    if (dir === "." || dir === "") return null;
+  }
+}
+
+export type WrapperExtensions =
+  | { sets: true; why: string }
+  | { sets: false; uninstalled?: string };
+
+/**
+ * Whether a plugin the config is wrapped in (`withMDX(config)`, `withNextIntl(config)`) can set pageExtensions: its
+ * code mentions the option. The wrapper is followed to its import (through a local `const withX = createX()`): a
+ * local module is read, an installed package's modules from its entry. A package that isn't installed can't be read:
+ * `uninstalled` names it, and the default is assumed. A wrapper that can't be followed counts as setting it.
+ */
+export function wrapperPageExtensions(root: SgNode, file: string, wrapper: string): WrapperExtensions {
+  const word = /\bpageExtensions\b/;
+  let name = /^[A-Za-z_$][\w$]*/.exec(wrapper)?.[0] ?? "";
+  for (let hops = 0; name && hops < 4; hops++) {
+    const decl = localDeclaration(root, name);
+    if (decl) {
+      const value = decl.valueNode;
+      if (value.kind() === "call_expression") {
+        name = /^[A-Za-z_$][\w$]*/.exec(value.field("function")?.text() ?? "")?.[0] ?? "";
+        continue;
+      }
+      return word.test(value.text()) ? { sets: true, why: `${wrapper} may set pageExtensions` } : { sets: false };
+    }
+    const statement = root.children().find((child) => child.kind() === "import_statement" &&
+      child.children().find((c) => c.kind() === "import_clause")?.findAll({ rule: { kind: "identifier" } }).some((id) => id.text() === name));
+    const specifier = statement && stringValue(statement.field("source"));
+    if (!specifier) break;
+    if (specifier.startsWith(".") || specifier.startsWith("#")) {
+      const targets = moduleTargets(file, specifier);
+      if (!targets) break;
+      return mentionsInModules(targets, word, ".") ? { sets: true, why: `${wrapper} (from ${specifier}) may set pageExtensions` } : { sets: false };
+    }
+    const match = /^((?:@[^/]+\/)?[^/@][^/]*)(?:\/(.+))?$/.exec(specifier);
+    if (!match) break;
+    const dir = installedPackageDir(file.split("/").slice(0, -1).join("/") || ".", match[1]!);
+    if (!dir) return { sets: false, uninstalled: match[1]! };
+    const manifest = JSON.parse(files.read(`${dir}/package.json`)) as { exports?: unknown; main?: string; module?: string };
+    const request = match[2] ? `./${match[2]}` : ".";
+    const exportsMap = manifest.exports === undefined ? null
+      : typeof manifest.exports === "string" || Array.isArray(manifest.exports) || (manifest.exports && typeof manifest.exports === "object" && !Object.keys(manifest.exports).some((key) => key.startsWith(".")))
+        ? { ".": manifest.exports } : manifest.exports;
+    const targets = (exportsMap ? mappedTargets(exportsMap, request) : [request === "." ? `./${manifest.main ?? "index.js"}` : request]) ?? [];
+    const entries = targets.flatMap((target) => {
+      const path = normalizePath(`${dir}/${target}`);
+      return path ? [path, `${path}.js`, `${path}/index.js`].filter((p) => readable(p)).slice(0, 1) : [];
+    });
+    if (!entries.length) break;
+    return mentionsInModules(entries, word, dir) ? { sets: true, why: `${wrapper} (from ${match[1]}) may set pageExtensions` } : { sets: false };
+  }
+  return { sets: true, why: `${wrapper} may set pageExtensions (its code couldn't be read)` };
+}
+
 /** For a spread in a config object: the options it may set when they are known statically (see importedObjectKeys); else null. */
 export function spreadKeys(spread: SgNode): Set<string> | null {
   const value = spread.children().find(child => child.isNamed() && child.kind() !== "comment");

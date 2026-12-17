@@ -308,6 +308,25 @@ test("a spread of an imported config that is empty sets nothing: middleware.ts i
   assert.deepEqual(flagged.filter((f) => f.file === "next.config.mjs" || /pageExtensions|request boundary/.test(f.why)), []);
 });
 
+// Review of 1083d5a8: a plugin wrapper that can set pageExtensions makes them unknown; one not installed is assumed, and flagged.
+test("a config wrapped in a plugin whose code sets pageExtensions leaves middleware.ts unwired and flagged; an uninstalled plugin wires it and says so", async () => {
+  const middleware = `import { NextResponse } from "next/server";\nexport function middleware() {\n  return NextResponse.next();\n}\n`;
+  const sets = {
+    "node_modules/mdx-plugin/package.json": JSON.stringify({ name: "mdx-plugin", version: "1.0.0", main: "index.js" }),
+    "node_modules/mdx-plugin/index.js": `module.exports = () => (config) => ({ ...config, pageExtensions: ["page.tsx"] });\n`,
+    "next.config.mjs": `import createMDX from "mdx-plugin";\nconst withMDX = createMDX();\nexport default withMDX({});\n`,
+    "middleware.ts": middleware,
+  };
+  assert.doesNotMatch((await migrate(sets))["src/start/proxy-pipeline.ts"] ?? "", /proxyModule/);
+  assert.ok((await outputOf(sets)).flagged.some((f) => /withMDX \(from mdx-plugin\) may set pageExtensions \(middleware\.ts\): no request boundary/.test(f.why)));
+  const missing = {
+    "next.config.mjs": `import createNextIntlPlugin from "not-installed-plugin";\nconst withNextIntl = createNextIntlPlugin();\nexport default withNextIntl({});\n`,
+    "middleware.ts": middleware,
+  };
+  assert.match((await migrate(missing))["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/middleware";/);
+  assert.ok((await outputOf(missing)).flagged.some((f) => f.file === "next.config.mjs" && /withNextIntl \(from not-installed-plugin, not installed, or a symlink the migration doesn't follow\) wasn't read, so Next\.js's default pageExtensions were assumed[^]*would hide a renamed middleware or proxy file/.test(f.why)));
+});
+
 test("a single middleware under unknown pageExtensions does not get a delete-the-other warning", async () => {
   const { flagged } = await outputOf({
     "next.config.mjs": `import extensions from "./options.mjs";\nexport default { ...extensions };\n`,

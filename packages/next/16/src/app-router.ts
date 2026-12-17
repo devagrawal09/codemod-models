@@ -25,6 +25,7 @@ export interface AppRouterApp {
   hasSrc: boolean;
   /** If set, extension-sensitive inventory is provisional and may omit routes or conventions. */
   pageExtensionsUnknown: UnknownFact | null;
+  pageExtensionsAssumed?: UnknownFact | null;
 }
 
 /** One file of the app router: where it is and which segments lead to it. */
@@ -79,7 +80,7 @@ export function appRouterApp(wanted?: string): AppRouterApp {
   if (found.pagesDir && parent(found.pagesDir) !== parent(found.appDir!)) {
     throw new Error(`${found.dir}: Next.js requires app and pages directories at the same level; found ${found.appDir} and ${found.pagesDir}`);
   }
-  return { dir: found.dir, manifest: found.manifest, configFile: found.configFile, appDir: found.appDir!, hasSrc: found.appDir === inApp(found, "src/app"), pageExtensionsUnknown: found.pageExtensionsUnknown };
+  return { dir: found.dir, manifest: found.manifest, configFile: found.configFile, appDir: found.appDir!, hasSrc: found.appDir === inApp(found, "src/app"), pageExtensionsUnknown: found.pageExtensionsUnknown, pageExtensionsAssumed: found.pageExtensionsAssumed ?? null };
 }
 
 export function appRouterFiles(app: AppRouterApp): AppRouterFile[] {
