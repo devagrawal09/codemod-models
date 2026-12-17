@@ -22,6 +22,49 @@ const { DEFAULT_VIEWPORT, metadataToHead, routeHead } = await import("../stand-i
 const { appRouteResponse, NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
 const { basePathSlashLocation, runNextPipeline, proxyCoversPath, continuePublicRequest, isPublicContinuation } = await import("../stand-ins/next/request.ts");
 const { devPublicPath } = await import("../stand-ins/static-proxy-path.ts");
+const { nextParams } = await import("../stand-ins/next/route-params.ts");
+
+test("route params: pages get each item encoded and handlers get it decoded, split on the path's own slashes, as Next.js 16.2", () => {
+  // TanStack's params for a path (router-core's extractParams): decodeURIComponent per segment, the splat as one string.
+  const router = (path: string, index: number, splat: boolean) => {
+    const parts = path.slice(1).split("/");
+    return splat ? { _splat: decodeURIComponent(parts.slice(index).join("/")) } : { slug: decodeURIComponent(parts[index] ?? "") };
+  };
+  const one = [["slug", "param", 1]] as const;
+  const many = [["parts", "splat", 1]] as const;
+  const rows: [path: string, page: string, handler: string][] = [
+    ["/one/..%2Fadmin", "..%2Fadmin", "../admin"],
+    ["/one/%2F", "%2F", "/"],
+    ["/one/%5C", "%5C", "\\"],
+    ["/one/%252F", "%252F", "%2F"],
+    ["/one/..%2F..", "..%2F..", "../.."],
+    ["/one/%00", "%00", "\u0000"],
+    ["/one/%20", "%20", " "],
+    ["/one/+", "%2B", "+"],
+    ["/one/%C3%A9", "%C3%A9", "é"],
+    ["/one/é", "%C3%A9", "é"],
+    ["/one/:", "%3A", ":"],
+    ["/one/;", "%3B", ";"],
+  ];
+  for (const [path, page, handler] of rows) {
+    const params = router(path, 1, false);
+    assert.deepEqual(nextParams(params, path, one, "page"), { slug: page }, path);
+    assert.deepEqual(nextParams(params, path, one, "handler"), { slug: handler }, path);
+    // Without the path (or with another match's), the router's own value, encoded for a page: never a "/" in one segment.
+    assert.deepEqual(nextParams(params, undefined, one, "page"), { slug: page }, path);
+    assert.deepEqual(nextParams(params, "/one/other", one, "page"), { slug: page }, path);
+  }
+  assert.deepEqual(nextParams(router("/many/a%2Fb/c", 1, true), "/many/a%2Fb/c", many, "page"), { parts: ["a%2Fb", "c"] });
+  assert.deepEqual(nextParams(router("/many/a%2Fb/c", 1, true), "/many/a%2Fb/c", many, "handler"), { parts: ["a/b", "c"] });
+  assert.deepEqual(nextParams(router("/many/..%2F../tail", 1, true), "/many/..%2F../tail", many, "handler"), { parts: ["../..", "tail"] });
+  // A path that isn't this match's (its items decode to other params) is ignored: the splat splits on its slashes.
+  assert.deepEqual(nextParams({ _splat: "a/b/c" }, "/many/x%2Fy", many, "page"), { parts: ["a", "b", "c"] });
+  assert.deepEqual(nextParams({ _splat: "a/b/c" }, "/many/a%2Fb%2Fc", many, "page"), { parts: ["a%2Fb%2Fc"] });
+  assert.deepEqual(nextParams({}, "/optional", [["parts", "optionalSplat", 1]], "page"), { parts: undefined });
+  assert.deepEqual(nextParams({}, "/optional", [["parts", "none", -1]], "handler"), { parts: undefined });
+  // A broken escape in the path: the router's value.
+  assert.deepEqual(nextParams({ slug: "x" }, "/one/%E0", one, "page"), { slug: "x" });
+});
 
 test("dev public paths keep exact filesystem spelling and identify a directory index", () => {
   const dir = mkdtempSync(join(tmpdir(), "dev-public-path-"));

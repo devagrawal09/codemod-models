@@ -9,8 +9,10 @@ import {
   useMatch,
   useParams as useRouterParams,
   useRouter as useTanStackRouter,
+  useRouterState,
 } from "@tanstack/react-router";
 import { requireClientComponent } from "./client-hook";
+import { nextParams, type ParamSpec } from "./route-params";
 
 export enum RedirectType {
   push = "push",
@@ -96,9 +98,19 @@ export function useSearchParams(): ReadonlyURLSearchParams {
   return useMemo(() => new ReadonlyURLSearchParams(searchStr), [searchStr]);
 }
 
+/**
+ * The params of the page the URL shows, as Next.js names and spells them: each item still encoded (`..%2F..`), a
+ * catch-all as its list. The migration puts each page's params on its route (staticData.nextToStartParams).
+ */
 export function useParams<T extends Record<string, string | string[]> = Record<string, string | string[]>>(): T {
   requireClientComponent("useParams");
-  return useRouterParams({ strict: false }) as unknown as T;
+  const params = useRouterParams({ strict: false }) as Record<string, unknown>;
+  const path = useLocation({ select: (location) => location.pathname });
+  const leaf = useRouterState({ select: (state) => state.matches.at(-1)?.routeId });
+  const router = useTanStackRouter();
+  const route = leaf === undefined ? undefined : (router.routesById as Record<string, { options?: { staticData?: { nextToStartParams?: ParamSpec } } } | undefined>)[leaf];
+  const spec = route?.options?.staticData?.nextToStartParams;
+  return useMemo(() => (spec ? nextParams(params, path, spec, "page") : params), [params, path, spec]) as unknown as T;
 }
 
 /**
