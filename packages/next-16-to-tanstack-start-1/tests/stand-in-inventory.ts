@@ -19,10 +19,12 @@ export const infrastructure = {
   "actions.ts": ["rsc", "setActionRouter ACTION_ARGS_FIELD encodeActionArgs decodeActionArgs runAction serverAction"],
   "client-navigation.tsx": ["ssr", "NavigationError"],
   "client-stylesheets.ts": ["config", "clientStylesheetNames"],
-  "dev-server.ts": ["config", "devServer actionReferenceEnvironments flightControlDigests commonJsOnlyPackages"],
+  "dev-server.ts": ["config", "devServer actionReferenceEnvironments flightControlDigests commonJsOnlyPackages forwardedHeadersDev"],
   "exit-on-signal.ts": ["rsc", "pendingAfterWork exitOnSignal default"],
   "flight-control.ts": ["rsc", "flightRedirectTarget flightErrorDigest restoreFlightControl"],
   "flight-rows.ts": ["rsc", "checkFlightRows"],
+  "forwarded-headers.ts": ["config/nitro", "fillForwardedHeaders"],
+  "forwarded-headers-nitro.ts": ["nitro", "default"],
   "html-navigation.ts": ["ssr", "streamWithNavigation"],
   "instrumentation-types.ts": ["rsc", ""],
   "load-env.ts": ["config", ""],
@@ -44,6 +46,9 @@ export const infrastructure = {
   "route-result.tsx": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError BlockedMetadata DeferredRouteResult"],
   "route-work.ts": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError blockingRouteWork finishBlockingFlight recoverRouteWork readRouteMetadata metadataOutletFallback"],
   "runtime-env.ts": ["nitro", "default"],
+  "runtime-env-build.ts": ["config", "runtimeEnvBuild"],
+  "runtime-env-bootstrap.mjs": ["config/nitro", "loadRuntimeEnv"],
+  "runtime-env-bootstrap.d.mts": ["types", ""],
   "search.ts": ["rsc", "parseSearch stringifySearch"],
   "server-externals.ts": ["config", "lazyRequireExternals shipRequiredExternals optionalRequiresInDeps"],
   "server-function-pages.ts": ["config", "SERVER_FUNCTION_PAGES_PROTOCOL moduleFacts serverFunctionPages"],
@@ -90,9 +95,9 @@ export function names(value: string): string[] {
 // Inspect emitted JS rather than matching 'export' in source text, so type
 // exports, export lists, aliases and default assignments are handled correctly.
 export function runtimeExports(path: string): string[] {
-  if (path.endsWith(".d.ts")) return [];
+  if (path.endsWith(".d.ts") || path.endsWith(".d.mts")) return [];
   const source = STAND_IN_FILES[path];
-  if (source === undefined || !/\.tsx?$/.test(path)) throw new Error(`Classify new stand-in format: ${path}`);
+  if (source === undefined || !/\.(tsx?|mjs)$/.test(path)) throw new Error(`Classify new stand-in format: ${path}`);
   const output = ts.transpileModule(source, {
     fileName: path,
     compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.Preserve },

@@ -6,7 +6,8 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as nodePath from "node:path";
 import { parseSync, type Plugin } from "vite";
-import { fillForwardedHeaders } from "./forwarded-headers";
+// @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
+import { fillForwardedHeaders } from "./forwarded-headers.ts";
 
 /** The Vite worker only sees a Web request: take the socket defaults before crossing into it. */
 export function forwardedHeadersDev(): Plugin {
