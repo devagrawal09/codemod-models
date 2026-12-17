@@ -347,9 +347,9 @@ export function basePathSlashLocation(
   { basePath, trailingSlash, skipTrailingSlashRedirect }: Pick<NextConfig, "basePath" | "trailingSlash" | "skipTrailingSlashRedirect">,
   isDataRequest = false,
 ): string | null {
-  if (skipTrailingSlashRedirect || (!basePath && trailingSlash)) return null;
+  if (!basePath || skipTrailingSlashRedirect) return null;
   const path = url.pathname;
-  const localPath = basePath && path.startsWith(`${basePath}/`) ? path.slice(basePath.length) : path;
+  const localPath = path.startsWith(`${basePath}/`) ? path.slice(basePath.length) : path;
   const wellKnown = localPath === "/.well-known" || localPath.startsWith("/.well-known/");
   const hasSlash = path.endsWith("/");
   const dottedSegment = path.slice(path.lastIndexOf("/") + 1).includes(".");

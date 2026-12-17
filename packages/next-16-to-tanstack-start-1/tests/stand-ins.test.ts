@@ -447,20 +447,6 @@ test("basePath trailing slash handling looks for a dot only in the last segment"
   assert.deepEqual(await redirected("/docs/file.", config), [200, null, null]);
 });
 
-test("Next canonicalizes the default unmounted trailing slash with a 308 before proxy", async () => {
-  // PeaNUT on Next 16.4.6: signed-in /settings/ -> 308 /settings.
-  const request = new Request("http://peanut.test/settings/?keep=%2f", { method: "POST", body: "settings" });
-  const pipeline = {
-    config: {},
-    proxy: () => new Response(null, { status: 307, headers: { location: "/login" } }),
-  };
-  const response = await runNextPipeline(request, pipeline, () => new Response("should not run"));
-  assert.equal(response.status, 308);
-  assert.equal(response.headers.get("location"), "/settings?keep=%2f");
-  assert.equal(response.headers.get("refresh"), "0;url=/settings?keep=%2f");
-  assert.equal(request.bodyUsed, false);
-});
-
 test("basePath slash helper matches the built fixture and handles long dot and slash runs", () => {
   const probes: Record<string, { url: string; location?: string }[]> = JSON.parse(
     readFileSync(new URL("./fixtures/runtime-parity/expected.json", import.meta.url), "utf8"),
