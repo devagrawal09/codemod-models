@@ -168,6 +168,9 @@ test("next.config rules' has and missing match as Next.js's matchHas, and give t
   assert.equal(await run("/label/%E6%9D%B1", {}), "/east");
   // An escape of a character the pattern syntax reads stays as written (and doesn't become a group).
   assert.equal(await run("/esc/x", {}), "/esc/x");
+  // A header value filled with a non-ASCII param gets it as sent, escaped, as on Next.js (Headers.set threw).
+  const labelled = await runNextPipeline(new Request("https://example.com/label/%E6%9D%B1"), { config: { headers: async () => [{ source: "/label/:name", headers: [{ key: "x-label", value: "n=:name" }] }] } }, () => new Response("ok"));
+  assert.deepEqual([labelled.status, labelled.headers.get("x-label")], [200, "n=%E6%9D%B1"]);
 });
 
 test("a proxy rewrite passes only its selected request headers and hides the internal metadata", async () => {

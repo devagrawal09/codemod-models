@@ -117,23 +117,23 @@ function lexer(str: string): LexToken[] {
   const tokens: LexToken[] = [];
   let i = 0;
   while (i < str.length) {
-    const char = str[i]!;
+    const char = str.charAt(i);
     if (char === "*" || char === "+" || char === "?") {
-      tokens.push({ type: "MODIFIER", index: i, value: str[i++]! });
+      tokens.push({ type: "MODIFIER", index: i, value: str.charAt(i++) });
       continue;
     }
     if (char === "\\") {
-      tokens.push({ type: "ESCAPED_CHAR", index: i++, value: str[i++] ?? "" });
+      tokens.push({ type: "ESCAPED_CHAR", index: i++, value: str.charAt(i++) });
       continue;
     }
     if (char === "{" || char === "}") {
-      tokens.push({ type: char === "{" ? "OPEN" : "CLOSE", index: i, value: str[i++]! });
+      tokens.push({ type: char === "{" ? "OPEN" : "CLOSE", index: i, value: str.charAt(i++) });
       continue;
     }
     if (char === ":") {
       let name = "";
       let j = i + 1;
-      while (j < str.length && /[0-9A-Za-z_]/.test(str[j]!)) name += str[j++];
+      while (j < str.length && /[0-9A-Za-z_]/.test(str.charAt(j))) name += str.charAt(j++);
       if (!name) throw new TypeError(`Missing parameter name at ${i}`);
       tokens.push({ type: "NAME", index: i, value: name });
       i = j;
@@ -146,7 +146,7 @@ function lexer(str: string): LexToken[] {
       if (str[j] === "?") throw new TypeError(`Pattern cannot start with "?" at ${j}`);
       while (j < str.length) {
         if (str[j] === "\\") {
-          pattern += str[j++]! + (str[j++] ?? "");
+          pattern += str.charAt(j++) + str.charAt(j++);
           continue;
         }
         if (str[j] === ")") {
@@ -159,7 +159,7 @@ function lexer(str: string): LexToken[] {
           count++;
           if (str[j + 1] !== "?") throw new TypeError(`Capturing groups are not allowed at ${j}`);
         }
-        pattern += str[j++];
+        pattern += str.charAt(j++);
       }
       if (count) throw new TypeError(`Unbalanced pattern at ${i}`);
       if (!pattern) throw new TypeError(`Missing pattern at ${i}`);
@@ -167,7 +167,7 @@ function lexer(str: string): LexToken[] {
       i = j;
       continue;
     }
-    tokens.push({ type: "CHAR", index: i, value: str[i++]! });
+    tokens.push({ type: "CHAR", index: i, value: str.charAt(i++) });
   }
   tokens.push({ type: "END", index: i, value: "" });
   return tokens;
@@ -182,12 +182,12 @@ function parsePath(str: string): PathToken[] {
   let key = 0;
   let i = 0;
   let path = "";
-  const tryConsume = (type: LexToken["type"]) => (i < tokens.length && tokens[i]!.type === type ? tokens[i++]!.value : undefined);
+  const tryConsume = (type: LexToken["type"]) => (tokens[i]?.type === type ? tokens[i++]?.value : undefined);
   const mustConsume = (type: LexToken["type"]) => {
     const value = tryConsume(type);
     if (value !== undefined) return value;
-    const { type: nextType, index } = tokens[i]!;
-    throw new TypeError(`Unexpected ${nextType} at ${index}, expected ${type}`);
+    const next = tokens[i];
+    throw new TypeError(`Unexpected ${next?.type} at ${next?.index}, expected ${type}`);
   };
   const consumeText = () => {
     let text = "";
@@ -382,15 +382,15 @@ export async function bakeNextConfig(config: NextConfig): Promise<Record<string,
   );
   const failures: { message: string; cause: unknown }[] = [];
   const basePath = typeof config.basePath === "string" ? config.basePath : "";
-  results.forEach((result, index) => {
-    const name = present[index]!;
+  present.forEach((name, index) => {
+    const result = results[index];
     try {
       out[name] = checkedResult(name, result, basePath);
     } catch (error) {
       failures.push({ message: (error as Error).message, cause: error });
     }
   });
-  if (failures.length) throw new Error(failures.map((failure) => failure.message).join("\n"), { cause: failures[0]!.cause });
+  if (failures.length) throw new Error(failures.map((failure) => failure.message).join("\n"), { cause: failures[0]?.cause });
   // Plain data, as Next.js's routes manifest holds it: every value is now a string, number, boolean, array or record.
   return JSON.parse(JSON.stringify(out)) as Record<string, unknown>;
 }

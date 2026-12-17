@@ -195,14 +195,14 @@ function hasParams(request: Request, url: URL, has: readonly Has[] = [], missing
     else if (item.type === "query") {
       const all = url.searchParams.getAll(key);
       value = all.length > 1 ? all : all[0];
-    } else if (item.type === "host") value = (request.headers.get("host") ?? url.host).split(":", 1)[0]!.toLowerCase();
+    } else if (item.type === "host") value = ((request.headers.get("host") ?? url.host).split(":", 1)[0] ?? "").toLowerCase();
     if (!item.value && value) {
       // A repeated query key's values fill the destination as path segments (`/target/one/two`), as in Next.js.
       params[key.replace(/[^A-Za-z]/g, "")] = Array.isArray(value) ? value.join("/") : value;
       return true;
     }
     if (!value) return false;
-    const found = (Array.isArray(value) ? value[value.length - 1]! : value).match(new RegExp(`^${item.value}$`));
+    const found = (Array.isArray(value) ? (value[value.length - 1] ?? "") : value).match(new RegExp(`^${item.value}$`));
     if (!found) return false;
     if (found.groups) Object.assign(params, found.groups);
     else if (item.type === "host" && found[0]) params["host"] = found[0];
@@ -231,6 +231,16 @@ function matchRule(rule: Matchable, request: Request, url: URL, pathname = url.p
   if (!match) return null;
   const fromHas = hasParams(request, url, rule.has, rule.missing);
   return fromHas && { ...match.groups, ...fromHas };
+}
+
+/**
+ * Params as Next.js has them for a header value: from the path as sent, so what the router's decoding made
+ * non-ASCII or a space is escaped again (`東` is `%E6%9D%B1`). A header value can't hold those (Headers.set throws).
+ */
+function asSentParams(params: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(params)) out[name] = typeof value === "string" ? value.replace(/[^\x21-\x7e]+/g, (run) => encodeURIComponent(run)) : value;
+  return out;
 }
 
 function fill(destination: string, params: Record<string, string>): string {
@@ -421,7 +431,7 @@ export async function runNextPipeline(
   for (const rule of (await config.headers?.()) ?? []) {
     const source = rule.basePath === false ? path : insideBase(path, config.basePath);
     const params = source === null ? null : matchRule(rule, request, url, source);
-    if (params) for (const { key, value } of rule.headers) responseHeaders.set(key, fill(value, params));
+    if (params) for (const { key, value } of rule.headers) responseHeaders.set(key, fill(value, asSentParams(params)));
   }
 
   const location = basePathSlashLocation(url, config, request.headers.has("x-nextjs-data"));
