@@ -1232,3 +1232,41 @@ test("the allow-list is checked and frozen where it's defined, and the CSRF chec
   const code = entry.split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n");
   assert.equal(code.match(/\ballowedOrigins\b/g)?.length, 2, "imported, then copied: used nowhere else");
 });
+
+// next.config's runtime options are evaluated once, as the app builds, and the server gets plain data.
+test("next.config's headers(), redirects() and rewrites() are baked as plain data, and a failing one is named", async () => {
+  const { bakeNextConfig, bakedModule } = await import("../stand-ins/next-config-at-build.ts");
+  let calls = 0;
+  const data = await bakeNextConfig({
+    basePath: "/docs",
+    trailingSlash: true,
+    async headers() {
+      calls += 1;
+      return [{ source: "/:path*", headers: [{ key: "x-calls", value: String(calls) }] }];
+    },
+    redirects: () => [{ source: "/old", destination: "/", permanent: true }],
+    rewrites: async () => ({ beforeFiles: [{ source: "/a", destination: "/b" }] }),
+    // Build-only options aren't the server's.
+    reactStrictMode: true,
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(data, {
+    basePath: "/docs",
+    trailingSlash: true,
+    headers: [{ source: "/:path*", headers: [{ key: "x-calls", value: "1" }] }],
+    redirects: [{ source: "/old", destination: "/", permanent: true }],
+    rewrites: { beforeFiles: [{ source: "/a", destination: "/b" }] },
+  });
+  // The module the server imports: the data, and the three functions returning it.
+  const source = bakedModule(data);
+  const module = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+  assert.equal(module.default.basePath, "/docs");
+  assert.deepEqual(await module.default.headers(), data["headers"]);
+  assert.deepEqual(await module.default.rewrites(), data["rewrites"]);
+  assert.doesNotMatch(source, /calls \+= 1/, "no config code");
+  // A function that throws fails the build, named, with Node's error kept as the cause.
+  const failure = new Error("require() cannot be used on an ESM graph with top-level await");
+  await assert.rejects(bakeNextConfig({ headers: () => { throw failure; } }), (error: Error) =>
+    /^next\.config's headers\(\) failed when the app builds: require\(\) cannot be used on an ESM graph/.test(error.message) && error.cause === failure);
+  await assert.rejects(bakeNextConfig({ redirects: "nope" as never }), /next\.config's redirects isn't a function/);
+});

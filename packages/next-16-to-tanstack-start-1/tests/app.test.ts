@@ -981,7 +981,9 @@ export default withIntl({ basePath: "/docs", reactStrictMode: true });`,
   assert.match(out["app.config.ts"]!, /export default withIntl\(/);
   assert.match(out["app.runtime.config.ts"]!, /export default \{\s*basePath: "\/docs"/);
   assert.doesNotMatch(out["app.runtime.config.ts"]!, /next-intl\/plugin|withIntl\s*\(/);
-  assert.match(out["src/server.ts"]!, /import appConfig from "\.\.\/app.runtime.config"/);
+  // The server gets that config's options evaluated when the app builds, not the module itself.
+  assert.match(out["src/server.ts"]!, /import appConfig from "virtual:next-to-start\/config"/);
+  assert.match(out["vite.config.ts"]!, /nextConfigAtBuild\(\(\) => import\("\.\/app\.runtime\.config"\)\)/);
   assert.match(out["vite.config.ts"]!, /\.\.\.turbopackAliases\(\)/);
 });
 
@@ -1545,9 +1547,9 @@ test("app.config's require shim is decided per reference, as JavaScript resolves
 
 test("a CommonJS next.config's __dirname, __filename and require() work in the ES module app.config", async () => {
   const out = (await migrate({ "next.config.js": `const path = require("path");\nconst helper = require("./helper.js");\nmodule.exports = {\n  outputFileTracingRoot: path.join(__dirname, ".."),\n  basePath: require("./site.json").base,\n  env: { FILE: __filename, GREETING: helper.greet() },\n  async headers() {\n    if (process.env.EXTRA) return require("./extra.json");\n    return [];\n  },\n};\n`, "site.json": `{ "base": "" }\n`, "extra.json": `[]\n`, "helper.js": `module.exports = { greet: () => "hi" };\n` }))["app.config.ts"]!;
-  assert.match(out, /^const __nextToStartConfigDir: string = import\.meta\.env\?\.SSR \? process\.cwd\(\) : import\.meta\.dirname;$/m, "the build-time directory, or the server's working directory");
-  assert.match(out, /path\.join\(__nextToStartConfigDir, "\.\."\)/);
-  assert.match(out, /FILE: __nextToStartConfigFile/);
+  // app.config runs only when the app builds, so these are its directory and file, next.config's, as under next build.
+  assert.match(out, /path\.join\(import\.meta\.dirname, "\.\."\)/);
+  assert.match(out, /FILE: import\.meta\.filename/);
   assert.match(out, /^import \{ createRequire as __nextToStartCreateRequire \} from "node:module";\nconst require = __nextToStartCreateRequire\(import\.meta\.url\);$/m, "a real require, under a name nothing collides with");
   assert.match(out, /^const path = require\("path"\);$/m, "top-level requires stay calls");
   assert.match(out, /^const helper = require\("\.\/helper\.js"\);$/m);
@@ -1568,10 +1570,8 @@ test("a CommonJS next.config's __dirname, __filename and require() work in the E
   const own = (await migrate({ "next.config.mjs": `import path from "node:path";\nimport { fileURLToPath } from "node:url";\nconst __dirname = path.dirname(fileURLToPath(import.meta.url));\nexport default { outputFileTracingRoot: path.join(__dirname, "..") };\n` }))["app.config.ts"]!;
   assert.match(own, /const __dirname = path\.dirname/);
   assert.match(own, /path\.join\(__dirname, "\.\."\)/);
-  assert.doesNotMatch(own, /createRequire|__nextToStartConfigDir/);
-  // Flags: __dirname's meaning at runtime, a require of an ES-module-only package.
-  const dirFlags = await outputOf({ "next.config.js": `const path = require("path");\nmodule.exports = { outputFileTracingRoot: path.join(__dirname, "..") };\n` });
-  assert.ok(dirFlags.flagged.some((f) => f.file === "next.config.js" && /server's working directory in the built server/.test(f.why)));
+  assert.doesNotMatch(own, /createRequire|import\.meta\.dirname/);
+  // Flags: a require of an ES-module-only package.
   const esm = await outputOf({
     "next.config.js": `const { label } = require("esm-only");\nmodule.exports = { env: { LABEL: label } };\n`,
     "node_modules/esm-only/package.json": JSON.stringify({ name: "esm-only", type: "module", exports: { ".": { import: "./index.js" } } }),

@@ -3420,7 +3420,6 @@ function buildSetup(
     facts.computedTargets = computedTargets;
     facts.commonJsOnly = commonJsOnlyUses(configRoot);
     facts.esmOnlyRequires = esmOnlyRequires(migrated.appConfig, app.dir);
-    facts.configDirAtRuntime = /__nextToStartConfig(?:Dir|File)\b/.test(migrated.appConfig);
     if (allowedOrigins) facts.unreadableServerActions = allowedOrigins;
     buildStatements = migrated.buildStatements;
     buildImports = migrated.buildImports;
@@ -3529,6 +3528,7 @@ function buildSetup(
         serverFileAssetPackages: inventory.serverFileAssetPackages,
         nextPeers: inventory.packagesImportingNext,
         clientReferenceFiles: code.clientReferenceFiles,
+        runtimeConfig,
       }),
     ),
     createFile(
@@ -3538,12 +3538,12 @@ function buildSetup(
         code.actionModules.map((m) =>
           relativePath(`${START_SRC}/server.ts`, m).replace(/\.[jt]sx?$/, ""),
         ),
-        `.${runtimeConfig}`,
+        NEXT_CONFIG_AT_BUILD,
       ).replace('"./proxy"', JSON.stringify(proxyImport)),
     ),
     createFile(
       at(`${STAND_INS_DIR}/base-path-middleware.ts`),
-      basePathMiddlewareText(`../.${runtimeConfig}`),
+      basePathMiddlewareText(NEXT_CONFIG_AT_BUILD),
     ),
     createFile(at(`${START_SRC}/router.tsx`), routerText),
   );
@@ -3587,9 +3587,6 @@ function buildSetup(
         line: 1,
         why: `next.config requires ${name}, a package with only an ES module entry: require() can't load it in app.config.ts (the build fails). Load it with await import(${JSON.stringify(name)}) there.`,
       })) : []),
-      ...(config && facts.configDirAtRuntime
-        ? [{ file: config.file, line: 1, why: "next.config uses __dirname or __filename: in app.config.ts they're app.config's directory when the app builds, but the server's working directory in the built server (as Next.js's standalone server uses), so start the server from the app's directory, or check what they compute" }]
-        : []),
       ...(facts.unreadAllowedOrigins ? [facts.unreadAllowedOrigins] : []),
       ...turbo.flagged,
       ...(config && facts.mdx && !facts.mdx.options
@@ -8384,8 +8381,6 @@ interface ConfigFacts {
   commonJsOnly?: { name: string; line: number }[];
   /** Packages app.config require()s that have only an ES module entry. */
   esmOnlyRequires?: string[];
-  /** app.config uses next.config's __dirname or __filename (the server's working directory at runtime). */
-  configDirAtRuntime?: boolean;
   /** next.config mentions serverActions.allowedOrigins, which isn't carried over (allowedOriginsFlag). */
   unreadableServerActions?: { line: number; why: string };
   runtimeFiles?: boolean;
@@ -9121,14 +9116,10 @@ function withoutCommonJsGlobals(text: string): string {
   const edits = root
     .findAll({ rule: { kind: "identifier", regex: "^__(?:dirname|filename)$" } })
     .filter((id) => !declared.has(id.text()))
-    .map((id) => id.replace(id.text() === "__dirname" ? "__nextToStartConfigDir" : "__nextToStartConfigFile"));
-  let out = edits.length ? root.commitEdits(edits) : text;
-  if (edits.length)
-    out = `// next.config's __dirname: when the app builds, the directory app.config.ts is in (next.config's); in the built
-// server, its working directory, as Next.js's standalone server uses (the server bundle sits elsewhere).
-const __nextToStartConfigDir: string = import.meta.env?.SSR ? process.cwd() : import.meta.dirname;
-const __nextToStartConfigFile: string = import.meta.env?.SSR ? \`\${process.cwd()}/app.config.ts\` : import.meta.filename;
-${out}`;
+    .map((id) => id.replace(id.text() === "__dirname" ? "import.meta.dirname" : "import.meta.filename"));
+  // app.config runs only when the app builds (the built server gets its evaluated options), so __dirname is the
+  // directory it's in, next.config's, as under `next build`.
+  const out = edits.length ? root.commitEdits(edits) : text;
   // A reference to the module's free `require` (top level, inside the object, a function, a branch,
   // require.resolve): app.config gets a real one, so every such call behaves as it did in next.config: lazily,
   // conditionally, from app.config's directory. Decided per reference, as JavaScript resolves names: a `require`
@@ -9457,6 +9448,8 @@ function dropUnused(text: string, droppedWrappers: readonly string[] = []): stri
 }
 
 interface ViteConfigInput {
+  /** The module the built server's config comes from (app.config, or app.runtime.config without build-only plugins). */
+  runtimeConfig?: string;
   facts: ConfigFacts;
   buildStatements: string[];
   buildImports: string[];
@@ -9589,6 +9582,7 @@ function viteConfigText({
   serverFileAssetPackages,
   nextPeers,
   clientReferenceFiles,
+  runtimeConfig = "./app.config",
 }: ViteConfigInput): string {
   const babelPresets = facts.reactCompiler
     ? [
@@ -9632,12 +9626,15 @@ function viteConfigText({
     'import { actionReferenceEnvironments, devServer, flightControlDigests } from "./src/start/dev-server";',
     'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
     'import { serverFunctionPages } from "./src/start/server-function-pages";',
+    'import { nextConfigAtBuild } from "./src/start/next-config-at-build";',
   ];
   const plugins = [
     ...(facts.runtimeFiles ? ["runtimeFileReads()"] : []),
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
     ...(facts.tailwind ? ["tailwindcss()"] : []),
     "packageAliases()",
+    // next.config's runtime options, evaluated once as the app builds, as Next.js does (src/start/next-config-at-build.ts).
+    `nextConfigAtBuild(() => import(${JSON.stringify(runtimeConfig)}))`,
     ...(facts.svgr ? ['svgr({ include: "**/*.svg" })'] : []),
     ...(facts.mdx ? [mdxPlugin(facts.mdx)] : []),
     "sourceModuleUrls()",
@@ -10482,6 +10479,9 @@ export default createServerEntry({
   },
 });
 `;
+
+/** next.config as the built server uses it: evaluated once when the app builds (src/start/next-config-at-build.ts). */
+const NEXT_CONFIG_AT_BUILD = "virtual:next-to-start/config";
 
 const basePathMiddlewareText = (configImport: string) => `// Nitro normally redirects an unmounted URL into its baseURL before Start can see it.
 import appConfig from ${JSON.stringify(configImport)};

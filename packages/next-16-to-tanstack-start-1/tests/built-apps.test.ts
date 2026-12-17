@@ -859,7 +859,9 @@ export async function GET() { return Response.json(await readdir(join(process.cw
   }, "app");
 });
 
-test("a next.config function of the phase gets the build phase in vite build and the production server's in the built server", options, async () => {
+// The built server never evaluates next.config (src/start/next-config-at-build.ts): its options come from the build
+// phase, as Next.js's standalone output's serialized config does.
+test("a next.config function of the phase gets the build phase in vite build, and the built server never calls it", options, async () => {
   await builtApp(
     {
       "package.json": manifest("phases"),
@@ -871,10 +873,11 @@ test("a next.config function of the phase gets the build phase in vite build and
       const phases = () => (existsSync(join(dir, "phases.log")) ? readFileSync(join(dir, "phases.log"), "utf8").trim().split("\n") : []);
       assert.ok(phases().includes("phase-production-build"), phases().join(", "));
       assert.ok(!phases().includes("phase-production-server"), "the build doesn't take the server's phase");
+      const before = phases().length;
       await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
         assert.equal((await request(origin, "/")).status, 200);
       });
-      assert.equal(phases().at(-1), "phase-production-server");
+      assert.deepEqual(phases().slice(before), [], "the built server doesn't call the config");
     },
   );
 });
@@ -1376,9 +1379,9 @@ test("carried next.config shapes (own require, own createRequire, top-level requ
     ["own createRequire", false, { "next.config.mjs": `import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\nconst site = require("./site.json");\nexport default {\n${headersFrom("site.name")}};\n`, "site.json": `{ "name": "own" }\n` }, () => ["own", "own"]],
     ["top-level require of a local .js and a .json", true, { "next.config.js": `const helper = require("./helper.js");\nconst site = require("./site.json");\nmodule.exports = {\n${headersFrom('helper.greet() + "/" + site.name')}};\n`, "helper.js": `module.exports = { greet: () => "hi" };\n`, "site.json": `{ "name": "json" }\n` }, () => ["hi/json", "hi/json"]],
     ["top-level await, .mjs without type module", true, { "next.config.mjs": `const value = await Promise.resolve("awaited");\nexport default {\n${headersFrom("value")}};\n` }, () => ["awaited", "awaited"]],
-    // __dirname: the app's directory from the checkout; from a copy of .output, the server's working directory,
-    // as Next.js's standalone server uses.
-    ["__dirname at runtime", true, { "next.config.js": `const path = require("path");\nmodule.exports = {\n${headersFrom("path.basename(__dirname)")}};\n` }, (dir, copy) => [dir.split("/").pop()!, copy.split("/").pop()!]],
+    // __dirname: headers() runs when the app builds, as under next build, so it's the app's directory, from the
+    // checkout and from a copy of .output alike.
+    ["__dirname in headers()", true, { "next.config.js": `const path = require("path");\nmodule.exports = {\n${headersFrom("path.basename(__dirname)")}};\n` }, (dir) => [dir.split("/").pop() ?? "", dir.split("/").pop() ?? ""]],
     // require resolved per reference: an inner binding shadows only its scope; a module-scope one is the config's own.
     ["a parameter named require beside a free one", true, { "next.config.js": `const data = require("./data.json");\nfunction helper(require) { return require("b"); }\nmodule.exports = {\n${headersFrom('data.a + helper((n) => n)')}};\n`, "data.json": `{ "a": "a" }\n` }, () => ["ab", "ab"]],
     ["a catch (require) beside a free one", true, { "next.config.js": `let data;\ntry { data = require("./data.json"); } catch (require) { data = { a: "caught" }; }\nmodule.exports = {\n${headersFrom("data.a")}};\n`, "data.json": `{ "a": "free" }\n` }, () => ["free", "free"]],
@@ -1435,3 +1438,79 @@ test("carried next.config shapes (own require, own createRequire, top-level requ
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// next.config's headers(), redirects() and rewrites() run once, when the app builds, as under `next build` (measured
+// on Next.js 16.2: its routes manifest holds their results and `next start` never calls them). A lazy require() Node
+// can't load fails the build, naming the function, where it used to build and answer 500 on every request; a file
+// read through __dirname gives its build-time content from the checkout, an isolated .output and another working
+// directory, even after the file changes; a counter in headers() is read once.
+test("next.config's headers(), redirects() and rewrites() are evaluated once when the app builds, as Next.js does", options, async () => {
+  const headersOf = (expr: string) => `  async headers() {\n    return [{ source: "/:path*", headers: [{ key: "x-cfg", value: String(${expr}) }] }];\n  },\n`;
+  const base = (name: string, extra: Record<string, string> = {}, deps: Record<string, string> = {}) => ({
+    "package.json": JSON.stringify({ name, private: true, scripts: { build: "next build" }, dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7", ...deps }, devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" } }),
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": text("Home", "CFG-HOME"),
+    ...extra,
+  });
+  // A config that fails under next build fails this build too, naming the function and Node's error.
+  for (const [label, files, error] of [
+    ["a lazy require of an ES module with top-level await", { "next.config.js": `module.exports = {\n${headersOf('require("./data/async.mjs").value')}};\n`, "data/async.mjs": `export const value = await Promise.resolve("async-esm");\n` }, /next\.config's headers\(\) failed when the app builds: .*(?:top-level await|ERR_REQUIRE_ASYNC_MODULE)/],
+    ["a lazy require of an import-only package", { "next.config.js": `module.exports = {\n${headersOf('require("import-only").value')}};\n`, "import-only/package.json": JSON.stringify({ name: "import-only", version: "1.0.0", type: "module", exports: { ".": { import: "./index.js" } } }), "import-only/index.js": `export const value = "import-only";\n` }, /next\.config's headers\(\) failed when the app builds: .*(?:exports|ERR_PACKAGE_PATH_NOT_EXPORTED)/],
+  ] as const) {
+    const root = mkdtempSync(join(tmpdir(), "bake-fail-"));
+    try {
+      const deps: Record<string, string> = "import-only/package.json" in files ? { "import-only": "file:./import-only" } : {};
+      for (const [path, body] of Object.entries(base("bake-fail", files as Record<string, string>, deps))) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), body);
+      }
+      run(root, "npm", ["install", "--no-audit", "--no-fund"]);
+      migrateFixture(root);
+      const build = viteBuild(root);
+      assert.notEqual(build.status, 0, `${label}: the build fails`);
+      assert.match(build.log, error, label);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+  // Build-time values, wherever and whenever the server runs.
+  await builtApp(
+    base("bake-ok", {
+      "next.config.js": `const { readFileSync } = require("node:fs");\nconst path = require("node:path");\nlet calls = 0;\nmodule.exports = {\n  async headers() {\n    calls += 1;\n    return [{ source: "/:path*", headers: [{ key: "x-cfg", value: readFileSync(path.join(__dirname, "data.txt"), "utf8").trim() }, { key: "x-calls", value: String(calls) }] }];\n  },\n  async redirects() {\n    return [{ source: "/old", destination: "/", permanent: false }];\n  },\n};\n`,
+      "data.txt": "build-time\n",
+    }),
+    async (dir) => {
+      writeFileSync(join(dir, "data.txt"), "changed-after-build\n");
+      const copy = mkdtempSync(join(tmpdir(), "bake-output-"));
+      try {
+        cpSync(join(dir, ".output"), join(copy, ".output"), { recursive: true });
+        for (const [where, root, cwd] of [["checkout", dir, dir], ["isolated .output", copy, copy], ["another working directory", dir, tmpdir()]] as const)
+          await withBuiltServer(root, { framework: "start", cwd }, async (origin: string) => {
+            for (let i = 0; i < 3; i++) {
+              const home = await request(origin, "/");
+              assert.deepEqual([home.status, home.headers["x-cfg"], home.headers["x-calls"]], [200, "build-time", "1"], `${where}, request ${i + 1}`);
+            }
+            const old = await request(origin, "/old");
+            assert.equal(old.status, 307, `${where}: the baked redirect`);
+          });
+      } finally {
+        rmSync(copy, { recursive: true, force: true });
+      }
+      // vite dev evaluates them when the dev server starts, as next dev does: the file as it is then, read once.
+      await withBuiltServer(dir, { framework: "dev" }, async (origin: string) => {
+        for (let i = 0; i < 3; i++) {
+          const home = await request(origin, "/");
+          assert.deepEqual([home.status, home.headers["x-cfg"], home.headers["x-calls"]], [200, "changed-after-build", "1"], `dev, request ${i + 1}`);
+        }
+      });
+      // No config code runs in the built server: its bundle doesn't read data.txt.
+      const bundle = filesUnder(join(dir, ".output/server")).filter((file) => /\.m?js$/.test(file)).map((file) => readFileSync(file, "utf8")).join("\n");
+      assert.doesNotMatch(bundle, /data\.txt/, "the server bundle doesn't carry next.config's code");
+    },
+  );
+});
+
+/** Every file under `dir`. */
+function filesUnder(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesUnder(join(dir, entry.name)) : [join(dir, entry.name)]));
+}
