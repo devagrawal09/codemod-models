@@ -100,7 +100,217 @@ function checkedRule(kind: Kind, rule: unknown): Record<string, unknown> {
     if (out["statusCode"] === undefined) field("permanent", (value) => typeof value === "boolean", "true or false", true);
     else if (typeof record["permanent"] === "boolean") out["permanent"] = record["permanent"];
   }
+  checkPatterns(out);
   return out;
+}
+
+// path-to-regexp 6.3.0's parse and tokensToRegexp (MIT, © Blake Embrey), as Next.js vendors it in
+// next/dist/compiled/path-to-regexp, with Next.js's tryToParsePath around them: the pattern checks its
+// checkCustomRoutes makes of a rule's source and destination, so a pattern Next.js refuses fails this build too.
+type PathToken = string | { name: string | number; prefix: string; suffix: string; pattern: string; modifier: string };
+type LexToken = { type: "MODIFIER" | "ESCAPED_CHAR" | "OPEN" | "CLOSE" | "NAME" | "PATTERN" | "CHAR" | "END"; index: number; value: string };
+
+function lexer(str: string): LexToken[] {
+  const tokens: LexToken[] = [];
+  let i = 0;
+  while (i < str.length) {
+    const char = str[i]!;
+    if (char === "*" || char === "+" || char === "?") {
+      tokens.push({ type: "MODIFIER", index: i, value: str[i++]! });
+      continue;
+    }
+    if (char === "\\") {
+      tokens.push({ type: "ESCAPED_CHAR", index: i++, value: str[i++] ?? "" });
+      continue;
+    }
+    if (char === "{" || char === "}") {
+      tokens.push({ type: char === "{" ? "OPEN" : "CLOSE", index: i, value: str[i++]! });
+      continue;
+    }
+    if (char === ":") {
+      let name = "";
+      let j = i + 1;
+      while (j < str.length && /[0-9A-Za-z_]/.test(str[j]!)) name += str[j++];
+      if (!name) throw new TypeError(`Missing parameter name at ${i}`);
+      tokens.push({ type: "NAME", index: i, value: name });
+      i = j;
+      continue;
+    }
+    if (char === "(") {
+      let count = 1;
+      let pattern = "";
+      let j = i + 1;
+      if (str[j] === "?") throw new TypeError(`Pattern cannot start with "?" at ${j}`);
+      while (j < str.length) {
+        if (str[j] === "\\") {
+          pattern += str[j++]! + (str[j++] ?? "");
+          continue;
+        }
+        if (str[j] === ")") {
+          count--;
+          if (count === 0) {
+            j++;
+            break;
+          }
+        } else if (str[j] === "(") {
+          count++;
+          if (str[j + 1] !== "?") throw new TypeError(`Capturing groups are not allowed at ${j}`);
+        }
+        pattern += str[j++];
+      }
+      if (count) throw new TypeError(`Unbalanced pattern at ${i}`);
+      if (!pattern) throw new TypeError(`Missing pattern at ${i}`);
+      tokens.push({ type: "PATTERN", index: i, value: pattern });
+      i = j;
+      continue;
+    }
+    tokens.push({ type: "CHAR", index: i, value: str[i++]! });
+  }
+  tokens.push({ type: "END", index: i, value: "" });
+  return tokens;
+}
+
+const escapeString = (value: string) => value.replace(/([.+*?=^!:${}()[\]|/\\])/g, "\\$1");
+const DELIMITER = "/#?";
+
+function parsePath(str: string): PathToken[] {
+  const tokens = lexer(str);
+  const result: PathToken[] = [];
+  let key = 0;
+  let i = 0;
+  let path = "";
+  const tryConsume = (type: LexToken["type"]) => (i < tokens.length && tokens[i]!.type === type ? tokens[i++]!.value : undefined);
+  const mustConsume = (type: LexToken["type"]) => {
+    const value = tryConsume(type);
+    if (value !== undefined) return value;
+    const { type: nextType, index } = tokens[i]!;
+    throw new TypeError(`Unexpected ${nextType} at ${index}, expected ${type}`);
+  };
+  const consumeText = () => {
+    let text = "";
+    let value: string | undefined;
+    while ((value = tryConsume("CHAR") || tryConsume("ESCAPED_CHAR"))) text += value;
+    return text;
+  };
+  const isSafe = (value: string) => [...DELIMITER].some((char) => value.includes(char));
+  const safePattern = (prefix: string) => {
+    const prev = result[result.length - 1];
+    const prevText = prefix || (prev && typeof prev === "string" ? prev : "");
+    if (prev && !prevText) throw new TypeError(`Must have text between two parameters, missing text after "${(prev as { name: string | number }).name}"`);
+    if (!prevText || isSafe(prevText)) return `[^${escapeString(DELIMITER)}]+?`;
+    return `(?:(?!${escapeString(prevText)})[^${escapeString(DELIMITER)}])+?`;
+  };
+  while (i < tokens.length) {
+    const char = tryConsume("CHAR");
+    const name = tryConsume("NAME");
+    const pattern = tryConsume("PATTERN");
+    if (name || pattern) {
+      let prefix = char || "";
+      if (!"./".includes(prefix)) {
+        path += prefix;
+        prefix = "";
+      }
+      if (path) {
+        result.push(path);
+        path = "";
+      }
+      result.push({ name: name || key++, prefix, suffix: "", pattern: pattern || safePattern(prefix), modifier: tryConsume("MODIFIER") || "" });
+      continue;
+    }
+    const value = char || tryConsume("ESCAPED_CHAR");
+    if (value) {
+      path += value;
+      continue;
+    }
+    if (path) {
+      result.push(path);
+      path = "";
+    }
+    if (tryConsume("OPEN")) {
+      const prefix = consumeText();
+      const name = tryConsume("NAME") || "";
+      const pattern = tryConsume("PATTERN") || "";
+      const suffix = consumeText();
+      mustConsume("CLOSE");
+      result.push({ name: name || (pattern ? key++ : ""), pattern: name && !pattern ? safePattern(prefix) : pattern, prefix, suffix, modifier: tryConsume("MODIFIER") || "" });
+      continue;
+    }
+    mustConsume("END");
+  }
+  return result;
+}
+
+/** tokensToRegexp with its defaults (start, end, not strict): the RegExp compiles, or the pattern is refused. */
+function tokensToRegexp(tokens: PathToken[]): RegExp {
+  let route = "^";
+  for (const token of tokens) {
+    if (typeof token === "string") {
+      route += escapeString(token);
+      continue;
+    }
+    const prefix = escapeString(token.prefix);
+    const suffix = escapeString(token.suffix);
+    if (!token.pattern) route += `(?:${prefix}${suffix})${token.modifier}`;
+    else if (prefix || suffix) {
+      if (token.modifier === "+" || token.modifier === "*")
+        route += `(?:${prefix}((?:${token.pattern})(?:${suffix}${prefix}(?:${token.pattern}))*)${suffix})${token.modifier === "*" ? "?" : ""}`;
+      else route += `(?:${prefix}(${token.pattern})${suffix})${token.modifier}`;
+    } else {
+      if (token.modifier === "+" || token.modifier === "*") throw new TypeError(`Can not repeat "${token.name}" without a prefix and suffix`);
+      route += `(${token.pattern})${token.modifier}`;
+    }
+  }
+  route += `[${escapeString(DELIMITER)}]?$`;
+  return new RegExp(route, "i");
+}
+
+/** Next.js's tryToParsePath, with its safeTokensToRegexp: a repeated parameter with no prefix gets "/" on retry. */
+function tryToParsePath(route: string, handleUrl = false): { tokens?: PathToken[]; regexStr?: string; error?: Error } {
+  try {
+    let path = route;
+    if (handleUrl) {
+      const parsed = new URL(route, "http://n");
+      path = `${parsed.pathname}${parsed.hash || ""}`;
+    }
+    const tokens = parsePath(path);
+    let regex: RegExp;
+    try {
+      regex = tokensToRegexp(tokens);
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      regex = tokensToRegexp(tokens.map((token) => (typeof token === "object" && (token.modifier === "*" || token.modifier === "+") && token.prefix === "" && token.suffix === "" ? { ...token, prefix: "/" } : token)));
+    }
+    return { tokens, regexStr: regex.source };
+  } catch (error) {
+    return { error: error instanceof Error ? error : new Error(String(error)) };
+  }
+}
+
+/** checkCustomRoutes's pattern checks: the source parses; a destination uses only named parts the source or has give. */
+function checkPatterns(rule: Record<string, unknown>): void {
+  const parsed = tryToParsePath(rule["source"] as string);
+  if (parsed.error) throw new Error(`\`source\` parse failed (${parsed.error.message})`);
+  if (parsed.regexStr && parsed.regexStr.length > 4096) throw new Error("`source` exceeds max built length of 4096");
+  const sourceTokens = parsed.tokens ?? [];
+  const hasSegments = new Set<string>();
+  for (const item of (rule["has"] as { type: string; key?: string; value?: string }[] | undefined) ?? []) {
+    if (!item.value && item.key) hasSegments.add(item.key);
+    if (item.value) {
+      for (const match of item.value.matchAll(/\(\?<([a-zA-Z][a-zA-Z0-9]*)>/g)) if (match[1]) hasSegments.add(match[1]);
+      if (item.type === "host") hasSegments.add("host");
+    }
+  }
+  const destination = rule["destination"];
+  if (typeof destination !== "string" || !destination.startsWith("/")) return;
+  const unnamed = sourceTokens.flatMap((token) => (typeof token === "object" && typeof token.name === "number" && new RegExp(`:${token.name}(?!\\d)`).test(destination) ? [`:${token.name}`] : []));
+  if (unnamed.length) throw new Error(`\`destination\` has unnamed params ${unnamed.join(", ")}`);
+  const target = tryToParsePath(destination, true);
+  if (target.regexStr && target.regexStr.length > 4096) throw new Error("`destination` exceeds max built length of 4096");
+  if (target.error) throw new Error(`\`destination\` parse failed (${target.error.message})`);
+  // As Next.js: a source's names, filter(Boolean)'d.
+  const sourceNames = new Set(sourceTokens.flatMap((token) => (typeof token === "object" && token.name ? [token.name] : [])));
+  const missing = [...new Set((target.tokens ?? []).flatMap((token) => (typeof token === "object" && !sourceNames.has(token.name) && !hasSegments.has(token.name as string) ? [String(token.name)] : [])))];
+  if (missing.length) throw new Error(`\`destination\` has segments not in \`source\` or \`has\` (${missing.join(", ")})`);
 }
 
 /** A list of rules, checked; errors name the function, the rule's index (and phase) and the field. */
@@ -125,30 +335,47 @@ function checkedResult(name: (typeof FUNCTIONS)[number], result: unknown): unkno
   const phases = result as Record<string, unknown>;
   const unknown = Object.keys(phases).filter((key) => !["beforeFiles", "afterFiles", "fallback"].includes(key));
   if (unknown.length) throw new Error(`next.config's rewrites() returned an object with invalid field${unknown.length > 1 ? "s" : ""}: ${unknown.map((key) => `\`${key}\``).join(", ")}`);
+  // As Next.js: a phase that's null or undefined is empty.
   const out: Record<string, unknown> = {};
-  for (const phase of ["beforeFiles", "afterFiles", "fallback"]) if (phases[phase] !== undefined) out[phase] = checkedList(name, "rewrite", phases[phase], phase);
+  for (const phase of ["beforeFiles", "afterFiles", "fallback"]) if (phases[phase] != null) out[phase] = checkedList(name, "rewrite", phases[phase], phase);
   return out;
 }
 
 /**
  * The config's runtime options as plain data: the three functions called on the config, as Next.js calls them
- * (`config.headers()`, so `this` is the config), their results checked as Next.js checks them.
+ * (`config.headers()`, so `this` is the config), all three started before any is awaited, as Next.js's
+ * Promise.all does (one may wait on another), their results checked as Next.js checks them. Every failure is
+ * named; the first is the error's cause.
  */
 export async function bakeNextConfig(config: NextConfig): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   for (const key of OPTIONS) if (config[key] !== undefined) out[key] = config[key];
-  for (const name of FUNCTIONS) {
-    const fn: unknown = config[name];
-    if (fn === undefined) continue;
-    if (typeof fn !== "function") throw new Error(`next.config's ${name} isn't a function (Next.js calls it when the app builds)`);
-    let result: unknown;
+  const present = FUNCTIONS.filter((name) => config[name] !== undefined);
+  for (const name of present)
+    if (typeof config[name] !== "function") throw new Error(`next.config's ${name} isn't a function (Next.js calls it when the app builds)`);
+  const calls = present.map((name) => {
     try {
-      result = await (fn as (this: NextConfig) => unknown).call(config);
+      return Promise.resolve((config[name] as (this: NextConfig) => unknown).call(config));
     } catch (error) {
-      throw new Error(`next.config's ${name}() failed when the app builds: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      return Promise.reject(error);
     }
-    out[name] = checkedResult(name, result);
-  }
+  });
+  const settled = await Promise.allSettled(calls);
+  const failures: { message: string; cause: unknown }[] = [];
+  settled.forEach((result, index) => {
+    const name = present[index]!;
+    if (result.status === "rejected") {
+      const error = result.reason;
+      failures.push({ message: `next.config's ${name}() failed when the app builds: ${error instanceof Error ? error.message : String(error)}`, cause: error });
+      return;
+    }
+    try {
+      out[name] = checkedResult(name, result.value);
+    } catch (error) {
+      failures.push({ message: (error as Error).message, cause: error });
+    }
+  });
+  if (failures.length) throw new Error(failures.map((failure) => failure.message).join("\n"), { cause: failures[0]!.cause });
   // Plain data, as Next.js's routes manifest holds it: every value is now a string, number, boolean, array or record.
   return JSON.parse(JSON.stringify(out)) as Record<string, unknown>;
 }

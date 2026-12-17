@@ -1301,6 +1301,45 @@ test("next.config's functions are called on the config, and their rules are chec
   await rejects({ rewrites: () => [{ source: "/a", destination: "/b", has: [{ type: "host" }] }] }, /rewrites\(\) rule 0: `has\[0\]`\.value is required for the host type/);
   await rejects({ headers: () => undefined }, /headers\(\) must return an array \(got undefined\)/);
   await rejects({ headers: () => [undefined] }, /headers\(\) rule 0: it's undefined, not an object/);
+  // All three start before any is awaited, as Next.js's Promise.all: functions that wait on each other build.
+  let release: (value: string) => void = () => {};
+  const shared = new Promise<string>((resolve) => (release = resolve));
+  const coordinated = await bakeNextConfig({
+    async headers() {
+      return [{ source: "/", headers: [{ key: "x-shared", value: await shared }] }];
+    },
+    async rewrites() {
+      release("from-rewrites");
+      return [];
+    },
+  } as never);
+  assert.deepEqual(coordinated["headers"], [{ source: "/", headers: [{ key: "x-shared", value: "from-rewrites" }] }]);
+  // Several failures: each named, the first one's error the cause.
+  const first = new Error("headers broke");
+  await assert.rejects(
+    bakeNextConfig({ headers: () => Promise.reject(first), redirects: () => [{ source: "/a" }], rewrites: () => { throw new Error("rewrites broke"); } } as never),
+    (error: Error) =>
+      error.message === "next.config's headers() failed when the app builds: headers broke\nnext.config's redirects() rule 0: `destination` is missing (a non-empty string)\nnext.config's rewrites() failed when the app builds: rewrites broke" && error.cause === first,
+  );
+  // Next.js's pattern checks (path-to-regexp 6.3.0, as it vendors it): a source that doesn't parse, a destination's
+  // unnamed or unknown parameter. A has's named group, or its key, is a parameter the destination may use.
+  await rejects({ headers: () => [{ source: "/:path(", headers: [{ key: "x", value: "1" }] }] }, /headers\(\) rule 0: `source` parse failed \(Unbalanced pattern at 6\)/);
+  await rejects({ headers: () => [{ source: "/a/(foo", headers: [{ key: "x", value: "1" }] }] }, /`source` parse failed/);
+  await rejects({ rewrites: () => [{ source: "/:a:b", destination: "/" }] }, /`source` parse failed \(Must have text between two parameters/);
+  await rejects({ rewrites: () => [{ source: "/(.*)", destination: "/x/:0" }] }, /rewrites\(\) rule 0: `destination` has unnamed params :0/);
+  await rejects({ redirects: () => [{ source: "/blog/:slug", destination: "/news/:id", permanent: true }] }, /redirects\(\) rule 0: `destination` has segments not in `source` or `has` \(id\)/);
+  assert.deepEqual(
+    (await bakeNextConfig({ rewrites: () => [{ source: "/blog/:slug", destination: "/p/:slug/:lang/:tenant", has: [{ type: "cookie", key: "lang" }, { type: "host", value: "(?<tenant>.*)\\.example\\.com" }] }] } as never))["rewrites"],
+    [{ source: "/blog/:slug", destination: "/p/:slug/:lang/:tenant", has: [{ type: "cookie", key: "lang" }, { type: "host", value: "(?<tenant>.*)\\.example\\.com" }] }],
+  );
+  // Patterns Next.js accepts: a repeated parameter, a custom pattern, a group, an external destination.
+  for (const rule of [{ source: "/docs/:path*", destination: "/d/:path*" }, { source: "/:lang(en|de)/x", destination: "/x?l=:lang" }, { source: "/old{/:rest}?", destination: "/" }, { source: "/ext/:p", destination: "https://example.com/:q" }])
+    await bakeNextConfig({ rewrites: () => [rule] } as never);
+  // A phase that's null, undefined or empty is empty, and only a non-empty fallback is warned about.
+  const phases = await bakeNextConfig({ rewrites: () => ({ beforeFiles: null, afterFiles: undefined, fallback: null }) } as never);
+  assert.deepEqual(phases["rewrites"], {});
+  assert.deepEqual(bakeWarnings(phases), []);
+  assert.deepEqual(bakeWarnings(await bakeNextConfig({ rewrites: () => ({ afterFiles: [{ source: "/a", destination: "/b" }], fallback: [] }) } as never)), []);
   // fallback rules are kept, and the build says they aren't applied yet, rule by rule.
   const fallback = await bakeNextConfig({ rewrites: () => ({ fallback: [{ source: "/:path*", destination: "https://old.example/:path*" }] }) } as never);
   assert.deepEqual(bakeWarnings(fallback), ["next.config's rewrites() returned 1 fallback rule, which the migrated app doesn't apply yet (those URLs answer 404): /:path* -> https://old.example/:path*"]);
