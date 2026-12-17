@@ -28,6 +28,7 @@ export const infrastructure = {
   "forwarded-headers.ts": ["config/nitro", "fillForwardedHeaders"],
   "forwarded-headers-nitro.ts": ["nitro", "default"],
   "html-navigation.ts": ["ssr", "streamWithNavigation"],
+  "instrumentation-startup.ts": ["nitro", "instrumentationStartup"],
   "instrumentation-types.ts": ["rsc", ""],
   "load-env.ts": ["config", ""],
   "metadata-route-types.ts": ["rsc", ""],

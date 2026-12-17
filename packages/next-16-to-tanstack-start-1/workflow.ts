@@ -3542,6 +3542,7 @@ function appCode(
       });
     }
     const isInstrumentation = path === inventory.instrumentationFile;
+    if (isInstrumentation) flagged.push(...instrumentationConditionFlags(root, path));
     // A barrel that re-exports next/link or next/navigation: what reaches it isn't followed, so its
     // call sites stay on the stand-in the re-export now points at. Counted, so the summary shows them.
     for (const statement of root.findAll({ rule: { kind: "export_statement" } })) {
@@ -6750,10 +6751,47 @@ function migrateReactCache(
 }
 
 /**
+ * Warn on direct package imports from instrumentation, where Nitro's startup
+ * graph does not enable the react-server condition. Do not infer the actual
+ * target of a subpath or claim that a package's `node`/`import` can't win.
+ */
+function instrumentationConditionFlags(root: SgNode, file: string): Flag[] {
+  const flags: Flag[] = [];
+  const seen = new Set<string>();
+  for (const literal of specifierStrings(root)) {
+    const statement = literal.parent();
+    if (!statement || /^(?:import|export)\s+type\b/.test(statement.text())) continue;
+    if (statement.kind() === "arguments" && !/^(?:import|require)$/.test(statement.parent()?.field("function")?.text() ?? "")) continue;
+    const specifier = literal.text().slice(1, -1);
+    const name = /^(?:@[\w.-]+\/)?[\w-][\w.-]*(?=\/|$)/.exec(specifier)?.[0];
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    const dirs = file.split("/").slice(0, -1);
+    for (let depth = dirs.length; depth >= 0; depth--) {
+      const dir = dirs.slice(0, depth).join("/");
+      const path = `${dir ? `${dir}/` : ""}node_modules/${name}/package.json`;
+      try {
+        if (!files.exists(path)) continue;
+        const { exports } = JSON.parse(files.read(path)) as { exports?: unknown };
+        if (/"react-server":/.test(JSON.stringify(exports ?? null))) flags.push({
+          file,
+          line: literal.range().start.line + 1,
+          why: `${name} declares a react-server export condition; instrumentation runs in Nitro's startup graph, which uses Node/default exports instead of react-server. Check the startup import or use a Node-compatible entry`,
+        });
+      } catch {
+        // An unreadable nearer manifest is not evidence about an ancestor copy.
+      }
+      break;
+    }
+  }
+  return flags;
+}
+
+/**
  * instrumentation.ts becomes a Nitro runtime plugin: `register()` runs when the server starts (Node.js
  * only, so its NEXT_RUNTIME check goes) and `onRequestError` hangs off Nitro's "error" hook.
  */
-function migrateInstrumentation(root: SgNode): Edit[] {
+function migrateInstrumentation(root: SgNode, file: string, supportDir: string): Edit[] {
   const edits: Edit[] = [];
   let register = false;
   let onRequestError = false;
@@ -6815,32 +6853,45 @@ function migrateInstrumentation(root: SgNode): Edit[] {
   if (!register && !onRequestError) return edits;
   const plugin = ensureImport(root, { from: "nitro", name: "definePlugin" });
   if (plugin.edit) edits.push(plugin.edit);
+  const startup = register ? ensureImport(root, {
+    from: relativePath(file, `${supportDir}/instrumentation-startup`),
+    name: "instrumentationStartup",
+  }) : null;
+  if (startup?.edit) edits.push(startup.edit);
   const lines = [
     "",
     "// Written by the Next.js to TanStack Start codemod: Nitro runs this plugin when the server starts.",
     `export default ${plugin.name}(async (${onRequestError || register ? "nitroApp" : ""}) => {`,
     ...(register
       ? [
-          "  // As next start does when register() fails: the error, naming the hook, is logged once, and every",
-          "  // request answers with it as a 500 while the server keeps running. The plugin doesn't reject:",
+          "  // As next start does when register() fails: log the hook error and answer requests with a",
+          "  // generic 500 while the server keeps running. The plugin doesn't reject:",
           "  // Nitro's async-plugin gate leaves a rejected plugin's promise unhandled ([unhandledRejection]).",
           "  // Wrapped before the first await, so requests Nitro holds until register() settles get it too.",
-          "  let failed: unknown;",
+          `  const outcome = ${startup!.name}(nitroApp);`,
           "  const h3 = nitroApp.h3;",
           "  if (h3) {",
           "    const onRequest = h3.config.onRequest;",
           "    h3.config.onRequest = (event) => {",
-          "      if (failed !== undefined) throw failed;",
+          "      if (outcome.error) throw outcome.error;",
           "      return onRequest?.(event);",
+          "    };",
+          "    const onError = h3.config.onError;",
+          "    h3.config.onError = (error, event) => {",
+          "      // H3 wraps the thrown Error with the original as the cause.",
+          "      if (outcome.error && (error === outcome.error || error.cause === outcome.error)) {",
+          '        return new Response(new TextEncoder().encode("Internal Server Error"), { status: 500 });',
+          "      }",
+          "      return onError?.(error, event);",
           "    };",
           "  }",
           "  try {",
           "    await register();",
           "  } catch (error) {",
-          "    if (error instanceof Error) error.message = `An error occurred while loading instrumentation hook: ${error.message}`;",
-          "    if (!h3) throw error;",
-          "    failed = error;",
-          "    console.error(error);",
+          '    const detail = error instanceof Error ? error.message : typeof error === "string" ? error : "register() rejected";',
+          "    outcome.error = new Error(`An error occurred while loading instrumentation hook: ${detail}`, { cause: error });",
+          "    if (!h3) throw outcome.error;",
+          "    console.error(outcome.error);",
           "  }",
         ]
       : []),
@@ -7131,7 +7182,7 @@ function moduleEdits(
       flags = exports.flags;
     } else {
       migrated = (removeDirective.length ? `import "${START_MODULES.serverOnly}";\n` : "") +
-        intermediate.commitEdits([...removeDirective, ...migrateInstrumentation(intermediate)]);
+        intermediate.commitEdits([...removeDirective, ...migrateInstrumentation(intermediate, file, supportDir)]);
     }
     if (migrated === original) return { edits: [], native };
     const edit = replace(parse({ text: original, path: file, language: "tsx" }).root(), migrated);

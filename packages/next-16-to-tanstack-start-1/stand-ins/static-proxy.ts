@@ -5,6 +5,8 @@ import { definePlugin } from "nitro";
 import { staticMiddleware } from "srvx/static";
 import type * as RequestPipeline from "./next/request.ts";
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
+import * as registration from "./instrumentation-startup.ts";
+// @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import * as publicPaths from "./static-proxy-path.ts";
 
 const { assetIdentity, canonicalPathOf, canonicalSpelling, devPublicPath } = publicPaths;
@@ -132,8 +134,13 @@ export default (
   });
 
   const fetch = nitro.fetch;
-  nitro.fetch = (request) => {
+  const outcome = registration.instrumentationStartup(nitro);
+  nitro.fetch = async (request) => {
     if (!isAssetMethod(request.method)) return fetch(request);
+    // The public-file fast paths bypass H3. Wait for startup and delegate a
+    // failed register() to H3 for the same error response as a page.
+    if (startup.ready) await startup.ready;
+    if (outcome.error) return fetch(request);
     const pathname = new URL(request.url).pathname;
     const asset = isDev ? devAsset(pathname) : undefined;
     if (asset === "noncanonical") {
@@ -154,12 +161,9 @@ export default (
       return location ? new Response(null, { status: 308, headers: { location } }) : new Response(null, { status: 404 });
     }
     if (!proxyCoversPath(policy, pathname)) return new Response(null, { status: 404 });
-    const run = () => runNextPipeline(request, policy, next =>
+    return runNextPipeline(request, policy, next =>
       needsProxy(new URL(next.url).pathname)
         ? new Response(null, { status: 404 })
         : continuePublicRequest(next, fetch));
-    // This path bypasses H3's async-plugin gate. Don't call the app's proxy
-    // until startup hooks (including instrumentation.register) have settled.
-    return startup.ready ? startup.ready.then(run) : run();
   };
 });

@@ -1762,6 +1762,20 @@ test("an onRequestError hook keeps the plugin's nitroApp, which it hooks into", 
   assert.match(out["instrumentation.ts"]!, /nitroApp\.hooks\.hook\("error"/);
 });
 
+test("instrumentation flags installed packages with a react-server export condition", async () => {
+  const conditional = JSON.stringify({ exports: { ".": { "react-server": "./rsc.js", default: "./node.js" } } });
+  const { flagged } = await outputOf({
+    "instrumentation.ts": `import type { Marker } from "type-only";\nimport "normal";\nexport async function register() { await import("@fixture/conditional"); }\n`,
+    "node_modules/@fixture/conditional/package.json": conditional,
+    "node_modules/type-only/package.json": conditional,
+    "node_modules/normal/package.json": JSON.stringify({ exports: { ".": { default: "./node.js" } } }),
+  });
+  const flags = flagged.filter((flag) => flag.file === "instrumentation.ts");
+  assert.equal(flags.length, 1, JSON.stringify(flagged));
+  assert.equal(flags[0]!.line, 3);
+  assert.match(flags[0]!.why, /@fixture\/conditional.*Node\/default exports instead of react-server/);
+});
+
 // The server functions' CSRF check reads allowedOrigins from app.config when the app builds (tests/built-apps.test.ts
 // runs it); next.config's serverActions (top-level, or under experimental) has to survive into app.config.
 test("the server functions' allow-list is its own module, written once and empty; next.config's allowedOrigins never reaches it and is flagged", async () => {

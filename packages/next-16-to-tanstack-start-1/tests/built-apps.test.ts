@@ -1909,24 +1909,62 @@ export function proxy() {
 });
 
 test("a register() that rejects: the server keeps running, every request is a 500, the hook's error is logged, and no unhandled rejection", options, async () => {
-  await builtApp(
-    {
-      "package.json": manifest("instrumentation"),
-      "instrumentation.ts": `export async function register() {\n  await new Promise((resolve) => setTimeout(resolve, 300));\n  throw new Error("db down");\n}\n`,
+  const workspace = mkdtempSync(join(tmpdir(), "rejecting-register-"));
+  const root = join(workspace, "app");
+  const isolated = join(workspace, "isolated");
+  try {
+    const pkg = JSON.parse(manifest("instrumentation"));
+    pkg.dependencies.next = "16.4.6";
+    const files = {
+      "package.json": JSON.stringify(pkg),
+      "instrumentation.ts": `export async function register() {\n  console.error("fixture: register called");\n  await new Promise((resolve) => setTimeout(resolve, 1500));\n  throw new Error("db down");\n}\n`,
+      "proxy.ts": `import { NextResponse } from "next/server";\nexport function proxy() {\n  console.error("fixture: proxy ran");\n  return NextResponse.next();\n}\nexport const config = { matcher: ["/probe.txt", "/"] };\n`,
+      "public/probe.txt": "rejecting-register-asset-marker",
       "app/layout.tsx": documentLayout,
-      "app/page.tsx": text("Home", "home"),
+      "app/page.tsx": text("Home", "rejecting-register-page-marker"),
       "app/api/ping/route.ts": `export function GET() {\n  return Response.json("pong");\n}\n`,
-    },
-    async (dir) => {
-      let log = "";
-      await withBuiltServer(dir, { framework: "start", onServerLog: (text: string) => { log += text; } }, async (origin: string) => {
-        assert.equal((await request(origin, "/")).status, 500);
-        assert.equal((await request(origin, "/api/ping")).status, 500);
-      });
-      assert.match(log, /An error occurred while loading instrumentation hook: db down/);
-      assert.doesNotMatch(log, /unhandledRejection/);
-    },
-  );
+    };
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), content);
+    }
+    const compare = async (dir: string, framework: "next" | "start" | "dev", label: string) => {
+      // Start a new process for each row: the asset must not have been preceded by a page probe or vice versa.
+      for (const ready of ["/probe.txt", "/"]) {
+        let log = "";
+        const context = `${label} first ${ready}`;
+        await withBuiltServer(dir, { framework, ready, readyTimeout: 20_000, onServerLog: (text: string) => { log += text; } }, async (
+          origin: string, { firstResponse }: { firstResponse: { status: number; body: string; headers: Headers } },
+        ) => {
+          console.error(`rejecting register ${context}:`, JSON.stringify([firstResponse.status, firstResponse.headers.get("content-type"), firstResponse.body.slice(0, 100)]));
+          assert.equal(firstResponse.status, 500, context);
+          assert.equal(firstResponse.body, "Internal Server Error", context);
+          assert.equal(firstResponse.headers.get("content-type"), null, context);
+          assert.equal((await request(origin, "/probe.txt")).status, 500, `${context}: later public file`);
+          assert.equal((await request(origin, "/api/ping")).status, 500, `${context}: later handler`);
+        });
+        assert.match(log, /An error occurred while loading instrumentation hook: db down/, context);
+        assert.equal([...log.matchAll(/fixture: register called/g)].length, 1, context);
+        assert.doesNotMatch(log, /unhandledRejection|fixture: proxy ran/, context);
+      }
+    };
+    buildNext(root);
+    await compare(root, "next", "Next");
+    rmSync(join(root, ".next"), { recursive: true, force: true });
+    buildMigrated(root);
+    await compare(root, "start", "Start");
+    cpSync(join(root, ".output"), join(isolated, ".output"), { recursive: true, dereference: true });
+    const parked = join(workspace, "parked");
+    renameSync(root, parked);
+    try {
+      await compare(isolated, "start", "isolated");
+    } finally {
+      renameSync(parked, root);
+    }
+    await compare(root, "dev", "Vite dev");
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
 });
 
 // December 16: the migration's Start entry (src/start/next-page-request.ts) switched off Start's default CSRF

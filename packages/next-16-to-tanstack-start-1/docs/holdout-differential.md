@@ -16,6 +16,8 @@ The production Next 16.4.6 control selects `react-server` for App Router request
 | --- | --- | --- |
 | `register()` startup hook: conditional import | Once, `react-server` | Once, `default` (Nitro startup graph) |
 | First proxy-covered public request with a delayed `register()` | `200`; proxy sees registration complete | `200`; proxy sees registration complete. Before the guard waited for Nitro readiness, built Start returned the file while registration was pending. |
+| First proxy-covered public request with a rejecting `register()` | `500`, `Internal Server Error`, no content type; proxy does not run and no file bytes served | Same. Before checking the startup outcome, built Start ran the proxy and served the file with `200` after rejection. |
+| First page request with a rejecting `register()` (separate server boot) | `500`, `Internal Server Error`, no content type; proxy does not run | Same |
 | Request groups sharing a module instance | `{proxy, public-file proxy}`, `{handler}`, `{page, render action, posted action}` | One instance across all six |
 | Module-local state initialized by `register()` | Separate instance; not shared with any measured request entry point | Same |
 | Request boundary markers | Handler accepts `server-only`, rejects `client-only`; client component renders on page | Same (negative boundary checked with the build) |
