@@ -259,6 +259,71 @@ test("an app with JSX in .js files gets a Vite plugin that compiles it, as Next.
   assert.doesNotMatch((await migrate({}))["vite.config.ts"]!, /jsxInJs/);
 });
 
+test("inherited Next config drives route and convention inventory but is never written or deleted", async () => {
+  const { runWorkflow } = await import("codemod/testing");
+  const { fileURLToPath } = await import("node:url");
+  const workflow = fileURLToPath(new URL("../workflow.ts", import.meta.url));
+  const params = { app: "apps/web", install: false, finalize: false };
+  const rootConfig = `import env from "./config/env.mjs";\n// Shared with another app.\nexport default { pageExtensions: ["page.tsx", "page.ts"], env };\n`;
+  const target = {
+    "package.json": JSON.stringify({ name: "workspace", private: true, workspaces: ["apps/*"] }),
+    "next.config.mjs": rootConfig,
+    "config/env.mjs": 'export default { SHARED_KEY: "shared" };',
+    "apps/web/package.json": manifest({ name: "web" }),
+    "apps/web/src/app/layout.page.tsx": LAYOUT,
+    "apps/web/src/app/page.page.tsx": PAGE,
+    "apps/web/src/proxy.page.ts": "export function proxy() {}",
+    "apps/web/src/instrumentation.page.ts": "export function register() {}",
+  };
+  const run = await runWorkflow(workflow, { host: "quickjs", target, params });
+  assert.equal(run.status, "succeeded", run.error);
+  assert.equal(run.changes["next.config.mjs"], undefined);
+  assert.equal(run.files["next.config.mjs"], rootConfig);
+  assert.match(run.changes["apps/web/src/start/proxy-pipeline.ts"]!, /"\.\.\/proxy\.page\.ts"/);
+  assert.match(run.changes["apps/web/src/start/instrumentation-entry.ts"]!, /"\.\.\/instrumentation\.page\.ts"/);
+  assert.match(run.changes["apps/web/app.config.ts"]!, /"\.\.\/\.\.\/config\/env\.mjs"/);
+  assert.match(run.changes["apps/web/src/routes/index.tsx"]!, /page\.page/);
+  const flags = (run.output as { flagged: { file: string; why: string }[] }).flagged;
+  assert.ok(flags.some(f => f.file === "next.config.mjs" && /apps\/web inherited.*left untouched/.test(f.why)));
+
+  const inherited = await runWorkflow(workflow, { host: "quickjs", target: {
+    ...target, "next.config.mjs": "export default { pageExtensions: extensionsFromTheEnvironment() };",
+  }, params });
+  assert.equal(inherited.status, "failed");
+  assert.match(inherited.error ?? "", /proxy\.page\.ts: cannot determine the app's request boundary/);
+  assert.deepEqual(Object.keys(inherited.changes), []);
+});
+
+test("a Next config outside the migration target stops before install", async () => {
+  // runWorkflow copies its target to a fixture, so use the real CLI to keep the ancestor.
+  const { spawnSync } = await import("node:child_process");
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = mkdtempSync(join(tmpdir(), "ancestor-next-test-"));
+  try {
+    const target = join(root, "web");
+    mkdirSync(join(target, "app"), { recursive: true });
+    writeFileSync(join(root, "next.config.js"), 'module.exports = { pageExtensions: ["page.tsx", "page.ts"] };');
+    writeFileSync(join(target, "package.json"), manifest());
+    writeFileSync(join(target, "app", "layout.tsx"), LAYOUT);
+    writeFileSync(join(target, "app", "page.tsx"), PAGE);
+    const workflow = fileURLToPath(new URL("../", import.meta.url));
+    const cli = fileURLToPath(new URL("../../../node_modules/.bin/codemod", import.meta.url));
+    const run = spawnSync(cli, ["workflow", "run", "-w", workflow, "-t", target, "--param", "finalize=false",
+      "--allow-dirty", "--no-interactive", "--disable-analytics"], { cwd: target, encoding: "utf8" });
+    const output = run.stdout + run.stderr;
+    assert.equal(run.status, 1, output);
+    assert.match(output, /\.\.\/next\.config\.js: Next\.js reads this config outside the migration target[^]*Nothing was written/);
+    assert.doesNotMatch(output, /Install dependencies from the lockfile/);
+    assert.equal(existsSync(join(target, "node_modules")), false);
+    assert.equal(readFileSync(join(target, "app", "page.tsx"), "utf8"), PAGE);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // F9 (December 2, codemod-app): /robots.txt was a 404. This shape (a monorepo, src/app, robots.ts reading
 // env through the ~ alias beside route handler folders) builds and serves /robots.txt with a 200 now.
 test("robots.ts in a monorepo app's src/app becomes the /robots.txt server route beside the route handler folders", async () => {

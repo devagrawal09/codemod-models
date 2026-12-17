@@ -1,5 +1,6 @@
 import { dependencies, semver } from "codemod/deps";
 import { files } from "codemod/files";
+import { CONFIG_NAMES, UNSUPPORTED_CONFIG_NAMES } from "./config-names.ts";
 import { readConfig, configMembers, configOptionOf, configProofProblem, configScopeProblem, opaqueConfigSyntax, spreadKeys, wrapperPageExtensions } from "./config.ts";
 import { unknownFact, type UnknownFact } from "./facts.ts";
 import { parseFile, propertyName } from "./syntax.ts";
@@ -33,8 +34,10 @@ export interface NextApp {
   appDir: string | null;
   /** `pages` or `src/pages`; null without a pages router. */
   pagesDir: string | null;
-  /** next.config.*, relative to the target; null without one. */
+  /** An app-owned next.config.*, relative to the target; never an ancestor's shared config. */
   configFile: string | null;
+  /** The effective next.config.* when it lives in an ancestor of the app, read-only for this app. */
+  inheritedConfigFile?: string | null;
   /** Known extensions, or the provisional inner literal/Next defaults when wrapped or unreadable. */
   pageExtensions: string[];
   pageExtensionsUnknown: UnknownFact | null;
@@ -47,21 +50,28 @@ export interface NextOptions {
   checkVersion?: boolean;
 }
 
-const CONFIG_NAMES = ["next.config.js", "next.config.mjs", "next.config.ts", "next.config.mts"];
-const UNSUPPORTED_CONFIG_NAMES = ["next.config.cjs", "next.config.cts", "next.config.json", "next.config.jsx", "next.config.tsx"];
-
 export function supportedNextConfig(file: string): boolean {
-  return CONFIG_NAMES.includes(file.split("/").at(-1)!);
+  return CONFIG_NAMES.some(name => name === file.split("/").at(-1));
 }
 
-function configAt(dir: string): string | null {
-  return [...CONFIG_NAMES, ...UNSUPPORTED_CONFIG_NAMES].map(name => join(dir, name)).find(path => files.exists(path)) ?? null;
+/** The engine's view, bounded by the target. A writer must also check the physical ancestor chain. */
+export function findNextConfig(dir: string): string | null {
+  for (const names of [CONFIG_NAMES, UNSUPPORTED_CONFIG_NAMES]) {
+    for (let parent: string | null = dir; parent !== null; parent = parentDir(parent)) {
+      for (const name of names) {
+        const candidate = join(parent, name);
+        if (files.exists(candidate)) return candidate;
+      }
+    }
+  }
+  return null;
 }
 
 /** Re-read the current next.config, without depending on the cached app inventory. */
 export function readPageExtensions(dir: string) {
-  const file = configAt(dir);
-  return file ? pageExtensionsIn(file) : { pageExtensions: [...DEFAULT_PAGE_EXTENSIONS], pageExtensionsUnknown: null, pageExtensionsAssumed: null };
+  const configFile = findNextConfig(dir);
+  return { configFile, ...(configFile ? pageExtensionsIn(configFile) :
+    { pageExtensions: [...DEFAULT_PAGE_EXTENSIONS], pageExtensionsUnknown: null, pageExtensionsAssumed: null }) };
 }
 
 function join(dir: string, path: string): string {
@@ -151,7 +161,8 @@ export function appAt(dir: string): NextApp | null {
       }
     })();
     const version = installed ?? decl.minVersion() ?? semver.coerce(decl.range) ?? "";
-    const configFile = configAt(dir);
+    const { configFile: effectiveConfig, ...extensions } = readPageExtensions(dir);
+    const inheritedConfigFile = effectiveConfig && parentDir(effectiveConfig) !== dir ? effectiveConfig : null;
     const routerDir = (name: string) =>
       [join(dir, name), join(dir, `src/${name}`)].find((p) => files.exists(p)) ?? null;
     app = {
@@ -162,8 +173,9 @@ export function appAt(dir: string): NextApp | null {
       version,
       appDir: routerDir("app"),
       pagesDir: routerDir("pages"),
-      configFile,
-      ...(configFile ? pageExtensionsIn(configFile) : { pageExtensions: [...DEFAULT_PAGE_EXTENSIONS], pageExtensionsUnknown: null, pageExtensionsAssumed: null }),
+      configFile: inheritedConfigFile ? null : effectiveConfig,
+      ...(inheritedConfigFile ? { inheritedConfigFile } : {}),
+      ...extensions,
     };
   }
   appCache.set(dir, app);

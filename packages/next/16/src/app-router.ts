@@ -19,6 +19,8 @@ export interface AppRouterApp {
   dir: string;
   manifest: string;
   configFile: string | null;
+  /** The effective ancestor config; never owned by the selected app. */
+  inheritedConfigFile?: string | null;
   /** `app` or `src/app` under the app's directory. */
   appDir: string;
   /** True when the app's code lives under `src/`. */
@@ -80,7 +82,9 @@ export function appRouterApp(wanted?: string): AppRouterApp {
   if (found.pagesDir && parent(found.pagesDir) !== parent(found.appDir!)) {
     throw new Error(`${found.dir}: Next.js requires app and pages directories at the same level; found ${found.appDir} and ${found.pagesDir}`);
   }
-  return { dir: found.dir, manifest: found.manifest, configFile: found.configFile, appDir: found.appDir!, hasSrc: found.appDir === inApp(found, "src/app"), pageExtensionsUnknown: found.pageExtensionsUnknown, pageExtensionsAssumed: found.pageExtensionsAssumed ?? null };
+  return { dir: found.dir, manifest: found.manifest, configFile: found.configFile,
+    ...(found.inheritedConfigFile ? { inheritedConfigFile: found.inheritedConfigFile } : {}),
+    appDir: found.appDir!, hasSrc: found.appDir === inApp(found, "src/app"), pageExtensionsUnknown: found.pageExtensionsUnknown, pageExtensionsAssumed: found.pageExtensionsAssumed ?? null };
 }
 
 export function appRouterFiles(app: AppRouterApp): AppRouterFile[] {
@@ -565,8 +569,8 @@ export type NextConfigObject = {
 
 /** next.config's exported object; null without a config file. */
 export function nextConfig(app: AppRouterApp): NextConfigObject | null {
-  if (!app.configFile) return null;
-  const file = app.configFile;
+  const file = app.configFile ?? app.inheritedConfigFile;
+  if (!file) return null;
   const config = supportedNextConfig(file) ? readConfig(parseFile(file).root(), file) : null;
   if (!config) return {
     kind: "unknown", file, start: null, end: null, wrappers: [],

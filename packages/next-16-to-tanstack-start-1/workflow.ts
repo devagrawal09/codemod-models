@@ -40,6 +40,7 @@ import {
   type RouteModule as RouteModuleFacts,
   type Segment,
 } from "@codemod-models/next-16";
+import { CONFIG_NAMES, UNSUPPORTED_CONFIG_NAMES } from "@codemod-models/next-16/config-names";
 import { tanstackReactRouter } from "@codemod-models/tanstack-react-router-1";
 import { PACKAGE as ROUTER_PACKAGE } from "@codemod-models/tanstack-react-router-1/adapter";
 import {
@@ -191,7 +192,7 @@ export default async function nextToTanStackStart({
   const installer = await preflight(foundApp, params);
   const beforeInstallFiles = await step(
     "List physical convention files before installing",
-    shell({ cwd: foundApp.dir })`node -e ${LIST_PHYSICAL_CONVENTIONS}`,
+    shell({ cwd: foundApp.dir })`node -e ${LIST_PHYSICAL_CONVENTIONS} ${foundApp.dir}`,
   );
   const beforeInstall = await step("Check Next.js convention files before installing", () =>
     checkConventionSources(foundApp, beforeInstallFiles.stdout),
@@ -224,7 +225,7 @@ export default async function nextToTanStackStart({
   const afterInstallFiles = params.install !== false && installer.lockfile
     ? await step(
       "List physical convention files after installing",
-      shell({ cwd: foundApp.dir })`node -e ${LIST_PHYSICAL_CONVENTIONS}`,
+      shell({ cwd: foundApp.dir })`node -e ${LIST_PHYSICAL_CONVENTIONS} ${foundApp.dir}`,
     ) : null;
   const app = afterInstallFiles
     ? await step("Re-check Next.js convention files after installing", () => {
@@ -232,8 +233,8 @@ export default async function nextToTanStackStart({
       nextjs.forgetApps();
       const refreshed = nextjs.appRouterApp(foundApp.dir);
       const after = checkConventionSources(refreshed, afterInstallFiles.stdout);
-      if (after.proxy !== beforeInstall.proxy || after.hook !== beforeInstall.hook)
-        throw new Error("Installing dependencies changed which Next.js convention files would run. Nothing was written by the migration. Review the installed config and run again");
+      if (after.proxy !== beforeInstall.proxy || after.hook !== beforeInstall.hook || after.configFile !== beforeInstall.configFile)
+        throw new Error("Installing dependencies changed which Next.js convention files would run, or which next.config applies. Nothing was written by the migration. Review the installed config and run again");
       return refreshed;
     }) : foundApp;
 
@@ -468,7 +469,7 @@ export default async function nextToTanStackStart({
   const plannedChanges = pieces.flatMap((piece) => piece.changes);
   const physicalConventions = await step(
     "List physical request boundary and instrumentation files, including links",
-    shell({ cwd: app.dir })`node -e ${LIST_PHYSICAL_CONVENTIONS}`,
+    shell({ cwd: app.dir })`node -e ${LIST_PHYSICAL_CONVENTIONS} ${app.dir}`,
   );
   await step("Check the request boundary and instrumentation Next.js runs are both moved", () =>
     checkConventionFilesMoved(app, plannedChanges, physicalConventions.stdout));
@@ -559,6 +560,12 @@ export default async function nextToTanStackStart({
       ...manifestFlags,
       ...inventory.lockfileFlags,
       ...code.flagged,
+      ...(app.inheritedConfigFile ? [{
+        file: app.inheritedConfigFile,
+        why: `${app.dir} inherited this shared Next.js config. It was left untouched. ${inventory.config
+          ? "Supported settings were copied into the app's own app.config.ts."
+          : "Its runtime options were not copied; review redirects, rewrites, headers, basePath and env for this app."}`,
+      }] : []),
       ...(app.pageExtensionsUnknown
         ? [
             {
@@ -1348,6 +1355,7 @@ const INSTRUMENTATION = ["instrumentation"] as const;
 // plausible link that the engine cannot inventory must stop the migration, not disappear.
 const LIST_PHYSICAL_CONVENTIONS = `
 const fs = require("node:fs");
+const path = require("node:path");
 const found = [];
 for (const dir of [".", "src"]) {
   const info = fs.lstatSync(dir, { throwIfNoEntry: false });
@@ -1359,7 +1367,27 @@ for (const dir of [".", "src"]) {
       found.push((dir === "." ? "" : "src/") + entry.name);
   }
 }
-console.log(JSON.stringify(found.sort()));
+// Next searches to the filesystem root, not the workspace or .git root. Do not open
+// external configs or follow a config symlink out of the codemod's readable target.
+const appDir = process.argv[1];
+const root = path.resolve(process.cwd(), ...appDir.split("/").filter(x => x && x !== ".").map(() => ".."));
+function findConfig(names) {
+  for (let dir = process.cwd(); ; dir = path.dirname(dir)) {
+    for (const name of names) {
+      const file = path.join(dir, name);
+      if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+      const relative = path.relative(root, file);
+      return {
+        file: relative.split(path.sep).join("/"),
+        outside: relative.startsWith(".." + path.sep) || path.isAbsolute(relative),
+        link: fs.lstatSync(file).isSymbolicLink(),
+      };
+    }
+    if (dir === path.dirname(dir)) return null;
+  }
+}
+const config = findConfig(${JSON.stringify(CONFIG_NAMES)}) ?? findConfig(${JSON.stringify(UNSUPPORTED_CONFIG_NAMES)});
+console.log(JSON.stringify({ conventions: found.sort(), config }));
 `;
 
 /** List by stem, not by language or by the inventory's provisional extensions. Include ignored files. */
@@ -1416,14 +1444,26 @@ function otherEndingStop(candidates: readonly string[], what: string, why: strin
   return `${candidates.join(", ")}: cannot determine the app's ${what}: ${why}. With uncertain pageExtensions the migration can only move a sole default-extension candidate beside the active router. Nothing was written: ${failOpen}. Make next.config's pageExtensions statically readable without an opaque wrapper, or leave just the intended file with a default ending (.ts, .tsx, .js, .jsx), and run the migration again`;
 }
 
+type ConventionApp = Pick<NextApp, "dir" | "configFile" | "inheritedConfigFile">;
+
 /** Re-read the actual config and disk rather than trusting the cached app inventory. */
-function expectedConventions(app: Pick<NextApp, "dir">, physical: string | undefined) {
-  const { pageExtensions, pageExtensionsUnknown, pageExtensionsAssumed } = readPageExtensions(app.dir);
+function expectedConventions(app: ConventionApp, physical: string | undefined) {
+  const snapshot = physical === undefined ? undefined : JSON.parse(physical) as {
+    conventions: string[];
+    config: { file: string; outside: boolean; link: boolean } | null;
+  };
+  if (snapshot?.config?.outside || snapshot?.config?.link) {
+    const { file, outside } = snapshot.config;
+    throw new Error(`${file}: Next.js reads this config ${outside ? "outside the migration target" : "through a symlink"}, so the migration cannot verify the app's convention files. Nothing was written. ${outside ? "Run from a target directory that contains both the app and this config." : "Make the config a regular file before migrating."}`);
+  }
+  const { configFile, pageExtensions, pageExtensionsUnknown, pageExtensionsAssumed } = readPageExtensions(app.dir);
+  if ((snapshot && (snapshot.config?.file ?? null) !== configFile) || configFile !== (app.configFile ?? app.inheritedConfigFile ?? null))
+    throw new Error("The on-disk Next.js config doesn't match the config the migration could read for this app. Nothing was written. Make the config visible and rerun");
   const uncertain = pageExtensionsUnknown ?? pageExtensionsAssumed;
   const expected = (names: readonly string[], what: string): string | null => {
     // Shell is skipped for dry runs (which cannot write). Check the file API's view there too.
-    const candidates = physical === undefined ? conventionCandidates(app, names) :
-      (JSON.parse(physical) as string[]).filter(path =>
+    const candidates = !snapshot ? conventionCandidates(app, names) :
+      snapshot.conventions.filter(path =>
         names.some(name => path.split("/").at(-1)!.startsWith(`${name}.`))).map(path => inApp(app, path));
     const runs = candidates.filter(path => matchesConvention(app, path, names, uncertain ? DEFAULT_CONVENTION_EXTENSIONS : pageExtensions));
     if (uncertain && candidates.length && (runs.length !== 1 || candidates.length !== 1))
@@ -1436,26 +1476,30 @@ function expectedConventions(app: Pick<NextApp, "dir">, physical: string | undef
     return runs[0] ?? null;
   };
 
-  return { proxy: expected(REQUEST_BOUNDARIES, "request boundary"), hook: expected(INSTRUMENTATION, "instrumentation file") };
+  return { proxy: expected(REQUEST_BOUNDARIES, "request boundary"), hook: expected(INSTRUMENTATION, "instrumentation file"), configFile };
 }
 
-function checkConventionSources(app: Pick<NextApp, "dir">, physical: string | undefined) {
-  const { proxy, hook } = expectedConventions(app, physical);
+function checkConventionSources(app: ConventionApp, physical: string | undefined) {
+  const { proxy, hook, configFile } = expectedConventions(app, physical);
   for (const [file, names] of [[proxy, REQUEST_BOUNDARIES], [hook, INSTRUMENTATION]] as const) {
     if (file && !conventionCandidates(app, names).includes(file))
       throw new Error(`${file}: Next.js runs this convention file but the migration cannot read it. Nothing was written`);
   }
   if (proxy) next().proxyModule(proxy);
-  return { proxy, hook };
+  return { proxy, hook, configFile };
 }
 
 /** Compare the current conventions to the exact server entry and Nitro plugins about to be written. */
 function checkConventionFilesMoved(
-  app: Pick<NextApp, "dir">,
+  app: ConventionApp,
   changes: readonly CommitChange[],
   physical: string | undefined,
 ): { checked: string[] } {
   const { proxy, hook } = expectedConventions(app, physical);
+  const inherited = app.inheritedConfigFile;
+  if (inherited && changes.some(change => "op" in change &&
+      (change.op === "move" ? [change.from, change.to] : [change.path]).some(path => normalizePath(path) === inherited)))
+    throw new Error(`${inherited}: the app inherited this config; the migration won't change the shared file. Nothing was written`);
   const at = (path: string) => inApp(app, path);
   const planned = (path: string) => changes.flatMap(change =>
     "op" in change && change.op === "create" && change.path === at(path) ? [change.text] : []);
@@ -1554,9 +1598,14 @@ function readNextConfig(app: NextApp): {
   config: ReadConfig | null;
   configUnreadable: { file: string; why: string } | null;
 } {
+  // Only copy supported settings from a proved inherited config. Don't transplant
+  // an opaque shared wrapper (or rerun it in another directory).
+  if (app.inheritedConfigFile && (app.pageExtensionsUnknown || app.pageExtensionsAssumed))
+    return { config: null, configUnreadable: null };
   const config = next().nextConfig(app);
   if (!config || config.kind === "object")
     return { config, configUnreadable: null };
+  if (app.inheritedConfigFile) return { config: null, configUnreadable: null };
   return {
     config: null,
     configUnreadable: {
@@ -4093,6 +4142,8 @@ function buildSetup(
       config.members,
       [...config.wrappers],
       `./${STAND_INS_DIR}/next/request`,
+      true,
+      app.inheritedConfigFile ? { from: config.file, to: at("app.config.ts") } : undefined,
     );
     facts = migrated.facts;
     const computedTargets: { file: string; line: number; why: string }[] = [];
@@ -4104,10 +4155,8 @@ function buildSetup(
     if (allowedOrigins) facts.unreadableServerActions = allowedOrigins;
     buildStatements = migrated.buildStatements;
     buildImports = migrated.buildImports;
-    changes.push(
-      deleteFile(config.file),
-      createFile(at("app.config.ts"), migrated.appConfig),
-    );
+    if (config.file === app.configFile) changes.push(deleteFile(config.file));
+    changes.push(createFile(at("app.config.ts"), migrated.appConfig));
     if (migrated.hasBuildWrapper) {
       const path = at("app.runtime.config.ts");
       if (files.exists(path))
@@ -4115,6 +4164,7 @@ function buildSetup(
       runtimeConfig = "./app.runtime.config";
       changes.push(createFile(path, migrateNextConfig(
         configRoot, object, config.members, [...config.wrappers], `./${STAND_INS_DIR}/next/request`, false,
+        app.inheritedConfigFile ? { from: config.file, to: path } : undefined,
       ).appConfig));
       written.push(path);
     }
@@ -4127,7 +4177,7 @@ function buildSetup(
     );
     // A next.config the Next.js model couldn't read as an object (one built in a local and changed, say): its
     // options aren't carried, so say so, with the keys its object literals show.
-    const unread = ["next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts", "next.config.mts"].map(at).find((path) => files.exists(path));
+    const unread = app.configFile;
     if (unread) {
       const unreadRoot = parse({ text: files.read(unread), path: unread }).root();
       const keys = [...new Set(unreadRoot.findAll({ rule: { kind: "pair" } }).filter((pair) => pair.parent()?.parent()?.kind() !== "pair").map((pair) => decodedKey(pair)).filter((key): key is string => key !== null))];
@@ -9765,6 +9815,7 @@ function migrateNextConfig(
   wrappers: string[],
   supportImport: string,
   keepBuildWrappers = true,
+  relocate?: { from: string; to: string },
 ): MigratedConfig {
   const text = root.text();
   const edits: TextEdit[] = [];
@@ -10039,7 +10090,13 @@ function migrateNextConfig(
   for (const statement of root.findAll({
     rule: { kind: "import_statement" },
   })) {
-    const source = statement.field("source")?.text().slice(1, -1);
+    const sourceNode = statement.field("source");
+    const source = stringValue(sourceNode);
+    if (relocate && sourceNode && source && (source.startsWith("./") || source.startsWith("../"))) {
+      const origin = relocate.from.split("/").slice(0, -1).join("/");
+      const target = normalizePath(`${origin}/${source}`);
+      edits.push({ ...range(sourceNode), text: JSON.stringify(relativePath(relocate.to, target)) });
+    }
     if (source === "next")
       edits.push({
         ...range(statement),

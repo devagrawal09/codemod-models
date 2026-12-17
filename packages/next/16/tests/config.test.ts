@@ -5,6 +5,30 @@ import { app, inStep } from "./harness.ts";
 
 const withConfig = (text: string, file = "next.config.ts") => app({ [file]: text, "app/page.tsx": "" });
 
+test("effective config finds the nearest supported ancestor before unsupported names, with Next's filename order", async () => {
+  const workspace = {
+    "package.json": JSON.stringify({ name: "workspace", private: true, workspaces: ["apps/*"] }),
+    "apps/web/package.json": app({})["package.json"],
+    "apps/web/src/app/page.page.tsx": "",
+    "apps/web/src/proxy.page.ts": "export function proxy() {}",
+    "apps/web/next.config.cjs": "module.exports = {};",
+    "next.config.js": 'module.exports = { pageExtensions: ["page.tsx", "page.ts"] };',
+    "next.config.mjs": 'export default { pageExtensions: ["tsx"] };',
+  };
+  const probe = () => {
+    const n = next();
+    const a = n.appRouterApp("apps/web");
+    return [a.configFile, a.inheritedConfigFile ?? null, n.nextConfig(a)?.file, n.proxyFile(a), n.appRouterFiles(a).map(r => r.file)];
+  };
+  assert.deepEqual(await inStep(probe, workspace), [null, "next.config.js", "next.config.js", "src/proxy.page.ts", ["apps/web/src/app/page.page.tsx"]]);
+  assert.deepEqual(await inStep(probe, {
+    ...workspace, "apps/next.config.mjs": 'export default { pageExtensions: ["tsx"] };',
+  }), [null, "apps/next.config.mjs", "apps/next.config.mjs", null, []]);
+  assert.deepEqual(await inStep(probe, {
+    ...workspace, "apps/web/next.config.ts": 'export default { pageExtensions: ["tsx"] };',
+  }), ["apps/web/next.config.ts", null, "apps/web/next.config.ts", null, []]);
+});
+
 test("the whole top-level scope must not shadow CommonJS names or redeclare a config binding", async () => {
   const probe = () => next().appRouterApp().pageExtensionsUnknown;
   const define = `module.exports = { pageExtensions: ["page.ts", "tsx"] };`;
