@@ -203,10 +203,38 @@ export async function bootRace(dir, { boots, paths, leak, cwd = dir }) {
 }
 
 /** Fetch without following redirects; preserve observable chunks and their order. */
+/** Whether fetch failed at the connection, before any response: the socket closed or was reset. */
+function isConnectionError(error) {
+  const code = error?.cause?.code ?? error?.code;
+  return code === "UND_ERR_SOCKET" || code === "ECONNRESET";
+}
+
+/**
+ * fetch, tried a second time when the connection fails before any response on a GET or HEAD: a reused keep-alive
+ * socket the server closed as the client sent on it ("other side closed", seen only on a loaded machine). Not a
+ * refusal closing it: after a refused POST with an unread body, the built server keeps the connection, as Next.js's
+ * does (measured). Never retried: another method, a status or a body. A second connection failure fails with both
+ * errors.
+ */
+export async function fetchRetryingConnection(input, init = {}) {
+  const method = (init.method ?? "GET").toUpperCase();
+  try {
+    return await fetch(input, init);
+  } catch (first) {
+    if ((method !== "GET" && method !== "HEAD") || !isConnectionError(first)) throw first;
+    try {
+      return await fetch(input, init);
+    } catch (second) {
+      const describe = (error) => `${error?.message ?? error} (${error?.cause?.code ?? error?.code ?? "no code"}: ${error?.cause?.message ?? ""})`;
+      throw new Error(`the connection failed twice: ${describe(first)}; then ${describe(second)}`, { cause: second });
+    }
+  }
+}
+
 export async function request(origin, path, { headers = {}, ...options } = {}) {
   const start = performance.now();
   const elapsed = () => Math.round(performance.now() - start);
-  const response = await fetch(new URL(path, origin), {
+  const response = await fetchRetryingConnection(new URL(path, origin), {
     redirect: "manual", signal: AbortSignal.timeout(15_000), ...options,
     headers: { "accept-encoding": "identity", ...headers },
   });

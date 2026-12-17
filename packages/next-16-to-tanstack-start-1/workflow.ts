@@ -1478,6 +1478,8 @@ interface PlannedRoute {
   pending: string | null;
   error: string | null;
   notFound: string | null;
+  /** Router replaces this match (not the layout that owns Next's boundary). */
+  notFoundTarget?: string;
   /** A layout's own loading covers its outlet (and metadata), not its render. */
   metadataPending?: string | null;
   /** A layout known to return a Suspense around the outlet, outside this component. */
@@ -1777,11 +1779,32 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
           error: file.kind === "layout" ? nearest(file, "error", true) : null,
           metadataPending: file.kind === "layout" ? nearest(file, "loading") : null,
           outletSuspenseAncestor: file.kind === "layout" && underOutletSuspense(file),
-          notFound: file.kind === "layout" ? decorate(dir, "not-found") : null,
+          notFound: file.kind === "layout" ? nearest(file, "not-found", true) : null,
           params,
         });
       }
     }
+  }
+  // Next puts a not-found boundary in a segment's outlet, below its own layout.
+  // Router replaces the target match. Find the first emitted match below the
+  // boundary's segment, so the owning layout stays mounted but no deeper one does.
+  const layouts = new Map(routes.filter(route => route.kind === "layout").map(route => [route.id, route]));
+  for (const route of routes) {
+    if (route.kind !== "page" && route.kind !== "layout") continue;
+    if (!route.notFound) {
+      route.notFoundTarget = ROOT_ROUTE_ID;
+      continue;
+    }
+    const boundaryDir = route.notFound.slice(0, route.notFound.lastIndexOf("/"));
+    let target = route.id;
+    let parentId = route.id.replace(/\/$/, "");
+    while (parentId.includes("/")) {
+      const layout = layouts.get(parentId);
+      const dir = layout?.source.slice(0, layout.source.lastIndexOf("/"));
+      if (dir?.startsWith(`${boundaryDir}/`)) target = parentId;
+      parentId = parentId.slice(0, parentId.lastIndexOf("/"));
+    }
+    route.notFoundTarget = target;
   }
   // A layout's own URL is a 404 in Next.js when no page serves it; TanStack Router renders the
   // layout with nothing in its outlet. An index route under the layout answers notFound().
@@ -1858,16 +1881,18 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
  * The index route under a layout no page serves the URL of: Next.js answered it with its root not-found and never
  * ran the layout. The not-found is the root route's, so only the root's loader runs (TanStack runs loaders up to
  * the not-found's boundary) and nothing of the layouts in between is rendered or sent, on a document request and
- * a client navigation alike.
+ * a client navigation alike. A layout guard above it applies the same rule first (noPageNotFound), so it
+ * doesn't run either.
  */
-function emitMissingPage(route: PlannedRoute): string {
-  return `import { createFileRoute, notFound, rootRouteId } from "${ROUTER_PACKAGE}";
+function emitMissingPage(route: PlannedRoute, ctx: EmitContext): string {
+  return `import { createFileRoute } from "${ROUTER_PACKAGE}";
+import { noPageNotFound } from ${JSON.stringify(ctx.support(route.routeFile, "no-page"))};
 
 ${router().fileRouteStatement(route.id, [
   {
     note: `Next.js had no page here, only ${route.source.split("/").pop()}, so the URL was its root 404, without the layouts.`,
   },
-  { name: "beforeLoad", value: "() => {\n    throw notFound({ routeId: rootRouteId });\n  }" },
+  { name: "beforeLoad", value: "({ matches }) => noPageNotFound(matches)" },
   { note: "Not a page: the server's checks (src/start/next/request.ts) don't take this URL as one." },
   { name: "staticData", value: "{ nextToStartNoPage: true }" },
 ])}`;
@@ -2440,6 +2465,11 @@ function fileRoutes(
   })();
   // The route that renders the document layout, when that isn't the root route itself.
   const shellLayoutSlice = planRoot && (planRoot.document || planRoot.nestedRoot) ? documentAttributes?.slice ?? undefined : undefined;
+  // Where a server layout guard's notFound() shows (emitServerLayout): that route's head adds the
+  // throwing layout's metadata. The root's head always can.
+  const guardBoundaries = new Set(plan.routes.flatMap((route) =>
+    route.kind === "layout" && route.notFoundTarget && !facts(route.source).client && facts(route.source).guards
+      ? [route.notFoundTarget] : []));
   for (const plannedRoute of plan.routes) {
     const boundary = plannedRoute.notFound;
     const page = plannedRoute.kind === "page" ? facts(plannedRoute.source) : null;
@@ -2526,6 +2556,7 @@ function fileRoutes(
           slots,
           fileImages: images.heads.get(route.routeFile),
           serverNotFound,
+          guardBoundary: guardBoundaries.has(route.id),
           rootParamNames: rootParams && route.source.startsWith(`${rootParams.dir}/`)
             ? rootParams.names : undefined,
           documentSlice: route.kind === "layout" && route.source === shellSource ? shellLayoutSlice : undefined,
@@ -3929,6 +3960,8 @@ function buildSetup(
         // request (static-proxy.ts refuses to start then).
         nitroPlugins: [
           ...(proxyFile ? [`${STAND_INS_DIR}/static-proxy-entry.ts`] : []),
+          // Wrap the public-file guard as well as the dynamic handler.
+          `${STAND_INS_DIR}/forwarded-headers-nitro.ts`,
           `${STAND_INS_DIR}/runtime-env.ts`,
           `${STAND_INS_DIR}/exit-on-signal.ts`,
           `${STAND_INS_DIR}/server-function-pages-runtime.ts`,
@@ -4630,6 +4663,8 @@ interface EmitContext {
   serverNotFound?: string | null;
   /** For the layout that renders the document: the <html>/<body> attributes it computes, which its beforeLoad returns. */
   documentSlice?: DocumentSlice;
+  /** A layout guard's notFound() shows at this route: its head adds that layout's metadata (routeHead). */
+  guardBoundary?: boolean;
 }
 
 /** Keep the scope open across direct calls, metadata and the RSC renderer's async work. */
@@ -4656,7 +4691,7 @@ function emitRoute(route: PlannedRoute, ctx: EmitContext): string {
     case "handler":
       return emitHandler(route, ctx);
     case "missing":
-      return emitMissingPage(route);
+      return emitMissingPage(route, ctx);
     case "root":
       throw new Error("the root route is emitted by emitRoot");
   }
@@ -4748,19 +4783,29 @@ function boundaries(
     });
   };
   // `[...slug]` needs at least one segment in Next.js; TanStack's `$` also matches none (`/shop`).
+  // That bare URL is no page: Next.js's root 404, as noPageNotFound answers any URL no page serves.
   if (route.kind === "page" && route.params.some((p) => p.from === "splat")) {
-    imports.add(ROUTER_PACKAGE, "notFound");
+    imports.add(ctx.support(route.routeFile, "no-page"), "noPageNotFound");
+    options.push({ name: "beforeLoad", value: "({ matches }) => noPageNotFound(matches)" });
+  }
+  // nextToStartPage: a page serves this URL (with a non-empty splat for a required catch-all). A layout
+  // guard runs only then (src/start/no-page.ts); any other URL is the root 404 first, as in Next.js.
+  // Every route that renders a page must set it, or its URL is a 404: a new kind of page route too
+  // (shapes.test.ts checks every route file that imports a page module).
+  // useParams() (src/start/next/navigation.ts) reads Next.js's params of the page it is on from nextToStartParams.
+  if (route.kind === "page") {
+    const page = route.params.some((p) => p.from === "splat") ? '"splat"' : "true";
     options.push({
-      name: "beforeLoad",
-      value: "({ params }) => {\n    if (!params._splat) throw notFound();\n  }",
+      name: "staticData",
+      value: `{ nextToStartPage: ${page}${readsSegments(route) ? `, nextToStartParams: ${paramSpec(route)}` : ""} }`,
     });
   }
-  // useParams() (src/start/next/navigation.ts) reads Next.js's params of the page it is on from this.
-  if (route.kind === "page" && readsSegments(route))
-    options.push({ name: "staticData", value: `{ nextToStartParams: ${paramSpec(route)} }` });
   add(route.pending, "Pending", "pendingComponent");
   add(route.error, "RouteError", "errorComponent");
-  add(route.notFound, "NotFound", "notFoundComponent");
+  const attached = !route.notFoundTarget || route.notFoundTarget === route.id;
+  add(attached ? route.notFound : null, "NotFound", "notFoundComponent");
+  if (!attached && route.notFound && (route.pending || route.outletSuspenseAncestor))
+    imports.addDefault("NotFound", relativeImport(route.routeFile, route.notFound));
   return options;
 }
 
@@ -4963,8 +5008,8 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
     if (pending) imports.add("react", "Suspense");
   }
   const handlerBody = streamBoundary
-    ? `return recoverRouteWork(async () => {${work}}, ${deferred});`
-    : `return blockingRouteWork(async () => {${work}});`;
+    ? `return recoverRouteWork(async () => {${work}}, ${deferred}, ${JSON.stringify(route.notFoundTarget)});`
+    : `return blockingRouteWork(async () => {${work}}, ${JSON.stringify(route.notFoundTarget)});`;
   // The path the router matched, still encoded: Next.js's params are read from its segments (route-params.ts).
   const pathField = readsSegments(route) ? ", path: location.pathname" : "";
   const load = `loadPage({ data: { params: params as Record<string, string>${pathField}, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`;
@@ -5047,6 +5092,24 @@ ${router().fileRouteStatement(route.id, [...options, { name: "component", value:
   return imports.text(text) + text;
 }
 
+/**
+ * Every layout route starts its beforeLoad with noPageNotFound (a guarded one before its guard): a URL
+ * no page serves is Next.js's root 404 before any layout's loader runs. Without it, a URL nothing
+ * matches below a layout that carries a not-found component (its ancestor's not-found.tsx) ran that
+ * layout's and its ancestors' loaders and showed their shells around that not-found. The root's loader
+ * still runs: the root 404 renders inside the root layout, as Next.js's does.
+ */
+const noPageBeforeLoad = [
+  { note: "A URL no page serves is the root 404 before this layout loads, as in Next.js." },
+  { name: "beforeLoad", value: "({ matches }) => noPageNotFound(matches)" },
+] as const;
+
+/** The head of a route with no metadata of its own where a layout guard's notFound() shows. */
+function guardBoundaryHead(route: PlannedRoute, imports: Imports, ctx: EmitContext): RouteOption {
+  imports.add(ctx.support(route.routeFile, "metadata"), "routeHead");
+  return { name: "head", value: "(ctx) => routeHead(undefined, ctx)" };
+}
+
 /** A client route has no server loader, but file-based head tags need only URLs. */
 function clientImageHead(route: PlannedRoute, imports: Imports, ctx: EmitContext): RouteOption[] {
   if (!ctx.fileImages) return [];
@@ -5066,7 +5129,9 @@ function emitClientLayout(route: PlannedRoute, ctx: EmitContext): string {
   imports.add(ROUTER_PACKAGE, "createFileRoute", "Outlet");
   const source = relativeImport(route.routeFile, route.source);
   imports.addDefault("Layout", source);
-  const options = [...boundaries(route, imports, ctx), ...clientImageHead(route, imports, ctx)];
+  const imageHead = clientImageHead(route, imports, ctx);
+  imports.add(ctx.support(route.routeFile, "no-page"), "noPageNotFound");
+  const options = [...noPageBeforeLoad, ...boundaries(route, imports, ctx), ...(imageHead.length || !ctx.guardBoundary ? imageHead : [guardBoundaryHead(route, imports, ctx)])];
   let body = "";
   let component = "Layout";
   if (facts.component.takesProps) {
@@ -5184,14 +5249,31 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
   } else imports.add(ctx.support(route.routeFile, "route-work"), "blockingRouteWork");
   imports.add(ctx.support(route.routeFile, "route-work"), "finishBlockingFlight");
   const input = `(data: { params: Record<string, string>${readsSegments(route) ? "; path?: string" : ""} }) => data`;
+  const guardHead = head.option ? `
+        // Next.js shows the throwing layout's metadata on its 404; routeHead() puts it on the
+        // match that shows the not-found. Its children don't run.
+        try {
+          ${head.setup}
+          const value = { ${head.returned.join(", ")} };
+          error.data = { notFoundHead: value.head };
+        } catch { /* Metadata failure does not change the original 404. */ }` : "";
   const pathField = readsSegments(route) ? ", path: location.pathname" : "";
   const loaderArgs = pathField ? "({ params, location })" : "({ params })";
   const guardBody = facts.guards
     ? `
-    await ${importing(imports, ctx, route).settle()}(Layout(${facts.component.takesProps ? guardProps.text : ""}));
+    try {
+      await ${importing(imports, ctx, route).settle()}(Layout(${facts.component.takesProps ? guardProps.text : ""}));
+    } catch (error) {
+      if (isNotFound(error) && !error.routeId) {
+        error.routeId = ${JSON.stringify(route.notFoundTarget)};${guardHead}
+      }
+      throw error;
+    }
     return null;
   `
     : "";
+  if (facts.guards) imports.add(ROUTER_PACKAGE, "isNotFound");
+  imports.add(ctx.support(route.routeFile, "no-page"), "noPageNotFound");
   const guard = facts.guards
     ? `
 // Run a direct layout guard before its children load. Nested signals are also checked in Flight,
@@ -5212,8 +5294,8 @@ const guardLayout = ${serverFn({ method: "GET", validator: input, handler: rende
     layout: await finishBlockingFlight(() => createCompositeComponent(${renderLayout})),${head.returned.map((r) => `\n    ${r},`).join("")}
   })`;
   const work = `async () => {${head.setup} return ${value}; }`;
-  const loadBody = streamBoundary ? `recoverRouteWork(${work}, ${deferred})`
-    : `blockingRouteWork(${work})`;
+  const loadBody = streamBoundary ? `recoverRouteWork(${work}, ${deferred}, ${JSON.stringify(route.notFoundTarget)})`
+    : `blockingRouteWork(${work}, ${JSON.stringify(route.notFoundTarget)})`;
   const metadataOutlet = fallback && !pending ? `<${fallback} />` : explicitOutlet && !pending ? "null" : "<Outlet />";
   const render = useOutletFallback ? `(
     <>
@@ -5249,15 +5331,28 @@ const loadDocumentAttributes = ${serverFn({ method: "GET", validator: input, han
 ` : "";
   const attributesLoad = `loadDocumentAttributes({ data: { params: params as Record<string, string>${pathField} } })`;
   const guardCall = `guardLayout({ data: { params: params as Record<string, string>${pathField} } })`;
-  const beforeLoad = slice
-    ? `async ${loaderArgs} => {${facts.guards ? ` await ${guardCall};` : ""} return { documentAttributes: await ${attributesLoad} }; }`
-    : facts.guards ? `${loaderArgs} => ${guardCall}` : null;
   const body = `
 ${propsAlias(source, guard + loadBody + attributesCall)}${guard}${documentAttributes}
 const loadLayout = ${serverFn({ method: "GET", validator: input, handler: renderHandler(loadBody, imports, route, ctx) })};
 
 ${router().fileRouteStatement(route.id, [
-  ...(beforeLoad ? [{ name: "beforeLoad", value: beforeLoad } as const] : []),
+  ...(slice
+    ? [
+        { note: "A URL with no page under this layout is the root 404 before the guard or the document attributes run, as in Next.js." },
+        { name: "beforeLoad", value: `async ({ params${pathField ? ", location" : ""}, matches }) => {\n    noPageNotFound(matches);${facts.guards ? `\n    await ${guardCall};` : ""}\n    return { documentAttributes: await ${attributesLoad} };\n  }` } as const,
+      ]
+    : (facts.guards
+    ? [
+        {
+          note: "A URL with no page under this layout is the root 404 before the guard runs, as in Next.js.",
+        },
+        {
+          name: "beforeLoad",
+          value:
+            `({ params${pathField ? ", location" : ""}, matches }) => {\n    noPageNotFound(matches);\n    return guardLayout({ data: { params: params as Record<string, string>${pathField} } });\n  }`,
+        } as const,
+      ]
+    : noPageBeforeLoad)),
   {
     name: "loader",
     value: `${loaderArgs} => ${deferred ? `({ result: ${load} })` : load}`,
@@ -5266,7 +5361,8 @@ ${router().fileRouteStatement(route.id, [
     note: "Like a Next.js layout, it keeps its rendered tree across navigations; router.invalidate() reloads it.",
   },
   { name: "staleTime", value: "Infinity" },
-  ...(head.option ? [streamBoundary ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
+  ...(head.option ? [streamBoundary ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option]
+    : ctx.guardBoundary ? [guardBoundaryHead(route, imports, ctx)] : []),
   ...options,
   { name: "component", value: "RouteComponent" },
 ])}
@@ -5573,6 +5669,7 @@ function migrateRoot(
         declarationOrder,
         navigationImport: support(route.routeFile, "client-navigation"),
         slice,
+        metadataImport: support(route.routeFile, "metadata"),
       }),
     };
   // The root layout renders the document itself: its route computes the attributes (a layout below it does in its own route).
@@ -5590,7 +5687,7 @@ import { createRootRouteWithContext, HeadContent, Outlet, Scripts${slice ? ", us
 import { createServerFn } from "${START_MODULES.start}";
 import { CompositeComponent, createCompositeComponent } from "${START_MODULES.rsc}";
 import RootLayout${named.length ? `, { ${named.join(", ")} }` : ""} from ${JSON.stringify(layoutImport)};
-${notFound}import { DEFAULT_VIEWPORT, metadataToHead } from ${JSON.stringify(support(route.routeFile, "metadata"))};
+${notFound}import { DEFAULT_VIEWPORT, metadataToHead, routeHead } from ${JSON.stringify(support(route.routeFile, "metadata"))};
 import { NavigationError } from ${JSON.stringify(support(route.routeFile, "client-navigation"))};
 import { blockingRouteWork, ${ownSlice ? "documentAttributesWork, " : ""}finishBlockingFlight } from ${JSON.stringify(support(route.routeFile, "route-work"))};
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
@@ -5604,12 +5701,14 @@ const loadDocumentAttributes = ${serverFn({ method: "GET", handler: `async () =>
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
 ${ownSlice ? "  beforeLoad: async () => ({ documentAttributes: await loadDocumentAttributes() }),\n" : ""}  loader: () => loadRoot(),
   staleTime: Infinity,
-  head: ({ loaderData }) => {
-    const head = loaderData?.head ?? { meta: [], links: [] };
+  head: ({ loaderData, matches, match }) => {
+    // routeHead adds a layout guard's metadata when its notFound() shows here.
+    const head = routeHead(loaderData?.head, { matches, match });
+    // The root shows a 404 as _notFound (status stays "success"): an unmatched URL, or a notFound() for the root.
+    const notFound = matches.some((entry) => entry.status === "notFound" || entry._notFound);
     return {
-      ...head,
-      meta: [{ charSet: "utf-8" }, ...(head.meta?.some((entry) => entry.name === "viewport") ? [] : [DEFAULT_VIEWPORT]), ...(head.meta ?? [])],
-      links: [${[...css.map((c) => `{ rel: "stylesheet", href: ${c.name} }`), ...fontLinks(fonts)].map((l) => `${l}, `).join("")}...(head.links ?? [])],
+      meta: [{ charSet: "utf-8" }, ...(head.meta.some((entry) => entry.name === "viewport") ? [] : [DEFAULT_VIEWPORT]), ...head.meta, ...(notFound ? [{ name: "robots", content: "noindex" }] : [])],
+      links: [${[...css.map((c) => `{ rel: "stylesheet", href: ${c.name} }`), ...fontLinks(fonts)].map((l) => `${l}, `).join("")}...head.links],
     };
   },
   shellComponent: RootDocument,
@@ -5658,6 +5757,7 @@ function nestedRootText(
     declarationOrder,
     navigationImport,
     slice,
+    metadataImport,
   }: {
     css: { name: string; from: string }[];
     fonts?: RootFonts;
@@ -5666,6 +5766,7 @@ function nestedRootText(
     navigationImport: string;
     /** The attributes the layout computes, read from its route's beforeLoad. */
     slice: DocumentSlice | null;
+    metadataImport: string;
   },
 ): string {
   const readByDocument = new Set([
@@ -5683,15 +5784,22 @@ function nestedRootText(
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, HeadContent, Outlet, Scripts${slice ? ", useMatches" : ""}${params.length ? ", useParams" : ""} } from "${ROUTER_PACKAGE}";
 import { NavigationError } from ${JSON.stringify(navigationImport)};
+import { routeHead } from ${JSON.stringify(metadataImport)};
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
 ${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
 ${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
 // Next.js's root layout is ${route.source}; it renders under this route, without <html> and <body>.
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  head: () => ({
-    meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }],
-    links: [${links.join(", ")}],
-  }),
+  head: ({ matches, match }) => {
+    // routeHead adds a layout guard's metadata when its notFound() shows here.
+    const head = routeHead(undefined, { matches, match });
+    // The root shows a 404 as _notFound (status stays "success"): an unmatched URL, or a notFound() for the root.
+    const notFound = matches.some((entry) => entry.status === "notFound" || entry._notFound);
+    return {
+      meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }, ...head.meta, ...(notFound ? [{ name: "robots", content: "noindex" }] : [])],
+      links: [${[...links, "...head.links"].join(", ")}],
+    };
+  },
   shellComponent: RootDocument,
   component: () => <Outlet />,
   errorComponent: typeof document === "undefined" ? undefined : NavigationError,
@@ -6350,6 +6458,9 @@ function mappedSpecifier(
   specifier: string,
   supportDir: string,
 ): string | null {
+  // The Vite resolver distinguishes SSR (where Next also runs Client Components)
+  // from RSC. Writing the Start marker into the source would bypass that shim.
+  if (specifier === "client-only") return specifier;
   const target = MODULE_MAP[specifier];
   if (!target) return null;
   return "module" in target
@@ -7066,7 +7177,9 @@ function modulesTestsLoad(
       const file = fileOf(module).slice(targetDir.length);
       for (const string of specifierStrings(module)) {
         const specifier = string.text().slice(1, -1);
-        if (resolved.has(specifier) || NOT_A_MODULE.test(specifier)) continue;
+        // Next itself provides these exact boundary markers. Vite maps them to
+        // Start's corresponding guards; there isn't a test-reachable file to walk.
+        if (resolved.has(specifier) || NOT_A_MODULE.test(specifier) || specifier === "server-only" || specifier === "client-only") continue;
         const name = /^(@[^/]+\/[^/]+|[^./@][^/]*)/.exec(specifier)?.[0];
         const typesOf = name && `@types/${name.replace(/^@/, "").replace("/", "__")}`;
         if (
@@ -10436,14 +10549,17 @@ function viteConfigText({
     ),
     ...extraAliases.flatMap((a) => a.imports),
     'import appConfig from "./app.config";',
+    'import { appEnv } from "./src/start/app-env";',
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
-    'import { actionReferenceEnvironments, devServer, flightControlDigests } from "./src/start/dev-server";',
+    'import { actionReferenceEnvironments, devServer, flightControlDigests, forwardedHeadersDev } from "./src/start/dev-server";',
     'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
     'import { serverFunctionPages } from "./src/start/server-function-pages";',
+    'import { runtimeEnvBuild } from "./src/start/runtime-env-build";',
     ...(facts.proxyAssets ? ['import { staticProxyDev } from "./src/start/static-proxy-dev";'] : []),
     'import { nextConfigAtBuild } from "./src/start/next-config-at-build";',
   ];
   const plugins = [
+    "forwardedHeadersDev()",
     ...(facts.proxyAssets ? ["staticProxyDev(basePath)"] : []),
     ...(facts.runtimeFiles ? ["runtimeFileReads()"] : []),
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
@@ -10460,11 +10576,13 @@ function viteConfigText({
     // ahead of Start's compiler and the RSC plugin, so it reads the source's own imports).
     "serverFunctionPages()",
     ...startVite.plugins,
+    'appEnv(appConfig as { env?: Record<string, unknown> }, "app.config.ts")',
     'actionReferenceEnvironments(fileURLToPath(new URL("./src/start/action-references.ts", import.meta.url)))',
     'flightControlDigests(fileURLToPath(new URL("./src/start/flight-control.ts", import.meta.url)))',
     `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)}, serverExternals: [...nextServerExternals, ...((appConfig as { serverExternalPackages?: string[] }).serverExternalPackages ?? [])].filter((p) => !transpilePackages.includes(p)) })`,
     ...(facts.workflow ? ["...workflowOnce()"] : []),
     "lazyRequireExternals()",
+    "runtimeEnvBuild()",
     `nitro({ wasm: false, ${facts.proxyAssets ? 'buildAssetsDir: "_next/static", ' : ""}traceDeps: workerPackageTraces, ${facts.runtimeFiles ? "hooks: { compiled: (nitro) => copyRuntimeFiles(nitro.options.output.dir) }, " : ""}features: { fastResponse: false }, handlers: basePath ? [{ route: "", handler: "./${STAND_INS_DIR}/base-path-middleware.ts", middleware: true }] : []${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",
     ...(usesBabel
@@ -10568,21 +10686,15 @@ const workerPackageTraces = serverResolve.external.filter((p) => serverFileAsset
 // Runtime consumers such as Twoslash need the physical compiler and declarations, not only bundled JS.
 workerPackageTraces.push(...${JSON.stringify(runtimePackages)}.filter(resolvableFromApp).map((p) => p + "*"));` : ""}
 
-// Next.js inlines NEXT_PUBLIC_ variables into browser code at build time.
-const publicEnv = Object.fromEntries(
-  Object.entries(process.env)
-    .filter(([key]) => key.startsWith("NEXT_PUBLIC_"))
-    .map(([key, value]) => [\`process.env.\${key}\`, JSON.stringify(value)]),
-);
-
 // The SSR build imports the RSC build as index.js; in a package that isn't "type": "module", Vite would name it index.mjs.
 const serverBuild = { rolldownOptions: { output: { entryFileNames: "[name].js", chunkFileNames: "assets/[name]-[hash].js" } } };
 const basePath = (appConfig as { basePath?: string }).basePath || "";
+const keepTrailingSlash = Boolean(basePath) || (appConfig as { skipTrailingSlashRedirect?: boolean }).skipTrailingSlashRedirect === true;
 
 export default defineConfig({
   // Start derives its router and server function base paths from Vite's base.
   base: basePath || "/",
-  define: { "process.env.NEXT_TO_START_HAS_BASE_PATH": JSON.stringify(Boolean(basePath)) },
+  define: { "process.env.NEXT_TO_START_KEEP_TRAILING_SLASH": JSON.stringify(keepTrailingSlash) },
   server: { port: 3000, allowedHosts: (appConfig as { allowedDevOrigins?: string[] }).allowedDevOrigins ?? [] },
   resolve: {
     tsconfigPaths: true,
@@ -10593,7 +10705,7 @@ ${alias}
     ],
   },
   environments: {
-    client: { define: { ...publicEnv, "process.env": "{}" } },
+    client: { define: { "process.env": "{}" } },
     ssr: { resolve: serverResolve, build: serverBuild },
     rsc: { resolve: serverResolve, build: serverBuild },
   },
@@ -11493,7 +11605,7 @@ export function getRouter() {
     // when there is one: under exactOptionalPropertyTypes, \`rewrite: undefined\` isn't an absent option.
     ...(rewrite ? { rewrite } : {}),
     // The request pipeline applies Next's configured slash policy before matching.
-    trailingSlash: process.env.NEXT_TO_START_HAS_BASE_PATH ? "preserve" : "never",
+    trailingSlash: process.env.NEXT_TO_START_KEEP_TRAILING_SLASH ? "preserve" : "never",
     // Paths match case-sensitively, as in Next.js and as proxy.ts matchers and next.config sources match
     // them (src/start/next/request.ts): otherwise /ADMIN would render /admin without the proxy running.
     caseSensitive: true,

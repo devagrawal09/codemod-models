@@ -198,17 +198,51 @@ export interface RouteHead {
   titleTemplate?: string;
 }
 
+/** The head a layout guard attached to its notFound() (the guard in the layout's route file). */
+function notFoundHead(error: unknown): RouteHead | undefined {
+  if (typeof error !== "object" || error === null || !("isNotFound" in error) || error.isNotFound !== true) return undefined;
+  const data = "data" in error ? error.data : undefined;
+  if (typeof data !== "object" || data === null || !("notFoundHead" in data)) return undefined;
+  const head = data.notFoundHead;
+  if (typeof head !== "object" || head === null || !("meta" in head) || !("links" in head)) return undefined;
+  if (!Array.isArray(head.meta) || !Array.isArray(head.links)) return undefined;
+  return head as RouteHead;
+}
+
+/** `top` is a deeper segment's head: its tags replace the same tags of `base`, as Next.js merges metadata. */
+function overlayHead(base: RouteHead, top: RouteHead): RouteHead {
+  const key = (tag: Meta) => ("title" in tag ? "title" : tag["name"] ?? tag["property"] ?? tag["httpEquiv"] ?? JSON.stringify(tag));
+  const replaced = new Set(top.meta.map(key));
+  const topTitle = top.meta.some((tag) => "title" in tag);
+  return {
+    meta: [...base.meta.filter((tag) => !replaced.has(key(tag))), ...top.meta],
+    links: [...base.links, ...top.links],
+    ...(topTitle ? (top.title === undefined ? {} : { title: top.title }) : base.title === undefined ? {} : { title: base.title }),
+    ...(base.titleTemplate === undefined ? {} : { titleTemplate: base.titleTemplate }),
+  };
+}
+
 /**
  * A route's `head` option: its head with the nearest parent's title template applied, as Next.js
  * does (`title: { template: "%s | Site" }` in a layout, `title: "About"` in a page below it).
  */
 export function routeHead(
   head: RouteHead | undefined,
-  { matches, match }: { matches: readonly { id: string; loaderData?: unknown }[]; match: { id: string } },
+  { matches, match }: {
+    matches: readonly { id: string; loaderData?: unknown }[];
+    match: { id: string; error?: unknown };
+  },
 ): { meta: Meta[]; links: Link[] } {
+  // A layout guard's notFound() stops that layout's loader, and the router shows the not-found at
+  // this match, an ancestor or the layout itself. Next.js shows the throwing layout's metadata on
+  // that 404, over its ancestors'; this match's own title template applies to it.
+  const thrown = notFoundHead(match.error);
+  const template = thrown?.title !== undefined ? head?.titleTemplate : undefined;
+  if (thrown) head = head ? overlayHead(head, thrown) : thrown;
   if (!head) return { meta: [], links: [] };
   const { meta, links, title } = head;
   if (title === undefined) return { meta, links };
+  if (template) return { meta: meta.map((tag) => ("title" in tag ? { title: template.replace("%s", title) } : tag)), links };
   const index = matches.findIndex((m) => m.id === match.id);
   for (let i = (index < 0 ? matches.length : index) - 1; i >= 0; i--) {
     const loader = matches[i]?.loaderData as { head?: RouteHead; value?: { head?: RouteHead }; ok?: boolean } | undefined;

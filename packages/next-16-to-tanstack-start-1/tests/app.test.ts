@@ -1098,13 +1098,16 @@ test("a tsconfig path with a longer prefix comes before a shorter one in Vite's 
 
 test("the built server loads the .env files when it starts, before the app's modules", async () => {
   const out = await migrate({});
-  assert.match(out["vite.config.ts"]!, /plugins: \["\.\/src\/start\/runtime-env\.ts"/);
-  assert.match(out["src/start/runtime-env.ts"]!, /\.loadEnvFile\(file\)/);
+  assert.match(out["vite.config.ts"]!, /runtimeEnvBuild\(\)/);
+  assert.match(out["src/start/runtime-env-build.ts"]!, /import "\.\/\$\{bootstrapFile\}";/);
+  assert.match(out["src/start/runtime-env-bootstrap.mjs"]!, /loadEnvFiles\(process\.cwd\(\), development\)/);
+  assert.match(out["src/start/load-env.ts"]!, /import \{ loadEnvFiles \} from "\.\/runtime-env-bootstrap\.mjs"/);
+  assert.ok(out["vite.config.ts"]!.indexOf('import "./src/start/load-env"') < out["vite.config.ts"]!.indexOf('from "./app.config"'));
 });
 
 test("the built server exits on SIGTERM and SIGINT as next start does (a Nitro plugin)", async () => {
   const out = await migrate({});
-  assert.match(out["vite.config.ts"]!, /plugins: \["\.\/src\/start\/runtime-env\.ts", ?"\.\/src\/start\/exit-on-signal\.ts"/);
+  assert.match(out["vite.config.ts"]!, /"\.\/src\/start\/runtime-env\.ts", ?"\.\/src\/start\/exit-on-signal\.ts"/);
   assert.match(out["src/start/exit-on-signal.ts"]!, /export default function exitOnSignalPlugin/);
 });
 
@@ -1439,7 +1442,7 @@ test("an app whose PostCSS config runs Tailwind gets Tailwind's Vite plugin at t
     "package.json": manifest({ devDependencies: { "@tailwindcss/postcss": "^4.1.18" } }),
     "postcss.config.mjs": `export default { plugins: { "@tailwindcss/postcss": {} } };\n`,
   });
-  assert.match(out["vite.config.ts"]!, /plugins: \[\n {4}tailwindcss\(\),/);
+  assert.match(out["vite.config.ts"]!, /\btailwindcss\(\),\s*packageAliases\(\),/);
   assert.equal(JSON.parse(out["package.json"]!).devDependencies["@tailwindcss/vite"], "^4.1.18");
 });
 
@@ -1993,7 +1996,7 @@ export default async function P({ params }) { return <p>{(await params).slug}</p
   assert.match(one, /Page\(\{ params: syncable\(nextParams\(data\.params, data\.path, \[\["slug","param",1\]\], "page"\)\)/);
   assert.match(one, /ReturnType<typeof generateMetadata>\)\(\{ params: syncable\(nextParams\(data\.params, data\.path, \[\["slug","param",1\]\], "metadata"\)\)/);
   assert.match(one, /loader: \(\{ params, location, deps \}\) => loadPage\(\{ data: \{ params: params as Record<string, string>, path: location\.pathname,/);
-  assert.match(one, /staticData: \{ nextToStartParams: \[\["slug","param",1\]\] \}/);
+  assert.match(one, /staticData: \{ nextToStartPage: true, nextToStartParams: \[\["slug","param",1\]\] \}/);
   assert.match(out["src/routes/one/$slug/route.tsx"] ?? "", /loader: \(\{ params, location \}\) => loadLayout\(\{ data: \{ params: params as Record<string, string>, path: location\.pathname \} \}\)/);
   // A route group isn't a URL segment: the splat is the second one.
   assert.match(out["src/routes/(g)/many/$.tsx"] ?? "", /nextParams\(data\.params, data\.path, \[\["parts","splat",1\]\], "page"\)/);

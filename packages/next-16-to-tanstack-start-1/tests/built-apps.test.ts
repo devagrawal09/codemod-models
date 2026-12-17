@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { get, type IncomingHttpHeaders, type OutgoingHttpHeaders } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -12,7 +13,9 @@ import { pathToFileURL } from "node:url";
 
 
 // @ts-expect-error: a plain .mjs module without types
-import { bootRace, buildMigrated, buildNext, migrateFixture, rawRequest, request, run, setRuntimeFiles, withBuiltServer } from "./tools/built-fixture.mjs";
+import { bootRace, buildMigrated, buildNext, fetchRetryingConnection, migrateFixture, rawRequest, request, run, setRuntimeFiles, withBuiltServer } from "./tools/built-fixture.mjs";
+// @ts-expect-error: a plain .mjs module without types
+import { layoutNotFoundBrowser, layoutNotFoundDocuments, layoutNotFoundFixture, layoutNotFoundHttp } from "./tools/layout-not-found.mjs";
 // @ts-expect-error: a plain .mjs module without types
 import { paramDifferences, paramNavigation, paramTable, writeParamFixture } from "./tools/param-encoding.mjs";
 
@@ -60,6 +63,318 @@ const manifest = (name: string) =>
   JSON.stringify({ name, private: true, type: "module", scripts: { build: "next build", start: "next start" }, dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" }, devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" } });
 const documentLayout = `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n`;
 const text = (name: string, body = name) => `export default function ${name}() {\n  return <p>${body}</p>;\n}\n`;
+
+test("forwarded headers match Next's Node defaults at both the proxy and the handler", options, async () => {
+  const fields = ["for", "host", "port", "proto"] as const;
+  // Fetch rewrites Host, so send the exact wire headers this test compares.
+  const send = (url: URL, headers: OutgoingHttpHeaders) =>
+    new Promise<{ status: number | undefined; headers: IncomingHttpHeaders; body: string }>((done, fail) => {
+      const req = get(url, { headers, timeout: 15000 }, response => {
+        let body = "";
+        response.setEncoding("utf8").on("data", chunk => { body += chunk; });
+        response.on("end", () => done({ body, headers: response.headers, status: response.statusCode }));
+        response.on("error", fail);
+      });
+      req.on("timeout", () => req.destroy(new Error("forwarded header request timed out")));
+      req.on("error", fail);
+    });
+  const forwarded = (peer: string, host: string, port: string, proto: string) => ({
+    "x-forwarded-for": peer, "x-forwarded-host": host, "x-forwarded-port": port, "x-forwarded-proto": proto,
+  });
+  await builtApp({
+    "package.json": manifest("forwarded-headers"),
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": text("Home"),
+    "app/api/see/route.ts": `export function GET(request: Request) { return Response.json(Object.fromEntries([...request.headers].filter(([key]) => key.startsWith("x-forwarded-")))); }`,
+    "public/test.txt": "public",
+    "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";
+export function proxy(request: NextRequest) {
+  const response = NextResponse.next();
+  for (const key of ${JSON.stringify(fields)}) {
+    const value = request.headers.get("x-forwarded-" + key);
+    response.headers.set("x-proxy-saw-" + key, value === "" ? "empty" : value ?? "absent");
+  }
+  return response;
+}`,
+  }, async (dir) => {
+    for (const framework of ["start", "dev"]) await withBuiltServer(dir, { framework }, async (origin: string) => {
+      const { host, port } = new URL(origin);
+      const supplied = forwarded("192.0.2.11, 192.0.2.12", "edge.test", "9443", "https");
+      const proxy = forwarded("192.0.2.20", "front.test", "443", "https");
+      const lan = framework === "dev" ? "peanut.localhost" : "peanut.test";
+      const internal = framework === "dev" ? "internal.localhost" : "internal.test";
+      // Measured with Next 16.4.6 on loopback HTTP, including a real loopback reverse proxy:
+      // request              forwarded-for         host           port           proto
+      // direct               127.0.0.1             Host           listener       http
+      // direct w/ LAN Host   127.0.0.1             LAN Host       listener       http
+      // direct supplied      supplied (unchanged)  supplied       supplied       supplied
+      // direct partial       127.0.0.1             LAN Host       listener       supplied
+      // direct empty         empty                 empty          empty          empty
+      // proxied              proxy-supplied        proxy-supplied proxy-supplied proxy-supplied
+      const cases = [
+        [{}, forwarded("127.0.0.1", host, port, "http")],
+        [{ host: lan }, forwarded("127.0.0.1", lan, port, "http")],
+        [{ host: `${lan}:${port}`, ...supplied }, supplied],
+        [{ host: lan, "x-forwarded-proto": "https" }, forwarded("127.0.0.1", lan, port, "https")],
+        [forwarded("", "", "", ""), forwarded("", "", "", "")],
+        [{ host: `${internal}:${port}`, ...proxy }, proxy],
+      ] as const;
+      for (const [headers, expected] of cases) for (const path of ["/api/see", "/test.txt"]) {
+        const response = await send(new URL(path, origin), headers);
+        assert.equal(response.status, 200, `${framework} ${path}`);
+        if (path === "/api/see") assert.deepEqual(JSON.parse(response.body), expected);
+        for (const key of fields) assert.equal(response.headers[`x-proxy-saw-${key}`], expected[`x-forwarded-${key}`] || "empty", `${framework} ${path}: ${key}`);
+      }
+    });
+  });
+});
+
+test("skipTrailingSlashRedirect keeps incoming slashes even without basePath", options, async () => {
+  await builtApp({
+    "package.json": manifest("skip-unmounted-slash"),
+    "next.config.mjs": "export default { skipTrailingSlashRedirect: true };",
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": text("Home"),
+    "app/about/page.tsx": text("About", "slash page"),
+  }, dir => withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+    // Next 16.4.6: /about and /about/?q=1 both return the page with 200.
+    for (const path of ["/about", "/about/?q=1"]) {
+      const response = await request(origin, path);
+      assert.equal(response.status, 200, path);
+      assert.equal(response.headers.location, undefined, path);
+      assert.match(response.body, /slash page/, path);
+    }
+  }));
+});
+
+test("with the slash redirect disabled, exact and subtree proxy matchers agree with Next", options, async () => {
+  const paths = ["/admin", "/admin/", "/admin/x", "/admin/x/"];
+  for (const matcher of ["/admin", "/admin/:path*"]) {
+    const dir = mkdtempSync(join(tmpdir(), "next-to-start-slash-matcher-"));
+    try {
+      const files = {
+        "package.json": manifest("slash-matcher"),
+        "next.config.mjs": "export default { skipTrailingSlashRedirect: true };",
+        "app/layout.tsx": documentLayout,
+        "app/page.tsx": text("Home"),
+        "app/admin/page.tsx": text("Admin", "MATCHER-PAGE"),
+        "app/admin/x/page.tsx": text("Child", "MATCHER-PAGE"),
+        "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";
+export function proxy(request: NextRequest) {
+  const response = NextResponse.redirect(new URL("/login", request.url));
+  response.headers.set("x-proxy-path", request.nextUrl.pathname);
+  return response;
+}
+export const config = { matcher: [${JSON.stringify(matcher)}] };`,
+      };
+      for (const [path, content] of Object.entries(files)) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), content);
+      }
+      const rows: Record<string, unknown[]> = {};
+      for (const framework of ["next", "start"]) {
+        if (framework === "next") buildNext(dir);
+        else buildMigrated(dir);
+        await withBuiltServer(dir, { framework, exactNextNetwork: framework === "next" }, async (origin: string) => {
+          rows[framework] = [];
+          for (const path of paths) {
+            const result: Response = await request(origin, path);
+            const seen = result.headers["x-proxy-path"] ?? null;
+            const location = result.headers.location ? new URL(result.headers.location, origin).pathname : null;
+            const row = [path, result.status, seen, location, result.body.includes("MATCHER-PAGE")];
+            console.log("slash matcher", framework, matcher, JSON.stringify(row));
+            rows[framework].push(row);
+          }
+        });
+      }
+      assert.deepEqual(rows.next, paths.map((path, index) =>
+        index < 2 || matcher.endsWith(":path*") ? [path, 307, path, "/login", false] : [path, 200, null, null, true]), matcher);
+      assert.deepEqual(rows.start, rows.next, matcher);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("live page cache control is private; route handlers and static assets keep distinct policies", options, async () => {
+  await builtApp({
+    "package.json": manifest("cache-policy"),
+    "next.config.mjs": `export default { async headers() { return [{ source: "/explicit", headers: [{ key: "Cache-Control", value: "private, max-age=13" }] }]; } };`,
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": `import { headers } from "next/headers";
+export default async function Home() { await headers(); return <p>live page</p>; }`,
+    "app/explicit/page.tsx": text("Explicit"),
+    "app/api/plain/route.ts": `export function GET() { return new Response("plain"); }`,
+    "app/api/html/route.ts": `export function GET() { return new Response("<p>handler</p>", { headers: { "Content-Type": "text/html" } }); }`,
+    "app/api/explicit/route.ts": `export function GET() { return new Response("explicit", { headers: { "Cache-Control": "private, max-age=13" } }); }`,
+    "public/test.txt": "public",
+    "proxy.ts": `import { NextResponse } from "next/server"; export function proxy() { return NextResponse.next(); }`,
+  }, dir => withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+    // Measured Next 16.4.6: dynamic page private/no-store, unannotated handler unset,
+    // explicit handler unchanged, public max-age=0, hashed public/immutable.
+    const page = await request(origin, "/");
+    assert.equal(page.status, 200);
+    assert.equal(page.headers["cache-control"], "private, no-cache, no-store, max-age=0, must-revalidate");
+    const hashed = page.body.match(/(?:src|href)="(\/_next\/static\/[^"]+\.js)"/)?.[1];
+    assert.ok(hashed);
+    for (const [path, cache] of [
+      ["/explicit", "private, max-age=13"], ["/api/plain", undefined], ["/api/html", undefined],
+      ["/api/explicit", "private, max-age=13"], ["/test.txt", "public, max-age=0"],
+      [hashed, "public, max-age=31536000, immutable"],
+    ] as const) {
+      const response = await request(origin, path);
+      assert.equal(response.status, 200, path);
+      assert.equal(response.headers["cache-control"], cache, path);
+    }
+  }));
+});
+
+test("layout and page not-found preserve the same shells as Next", options, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "next-to-start-layout-not-found-"));
+  const checkDisk = () => {
+    if (process.platform !== "darwin") return;
+    const disk = spawnSync("df", ["-g", dir], { encoding: "utf8" });
+    assert.equal(disk.status, 0, disk.stderr);
+    assert.ok(Number(disk.stdout.trim().split("\n").at(-1)!.trim().split(/\s+/)[3]) >= 22, "need 22 GiB free before install/build");
+  };
+  try {
+    const fixture: Record<"rows" | "metaRows" | "guardRows" | "unmatchedRows" | "paramRows" | "otherRows", string[]> & { files: Record<string, string> } = layoutNotFoundFixture();
+    const { files, rows, metaRows, guardRows, unmatchedRows, paramRows, otherRows } = fixture;
+    // Pages below a throwing layout: Start stops at the layout (see expectedGuarded).
+    const blockedRows = [...metaRows, "/d/bad", "/d/a%2Fbad", "/rq/x"];
+    // Answered exactly as Next answers them: a layout's own URL, any URL no page serves under a
+    // throwing layout, a dynamic layout's encoded params, a handler under a throwing layout, and
+    // required catch-alls' bare URLs.
+    const exactRows = [...guardRows, ...unmatchedRows, ...paramRows.filter((path) => !blockedRows.includes(path)), ...otherRows.filter((path) => !blockedRows.includes(path) && path !== "/gerr/leaf")];
+    const newRows = [...blockedRows, ...exactRows, "/gerr/leaf"];
+    // Client navigation (Next.js's documented gap: an escaped "/" in a param, docs/param-encoding-followup.md).
+    const navigationRows = [...blockedRows.filter((path) => path !== "/d/a%2Fbad"), ...guardRows, ...unmatchedRows, "/d/a%20b", "/rq", "/rp"];
+    // The fixture's layouts, pages and handlers print RAN:<what> as they run (one request at a time).
+    let serverLog = "";
+    const onServerLog = (text: string) => { serverLog += text; };
+    const log = () => serverLog;
+    // A failure says which step and server it came from, with what the server printed.
+    const step = async <T,>(name: string, work: () => Promise<T>): Promise<T> => {
+      const from = serverLog.length;
+      try {
+        return await work();
+      } catch (error) {
+        console.error(`[layout not-found] ${name} failed; the server printed:\n${serverLog.slice(from).slice(-6000)}`);
+        throw error;
+      }
+    };
+    const pkg = JSON.parse(manifest("layout-not-found"));
+    pkg.devDependencies.playwright = "1.65.1";
+    for (const [path, content] of Object.entries({ ...files, "package.json": JSON.stringify(pkg) })) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), content as string);
+    }
+    checkDisk();
+    run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+    checkDisk();
+    run(dir, process.execPath, ["node_modules/playwright/cli.js", "install", "chromium", "--only-shell"]);
+    checkDisk();
+    run(dir, process.execPath, ["node_modules/next/dist/bin/next", "build", "--webpack"]);
+    const baseline = await withBuiltServer(dir, { framework: "next", exactNextNetwork: true, onServerLog }, (origin: string) => step("Next 16.2", async () => {
+      const http = await layoutNotFoundHttp(origin, rows);
+      console.log("Next 16.2 layout not-found HTTP", JSON.stringify(http));
+      const browser = await layoutNotFoundBrowser(dir, origin, http, "next");
+      console.log("Next 16.2 layout not-found navigation", JSON.stringify(browser));
+      assert.deepEqual(browser["/grouped"].markers, ["root", "protected", "missing:protected"]);
+      assert.equal(browser["/grouped"].data, "parent-data");
+      assert.equal(http["/grouped"].status, 404);
+      const guarded = await layoutNotFoundHttp(origin, newRows, log);
+      console.log("Next 16.2 throwing-layout metadata and own-URL HTTP", JSON.stringify(guarded));
+      // A throwing layout's own URL (no page under it) is Next's root 404: nothing of the layout runs.
+      for (const path of guardRows) assert.deepEqual(
+        { status: guarded[path].status, markers: guarded[path].markers, ran: guarded[path].ran, secretRecord: guarded[path].secretRecord },
+        { status: 404, markers: ["root", "missing:root"], ran: [], secretRecord: false }, `Next ${path}`);
+      // So is any URL no page serves under a throwing layout, whatever the router can match for it.
+      for (const path of unmatchedRows) assert.deepEqual(
+        { status: guarded[path].status, markers: guarded[path].markers, ran: guarded[path].ran, secretRecord: guarded[path].secretRecord },
+        { status: 404, markers: ["root", "missing:root"], ran: [], secretRecord: false }, `Next ${path}`);
+      // Below it, Next runs the layout's generateMetadata and sends that title with the 404.
+      for (const path of metaRows) assert.match(guarded[path].title ?? "", /^BLOCKED-LAYOUT-TITLE-/, `Next ${path}`);
+      // A dynamic layout, its metadata and its page get the param as Next spells each.
+      assert.deepEqual(guarded["/d/a%2Fb"].values, ["layout:a%2Fb", "page:a%2Fb"]);
+      assert.deepEqual(guarded["/d/a%2Fb"].ran, ["guard:d:a%252Fb", "meta:d:a%2Fb", "page:d:a%252Fb", "parent:d"]);
+      // A route handler under a throwing layout runs without the layout.
+      assert.deepEqual([guarded["/rh/api"].plain, guarded["/rh/api"].ran], ["RH-HANDLER", ["handler:rh"]]);
+      // A guard that fails with an error: Next still ran the layout's metadata and the page.
+      assert.ok(guarded["/gerr/leaf"].ran.includes("meta:gerr"), "Next /gerr/leaf");
+      const documents = await layoutNotFoundDocuments(dir, origin, blockedRows, "next");
+      console.log("Next 16.2 throwing-layout documents", JSON.stringify(documents));
+      const navigation = await layoutNotFoundBrowser(dir, origin, Object.fromEntries(navigationRows.map((path) => [path, guarded[path]])), "next");
+      console.log("Next 16.2 throwing-layout navigation", JSON.stringify(navigation));
+      return { http, browser, guarded, documents, navigation };
+    }));
+    // On these hard 404s Next can send an empty __next_error__ document, then
+    // render the actual boundary and shell from Flight. Require Start to put
+    // that shell in the HTML, with the hard request's status and metadata.
+    const expectedHttp = Object.fromEntries(rows.map((path: string) => [path, {
+      ...baseline.http[path],
+      markers: baseline.browser[path].markers,
+      data: baseline.browser[path].data,
+    }]));
+    const expectedBrowser = { ...baseline.browser,
+      // Next also reads descendant page metadata during Flight navigation.
+      // Start deliberately does not run below a failed beforeLoad guard.
+      "/dynamic/missing": { ...baseline.browser["/dynamic/missing"], title: baseline.http["/dynamic/missing"].title },
+    };
+    // The throwing-layout rows. A layout's own URL: exactly Next's answer, nothing of the layout run or
+    // sent. A page below it: Next's status, its title from the layout's metadata and, from the
+    // hydrated document, its shell. Start never runs the blocked page or its metadata, nor sends its
+    // data or the layout's (Next does); in nested throwing layouts it stops at the outer one, so the
+    // title is the outer layout's where Next's is the inner's.
+    const expectedGuarded = Object.fromEntries(newRows.map((path) => {
+      const next = baseline.guarded[path];
+      if (exactRows.includes(path)) return [path, next];
+      // A guard failing with an error stops there: the layout's metadata and the page don't run.
+      // (Next also marks its 500 noindex; Start does not: a separate, existing difference.)
+      if (path === "/gerr/leaf") return [path, { ...next, markers: ["root"], title: null, noindex: false, ran: ["guard:gerr"], blockedData: false }];
+      const markers: string[] = baseline.documents[path].markers;
+      // What Start runs of what Next ran: not the page or its metadata, not an inner throwing
+      // layout, and the parent only when its shell is shown.
+      const ran = next.ran.filter((name: string) => !name.startsWith("page") && !name.includes("-inner")
+        && (markers.includes("parent") || !name.startsWith("parent:")));
+      const id = path.split("/")[1] ?? "";
+      const title = id === "meta-nested" ? `BLOCKED-LAYOUT-TITLE-${id} SECRET-RECORD-${id}` : next.title;
+      return [path, { ...next, markers, data: baseline.documents[path].data, title, ran, blockedData: false }];
+    }));
+    // Client navigation: Next's answer (Next reloads the document for a 404 URL, Start stays
+    // client-side). Below a throwing layout Next shows the blocked page's title, which Start never computes.
+    const expectedNavigation = Object.fromEntries(navigationRows.map((path) => [path, blockedRows.includes(path)
+      ? { ...baseline.navigation[path], title: expectedGuarded[path].title } : baseline.navigation[path]]));
+    checkDisk();
+    migrateFixture(dir);
+    checkDisk();
+    run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
+    await withBuiltServer(dir, { framework: "start", onServerLog }, (origin: string) => step("built Start", async () => {
+      const http = await layoutNotFoundHttp(origin, rows);
+      console.log("Start layout not-found HTTP", JSON.stringify(http));
+      assert.deepEqual(http, expectedHttp, "built HTTP");
+      assert.deepEqual(await layoutNotFoundBrowser(dir, origin, baseline.http, "start"), expectedBrowser, "built client navigation");
+      const guarded = await layoutNotFoundHttp(origin, newRows, log);
+      console.log("Start throwing-layout metadata and own-URL HTTP", JSON.stringify(guarded));
+      assert.deepEqual(guarded, expectedGuarded, "built throwing-layout HTTP");
+      const navigation = await layoutNotFoundBrowser(dir, origin, Object.fromEntries(navigationRows.map((path) => [path, expectedGuarded[path]])), "start");
+      assert.deepEqual(navigation, expectedNavigation, "built throwing-layout client navigation");
+    }));
+    // Vite dev compiles each route on its first request; on a busy machine that can take long.
+    const cold = { timeout: 120_000 };
+    await withBuiltServer(dir, { framework: "dev", onServerLog }, (origin: string) => step("vite dev", async () => {
+      assert.deepEqual(await layoutNotFoundHttp(origin, rows, undefined, cold), expectedHttp, "dev HTTP");
+      assert.deepEqual(await layoutNotFoundHttp(origin, newRows, log, cold), expectedGuarded, "dev throwing-layout HTTP");
+    }));
+    for (const name of readdirSync(dir)) if (name !== ".output") rmSync(join(dir, name), { recursive: true, force: true });
+    await withBuiltServer(dir, { framework: "start", onServerLog }, (origin: string) => step("isolated .output", async () => {
+      assert.deepEqual(await layoutNotFoundHttp(origin, rows), expectedHttp, "isolated HTTP");
+      assert.deepEqual(await layoutNotFoundHttp(origin, newRows, log), expectedGuarded, "isolated throwing-layout HTTP");
+    }));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("public assets use the Next proxy before static serving, including standalone output", options, async () => {
   const root = mkdtempSync(join(tmpdir(), "next-to-start-static-proxy-"));
@@ -647,13 +962,17 @@ test("unauthenticated server function calls on a built app: forged page context,
         const post = fn.includes("$fn");
         const url = `${origin}/_serverFn/${id}${post ? "" : `?${new URLSearchParams({ payload })}`}`;
         const before = effects().length;
-        const response = await fetch(url, {
+        // A GET is retried once on a connection failure before any response (fetchRetryingConnection); a POST never.
+        // A failure names the call, so a connection error says which request it was.
+        const response = await (post ? fetch : fetchRetryingConnection)(url, {
           method: post ? "POST" : "GET",
           redirect: "manual",
           // A same-origin browser's fetch metadata, which Start's CSRF check (src/start/next-page-request.ts) requires:
           // these calls are an unauthenticated client on the app's own origin, not a cross-site page.
           headers: { "x-tsr-serverFn": "true", accept: "application/x-ndjson, application/json", "sec-fetch-site": "same-origin", ...(post ? { "content-type": "application/json" } : {}), ...(hint === undefined ? {} : { "x-next-to-start-page": hint }), ...headers },
           body: post ? payload : undefined,
+        }).catch((error: Error) => {
+          throw new Error(`${post ? "POST" : "GET"} ${fn} (hint ${hint ?? "none"}): ${error.message}`, { cause: error });
         });
         const body = await response.text();
         return { body, markers: [...new Set(body.match(/[A-Z]+-SECRET(-[A-Z]+)?|SECRET-[A-Z]+/g) ?? [])], ran: effects().slice(before) };
@@ -1271,6 +1590,18 @@ test("a built server is the production server whatever NODE_ENV it starts with: 
       ".env.development": "WHICH_ENV_FILE=development\n",
       "app/layout.tsx": documentLayout,
       "app/page.tsx": text("Home", "home"),
+      "public/readme.txt": "public\n",
+      "proxy.ts": `import { NextResponse } from "next/server";
+const envAtLoad = process.env;
+const phaseAtLoad = Reflect.get(envAtLoad, "NODE_ENV") ?? "unset";
+const fileAtLoad = Reflect.get(envAtLoad, "WHICH_ENV_FILE") ?? "unset";
+export function proxy() {
+  const response = NextResponse.next();
+  response.headers.set("x-mode-at-load", phaseAtLoad);
+  response.headers.set("x-file-at-load", fileAtLoad);
+  return response;
+}
+`,
       // Read through an alias, which the build can't inline (a constant key it folds into process.env["NODE_ENV"]
       // and replaces): the answer is the server's environment, not the build's.
       "app/probe/route.ts": `export const dynamic = "force-dynamic";\nexport function GET() {\n  const env: Record<string, string | undefined> = process.env;\n  return Response.json({\n    phase: (globalThis as { __configPhase?: string }).__configPhase ?? null,\n    envFile: env["WHICH_ENV_FILE"] ?? null,\n    nodeEnv: env["NODE_ENV"] ?? null,\n  });\n}\n`,
@@ -1292,10 +1623,17 @@ test("a built server is the production server whatever NODE_ENV it starts with: 
             });
             if (!up) await new Promise((r) => setTimeout(r, 100));
           }
-          const probe = JSON.parse((await request(`http://127.0.0.1:${port}`, "/probe")).body);
+          const origin = `http://127.0.0.1:${port}`;
+          const probe = JSON.parse((await request(origin, "/probe")).body);
           // The built server runs no config code (src/start/next-config-at-build.ts evaluated it at build), so its
           // function isn't called here; next start calls it with phase-production-server (a listed difference).
           assert.deepEqual(probe, { phase: null, envFile: "production", nodeEnv: nodeEnv ?? "production" }, `NODE_ENV ${nodeEnv ?? "unset"}`);
+          for (const path of ["/", "/readme.txt"]) {
+            const response = await request(origin, path);
+            assert.equal(response.status, 200, path);
+            assert.equal(response.headers["x-mode-at-load"], nodeEnv ?? "production", path);
+            assert.equal(response.headers["x-file-at-load"], "production", path);
+          }
           server.kill("SIGTERM");
           const exit = await Promise.race([exited, new Promise<null>((r) => setTimeout(() => r(null), 10_000))]);
           // process.exit(143) from the signal handler: an exit code, not death by the signal.
@@ -1589,6 +1927,32 @@ test("a path that differs from a protected route only by case or spelling never 
 // December 16: a URL that matched only a layout (app/vault/layout.tsx, no page) answered 404 with the layout's
 // content in the HTML and in the page's data: the not-found rendered inside the layout, whose loader had run.
 // Next.js renders its root not-found and never runs the layout. Next.js 16.2's answer is beside each row.
+// The pipeline's internal request headers (stand-ins/next/internal-headers.ts) can't come from a client. A forged
+// x-next-path-prefix made the server's router render /admin/users (and run its data) for GET /users after proxy.ts
+// had checked /users; a forged x-next-original-cookie replaced the cookies a pages API route read with ones
+// proxy.ts never saw. Next.js 16.2.0 ignores both: each row has its answer.
+test("forged internal request headers change nothing a request gets, as on Next.js; the proxy's own prefix rewrite still works", options, async () => {
+  const { INTERNAL_HEADERS_FIXTURE, INTERNAL_HEADER_MARKERS, INTERNAL_HEADER_ROWS } = await import("./tools/internal-headers-fixture.mjs" as string);
+  await builtApp({ "package.json": manifest("internal-headers"), ...INTERNAL_HEADERS_FIXTURE }, async (dir) => {
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      for (const [what, path, headers, status, location, markers, json] of INTERNAL_HEADER_ROWS as [string, string, Record<string, string>, number, string | null, string[], unknown][]) {
+        const response = await fetch(origin + path, { redirect: "manual", headers });
+        const body = (await response.text()).replaceAll("<!-- -->", "");
+        assert.deepEqual(
+          {
+            status: response.status,
+            location: response.headers.get("location"),
+            markers: (INTERNAL_HEADER_MARKERS as string[]).filter((marker) => body.includes(marker)),
+            json: json === null ? null : JSON.parse(body),
+          },
+          { status, location, markers, json },
+          `${what} (${path}): Next.js 16.2.0 answers ${status}${location ? ` ${location}` : ""} ${markers.join(",")}`,
+        );
+      }
+    });
+  });
+});
+
 test("a URL that matches only a layout gets the root 404, and the layout never runs", options, async () => {
   const layout = (name: string, marker: string) =>
     `export default async function ${name}({ children }: { children: React.ReactNode }) {\n  const { appendFileSync } = await import("node:fs");\n  appendFileSync("layouts.log", "${marker}\\n");\n  return <section><p>${marker}</p>{children}</section>;\n}\n`;
@@ -2067,8 +2431,12 @@ test("a next.config branch on PHASE_PRODUCTION_SERVER: Next.js's next start agai
     const files: Record<string, string> = {
       "package.json": JSON.stringify({ name: "phase-branch", private: true, scripts: { build: "next build" }, dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" }, devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" } }),
       "app/layout.tsx": documentLayout,
-      "app/page.tsx": `export default function Page() { return <p id="v">PHASE-${"{"}process.env.CONFIG_PHASE}</p>; }\n`,
-      "next.config.js": `const { appendFileSync } = require("node:fs");\nconst { PHASE_PRODUCTION_SERVER } = require("next/constants");\nmodule.exports = (phase) => {\n  appendFileSync(require("node:path").join(__dirname, "phases.log"), phase + "\\n");\n  const server = phase === PHASE_PRODUCTION_SERVER;\n  return {\n    env: { CONFIG_PHASE: server ? "server" : "build" },\n    async headers() {\n      return [{ source: "/", headers: [{ key: "x-phase", value: phase }, { key: "x-server-branch", value: String(server) }] }];\n    },\n  };\n};\n`,
+      ".env": "CONFIG_PHASE=dummy-file-phase\nNEXT_PUBLIC_CONFIG_PHASE=dummy-file-public\n",
+      "app/page.tsx": `import { Client } from "./client";\nexport default function Page() { return <><p id="server-phase">{process.env.CONFIG_PHASE}</p><Client /></>; }\n`,
+      "app/client.tsx": `"use client";\nexport function Client() { return <p id="client-phase">{process.env.NEXT_PUBLIC_CONFIG_PHASE}</p>; }\n`,
+      "app/probe/route.ts": `export const dynamic = "force-dynamic";\nexport function GET() {\n  return Response.json({ static: process.env.CONFIG_PHASE, dynamic: Reflect.get(process.env, "CONFIG_PHASE"), absent: Reflect.get(process.env, "CONFIG_PHASE_SERVER_ONLY") ?? null, serverOnly: process.env.CONFIG_PHASE_SERVER_ONLY });\n}\n`,
+      "proxy.ts": `import { NextResponse } from "next/server";\nexport function proxy() { const response = NextResponse.next(); response.headers.set("x-proxy-phase", process.env.CONFIG_PHASE ?? "missing"); return response; }\n`,
+      "next.config.js": `const { appendFileSync } = require("node:fs");\nconst { PHASE_PRODUCTION_SERVER } = require("next/constants");\nmodule.exports = (phase) => {\n  appendFileSync(require("node:path").join(__dirname, "phases.log"), phase + "\\n");\n  const server = phase === PHASE_PRODUCTION_SERVER;\n  const realEnv = process.env.CONFIG_PHASE;\n  return {\n    env: { CONFIG_PHASE: server ? "server" : "build", NEXT_PUBLIC_CONFIG_PHASE: server ? "CLIENT_PHASE_server-public" : "CLIENT_PHASE_build-public", CONFIG_PHASE_SERVER_ONLY: "DUMMY-CONFIG-SERVER-ONLY-MARKER", CONFIG_PHASE_UNUSED: "DUMMY-CONFIG-UNUSED-MARKER" },\n    async headers() {\n      return [{ source: "/", headers: [{ key: "x-phase", value: phase }, { key: "x-server-branch", value: String(server) }, { key: "x-config-real-env", value: realEnv }] }];\n    },\n  };\n};\n`,
     };
     for (const [path, body] of Object.entries(files)) {
       mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -2080,9 +2448,22 @@ test("a next.config branch on PHASE_PRODUCTION_SERVER: Next.js's next start agai
       let seen: unknown[] = [];
       await withBuiltServer(root, { framework }, async (origin: string) => {
         const home = await request(origin, "/");
-        // (next.config's env isn't inlined into the migrated app at all, a separate gap: only the headers are compared.)
-        seen = [home.status, home.headers["x-phase"], home.headers["x-server-branch"]];
+        const probe = await request(origin, "/probe");
+        assert.equal(probe.status, 200);
+        seen = [
+          home.status, home.headers["x-phase"], home.headers["x-server-branch"], home.headers["x-config-real-env"],
+          home.headers["x-proxy-phase"],
+          /<p id="server-phase">([^<]*)<\/p>/.exec(home.body)?.[1],
+          /<p id="client-phase">([^<]*)<\/p>/.exec(home.body)?.[1],
+          JSON.parse(probe.body),
+        ];
       });
+      const publicDir = framework === "next" ? ".next/static" : ".output/public";
+      const assets = filesUnder(join(root, publicDir));
+      assert.ok(assets.some(file => /\.m?js$/.test(file)));
+      assert.ok(assets.some(file => /\.m?js$/.test(file) && readFileSync(file, "utf8").includes("CLIENT_PHASE_build-public")));
+      for (const file of assets)
+        assert.doesNotMatch(readFileSync(file, "utf8"), /DUMMY-CONFIG-(?:UNUSED|SERVER-ONLY)-MARKER/, file);
       return seen;
     };
     const before = phases().length;
@@ -2099,7 +2480,9 @@ test("a next.config branch on PHASE_PRODUCTION_SERVER: Next.js's next start agai
     process.stderr.write(`phase branch, migrated: ${JSON.stringify(start)}\n`);
     // Next.js serves the build's headers() and env from next start too (they're in its build output); the
     // migrated app serves the same. The flag covers what next start's own load of the config would change.
-    assert.deepEqual(start, [200, "phase-production-build", "false"], "the migrated app: the build phase's result");
+    assert.deepEqual(start, [200, "phase-production-build", "false", "dummy-file-phase", "build", "build", "CLIENT_PHASE_build-public", {
+      static: "build", dynamic: "dummy-file-phase", absent: null, serverOnly: "DUMMY-CONFIG-SERVER-ONLY-MARKER",
+    }], "the migrated app: the build phase's result");
     assert.deepEqual(next, start, "the same as next start");
     assert.ok(nextPhases.includes("phase-production-server"), `next start loads the config with the server phase: ${nextPhases.join(", ")}`);
   } finally {

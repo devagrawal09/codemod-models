@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 
 // The stand-ins import each other without extensions, as the app's bundler allows.
 registerHooks({
@@ -255,14 +256,87 @@ test("a built server without NODE_ENV loads production dotenv files before app i
     delete env.NODE_ENV;
     delete env.DOTENV_RUNTIME_TEST;
     delete env.DOTENV_RUNTIME_LOCAL;
-    const module = new URL("../stand-ins/runtime-env.ts", import.meta.url);
-    const run = (env: NodeJS.ProcessEnv) => execFileSync(process.execPath, [
+    const module = new URL("../stand-ins/runtime-env-bootstrap.mjs", import.meta.url);
+    const run = (env: NodeJS.ProcessEnv, development = false) => execFileSync(process.execPath, [
       "--input-type=module", "--eval",
-      `await import(${JSON.stringify(module.href)}); console.log(process.env.NODE_ENV, process.env.DOTENV_RUNTIME_TEST, process.env.DOTENV_RUNTIME_LOCAL ?? "none");`,
+      `(await import(${JSON.stringify(module.href)})).loadRuntimeEnv(${development}); console.log(process.env.NODE_ENV, process.env.DOTENV_RUNTIME_TEST, process.env.DOTENV_RUNTIME_LOCAL ?? "none");`,
     ], { cwd, env, encoding: "utf8" }).trim();
     assert.equal(run(env), "production production-file local");
-    assert.equal(run({ ...env, NODE_ENV: "development" }), "development development-file local");
+    assert.equal(run({ ...env, NODE_ENV: "development" }), "development production-file local");
+    assert.equal(run(env, true), "development development-file local");
     assert.equal(run({ ...env, NODE_ENV: "test" }), "test test-file none");
+    assert.equal(run({ ...env, DOTENV_RUNTIME_TEST: "explicit" }), "production explicit local");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("the build config and server startup expand .env like Next 16.2.0 without changing supplied env", async () => {
+  const { execFileSync } = await import("node:child_process");
+  // Source line and the answer measured with Next's @next/env 16.2.0.
+  const rows = {
+    ".env.production.local": [
+      ["FILE=first", "first"],
+      ["EMPTY=", ""],
+      ["LATER_FILE=[$BASE]", "[]"],
+      ["LATER_DEFAULT=${BASE:-file-default}", "file-default"],
+    ],
+    ".env.local": [
+      ["EARLIER_FILE=[$FILE]", "[first]"],
+    ],
+    ".env.production": [
+      ["PROD=[${FILE}]", "[first]"],
+    ],
+    ".env": [
+      ["FILE=last", "first"],
+      ["PROC=override", "process"],
+      ["EMPTY_PROC=override", ""],
+      ["PROC_REF=[$PROC]", "[process]"],
+      ["BACK=$PROC_REF", "[process]"],
+      ["FORWARD=${AFTER}", "after"],
+      ["AFTER=after", "after"],
+      ["UNDEFINED=[$MISSING]", "[]"],
+      ["DEFAULT=${MISSING:-fallback}", "fallback"],
+      ["DEFAULT_SET=${PROC:-fallback}", "process"],
+      ["DEFAULT_EMPTY=${EMPTY:-fallback}", "fallback"],
+      ["DEFAULT_EMPTY_PROC=${EMPTY_PROC:-fallback}", "fallback"],
+      ["NO_COLON_DEFAULT=${MISSING-fallback}", "-fallback}"],
+      ["ESCAPED=\\$PROC/\\${PROC}", "$PROC/${PROC}"],
+      ["SINGLE='$PROC'", "process"],
+      ['DOUBLE="$PROC"', "process"],
+      ["BACKTICK=`$PROC`", "process"],
+      ["DB_USER=demo", "demo"],
+      ["DB_PASS=dummy", "dummy"],
+      ["DSN=postgres://$DB_USER:$DB_PASS@localhost/app", "postgres://demo:dummy@localhost/app"],
+      ["BASE=https://example.test", "https://example.test"],
+      ["NEXT_PUBLIC_TEST_URL=$BASE/app", "https://example.test/app"],
+      ["PROC_LITERAL=override", "process"], // Next expands even the shell value when a file defines the same key.
+      ["PROC_LITERAL_REF=$PROC_LITERAL", "process"],
+    ],
+  };
+  const expected = Object.fromEntries(Object.values(rows).flat().map(([line, value]) => [line.split("=")[0], value]));
+  const cwd = mkdtempSync(join(tmpdir(), "start-env-expansion-"));
+  try {
+    for (const [file, lines] of Object.entries(rows)) writeFileSync(join(cwd, file), lines.map(([line]) => line).join("\n") + "\n");
+    // Like the generated config: the loader uses the app directory, not the Vite process cwd.
+    const start = join(cwd, "src/start");
+    mkdirSync(start, { recursive: true });
+    for (const file of ["load-env.ts", "runtime-env-bootstrap.mjs"]) {
+      writeFileSync(join(start, file), readFileSync(new URL(`../stand-ins/${file}`, import.meta.url)));
+    }
+    const snapshot = `console.log(JSON.stringify(Object.fromEntries(${JSON.stringify(Object.keys(expected))}.map(key => [key, process.env[key]]))));`;
+    writeFileSync(join(cwd, "config-snapshot.mjs"), snapshot);
+    const env = { NODE_ENV: "production", PROC: "process", EMPTY_PROC: "", PROC_LITERAL: "$PROC" };
+    function run(dir: string, script: string) {
+      return JSON.parse(execFileSync(process.execPath, ["--input-type=module", "--eval", script], { cwd: dir, env, encoding: "utf8" }));
+    }
+    const next = import.meta.resolve("@next/env");
+    assert.deepEqual(run(cwd, `import next from ${JSON.stringify(next)}; next.loadEnvConfig(process.cwd()); ${snapshot}`), expected);
+    // Unlike the pinned expander's rewrite of a supplied value containing a ref,
+    // keep the supplied value itself verbatim. Dependent file values still expand.
+    const startExpected = { ...expected, PROC_LITERAL: "$PROC" };
+    assert.deepEqual(run(cwd, `import { loadRuntimeEnv } from "./src/start/runtime-env-bootstrap.mjs"; loadRuntimeEnv(); await import("./config-snapshot.mjs");`), startExpected);
+    assert.deepEqual(run(start, `import "./load-env.ts"; import "../../config-snapshot.mjs";`), startExpected);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -270,12 +344,12 @@ test("a built server without NODE_ENV loads production dotenv files before app i
 
 // PeaNUT generates its Auth.js secret only `if (process.env.NEXT_RUNTIME === "nodejs")`; on the built
 // server that read undefined, so every auth call failed with MissingSecret.
-test("the server-start plugin makes NEXT_RUNTIME nodejs, as Next.js's server code sees it, before app modules load", async () => {
+test("the server-start loader makes NEXT_RUNTIME nodejs, as Next.js's server code sees it, before app modules load", async () => {
   const { execFileSync } = await import("node:child_process");
-  const plugin = new URL("../stand-ins/runtime-env.ts", import.meta.url).href;
-  // What an app module loaded after the plugin reads, in a fresh process (no .env files in the cwd).
+  const loader = new URL("../stand-ins/runtime-env-bootstrap.mjs", import.meta.url).href;
+  // What an app module loaded after the bootstrap reads, in a fresh process (no .env files in the cwd).
   const read = (env: Record<string, string>) =>
-    execFileSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(plugin)}); console.log(process.env.NEXT_RUNTIME === "nodejs" ? "nodejs" : String(process.env.NEXT_RUNTIME))`], {
+    execFileSync(process.execPath, ["--input-type=module", "-e", `(await import(${JSON.stringify(loader)})).loadRuntimeEnv(); console.log(process.env.NEXT_RUNTIME === "nodejs" ? "nodejs" : String(process.env.NEXT_RUNTIME))`], {
       env: { PATH: process.env.PATH ?? "", ...env },
       cwd: new URL("../stand-ins/", import.meta.url),
     }).toString().trim();
@@ -363,6 +437,92 @@ test("a cookie the proxy sets reaches the route's request and the response", asy
   });
   assert.equal(seen, "a=1; NEXT_LOCALE=fr");
   assert.deepEqual(response.headers.getSetCookie().sort(), ["NEXT_LOCALE=fr; Path=/", "b=2"]);
+});
+
+// The pipeline's internal request headers (stand-ins/next/internal-headers.ts) exist downstream only as the pipeline
+// set them: a client's are removed where every request enters. A forged x-next-path-prefix made the router render
+// /admin/users for GET /users after proxy.ts had checked /users (measured on a built app before this).
+test("a client's internal request headers never reach proxy.ts, the router or a handler; the pipeline's own still do", async () => {
+  const forwarded = {
+    "x-forwarded-for": "192.0.2.10",
+    "x-forwarded-host": "edge.example",
+    "x-forwarded-port": "8443",
+    "x-forwarded-proto": "https",
+  };
+  const forged = {
+    ...forwarded,
+    "x-next-path-prefix": "/admin",
+    "X-Next-Original-Cookie": "session=forged",
+    "x-middleware-rewrite": "https://example.com/admin",
+    "x-middleware-request-x-user": "root",
+    "x-next-to-start-page": "/admin/users",
+    cookie: "a=1",
+  };
+  const internal = (headers: Headers) => [...headers.keys()].filter((key) => /^x-(next-path-prefix|next-original-cookie|middleware-|next-to-start-page)/.test(key));
+  // No proxy: nothing internal is left, a duplicate or a comma list included.
+  for (const headers of [new Headers(forged), new Headers([["x-next-path-prefix", "/admin"], ["x-next-path-prefix", "/x"], ["X-NEXT-PATH-PREFIX", "/admin, /y"]])]) {
+    let seen: string[] = ["not called"];
+    await runNextPipeline(new Request("https://example.com/users", { headers }), { config: {} }, (request) => {
+      seen = internal(request.headers);
+      return new Response("ok");
+    });
+    assert.deepEqual(seen, []);
+  }
+  // proxy.ts sees none either; what it passes on is its own.
+  let proxySaw: string[] = ["not called"];
+  let handled: Headers | undefined;
+  await runNextPipeline(new Request("https://example.com/users", { headers: forged }), {
+    config: {},
+    proxy: (request: { headers: Headers }) => {
+      proxySaw = internal(request.headers);
+      for (const [key, value] of Object.entries(forwarded)) assert.equal(request.headers.get(key), value, key);
+      return NextResponse.next();
+    },
+  }, (request) => {
+    handled = request.headers;
+    return new Response("ok");
+  });
+  assert.deepEqual(proxySaw, []);
+  assert.deepEqual(internal(handled ?? new Headers()), []);
+  assert.equal(handled?.get("cookie"), "a=1");
+  for (const [key, value] of Object.entries(forwarded)) assert.equal(handled?.get(key), value, key);
+  // A server function call keeps its page hint (the page check reads it as a claim), and loses the rest.
+  let call: string[] = [];
+  await runNextPipeline(new Request("https://example.com/_serverFn/abc", { method: "POST", headers: forged }), { config: {} }, (request) => {
+    call = internal(request.headers);
+    return new Response("ok");
+  });
+  assert.deepEqual(call, ["x-next-to-start-page"]);
+});
+
+test("a proxy rewrite under a prefix still gives the router its prefix, whatever prefix the client sent", async () => {
+  const proxy = (request: { nextUrl: URL; url: string }) => NextResponse.rewrite(new URL(`/en${request.nextUrl.pathname}`, request.url));
+  let prefix: string | null = null;
+  await runNextPipeline(new Request("https://example.com/users", { headers: { accept: "text/html", "x-next-path-prefix": "/admin" } }), { config: {}, proxy }, (request) => {
+    prefix = request.headers.get("x-next-path-prefix");
+    return new Response("ok");
+  });
+  assert.equal(prefix, "/en");
+});
+
+test("the pages API's original cookies are the request's own when proxy.ts set cookies, and absent when it set none, whatever the client sent", async () => {
+  const run = async (setsCookie: boolean) => {
+    let original: string | null = "not called";
+    let cookie: string | null = null;
+    const proxy = () => {
+      const response = NextResponse.next();
+      if (setsCookie) response.cookies.set("fromproxy", "1");
+      return response;
+    };
+    await runNextPipeline(new Request("https://example.com/api/cookies", { headers: { cookie: "a=1", "x-next-original-cookie": "session=forged; a=2" } }), { config: {}, proxy }, (request) => {
+      original = request.headers.get("x-next-original-cookie");
+      cookie = request.headers.get("cookie");
+      return new Response("ok");
+    });
+    return { original, cookie };
+  };
+  assert.deepEqual(await run(true), { original: "a=1", cookie: "a=1; fromproxy=1" });
+  assert.deepEqual(await run(false), { original: null, cookie: "a=1" });
 });
 
 // has and missing as Next.js's matchHas reads them: what they match gives the destination its params.
@@ -536,6 +696,30 @@ test("server function calls skip the proxy", async () => {
     return new Response("ok");
   });
   assert.equal(new URL(routed!.url).pathname, "/_serverFn/abc");
+});
+
+test("only server function replies default to private, no-store, including refusals and redirects", async () => {
+  const assetCache = "public, max-age=31536000, immutable";
+  const rows = [
+    { name: "loader GET", method: "GET", path: "/_serverFn/loader", reply: new Response("loader data") },
+    { name: "action POST", method: "POST", path: "/_serverFn/action", reply: new Response("action result", { headers: { "Set-Cookie": "session=dummy" } }) },
+    { name: "refused call", method: "POST", path: "/_serverFn/refused", reply: new Response("Forbidden", { status: 403 }) },
+    { name: "redirect", method: "GET", path: "/_serverFn/redirect", reply: Response.redirect("https://example.com/login", 307) },
+    { name: "unknown call", method: "GET", path: "/_serverFn/missing", reply: new Response("Server function info not found for missing", { status: 500 }), status: 404, body: "Server function not found" },
+    { name: "explicit RPC policy", method: "GET", path: "/_serverFn/explicit", reply: new Response("explicit", { headers: { "Cache-Control": "no-store" } }), cache: "no-store" },
+    { name: "hashed build asset", method: "GET", path: "/assets/app-Df1cWq74.js", reply: new Response("asset bytes", { headers: { "Cache-Control": assetCache } }), cache: assetCache },
+    { name: "ordinary API", method: "GET", path: "/api/data", reply: new Response("api data"), cache: null },
+  ];
+  for (const { name, method, path, reply, status, body, cache } of rows) {
+    const expectedBody = body ?? (reply.body === null ? null : await reply.clone().text());
+    const response = await runNextPipeline(new Request(`https://example.com${path}`, { method }), { config: {} }, () => reply);
+    assert.equal(response.status, status ?? reply.status, name);
+    assert.equal(response.headers.get("Cache-Control"), cache === undefined ? "private, no-store" : cache, name);
+    assert.equal(response.headers.get("Location"), reply.headers.get("Location"), name);
+    assert.deepEqual(response.headers.getSetCookie(), reply.headers.getSetCookie(), name);
+    if (expectedBody === null) assert.equal(response.body, null, name);
+    else assert.equal(await response.text(), expectedBody, name);
+  }
 });
 
 test("headers() and cookies() can be read without await, as libraries written for Next.js 14 do", async () => {
@@ -1272,10 +1456,19 @@ export function Forms() { return null; }
       // Only what a cold dev session has loaded before the first call: the route, the page, the facade.
       for (const path of ["app/src/routes/lazy-page/index.tsx", "app/app/lazy-page/page.tsx", "app/app/lazy-other.ts"])
         await transform.call(context("rsc"), devFiles[path], join(root, path));
-      await new Promise((done) => setTimeout(done, 200));
-      const devMap = JSON.parse((await import("node:fs")).readFileSync(join(app, "node_modules/.next-to-start/server-function-pages.json"), "utf8"));
-      assert.deepEqual(devMap.actions["app/lazy-other.ts#other$fn"], ["src/routes/lazy-page/index.tsx"]);
-      assert.deepEqual(devMap.actions["app/lazy-feat.ts#feat$fn"], ["src/routes/lazy-page/index.tsx"], "the implementation's import, read before any call");
+      // The dev map's debounced write, waited for (up to 2 s) rather than slept on.
+      const expected = { other: ["src/routes/lazy-page/index.tsx"], feat: ["src/routes/lazy-page/index.tsx"] };
+      let devMap: { actions: Record<string, unknown> } = { actions: {} };
+      for (const started = Date.now(); Date.now() - started < 2000; await new Promise((done) => setTimeout(done, 20))) {
+        try {
+          devMap = JSON.parse((await import("node:fs")).readFileSync(join(app, "node_modules/.next-to-start/server-function-pages.json"), "utf8"));
+        } catch {
+          // Not written yet, or mid-rename.
+        }
+        if (isDeepStrictEqual(devMap.actions["app/lazy-other.ts#other$fn"], expected.other) && isDeepStrictEqual(devMap.actions["app/lazy-feat.ts#feat$fn"], expected.feat)) break;
+      }
+      assert.deepEqual(devMap.actions["app/lazy-other.ts#other$fn"], expected.other);
+      assert.deepEqual(devMap.actions["app/lazy-feat.ts#feat$fn"], expected.feat, "the implementation's import, read before any call");
     }
     // src/server.ts imports the action modules the server must register: what it imports is read by parsing,
     // so an import of app/actions-old (or a comment naming app/actions) doesn't count as app/actions.
@@ -1347,15 +1540,25 @@ export function Forms() { return null; }
   (dev.configureServer as Function)({ watcher });
   const devTransform = (dev.transform as { handler: Function }).handler;
   for (const [path, text] of Object.entries(sources)) await devTransform.call(context("client"), text, join(root, path));
-  const devMap = async () => {
-    await new Promise((done) => setTimeout(done, 80));
-    return JSON.parse(readFileSync(join(app, "node_modules/.next-to-start/server-function-pages.json"), "utf8")).actions;
+  // The dev map is written on a debounce (up to 250 ms after a change, longer under load): wait for the write
+  // that shows the expected entry, up to 2 s, and compare what was last read.
+  const devMap = async (key: string, expected: unknown) => {
+    let actions: Record<string, unknown> = {};
+    for (const started = Date.now(); Date.now() - started < 2000; await new Promise((done) => setTimeout(done, 20))) {
+      try {
+        actions = JSON.parse(readFileSync(join(app, "node_modules/.next-to-start/server-function-pages.json"), "utf8")).actions;
+      } catch {
+        // Not written yet, or mid-rename.
+      }
+      if (isDeepStrictEqual(actions[key], expected)) break;
+    }
+    return actions[key];
   };
-  assert.deepEqual((await devMap())["app/actions.ts#adminOnly$fn"], ["src/routes/admin/index.tsx"]);
+  assert.deepEqual(await devMap("app/actions.ts#adminOnly$fn", ["src/routes/admin/index.tsx"]), ["src/routes/admin/index.tsx"]);
   await devTransform.call(context("client"), `export default function Admin() { return null; }\n`, join(root, "app/app/admin/page.tsx"));
-  assert.deepEqual((await devMap())["app/actions.ts#adminOnly$fn"], [], "the import is gone, so is the page");
+  assert.deepEqual(await devMap("app/actions.ts#adminOnly$fn", []), [], "the import is gone, so is the page");
   watcher.emit("unlink", join(root, "app/app/lazy/page.tsx"));
-  assert.deepEqual((await devMap())["app/lazy-actions.ts#later$fn"], []);
+  assert.deepEqual(await devMap("app/lazy-actions.ts#later$fn", []), []);
 
   // In vite dev, Start's import protection throws when another plugin's transform resolves through it:
   // the graph skips that import, and the module still transforms.

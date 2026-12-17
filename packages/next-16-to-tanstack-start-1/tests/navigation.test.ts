@@ -310,6 +310,26 @@ test("opens", () => expect(Open).toBeDefined());
   assert.match(out["__tests__/unit/open.test.tsx"]!, /jest\.mock\("\.\.\/\.\.\/src\/start\/next\/navigation"/);
 });
 
+test("Next-provided boundary markers do not make unrelated navigation look test-reachable", async () => {
+  const other = `import Link from "next/link";\n\nexport const Other = () => <Link href="/login">Log in</Link>;\n`;
+  const files = {
+    ...ROUTES,
+    ...VITEST,
+    "components/value.ts": `import "server-only";\nexport const value = 1;\n`,
+    "components/browser.ts": `import "client-only";\nexport const browser = 2;\n`,
+    "components/value.test.ts": `import { value } from "./value";\nimport { browser } from "./browser";\nexport const sample = value + browser;\n`,
+    "components/other.tsx": other,
+    "components/widget.tsx": `"use client";\nimport "client-only";\nexport const Widget = () => <span>OK</span>;\n`,
+  };
+  // Next 16.4.6 builds and serves both markers without installing either
+  // package. A client importing the server marker still fails at build time.
+  const out = await migrate(files);
+  assert.match(out["components/other.tsx"] ?? "", /import \{ Link \} from "@tanstack\/react-router"/);
+  assert.equal(out["components/widget.tsx"] ?? files["components/widget.tsx"], files["components/widget.tsx"]);
+  const { flagged } = await outputOf(files);
+  assert.ok(!flagged.some(flag => flag.why.includes("resolves to no file and no installed package")));
+});
+
 test("a test's import that resolves nowhere leaves every call site on its stand-in, and is flagged", async () => {
   const component = `import Link from "next/link";\n\nexport const Other = () => <Link href="/login">Log in</Link>;\n`;
   const files = {

@@ -41,10 +41,91 @@ test("a layout's URL no page serves is the root 404, as in Next.js, through an i
   });
   assert.equal(
     out["src/routes/$team/_dashboard/index.tsx"],
-    `import { createFileRoute, notFound, rootRouteId } from "@tanstack/react-router";\n\nexport const Route = createFileRoute("/$team/_dashboard/")({\n  // Next.js had no page here, only layout.tsx, so the URL was its root 404, without the layouts.\n  beforeLoad: () => {\n    throw notFound({ routeId: rootRouteId });\n  },\n  // Not a page: the server's checks (src/start/next/request.ts) don't take this URL as one.\n  staticData: { nextToStartNoPage: true },\n});\n`,
+    `import { createFileRoute } from "@tanstack/react-router";\nimport { noPageNotFound } from "../../../start/no-page";\n\nexport const Route = createFileRoute("/$team/_dashboard/")({\n  // Next.js had no page here, only layout.tsx, so the URL was its root 404, without the layouts.\n  beforeLoad: ({ matches }) => noPageNotFound(matches),\n  // Not a page: the server's checks (src/start/next/request.ts) don't take this URL as one.\n  staticData: { nextToStartNoPage: true },\n});\n`,
   );
   // A layout whose URL has a page gets no such route.
-  assert.equal(out["src/routes/admin/index.tsx"]?.includes("throw notFound()"), false);
+  assert.equal(out["src/routes/admin/index.tsx"]?.includes("noPageNotFound"), false);
+});
+
+// A layout guard runs only when the URL's deepest match is marked a page (src/start/no-page.ts fails
+// closed). So every route file that renders a page module, whatever kind of route the migration
+// wrote it as, carries the mark, and no other route file does.
+test("every route that renders a page carries staticData.nextToStartPage, and only those", async () => {
+  const out = await migrate({
+    "app/page.tsx": page("Home"),
+    "app/about/page.tsx": page("About"),
+    "app/(group)/grouped/page.tsx": page("Grouped"),
+    "app/blog/[slug]/page.tsx": page("Post"),
+    "app/shop/[...path]/page.tsx": page("Shop"),
+    "app/docs/[[...slug]]/page.tsx": page("Docs"),
+    "app/client/page.tsx": `"use client";\nexport default function Client() { return <p>client</p>; }\n`,
+    "app/area/layout.tsx": `import { notFound } from "next/navigation";\nexport default async function Area({ children }) { if (await Promise.resolve(false)) notFound(); return <section>{children}</section>; }`,
+    "app/area/leaf/page.tsx": page("Leaf"),
+    "app/api/items/route.ts": `export async function GET() { return Response.json([]); }\n`,
+  });
+  const routes = Object.entries(out).filter(([file, text]) => file.startsWith("src/routes/") && text !== undefined && text !== null);
+  const pages = routes.filter(([, text]) => /from "[^"]*\/app\/[^"]*\/?page"/.test(String(text)));
+  assert.ok(pages.length >= 8, `found ${pages.length} page routes`);
+  for (const [file, text] of pages) assert.match(String(text), /nextToStartPage: (true|"splat")/, file);
+  for (const [file, text] of routes.filter((route) => !pages.includes(route)))
+    assert.doesNotMatch(String(text), /nextToStartPage/, file);
+});
+
+// Every layout route, guarded or not, server or client, checks the rule before it loads: an
+// unmatched URL below a layout that carries its ancestor's not-found ran that layout's loader.
+test("every layout route starts its beforeLoad with noPageNotFound", async () => {
+  const out = await migrate({
+    "app/plain/layout.tsx": `export default function Plain({ children }) { return <section>{children}</section>; }`,
+    "app/plain/not-found.tsx": page("PlainMissing"),
+    "app/plain/inner/layout.tsx": `export default async function Inner({ children }) { return <div>{children}</div>; }`,
+    "app/plain/inner/leaf/page.tsx": page("Leaf"),
+    "app/client/layout.tsx": `"use client";\nexport default function Client({ children }) { return <div>{children}</div>; }`,
+    "app/client/leaf/page.tsx": page("ClientLeaf"),
+    "app/guarded/layout.tsx": `import { notFound } from "next/navigation";\nexport default async function Guarded({ children }) { if (await Promise.resolve(false)) notFound(); return <section>{children}</section>; }`,
+    "app/guarded/leaf/page.tsx": page("GuardedLeaf"),
+  });
+  const layouts = Object.entries(out).filter(([file, text]) => file.startsWith("src/routes/") && /from "[^"]*\/app\/[^"]*\/?layout"/.test(String(text ?? "")) && !file.endsWith("__root.tsx"));
+  assert.equal(layouts.length, 4, layouts.map(([file]) => file).join(", "));
+  for (const [file, text] of layouts) assert.match(String(text), /beforeLoad: \(\{ [^}]*matches \}\) => (\{\n\s+)?noPageNotFound\(matches\)/, file);
+});
+
+// Built and served (built-apps.test.ts, layout not-found): Next.js answers /guarded/section with
+// its root 404 and runs nothing of the layout; the guard ran, with its metadata, before this rule.
+test("a guarded layout applies the no-page rule before its guard runs, so its own URL is the root 404", async () => {
+  const out = await migrate({
+    "app/guarded/layout.tsx": `export default function Guarded({ children }) { return <section>{children}</section>; }`,
+    "app/guarded/not-found.tsx": page("GuardedMissing"),
+    "app/guarded/mid/layout.tsx": `export default function Mid({ children }) { return <div>{children}</div>; }`,
+    "app/guarded/mid/section/layout.tsx": `import { notFound } from "next/navigation";\nexport async function generateMetadata() { return { title: "Section" }; }\nexport default async function Section({ children }) { if (await Promise.resolve(true)) notFound(); return children; }`,
+    "app/guarded/mid/section/leaf/page.tsx": page("Leaf"),
+  });
+  const section = out["src/routes/guarded/mid/section/route.tsx"] ?? "";
+  assert.match(section, /beforeLoad: \(\{ params, matches \}\) => \{\n\s+noPageNotFound\(matches\);\n\s+return guardLayout\(/);
+  assert.match(out["src/routes/guarded/mid/section/index.tsx"] ?? "", /beforeLoad: \(\{ matches \}\) => noPageNotFound\(matches\)/);
+  // The guard's notFound() shows at /guarded/mid, the first match below the boundary's layout: that
+  // route's head carries the throwing layout's metadata, though it has none of its own.
+  assert.match(section, /error\.routeId = "\/guarded\/mid"/);
+  assert.match(out["src/routes/guarded/mid/route.tsx"] ?? "", /head: \(ctx\) => routeHead\(undefined, ctx\)/);
+  assert.doesNotMatch(out["src/routes/guarded/route.tsx"] ?? "", /routeHead/);
+});
+
+test("not-found replaces the first match below the boundary's layout", async () => {
+  const out = await migrate({
+    "app/area/layout.tsx": `export default function Area({ children }) { return <section>{children}</section>; }`,
+    "app/area/not-found.tsx": page("AreaMissing"),
+    "app/area/section/layout.tsx": `import { notFound } from "next/navigation"; export default async function Section() { notFound(); }`,
+    "app/area/section/not-found.tsx": page("SectionMissing"),
+    "app/area/section/leaf/page.tsx": page("Leaf"),
+    "app/area/other/layout.tsx": `export default function Other({ children }) { return <div>{children}</div>; }`,
+    "app/area/other/leaf/page.tsx": `import { notFound } from "next/navigation"; export default function Leaf() { notFound(); }`,
+  });
+  const section = out["src/routes/area/section/route.tsx"]!;
+  assert.match(section, /error\.routeId = "\/area\/section"/);
+  assert.match(section, /import NotFound from "[^"]+app\/area\/not-found";/);
+  assert.doesNotMatch(out["src/routes/area/route.tsx"]!, /notFoundComponent/);
+  assert.match(out["src/routes/area/section/leaf/index.tsx"]!, /app\/area\/section\/not-found/);
+  assert.match(out["src/routes/area/other/route.tsx"]!, /app\/area\/not-found/);
+  assert.match(out["src/routes/area/other/leaf/index.tsx"]!, /}, "\/area\/other"\);/);
 });
 
 // Built and served: /shop and /files were 200 with an empty path; they are 404, as in Next.js.
@@ -54,8 +135,12 @@ test("a required catch-all page or route handler answers its bare URL with a 404
     "app/files/[...rest]/route.ts": `export async function GET(_request: Request, { params }: { params: Promise<{ rest: string[] }> }) {\n  return new Response((await params).rest.join("/"));\n}\n`,
     "app/docs/[[...slug]]/page.tsx": page("Docs"),
   });
-  assert.match(out["src/routes/shop/$.tsx"]!, /\n  beforeLoad: \(\{ params \}\) => \{\n    if \(!params\._splat\) throw notFound\(\);\n  \},\n/);
-  assert.match(out["src/routes/shop/$.tsx"]!, /import \{ createFileRoute, notFound \} from "@tanstack\/react-router";/);
+  // The bare URL is no page: the root's 404, the same rule as a layout's URL with no page (src/start/no-page.ts).
+  const shop = out["src/routes/shop/$.tsx"] ?? "";
+  assert.match(shop, /\n  beforeLoad: \(\{ matches \}\) => noPageNotFound\(matches\),\n/);
+  assert.match(shop, /import \{ noPageNotFound \} from "\.\.\/\.\.\/start\/no-page";/);
+  assert.match(shop, /staticData: \{ nextToStartPage: "splat", nextToStartParams: /);
+  assert.match(out["src/routes/docs/$.tsx"] ?? "", /staticData: \{ nextToStartPage: true, /);
   assert.match(out["src/routes/files/$/route.ts"]!, /GET: \(\{ request, params, pathname \}\) => \(params\._splat \? appRouteResponse\(\(\) => GET\(toNextRequest\(request\), \{ params: syncable\(nextParams\(params, pathname, \[\["rest","splat",1\]\], "handler"\)\) \} as unknown as Parameters<typeof GET>\[1\]\)\) : new Response\("Not Found", \{ status: 404 \}\)\),/);
   // An optional catch-all serves its bare URL.
   assert.doesNotMatch(out["src/routes/docs/$.tsx"] ?? "", /throw notFound/);
@@ -166,7 +251,7 @@ test("an app with JSX in .js files gets a Vite plugin that compiles it, as Next.
   });
   const config = out["vite.config.ts"]!;
   assert.match(config, /import \{ defineConfig, transformWithOxc, type Plugin, type PluginOption \} from "vite";/);
-  assert.match(config, /\n  plugins: \[\n    jsxInJs\(\),\n/);
+  assert.match(config, /\bjsxInJs\(\),\s*packageAliases\(\),/);
   assert.match(config, /if \(!\/\\\.\[cm\]\?js\$\/\.test\(path\)/);
   assert.doesNotMatch((await migrate({}))["vite.config.ts"]!, /jsxInJs/);
 });
