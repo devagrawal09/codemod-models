@@ -9983,7 +9983,7 @@ function viteConfigText({
     ...startVite.plugins,
     'actionReferenceEnvironments(fileURLToPath(new URL("./src/start/action-references.ts", import.meta.url)))',
     'flightControlDigests(fileURLToPath(new URL("./src/start/flight-control.ts", import.meta.url)))',
-    `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)} })`,
+    `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)}, serverExternals: [...nextServerExternals, ...((appConfig as { serverExternalPackages?: string[] }).serverExternalPackages ?? [])].filter((p) => !transpilePackages.includes(p)) })`,
     ...(facts.workflow ? ["...workflowOnce()"] : []),
     "lazyRequireExternals()",
     `nitro({ wasm: false, ${facts.proxyAssets ? 'buildAssetsDir: "_next/static", ' : ""}traceDeps: workerPackageTraces, ${facts.runtimeFiles ? "hooks: { compiled: (nitro) => copyRuntimeFiles(nitro.options.output.dir) }, " : ""}features: { fastResponse: false }, handlers: basePath ? [{ route: "", handler: "./${STAND_INS_DIR}/base-path-middleware.ts", middleware: true }] : []${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,

@@ -14,9 +14,11 @@ export interface DevServerOptions {
   replacedModules: readonly string[];
   /** Packages using Next as a peer: Nitro has to resolve their next/* imports through Vite. */
   nextPeers?: readonly string[];
+  /** Next.js's server externals (serverExternalPackages and its defaults), less transpilePackages. */
+  serverExternals?: readonly string[];
 }
 
-export function devServer({ appDir, replacedModules, nextPeers = [] }: DevServerOptions): Plugin[] {
+export function devServer({ appDir, replacedModules, nextPeers = [], serverExternals = [] }: DevServerOptions): Plugin[] {
   let needsVite: string[] | undefined;
   return [
     {
@@ -36,11 +38,32 @@ export function devServer({ appDir, replacedModules, nextPeers = [] }: DevServer
           config.logger.info(`[next-to-start] Dev packages that depend on remapped modules: ${needsVite.join(", ")}`);
       },
     },
+    devServerExternals(appDir, serverExternals),
     ...commonJsOnNode(appDir, replacedModules),
     reexportPrebundledCommonJs(),
     clientReferencesFromPackageEntry(),
     workflowJsx(),
   ];
+}
+
+// Next.js loads serverExternalPackages with Node, wherever they're installed. vite.config keeps one
+// external only if it resolves from the app's directory, since a built server imports it by name from
+// there; one only a workspace package reaches (nodejs.org: packages/rehype-shiki -> @shikijs/twoslash ->
+// twoslash, which pnpm links nowhere near the app) is bundled instead, which works. The dev server's
+// module runner resolves an external from the module that imports it, so there every one the app's
+// dependency graph installs stays with Node, as on Next.js: run through Vite's runner (RSC and SSR don't
+// pre-bundle what their scan misses), twoslash's @typescript/vfs reads its ESM build, which calls require.
+function devServerExternals(appDir: string, serverExternals: readonly string[]): Plugin {
+  let external: string[] | undefined;
+  return {
+    name: "next-to-start:dev-server-externals",
+    apply: "serve",
+    configEnvironment(name) {
+      if (name !== "rsc" && name !== "ssr" || !serverExternals.length) return undefined;
+      external ??= ((installed) => serverExternals.filter((pkg) => installed.has(pkg)))(installedPackages(appDir));
+      return external.length ? { resolve: { external } } : undefined;
+    },
+  };
 }
 
 /** Keep Flight's server and browser reference APIs in their matching Vite environments. */
