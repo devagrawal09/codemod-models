@@ -2789,3 +2789,104 @@ export default function Home() {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// spliit's shape (fb14fff2): a root layout that computes <html lang>, so the root route's beforeLoad calls its
+// loadDocumentAttributes on every client navigation, and a <Link> to a [id] page: the click renders the page by a
+// client navigation with no error, as on Next.js, on the built server and vite dev. (The require()-wrapped config and
+// proxy.ts auth half of this fixture waits for its own fix.)
+test("a computed <html lang> and a <Link> to a [id] page: the client navigation renders the page, as on Next.js", options, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "next-to-start-lang-param-"));
+  const checkDisk = () => {
+    if (process.platform !== "darwin") return;
+    const disk = spawnSync("df", ["-g", dir], { encoding: "utf8" });
+    assert.equal(disk.status, 0, disk.stderr);
+    assert.ok(Number(disk.stdout.trim().split("\n").at(-1)?.trim().split(/\s+/)[3]) >= 22, "need 22 GiB free before install/build");
+  };
+  const pkg = JSON.parse(manifest("lang-param"));
+  pkg.devDependencies = { ...pkg.devDependencies, playwright: "1.65.1" };
+  const files: Record<string, string> = {
+    "package.json": JSON.stringify(pkg),
+    "app/layout.tsx": `import { Hydrated } from "./hydrated";
+async function locale() { return "fr"; }
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang={await locale()}>
+      <body><p data-fixture="root">root</p><Hydrated />{children}</body>
+    </html>
+  );
+}
+`,
+    "app/hydrated.tsx": `"use client";
+import { useEffect } from "react";
+export function Hydrated() { useEffect(() => { document.documentElement.dataset.hydrated = "yes"; }, []); return null; }
+`,
+    "app/page.tsx": `import Link from "next/link";
+export default function Home() { return <nav><Link prefetch={false} href="/items/42">item 42</Link></nav>; }
+`,
+    "app/items/[id]/page.tsx": `export default async function Item({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  return <p data-fixture="item">item {id}</p>;
+}
+`,
+  };
+  type Route = { request(): { url(): string }; continue(): Promise<void>; abort(): Promise<void> };
+  const navigate = async (origin: string, side: string) => {
+    const { chromium } = await import(pathToFileURL(join(dir, "node_modules/playwright/index.mjs")).href);
+    const browser = await chromium.launch();
+    try {
+      const context = await browser.newContext({ serviceWorkers: "block" });
+      await context.route("**/*", (route: Route) => (new URL(route.request().url()).origin === origin ? route.continue() : route.abort()));
+      const page = await context.newPage();
+      page.setDefaultTimeout(90_000);
+      const errors: string[] = [];
+      page.on("pageerror", (error: Error) => errors.push(`pageerror: ${error.message}`));
+      page.on("console", (message: { type(): string; text(): string }) => {
+        if (message.type() === "error") errors.push(message.text());
+      });
+      await page.goto(origin);
+      await page.waitForFunction(() => document.documentElement.dataset["hydrated"] === "yes", null, { timeout: 45_000 });
+      await page.evaluate(() => { (window as { __clientNavigation?: boolean }).__clientNavigation = true; });
+      await page.getByRole("link", { name: "item 42", exact: true }).click();
+      await page.waitForURL(`${origin}/items/42`);
+      await page.locator("[data-fixture='item']").first().waitFor();
+      const seen = await page.evaluate(() => ({
+        lang: document.documentElement.getAttribute("lang"),
+        item: document.querySelector("[data-fixture='item']")?.textContent ?? null,
+        sameDocument: (window as { __clientNavigation?: boolean }).__clientNavigation === true,
+      }));
+      await context.close();
+      const out = { ...seen, errors };
+      console.log(`${side} lang-param navigation`, JSON.stringify(out));
+      return out;
+    } finally {
+      await browser.close();
+    }
+  };
+  try {
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), content);
+    }
+    checkDisk();
+    run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+    checkDisk();
+    run(dir, process.execPath, ["node_modules/playwright/cli.js", "install", "chromium", "--only-shell"]);
+    checkDisk();
+    run(dir, process.execPath, ["node_modules/next/dist/bin/next", "build", "--webpack"]);
+    const next = await withBuiltServer(dir, { framework: "next", exactNextNetwork: true }, (origin: string) => navigate(origin, "Next 16.2"));
+    assert.deepEqual({ ...next, sameDocument: undefined }, { lang: "fr", item: "item 42", sameDocument: undefined, errors: [] }, "Next: the page");
+    checkDisk();
+    migrateFixture(dir);
+    checkDisk();
+    run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+    const built = viteBuild(dir);
+    assert.equal(built.status, 0, built.log);
+    for (const [mode, framework] of [["built", "start"], ["vite dev", "dev"]] as const) {
+      const ours = await withBuiltServer(dir, { framework }, (origin: string) => navigate(origin, mode));
+      assert.deepEqual({ ...ours, sameDocument: undefined }, { ...next, sameDocument: undefined }, `${mode}: the page, as on Next.js`);
+      assert.equal(ours.sameDocument, true, `${mode}: a client navigation`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
