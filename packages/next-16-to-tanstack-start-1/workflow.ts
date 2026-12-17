@@ -3417,6 +3417,7 @@ function buildSetup(
     facts = migrated.facts;
     const computedTargets: { file: string; line: number; why: string }[] = [];
     const allowedOrigins = allowedOriginsFlag(configRoot, config.file, (path) => (files.exists(path) ? files.read(path) : null), computedTargets);
+    computedTargets.push(...fallbackRewriteFlags(configRoot, config.file));
     facts.computedTargets = computedTargets;
     facts.commonJsOnly = commonJsOnlyUses(configRoot);
     facts.esmOnlyRequires = esmOnlyRequires(migrated.appConfig, app.dir);
@@ -9194,6 +9195,26 @@ function freeRequireReferences(root: SgNode): SgNode[] {
   }
   const contains = (outer: SgNode, inner: SgNode) => outer.range().start.index <= inner.range().start.index && outer.range().end.index >= inner.range().end.index;
   return references.filter((ref) => !scopes.some((scope) => contains(scope, ref)));
+}
+
+/** What rewrites() `fallback` rules become: not applied yet (the build warns too, with the rules it got). */
+const FALLBACK_REWRITES_GAP =
+  "next.config's rewrites() returns `fallback` rules: the migrated app doesn't apply them yet. Next.js runs them when no page, file or dynamic route serves the URL; here that URL answers 404. Serve those paths with a page or route (a catch-all), or proxy.ts.";
+
+/** A `fallback` key in next.config's rewrites (a method, a property, a function it's assigned): flagged by line. */
+function fallbackRewriteFlags(root: SgNode, file: string): { file: string; line: number; why: string }[] {
+  const inRewrites = (node: SgNode) => {
+    for (let up = node.parent(); up; up = up.parent()) {
+      const kind = String(up.kind());
+      const name = kind === "method_definition" ? up.field("name")?.text() : kind === "pair" ? up.field("key")?.text() : kind === "variable_declarator" || kind === "function_declaration" ? up.field("name")?.text() : undefined;
+      if (name !== undefined && name.replace(/^["']|["']$/g, "") === "rewrites") return true;
+    }
+    return false;
+  };
+  return root
+    .findAll({ rule: { any: [{ kind: "pair" }, { kind: "shorthand_property_identifier" }] } })
+    .filter((node) => (node.kind() === "pair" ? node.field("key")?.text().replace(/^["']|["']$/g, "") : node.text()) === "fallback" && inRewrites(node))
+    .map((node) => ({ file, line: node.range().start.line + 1, why: FALLBACK_REWRITES_GAP }));
 }
 
 /** CommonJS features app.config.ts, an ES module, doesn't have, used through the module's free names. */

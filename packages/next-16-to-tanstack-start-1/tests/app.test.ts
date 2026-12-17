@@ -1555,6 +1555,17 @@ test("app.config's require shim is decided per reference, as JavaScript resolves
   assert.ok(!literal.flagged.some((f) => /computed target/.test(f.why)));
 });
 
+// rewrites() fallback rules aren't applied yet: flagged at migration, by line, wherever rewrites is written.
+test("next.config's rewrites() fallback rules are flagged at migration", async () => {
+  const fallbackLines = async (text: string) =>
+    (await outputOf({ "next.config.js": text })).flagged.filter((f) => f.file === "next.config.js" && /rewrites\(\) returns `fallback` rules/.test(f.why)).map((f) => f.line);
+  assert.deepEqual(await fallbackLines(`module.exports = {\n  async rewrites() {\n    return {\n      beforeFiles: [],\n      fallback: [{ source: "/:path*", destination: "https://old.example/:path*" }],\n    };\n  },\n};\n`), [5]);
+  assert.deepEqual(await fallbackLines(`const fallback = [{ source: "/:path*", destination: "/" }];\nmodule.exports = {\n  rewrites: async () => ({ afterFiles: [], fallback }),\n};\n`), [3]);
+  assert.deepEqual(await fallbackLines(`async function rewrites() {\n  return { "fallback": [] };\n}\nmodule.exports = { rewrites };\n`), [2]);
+  // A fallback anywhere else isn't rewrites'.
+  assert.deepEqual(await fallbackLines(`module.exports = {\n  env: { fallback: "x" },\n  async rewrites() {\n    return [{ source: "/a", destination: "/b" }];\n  },\n};\n`), []);
+});
+
 test("a CommonJS next.config's __dirname, __filename and require() work in the ES module app.config", async () => {
   const out = (await migrate({ "next.config.js": `const path = require("path");\nconst helper = require("./helper.js");\nmodule.exports = {\n  outputFileTracingRoot: path.join(__dirname, ".."),\n  basePath: require("./site.json").base,\n  env: { FILE: __filename, GREETING: helper.greet() },\n  async headers() {\n    if (process.env.EXTRA) return require("./extra.json");\n    return [];\n  },\n};\n`, "site.json": `{ "base": "" }\n`, "extra.json": `[]\n`, "helper.js": `module.exports = { greet: () => "hi" };\n` }))["app.config.ts"]!;
   // app.config runs only when the app builds, so these are its directory and file, next.config's, as under next build.
