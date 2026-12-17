@@ -31,10 +31,19 @@ The guarded-layout control starts on `/room/a?q=old`. A native `pushState` to `/
 
 The executable expectations are in [`tests/tools/history-parity.mjs`](../tests/tools/history-parity.mjs).
 
-### Review rows pending replay on the merged branch
+### Reviewer controls
 
-- After shallow pushes to `/other` and `/room/b?q=old`, call the mounted room's action as-is, revalidate from it, and (Start only) call bare `router.invalidate()` in a separate run. Start's POST and bare-invalidate GETs use `/room/a?q=old`; the GETs after successful action revalidation use the visible URL. The guarded and unmatched revalidation rows distinguish a full route load from simply re-running the mounted loaders.
-- The guarded layout has independent reload, refresh, and router-push rows, and Back/Forward rows both within the shallow tree and across a real navigation. The fixture checks that the guard redirects on a real load and watches for protected content accidentally rendering.
-- Both native history methods get cross-origin and unparseable URLs. The probe captures the native and wrapped exceptions and the resulting URL, hooks, tree, state, and request count.
-- Run `next` and `start` again with `--base-path` for `/mount`: shallow push, Back/Forward, Back across a real navigation, and reload. The history layer restores the public, prefixed anchor, and Router strips the prefix when it matches the route.
-- Run `dev` for an edit to the generated `src/router.tsx`, then shallow push and Back. `next-dev` runs the comparable edit to the Next layout, followed by the same history operations. The result records whether either dev server performed a document reload.
+| Case | Next | Built Start | `vite dev` |
+| --- | --- | --- | --- |
+| Action after shallow push to `/other` or `/room/b?q=old` | Posts to the visible URL, returns `ok:a`, keeps the room mounted | Posts with the mounted `/room/a?q=old` hint; same result and room | Same as built |
+| Revalidating action after those pushes | Returns `ok:a`, renders `/other` or `room:b:old` | Posts with the mounted hint, then loads the visible route; same result and tree | Same as built |
+| Bare TanStack `router.invalidate()` | Not applicable | Reloads root and room data with the mounted hint, keeping the shallow URL and room | Same as built |
+| Guarded shallow URL | No protected content; ordinary reload, refresh, push and revalidation redirect to `/other?denied=guarded`. Same-tree Back/Forward are request-free; cross-tree Back restores the shallow room from cache | Same UI; cross-tree Back fetches the room using its mounted anchor | Same as built |
+| Revalidating action on an unmatched shallow URL | POST `/guarded/not-served` gets 404; action runs, caller gets `null`, root 404 renders | POST on the mounted anchor returns `ok:a`; root 404 renders locally, with no follow-up data request in this fixture | Same as built |
+| Proxy blocks visible URL | POST `/other` → 307 → POST `/login` 200. Action returns `ok:a`; only the revalidating variant renders login | POST on mounted anchor returns `ok:a`. Only the revalidating variant loads `/other` and follows the proxy redirect to login | Same as built |
+| Invalid URL for either native method | Both calls throw `SecurityError`, make no request, and keep the URL and mounted tree. For cross-origin input, the pathname hook still updates | Same exception and no request; hooks stay unchanged too | Same as built |
+| `basePath: "/mount"` | The prefix stays in the URL through push, Back/Forward, cross-tree Back and reload | Same; cross-tree Back refetches the original route under the prefix | Same as built |
+| Edit, then shallow push and Back | Next dev patched the layout without reloading the document; history stayed shallow | Not applicable | Editing generated `src/router.tsx` reloaded the document; subsequent push and Back sent no requests |
+| Link to unmatched `/nope` or `/docs/nope`, computed root `lang` (Next 16.2 control) | Document load; root + 404, `lang="fr"`, no errors | Same-document navigation; `loadDocumentAttributes` GET for the unmatched hint returns 200 with `lang="fr"`; root + 404, no errors | Same as built |
+
+The mounted root-loader refusal and the unmatched-URL refusal were separate. In the first, an action ran successfully but its old revalidation path invalidated the mounted room. The root loader's GET carried the valid `/room/a?q=old` hint. The page checker rejected it because `loadRoot` takes no params but the matched child had `id=a`. Start transported the refusal as an error in an HTTP 200 response; React's error boundary removed the room tree. The generated parameterless root loaders now use the matched page's policy without requiring its child params. A successful revalidating action also loads the visible route instead of invalidating the mounted tree. For the unmatched case, there is no matched page in the first place; only the root route's functions run for that URL, with the app's proxy still applied.

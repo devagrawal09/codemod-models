@@ -365,6 +365,9 @@ test("layout and page not-found preserve the same shells as Next", options, asyn
     await withBuiltServer(dir, { framework: "dev", onServerLog }, (origin: string) => step("vite dev", async () => {
       assert.deepEqual(await layoutNotFoundHttp(origin, rows, undefined, cold), expectedHttp, "dev HTTP");
       assert.deepEqual(await layoutNotFoundHttp(origin, newRows, log, cold), expectedGuarded, "dev throwing-layout HTTP");
+      assert.deepEqual(await layoutNotFoundBrowser(dir, origin, baseline.http, "dev"), expectedBrowser, "dev client navigation");
+      const navigation = await layoutNotFoundBrowser(dir, origin, Object.fromEntries(navigationRows.map((path) => [path, expectedGuarded[path]])), "dev");
+      assert.deepEqual(navigation, expectedNavigation, "dev throwing-layout client navigation");
     }));
     for (const name of readdirSync(dir)) if (name !== ".output") rmSync(join(dir, name), { recursive: true, force: true });
     await withBuiltServer(dir, { framework: "start", onServerLog }, (origin: string) => step("isolated .output", async () => {
