@@ -1,0 +1,1908 @@
+{
+  "rows": {
+    "one/%2F": {
+      "page": {
+        "status": 200,
+        "proxy": "/one/%2F",
+        "rule": null,
+        "page": {
+          "slug": "%2F"
+        },
+        "layout": {
+          "slug": "%2F"
+        },
+        "hooks": {
+          "path": "/one/%2F",
+          "params": {
+            "slug": "%2F"
+          }
+        },
+        "metadata": {
+          "slug": "/"
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-one/%2F",
+        "rule": null,
+        "params": {
+          "slug": "/"
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/one/%2F",
+        "rule": "x%2F"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%2F"
+      }
+    },
+    "one/%2f": {
+      "page": {
+        "status": 200,
+        "proxy": "/one/%2f",
+        "rule": null,
+        "page": {
+          "slug": "%2F"
+        },
+        "layout": {
+          "slug": "%2F"
+        },
+        "hooks": {
+          "path": "/one/%2f",
+          "params": {
+            "slug": "%2F"
+          }
+        },
+        "metadata": {
+          "slug": "/"
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-one/%2f",
+        "rule": null,
+        "params": {
+          "slug": "/"
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/one/%2f",
+        "rule": "x%2f"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%2f"
+      }
+    },
+    "one/%5C": {
+      "page": {
+        "status": 200,
+        "proxy": "/one/%5C",
+        "rule": null,
+        "page": {
+          "slug": "%5C"
+        },
+        "layout": {
+          "slug": "%5C"
+        },
+        "hooks": {
+          "path": "/one/%5C",
+          "params": {
+            "slug": "%5C"
+          }
+        },
+        "metadata": {
+          "slug": "\\"
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-one/%5C",
+        "rule": null,
+        "params": {
+          "slug": "\\"
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/one/%5C",
+        "rule": "x%5C"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%5C"
+      }
+    },
+    "one/%252F": {
+      "page": {
+        "status": 200,
+        "proxy": "/one/%252F",
+        "rule": null,
+        "page": {
+          "slug": "%252F"
+        },
+        "layout": {
+          "slug": "%252F"
+        },
+        "hooks": {
+          "path": "/one/%252F",
+          "params": {
+            "slug": "%252F"
+          }
+        },
+        "metadata": {
+          "slug": "%2F"
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-one/%252F",
+        "rule": null,
+        "params": {
+          "slug": "%2F"
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/one/%252F",
+        "rule": "x%252F"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%252F"
+      }
+    },
+    "one/%2E%2E": {
+      "page": {
+        "status": 200,
+        "proxy": "/",
+        "rule": null,
+        "page": null,
+        "layout": null,
+        "hooks": {
+          "path": "/",
+          "params": {}
+        },
+        "metadata": null
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/",
+        "rule": null,
+        "params": null
+      },
+      "header": {
+        "status": 308,
+        "proxy": null,
+        "rule": null
+      },
+      "redirect": {
+        "status": 308,
+        "proxy": null,
+        "rule": null,
+        "location": "/redirect"
+      }
+    },
+    "one/..%2F..": {
+      "page": {
+        "status": 200,
+        "proxy": "/one/..%2F..",
+        "rule": null,
+        "page": {
+          "slug": "..%2F.."
+        },
+        "layout": {
+          "slug": "..%2F.."
+        },
+        "hooks": {
+          "path": "/one/..%2F..",
+          "params": {
+            "slug": "..%2F.."
+          }
+        },
+        "metadata": {
+          "slug": "../.."
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-one/..%2F..",
+        "rule": null,
+        "params": {
+          "slug": "../.."
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/one/..%2F..",
+        "rule": "x..%2F.."
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/..%2F.."
+      }
+    },
+    "one/%00": {
+      "page": {
+        "status": 200,
+        "proxy": "/one/%00",
+        "rule": null,
+        "page": {
+          "slug": "%00"
+        },
+        "layout": {
+          "slug": "%00"
+        },
+        "hooks": {
+          "path": "/one/%00",
+          "params": {
+            "slug": "%00"
+          }
+        },
+        "metadata": {
+          "slug": "\u0000"
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-one/%00",
+        "rule": null,
+        "params": {
+          "slug": "\u0000"
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/one/%00",
+        "rule": "x%00"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%00"
+      }
+    },
+    "one/%20": {
+      "page": {
+        "status": 200,
+        "proxy": "/one/%20",
+        "rule": null,
+        "page": {
+          "slug": "%20"
+        },
+        "layout": {
+          "slug": "%20"
+        },
+        "hooks": {
+          "path": "/one/%20",
+          "params": {
+            "slug": "%20"
+          }
+        },
+        "metadata": {
+          "slug": " "
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-one/%20",
+        "rule": null,
+        "params": {
+          "slug": " "
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/one/%20",
+        "rule": "x%20"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%20"
+      }
+    },
+    "one/+": {
+      "page": {
+        "status": 200,
+        "proxy": "/one/+",
+        "rule": null,
+        "page": {
+          "slug": "%2B"
+        },
+        "layout": {
+          "slug": "%2B"
+        },
+        "hooks": {
+          "path": "/one/+",
+          "params": {
+            "slug": "%2B"
+          }
+        },
+        "metadata": {
+          "slug": "+"
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-one/+",
+        "rule": null,
+        "params": {
+          "slug": "+"
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/one/+",
+        "rule": "x+"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/+"
+      }
+    },
+    "one/%C3%A9": {
+      "page": {
+        "status": 200,
+        "proxy": "/one/%C3%A9",
+        "rule": null,
+        "page": {
+          "slug": "%C3%A9"
+        },
+        "layout": {
+          "slug": "%C3%A9"
+        },
+        "hooks": {
+          "path": "/one/%C3%A9",
+          "params": {
+            "slug": "%C3%A9"
+          }
+        },
+        "metadata": {
+          "slug": "é"
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-one/%C3%A9",
+        "rule": null,
+        "params": {
+          "slug": "é"
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/one/%C3%A9",
+        "rule": "x%C3%A9"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%C3%A9"
+      }
+    },
+    "one/é": {
+      "page": {
+        "status": 400,
+        "proxy": null,
+        "rule": null,
+        "page": null,
+        "layout": null,
+        "hooks": null,
+        "metadata": null
+      },
+      "handler": {
+        "status": 400,
+        "proxy": null,
+        "rule": null,
+        "params": null
+      },
+      "header": {
+        "status": 400,
+        "proxy": null,
+        "rule": null
+      },
+      "redirect": {
+        "status": 400,
+        "proxy": null,
+        "rule": null,
+        "location": null
+      }
+    },
+    "one/:": {
+      "page": {
+        "status": 200,
+        "proxy": "/one/:",
+        "rule": null,
+        "page": {
+          "slug": "%3A"
+        },
+        "layout": {
+          "slug": "%3A"
+        },
+        "hooks": {
+          "path": "/one/:",
+          "params": {
+            "slug": "%3A"
+          }
+        },
+        "metadata": {
+          "slug": ":"
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-one/:",
+        "rule": null,
+        "params": {
+          "slug": ":"
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/one/:",
+        "rule": "x:"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/:"
+      }
+    },
+    "one/;": {
+      "page": {
+        "status": 200,
+        "proxy": "/one/;",
+        "rule": null,
+        "page": {
+          "slug": "%3B"
+        },
+        "layout": {
+          "slug": "%3B"
+        },
+        "hooks": {
+          "path": "/one/;",
+          "params": {
+            "slug": "%3B"
+          }
+        },
+        "metadata": {
+          "slug": ";"
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-one/;",
+        "rule": null,
+        "params": {
+          "slug": ";"
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/one/;",
+        "rule": "x;"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/;"
+      }
+    },
+    "many/%2F": {
+      "page": {
+        "status": 200,
+        "proxy": "/many/%2F/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%2F",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%2F",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/many/%2F/tail",
+          "params": {
+            "parts": [
+              "%2F",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            "/",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-many/%2F/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            "/",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/many/%2F/tail",
+        "rule": "x%2Ftail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%2F/tail"
+      }
+    },
+    "many/%2f": {
+      "page": {
+        "status": 200,
+        "proxy": "/many/%2f/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%2F",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%2F",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/many/%2f/tail",
+          "params": {
+            "parts": [
+              "%2F",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            "/",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-many/%2f/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            "/",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/many/%2f/tail",
+        "rule": "x%2ftail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%2f/tail"
+      }
+    },
+    "many/%5C": {
+      "page": {
+        "status": 200,
+        "proxy": "/many/%5C/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%5C",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%5C",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/many/%5C/tail",
+          "params": {
+            "parts": [
+              "%5C",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            "\\",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-many/%5C/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            "\\",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/many/%5C/tail",
+        "rule": "x%5Ctail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%5C/tail"
+      }
+    },
+    "many/%252F": {
+      "page": {
+        "status": 200,
+        "proxy": "/many/%252F/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%252F",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%252F",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/many/%252F/tail",
+          "params": {
+            "parts": [
+              "%252F",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            "%2F",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-many/%252F/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            "%2F",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/many/%252F/tail",
+        "rule": "x%252Ftail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%252F/tail"
+      }
+    },
+    "many/%2E%2E": {
+      "page": {
+        "status": 404,
+        "proxy": "/tail",
+        "rule": null,
+        "page": null,
+        "layout": null,
+        "hooks": null,
+        "metadata": null
+      },
+      "handler": {
+        "status": 404,
+        "proxy": "/tail",
+        "rule": null,
+        "params": null
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/tail",
+        "rule": null
+      },
+      "redirect": {
+        "status": 404,
+        "proxy": "/redirect/tail",
+        "rule": null,
+        "location": null
+      }
+    },
+    "many/..%2F..": {
+      "page": {
+        "status": 200,
+        "proxy": "/many/..%2F../tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "..%2F..",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "..%2F..",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/many/..%2F../tail",
+          "params": {
+            "parts": [
+              "..%2F..",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            "../..",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-many/..%2F../tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            "../..",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/many/..%2F../tail",
+        "rule": "x..%2F..tail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/..%2F../tail"
+      }
+    },
+    "many/%00": {
+      "page": {
+        "status": 200,
+        "proxy": "/many/%00/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%00",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%00",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/many/%00/tail",
+          "params": {
+            "parts": [
+              "%00",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            "\u0000",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-many/%00/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            "\u0000",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/many/%00/tail",
+        "rule": "x%00tail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%00/tail"
+      }
+    },
+    "many/%20": {
+      "page": {
+        "status": 200,
+        "proxy": "/many/%20/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%20",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%20",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/many/%20/tail",
+          "params": {
+            "parts": [
+              "%20",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            " ",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-many/%20/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            " ",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/many/%20/tail",
+        "rule": "x%20tail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%20/tail"
+      }
+    },
+    "many/+": {
+      "page": {
+        "status": 200,
+        "proxy": "/many/+/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%2B",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%2B",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/many/+/tail",
+          "params": {
+            "parts": [
+              "%2B",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            "+",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-many/+/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            "+",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/many/+/tail",
+        "rule": "x+tail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/+/tail"
+      }
+    },
+    "many/%C3%A9": {
+      "page": {
+        "status": 200,
+        "proxy": "/many/%C3%A9/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%C3%A9",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%C3%A9",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/many/%C3%A9/tail",
+          "params": {
+            "parts": [
+              "%C3%A9",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            "é",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-many/%C3%A9/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            "é",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/many/%C3%A9/tail",
+        "rule": "x%C3%A9tail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%C3%A9/tail"
+      }
+    },
+    "many/é": {
+      "page": {
+        "status": 400,
+        "proxy": null,
+        "rule": null,
+        "page": null,
+        "layout": null,
+        "hooks": null,
+        "metadata": null
+      },
+      "handler": {
+        "status": 400,
+        "proxy": null,
+        "rule": null,
+        "params": null
+      },
+      "header": {
+        "status": 400,
+        "proxy": null,
+        "rule": null
+      },
+      "redirect": {
+        "status": 400,
+        "proxy": null,
+        "rule": null,
+        "location": null
+      }
+    },
+    "many/:": {
+      "page": {
+        "status": 200,
+        "proxy": "/many/:/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%3A",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%3A",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/many/:/tail",
+          "params": {
+            "parts": [
+              "%3A",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            ":",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-many/:/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            ":",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/many/:/tail",
+        "rule": "x:tail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/:/tail"
+      }
+    },
+    "many/;": {
+      "page": {
+        "status": 200,
+        "proxy": "/many/;/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%3B",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%3B",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/many/;/tail",
+          "params": {
+            "parts": [
+              "%3B",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            ";",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-many/;/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            ";",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/many/;/tail",
+        "rule": "x;tail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/;/tail"
+      }
+    },
+    "optional/%2F": {
+      "page": {
+        "status": 200,
+        "proxy": "/optional/%2F/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%2F",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%2F",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/optional/%2F/tail",
+          "params": {
+            "parts": [
+              "%2F",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            "/",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-optional/%2F/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            "/",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/optional/%2F/tail",
+        "rule": "x%2Ftail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%2F/tail"
+      }
+    },
+    "optional/%2f": {
+      "page": {
+        "status": 200,
+        "proxy": "/optional/%2f/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%2F",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%2F",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/optional/%2f/tail",
+          "params": {
+            "parts": [
+              "%2F",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            "/",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-optional/%2f/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            "/",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/optional/%2f/tail",
+        "rule": "x%2ftail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%2f/tail"
+      }
+    },
+    "optional/%5C": {
+      "page": {
+        "status": 200,
+        "proxy": "/optional/%5C/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%5C",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%5C",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/optional/%5C/tail",
+          "params": {
+            "parts": [
+              "%5C",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            "\\",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-optional/%5C/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            "\\",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/optional/%5C/tail",
+        "rule": "x%5Ctail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%5C/tail"
+      }
+    },
+    "optional/%252F": {
+      "page": {
+        "status": 200,
+        "proxy": "/optional/%252F/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%252F",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%252F",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/optional/%252F/tail",
+          "params": {
+            "parts": [
+              "%252F",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            "%2F",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-optional/%252F/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            "%2F",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/optional/%252F/tail",
+        "rule": "x%252Ftail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%252F/tail"
+      }
+    },
+    "optional/%2E%2E": {
+      "page": {
+        "status": 404,
+        "proxy": "/tail",
+        "rule": null,
+        "page": null,
+        "layout": null,
+        "hooks": null,
+        "metadata": null
+      },
+      "handler": {
+        "status": 404,
+        "proxy": "/tail",
+        "rule": null,
+        "params": null
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/tail",
+        "rule": null
+      },
+      "redirect": {
+        "status": 404,
+        "proxy": "/redirect/tail",
+        "rule": null,
+        "location": null
+      }
+    },
+    "optional/..%2F..": {
+      "page": {
+        "status": 200,
+        "proxy": "/optional/..%2F../tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "..%2F..",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "..%2F..",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/optional/..%2F../tail",
+          "params": {
+            "parts": [
+              "..%2F..",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            "../..",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-optional/..%2F../tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            "../..",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/optional/..%2F../tail",
+        "rule": "x..%2F..tail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/..%2F../tail"
+      }
+    },
+    "optional/%00": {
+      "page": {
+        "status": 200,
+        "proxy": "/optional/%00/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%00",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%00",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/optional/%00/tail",
+          "params": {
+            "parts": [
+              "%00",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            "\u0000",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-optional/%00/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            "\u0000",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/optional/%00/tail",
+        "rule": "x%00tail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%00/tail"
+      }
+    },
+    "optional/%20": {
+      "page": {
+        "status": 200,
+        "proxy": "/optional/%20/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%20",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%20",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/optional/%20/tail",
+          "params": {
+            "parts": [
+              "%20",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            " ",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-optional/%20/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            " ",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/optional/%20/tail",
+        "rule": "x%20tail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%20/tail"
+      }
+    },
+    "optional/+": {
+      "page": {
+        "status": 200,
+        "proxy": "/optional/+/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%2B",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%2B",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/optional/+/tail",
+          "params": {
+            "parts": [
+              "%2B",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            "+",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-optional/+/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            "+",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/optional/+/tail",
+        "rule": "x+tail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/+/tail"
+      }
+    },
+    "optional/%C3%A9": {
+      "page": {
+        "status": 200,
+        "proxy": "/optional/%C3%A9/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%C3%A9",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%C3%A9",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/optional/%C3%A9/tail",
+          "params": {
+            "parts": [
+              "%C3%A9",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            "é",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-optional/%C3%A9/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            "é",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/optional/%C3%A9/tail",
+        "rule": "x%C3%A9tail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/%C3%A9/tail"
+      }
+    },
+    "optional/é": {
+      "page": {
+        "status": 400,
+        "proxy": null,
+        "rule": null,
+        "page": null,
+        "layout": null,
+        "hooks": null,
+        "metadata": null
+      },
+      "handler": {
+        "status": 400,
+        "proxy": null,
+        "rule": null,
+        "params": null
+      },
+      "header": {
+        "status": 400,
+        "proxy": null,
+        "rule": null
+      },
+      "redirect": {
+        "status": 400,
+        "proxy": null,
+        "rule": null,
+        "location": null
+      }
+    },
+    "optional/:": {
+      "page": {
+        "status": 200,
+        "proxy": "/optional/:/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%3A",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%3A",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/optional/:/tail",
+          "params": {
+            "parts": [
+              "%3A",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            ":",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-optional/:/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            ":",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/optional/:/tail",
+        "rule": "x:tail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/:/tail"
+      }
+    },
+    "optional/;": {
+      "page": {
+        "status": 200,
+        "proxy": "/optional/;/tail",
+        "rule": null,
+        "page": {
+          "parts": [
+            "%3B",
+            "tail"
+          ]
+        },
+        "layout": {
+          "parts": [
+            "%3B",
+            "tail"
+          ]
+        },
+        "hooks": {
+          "path": "/optional/;/tail",
+          "params": {
+            "parts": [
+              "%3B",
+              "tail"
+            ]
+          }
+        },
+        "metadata": {
+          "parts": [
+            ";",
+            "tail"
+          ]
+        }
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-optional/;/tail",
+        "rule": null,
+        "params": {
+          "parts": [
+            ";",
+            "tail"
+          ]
+        }
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/optional/;/tail",
+        "rule": "x;tail"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target/;/tail"
+      }
+    },
+    "optional/(none)": {
+      "page": {
+        "status": 200,
+        "proxy": "/optional",
+        "rule": null,
+        "page": {},
+        "layout": {},
+        "hooks": {
+          "path": "/optional",
+          "params": {}
+        },
+        "metadata": {}
+      },
+      "handler": {
+        "status": 200,
+        "proxy": "/handler-optional",
+        "rule": null,
+        "params": {}
+      },
+      "header": {
+        "status": 404,
+        "proxy": "/header/optional",
+        "rule": "x:param*"
+      },
+      "redirect": {
+        "status": 307,
+        "proxy": null,
+        "rule": null,
+        "location": "/target"
+      }
+    }
+  },
+  "navigation": {
+    "sameDocument": true,
+    "path": "/one/..%2F..",
+    "page": {
+      "slug": "..%2F.."
+    },
+    "layout": {
+      "slug": "..%2F.."
+    },
+    "hooks": {
+      "path": "/one/..%2F..",
+      "params": {
+        "slug": "..%2F.."
+      }
+    },
+    "metadata": {
+      "slug": "../.."
+    }
+  }
+}
