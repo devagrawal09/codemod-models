@@ -182,14 +182,13 @@ export function Toolbar() {
     `"use client";
 import { usePathname } from "../src/start/next/navigation";
 import { useRouter } from "@tanstack/react-router";
-import { refreshVisiblePage } from "../src/start/shallow-history";
 
 export function Toolbar() {
   const router = useRouter();
   const pathname = usePathname();
   return (
     <>
-      <button onClick={() => void refreshVisiblePage(router)}>Reload {pathname}</button>
+      <button onClick={() => void router.invalidate()}>Reload {pathname}</button>
       <button onClick={() => router.history.back()}>Back</button>
       <button onClick={() => void router.navigate({ to: "/automations" })}>All</button>
     </>

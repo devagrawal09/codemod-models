@@ -14,7 +14,6 @@ import { redirect, type AnyRouter } from "@tanstack/react-router";
 import { isAllowedOrigin } from "./next/allowed-origins";
 import { PAGE_LOCATION_HEADER } from "./next/page-headers";
 import type { RouteMatcher } from "./next/request";
-import { shallowPageAnchor } from "./shallow-history";
 
 let pageRouter: AnyRouter | undefined;
 
@@ -23,10 +22,10 @@ export function setPageRouter(router: AnyRouter): void {
   if (typeof window !== "undefined") pageRouter = router;
 }
 
-/** The loading page, or the mounted page if the address changed without a navigation. */
+/** The location the router is loading (or showing), as a path with its search and hash. */
 export function pageLocation(router: AnyRouter | undefined = pageRouter): string | null {
   const location = (router?.latestLocation ?? null) as { href?: string; publicHref?: string } | null;
-  const href = shallowPageAnchor(router) ?? location?.publicHref ?? location?.href;
+  const href = location?.publicHref ?? location?.href;
   return typeof href === "string" && href.startsWith("/") ? href : null;
 }
 

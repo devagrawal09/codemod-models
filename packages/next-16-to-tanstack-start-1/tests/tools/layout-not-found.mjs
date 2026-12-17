@@ -310,7 +310,7 @@ export async function layoutNotFoundBrowser(dir, origin, expected, side) {
         page.off("response", record);
       }
       const sameDocument = await page.evaluate(() => window.__fixtureNavigation === true);
-      if (side !== "next") assert.equal(sameDocument, true, `${side} ${path}: full navigation instead of client navigation`);
+      if (side === "start") assert.equal(sameDocument, true, `${path}: full navigation instead of client navigation`);
       console.log(`${side} navigation ${path}: ${sameDocument ? "client" : "document"} (${[...statuses].join(", ") || "cached"})`);
       out[path] = await snapshot();
     }

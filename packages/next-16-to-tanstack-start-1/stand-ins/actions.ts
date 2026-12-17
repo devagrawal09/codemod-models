@@ -7,7 +7,6 @@ import { isRedirect, type AnyRouter } from "@tanstack/react-router";
 import { installActionCallback, registerActionReference } from "./action-references";
 import { encodeActionArgs } from "./action-args";
 import { wasRevalidated } from "./next/cache";
-import { refreshVisiblePage } from "./shallow-history";
 
 export { ACTION_ARGS_FIELD, decodeActionArgs, encodeActionArgs } from "./action-args";
 
@@ -18,7 +17,7 @@ export interface ActionResult<Value = unknown> {
 
 let actionRouter: AnyRouter | undefined;
 
-/** The browser's router, which refreshes the visible page when an action revalidated. */
+/** The browser's router, which an action invalidates when it revalidated. */
 export function setActionRouter(router: AnyRouter): void {
   if (typeof window !== "undefined") {
     actionRouter = router;
@@ -47,7 +46,7 @@ export function serverAction<Action extends (...args: never[]) => unknown>(
   const invoke = async (...args: Parameters<Action>): Promise<Awaited<ReturnType<Action>>> => {
     try {
       const { value, revalidated } = await fn({ data: encodeActionArgs((args as unknown[]).slice(0, arity)) });
-      if (revalidated && actionRouter) await refreshVisiblePage(actionRouter);
+      if (revalidated) await actionRouter?.invalidate();
       return value as Awaited<ReturnType<Action>>;
     } catch (error) {
       // Start throws this before running any of the function, when there's no request around the call.
