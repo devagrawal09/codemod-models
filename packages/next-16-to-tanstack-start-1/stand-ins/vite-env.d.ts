@@ -11,7 +11,7 @@ declare namespace NodeJS {
     NEXT_MANUAL_SIG_HANDLE?: string | undefined;
     NEXT_RUNTIME?: string | undefined;
     NEXT_TO_START_DEV_PUBLIC_DIR?: string | undefined;
-    NEXT_TO_START_HAS_BASE_PATH?: string | undefined;
+    NEXT_TO_START_KEEP_TRAILING_SLASH?: string | undefined;
     NEXT_TO_START_SERVER_FUNCTION_PAGES?: string | undefined;
     SERVER_SHUTDOWN_TIMEOUT?: string | undefined;
     TSS_SERVER_FN_BASE?: string | undefined;

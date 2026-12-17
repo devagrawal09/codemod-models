@@ -125,6 +125,24 @@ export function proxy(request: NextRequest) {
   });
 });
 
+test("skipTrailingSlashRedirect keeps incoming slashes even without basePath", options, async () => {
+  await builtApp({
+    "package.json": manifest("skip-unmounted-slash"),
+    "next.config.mjs": "export default { skipTrailingSlashRedirect: true };",
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": text("Home"),
+    "app/about/page.tsx": text("About", "slash page"),
+  }, dir => withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+    // Next 16.4.6: /about and /about/?q=1 both return the page with 200.
+    for (const path of ["/about", "/about/?q=1"]) {
+      const response = await request(origin, path);
+      assert.equal(response.status, 200, path);
+      assert.equal(response.headers.location, undefined, path);
+      assert.match(response.body, /slash page/, path);
+    }
+  }));
+});
+
 test("public assets use the Next proxy before static serving, including standalone output", options, async () => {
   const root = mkdtempSync(join(tmpdir(), "next-to-start-static-proxy-"));
   const checkDisk = () => {

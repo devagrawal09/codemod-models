@@ -9853,11 +9853,12 @@ const publicEnv = Object.fromEntries(
 // The SSR build imports the RSC build as index.js; in a package that isn't "type": "module", Vite would name it index.mjs.
 const serverBuild = { rolldownOptions: { output: { entryFileNames: "[name].js", chunkFileNames: "assets/[name]-[hash].js" } } };
 const basePath = (appConfig as { basePath?: string }).basePath || "";
+const keepTrailingSlash = Boolean(basePath) || (appConfig as { skipTrailingSlashRedirect?: boolean }).skipTrailingSlashRedirect === true;
 
 export default defineConfig({
   // Start derives its router and server function base paths from Vite's base.
   base: basePath || "/",
-  define: { "process.env.NEXT_TO_START_HAS_BASE_PATH": JSON.stringify(Boolean(basePath)) },
+  define: { "process.env.NEXT_TO_START_KEEP_TRAILING_SLASH": JSON.stringify(keepTrailingSlash) },
   server: { port: 3000, allowedHosts: (appConfig as { allowedDevOrigins?: string[] }).allowedDevOrigins ?? [] },
   resolve: {
     tsconfigPaths: true,
@@ -10707,7 +10708,7 @@ export function getRouter() {
     // when there is one: under exactOptionalPropertyTypes, \`rewrite: undefined\` isn't an absent option.
     ...(rewrite ? { rewrite } : {}),
     // The request pipeline applies Next's configured slash policy before matching.
-    trailingSlash: process.env.NEXT_TO_START_HAS_BASE_PATH ? "preserve" : "never",
+    trailingSlash: process.env.NEXT_TO_START_KEEP_TRAILING_SLASH ? "preserve" : "never",
     // Paths match case-sensitively, as in Next.js and as proxy.ts matchers and next.config sources match
     // them (src/start/next/request.ts): otherwise /ADMIN would render /admin without the proxy running.
     caseSensitive: true,

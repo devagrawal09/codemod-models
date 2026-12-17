@@ -18,7 +18,7 @@ import { migrate } from "./harness.ts";
  * `ours at runtime`: a plugin sets it in the dev server's process.
  */
 const SOURCES: Record<string, "define" | "framework" | "runtime" | "ours at runtime"> = {
-  NEXT_TO_START_HAS_BASE_PATH: "define",
+  NEXT_TO_START_KEEP_TRAILING_SLASH: "define",
   NEXT_TO_START_DEV_PUBLIC_DIR: "define",
   NODE_ENV: "framework",
   TSS_SERVER_FN_BASE: "framework",
