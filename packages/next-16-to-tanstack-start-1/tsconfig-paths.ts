@@ -36,7 +36,7 @@ export function tsconfigRelative(base: string, target: string) {
 
 type ReadPackage = (path: string) => Record<string, unknown> | undefined;
 type PhysicalPackages = (dir: string, name: string) => string[];
-type ExtendsResolution = string | { reason: string } | undefined;
+type ExtendsResolution = string | { reason: string; kind: "unsafe-target" | "ambiguous-store" } | undefined;
 
 function resolveExtends(from: string, value: string, exists: (path: string) => boolean, packageJson: ReadPackage, physicalPackages: PhysicalPackages): ExtendsResolution {
   const candidate = (path: string) => [path, ...(path.endsWith(".json") ? [] : [`${path}.json`])].find(exists);
@@ -53,7 +53,7 @@ function resolveExtends(from: string, value: string, exists: (path: string) => b
       const path = join(base, slash(target));
       const relative = tsconfigRelative(base, path);
       if (/^(?:[a-z]:|\/)/i.test(slash(target)) || (relative !== "." && !relative.startsWith("./"))) {
-        return { reason: `${base}/package.json ${origin} target ${JSON.stringify(target)} escapes the package` };
+        return { kind: "unsafe-target", reason: `${base}/package.json ${origin} target ${JSON.stringify(target)} escapes the package` };
       }
       if (origin === "exports" && !target.startsWith("./")) return;
       return (relative === "." ? undefined : candidate(path)) ?? (directory ? candidate(join(path, "tsconfig.json")) : undefined);
@@ -90,7 +90,7 @@ function resolveExtends(from: string, value: string, exists: (path: string) => b
       if (found) return found;
     }
     const physical = physicalPackages(dir, name);
-    if (physical.length > 1) return { reason: `ambiguous pnpm store for ${name} under ${dir}: ${physical.length} matches` };
+    if (physical.length > 1) return { kind: "ambiguous-store", reason: `ambiguous pnpm store for ${name} under ${dir}: ${physical.length} matches` };
     if (physical.length === 1) {
       const found = configIn(physical[0]!);
       if (found) return found;
@@ -102,6 +102,7 @@ function resolveExtends(from: string, value: string, exists: (path: string) => b
 export function effectiveTsconfig(file: string, read: ReadConfig, exists: (path: string) => boolean, packageJson: ReadPackage, physicalPackages: PhysicalPackages = () => []) {
   const appDir = dirname(file);
   const unresolved = new Set<string>();
+  let ambiguousStore = false;
   const stack = new Set<string>();
   type Options = Record<string, unknown> & { baseUrl?: string; paths?: Record<string, string[]> };
   type Effective = { options: Options; pathsBase?: string };
@@ -129,6 +130,7 @@ export function effectiveTsconfig(file: string, read: ReadConfig, exists: (path:
     for (const base of Array.isArray(config.extends) ? config.extends : config.extends === undefined ? [] : [config.extends]) {
       const found = typeof base === "string" && resolveExtends(dir, slash(base), exists, packageJson, physicalPackages);
       if (typeof found !== "string") {
+        if (found && found.kind === "ambiguous-store") ambiguousStore = true;
         unresolved.add(`${path}: can't resolve ${JSON.stringify(base)}${found ? ` (${found.reason})` : ""}`);
         continue;
       }
@@ -157,5 +159,6 @@ export function effectiveTsconfig(file: string, read: ReadConfig, exists: (path:
     /** Relative to the app, for Vite and Jest. */
     appPaths: Object.fromEntries(resolved.map(([key, targets]) => [key, targets.map(target => tsconfigRelative(appDir, target))])),
     unresolved: [...unresolved],
+    ambiguousStore,
   };
 }

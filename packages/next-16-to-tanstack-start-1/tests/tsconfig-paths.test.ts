@@ -120,6 +120,18 @@ test("the writer retains split tsconfig aliases for TypeScript and Vite", async 
   assert.match(result["vite.config.ts"]!, /new URL\("\.\/src\/", import\.meta\.url\)/);
 });
 
+test("the writer leaves the entire config alone when the pnpm store is ambiguous", async () => {
+  const files = {
+    "tsconfig.json": `// Preserve this comment and the Next-specific settings until resolution is known.
+{ "extends": "@fixture/config", "compilerOptions": { "plugins": [{ "name": "next" }] }, "include": [".next/types/**/*.ts"] }`,
+    "node_modules/.pnpm/@fixture+config@1.0.0/node_modules/@fixture/config/package.json": "{}",
+    "node_modules/.pnpm/@fixture+config@2.0.0/node_modules/@fixture/config/package.json": "{}",
+  };
+  assert.equal((await migrate(files))["tsconfig.json"], undefined);
+  assert.ok((await outputOf(files)).flagged.some(flag => flag.file === "tsconfig.json" &&
+    /ambiguous pnpm store.*entire config was left unchanged/.test(flag.why)));
+});
+
 test("a missing config package is flagged without overwriting paths that might come from it", async () => {
   const files = { "tsconfig.json": JSON.stringify({ extends: "@missing/config" }) };
   const result = await migrate(files);

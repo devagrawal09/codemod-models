@@ -4237,9 +4237,12 @@ function typeAndTestSetup(
   const tsOptions = effective?.options ?? {};
   const incompletePaths = effective?.unresolved ?? [];
   if (incompletePaths.length && effective) {
-    flagged.push({ file: effective.file, why: `tsconfig extends could not be resolved (${incompletePaths.join("; ")}); paths were left alone to avoid hiding inherited aliases. Install the config packages, then add the generated next/* aliases to the effective compiler paths.` });
+    const advice = effective.ambiguousStore
+      ? "the entire config was left unchanged. Restore readable package links or make the package resolution unambiguous before rerunning."
+      : "paths were left alone to avoid hiding inherited aliases. Install the config packages, then add the generated next/* aliases to the effective compiler paths.";
+    flagged.push({ file: effective.file, why: `tsconfig extends could not be resolved (${incompletePaths.join("; ")}); ${advice}` });
   }
-  if (files.exists(tsconfig)) {
+  if (!effective?.ambiguousStore && files.exists(tsconfig)) {
     const text = files.read(tsconfig);
     const root = parse({ text, path: tsconfig }).root();
     const config = parseJsonc(text);
