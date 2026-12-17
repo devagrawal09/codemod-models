@@ -1270,3 +1270,47 @@ test("next.config's headers(), redirects() and rewrites() are baked as plain dat
     /^next\.config's headers\(\) failed when the app builds: require\(\) cannot be used on an ESM graph/.test(error.message) && error.cause === failure);
   await assert.rejects(bakeNextConfig({ redirects: "nope" as never }), /next\.config's redirects isn't a function/);
 });
+
+// As Next.js calls them: on the config (`this`), and their rules checked before they're kept, named by function,
+// index and field. Plain data out, whatever the rule objects were.
+test("next.config's functions are called on the config, and their rules are checked as Next.js checks them", async () => {
+  const { bakeNextConfig, bakeWarnings, clientImportError, nextConfigAtBuild } = await import("../stand-ins/next-config-at-build.ts");
+  const bound = await bakeNextConfig({
+    reactStrictMode: true,
+    async headers(this: { reactStrictMode?: boolean }) {
+      return [{ source: "/", headers: [{ key: "x-strict", value: String(this.reactStrictMode) }] }];
+    },
+  } as never);
+  assert.deepEqual(bound["headers"], [{ source: "/", headers: [{ key: "x-strict", value: "true" }] }]);
+  // A class instance with the right fields is a rule (Next.js reads its fields); an undefined field is left out.
+  class Rule { source = "/a"; destination = "/b"; basePath = undefined; }
+  assert.deepEqual((await bakeNextConfig({ rewrites: () => [new Rule()] } as never))["rewrites"], [{ source: "/a", destination: "/b" }]);
+  // A statusCode wins over permanent, as in Next.js; both may be set.
+  assert.deepEqual((await bakeNextConfig({ redirects: () => [{ source: "/a", destination: "/b", statusCode: 301, permanent: true }] } as never))["redirects"], [{ source: "/a", destination: "/b", statusCode: 301, permanent: true }]);
+  const rejects = async (config: object, message: RegExp) => assert.rejects(bakeNextConfig(config as never), message, String(message));
+  await rejects({ headers: () => [{ source: "/", headers: [{ key: "x", value: 1n }] }] }, /^Error: next\.config's headers\(\) rule 0: `headers\[0\]`\.value must be a string \(got a bigint\)$/);
+  await rejects({ headers: () => [{ source: "/", headers: [{ key: "x", value: new Date(0) }] }] }, /headers\(\) rule 0: `headers\[0\]`\.value must be a string \(got a Date\)/);
+  await rejects({ headers: () => [{ source: "/", headers: [] }] }, /headers\(\) rule 0: `headers` can't be empty/);
+  await rejects({ redirects: () => [{ source: "/a", destination: "/b", permanent: true }, { source: /x/, destination: "/b", permanent: true }] }, /redirects\(\) rule 1: `source` must be a string starting with \/ \(got a RegExp\)/);
+  await rejects({ redirects: () => [{ source: "/a", destination: "/b" }] }, /redirects\(\) rule 0: `permanent` is missing/);
+  await rejects({ redirects: () => [{ source: "/a", destination: "/b", statusCode: 200 }] }, /redirects\(\) rule 0: `statusCode` must be one of 301, 302, 303, 307, 308/);
+  await rejects({ redirects: () => [{ source: "/a", destination: () => "/b", permanent: false }] }, /redirects\(\) rule 0: `destination` must be a non-empty string \(got a function\)/);
+  await rejects({ rewrites: () => [{ source: "/a", destination: "b" }] }, /rewrites\(\) rule 0: `destination` does not start with/);
+  await rejects({ rewrites: () => ({ afterFiles: [{ source: "/a", destination: "/b", regex: "x" }] }) }, /rewrites\(\) afterFiles rule 0: invalid field: `regex`/);
+  await rejects({ rewrites: () => ({ fallbacks: [] }) }, /rewrites\(\) returned an object with invalid field: `fallbacks`/);
+  await rejects({ rewrites: () => [{ source: "/a", destination: "/b", has: [{ type: "host" }] }] }, /rewrites\(\) rule 0: `has\[0\]`\.value is required for the host type/);
+  await rejects({ headers: () => undefined }, /headers\(\) must return an array \(got undefined\)/);
+  await rejects({ headers: () => [undefined] }, /headers\(\) rule 0: it's undefined, not an object/);
+  // fallback rules are kept, and the build says they aren't applied yet, rule by rule.
+  const fallback = await bakeNextConfig({ rewrites: () => ({ fallback: [{ source: "/:path*", destination: "https://old.example/:path*" }] }) } as never);
+  assert.deepEqual(bakeWarnings(fallback), ["next.config's rewrites() returned 1 fallback rule, which the migrated app doesn't apply yet (those URLs answer 404): /:path* -> https://old.example/:path*"]);
+  assert.deepEqual(bakeWarnings({ rewrites: [{ source: "/a", destination: "/b" }] }), []);
+  // The module is the server's: the browser's environment can't resolve it, and the error names the importer.
+  const plugin = nextConfigAtBuild(async () => ({ default: {} }));
+  const resolveId = plugin.resolveId as unknown as (this: unknown, id: string, importer?: string, options?: object) => unknown;
+  const context = (consumer: string, name: string) => ({ environment: { name, config: { consumer } }, error(message: string) { throw new Error(message); } });
+  assert.throws(() => resolveId.call(context("client", "client"), "virtual:next-to-start/config", "/app/src/leak.tsx", {}), (error: Error) => error.message === clientImportError("/app/src/leak.tsx", "client"));
+  assert.match(clientImportError("/app/src/leak.tsx", "client"), /server-only, but \/app\/src\/leak\.tsx imports it in the browser's bundle/);
+  assert.equal(resolveId.call(context("server", "ssr"), "virtual:next-to-start/config", "/app/src/server.ts", {}), "\0virtual:next-to-start/config");
+  assert.equal(resolveId.call(context("server", "ssr"), "other", undefined, {}), undefined);
+});

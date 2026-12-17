@@ -1461,6 +1461,10 @@ test("next.config's headers(), redirects() and rewrites() are evaluated once whe
   for (const [label, files, error] of [
     ["a lazy require of an ES module with top-level await", { "next.config.js": `module.exports = {\n${headersOf('require("./data/async.mjs").value')}};\n`, "data/async.mjs": `export const value = await Promise.resolve("async-esm");\n` }, /next\.config's headers\(\) failed when the app builds: .*(?:top-level await|ERR_REQUIRE_ASYNC_MODULE)/],
     ["a lazy require of an import-only package", { "next.config.js": `module.exports = {\n${headersOf('require("import-only").value')}};\n`, "import-only/package.json": JSON.stringify({ name: "import-only", version: "1.0.0", type: "module", exports: { ".": { import: "./index.js" } } }), "import-only/index.js": `export const value = "import-only";\n` }, /next\.config's headers\(\) failed when the app builds: .*(?:exports|ERR_PACKAGE_PATH_NOT_EXPORTED)/],
+    // The baked rules are the server's: a client module that imports them fails the build, naming itself.
+    ["a client module importing the baked config", { "next.config.js": `module.exports = {\n${headersOf('"x"')}};\n`, "app/leak.tsx": `"use client";\nimport config from "virtual:next-to-start/config";\nexport function Leak() { return <p>{JSON.stringify(config)}</p>; }\n`, "app/page.tsx": `import { Leak } from "./leak";\nexport default function Page() { return <Leak />; }\n` }, /virtual:next-to-start\/config holds next\.config's evaluated headers\(\), redirects\(\) and rewrites\(\), which are server-only, but \S*app\/leak\.tsx imports it in the browser's bundle/],
+    // A rule Next.js refuses fails the build, named by function, index and field.
+    ["a header value that isn't a string", { "next.config.js": `module.exports = {\n  async headers() {\n    return [{ source: "/", headers: [{ key: "x-n", value: 1 }] }];\n  },\n};\n` }, /next\.config's headers\(\) rule 0: `headers\[0\]`\.value must be a string \(got a number\)/],
   ] as const) {
     const root = mkdtempSync(join(tmpdir(), "bake-fail-"));
     try {
@@ -1481,7 +1485,7 @@ test("next.config's headers(), redirects() and rewrites() are evaluated once whe
   // Build-time values, wherever and whenever the server runs.
   await builtApp(
     base("bake-ok", {
-      "next.config.js": `const { readFileSync } = require("node:fs");\nconst path = require("node:path");\nlet calls = 0;\nmodule.exports = {\n  async headers() {\n    calls += 1;\n    return [{ source: "/:path*", headers: [{ key: "x-cfg", value: readFileSync(path.join(__dirname, "data.txt"), "utf8").trim() }, { key: "x-calls", value: String(calls) }] }];\n  },\n  async redirects() {\n    return [{ source: "/old", destination: "/", permanent: false }];\n  },\n};\n`,
+      "next.config.js": `const { readFileSync } = require("node:fs");\nconst path = require("node:path");\nlet calls = 0;\nmodule.exports = {\n  async headers() {\n    calls += 1;\n    return [{ source: "/:path*", headers: [{ key: "x-cfg", value: readFileSync(path.join(__dirname, "data.txt"), "utf8").trim() }, { key: "x-calls", value: String(calls) }, { key: "x-this", value: String(this.reactStrictMode) }, { key: "x-secret", value: "HEADER-MARKER-" + "c0ffee" }] }];\n  },\n  async redirects() {\n    return [{ source: "/old", destination: "/", permanent: false }];\n  },\n  async rewrites() {\n    return [{ source: "/hidden", destination: "/?via=REWRITE-MARKER-" + "c0ffee" }];\n  },\n  reactStrictMode: true,\n};\n`,
       "data.txt": "build-time\n",
     }),
     async (dir) => {
@@ -1493,8 +1497,10 @@ test("next.config's headers(), redirects() and rewrites() are evaluated once whe
           await withBuiltServer(root, { framework: "start", cwd }, async (origin: string) => {
             for (let i = 0; i < 3; i++) {
               const home = await request(origin, "/");
-              assert.deepEqual([home.status, home.headers["x-cfg"], home.headers["x-calls"]], [200, "build-time", "1"], `${where}, request ${i + 1}`);
+              assert.deepEqual([home.status, home.headers["x-cfg"], home.headers["x-calls"], home.headers["x-this"]], [200, "build-time", "1", "true"], `${where}, request ${i + 1}`);
             }
+            // Called on the config (`this`), as Next.js calls it; the rewrite is baked too.
+            assert.equal((await request(origin, "/hidden")).status, 200, `${where}: the baked rewrite`);
             const old = await request(origin, "/old");
             assert.equal(old.status, 307, `${where}: the baked redirect`);
           });
@@ -1511,6 +1517,13 @@ test("next.config's headers(), redirects() and rewrites() are evaluated once whe
       // No config code runs in the built server: its bundle doesn't read data.txt.
       const bundle = filesUnder(join(dir, ".output/server")).filter((file) => /\.m?js$/.test(file)).map((file) => readFileSync(file, "utf8")).join("\n");
       assert.doesNotMatch(bundle, /data\.txt/, "the server bundle doesn't carry next.config's code");
+      // The baked rules never reach the browser: no client file carries a header value or a rewrite destination.
+      const client = filesUnder(join(dir, ".output/public")).filter((file) => /\.(?:m?js|css|html|json|map)$/.test(file));
+      assert.ok(client.some((file) => /\.m?js$/.test(file)), "client chunks were built");
+      for (const file of client) {
+        const text = readFileSync(file, "utf8");
+        assert.doesNotMatch(text, /HEADER-MARKER-c0ffee|REWRITE-MARKER-c0ffee/, file);
+      }
     },
   );
 });
