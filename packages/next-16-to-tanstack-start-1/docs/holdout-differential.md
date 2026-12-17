@@ -11,3 +11,14 @@ Next 16.2's production build selects `react-server` for App Router request handl
 | `manifest.ts`, `robots.ts`, `sitemap.ts` | 200, `react-server` | Not measured for these file conventions | 200, `react-server` |
 | Action implementation called by a server page | 200, `react-server` | 200, `react-server` | 200, `react-server` |
 | `proxy.ts` header on page, routes and a covered asset | `react-server` | `default` on page and routes | `react-server` on all rows |
+
+## 5. Inherited TypeScript aliases
+
+The migration follows relative and package `extends`, including ordered arrays, before adding its own aliases. Like TypeScript, it replaces rather than merges a `paths` map when a later config defines it. Without `baseUrl`, an inherited map starts in the config that declared it. With `baseUrl`, all targets start there, including the generated aliases. The original `extends` remains. If an input can't be resolved, the migration reports it and leaves `paths` alone rather than hiding the unknown inherited aliases.
+
+| Fixture | Next 16.2 | Start before | Start after |
+| --- | --- | --- | --- |
+| Split tsconfig, `@/value` in proxy | Resolves | Outside replay: Vite unresolved import | Alias retained in generated TypeScript and Vite config |
+| Relative base + linked config package + array override, proxy sets a response header | 200, `x-from-path: from-inherited-path` | Not rerun for this expanded fixture | Built and served 200 with the same header |
+
+Vite's own config reader still has to support the original `extends`. In the expanded fixture, TypeScript accepts a bare package whose manifest redirects `tsconfig` to a nonstandard filename; Vite 8 did not. Use an explicit config subpath or the conventional `tsconfig.json` in such packages.

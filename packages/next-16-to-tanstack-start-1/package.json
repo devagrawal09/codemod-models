@@ -7,6 +7,7 @@
   "files": [
     "workflow.ts",
     "jest-setup.ts",
+    "tsconfig-paths.ts",
     "sort-imports.ts",
     "stand-ins.generated.ts",
     "stand-ins",

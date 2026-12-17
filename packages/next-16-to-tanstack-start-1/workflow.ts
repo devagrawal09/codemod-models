@@ -52,6 +52,7 @@ import {
 import { STAND_IN_FILES } from "./stand-ins.generated.ts";
 import { jestSetup, JEST_CONFIG_TYPES, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM } from "./jest-setup.ts";
 import { importSortOutcome, SORT_WRITTEN_IMPORTS } from "./sort-imports.ts";
+import { effectiveTsconfig, tsconfigRelative } from "./tsconfig-paths.ts";
 
 type Params = {
   /** The app's directory. Default: the target's only app router app; with several, the run asks. */
@@ -346,10 +347,12 @@ export default async function nextToTanStackStart({
     },
   );
 
+  const tsconfig = await step("Read effective TypeScript path aliases, including extended configs", () => readAppTsconfig(app));
   const setup = await step(
     "Write vite.config, app.config, server.ts and router.tsx from next.config",
     () => {
-      return buildSetup(app, code, inventory, unusedStandIns, inventory.routeFiles, routes.rscHandlers);
+      return buildSetup(app, code, inventory, unusedStandIns, inventory.routeFiles, routes.rscHandlers,
+        tsconfig?.unresolved.length ? {} : tsconfig?.appPaths ?? {});
     },
   );
   if (setup.facts.staticExportLine !== undefined) {
@@ -370,6 +373,7 @@ export default async function nextToTanStackStart({
         inventory.packagesImportingNext,
         unusedStandIns,
         inventory.config,
+        tsconfig,
       );
     },
   );
@@ -2146,6 +2150,32 @@ function parseJsonc(text: string): any {
   return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
 }
 
+function readAppTsconfig(app: NextApp) {
+  const configs = ["tsconfig.json", "jsconfig.json"].map(file => inApp(app, file));
+  const file = configs.find(path => files.exists(path));
+  if (!file) return null;
+  const cache = new Map<string, Record<string, unknown> | undefined>();
+  const read = (path: string) => {
+    if (!cache.has(path)) {
+      let json: unknown;
+      try {
+        if (files.exists(path)) json = parseJsonc(files.read(path));
+      } catch {
+        // The resolver reports an unreadable extends; don't flatten a partial map.
+      }
+      cache.set(path, json && typeof json === "object" && !Array.isArray(json) ? json as Record<string, unknown> : undefined);
+    }
+    return cache.get(path);
+  };
+  const virtualStore = (dir: string, name: string) => {
+    const prefix = dir === "." ? "" : `${dir}/`;
+    const glob = `${prefix}node_modules/.pnpm/${name.replace("/", "+")}@*/node_modules/${name}/package.json`;
+    return (files.list as (glob: string, options: { includeIgnored: true }) => string[])(glob, { includeIgnored: true })
+      .map(path => path.slice(0, -"/package.json".length));
+  };
+  return { file, ...effectiveTsconfig(file, read, path => read(path) !== undefined, read, virtualStore) };
+}
+
 /** The directories the writers fill, relative to the target: the app's own code is everything outside them. */
 function writtenDirs(app: Pick<NextApp, "dir">): string[] {
   return [inApp(app, STAND_INS_DIR), inApp(app, ROUTES_DIR)];
@@ -3720,7 +3750,7 @@ function serverFunctionPages(
   sources: readonly string[],
   routeFiles: readonly RouteFileFacts[],
   actionModules: readonly string[],
-  tsconfigPaths: Record<string, string[]>,
+  tsconfigPaths: Readonly<Record<string, readonly string[]>>,
 ): Record<string, string[]> {
   if (!actionModules.length) return {};
   const known = new Set(sources);
@@ -3821,6 +3851,7 @@ function buildSetup(
   unusedStandIns: readonly string[] = [],
   routeFiles: readonly { kind: string; path: string }[] = [],
   rscHandlers: readonly string[] = [],
+  tsconfigPaths: Readonly<Record<string, readonly string[]>> = {},
 ): Written & BuildSetup {
   const { instrumentation } = code;
   const at = (path: string) => inApp(app, path);
@@ -3936,10 +3967,6 @@ function buildSetup(
         ["", "src/"].flatMap((dir) => ["tsx", "ts", "jsx", "js"].map((ext) => `${dir}mdx-components.${ext}`)).find((file) => files.exists(at(file))) ?? null,
     } : null,
   };
-  const tsconfig = at("tsconfig.json");
-  const tsconfigPaths: Record<string, string[]> =
-    parseJsonc(files.exists(tsconfig) ? files.read(tsconfig) : "{}")
-      .compilerOptions?.paths ?? {};
   const routeInventory = inventory as unknown as { sources?: readonly string[]; routeFiles?: readonly RouteFileFacts[] };
   const actionPages = serverFunctionPages(app, routeInventory.sources ?? [], routeInventory.routeFiles ?? [], code.actionModules, tsconfigPaths);
   const assets = inventory.assetReads;
@@ -4198,6 +4225,7 @@ function typeAndTestSetup(
   packagesImportingNext: readonly string[],
   unusedStandIns: readonly string[] = [],
   nextConfig?: FromStep<NextConfigObject> | null,
+  effective?: FromStep<ReturnType<typeof readAppTsconfig>>,
 ): Written & { flagged: Flag[]; jest: boolean } {
   const at = (path: string) => inApp(app, path);
   const aliases = standInAliases(unusedStandIns);
@@ -4205,25 +4233,22 @@ function typeAndTestSetup(
   const written: string[] = [];
   const flagged: Flag[] = [];
   const tsconfig = at("tsconfig.json");
-  let tsOptions: Record<string, any> = {};
-  let inheritedPaths = false;
+  const tsOptions = effective?.options ?? {};
+  const incompletePaths = effective?.unresolved ?? [];
+  if (incompletePaths.length && effective) {
+    flagged.push({ file: effective.file, why: `tsconfig extends could not be resolved (${incompletePaths.join("; ")}); paths were left alone to avoid hiding inherited aliases. Install the config packages, then add the generated next/* aliases to the effective compiler paths.` });
+  }
   if (files.exists(tsconfig)) {
     const text = files.read(tsconfig);
     const root = parse({ text, path: tsconfig }).root();
     const config = parseJsonc(text);
-    inheritedPaths = !!config.extends;
-    tsOptions = config.compilerOptions ?? {};
     changes.push(
       replace(
         root.children().find((c) => c.isNamed()) ?? root,
-        JSON.stringify(migrateTsconfig(config, aliases), null, 2),
+        JSON.stringify(migrateTsconfig(config, aliases, effective), null, 2),
       ),
     );
     written.push(tsconfig);
-  } else if (files.exists(at("jsconfig.json"))) {
-    const config = parseJsonc(files.read(at("jsconfig.json")));
-    inheritedPaths = !!config.extends;
-    tsOptions = config.compilerOptions ?? {};
   }
   const vitestConfig = [
     "vitest.config.ts",
@@ -4274,18 +4299,17 @@ function typeAndTestSetup(
         .flatMap((node) => node.children().filter((child) => child.kind() === "assignment_expression" && child.field("left")?.text() === "module.exports"));
       const exported = defaultExport?.field("value") ?? defaultExport?.field("declaration") ??
         (cjsExports.length === 1 ? cjsExports[0]?.field("right") : null);
-      const paths = Object.entries(tsOptions.paths ?? {}) as [string, string[]][];
+      const paths = Object.entries(effective?.appPaths ?? {});
+      const baseUrl = typeof tsOptions.baseUrl === "string" && effective
+        ? tsconfigRelative(effective.appDir, effective.base).replace(/^\.\//, "") : undefined;
       const support = `${STAND_INS_DIR}/jest`;
       const options = nextJestOptions(nextConfig);
       const generated = {
         "config.cjs": jestSetup({
-          ...Object.fromEntries(paths.map(([key, values]) => [key, Array.isArray(values)
-            ? values.filter((value) => typeof value === "string").map((value) =>
-              `${tsOptions.baseUrl ?? "."}/${value.replace(/^\.\//, "")}`)
-            : []])),
+          ...Object.fromEntries(paths.map(([key, values]) => [key, [...values]])),
           ...aliases,
         }, {
-          baseUrl: typeof tsOptions.baseUrl === "string" ? tsOptions.baseUrl : undefined,
+          baseUrl,
           transpilePackages: options.transpilePackages,
           experimentalDecorators: tsOptions.experimentalDecorators === true,
           emitDecoratorMetadata: tsOptions.emitDecoratorMetadata === true,
@@ -4300,8 +4324,8 @@ function typeAndTestSetup(
       };
       if (source && exported && calls.length === 1 &&
           /^\(\s*\{\s*(?:(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)\s*)*dir\s*:\s*["']\.\/?["']\s*,?\s*\}\s*\)$/.test(calls[0]!.field("arguments")?.text() ?? "") &&
-          !inheritedPaths &&
-          (tsOptions.baseUrl === undefined || typeof tsOptions.baseUrl === "string" && /^(?:\.\/)?[\w./-]+$/.test(tsOptions.baseUrl) && !tsOptions.baseUrl.includes("..")) &&
+          !incompletePaths.length &&
+          (baseUrl === undefined || /^(?:\.\/)?[\w./-]+$/.test(baseUrl) && !baseUrl.includes("..")) &&
           paths.every(([key, values]) => (key.match(/\*/g)?.length ?? 0) < 2 &&
             Array.isArray(values) && values.every((value) => typeof value === "string" && !value.startsWith("/") && !value.includes(".."))) &&
           !Object.keys(generated).some((file) => files.exists(at(`${support}/${file}`)))) {
@@ -10395,7 +10419,7 @@ interface ViteConfigInput {
   /** Specifier → package, for modules Next.js provided that another package replaces (server-only, next/og). */
   packageAliases: Record<string, string>;
   /** tsconfig.json `paths`, which Next.js applies to every file it compiles, workspace packages included. */
-  tsconfigPaths: Record<string, string[]>;
+  tsconfigPaths: Readonly<Record<string, readonly string[]>>;
   /** Nitro runtime plugins (the migrated instrumentation file). */
   nitroPlugins: string[];
   /** Reads of fonts and images the build inlines, with paths relative to the app. */
@@ -11531,7 +11555,7 @@ function workflowOnce(): Plugin[] {
 `;
 
 /** resolve.alias entries for tsconfig paths (the first target of each), wildcard or exact. */
-function pathAliases(paths: Record<string, string[]>): string[] {
+function pathAliases(paths: Readonly<Record<string, readonly string[]>>): string[] {
   const escape = (text: string) => text.replace(/[/.$^+?()[\]{}|\\]/g, "\\$&");
   const out: string[] = [];
   const prefix = (pattern: string) =>
@@ -11540,7 +11564,9 @@ function pathAliases(paths: Record<string, string[]>): string[] {
     ([a], [b]) => prefix(b) - prefix(a),
   )) {
     const target = targets[0];
-    if (!target) continue;
+    // Vite's tsconfig resolver handles fallback arrays; a single static alias
+    // would hide the later alternatives.
+    if (!target || targets.length !== 1 || /^(?:\/|[a-z]:)/i.test(target)) continue;
     if (pattern.endsWith("/*") && target.endsWith("/*")) {
       const url = JSON.stringify(target.slice(0, -1).replace(/^(?!\.)/, "./"));
       out.push(
@@ -11909,6 +11935,7 @@ function startDependencies(
 function migrateTsconfig(
   json: Record<string, any>,
   aliases: Record<string, string>,
+  effective?: FromStep<ReturnType<typeof readAppTsconfig>>,
 ): Record<string, any> {
   const out = JSON.parse(JSON.stringify(json));
   const options = (out.compilerOptions ??= {});
@@ -11925,9 +11952,11 @@ function migrateTsconfig(
     /^(node|node10|classic)$/i.test(options.moduleResolution)
   )
     options.moduleResolution = "bundler";
-  options.paths ??= {};
-  for (const [from, to] of Object.entries(aliases))
-    options.paths[from] = [`./${to}`];
+  if (!effective?.unresolved.length) {
+    options.paths = effective ? { ...effective.compilerPaths } : { ...options.paths };
+    for (const [from, to] of Object.entries(aliases))
+      options.paths[from] = [effective ? tsconfigRelative(effective.base, inApp({ dir: effective.appDir }, to)) : `./${to}`];
+  }
   if (Array.isArray(out.include))
     out.include = out.include.filter((p: string) => !p.includes(".next"));
   if (Array.isArray(out.exclude))
