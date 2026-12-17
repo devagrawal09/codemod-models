@@ -168,7 +168,7 @@ test("the server entry and public asset handler share proxy.ts's named export", 
   assert.match(out["src/start/proxy-pipeline.ts"]!, /const proxy = defaultProxy \?\? namedProxy \?\? middleware;/);
   assert.match(out["src/start/proxy-pipeline.ts"]!, /from "virtual:next-to-start\/rsc-proxy"/);
   assert.match(out["vite.config.ts"]!, /import\.meta\.viteRsc\.loadModule\("rsc", "next-requests"\)/);
-  assert.match(out["src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/\.\.\/proxy";/);
+  assert.match(out["src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/\.\.\/proxy\.ts";/);
   assert.match(out["src/server.ts"]!, /import \{ pipeline \} from "\.\/start\/proxy-pipeline";/);
   assert.match(out["vite.config.ts"]!, /src\/start\/static-proxy-entry\.ts/);
   assert.match(out["src/start/static-proxy-entry.ts"]!, /import \{ pipeline \} from "\.\/proxy-pipeline";/);
@@ -970,7 +970,9 @@ export default withMDX({ pageExtensions: ["ts", "tsx", "mdx"] });
   assert.match(vite, /import \{ mdxExtension \} from "\.\/mdx-extension\.mjs";/);
   assert.match(vite, /function remarkLocal\(\)[\s\S]*const theme = "github-dark";[\s\S]*const prettyOptions = \{ theme, keepBackground: false \};[\s\S]*include: mdxExtension/);
   const { flagged } = await outputOf(files);
-  assert.deepEqual(flagged.filter((f) => /@next\/mdx/.test(f.why)), []);
+  assert.deepEqual(flagged.filter((f) => /@next\/mdx/.test(f.why) && !/pageExtensions couldn't be read/.test(f.why)), []);
+  assert.ok(flagged.some((f) => /@next\/mdx.*pageExtensions couldn't be read/.test(f.why)));
+  assert.match(out["src/routes/docs/index.tsx"]!, /\/page\.mdx/);
   // An extension that isn't a regex literal: which files it matches isn't known here, so page.mdx keeps its flag.
   assert.ok(flagged.some((f) => f.file === "app/docs/page.mdx" && /compiler output is unknown/.test(f.why)));
   // A literal extension that matches it: the plugin compiles page.mdx, so it isn't flagged.
@@ -1059,7 +1061,7 @@ export default withMDX({ reactStrictMode: true });
   assert.match(JSON.parse(out["package.json"]!).devDependencies["@mdx-js/rollup"], /^\^3/);
   const { dropped, flagged } = await outputOf({ "next.config.ts": `import createMDX from "@next/mdx";\nconst withMDX = createMDX({});\nexport default withMDX({});\n`, ...installedNextMdx });
   assert.match(dropped.find((d) => d.key === "withMDX")!.why, /converted/);
-  assert.equal(flagged.filter((f) => /mdx/i.test(f.why)).length, 0);
+  assert.equal(flagged.filter((f) => /mdx/i.test(f.why) && !/pageExtensions couldn't be read/.test(f.why)).length, 0);
 });
 
 test("@next/mdx options built at runtime are flagged, with a commented @mdx-js/rollup stub in vite.config", async () => {

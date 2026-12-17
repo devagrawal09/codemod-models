@@ -19,6 +19,7 @@ import { docker, type Dockerfile, type Rewritten } from "@codemod-models/docker-
 import {
   FORBIDDEN_RUNTIME_PATH,
   next,
+  readPageExtensions,
   rootLockfiles,
   type AppRouterApp as NextApp,
   type AppRouterFile,
@@ -437,8 +438,13 @@ export default async function nextToTanStackStart({
   const otherWrites = pieces.filter((piece) => piece !== code).flatMap(({ written }) => written);
 
   // Independent of how the inventory chose them: no app that builds without a proxy or instrumentation file Next.js runs.
-  const movedConventionFiles = { proxyFile: inventory.proxyFile, instrumentationFile: inventory.instrumentationFile };
-  await step("Check the request boundary and instrumentation Next.js runs are both moved", () => checkConventionFilesMoved(app, movedConventionFiles));
+  const plannedChanges = pieces.flatMap((piece) => piece.changes);
+  const physicalConventions = await step(
+    "List physical request boundary and instrumentation files, including links",
+    shell({ cwd: app.dir })`node -e ${LIST_PHYSICAL_CONVENTIONS}`,
+  );
+  await step("Check the request boundary and instrumentation Next.js runs are both moved", () =>
+    checkConventionFilesMoved(app, plannedChanges, physicalConventions.stdout, code.instrumentation));
 
   const editedManifests = await step("Write every planned change and update package.json's dependencies and scripts", () => {
     const contested = code.wholeFileWrites.find((file) => otherWrites.includes(file));
@@ -452,7 +458,8 @@ export default async function nextToTanStackStart({
     // What isn't there yet is created by this commit; the rest is changed (or deleted) in place.
     const created = written.filter((path) => !pathExists(path));
     commitChanges([
-      ...pieces.flatMap((piece) => piece.changes),
+      ...plannedChanges,
+      ...(code.instrumentation ? [replaceWholeFile(code.instrumentation.path, code.instrumentation.text)] : []),
       ...dockerfiles.outputs.flatMap((dockerfile) =>
         dockerfile.replaced.map(({ path, text }) =>
           replaceWholeFile(path, text),
@@ -531,7 +538,7 @@ export default async function nextToTanStackStart({
             {
               file: app.pageExtensionsUnknown.file,
               line: app.pageExtensionsUnknown.line,
-              why: `${app.pageExtensionsUnknown.why}: pageExtensions couldn't be read, so the routes and convention files were found with Next.js's default extensions; check that every route was moved`,
+              why: `${app.pageExtensionsUnknown.why}: pageExtensions couldn't be read with certainty. The route inventory uses the inner literal list when available, otherwise Next.js's default extensions; check that every route was moved`,
             },
           ]
         : []),
@@ -540,7 +547,7 @@ export default async function nextToTanStackStart({
             {
               file: app.pageExtensionsAssumed.file,
               line: app.pageExtensionsAssumed.line,
-              why: `${app.pageExtensionsAssumed.why}, so Next.js's default pageExtensions were assumed for routes, convention files and proxy.ts/middleware.ts (the migration reads next.config before installing). A plugin that sets pageExtensions would hide a renamed middleware or proxy file (middleware.page.ts) and change which files are routes: install dependencies and run the migration again to check, or, where the package is a symlink (pnpm, file: dependencies), check the plugin by hand`,
+              why: `${app.pageExtensionsAssumed.why}, so Next.js's default pageExtensions were assumed for convention files; the route inventory uses the inner literal list when available, otherwise defaults (the migration reads next.config before installing). A plugin that sets pageExtensions would hide a renamed middleware or proxy file (middleware.page.ts) and change which files are routes: install dependencies and run the migration again to check, or, where the package is a symlink (pnpm, file: dependencies), check the plugin by hand`,
             },
           ]
         : []),
@@ -1293,7 +1300,7 @@ function readProxyFile(app: NextApp): {
   proxyFile: string | null;
   proxyFlag: Flag | null;
 } {
-  const { file, flag } = conventionFileToMove(app, next().proxyFile(app), ["proxy", "middleware"], "request boundary", "a proxy Next.js might not have run only fails closed, while leaving one out would serve every route ungated");
+  const { file, flag } = conventionFileToMove(app, next().proxyFile(app), REQUEST_BOUNDARIES, "request boundary", "a proxy Next.js might not have run only fails closed, while leaving one out would serve every route ungated");
   return { proxyFile: file, proxyFlag: flag };
 }
 
@@ -1302,40 +1309,54 @@ function readInstrumentationFile(app: NextApp): {
   instrumentationFile: string | null;
   instrumentationFlag: Flag | null;
 } {
-  const { file, flag } = conventionFileToMove(app, next().instrumentationFile(app), ["instrumentation"], "instrumentation file", "leaving it out would skip register() (often what sets up auth, tracing or the database) without a sign");
+  const { file, flag } = conventionFileToMove(app, next().instrumentationFile(app), INSTRUMENTATION, "instrumentation file", "leaving it out would skip register() (often what sets up auth, tracing or the database) without a sign");
   return { instrumentationFile: file, instrumentationFlag: flag };
 }
 
 /** Next.js's default pageExtensions: what it looks for when next.config doesn't set them. */
 const DEFAULT_CONVENTION_EXTENSIONS = ["tsx", "ts", "jsx", "js"] as const;
+const REQUEST_BOUNDARIES = ["proxy", "middleware"] as const;
+const INSTRUMENTATION = ["instrumentation"] as const;
 
-/**
- * Where Next.js looks for a convention file of `names` (proxy, middleware, instrumentation): next to the app's app/
- * directory, so in src/ when the app has one. `default` holds those with a default extension; `other`, files of
- * those names with any other JS or TS ending (`proxy.page.ts`), which only a pageExtensions setting makes Next run.
- */
-function conventionCandidates(app: { dir: string; hasSrc: boolean }, names: readonly string[]): { default: string[]; other: string[] } {
-  const dir = inApp(app, app.hasSrc ? "src" : ".").replace(/\/\.$|^\.$/, "");
-  const all = files.list(`${dir ? `${dir}/` : ""}*`);
-  const named = all.filter((path) => {
-    const leaf = path.split("/").at(-1)!;
-    return names.some((name) => leaf.startsWith(`${name}.`)) && /\.[cm]?[jt]sx?$/.test(leaf);
-  });
-  const isDefault = (path: string) => names.some((name) => DEFAULT_CONVENTION_EXTENSIONS.some((ext) => path.endsWith(`/${name}.${ext}`) || path === `${name}.${ext}`));
-  return { default: named.filter(isDefault).sort(), other: named.filter((path) => !isDefault(path)).sort() };
+// files.list omits symlinks, but Next checks them as files. Do not open their targets; a
+// plausible link that the engine cannot inventory must stop the migration, not disappear.
+const LIST_PHYSICAL_CONVENTIONS = `
+const fs = require("node:fs");
+const found = [];
+for (const dir of [".", "src"]) {
+  const info = fs.lstatSync(dir, { throwIfNoEntry: false });
+  if (!info) continue;
+  if (info.isSymbolicLink()) throw new Error("Cannot inspect convention files in linked " + dir + "/. Nothing was written");
+  if (!info.isDirectory()) continue;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if ((entry.isFile() || entry.isSymbolicLink()) && /^(?:proxy|middleware|instrumentation)[.]/.test(entry.name))
+      found.push((dir === "." ? "" : "src/") + entry.name);
+  }
+}
+console.log(JSON.stringify(found.sort()));
+`;
+
+/** List by stem, not by language or by the inventory's provisional extensions. Include ignored files. */
+function conventionCandidates(app: Pick<NextApp, "dir">, names: readonly string[]): string[] {
+  const list = files.list as (glob: string, options: { includeIgnored: true }) => string[];
+  return ["", "src/"].flatMap(dir => {
+    const prefix = inApp(app, dir);
+    return names.flatMap(name => list(`${prefix}${name}.*`, { includeIgnored: true }))
+      .filter(path => !path.slice(prefix.length).includes("/"));
+  }).sort();
 }
 
-/**
- * Which proxy/middleware or instrumentation file to move, from what the model found (`found`). A migration must
- * never produce an app that builds and silently lacks one the Next.js app runs (the PeaNUT replay: an unreadable
- * next.config plugin left src/proxy.ts out, and every page and server function served without its login gate):
- * - pageExtensions known, one file: move it.
- * - pageExtensions uncertain (a plugin may set them, or they can't be read) and one file with a default extension:
- *   move it and flag the assumption. Running one Next.js might have ignored fails closed; dropping one fails open.
- * - two candidates (proxy.ts and middleware.ts, say), which Next.js refuses to build, or, with pageExtensions
- *   uncertain, only files with another ending (proxy.page.ts), which Next.js runs only if the plugin sets that
- *   extension: stop before anything is written, naming the files and why.
- */
+/** Next's build uses the directory beside pages/ when present, else the one beside app/. */
+function conventionPrefix(app: Pick<NextApp, "dir">): string {
+  const router = ["pages", "src/pages", "app", "src/app"].find(dir => files.exists(inApp(app, dir)));
+  return inApp(app, router?.startsWith("src/") ? "src/" : "");
+}
+
+function matchesConvention(app: Pick<NextApp, "dir">, path: string, names: readonly string[], extensions: readonly string[]): boolean {
+  const prefix = conventionPrefix(app);
+  return names.some(name => extensions.some(ext => path === `${prefix}${name}.${ext}`));
+}
+
 function conventionFileToMove(
   app: NextApp,
   found: ReturnType<ReturnType<typeof next>["proxyFile"]>,
@@ -1344,55 +1365,125 @@ function conventionFileToMove(
   failOpen: string,
 ): { file: string | null; flag: Flag | null } {
   const uncertain = app.pageExtensionsUnknown ?? app.pageExtensionsAssumed ?? null;
-  if (found === null || typeof found === "string") {
-    if (found !== null || !uncertain) return { file: found, flag: null };
-    // pageExtensions assumed to be the defaults (an unreadable plugin) and nothing found with them.
-    const { other } = conventionCandidates(app, names);
-    if (other.length)
-      throw new Error(otherEndingStop(app, other, what, uncertain.why, failOpen));
-    return { file: null, flag: null };
+  if (!uncertain) {
+    if (found === null || typeof found === "string") return { file: found, flag: null };
+    throw new Error(`${found.candidates.join(", ")}: ${found.why}. Nothing was written: Next.js runs one ${what}, and the migration won't pick one (${failOpen}). Keep the one Next.js runs, delete the other, and run the migration again`);
   }
-  const candidates = found.candidates;
-  if (candidates.length > 1 || !app.pageExtensionsUnknown)
-    throw new Error(`${candidates.join(", ")}: ${found.why}. Nothing was written: Next.js runs one ${what}, and the migration won't pick one (${failOpen}). Keep the one Next.js runs (Next.js 16 reads proxy.ts), delete the other, and run the migration again`);
-  if (!candidates.length) {
-    const { other } = conventionCandidates(app, names);
-    if (other.length)
-      throw new Error(otherEndingStop(app, other, what, found.why, failOpen));
-    return { file: null, flag: null };
-  }
-  const file = candidates[0]!;
+  const candidates = conventionCandidates(app, names);
+  const eligible = candidates.filter(path => matchesConvention(app, path, names, DEFAULT_CONVENTION_EXTENSIONS));
+  if (!candidates.length) return { file: null, flag: null };
+  if (candidates.length !== 1 || eligible.length !== 1)
+    throw new Error(otherEndingStop(candidates, what, uncertain.why, failOpen));
+
+  const file = eligible[0]!;
   return {
-    file: names.includes("instrumentation") ? file : app.dir === "." ? file : file.slice(app.dir.length + 1),
+    file: names === INSTRUMENTATION ? file : fromApp(app, file),
     flag: {
-      file: found.file,
-      line: found.line,
-      why: `${found.why}: ${file} is moved as the ${what} anyway, as if pageExtensions were Next.js's defaults (${failOpen}). If the plugin sets pageExtensions without "${file.split(".").pop()}", Next.js didn't run it: check that the migrated app should`,
+      file: uncertain.file,
+      line: uncertain.line,
+      why: `${uncertain.why}: ${file} is moved as the ${what} anyway, as if pageExtensions were Next.js's defaults (${failOpen}). Verify Next.js ran it and the migrated app should too`,
     },
   };
 }
 
-/** Why the migration stops: `other` (proxy.page.ts) runs as the app's `what` only if pageExtensions include its ending. */
-function otherEndingStop(app: NextApp, other: readonly string[], what: string, why: string, failOpen: string): string {
-  const also = conventionCandidates(app, ["proxy", "middleware", "instrumentation"]).other.filter((file) => !other.includes(file));
-  return `${other.join(", ")}: Next.js runs ${other.length === 1 ? "this" : "one of these"} as the app's ${what} only if pageExtensions include its ending, and ${why}, so the migration can't tell whether it does. Nothing was written: ${failOpen}.${also.length ? ` The same holds for ${also.join(", ")}.` : ""} Make next.config's pageExtensions readable (written in next.config, or the plugin installed as a readable package), or rename the files to a default extension (.ts, .tsx, .js, .jsx), and run the migration again`;
+function otherEndingStop(candidates: readonly string[], what: string, why: string, failOpen: string): string {
+  return `${candidates.join(", ")}: cannot determine the app's ${what}: ${why}. With uncertain pageExtensions the migration can only move a sole default-extension candidate beside the active router. Nothing was written: ${failOpen}. Make next.config's pageExtensions statically readable without an opaque wrapper, or leave just the intended file with a default ending (.ts, .tsx, .js, .jsx), and run the migration again`;
 }
 
 /**
- * The last check before the write, independent of how the files above were chosen: a proxy/middleware or
- * instrumentation file Next.js runs under its default extensions (unless next.config's readable pageExtensions
- * leave that ending out, so Next.js provably doesn't) must be moved. Throws naming it otherwise.
+ * Re-read the actual config and disk instead of trusting inventory or writer facts. Compare the candidate
+ * to the generated request and startup wiring, and the instrumentation replacement the write step will use.
  */
-function checkConventionFilesMoved(app: NextApp, moved: { proxyFile: string | null; instrumentationFile: string | null }): { checked: string[] } {
-  const known = app.pageExtensionsUnknown || app.pageExtensionsAssumed ? null : next({ checkVersion: false }).appOf(app.manifest).pageExtensions;
-  const checked: string[] = [];
-  for (const [names, file, what] of [[["proxy", "middleware"], moved.proxyFile, "request boundary"], [["instrumentation"], moved.instrumentationFile, "instrumentation file"]] as const) {
-    const runs = conventionCandidates(app, names).default.filter((path) => !known || known.some((ext) => path.endsWith(`.${ext}`)));
-    checked.push(...runs);
-    if (runs.length && !file)
-      throw new Error(`${runs.join(", ")}: Next.js runs this ${what}, and the migration planned none. Nothing was written: the migrated app would build and serve without it. This is a bug in the migration; please report it with next.config`);
+function checkConventionFilesMoved(
+  app: Pick<NextApp, "dir">,
+  changes: readonly CommitChange[],
+  physical: string | undefined,
+  instrumentation: { path: string; text: string } | null,
+): { checked: string[] } {
+  const { pageExtensions, pageExtensionsUnknown, pageExtensionsAssumed } = readPageExtensions(app.dir);
+  const uncertain = pageExtensionsUnknown ?? pageExtensionsAssumed;
+  const expected = (names: readonly string[], what: string): string | null => {
+    // Shell is skipped for dry runs (which cannot write). Check the file API's view there too.
+    const candidates = physical === undefined ? conventionCandidates(app, names) :
+      (JSON.parse(physical) as string[]).filter(path =>
+        names.some(name => path.split("/").at(-1)!.startsWith(`${name}.`))).map(path => inApp(app, path));
+    const runs = candidates.filter(path => matchesConvention(app, path, names, uncertain ? DEFAULT_CONVENTION_EXTENSIONS : pageExtensions));
+    if (uncertain && candidates.length && (runs.length !== 1 || candidates.length !== 1))
+      throw new Error(otherEndingStop(candidates, what, uncertain.why, "the migration cannot choose which file to run"));
+    if (runs.length > 1)
+      throw new Error(`${runs.join(", ")}: multiple candidates for the app's ${what}. Nothing was written: the migration won't choose one`);
+    return runs[0] ?? null;
+  };
+
+  const proxy = expected(REQUEST_BOUNDARIES, "request boundary");
+  const hook = expected(INSTRUMENTATION, "instrumentation file");
+  const at = (path: string) => inApp(app, path);
+  const planned = (path: string) => changes.flatMap(change =>
+    "op" in change && change.op === "create" && change.path === at(path) ? [change.text] : []);
+  const generated = (path: string) => {
+    const texts = planned(path);
+    return texts.length === 1 ? parse({ path, text: texts[0]! }).root() : null;
+  };
+  const server = generated("src/server.ts");
+  const pipeline = generated(`${STAND_INS_DIR}/proxy-pipeline.ts`);
+  const staticEntry = generated(`${STAND_INS_DIR}/static-proxy-entry.ts`);
+  const viteConfigs = ["vite.config.ts", "vite.config.mts"].flatMap(path => {
+    const config = generated(path);
+    return config ? [config] : [];
+  });
+  const vite = viteConfigs.length === 1 ? viteConfigs[0] : null;
+  const importsFrom = (root: SgNode | null, specifier: string, binding: string) => root?.children().some(statement =>
+    statement.kind() === "import_statement" &&
+    statement.field("source")?.text().slice(1, -1) === specifier &&
+    statement.children().some(child => child.kind() === "import_clause" && child.text() === binding));
+  const plugins = vite?.findAll({ rule: { kind: "call_expression" } })
+    .filter(call => call.field("function")?.text() === "nitro")
+    .flatMap(call => call.field("arguments")?.children() ?? [])
+    .filter(arg => arg.kind() === "object")
+    .flatMap(arg => arg.children().filter(pair => pair.field("key")?.text() === "plugins"))
+    .at(0)?.field("value");
+  const hasPlugin = (path: string) => plugins?.kind() === "array" && plugins.children().some(node =>
+    node.kind() === "string" && node.text().slice(1, -1) === `./${path}`);
+  const stop = (file: string, what: string, why: string): never => {
+    throw new Error(`${file}: Next.js runs this ${what}, but ${why}. Nothing was written: the generated app cannot be verified to run this file`);
+  };
+
+  if (proxy) {
+    const rscPath = `${STAND_INS_DIR}/rsc-requests.ts`;
+    const rscEntry = generated(rscPath);
+    const selected = JSON.stringify(relativePath(at(rscPath), proxy));
+    const missing = [
+      !importsFrom(pipeline, RSC_PROXY, "{ proxyModule }") && "RSC proxy bridge import",
+      !rscEntry?.find(`export * as proxyModule from ${selected};`) && "selected module import",
+      !importsFrom(server, "./start/proxy-pipeline", "{ pipeline }") && "server entry import",
+      !server?.find("return runNextPipeline(request, pipeline, $NEXT);") && "server entry call",
+      !importsFrom(staticEntry, "./proxy-pipeline", "{ pipeline }") && "public-file guard import",
+      !staticEntry?.find("export default staticProxy(inventory, pipeline, request);") && "public-file guard call",
+      !hasPlugin(`${STAND_INS_DIR}/static-proxy-entry.ts`) && "Nitro registration",
+    ].filter(Boolean);
+    if (missing.length)
+      stop(proxy, "request boundary", `the planned server and public-file guard do not both run its pipeline (missing: ${missing.join(", ")})`);
+  } else if (pipeline || staticEntry || importsFrom(server, "./start/proxy-pipeline", "{ pipeline }")) {
+    throw new Error("The migration planned a request boundary where Next.js runs none. Nothing was written");
   }
-  return { checked };
+  if (hook) {
+    const root = instrumentation?.path === hook ? parse({ path: hook, text: instrumentation.text, language: "tsx" }).root() : null;
+    const pluginNames = root?.children().filter(statement => statement.kind() === "import_statement" &&
+      statement.field("source")?.text().slice(1, -1) === "nitro")
+      .flatMap(statement => statement.findAll({ rule: { kind: "import_specifier" } }))
+      .filter(spec => spec.field("name")?.text() === "definePlugin")
+      .map(spec => (spec.field("alias") ?? spec.field("name"))?.text());
+    const exportsPlugin = root?.children().some(statement => {
+      const value = statement.field("value");
+      return statement.kind() === "export_statement" && statement.children().some(child => child.kind() === "default") &&
+        value?.kind() === "call_expression" && pluginNames?.includes(value.field("function")?.text());
+    });
+    if (!exportsPlugin || !hasPlugin(fromApp(app, hook)))
+      stop(hook, "instrumentation file", "the planned Nitro plugins and rewrites do not register it");
+  } else if (instrumentation) {
+    throw new Error("The migration planned instrumentation where Next.js runs none. Nothing was written");
+  }
+  return { checked: [proxy, hook].filter((file): file is string => file !== null) };
 }
 
 /** The Tailwind PostCSS range, or a flag when the model couldn't read the PostCSS config. */
@@ -3290,7 +3381,7 @@ function standInModules(
 
 /** What `appCode` found in the modules it rewrote, relative to the app. */
 interface AppCode {
-  readonly instrumentation: string | null;
+  readonly instrumentation: { path: string; text: string } | null;
   /** Modules whose server actions became server functions. */
   readonly actionModules: readonly string[];
   /** Repository paths exclusively owned by the action or instrumentation writer. */
@@ -3527,7 +3618,7 @@ function appCode(
   const standInsDir = inApp(app, STAND_INS_DIR);
   const skipped = new Set(options.except ?? []);
   const routerDiagnosticFiles = new Set(options.routerDiagnosticFiles ?? []);
-  let instrumentation: string | undefined;
+  let instrumentation: AppCode["instrumentation"] = null;
   const actionModules: string[] = [];
   // Next doesn't assign semantics to *.client.* filenames. Exempt every owned
   // match from Start's filename rule, including indirectly imported modules.
@@ -3669,16 +3760,16 @@ function appCode(
       wholeFileWrites.push(implementation.path);
     }
     if (!edits.length) continue;
-    changes.push(...edits);
+    if (isInstrumentation) instrumentation = { path, text: root.commitEdits(edits) };
+    else changes.push(...edits);
     written.push(path);
     if (implementation || isInstrumentation) wholeFileWrites.push(path);
-    if (isInstrumentation) instrumentation = fromApp(app, path);
   }
   return {
     changes,
     written,
     wholeFileWrites,
-    instrumentation: instrumentation ?? null,
+    instrumentation,
     actionModules,
     clientReferenceFiles,
     navigation,
@@ -4069,7 +4160,7 @@ function buildSetup(
           `${STAND_INS_DIR}/runtime-env.ts`,
           `${STAND_INS_DIR}/exit-on-signal.ts`,
           `${STAND_INS_DIR}/server-function-pages-runtime.ts`,
-          ...(instrumentation ? [instrumentation] : []),
+          ...(instrumentation ? [fromApp(app, instrumentation.path)] : []),
         ],
         inlinedReads: assets.inlined.map((asset) => ({
           ...asset,
@@ -11757,7 +11848,7 @@ const rscHandlerLoader = (from: string, source: string) => `async function loadH
 }`;
 const rscRequestsText = (entry: string, handlers: readonly string[], proxyFile: string | null) =>
   `// Next runs App Router handlers and proxy.ts with react-server conditions. Keep them out of Start's SSR graph.
-${proxyFile ? `export * as proxyModule from ${JSON.stringify(relativeImport(entry, proxyFile))};\n` : ""}
+${proxyFile ? `// @ts-ignore Keep the exact filename Next selected.\nexport * as proxyModule from ${JSON.stringify(relativePath(entry, proxyFile))};\n` : ""}
 export const handlers = {
 ${[...new Set(handlers)].map(source => `  ${JSON.stringify(source)}: () => import(${JSON.stringify(relativeImport(entry, source))}),`).join("\n")}
 };

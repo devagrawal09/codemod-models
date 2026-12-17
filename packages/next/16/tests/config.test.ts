@@ -94,7 +94,7 @@ test("an imported config object with static keys: empty under every condition se
   const platforms = app({
     "app/page.tsx": "",
     "middleware.ts": "export function middleware() {}",
-    "next.config.mjs": `import platformConfig from "#platform/next.config.mjs";\nconst config = { skipTrailingSlashRedirect: true, images: { unoptimized: true } }; const withPlugin = (c) => c;\nexport default withPlugin({ ...config, ...platformConfig });`,
+    "next.config.mjs": `import platformConfig from "#platform/next.config.mjs";\nconst config = { skipTrailingSlashRedirect: true, images: { unoptimized: true } };\nexport default { ...config, ...platformConfig };`,
   });
   const manifest = (extra: object) => JSON.stringify({ name: "web", private: true, workspaces: ["platforms/*"], dependencies: { next: "^16.0.0", react: "^19.0.0" }, ...extra });
   const conditional = await inStep(probe, {
@@ -123,10 +123,7 @@ test("an imported config object with static keys: empty under every condition se
   assert.equal((mutated.proxy as { why?: string }).why, "spread or computed option may set pageExtensions");
 });
 
-// Review of 1083d5a8: a plugin the config is wrapped in runs last and can set pageExtensions. Followed to its code:
-// a package whose code mentions the option makes them unknown; one that doesn't (next-intl's, @next/mdx's: only
-// @next/mdx's readme does) leaves the default; one that isn't installed can't be read, so the default is assumed
-// and said so.
+// A wrapper may change the inner config, even if its readable source doesn't name the option.
 test("a config wrapped in a plugin: pageExtensions are unknown when the plugin's code can set them, assumed when it isn't installed", async () => {
   const probe = () => {
     const n = next();
@@ -150,7 +147,8 @@ test("a config wrapped in a plugin: pageExtensions are unknown when the plugin's
     ...pkg("intl-plugin", "plugin.js", { "plugin.js": `module.exports = (request) => (config) => ({ ...config, env: { ...config.env, REQUEST: request } });\n` }),
     "next.config.mjs": `import createNextIntlPlugin from "intl-plugin";\nconst withNextIntl = createNextIntlPlugin("./i18n.tsx");\nexport default withNextIntl({ reactStrictMode: true });`,
   }));
-  assert.deepEqual(intl, { proxy: "middleware.ts", unknown: null, assumed: null });
+  assert.equal(intl.unknown, "withNextIntl (from intl-plugin) may set pageExtensions");
+  assert.deepEqual((intl.proxy as { candidates: string[] }).candidates, ["middleware.ts"]);
   const missing = await inStep(probe, app({
     "app/page.tsx": "", "middleware.ts": "export function middleware() {}",
     "next.config.mjs": `import createNextIntlPlugin from "not-installed-plugin";\nconst withNextIntl = createNextIntlPlugin();\nexport default withNextIntl({});`,
@@ -192,12 +190,24 @@ test("a plugin loaded with require() is read as an import: PeaNUT's bundle analy
     `const createAnalyzer = require('@next/bundle-analyzer')\nconst withBundleAnalyzer = createAnalyzer({ enabled: false })\nmodule.exports = withBundleAnalyzer({})\n`,
     `module.exports = require('@next/bundle-analyzer')({ enabled: false })({})\n`,
   ]) {
-    assert.deepEqual(await inStep(probe, app({ ...base, ...analyzer, "next.config.js": config })), { proxy: "src/proxy.ts", unknown: null, assumed: null }, config);
+    const got = await inStep(probe, app({ ...base, ...analyzer, "next.config.js": config }));
+    assert.match(got.unknown ?? "", /\(from @next\/bundle-analyzer\) may set pageExtensions$/, config);
+    assert.deepEqual((got.proxy as { candidates: string[] }).candidates, ["src/proxy.ts"], config);
+    assert.equal(got.assumed, null, config);
   }
   const viaDefault = await inStep(probe, app({ ...base, ...sets, "next.config.js": `const withPages = require('page-plugin').default()\nmodule.exports = withPages({})\n` }));
   assert.equal(viaDefault.unknown, "withPages (from page-plugin) may set pageExtensions");
   const uninstalled = await inStep(probe, app({ ...base, "next.config.js": `const withX = require('not-installed')({})\nmodule.exports = withX({})\n` }));
   assert.deepEqual(uninstalled, { proxy: "src/proxy.ts", unknown: null, assumed: "withX (from not-installed, not installed, or a symlink the migration doesn't follow) wasn't read" });
+});
+
+test("a readable wrapper that delegates or computes a key cannot prove pageExtensions", async () => {
+  const result = await inStep(() => next().appRouterApp().pageExtensionsUnknown, app({
+    "next.config.js": 'const wrap = require("./wrapper.js"); module.exports = wrap({ pageExtensions: ["ts"] });',
+    "wrapper.js": 'const key = ["page", "Extensions"].join(""); module.exports = config => ({ ...config, [key]: ["page.ts"] });',
+    "app/page.tsx": "",
+  }));
+  assert.match(result?.why ?? "", /wrap \(from \.\/wrapper\.js\) may set pageExtensions/);
 });
 
 test("dynamic pageExtensions flags provisional inventory without aborting app discovery", async () => {

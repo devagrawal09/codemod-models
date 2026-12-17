@@ -41,7 +41,7 @@ export type {
 } from "./read.ts";
 export type { NextImport, NextImportResolution } from "./syntax.ts";
 export type { UnknownFact } from "./facts.ts";
-export { MAJOR } from "./project.ts";
+export { MAJOR, readPageExtensions } from "./project.ts";
 export { appPathForPagesFile, movedHref, parseSegment, routeForHref, routeMatches, urlPath } from "./paths.ts";
 
 const OPTION_KEYS = new Set(["checkVersion"]);

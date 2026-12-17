@@ -35,7 +35,7 @@ export interface NextApp {
   pagesDir: string | null;
   /** next.config.*, relative to the target; null without one. */
   configFile: string | null;
-  /** Known extensions, or a provisional default if `pageExtensionsUnknown` is set. */
+  /** Known extensions, or the provisional inner literal/Next defaults when wrapped or unreadable. */
   pageExtensions: string[];
   pageExtensionsUnknown: UnknownFact | null;
   /** The default pageExtensions assumed because a config wrapper's package isn't installed to read. */
@@ -54,6 +54,16 @@ export function supportedNextConfig(file: string): boolean {
   return CONFIG_NAMES.includes(file.split("/").at(-1)!);
 }
 
+function configAt(dir: string): string | null {
+  return [...CONFIG_NAMES, ...UNSUPPORTED_CONFIG_NAMES].map(name => join(dir, name)).find(path => files.exists(path)) ?? null;
+}
+
+/** Re-read the current next.config, without depending on the cached app inventory. */
+export function readPageExtensions(dir: string) {
+  const file = configAt(dir);
+  return file ? pageExtensionsIn(file) : { pageExtensions: [...DEFAULT_PAGE_EXTENSIONS], pageExtensionsUnknown: null, pageExtensionsAssumed: null };
+}
+
 function join(dir: string, path: string): string {
   return dir === "." || dir === "" ? path : `${dir}/${path}`;
 }
@@ -67,6 +77,7 @@ function parentDir(path: string): string | null {
 /** A literal `pageExtensions` array on the actual config object, not strings elsewhere in the file. */
 function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageExtensionsUnknown" | "pageExtensionsAssumed"> {
   let assumed: UnknownFact | null = null;
+  let wrapperUnknown: UnknownFact | null = null;
   const result = (flag: UnknownFact | null, extensions = [...DEFAULT_PAGE_EXTENSIONS]) =>
     ({ pageExtensions: extensions, pageExtensionsUnknown: flag, pageExtensionsAssumed: flag ? null : assumed });
   if (!supportedNextConfig(file)) return result(unknownFact(file, 1, "Next.js does not support this next.config extension"));
@@ -77,7 +88,10 @@ function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageE
   const line = config.node.range().start.line + 1;
   for (const wrapper of config.wrappers) {
     const found = wrapperPageExtensions(root, file, wrapper);
-    if (found.sets) return result(unknownFact(file, line, found.why));
+    if (found.sets) {
+      wrapperUnknown = unknownFact(file, line, found.why);
+      break;
+    }
     if (found.uninstalled && !assumed) assumed = unknownFact(file, line, `${wrapper} (from ${found.uninstalled}, not installed, or a symlink the migration doesn't follow) wasn't read`);
   }
   const option = configOptionOf(config, "pageExtensions");
@@ -88,12 +102,14 @@ function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageE
     // An imported config whose keys are known (under every condition) can't set pageExtensions unless it names it.
     return node.kind() === "spread_element" ? spreadKeys(node)?.has("pageExtensions") !== false : key?.kind() === "computed_property_name";
   });
-  if (opaque) return result(unknownFact(file, opaque.range().start.line + 1, "spread or computed option may set pageExtensions"));
-  if (!option) return result(null);
+  if (opaque) return result(wrapperUnknown ?? unknownFact(file, opaque.range().start.line + 1, "spread or computed option may set pageExtensions"));
+  if (!option) return result(wrapperUnknown);
   if (!Array.isArray(option.value) || !option.value.length || !option.value.every((ext) => typeof ext === "string" && ext.length > 0)) {
-    return result(unknownFact(file, option.node.range().start.line + 1, "cannot determine pageExtensions statically; expected a non-empty array of strings"));
+    return result(wrapperUnknown ?? unknownFact(file, option.node.range().start.line + 1, "cannot determine pageExtensions statically; expected a non-empty array of strings"));
   }
-  return result(null, option.value);
+  // Preserve explicitly named routes (such as MDX) as provisional inventory. This does not
+  // prove what the wrapper handed to Next. Convention readers must still use the stricter rule.
+  return result(wrapperUnknown, option.value);
 }
 
 const appCache = new Map<string, NextApp | null>();
@@ -117,7 +133,7 @@ export function appAt(dir: string): NextApp | null {
       }
     })();
     const version = installed ?? decl.minVersion() ?? semver.coerce(decl.range) ?? "";
-    const configFile = [...CONFIG_NAMES, ...UNSUPPORTED_CONFIG_NAMES].map((n) => join(dir, n)).find((p) => files.exists(p)) ?? null;
+    const configFile = configAt(dir);
     const routerDir = (name: string) =>
       [join(dir, name), join(dir, `src/${name}`)].find((p) => files.exists(p)) ?? null;
     app = {

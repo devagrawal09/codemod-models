@@ -258,27 +258,6 @@ function readable(path: string): boolean {
   }
 }
 
-/** Whether a module, or a module it imports relatively (within `within`), mentions `word`; at most `limit` files. */
-function mentionsInModules(entries: string[], word: RegExp, within: string, limit = 400): boolean {
-  const seen = new Set<string>();
-  const queue = [...entries];
-  while (queue.length && seen.size < limit) {
-    const file = queue.shift()!;
-    if (seen.has(file) || !readable(file)) continue;
-    seen.add(file);
-    const text = files.read(file);
-    if (word.test(text)) return true;
-    for (const [, spec] of text.matchAll(/(?:from\s*|import\s*\(\s*|require\s*\(\s*)["'](\.{1,2}\/[^"']+)["']/g)) {
-      const base = normalizePath(`${file.split("/").slice(0, -1).join("/")}/${spec}`);
-      if (!base || (within !== "." && !base.startsWith(`${within}/`))) continue;
-      for (const candidate of [base, `${base}.js`, `${base}.mjs`, `${base}.cjs`, `${base}.ts`, `${base}/index.js`]) {
-        if (readable(candidate)) { queue.push(candidate); break; }
-      }
-    }
-  }
-  return false;
-}
-
 /**
  * An installed package's directory, looked up from `fromDir` toward the target root as Node.js does; null if absent or
  * not readable here (a symlink, which the files API doesn't follow).
@@ -317,13 +296,10 @@ export type WrapperExtensions =
   | { sets: false; uninstalled?: string };
 
 /**
- * Whether a plugin the config is wrapped in (`withMDX(config)`, `withNextIntl(config)`) can set pageExtensions: its
- * code mentions the option. The wrapper is followed to its import (through a local `const withX = createX()`): a
- * local module is read, an installed package's modules from its entry. A package that isn't installed can't be read:
- * `uninstalled` names it, and the default is assumed. A wrapper that can't be followed counts as setting it.
+ * Wrappers can change pageExtensions after the inner config is read. Resolve import/require for the
+ * diagnostic, not to prove the option is unchanged: even readable code can delegate or use computed keys.
  */
 export function wrapperPageExtensions(root: SgNode, file: string, wrapper: string): WrapperExtensions {
-  const word = /\bpageExtensions\b/;
   // A plugin written inline: require("x")(options)(config).
   const inline = /^require\s*\(\s*(["'`])([^"'`]+)\1\s*\)/.exec(wrapper)?.[2] ?? null;
   let name = inline ? "" : /^[A-Za-z_$][\w$]*/.exec(wrapper)?.[0] ?? "";
@@ -339,7 +315,6 @@ export function wrapperPageExtensions(root: SgNode, file: string, wrapper: strin
           name = /^[A-Za-z_$][\w$]*/.exec(value.field("function")?.text() ?? "")?.[0] ?? "";
           continue;
         }
-        if (!specifier) return word.test(value.text()) ? { sets: true, why: `${wrapper} may set pageExtensions` } : { sets: false };
       } else {
         const statement = root.children().find((child) => child.kind() === "import_statement" &&
           child.children().find((c) => c.kind() === "import_clause")?.findAll({ rule: { kind: "identifier" } }).some((id) => id.text() === name));
@@ -347,29 +322,15 @@ export function wrapperPageExtensions(root: SgNode, file: string, wrapper: strin
       }
     }
     if (!specifier) break;
-    if (specifier.startsWith(".") || specifier.startsWith("#")) {
-      const targets = moduleTargets(file, specifier);
-      if (!targets) break;
-      return mentionsInModules(targets, word, ".") ? { sets: true, why: `${wrapper} (from ${specifier}) may set pageExtensions` } : { sets: false };
-    }
+    if (specifier.startsWith(".") || specifier.startsWith("#"))
+      return { sets: true, why: `${wrapper} (from ${specifier}) may set pageExtensions` };
     const match = /^((?:@[^/]+\/)?[^/@][^/]*)(?:\/(.+))?$/.exec(specifier);
     if (!match) break;
-    const dir = installedPackageDir(file.split("/").slice(0, -1).join("/") || ".", match[1]!);
-    if (!dir) return { sets: false, uninstalled: match[1]! };
-    const manifest = JSON.parse(files.read(`${dir}/package.json`)) as { exports?: unknown; main?: string; module?: string };
-    const request = match[2] ? `./${match[2]}` : ".";
-    const exportsMap = manifest.exports === undefined ? null
-      : typeof manifest.exports === "string" || Array.isArray(manifest.exports) || (manifest.exports && typeof manifest.exports === "object" && !Object.keys(manifest.exports).some((key) => key.startsWith(".")))
-        ? { ".": manifest.exports } : manifest.exports;
-    const targets = (exportsMap ? mappedTargets(exportsMap, request) : [request === "." ? `./${manifest.main ?? "index.js"}` : request]) ?? [];
-    const entries = targets.flatMap((target) => {
-      const path = normalizePath(`${dir}/${target}`);
-      return path ? [path, `${path}.js`, `${path}/index.js`].filter((p) => readable(p)).slice(0, 1) : [];
-    });
-    if (!entries.length) break;
-    return mentionsInModules(entries, word, dir) ? { sets: true, why: `${wrapper} (from ${match[1]}) may set pageExtensions` } : { sets: false };
+    if (!installedPackageDir(file.split("/").slice(0, -1).join("/") || ".", match[1]!))
+      return { sets: false, uninstalled: match[1]! };
+    return { sets: true, why: `${wrapper} (from ${match[1]}) may set pageExtensions` };
   }
-  return { sets: true, why: `${wrapper} may set pageExtensions (its code couldn't be read)` };
+  return { sets: true, why: `${wrapper} may set pageExtensions (the wrapper’s effect could not be determined)` };
 }
 
 /** For a spread in a config object: the options it may set when they are known statically (see importedObjectKeys); else null. */

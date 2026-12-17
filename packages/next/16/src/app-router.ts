@@ -7,7 +7,7 @@ import { boundaryLockfiles } from "./boundary-lockfiles.ts";
 import { configMembers, configOptionOf, readConfig, spreadKeys } from "./config.ts";
 import { unknownFact, type UnknownFact } from "./facts.ts";
 import { geistPackaged, scanFonts, type FontScan } from "./fonts.ts";
-import type { Segment } from "./paths.ts";
+import { DEFAULT_PAGE_EXTENSIONS, type Segment } from "./paths.ts";
 import { MAJOR, appOf, findApps, supportedNextConfig } from "./project.ts";
 import { findRoutes } from "./read.ts";
 import { readRouteModule, type PackageBoundary, type RouteModule } from "./route-module.ts";
@@ -450,8 +450,11 @@ export function instrumentationFile(app: AppRouterApp): ConventionFile {
 }
 
 function conventionFiles(app: AppRouterApp, names: readonly string[]): string[] {
-  const { pageExtensions } = appOf(inApp(app, "package.json"), { checkVersion: false });
-  return [...new Set(names.flatMap(name => pageExtensions.map(ext => `${app.hasSrc ? "src/" : ""}${name}.${ext}`)))]
+  const { pageExtensions, pageExtensionsUnknown, pageExtensionsAssumed, pagesDir, appDir } = appOf(inApp(app, "package.json"), { checkVersion: false });
+  const extensions = pageExtensionsUnknown || pageExtensionsAssumed ? DEFAULT_PAGE_EXTENSIONS : pageExtensions;
+  // Next builds conventions next to pages/ if it exists, otherwise next to app/.
+  const prefix = [inApp(app, "src/pages"), inApp(app, "src/app")].includes(pagesDir ?? appDir ?? "") ? "src/" : "";
+  return [...new Set(names.flatMap(name => extensions.map(ext => `${prefix}${name}.${ext}`)))]
     .filter(file => files.exists(inApp(app, file)));
 }
 
