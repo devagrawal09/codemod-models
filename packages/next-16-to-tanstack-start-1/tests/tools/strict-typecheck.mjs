@@ -4,7 +4,7 @@
 // this repository doesn't install are stubbed); tests/tools/stand-in-runtime.mjs on a migrated app with every
 // package installed.
 import { execFileSync } from "node:child_process";
-import { rmSync, writeFileSync } from "node:fs";
+import { realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
 
@@ -51,8 +51,17 @@ const COMMON = {
  * Typecheck `files` (absolute, inside `dir`) under each flag set; `extra` files (stubs) are part of the program
  * but not reported. Returns each set's errors in `files`, each with its elaboration, paths relative to `dir`.
  * TypeScript is the one installed for `dir`, else this repository's.
+ *
+ * tsc reports files by their real path, relative to its working directory: under a symlinked `dir` (macOS's
+ * os.tmpdir(), /var -> /private/var) no reported line matched `files` and every check passed. So paths are
+ * real here, and a probe file with a deliberate error must be reported under every set, or this throws.
  */
-export function strictTypecheck(dir, files, { extra = [], sets = { strictest: STRICTEST, "codemod-app": CODEMOD_APP } } = {}) {
+export function strictTypecheck(at, given, { extra = [], sets = { strictest: STRICTEST, "codemod-app": CODEMOD_APP } } = {}) {
+  const dir = realpathSync(at);
+  const real = (file) => realpathSync(file);
+  const probe = join(dir, "strict-typecheck-helper-probe.ts");
+  writeFileSync(probe, "export const strictTypecheckHelperProbe: string = 1;\n");
+  const files = given.map(real);
   let tsc;
   for (const from of [join(dir, "package.json"), import.meta.url]) {
     try {
@@ -63,11 +72,12 @@ export function strictTypecheck(dir, files, { extra = [], sets = { strictest: ST
     }
   }
   const owned = new Set(files.map((file) => relative(dir, file)));
+  const probed = relative(dir, probe);
   const config = join(dir, "tsconfig.strict-typecheck.json");
   const result = {};
   try {
     for (const [name, flags] of Object.entries(sets)) {
-      writeFileSync(config, JSON.stringify({ compilerOptions: { ...COMMON, ...flags }, files: [...extra, ...files] }, null, 2));
+      writeFileSync(config, JSON.stringify({ compilerOptions: { ...COMMON, ...flags }, files: [...extra.map(real), ...files, probe] }, null, 2));
       let output = "";
       try {
         execFileSync(process.execPath, [tsc, "-p", config], { cwd: dir, encoding: "utf8", maxBuffer: 1 << 26 });
@@ -76,6 +86,8 @@ export function strictTypecheck(dir, files, { extra = [], sets = { strictest: ST
       }
       const errors = [];
       let keep = false;
+      if (!output.split("\n").some((line) => line.startsWith(`${probed}(1,14): error TS2322:`)))
+        throw new Error(`strictTypecheck (${name}): tsc didn't report the probe's deliberate error, so it can't be trusted to report ours:\n${output.slice(0, 2000)}`);
       for (const line of output.split("\n")) {
         if (/error TS\d+/.test(line)) {
           keep = owned.has(line.split("(")[0]);
@@ -87,6 +99,7 @@ export function strictTypecheck(dir, files, { extra = [], sets = { strictest: ST
     }
   } finally {
     rmSync(config, { force: true });
+    rmSync(probe, { force: true });
   }
   return result;
 }
