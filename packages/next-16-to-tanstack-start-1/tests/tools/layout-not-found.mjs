@@ -196,6 +196,37 @@ export async function layoutNotFoundHttp(origin, rows, log, { timeout = 15_000 }
   return out;
 }
 
+const watched = new WeakMap();
+
+/** Keep what a page logs and which of its requests fail, for hydrated()'s report. */
+function watch(page) {
+  const seen = [];
+  watched.set(page, seen);
+  page.on("console", message => seen.push(`console.${message.type()}: ${message.text()}`));
+  page.on("pageerror", error => seen.push(`pageerror: ${error.message}`));
+  page.on("requestfailed", request => seen.push(`requestfailed: ${request.url()} ${request.failure()?.errorText ?? ""}`));
+  page.on("response", response => { if (response.status() >= 500) seen.push(`response ${response.status()}: ${response.url()}`); });
+}
+
+/**
+ * Wait for the fixture's root to hydrate. Once (seen on macOS under load) a Next.js home page loaded
+ * after a document 404 navigation never hydrated within 90s: if that happens, print what the page
+ * logged, failed or was doing, then reload it once. A second failure fails the test.
+ */
+async function hydrated(page) {
+  const done = () => document.documentElement.dataset.hydrated === "yes";
+  try {
+    await page.waitForFunction(done, null, { timeout: 45_000 });
+  } catch (error) {
+    const state = await page.evaluate(() => ({ url: location.href, readyState: document.readyState, scripts: document.scripts.length, title: document.title }))
+      .catch(cause => String(cause));
+    console.error("[layout not-found] not hydrated after 45s; reloading once:", JSON.stringify(state), String(error).split("\n", 1)[0]);
+    for (const line of (watched.get(page) ?? []).slice(-40)) console.error("  ", line);
+    await page.reload();
+    await page.waitForFunction(done, null, { timeout: 45_000 });
+  }
+}
+
 /** Load each path as a document and read it once hydrated: Next can stream the title into the body. */
 export async function layoutNotFoundDocuments(dir, origin, paths) {
   const { chromium } = await import(pathToFileURL(resolve(dir, "node_modules/playwright/index.mjs")).href);
@@ -207,9 +238,10 @@ export async function layoutNotFoundDocuments(dir, origin, paths) {
     const page = await context.newPage();
     // A busy machine can take longer than Playwright's 30s default to load or hydrate.
     page.setDefaultTimeout(90_000);
+    watch(page);
     for (const path of paths) {
       const response = await page.goto(origin + path);
-      await page.waitForFunction(() => document.documentElement.dataset.hydrated === "yes");
+      await hydrated(page);
       await page.locator("[data-fixture^='missing:']").first().waitFor();
       out[path] = { status: response.status(), ...await page.evaluate(() => ({
         markers: [...new Set(Array.from(document.querySelectorAll("[data-fixture]"), el => el.dataset.fixture))],
@@ -236,6 +268,7 @@ export async function layoutNotFoundBrowser(dir, origin, expected, side) {
     const page = await context.newPage();
     // A busy machine can take longer than Playwright's 30s default to load or hydrate.
     page.setDefaultTimeout(90_000);
+    watch(page);
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => {
@@ -250,7 +283,7 @@ export async function layoutNotFoundBrowser(dir, origin, expected, side) {
     }));
     for (const [path, row] of Object.entries(expected)) {
       await page.goto(origin);
-      await page.waitForFunction(() => document.documentElement.dataset.hydrated === "yes");
+      await hydrated(page);
       await page.evaluate(() => { window.__fixtureNavigation = true; });
       const statuses = new Set();
       const record = response => {
@@ -274,7 +307,7 @@ export async function layoutNotFoundBrowser(dir, origin, expected, side) {
     if (side === "start") for (const path of ["/grouped", "/dynamic/missing"].filter(path => path in expected)) {
       const response = await page.goto(origin + path);
       assert.equal(response.status(), 404, `${path}: document status`);
-      await page.waitForFunction(() => document.documentElement.dataset.hydrated === "yes");
+      await hydrated(page);
       assert.deepEqual(await snapshot(), out[path], `${path}: hydration from a 404 document`);
     }
     assert.deepEqual(errors, [], "browser hydration errors");
