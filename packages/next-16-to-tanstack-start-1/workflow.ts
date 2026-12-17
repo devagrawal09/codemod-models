@@ -9281,7 +9281,7 @@ function commonJsOnlyUses(root: SgNode): { name: string; line: number }[] {
       uses.push({ name: object.text() === "module" ? named("module") : `${named("module")} (through ${object.text()})`, line: line(access) });
     if (object.text() === "require" && key === "main" && free.has(object.range().start.index)) uses.push({ name: "require.main", line: line(access) });
   }
-  return uses;
+  return uses.sort((a, b) => a.line - b.line);
 }
 
 /** Every name the module binds anywhere: declarations, imports, parameters, catch clauses, destructuring. */
