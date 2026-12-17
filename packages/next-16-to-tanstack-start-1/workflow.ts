@@ -3920,6 +3920,7 @@ function buildSetup(
       ...sharedActionFlags(inventory.proxyFile ? files.read(at(inventory.proxyFile)) : null, actionPages),
       ...assets.flagged,
       ...assets.runtimeFlags,
+      ...(facts.runtimeFiles ? runtimeFilesLimitFlags(assets.runtimeAssets, viteConfig) : []),
       ...(config && facts.staticExportLine !== undefined
         ? [{ file: config.file, line: facts.staticExportLine, why: STATIC_EXPORT_GAP }]
         : []),
@@ -10565,13 +10566,18 @@ return ${config.trimEnd()};
 
 /** Inferred runtime files per directory a build copies before it stops and asks for review. */
 const RUNTIME_FILES_PER_DIRECTORY = 256;
+/**
+ * The largest directory the limit is raised for: doubled, it stays within the build's hard total of 5,000 files.
+ * A directory past it keeps the default, so the build stops on it and the flag says so.
+ */
+const RUNTIME_FILES_RAISE_CAP = 2_500;
 
 /**
  * The per-directory limit vite.config starts with: the default, or, when a directory the app reads
  * already holds more matching files (a blog's posts), twice the largest such directory, so the app
  * builds as it does on Next.js and the limit still catches a directory that grows past what was reviewed.
  */
-function runtimeFilesLimit(reads: readonly FromStep<RuntimeAssetRead>[]): { limit: number; largest?: { key: string; files: number } } {
+function runtimeFilesLimit(reads: readonly FromStep<RuntimeAssetRead>[]): { limit: number; largest?: { key: string; files: number; module: string }; capped?: boolean } {
   const matched = new Map<string, Set<string>>();
   for (const read of reads) {
     const key = read.packageDirectory ?? read.directory ?? read.file;
@@ -10580,17 +10586,37 @@ function runtimeFilesLimit(reads: readonly FromStep<RuntimeAssetRead>[]): { limi
     for (const file of read.files) files.add(file);
     matched.set(key, files);
   }
-  let largest: { key: string; files: number } | undefined;
-  for (const [key, files] of matched) if (files.size > (largest?.files ?? RUNTIME_FILES_PER_DIRECTORY)) largest = { key, files: files.size };
+  let largest: { key: string; files: number; module: string } | undefined;
+  for (const [key, files] of matched) if (files.size > (largest?.files ?? RUNTIME_FILES_PER_DIRECTORY)) {
+    const module = reads.find((read) => (read.packageDirectory ?? read.directory ?? read.file) === key)?.module ?? "";
+    largest = { key, files: files.size, module };
+  }
   if (!largest) return { limit: RUNTIME_FILES_PER_DIRECTORY };
+  if (largest.files > RUNTIME_FILES_RAISE_CAP) return { limit: RUNTIME_FILES_PER_DIRECTORY, largest, capped: true };
   return { limit: Math.ceil((largest.files * 2) / RUNTIME_FILES_PER_DIRECTORY) * RUNTIME_FILES_PER_DIRECTORY, largest };
 }
 
+/** The flag for a per-directory limit the migration raised, or couldn't. */
+function runtimeFilesLimitFlags(reads: readonly FromStep<RuntimeAssetRead>[], viteConfig: string): Flag[] {
+  const { limit, largest, capped } = runtimeFilesLimit(reads);
+  if (!largest) return [];
+  return [{
+    file: viteConfig,
+    why: capped
+      ? `runtime files: ${largest.key}/ holds ${largest.files} matching files, more than the ${RUNTIME_FILES_RAISE_CAP} the migration raises runtimeFiles.maxFilesPerDirectory for, so it stays ${RUNTIME_FILES_PER_DIRECTORY} and vite build stops on that directory. Review what the server reads there (${largest.module}) and set the limit, or ship the files another way`
+      : `runtime files: ${largest.key}/ holds ${largest.files} matching files, over the default of ${RUNTIME_FILES_PER_DIRECTORY} per directory, so runtimeFiles.maxFilesPerDirectory is ${limit} (room to double). Review what ships (the build log's [runtime files] lines) and lower it if the directory shouldn't grow`,
+  }];
+}
+
 function runtimeFileReadsText(reads: readonly FromStep<RuntimeAssetRead>[], workspaceDepth: number, traceRoutes: readonly string[]): string {
-  const { limit, largest } = runtimeFilesLimit(reads);
-  const raised = largest
+  const { limit, largest, capped } = runtimeFilesLimit(reads);
+  const raised = largest && capped
+    ? `// ${largest.key}/ held ${largest.files} matching files at migration, more than the ${RUNTIME_FILES_RAISE_CAP} the migration raises the limit for:
+// the build stops on it until it's reviewed (flagged).
+`
+    : largest
     ? `// ${largest.key}/ held ${largest.files} matching files at migration, over the default of ${RUNTIME_FILES_PER_DIRECTORY} per directory: the limit
-// leaves room for it to double. The [runtime files] lines of the build log list what ships; review them.
+// leaves room for it to double (flagged). The [runtime files] lines of the build log list what ships; review them.
 `
     : "";
   return `// Select server inputs at build time, not at migration time.

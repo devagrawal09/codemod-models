@@ -570,6 +570,24 @@ test("a catch-all's parent URL whose page has other layouts than the URL isn't g
   }
 });
 
+// Review of 269f5e6e: the raised per-directory limit is flagged, and capped so it stays within the 5,000-file total.
+test("a read directory over 256 files raises the runtime-file limit, flagged; past 2,500 files it stays 256 and the flag says the build stops", async () => {
+  const page = `import { readFile } from "node:fs/promises";\nimport { join } from "node:path";\nexport default async function Post({ params }: { params: Promise<{ slug: string }> }) {\n  return <pre>{await readFile(join(process.cwd(), "content", \`\${(await params).slug}.md\`), "utf8")}</pre>;\n}\n`;
+  const app = (count: number) => {
+    const files: Record<string, string> = { "app/posts/[slug]/page.tsx": page };
+    for (let i = 0; i < count; i++) files[`content/p${i}.md`] = `post ${i}`;
+    return files;
+  };
+  const raised = app(300);
+  assert.match((await migrate(raised))["vite.config.ts"]!, /maxFilesPerDirectory: 768,/);
+  const raisedFlag = (await outputOf(raised)).flagged.find((f) => f.file === "vite.config.ts")?.why ?? "";
+  assert.match(raisedFlag, /content\/ holds 300 matching files, over the default of 256 per directory, so runtimeFiles\.maxFilesPerDirectory is 768/);
+  const capped = app(2501);
+  assert.match((await migrate(capped))["vite.config.ts"]!, /maxFilesPerDirectory: 256,/);
+  const cappedFlag = (await outputOf(capped)).flagged.find((f) => f.file === "vite.config.ts")?.why ?? "";
+  assert.match(cappedFlag, /content\/ holds 2501 matching files, more than the 2500 [^]*stays 256 and vite build stops on that directory/);
+});
+
 test("vite.config loads the .env files before next.config's imports run", async () => {
   const out = await migrate({ "next.config.ts": `import "./env";\nexport default {};\n`, "env.ts": "export {};\n" });
   assert.match(out["vite.config.ts"]!, /^\/\/ Written by[^\n]*\n\/\/[^\n]*\nimport "\.\/src\/start\/load-env";\n/);
