@@ -1,8 +1,7 @@
 // Server actions as TanStack Start server functions. Written by the Next.js to TanStack Start codemod:
 // a "use server" module's exports become server functions, and this keeps their call signature
-// (positional arguments, usable as onClick and formAction handlers). An action that called
-// revalidatePath(), revalidateTag(), updateTag() or refresh() makes the page re-run its loaders, as
-// Next.js re-renders the page after such an action.
+// (positional arguments, usable as onClick and formAction handlers). An action that wrote cookies,
+// immediately revalidated data or called refresh() makes the page re-run its loaders, as Next.js does.
 import { isRedirect, type AnyRouter } from "@tanstack/react-router";
 
 import { installActionCallback, registerActionReference } from "./action-references";

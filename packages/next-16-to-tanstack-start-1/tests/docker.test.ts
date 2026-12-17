@@ -130,3 +130,34 @@ CMD ["node", "server.js"]
     [3, 4, 5],
   );
 });
+
+test("a Dockerfile that copies deleted config and starts standalone from a copied script is flagged precisely", async () => {
+  const { flagged, dockerfiles } = await outputOf({
+    "next.config.mjs": "export default { output: 'standalone' };\n",
+    Dockerfile: `FROM node:22-alpine AS build
+WORKDIR /app
+COPY ./package.json ./next.config.mjs ./
+RUN npm run build
+FROM node:22-alpine
+WORKDIR /app
+COPY --from=build /app/.next/standalone ./
+COPY ./scripts ./scripts
+ENTRYPOINT ["/bin/sh", "/app/scripts/entry.sh"]
+`,
+    "scripts/entry.sh": "#!/bin/sh\n# start the app\nexec node server.js\n",
+    "scripts/unused.sh": "#!/bin/sh\nnode server.js\n",
+  });
+  assert.deepEqual(dockerfiles, []);
+  assert.ok(flagged.some(f => f.file === "Dockerfile" && f.line === 3 && /next\.config\.mjs.*(deleted|removed)/.test(f.why)));
+  assert.ok(flagged.some(f => f.file === "scripts/entry.sh" && f.line === 3 && /Dockerfile:9.*\.output\/server\/index\.mjs/.test(f.why)));
+  assert.ok(!flagged.some(f => f.file === "scripts/unused.sh" || f.file === "Dockerfile" && f.why.includes("rewritten file")));
+});
+
+test("untouched files with Next asset URLs are flagged on each affected line", async () => {
+  const { flagged } = await outputOf({
+    "public/sw.js": 'const prefix = "/_next/static/";\n// Matches /_next/data/ too\nconst unrelated = "/assets/";\n',
+    "public/offline.html": '<script src="/_next/static/main.js"></script>\n',
+  });
+  assert.deepEqual(flagged.filter(f => /\/_next\//.test(f.why)).map(f => `${f.file}:${f.line}`).sort(),
+    ["public/offline.html:1", "public/sw.js:1", "public/sw.js:2"]);
+});
