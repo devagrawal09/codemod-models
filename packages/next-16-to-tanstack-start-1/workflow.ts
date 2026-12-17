@@ -5637,7 +5637,8 @@ function shellElement(
       kept.push(attribute.text().replace(value, `{${param}}`));
       continue;
     }
-    if (/\bawait\b/.test(value) && identifiersIn(value).some(name => rootGetters.has(name))) {
+    // RootDocument renders synchronously: an awaited value (`lang={await getLocale()}`) is the layout's to compute.
+    if (/\bawait\b/.test(value)) {
       dropped.push(attribute.text());
       continue;
     }

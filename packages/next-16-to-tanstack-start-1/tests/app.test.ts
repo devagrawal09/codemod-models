@@ -1299,6 +1299,26 @@ export default RootLayout;
   assert.ok(!flagged.some((flag) => /isn't carried to the document/.test(flag.why)));
 });
 
+// spliit's fixture: `<html lang={await getLocale()}>` went into the synchronous RootDocument, and vite build failed to parse it.
+test("<html lang={await getLocale()}> on the root layout: the await stays in the layout's attributes function, not in RootDocument", async () => {
+  const out = await migrate({
+    "locale.ts": `export async function getLocale() {\n  return "fr";\n}\n`,
+    "app/layout.tsx": `import { getLocale } from "../locale";
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang={await getLocale()}>
+      <body>{children}</body>
+    </html>
+  );
+}
+`,
+  });
+  const root = out["src/routes/__root.tsx"]!;
+  assert.doesNotMatch(root, /\bawait getLocale\b/);
+  assert.match(root, /<html \{\.\.\.documentAttributes\.html\}>/);
+  assert.match(out["app/layout.tsx"]!, /export async function nextToStartDocumentAttributes\(\{ children \}: \{ children: React\.ReactNode \}\) \{\n\n? {2}return \{ html: \{ "lang": \(await getLocale\(\)\) \}, body: \{  \} \};\n\}/);
+});
+
 test("an <html> attribute computed in nested code stays out of the document, and is flagged", async () => {
   const files = {
     "app/layout.tsx": `export default async function RootLayout({ children }: { children: React.ReactNode }) {
