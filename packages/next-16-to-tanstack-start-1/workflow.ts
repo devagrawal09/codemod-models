@@ -1380,7 +1380,10 @@ function relativeImport(fromFile: string, toFile: string): string {
 /** How a Next param is rebuilt from TanStack's params: `id`, or `slug` from `_splat`. */
 interface ParamSource {
   name: string;
-  from: "param" | "splat" | "optionalSplat" | "none";
+  from: "param" | "splat" | "optionalSplat" | "none" | "fixed";
+  /** For `fixed`: the URL segments it stands for, literal or another route param's; an array for a catch-all. */
+  parts?: ({ text: string } | { param: string })[];
+  array?: boolean;
 }
 
 /** One file route to write, and the Next.js files it renders or calls. */
@@ -1512,7 +1515,7 @@ function planFileRoutes(
   // maybe through an imported component the inventory can't see), so it isn't guessed.
   const uncovered = (document: string) => {
     const dir = document.slice(0, document.lastIndexOf("/") + 1);
-    return plan.routes.filter((route) => route.kind === "page" && !route.source.startsWith(dir)).map((route) => route.source);
+    return [...new Set(plan.routes.filter((route) => route.kind === "page" && !route.source.startsWith(dir)).map((route) => route.source))];
   };
   const notEveryPage = (document: string, pages: readonly string[], intro: string) =>
     new Error(
@@ -1579,6 +1582,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
     }
   };
   const routes: PlannedRoute[] = [];
+  const pageMatches: PageMatch[] = [];
   const skipped: Plan["skipped"] = [];
   const interceptions: Flag[] = [];
   const { routeFilePath, routeIdOfFolders } = router();
@@ -1656,6 +1660,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
       if (file.kind === "page") {
         const idDirs = idSegments(dirs);
         const splat = dirs.at(-1) === "$" && !decorate(dir, "layout");
+        pageMatches.push({ index: routes.length, segments: segments.filter((s) => s.kind !== "group"), dirs, splat });
         routes.push({
           kind: "page",
           routeFile: splat
@@ -1709,6 +1714,29 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
       .filter((r) => r.kind === "page" || r.kind === "handler")
       .map((r) => urlOf(r.id)),
   );
+  // `[...x]` needs a segment in Next.js, so its parent's URL goes to whichever page matches it otherwise
+  // (`[locale]/[...path]` takes /en/blog beside `[locale]/blog/[...path]`). TanStack's `$` takes that URL
+  // too, with nothing in it: an index route there renders the page Next.js picks, its params fixed.
+  for (const catchAll of pageMatches) {
+    const route = routes[catchAll.index];
+    if (!route || !catchAll.splat || catchAll.segments.at(-1)?.kind !== "catchAll") continue;
+    const parent = catchAll.segments.slice(0, -1);
+    const id = routeIdOfFolders(catchAll.dirs.slice(0, -1), "index");
+    if (served.has(urlOf(id))) continue;
+    const fallback = nextFallback(parent, pageMatches.filter((m) => m !== catchAll));
+    const page = fallback && routes[fallback.match.index];
+    if (!fallback || !page) continue;
+    // Next.js renders that page in its own layouts: a layout on the way to the catch-all, not to the page, would wrap it here.
+    const under = (child: string, layout: string) => child.startsWith(`${layout.replace(/\/$/, "")}/`);
+    if (routes.some((r) => r.kind === "layout" && under(id, r.id) && !under(page.id, r.id))) continue;
+    served.add(urlOf(id));
+    routes.push({
+      ...page,
+      routeFile: routeFilePath(routesRoot, catchAll.dirs.slice(0, -1), "index"),
+      id,
+      params: fallback.params,
+    });
+  }
   for (const layout of routes.filter((r) => r.kind === "layout")) {
     const url = urlOf(layout.id);
     if (served.has(url)) continue;
@@ -1748,6 +1776,58 @@ ${router().fileRouteStatement(route.id, [
   { note: "Not a page: the server's checks (src/start/next/request.ts) don't take this URL as one." },
   { name: "staticData", value: "{ nextToStartNoPage: true }" },
 ])}`;
+}
+
+/** A planned page route and the URL segments Next.js matches it by (groups left out). */
+interface PageMatch {
+  /** Its index in the planned routes. */
+  index: number;
+  segments: Segment[];
+  /** Its route folders, as planned. */
+  dirs: string[];
+  /** Planned as a `$` splat route. */
+  splat: boolean;
+}
+
+const MATCH_RANK: Partial<Record<Segment["kind"], number>> = { static: 3, dynamic: 2, catchAll: 1, optionalCatchAll: 0 };
+
+/**
+ * The page Next.js serves for `url`'s segments (a static one is that literal, a dynamic one any value
+ * of that param) and its params as fixed parts of the URL: at each segment, static beats dynamic beats
+ * catch-all beats optional catch-all. A page that only matches some values of a dynamic segment is out.
+ */
+function nextFallback(url: Segment[], pages: readonly PageMatch[]): { match: PageMatch; params: ParamSource[] } | null {
+  const part = (segment: Segment): { text: string } | { param: string } =>
+    segment.kind === "static" ? { text: segment.name } : { param: segment.name };
+  let best: { match: PageMatch; params: ParamSource[]; rank: number[] } | null = null;
+  for (const match of pages) {
+    const params: ParamSource[] = [];
+    const rank: number[] = [];
+    let ok = true;
+    let i = 0;
+    for (const segment of match.segments) {
+      const at = url[i];
+      if (segment.kind === "catchAll" || segment.kind === "optionalCatchAll") {
+        if (segment.kind === "catchAll" && i >= url.length) { ok = false; break; }
+        params.push({ name: segment.name, from: "fixed", array: true, parts: url.slice(i).map(part) });
+        rank.push(MATCH_RANK[segment.kind] ?? 0);
+        i = url.length;
+        continue;
+      }
+      if (!at || (at.kind !== "static" && at.kind !== "dynamic")) { ok = false; break; }
+      if (segment.kind === "static") {
+        if (at.kind !== "static" || at.name !== segment.name) { ok = false; break; }
+      } else if (segment.kind === "dynamic") {
+        params.push({ name: segment.name, from: "fixed", parts: [part(at)] });
+      } else { ok = false; break; }
+      rank.push(MATCH_RANK[segment.kind] ?? 0);
+      i++;
+    }
+    if (!ok || i !== url.length) continue;
+    const first = best ? rank.findIndex((value, k) => value !== best?.rank[k]) : 0;
+    if (!best || (first >= 0 && (rank[first] ?? -1) > (best.rank[first] ?? -1))) best = { match, params, rank };
+  }
+  return best && { match: best.match, params: best.params };
 }
 
 /** Route id segments: `[.]` escapes become dots. A `(group)` folder stays in the id, as TanStack Router's generator writes it, though not in the URL. */
@@ -1838,6 +1918,11 @@ function paramsExpression(params: ParamSource[], from = "params"): string {
         return `${key}: ${from}._splat ? ${from}._splat.split("/") : undefined`;
       case "none":
         return `${key}: undefined`;
+      case "fixed": {
+        const values = (p.parts ?? []).map((part) => "text" in part ? JSON.stringify(part.text)
+          : `${from}${/^[A-Za-z_$][\w$]*$/.test(part.param) ? `.${part.param}` : `[${JSON.stringify(part.param)}]`}`);
+        return `${key}: ${p.array ? `[${values.join(", ")}]` : values[0] ?? "undefined"}`;
+      }
     }
   });
   return `{ ${fields.join(", ")} }`;

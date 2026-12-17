@@ -503,6 +503,27 @@ test("a root layout under [locale] stays a layout route, and the root renders th
   assert.doesNotMatch(out["app/[locale]/layout.tsx"]!, /<html/);
 });
 
+// nodejs.org: /en/blog is in the sitemap; Next.js serves it from [locale]/[...path] with path ["blog"].
+test("a catch-all's parent URL no page serves goes to the page Next.js matches it with, its params fixed", async () => {
+  const out = await migrate({
+    "app/[locale]/[...path]/page.tsx": `export default async function Outer({ params }: { params: Promise<{ locale: string; path: string[] }> }) {\n  const { path } = await params;\n  return <h1>{path.join("/")}</h1>;\n}\n`,
+    "app/[locale]/blog/[...path]/page.tsx": `export default async function Blog({ params }: { params: Promise<{ path: string[] }> }) {\n  const { path } = await params;\n  return <h1>{path.join("/")}</h1>;\n}\n`,
+    "app/docs/[slug]/page.tsx": `export default async function Doc({ params }: { params: Promise<{ slug: string }> }) {\n  return <h1>{(await params).slug}</h1>;\n}\n`,
+    "app/docs/api/[...rest]/page.tsx": `export default function Api() {\n  return <h1>api</h1>;\n}\n`,
+    "app/docs/guide/layout.tsx": `export default function Guide({ children }: { children: React.ReactNode }) {\n  return <section>{children}</section>;\n}\n`,
+    "app/docs/guide/[...rest]/page.tsx": `export default function Guide() {\n  return <h1>guide</h1>;\n}\n`,
+  });
+  const blog = out["src/routes/$locale/blog/index.tsx"]!;
+  assert.match(blog, /createFileRoute\("\/\$locale\/blog\/"\)/);
+  assert.match(blog, /from "\.\.\/\.\.\/\.\.\/\.\.\/app\/\[locale\]\/\[\.\.\.path\]\/page"/);
+  assert.match(blog, /\{ locale: data\.params\.locale, path: \["blog"\] \}/);
+  assert.doesNotMatch(blog, /_splat/);
+  // A dynamic segment beats a catch-all: /docs/api is [slug] "api".
+  assert.match(out["src/routes/docs/api/index.tsx"]!, /app\/docs\/\[slug\]\/page"[\s\S]*\{ slug: "api" \}/);
+  // /docs/guide would render inside guide's layout, which Next.js doesn't: not given [slug]'s page.
+  assert.doesNotMatch(out["src/routes/docs/guide/index.tsx"] ?? "", /\[slug\]/);
+});
+
 test("vite.config loads the .env files before next.config's imports run", async () => {
   const out = await migrate({ "next.config.ts": `import "./env";\nexport default {};\n`, "env.ts": "export {};\n" });
   assert.match(out["vite.config.ts"]!, /^\/\/ Written by[^\n]*\n\/\/[^\n]*\nimport "\.\/src\/start\/load-env";\n/);
