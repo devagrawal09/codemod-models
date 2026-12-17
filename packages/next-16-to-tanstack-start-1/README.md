@@ -146,6 +146,8 @@ Grouped by what you do about it. Most of these are also in the run's output, und
   - A `proxy.ts` rewrite to a hex-escaped spelling of a public file answers 404; Next.js serves the file.
   - Under `basePath`, a page and a public file with the same name (`/base/%61bout`) take two redirects and end at 404.
   - An unmounted page's trailing-slash redirect is a 307; Next.js's is a 308.
+  - With `skipTrailingSlashRedirect: true`, `/admin%2Fsettings/` answers 404 before proxy; Next.js runs the proxy, which answered 307 in the fixture. A covered public file asked for with a trailing slash also answers 404 even if the proxy lets it through; Next.js serves it.
+  - With the same opt-out, the `/guarded/` fixture's layout redirects to login on both. Next.js's 307 body contains the guarded page's marker; the migrated response body is empty.
   - `/admin\settings` answers proxy.ts's own response (a 307 to login, say); Next.js first sends a 308 to `/admin/settings`.
   - On Linux, in a cold `vite dev`, a server function called before the dev server has rendered its page is refused (it runs on macOS). It fails closed; the built server isn't affected.
 - **In `vite dev` only, two near-miss public paths answer 404 where Next.js runs proxy.ts:** a covered path with a NUL byte (`/admin/report.txt%00`, no such file), and a covered path that misses a file only by letter case. Next.js (and the built server) redirect those to proxy.ts's answer (login, say). Dev's static middleware answers before proxy.ts runs. Nothing is served that shouldn't be; the difference is the status.

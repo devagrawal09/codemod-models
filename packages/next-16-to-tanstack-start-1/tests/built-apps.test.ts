@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 
 
 // @ts-expect-error: a plain .mjs module without types
-import { bootRace, buildMigrated, migrateFixture, rawRequest, request, run, setRuntimeFiles, withBuiltServer } from "./tools/built-fixture.mjs";
+import { bootRace, buildMigrated, buildNext, migrateFixture, rawRequest, request, run, setRuntimeFiles, withBuiltServer } from "./tools/built-fixture.mjs";
 // @ts-expect-error: a plain .mjs module without types
 import { paramDifferences, paramNavigation, paramTable, writeParamFixture } from "./tools/param-encoding.mjs";
 
@@ -143,6 +143,55 @@ test("skipTrailingSlashRedirect keeps incoming slashes even without basePath", o
       assert.match(response.body, /slash page/, path);
     }
   }));
+});
+
+test("with the slash redirect disabled, exact and subtree proxy matchers agree with Next", options, async () => {
+  const paths = ["/admin", "/admin/", "/admin/x", "/admin/x/"];
+  for (const matcher of ["/admin", "/admin/:path*"]) {
+    const dir = mkdtempSync(join(tmpdir(), "next-to-start-slash-matcher-"));
+    try {
+      const files = {
+        "package.json": manifest("slash-matcher"),
+        "next.config.mjs": "export default { skipTrailingSlashRedirect: true };",
+        "app/layout.tsx": documentLayout,
+        "app/page.tsx": text("Home"),
+        "app/admin/page.tsx": text("Admin", "MATCHER-PAGE"),
+        "app/admin/x/page.tsx": text("Child", "MATCHER-PAGE"),
+        "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";
+export function proxy(request: NextRequest) {
+  const response = NextResponse.redirect(new URL("/login", request.url));
+  response.headers.set("x-proxy-path", request.nextUrl.pathname);
+  return response;
+}
+export const config = { matcher: [${JSON.stringify(matcher)}] };`,
+      };
+      for (const [path, content] of Object.entries(files)) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), content);
+      }
+      const rows: Record<string, unknown[]> = {};
+      for (const framework of ["next", "start"]) {
+        if (framework === "next") buildNext(dir);
+        else buildMigrated(dir);
+        await withBuiltServer(dir, { framework, exactNextNetwork: framework === "next" }, async (origin: string) => {
+          rows[framework] = [];
+          for (const path of paths) {
+            const result: Response = await request(origin, path);
+            const seen = result.headers["x-proxy-path"] ?? null;
+            const location = result.headers.location ? new URL(result.headers.location, origin).pathname : null;
+            const row = [path, result.status, seen, location, result.body.includes("MATCHER-PAGE")];
+            console.log("slash matcher", framework, matcher, JSON.stringify(row));
+            rows[framework].push(row);
+          }
+        });
+      }
+      assert.deepEqual(rows.next, paths.map((path, index) =>
+        index < 2 || matcher.endsWith(":path*") ? [path, 307, path, "/login", false] : [path, 200, null, null, true]), matcher);
+      assert.deepEqual(rows.start, rows.next, matcher);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
 });
 
 test("live page cache control is private; route handlers and static assets keep distinct policies", options, async () => {
