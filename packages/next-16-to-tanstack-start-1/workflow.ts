@@ -3458,6 +3458,8 @@ function buildSetup(
       };
       const allowed = allowedOriginsFlag(unreadRoot, unread, (path) => (files.exists(path) ? files.read(path) : null));
       if (allowed) facts.unreadAllowedOrigins = { file: unread, ...allowed };
+      // What to know when carrying the options by hand.
+      facts.computedTargets = [...fallbackRewriteFlags(unreadRoot, unread), ...serverPhaseFlags(unreadRoot, unread)];
     }
   }
   written.push(at("app.config.ts"));
