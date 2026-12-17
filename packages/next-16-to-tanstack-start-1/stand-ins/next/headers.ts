@@ -4,6 +4,7 @@
 // a call from the browser throws.
 import { createServerOnlyFn } from "@tanstack/react-start";
 import { deleteCookie, getCookies, getRequestHeaders, setCookie } from "@tanstack/react-start/server";
+import { markRevalidated } from "./cache";
 import { syncable } from "./syncable";
 
 export type ReadonlyHeaders = Headers;
@@ -35,6 +36,7 @@ function writeCookie(nameOrCookie: string | (RequestCookie & CookieOptions), val
     const { name, value, ...options } = nameOrCookie;
     setCookie(name, value, options);
   }
+  markRevalidated();
 }
 
 // cookies() resolves to this store (syncable: also readable synchronously, as older Next.js code does);
@@ -46,7 +48,10 @@ const readCookies = () => {
     getAll: (name?: string): RequestCookie[] => all().filter((c) => name === undefined || c.name === name),
     has: (name: string): boolean => all().some((c) => c.name === name),
     set: writeCookie,
-    delete: (name: string) => deleteCookie(name),
+    delete: (name: string) => {
+      deleteCookie(name);
+      markRevalidated();
+    },
     toString: () => all().map((c) => `${c.name}=${encodeURIComponent(c.value)}`).join("; "),
   };
 };
