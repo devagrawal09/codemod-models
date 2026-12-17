@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { migrate, outputOf } from "./harness.ts";
+import { LAYOUT, PAGE, manifest, migrate, outputOf } from "./harness.ts";
 
 const page = (name: string) => `export default function ${name}() {\n  return <p>${name}</p>;\n}\n`;
 
@@ -223,16 +223,15 @@ test("app/%5Fsecret (Next.js serves /_secret) is skipped and flagged, and a link
   assert.ok(flagged.some((f) => f.file === "app/%5Fsecret/page.tsx" && /"_secret"/.test(f.why)));
 });
 
-test("both proxy.ts and middleware.ts (Next.js refuses to build) are flagged, not fatal; neither is wired into server.ts", async () => {
+// The PeaNUT replay (Duet r2, N1): a migration must never build an app that silently lacks the proxy Next.js runs.
+// With both proxy.ts and middleware.ts Next.js refuses to build; the migration used to flag it and wire neither, so
+// the migrated app built and served every route ungated. Now it stops before anything is written.
+test("both proxy.ts and middleware.ts (Next.js refuses to build) stop the migration before anything is written, naming both", async () => {
   const files = {
     "proxy.ts": `import { NextResponse } from "next/server";\nexport function proxy() {\n  return NextResponse.next();\n}\n`,
     "middleware.ts": `import { NextResponse } from "next/server";\nexport function middleware() {\n  return NextResponse.next();\n}\n`,
   };
-  const out = await migrate(files);
-  assert.doesNotMatch(out["src/server.ts"]!, /proxyModule/);
-  const { flagged } = await outputOf(files);
-  const flag = flagged.find((f) => /one request boundary/.test(f.why));
-  assert.match(flag?.why ?? "", /\(proxy\.ts, middleware\.ts\): no request boundary runs in front of Start/);
+  await assert.rejects(migrate(files), /proxy\.ts, middleware\.ts: Next\.js only allows one request boundary\. Nothing was written/);
 });
 
 test("a pages API route TanStack can't spell is left out and flagged; the others are written", async () => {
@@ -399,7 +398,7 @@ test("a spread of an imported config that is empty sets nothing: middleware.ts i
 });
 
 // Review of 1083d5a8: a plugin wrapper that can set pageExtensions makes them unknown; one not installed is assumed, and flagged.
-test("a config wrapped in a plugin whose code sets pageExtensions leaves middleware.ts unwired and flagged; an uninstalled plugin wires it and says so", async () => {
+test("a config wrapped in a plugin whose code sets pageExtensions still wires middleware.ts, flagged; an uninstalled plugin wires it and says so", async () => {
   const middleware = `import { NextResponse } from "next/server";\nexport function middleware() {\n  return NextResponse.next();\n}\n`;
   const sets = {
     "node_modules/mdx-plugin/package.json": JSON.stringify({ name: "mdx-plugin", version: "1.0.0", main: "index.js" }),
@@ -407,8 +406,9 @@ test("a config wrapped in a plugin whose code sets pageExtensions leaves middlew
     "next.config.mjs": `import createMDX from "mdx-plugin";\nconst withMDX = createMDX();\nexport default withMDX({});\n`,
     "middleware.ts": middleware,
   };
-  assert.doesNotMatch((await migrate(sets))["src/start/proxy-pipeline.ts"] ?? "", /proxyModule/);
-  assert.ok((await outputOf(sets)).flagged.some((f) => /withMDX \(from mdx-plugin\) may set pageExtensions \(middleware\.ts\): no request boundary/.test(f.why)));
+  // Running a proxy Next.js might not have run fails closed; leaving it out failed open (the PeaNUT replay).
+  assert.match((await migrate(sets))["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/middleware";/);
+  assert.ok((await outputOf(sets)).flagged.some((f) => /^withMDX \(from mdx-plugin\) may set pageExtensions: middleware\.ts is moved as the request boundary anyway/.test(f.why)));
   const missing = {
     "next.config.mjs": `import createNextIntlPlugin from "not-installed-plugin";\nconst withNextIntl = createNextIntlPlugin();\nexport default withNextIntl({});\n`,
     "middleware.ts": middleware,
@@ -417,14 +417,66 @@ test("a config wrapped in a plugin whose code sets pageExtensions leaves middlew
   assert.ok((await outputOf(missing)).flagged.some((f) => f.file === "next.config.mjs" && /withNextIntl \(from not-installed-plugin, not installed, or a symlink the migration doesn't follow\) wasn't read, so Next\.js's default pageExtensions were assumed[^]*would hide a renamed middleware or proxy file/.test(f.why)));
 });
 
-test("a single middleware under unknown pageExtensions does not get a delete-the-other warning", async () => {
-  const { flagged } = await outputOf({
+test("a single middleware under unknown pageExtensions is wired and flagged, without a delete-the-other warning", async () => {
+  const files = {
     "next.config.mjs": `import extensions from "./options.mjs";\nexport default { ...extensions };\n`,
     "middleware.ts": `export default function middleware() { return new Response(null); }\n`,
-  });
-  const flag = flagged.find(flag => flag.why.includes("(middleware.ts): no request boundary"));
-  assert.match(flag?.why ?? "", /Make pageExtensions statically readable/);
-  assert.doesNotMatch(flag?.why ?? "", /delete the other/);
+  };
+  assert.match((await migrate(files))["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/middleware";/);
+  const { flagged } = await outputOf(files);
+  const flag = flagged.find(flag => flag.why.includes("middleware.ts is moved as the request boundary anyway"));
+  assert.ok(flag, JSON.stringify(flagged));
+  assert.doesNotMatch(flag.why, /delete the other/);
+});
+
+// The rule after the PeaNUT replay, for the request boundary and instrumentation alike: with pageExtensions uncertain,
+// a file with a default extension is moved and flagged; one with only another ending (proxy.page.ts, which Next.js runs
+// only if the plugin sets that extension) stops the migration before anything is written. Readable pageExtensions
+// that include the ending wire it as before.
+test("uncertain pageExtensions: proxy.ts and instrumentation.ts are moved and flagged; only proxy.page.ts or instrumentation.page.ts stops the migration", async () => {
+  const unreadable = { "next.config.mjs": `import withPlugin from "./plugin.mjs";\nexport default withPlugin({});\n`, "plugin.mjs": `export default (config) => ({ ...config, pageExtensions: config.pageExtensions ?? ["page.ts", "tsx"] });\n` };
+  const proxy = `import { NextResponse } from "next/server";\nexport function proxy() {\n  return NextResponse.next();\n}\n`;
+  const register = `export async function register() {\n  console.log("registered");\n}\n`;
+  const wired = await migrate({ ...unreadable, "proxy.ts": proxy, "instrumentation.ts": register });
+  assert.match(wired["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/proxy";/);
+  assert.ok(Object.values(wired).some((text) => /instrumentation/.test(String(text)) && /register/.test(String(text))), "instrumentation.ts is moved to a Nitro plugin");
+  const { flagged } = await outputOf({ ...unreadable, "proxy.ts": proxy, "instrumentation.ts": register });
+  assert.ok(flagged.some((f) => /proxy\.ts is moved as the request boundary anyway/.test(f.why)), JSON.stringify(flagged));
+  assert.ok(flagged.some((f) => /instrumentation\.ts is moved as the instrumentation file anyway/.test(f.why)), JSON.stringify(flagged));
+  await assert.rejects(migrate({ ...unreadable, "proxy.page.ts": proxy }), /proxy\.page\.ts: Next\.js runs this as the app's request boundary only if pageExtensions include its ending, and withPlugin \(from \.\/plugin\.mjs\) may set pageExtensions[^]*Nothing was written/);
+  await assert.rejects(migrate({ ...unreadable, "instrumentation.page.ts": register }), /instrumentation\.page\.ts: Next\.js runs this as the app's instrumentation file only if pageExtensions include its ending/);
+  // Readable pageExtensions that include the ending: proxy.page.ts is the request boundary, as before.
+  const readable = await migrate({ "next.config.mjs": `export default { pageExtensions: ["page.ts", "page.tsx"] };\n`, "app/layout.page.tsx": LAYOUT, "app/page.page.tsx": PAGE, "proxy.page.ts": proxy });
+  assert.match(readable["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/proxy\.page";/);
+});
+
+// The last check before the write is independent of how the inventory chose the files: given an inventory that
+// planned no proxy and no instrumentation for an app with src/proxy.ts and src/instrumentation.ts, the run stops
+// before anything is written.
+test("an inventory that plans no proxy or instrumentation for an app that has them stops the run before the write", async () => {
+  const { runWorkflow } = await import("codemod/testing");
+  const { fileURLToPath } = await import("node:url");
+  const WORKFLOW = fileURLToPath(new URL("../workflow.ts", import.meta.url));
+  const INVENTORY = "Inventory the Next.js app: routes, config, fonts, assets";
+  const CHECK = "Check the request boundary and instrumentation Next.js runs are both moved";
+  const target = {
+    "package.json": manifest(),
+    "src/app/layout.tsx": LAYOUT,
+    "src/app/page.tsx": PAGE,
+    "src/proxy.ts": `export function proxy() {\n  return new Response(null, { status: 401 });\n}\n`,
+    "src/instrumentation.ts": `export async function register() {}\n`,
+  };
+  const params = { install: false, finalize: false };
+  const first = await runWorkflow(WORKFLOW, { host: "quickjs", target, params, until: INVENTORY });
+  const inventory = first.step(INVENTORY).result as Record<string, unknown>;
+  assert.equal(inventory.proxyFile, "src/proxy.ts");
+  assert.equal(inventory.instrumentationFile, "src/instrumentation.ts");
+  for (const blanked of [{ proxyFile: null }, { instrumentationFile: null }]) {
+    const run = await runWorkflow(WORKFLOW, { host: "quickjs", target, params, given: { [INVENTORY]: { ...inventory, ...blanked } } as never });
+    assert.equal(run.status, "failed", JSON.stringify(blanked));
+    assert.match(String(run.step(CHECK).error ?? run.error), "proxyFile" in blanked ? /src\/proxy\.ts: Next\.js runs this request boundary, and the migration planned none\. Nothing was written/ : /src\/instrumentation\.ts: Next\.js runs this instrumentation file, and the migration planned none/);
+    assert.deepEqual(Object.keys(run.changes), []);
+  }
 });
 
 test("next/link and next/navigation re-exported through a barrel point at the stand-ins and are counted as kept", async () => {

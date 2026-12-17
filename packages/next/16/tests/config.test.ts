@@ -166,6 +166,40 @@ test("a config wrapped in a plugin: pageExtensions are unknown when the plugin's
   assert.equal(spreadInPlugin.unknown, "withPlugin (from page-plugin) may set pageExtensions");
 });
 
+// PeaNUT (Duet r2, N1): `const withBundleAnalyzer = require('@next/bundle-analyzer')({...})` in a CommonJS next.config.js,
+// exported as `cond ? withBundleAnalyzer(nextConfig) : nextConfig`. The wrapper was followed to a call of `require`,
+// which has no declaration or import, so it counted as "may set pageExtensions (its code couldn't be read)", and the
+// proxy wasn't wired. require("x"), require("x").default and calls of them are now read as an import of "x".
+test("a plugin loaded with require() is read as an import: PeaNUT's bundle analyzer, its .default, and one written inline", async () => {
+  const probe = () => {
+    const n = next();
+    const a = n.appRouterApp();
+    return { proxy: n.proxyFile(a), unknown: a.pageExtensionsUnknown?.why ?? null, assumed: a.pageExtensionsAssumed?.why ?? null };
+  };
+  const analyzer = {
+    "node_modules/@next/bundle-analyzer/package.json": JSON.stringify({ name: "@next/bundle-analyzer", version: "16.4.6", main: "index.js" }),
+    "node_modules/@next/bundle-analyzer/index.js": `module.exports = ({ enabled = true } = {}) => (nextConfig = {}) => ({ ...nextConfig, webpack(config) { return config; } });\n`,
+  };
+  const sets = {
+    "node_modules/page-plugin/package.json": JSON.stringify({ name: "page-plugin", version: "1.0.0", main: "index.js" }),
+    "node_modules/page-plugin/index.js": `exports.default = () => (config) => ({ ...config, pageExtensions: ["page.ts"] });\n`,
+  };
+  const base = { "src/app/page.tsx": "", "src/proxy.ts": "export function proxy() {}" };
+  for (const config of [
+    // PeaNUT's next.config.js, as is.
+    `const withBundleAnalyzer = require('@next/bundle-analyzer')({ enabled: process.env.ANALYZE === 'true' })\n\n/** @type {import('next').NextConfig} */\nconst nextConfig = { output: 'standalone' }\n\nmodule.exports = process.env.ANALYZE === 'true' ? withBundleAnalyzer(nextConfig) : nextConfig\n`,
+    `const withBundleAnalyzer = require('@next/bundle-analyzer')({ enabled: false })\nmodule.exports = withBundleAnalyzer({})\n`,
+    `const createAnalyzer = require('@next/bundle-analyzer')\nconst withBundleAnalyzer = createAnalyzer({ enabled: false })\nmodule.exports = withBundleAnalyzer({})\n`,
+    `module.exports = require('@next/bundle-analyzer')({ enabled: false })({})\n`,
+  ]) {
+    assert.deepEqual(await inStep(probe, app({ ...base, ...analyzer, "next.config.js": config })), { proxy: "src/proxy.ts", unknown: null, assumed: null }, config);
+  }
+  const viaDefault = await inStep(probe, app({ ...base, ...sets, "next.config.js": `const withPages = require('page-plugin').default()\nmodule.exports = withPages({})\n` }));
+  assert.equal(viaDefault.unknown, "withPages (from page-plugin) may set pageExtensions");
+  const uninstalled = await inStep(probe, app({ ...base, "next.config.js": `const withX = require('not-installed')({})\nmodule.exports = withX({})\n` }));
+  assert.deepEqual(uninstalled, { proxy: "src/proxy.ts", unknown: null, assumed: "withX (from not-installed, not installed, or a symlink the migration doesn't follow) wasn't read" });
+});
+
 test("dynamic pageExtensions flags provisional inventory without aborting app discovery", async () => {
   const target = withConfig(`import { base } from "./base";
 export default { pageExtensions: [...base, "mdx"] };`);

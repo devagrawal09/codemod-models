@@ -291,6 +291,27 @@ function installedPackageDir(fromDir: string, name: string): string | null {
   }
 }
 
+/**
+ * The module `node` loads with CommonJS: "x" for `require("x")`, `require("x").default`, and a call of either
+ * (`require("x")(options)`); null for anything else.
+ */
+function requiredSpecifier(node: SgNode | null): string | null {
+  let current = node;
+  for (let guard = 0; current && guard < 6; guard++) {
+    if (current.kind() === "parenthesized_expression") current = current.children().find((c) => c.isNamed()) ?? null;
+    else if (current.kind() === "member_expression" && current.field("property")?.text() === "default") current = current.field("object");
+    else if (current.kind() === "call_expression") {
+      const callee = current.field("function");
+      if (callee?.kind() === "identifier" && callee.text() === "require") {
+        const argument = current.field("arguments")?.children().find((c) => c.isNamed());
+        return (argument && stringValue(argument)) || null;
+      }
+      current = callee;
+    } else return null;
+  }
+  return null;
+}
+
 export type WrapperExtensions =
   | { sets: true; why: string }
   | { sets: false; uninstalled?: string };
@@ -303,20 +324,28 @@ export type WrapperExtensions =
  */
 export function wrapperPageExtensions(root: SgNode, file: string, wrapper: string): WrapperExtensions {
   const word = /\bpageExtensions\b/;
-  let name = /^[A-Za-z_$][\w$]*/.exec(wrapper)?.[0] ?? "";
-  for (let hops = 0; name && hops < 4; hops++) {
-    const decl = localDeclaration(root, name);
-    if (decl) {
-      const value = decl.valueNode;
-      if (value.kind() === "call_expression") {
-        name = /^[A-Za-z_$][\w$]*/.exec(value.field("function")?.text() ?? "")?.[0] ?? "";
-        continue;
+  // A plugin written inline: require("x")(options)(config).
+  const inline = /^require\s*\(\s*(["'`])([^"'`]+)\1\s*\)/.exec(wrapper)?.[2] ?? null;
+  let name = inline ? "" : /^[A-Za-z_$][\w$]*/.exec(wrapper)?.[0] ?? "";
+  for (let hops = 0; (name || inline) && hops < 4; hops++) {
+    let specifier: string | null = inline;
+    if (!specifier) {
+      const decl = localDeclaration(root, name);
+      if (decl) {
+        const value = decl.valueNode;
+        // `const withX = require("x")(options)`, `require("x").default`, `require("x")`: as an import of "x".
+        specifier = requiredSpecifier(value);
+        if (!specifier && value.kind() === "call_expression") {
+          name = /^[A-Za-z_$][\w$]*/.exec(value.field("function")?.text() ?? "")?.[0] ?? "";
+          continue;
+        }
+        if (!specifier) return word.test(value.text()) ? { sets: true, why: `${wrapper} may set pageExtensions` } : { sets: false };
+      } else {
+        const statement = root.children().find((child) => child.kind() === "import_statement" &&
+          child.children().find((c) => c.kind() === "import_clause")?.findAll({ rule: { kind: "identifier" } }).some((id) => id.text() === name));
+        specifier = (statement && stringValue(statement.field("source"))) || null;
       }
-      return word.test(value.text()) ? { sets: true, why: `${wrapper} may set pageExtensions` } : { sets: false };
     }
-    const statement = root.children().find((child) => child.kind() === "import_statement" &&
-      child.children().find((c) => c.kind() === "import_clause")?.findAll({ rule: { kind: "identifier" } }).some((id) => id.text() === name));
-    const specifier = statement && stringValue(statement.field("source"));
     if (!specifier) break;
     if (specifier.startsWith(".") || specifier.startsWith("#")) {
       const targets = moduleTargets(file, specifier);

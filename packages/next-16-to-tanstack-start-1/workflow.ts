@@ -436,6 +436,10 @@ export default async function nextToTanStackStart({
   ];
   const otherWrites = pieces.filter((piece) => piece !== code).flatMap(({ written }) => written);
 
+  // Independent of how the inventory chose them: no app that builds without a proxy or instrumentation file Next.js runs.
+  const movedConventionFiles = { proxyFile: inventory.proxyFile, instrumentationFile: inventory.instrumentationFile };
+  await step("Check the request boundary and instrumentation Next.js runs are both moved", () => checkConventionFilesMoved(app, movedConventionFiles));
+
   const editedManifests = await step("Write every planned change and update package.json's dependencies and scripts", () => {
     const contested = code.wholeFileWrites.find((file) => otherWrites.includes(file));
     if (contested)
@@ -1289,43 +1293,106 @@ function readProxyFile(app: NextApp): {
   proxyFile: string | null;
   proxyFlag: Flag | null;
 } {
-  const found = next().proxyFile(app);
-  if (found === null || typeof found === "string")
-    return { proxyFile: found, proxyFlag: null };
-  // Nothing found with the default extensions: the pageExtensions flag already says the inventory is provisional.
-  if (!found.candidates.length) return { proxyFile: null, proxyFlag: null };
-  return {
-    proxyFile: null,
-    proxyFlag: {
-      file: found.file,
-      line: found.line,
-      why: `${found.why} (${found.candidates.join(", ")}): no request boundary runs in front of Start. ${
-        app.pageExtensionsUnknown
-          ? "Make pageExtensions statically readable or wire this boundary into src/server.ts by hand"
-          : "Keep one (Next.js 16 reads proxy.ts), delete the other, and run the migration again on the restored checkout"
-      }`,
-    },
-  };
+  const { file, flag } = conventionFileToMove(app, next().proxyFile(app), ["proxy", "middleware"], "request boundary", "a proxy Next.js might not have run only fails closed, while leaving one out would serve every route ungated");
+  return { proxyFile: file, proxyFlag: flag };
 }
 
-/** instrumentation.ts as the model found it; an uncertain one is flagged, not migrated. */
+/** instrumentation.ts as the model found it, by the same rule as the request boundary (conventionFileToMove). */
 function readInstrumentationFile(app: NextApp): {
   instrumentationFile: string | null;
   instrumentationFlag: Flag | null;
 } {
-  const found = next().instrumentationFile(app);
-  if (found === null || typeof found === "string")
-    return { instrumentationFile: found, instrumentationFlag: null };
-  if (!found.candidates.length)
-    return { instrumentationFile: null, instrumentationFlag: null };
+  const { file, flag } = conventionFileToMove(app, next().instrumentationFile(app), ["instrumentation"], "instrumentation file", "leaving it out would skip register() (often what sets up auth, tracing or the database) without a sign");
+  return { instrumentationFile: file, instrumentationFlag: flag };
+}
+
+/** Next.js's default pageExtensions: what it looks for when next.config doesn't set them. */
+const DEFAULT_CONVENTION_EXTENSIONS = ["tsx", "ts", "jsx", "js"] as const;
+
+/**
+ * Where Next.js looks for a convention file of `names` (proxy, middleware, instrumentation): next to the app's app/
+ * directory, so in src/ when the app has one. `default` holds those with a default extension; `other`, files of
+ * those names with any other JS or TS ending (`proxy.page.ts`), which only a pageExtensions setting makes Next run.
+ */
+function conventionCandidates(app: { dir: string; hasSrc: boolean }, names: readonly string[]): { default: string[]; other: string[] } {
+  const dir = inApp(app, app.hasSrc ? "src" : ".").replace(/\/\.$|^\.$/, "");
+  const all = files.list(`${dir ? `${dir}/` : ""}*`);
+  const named = all.filter((path) => {
+    const leaf = path.split("/").at(-1)!;
+    return names.some((name) => leaf.startsWith(`${name}.`)) && /\.[cm]?[jt]sx?$/.test(leaf);
+  });
+  const isDefault = (path: string) => names.some((name) => DEFAULT_CONVENTION_EXTENSIONS.some((ext) => path.endsWith(`/${name}.${ext}`) || path === `${name}.${ext}`));
+  return { default: named.filter(isDefault).sort(), other: named.filter((path) => !isDefault(path)).sort() };
+}
+
+/**
+ * Which proxy/middleware or instrumentation file to move, from what the model found (`found`). A migration must
+ * never produce an app that builds and silently lacks one the Next.js app runs (the PeaNUT replay: an unreadable
+ * next.config plugin left src/proxy.ts out, and every page and server function served without its login gate):
+ * - pageExtensions known, one file: move it.
+ * - pageExtensions uncertain (a plugin may set them, or they can't be read) and one file with a default extension:
+ *   move it and flag the assumption. Running one Next.js might have ignored fails closed; dropping one fails open.
+ * - two candidates (proxy.ts and middleware.ts, say), which Next.js refuses to build, or, with pageExtensions
+ *   uncertain, only files with another ending (proxy.page.ts), which Next.js runs only if the plugin sets that
+ *   extension: stop before anything is written, naming the files and why.
+ */
+function conventionFileToMove(
+  app: NextApp,
+  found: ReturnType<ReturnType<typeof next>["proxyFile"]>,
+  names: readonly string[],
+  what: string,
+  failOpen: string,
+): { file: string | null; flag: Flag | null } {
+  const uncertain = app.pageExtensionsUnknown ?? app.pageExtensionsAssumed ?? null;
+  if (found === null || typeof found === "string") {
+    if (found !== null || !uncertain) return { file: found, flag: null };
+    // pageExtensions assumed to be the defaults (an unreadable plugin) and nothing found with them.
+    const { other } = conventionCandidates(app, names);
+    if (other.length)
+      throw new Error(otherEndingStop(app, other, what, uncertain.why, failOpen));
+    return { file: null, flag: null };
+  }
+  const candidates = found.candidates;
+  if (candidates.length > 1 || !app.pageExtensionsUnknown)
+    throw new Error(`${candidates.join(", ")}: ${found.why}. Nothing was written: Next.js runs one ${what}, and the migration won't pick one (${failOpen}). Keep the one Next.js runs (Next.js 16 reads proxy.ts), delete the other, and run the migration again`);
+  if (!candidates.length) {
+    const { other } = conventionCandidates(app, names);
+    if (other.length)
+      throw new Error(otherEndingStop(app, other, what, found.why, failOpen));
+    return { file: null, flag: null };
+  }
+  const file = candidates[0]!;
   return {
-    instrumentationFile: null,
-    instrumentationFlag: {
+    file: names.includes("instrumentation") ? file : app.dir === "." ? file : file.slice(app.dir.length + 1),
+    flag: {
       file: found.file,
       line: found.line,
-      why: `${found.why} (${found.candidates.join(", ") || "no candidate"}): register() and onRequestError aren't moved to a Nitro plugin; do it by hand`,
+      why: `${found.why}: ${file} is moved as the ${what} anyway, as if pageExtensions were Next.js's defaults (${failOpen}). If the plugin sets pageExtensions without "${file.split(".").pop()}", Next.js didn't run it: check that the migrated app should`,
     },
   };
+}
+
+/** Why the migration stops: `other` (proxy.page.ts) runs as the app's `what` only if pageExtensions include its ending. */
+function otherEndingStop(app: NextApp, other: readonly string[], what: string, why: string, failOpen: string): string {
+  const also = conventionCandidates(app, ["proxy", "middleware", "instrumentation"]).other.filter((file) => !other.includes(file));
+  return `${other.join(", ")}: Next.js runs ${other.length === 1 ? "this" : "one of these"} as the app's ${what} only if pageExtensions include its ending, and ${why}, so the migration can't tell whether it does. Nothing was written: ${failOpen}.${also.length ? ` The same holds for ${also.join(", ")}.` : ""} Make next.config's pageExtensions readable (written in next.config, or the plugin installed as a readable package), or rename the files to a default extension (.ts, .tsx, .js, .jsx), and run the migration again`;
+}
+
+/**
+ * The last check before the write, independent of how the files above were chosen: a proxy/middleware or
+ * instrumentation file Next.js runs under its default extensions (unless next.config's readable pageExtensions
+ * leave that ending out, so Next.js provably doesn't) must be moved. Throws naming it otherwise.
+ */
+function checkConventionFilesMoved(app: NextApp, moved: { proxyFile: string | null; instrumentationFile: string | null }): { checked: string[] } {
+  const known = app.pageExtensionsUnknown || app.pageExtensionsAssumed ? null : next({ checkVersion: false }).appOf(app.manifest).pageExtensions;
+  const checked: string[] = [];
+  for (const [names, file, what] of [[["proxy", "middleware"], moved.proxyFile, "request boundary"], [["instrumentation"], moved.instrumentationFile, "instrumentation file"]] as const) {
+    const runs = conventionCandidates(app, names).default.filter((path) => !known || known.some((ext) => path.endsWith(`.${ext}`)));
+    checked.push(...runs);
+    if (runs.length && !file)
+      throw new Error(`${runs.join(", ")}: Next.js runs this ${what}, and the migration planned none. Nothing was written: the migrated app would build and serve without it. This is a bug in the migration; please report it with next.config`);
+  }
+  return { checked };
 }
 
 /** The Tailwind PostCSS range, or a flag when the model couldn't read the PostCSS config. */
