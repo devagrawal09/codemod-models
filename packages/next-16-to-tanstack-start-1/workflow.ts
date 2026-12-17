@@ -10563,7 +10563,7 @@ function viteConfigText({
     'import appConfig from "./app.config";',
     'import { appEnv } from "./src/start/app-env";',
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
-    'import { actionReferenceEnvironments, devServer, flightControlDigests, forwardedHeadersDev } from "./src/start/dev-server";',
+    'import { actionReferenceEnvironments, basePathDev, devServer, flightControlDigests, forwardedHeadersDev } from "./src/start/dev-server";',
     'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
     'import { serverFunctionPages } from "./src/start/server-function-pages";',
     'import { runtimeEnvBuild } from "./src/start/runtime-env-build";',
@@ -10572,6 +10572,7 @@ function viteConfigText({
   ];
   const plugins = [
     "forwardedHeadersDev()",
+    "basePathDev(basePath)",
     ...(facts.proxyAssets ? ["staticProxyDev(basePath)"] : []),
     ...(facts.runtimeFiles ? ["runtimeFileReads()"] : []),
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),

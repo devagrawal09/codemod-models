@@ -124,7 +124,10 @@ const files = {
     return new Response("saved");
   }`,
 };
-if (base) files["next.config.mjs"] = `export default { basePath: ${JSON.stringify(base)} };\n`;
+if (base) files["next.config.mjs"] = `export default {
+  basePath: ${JSON.stringify(base)},
+  async headers() { return [{ source: "/other", basePath: false, headers: [{ key: "x-fixture-outside", value: "checked" }] }]; },
+};\n`;
 const targets = {
   another: "/other",
   sameRoute: "/room/b?q=old",
@@ -136,7 +139,8 @@ const start = "/room/a?q=old";
 const wait = (page) => page.waitForTimeout(inDev ? 750 : 350);
 const view = (url, tree, params, appState) => {
   const parsed = new URL(url, "http://fixture.invalid");
-  const pathname = parsed.pathname.slice(base.length) || "/";
+  const pathname = (base && (parsed.pathname === base || parsed.pathname.startsWith(`${base}/`))
+    ? parsed.pathname.slice(base.length) : parsed.pathname) || "/";
   return { url, tree, hooks: params === null ? null : { pathname, search: parsed.search.slice(1), params }, appState };
 };
 // Next.js 16.3.8 in Chromium: shallow changes only pathname/search; traversal restores that URL and
@@ -252,6 +256,7 @@ try {
         const requests = [];
         const rpc = [];
         const responses = [];
+        const outsideHeaders = [];
         const trace = [];
         if (process.env.HISTORY_TRACE_PAGE === "1") {
           const requestFacts = req => ({
@@ -281,6 +286,8 @@ try {
         page.on("response", response => {
           const req = response.request();
           const url = new URL(req.url());
+          if (req.resourceType() === "document" && url.pathname === "/other" && url.search === "?q=outside")
+            outsideHeaders.push(response.headers()["x-fixture-outside"] ?? null);
           if (req.method() === "POST" || url.pathname.includes("/_serverFn/") || req.headers().rsc === "1" ||
               req.resourceType() === "document") {
             responses.push({
@@ -302,7 +309,7 @@ try {
           }
         }
         await page.locator("#ready:enabled").waitFor();
-        return { page, context, requests, rpc, responses, trace };
+        return { page, context, requests, rpc, responses, trace, outsideHeaders };
       }
       const push = (page, destination, state = null) => page.evaluate(({ destination, state }) => {
         history.pushState(state, "", destination);
@@ -339,8 +346,67 @@ try {
         await mounted.page.waitForFunction(() => document.getElementById("tree")?.textContent === "other");
         rows.baseCrossBack = await traverse(mounted, "back", b);
         await mounted.page.reload();
+        await mounted.page.locator("#ready:enabled").waitFor();
         rows.baseReload = await snapshot(mounted.page);
         await mounted.context.close();
+
+        // Keep the host URL exact even when it is outside this app's basePath.
+        const outside = "/other?q=outside";
+        for (const operation of ["traverse", "reload", "refresh", "revalidate"]) {
+          const probe = await open();
+          probe.requests.length = probe.rpc.length = probe.responses.length = 0;
+          await push(probe.page, outside, { fixture: "outside" });
+          await wait(probe.page);
+          rows[`outside/${operation}/push`] = { ...await snapshot(probe.page), fetched: probe.requests.length > 0 };
+          if (operation === "traverse") {
+            rows.outsideBack = await traverse(probe, "back", a);
+            rows.outsideForward = await traverse(probe, "forward", outside);
+          } else {
+            const from = serverLog.length;
+            await probe.page.evaluate(() => { window.fixtureBeforeOutsideLoad = true; });
+            if (operation === "reload") await probe.page.reload();
+            else await probe.page.locator(operation === "refresh" ? "#refresh" : "#invalidate").click();
+            if (operation === "reload" || !onNext) {
+              await probe.page.waitForFunction(() => !window.fixtureBeforeOutsideLoad, null, { timeout: 5000 }).catch(() => {});
+            } else {
+              await probe.page.waitForFunction(() => !window.fixtureBeforeOutsideLoad || document.documentElement.dataset.actionResult ||
+                document.getElementById("tree")?.textContent === "missing", null, { timeout: 8000 }).catch(() => {});
+            }
+            await wait(probe.page);
+            rows[`outside/${operation}`] = {
+              ...await snapshot(probe.page),
+              documentLoad: await probe.page.evaluate(() => !window.fixtureBeforeOutsideLoad),
+              visible404: probe.responses.some(({ method, path, status }) => method === "GET" && path === outside && status === 404)
+                || await probe.page.evaluate(() => document.body.innerText.includes("404") || document.getElementById("tree")?.textContent === "missing"),
+              actionRan: serverLog.slice(from).includes("FIXTURE_ACTION:a"),
+              action: await probe.page.evaluate(() => document.documentElement.dataset.actionResult ?? null),
+              outsideHeaders: probe.outsideHeaders.slice(),
+              rpc: probe.rpc.slice(), responses: probe.responses.slice(),
+            };
+            if (process.env.HISTORY_TRACE_PAGE === "1") {
+              console.error(`[outside/${operation}] ${JSON.stringify(rows[`outside/${operation}`])}`);
+            }
+          }
+          await probe.context.close();
+        }
+
+        const appState = { fixture: "collision",
+          __tempLocation: { href: `${base}/other?wrong=yes`, pathname: `${base}/other`, search: "?wrong=yes", hash: "", state: {} },
+          __TSR_index: 77, __TSR_key: "app-tsr-key", key: "app-key" };
+        for (const method of ["pushState", "replaceState"]) {
+          const probe = await open();
+          probe.requests.length = probe.rpc.length = probe.responses.length = 0;
+          await probe.page.evaluate(({ method, state, url }) => history[method](state, "", url), { method, state: appState, url: b });
+          await wait(probe.page);
+          const state = await probe.page.evaluate(() => history.state);
+          assert.deepEqual(Object.fromEntries(Object.keys(appState).map(key => [key, state[key]])), appState);
+          if (!onNext) assert.deepEqual(state, appState);
+          const shallow = { ...await snapshot(probe.page), fetched: probe.requests.length > 0 };
+          await probe.page.locator("#action").click();
+          await probe.page.waitForFunction(() => document.documentElement.dataset.actionResult === "ok:a");
+          rows[`state/${method}`] = { shallow, state, action: await snapshot(probe.page), rpc: probe.rpc.slice(), responses: probe.responses.slice() };
+          await probe.context.close();
+        }
         return;
       }
       if (inDev) {
@@ -551,6 +617,38 @@ try {
       assert.deepEqual(rows.baseForward, rows.basePush);
       assert.deepEqual(rows.baseCrossBack, { ...rows.basePush, fetched: !onNext });
       assert.deepEqual(rows.baseReload, view(base + targets.sameRoute, "room:b:old", { id: "b" }, "kept"));
+      const outside = "/other?q=outside";
+      const outsideMounted = { ...view(outside, "room:a:old", room, "outside"), fetched: false };
+      for (const operation of ["traverse", "reload", "refresh", "revalidate"])
+        assert.deepEqual(rows[`outside/${operation}/push`], outsideMounted);
+      assert.deepEqual(rows.outsideBack, { ...view(base + start, "room:a:old", room, null), fetched: false });
+      assert.deepEqual(rows.outsideForward, outsideMounted);
+      for (const operation of ["reload", "refresh", "revalidate"]) {
+        const row = rows[`outside/${operation}`];
+        assert.equal(row.url, outside);
+        assert.equal(row.documentLoad, true);
+        assert.equal(row.visible404, true);
+        assert.ok(row.responses.some(({ method, status, path }) => method === "GET" && status === 404 && path === outside), JSON.stringify(row));
+        assert.deepEqual(row.outsideHeaders, ["checked"], `${operation}: the exact URL ran the configured response rules`);
+      }
+      if (!onNext) {
+        const row = rows["outside/revalidate"];
+        assert.equal(row.actionRan, true);
+        assert.equal(row.rpc[0]?.page, base + start);
+        assert.equal(row.rpc[0]?.method, "POST");
+      } else {
+        const row = rows["outside/revalidate"];
+        assert.equal(row.actionRan, true);
+        assert.deepEqual(row.rpc[0], { path: outside, method: "POST", page: null });
+        assert.ok(row.responses.some(({ method, status, path }) => method === "POST" && status === 404 && path === outside));
+      }
+      for (const method of ["pushState", "replaceState"]) {
+        const row = rows[`state/${method}`];
+        assert.deepEqual(row.shallow, { ...view(base + targets.sameRoute, "room:a:old", room, "collision"), fetched: false });
+        assert.deepEqual(row.action, view(base + targets.sameRoute, "room:a:old", room, "collision"));
+        assert.equal(row.rpc[0]?.method, "POST");
+        if (!onNext) assert.equal(row.rpc[0]?.page, base + start);
+      }
     } else {
       if (inDev) {
         assert.deepEqual(rows.editPush, { ...view("/other", "room:a:old", room, null), fetched: false });

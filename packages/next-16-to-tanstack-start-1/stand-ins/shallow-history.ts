@@ -1,8 +1,9 @@
 import { createBrowserHistory, type AnyRouter, type HistoryLocation, type RouterHistory } from "@tanstack/react-router";
 
 const marker = "__nextToStartShallow";
+const appState = "__nextToStartAppHistoryState";
 type ShallowEntry = { document: string; anchor: string };
-type State = HistoryLocation["state"] & { [marker]?: ShallowEntry };
+type State = HistoryLocation["state"] & { [marker]?: ShallowEntry; [appState]?: unknown };
 const installed = Symbol.for("next-to-start.shallow-history");
 type BrowserWindow = Window & { [installed]?: ReturnType<typeof install> };
 // These are history identifiers, not secrets. Also work on non-HTTPS LAN hosts.
@@ -29,13 +30,32 @@ export function shallowBrowserHistory() {
   return (win[installed] ??= install(win));
 }
 
-function install(win: Window) {
+function install(win: BrowserWindow) {
   const token = keyOf();
   const browser = win.history;
   const originals = { push: browser.pushState, replace: browser.replaceState };
-  // Keep the actual native methods on the window's installation as well as the history instance,
-  // so a second getRouter() or a reevaluated module cannot wrap either layer again.
-  const underlying = createBrowserHistory({ window: win });
+  const previousState = Object.getOwnPropertyDescriptor(browser, "state");
+  const readState = previousState?.get ?? Object.getOwnPropertyDescriptor(Object.getPrototypeOf(browser), "state")?.get;
+  if (!readState) throw new Error("Cannot read the browser's native history state");
+  const rawState = (): State | null => readState.call(browser);
+  // TanStack reads only the envelope. In particular it must not interpret the app's __tempLocation,
+  // keys or index. The real History object still exposes the app's original structured-cloned value.
+  const privateHistory = {
+    get state() { return rawState(); },
+    get length() { return browser.length; },
+    pushState: originals.push.bind(browser),
+    replaceState: originals.replace.bind(browser),
+    back: browser.back.bind(browser),
+    forward: browser.forward.bind(browser),
+    go: browser.go.bind(browser),
+  };
+  const underlying = createBrowserHistory({ window: {
+    history: privateHistory,
+    location: win.location,
+    document: win.document,
+    addEventListener: win.addEventListener.bind(win),
+    removeEventListener: win.removeEventListener.bind(win),
+  } });
   let router: AnyRouter | undefined;
   let disconnect: (() => void) | undefined;
   let nativeCall = false;
@@ -57,7 +77,7 @@ function install(win: Window) {
     router.stores.location.set(router.latestLocation);
   }
 
-  underlying.subscribe(({ location, action }) => {
+  const unsubscribeHistory = underlying.subscribe(({ location, action }) => {
     skipped = undefined;
     restored = undefined;
     if (!router) return;
@@ -85,15 +105,15 @@ function install(win: Window) {
     }
   });
 
-  // TanStack's flush calls the patched window methods with _ignoreSubscribers enabled.
+  // Router writes go straight through privateHistory, not through these public callbacks.
   const wrap = (push: boolean, original: History["pushState"]): History["pushState"] => (data: unknown, unused: string, url?: string | URL | null) => {
-    if (underlying._ignoreSubscribers || !router) return original.call(browser, data, unused, url);
+    if (!router) return original(data, unused, url);
     underlying.flush();
     const here = underlying.location;
-    const anchor = shallow(browser.state)?.anchor ?? router.state.resolvedLocation?.publicHref ?? here.href;
+    const anchor = shallow(rawState())?.anchor ?? router.state.resolvedLocation?.publicHref ?? here.href;
     const key = keyOf();
     const state: State = {
-      ...(typeof data === "object" && data !== null ? data : {}),
+      [appState]: data,
       __TSR_index: here.state.__TSR_index + (push ? 1 : 0),
       __TSR_key: key,
       key,
@@ -101,13 +121,30 @@ function install(win: Window) {
     };
     nativeCall = true;
     try {
-      return original.call(browser, state, unused, url);
+      return original(state, unused, url);
     } finally {
       nativeCall = false;
     }
   };
-  browser.pushState = wrap(true, browser.pushState);
-  browser.replaceState = wrap(false, browser.replaceState);
+  const restoreBrowser = () => {
+    browser.pushState = originals.push;
+    browser.replaceState = originals.replace;
+    if (previousState) Object.defineProperty(browser, "state", previousState);
+    else Reflect.deleteProperty(browser, "state");
+  };
+  try {
+    Object.defineProperty(browser, "state", { configurable: true, get: () => {
+      const state = rawState();
+      return state && Object.hasOwn(state, appState) ? state[appState] : state;
+    } });
+    browser.pushState = wrap(true, privateHistory.pushState);
+    browser.replaceState = wrap(false, privateHistory.replaceState);
+  } catch (error) {
+    unsubscribeHistory();
+    underlying.destroy();
+    restoreBrowser();
+    throw error;
+  }
 
   const history: RouterHistory = {
     ...underlying,
@@ -118,8 +155,16 @@ function install(win: Window) {
     }),
     push: (href, state, options) => {
       // A real push to the address already shown adopts that entry.
-      if (href === underlying.location.href && shallow(browser.state)) underlying.replace(href, state, options);
+      if (href === underlying.location.href && shallow(rawState())) underlying.replace(href, state, options);
       else underlying.push(href, state, options);
+    },
+    destroy: () => {
+      if (win[installed]?.history !== history) return;
+      disconnect?.();
+      unsubscribeHistory();
+      underlying.destroy();
+      restoreBrowser();
+      delete win[installed];
     },
   };
   return {
@@ -132,6 +177,13 @@ function install(win: Window) {
     },
     refresh(next: AnyRouter) {
       const entry = shallow(next.latestLocation.state);
+      const mount = next.basepath.replace(/\/+$/, "");
+      const { pathname } = win.location;
+      if (entry && mount && pathname !== mount && !pathname.startsWith(`${mount}/`)) {
+        // The router would prepend its base path, loading a different URL. Reload this entry as-is.
+        win.location.reload();
+        return;
+      }
       if (entry && hrefWithoutHash(entry.anchor) !== hrefWithoutHash(underlying.location.href)) {
         return next.navigate({ href: underlying.location.href, replace: true });
       }
@@ -160,9 +212,9 @@ function install(win: Window) {
         if (restored) {
           restored = undefined;
           publishUrl();
-        } else if (toLocation.publicHref === underlying.location.href && shallow(browser.state)) {
+        } else if (toLocation.publicHref === underlying.location.href && shallow(rawState())) {
           // An explicit refresh can adopt the visible path without another History API call.
-          const { [marker]: _entry, ...state } = browser.state as State;
+          const { [marker]: _entry, ...state } = rawState() as State;
           originals.replace.call(browser, state, "");
           currentIsShallow = false;
         }

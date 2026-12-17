@@ -21,7 +21,7 @@ export const infrastructure = {
   "client.tsx": ["browser", ""],
   "client-navigation.tsx": ["ssr", "NavigationError"],
   "client-stylesheets.ts": ["config", "clientStylesheetNames"],
-  "dev-server.ts": ["config", "devServer actionReferenceEnvironments flightControlDigests commonJsOnlyPackages forwardedHeadersDev"],
+  "dev-server.ts": ["config", "devServer actionReferenceEnvironments flightControlDigests commonJsOnlyPackages forwardedHeadersDev basePathDev"],
   "exit-on-signal.ts": ["rsc", "pendingAfterWork exitOnSignal default"],
   "flight-control.ts": ["rsc", "flightRedirectTarget flightErrorDigest restoreFlightControl"],
   "flight-rows.ts": ["rsc", "checkFlightRows"],
