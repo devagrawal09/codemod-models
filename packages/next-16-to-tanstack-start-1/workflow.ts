@@ -4551,6 +4551,8 @@ function boundaries(
   }
   // nextToStartPage: a page serves this URL (with a non-empty splat for a required catch-all). A layout
   // guard runs only then (src/start/no-page.ts); any other URL is the root 404 first, as in Next.js.
+  // Every route that renders a page must set it, or its URL is a 404: a new kind of page route too
+  // (shapes.test.ts checks every route file that imports a page module).
   // useParams() (src/start/next/navigation.ts) reads Next.js's params of the page it is on from nextToStartParams.
   if (route.kind === "page") {
     const page = route.params.some((p) => p.from === "splat") ? '"splat"' : "true";

@@ -47,6 +47,30 @@ test("a layout's URL no page serves is the root 404, as in Next.js, through an i
   assert.equal(out["src/routes/admin/index.tsx"]?.includes("noPageNotFound"), false);
 });
 
+// A layout guard runs only when the URL's deepest match is marked a page (src/start/no-page.ts fails
+// closed). So every route file that renders a page module, whatever kind of route the migration
+// wrote it as, carries the mark, and no other route file does.
+test("every route that renders a page carries staticData.nextToStartPage, and only those", async () => {
+  const out = await migrate({
+    "app/page.tsx": page("Home"),
+    "app/about/page.tsx": page("About"),
+    "app/(group)/grouped/page.tsx": page("Grouped"),
+    "app/blog/[slug]/page.tsx": page("Post"),
+    "app/shop/[...path]/page.tsx": page("Shop"),
+    "app/docs/[[...slug]]/page.tsx": page("Docs"),
+    "app/client/page.tsx": `"use client";\nexport default function Client() { return <p>client</p>; }\n`,
+    "app/area/layout.tsx": `import { notFound } from "next/navigation";\nexport default async function Area({ children }) { if (await Promise.resolve(false)) notFound(); return <section>{children}</section>; }`,
+    "app/area/leaf/page.tsx": page("Leaf"),
+    "app/api/items/route.ts": `export async function GET() { return Response.json([]); }\n`,
+  });
+  const routes = Object.entries(out).filter(([file, text]) => file.startsWith("src/routes/") && text !== undefined && text !== null);
+  const pages = routes.filter(([, text]) => /from "[^"]*\/app\/[^"]*\/?page"/.test(String(text)));
+  assert.ok(pages.length >= 8, `found ${pages.length} page routes`);
+  for (const [file, text] of pages) assert.match(String(text), /nextToStartPage: (true|"splat")/, file);
+  for (const [file, text] of routes.filter((route) => !pages.includes(route)))
+    assert.doesNotMatch(String(text), /nextToStartPage/, file);
+});
+
 // Built and served (built-apps.test.ts, layout not-found): Next.js answers /guarded/section with
 // its root 404 and runs nothing of the layout; the guard ran, with its metadata, before this rule.
 test("a guarded layout applies the no-page rule before its guard runs, so its own URL is the root 404", async () => {
