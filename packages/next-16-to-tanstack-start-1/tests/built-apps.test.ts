@@ -2634,9 +2634,11 @@ export default function Home() { return <nav><Link prefetch={false} href="/nope"
       navigation: await navigate(origin, "Next 16.2"),
       range: await range(origin),
     }));
-    // Next.js: the root layout (its computed lang) around the not-found, by a client navigation, with no error.
+    // Next.js: the root layout (its computed lang) around the not-found, with no error. (Next 16.2 answers a <Link> to
+    // an unmatched URL with a document load, measured: sameDocument false; ours is a client navigation, the case
+    // be037fa4 is about, and either way the user sees the same page.)
     for (const path of ["/nope", "/docs/nope"])
-      assert.deepEqual(next.navigation[path], { url: path, lang: "fr", markers: ["root", "missing"], sameDocument: true, errors: [] }, `Next ${path}`);
+      assert.deepEqual({ ...next.navigation[path], sameDocument: undefined }, { url: path, lang: "fr", markers: ["root", "missing"], sameDocument: undefined, errors: [] }, `Next ${path}`);
     checkDisk();
     migrateFixture(dir);
     checkDisk();
@@ -2648,7 +2650,12 @@ export default function Home() { return <nav><Link prefetch={false} href="/nope"
         navigation: await navigate(origin, mode),
         range: framework === "start" ? await range(origin) : null,
       }));
-      assert.deepEqual(ours.navigation, next.navigation, `${mode}: as Next.js`);
+      for (const path of ["/nope", "/docs/nope"]) {
+        const seen = ours.navigation[path];
+        assert.deepEqual({ ...seen, sameDocument: undefined }, { ...next.navigation[path], sameDocument: undefined }, `${mode} ${path}: as Next.js`);
+        // The client navigation itself must work (the root's function runs): no fallback to a document load.
+        assert.equal(seen?.sameDocument, true, `${mode} ${path}: a client navigation`);
+      }
       if (ours.range) console.log("Range on a public file, built:", JSON.stringify({ next: next.range, start: ours.range }));
     }
   } finally {
