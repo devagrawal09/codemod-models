@@ -13,6 +13,20 @@ test("every export of a \"use server\" file is a server action", async () => {
   assert.deepEqual(await inStep(() => next().findServerActions(parseFile("app/actions.ts").root()).map((a) => `${a.declared}:${a.name}`), target), ["module:save", "module:remove"]);
 });
 
+test("a body directive on a module's exported action is redundant, not an inline action", async () => {
+  const target = onFile("app/actions.ts", `"use server";
+async function save() {
+  "use server";
+  const helper = async () => { "use server"; };
+  return helper();
+}
+export { save as send };
+export const remove = async () => { "use server"; };
+`);
+  const found = await inStep(() => next().findServerActions(parseFile("app/actions.ts").root()).map((a) => `${a.declared}:${a.name}`), target);
+  assert.deepEqual(found, ["module:send", "module:remove", "inline:helper"]);
+});
+
 test("a function with its own \"use server\" is an inline server action", async () => {
   const target = onFile("app/page.tsx", `export default function Page() {\n  async function save() { "use server"; }\n  return <form action={save} />;\n}`);
   assert.deepEqual(await inStep(() => next().findServerActions(parseFile("app/page.tsx").root()).map((a) => `${a.declared}:${a.name}`), target), ["inline:save"]);

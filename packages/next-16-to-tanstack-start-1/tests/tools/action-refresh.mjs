@@ -21,7 +21,7 @@ const calls = {
   tagExpire: 'revalidateTag("test", { expire: 0 })',
   update: 'updateTag("test")',
   refresh: 'refresh()',
-  noop: '',
+  noop: '"use server"', // Redundant directive on an export of this "use server" module.
   redirect: 'redirect("/destination")',
 };
 const files = {
