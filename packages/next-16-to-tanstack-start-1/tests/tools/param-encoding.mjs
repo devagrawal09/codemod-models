@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { buildNext, run, withBuiltServer } from "./built-fixture.mjs";
+import { buildMigrated, buildNext, run, withBuiltServer } from "./built-fixture.mjs";
 
 export const spellings = ["%2F", "%2f", "%5C", "%252F", "%2E%2E", "..%2F..", "%00", "%20", "+", "%C3%A9", "é", ":", ";"];
 const shapes = { one: "[slug]", many: "[...parts]", optional: "[[...parts]]" };
@@ -105,7 +105,17 @@ export async function paramNavigation(dir, origin) {
     await tab.evaluate(() => { window.__fixtureNav = true; });
     await tab.getByRole("link", { name: "Navigate" }).click();
     await tab.waitForURL(origin + browserTo);
-    await tab.locator("#page").waitFor({ state: "attached" });
+    // A navigation that renders no page is a row of its own (what the URL and the document show), not a crash.
+    const rendered = await tab.locator("#page").waitFor({ state: "attached", timeout: 15000 }).then(() => true, () => false);
+    if (!rendered) return {
+      rendered: false,
+      sameDocument: await tab.evaluate(() => window.__fixtureNav === true),
+      path: await tab.evaluate(() => location.pathname),
+      // TanStack's error UI (vite dev opens its details; the built server keeps them behind "Show Error").
+      shown: ((text) => (text.startsWith("Something went wrong!") ? "Something went wrong!" : text.slice(0, 200)))(
+        (await tab.evaluate(() => document.body.innerText)).replace(/\s+/g, " ").trim()),
+      errors,
+    };
     const snapshot = await tab.evaluate(() => ({
       sameDocument: window.__fixtureNav === true,
       path: location.pathname,
@@ -121,15 +131,39 @@ export async function paramNavigation(dir, origin) {
   }
 }
 
+/** Each answer that differs between two tables (paramTable + paramNavigation), as `"<row> <field>": "<next> → <ours>"`. */
+export function paramDifferences(next, ours) {
+  const out = {};
+  const walk = (path, a, b) => {
+    const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+    if (plain(a) || plain(b)) {
+      for (const key of new Set([...Object.keys(plain(a) ? a : {}), ...Object.keys(plain(b) ? b : {})]))
+        walk(path ? path + " " + key : key, plain(a) ? a[key] : undefined, plain(b) ? b[key] : undefined);
+      return;
+    }
+    const [x, y] = [JSON.stringify(a) ?? "undefined", JSON.stringify(b) ?? "undefined"];
+    if (x !== y) out[path] = x + " → " + y;
+  };
+  walk("", next, ours);
+  return out;
+}
+
+// node tests/tools/param-encoding.mjs <dir> [--reuse]: Next.js's table. With --migrated: the fixture migrated and
+// built there (or --reuse an existing build), served by the built server, or with --dev by vite dev.
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const dir = process.argv[2];
+  const migrated = process.argv.includes("--migrated");
   if (!process.argv.includes("--reuse")) {
     writeParamFixture(dir);
-    buildNext(dir);
-    run(dir, process.execPath, ["node_modules/playwright/cli.js", "install", "chromium"]);
+    if (migrated) {
+      run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+      buildMigrated(dir);
+    } else buildNext(dir);
+    run(dir, process.execPath, ["node_modules/playwright/cli.js", "install", "chromium", "--only-shell"]);
   }
-  const baseline = await withBuiltServer(dir, { framework: "next", exactNextNetwork: true }, async origin => ({
-    rows: await paramTable(origin),
+  const framework = !migrated ? "next" : process.argv.includes("--dev") ? "dev" : "start";
+  const baseline = await withBuiltServer(dir, { framework, exactNextNetwork: !migrated }, async origin => ({
+    rows: await paramTable(origin, migrated),
     navigation: await paramNavigation(dir, origin),
   }));
   process.stdout.write(JSON.stringify(baseline, null, 2) + "\n");

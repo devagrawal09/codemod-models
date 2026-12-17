@@ -2,9 +2,9 @@
 //
 // TanStack Router decodes every param with decodeURIComponent (a splat as one string) before any route code reads it,
 // so `/one/..%2Fadmin` gives `slug: "../admin"`, and a splat's `a%2Fb/c` and `a/b/c` come out the same. Next.js
-// splits a catch-all on the path's own `/` first and decodes each item; pages, layouts, generateMetadata and
-// useParams() then get each item encoded again (next/dist/shared/lib/router/utils/get-dynamic-param.js), route
-// handlers get the decoded item. So a page's one-segment param never holds a `/` or a backslash, as under Next.js.
+// splits a catch-all on the path's own `/` first and decodes each item; pages, layouts and useParams() then get
+// each item encoded again (next/dist/shared/lib/router/utils/get-dynamic-param.js); route handlers, generateMetadata
+// and generateViewport get the decoded item (next/dist/lib/metadata/resolve-metadata.js reads the match as it is). So a page's one-segment param never holds a `/` or a backslash, as under Next.js.
 //
 // The items come from the encoded path the router matched, and only when they decode to the router's own params;
 // otherwise (no path, or one that isn't this match's) from the router's params, split on `/` for a catch-all.
@@ -26,11 +26,11 @@ function decodeAll(items: readonly string[]): string[] | null {
 }
 
 /**
- * Next.js's params for a match: `form` "page" for pages, layouts, generateMetadata and useParams() (each item
- * encoded), "handler" for route handlers (each item decoded). `path` is the matched path without the basePath,
+ * Next.js's params for a match: `form` "page" for pages, layouts and useParams() (each item encoded), "metadata"
+ * for generateMetadata and generateViewport and "handler" for route handlers (each item decoded). `path` is the matched path without the basePath,
  * as the router read it.
  */
-export function nextParams(params: Record<string, unknown>, path: string | null | undefined, spec: ParamSpec, form: "page" | "handler"): NextParams {
+export function nextParams(params: Record<string, unknown>, path: string | null | undefined, spec: ParamSpec, form: "page" | "metadata" | "handler"): NextParams {
   const parts = typeof path === "string" && path.startsWith("/") ? path.slice(1).split("/") : [];
   if (parts.at(-1) === "") parts.pop();
   const out: NextParams = {};

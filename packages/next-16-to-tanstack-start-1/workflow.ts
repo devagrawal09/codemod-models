@@ -1863,10 +1863,10 @@ function paramSpec(route: PlannedRoute): string {
 const readsSegments = (route: PlannedRoute) => route.params.some((p) => p.from !== "none");
 
 /**
- * Next.js's params, as pages, layouts and generateMetadata (`page`) or route handlers (`handler`) get them, from
+ * Next.js's params, as pages and layouts (`page`), generateMetadata and generateViewport (`metadata`) or route handlers (`handler`) get them, from
  * TanStack's params (`from`) and the encoded path the router matched (`path`): src/start/next/route-params.ts.
  */
-function nextParamsExpression(route: PlannedRoute, imports: Imports, ctx: EmitContext, from: string, path: string, form: "page" | "handler"): string {
+function nextParamsExpression(route: PlannedRoute, imports: Imports, ctx: EmitContext, from: string, path: string, form: "page" | "metadata" | "handler"): string {
   if (!readsSegments(route)) return paramsExpression(route.params, from);
   imports.add(ctx.support(route.routeFile, "next/route-params"), "nextParams");
   return `nextParams(${from}, ${path}, ${paramSpec(route)}, ${JSON.stringify(form)})`;
@@ -4430,7 +4430,7 @@ interface Use {
   syncable(): string;
   settle(): string;
   /** Next.js's params for this route: nextParamsExpression. */
-  params(from: string, path: string, form: "page" | "handler"): string;
+  params(from: string, path: string, form: "page" | "metadata" | "handler"): string;
 }
 
 const importing = (
@@ -4601,6 +4601,9 @@ function headOptions(
   let metadata = "undefined";
   let viewport = "undefined";
   let setup = "";
+  // generateMetadata and generateViewport get Next.js's params decoded, where the page gets them encoded
+  // (resolve-metadata.js reads the matched params as they are; app-render's getDynamicParam encodes them).
+  propsText = propsText.replace(/, "page"\)/g, ', "metadata")');
   if (facts.metadata === "value") {
     imports.add(sourceImport, "metadata");
     metadata = "metadata";

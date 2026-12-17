@@ -612,8 +612,8 @@ export default function Layout({ children }: LayoutProps) { return <main>{childr
     "app/[lang]/client/layout.tsx": `"use client";\n${layout}`,
     "app/[lang]/client/page.tsx": `export default function Page() { return <h1>Client</h1>; }\n`,
   });
-  assert.match(out["src/routes/$lang/server/route.tsx"]!, /Layout\(\{ params: syncable\(\{ lang: data\.params\.lang \}\).*children: props\.children/);
-  assert.match(out["src/routes/$lang/client/route.tsx"]!, /params: syncable\(\{ lang: data\.params\.lang \}\)/);
+  assert.match(out["src/routes/$lang/server/route.tsx"]!, /Layout\(\{ params: syncable\(nextParams\(data\.params, data\.path, \[\["lang","param",0\]\], "page"\)\).*children: props\.children/);
+  assert.match(out["src/routes/$lang/client/route.tsx"]!, /params: syncable\(nextParams\(data\.params, data\.path, \[\["lang","param",0\]\], "page"\)\)/);
 });
 
 test("a layout that types only children and a handler that narrows params still receive raw route props", async () => {
@@ -1486,7 +1486,7 @@ test("a page written for Next.js 14 gets params it can read without await", asyn
   });
   const route = out["src/routes/blog/$slug/index.tsx"]!;
   assert.match(route, /import \{ syncable \} from "\.\.\/\.\.\/\.\.\/start\/next\/syncable";/);
-  assert.match(route, /params: syncable\(\{ slug: data\.params\.slug \}\)/);
+  assert.match(route, /params: syncable\(nextParams\(data\.params, data\.path, \[\["slug","param",1\]\], "page"\)\)/);
 });
 
 test("a page that takes no props doesn't import the params helper", async () => {
@@ -1609,4 +1609,32 @@ test("a CommonJS next.config's __dirname, __filename and require() work in the E
   assert.match(own, /const __dirname = path\.dirname/);
   assert.match(own, /path\.join\(__dirname, "\.\."\)/);
   assert.doesNotMatch(own, /createRequire/);
+});
+
+test("route params: pages and layouts read Next.js's encoded items from the matched path, generateMetadata and handlers the decoded ones; a written href the router would spell otherwise stays an href", async () => {
+  const out = await migrate({
+    "app/page.tsx": `import Link from "next/link";
+export default function Home() { return <><Link href="/one/..%2F..">a</Link><Link href="/one/plain">b</Link><Link href="/one/+">c</Link></>; }`,
+    "app/one/[slug]/layout.tsx": `export default async function L({ children, params }) { return <div data-p={JSON.stringify(await params)}>{children}</div>; }`,
+    "app/one/[slug]/page.tsx": `export async function generateMetadata({ params }) { return { title: (await params).slug }; }
+export default async function P({ params }) { return <p>{(await params).slug}</p>; }`,
+    "app/(g)/many/[...parts]/page.tsx": `export default async function P({ params }) { return <p>{(await params).parts.join()}</p>; }`,
+    "app/optional/[[...parts]]/page.tsx": `"use client"; export default function P({ params }) { return <p>{String(params)}</p>; }`,
+    "app/h/[...parts]/route.ts": `export async function GET(request: Request, { params }) { return Response.json(await params); }`,
+  });
+  const one = out["src/routes/one/$slug/index.tsx"] ?? "";
+  assert.match(one, /Page\(\{ params: syncable\(nextParams\(data\.params, data\.path, \[\["slug","param",1\]\], "page"\)\)/);
+  assert.match(one, /ReturnType<typeof generateMetadata>\)\(\{ params: syncable\(nextParams\(data\.params, data\.path, \[\["slug","param",1\]\], "metadata"\)\)/);
+  assert.match(one, /loader: \(\{ params, location, deps \}\) => loadPage\(\{ data: \{ params: params as Record<string, string>, path: location\.pathname,/);
+  assert.match(one, /staticData: \{ nextToStartParams: \[\["slug","param",1\]\] \}/);
+  assert.match(out["src/routes/one/$slug/route.tsx"] ?? "", /loader: \(\{ params, location \}\) => loadLayout\(\{ data: \{ params: params as Record<string, string>, path: location\.pathname \} \}\)/);
+  // A route group isn't a URL segment: the splat is the second one.
+  assert.match(out["src/routes/(g)/many/$.tsx"] ?? "", /nextParams\(data\.params, data\.path, \[\["parts","splat",1\]\], "page"\)/);
+  assert.match(out["src/routes/optional/$.tsx"] ?? "", /const path = useLocation\(\{ select: \(location\) => location\.pathname \}\);/);
+  assert.match(out["src/routes/h/$/route.ts"] ?? "", /GET: \(\{ request, params, pathname \}\) => .*nextParams\(params, pathname, \[\["parts","splat",1\]\], "handler"\)/);
+  // `<Link to params>` interpolates with encodeURIComponent: `..%2F..` would become `..%252F..` and `+` `%2B`.
+  const home = out["app/page.tsx"] ?? "";
+  assert.match(home, /<NextLink href="\/one\/\.\.%2F\.\.">/);
+  assert.match(home, /<NextLink href="\/one\/\+">/);
+  assert.match(home, /<Link to="\/one\/\$slug" params=\{\{ slug: "plain" \}\}>/);
 });

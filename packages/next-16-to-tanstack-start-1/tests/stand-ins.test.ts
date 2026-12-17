@@ -24,7 +24,7 @@ const { basePathSlashLocation, runNextPipeline, proxyCoversPath, continuePublicR
 const { devPublicPath } = await import("../stand-ins/static-proxy-path.ts");
 const { nextParams } = await import("../stand-ins/next/route-params.ts");
 
-test("route params: pages get each item encoded and handlers get it decoded, split on the path's own slashes, as Next.js 16.2", () => {
+test("route params: pages get each item encoded and handlers and metadata get it decoded, split on the path's own slashes, as Next.js 16.2", () => {
   // TanStack's params for a path (router-core's extractParams): decodeURIComponent per segment, the splat as one string.
   const router = (path: string, index: number, splat: boolean) => {
     const parts = path.slice(1).split("/");
@@ -50,6 +50,8 @@ test("route params: pages get each item encoded and handlers get it decoded, spl
     const params = router(path, 1, false);
     assert.deepEqual(nextParams(params, path, one, "page"), { slug: page }, path);
     assert.deepEqual(nextParams(params, path, one, "handler"), { slug: handler }, path);
+    // generateMetadata and generateViewport get the decoded item too (measured on Next.js 16.2).
+    assert.deepEqual(nextParams(params, path, one, "metadata"), { slug: handler }, path);
     // Without the path (or with another match's), the router's own value, encoded for a page: never a "/" in one segment.
     assert.deepEqual(nextParams(params, undefined, one, "page"), { slug: page }, path);
     assert.deepEqual(nextParams(params, "/one/other", one, "page"), { slug: page }, path);

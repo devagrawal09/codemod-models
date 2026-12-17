@@ -1743,12 +1743,18 @@ test("every wrong spelling of a public file or a page takes exactly one redirect
   }
 });
 
-// Next.js 16.2's answers, measured on Linux with tests/tools/param-encoding.mjs (`node tests/tools/param-encoding.mjs <dir>`):
+// Next.js 16.2's answers, measured on macOS with tests/tools/param-encoding.mjs (`node tests/tools/param-encoding.mjs <dir>`):
 // for /one/[slug], /many/[...parts] and /optional/[[...parts]], a page (its layout, generateMetadata, and a client
 // component's useParams() and usePathname()), a route handler (/handler-<shape>/...), a next.config headers() rule and a
 // redirects() rule (/header/..., /redirect/...), and one client navigation by a <Link href="/one/..%2F..">.
-// Every row the migrated app answers otherwise is listed here, with why; any other difference fails the test.
-const PARAM_DIFFERENCES: Record<string, string> = JSON.parse(readFileSync(new URL("./fixtures/param-encoding/differences.json", import.meta.url), "utf8"));
+// Every answer the migrated app gives otherwise is listed in fixtures/param-encoding/differences.json (why: README, "Route
+// params are spelled as in Next.js 16.2"); any other difference fails the test. They're the path policy's answers (a 308
+// to the one spelling, a refused edge-whitespace segment), the refused client navigation into /one/..%2F.. (a document load
+// of it is a row of the table and matches), the optional catch-all's layout planned twice, and next.config's rule filler.
+// vite dev also answers 404 for a path with %00 (its static middleware, README): differences-vite-dev.json, over those.
+const paramFixture = (name: string): Record<string, string | null> => JSON.parse(readFileSync(new URL(`./fixtures/param-encoding/${name}`, import.meta.url), "utf8"));
+const PARAM_DIFFERENCES = paramFixture("differences.json");
+const PARAM_DIFFERENCES_DEV = Object.fromEntries(Object.entries({ ...PARAM_DIFFERENCES, ...paramFixture("differences-vite-dev.json") }).filter(([, value]) => value !== null));
 
 test("route params reach pages, layouts, generateMetadata, route handlers and useParams() as on Next.js 16.2: built, an isolated .output, vite dev, and a client navigation", options, async () => {
   const next = JSON.parse(readFileSync(new URL("./fixtures/param-encoding/next-16.2.json", import.meta.url), "utf8"));
@@ -1767,7 +1773,10 @@ test("route params reach pages, layouts, generateMetadata, route handlers and us
         rows: await paramTable(origin, true),
         navigation: await paramNavigation(root, origin),
       }));
-      assert.deepEqual(paramDifferences(next, ours), PARAM_DIFFERENCES, `${mode}: the rows that differ from Next.js 16.2`);
+      assert.deepEqual(paramDifferences(next, ours), framework === "dev" ? PARAM_DIFFERENCES_DEV : PARAM_DIFFERENCES, `${mode}: the rows that differ from Next.js 16.2`);
+      // The one value this change is about, spelled out: a page's one-segment param keeps its escaped /.
+      assert.equal(ours.rows["one/..%2F.."].page.page.slug, "..%2F..", mode);
+      assert.deepEqual(ours.rows["one/..%2F.."].handler.params, { slug: "../.." }, mode);
     }
   } finally {
     rmSync(root, { recursive: true, force: true });

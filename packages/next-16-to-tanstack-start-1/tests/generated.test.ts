@@ -67,6 +67,7 @@ export default function Layout({ children }: { children: React.ReactNode; params
   declare module "@tanstack/react-router" {
     export function Outlet(): JSX.Element;
     export function createFileRoute(path: string): (options: { component: () => JSX.Element }) => { useParams: () => object };
+    export function useLocation<T>(options: { select: (location: { pathname: string }) => T }): T;
   }`;
   const app = {
     "app/settings/layout.tsx": layout("{}"),
@@ -78,7 +79,7 @@ export default function Layout({ children }: { children: React.ReactNode; params
     assert.equal(typecheck(dir, ...routes, "stubs.d.ts"), "");
     for (const route of routes) assert.match(out[route]!, /children: <Outlet \/>/);
     assert.doesNotMatch(out[routes[0]!]!, /Route\.useParams|\[params\]/);
-    assert.match(out[routes[1]!]!, /Route\.useParams[\s\S]*\[params\]/);
+    assert.match(out[routes[1]!]!, /Route\.useParams[\s\S]*\[params, path\]/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

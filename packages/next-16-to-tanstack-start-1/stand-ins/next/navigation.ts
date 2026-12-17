@@ -71,9 +71,24 @@ export function useRouter(): AppRouterInstance {
   );
 }
 
+/**
+ * The path as the URL spells it (`/one/%C3%A9`, `/one/..%2F..`), without the basePath, as Next.js reports it. The
+ * router's own `pathname` is decoded (`/one/é`), so this reads the public href.
+ */
 export function usePathname(): string {
   requireClientComponent("usePathname");
-  return useLocation({ select: (location) => location.pathname });
+  const basepath = useTanStackRouter().basepath;
+  return useLocation({ select: (location) => publicPathname(location.publicHref, basepath) ?? location.pathname });
+}
+
+function publicPathname(href: string | undefined, basepath: string | undefined): string | null {
+  if (typeof href !== "string" || !href.startsWith("/")) return null;
+  const end = href.search(/[?#]/);
+  const path = end < 0 ? href : href.slice(0, end);
+  const base = basepath && basepath !== "/" ? basepath.replace(/\/+$/, "") : "";
+  if (!base) return path;
+  if (path === base) return "/";
+  return path.startsWith(`${base}/`) ? path.slice(base.length) : null;
 }
 
 /** URLSearchParams whose mutating methods throw, as Next.js's useSearchParams() hands back. */
