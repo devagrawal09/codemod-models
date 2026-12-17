@@ -411,7 +411,7 @@ export function bakedModule(data: Record<string, unknown>): string {
 }
 
 /** Whether a plugin hook runs for the browser's bundle: Vite's environment (Vite 6+), else the ssr flag. */
-function forClient(context: unknown, options: { ssr?: boolean } | undefined): { client: boolean; name: string } {
+function forClient(context: unknown, options: { ssr?: boolean | undefined } | undefined): { client: boolean; name: string } {
   const environment = (context as { environment?: { name?: string; config?: { consumer?: string } } }).environment;
   if (environment?.config?.consumer) return { client: environment.config.consumer === "client", name: environment.name ?? environment.config.consumer };
   return { client: !options?.ssr, name: options?.ssr ? "ssr" : "client" };
