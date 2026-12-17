@@ -7598,7 +7598,7 @@ interface NativeNavigation {
 /**
  * next/link and next/navigation call sites written with TanStack Router's own API where that is
  * shown to do the same: `<Link href>` as `<Link to params>` when the URL names a page route,
- * `useRouter()` as `useNavigate()` or the router's `invalidate()` and `history.back()` when the
+ * `useRouter()` as `useNavigate()` or the visible-page refresh helper and `history.back()` when the
  * router is used for nothing else, `notFound()` and `redirect()` as the router's thrown values.
  * Every other call site keeps the stand-in, and so does a whole module that a test loads with
  * the Next.js module mocked.
@@ -7807,6 +7807,9 @@ function nativeNavigation(
     }
   }
 
+  let refreshName = "refreshVisiblePage";
+  for (let suffix = 2; taken(refreshName); suffix++) refreshName = `refreshVisiblePage${suffix}`;
+  const hasRefresh = routers.some((found) => found.refreshes.length > 0);
   for (const found of routers) {
     const navigates = onlyNavigates(found);
     const wanted = navigates ? "navigate" : found.name.text();
@@ -7836,7 +7839,7 @@ function nativeNavigation(
       report.navigate[proven(site) ? "typed" : "href"]++;
     }
     for (const call of found.refreshes)
-      edits.push(replace(call, `${floating(call)}${local}.invalidate()`));
+      edits.push(replace(call, `${floating(call)}${refreshName}(${local})`));
     for (const call of found.backs) edits.push(replace(call, `${local}.history.back()`));
     report.useRouter.native++;
   }
@@ -7861,7 +7864,10 @@ function nativeNavigation(
   if (nativeLinks.length)
     fromRouter.push(linkLocal === "Link" || linkStays ? "Link" : `Link as ${linkLocal}`);
   const routerImport = fromRouter.length
-    ? `import { ${fromRouter.sort().join(", ")} } from "${ROUTER_PACKAGE}";`
+    ? `import { ${fromRouter.sort().join(", ")} } from "${ROUTER_PACKAGE}";` +
+      (hasRefresh
+        ? `\nimport { ${refreshName === "refreshVisiblePage" ? refreshName : `refreshVisiblePage as ${refreshName}`} } from "${relativeImport(file, `${supportDir}/shallow-history.ts`)}";`
+        : "")
     : null;
   let routerImported = false;
   const putRouterImport = (statement: SgNode, rest = "") => {

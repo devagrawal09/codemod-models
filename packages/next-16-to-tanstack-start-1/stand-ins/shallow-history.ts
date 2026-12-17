@@ -3,8 +3,21 @@ import { createBrowserHistory, type AnyRouter, type HistoryLocation, type Router
 const marker = "__nextToStartShallow";
 type ShallowEntry = { document: string; anchor: string };
 type State = HistoryLocation["state"] & { [marker]?: ShallowEntry };
+const installed = Symbol.for("next-to-start.shallow-history");
+type BrowserWindow = Window & { [installed]?: ReturnType<typeof install> };
 // These are history identifiers, not secrets. Also work on non-HTTPS LAN hosts.
 const keyOf = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+/** The public URL of the tree a shallow entry belongs to, not the address it displays. */
+export function shallowPageAnchor(router: AnyRouter | undefined): string | undefined {
+  return typeof window === "undefined" ? undefined : (window as BrowserWindow)[installed]?.anchor(router);
+}
+
+/** Next's refresh loads the visible URL; TanStack's invalidate reloads the mounted tree. */
+export function refreshVisiblePage(router: AnyRouter) {
+  const browser = typeof window === "undefined" ? undefined : (window as BrowserWindow)[installed];
+  return browser?.anchor(router) ? browser.refresh(router) : router.invalidate();
+}
 
 /**
  * The native History API can change the URL without asking the App Router to render it. TanStack's
@@ -12,11 +25,19 @@ const keyOf = () => `${Date.now().toString(36)}-${Math.random().toString(36).sli
  * (indices, blockers and scroll keys), but distinguish external calls from its own writes.
  */
 export function shallowBrowserHistory() {
+  const win = window as BrowserWindow;
+  return (win[installed] ??= install(win));
+}
+
+function install(win: Window) {
   const token = keyOf();
-  const browser = window.history;
-  const nativeReplace = browser.replaceState.bind(browser);
-  const underlying = createBrowserHistory();
+  const browser = win.history;
+  const originals = { push: browser.pushState, replace: browser.replaceState };
+  // Keep the actual native methods on the window's installation as well as the history instance,
+  // so a second getRouter() or a reevaluated module cannot wrap either layer again.
+  const underlying = createBrowserHistory({ window: win });
   let router: AnyRouter | undefined;
+  let disconnect: (() => void) | undefined;
   let nativeCall = false;
   let currentIsShallow = false;
   let skipped: HistoryLocation | undefined;
@@ -24,7 +45,9 @@ export function shallowBrowserHistory() {
   const shallow = (state: State | null) => state?.[marker]?.document === token ? state[marker] : undefined;
   const hrefWithoutHash = (href: string) => href.split("#", 1)[0];
   const anchoredAt = (location: HistoryLocation, href: string): HistoryLocation => {
-    const url = new URL(href, window.location.origin);
+    // HistoryLocation is still a browser URL here. Keep basePath/rewrite prefixes intact:
+    // Router's own parseLocation applies its input rewrite to this public path.
+    const url = new URL(href, win.location.origin);
     return { ...location, href, pathname: url.pathname, search: url.search, hash: url.hash };
   };
 
@@ -101,40 +124,53 @@ export function shallowBrowserHistory() {
   };
   return {
     history,
+    originals,
+    anchor(next: AnyRouter | undefined): string | undefined {
+      // latestLocation loses the marker when Router starts a real navigation. Do not substitute
+      // the old entry's anchor for its destination just because the browser hasn't flushed yet.
+      return next && next === router ? shallow(next.latestLocation.state)?.anchor : undefined;
+    },
+    refresh(next: AnyRouter) {
+      const entry = shallow(next.latestLocation.state);
+      if (entry && hrefWithoutHash(entry.anchor) !== hrefWithoutHash(underlying.location.href)) {
+        return next.navigate({ href: underlying.location.href, replace: true });
+      }
+      // Refresh at a fragment keeps the same layouts mounted, as the page-only reload did before.
+      const page = next.state.matches.at(-1)?.id;
+      return next.invalidate({ filter: match => match.id === page });
+    },
     connect(next: AnyRouter) {
+      if (router === next) return;
+      disconnect?.();
       router = next;
       const invalidate = next.invalidate;
       next.invalidate = options => {
-        const entry = shallow(browser.state);
+        const entry = router === next ? shallow(next.latestLocation.state) : undefined;
         if (!entry) return invalidate(options);
-        if (hrefWithoutHash(entry.anchor) === hrefWithoutHash(underlying.location.href)) {
-          // A fragment doesn't change the server route. Refresh the loaded tree in place without
-          // treating the fragment as a navigation or losing it from the URL. Keep shared layouts
-          // mounted: re-invoking their loaders as page functions can be refused for a child URL.
-          const fragment = restored = anchoredAt(underlying.location, entry.anchor);
-          const page = next.state.matches.at(-1)?.id;
-          return invalidate({ ...options, sync: true, filter: match => match.id === page && (options?.filter?.(match) ?? true) }).finally(() => {
-            if (restored === fragment) {
-              restored = undefined;
-              publishUrl();
-            }
-          });
-        }
-        // The current address has no loaded tree of its own yet. Load it as an ordinary navigation
-        // without adding an entry, instead of invalidating the old tree's server functions.
-        return next.navigate({ href: underlying.location.href, replace: true });
+        // The route to invalidate is the one already mounted, not the address shown in the bar.
+        const anchor = restored = anchoredAt(underlying.location, entry.anchor);
+        return invalidate({ ...options, sync: true }).finally(() => {
+          if (restored === anchor) {
+            restored = undefined;
+            publishUrl();
+          }
+        });
       };
-      router.subscribe("onResolved", ({ toLocation }) => {
+      const unsubscribe = next.subscribe("onResolved", ({ toLocation }) => {
         if (restored) {
           restored = undefined;
           publishUrl();
         } else if (toLocation.publicHref === underlying.location.href && shallow(browser.state)) {
           // An explicit refresh can adopt the visible path without another History API call.
           const { [marker]: _entry, ...state } = browser.state as State;
-          nativeReplace(state, "");
+          originals.replace.call(browser, state, "");
           currentIsShallow = false;
         }
       });
+      disconnect = () => {
+        unsubscribe();
+        next.invalidate = invalidate;
+      };
     },
   };
 }

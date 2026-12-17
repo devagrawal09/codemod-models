@@ -82,8 +82,8 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
   const { port } = socket.address();
   await new Promise((done) => socket.close(done));
   const origin = `http://127.0.0.1:${port}`;
-  const entry = framework === "next"
-    ? ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)]
+  const entry = framework === "next" || framework === "next-dev"
+    ? ["node_modules/next/dist/bin/next", ...(framework === "next-dev" ? ["dev", "--webpack"] : ["start"]), "-H", "127.0.0.1", "-p", String(port)]
     : framework === "dev" || framework === "preview"
       ? ["node_modules/vite/bin/vite.js", framework, "--host", "127.0.0.1", "--strictPort", "--port", String(port)]
       : [resolve(dir, ".output/server/index.mjs")];
@@ -118,7 +118,7 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
         // that process's, while this one failed to listen.
         if (!serverLog.includes(origin)) throw new Error(`${framework} (pid ${server.pid}) hasn't announced ${origin}`);
         if (!alive()) throw new Error(`${framework} (pid ${server.pid}) exited`);
-        await (await fetch(`${origin}${ready}`, { signal: AbortSignal.timeout(framework === "dev" ? 15000 : 1000) })).text();
+        await (await fetch(`${origin}${ready}`, { signal: AbortSignal.timeout(framework.endsWith("dev") ? 15000 : 1000) })).text();
         break;
       } catch (e) {
         if (tries === readyTries || !alive()) throw e;

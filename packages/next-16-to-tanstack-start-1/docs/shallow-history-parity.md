@@ -17,7 +17,11 @@ Measured in macOS Chromium with Next.js 16.3.8, the migrated Start production bu
 
 For `replaceState`, the previous entry is a separate entry at the original URL, inserted by the fixture so traversal can be tested. Back and Forward restore the corresponding pathname/search hooks and app state; `useParams` keeps `id=a` while the original tree is mounted.
 
+The encoded catch-all control starts at `/many/a%2Fb/c` and shallow-pushes `/other`. `usePathname` changes to `/other` without a request, but `useParams().parts` remains `["a%2Fb", "c"]`, including the original catch-all boundaries.
+
 An explicit router push or refresh after the write loads the currently displayed path and search. Removing only a hash via push needs no request; refresh at the fragment fetches fresh page content and retains the fragment. The Link still loads its own destination. The chat case starts a save POST, changes the URL to the future chat without requesting its route, then reloads after the save and sees the new chat.
+
+The guarded-layout control starts on `/room/a?q=old`. A native `pushState` to `/guarded` leaves the room mounted and sends no request. A subsequent `router.refresh()` fetches the pushed URL and runs its layout guard: without the fixture access cookie, the guard redirects to `/other?denied=guarded`. Next, built Start, and `vite dev` give the same result.
 
 ### Measured differences
 
@@ -25,3 +29,11 @@ An explicit router push or refresh after the write loads the currently displayed
 - **Explicit navigation to an unmatched URL:** Next requested Flight and rendered 404. Start's router already knows the route is unmatched and reaches the same visible 404 locally. This avoids work without changing the document reload result or weakening route guards.
 
 The executable expectations are in [`tests/tools/history-parity.mjs`](../tests/tools/history-parity.mjs).
+
+### Review rows pending replay on the merged branch
+
+- After shallow pushes to `/other` and `/room/b?q=old`, call the mounted room's action, then in a separate run call its revalidating action. The Start probe records the page hint on the POST and the invalidated loader request: both must identify `/room/a?q=old`, not the address-bar URL. The Next run records the actual action and revalidation results alongside these.
+- The guarded layout has independent reload, refresh, and router-push rows, and Back/Forward rows both within the shallow tree and across a real navigation. The fixture checks that the guard redirects on a real load and watches for protected content accidentally rendering.
+- Both native history methods get cross-origin and unparseable URLs. The probe captures the native and wrapped exceptions and the resulting URL, hooks, tree, state, and request count.
+- Run `next` and `start` again with `--base-path` for `/mount`: shallow push, Back/Forward, Back across a real navigation, and reload. The history layer restores the public, prefixed anchor, and Router strips the prefix when it matches the route.
+- Run `dev` for an edit to the generated `src/router.tsx`, then shallow push and Back. `next-dev` runs the comparable edit to the Next layout, followed by the same history operations. The result records whether either dev server performed a document reload.
