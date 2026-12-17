@@ -25,11 +25,12 @@ export default (
     typeof RequestPipeline, "bindPublicAssets" | "continuePublicRequest" | "proxyCoversPath" | "runNextPipeline"
   >,
 ) => definePlugin((nitro) => {
+  const startup = nitro as { ready?: Promise<unknown> };
   // The server takes nitro.fetch once the plugins that run synchronously are done. If an earlier plugin
   // was async (Nitro then sets nitro.ready and runs this one later), the override below would never be
   // called and covered files would be served without proxy.ts: don't start. The migration lists this
   // plugin first, so it always runs synchronously, before the server starts listening.
-  if ((nitro as { ready?: unknown }).ready !== undefined) {
+  if (startup.ready !== undefined) {
     const message = "[next-to-start] src/start/static-proxy-entry.ts ran after an async Nitro plugin, so its public-file guard can't take effect; list it first in nitro({ plugins })";
     console.error(message);
     // A production server that stayed up would answer 500 to everything and pass a port-only health
@@ -153,9 +154,12 @@ export default (
       return location ? new Response(null, { status: 308, headers: { location } }) : new Response(null, { status: 404 });
     }
     if (!proxyCoversPath(policy, pathname)) return new Response(null, { status: 404 });
-    return runNextPipeline(request, policy, next =>
+    const run = () => runNextPipeline(request, policy, next =>
       needsProxy(new URL(next.url).pathname)
         ? new Response(null, { status: 404 })
         : continuePublicRequest(next, fetch));
+    // This path bypasses H3's async-plugin gate. Don't call the app's proxy
+    // until startup hooks (including instrumentation.register) have settled.
+    return startup.ready ? startup.ready.then(run) : run();
   };
 });

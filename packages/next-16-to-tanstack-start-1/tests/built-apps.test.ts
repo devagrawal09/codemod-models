@@ -90,7 +90,7 @@ export function readSingleton() { return registration; }`,
       "instrumentation.ts": `import { condition } from "fixture-conditions";
 import { registerSingleton, readSingleton, instance } from "./singleton";
 export async function register() {
-  await new Promise(resolve => setTimeout(resolve, 25));
+  await new Promise(resolve => setTimeout(resolve, 1500));
   registerSingleton();
   process.env.FIXTURE_REGISTER_COMPLETE = "yes";
   console.error("fixture-startup: " + readSingleton() + "; instance=" + instance);
@@ -149,6 +149,7 @@ export function proxy(request: NextRequest) {
   response.headers.set("x-proxy-condition", condition);
   response.headers.set("x-proxy-singleton", readSingleton());
   response.headers.set("x-proxy-instance", instance);
+  response.headers.set("x-proxy-startup", process.env.FIXTURE_REGISTER_COMPLETE ?? "pending");
   if (request.headers.has("x-fixture")) response.headers.set("x-proxy-count", String(bump()));
   return response;
 }`,
@@ -251,17 +252,23 @@ export function proxy(request: NextRequest) {
         roles.add(role);
         instances.set(id as string, roles);
       };
-      const result = await withBuiltServer(dir, { framework, onServerLog: (log: string) => { logs += log; } }, async (origin: string) => {
-        const startup = [...logs.matchAll(/fixture-startup: registered:(react-server|default); instance=([\da-f-]+)/g)];
-        assert.equal(startup.length, 1, `${label} startup finished before the first probe`);
-        assert.equal(startup[0]![1], framework === "next" ? "react-server" : "default", `${label} register export condition`);
-        observe("register", startup[0]![2]);
+      const result = await withBuiltServer(dir, { framework, ready: "/probe.txt", readyTimeout: 60_000, onServerLog: (log: string) => { logs += log; } }, async (
+        origin: string, { firstResponse }: { firstResponse: { status: number; body: string; headers: Headers } },
+      ) => {
+        // No page or handler warms up the app first. Sample the flag in the
+        // proxy itself, not when the parent process happens to receive a log.
+        const firstPublic = [firstResponse.status, firstResponse.body, firstResponse.headers.get("x-proxy-startup")];
+        console.error(`first covered public ${label}:`, JSON.stringify(firstPublic));
+        assert.deepEqual(firstPublic, [200, "asset-marker", "yes"], `${label} first covered public request`);
+        observe("public proxy", firstResponse.headers.get("x-proxy-instance"));
         return probe(origin, label, observe);
       });
-      const startup = logs.match(/fixture-startup:.*$/gm);
-      assert.equal(startup?.length, 1, `${label} register ran once`);
-      const groups = [...instances.values()].map(roles => [...roles].sort());
-      console.error(`react-server ${label}:`, JSON.stringify({ ...result, groups, startup: startup?.[0]?.split(";")[0] }));
+      const startup = [...logs.matchAll(/fixture-startup: registered:(react-server|default); instance=([\da-f-]+)/g)];
+      assert.equal(startup.length, 1, `${label} register ran once`);
+      assert.equal(startup[0]![1], framework === "next" ? "react-server" : "default", `${label} register export condition`);
+      observe("register", startup[0]![2]);
+      const groups = [...instances.values()].map(roles => [...roles].sort()).sort();
+      console.error(`react-server ${label}:`, JSON.stringify({ ...result, groups, startup: startup[0]![0].split(";")[0] }));
       return { ...result, groups };
     };
     run(root, "npm", ["install", "--no-audit", "--no-fund"]);
@@ -303,6 +310,8 @@ export function proxy(request: NextRequest) {
     const counts = ({ identity }: typeof next) => identity.slice(0, 3).map(row => [row[5], Array.isArray(row[6]) ? row[6][1] : null]);
     assert.deepEqual(counts(next), [["1", 1], ["2", null], ["3", 2]]);
     assert.deepEqual(counts(start), [["1", 2], ["3", null], ["4", 5]]);
+    assert.deepEqual(next.groups, [["handler"], ["page", "posted action", "render action"], ["proxy", "public proxy"], ["register"]]);
+    assert.deepEqual(start.groups, [["handler", "page", "posted action", "proxy", "public proxy", "render action"], ["register"]]);
     assert.deepEqual(copied, start, "isolated Start");
     assert.deepEqual(dev, start, "Vite dev");
     assert.deepEqual(start.overrides, next.overrides, "request override parity (including actual action POSTs)");
