@@ -1413,6 +1413,85 @@ export async function GET() { return Response.json(await readdir(join(process.cw
   });
 });
 
+test("builds as generated, as next build does: a read directory already over 256 files, JSX in an .mjs module, a template-string import() of a workspace package", options, async () => {
+  // nodejs.org: next build passes; the migrated build stopped at the per-directory limit (1296 pages), at
+  // the server-function page scan reading lib .mjs as plain JS, and at runtimeReads' import(...) argument.
+  const content: Record<string, string> = {};
+  for (let i = 0; i < 300; i++) content[`content/p${i}.md`] = `post ${i}`;
+  await builtApp({
+    "package.json": JSON.stringify({ ...JSON.parse(manifest("builds-as-generated")), workspaces: ["packages/*"], dependencies: { ...JSON.parse(manifest("x")).dependencies, msgs: "*" } }),
+    "packages/msgs/package.json": JSON.stringify({ name: "msgs", version: "1.0.0", type: "module", exports: { "./*": ["./src/*", "./src/*.json"] } }),
+    "packages/msgs/src/locales/en.json": JSON.stringify({ hi: "hello in en" }),
+    "app/layout.tsx": documentLayout,
+    "lib.mjs": "export function Hello() {\n  return <b>hello from .mjs</b>;\n}\n",
+    "app/page.tsx": `import { Hello } from "../lib.mjs";\nexport default function Home() {\n  return <Hello />;\n}\n`,
+    "app/posts/[slug]/page.tsx": `import { readFile } from "node:fs/promises";\nimport { join } from "node:path";\nexport default async function Post({ params }: { params: Promise<{ slug: string }> }) {\n  const { slug } = await params;\n  const text = await readFile(join(process.cwd(), "content", \`\${slug}.md\`), "utf8");\n  return <pre>{text}</pre>;\n}\n`,
+    "app/msgs/[lang]/page.tsx": `export default async function Page({ params }: { params: Promise<{ lang: string }> }) {\n  const { lang } = await params;\n  const { default: messages } = await import(\`msgs/locales/\${lang}.json\`);\n  return <p>{messages.hi}</p>;\n}\n`,
+    ...content,
+  }, async dir => {
+    const config = readFileSync(join(dir, "vite.config.ts"), "utf8");
+    assert.match(config, /\/\/ content\/ held 300 matching files at migration[^]*?const runtimeFiles = \{\s*maxFilesPerDirectory: 768,/);
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      const home: Response = await request(origin, "/");
+      assert.equal(home.status, 200, home.body.slice(0, 300));
+      assert.match(home.body, /<b>hello from \.mjs<\/b>/);
+      const post: Response = await request(origin, "/posts/p299");
+      assert.equal(post.status, 200, post.body.slice(0, 300));
+      assert.match(post.body, /<pre>post 299<\/pre>/);
+      const msgs: Response = await request(origin, "/msgs/en");
+      assert.equal(msgs.status, 200, msgs.body.slice(0, 300));
+      assert.match(msgs.body, /<p>hello in en<\/p>/);
+    });
+  });
+});
+
+// Review of 82f1e836: a catch-all's parent URL Next.js serves with another page (/en/blog is (protected)/[...path] with
+// path ["blog"]) must keep that page's layouts. Next 16.2.0 on this fixture: /en/blog 307 to /en/login (the guard
+// runs), /en/blog/x the blog page, /en/other 307. When the layouts differ the URL isn't migrated: 404 and flagged,
+// never the page without its guard. The mirror (blog/layout.tsx wraps the URL, not the page) also stays a 404.
+test("a catch-all's parent URL whose page has other layouts than the URL stays a 404, and the guarded page never renders without its guard", options, async () => {
+  const shared = {
+    "package.json": manifest("catch-all-guard"),
+    "app/layout.tsx": documentLayout,
+    "app/[locale]/login/page.tsx": `export default function Login() {\n  return <p>LOGIN</p>;\n}\n`,
+    "app/[locale]/blog/[...path]/page.tsx": `export default async function Blog({ params }: { params: Promise<{ path: string[] }> }) {\n  return <p>BLOG {(await params).path.join("/")}</p>;\n}\n`,
+  };
+  const guarded = {
+    ...shared,
+    "app/[locale]/(protected)/layout.tsx": `import { cookies } from "next/headers";\nimport { redirect } from "next/navigation";\nexport default async function Protected({ children }: { children: React.ReactNode }) {\n  if (!(await cookies()).get("session")) redirect("/en/login");\n  return <>{children}</>;\n}\n`,
+    "app/[locale]/(protected)/[...path]/page.tsx": `export default async function Secret({ params }: { params: Promise<{ path: string[] }> }) {\n  return <p>SECRET {(await params).path.join("/")}</p>;\n}\n`,
+  };
+  const mirror = {
+    ...shared,
+    "app/[locale]/[...path]/page.tsx": `export default async function Outer({ params }: { params: Promise<{ path: string[] }> }) {\n  return <p>OUTER {(await params).path.join("/")}</p>;\n}\n`,
+    "app/[locale]/blog/layout.tsx": `export default function BlogLayout({ children }: { children: React.ReactNode }) {\n  return <section>BLOG-LAYOUT{children}</section>;\n}\n`,
+  };
+  const probe = async (origin: string, where: string, mirrored: boolean) => {
+    const blog: Response = await request(origin, "/en/blog");
+    assert.equal(blog.status, 404, `${where}: /en/blog`);
+    assert.doesNotMatch(blog.body, /SECRET|OUTER|BLOG-LAYOUT/, `${where}: /en/blog renders nothing of either page`);
+    const deeper: Response = await request(origin, "/en/blog/x");
+    assert.equal(deeper.status, 200, `${where}: /en/blog/x`);
+    assert.match(deeper.body, /BLOG (?:<!-- -->)?x/);
+    const other: Response = await request(origin, "/en/other");
+    if (mirrored) assert.deepEqual([other.status, /OUTER (?:<!-- -->)?other/.test(other.body)], [200, true], `${where}: /en/other`);
+    else assert.deepEqual([other.status, other.headers.location, /SECRET/.test(other.body)], [307, "/en/login", false], `${where}: /en/other`);
+  };
+  for (const [files, mirrored] of [[guarded, false], [mirror, true]] as const) {
+    await builtApp(files, async (dir) => {
+      const copy = mkdtempSync(join(tmpdir(), "catch-all-guard-output-"));
+      try {
+        cpSync(join(dir, ".output"), join(copy, ".output"), { recursive: true });
+        await withBuiltServer(dir, { framework: "start", ready: "/en/login" }, (origin: string) => probe(origin, "built", mirrored));
+        await withBuiltServer(copy, { framework: "start", ready: "/en/login" }, (origin: string) => probe(origin, "isolated .output", mirrored));
+        await withBuiltServer(dir, { framework: "dev", ready: "/en/login" }, (origin: string) => probe(origin, "vite dev", mirrored));
+      } finally {
+        rmSync(copy, { recursive: true, force: true });
+      }
+    });
+  }
+});
+
 test("runtime file inference uses parent repo excludes and falls back when Git is missing or broken", options, async () => {
   const gitOnly = ["info.txt", "global.txt"];
   const ignored = ["root.txt", "nested/hide.txt", "tracked.txt", "parent.txt"];

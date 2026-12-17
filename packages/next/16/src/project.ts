@@ -1,6 +1,6 @@
 import { dependencies, semver } from "codemod/deps";
 import { files } from "codemod/files";
-import { readConfig, configMembers, configOptionOf } from "./config.ts";
+import { readConfig, configMembers, configOptionOf, spreadKeys, wrapperPageExtensions } from "./config.ts";
 import { unknownFact, type UnknownFact } from "./facts.ts";
 import { parseFile } from "./syntax.ts";
 import {
@@ -38,6 +38,8 @@ export interface NextApp {
   /** Known extensions, or a provisional default if `pageExtensionsUnknown` is set. */
   pageExtensions: string[];
   pageExtensionsUnknown: UnknownFact | null;
+  /** The default pageExtensions assumed because a config wrapper's package isn't installed to read. */
+  pageExtensionsAssumed?: UnknownFact | null;
 }
 
 export interface NextOptions {
@@ -63,18 +65,28 @@ function parentDir(path: string): string | null {
 }
 
 /** A literal `pageExtensions` array on the actual config object, not strings elsewhere in the file. */
-function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageExtensionsUnknown"> {
+function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageExtensionsUnknown" | "pageExtensionsAssumed"> {
+  let assumed: UnknownFact | null = null;
   const result = (flag: UnknownFact | null, extensions = [...DEFAULT_PAGE_EXTENSIONS]) =>
-    ({ pageExtensions: extensions, pageExtensionsUnknown: flag });
+    ({ pageExtensions: extensions, pageExtensionsUnknown: flag, pageExtensionsAssumed: flag ? null : assumed });
   if (!supportedNextConfig(file)) return result(unknownFact(file, 1, "Next.js does not support this next.config extension"));
-  const config = readConfig(parseFile(file).root(), file);
+  const root = parseFile(file).root();
+  const config = readConfig(root, file);
   if (!config) return result(unknownFact(file, 1, "cannot determine pageExtensions: no single static config object"));
+  // A plugin the config is wrapped in runs last: one whose code can set pageExtensions decides them.
+  const line = config.node.range().start.line + 1;
+  for (const wrapper of config.wrappers) {
+    const found = wrapperPageExtensions(root, file, wrapper);
+    if (found.sets) return result(unknownFact(file, line, found.why));
+    if (found.uninstalled && !assumed) assumed = unknownFact(file, line, `${wrapper} (from ${found.uninstalled}, not installed, or a symlink the migration doesn't follow) wasn't read`);
+  }
   const option = configOptionOf(config, "pageExtensions");
   const members = configMembers(config.node);
   const known = option ? members.findLastIndex(member => member.id() === option.pairNode.id()) : -1;
   const opaque = members.slice(known + 1).find(node => {
     const key = node.field("key") ?? node.field("name");
-    return node.kind() === "spread_element" || key?.kind() === "computed_property_name";
+    // An imported config whose keys are known (under every condition) can't set pageExtensions unless it names it.
+    return node.kind() === "spread_element" ? spreadKeys(node)?.has("pageExtensions") !== false : key?.kind() === "computed_property_name";
   });
   if (opaque) return result(unknownFact(file, opaque.range().start.line + 1, "spread or computed option may set pageExtensions"));
   if (!option) return result(null);
@@ -117,7 +129,7 @@ export function appAt(dir: string): NextApp | null {
       appDir: routerDir("app"),
       pagesDir: routerDir("pages"),
       configFile,
-      ...(configFile ? pageExtensionsIn(configFile) : { pageExtensions: [...DEFAULT_PAGE_EXTENSIONS], pageExtensionsUnknown: null }),
+      ...(configFile ? pageExtensionsIn(configFile) : { pageExtensions: [...DEFAULT_PAGE_EXTENSIONS], pageExtensionsUnknown: null, pageExtensionsAssumed: null }),
     };
   }
   appCache.set(dir, app);

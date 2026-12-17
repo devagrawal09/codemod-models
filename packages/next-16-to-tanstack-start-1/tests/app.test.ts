@@ -205,6 +205,16 @@ test("React 18 and its types go to React 19", async () => {
   assert.deepEqual([pkg.dependencies.react, pkg.dependencies["react-dom"], pkg.devDependencies["@types/react"], pkg.devDependencies["@types/react-dom"]], ["19.2.7", "19.2.7", "^19.2.0", "^19.2.0"]);
 });
 
+// nodejs.org lists typescript and @types/react only; src/start/client.tsx and html-navigation.ts import react-dom/*.
+test("an app with TypeScript and @types/react but no @types/react-dom gets React DOM's types for the stand-ins; one without @types/react doesn't", async () => {
+  const typed = JSON.parse((await migrate({
+    "package.json": manifest({ devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0" } }),
+  }))["package.json"]!);
+  assert.equal(typed.devDependencies["@types/react-dom"], "^19.2.0");
+  const untyped = JSON.parse((await migrate({ "package.json": manifest({ devDependencies: { typescript: "^5.9.3" } }) }))["package.json"]!);
+  assert.equal(untyped.devDependencies?.["@types/react-dom"], undefined);
+});
+
 test("next/web-vitals goes to a stand-in on the web-vitals package, which the app then depends on; an app without it gets neither", async () => {
   // apps/website: Next's compiled web-vitals sets e.ab = __dirname, which throws in a Vite client and stopped hydration.
   const files = {
@@ -501,6 +511,83 @@ test("a root layout under [locale] stays a layout route, and the root renders th
   assert.match(out["src/routes/__root.tsx"]!, /const \{ locale \} = useParams\(\{ strict: false \}\) as Record<string, string>;\n  return \(\n    <html lang=\{locale\}>/);
   assert.ok(out["src/routes/$locale/route.tsx"]);
   assert.doesNotMatch(out["app/[locale]/layout.tsx"]!, /<html/);
+});
+
+// nodejs.org: /en/blog is in the sitemap; Next.js serves it from [locale]/[...path] with path ["blog"].
+test("a catch-all's parent URL no page serves goes to the page Next.js matches it with, its params fixed", async () => {
+  const out = await migrate({
+    "app/[locale]/[...path]/page.tsx": `export default async function Outer({ params }: { params: Promise<{ locale: string; path: string[] }> }) {\n  const { path } = await params;\n  return <h1>{path.join("/")}</h1>;\n}\n`,
+    "app/[locale]/blog/[...path]/page.tsx": `export default async function Blog({ params }: { params: Promise<{ path: string[] }> }) {\n  const { path } = await params;\n  return <h1>{path.join("/")}</h1>;\n}\n`,
+    "app/docs/[slug]/page.tsx": `export default async function Doc({ params }: { params: Promise<{ slug: string }> }) {\n  return <h1>{(await params).slug}</h1>;\n}\n`,
+    "app/docs/api/[...rest]/page.tsx": `export default function Api() {\n  return <h1>api</h1>;\n}\n`,
+    "app/docs/guide/layout.tsx": `export default function Guide({ children }: { children: React.ReactNode }) {\n  return <section>{children}</section>;\n}\n`,
+    "app/docs/guide/[...rest]/page.tsx": `export default function Guide() {\n  return <h1>guide</h1>;\n}\n`,
+  });
+  const blog = out["src/routes/$locale/blog/index.tsx"]!;
+  assert.match(blog, /createFileRoute\("\/\$locale\/blog\/"\)/);
+  assert.match(blog, /from "\.\.\/\.\.\/\.\.\/\.\.\/app\/\[locale\]\/\[\.\.\.path\]\/page"/);
+  assert.match(blog, /\{ \.\.\.nextParams\(data\.params, data\.path, \[\["locale","param",0\]\], "page"\), "path": \["blog"\] \}/);
+  assert.doesNotMatch(blog, /_splat/);
+  // Planned as a page through boundaries(): it carries the page mark noPageNotFound checks.
+  assert.match(blog, /nextToStartPage: true/);
+  // A dynamic segment beats a catch-all: /docs/api is [slug] "api".
+  assert.match(out["src/routes/docs/api/index.tsx"]!, /app\/docs\/\[slug\]\/page"[\s\S]*"slug": "api" \}/);
+  // /docs/guide would render inside guide's layout, which Next.js doesn't: not given [slug]'s page.
+  assert.doesNotMatch(out["src/routes/docs/guide/index.tsx"] ?? "", /\[slug\]/);
+});
+
+// nodejs.org's VersionDropdown: redirect() in a Client Component's effect logged `Response` to the console; Next.js logs nothing.
+test("Start's client entry is Start's default hydrateRoot, without the console error React logs for a caught redirect() or notFound()", async () => {
+  const out = await migrate({});
+  assert.match(out["vite.config.ts"]!, /start: \{ entry: "start\/next-page-request" \}, client: \{ entry: "start\/client" \}/);
+  const client = out["src/start/client.tsx"]!;
+  assert.match(client, /hydrateRoot\(\n {4}document,\n {4}<StrictMode>\n {6}<StartClient \/>\n {4}<\/StrictMode>,\n {4}\{ onCaughtError \},\n {2}\);/);
+  assert.match(client, /if \(isRedirect\(error\) \|\| isNotFound\(error\)\) return;\n {2}console\.error\(error, errorInfo\.componentStack \?\? ""\);/);
+});
+
+// Review of 82f1e836: the index route at a catch-all's parent URL gets the layouts on the way to that URL; when they
+// aren't exactly the page's (a guard in a group around the page, or a layout around the URL only), it isn't written.
+test("a catch-all's parent URL whose page has other layouts than the URL isn't given a route, and is flagged", async () => {
+  const base = {
+    "app/[locale]/blog/[...path]/page.tsx": `export default function Blog() {\n  return <h1>blog</h1>;\n}\n`,
+  };
+  const guarded = {
+    ...base,
+    "app/[locale]/(protected)/layout.tsx": `export default function Protected({ children }: { children: React.ReactNode }) {\n  return <>{children}</>;\n}\n`,
+    "app/[locale]/(protected)/[...path]/page.tsx": `export default function Secret() {\n  return <h1>SECRET</h1>;\n}\n`,
+  };
+  const mirror = {
+    ...base,
+    "app/[locale]/[...path]/page.tsx": `export default function Outer() {\n  return <h1>outer</h1>;\n}\n`,
+    "app/[locale]/blog/layout.tsx": `export default function BlogLayout({ children }: { children: React.ReactNode }) {\n  return <section>{children}</section>;\n}\n`,
+  };
+  for (const [files, why] of [
+    [guarded, /\/\$locale\/blog is app\/\[locale\]\/\(protected\)\/\[\.\.\.path\]\/page\.tsx with path fixed on Next\.js[^]*app\/\[locale\]\/\(protected\)\/layout\.tsx only around the page/],
+    [mirror, /app\/\[locale\]\/blog\/layout\.tsx only around the URL/],
+  ] as const) {
+    const out = await migrate(files);
+    assert.doesNotMatch(out["src/routes/$locale/blog/index.tsx"] ?? "", /SECRET|Outer|\[\.\.\.path\]\/page/);
+    const { flagged } = await outputOf(files);
+    assert.match(flagged.find((f) => f.file === "app/[locale]/blog/[...path]/page.tsx")?.why ?? "", why);
+  }
+});
+
+// Review of 269f5e6e: the raised per-directory limit is flagged, and capped so it stays within the 5,000-file total.
+test("a read directory over 256 files raises the runtime-file limit, flagged; past 2,500 files it stays 256 and the flag says the build stops", async () => {
+  const page = `import { readFile } from "node:fs/promises";\nimport { join } from "node:path";\nexport default async function Post({ params }: { params: Promise<{ slug: string }> }) {\n  return <pre>{await readFile(join(process.cwd(), "content", \`\${(await params).slug}.md\`), "utf8")}</pre>;\n}\n`;
+  const app = (count: number) => {
+    const files: Record<string, string> = { "app/posts/[slug]/page.tsx": page };
+    for (let i = 0; i < count; i++) files[`content/p${i}.md`] = `post ${i}`;
+    return files;
+  };
+  const raised = app(300);
+  assert.match((await migrate(raised))["vite.config.ts"]!, /maxFilesPerDirectory: 768,/);
+  const raisedFlag = (await outputOf(raised)).flagged.find((f) => f.file === "vite.config.ts")?.why ?? "";
+  assert.match(raisedFlag, /content\/ holds 300 matching files, over the default of 256 per directory, so runtimeFiles\.maxFilesPerDirectory is 768/);
+  const capped = app(2501);
+  assert.match((await migrate(capped))["vite.config.ts"]!, /maxFilesPerDirectory: 256,/);
+  const cappedFlag = (await outputOf(capped)).flagged.find((f) => f.file === "vite.config.ts")?.why ?? "";
+  assert.match(cappedFlag, /content\/ holds 2501 matching files, more than the 2500 [^]*stays 256 and vite build stops on that directory/);
 });
 
 test("vite.config loads the .env files before next.config's imports run", async () => {
@@ -833,6 +920,13 @@ export default { reactStrictMode: true };
   assert.doesNotMatch(out["app.config.ts"]!, /unusedEnv|unusedMeta/);
 });
 
+// @next/mdx as installed: its code (16.2.0) never mentions pageExtensions, so wrapping the config in it leaves them as
+// written; not installed, the migration would assume them and flag that.
+const installedNextMdx = {
+  "node_modules/@next/mdx/package.json": JSON.stringify({ name: "@next/mdx", version: "16.2.0", main: "index.js" }),
+  "node_modules/@next/mdx/index.js": "module.exports = (options = {}) => (nextConfig = {}) => ({ ...nextConfig, webpack(config) { return config; } });\n",
+};
+
 test("@next/mdx options that use next.config's own bindings carry them into vite.config, and a page.mdx it compiles isn't flagged", async () => {
   // Review of 0432bbf1: a local plugin function, a local options object and an imported extension came
   // out as undefined names in vite.config.ts, unflagged; the routed page.mdx got the unknown-compiler flag.
@@ -865,6 +959,7 @@ export default withMDX({ pageExtensions: ["ts", "tsx", "mdx"] });
 `,
     "mdx-extension.mjs": `export const mdxExtension = /\\.mdx?$/;\n`,
     "app/docs/page.mdx": `# Docs\n\nHello.\n`,
+    ...installedNextMdx,
   };
   const out = await migrate(files);
   const vite = out["vite.config.ts"]!;
@@ -959,7 +1054,7 @@ export default withMDX({ reactStrictMode: true });
   assert.match(config, /import \{ darkTheme \} from "\.\/theme";/);
   assert.match(config, /\{ enforce: "pre", \.\.\.mdx\(\{ \.\.\.\{ remarkPlugins: \[mdxRemarkGfm, \[mdxRemarkMdxFrontmatter, \{ name: "frontmatter" \}\]\], rehypePlugins: \[mdxRehypeSlug, \[mdxRehypePrettyCode, \{ theme: darkTheme, keepBackground: false \}\]\] \}, include: \/\\\.mdx\?\$\/, providerImportSource: fileURLToPath\(new URL\("\.\/mdx-components\.tsx", import\.meta\.url\)\) \}\) \}/);
   assert.match(JSON.parse(out["package.json"]!).devDependencies["@mdx-js/rollup"], /^\^3/);
-  const { dropped, flagged } = await outputOf({ "next.config.ts": `import createMDX from "@next/mdx";\nconst withMDX = createMDX({});\nexport default withMDX({});\n` });
+  const { dropped, flagged } = await outputOf({ "next.config.ts": `import createMDX from "@next/mdx";\nconst withMDX = createMDX({});\nexport default withMDX({});\n`, ...installedNextMdx });
   assert.match(dropped.find((d) => d.key === "withMDX")!.why, /converted/);
   assert.equal(flagged.filter((f) => /mdx/i.test(f.why)).length, 0);
 });
@@ -1219,7 +1314,7 @@ test("a vitest config's alias object becomes entries ahead of the next/* aliases
   assert.equal(config.match(/\balias\s*:/g)!.length, 1);
 });
 
-test("an <html> attribute that reads a value the layout computes as it renders stays out of the document", async () => {
+test("an <html> attribute that reads a value the root layout computes as it renders reaches the document through the root route's beforeLoad", async () => {
   const out = await migrate({
     "app/layout.tsx": `export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const styles = { color: "red" };
@@ -1232,8 +1327,117 @@ test("an <html> attribute that reads a value the layout computes as it renders s
 `,
   });
   const root = out["src/routes/__root.tsx"]!;
+  assert.match(out["app/layout.tsx"]!, /export async function nextToStartDocumentAttributes\(\{ children \}: \{ children: React\.ReactNode \}\) \{\n {2}const styles = \{ color: "red" \};\n {2}return \{ html: \{ "style": \(styles\) \}, body: \{  \} \};\n\}/);
+  assert.match(root, /import RootLayout, \{ nextToStartDocumentAttributes \} from "\.\.\/\.\.\/app\/layout";/);
+  assert.match(root, /beforeLoad: async \(\) => \(\{ documentAttributes: await loadDocumentAttributes\(\) \}\),/);
+  assert.match(root, /documentAttributesWork\(\(\) => nextToStartDocumentAttributes\(\{ children: null \}\)\)/);
+  assert.match(root, /const documentAttributes = useMatches\(\{ select: documentAttributesOf \}\);\n {2}return \(\n {4}<html lang="en" \{\.\.\.documentAttributes\.html\}>/);
+  assert.doesNotMatch(root, /Not carried over/);
+});
+
+// nodejs.org: `const locale = await getLocale(); const { langDir, hrefLang } = …;` then `<html dir={langDir} lang={hrefLang}>`.
+test("a root layout under [locale] that computes <html lang dir> as it renders: its layout route's beforeLoad computes them for the document", async () => {
+  const files = {
+    "app/layout.tsx": null as never,
+    "app/page.tsx": null as never,
+    "locale.ts": `export async function getLocale() {\n  return "en";\n}\nexport const locales = [{ code: "en", hrefLang: "en-GB", langDir: "ltr" }];\n`,
+    "app/[locale]/layout.tsx": `import type { FC, PropsWithChildren } from "react";
+import { getLocale, locales } from "../../locale";
+
+const RootLayout: FC<PropsWithChildren> = async ({ children }) => {
+  const locale = await getLocale();
+  const { langDir, hrefLang } = locales.find(l => l.code === locale) || locales[0];
+  return (
+    <html dir={langDir} lang={hrefLang} suppressHydrationWarning>
+      <body>{children}</body>
+    </html>
+  );
+};
+
+export default RootLayout;
+`,
+    "app/[locale]/page.tsx": `export default function Home() {\n  return <h1>Home</h1>;\n}\n`,
+  };
+  const out = await migrate(files);
+  assert.match(out["app/[locale]/layout.tsx"]!, /export async function nextToStartDocumentAttributes\(\{ children \}: Parameters<typeof RootLayout>\[0\]\) \{\n {2}const locale = await getLocale\(\);\n {2}const \{ langDir, hrefLang \} = locales\.find\(l => l\.code === locale\) \|\| locales\[0\];\n {2}return \{ html: \{ "dir": \(langDir\), "lang": \(hrefLang\) \}, body: \{  \} \};\n\}/);
+  const layoutRoute = out["src/routes/$locale/route.tsx"]!;
+  assert.match(layoutRoute, /nextToStartDocumentAttributes\(/);
+  // A URL no page serves is the root 404 before the lifted attribute code runs.
+  assert.match(layoutRoute, /beforeLoad: async \(\{ params(?:, location)?, matches \}\) => \{\n {4}noPageNotFound\(matches\);\n {4}return \{ documentAttributes: await loadDocumentAttributes\(\{ data: \{ params: params as Record<string, string>(?:, path: location\.pathname)? \} \}\) \};\n {2}\}/);
+  const root = out["src/routes/__root.tsx"]!;
+  assert.match(root, /<html suppressHydrationWarning \{\.\.\.documentAttributes\.html\}>/);
+  const { flagged } = await outputOf(files);
+  assert.ok(!flagged.some((flag) => /isn't carried to the document/.test(flag.why)));
+});
+
+// spliit's fixture: `<html lang={await getLocale()}>` went into the synchronous RootDocument, and vite build failed to parse it.
+test("<html lang={await getLocale()}> on the root layout: the await stays in the layout's attributes function, not in RootDocument", async () => {
+  const out = await migrate({
+    "locale.ts": `export async function getLocale() {\n  return "fr";\n}\n`,
+    "app/layout.tsx": `import { getLocale } from "../locale";
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang={await getLocale()}>
+      <body>{children}</body>
+    </html>
+  );
+}
+`,
+  });
+  const root = out["src/routes/__root.tsx"]!;
+  assert.doesNotMatch(root, /\bawait getLocale\b/);
+  assert.match(root, /<html \{\.\.\.documentAttributes\.html\}>/);
+  assert.match(out["app/layout.tsx"]!, /export async function nextToStartDocumentAttributes\(\{ children \}: \{ children: React\.ReactNode \}\) \{\n\n? {2}return \{ html: \{ "lang": \(await getLocale\(\)\) \}, body: \{  \} \};\n\}/);
+});
+
+// Review of f7b7e070: copying every expression statement ran setRequestLocale(), await track() or console.log twice per request.
+test("the document attributes function copies only the declarations the attributes read; an effect before them makes it flagged instead", async () => {
+  const layout = (body: string) => `import { getLocale, setRequestLocale, track } from "../locale";
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+${body}
+  return (
+    <html lang={locale}>
+      <body>{children}</body>
+    </html>
+  );
+}
+`;
+  const locale = { "locale.ts": `export async function getLocale() {\n  return "fr";\n}\nexport function setRequestLocale(_: string) {}\nexport async function track() {}\n` };
+  const after = await migrate({ ...locale, "app/layout.tsx": layout(`  const locale = await getLocale();\n  const unused = 1;\n  await track();\n  console.log("render", unused);`) });
+  const lifted = /export async function nextToStartDocumentAttributes[^]*\n\}/.exec(after["app/layout.tsx"]!)?.[0] ?? "";
+  assert.match(lifted, /const locale = await getLocale\(\);/);
+  assert.doesNotMatch(lifted, /track|console|unused/);
+  const files = { ...locale, "app/layout.tsx": layout(`  setRequestLocale("fr");\n  const locale = await getLocale();`) };
+  const between = await migrate(files);
+  assert.doesNotMatch(between["app/layout.tsx"]!, /nextToStartDocumentAttributes/);
+  const { flagged } = await outputOf(files);
+  assert.match(flagged.find((f) => /isn't carried to the document/.test(f.why))?.why ?? "", /it runs setRequestLocale\("fr"\); before the statements that compute it/);
+});
+
+test("an <html> attribute computed in nested code stays out of the document, and is flagged", async () => {
+  const files = {
+    "app/layout.tsx": `export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  let theme = "light";
+  if (Date.now() > 0) {
+    const dark = true;
+    theme = dark ? "dark" : "light";
+  }
+  return (
+    <html lang="en" className={theme}>
+      <body>{children}</body>
+    </html>
+  );
+}
+`,
+  };
+  const out = await migrate(files);
+  const root = out["src/routes/__root.tsx"]!;
   assert.match(root, /<html lang="en">/);
-  assert.match(root, /\/\/ Not carried over: <html style=\{styles\}>/);
+  assert.match(root, /\/\/ Not carried over: <html className=\{theme\}>/);
+  assert.doesNotMatch(out["app/layout.tsx"]!, /nextToStartDocumentAttributes/);
+  const { flagged } = await outputOf(files);
+  assert.match(flagged.find((flag) => flag.file === "app/layout.tsx" && /isn't carried to the document/.test(flag.why))?.why ?? "",
+    /<html className=\{theme\}> isn't carried to the document in src\/routes\/__root\.tsx: the layout computes it as it renders, and the layout runs other code \(if statement\) before it renders <html>\. Set it in RootDocument there/);
 });
 
 test("an app whose PostCSS config runs Tailwind gets Tailwind's Vite plugin at the same version", async () => {

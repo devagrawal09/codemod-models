@@ -153,6 +153,94 @@ test("Next peers run through Vite in Nitro's dev worker without changing build r
   assert.deepEqual(config("nitro"), { resolve: { noExternal: ["a-next-peer"] } });
 });
 
+// spliit (next-intl): the RSC's client reference shared/NextIntlClientProvider.js exports default, which the
+// package entry re-exports as NextIntlClientProvider; the browser loaded the raw module beside the pre-bundled
+// entry, so useTranslations found no provider under vite dev.
+test("vite dev: a package's client reference comes from its entry under the name the entry re-exports it as", async () => {
+  const { parseAst } = await import("rolldown/parseAst");
+  const root = mkdtempSync(join(tmpdir(), "client-ref-"));
+  try {
+    const pkg = join(root, "node_modules/intl-like");
+    const write = (path: string, text: string) => {
+      mkdirSync(join(pkg, path, ".."), { recursive: true });
+      writeFileSync(join(pkg, path), text);
+    };
+    write("package.json", JSON.stringify({ name: "intl-like", type: "module", exports: { ".": { "react-server": "./server.js", development: "./index.js", default: "./prod.js" } } }));
+    write("index.js", `export { useT } from "./hooks.js";\nexport { default as IntlProvider, Extra } from "./shared/Provider.js";\nexport * from "./more.js";\n`);
+    write("prod.js", "export {};\n");
+    write("hooks.js", "export function useT() {}\n");
+    write("more.js", `export { Local as Other } from "./shared/Provider.js";\n`);
+    write("shared/Provider.js", `"use client";\nfunction Provider() {}\nfunction Extra() {}\nfunction Local() {}\nfunction Own() {}\nexport { Provider as default, Extra, Local, Own };\n`);
+    mkdirSync(join(root, "node_modules/.vite/deps"), { recursive: true });
+    writeFileSync(join(root, "node_modules/.vite/deps/intl-like.js"), "function useT() {}\nfunction IntlProvider() {}\nfunction Extra() {}\nfunction Other() {}\nexport { useT, IntlProvider, Extra, Other };\n");
+    const plugin = devServer({ appDir: root, replacedModules: [] }).find((p) => p.name === "next-to-start:dev-client-references-from-package-entry")!;
+    const file = join(pkg, "shared/Provider.js");
+    const load = plugin.load as (this: unknown, id: string) => Promise<string | null>;
+    const proxy = await load.call({
+      environment: { config: { mode: "development" } },
+      parse: (code: string) => parseAst(code),
+      // Vite resolves the optimized package to its pre-bundled chunk.
+      resolve: async (source: string, importer: string) =>
+        source === "intl-like" ? { id: join(root, "node_modules/.vite/deps/intl-like.js?v=1"), external: false } : { id: join(importer, "..", source), external: false },
+    }, `\0virtual:vite-rsc/client-in-server-package-proxy/${encodeURIComponent(file)}`);
+    assert.equal(proxy, `export { IntlProvider as default, Extra, Other as Local } from "intl-like";\nexport { Own } from ${JSON.stringify(file)};`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// nodejs.org: serverExternalPackages ['twoslash'], which only packages/rehype-shiki reaches (through
+// @shikijs/twoslash), so pnpm links it nowhere near the app; vite dev ran it in the module runner and
+// @typescript/vfs's ESM build threw "require is not defined" on every page.
+test("vite dev keeps a server external the app's dependency graph installs only under a workspace package with Node", async () => {
+  const { symlinkSync } = await import("node:fs");
+  const root = mkdtempSync(join(tmpdir(), "dev-externals-"));
+  try {
+    const write = (path: string, json: object) => {
+      mkdirSync(join(root, path, ".."), { recursive: true });
+      writeFileSync(join(root, path), JSON.stringify(json));
+    };
+    write("apps/web/package.json", { name: "web", dependencies: { "@fx/md": "workspace:*" } });
+    write("packages/md/package.json", { name: "@fx/md", dependencies: { "shiki-like": "1.0.0" } });
+    write("packages/md/node_modules/shiki-like/package.json", { name: "shiki-like", dependencies: { "ext-only": "1.0.0" } });
+    write("packages/md/node_modules/shiki-like/node_modules/ext-only/package.json", { name: "ext-only" });
+    mkdirSync(join(root, "apps/web/node_modules/@fx"), { recursive: true });
+    symlinkSync(join(root, "packages/md"), join(root, "apps/web/node_modules/@fx/md"));
+    const plugin = devServer({ appDir: join(root, "apps/web"), replacedModules: [], serverExternals: ["ext-only", "not-installed"] })
+      .find((p) => p.name === "next-to-start:dev-server-externals")!;
+    assert.equal(plugin.apply, "serve");
+    const config = plugin.configEnvironment as (name: string) => unknown;
+    assert.deepEqual(config("rsc"), { resolve: { external: ["ext-only"] } });
+    assert.deepEqual(config("ssr"), { resolve: { external: ["ext-only"] } });
+    assert.equal(config("client"), undefined);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// nodejs.org's next.json.mjs imports ./public/blog-data.json; with its proxy wired, the public-file guard's
+// fs.deny made vite dev refuse to load that module ("Failed to load url /public/blog-data.json").
+test("vite dev with a proxy: server code can import a module from public/, while the browser's URLs stay guarded", async () => {
+  const { staticProxyDev } = await import("../stand-ins/static-proxy-dev.ts");
+  const root = mkdtempSync(join(tmpdir(), "public-import-"));
+  try {
+    mkdirSync(join(root, "public"));
+    writeFileSync(join(root, "public/blog-data.json"), '{"posts":[]}');
+    writeFileSync(join(root, "public/logo.png"), "png");
+    const plugin = staticProxyDev("");
+    const config = (plugin.config as (config: object, env: { isPreview: boolean }) => { server: { fs: { deny: string[] } } })({ root, publicDir: "public" }, { isPreview: false });
+    assert.ok(config.server.fs.deny.some((pattern) => pattern.endsWith("/public/**")));
+    const load = plugin.load as (this: unknown, id: string) => string | null;
+    const server = { environment: { config: { consumer: "server" } } };
+    assert.equal(load.call(server, join(root, "public/blog-data.json")), '{"posts":[]}');
+    assert.equal(load.call({ environment: { config: { consumer: "client" } } }, join(root, "public/blog-data.json")), null);
+    assert.equal(load.call(server, join(root, "public/logo.png")), null);
+    assert.equal(load.call(server, `${join(root, "public/blog-data.json")}?url`), null);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a built server without NODE_ENV loads production dotenv files before app imports", async () => {
   const { execFileSync } = await import("node:child_process");
   const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
@@ -274,6 +362,28 @@ test("an icons list in metadata becomes link tags with their own rel", () => {
   assert.deepEqual(links, [
     { rel: "apple-touch-icon", href: "/apple.png" },
     { rel: "icon", href: "/32.png", type: "image/png", sizes: "32x32" },
+  ]);
+});
+
+// nodejs.org lost all 16 hreflang links: alternates.languages wasn't rendered. This covers a path-less
+// metadataBase and plain /x URLs only; a base with a path and ./ URLs (Next resolves them differently) are
+// dev/next-start-metadata's, which replaces alternateLinks() with Next's URL resolution.
+test("alternates.languages, media and types become rel=alternate links after the canonical, as Next.js renders them", () => {
+  const { links } = metadataToHead({
+    metadataBase: new URL("https://example.com"),
+    alternates: {
+      canonical: "/en/a",
+      languages: { es: "/es/a", fr: "https://fr.example.com/a", de: null },
+      media: { "only screen and (max-width: 600px)": "/m/a" },
+      types: { "application/rss+xml": [{ url: "/feed.xml", title: "RSS" }] },
+    },
+  });
+  assert.deepEqual(links, [
+    { rel: "canonical", href: "https://example.com/en/a" },
+    { rel: "alternate", hrefLang: "es", href: "https://example.com/es/a" },
+    { rel: "alternate", hrefLang: "fr", href: "https://fr.example.com/a" },
+    { rel: "alternate", media: "only screen and (max-width: 600px)", href: "https://example.com/m/a" },
+    { rel: "alternate", type: "application/rss+xml", href: "https://example.com/feed.xml", title: "RSS" },
   ]);
 });
 
