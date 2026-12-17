@@ -6,9 +6,9 @@
 import type { LocationRewrite } from "@tanstack/react-router";
 import { createIsomorphicFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
+import { PATH_PREFIX_HEADER } from "./next/internal-headers";
 
-// Set by support/next/request.ts.
-const PATH_PREFIX_HEADER = "x-next-path-prefix";
+// Set by support/next/request.ts, which removes a client's PATH_PREFIX_HEADER from every request first.
 const PATH_PREFIX_COOKIE = "__next_path_prefix";
 
 const pathPrefix = createIsomorphicFn()
