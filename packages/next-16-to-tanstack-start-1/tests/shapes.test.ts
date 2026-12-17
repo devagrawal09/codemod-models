@@ -101,14 +101,16 @@ test("every inline server action shape is flagged, and the headline counts them"
   assert.match(summary, /\n4 inline server actions \(a "use server" function inside a component\) won't run: move each to a "use server" module; flagged with each file and line\./);
 });
 
-test("a next.config that exports a function of the phase is called with it, its requires as imports", async () => {
+test("a next.config that exports a function of the phase is called with it; next/constants becomes its stand-in, other requires stay calls", async () => {
   const out = await migrate({
     "next.config.js": `const { PHASE_DEVELOPMENT_SERVER } = require("next/constants");\nconst path = require("node:path");\nmodule.exports = (phase, { defaultConfig }) => {\n  return {\n    reactStrictMode: phase === PHASE_DEVELOPMENT_SERVER,\n    env: { ROOT: path.resolve(".") },\n    async rewrites() {\n      return [{ source: "/a", destination: "/b" }];\n    },\n  };\n};\n`,
   });
-  // tests/generated.test.ts typechecks this file and runs it; here, that its requires became imports.
+  // tests/generated.test.ts typechecks this file and runs it; here, that next/constants (now a TypeScript
+  // stand-in, which only an import loads) became an import and the other require stayed a call, through a real one.
   const config = out["app.config.ts"]!;
-  assert.match(config, /\nimport \{ PHASE_DEVELOPMENT_SERVER \} from "\.\/src\/start\/next\/constants";\nimport path from "node:path";\n/);
-  assert.doesNotMatch(config, /require\(/);
+  assert.match(config, /\nimport \{ PHASE_DEVELOPMENT_SERVER \} from "\.\/src\/start\/next\/constants";\n/);
+  assert.match(config, /^const path = require\("node:path"\);$/m);
+  assert.match(config, /^import \{ createRequire as __nextToStartCreateRequire \} from "node:module";\nconst require = __nextToStartCreateRequire\(import\.meta\.url\);$/m);
   assert.ok(out["src/start/next/constants.ts"]);
 });
 
