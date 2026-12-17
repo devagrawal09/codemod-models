@@ -1237,7 +1237,7 @@ test("an app whose PostCSS config runs Tailwind gets Tailwind's Vite plugin at t
     "package.json": manifest({ devDependencies: { "@tailwindcss/postcss": "^4.1.18" } }),
     "postcss.config.mjs": `export default { plugins: { "@tailwindcss/postcss": {} } };\n`,
   });
-  assert.match(out["vite.config.ts"]!, /plugins: \[\n {4}tailwindcss\(\),/);
+  assert.match(out["vite.config.ts"]!, /\btailwindcss\(\),\s*packageAliases\(\),/);
   assert.equal(JSON.parse(out["package.json"]!).devDependencies["@tailwindcss/vite"], "^4.1.18");
 });
 

@@ -164,7 +164,7 @@ test("an app with JSX in .js files gets a Vite plugin that compiles it, as Next.
   });
   const config = out["vite.config.ts"]!;
   assert.match(config, /import \{ defineConfig, transformWithOxc, type Plugin, type PluginOption \} from "vite";/);
-  assert.match(config, /\n  plugins: \[\n    jsxInJs\(\),\n/);
+  assert.match(config, /\bjsxInJs\(\),\s*packageAliases\(\),/);
   assert.match(config, /if \(!\/\\\.\[cm\]\?js\$\/\.test\(path\)/);
   assert.doesNotMatch((await migrate({}))["vite.config.ts"]!, /jsxInJs/);
 });

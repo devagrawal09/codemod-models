@@ -37,7 +37,7 @@ const isProcessEnv = (node: Node) =>
 
 /** Each use of process.env in a file: a dot read or write of a name, or how else it is used. */
 function envUses(file: string, text: string) {
-  const program = parseAst(text, { lang: /\.tsx$/.test(file) ? "tsx" : "ts" } as never) as unknown as Node;
+  const program = parseAst(text, { lang: /\.tsx$/.test(file) ? "tsx" : /\.mjs$/.test(file) ? "js" : "ts" } as never) as unknown as Node;
   const uses: { name?: string; write?: boolean; other?: string }[] = [];
   const visit = (node: unknown, parent: Node | null, grandparent: Node | null) => {
     if (!node || typeof node !== "object") return;
@@ -79,9 +79,9 @@ test("our files read process.env only as process.env.X, and each variable has it
     "public/a.txt": "a\n",
   });
   const ours: Record<string, string> = {};
-  for (const [path, text] of Object.entries(STAND_IN_FILES)) if (/\.tsx?$/.test(path)) ours[`src/start/${path}`] = text;
+  for (const [path, text] of Object.entries(STAND_IN_FILES)) if (/\.(tsx?|mjs)$/.test(path)) ours[`src/start/${path}`] = text;
   for (const [path, text] of Object.entries(out))
-    if (typeof text === "string" && /\.tsx?$/.test(path) && (path === "vite.config.ts" || path === "src/server.ts" || path === "src/router.tsx" || path.startsWith("src/start/"))) ours[path] = text;
+    if (typeof text === "string" && /\.(tsx?|mjs)$/.test(path) && (path === "vite.config.ts" || path === "src/server.ts" || path === "src/router.tsx" || path.startsWith("src/start/"))) ours[path] = text;
   assert.ok(ours["vite.config.ts"] && ours["src/router.tsx"] && ours["src/server.ts"], "the fixture writes vite.config.ts, src/router.tsx and src/server.ts");
 
   const reads = new Set<string>();
