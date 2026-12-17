@@ -10683,13 +10683,16 @@ import { setActionRouter } from "./start/actions";
 import { setPageRouter } from "./start/next-page-request";
 import { pathPrefixRewrite } from "./start/path-prefix";
 import { parseSearch, stringifySearch } from "./start/search";
+import { shallowBrowserHistory } from "./start/shallow-history";
 
 export function getRouter() {
   const queryClient = new QueryClient();
   const rewrite = pathPrefixRewrite();
+  const browser = typeof window === "undefined" ? undefined : shallowBrowserHistory();
   const router = createRouter({
     routeTree,
     context: { queryClient },
+    ...(browser ? { history: browser.history } : {}),
     // Search params stay strings, as Next.js pages read them.
     parseSearch,
     stringifySearch,
@@ -10704,6 +10707,7 @@ export function getRouter() {
     scrollRestoration: true,
     defaultPreload: "intent",
   });
+  browser?.connect(router);
   setupRouterSsrQueryIntegration({ router, queryClient });
   setActionRouter(router);
   // Server function calls from the browser carry the page the router is loading (src/start/next-page-request.ts).

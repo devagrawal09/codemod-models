@@ -49,6 +49,7 @@ export const infrastructure = {
   "server-function-pages.ts": ["config", "SERVER_FUNCTION_PAGES_PROTOCOL moduleFacts serverFunctionPages"],
   "server-function-pages-runtime.ts": ["nitro", "default"],
   "settle.ts": ["rsc", "settle"],
+  "shallow-history.ts": ["browser", "shallowBrowserHistory"],
   "static-proxy-dev.ts": ["config", "staticProxyDev"],
   "static-proxy-path.ts": ["config/nitro", "devPublicPath assetIdentity canonicalSpelling canonicalPathOf"],
   "static-proxy.ts": ["nitro", "default"],

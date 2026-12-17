@@ -75,7 +75,7 @@ export function buildMigrated(dir) {
 }
 
 /** Run every probe against the same production server, or opt into Vite dev. */
-export async function withBuiltServer(dir, { framework, ready = "/", onServerLog, cwd = dir, exactNextNetwork = false }, check) {
+export async function withBuiltServer(dir, { framework, ready = "/", onServerLog, cwd = dir, exactNextNetwork = false, readyTries = 60 }, check) {
   const socket = createServer();
   socket.listen(0, "127.0.0.1");
   await once(socket, "listening");
@@ -87,7 +87,10 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
     : framework === "dev" || framework === "preview"
       ? ["node_modules/vite/bin/vite.js", framework, "--host", "127.0.0.1", "--strictPort", "--port", String(port)]
       : [resolve(dir, ".output/server/index.mjs")];
-  const server = spawn(process.execPath, entry, {
+  // On macOS this restricts the server (and its children) to loopback connections.
+  const profile = '(version 1) (allow default) (deny network-outbound) (allow network-outbound (remote ip "localhost:*"))';
+  const isolated = process.platform === "darwin" && process.env.NEXT_TO_START_LOOPBACK_ONLY === "1";
+  const server = spawn(isolated ? "sandbox-exec" : process.execPath, isolated ? ["-p", profile, process.execPath, ...entry] : entry, {
     cwd,
     stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", PORT: String(port), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1" },
@@ -118,7 +121,7 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
         await (await fetch(`${origin}${ready}`, { signal: AbortSignal.timeout(framework === "dev" ? 15000 : 1000) })).text();
         break;
       } catch (e) {
-        if (tries === 60 || !alive()) throw e;
+        if (tries === readyTries || !alive()) throw e;
         await delay(150);
       }
     }
