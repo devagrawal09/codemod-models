@@ -37,6 +37,7 @@ export const infrastructure = {
   "next/test-router.tsx": ["test", "nextRouterTestUi"],
   "next/turbopack-env.ts": ["rsc", ""],
   "allowed-origins.ts": ["rsc", "allowedOrigins"],
+  "next-config-at-build.ts": ["config", "bakeNextConfig bakeWarnings bakedModule clientImportError nextConfigAtBuild"],
   "next-page-request.ts": ["rsc", "setPageRouter pageLocation pageRedirect startInstance"],
   "next/allowed-origins.ts": ["rsc", "matchWildcardDomain isCsrfOriginAllowed originHostOf checkedOrigins isAllowedOrigin"],
   "pages-api.ts": ["rsc", "pagesApiHandler paramsOf parseBytes"],
