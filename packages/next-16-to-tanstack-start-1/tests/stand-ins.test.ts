@@ -1437,7 +1437,7 @@ test("canonicalPathOf: a public file's own path for any other spelling of it, un
 
 // A form's submission reaches the action as a FormData, Files and all, with the call's other arguments in order.
 test("a call whose arguments include a FormData goes as that FormData, and comes back as the same argument list", async () => {
-  const { ACTION_ARGS_FIELD, decodeActionArgs, encodeActionArgs } = await import("../stand-ins/actions.ts");
+  const { ACTION_ARGS_FIELD, decodeActionArgs, encodeActionArgs } = await import("../stand-ins/action-args.ts");
   const form = new FormData();
   form.append("m", "x");
   form.append("m", "y");
