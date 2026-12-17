@@ -15,7 +15,7 @@ export const infrastructure = {
   "action-references.browser.ts": ["browser", "registerActionReference installActionCallback"],
   "action-references.rsc.ts": ["rsc", "registerActionReference installActionCallback"],
   "action-references.ts": ["rsc", "registerActionReference installActionCallback"],
-  "actions.ts": ["rsc", "setActionRouter runAction serverAction"],
+  "actions.ts": ["rsc", "setActionRouter ACTION_ARGS_FIELD encodeActionArgs decodeActionArgs runAction serverAction"],
   "client-navigation.tsx": ["ssr", "NavigationError"],
   "client-stylesheets.ts": ["config", "clientStylesheetNames"],
   "dev-server.ts": ["config", "devServer actionReferenceEnvironments flightControlDigests commonJsOnlyPackages"],
