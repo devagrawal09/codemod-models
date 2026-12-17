@@ -24,12 +24,56 @@ test("pageExtensions uses cooked literals and fully static concatenations to sel
       { file: "proxy.page.ts", uncertain: null }, expression);
   }
   const escapedKey = withConfig(String.raw`export default { page\u0045xtensions: ["page.ts"] };`, "next.config.mjs");
-  assert.deepEqual(await inStep(read, { ...escapedKey, "proxy.page.ts": "export function proxy() {}" }),
-    { file: "proxy.page.ts", uncertain: null });
+  assert.match((await inStep(read, escapedKey)).uncertain ?? "", /escaped name/);
   for (const expression of ["`page.${ext}`", '"page." + ext', '"page." + 1n', '"page.ts",, "tsx"']) {
     const target = withConfig(`export default { pageExtensions: [${expression}] };`);
     assert.match((await inStep(read, target)).uncertain ?? "", /cannot determine pageExtensions statically/, expression);
   }
+});
+
+test("an unproved config never establishes pageExtensions (odd spellings, effects and scopes)", async () => {
+  const probe = () => next().appRouterApp().pageExtensionsUnknown;
+  const init = `const config = { pageExtensions: ["tsx"] };`;
+  const done = `export default config;`;
+  const writes = [
+    String.raw`con\u0066ig.pageExtensions = ["page.ts"];`,
+    String.raw`config.page\u0045xtensions = ["page.ts"];`,
+    String.raw`config["\x70ageExtensions"] = ["page.ts"];`,
+    `const c = config; c.pageExtensions = ["page.ts"];`,
+    `const { pageExtensions: a } = config; a.push("page.ts");`,
+    `function set(c) { c.pageExtensions = ["page.ts"]; } set(config);`,
+    `((c) => { c.pageExtensions = ["page.ts"]; })(config);`,
+    `Object.assign(config, { pageExtensions: ["page.ts"] });`,
+    `Object.defineProperty(config, "pageExtensions", { value: ["page.ts"] });`,
+    `Reflect.set(config, "pageExtensions", ["page.ts"]);`,
+    `delete config.pageExtensions;`,
+    `config.pageExtensions.splice(0, 1, "page.ts");`,
+    `eval('config.pageExtensions = ["page.ts"]');`,
+    `Function("c", 'c.pageExtensions = ["page.ts"]')(config);`,
+    `const key = "pageExtensions"; config[key] = ["page.ts"];`,
+    `const copy = { config }; copy.config.pageExtensions = ["page.ts"];`,
+    `const spec = "./plugin.js"; require(spec)(config);`,
+    `const spec = "./plugin.js"; import(spec).then(m => m.default(config));`,
+    String.raw`const unrelated\u004eame = 1;`,
+    `const untouched = { ["someKey"]: 1 };`,
+  ].map(write => `${init}\n${write}\n${done}`);
+  for (const source of [...writes,
+    `export default { ...unknown(), pageExtensions: ["tsx"] };`,
+    `export default { ["pageExtensions"]: ["page.ts"], pageExtensions: ["tsx"] };`,
+    `export default { get pageExtensions() { return ["page.ts"]; } };`,
+    `export default { __proto__: { pageExtensions: ["page.ts"] } };`,
+    `${init} export default function () { const config = { pageExtensions: ["page.ts"] }; return config; }`,
+    `${init} export default function (config) { return config; }`,
+    `const config = {}; with (config) { pageExtensions = ["page.ts"]; } module.exports = config;`,
+  ]) {
+    assert.ok(await inStep(probe, withConfig(source, "next.config.js")), source);
+  }
+  for (const source of [
+    `${init} const c = config; export { c as default };`,
+    `module.exports = { pageExtensions: ["tsx"] };`,
+    String.raw`module["\x65xports"] = { pageExtensions: ["tsx"] };`,
+    `const a = { pageExtensions: ["tsx"] }; export default { ...a, async headers() { return []; } };`,
+  ]) assert.equal(await inStep(probe, withConfig(source, "next.config.js")), null, source);
 });
 
 test("escaped next.config route rules and option keys are read as cooked JS strings", async () => {
@@ -158,10 +202,13 @@ test("an imported config object with static keys: empty under every condition se
     "platforms/cloud/package.json": JSON.stringify({ name: "@site/platform-cloud", private: true }),
     "platforms/cloud/next.config.mjs": "const config = { images: { loader: \"custom\" }, env: { A: \"1\" } };\nexport default config;\n",
   });
-  assert.deepEqual(conditional, {
-    proxy: "middleware.ts", flag: null,
-    unknown: [{ line: 3, why: "spread options are not evaluated (...platformConfig); this spread could override earlier options: images" }],
-  });
+  // Workspace source is useful for the spread diagnostic, but isn't proof of what Node loads.
+  assert.match(conditional.flag?.why ?? "", /cannot prove pageExtensions/);
+  assert.deepEqual(conditional.unknown, [
+    { line: 1, why: conditional.flag!.why },
+    { line: 3, why: "spread options are not evaluated (...platformConfig); this spread could override earlier options: images" },
+  ]);
+  assert.deepEqual(conditional.proxy, { ...conditional.flag, candidates: ["middleware.ts"] });
   const setsExtensions = await inStep(probe, {
     ...platforms,
     "package.json": manifest({ imports: { "#platform/*": "./platform-default/*" } }),

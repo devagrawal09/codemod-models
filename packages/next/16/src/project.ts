@@ -1,7 +1,6 @@
-import type { SgNode } from "codemod/ast-grep";
 import { dependencies, semver } from "codemod/deps";
 import { files } from "codemod/files";
-import { readConfig, configMembers, configOptionOf, configReferenceNodes, spreadKeys, wrapperPageExtensions } from "./config.ts";
+import { readConfig, configMembers, configOptionOf, configProofProblem, opaqueConfigSyntax, spreadKeys, wrapperPageExtensions } from "./config.ts";
 import { unknownFact, type UnknownFact } from "./facts.ts";
 import { parseFile, propertyName } from "./syntax.ts";
 import {
@@ -83,16 +82,12 @@ function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageE
     ({ pageExtensions: extensions, pageExtensionsUnknown: flag, pageExtensionsAssumed: flag ? null : assumed });
   if (!supportedNextConfig(file)) return result(unknownFact(file, 1, "Next.js does not support this next.config extension"));
   const root = parseFile(file).root();
-  const references: SgNode[] = [];
-  const config = readConfig(root, file, references);
+  const config = readConfig(root, file);
   if (!config) return result(unknownFact(file, 1, "cannot determine pageExtensions: no single static config object"));
-  // The export's initializer is not the final object if another expression can reach it.
-  // An alias, computed key, or call can mutate it without naming pageExtensions here.
-  const allowed = new Set(references.map(node => node.id()));
-  const names = new Set([...references.map(node => node.text()), "module", "exports"]);
-  const escaped = configReferenceNodes(root).find(node => names.has(node.text()) && !allowed.has(node.id()));
-  if (escaped) wrapperUnknown = unknownFact(file, escaped.range().start.line + 1,
-    "cannot determine pageExtensions: a config reference outside its initializer and export may change them");
+  const syntax = opaqueConfigSyntax(root);
+  if (syntax) wrapperUnknown = unknownFact(file, syntax.range().start.line + 1,
+    syntax.kind() === "computed_property_name" ? "spread or computed option may set pageExtensions"
+      : "cannot prove pageExtensions: the config contains an escaped name or unreadable syntax");
   // A plugin the config is wrapped in runs last: one whose code can set pageExtensions decides them.
   const line = config.node.range().start.line + 1;
   for (const wrapper of config.wrappers) {
@@ -105,20 +100,23 @@ function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageE
   }
   const option = configOptionOf(config, "pageExtensions");
   const members = configMembers(config.node);
-  const known = option ? members.findLastIndex(member => member.id() === option.pairNode.id()) : -1;
-  const opaque = members.slice(known + 1).find(node => {
+  const opaque = members.find(node => {
     const key = node.kind() === "shorthand_property_identifier" ? node : node.field("key") ?? node.field("name");
     // An imported config whose keys are known (under every condition) can't set pageExtensions unless it names it.
     return node.kind() === "spread_element" ? spreadKeys(node)?.has("pageExtensions") !== false : propertyName(key) === null;
   });
-  if (opaque) return result(wrapperUnknown ?? unknownFact(file, opaque.range().start.line + 1, "spread or computed option may set pageExtensions"));
-  if (!option) return result(wrapperUnknown);
-  if (!Array.isArray(option.value) || !option.value.length || !option.value.every((ext) => typeof ext === "string" && ext.length > 0)) {
+  if (opaque && !wrapperUnknown) wrapperUnknown = unknownFact(file, opaque.range().start.line + 1, "spread or computed option may set pageExtensions");
+  if (option && (!Array.isArray(option.value) || !option.value.length || !option.value.every((ext) => typeof ext === "string" && ext.length > 0))) {
     return result(wrapperUnknown ?? unknownFact(file, option.node.range().start.line + 1, "cannot determine pageExtensions statically; expected a non-empty array of strings"));
+  }
+  if (!config.wrappers.length && !wrapperUnknown) {
+    const unproved = configProofProblem(root);
+    if (unproved) wrapperUnknown = unknownFact(file, unproved.range().start.line + 1,
+      "cannot prove pageExtensions: an unproved statement, expression or config reference may change them");
   }
   // Preserve explicitly named routes (such as MDX) as provisional inventory. This does not
   // prove what the wrapper handed to Next. Convention readers must still use the stricter rule.
-  return result(wrapperUnknown, option.value);
+  return result(wrapperUnknown, option ? option.value as string[] : undefined);
 }
 
 const appCache = new Map<string, NextApp | null>();

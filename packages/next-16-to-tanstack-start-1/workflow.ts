@@ -18,9 +18,13 @@ import {
 import { docker, type Dockerfile, type Rewritten } from "@codemod-models/docker-1";
 import {
   FORBIDDEN_RUNTIME_PATH,
+  accessedProperty,
+  identifierName,
   next,
+  propertyName,
   readPageExtensions,
   rootLockfiles,
+  stringValue,
   type AppRouterApp as NextApp,
   type AppRouterFile,
   type Flag,
@@ -4615,15 +4619,15 @@ function nextJestOptions(config?: FromStep<NextConfigObject> | null): { transpil
   const object = root.findAll({ rule: { kind: "object" } })
     .find((node) => node.range().start.index === config.start && node.range().end.index === config.end);
   const properties = (node: SgNode | null | undefined) => node?.children().filter((child) => child.kind() === "pair") ?? [];
-  const keyOf = (pair: SgNode) => pair.field("key")?.text().replace(/^["']|["']$/g, "");
   const warnPair = (pair: SgNode) => warn(keyOf(pair) ?? "an unknown option", pair.range().start.line + 1);
   for (const pair of properties(object)) {
     const key = keyOf(pair);
     const value = pair.field("value");
     if (key === "transpilePackages") {
       const items = value?.children().filter((item) => item.isNamed() && item.kind() !== "comment") ?? [];
-      if (value?.kind() === "array" && items.every((item) => item.kind() === "string"))
-        transpilePackages.push(...items.map((item) => item.text().slice(1, -1)));
+      const names = items.map(stringValue);
+      if (value?.kind() === "array" && names.every((name): name is string => name !== null))
+        transpilePackages.push(...names);
       else warnPair(pair);
     }
     if (key === "compiler" || key === "modularizeImports" || key === "swcPlugins") warnPair(pair);
@@ -9454,12 +9458,17 @@ function keyOf(pair: SgNode): string {
     pair.kind() === "shorthand_property_identifier"
       ? pair
       : (pair.field("key") ?? pair.field("name"));
-  return key?.text().replace(/^["']|["']$/g, "") ?? "";
+  return propertyName(key) ?? key?.text() ?? "";
+}
+
+function isModuleExports(node: SgNode | null): boolean {
+  return identifierName(node?.field("object")) === "module" && accessedProperty(node) === "exports";
 }
 
 /** Unknown, including an env/identifier value, could request export. */
 function couldExport(value: SgNode | null): boolean {
-  if (value?.kind() === "string") return value.text().slice(1, -1) === "export";
+  const literal = stringValue(value);
+  if (literal !== null) return literal === "export";
   if (value?.text() === "undefined") return false;
   if (value?.kind() === "ternary_expression") return couldExport(value.field("consequence")) || couldExport(value.field("alternative"));
   if (value && ["as_expression", "satisfies_expression", "parenthesized_expression"].includes(String(value.kind())))
@@ -9543,7 +9552,6 @@ function readMdx(root: SgNode): MdxFacts | null {
   const args = call.field("arguments")?.children().filter((c) => c.isNamed()) ?? [];
   if (args.length > 1 || (args[0] && args[0].kind() !== "object")) return unread("createMDX() isn't called with an object literal");
   const pairsOf = (object: SgNode) => object.children().filter((c) => c.isNamed());
-  const keyOf = (pair: SgNode) => pair.field("key")?.text().replace(/^["']|["']$/g, "") ?? "";
   let optionsNode: SgNode | null = null;
   let extensionNode: SgNode | null = null;
   for (const member of args[0] ? pairsOf(args[0]) : []) {
@@ -9815,7 +9823,7 @@ function migrateNextConfig(
   };
   let holder = configObject.parent();
   while (holder && ["satisfies_expression", "as_expression", "parenthesized_expression"].includes(holder.kind())) holder = holder.parent();
-  const binding = holder?.kind() === "variable_declarator" && holder.field("name")?.kind() === "identifier" ? holder.field("name")!.text() : null;
+  const binding = holder?.kind() === "variable_declarator" ? identifierName(holder.field("name")) : null;
   if (binding) {
     const inside = (node: SgNode, outer: SgNode) => node.range().start.index >= outer.range().start.index && node.range().end.index <= outer.range().end.index;
     const same = (a: SgNode | null | undefined, b: SgNode | null | undefined) => !!a && !!b && a.range().start.index === b.range().start.index && a.range().end.index === b.range().end.index && a.kind() === b.kind();
@@ -9827,20 +9835,24 @@ function migrateNextConfig(
       if (!parent) return false;
       if (parent.kind() === "return_statement" || parent.kind() === "export_statement") return true;
       if (parent.kind() === "arrow_function" && same(parent.field("body"), node)) return true;
-      return parent.kind() === "assignment_expression" && same(parent.field("right"), node) && /^(?:module\.)?exports(?:\.default)?$/.test(parent.field("left")?.text() ?? "");
+      const left = parent.field("left");
+      const target = accessedProperty(left) === "default" ? left?.field("object") ?? null : left;
+      return parent.kind() === "assignment_expression" && same(parent.field("right"), node) &&
+        (isModuleExports(target) || identifierName(target) === "exports");
     };
     /** The property names a use reads through, `nextConfig.experimental.serverActions.x` giving experimental, serverActions, x. */
     const pathOf = (use: SgNode) => {
       const path: string[] = [];
       let node = use;
       for (let parent = node.parent(); parent && same(parent.field("object"), node); node = parent, parent = node.parent()) {
-        if (parent.kind() === "member_expression") path.push(parent.field("property")?.text() ?? "");
-        else if (parent.kind() === "subscript_expression" && parent.field("index")?.kind() === "string") path.push(parent.field("index")!.text().slice(1, -1));
-        else break;
+        const key = accessedProperty(parent);
+        if (key === null) break;
+        path.push(key);
       }
       return { path, outermost: node };
     };
-    for (const use of root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }], regex: `^${binding}$` } })) {
+    for (const use of root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] } })) {
+      if (identifierName(use) !== binding) continue;
       if (holder && inside(use, holder)) continue;
       if (handedOn(use)) continue;
       const { path, outermost } = pathOf(use);
@@ -9941,7 +9953,7 @@ function migrateNextConfig(
         child.kind() === "expression_statement" ? child.child(0) : null;
       if (
         assignment?.kind() !== "assignment_expression" ||
-        assignment.field("left")?.text() !== "module.exports"
+        !isModuleExports(assignment.field("left"))
       )
         continue;
       exported = assignment.field("right");

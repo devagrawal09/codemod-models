@@ -468,6 +468,24 @@ test("an uncertain wrapper stops for mixed convention endings, even for an unins
   }
 });
 
+test("unproved pageExtensions stop with a custom proxy but wire and flag a sole default proxy", async () => {
+  const config = `const config = { pageExtensions: ["tsx", "ts"] };`;
+  for (const code of [
+    `${config} ${String.raw`con\u0066ig.pageExtensions = ["page.ts", "tsx"];`} export default config;`,
+    `${config} const c = config; c.pageExtensions = ["page.ts", "tsx"]; export default config;`,
+    `${config} function makePages(c) { c.pageExtensions = ["page.ts", "tsx"]; } makePages(config); export default config;`,
+    `const key = "pageExtensions"; export default { [key]: ["page.ts", "tsx"] };`,
+  ]) {
+    const base = { "next.config.mjs": code };
+    const proxy = "export function proxy() {}";
+    await assert.rejects(migrate({ ...base, "proxy.page.ts": proxy }),
+      /proxy\.page\.ts: cannot determine the app's request boundary:[^]*Nothing was written/, code);
+    const files = { ...base, "proxy.ts": proxy };
+    assert.match((await migrate(files))["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/proxy\.ts"/, code);
+    assert.ok((await outputOf(files)).flagged.some(flag => /proxy\.ts is moved as the request boundary anyway/.test(flag.why)), code);
+  }
+});
+
 test("mutated pageExtensions stop before a frozen install can touch the app", async () => {
   const { runWorkflow } = await import("codemod/testing");
   const { fileURLToPath } = await import("node:url");

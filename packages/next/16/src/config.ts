@@ -4,7 +4,7 @@ import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 import { appOf, type NextOptions } from "./project.ts";
 import { literalValue } from "./read.ts";
-import { fileOf, findExports, isFunction, localDeclaration, parseFile, propertyName, stringValue, where } from "./syntax.ts";
+import { accessedProperty, fileOf, findExports, identifierName, isFunction, localDeclaration, parseFile, propertyName, stringValue, where } from "./syntax.ts";
 
 export interface NextConfig {
   /** The config object literal. */
@@ -31,15 +31,14 @@ export interface ConfigOption {
 }
 
 /** The value `node` stands for: looks through identifiers bound at the top level, wrappers, `as`/`satisfies`. */
-function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[], references: SgNode[], depth = 0): { node: SgNode; shape: NextConfig["shape"] } | null {
+function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[], depth = 0): { node: SgNode; shape: NextConfig["shape"] } | null {
   let current = node;
   for (let guard = depth; current && guard < 20; guard++) {
     switch (current.kind()) {
       case "object":
         return { node: current, shape: "object" };
       case "identifier": {
-        const decl = localDeclaration(root, current.text());
-        if (decl) references.push(current, decl.nameNode);
+        const decl = localDeclaration(root, identifierName(current) ?? current.text());
         current = decl?.valueNode ?? null;
         break;
       }
@@ -53,7 +52,7 @@ function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[], re
       case "ternary_expression": {
         const branches = [current.field("consequence"), current.field("alternative")].map((branch) => {
           const own: string[] = [];
-          return { found: resolveConfig(branch, root, own, references, guard + 1), wrappers: own };
+          return { found: resolveConfig(branch, root, own, guard + 1), wrappers: own };
         });
         const [a, b] = branches;
         if (!a!.found || !b!.found || a!.found.node.range().start.index !== b!.found.node.range().start.index) return null;
@@ -69,7 +68,7 @@ function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[], re
       case "function_expression":
       case "function_declaration": {
         const body = current.field("body");
-        const found = resolveConfig(returnedValue(body), root, wrappers, references, guard + 1);
+        const found = resolveConfig(returnedValue(body), root, wrappers, guard + 1);
         return found && { node: found.node, shape: "function" };
       }
       default:
@@ -101,29 +100,22 @@ export function configOf(node: SgNode | string, options: NextOptions = {}): Next
 }
 
 /** The statically visible object in this config, before any plugins run. */
-export function readConfig(root: SgNode, file: string, references: SgNode[] = []): NextConfig | null {
+export function readConfig(root: SgNode, file: string): NextConfig | null {
   const entry = findExports(root).find(entry => entry.name === "default");
   let exported = entry?.node.field("value") ?? entry?.valueNode ?? null;
-  // `export { config as default }` has no value field; findExports resolved it for us.
-  if (entry?.nameNode && !entry.node.field("value")) {
-    references.push(entry.nameNode);
-    for (const spec of entry.node.findAll({ rule: { kind: "export_specifier" } })) {
-      const name = spec.field("name");
-      if (name && spec.field("alias")?.text() === "default" && name.text() === entry.nameNode.text())
-        references.push(name);
-    }
-  }
   for (const child of root.children()) {
     const assignment = child.kind() === "expression_statement" ? child.child(0) : null;
-    if (assignment?.kind() === "assignment_expression" && assignment.field("left")?.text() === "module.exports") {
-      const module = assignment.field("left")?.field("object");
-      if (module) references.push(module);
+    if (assignment?.kind() === "assignment_expression" && moduleExports(assignment.field("left"))) {
       exported = assignment.field("right");
     }
   }
   const wrappers: string[] = [];
-  const found = resolveConfig(exported, root, wrappers, references);
+  const found = resolveConfig(exported, root, wrappers);
   return found ? { node: found.node, file, shape: found.shape, wrappers } : null;
+}
+
+function moduleExports(node: SgNode | null): boolean {
+  return identifierName(node?.field("object")) === "module" && accessedProperty(node) === "exports";
 }
 
 function pairs(object: SgNode): SgNode[] {
@@ -216,7 +208,167 @@ function moduleTargets(file: string, specifier: string): string[] | null {
   return out;
 }
 
+function readableTargets(file: string, specifier: string): string[] | null {
+  try { return moduleTargets(file, specifier); }
+  catch { return null; }
+}
+
+/** Don't promote a guessed workspace/package resolution (or a URL/symlink) into a proof. */
+function proofImport(file: string, request: string, seen: ReadonlySet<string>): boolean {
+  if (!/^\.\.?\//.test(request) || /[%?#\\]/.test(request)) return false;
+  const targets = readableTargets(file, request);
+  return !!targets?.length && targets.every(target => {
+    if (seen.has(target) || seen.size >= 20 || !/\.[cm]?[jt]sx?$/.test(target)) return false;
+    try {
+      const list = files.list as (glob: string, options: { includeIgnored: true }) => string[];
+      return list(target, { includeIgnored: true }).includes(target) &&
+        configProofProblem(parseFile(target).root(), new Set([...seen, target])) === null;
+    } catch { return false; }
+  });
+}
+
 const readingKeys = new Set<string>();
+
+const named = (node: SgNode) => node.children().filter(child => child.isNamed() && child.kind() !== "comment");
+
+/** Hard uncertainty even when the eventual option name could be decoded by the migration reader. */
+export function opaqueConfigSyntax(root: SgNode): SgNode | undefined {
+  return root.findAll({ rule: { any: [
+    { kind: "computed_property_name" }, { kind: "ERROR" },
+    { regex: "\\\\u" },
+  ] } }).find(node => {
+    if (node.kind() === "computed_property_name" || node.kind() === "ERROR") return true;
+    if (!node.text().includes("\\u")) return false;
+    if (identifierName(node) !== null) return true;
+    return ["string", "template_string"].includes(String(node.kind())) &&
+      ["key", "index", "name"].some(field => node.parent()?.field(field)?.id() === node.id());
+  });
+}
+
+/**
+ * Proof of a stable config, not an AST search for possible writes. The only effects admitted
+ * are introducing immutable bindings and exporting one value. All expressions must be data,
+ * proved bindings, or functions with a proved body. Imported modules are proved too.
+ * Unknown is deliberately cheap: only convention discovery cares about this proof.
+ */
+export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)])): SgNode | null {
+  const opaque = opaqueConfigSyntax(root);
+  if (opaque) return opaque;
+  type Scope = Set<string>;
+  let problem: SgNode | null = null;
+  const fail = (node: SgNode) => { problem ??= node; return false; };
+  const bind = (scope: Scope, name: SgNode | null) => {
+    const value = identifierName(name);
+    if (!name || value === null) return false;
+    scope.add(value);
+    return true;
+  };
+  const declaration = (node: SgNode, scope: Scope): boolean => {
+    if (node.kind() !== "lexical_declaration" || node.child(0)?.kind() !== "const") return fail(node);
+    return named(node).every(decl => {
+      const value = decl.field("value");
+      return decl.kind() === "variable_declarator" && !!value && expression(value, scope) &&
+        bind(scope, decl.field("name")) || fail(decl);
+    });
+  };
+  const callable = (node: SgNode, outer: Scope): boolean => {
+    const ownName = isFunction(node) && identifierName(node.field("name"));
+    if (ownName && outer.has(ownName)) return fail(node);
+    const params = node.field("parameters");
+    const parameter = node.field("parameter");
+    for (const param of params ? named(params) : parameter ? [parameter] : []) {
+      const binding = param.kind() === "required_parameter" || param.kind() === "optional_parameter"
+        ? param.field("pattern") : param;
+      const name = identifierName(binding);
+      if (param.field("value") || name === null || outer.has(name)) return fail(param);
+    }
+    const body = node.field("body");
+    if (!body) return fail(node);
+    if (body.kind() !== "statement_block") return expression(body, outer);
+    const statements = named(body);
+    if (!statements.length) return true;
+    const stmt = statements[0]!;
+    if (statements.length !== 1 || stmt.kind() !== "return_statement") return fail(stmt);
+    const [value] = named(stmt);
+    return !value || expression(value, outer);
+  };
+  const expression = (node: SgNode, scope: Scope): boolean => {
+    switch (node.kind()) {
+      case "identifier":
+      case "shorthand_property_identifier":
+        return scope.has(identifierName(node)!) || identifierName(node) === "undefined" || fail(node);
+      case "undefined":
+      case "null":
+      case "true":
+      case "false":
+        return true;
+      case "string":
+      case "template_string":
+        return stringValue(node) !== null || fail(node);
+      case "number":
+      case "unary_expression":
+      case "binary_expression":
+        return literalValue(node) !== undefined || fail(node);
+      case "parenthesized_expression":
+      case "as_expression":
+      case "satisfies_expression":
+      case "type_assertion": {
+        const child = node.kind() === "type_assertion" ? named(node).at(-1) : named(node)[0];
+        return !!child && expression(child, scope) || fail(node);
+      }
+      case "array":
+        return named(node).every(item => expression(item, scope));
+      case "object":
+        return named(node).every(member => {
+          if (member.kind() === "spread_element" || member.kind() === "pair") {
+            const key = member.field("key");
+            if (key && (propertyName(key) === null || propertyName(key) === "__proto__")) return fail(key);
+            const value = member.kind() === "pair" ? member.field("value") : named(member)[0];
+            return !!value && expression(value, scope) || fail(member);
+          }
+          if (member.kind() === "method_definition") {
+            if (member.children().some(child => child.kind() === "get" || child.kind() === "set")) return fail(member);
+            return callable(member, scope);
+          }
+          if (member.kind() === "shorthand_property_identifier") return expression(member, scope);
+          return fail(member);
+        });
+      default:
+        return isFunction(node) ? callable(node, scope) : fail(node);
+    }
+  };
+  const scope: Scope = new Set();
+  let exported = false;
+  for (const child of named(root)) {
+    if (child.kind() === "hash_bang_line") continue;
+    if (child.kind() === "lexical_declaration" && declaration(child, scope)) continue;
+    if (child.kind() === "function_declaration" && callable(child, scope) && bind(scope, child.field("name"))) continue;
+    if (child.kind() === "import_statement") {
+      const clause = named(child).find(node => node.kind() === "import_clause");
+      const binding = clause && named(clause).length === 1 ? named(clause)[0] : null;
+      const request = stringValue(child.field("source"));
+      if (binding && identifierName(binding) !== null && request && proofImport(fileOf(root), request, seen) && bind(scope, binding))
+        continue;
+    }
+    if (!exported && child.kind() === "export_statement" && !child.field("source")) {
+      const clause = named(child).find(node => node.kind() === "export_clause");
+      const specs = clause ? named(clause) : [];
+      const value = child.children().some(node => node.kind() === "default")
+        ? child.field("value") ?? child.field("declaration")
+        : specs.length === 1 && propertyName(specs[0]!.field("alias")) === "default" ? specs[0]!.field("name") : null;
+      if (value && expression(value, scope)) { exported = true; continue; }
+    }
+    if (!exported && !scope.has("module") && child.kind() === "expression_statement") {
+      const [assign] = named(child);
+      if (assign?.kind() === "assignment_expression" && moduleExports(assign.field("left"))) {
+        const value = assign.field("right");
+        if (value && expression(value, scope)) { exported = true; continue; }
+      }
+    }
+    return problem ?? child;
+  }
+  return exported ? problem : root;
+}
 
 /** Include shorthand captures, e.g. `const aliases = { config }`. */
 export function configReferenceNodes(root: SgNode): SgNode[] {
@@ -233,11 +385,11 @@ export function configReferenceNodes(root: SgNode): SgNode[] {
  */
 function importedObjectKeys(root: SgNode, file: string, name: string): Set<string> | null {
   const statement = root.children().find(child => child.kind() === "import_statement" && !/^import\s+type\b/.test(child.text()) &&
-    child.children().find(c => c.kind() === "import_clause")?.children().some(c => c.kind() === "identifier" && c.text() === name));
+    child.children().find(c => c.kind() === "import_clause")?.children().some(c => identifierName(c) === name));
   const specifier = statement && stringValue(statement.field("source"));
-  const used = configReferenceNodes(root).filter(id => id.text() === name);
+  const used = configReferenceNodes(root).filter(id => identifierName(id) === name);
   if (!specifier || !used.every(id => id.parent()?.kind() === "spread_element" || id.parent()?.kind() === "import_clause")) return null;
-  const targets = moduleTargets(file, specifier);
+  const targets = readableTargets(file, specifier);
   if (!targets) return null;
   const keys = new Set<string>();
   for (const target of targets) {
@@ -245,6 +397,7 @@ function importedObjectKeys(root: SgNode, file: string, name: string): Set<strin
     readingKeys.add(target);
     try {
       const targetRoot = parseFile(target).root();
+      if (configProofProblem(targetRoot)) return null;
       const exported = findExports(targetRoot).find(entry => entry.name === "default");
       let value: SgNode | null = exported?.valueNode ?? null;
       while (value && ["parenthesized_expression", "as_expression", "satisfies_expression"].includes(String(value.kind()))) {
@@ -253,9 +406,9 @@ function importedObjectKeys(root: SgNode, file: string, name: string): Set<strin
       if (value?.kind() !== "object") return null;
       // A named object is only static when the export is its one use.
       if (exported?.nameNode && exported.nameNode.id() !== value.id()) {
-        const local = exported.nameNode.text();
+        const local = identifierName(exported.nameNode);
         const statement = exported.nameNode.parent()?.parent();
-        const uses = configReferenceNodes(targetRoot).filter(id => id.text() === local);
+        const uses = configReferenceNodes(targetRoot).filter(id => identifierName(id) === local);
         if (statement?.kind() !== "lexical_declaration" || statement.child(0)?.kind() !== "const" || uses.length > 2) return null;
       }
       for (const member of configMembers(value)) {
@@ -300,10 +453,10 @@ function requiredSpecifier(node: SgNode | null): string | null {
   let current = node;
   for (let guard = 0; current && guard < 6; guard++) {
     if (current.kind() === "parenthesized_expression") current = current.children().find((c) => c.isNamed()) ?? null;
-    else if (current.kind() === "member_expression" && current.field("property")?.text() === "default") current = current.field("object");
+    else if (accessedProperty(current) === "default") current = current.field("object");
     else if (current.kind() === "call_expression") {
       const callee = current.field("function");
-      if (callee?.kind() === "identifier" && callee.text() === "require") {
+      if (identifierName(callee) === "require") {
         const argument = current.field("arguments")?.children().find((c) => c.isNamed());
         return (argument && stringValue(argument)) || null;
       }
@@ -339,7 +492,7 @@ export function wrapperPageExtensions(root: SgNode, file: string, wrapper: strin
         }
       } else {
         const statement = root.children().find((child) => child.kind() === "import_statement" &&
-          child.children().find((c) => c.kind() === "import_clause")?.findAll({ rule: { kind: "identifier" } }).some((id) => id.text() === name));
+          child.children().find((c) => c.kind() === "import_clause")?.findAll({ rule: { kind: "identifier" } }).some((id) => identifierName(id) === name));
         specifier = (statement && stringValue(statement.field("source"))) || null;
       }
     }
@@ -358,10 +511,11 @@ export function wrapperPageExtensions(root: SgNode, file: string, wrapper: strin
 /** For a spread in a config object: the options it may set when they are known statically (see importedObjectKeys); else null. */
 export function spreadKeys(spread: SgNode): Set<string> | null {
   const value = spread.children().find(child => child.isNamed() && child.kind() !== "comment");
-  if (value?.kind() !== "identifier") return null;
+  const name = identifierName(value);
+  if (name === null) return null;
   const root = spread.getRoot().root();
-  if (localDeclaration(root, value.text())) return null;
-  return importedObjectKeys(root, fileOf(spread), value.text());
+  if (localDeclaration(root, name)) return null;
+  return importedObjectKeys(root, fileOf(spread), name);
 }
 
 /**
@@ -378,11 +532,11 @@ export function configMembers(object: SgNode): SgNode[] {
       if (spreadKeys(member)?.size === 0) return [];
       let value = member.children().find(child => child.isNamed() && child.kind() !== "comment");
       if (value?.kind() === "identifier") {
-        const decl = localDeclaration(root, value.text());
+        const name = identifierName(value) ?? value.text();
+        const decl = localDeclaration(root, name);
         const statement = decl?.nameNode.parent()?.parent();
-        const name = value.text();
         const onlySpread = configReferenceNodes(root)
-          .filter(id => id.text() === name).every(id =>
+          .filter(id => identifierName(id) === name).every(id =>
             id.id() === decl?.nameNode.id() || id.parent()?.kind() === "spread_element");
         value = onlySpread && statement?.kind() === "lexical_declaration" && statement.child(0)?.kind() === "const"
           ? decl?.valueNode : undefined;

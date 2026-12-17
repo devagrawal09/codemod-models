@@ -1238,6 +1238,17 @@ test("app.config without a plugin doesn't import turbopack-env", async () => {
   assert.doesNotMatch(out["app.config.ts"]!, /turbopack-env/);
 });
 
+test("escaped config property names survive migration, including bracket reads through a binding", async () => {
+  const out = await migrate({
+    "next.config.mjs": String.raw`const config = { "ba\x73ePath": "/docs", experimental: { ppr: false }, distDir: "dropped" };
+con\u0066ig["\x65xperimental"].ppr = true;
+export default config;`,
+  });
+  assert.match(out["app.config.ts"]!, /(?:basePath|ba\\x73ePath)["']?\s*:\s*["']\/docs["']/);
+  assert.match(out["app.config.ts"]!, /experimental:\s*\{\s*ppr:\s*false/);
+  assert.doesNotMatch(out["app.config.ts"]!, /distDir/);
+});
+
 test("Next's basePath mounts Start routes and Vite assets at the same prefix", async () => {
   const out = await migrate({
     "next.config.mjs": `export default { basePath: process.env.DOCS_BASE || "/docs" };`,

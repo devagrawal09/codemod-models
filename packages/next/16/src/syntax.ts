@@ -100,20 +100,40 @@ export function stringValue(node: SgNode | null | undefined): string | null {
   return value;
 }
 
-/** A literal property name, including Unicode escape sequences in identifiers. */
-export function propertyName(node: SgNode | null | undefined): string | null {
+/** JS identifier spelling is not its name: `con\u0066ig` names `config`. */
+export function identifierName(node: SgNode | null | undefined): string | null {
   if (!node) return null;
-  if (node.kind() === "string") return stringValue(node);
-  if (node.kind() === "number") {
-    const value = numberValue(node);
-    return value === undefined ? null : String(value);
-  }
-  if (!["property_identifier", "shorthand_property_identifier"].includes(String(node.kind()))) return null;
+  if (!["identifier", "property_identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern",
+    "type_identifier", "statement_identifier"].includes(String(node.kind()))) return null;
   const value = node.text().replace(/\\u(?:\{([\da-fA-F]+)\}|([\da-fA-F]{4}))/g, (raw, wide, narrow) => {
     const point = Number.parseInt(wide ?? narrow, 16);
     return point <= 0x10ffff ? String.fromCodePoint(point) : raw;
   });
   return value.includes("\\") ? null : value;
+}
+
+/** A literal property name, including quoted names and computed names with a literal key. */
+export function propertyName(node: SgNode | null | undefined): string | null {
+  if (!node) return null;
+  if (node.kind() === "default") return "default";
+  if (node.kind() === "computed_property_name") {
+    const key = node.children().find(child => child.isNamed() && child.kind() !== "comment");
+    return key?.kind() === "identifier" ? null : propertyName(key);
+  }
+  if (node.kind() === "string" || node.kind() === "template_string") return stringValue(node);
+  if (node.kind() === "number") {
+    const value = numberValue(node);
+    return value === undefined ? null : String(value);
+  }
+  return identifierName(node);
+}
+
+/** The same property name for `obj.a`, `obj["a"]` and `obj["\x61"]`. */
+export function accessedProperty(node: SgNode | null | undefined): string | null {
+  if (node?.kind() === "member_expression") return propertyName(node.field("property"));
+  if (node?.kind() !== "subscript_expression") return null;
+  const index = node.field("index");
+  return index?.kind() === "identifier" ? null : propertyName(index);
 }
 
 /** A JS numeric literal, not a bigint. Legacy octal is not decimal where it is legal. */
@@ -280,12 +300,12 @@ export function localDeclaration(root: SgNode, name: string): { valueNode: SgNod
     const decl = child.kind() === "export_statement" ? child.field("declaration") : child;
     if (!decl) continue;
     if (["function_declaration", "class_declaration", "generator_function_declaration"].includes(String(decl.kind()))
-      && decl.field("name")?.text() === name) {
+      && identifierName(decl.field("name")) === name) {
       return { valueNode: decl, nameNode: decl.field("name")! };
     }
     if (decl.kind() === "lexical_declaration" || decl.kind() === "variable_declaration") {
-      for (const declarator of decl.findAll({ rule: { kind: "variable_declarator" } })) {
-        if (declarator.field("name")?.text() === name && declarator.field("value")) {
+      for (const declarator of decl.children().filter(node => node.kind() === "variable_declarator")) {
+        if (identifierName(declarator.field("name")) === name && declarator.field("value")) {
           return { valueNode: declarator.field("value")!, nameNode: declarator.field("name")! };
         }
       }
@@ -310,7 +330,7 @@ export function findExports(node: SgNode, options: { runtimeOnly?: boolean } = {
       let valueNode = target;
       let nameNode = decl?.field("name") ?? null;
       if (target?.kind() === "identifier") {
-        const local = localDeclaration(root, target.text());
+        const local = localDeclaration(root, identifierName(target) ?? target.text());
         valueNode = local?.valueNode ?? target;
         nameNode = local?.nameNode ?? target;
       }
@@ -325,16 +345,16 @@ export function findExports(node: SgNode, options: { runtimeOnly?: boolean } = {
           if (name.kind() !== "identifier") {
             // The initializer is the entire object/array, not an individual binding.
             for (const bound of bindingNodes(name)) {
-              out.push({ name: bound.text(), node: statement, valueNode: null, functionNode: null, nameNode: bound, from });
+              out.push({ name: identifierName(bound) ?? bound.text(), node: statement, valueNode: null, functionNode: null, nameNode: bound, from });
             }
             continue;
           }
           const valueNode = declarator.field("value");
-          out.push({ name: name.text(), node: statement, valueNode, functionNode: functionIn(valueNode), nameNode: name, from });
+          out.push({ name: identifierName(name) ?? name.text(), node: statement, valueNode, functionNode: functionIn(valueNode), nameNode: name, from });
         }
       } else {
         const name = decl.field("name");
-        if (name) out.push({ name: name.text(), node: statement, valueNode: decl, functionNode: functionIn(decl), nameNode: name, from });
+        if (name) out.push({ name: identifierName(name) ?? name.text(), node: statement, valueNode: decl, functionNode: functionIn(decl), nameNode: name, from });
       }
       continue;
     }
@@ -342,9 +362,9 @@ export function findExports(node: SgNode, options: { runtimeOnly?: boolean } = {
       if (options.runtimeOnly && spec.children().some(child => child.kind() === "type")) continue;
       const local = spec.field("name")!;
       const exported = spec.field("alias") ?? local;
-      const decl2 = from ? null : localDeclaration(root, local.text());
+      const decl2 = from ? null : localDeclaration(root, propertyName(local) ?? local.text());
       out.push({
-        name: exported.text(),
+        name: propertyName(exported) ?? exported.text(),
         node: statement,
         valueNode: decl2?.valueNode ?? null,
         functionNode: functionIn(decl2?.valueNode ?? null),
