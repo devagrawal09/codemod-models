@@ -975,6 +975,11 @@ export async function pageChecks(
     if (!router) throw refuse("function", `the app's router isn't available to check a call of ${fn.filename}`);
     const params = stringParams(fn.params);
     if (hintedPage && hintedMatch?.ids.includes(routeId) && agrees(hintedMatch.params, params)) page = hintedPage;
+    // A URL of this app no page matches renders the root layout around the 404, as under Next.js (only the root:
+    // every other layout throws the root's not-found before it loads, src/start/no-page.ts). So the root route's
+    // own functions run there (its loader, and the <html> attributes its beforeLoad asks for on each navigation),
+    // for that URL, under proxy.ts, as the root layout's actions do; nothing deeper does.
+    else if (notFoundPage && routeId === ROOT_ROUTE_ID) page = notFoundPage;
     // A layout's data comes only with a page under it, as under Next.js: without one, nothing.
     else if (router.routesById[routeId]?.children) throw refuse("function", `${fn.filename} isn't part of the page this call came from`);
     else {

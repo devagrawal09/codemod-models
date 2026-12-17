@@ -2535,3 +2535,130 @@ test("route params reach pages, layouts, generateMetadata, route handlers and us
     rmSync(isolated, { recursive: true, force: true });
   }
 });
+
+// nodejs.org shape (be037fa4): the root layout computes <html lang>, so the root route's beforeLoad calls its
+// loadDocumentAttributes server function on every client navigation. A client <Link> to a URL no page matches renders
+// the root layout around the 404 on Next.js 16.2: the same on the built server and vite dev, in Chromium, with no
+// error screen and no console error, Next beside it on the same fixture. Also measured here (logged, a README line and
+// a card if they differ, not this row's assertion): a Range request for a public file on each built server.
+test("a client link to an unmatched URL renders the root layout around the 404 when the root computes <html lang>, as on Next.js", options, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "next-to-start-root-not-found-"));
+  const checkDisk = () => {
+    if (process.platform !== "darwin") return;
+    const disk = spawnSync("df", ["-g", dir], { encoding: "utf8" });
+    assert.equal(disk.status, 0, disk.stderr);
+    assert.ok(Number(disk.stdout.trim().split("\n").at(-1)?.trim().split(/\s+/)[3]) >= 22, "need 22 GiB free before install/build");
+  };
+  const banner = "PNG-0123456789";
+  const pkg = JSON.parse(manifest("root-not-found"));
+  pkg.devDependencies = { ...pkg.devDependencies, playwright: "1.65.1" };
+  const files: Record<string, string> = {
+    "package.json": JSON.stringify(pkg),
+    // The language comes from a function, so the migration computes it (loadDocumentAttributes), not a literal.
+    "app/layout.tsx": `import { Hydrated } from "./hydrated";
+async function locale() { return "fr"; }
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang={await locale()}>
+      <body><p data-fixture="root">root</p><Hydrated />{children}</body>
+    </html>
+  );
+}
+`,
+    "app/hydrated.tsx": `"use client";
+import { useEffect } from "react";
+export function Hydrated() { useEffect(() => { document.documentElement.dataset.hydrated = "yes"; }, []); return null; }
+`,
+    "app/page.tsx": `import Link from "next/link";
+export default function Home() { return <nav><Link prefetch={false} href="/nope">nope</Link><Link prefetch={false} href="/docs/nope">docs nope</Link></nav>; }
+`,
+    "app/not-found.tsx": `export default function NotFound() { return <p data-fixture="missing">missing</p>; }
+`,
+    "public/banner.png": banner,
+  };
+  type Seen = { url: string; lang: string | null; markers: string[]; sameDocument: boolean; errors: string[] };
+  type Route = { request(): { url(): string }; continue(): Promise<void>; abort(): Promise<void> };
+  const navigate = async (origin: string, side: string): Promise<Record<string, Seen>> => {
+    const { chromium } = await import(pathToFileURL(join(dir, "node_modules/playwright/index.mjs")).href);
+    const browser = await chromium.launch();
+    const out: Record<string, Seen> = {};
+    try {
+      for (const [name, path] of [["nope", "/nope"], ["docs nope", "/docs/nope"]] as const) {
+        const context = await browser.newContext({ serviceWorkers: "block" });
+        await context.route("**/*", (route: Route) => (new URL(route.request().url()).origin === origin ? route.continue() : route.abort()));
+        const page = await context.newPage();
+        page.setDefaultTimeout(90_000);
+        const errors: string[] = [];
+        page.on("pageerror", (error: Error) => errors.push(`pageerror: ${error.message}`));
+        // Every console error but the browser's own line for the 404 response itself (both get one).
+        page.on("console", (message: { type(): string; text(): string }) => {
+          if (message.type() === "error" && !/Failed to load resource: the server responded with a status of 404/.test(message.text())) errors.push(message.text());
+        });
+        await page.goto(origin);
+        await page.waitForFunction(() => document.documentElement.dataset["hydrated"] === "yes", null, { timeout: 45_000 });
+        await page.evaluate(() => { (window as { __clientNavigation?: boolean }).__clientNavigation = true; });
+        await page.getByRole("link", { name, exact: true }).click();
+        await page.waitForURL(origin + path);
+        await page.locator("[data-fixture='missing']").first().waitFor();
+        const seen: Omit<Seen, "errors"> = await page.evaluate(() => ({
+          url: location.pathname,
+          lang: document.documentElement.getAttribute("lang"),
+          markers: [...new Set(Array.from(document.querySelectorAll<HTMLElement>("[data-fixture]"), (el) => el.dataset["fixture"] ?? ""))],
+          sameDocument: (window as { __clientNavigation?: boolean }).__clientNavigation === true,
+        }));
+        out[path] = { ...seen, errors };
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+    }
+    console.log(`${side} root not-found navigation`, JSON.stringify(out));
+    return out;
+  };
+  const range = async (origin: string) => {
+    const response = await fetch(`${origin}/banner.png`, { headers: { range: "bytes=0-3" } });
+    return { status: response.status, contentRange: response.headers.get("content-range"), acceptRanges: response.headers.get("accept-ranges"), body: await response.text() };
+  };
+  try {
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), content);
+    }
+    checkDisk();
+    run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+    checkDisk();
+    run(dir, process.execPath, ["node_modules/playwright/cli.js", "install", "chromium", "--only-shell"]);
+    checkDisk();
+    run(dir, process.execPath, ["node_modules/next/dist/bin/next", "build", "--webpack"]);
+    const next = await withBuiltServer(dir, { framework: "next", exactNextNetwork: true }, async (origin: string) => ({
+      navigation: await navigate(origin, "Next 16.2"),
+      range: await range(origin),
+    }));
+    // Next.js: the root layout (its computed lang) around the not-found, with no error. (Next 16.2 answers a <Link> to
+    // an unmatched URL with a document load, measured: sameDocument false; ours is a client navigation, the case
+    // be037fa4 is about, and either way the user sees the same page.)
+    for (const path of ["/nope", "/docs/nope"])
+      assert.deepEqual({ ...next.navigation[path], sameDocument: undefined }, { url: path, lang: "fr", markers: ["root", "missing"], sameDocument: undefined, errors: [] }, `Next ${path}`);
+    checkDisk();
+    migrateFixture(dir);
+    checkDisk();
+    run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+    const built = viteBuild(dir);
+    assert.equal(built.status, 0, built.log);
+    for (const [mode, framework] of [["built", "start"], ["vite dev", "dev"]] as const) {
+      const ours = await withBuiltServer(dir, { framework }, async (origin: string) => ({
+        navigation: await navigate(origin, mode),
+        range: framework === "start" ? await range(origin) : null,
+      }));
+      for (const path of ["/nope", "/docs/nope"]) {
+        const seen = ours.navigation[path];
+        assert.deepEqual({ ...seen, sameDocument: undefined }, { ...next.navigation[path], sameDocument: undefined }, `${mode} ${path}: as Next.js`);
+        // The client navigation itself must work (the root's function runs): no fallback to a document load.
+        assert.equal(seen?.sameDocument, true, `${mode} ${path}: a client navigation`);
+      }
+      if (ours.range) console.log("Range on a public file, built:", JSON.stringify({ next: next.range, start: ours.range }));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

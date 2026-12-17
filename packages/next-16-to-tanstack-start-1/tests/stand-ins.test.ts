@@ -2134,3 +2134,49 @@ test("next.config's functions are called on the config, and their rules are chec
   assert.equal(resolveId.call(context("server", "ssr"), "virtual:next-to-start/config", "/app/src/server.ts", {}), "\0virtual:next-to-start/config");
   assert.equal(resolveId.call(context("server", "ssr"), "other", undefined, {}), undefined);
 });
+
+// nodejs.org shape: the root layout computes <html lang dir>, so the root route's beforeLoad calls its
+// loadDocumentAttributes server function on every client navigation. A client navigation to a URL no page matches
+// renders the root layout around the 404 (as Next.js does), so that call must run; a nested layout's functions,
+// which don't render there, stay refused.
+test("a client navigation to a URL no page matches runs the root route's functions (the root renders around the 404), and nothing deeper", async () => {
+  const { PAGE_LOCATION_HEADER } = await import("../stand-ins/next/page-headers.ts");
+  const { pageChecks, refusalDetail } = await import("../stand-ins/next/request.ts");
+  const page = { options: { staticData: { nextToStartPage: true } } };
+  const router = {
+    routesById: {
+      __root__: { fullPath: "/", children: true },
+      "/": { fullPath: "/", ...page },
+      "/docs": { fullPath: "/docs", children: true },
+      "/docs/a/": { fullPath: "/docs/a/", ...page },
+    },
+    getMatchedRoutes(pathname: string) {
+      if (pathname === "/") return [[{ id: "__root__" }, { id: "/" }], {}, { id: "/" }] as const;
+      if (pathname === "/docs/a") return [[{ id: "__root__" }, { id: "/docs" }, { id: "/docs/a/" }], {}, { id: "/docs/a/" }] as const;
+      // The router's fuzzy match for any other URL: the deepest layout it can, marked "**".
+      if (pathname.startsWith("/docs/")) return [[{ id: "__root__" }, { id: "/docs" }], { "**": pathname.slice("/docs/".length) }, { id: "/docs" }] as const;
+      return [[{ id: "__root__" }], { "**": pathname.slice(1) }, { id: "__root__" }] as const;
+    },
+    // As the app's router builds paths (trailingSlash: "never").
+    buildLocation({ to }: { to: string }) {
+      return { pathname: to === "/" ? "/" : to.replace(/\/$/, "") };
+    },
+  };
+  (globalThis as { __nextToStartServerFunctionPages?: unknown }).__nextToStartServerFunctionPages = {
+    routes: { "src/routes/__root.tsx": "__root__", "src/routes/index.tsx": "/", "src/routes/docs/route.tsx": "/docs", "src/routes/docs/a/index.tsx": "/docs/a/" },
+    actions: {},
+  };
+  await runNextPipeline(new Request("http://app.test/_serverFn/x"), { config: {} }, () => new Response("fn"));
+  const call = (hint: string | null, filename: string) =>
+    pageChecks(new Request("http://app.test/_serverFn/x", { headers: hint === null ? {} : { [PAGE_LOCATION_HEADER]: hint } }), { filename, params: {}, router: router as never });
+  const refused = (error: unknown) => (assert.match(refusalDetail(error) ?? "", /isn't part of the page|params don't name|no page is served/), true);
+  // The root's loadDocumentAttributes for a navigation to /nope and to /docs/nope: runs (Next.js renders the root layout there).
+  for (const hint of ["/nope", "/docs/nope", "/nope?x=1"]) assert.equal((await call(hint, "src/routes/__root.tsx")).redirect, null, hint);
+  // A page under it: unchanged.
+  assert.equal((await call("/docs/a", "src/routes/__root.tsx")).redirect, null);
+  // A nested layout's function on an unmatched URL under it: refused (only the root renders around the 404).
+  await assert.rejects(call("/docs/nope", "src/routes/docs/route.tsx"), refused);
+  // No hint, or one that isn't a URL of this app: refused, root or not.
+  for (const hint of [null, "//evil.example/nope", "https://evil.example/nope"]) await assert.rejects(call(hint, "src/routes/__root.tsx"), refused, String(hint));
+  (globalThis as { __nextToStartServerFunctionPages?: unknown }).__nextToStartServerFunctionPages = undefined;
+});
