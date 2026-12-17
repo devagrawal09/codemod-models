@@ -210,10 +210,11 @@ function isConnectionError(error) {
 }
 
 /**
- * fetch, tried a second time when the connection fails before any response on a GET or HEAD. The server closes a
- * connection after refusing a request whose body it didn't read, and a request the client already sent on that
- * reused keep-alive socket then gets "other side closed" (seen on a loaded machine). Never retried: another method,
- * a status or a body. A second connection failure fails with both errors.
+ * fetch, tried a second time when the connection fails before any response on a GET or HEAD: a reused keep-alive
+ * socket the server closed as the client sent on it ("other side closed", seen only on a loaded machine). Not a
+ * refusal closing it: after a refused POST with an unread body, the built server keeps the connection, as Next.js's
+ * does (measured). Never retried: another method, a status or a body. A second connection failure fails with both
+ * errors.
  */
 export async function fetchRetryingConnection(input, init = {}) {
   const method = (init.method ?? "GET").toUpperCase();
