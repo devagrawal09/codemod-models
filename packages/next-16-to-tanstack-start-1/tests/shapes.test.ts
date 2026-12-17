@@ -143,7 +143,9 @@ test("a required catch-all page or route handler answers its bare URL with a 404
   assert.match(shop, /import \{ noPageNotFound \} from "\.\.\/\.\.\/start\/no-page";/);
   assert.match(shop, /staticData: \{ nextToStartPage: "splat", nextToStartParams: /);
   assert.match(out["src/routes/docs/$.tsx"] ?? "", /staticData: \{ nextToStartPage: true, /);
-  assert.match(out["src/routes/files/$/route.ts"]!, /GET: \(\{ request, params, pathname \}\) => \(params\._splat \? appRouteResponse\(\(\) => GET\(toNextRequest\(request\), \{ params: syncable\(nextParams\(params, pathname, \[\["rest","splat",1\]\], "handler"\)\) \} as unknown as Parameters<typeof GET>\[1\]\)\) : new Response\("Not Found", \{ status: 404 \}\)\),/);
+  const handler = out["src/routes/files/$/route.ts"]!;
+  assert.match(handler, /GET: \(\{ request, params, pathname \}\) => \(params\._splat \? appRouteResponse\(async \(\) => \{ const \{ GET \} = await loadHandler\(\);/);
+  assert.match(handler, /return GET\(toNextRequest\(request\), \{ params: syncable\(nextParams\(params, pathname, \[\["rest","splat",1\]\], "handler"\)\) \} as unknown as Parameters<typeof GET>\[1\]\); \}\) : new Response\("Not Found", \{ status: 404 \}\)\),/);
   // An optional catch-all serves its bare URL.
   assert.doesNotMatch(out["src/routes/docs/$.tsx"] ?? "", /throw notFound/);
 });
@@ -276,9 +278,10 @@ test("robots.ts in a monorepo app's src/app becomes the /robots.txt server route
     "apps/nextjs/src/app/llms.txt/route.ts": handler,
   });
   const robots = out["apps/nextjs/src/routes/robots[.]txt.ts"]!;
-  assert.match(robots, /import robots from "\.\.\/app\/robots";/);
+  assert.match(robots, /typeof import\("\.\.\/app\/robots"\)/);
+  assert.match(out["apps/nextjs/src/start/rsc-requests.ts"]!, /"apps\/nextjs\/src\/app\/robots\.ts": \(\) => import\("\.\.\/app\/robots"\)/);
   assert.match(robots, /createFileRoute\("\/robots\.txt"\)/);
-  assert.match(robots, /GET: \(\) => new Response\(robotsToText\(robots\(\)\), \{ headers: \{ "Content-Type": "text\/plain" \} \}\)/);
+  assert.match(robots, /GET: async \(\) => new Response\(robotsToText\(\(await loadHandler\(\)\)\.default\(\)\), \{ headers: \{ "Content-Type": "text\/plain" \} \}\)/);
   assert.ok(out["apps/nextjs/src/routes/sitemap[.]xml/route.ts"]);
   assert.ok(out["apps/nextjs/src/routes/llms[.]txt/route.ts"]);
 });
@@ -390,7 +393,7 @@ test("a spread of an imported config that is empty sets nothing: middleware.ts i
     "middleware.ts": `import { NextResponse } from "next/server";\nexport function middleware() {\n  return NextResponse.next();\n}\n`,
   };
   const out = await migrate(files);
-  assert.match(out["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/middleware";/);
+  assert.match(out["src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/\.\.\/middleware";/);
   const { flagged } = await outputOf(files);
   assert.deepEqual(flagged.filter((f) => f.file === "next.config.mjs" || /pageExtensions|request boundary/.test(f.why)), []);
 });
@@ -410,7 +413,7 @@ test("a config wrapped in a plugin whose code sets pageExtensions leaves middlew
     "next.config.mjs": `import createNextIntlPlugin from "not-installed-plugin";\nconst withNextIntl = createNextIntlPlugin();\nexport default withNextIntl({});\n`,
     "middleware.ts": middleware,
   };
-  assert.match((await migrate(missing))["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/middleware";/);
+  assert.match((await migrate(missing))["src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/\.\.\/middleware";/);
   assert.ok((await outputOf(missing)).flagged.some((f) => f.file === "next.config.mjs" && /withNextIntl \(from not-installed-plugin, not installed, or a symlink the migration doesn't follow\) wasn't read, so Next\.js's default pageExtensions were assumed[^]*would hide a renamed middleware or proxy file/.test(f.why)));
 });
 

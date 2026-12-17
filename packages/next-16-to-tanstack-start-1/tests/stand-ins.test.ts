@@ -639,11 +639,16 @@ test("next.config rules' has and missing match as Next.js's matchHas, and give t
 });
 
 test("a proxy rewrite passes only its selected request headers and hides the internal metadata", async () => {
+  // Import a second evaluated server module like an RSC proxy and an SSR
+  // request pipeline. The response object, not its headers, carries the override.
+  const rsc: typeof import("../stand-ins/next/server.ts") =
+    await import(new URL("../stand-ins/next/server.ts?rsc", import.meta.url).href);
+  assert.notEqual(rsc.NextResponse, NextResponse);
   const original = new Request("https://example.com/start", {
     headers: { "x-original": "old", "x-unselected": "leave out" },
   });
   const forwarded = new Headers({ "x-selected": "kept" });
-  const rewritten = NextResponse.rewrite("https://example.com/target", { request: { headers: forwarded } });
+  const rewritten = rsc.NextResponse.rewrite("https://example.com/target", { request: { headers: forwarded } });
   assert.equal(rewritten.headers.get("x-middleware-override-headers"), "x-selected");
   const response = await runNextPipeline(original, { config: {}, proxy: () => rewritten }, (request) => {
     assert.equal(new URL(request.url).pathname, "/target");
@@ -651,6 +656,10 @@ test("a proxy rewrite passes only its selected request headers and hides the int
     return new Response("ok");
   });
   assert.equal(response.headers.get("x-middleware-override-headers"), null);
+  await runNextPipeline(original, { config: {}, proxy: () => rewritten.clone() }, request => {
+    assert.equal(request.headers.get("x-selected"), null, "copied response headers don't carry the override");
+    return new Response("ok");
+  });
 });
 
 test("proxy redirects use Next's status, relative same-origin Location and URL body", async () => {

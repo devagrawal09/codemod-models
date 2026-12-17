@@ -166,7 +166,9 @@ test("the server entry and public asset handler share proxy.ts's named export", 
     "proxy.ts": `import { NextResponse } from "next/server";\nexport function proxy() {\n  return NextResponse.next();\n}\n`,
   });
   assert.match(out["src/start/proxy-pipeline.ts"]!, /const proxy = defaultProxy \?\? namedProxy \?\? middleware;/);
-  assert.match(out["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/proxy";/);
+  assert.match(out["src/start/proxy-pipeline.ts"]!, /from "virtual:next-to-start\/rsc-proxy"/);
+  assert.match(out["vite.config.ts"]!, /import\.meta\.viteRsc\.loadModule\("rsc", "next-requests"\)/);
+  assert.match(out["src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/\.\.\/proxy";/);
   assert.match(out["src/server.ts"]!, /import \{ pipeline \} from "\.\/start\/proxy-pipeline";/);
   assert.match(out["vite.config.ts"]!, /src\/start\/static-proxy-entry\.ts/);
   assert.match(out["src/start/static-proxy-entry.ts"]!, /import \{ pipeline \} from "\.\/proxy-pipeline";/);
@@ -1554,7 +1556,10 @@ export const { GET, submit: POST, OPTIONS: helper } = handlers;`,
 };`,
   });
   const route = out["src/routes/api/tasks/$id/route.ts"]!;
-  assert.match(route, /import \{ GET, POST \}/);
+  assert.match(route, /import\.meta\.viteRsc\.loadModule\("rsc", "next-requests"\)/);
+  assert.match(out["src/start/rsc-requests.ts"]!, /"app\/api\/tasks\/\[id\]\/route\.ts": \(\) => import\("\.\.\/\.\.\/app\/api\/tasks\/\[id\]\/route"\)/);
+  assert.match(route, /const \{ GET \} = await loadHandler\(\)/);
+  assert.match(route, /const \{ POST \} = await loadHandler\(\)/);
   assert.match(route, /\bGET\b.*=>.*toNextRequest\(request\)/);
   assert.match(route, /\bPOST\b.*=>.*toNextRequest\(request\)/);
   assert.doesNotMatch(route, /OPTIONS:.*\bOPTIONS\(|\bhelper\b/);
@@ -1756,6 +1761,20 @@ test("an onRequestError hook keeps the plugin's nitroApp, which it hooks into", 
   const out = await migrate({ "instrumentation.ts": `export async function register() {}\nexport async function onRequestError(error: unknown) {\n  console.error(error);\n}\n` });
   assert.match(out["instrumentation.ts"]!, /definePlugin\(async \(nitroApp\) => \{/);
   assert.match(out["instrumentation.ts"]!, /nitroApp\.hooks\.hook\("error"/);
+});
+
+test("instrumentation flags installed packages with a react-server export condition", async () => {
+  const conditional = JSON.stringify({ exports: { ".": { "react-server": "./rsc.js", default: "./node.js" } } });
+  const { flagged } = await outputOf({
+    "instrumentation.ts": `import type { Marker } from "type-only";\nimport "normal";\nexport async function register() { await import("@fixture/conditional"); }\n`,
+    "node_modules/@fixture/conditional/package.json": conditional,
+    "node_modules/type-only/package.json": conditional,
+    "node_modules/normal/package.json": JSON.stringify({ exports: { ".": { default: "./node.js" } } }),
+  });
+  const flags = flagged.filter((flag) => flag.file === "instrumentation.ts");
+  assert.equal(flags.length, 1, JSON.stringify(flagged));
+  assert.equal(flags[0]!.line, 3);
+  assert.match(flags[0]!.why, /@fixture\/conditional.*Node\/default exports instead of react-server/);
 });
 
 // The server functions' CSRF check reads allowedOrigins from app.config when the app builds (tests/built-apps.test.ts

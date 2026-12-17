@@ -50,8 +50,10 @@ import {
   type RouteOption,
 } from "@codemod-models/tanstack-router-1";
 import { STAND_IN_FILES } from "./stand-ins.generated.ts";
-import { jestSetup, JEST_CONFIG_TYPES, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM } from "./jest-setup.ts";
+import { jestSetup, plainJestSetup, JEST_CONFIG_TYPES, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM, PLAIN_JEST_RESOLVER, PLAIN_JEST_TYPES } from "./jest-setup.ts";
+import { plainJestPlan } from "./jest-plain-plan.ts";
 import { importSortOutcome, SORT_WRITTEN_IMPORTS } from "./sort-imports.ts";
+import { effectiveTsconfig, tsconfigRelative } from "./tsconfig-paths.ts";
 
 type Params = {
   /** The app's directory. Default: the target's only app router app; with several, the run asks. */
@@ -346,10 +348,12 @@ export default async function nextToTanStackStart({
     },
   );
 
+  const tsconfig = await step("Read effective TypeScript path aliases, including extended configs", () => readAppTsconfig(app));
   const setup = await step(
     "Write vite.config, app.config, server.ts and router.tsx from next.config",
     () => {
-      return buildSetup(app, code, inventory, unusedStandIns, inventory.routeFiles);
+      return buildSetup(app, code, inventory, unusedStandIns, inventory.routeFiles, routes.rscHandlers,
+        tsconfig?.unresolved.length ? {} : tsconfig?.appPaths ?? {});
     },
   );
   if (setup.facts.staticExportLine !== undefined) {
@@ -370,6 +374,7 @@ export default async function nextToTanStackStart({
         inventory.packagesImportingNext,
         unusedStandIns,
         inventory.config,
+        tsconfig,
       );
     },
   );
@@ -2146,6 +2151,32 @@ function parseJsonc(text: string): any {
   return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
 }
 
+function readAppTsconfig(app: NextApp) {
+  const configs = ["tsconfig.json", "jsconfig.json"].map(file => inApp(app, file));
+  const file = configs.find(path => files.exists(path));
+  if (!file) return null;
+  const cache = new Map<string, Record<string, unknown> | undefined>();
+  const read = (path: string) => {
+    if (!cache.has(path)) {
+      let json: unknown;
+      try {
+        if (files.exists(path)) json = parseJsonc(files.read(path));
+      } catch {
+        // The resolver reports an unreadable extends; don't flatten a partial map.
+      }
+      cache.set(path, json && typeof json === "object" && !Array.isArray(json) ? json as Record<string, unknown> : undefined);
+    }
+    return cache.get(path);
+  };
+  const virtualStore = (dir: string, name: string) => {
+    const prefix = dir === "." ? "" : `${dir}/`;
+    const glob = `${prefix}node_modules/.pnpm/${name.replace("/", "+")}@*/node_modules/${name}/package.json`;
+    return (files.list as (glob: string, options: { includeIgnored: true }) => string[])(glob, { includeIgnored: true })
+      .map(path => path.slice(0, -"/package.json".length));
+  };
+  return { file, ...effectiveTsconfig(file, read, path => read(path) !== undefined, read, virtualStore) };
+}
+
 /** The directories the writers fill, relative to the target: the app's own code is everything outside them. */
 function writtenDirs(app: Pick<NextApp, "dir">): string[] {
   return [inApp(app, STAND_INS_DIR), inApp(app, ROUTES_DIR)];
@@ -2175,6 +2206,7 @@ function metadataRouteFiles(
 ): {
   changes: CommitChange[];
   written: string[];
+  rscHandlers: string[];
   skipped: { file: string; why: string }[];
 } {
   const taken = new Set(
@@ -2184,6 +2216,7 @@ function metadataRouteFiles(
   );
   const changes: CommitChange[] = [];
   const written: string[] = [];
+  const rscHandlers: string[] = [];
   const skipped: { file: string; why: string }[] = [];
   for (const route of metadataFiles) {
     const source = route.file;
@@ -2214,24 +2247,25 @@ function metadataRouteFiles(
             `import { ${route.name === "robots" ? "robotsToText" : "sitemapToXml"} } from ${JSON.stringify(relativeImport(routeFile, inApp(app, `${STAND_INS_DIR}/metadata.ts`)))};`,
           ];
     const sourceImport = route.static
-      ? `import body from ${JSON.stringify(`${relativePath(routeFile, source)}?raw`)};`
-      : `import ${route.name} from ${JSON.stringify(relativeImport(routeFile, source))};`;
-    const body = route.static ? "body" : METADATA_BODIES[route.name].body(`${awaited ? "await " : ""}${route.name}()`);
+      ? [`import body from ${JSON.stringify(`${relativePath(routeFile, source)}?raw`)};`]
+      : [];
+    const body = route.static ? "body" : METADATA_BODIES[route.name].body(`${awaited ? "await " : ""}(await loadHandler()).default()`);
     const cache = route.static ? STATIC_METADATA_CACHE : "";
     taken.add(route.path);
     written.push(routeFile);
+    if (!route.static) rscHandlers.push(source);
     changes.push(
       createFile(
         routeFile,
         `// Next.js served ${source.slice(app.appDir.length + 1)} as ${route.path}. Written by the Next.js to TanStack Start codemod.
 import { createFileRoute } from "${ROUTER_PACKAGE}";
-${sourceImport}
-${serialize.join("\n")}${serialize.length ? "\n" : ""}
-${router().fileRouteStatement(route.path, [{ name: "server", value: start().serverHandlersOption([["GET", `${awaited ? "async " : ""}() => new Response(${body}, { headers: { "Content-Type": ${JSON.stringify(route.contentType)}${cache} } })`]]) }])}`,
+${[...sourceImport, ...serialize].join("\n")}
+${route.static ? "" : `${rscHandlerLoader(routeFile, source)}\n`}
+${router().fileRouteStatement(route.path, [{ name: "server", value: start().serverHandlersOption([["GET", `${route.static ? "" : "async "}() => new Response(${body}, { headers: { "Content-Type": ${JSON.stringify(route.contentType)}${cache} } })`]]) }])}`,
       ),
     );
   }
-  return { changes, written, skipped };
+  return { changes, written, skipped, rscHandlers };
 }
 
 /**
@@ -2399,6 +2433,7 @@ function fileRoutes(
   rootParams: FromStep<RootParamsPlan> | null = null,
 ): Written & {
   routes: number;
+  rscHandlers: string[];
   skipped: { file: string; why: string }[];
   flagged: Flag[];
   rootLayout: string | null;
@@ -2406,6 +2441,7 @@ function fileRoutes(
   documentLayout: string | null;
 } {
   const plan = planned as Plan;
+  const rscHandlers: string[] = [];
   const fonts = inventory.fonts as { calls: FontCall[] };
   const facts = (file: string): RouteModuleFacts => {
     const found = inventory.routeModules[file];
@@ -2499,6 +2535,7 @@ function fileRoutes(
       }
     }
     appRouteFiles++;
+    if (route.kind === "handler") rscHandlers.push(route.source);
     written.push(route.routeFile);
     if (route.kind === "root") {
       const layout = parse({
@@ -2588,6 +2625,7 @@ function fileRoutes(
   return {
     changes,
     written,
+    rscHandlers: [...rscHandlers, ...metadata.rscHandlers],
     routes:
       appRouteFiles +
       metadata.changes.length +
@@ -3504,6 +3542,7 @@ function appCode(
       });
     }
     const isInstrumentation = path === inventory.instrumentationFile;
+    if (isInstrumentation) flagged.push(...instrumentationConditionFlags(root, path));
     // A barrel that re-exports next/link or next/navigation: what reaches it isn't followed, so its
     // call sites stay on the stand-in the re-export now points at. Counted, so the summary shows them.
     for (const statement of root.findAll({ rule: { kind: "export_statement" } })) {
@@ -3713,7 +3752,7 @@ function serverFunctionPages(
   sources: readonly string[],
   routeFiles: readonly RouteFileFacts[],
   actionModules: readonly string[],
-  tsconfigPaths: Record<string, string[]>,
+  tsconfigPaths: Readonly<Record<string, readonly string[]>>,
 ): Record<string, string[]> {
   if (!actionModules.length) return {};
   const known = new Set(sources);
@@ -3813,6 +3852,8 @@ function buildSetup(
   inventory: FromStep<BuildFacts>,
   unusedStandIns: readonly string[] = [],
   routeFiles: readonly { kind: string; path: string }[] = [],
+  rscHandlers: readonly string[] = [],
+  tsconfigPaths: Readonly<Record<string, readonly string[]>> = {},
 ): Written & BuildSetup {
   const { instrumentation } = code;
   const at = (path: string) => inApp(app, path);
@@ -3928,10 +3969,6 @@ function buildSetup(
         ["", "src/"].flatMap((dir) => ["tsx", "ts", "jsx", "js"].map((ext) => `${dir}mdx-components.${ext}`)).find((file) => files.exists(at(file))) ?? null,
     } : null,
   };
-  const tsconfig = at("tsconfig.json");
-  const tsconfigPaths: Record<string, string[]> =
-    parseJsonc(files.exists(tsconfig) ? files.read(tsconfig) : "{}")
-      .compilerOptions?.paths ?? {};
   const routeInventory = inventory as unknown as { sources?: readonly string[]; routeFiles?: readonly RouteFileFacts[] };
   const actionPages = serverFunctionPages(app, routeInventory.sources ?? [], routeInventory.routeFiles ?? [], code.actionModules, tsconfigPaths);
   const assets = inventory.assetReads;
@@ -3939,12 +3976,12 @@ function buildSetup(
   const fromConfig = (path: string) => relativePath(viteConfig, path);
   const geistFonts = inventory.fonts.calls.some((call) => call.kind === "geist");
   const proxyFile = inventory.proxyFile;
-  const proxyImport = proxyFile
-    ? (proxyFile.startsWith("src/")
-        ? `./${proxyFile.slice(4)}`
-        : `../${proxyFile}`
-      ).replace(/\.ts$/, "")
-    : "./proxy";
+  const rscRequestEntry = proxyFile || rscHandlers.length ? `${STAND_INS_DIR}/rsc-requests.ts` : null;
+  if (rscRequestEntry) {
+    const entry = at(rscRequestEntry);
+    changes.push(createFile(entry, rscRequestsText(entry, rscHandlers, proxyFile ? at(proxyFile) : null)));
+    written.push(entry);
+  }
   changes.push(
     createFile(
       viteConfig,
@@ -3983,6 +4020,7 @@ function buildSetup(
         nextPeers: inventory.packagesImportingNext,
         clientReferenceFiles: code.clientReferenceFiles,
         runtimeConfig,
+        rscRequestEntry,
       }),
     ),
     createFile(
@@ -3998,7 +4036,7 @@ function buildSetup(
     ...(proxyFile ? [
       createFile(
         at(`${STAND_INS_DIR}/proxy-pipeline.ts`),
-        proxyPipelineText(proxyImport.startsWith("./") ? `.${proxyImport}` : `../${proxyImport}`, NEXT_CONFIG_AT_BUILD),
+        proxyPipelineText(NEXT_CONFIG_AT_BUILD),
       ),
       createFile(at(`${STAND_INS_DIR}/static-proxy-entry.ts`), staticProxyEntryText),
     ] : []),
@@ -4189,32 +4227,33 @@ function typeAndTestSetup(
   packagesImportingNext: readonly string[],
   unusedStandIns: readonly string[] = [],
   nextConfig?: FromStep<NextConfigObject> | null,
-): Written & { flagged: Flag[]; jest: boolean } {
+  effective?: FromStep<ReturnType<typeof readAppTsconfig>>,
+): Written & { flagged: Flag[]; jest: false | "next" | "plain" } {
   const at = (path: string) => inApp(app, path);
   const aliases = standInAliases(unusedStandIns);
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const flagged: Flag[] = [];
   const tsconfig = at("tsconfig.json");
-  let tsOptions: Record<string, any> = {};
-  let inheritedPaths = false;
-  if (files.exists(tsconfig)) {
+  const tsOptions = effective?.options ?? {};
+  const incompletePaths = effective?.unresolved ?? [];
+  if (incompletePaths.length && effective) {
+    const advice = effective.ambiguousStore
+      ? "the entire config was left unchanged. Restore readable package links or make the package resolution unambiguous before rerunning."
+      : "paths were left alone to avoid hiding inherited aliases. Install the config packages, then add the generated next/* aliases to the effective compiler paths.";
+    flagged.push({ file: effective.file, why: `tsconfig extends could not be resolved (${incompletePaths.join("; ")}); ${advice}` });
+  }
+  if (!effective?.ambiguousStore && files.exists(tsconfig)) {
     const text = files.read(tsconfig);
     const root = parse({ text, path: tsconfig }).root();
     const config = parseJsonc(text);
-    inheritedPaths = !!config.extends;
-    tsOptions = config.compilerOptions ?? {};
     changes.push(
       replace(
         root.children().find((c) => c.isNamed()) ?? root,
-        JSON.stringify(migrateTsconfig(config, aliases), null, 2),
+        JSON.stringify(migrateTsconfig(config, aliases, effective), null, 2),
       ),
     );
     written.push(tsconfig);
-  } else if (files.exists(at("jsconfig.json"))) {
-    const config = parseJsonc(files.read(at("jsconfig.json")));
-    inheritedPaths = !!config.extends;
-    tsOptions = config.compilerOptions ?? {};
   }
   const vitestConfig = [
     "vitest.config.ts",
@@ -4241,10 +4280,14 @@ function typeAndTestSetup(
       written.push(vitestConfig);
     }
   }
-  const jestConfig = ["ts", "mts", "cts", "js", "mjs", "cjs"]
+  const scripts = (parseJsonc(files.read(at("package.json"))) as { scripts?: Record<string, string> }).scripts;
+  const scriptedJest = Object.values(scripts ?? {}).some(script => /\bjest(?=\s).*?(?:\s--config(?=[=\s]|$)|\s-c(?=[=\s]|$))/.test(script));
+  if (scriptedJest)
+    flagged.push({ file: at("package.json"), why: "Jest configs selected through a script (jest --config …) aren't found by the jest.config.* filename scan. The migration left Jest config unchanged; add the generated next/* aliases and check Start/Nitro ESM interoperability manually." });
+  const jestConfig = scriptedJest ? undefined : ["ts", "mts", "cts", "js", "mjs", "cjs"]
     .map((ext) => at(`jest.config.${ext}`))
     .find((path) => files.exists(path));
-  let jest = false;
+  let jest: false | "next" | "plain" = false;
   if (jestConfig) {
     const text = files.read(jestConfig);
     if (/["']next\/jest(?:\.js)?["']/.test(text)) {
@@ -4265,18 +4308,17 @@ function typeAndTestSetup(
         .flatMap((node) => node.children().filter((child) => child.kind() === "assignment_expression" && child.field("left")?.text() === "module.exports"));
       const exported = defaultExport?.field("value") ?? defaultExport?.field("declaration") ??
         (cjsExports.length === 1 ? cjsExports[0]?.field("right") : null);
-      const paths = Object.entries(tsOptions.paths ?? {}) as [string, string[]][];
+      const paths = Object.entries(effective?.appPaths ?? {});
+      const baseUrl = typeof tsOptions.baseUrl === "string" && effective
+        ? tsconfigRelative(effective.appDir, effective.base).replace(/^\.\//, "") : undefined;
       const support = `${STAND_INS_DIR}/jest`;
       const options = nextJestOptions(nextConfig);
       const generated = {
         "config.cjs": jestSetup({
-          ...Object.fromEntries(paths.map(([key, values]) => [key, Array.isArray(values)
-            ? values.filter((value) => typeof value === "string").map((value) =>
-              `${tsOptions.baseUrl ?? "."}/${value.replace(/^\.\//, "")}`)
-            : []])),
+          ...Object.fromEntries(paths.map(([key, values]) => [key, [...values]])),
           ...aliases,
         }, {
-          baseUrl: typeof tsOptions.baseUrl === "string" ? tsOptions.baseUrl : undefined,
+          baseUrl,
           transpilePackages: options.transpilePackages,
           experimentalDecorators: tsOptions.experimentalDecorators === true,
           emitDecoratorMetadata: tsOptions.emitDecoratorMetadata === true,
@@ -4291,8 +4333,8 @@ function typeAndTestSetup(
       };
       if (source && exported && calls.length === 1 &&
           /^\(\s*\{\s*(?:(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)\s*)*dir\s*:\s*["']\.\/?["']\s*,?\s*\}\s*\)$/.test(calls[0]!.field("arguments")?.text() ?? "") &&
-          !inheritedPaths &&
-          (tsOptions.baseUrl === undefined || typeof tsOptions.baseUrl === "string" && /^(?:\.\/)?[\w./-]+$/.test(tsOptions.baseUrl) && !tsOptions.baseUrl.includes("..")) &&
+          !incompletePaths.length &&
+          (baseUrl === undefined || /^(?:\.\/)?[\w./-]+$/.test(baseUrl) && !baseUrl.includes("..")) &&
           paths.every(([key, values]) => (key.match(/\*/g)?.length ?? 0) < 2 &&
             Array.isArray(values) && values.every((value) => typeof value === "string" && !value.startsWith("/") && !value.includes(".."))) &&
           !Object.keys(generated).some((file) => files.exists(at(`${support}/${file}`)))) {
@@ -4326,9 +4368,33 @@ function typeAndTestSetup(
           changes.push(createFile(path, content));
           written.push(path);
         }
-        jest = true;
+        jest = "next";
       } else {
         flagged.push({ file: jestConfig, why: "this app's tests use next/jest; replace that wrapper with a plain Jest config, add a TypeScript/JSX transformer, CSS/image mocks, env loading and moduleNameMapper entries for tsconfig and the generated next/* stand-ins; test Start's ESM dependencies under your Jest resolver" });
+      }
+    } else {
+      const root = parse({ path: jestConfig, text }).root();
+      const support = `${STAND_INS_DIR}/jest`;
+      const plan = plainJestPlan(root, `./${support}/config.cjs`);
+      const generated = {
+        "config.cjs": plainJestSetup(aliases),
+        "config.d.cts": PLAIN_JEST_TYPES,
+        "resolver.cjs": PLAIN_JEST_RESOLVER,
+        "web-platform.cjs": JEST_WEB_PLATFORM,
+        "node-web-platform.cjs": JEST_NODE_WEB_PLATFORM,
+      };
+      if (plan && !Object.keys(generated).some(file => files.exists(at(`${support}/${file}`)))) {
+        changes.push(replace(root, plan.text));
+        written.push(jestConfig);
+        for (const [file, content] of Object.entries(generated)) {
+          const path = at(`${support}/${file}`);
+          changes.push(createFile(path, content));
+          written.push(path);
+        }
+        jest = "plain";
+        flagged.push({ file: jestConfig, why: "kept the app's CommonJS ts-jest transformer and mappings, and added scoped Start/Nitro ESM transforms and next/* stand-in aliases. Rerun the tests and adapt assertions about Next's old document wrapper or startup runtime branches." });
+      } else {
+        flagged.push({ file: jestConfig, why: "the custom Jest config was left unchanged; only a single-project CommonJS ts-jest config with one recognized transform and no custom resolver is wrapped. Add the generated next/* stand-in aliases and configure the resolver and transform for the Start/Nitro ESM modules your tests import. Configs selected through a script (jest --config …) aren't found by the filename scan." });
       }
     }
   }
@@ -4490,7 +4556,7 @@ function lintUsers(app: NextApp): Map<string, string> {
 
 function manifestPlan(
   app: NextApp,
-  setup: FromStep<Pick<BuildSetup, "facts"> & { jest: boolean }>,
+  setup: FromStep<Pick<BuildSetup, "facts"> & { jest: false | "next" | "plain" }>,
   replaced: readonly string[],
 ): ManifestPlan {
   const manifest = dependencies().package(app.dir)!;
@@ -4522,12 +4588,14 @@ function manifestPlan(
   if (setup.jest) {
     const nextRange = resolved.next ?? before.dependencies.next ?? before.devDependencies.next;
     for (const [name, version] of Object.entries({
-      // A pnpm catalog entry is keyed by package name. The new package cannot
-      // use next's catalog reference; use its resolved range or the supported major.
-      "@next/env": nextRange && /^\s*[\^~=]?\s*16\./.test(nextRange) ? nextRange : "^16.0.0",
       "@swc/core": "^1.16.31",
       "@swc/jest": "^0.2.39",
-      "identity-obj-proxy": "^3.0.0",
+      ...(setup.jest === "next" ? {
+        // A pnpm catalog entry is keyed by package name. The new package cannot
+        // use next's catalog reference; use its resolved range or the supported major.
+        "@next/env": nextRange && /^\s*[\^~=]?\s*16\./.test(nextRange) ? nextRange : "^16.0.0",
+        "identity-obj-proxy": "^3.0.0",
+      } : {}),
     }))
       if (!after.dependencies[name] && !after.devDependencies[name])
         after.devDependencies[name] = version;
@@ -5390,8 +5458,6 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
   const imports = new Imports();
   imports.add(ROUTER_PACKAGE, "createFileRoute");
   imports.add(ctx.support(route.routeFile, "next/server"), "appRouteResponse");
-  const source = relativeImport(route.routeFile, route.source);
-  imports.add(source, ...facts.handlers.map((h) => h.method));
   const usesParams = route.params.length > 0;
   const handlers: (readonly [string, string])[] = facts.handlers.map(({ method, arity }) => {
     const args =
@@ -5415,7 +5481,7 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
     ].filter(Boolean);
     return [
       method,
-      `(${fields.length ? `{ ${fields.join(", ")} }` : ""}) => appRouteResponse(() => ${callee}(${args}))`,
+      `(${fields.length ? `{ ${fields.join(", ")} }` : ""}) => appRouteResponse(async () => { const { ${method} } = await loadHandler(); return ${callee}(${args}); })`,
     ] as const;
   });
   if (handlers.some(([, handler]) => handler.includes("toNextRequest(")))
@@ -5452,6 +5518,8 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
       })
     : handlers;
   const body = `
+
+${rscHandlerLoader(route.routeFile, route.source)}
 
 ${router().fileRouteStatement(route.id, [{ name: "server", value: start().serverHandlersOption(guarded) }])}`;
   return imports.text(body) + body;
@@ -6689,10 +6757,47 @@ function migrateReactCache(
 }
 
 /**
+ * Warn on direct package imports from instrumentation, where Nitro's startup
+ * graph does not enable the react-server condition. Do not infer the actual
+ * target of a subpath or claim that a package's `node`/`import` can't win.
+ */
+function instrumentationConditionFlags(root: SgNode, file: string): Flag[] {
+  const flags: Flag[] = [];
+  const seen = new Set<string>();
+  for (const literal of specifierStrings(root)) {
+    const statement = literal.parent();
+    if (!statement || /^(?:import|export)\s+type\b/.test(statement.text())) continue;
+    if (statement.kind() === "arguments" && !/^(?:import|require)$/.test(statement.parent()?.field("function")?.text() ?? "")) continue;
+    const specifier = literal.text().slice(1, -1);
+    const name = /^(?:@[\w.-]+\/)?[\w-][\w.-]*(?=\/|$)/.exec(specifier)?.[0];
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    const dirs = file.split("/").slice(0, -1);
+    for (let depth = dirs.length; depth >= 0; depth--) {
+      const dir = dirs.slice(0, depth).join("/");
+      const path = `${dir ? `${dir}/` : ""}node_modules/${name}/package.json`;
+      try {
+        if (!files.exists(path)) continue;
+        const { exports } = JSON.parse(files.read(path)) as { exports?: unknown };
+        if (/"react-server":/.test(JSON.stringify(exports ?? null))) flags.push({
+          file,
+          line: literal.range().start.line + 1,
+          why: `${name} declares a react-server export condition; instrumentation runs in Nitro's startup graph, which uses Node/default exports instead of react-server. Check the startup import or use a Node-compatible entry`,
+        });
+      } catch {
+        // An unreadable nearer manifest is not evidence about an ancestor copy.
+      }
+      break;
+    }
+  }
+  return flags;
+}
+
+/**
  * instrumentation.ts becomes a Nitro runtime plugin: `register()` runs when the server starts (Node.js
  * only, so its NEXT_RUNTIME check goes) and `onRequestError` hangs off Nitro's "error" hook.
  */
-function migrateInstrumentation(root: SgNode): Edit[] {
+function migrateInstrumentation(root: SgNode, file: string, supportDir: string): Edit[] {
   const edits: Edit[] = [];
   let register = false;
   let onRequestError = false;
@@ -6754,32 +6859,45 @@ function migrateInstrumentation(root: SgNode): Edit[] {
   if (!register && !onRequestError) return edits;
   const plugin = ensureImport(root, { from: "nitro", name: "definePlugin" });
   if (plugin.edit) edits.push(plugin.edit);
+  const startup = register ? ensureImport(root, {
+    from: relativePath(file, `${supportDir}/instrumentation-startup`),
+    name: "instrumentationStartup",
+  }) : null;
+  if (startup?.edit) edits.push(startup.edit);
   const lines = [
     "",
     "// Written by the Next.js to TanStack Start codemod: Nitro runs this plugin when the server starts.",
     `export default ${plugin.name}(async (${onRequestError || register ? "nitroApp" : ""}) => {`,
     ...(register
       ? [
-          "  // As next start does when register() fails: the error, naming the hook, is logged once, and every",
-          "  // request answers with it as a 500 while the server keeps running. The plugin doesn't reject:",
+          "  // As next start does when register() fails: log the hook error and answer requests with a",
+          "  // generic 500 while the server keeps running. The plugin doesn't reject:",
           "  // Nitro's async-plugin gate leaves a rejected plugin's promise unhandled ([unhandledRejection]).",
           "  // Wrapped before the first await, so requests Nitro holds until register() settles get it too.",
-          "  let failed: unknown;",
+          `  const outcome = ${startup!.name}(nitroApp);`,
           "  const h3 = nitroApp.h3;",
           "  if (h3) {",
           "    const onRequest = h3.config.onRequest;",
           "    h3.config.onRequest = (event) => {",
-          "      if (failed !== undefined) throw failed;",
+          "      if (outcome.error) throw outcome.error;",
           "      return onRequest?.(event);",
+          "    };",
+          "    const onError = h3.config.onError;",
+          "    h3.config.onError = (error, event) => {",
+          "      // H3 wraps the thrown Error with the original as the cause.",
+          "      if (outcome.error && (error === outcome.error || error.cause === outcome.error)) {",
+          '        return new Response(new TextEncoder().encode("Internal Server Error"), { status: 500 });',
+          "      }",
+          "      return onError?.(error, event);",
           "    };",
           "  }",
           "  try {",
           "    await register();",
           "  } catch (error) {",
-          "    if (error instanceof Error) error.message = `An error occurred while loading instrumentation hook: ${error.message}`;",
-          "    if (!h3) throw error;",
-          "    failed = error;",
-          "    console.error(error);",
+          '    const detail = error instanceof Error ? error.message : typeof error === "string" ? error : "register() rejected";',
+          "    outcome.error = new Error(`An error occurred while loading instrumentation hook: ${detail}`, { cause: error });",
+          "    if (!h3) throw outcome.error;",
+          "    console.error(outcome.error);",
           "  }",
         ]
       : []),
@@ -7070,7 +7188,7 @@ function moduleEdits(
       flags = exports.flags;
     } else {
       migrated = (removeDirective.length ? `import "${START_MODULES.serverOnly}";\n` : "") +
-        intermediate.commitEdits([...removeDirective, ...migrateInstrumentation(intermediate)]);
+        intermediate.commitEdits([...removeDirective, ...migrateInstrumentation(intermediate, file, supportDir)]);
     }
     if (migrated === original) return { edits: [], native };
     const edit = replace(parse({ text: original, path: file, language: "tsx" }).root(), migrated);
@@ -10383,6 +10501,7 @@ function dropUnused(text: string, droppedWrappers: readonly string[] = []): stri
 interface ViteConfigInput {
   /** The module the built server's config comes from (app.config, or app.runtime.config without build-only plugins). */
   runtimeConfig?: string;
+  rscRequestEntry?: string | null;
   facts: ConfigFacts;
   buildStatements: string[];
   buildImports: string[];
@@ -10391,7 +10510,7 @@ interface ViteConfigInput {
   /** Specifier → package, for modules Next.js provided that another package replaces (server-only, next/og). */
   packageAliases: Record<string, string>;
   /** tsconfig.json `paths`, which Next.js applies to every file it compiles, workspace packages included. */
-  tsconfigPaths: Record<string, string[]>;
+  tsconfigPaths: Readonly<Record<string, readonly string[]>>;
   /** Nitro runtime plugins (the migrated instrumentation file). */
   nitroPlugins: string[];
   /** Reads of fonts and images the build inlines, with paths relative to the app. */
@@ -10516,6 +10635,7 @@ function viteConfigText({
   nextPeers,
   clientReferenceFiles,
   runtimeConfig = "./app.config",
+  rscRequestEntry,
 }: ViteConfigInput): string {
   const babelPresets = facts.reactCompiler
     ? [
@@ -10582,6 +10702,7 @@ function viteConfigText({
     // ahead of Start's compiler and the RSC plugin, so it reads the source's own imports).
     "serverFunctionPages()",
     ...startVite.plugins,
+    ...(facts.proxyAssets ? ["rscProxy()"] : []),
     'appEnv(appConfig as { env?: Record<string, unknown> }, "app.config.ts")',
     'actionReferenceEnvironments(fileURLToPath(new URL("./src/start/action-references.ts", import.meta.url)))',
     'flightControlDigests(fileURLToPath(new URL("./src/start/flight-control.ts", import.meta.url)))',
@@ -10653,6 +10774,35 @@ function packageAliases(): Plugin {
 
 const EMPTY_MODULE = "\\0next-to-start:empty";
 
+${facts.proxyAssets ? `// Nitro compiles its public-file guard directly, outside the SSR build. Point its import
+// at the built RSC entry so Nitro follows and packages it rather than emitting a late
+// import into a Vite-only staging directory that isn't in .output.
+function rscProxy(): Plugin {
+  const id = ${JSON.stringify(RSC_PROXY)};
+  let rscOutput: string;
+  return {
+    name: "next-to-start:rsc-proxy",
+    configResolved(config) {
+      const rsc = config.environments["rsc"];
+      if (!rsc) throw new Error("The migrated proxy needs Start's RSC environment.");
+      rscOutput = rsc.build.outDir;
+    },
+    resolveId(source) {
+      if (source !== id) return;
+      if (this.environment.config.consumer === "client") this.error("proxy.ts is server-only");
+      return "\\0" + id;
+    },
+    load(source) {
+      if (source !== "\\0" + id) return;
+      if (this.environment.name === "nitro" && this.environment.mode === "build") {
+        return "export { proxyModule } from " + JSON.stringify(nodePath.resolve(rscOutput, "${RSC_REQUEST_ENTRY}.js"));
+      }
+      return 'export const { proxyModule } = await import.meta.viteRsc.loadModule("rsc", "${RSC_REQUEST_ENTRY}");';
+    },
+  };
+}
+
+` : ""}\
 ${facts.workflow ? WORKFLOW_ONCE : ""}${facts.jsxInJs ? JSX_IN_JS : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}${inlinedReads.length || facts.runtimeFiles ? SYNTAX_MATCHES : ""}${facts.runtimeFiles ? runtimeFileReadsText(runtimeAssets, workspaceDepth, traceRoutes) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
 // their source (fonts, images, with outputFileTracingIncludes) keep working. Vite gives the chunk's URL.
 function sourceModuleUrls(): Plugin {
@@ -10713,7 +10863,7 @@ ${alias}
   environments: {
     client: { define: { "process.env": "{}" } },
     ssr: { resolve: serverResolve, build: serverBuild },
-    rsc: { resolve: serverResolve, build: serverBuild },
+    rsc: { resolve: serverResolve, build: ${rscRequestEntry ? `{ rolldownOptions: { ...serverBuild.rolldownOptions, input: { ${JSON.stringify(RSC_REQUEST_ENTRY)}: fileURLToPath(new URL(${JSON.stringify(`./${rscRequestEntry}`)}, import.meta.url)) } } }` : "serverBuild"} },
   },
   // webpack only warns when a package imports a name its dependency doesn't export (peer version
   // mismatches); Rolldown fails the build. Shimmed names are undefined, as they were under Next.js.
@@ -11496,7 +11646,7 @@ function workflowOnce(): Plugin[] {
 `;
 
 /** resolve.alias entries for tsconfig paths (the first target of each), wildcard or exact. */
-function pathAliases(paths: Record<string, string[]>): string[] {
+function pathAliases(paths: Readonly<Record<string, readonly string[]>>): string[] {
   const escape = (text: string) => text.replace(/[/.$^+?()[\]{}|\\]/g, "\\$&");
   const out: string[] = [];
   const prefix = (pattern: string) =>
@@ -11505,7 +11655,9 @@ function pathAliases(paths: Record<string, string[]>): string[] {
     ([a], [b]) => prefix(b) - prefix(a),
   )) {
     const target = targets[0];
-    if (!target) continue;
+    // Vite's tsconfig resolver handles fallback arrays; a single static alias
+    // would hide the later alternatives.
+    if (!target || targets.length !== 1 || /^(?:\/|[a-z]:)/i.test(target)) continue;
     if (pattern.endsWith("/*") && target.endsWith("/*")) {
       const url = JSON.stringify(target.slice(0, -1).replace(/^(?!\.)/, "./"));
       out.push(
@@ -11529,8 +11681,24 @@ import staticProxy from "./static-proxy";
 export default staticProxy(inventory, pipeline, request);
 `;
 
-const proxyPipelineText = (proxyImport: string, configImport: string) => `import appConfig from ${JSON.stringify(configImport)};
-import * as proxyModule from ${JSON.stringify(proxyImport)};
+const RSC_REQUEST_ENTRY = "next-requests";
+const RSC_PROXY = "virtual:next-to-start/rsc-proxy";
+const rscHandlerLoader = (from: string, source: string) => `async function loadHandler(): Promise<typeof import(${JSON.stringify(relativeImport(from, source))})> {
+  // @ts-ignore Vite RSC replaces this cross-environment import; no app-wide ambient types needed.
+  const entry = await import.meta.viteRsc.loadModule("rsc", ${JSON.stringify(RSC_REQUEST_ENTRY)});
+  return entry.handlers[${JSON.stringify(source)}]();
+}`;
+const rscRequestsText = (entry: string, handlers: readonly string[], proxyFile: string | null) =>
+  `// Next runs App Router handlers and proxy.ts with react-server conditions. Keep them out of Start's SSR graph.
+${proxyFile ? `export * as proxyModule from ${JSON.stringify(relativeImport(entry, proxyFile))};\n` : ""}
+export const handlers = {
+${[...new Set(handlers)].map(source => `  ${JSON.stringify(source)}: () => import(${JSON.stringify(relativeImport(entry, source))}),`).join("\n")}
+};
+`;
+
+const proxyPipelineText = (configImport: string) => `import appConfig from ${JSON.stringify(configImport)};
+// @ts-ignore Resolved by the generated Vite plugin in both the Start and Nitro builds.
+import { proxyModule } from ${JSON.stringify(RSC_PROXY)};
 import { type Pipeline, type Proxy, type ProxyMatcher } from "./next/request";
 
 // proxy.ts exports its function as \`proxy\` or as the default; middleware.ts as \`middleware\`.
@@ -11858,6 +12026,7 @@ function startDependencies(
 function migrateTsconfig(
   json: Record<string, any>,
   aliases: Record<string, string>,
+  effective?: FromStep<ReturnType<typeof readAppTsconfig>>,
 ): Record<string, any> {
   const out = JSON.parse(JSON.stringify(json));
   const options = (out.compilerOptions ??= {});
@@ -11874,9 +12043,11 @@ function migrateTsconfig(
     /^(node|node10|classic)$/i.test(options.moduleResolution)
   )
     options.moduleResolution = "bundler";
-  options.paths ??= {};
-  for (const [from, to] of Object.entries(aliases))
-    options.paths[from] = [`./${to}`];
+  if (!effective?.unresolved.length) {
+    options.paths = effective ? { ...effective.compilerPaths } : { ...options.paths };
+    for (const [from, to] of Object.entries(aliases))
+      options.paths[from] = [effective ? tsconfigRelative(effective.base, inApp({ dir: effective.appDir }, to)) : `./${to}`];
+  }
   if (Array.isArray(out.include))
     out.include = out.include.filter((p: string) => !p.includes(".next"));
   if (Array.isArray(out.exclude))

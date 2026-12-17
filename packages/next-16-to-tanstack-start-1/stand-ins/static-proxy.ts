@@ -5,6 +5,8 @@ import { definePlugin } from "nitro";
 import { staticMiddleware } from "srvx/static";
 import type * as RequestPipeline from "./next/request.ts";
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
+import * as registration from "./instrumentation-startup.ts";
+// @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import * as publicPaths from "./static-proxy-path.ts";
 
 const { assetIdentity, canonicalPathOf, canonicalSpelling, devPublicPath } = publicPaths;
@@ -25,11 +27,12 @@ export default (
     typeof RequestPipeline, "bindPublicAssets" | "continuePublicRequest" | "proxyCoversPath" | "runNextPipeline"
   >,
 ) => definePlugin((nitro) => {
+  const startup = nitro as { ready?: Promise<unknown> };
   // The server takes nitro.fetch once the plugins that run synchronously are done. If an earlier plugin
   // was async (Nitro then sets nitro.ready and runs this one later), the override below would never be
   // called and covered files would be served without proxy.ts: don't start. The migration lists this
   // plugin first, so it always runs synchronously, before the server starts listening.
-  if ((nitro as { ready?: unknown }).ready !== undefined) {
+  if (startup.ready !== undefined) {
     const message = "[next-to-start] src/start/static-proxy-entry.ts ran after an async Nitro plugin, so its public-file guard can't take effect; list it first in nitro({ plugins })";
     console.error(message);
     // A production server that stayed up would answer 500 to everything and pass a port-only health
@@ -131,8 +134,13 @@ export default (
   });
 
   const fetch = nitro.fetch;
-  nitro.fetch = (request) => {
+  const outcome = registration.instrumentationStartup(nitro);
+  nitro.fetch = async (request) => {
     if (!isAssetMethod(request.method)) return fetch(request);
+    // The public-file fast paths bypass H3. Wait for startup and delegate a
+    // failed register() to H3 for the same error response as a page.
+    if (startup.ready) await startup.ready;
+    if (outcome.error) return fetch(request);
     const pathname = new URL(request.url).pathname;
     const asset = isDev ? devAsset(pathname) : undefined;
     if (asset === "noncanonical") {

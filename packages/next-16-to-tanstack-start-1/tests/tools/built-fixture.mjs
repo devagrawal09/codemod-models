@@ -75,7 +75,7 @@ export function buildMigrated(dir) {
 }
 
 /** Run every probe against the same production server, or opt into Vite dev. */
-export async function withBuiltServer(dir, { framework, ready = "/", onServerLog, cwd = dir, exactNextNetwork = false }, check) {
+export async function withBuiltServer(dir, { framework, ready = "/", readyTimeout, onServerLog, cwd = dir, exactNextNetwork = false }, check) {
   const socket = createServer();
   socket.listen(0, "127.0.0.1");
   await once(socket, "listening");
@@ -109,6 +109,7 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
   });
   const alive = () => server.exitCode === null && server.signalCode === null;
   try {
+    let firstResponse;
     for (let tries = 0;; tries++) {
       try {
         if (exactNextNetwork && !serverLog.split(/\r?\n/).some(line => line.trim().match(/^-\s+Network:\s+(\S+)$/)?.[1] === origin))
@@ -118,7 +119,10 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
         // that process's, while this one failed to listen.
         if (!serverLog.includes(origin)) throw new Error(`${framework} (pid ${server.pid}) hasn't announced ${origin}`);
         if (!alive()) throw new Error(`${framework} (pid ${server.pid}) exited`);
-        await (await fetch(`${origin}${ready}`, { signal: AbortSignal.timeout(framework === "dev" || framework === "next-dev" ? 60000 : 1000) })).text();
+        const response = await fetch(`${origin}${ready}`, {
+          signal: AbortSignal.timeout(readyTimeout ?? (framework === "dev" || framework === "next-dev" ? 60000 : 1000)),
+        });
+        firstResponse = { status: response.status, headers: response.headers, body: await response.text() };
         break;
       } catch (e) {
         if (tries === 60 || !alive()) throw e;
@@ -126,7 +130,7 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
       }
     }
     console.error(`[built-fixture] ${framework} pid ${server.pid} serving ${origin}`);
-    const result = await check(origin, { pid: server.pid });
+    const result = await check(origin, { pid: server.pid, firstResponse });
     // Every answer the check saw came from this process only if it's still the one listening.
     if (!alive()) throw new Error(`${framework} (pid ${server.pid}) exited during the check: answers on ${origin} may have come from another process`);
     return result;
