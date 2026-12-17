@@ -1466,6 +1466,8 @@ interface PlannedRoute {
   pending: string | null;
   error: string | null;
   notFound: string | null;
+  /** Router replaces this match (not the layout that owns Next's boundary). */
+  notFoundTarget?: string;
   /** A layout's own loading covers its outlet (and metadata), not its render. */
   metadataPending?: string | null;
   /** A layout known to return a Suspense around the outlet, outside this component. */
@@ -1760,11 +1762,32 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
           error: file.kind === "layout" ? nearest(file, "error", true) : null,
           metadataPending: file.kind === "layout" ? nearest(file, "loading") : null,
           outletSuspenseAncestor: file.kind === "layout" && underOutletSuspense(file),
-          notFound: file.kind === "layout" ? decorate(dir, "not-found") : null,
+          notFound: file.kind === "layout" ? nearest(file, "not-found", true) : null,
           params,
         });
       }
     }
+  }
+  // Next puts a not-found boundary in a segment's outlet, below its own layout.
+  // Router replaces the target match. Find the first emitted match below the
+  // boundary's segment, so the owning layout stays mounted but no deeper one does.
+  const layouts = new Map(routes.filter(route => route.kind === "layout").map(route => [route.id, route]));
+  for (const route of routes) {
+    if (route.kind !== "page" && route.kind !== "layout") continue;
+    if (!route.notFound) {
+      route.notFoundTarget = ROOT_ROUTE_ID;
+      continue;
+    }
+    const boundaryDir = route.notFound.slice(0, route.notFound.lastIndexOf("/"));
+    let target = route.id;
+    let parentId = route.id.replace(/\/$/, "");
+    while (parentId.includes("/")) {
+      const layout = layouts.get(parentId);
+      const dir = layout?.source.slice(0, layout.source.lastIndexOf("/"));
+      if (dir?.startsWith(`${boundaryDir}/`)) target = parentId;
+      parentId = parentId.slice(0, parentId.lastIndexOf("/"));
+    }
+    route.notFoundTarget = target;
   }
   // A layout's own URL is a 404 in Next.js when no page serves it; TanStack Router renders the
   // layout with nothing in its outlet. An index route under the layout answers notFound().
@@ -1804,16 +1827,18 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
  * The index route under a layout no page serves the URL of: Next.js answered it with its root not-found and never
  * ran the layout. The not-found is the root route's, so only the root's loader runs (TanStack runs loaders up to
  * the not-found's boundary) and nothing of the layouts in between is rendered or sent, on a document request and
- * a client navigation alike.
+ * a client navigation alike. A layout guard above it applies the same rule first (noPageNotFound), so it
+ * doesn't run either.
  */
-function emitMissingPage(route: PlannedRoute): string {
-  return `import { createFileRoute, notFound, rootRouteId } from "${ROUTER_PACKAGE}";
+function emitMissingPage(route: PlannedRoute, ctx: EmitContext): string {
+  return `import { createFileRoute } from "${ROUTER_PACKAGE}";
+import { noPageNotFound } from ${JSON.stringify(ctx.support(route.routeFile, "no-page"))};
 
 ${router().fileRouteStatement(route.id, [
   {
     note: `Next.js had no page here, only ${route.source.split("/").pop()}, so the URL was its root 404, without the layouts.`,
   },
-  { name: "beforeLoad", value: "() => {\n    throw notFound({ routeId: rootRouteId });\n  }" },
+  { name: "beforeLoad", value: "({ matches }) => noPageNotFound(matches)" },
   { note: "Not a page: the server's checks (src/start/next/request.ts) don't take this URL as one." },
   { name: "staticData", value: "{ nextToStartNoPage: true }" },
 ])}`;
@@ -2297,6 +2322,11 @@ function fileRoutes(
     unsupportedBoundaries.set(file, gap);
     return null;
   };
+  // Where a server layout guard's notFound() shows (emitServerLayout): that route's head adds the
+  // throwing layout's metadata. The root's head always can.
+  const guardBoundaries = new Set(plan.routes.flatMap((route) =>
+    route.kind === "layout" && route.notFoundTarget && !facts(route.source).client && facts(route.source).guards
+      ? [route.notFoundTarget] : []));
   for (const plannedRoute of plan.routes) {
     const boundary = plannedRoute.notFound;
     const page = plannedRoute.kind === "page" ? facts(plannedRoute.source) : null;
@@ -2381,6 +2411,7 @@ function fileRoutes(
           slots,
           fileImages: images.heads.get(route.routeFile),
           serverNotFound,
+          guardBoundary: guardBoundaries.has(route.id),
           rootParamNames: rootParams && route.source.startsWith(`${rootParams.dir}/`)
             ? rootParams.names : undefined,
         }),
@@ -4483,6 +4514,8 @@ interface EmitContext {
   fileImages?: string;
   rootParamNames?: readonly string[];
   serverNotFound?: string | null;
+  /** A layout guard's notFound() shows at this route: its head adds that layout's metadata (routeHead). */
+  guardBoundary?: boolean;
 }
 
 /** Keep the scope open across direct calls, metadata and the RSC renderer's async work. */
@@ -4509,7 +4542,7 @@ function emitRoute(route: PlannedRoute, ctx: EmitContext): string {
     case "handler":
       return emitHandler(route, ctx);
     case "missing":
-      return emitMissingPage(route);
+      return emitMissingPage(route, ctx);
     case "root":
       throw new Error("the root route is emitted by emitRoot");
   }
@@ -4601,19 +4634,29 @@ function boundaries(
     });
   };
   // `[...slug]` needs at least one segment in Next.js; TanStack's `$` also matches none (`/shop`).
+  // That bare URL is no page: Next.js's root 404, as noPageNotFound answers any URL no page serves.
   if (route.kind === "page" && route.params.some((p) => p.from === "splat")) {
-    imports.add(ROUTER_PACKAGE, "notFound");
+    imports.add(ctx.support(route.routeFile, "no-page"), "noPageNotFound");
+    options.push({ name: "beforeLoad", value: "({ matches }) => noPageNotFound(matches)" });
+  }
+  // nextToStartPage: a page serves this URL (with a non-empty splat for a required catch-all). A layout
+  // guard runs only then (src/start/no-page.ts); any other URL is the root 404 first, as in Next.js.
+  // Every route that renders a page must set it, or its URL is a 404: a new kind of page route too
+  // (shapes.test.ts checks every route file that imports a page module).
+  // useParams() (src/start/next/navigation.ts) reads Next.js's params of the page it is on from nextToStartParams.
+  if (route.kind === "page") {
+    const page = route.params.some((p) => p.from === "splat") ? '"splat"' : "true";
     options.push({
-      name: "beforeLoad",
-      value: "({ params }) => {\n    if (!params._splat) throw notFound();\n  }",
+      name: "staticData",
+      value: `{ nextToStartPage: ${page}${readsSegments(route) ? `, nextToStartParams: ${paramSpec(route)}` : ""} }`,
     });
   }
-  // useParams() (src/start/next/navigation.ts) reads Next.js's params of the page it is on from this.
-  if (route.kind === "page" && readsSegments(route))
-    options.push({ name: "staticData", value: `{ nextToStartParams: ${paramSpec(route)} }` });
   add(route.pending, "Pending", "pendingComponent");
   add(route.error, "RouteError", "errorComponent");
-  add(route.notFound, "NotFound", "notFoundComponent");
+  const attached = !route.notFoundTarget || route.notFoundTarget === route.id;
+  add(attached ? route.notFound : null, "NotFound", "notFoundComponent");
+  if (!attached && route.notFound && (route.pending || route.outletSuspenseAncestor))
+    imports.addDefault("NotFound", relativeImport(route.routeFile, route.notFound));
   return options;
 }
 
@@ -4816,8 +4859,8 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
     if (pending) imports.add("react", "Suspense");
   }
   const handlerBody = streamBoundary
-    ? `return recoverRouteWork(async () => {${work}}, ${deferred});`
-    : `return blockingRouteWork(async () => {${work}});`;
+    ? `return recoverRouteWork(async () => {${work}}, ${deferred}, ${JSON.stringify(route.notFoundTarget)});`
+    : `return blockingRouteWork(async () => {${work}}, ${JSON.stringify(route.notFoundTarget)});`;
   // The path the router matched, still encoded: Next.js's params are read from its segments (route-params.ts).
   const pathField = readsSegments(route) ? ", path: location.pathname" : "";
   const load = `loadPage({ data: { params: params as Record<string, string>${pathField}, search: ${searchDeps ? "deps.search as Record<string, unknown>" : "{}"} } })`;
@@ -4900,6 +4943,24 @@ ${router().fileRouteStatement(route.id, [...options, { name: "component", value:
   return imports.text(text) + text;
 }
 
+/**
+ * Every layout route starts its beforeLoad with noPageNotFound (a guarded one before its guard): a URL
+ * no page serves is Next.js's root 404 before any layout's loader runs. Without it, a URL nothing
+ * matches below a layout that carries a not-found component (its ancestor's not-found.tsx) ran that
+ * layout's and its ancestors' loaders and showed their shells around that not-found. The root's loader
+ * still runs: the root 404 renders inside the root layout, as Next.js's does.
+ */
+const noPageBeforeLoad = [
+  { note: "A URL no page serves is the root 404 before this layout loads, as in Next.js." },
+  { name: "beforeLoad", value: "({ matches }) => noPageNotFound(matches)" },
+] as const;
+
+/** The head of a route with no metadata of its own where a layout guard's notFound() shows. */
+function guardBoundaryHead(route: PlannedRoute, imports: Imports, ctx: EmitContext): RouteOption {
+  imports.add(ctx.support(route.routeFile, "metadata"), "routeHead");
+  return { name: "head", value: "(ctx) => routeHead(undefined, ctx)" };
+}
+
 /** A client route has no server loader, but file-based head tags need only URLs. */
 function clientImageHead(route: PlannedRoute, imports: Imports, ctx: EmitContext): RouteOption[] {
   if (!ctx.fileImages) return [];
@@ -4919,7 +4980,9 @@ function emitClientLayout(route: PlannedRoute, ctx: EmitContext): string {
   imports.add(ROUTER_PACKAGE, "createFileRoute", "Outlet");
   const source = relativeImport(route.routeFile, route.source);
   imports.addDefault("Layout", source);
-  const options = [...boundaries(route, imports, ctx), ...clientImageHead(route, imports, ctx)];
+  const imageHead = clientImageHead(route, imports, ctx);
+  imports.add(ctx.support(route.routeFile, "no-page"), "noPageNotFound");
+  const options = [...noPageBeforeLoad, ...boundaries(route, imports, ctx), ...(imageHead.length || !ctx.guardBoundary ? imageHead : [guardBoundaryHead(route, imports, ctx)])];
   let body = "";
   let component = "Layout";
   if (facts.component.takesProps) {
@@ -5037,14 +5100,31 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
   } else imports.add(ctx.support(route.routeFile, "route-work"), "blockingRouteWork");
   imports.add(ctx.support(route.routeFile, "route-work"), "finishBlockingFlight");
   const input = `(data: { params: Record<string, string>${readsSegments(route) ? "; path?: string" : ""} }) => data`;
+  const guardHead = head.option ? `
+        // Next.js shows the throwing layout's metadata on its 404; routeHead() puts it on the
+        // match that shows the not-found. Its children don't run.
+        try {
+          ${head.setup}
+          const value = { ${head.returned.join(", ")} };
+          error.data = { notFoundHead: value.head };
+        } catch { /* Metadata failure does not change the original 404. */ }` : "";
   const pathField = readsSegments(route) ? ", path: location.pathname" : "";
   const loaderArgs = pathField ? "({ params, location })" : "({ params })";
   const guardBody = facts.guards
     ? `
-    await ${importing(imports, ctx, route).settle()}(Layout(${facts.component.takesProps ? guardProps.text : ""}));
+    try {
+      await ${importing(imports, ctx, route).settle()}(Layout(${facts.component.takesProps ? guardProps.text : ""}));
+    } catch (error) {
+      if (isNotFound(error) && !error.routeId) {
+        error.routeId = ${JSON.stringify(route.notFoundTarget)};${guardHead}
+      }
+      throw error;
+    }
     return null;
   `
     : "";
+  if (facts.guards) imports.add(ROUTER_PACKAGE, "isNotFound");
+  imports.add(ctx.support(route.routeFile, "no-page"), "noPageNotFound");
   const guard = facts.guards
     ? `
 // Run a direct layout guard before its children load. Nested signals are also checked in Flight,
@@ -5065,8 +5145,8 @@ const guardLayout = ${serverFn({ method: "GET", validator: input, handler: rende
     layout: await finishBlockingFlight(() => createCompositeComponent(${renderLayout})),${head.returned.map((r) => `\n    ${r},`).join("")}
   })`;
   const work = `async () => {${head.setup} return ${value}; }`;
-  const loadBody = streamBoundary ? `recoverRouteWork(${work}, ${deferred})`
-    : `blockingRouteWork(${work})`;
+  const loadBody = streamBoundary ? `recoverRouteWork(${work}, ${deferred}, ${JSON.stringify(route.notFoundTarget)})`
+    : `blockingRouteWork(${work}, ${JSON.stringify(route.notFoundTarget)})`;
   const metadataOutlet = fallback && !pending ? `<${fallback} />` : explicitOutlet && !pending ? "null" : "<Outlet />";
   const render = useOutletFallback ? `(
     <>
@@ -5100,12 +5180,15 @@ ${router().fileRouteStatement(route.id, [
   ...(facts.guards
     ? [
         {
+          note: "A URL with no page under this layout is the root 404 before the guard runs, as in Next.js.",
+        },
+        {
           name: "beforeLoad",
           value:
-            `${loaderArgs} => guardLayout({ data: { params: params as Record<string, string>${pathField} } })`,
+            `({ params${pathField ? ", location" : ""}, matches }) => {\n    noPageNotFound(matches);\n    return guardLayout({ data: { params: params as Record<string, string>${pathField} } });\n  }`,
         } as const,
       ]
-    : []),
+    : noPageBeforeLoad),
   {
     name: "loader",
     value: `${loaderArgs} => ${deferred ? `({ result: ${load} })` : load}`,
@@ -5114,7 +5197,8 @@ ${router().fileRouteStatement(route.id, [
     note: "Like a Next.js layout, it keeps its rendered tree across navigations; router.invalidate() reloads it.",
   },
   { name: "staleTime", value: "Infinity" },
-  ...(head.option ? [streamBoundary ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
+  ...(head.option ? [streamBoundary ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option]
+    : ctx.guardBoundary ? [guardBoundaryHead(route, imports, ctx)] : []),
   ...options,
   { name: "component", value: "RouteComponent" },
 ])}
@@ -5426,6 +5510,7 @@ function migrateRoot(
         copied,
         declarationOrder,
         navigationImport: support(route.routeFile, "client-navigation"),
+        metadataImport: support(route.routeFile, "metadata"),
       }),
     };
   const returned = [
@@ -5440,7 +5525,7 @@ import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "${ROUT
 import { createServerFn } from "${START_MODULES.start}";
 import { CompositeComponent, createCompositeComponent } from "${START_MODULES.rsc}";
 import RootLayout${named.length ? `, { ${named.join(", ")} }` : ""} from ${JSON.stringify(layoutImport)};
-${notFound}import { DEFAULT_VIEWPORT, metadataToHead } from ${JSON.stringify(support(route.routeFile, "metadata"))};
+${notFound}import { DEFAULT_VIEWPORT, metadataToHead, routeHead } from ${JSON.stringify(support(route.routeFile, "metadata"))};
 import { NavigationError } from ${JSON.stringify(support(route.routeFile, "client-navigation"))};
 import { blockingRouteWork, finishBlockingFlight } from ${JSON.stringify(support(route.routeFile, "route-work"))};
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
@@ -5451,12 +5536,14 @@ const loadRoot = ${serverFn({ method: "GET", handler: `async () => blockingRoute
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   loader: () => loadRoot(),
   staleTime: Infinity,
-  head: ({ loaderData }) => {
-    const head = loaderData?.head ?? { meta: [], links: [] };
+  head: ({ loaderData, matches, match }) => {
+    // routeHead adds a layout guard's metadata when its notFound() shows here.
+    const head = routeHead(loaderData?.head, { matches, match });
+    // The root shows a 404 as _notFound (status stays "success"): an unmatched URL, or a notFound() for the root.
+    const notFound = matches.some((entry) => entry.status === "notFound" || entry._notFound);
     return {
-      ...head,
-      meta: [{ charSet: "utf-8" }, ...(head.meta?.some((entry) => entry.name === "viewport") ? [] : [DEFAULT_VIEWPORT]), ...(head.meta ?? [])],
-      links: [${[...css.map((c) => `{ rel: "stylesheet", href: ${c.name} }`), ...fontLinks(fonts)].map((l) => `${l}, `).join("")}...(head.links ?? [])],
+      meta: [{ charSet: "utf-8" }, ...(head.meta.some((entry) => entry.name === "viewport") ? [] : [DEFAULT_VIEWPORT]), ...head.meta, ...(notFound ? [{ name: "robots", content: "noindex" }] : [])],
+      links: [${[...css.map((c) => `{ rel: "stylesheet", href: ${c.name} }`), ...fontLinks(fonts)].map((l) => `${l}, `).join("")}...head.links],
     };
   },
   shellComponent: RootDocument,
@@ -5504,12 +5591,14 @@ function nestedRootText(
     copied,
     declarationOrder,
     navigationImport,
+    metadataImport,
   }: {
     css: { name: string; from: string }[];
     fonts?: RootFonts;
     copied: string[];
     declarationOrder: string[];
     navigationImport: string;
+    metadataImport: string;
   },
 ): string {
   const readByDocument = new Set([
@@ -5527,15 +5616,22 @@ function nestedRootText(
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, HeadContent, Outlet, Scripts${params.length ? ", useParams" : ""} } from "${ROUTER_PACKAGE}";
 import { NavigationError } from ${JSON.stringify(navigationImport)};
+import { routeHead } from ${JSON.stringify(metadataImport)};
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
 ${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
 ${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
 // Next.js's root layout is ${route.source}; it renders under this route, without <html> and <body>.
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  head: () => ({
-    meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }],
-    links: [${links.join(", ")}],
-  }),
+  head: ({ matches, match }) => {
+    // routeHead adds a layout guard's metadata when its notFound() shows here.
+    const head = routeHead(undefined, { matches, match });
+    // The root shows a 404 as _notFound (status stays "success"): an unmatched URL, or a notFound() for the root.
+    const notFound = matches.some((entry) => entry.status === "notFound" || entry._notFound);
+    return {
+      meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }, ...head.meta, ...(notFound ? [{ name: "robots", content: "noindex" }] : [])],
+      links: [${[...links, "...head.links"].join(", ")}],
+    };
+  },
   shellComponent: RootDocument,
   component: () => <Outlet />,
   errorComponent: typeof document === "undefined" ? undefined : NavigationError,

@@ -1795,7 +1795,7 @@ export default async function P({ params }) { return <p>{(await params).slug}</p
   assert.match(one, /Page\(\{ params: syncable\(nextParams\(data\.params, data\.path, \[\["slug","param",1\]\], "page"\)\)/);
   assert.match(one, /ReturnType<typeof generateMetadata>\)\(\{ params: syncable\(nextParams\(data\.params, data\.path, \[\["slug","param",1\]\], "metadata"\)\)/);
   assert.match(one, /loader: \(\{ params, location, deps \}\) => loadPage\(\{ data: \{ params: params as Record<string, string>, path: location\.pathname,/);
-  assert.match(one, /staticData: \{ nextToStartParams: \[\["slug","param",1\]\] \}/);
+  assert.match(one, /staticData: \{ nextToStartPage: true, nextToStartParams: \[\["slug","param",1\]\] \}/);
   assert.match(out["src/routes/one/$slug/route.tsx"] ?? "", /loader: \(\{ params, location \}\) => loadLayout\(\{ data: \{ params: params as Record<string, string>, path: location\.pathname \} \}\)/);
   // A route group isn't a URL segment: the splat is the second one.
   assert.match(out["src/routes/(g)/many/$.tsx"] ?? "", /nextParams\(data\.params, data\.path, \[\["parts","splat",1\]\], "page"\)/);
