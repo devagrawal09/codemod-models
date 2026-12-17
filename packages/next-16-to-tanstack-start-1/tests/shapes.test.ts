@@ -293,6 +293,19 @@ test("spread and computed next.config options are flagged with their line", asyn
   );
 });
 
+// nodejs.org: `{ ...nextConfig, ...platformConfig }` with `export default {}` behind it skipped middleware.ts, so `/` lost its locale redirect.
+test("a spread of an imported config that is empty sets nothing: middleware.ts is wired and the spread isn't flagged", async () => {
+  const files = {
+    "extra.config.mjs": "/** @type {import('next').NextConfig} */\nexport default {};\n",
+    "next.config.mjs": `import extra from "./extra.config.mjs";\nexport default { skipTrailingSlashRedirect: true, ...extra };\n`,
+    "middleware.ts": `import { NextResponse } from "next/server";\nexport function middleware() {\n  return NextResponse.next();\n}\n`,
+  };
+  const out = await migrate(files);
+  assert.match(out["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/middleware";/);
+  const { flagged } = await outputOf(files);
+  assert.deepEqual(flagged.filter((f) => f.file === "next.config.mjs" || /pageExtensions|request boundary/.test(f.why)), []);
+});
+
 test("a single middleware under unknown pageExtensions does not get a delete-the-other warning", async () => {
   const { flagged } = await outputOf({
     "next.config.mjs": `import extensions from "./options.mjs";\nexport default { ...extensions };\n`,

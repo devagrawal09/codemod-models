@@ -77,6 +77,52 @@ export default { ...base, [process.env.KEY!]: true, poweredByHeader: Boolean(pro
   ]]);
 });
 
+test("an imported config object with static keys: empty under every condition sets nothing; otherwise it only overrides the options it names, and sets pageExtensions only if it names it", async () => {
+  const probe = () => {
+    const n = next();
+    const a = n.appRouterApp();
+    return { proxy: n.proxyFile(a), unknown: n.nextConfig(a)?.unknownOptions, flag: a.pageExtensionsUnknown };
+  };
+  // nodejs.org: a #platform/* import whose default condition is `export default {}`.
+  const empty = await inStep(probe, app({
+    "app/page.tsx": "",
+    "middleware.ts": "export function middleware() {}",
+    "extra.config.mjs": "/** @type {import('next').NextConfig} */\nexport default {};\n",
+    "next.config.mjs": `import extra from "./extra.config.mjs";\nexport default { skipTrailingSlashRedirect: true, async redirects() { return []; }, ...extra };`,
+  }));
+  assert.deepEqual(empty, { proxy: "middleware.ts", unknown: [], flag: null });
+  const platforms = app({
+    "app/page.tsx": "",
+    "middleware.ts": "export function middleware() {}",
+    "next.config.mjs": `import platformConfig from "#platform/next.config.mjs";\nconst config = { skipTrailingSlashRedirect: true, images: { unoptimized: true } };\nexport default withPlugin({ ...config, ...platformConfig });`,
+  });
+  const manifest = (extra: object) => JSON.stringify({ name: "web", private: true, workspaces: ["platforms/*"], dependencies: { next: "^16.0.0", react: "^19.0.0" }, ...extra });
+  const conditional = await inStep(probe, {
+    ...platforms,
+    "package.json": manifest({ imports: { "#platform/*": { cloud: "@site/platform-cloud/*", default: "./platform-default/*" } } }),
+    "platform-default/next.config.mjs": "export default {};\n",
+    "platforms/cloud/package.json": JSON.stringify({ name: "@site/platform-cloud", private: true }),
+    "platforms/cloud/next.config.mjs": "const config = { images: { loader: \"custom\" }, env: { A: \"1\" } };\nexport default config;\n",
+  });
+  assert.deepEqual(conditional, {
+    proxy: "middleware.ts", flag: null,
+    unknown: [{ line: 3, why: "spread options are not evaluated (...platformConfig); this spread could override earlier options: images" }],
+  });
+  const setsExtensions = await inStep(probe, {
+    ...platforms,
+    "package.json": manifest({ imports: { "#platform/*": "./platform-default/*" } }),
+    "platform-default/next.config.mjs": "export default { pageExtensions: [\"tsx\"] };\n",
+  });
+  assert.equal((setsExtensions.proxy as { why?: string }).why, "spread or computed option may set pageExtensions");
+  const mutated = await inStep(probe, app({
+    "app/page.tsx": "",
+    "middleware.ts": "export function middleware() {}",
+    "extra.config.mjs": "export default {};\n",
+    "next.config.mjs": `import extra from "./extra.config.mjs";\nextra.pageExtensions = ["tsx"];\nexport default { ...extra };`,
+  }));
+  assert.equal((mutated.proxy as { why?: string }).why, "spread or computed option may set pageExtensions");
+});
+
 test("dynamic pageExtensions flags provisional inventory without aborting app discovery", async () => {
   const target = withConfig(`import { base } from "./base";
 export default { pageExtensions: [...base, "mdx"] };`);

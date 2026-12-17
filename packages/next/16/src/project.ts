@@ -1,6 +1,6 @@
 import { dependencies, semver } from "codemod/deps";
 import { files } from "codemod/files";
-import { readConfig, configMembers, configOptionOf } from "./config.ts";
+import { readConfig, configMembers, configOptionOf, spreadKeys } from "./config.ts";
 import { unknownFact, type UnknownFact } from "./facts.ts";
 import { parseFile } from "./syntax.ts";
 import {
@@ -74,7 +74,8 @@ function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageE
   const known = option ? members.findLastIndex(member => member.id() === option.pairNode.id()) : -1;
   const opaque = members.slice(known + 1).find(node => {
     const key = node.field("key") ?? node.field("name");
-    return node.kind() === "spread_element" || key?.kind() === "computed_property_name";
+    // An imported config whose keys are known (under every condition) can't set pageExtensions unless it names it.
+    return node.kind() === "spread_element" ? spreadKeys(node)?.has("pageExtensions") !== false : key?.kind() === "computed_property_name";
   });
   if (opaque) return result(unknownFact(file, opaque.range().start.line + 1, "spread or computed option may set pageExtensions"));
   if (!option) return result(null);
