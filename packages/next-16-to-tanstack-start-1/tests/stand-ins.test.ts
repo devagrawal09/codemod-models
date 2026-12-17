@@ -169,8 +169,36 @@ test("next.config rules' has and missing match as Next.js's matchHas, and give t
   // An escape of a character the pattern syntax reads stays as written (and doesn't become a group).
   assert.equal(await run("/esc/x", {}), "/esc/x");
   // A header value filled with a non-ASCII param gets it as sent, escaped, as on Next.js (Headers.set threw).
-  const labelled = await runNextPipeline(new Request("https://example.com/label/%E6%9D%B1"), { config: { headers: async () => [{ source: "/label/:name", headers: [{ key: "x-label", value: "n=:name" }] }] } }, () => new Response("ok"));
-  assert.deepEqual([labelled.status, labelled.headers.get("x-label")], [200, "n=%E6%9D%B1"]);
+  // Next.js 16.2, measured (macOS): a path param as the path was sent; a has param (query, header, cookie) decoded.
+  const headerRules = async () => [
+    { source: "/label/:name", headers: [{ key: "x-label", value: "n=:name" }] },
+    { source: "/q", has: [{ type: "query" as const, key: "name" }], headers: [{ key: "x-label", value: "n=:name" }] },
+    { source: "/h", has: [{ type: "header" as const, key: "x-name" }], headers: [{ key: "x-label", value: "n=:xname" }] },
+    { source: "/c", has: [{ type: "cookie" as const, key: "name" }], headers: [{ key: "x-label", value: "n=:name" }] },
+  ];
+  const label = async (path: string, headers: Record<string, string> = {}) => {
+    const response = await runNextPipeline(new Request(`https://example.com${path}`, { headers }), { config: { headers: headerRules } }, () => new Response("ok"));
+    return [response.status, response.headers.get("x-label")];
+  };
+  for (const [path, headers, expected] of [
+    ["/label/%E6%9D%B1", {}, "n=%E6%9D%B1"],
+    ["/label/hello%20world", {}, "n=hello%20world"],
+    ["/label/a+b", {}, "n=a+b"],
+    ["/label/100%25", {}, "n=100%25"],
+    ["/label/a%0Db", {}, "n=a%0Db"],
+    ["/q?name=hello+world", {}, "n=hello world"],
+    ["/q?name=hello%20world", {}, "n=hello world"],
+    ["/q?name=a%2Bb", {}, "n=a+b"],
+    ["/q?name=100%25", {}, "n=100%"],
+    ["/h", { "x-name": "hello world" }, "n=hello world"],
+    ["/h", { "x-name": "100%" }, "n=100%"],
+    ["/c", { cookie: "name=hello%20world" }, "n=hello world"],
+    // A control character in a has param: escaped, so it can't break the header (Next.js answers 500 here).
+    ["/q?name=a%0Db", {}, "n=a%0Db"],
+    ["/q?name=a%0Ab", {}, "n=a%0Ab"],
+    ["/c", { cookie: "name=a%0Db" }, "n=a%0Db"],
+  ] as const)
+    assert.deepEqual(await label(path, headers), [200, expected], path + JSON.stringify(headers));
 });
 
 test("a proxy rewrite passes only its selected request headers and hides the internal metadata", async () => {

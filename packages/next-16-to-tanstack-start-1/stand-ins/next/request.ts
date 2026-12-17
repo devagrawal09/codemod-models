@@ -225,21 +225,30 @@ function sourceAsRouterReads(source: string): string {
   });
 }
 
-function matchRule(rule: Matchable, request: Request, url: URL, pathname = url.pathname): Record<string, string> | null {
+/** A rule's params, by where they come from: its source (the path) and its has items. Null when it doesn't match. */
+function matchRuleParts(rule: Matchable, request: Request, url: URL, pathname: string): { path: Record<string, string>; has: Record<string, string> } | null {
   const { regex } = compileSource(sourceAsRouterReads(rule.source));
   const match = regex.exec(pathname);
   if (!match) return null;
-  const fromHas = hasParams(request, url, rule.has, rule.missing);
-  return fromHas && { ...match.groups, ...fromHas };
+  const has = hasParams(request, url, rule.has, rule.missing);
+  return has && { path: { ...match.groups }, has };
+}
+
+function matchRule(rule: Matchable, request: Request, url: URL, pathname = url.pathname): Record<string, string> | null {
+  const parts = matchRuleParts(rule, request, url, pathname);
+  return parts && { ...parts.path, ...parts.has };
 }
 
 /**
- * Params as Next.js has them for a header value: from the path as sent, so what the router's decoding made
- * non-ASCII or a space is escaped again (`東` is `%E6%9D%B1`). A header value can't hold those (Headers.set throws).
+ * A header rule's params as Next.js fills its value (measured on 16.2): a path param as the path was sent, so what
+ * the router's decoding made a space, non-ASCII or a control character is escaped again (`東` is `%E6%9D%B1`); a
+ * has param (query, header, cookie) as it reads, decoded (`?name=hello+world` is `hello world`). A control
+ * character in a has param is escaped too, so a value can't break the header (Next.js answers 500 there).
  */
-function asSentParams(params: Record<string, string>): Record<string, string> {
+function headerParams({ path, has }: { path: Record<string, string>; has: Record<string, string> }): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [name, value] of Object.entries(params)) out[name] = typeof value === "string" ? value.replace(/[^\x21-\x7e]+/g, (run) => encodeURIComponent(run)) : value;
+  for (const [name, value] of Object.entries(path)) out[name] = typeof value === "string" ? value.replace(/[^\x21-\x7e]+/g, (run) => encodeURIComponent(run)) : value;
+  for (const [name, value] of Object.entries(has)) out[name] = value.replace(/[\x00-\x1f\x7f]+/g, (run) => encodeURIComponent(run));
   return out;
 }
 
@@ -430,8 +439,8 @@ export async function runNextPipeline(
   const responseHeaders = new Headers();
   for (const rule of (await config.headers?.()) ?? []) {
     const source = rule.basePath === false ? path : insideBase(path, config.basePath);
-    const params = source === null ? null : matchRule(rule, request, url, source);
-    if (params) for (const { key, value } of rule.headers) responseHeaders.set(key, fill(value, asSentParams(params)));
+    const parts = source === null ? null : matchRuleParts(rule, request, url, source);
+    if (parts) for (const { key, value } of rule.headers) responseHeaders.set(key, fill(value, headerParams(parts)));
   }
 
   const location = basePathSlashLocation(url, config, request.headers.has("x-nextjs-data"));
