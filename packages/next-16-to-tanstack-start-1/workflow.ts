@@ -6105,7 +6105,9 @@ function actionFacade(
     lines.push(
       "",
       `const ${inner} = createServerOnlyFn(${ts ? "(" : ""}async (...args${ts ? `: ${params}` : ""}) => (await import(${impl}))[${key}](...args)${ts ? `) as typeof ${member}` : ""});`,
-      `const ${name}$fn = ${serverFn({ method: "POST", callee: "createServerFn", validator: ts ? "(data: unknown[] | FormData) => data" : "(data) => data", handler: `({ data }) => runAction(() => ${inner}(${ts ? `...(decodeActionArgs(data) as ${params})` : "...decodeActionArgs(data)"}))` })};`,
+      // Start only special-cases FormData on its own, not a union. Leave the identity
+      // validator's input unknown; decodeActionArgs checks it before calling the action.
+      `const ${name}$fn = ${serverFn({ method: "POST", callee: "createServerFn", validator: ts ? "(data: unknown) => data" : "(data) => data", handler: `({ data }) => runAction(() => ${inner}(${ts ? `...(decodeActionArgs(data) as ${params})` : "...decodeActionArgs(data)"}))` })};`,
       declaration,
     );
   }
