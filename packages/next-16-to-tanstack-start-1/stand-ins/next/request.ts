@@ -253,6 +253,48 @@ function headerParams({ path, has }: { path: Record<string, string>; has: Record
   return out;
 }
 
+/**
+ * Header names a request may not choose through a rule's key: what decides cookies, redirects, framing,
+ * content handling, transport, security policy, caching and CORS, and the headers this server's own code
+ * reads (Next.js's x-middleware-* and x-nextjs-*, TanStack Start's x-tsr-*, x-next-to-start-page, x-pathname).
+ */
+const RESERVED_HEADER_NAME = new RegExp(
+  "^(?:" +
+    [
+      "set-cookie2?", "location", "refresh", "content-length", "content-type", "content-encoding", "transfer-encoding",
+      "connection", "keep-alive", "upgrade", "te", "trailer", "host", "www-authenticate", "proxy-.*",
+      "content-security-policy(?:-report-only)?", "strict-transport-security", "x-frame-options",
+      "x-content-type-options", "x-xss-protection", "referrer-policy", "permissions-policy", "cross-origin-.*",
+      "access-control-.*", "cache-control", "vary", "clear-site-data", "link", "alt-svc", "report-to",
+      "reporting-endpoints", "nel", "sec-.*", "x-middleware-.*", "x-nextjs-.*", "x-next-.*", "x-forwarded-.*",
+      "x-tsr-.*", "x-pathname",
+    ].join("|") +
+    ")$",
+  "i",
+);
+/** An HTTP header name (RFC 9110's token). */
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const refusedHeaderNames = new Set<string>();
+
+/**
+ * A header rule's key as the response's header name. One the rule's author wrote (no param in it) is used as
+ * written. One filled from the request's params is refused, with one log line per rule and name, when it's a
+ * reserved name (RESERVED_HEADER_NAME, in any case) or not a header name at all; Next.js sets the first and
+ * answers 500 for some of the second.
+ */
+function headerNameFrom(key: string, params: Record<string, string>, source: string): string | null {
+  if (!/:[A-Za-z_]/.test(key)) return key;
+  const name = fill(key, params);
+  if (HEADER_NAME.test(name) && !RESERVED_HEADER_NAME.test(name)) return name;
+  // Logged once per rule and name; a request can make any number of names, so the memory of them is capped.
+  const note = `${source} ${key} ${name}`;
+  if (!refusedHeaderNames.has(note) && refusedHeaderNames.size < 1000) {
+    refusedHeaderNames.add(note);
+    console.warn(`[next-to-start] next.config headers() rule for ${JSON.stringify(source)}: its key ${JSON.stringify(key)} filled from the request gives ${JSON.stringify(name)}, ${HEADER_NAME.test(name) ? "a reserved header" : "not a header name"}; not set`);
+  }
+  return null;
+}
+
 function fill(destination: string, params: Record<string, string>): string {
   return destination.replace(/:([A-Za-z_]\w*)([*+?])?/g, (_all, name: string) => params[name] ?? "");
 }
@@ -441,9 +483,14 @@ export async function runNextPipeline(
   for (const rule of (await config.headers?.()) ?? []) {
     const source = rule.basePath === false ? path : insideBase(path, config.basePath);
     const parts = source === null ? null : matchRuleParts(rule, request, url, source);
-    // A header's key takes params too (`x-:name`), as on Next.js.
+    // A header's key takes params too (`x-:name`), as on Next.js, but a name built from the request is never a
+    // security, framing or framework header (headerNameFrom).
     const params = parts && headerParams(parts);
-    if (params) for (const { key, value } of rule.headers) responseHeaders.set(fill(key, params), fill(value, params));
+    if (params)
+      for (const { key, value } of rule.headers) {
+        const name = headerNameFrom(key, params, rule.source);
+        if (name !== null) responseHeaders.set(name, fill(value, params));
+      }
   }
 
   const location = basePathSlashLocation(url, config, request.headers.has("x-nextjs-data"));
