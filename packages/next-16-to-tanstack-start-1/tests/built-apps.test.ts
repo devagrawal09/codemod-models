@@ -69,6 +69,7 @@ test("App Router handlers and metadata routes use the Next react-server exports"
   const isolated = mkdtempSync(join(tmpdir(), "route-react-server-output-"));
   try {
     const pkg = JSON.parse(manifest("route-react-server"));
+    pkg.dependencies.next = "16.4.6";
     Object.assign(pkg.dependencies, { "next-intl": "4.14.5", "fixture-conditions": "file:./fixture-conditions" });
     const files = {
       "package.json": JSON.stringify(pkg),
@@ -80,15 +81,77 @@ test("App Router handlers and metadata routes use the Next react-server exports"
       "fixture-conditions/default.js": `export const condition = "default";`,
       "fixture-conditions/index.d.ts": `export const condition: string;`,
       "app/layout.tsx": documentLayout,
-      "app/action.ts": `"use server";\nimport { condition } from "fixture-conditions";\nexport async function action() { return condition; }`,
-      "app/page.tsx": `import { action } from "./action";\nexport default async function Page() { return <p id="condition">{await action()}</p>; }`,
-      "app/api/message/route.ts": `import { getTranslations } from "next-intl/server";\nimport { headers } from "next/headers";\nexport async function GET() { const t = await getTranslations({ locale: "en", namespace: "App" }); return Response.json({ message: t("name"), request: (await headers()).get("x-fixture") }); }`,
+      "singleton.ts": `import { condition } from "fixture-conditions";
+let registration = "not-registered";
+export const instance = crypto.randomUUID();
+export function registerSingleton() { registration = "registered:" + condition; }
+export function readSingleton() { return registration; }`,
+      "counter.ts": `let count = 0; export function bump() { return ++count; }`,
+      "instrumentation.ts": `import { condition } from "fixture-conditions";
+import { registerSingleton, readSingleton, instance } from "./singleton";
+export async function register() {
+  await new Promise(resolve => setTimeout(resolve, 25));
+  registerSingleton();
+  process.env.FIXTURE_REGISTER_COMPLETE = "yes";
+  console.error("fixture-startup: " + readSingleton() + "; instance=" + instance);
+}`,
+      "app/action.ts": `"use server";
+import { condition } from "fixture-conditions";
+import { headers } from "next/headers";
+import { readSingleton, instance } from "../singleton";
+export async function action(_form?: FormData) {
+  return "fixture-action=" + condition + ";" + readSingleton() + ";" + ((await headers()).get("x-fixture-auth") ?? "absent") + ";" + instance;
+}`,
+      "app/client-marker.tsx": `"use client";
+export default function ClientMarker() { return <p>client-boundary-ok</p>; }`,
+      "app/page.tsx": `import "server-only";
+import { headers } from "next/headers";
+import { action } from "./action";
+import ClientMarker from "./client-marker";
+import { readSingleton, instance } from "../singleton";
+export default async function Page() {
+  const auth = (await headers()).get("x-fixture-auth") ?? "absent";
+  return <><p id="condition">{await action()}</p><p id="page-singleton">{readSingleton()}</p><p id="page-auth">{auth}</p><p id="page-instance">{instance}</p>
+    <p id="startup-complete">{process.env.FIXTURE_REGISTER_COMPLETE}</p><ClientMarker />
+    <form action={action as unknown as (data: FormData) => Promise<void>}><button>Submit</button></form></>;
+}`,
+      "app/api/message/route.ts": `import "server-only";
+import { getTranslations } from "next-intl/server";
+import { headers } from "next/headers";
+import { readSingleton, instance } from "../../../singleton";
+import { bump } from "../../../counter";
+export async function GET() {
+  const t = await getTranslations({ locale: "en", namespace: "App" });
+  const h = await headers();
+  return Response.json({ message: t("name"), request: h.get("x-fixture"), singleton: readSingleton(), count: bump(), auth: h.get("x-fixture-auth") ?? "absent", instance });
+}`,
       "app/webapp.webmanifest/route.ts": `import { condition } from "fixture-conditions";\nexport function GET() { return Response.json({ name: condition }); }`,
       "app/manifest.ts": `import { condition } from "fixture-conditions";\nexport default function manifest() { return { name: condition }; }`,
       "app/robots.ts": `import { condition } from "fixture-conditions";\nexport default function robots() { return { rules: { userAgent: "*", allow: "/" + condition } }; }`,
       "app/sitemap.ts": `import { condition } from "fixture-conditions";\nexport default function sitemap() { return [{ url: "https://fixture.example/" + condition }]; }`,
       "public/probe.txt": "asset-marker",
-      "proxy.ts": `import { NextResponse } from "next/server";\nimport { condition } from "fixture-conditions";\nexport const config = { matcher: ["/((?!_next).*)"] };\nexport function proxy() { const response = NextResponse.next(); response.headers.set("x-proxy-condition", condition); return response; }`,
+      "proxy.ts": `import { type NextRequest, NextResponse } from "next/server";
+import { condition } from "fixture-conditions";
+import { readSingleton, instance } from "./singleton";
+import { bump } from "./counter";
+export const config = { matcher: ["/((?!_next).*)"] };
+export function proxy(request: NextRequest) {
+  const mode = request.nextUrl.searchParams.get("overrides");
+  const options = { request: { headers: new Headers(request.headers) } };
+  const op = request.nextUrl.searchParams.get("op");
+  if (op === "remove" || op === "untrusted") options.request.headers.delete("x-fixture-auth");
+  else if (op === "set" || op === "replace") options.request.headers.set("x-fixture-auth", "server-" + op);
+  const target = new URL(request.nextUrl.pathname + request.nextUrl.search, "http://" + request.headers.get("host"));
+  target.searchParams.set("rewritten", "yes");
+  const response = mode === "rewrite" && !request.nextUrl.searchParams.has("rewritten")
+    ? NextResponse.rewrite(target, options) : NextResponse.next(options);
+  if (mode) response.headers.set("x-fixture-checked", request.method + ":" + mode);
+  response.headers.set("x-proxy-condition", condition);
+  response.headers.set("x-proxy-singleton", readSingleton());
+  response.headers.set("x-proxy-instance", instance);
+  if (request.headers.has("x-fixture")) response.headers.set("x-proxy-count", String(bump()));
+  return response;
+}`,
       "tsconfig.json": JSON.stringify({ compilerOptions: { strict: true, noImplicitAny: false, moduleResolution: "bundler", module: "esnext", jsx: "react-jsx" } }),
     };
     for (const [path, body] of Object.entries(files)) {
@@ -97,40 +160,157 @@ test("App Router handlers and metadata routes use the Next react-server exports"
     }
     const rows = [
       ["/api/message", /"message":"hello","request":"request-marker"/],
+      ["/probe.txt", /asset-marker/],
+      ["/api/message", /"message":"hello","request":"request-marker"/],
       ["/webapp.webmanifest", /"name":"react-server"/],
       ["/manifest.webmanifest", /"name":"react-server"/],
       ["/robots.txt", /Allow: \/react-server/],
       ["/sitemap.xml", /<loc>https:\/\/fixture\.example\/react-server<\/loc>/],
-      ["/probe.txt", /asset-marker/],
-      ["/", /<p id="condition">react-server<\/p>/],
+      ["/", /<p id="condition">fixture-action=react-server;[^<]+<\/p>/],
     ] as const;
-    const measure = async (origin: string) => {
+    const measure = async (origin: string, observe: (role: string, id: unknown) => void) => {
       const results = [];
       for (const [path, marker] of rows) {
         const response = await request(origin, path, { headers: { "x-fixture": "request-marker" } });
-        results.push([path, response.status, marker.test(response.body), response.headers["x-proxy-condition"]]);
+        observe(path === "/probe.txt" ? "public proxy" : "proxy", response.headers["x-proxy-instance"]);
+        if (path === "/api/message" && response.status === 200) observe("handler", JSON.parse(response.body).instance);
+        if (path === "/") {
+          assert.match(response.body, /<p id="startup-complete">yes<\/p>/, "process-wide startup effect is visible");
+          observe("page", response.body.match(/<p id="page-instance">([^<]+)<\/p>/)?.[1]);
+          observe("render action", response.body.match(/<p id="condition">fixture-action=react-server;[^;]+;[^;]+;([^<]+)<\/p>/)?.[1]);
+        }
+        const consumer = path === "/api/message" && response.status === 200
+          ? (({ singleton, count }) => [singleton, count])(JSON.parse(response.body))
+          : path === "/" ? [
+            response.body.match(/<p id="condition">fixture-action=react-server;([^;<]+)/)?.[1],
+            response.body.match(/<p id="page-singleton">([^<]+)<\/p>/)?.[1],
+          ] : null;
+        results.push([path, response.status, marker.test(response.body), response.headers["x-proxy-condition"],
+          response.headers["x-proxy-singleton"], response.headers["x-proxy-count"], consumer]);
       }
       return results;
     };
-    buildNext(root);
-    const next = await withBuiltServer(root, { framework: "next" }, measure);
-    console.error("react-server Next:", JSON.stringify(next));
+    const overrides = [
+      ["next", "set", undefined, "server-set"],
+      ["next", "replace", "client-marker", "server-replace"],
+      ["next", "remove", "client-marker", "absent"],
+      ["rewrite", "set", undefined, "server-set"],
+      ["rewrite", "replace", "client-marker", "server-replace"],
+      ["rewrite", "remove", "client-marker", "absent"],
+      ["next", "untrusted", "untrusted-client-value", "absent"],
+    ] as const;
+    const probe = async (origin: string, framework: string, observe: (role: string, id: unknown) => void) => {
+      const identity = await measure(origin, observe);
+      const results = [];
+      for (const [mode, op, incoming, expected] of overrides) {
+        const query = `?overrides=${mode}&op=${op}`;
+        const headers: Record<string, string> = { "x-fixture": "request-marker" };
+        if (incoming) headers["x-fixture-auth"] = incoming;
+        const page = await request(origin, "/" + query, { headers });
+        const api = await request(origin, "/api/message" + query, { headers });
+        assert.equal(page.status, 200, `${framework} page ${query}`);
+        assert.equal(api.status, 200, `${framework} handler ${query}`);
+        assert.match(page.body, /client-boundary-ok/);
+        const seenPage = page.body.match(/<p id="page-auth">([^<]+)<\/p>/)?.[1];
+        const seenRenderAction = page.body.match(/<p id="condition">fixture-action=react-server;[^;]+;([^;]+);[^<]+<\/p>/)?.[1];
+        const seenApi = JSON.parse(api.body).auth;
+        const actionRef = /\$ACTION_ID_([^"]+)"/.exec(page.body)?.[1];
+        assert.ok(actionRef, `${framework} page did not advertise a server action`);
+        const actionHeaders = { ...headers, origin, "sec-fetch-site": "same-origin" };
+        let action: Response;
+        if (framework === "Next") {
+          action = await request(origin, "/" + query, {
+            method: "POST", body: "[]",
+            headers: { ...actionHeaders, "next-action": actionRef, "content-type": "text/plain", accept: "text/x-component" },
+          });
+        } else {
+          const id = /^next-to-start:\d+:([A-Za-z0-9_-]+)#invoke$/.exec(actionRef)?.[1];
+          assert.ok(id, `unexpected Start action reference ${actionRef}`);
+          const form = new FormData();
+          form.set("$next-to-start:action-args", JSON.stringify({ at: 0, args: [null] }));
+          action = await request(origin, "/_serverFn/" + id, {
+            method: "POST", body: form,
+            headers: { ...actionHeaders, "x-next-to-start-page": "/" + query, "x-tsr-serverFn": "true" },
+          });
+        }
+        const rpc = /fixture-action=(react-server);([^;"]+);(server-set|server-replace|absent);([\da-f-]+)/.exec(action.body);
+        assert.equal(action.status, 200, `${framework} action ${query}: ${action.body.slice(0, 450)}`);
+        assert.deepEqual([seenPage, seenApi, seenRenderAction, rpc?.[3], action.headers["x-fixture-checked"]],
+          [expected, expected, expected, expected, `POST:${mode}`], `${framework} ${query}`);
+        observe("posted action", rpc?.[4]);
+        results.push([mode, op, seenPage, seenApi, seenRenderAction, rpc?.[3], action.headers["x-fixture-checked"], rpc?.[2]]);
+      }
+      return { identity, overrides: results };
+    };
+    const compare = async (dir: string, framework: "next" | "start" | "dev", label: string) => {
+      let logs = "";
+      const instances = new Map<string, Set<string>>();
+      const observe = (role: string, id: unknown) => {
+        assert.equal(typeof id, "string", `${label} ${role} reported an instance`);
+        const roles = instances.get(id as string) ?? new Set<string>();
+        roles.add(role);
+        instances.set(id as string, roles);
+      };
+      const result = await withBuiltServer(dir, { framework, onServerLog: (log: string) => { logs += log; } }, async (origin: string) => {
+        const startup = [...logs.matchAll(/fixture-startup: registered:(react-server|default); instance=([\da-f-]+)/g)];
+        assert.equal(startup.length, 1, `${label} startup finished before the first probe`);
+        assert.equal(startup[0]![1], framework === "next" ? "react-server" : "default", `${label} register export condition`);
+        observe("register", startup[0]![2]);
+        return probe(origin, label, observe);
+      });
+      const startup = logs.match(/fixture-startup:.*$/gm);
+      assert.equal(startup?.length, 1, `${label} register ran once`);
+      const groups = [...instances.values()].map(roles => [...roles].sort());
+      console.error(`react-server ${label}:`, JSON.stringify({ ...result, groups, startup: startup?.[0]?.split(";")[0] }));
+      return { ...result, groups };
+    };
+    run(root, "npm", ["install", "--no-audit", "--no-fund"]);
+    run(root, process.execPath, ["node_modules/next/dist/bin/next", "build"]);
+    const next = await compare(root, "next", "Next");
+    const invalidHandler = (check: () => void) => {
+      const route = join(root, "app/api/message/route.ts");
+      const valid = readFileSync(route, "utf8");
+      try {
+        writeFileSync(route, valid.replace(/^import ["'](?:@tanstack\/react-start\/)?server-only["'];?/m, `import "client-only";`));
+        check();
+      } finally {
+        writeFileSync(route, valid);
+      }
+    };
+    invalidHandler(() => {
+      const bad = spawnSync(process.execPath, ["node_modules/next/dist/bin/next", "build"], {
+        cwd: root, encoding: "utf8", env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" },
+      });
+      assert.notEqual(bad.status, 0, "Next denies a client-only module in the handler");
+      assert.match(bad.stdout + bad.stderr, /client-only.*(?:Server Component|Client Component)/is);
+    });
     rmSync(join(root, ".next"), { recursive: true, force: true });
     migrateFixture(root);
     run(root, "npm", ["install", "--no-audit", "--no-fund"]);
     const built = viteBuild(root);
     assert.equal(built.status, 0, built.log);
-    const start = await withBuiltServer(root, { framework: "start" }, measure);
-    console.error("react-server Start:", JSON.stringify(start));
+    const start = await compare(root, "start", "Start");
     cpSync(join(root, ".output"), join(isolated, ".output"), { recursive: true, dereference: true });
-    const copied = await withBuiltServer(isolated, { framework: "start" }, measure);
-    console.error("react-server isolated:", JSON.stringify(copied));
-    for (const [path, status, matched, proxy] of next) assert.deepEqual([status, matched, proxy], [200, true, "react-server"], String(path));
-    assert.deepEqual(start, next, "built Start");
-    assert.deepEqual(copied, next, "isolated Start");
-    const dev = await withBuiltServer(root, { framework: "dev" }, measure);
-    console.error("react-server Vite dev:", JSON.stringify(dev));
-    assert.deepEqual(dev, next, "Vite dev");
+    const copied = await compare(isolated, "start", "isolated");
+    const dev = await compare(root, "dev", "Vite dev");
+    for (const result of [next, start, copied, dev])
+      for (const [path, status, matched, proxy, singleton, , consumer] of result.identity) {
+        assert.deepEqual([status, matched, proxy, singleton], [200, true, "react-server", "not-registered"], String(path));
+        if (Array.isArray(consumer)) assert.equal(consumer[0], "not-registered", String(path));
+      }
+    // Next's proxy and handler have independent module counters. Start shares
+    // the RSC counter across normal requests and the Nitro public-asset path.
+    const counts = ({ identity }: typeof next) => identity.slice(0, 3).map(row => [row[5], Array.isArray(row[6]) ? row[6][1] : null]);
+    assert.deepEqual(counts(next), [["1", 1], ["2", null], ["3", 2]]);
+    assert.deepEqual(counts(start), [["1", 2], ["3", null], ["4", 5]]);
+    assert.deepEqual(copied, start, "isolated Start");
+    assert.deepEqual(dev, start, "Vite dev");
+    assert.deepEqual(start.overrides, next.overrides, "request override parity (including actual action POSTs)");
+    invalidHandler(() => {
+      const bad = viteBuild(root);
+      assert.notEqual(bad.status, 0, "Start denies a client-only module in the handler");
+      assert.match(bad.log, /Import denied in server environment[^]*client-only/);
+    });
   } finally {
     rmSync(root, { recursive: true, force: true });
     rmSync(isolated, { recursive: true, force: true });

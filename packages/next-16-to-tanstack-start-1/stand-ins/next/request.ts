@@ -1016,19 +1016,24 @@ export async function pageChecks(
   if (!proxy || !pipeline || !proxyCoversPath(pipeline, pagePath, pageRequest)) return none;
   const result = await proxy(requestForProxy(pageRequest, basePath), new NextFetchEvent(pageRequest));
   if (!result) return none;
-  if (!isNextResponseNext(result)) {
-    const rewrite = rewriteOf(result);
-    const answered = rewrite ? null : proxyRedirect(result, page);
+  const rewrite = rewriteOf(result);
+  if (!isNextResponseNext(result) && rewrite) {
+    // Navigation still loads the rewritten document. A same-page rewrite
+    // (usually query-only) can pass overrides to an already-approved action,
+    // but must not change the page used to decide whether the action may run.
+    if (routeId) return { ...none, redirect: `reload ${page.pathname}${page.search}` };
+    const target = new URL(rewrite, page);
+    if (target.origin !== page.origin || target.pathname !== page.pathname) return none;
+  } else if (!isNextResponseNext(result)) {
+    const answered = proxyRedirect(result, page);
     const location = answered?.headers.get("location");
     if (answered && location) return { ...none, redirect: `${answered.status} ${location}` };
     // A rewrite, or an answer of the proxy's own (a 403, say), is a whole page: Next.js's router loads
     // the document when a navigation gets one, and so does this, where the pipeline serves it.
     if (routeId) return { ...none, redirect: `reload ${page.pathname}${page.search}` };
-    if (!rewrite) throw new Error(`proxy.ts answered ${result.status} for this server function call`);
-    return none;
+    throw new Error(`proxy.ts answered ${result.status} for this server function call`);
   }
-  const passed = new Headers(headers);
-  for (const [key, value] of nextRequestHeaders.get(result) ?? []) passed.set(key, value);
+  const passed = new Headers(nextRequestHeaders.get(result) ?? headers);
   passed.delete(PAGE_LOCATION_HEADER);
   const responseHeaders = new Headers();
   for (const [key, value] of result.headers) {

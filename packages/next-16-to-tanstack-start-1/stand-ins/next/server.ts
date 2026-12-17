@@ -256,8 +256,12 @@ export class NextResponse<Body = unknown> extends Response {
   }
 }
 
-/** Request headers a `NextResponse.next({ request: { headers } })` asked to pass on. */
-export const nextRequestHeaders = new WeakMap<Response, Headers>();
+// RSC creates the response, while the request pipeline or page check may run
+// in SSR/Nitro. Share by response identity within the server, never by reading
+// a wire header (including x-middleware-override-headers).
+const requestOverrides = Symbol.for("next-to-start.request-header-overrides");
+const shared = globalThis as typeof globalThis & { [requestOverrides]?: WeakMap<Response, Headers> };
+export const nextRequestHeaders = shared[requestOverrides] ??= new WeakMap<Response, Headers>();
 
 function setRequestOverrides(response: Response, input: Headers): void {
   const headers = new Headers(input);
