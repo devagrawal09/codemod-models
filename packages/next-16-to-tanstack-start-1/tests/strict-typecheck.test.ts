@@ -6,7 +6,7 @@
 // untyped value and type, except the type guards our code narrows with (isRedirect, isNotFound,
 // isValidElement), which keep their real signatures. tests/tools/stand-in-runtime.mjs runs the same check
 // with every package installed.
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
@@ -143,7 +143,9 @@ test("every stand-in and the generated vite.config.ts, app.config.ts, src/server
   // In the OS temp directory, never inside the package (a folder in a git worktree changes runtime-file
   // inference, and one left behind gets committed), with node_modules linked to the repository's so modules
   // resolve as they do here (vite, srvx, rolldown, @types/node). Removed on failure and on interruption too.
-  const dir = mkdtempSync(join(tmpdir(), "strict-typecheck-"));
+  // Its real path: tsc reports files by their real path, and on macOS os.tmpdir() is a symlink (/var to
+  // /private/var), so a symlinked path would match none of its errors to our files and the test would pass on anything.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "strict-typecheck-")));
   const cleanup = () => rmSync(dir, { recursive: true, force: true });
   const onSignal = (signal: NodeJS.Signals) => {
     cleanup();
@@ -168,10 +170,17 @@ test("every stand-in and the generated vite.config.ts, app.config.ts, src/server
       ...filesUnder(join(dir, "src/start"), /\.tsx?$/),
       ...["vite.config.ts", "app.config.ts", "src/server.ts", "src/router.tsx", "app/actions.ts"].map((path) => join(dir, path)),
     ];
+    // A positive control: a file with a type error the check must report, in every flag set. Without it, a check
+    // that matched none of tsc's errors to our files (as a symlinked temp path once made it) would pass on anything.
+    const probe = join(dir, "src/start/strict-typecheck-probe.ts");
+    writeFileSync(probe, "export const probe: string = 1;\n");
     const stubs = join(dir, "stubbed-modules.d.ts");
     writeFileSync(stubs, stubModules(checked, (path) => written[relative(dir, path)] ?? ""));
-    const result = strictTypecheck(dir, checked, { extra: [stubs, join(dir, "reset.d.ts")] });
-    for (const [name, errors] of Object.entries(result)) result[name] = errors.filter((error) => !STUB_ONLY(error));
+    const result = strictTypecheck(dir, [...checked, probe], { extra: [stubs, join(dir, "reset.d.ts")] });
+    for (const [name, errors] of Object.entries(result)) {
+      assert.ok(errors.some((error) => /^src\/start\/strict-typecheck-probe\.ts\(1,14\): error TS2322:/.test(error)), `${name}: the check sees an error in our files`);
+      result[name] = errors.filter((error) => !STUB_ONLY(error) && !error.startsWith("src/start/strict-typecheck-probe.ts"));
+    }
     const report = strictReport(result);
     if (process.env.STRICT_TYPECHECK_REPORT) writeFileSync(process.env.STRICT_TYPECHECK_REPORT, report);
     assert.equal(report, "");
