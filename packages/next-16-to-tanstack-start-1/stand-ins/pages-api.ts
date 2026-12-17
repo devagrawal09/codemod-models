@@ -10,6 +10,7 @@
 // uses, and calling one throws.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { decode as decodeForm } from "node:querystring";
+import { ORIGINAL_COOKIE_HEADER as ORIGINAL_COOKIE } from "./next/internal-headers";
 import { Stream } from "node:stream";
 import { fetchNodeHandler } from "srvx/node";
 
@@ -65,8 +66,6 @@ export interface PagesApiRoute {
   config?: unknown;
 }
 
-/** The request's Cookie header before proxy.ts's cookies were added (set by src/start/next/request.ts). */
-const ORIGINAL_COOKIE = "x-next-original-cookie";
 
 /** Next.js's ApiError: what it answers with the status and message. */
 class ApiError extends Error {
