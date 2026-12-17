@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 
 
 // @ts-expect-error: a plain .mjs module without types
-import { bootRace, buildMigrated, buildNext, migrateFixture, rawRequest, request, run, setRuntimeFiles, withBuiltServer } from "./tools/built-fixture.mjs";
+import { bootRace, buildMigrated, buildNext, fetchRetryingConnection, migrateFixture, rawRequest, request, run, setRuntimeFiles, withBuiltServer } from "./tools/built-fixture.mjs";
 // @ts-expect-error: a plain .mjs module without types
 import { paramDifferences, paramNavigation, paramTable, writeParamFixture } from "./tools/param-encoding.mjs";
 
@@ -813,13 +813,17 @@ test("unauthenticated server function calls on a built app: forged page context,
         const post = fn.includes("$fn");
         const url = `${origin}/_serverFn/${id}${post ? "" : `?${new URLSearchParams({ payload })}`}`;
         const before = effects().length;
-        const response = await fetch(url, {
+        // A GET is retried once on a connection failure before any response (fetchRetryingConnection); a POST never.
+        // A failure names the call, so a connection error says which request it was.
+        const response = await (post ? fetch : fetchRetryingConnection)(url, {
           method: post ? "POST" : "GET",
           redirect: "manual",
           // A same-origin browser's fetch metadata, which Start's CSRF check (src/start/next-page-request.ts) requires:
           // these calls are an unauthenticated client on the app's own origin, not a cross-site page.
           headers: { "x-tsr-serverFn": "true", accept: "application/x-ndjson, application/json", "sec-fetch-site": "same-origin", ...(post ? { "content-type": "application/json" } : {}), ...(hint === undefined ? {} : { "x-next-to-start-page": hint }), ...headers },
           body: post ? payload : undefined,
+        }).catch((error: Error) => {
+          throw new Error(`${post ? "POST" : "GET"} ${fn} (hint ${hint ?? "none"}): ${error.message}`, { cause: error });
         });
         const body = await response.text();
         return { body, markers: [...new Set(body.match(/[A-Z]+-SECRET(-[A-Z]+)?|SECRET-[A-Z]+/g) ?? [])], ran: effects().slice(before) };
