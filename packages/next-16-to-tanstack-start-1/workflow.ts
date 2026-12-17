@@ -5999,7 +5999,7 @@ function actionFacade(
   const lines = ["// Generated RPC references. The implementation is never loaded by the browser."];
   if (actions.length) lines.push(
     `import { createServerFn, createServerOnlyFn } from "${START_MODULES.start}";`,
-    `import { runAction, serverAction } from ${JSON.stringify(relativeImport(file, `${supportDir}/actions.ts`))};`,
+    `import { decodeActionArgs, runAction, serverAction } from ${JSON.stringify(relativeImport(file, `${supportDir}/actions.ts`))};`,
   );
   if (ts && actions.length) lines.push(`import type * as implementation from ${impl};`);
   if (ts && types.length) lines.push(`export type { ${types.join(", ")} } from ${impl};`);
@@ -6014,7 +6014,7 @@ function actionFacade(
     bases.add(base);
     return base;
   });
-  const bindings = new Set(["createServerFn", "createServerOnlyFn", "runAction", "serverAction", "implementation", ...names.flatMap(name => [`${name}$fn`, `${name}$action`])]);
+  const bindings = new Set(["createServerFn", "createServerOnlyFn", "decodeActionArgs", "runAction", "serverAction", "implementation", ...names.flatMap(name => [`${name}$fn`, `${name}$action`])]);
   const reserved = new Set("arguments await break case catch class const continue debugger default delete do else enum eval export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield".split(" "));
   // Keep the file and named $fn bindings stable for Start action IDs. The
   // Start erases the whole server-only closure in the browser. In particular,
@@ -6036,7 +6036,7 @@ function actionFacade(
     lines.push(
       "",
       `const ${inner} = createServerOnlyFn(${ts ? "(" : ""}async (...args${ts ? `: ${params}` : ""}) => (await import(${impl}))[${key}](...args)${ts ? `) as typeof ${member}` : ""});`,
-      `const ${name}$fn = ${serverFn({ method: "POST", callee: "createServerFn", validator: ts ? "(data: unknown[]) => data" : "(data) => data", handler: `({ data }) => runAction(() => ${inner}(${ts ? `...(data as ${params})` : "...data"}))` })};`,
+      `const ${name}$fn = ${serverFn({ method: "POST", callee: "createServerFn", validator: ts ? "(data: unknown[] | FormData) => data" : "(data) => data", handler: `({ data }) => runAction(() => ${inner}(${ts ? `...(decodeActionArgs(data) as ${params})` : "...decodeActionArgs(data)"}))` })};`,
       declaration,
     );
   }
@@ -6326,6 +6326,8 @@ interface ServerActionExport {
 
 function parameterCount(params: SgNode): number {
   if (params.kind() === "identifier") return 1;
+  // (...args): every argument the call has (a .bind() value, a form's FormData) goes to the server.
+  if (params.children().some((c) => c.kind() === "rest_pattern" || c.field("pattern")?.kind() === "rest_pattern")) return Infinity;
   return params
     .children()
     .filter(

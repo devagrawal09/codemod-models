@@ -786,11 +786,24 @@ test("unauthenticated server function calls on a built app: forged page context,
       const forgedPage = await request(origin, "/admin", { headers: forgedHeaders });
       assert.equal(forgedPage.status, 307);
       assert.doesNotMatch(forgedPage.body, /SECRET/);
-      // Signed in, the Server Component form action reads its field: FormData arrives as a plain object
-      // today (the owner's form bug), so this fails until that fix merges.
-      await t.test("a signed-in form action gets its FormData", { todo: "owner: FormData reaches actions as a plain object" }, async () => {
-        const signedIn = await call("app/admin-actions.ts#adminFormAction$fn", { hint: "/admin", data: [{ note: "hi" }], headers: { cookie: "session=ok" } });
-        assert.deepEqual(signedIn.ran, ["admin form hi"]);
+      // Signed in, the Server Component form action reads its field: the browser's call is a multipart FormData
+      // with the action's argument list in one reserved field (src/start/actions.ts), as the serverAction stand-in
+      // sends it; the action gets a real FormData.
+      await t.test("a signed-in form action gets its FormData", async () => {
+        const id = ids.get("app/admin-actions.ts#adminFormAction$fn");
+        assert.ok(id);
+        const form = new FormData();
+        form.set("note", "hi");
+        form.set("$next-to-start:action-args", JSON.stringify({ at: 0, args: [null] }));
+        const before = effects().length;
+        const response = await fetch(`${origin}/_serverFn/${id}`, {
+          method: "POST",
+          redirect: "manual",
+          headers: { "x-tsr-serverFn": "true", accept: "application/x-ndjson, application/json", "sec-fetch-site": "same-origin", "x-next-to-start-page": "/admin", cookie: "session=ok" },
+          body: form,
+        });
+        await response.text();
+        assert.deepEqual(effects().slice(before), ["admin form hi"]);
       });
     });
     const entry = join(dir, ".output/server/index.mjs");

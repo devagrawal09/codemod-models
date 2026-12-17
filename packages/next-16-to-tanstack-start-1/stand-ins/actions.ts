@@ -6,7 +6,10 @@
 import { isRedirect, type AnyRouter } from "@tanstack/react-router";
 
 import { installActionCallback, registerActionReference } from "./action-references";
+import { encodeActionArgs } from "./action-args";
 import { wasRevalidated } from "./next/cache";
+
+export { ACTION_ARGS_FIELD, decodeActionArgs, encodeActionArgs } from "./action-args";
 
 export interface ActionResult<Value = unknown> {
   value: Value;
@@ -37,13 +40,13 @@ export async function runAction<Value>(body: () => Value): Promise<ActionResult<
 const actionIds = ((globalThis as { __nextToStartActionIds?: Set<string> }).__nextToStartActionIds ??= new Set<string>());
 
 export function serverAction<Action extends (...args: never[]) => unknown>(
-  fn: ((options: { data: unknown[] }) => Promise<ActionResult>) & { serverFnMeta?: { id: string } },
+  fn: ((options: { data: unknown[] | FormData }) => Promise<ActionResult>) & { serverFnMeta?: { id: string } },
   arity: number,
   body?: Action,
 ): Action {
   const invoke = async (...args: Parameters<Action>): Promise<Awaited<ReturnType<Action>>> => {
     try {
-      const { value, revalidated } = await fn({ data: (args as unknown[]).slice(0, arity) });
+      const { value, revalidated } = await fn({ data: encodeActionArgs((args as unknown[]).slice(0, arity)) });
       if (revalidated) await actionRouter?.invalidate();
       return value as Awaited<ReturnType<Action>>;
     } catch (error) {
