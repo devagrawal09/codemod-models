@@ -376,7 +376,8 @@ export function findExports(node: SgNode, options: { runtimeOnly?: boolean } = {
   return out;
 }
 
-function bindingNodes(pattern: SgNode): SgNode[] {
+/** Binding identifiers only, not property keys or references in default values. */
+export function bindingNodes(pattern: SgNode): SgNode[] {
   switch (pattern.kind()) {
     case "identifier":
     case "shorthand_property_identifier_pattern":

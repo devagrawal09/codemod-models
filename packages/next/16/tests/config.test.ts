@@ -5,6 +5,66 @@ import { app, inStep } from "./harness.ts";
 
 const withConfig = (text: string, file = "next.config.ts") => app({ [file]: text, "app/page.tsx": "" });
 
+test("the whole top-level scope must not shadow CommonJS names or redeclare a config binding", async () => {
+  const probe = () => next().appRouterApp().pageExtensionsUnknown;
+  const define = `module.exports = { pageExtensions: ["page.ts", "tsx"] };`;
+  for (const [source, reason] of [
+    [`${define} function module() {}`, /shadows module/],
+    [`${define} var exports = {};`, /shadows exports/],
+    [`${define} function require() {}`, /shadows require/],
+    [`${define} class module {}`, /shadows module/],
+    [`${define} const { require } = loaders;`, /shadows require/],
+    [`${define} const { native: { exports = {} } } = data;`, /shadows exports/],
+    [`${define} for (var { module } of loaders) {}`, /shadows module/],
+    [`${define} try {} catch ({ require }) {}`, /shadows require/],
+    [`${define} import { load as require } from "./loader";`, /shadows require/],
+    [`${define} import * as exports from "./loader";`, /shadows exports/],
+    [`var config = { pageExtensions: ["page.ts", "tsx"] }; module.exports = config; function config() {}`, /config is redeclared/],
+    [`const config = {}; module.exports = config; { var config; }`, /config is redeclared/],
+    [`module.exports = require("not-installed-plugin")({}); function require() {}`, /shadows require/],
+    [`${define} globalThis.module = {};`, /access to globalThis/],
+    [`${define} global["\\x72equire"] = loader;`, /access to global/],
+    [`${define} Reflect.set(globalThis, "exports", {});`, /access to globalThis/],
+  ] as const) {
+    assert.match((await inStep(probe, withConfig(source, "next.config.js")))?.why ?? "", reason, source);
+  }
+  for (const [declaration, name] of [
+    ['import module = require("./loader");', "module"],
+    ["import require = other.load;", "require"],
+    ["enum exports { One }", "exports"],
+    ["namespace module { export const a = 1; }", "module"],
+  ] as const) {
+    assert.match((await inStep(probe, withConfig(`${define} ${declaration}`)))?.why ?? "", new RegExp(`shadows ${name}`));
+  }
+});
+
+test("erased TypeScript declarations and use strict don't obscure literal pageExtensions", async () => {
+  const probe = () => {
+    const n = next();
+    const config = n.appRouterApp();
+    return [config.pageExtensionsUnknown, n.proxyFile(config)];
+  };
+  for (const source of [
+    `"use strict"; const config = { pageExtensions: ["page.ts"] }; module.exports = config;`,
+    `import type { NextConfig } from "next"; type module = NextConfig; interface exports extends NextConfig {}
+export type Public = NextConfig;
+const config = { pageExtensions: ["page.ts"] } satisfies NextConfig; export default config;`,
+    `export default async function (): Promise<{ pageExtensions: string[] }> {
+  "use strict";
+  type Extension = string;
+  interface Config { pageExtensions: Extension[] }
+  return { pageExtensions: ["page.ts"] } satisfies Config;
+}`,
+  ]) {
+    assert.deepEqual(await inStep(probe, { ...withConfig(source), "proxy.page.ts": "export function proxy() {}" }),
+      [null, "proxy.page.ts"], source);
+  }
+  // An ordinary import whose local name happens to be `type` is not erased.
+  assert.match((await inStep(() => next().appRouterApp().pageExtensionsUnknown, withConfig(
+    `import type from "missing-runtime-package"; export default { pageExtensions: ["page.ts"] };`,
+  )))?.why ?? "", /cannot prove pageExtensions/);
+});
+
 test("pageExtensions uses cooked literals and fully static concatenations to select the convention", async () => {
   const read = () => {
     const n = next();

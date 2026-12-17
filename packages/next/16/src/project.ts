@@ -1,6 +1,6 @@
 import { dependencies, semver } from "codemod/deps";
 import { files } from "codemod/files";
-import { readConfig, configMembers, configOptionOf, configProofProblem, opaqueConfigSyntax, spreadKeys, wrapperPageExtensions } from "./config.ts";
+import { readConfig, configMembers, configOptionOf, configProofProblem, configScopeProblem, opaqueConfigSyntax, spreadKeys, wrapperPageExtensions } from "./config.ts";
 import { unknownFact, type UnknownFact } from "./facts.ts";
 import { parseFile, propertyName } from "./syntax.ts";
 import {
@@ -82,6 +82,9 @@ function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageE
     ({ pageExtensions: extensions, pageExtensionsUnknown: flag, pageExtensionsAssumed: flag ? null : assumed });
   if (!supportedNextConfig(file)) return result(unknownFact(file, 1, "Next.js does not support this next.config extension"));
   const root = parseFile(file).root();
+  const scopeProblem = configScopeProblem(root);
+  if (scopeProblem) return result(unknownFact(file, scopeProblem.node.range().start.line + 1,
+    `cannot prove pageExtensions: ${scopeProblem.why}`));
   const config = readConfig(root, file);
   if (!config) return result(unknownFact(file, 1, "cannot determine pageExtensions: no single static config object"));
   const syntax = opaqueConfigSyntax(root);

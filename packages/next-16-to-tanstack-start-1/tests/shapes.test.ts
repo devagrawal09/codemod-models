@@ -486,6 +486,26 @@ test("unproved pageExtensions stop with a custom proxy but wire and flag a sole 
   }
 });
 
+test("hoisted CommonJS bindings stop for a non-default proxy, but wire and flag a sole proxy.ts", async () => {
+  const proxy = 'export function proxy() { return new Response(null, { status: 401 }); }';
+  for (const [declaration, name] of [
+    ["function module() {}", "module"],
+    ["var exports = {};", "exports"],
+    ["function require() {}", "require"],
+  ] as const) {
+    const base = {
+      "next.config.js": `module.exports = { pageExtensions: ["page.ts", "tsx"] };\n${declaration}`,
+      "proxy.ts": proxy,
+    };
+    await assert.rejects(migrate({ ...base, "proxy.page.ts": proxy }),
+      new RegExp(`proxy\\.page\\.ts, proxy\\.ts:[^]*shadows ${name}[^]*Nothing was written`), declaration);
+    assert.match((await migrate(base))["src/start/proxy-pipeline.ts"]!,
+      /import \* as proxyModule from "\.\.\/\.\.\/proxy\.ts"/, declaration);
+    assert.ok((await outputOf(base)).flagged.some(flag =>
+      flag.why.includes(`shadows ${name}`) && flag.why.includes("proxy.ts is moved as the request boundary anyway")), declaration);
+  }
+});
+
 test("mutated pageExtensions stop before a frozen install can touch the app", async () => {
   const { runWorkflow } = await import("codemod/testing");
   const { fileURLToPath } = await import("node:url");

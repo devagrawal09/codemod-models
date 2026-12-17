@@ -4,7 +4,7 @@ import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 import { appOf, type NextOptions } from "./project.ts";
 import { literalValue } from "./read.ts";
-import { accessedProperty, fileOf, findExports, identifierName, isFunction, localDeclaration, parseFile, propertyName, stringValue, where } from "./syntax.ts";
+import { accessedProperty, bindingNodes, fileOf, findExports, identifierName, isFunction, localDeclaration, parseFile, propertyName, stringValue, where } from "./syntax.ts";
 
 export interface NextConfig {
   /** The config object literal. */
@@ -230,6 +230,101 @@ function proofImport(file: string, request: string, seen: ReadonlySet<string>): 
 const readingKeys = new Set<string>();
 
 const named = (node: SgNode) => node.children().filter(child => child.isNamed() && child.kind() !== "comment");
+const hasTypeModifier = (node: SgNode) => node.children().some(child => child.kind() === "type");
+
+function erasedDeclaration(node: SgNode): boolean {
+  switch (node.kind()) {
+    case "type_alias_declaration":
+    case "interface_declaration":
+      return true;
+    case "import_statement":
+      return hasTypeModifier(node);
+    case "export_statement": {
+      const declaration = node.field("declaration");
+      return (declaration !== null && erasedDeclaration(declaration)) || hasTypeModifier(node);
+    }
+    default:
+      return false;
+  }
+}
+
+function strictDirective(node: SgNode): boolean {
+  if (node.kind() !== "expression_statement") return false;
+  const [value] = named(node);
+  return value?.kind() === "string" && (value.text() === '"use strict"' || value.text() === "'use strict'");
+}
+
+/** Check binders before looking at any initializer. A later declaration can already shadow an intrinsic. */
+export function configScopeProblem(root: SgNode): { node: SgNode; why: string } | null {
+  const intrinsic = new Set(["module", "exports", "require"]);
+  const bindings = new Set<string>();
+  let problem: { node: SgNode; why: string } | null = null;
+  const bind = (pattern: SgNode | null | undefined) => {
+    if (!pattern) return;
+    for (const identifier of bindingNodes(pattern)) {
+      const name = identifierName(identifier);
+      if (name === null) continue;
+      if (intrinsic.has(name))
+        problem ??= { node: identifier, why: `a top-level binding shadows ${name}` };
+      else if (bindings.has(name))
+        problem ??= { node: identifier, why: `the top-level binding ${name} is redeclared` };
+      bindings.add(name);
+    }
+  };
+  const visit = (node: SgNode) => {
+    if (problem || erasedDeclaration(node)) return;
+    switch (node.kind()) {
+      case "function_declaration":
+      case "generator_function_declaration":
+      case "class_declaration":
+      case "abstract_class_declaration":
+      case "enum_declaration":
+      case "internal_module":
+        bind(node.field("name"));
+        return; // The body has a different scope.
+      case "ambient_declaration":
+      case "class":
+      case "method_definition":
+        return;
+      case "variable_declarator":
+        bind(node.field("name"));
+        break;
+      case "catch_clause":
+        bind(node.field("parameter"));
+        break;
+      case "for_in_statement":
+        if (node.children().some(child => ["var", "let", "const"].includes(String(child.kind()))))
+          bind(node.field("left"));
+        break;
+      case "import_alias":
+        bind(named(node)[0]);
+        return;
+      case "import_statement": {
+        const clause = named(node).find(child => child.kind() === "import_clause");
+        const equals = named(node).find(child => child.kind() === "import_require_clause");
+        if (equals) bind(named(equals)[0]);
+        for (const child of clause ? named(clause) : []) {
+          if (child.kind() === "identifier") bind(child);
+          else if (child.kind() === "namespace_import") bind(named(child).find(part => part.kind() === "identifier"));
+          else if (child.kind() === "named_imports") {
+            for (const spec of named(child)) {
+              if (spec.kind() === "import_specifier" && !hasTypeModifier(spec)) bind(spec.field("alias") ?? spec.field("name"));
+            }
+          }
+        }
+        return;
+      }
+    }
+    // Reject global object access rather than trying to prove that it doesn't write, or hand
+    // off an alias which can write, a binding the config reader relies on.
+    const name = identifierName(node);
+    if (node.kind() === "identifier" && (name === "global" || name === "globalThis"))
+      problem ??= { node, why: `access to ${name} may change bindings used by the config` };
+    if (!isFunction(node)) for (const child of named(node)) visit(child);
+  };
+  visit(root);
+  return problem;
+}
 
 /** Hard uncertainty even when the eventual option name could be decoded by the migration reader. */
 export function opaqueConfigSyntax(root: SgNode): SgNode | undefined {
@@ -254,6 +349,8 @@ export function opaqueConfigSyntax(root: SgNode): SgNode | undefined {
 export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)])): SgNode | null {
   const opaque = opaqueConfigSyntax(root);
   if (opaque) return opaque;
+  const scopeProblem = configScopeProblem(root);
+  if (scopeProblem) return scopeProblem.node;
   type Scope = Set<string>;
   let problem: SgNode | null = null;
   const fail = (node: SgNode) => { problem ??= node; return false; };
@@ -285,7 +382,8 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]))
     const body = node.field("body");
     if (!body) return fail(node);
     if (body.kind() !== "statement_block") return expression(body, outer);
-    const statements = named(body);
+    const statements = named(body).filter(stmt => !erasedDeclaration(stmt));
+    while (statements[0] && strictDirective(statements[0])) statements.shift();
     if (!statements.length) return true;
     const stmt = statements[0]!;
     if (statements.length !== 1 || stmt.kind() !== "return_statement") return fail(stmt);
@@ -339,8 +437,11 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]))
   };
   const scope: Scope = new Set();
   let exported = false;
+  let prologue = true;
   for (const child of named(root)) {
-    if (child.kind() === "hash_bang_line") continue;
+    if (child.kind() === "hash_bang_line" || erasedDeclaration(child)) continue;
+    if (prologue && strictDirective(child)) continue;
+    prologue = false;
     if (child.kind() === "lexical_declaration" && declaration(child, scope)) continue;
     if (child.kind() === "function_declaration" && callable(child, scope) && bind(scope, child.field("name"))) continue;
     if (child.kind() === "import_statement") {
@@ -358,7 +459,7 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]))
         : specs.length === 1 && propertyName(specs[0]!.field("alias")) === "default" ? specs[0]!.field("name") : null;
       if (value && expression(value, scope)) { exported = true; continue; }
     }
-    if (!exported && !scope.has("module") && child.kind() === "expression_statement") {
+    if (!exported && child.kind() === "expression_statement") {
       const [assign] = named(child);
       if (assign?.kind() === "assignment_expression" && moduleExports(assign.field("left"))) {
         const value = assign.field("right");
